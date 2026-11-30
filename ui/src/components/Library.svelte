@@ -245,10 +245,11 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
       return;
     }
     if (!letters.length || !ctx.open) return;
-    const at = ctx.items.findIndex((i) => i.label === 'Open C: drive');
+    const open = ctx.items.find((i) => i.label === 'Open folder');
+    const at = open?.children.findIndex((i) => i.label === 'C: drive') ?? -1;
     if (at < 0) return;
-    const more = letters.map((l) => ({ label: `Open ${l.toUpperCase()}: drive`, action: () => openPcFolder(g, `drive:${l}`) }));
-    ctx.items.splice(at + 1, 0, ...more);
+    const more = letters.map((l) => ({ label: `${l.toUpperCase()}: drive`, action: () => openPcFolder(g, `drive:${l}`) }));
+    open.children.splice(at + 1, 0, ...more);
   }
 
   /** Tools to look into the Windows of a game that runs under Wine (it must have been played once). */
@@ -256,14 +257,24 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
     return [
       SEP,
       { label: 'Program and Windows settings…', action: () => openPcSettings(g) },
-      { label: 'Wine: Registry editor', action: () => pcTool(g, 'registry') },
-      { label: 'Wine: Configuration', action: () => pcTool(g, 'config') },
-      { label: 'Wine: Command prompt', action: () => pcTool(g, 'console') },
-      { label: 'Wine: Task manager', action: () => pcTool(g, 'tasks') },
-      SEP,
-      { label: 'Open C: drive', action: () => openPcFolder(g, 'c-drive') },
-      { label: 'Open game files', action: () => openPcFolder(g, 'game') },
-      { label: 'Open game data folder', action: () => openPcFolder(g, 'data') },
+      {
+        label: 'Wine tools',
+        children: [
+          { label: 'Registry editor', action: () => pcTool(g, 'registry') },
+          { label: 'Configuration', action: () => pcTool(g, 'config') },
+          { label: 'Command prompt', action: () => pcTool(g, 'console') },
+          { label: 'Task manager', action: () => pcTool(g, 'tasks') },
+        ],
+      },
+      {
+        label: 'Open folder',
+        children: [
+          { label: 'Game files', action: () => openPcFolder(g, 'game') },
+          { label: 'Game data', action: () => openPcFolder(g, 'data') },
+          SEP,
+          { label: 'C: drive', action: () => openPcFolder(g, 'c-drive') },
+        ],
+      },
     ];
   }
 
