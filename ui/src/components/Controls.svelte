@@ -441,7 +441,6 @@
   }
   input[type='range'] { width: 100%; accent-color: var(--accent); }
   .check { display: flex; align-items: center; gap: 8px; color: var(--text); }
-  .check input { accent-color: var(--accent); width: 16px; height: 16px; }
   .swap {
     align-self: center; display: flex; flex-direction: column; align-items: center; gap: 2px;
     background: var(--surface-2); border: 1px solid var(--border); border-radius: 50%;

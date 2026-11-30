@@ -7,6 +7,7 @@
   // Keep the menu inside the window: measure it, then flip or shift as needed.
   $effect(() => {
     if (!ctx.open || !el) return;
+    ctx.items.length; // items can be added after it opened (the drives): measure again
     const { width, height } = el.getBoundingClientRect();
     const pad = 8;
     pos = {
@@ -61,6 +62,7 @@
   .scrim { position: fixed; inset: 0; z-index: 90; }
   .menu {
     position: fixed; z-index: 91; min-width: 220px; max-width: 320px; padding: 6px;
+    max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain;
     background: color-mix(in srgb, var(--surface-2) 92%, transparent); backdrop-filter: blur(14px);
     border: 1px solid var(--border); border-radius: 12px;
     box-shadow: 0 18px 50px rgba(0, 0, 0, .6), 0 2px 0 rgba(255, 255, 255, .03) inset;

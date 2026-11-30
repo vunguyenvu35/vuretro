@@ -46,13 +46,21 @@
   }
   function close(refocus = true) {
     open = false;
-    if (refocus) btn?.focus();
+    // the focus goes back to the button for the keyboard only; a click leaves it where it is
+    // (a ring on the button after every click looks like a flash), and it must not scroll the page
+    if (refocus) btn?.focus({ preventScroll: true });
   }
-  function choose(o) {
+  function choose(o, byKey = false) {
     value = o.value;
-    close();
+    close(byKey);
     onchange(o.value);
   }
+  /** A click inside a <label> is passed on by the browser to the control of the label, which is
+   *  the button of this select: it would open the list again just after it closed. */
+  const stop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
 
   // Focus the search box (or the list) when it opens, and keep the active row in view.
   $effect(() => {
@@ -87,7 +95,7 @@
     else if (e.key === 'End') (e.preventDefault(), (active = Math.max(0, n - 1)));
     else if (e.key === 'Enter') {
       e.preventDefault();
-      if (shown[active]) choose(shown[active]);
+      if (shown[active]) choose(shown[active], true);
     } else if (e.key === 'Tab') close(false);
   }
 </script>
@@ -104,7 +112,10 @@
   aria-haspopup="listbox"
   aria-expanded={open}
   aria-label={ariaLabel}
-  onclick={() => (open ? close() : openList())}
+  onclick={(e) => {
+    stop(e);
+    open ? close() : openList();
+  }}
   onkeydown={onTriggerKey}
 >
   <span class="val" class:ph={!current}>{current ? current.label : placeholder}</span>
@@ -112,8 +123,8 @@
 </button>
 
 {#if open}
-  <div class="scrim" role="presentation" onmousedown={() => close(false)}></div>
-  <div class="panel" style="left:{pos.left}px; {pos.top !== undefined ? `top:${pos.top}px` : `bottom:${pos.bottom}px`}; width:{pos.width}px" onkeydown={onListKey} role="presentation">
+  <div class="scrim" role="presentation" onmousedown={() => close(false)} onclick={stop}></div>
+  <div class="panel" onclick={stop} style="left:{pos.left}px; {pos.top !== undefined ? `top:${pos.top}px` : `bottom:${pos.bottom}px`}; width:{pos.width}px" onkeydown={onListKey} role="presentation">
     {#if searchable}
       <div class="sbox">
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.4" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M10.4 10.4L13.5 13.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
@@ -123,7 +134,7 @@
     {/if}
     <ul bind:this={list} tabindex="-1" role="listbox" style="max-height:{pos.maxH}px">
       {#each shown as o, i (o.value)}
-        <li role="option" aria-selected={o.value === value} data-i={i} class:active={i === active} class:sel={o.value === value} onmousemove={() => (active = i)} onmousedown={(e) => e.preventDefault()} onclick={() => choose(o)}>
+        <li role="option" aria-selected={o.value === value} data-i={i} class:active={i === active} class:sel={o.value === value} onmousemove={() => (active = i)} onmousedown={(e) => e.preventDefault()} onclick={(e) => { stop(e); choose(o); }}>
           <span class="chk" aria-hidden="true">{#if o.value === value}<svg viewBox="0 0 16 16" width="13" height="13"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}</span>
           <span class="lab">{o.label}</span>
           {#if o.hint}<span class="hint">{o.hint}</span>{/if}
@@ -138,14 +149,14 @@
 
 <style>
   .trigger {
-    display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+    display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-width: 0; max-width: 100%;
     background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px 8px 12px;
     color: var(--text); font: inherit; font-size: 13px; text-align: left; transition: border-color .15s, box-shadow .15s;
   }
   .trigger.compact { padding: 6px 8px 6px 10px; width: auto; }
   .trigger:hover { border-color: var(--faint); }
   .trigger:focus-visible, .trigger.open { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
-  .val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .val.ph { color: var(--muted); }
   .chev { flex: none; color: var(--muted); transition: transform .15s; }
   .trigger.open .chev { transform: rotate(180deg); color: var(--accent); }
@@ -153,7 +164,7 @@
   .scrim { position: fixed; inset: 0; z-index: 90; }
   .panel {
     position: fixed; z-index: 91; padding: 6px; border-radius: 14px;
-    background: color-mix(in srgb, var(--surface-2) 94%, transparent); backdrop-filter: blur(14px);
+    background: var(--surface-2);
     border: 1px solid var(--border); box-shadow: 0 18px 50px rgba(0, 0, 0, .6);
     animation: pop .12s cubic-bezier(.3, .8, .2, 1);
   }

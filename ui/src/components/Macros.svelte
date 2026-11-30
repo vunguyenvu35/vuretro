@@ -670,7 +670,6 @@
   .ms { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; flex: none; }
   .ms input { width: 76px; padding: 5px 8px; }
   .check { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin-top: 4px; }
-  .check input { accent-color: var(--accent); }
   .btn.small { padding: 5px 12px; font-size: 12px; }
 
   .switch { width: 44px; height: 26px; border-radius: 13px; border: 1px solid var(--border); background: var(--bg); position: relative; flex: none; padding: 0; }
