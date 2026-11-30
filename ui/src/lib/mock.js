@@ -101,7 +101,10 @@ const mock = {
   pc_folder_path: async () => '/game',
   get_pc_profile: async () => null,
   set_pc_profile: async () => {},
-  pc_engines: async () => [{ id: 'default', name: 'Wine (the one the app fetches)', path: '/wine/bin/wine', builtin: true }],
+  pc_engines: async () => [
+    { id: 'default', name: 'Wine (the one the app fetches)', path: '/wine/bin/wine', builtin: true },
+    { id: 'sikarugir-10.0', name: 'Wine 10.0 (Sikarugir, the engine of Porting Kit)', path: '', builtin: true },
+  ],
   add_pc_engine: async ({ folder }) => ({ id: folder.split('/').pop(), name: folder.split('/').pop(), path: folder + '/bin/wine64', builtin: false }),
   remove_pc_engine: async () => {},
   set_pc_install_agreed: async () => {},

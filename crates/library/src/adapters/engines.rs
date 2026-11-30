@@ -2,13 +2,35 @@
 //! others: a folder that holds a Wine (such as the engine of another Wine wrapper) is linked into
 //! `<data>/native/engines/<id>`. A game names its engine in its profile.
 
-use super::wine_installer::locate_wine;
+use super::native_installer::{run, search_path};
+use super::wine_installer::{locate_wine, saved_copy};
+use sha2::{Digest, Sha256};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use vuretro_core::paths::Paths;
 use vuretro_core::pcprofile::{valid_engine_id, PcEngine};
 
 /// The id of the Wine that the app fetches.
 pub const DEFAULT: &str = "default";
+
+/// The id of the engine of Porting Kit: Wine 10.0 of Sikarugir (the successor of Kegworks and
+/// Wineskin, built on CrossOver's Wine). The app fetches it when a game asks for it.
+pub const SIKARUGIR: &str = "sikarugir-10.0";
+const SIKARUGIR_NAME: &str = "Wine 10.0 (Sikarugir, the engine of Porting Kit)";
+/// The engine itself (github.com/Sikarugir-App/Engines, LGPL), pinned and checked by SHA-256.
+const SIKARUGIR_URL: &str =
+    "https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir10.0_3.tar.xz";
+const SIKARUGIR_SHA256: &str = "c6a6d9ca1a697af5e91858c81e267e87cc90097873feabce603e2e64f42fadde";
+const SIKARUGIR_BYTES: u64 = 166_273_852;
+/// The libraries it needs (SDL, FreeType, GnuTLS, MoltenVK, GStreamer…): those of the Wineskin
+/// wrapper that Porting Kit builds games from (github.com/vitor251093/porting-kit-wrappers).
+const FRAMEWORKS_URL: &str =
+    "https://github.com/vitor251093/porting-kit-wrappers/releases/download/Wineskin-3.0.6-2/Wineskin.app.tar.7z";
+const FRAMEWORKS_SHA256: &str = "fbe276bba96d5582b99c511117abb1e035a988b8c1aeefe27c32df266a07907a";
+const FRAMEWORKS_BYTES: u64 = 53_110_672;
+/// Where the libraries are in the wrapper, and where the engine looks for them (`env_for`).
+const FRAMEWORKS_IN_WRAPPER: &str = "Wineskin-3.0.6-2.app/Contents/Frameworks";
 
 /// Where Wine's program may be in the folder of an engine (builds of Wine are laid out in a few
 /// ways).
@@ -59,13 +81,21 @@ pub fn list(paths: &Paths) -> Vec<PcEngine> {
             .unwrap_or_default(),
         builtin: true,
     }];
+    engines.push(PcEngine {
+        id: SIKARUGIR.into(),
+        name: SIKARUGIR_NAME.into(),
+        path: program_in(&engines_dir(paths).join(SIKARUGIR))
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        builtin: true,
+    });
     let mut added: Vec<PcEngine> = std::fs::read_dir(engines_dir(paths))
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|e| {
             let id = e.file_name().to_string_lossy().into_owned();
-            if !valid_engine_id(&id) {
+            if !valid_engine_id(&id) || id == SIKARUGIR {
                 return None;
             }
             Some(PcEngine {
@@ -97,6 +127,178 @@ pub fn locate(paths: &Paths, engine: Option<&str>) -> Result<PathBuf, String> {
     }
 }
 
+/// Like `locate`, and the engine that the app knows (`SIKARUGIR`) is fetched first when it is not
+/// on this computer yet.
+pub fn locate_or_fetch(
+    paths: &Paths,
+    engine: Option<&str>,
+    log: &dyn Fn(&str),
+) -> Result<PathBuf, String> {
+    if engine == Some(SIKARUGIR) && locate(paths, engine).is_err() {
+        fetch_sikarugir(paths, log)?;
+    }
+    locate(paths, engine)
+}
+
+/// Download `url` into `dest` (at most `max` bytes) and check its SHA-256; a saved copy is used
+/// when there is one.
+fn download_file(
+    paths: &Paths,
+    what: &str,
+    url: &str,
+    sha256: &str,
+    expected: u64,
+    dest: &Path,
+    log: &dyn Fn(&str),
+) -> Result<(), String> {
+    log(&format!("Downloading {what} ({} MB)", expected / 1_000_000));
+    if let Some(saved) = saved_copy(paths, sha256) {
+        log(&format!("Using the saved copy of {what}"));
+        std::fs::copy(saved, dest).map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(std::time::Duration::from_secs(20)))
+        .timeout_recv_response(Some(std::time::Duration::from_secs(60)))
+        .timeout_global(Some(std::time::Duration::from_secs(3600)))
+        .build()
+        .into();
+    let mut resp = agent
+        .get(url)
+        .call()
+        .map_err(|e| format!("download failed: {e}"))?;
+    let mut reader = resp.body_mut().as_reader();
+    let mut file = std::fs::File::create(dest).map_err(|e| e.to_string())?;
+    let (mut hash, mut got, mut shown) = (Sha256::new(), 0u64, 0u64);
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("download failed: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buf[..n]);
+        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        got += n as u64;
+        if got > expected + (8 << 20) {
+            let _ = std::fs::remove_file(dest);
+            return Err("the download is bigger than it should be".into());
+        }
+        if got * 10 / expected.max(1) > shown {
+            shown = got * 10 / expected.max(1);
+            log(&format!("  {}%", shown * 10));
+        }
+    }
+    drop(file);
+    let digest: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if digest != sha256 {
+        let _ = std::fs::remove_file(dest);
+        return Err(format!(
+            "the file that was downloaded is not the one expected (SHA-256 {digest})"
+        ));
+    }
+    log("Checked: it is the file expected");
+    Ok(())
+}
+
+/// Fetch the engine of Porting Kit and its libraries into `<data>/native/engines/sikarugir-10.0`:
+/// built in a folder of its own, which takes the place of the final one only when it is whole.
+fn fetch_sikarugir(paths: &Paths, log: &dyn Fn(&str)) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Err("The engine of Porting Kit is only for macOS".into());
+    }
+    let dir = engines_dir(paths);
+    let work = dir.join(".sikarugir-work");
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let result = build_sikarugir(paths, &work, &dir.join(SIKARUGIR), log);
+    let _ = std::fs::remove_dir_all(&work);
+    result
+}
+
+fn build_sikarugir(
+    paths: &Paths,
+    work: &Path,
+    target: &Path,
+    log: &dyn Fn(&str),
+) -> Result<(), String> {
+    let (engine_file, wrapper_file) = (work.join("engine.tar.xz"), work.join("wrapper.tar.7z"));
+    download_file(
+        paths,
+        "the engine of Porting Kit",
+        SIKARUGIR_URL,
+        SIKARUGIR_SHA256,
+        SIKARUGIR_BYTES,
+        &engine_file,
+        log,
+    )?;
+    let unpacked = work.join("engine");
+    std::fs::create_dir_all(&unpacked).map_err(|e| e.to_string())?;
+    log("Unpacking the engine");
+    run(
+        Command::new("tar")
+            .arg("-xf")
+            .arg(&engine_file)
+            .arg("-C")
+            .arg(&unpacked)
+            .env("PATH", search_path()),
+        log,
+    )?;
+    let _ = std::fs::remove_file(&engine_file);
+    let bundle = unpacked.join("wswine.bundle");
+    if program_in(&unpacked).is_none() {
+        return Err("The engine was unpacked but its program is not where it should be".into());
+    }
+    download_file(
+        paths,
+        "the libraries of the engine",
+        FRAMEWORKS_URL,
+        FRAMEWORKS_SHA256,
+        FRAMEWORKS_BYTES,
+        &wrapper_file,
+        log,
+    )?;
+    let wrapper = work.join("wrapper");
+    std::fs::create_dir_all(&wrapper).map_err(|e| e.to_string())?;
+    log("Unpacking the libraries");
+    // a .7z that holds a .tar: the first step gives the tar, the second only the libraries
+    run(
+        Command::new("tar")
+            .arg("-xf")
+            .arg(&wrapper_file)
+            .arg("-C")
+            .arg(&wrapper)
+            .env("PATH", search_path()),
+        log,
+    )?;
+    let _ = std::fs::remove_file(&wrapper_file);
+    run(
+        Command::new("tar")
+            .arg("-xf")
+            .arg(wrapper.join("Wineskin.app.tar"))
+            .arg("-C")
+            .arg(&wrapper)
+            .arg(FRAMEWORKS_IN_WRAPPER)
+            .env("PATH", search_path()),
+        log,
+    )?;
+    let libs = wrapper.join(FRAMEWORKS_IN_WRAPPER);
+    if !libs.is_dir() {
+        return Err("The libraries were unpacked but they are not where they should be".into());
+    }
+    std::fs::rename(&libs, bundle.join("lib").join("external")).map_err(|e| e.to_string())?;
+    let _ = Command::new("xattr")
+        .args(["-dr", "com.apple.quarantine"])
+        .arg(&unpacked)
+        .env("PATH", search_path())
+        .status();
+    let _ = std::fs::remove_dir_all(target);
+    std::fs::rename(&unpacked, target).map_err(|e| e.to_string())?;
+    log("The engine of Porting Kit is ready");
+    Ok(())
+}
+
 /// Add the Wine in `source` (a folder) as an engine named after the folder. It is linked, not
 /// copied: the folder must stay where it is.
 pub fn add(paths: &Paths, source: &Path) -> Result<PcEngine, String> {
@@ -118,7 +320,7 @@ pub fn add(paths: &Paths, source: &Path) -> Result<PcEngine, String> {
         })
         .collect();
     let id = id.trim_start_matches('.').to_string();
-    if id.is_empty() || id == DEFAULT || !valid_engine_id(&id) {
+    if id.is_empty() || id == DEFAULT || id == SIKARUGIR || !valid_engine_id(&id) {
         return Err("that folder cannot be given a name as an engine".into());
     }
     let dir = engines_dir(paths);
@@ -149,7 +351,7 @@ pub(super) fn link_dir(_source: &Path, _link: &Path) -> Result<(), String> {
 /// Take an engine away: the link only, never the folder it points to. An engine that is a real
 /// folder of the app is left for the person to delete.
 pub fn remove(paths: &Paths, id: &str) -> Result<(), String> {
-    if !valid_engine_id(id) || id == DEFAULT {
+    if !valid_engine_id(id) || id == DEFAULT || id == SIKARUGIR {
         return Err(format!("\"{id}\" cannot be taken away"));
     }
     let link = engines_dir(paths).join(id);
@@ -216,6 +418,49 @@ mod tests {
             .unwrap()
             .ends_with("Engine 1.0/wine/bin/wine64"));
         assert!(program_in(&dir.join("empty")).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_engine_of_porting_kit_is_listed_before_it_is_fetched_and_cannot_be_added_or_removed() {
+        let dir = temp("sikarugir");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let all = list(&paths);
+        assert_eq!(all[0].id, DEFAULT);
+        assert_eq!(all[1].id, SIKARUGIR);
+        assert!(all[1].builtin && all[1].path.is_empty(), "not fetched yet");
+        assert!(locate(&paths, Some(SIKARUGIR)).is_err());
+        assert!(valid_engine_id(SIKARUGIR));
+        assert!(remove(&paths, SIKARUGIR).is_err());
+        // once it is there it is found, and listed once
+        fake_engine(
+            &engines_dir(&paths).join(SIKARUGIR),
+            "wswine.bundle/bin/wine64",
+        );
+        let all = list(&paths);
+        assert_eq!(all.iter().filter(|e| e.id == SIKARUGIR).count(), 1);
+        assert!(all[1].path.ends_with("wswine.bundle/bin/wine64"));
+        assert!(locate_or_fetch(&paths, Some(SIKARUGIR), &|_| panic!("fetched again")).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Needs the network (or a saved copy through `VURETRO_CORES_OFFLINE`): the engine of Porting
+    /// Kit is fetched, checked against its SHA-256, put together with its libraries, and run.
+    #[test]
+    #[ignore]
+    fn fetches_the_real_engine_of_porting_kit() {
+        let dir = temp("sikarugir-real");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let wine = locate_or_fetch(&paths, Some(SIKARUGIR), &|l| println!("{l}")).unwrap();
+        assert!(wine.ends_with("wswine.bundle/bin/wine"), "{wine:?}");
+        let mut cmd = Command::new(&wine);
+        cmd.arg("--version");
+        for (k, v) in env_for(&paths, &wine) {
+            cmd.env(k, v);
+        }
+        let out = cmd.output().unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).contains("Sikarugir"));
+        assert!(!engines_dir(&paths).join(".sikarugir-work").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -31,7 +31,7 @@ The way a Windows game gets into vuretro today is: put a disc image, a folder or
 
 1. The library entry is a `.pcgame` file in the `pc` folder.
 2. `Z:` and the user folders are removed from the Windows of a game installed this way (`host_access: false`, the default); a checkbox in the Advanced step turns it back on.
-3. Engines: only the one the app fetches, plus builds a person **adds** (a folder with a Wine in it is linked into `<data>/native/engines/`). Nothing else is downloaded, so there is nothing to license or pin. Apple's D3DMetal can be used this way if the person has it.
+3. Engines: the one the app fetches, the engine of Porting Kit (Wine 10.0 of Sikarugir, `sikarugir-10.0`, fetched on the first use: the engine and the libraries of the Wineskin wrapper, both pinned with a SHA-256), plus builds a person **adds** (a folder with a Wine in it is linked into `<data>/native/engines/`). Nothing else is downloaded, so there is nothing to license or pin. Apple's D3DMetal can be used this way if the person has it.
 4. The Agreement is asked once per computer (`pc_install_agreed` in the settings).
 5. Dependencies are a closed list in the wizard (`DEPENDENCIES` in `pcprofile.rs`); a recipe may still name any verb of winetricks.
 6. Phases 1 to 4 were all built, in that order.

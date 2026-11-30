@@ -537,7 +537,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 /// A saved copy of a download (`<offline folder>/downloads/<sha256>`, made by `make
 /// downloads-offline`), if one is there and is the file expected: this way a computer with no
 /// internet, or a site that is gone, does not stop a game from being set up.
-fn saved_copy(paths: &Paths, sha256: &str) -> Option<PathBuf> {
+pub(super) fn saved_copy(paths: &Paths, sha256: &str) -> Option<PathBuf> {
     offline_dirs(paths)
         .into_iter()
         .map(|d| d.join("downloads").join(sha256))
@@ -1344,7 +1344,11 @@ pub fn prepare_with(
     let root = paths.native_dir().join("pc").join(game_id(disc));
     // what the person chose for this game, if they did (a profile)
     let profile = pc_profile::read(&root);
-    let wine = engines::locate(paths, profile.as_ref().and_then(|p| p.engine.as_deref()))?;
+    let wine = engines::locate_or_fetch(
+        paths,
+        profile.as_ref().and_then(|p| p.engine.as_deref()),
+        log,
+    )?;
     let engine_env = engines::env_for(paths, &wine);
     let (game, prefix, cdroot) = (root.join("game"), root.join("prefix"), root.join("cdroot"));
     let done = root.join("ready");
@@ -2510,7 +2514,7 @@ pub fn install_game(
             "A game named \"{name}\" is there already: choose another name"
         ));
     }
-    let wine = engines::locate(paths, profile.engine.as_deref())?;
+    let wine = engines::locate_or_fetch(paths, profile.engine.as_deref(), log)?;
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let _ = std::fs::write(root.join(INSTALLING), wine.to_string_lossy().as_bytes());
     let result = install_into(

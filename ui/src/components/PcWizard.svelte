@@ -79,7 +79,10 @@
     ...options.scalings.map((v) => ({ value: v, label: { smooth: 'Smooth (scales the picture, OpenGL)', basic: 'Basic (plain, GDI)' }[v] ?? v })),
   ]);
   const sizeOk = $derived(sizeValid(w));
-  const engineOptions = $derived([{ value: '', label: 'The one the app fetches' }, ...engines.filter((e) => !e.builtin).map((e) => ({ value: e.id, label: e.id + (e.path ? '' : ' (not found)') }))]);
+  const engineOptions = $derived([{ value: '', label: 'The one the app fetches' }, ...engines.filter((e) => e.id !== 'default').map((e) => (e.builtin
+    // an engine the app manages is fetched when a game first uses it
+    ? { value: e.id, label: e.name + (e.path ? '' : ' (downloaded on first use)') }
+    : { value: e.id, label: e.id + (e.path ? '' : ' (not found)') }))]);
 
   /** `C:\Games\G\game.exe` → the name of the file, and the folder it is in */
   const fileName = (p) => p.split('\\').pop();
@@ -262,7 +265,7 @@
                 <span class="row">
                   <Select bind:value={w.engine} options={engineOptions} ariaLabel="Engine" />
                   <button class="btn" type="button" onclick={addEngine}>Add…</button>
-                  {#if w.engine}<button class="btn" type="button" onclick={removeEngine}>Remove</button>{/if}
+                  {#if w.engine && !engines.find((e) => e.id === w.engine)?.builtin}<button class="btn" type="button" onclick={removeEngine}>Remove</button>{/if}
                 </span>
               </label>
             </div>
