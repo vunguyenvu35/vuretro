@@ -38,6 +38,13 @@ pub fn set_auto_install_cores(shell: State<'_, Shell>, enabled: bool) {
     shell.app.set_auto_install_cores(enabled);
 }
 
+/// How Windows games see gamepads: `raw` is Wine's own way, otherwise through SDL as Xbox-style
+/// pads. Takes effect the next time a game is started.
+#[tauri::command]
+pub fn set_pc_raw_gamepads(shell: State<'_, Shell>, raw: bool) {
+    shell.app.set_pc_raw_gamepads(raw);
+}
+
 /// The cores of the systems that are on and not installed yet (`wine` for Windows games).
 #[tauri::command]
 pub fn missing_cores(shell: State<'_, Shell>, include_off: bool) -> Vec<String> {

@@ -19,6 +19,10 @@ pub struct Settings {
     /// Download the cores of the systems that are on, in the background, when the app starts.
     #[serde(default)]
     pub auto_install_cores: bool,
+    /// Windows games read gamepads as raw HID devices (what Wine does by itself) instead of
+    /// through SDL as Xbox-style pads. Off by default: SDL is what games understand.
+    #[serde(default)]
+    pub pc_raw_gamepads: bool,
     /// ScreenScraper account of the user (stored as plain text in settings.json).
     #[serde(default)]
     pub screenscraper: Option<ScreenScraperLogin>,
@@ -478,6 +482,7 @@ pub struct Overview {
     pub dat_entries: usize,
     pub fetch_art: bool,
     pub auto_install_cores: bool,
+    pub pc_raw_gamepads: bool,
     /// Cover art sources this build offers, in the order they are tried.
     pub art_sources: Vec<&'static str>,
     /// The ScreenScraper user name saved, if any (never the password).

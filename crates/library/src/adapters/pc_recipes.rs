@@ -355,25 +355,30 @@ pub fn drive_command() -> Vec<String> {
     .to_vec()
 }
 
-/// The command that makes Wine read gamepads through SDL only (`reg add`): the gamepad is then one
-/// with the buttons and sticks of an Xbox pad, whatever it is. Left alone, Wine on a Mac also
-/// opens the same pad as a raw HID device and gives the game that one, whose reports (a Switch
-/// Pro Controller's, for one) the game cannot make sense of.
-pub fn gamepad_command() -> Vec<String> {
-    [
-        "reg",
-        "add",
-        "HKLM\\System\\CurrentControlSet\\Services\\winebus",
-        "/v",
-        "DisableHidraw",
-        "/t",
-        "REG_DWORD",
-        "/d",
-        "1",
-        "/f",
-    ]
-    .map(String::from)
-    .to_vec()
+/// The command that sets how Wine reads gamepads. By default (`raw` false) through SDL only
+/// (`DisableHidraw` = 1): the gamepad is then one with the buttons and sticks of an Xbox pad,
+/// whatever it is. Left alone, Wine on a Mac also opens the same pad as a raw HID device and gives
+/// the game that one, whose reports (a Switch Pro Controller's, for one) the game cannot make
+/// sense of. With `raw` the value is taken away again (for a device that SDL does not know).
+pub fn gamepad_command(raw: bool) -> Vec<String> {
+    const KEY: &str = "HKLM\\System\\CurrentControlSet\\Services\\winebus";
+    let words: &[&str] = if raw {
+        &["reg", "delete", KEY, "/v", "DisableHidraw", "/f"]
+    } else {
+        &[
+            "reg",
+            "add",
+            KEY,
+            "/v",
+            "DisableHidraw",
+            "/t",
+            "REG_DWORD",
+            "/d",
+            "1",
+            "/f",
+        ]
+    };
+    words.iter().map(|w| w.to_string()).collect()
 }
 
 /// The `reg add` commands (program `reg` first) for the registry entries of a recipe. `install` is
@@ -408,7 +413,7 @@ mod tests {
 
     #[test]
     fn gamepads_are_read_through_sdl_only() {
-        let c = gamepad_command();
+        let c = gamepad_command(false);
         assert_eq!(
             c[..3],
             [
@@ -419,6 +424,10 @@ mod tests {
         );
         assert!(c.windows(2).any(|w| w == ["/v", "DisableHidraw"]));
         assert!(c.windows(2).any(|w| w == ["/d", "1"]));
+        // raw gamepads: the value is taken away again
+        let raw = gamepad_command(true);
+        assert_eq!(raw[1], "delete");
+        assert!(!raw.contains(&"/d".to_string()));
     }
 
     #[test]

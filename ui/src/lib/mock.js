@@ -49,6 +49,7 @@ const mock = {
   set_system_core: async () => {},
   install_core: async () => {},
   set_auto_install_cores: async () => {},
+  set_pc_raw_gamepads: async () => {},
   missing_cores: async () => [],
   core_updates: async () => [],
   get_save_slots: async () => [],

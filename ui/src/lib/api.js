@@ -63,6 +63,7 @@ export const api = {
   },
   installCore: (core) => call('install_core', { core }),
   setAutoInstallCores: (enabled) => call('set_auto_install_cores', { enabled }),
+  setPcRawGamepads: (raw) => call('set_pc_raw_gamepads', { raw }),
   missingCores: (includeOff) => call('missing_cores', { includeOff }),
   coreUpdates: () => call('core_updates'),
   coreOptions: (core) => call('get_core_options', { core }),

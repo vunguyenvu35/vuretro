@@ -132,6 +132,8 @@ pub struct RoadRashInstaller {
     paths: Paths,
     /// The Dock icon of Windows games: 256x256 red, green, blue, alpha bytes.
     pc_icon: Option<Vec<u8>>,
+    /// Gamepads of Windows games are raw HID devices, not SDL ones (see the setting).
+    raw_gamepads: std::sync::atomic::AtomicBool,
 }
 
 impl RoadRashInstaller {
@@ -139,6 +141,7 @@ impl RoadRashInstaller {
         RoadRashInstaller {
             paths,
             pc_icon: None,
+            raw_gamepads: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -212,7 +215,18 @@ impl NativeInstaller for RoadRashInstaller {
     }
 
     fn prepare_pc_game(&self, disc: &Path, log: &dyn Fn(&str)) -> Result<NativeSpec, String> {
-        super::wine_installer::prepare(&self.paths, disc, self.pc_icon.as_deref(), log)
+        super::wine_installer::prepare_with(
+            &self.paths,
+            disc,
+            self.pc_icon.as_deref(),
+            self.raw_gamepads.load(std::sync::atomic::Ordering::Relaxed),
+            log,
+        )
+    }
+
+    fn set_pc_raw_gamepads(&self, raw: bool) {
+        self.raw_gamepads
+            .store(raw, std::sync::atomic::Ordering::Relaxed);
     }
 
     fn install_road_rash(&self, disc: &Path, log: &dyn Fn(&str)) -> Result<(), String> {

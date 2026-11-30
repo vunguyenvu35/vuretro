@@ -408,6 +408,13 @@ impl App {
         self.save_settings();
     }
 
+    /// How Windows games see gamepads: `raw` is what Wine does by itself, otherwise through SDL.
+    /// Takes effect the next time a game is started.
+    pub fn set_pc_raw_gamepads(&self, raw: bool) {
+        self.settings.lock().unwrap().pc_raw_gamepads = raw;
+        self.save_settings();
+    }
+
     pub fn set_auto_install_cores(&self, enabled: bool) {
         self.settings.lock().unwrap().auto_install_cores = enabled;
         self.save_settings();
@@ -655,6 +662,7 @@ impl App {
             dat_entries: self.catalog.dat_entries(),
             fetch_art: settings.fetch_art,
             auto_install_cores: settings.auto_install_cores,
+            pc_raw_gamepads: settings.pc_raw_gamepads,
             art_sources: self.art.iter().map(|a| a.id()).collect(),
             screenscraper_user: settings.screenscraper.as_ref().map(|l| l.user.clone()),
             collections,
@@ -1508,6 +1516,7 @@ impl App {
         let Some(_busy) = Busy::claim(&self.installing, &format!("pc:{path}")) else {
             return Err(PC_BUSY.into());
         };
+        installer.set_pc_raw_gamepads(self.settings.lock().unwrap().pc_raw_gamepads);
         installer
             .prepare_pc_game(Path::new(path), &log)
             .map(|_| true)

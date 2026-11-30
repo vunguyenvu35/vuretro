@@ -276,6 +276,7 @@ mod tests {
             cores: [("nes".to_string(), "mesen_libretro".to_string())].into(),
             fetch_art: true,
             auto_install_cores: true,
+            pc_raw_gamepads: true,
             hardware_on: vec!["n64".into()],
             screenscraper: Some(vuretro_core::model::ScreenScraperLogin {
                 user: "me".into(),

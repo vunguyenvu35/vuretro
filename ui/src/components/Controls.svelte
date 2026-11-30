@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
-  import { app } from '../lib/store.svelte.js';
+  import { app, refresh } from '../lib/store.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
   import { modKey } from '../lib/systems.js';
   import Select from './Select.svelte';
@@ -198,6 +198,11 @@
     return 'Waiting for a gamepad';
   }
 
+  async function togglePcPads() {
+    await api.setPcRawGamepads(!app.overview.pc_raw_gamepads);
+    await refresh();
+  }
+
   onMount(() => {
     const offs = [];
     api.onPadsChanged((list) => (pads = list)).then((f) => offs.push(f));
@@ -324,6 +329,14 @@
       </div>
     {/if}
 
+    <label class="pcpads">
+      <input type="checkbox" checked={!app.overview?.pc_raw_gamepads} onchange={togglePcPads} />
+      <span>
+        Windows games: read gamepads as Xbox-style pads
+        <span class="muted">Recommended. Wine then gives the game the pad as an Xbox one (buttons, sticks, triggers) instead of the raw device, which games often cannot read (a Switch Pro Controller, for one). Turn it off only for a device that does not show up in a Windows game. Applies the next time a Windows game starts.</span>
+      </span>
+    </label>
+
     <h2 class="sec">Button mapping</h2>
     <div class="card map">
       <div class="tabs" role="tablist">
@@ -407,6 +420,9 @@
   .sub { color: var(--muted); margin: 6px 0 0; max-width: 60ch; }
   .saved { color: var(--ok); opacity: 0; transition: opacity .25s; padding-top: 8px; }
   .saved.show { opacity: 1; }
+  .pcpads { display: flex; gap: 10px; align-items: flex-start; margin: 14px auto 0; font-size: 13px; }
+  .pcpads input { margin-top: 3px; }
+  .pcpads .muted { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; }
   .sec { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 34px auto 12px; font-weight: 600; }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
   .muted { color: var(--muted); }

@@ -1036,6 +1036,18 @@ pub fn prepare(
     icon: Option<&[u8]>,
     log: &dyn Fn(&str),
 ) -> Result<NativeSpec, String> {
+    prepare_with(paths, disc, icon, false, log)
+}
+
+/// [`prepare`], with the way gamepads are seen: `raw_gamepads` leaves them as raw HID devices
+/// (Wine's own way), otherwise they come through SDL as Xbox-style pads.
+pub fn prepare_with(
+    paths: &Paths,
+    disc: &Path,
+    icon: Option<&[u8]>,
+    raw_gamepads: bool,
+    log: &dyn Fn(&str),
+) -> Result<NativeSpec, String> {
     if cfg!(windows) {
         // no Wine: the disc is mounted and the game runs as it is
         return super::windows_pc::prepare(paths, disc, icon, log);
@@ -1085,14 +1097,8 @@ pub fn prepare(
             }
         }
         // a game set up before gamepads were read through SDL gets that setting too
-        if !ready.marks.iter().any(|m| m == GAMEPAD_MARK) {
-            match env.run(&pc_recipes::gamepad_command()) {
-                Ok(_) => {
-                    ready.marks.push(GAMEPAD_MARK.into());
-                    let _ = ready.write(&done);
-                }
-                Err(e) => log(&format!("Could not set up the gamepad: {e}")),
-            }
+        if apply_gamepad(&env, raw_gamepads, &mut ready.marks, log) {
+            let _ = ready.write(&done);
         }
         // a game set up with an older revision of its recipe gets what changed: the program is
         // taken from the disc again, as the patches are written over it
@@ -1124,10 +1130,7 @@ pub fn prepare(
     let mut marks = Vec::new();
     apply_setup_programs(&env, recipe, &game, &mut marks, log)?;
     apply_winetricks(paths, &env, recipe, &mut marks, log)?;
-    match env.run(&pc_recipes::gamepad_command()) {
-        Ok(_) => marks.push(GAMEPAD_MARK.into()),
-        Err(e) => log(&format!("Could not set up the gamepad: {e}")),
-    }
+    apply_gamepad(&env, raw_gamepads, &mut marks, log);
 
     let framed = recipe.window == "frame" && add_window_frame(paths, &game, &recipe.screen, log);
     let mut ready = Ready {
@@ -1222,8 +1225,32 @@ fn winetricks_command(tool: &Path, wine: &Path, prefix: &Path, verbs: &[&str]) -
     command
 }
 
-/// Marks a game whose Windows reads gamepads through SDL only (see `pc_recipes::gamepad_command`).
-const GAMEPAD_MARK: &str = "gamepad-sdl";
+/// Marks of how the Windows of a game reads gamepads (see `pc_recipes::gamepad_command`).
+const GAMEPAD_SDL: &str = "gamepad-sdl";
+const GAMEPAD_RAW: &str = "gamepad-raw";
+
+/// Make the Windows of a game read gamepads the way that is wanted, if it does not already. `true`
+/// when it changed (the marks are then to be written).
+fn apply_gamepad(env: &WineEnv, raw: bool, marks: &mut Vec<String>, log: &dyn Fn(&str)) -> bool {
+    let (want, other) = if raw {
+        (GAMEPAD_RAW, GAMEPAD_SDL)
+    } else {
+        (GAMEPAD_SDL, GAMEPAD_RAW)
+    };
+    if marks.iter().any(|m| m == want) {
+        return false;
+    }
+    // taking the value away fails when it was never there: that is as good as done
+    if let Err(e) = env.run(&pc_recipes::gamepad_command(raw)) {
+        if !raw {
+            log(&format!("Could not set up the gamepad: {e}"));
+            return false;
+        }
+    }
+    marks.retain(|m| m != other);
+    marks.push(want.into());
+    true
+}
 
 /// `winetricks` (github.com/Winetricks/winetricks, LGPL): a script that installs the libraries
 /// that Windows programs expect. Used from the computer when it has one, else fetched once, pinned

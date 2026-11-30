@@ -136,6 +136,7 @@ fn main() {
             set_system_core,
             install_core,
             set_auto_install_cores,
+            set_pc_raw_gamepads,
             missing_cores,
             core_updates,
             get_core_options,

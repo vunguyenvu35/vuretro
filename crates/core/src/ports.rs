@@ -214,6 +214,9 @@ pub trait NativeInstaller: Send + Sync {
     /// Make a Windows game from a disc image ready to start (the first time: an environment
     /// for it and its files from the disc; later: nothing to do) and say how to start it.
     fn prepare_pc_game(&self, disc: &Path, log: &dyn Fn(&str)) -> Result<NativeSpec, String>;
+    /// Whether Windows games see gamepads as raw HID devices (Wine's own way) instead of through
+    /// SDL as Xbox-style pads; used by the next `prepare_pc_game`.
+    fn set_pc_raw_gamepads(&self, _raw: bool) {}
     /// Run the installer of a Windows game's disc (the user follows it in its window) and make the
     /// program that it leaves the one that Play starts. Gives the name of that program.
     fn run_pc_installer(&self, disc: &Path, log: &dyn Fn(&str)) -> Result<String, String>;
