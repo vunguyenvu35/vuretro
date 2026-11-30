@@ -225,8 +225,12 @@ pub trait NativeInstaller: Send + Sync {
     fn run_pc_tool(&self, _disc: &Path, _tool: &str) -> Result<(), String> {
         Err("this build has no tools for Windows games".into())
     }
-    /// A folder of a Windows game that shows what is in it, when it exists: `c-drive`, `game`
-    /// or `data`.
+    /// The drives of a Windows game besides `C:` that lead to a folder, as lower-case letters.
+    fn pc_drives(&self, _disc: &Path) -> Vec<String> {
+        Vec::new()
+    }
+    /// A folder of a Windows game that shows what is in it, when it exists: `c-drive`, `game`,
+    /// `data` or `drive:<letter>`.
     fn pc_folder(&self, _disc: &Path, _which: &str) -> Option<std::path::PathBuf> {
         None
     }
@@ -268,6 +272,14 @@ pub trait NativeInstaller: Send + Sync {
     /// library is the caller's.
     fn remove_pc_game(&self, _entry: &Path) -> Result<(), String> {
         Ok(())
+    }
+    /// The programs that can be started for a Windows game (the likeliest first).
+    fn pc_programs(&self, _disc: &Path) -> Vec<crate::pcprofile::PcProgram> {
+        Vec::new()
+    }
+    /// The Windows path of a program that is a file of a Windows game (a file the person picked).
+    fn pc_program_from_file(&self, _disc: &Path, _file: &Path) -> Result<String, String> {
+        Err("this build cannot choose the program of a Windows game".into())
     }
     /// The Wine builds that can run a game.
     fn pc_engines(&self) -> Vec<crate::pcprofile::PcEngine> {

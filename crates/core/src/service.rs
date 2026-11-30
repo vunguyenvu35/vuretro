@@ -9,7 +9,7 @@ use crate::model::{
 };
 use crate::model::{game_views, CompiledMove, GameMeta, Outcome, Overview, Settings, SystemView};
 use crate::paths::Paths;
-use crate::pcprofile::{PcEngine, PcInstalled, PcInstallerInfo, PcOptions, PcProfile};
+use crate::pcprofile::{PcEngine, PcInstalled, PcInstallerInfo, PcOptions, PcProfile, PcProgram};
 use crate::ports::{
     Archive, ArtQuery, ArtSource, Catalog, CoreInstaller, CoverJob, GameProcess, LaunchSpec,
     Launcher, Locator, Machine, NativeInstaller, NativeSpec, Store,
@@ -1586,6 +1586,13 @@ impl App {
             .run_pc_tool(Path::new(path), tool)
     }
 
+    /// The drives of a Windows game besides `C:` that lead to a folder, as lower-case letters.
+    pub fn pc_drives(&self, path: &str) -> Vec<String> {
+        self.pc_installer_of(path)
+            .map(|i| i.pc_drives(Path::new(path)))
+            .unwrap_or_default()
+    }
+
     /// A folder of a Windows game that shows what is in it (`c-drive`, `game` or `data`), when it
     /// exists.
     pub fn pc_folder(&self, path: &str, which: &str) -> Option<PathBuf> {
@@ -1604,6 +1611,20 @@ impl App {
         self.pc_installer_of(path)
             .ok_or("this is not a Windows game")?
             .set_pc_profile(Path::new(path), profile)
+    }
+
+    /// The programs that can be started for a Windows game of the library (the likeliest first).
+    pub fn pc_programs(&self, path: &str) -> Vec<PcProgram> {
+        self.pc_installer_of(path)
+            .map(|i| i.pc_programs(Path::new(path)))
+            .unwrap_or_default()
+    }
+
+    /// The Windows path of a file of a Windows game that the person picked as its program.
+    pub fn pc_program_from_file(&self, path: &str, file: &str) -> Result<String, String> {
+        self.pc_installer_of(path)
+            .ok_or("this is not a Windows game")?
+            .pc_program_from_file(Path::new(path), Path::new(file))
     }
 
     /// The lists the choices of a Windows game are made from.

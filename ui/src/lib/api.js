@@ -81,9 +81,18 @@ export const api = {
   stopGame: () => call('stop_game'),
   runPcInstaller: (path) => call('run_pc_installer', { path }),
   runPcTool: (path, tool) => call('run_pc_tool', { path, tool }),
+  pcDrives: (path) => call('pc_drives', { path }),
   openPcFolder: (path, which) => call('open_pc_folder', { path, which }),
   // installing Windows games (the wizard) and the settings of a game
   pcOptions: () => call('pc_options'),
+  /** the programs that can be started for a Windows game: [{ path, size, helper }], the likeliest first */
+  pcPrograms: (path) => call('pc_programs', { path }),
+  pcProgramFromFile: (path, file) => call('pc_program_from_file', { path, file }),
+  pcFolderPath: (path, which) => call('pc_folder_path', { path, which }),
+  async pickProgramFile(defaultPath) {
+    if (!inTauri) return '/game/other.exe';
+    return (await open({ multiple: false, title: 'Choose the program to start', defaultPath: defaultPath || undefined, filters: [{ name: 'Program', extensions: ['exe', 'bat', 'com', 'lnk'] }] })) || null;
+  },
   pcProfile: (path) => call('get_pc_profile', { path }),
   setPcProfile: (path, profile) => call('set_pc_profile', { path, profile }),
   pcEngines: () => call('pc_engines'),

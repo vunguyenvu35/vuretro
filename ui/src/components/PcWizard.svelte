@@ -9,7 +9,7 @@
   import Select from './Select.svelte';
   import {
     newWizard, stepsOf, STEP_TITLES, nextStep, prevStep, canGoNext, canGoBack,
-    profileFrom, applyProfile, mergeProfile, installerText,
+    profileFrom, applyProfile, mergeProfile, installerText, sizeValid, SIZE_MIN, SIZE_MAX, normalizeOptions,
   } from '../lib/pcwizard.js';
 
   const cfg = app.pcWizard;
@@ -17,22 +17,42 @@
   first.mode = cfg.mode;
   if (cfg.mode === 'settings') first.step = 'advanced';
   let w = $state(first);
-  let options = $state({ windows: [], window_modes: [], renderers: [], dependencies: [] });
+  // every list is there from the first moment (and when an older backend sends fewer of them)
+  let options = $state(normalizeOptions(null));
   let engines = $state([]);
-  let kept = null; // what was kept for the game, in settings mode
+  let kept = $state(null); // what was kept for the game, in settings mode
   let saving = $state(false);
   let unlisten = null;
+  let logEl = $state();
+  let startedAt = $state(0);
+  let now = $state(0);
+  const elapsed = $derived(Math.max(0, Math.floor((now - startedAt) / 1000)));
+  const clock = $derived(`${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`);
+  const lastLine = $derived(w.log.length ? w.log[w.log.length - 1] : '');
+
+  // a clock while the installer runs: the person sees that it is going on
+  $effect(() => {
+    if (!w.running) return;
+    startedAt = now = Date.now();
+    const t = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(t);
+  });
+  // the log shows its end
+  $effect(() => {
+    w.log.length;
+    logEl?.scrollTo({ top: logEl.scrollHeight });
+  });
 
   const steps = $derived(stepsOf(w));
   const gate = $derived(canGoNext(w));
 
   onMount(() => {
     (async () => {
-      options = await api.pcOptions();
-      engines = await api.pcEngines();
+      options = normalizeOptions(await api.pcOptions().catch(() => null));
+      engines = await api.pcEngines().catch(() => []);
       if (cfg.mode === 'settings') {
         kept = await api.pcProfile(cfg.game.path);
-        applyProfile(w, kept ?? { name: cfg.game.title });
+        applyProfile(w, kept ?? { name: cfg.game.title }, options.sizes);
         w.name = kept?.name || cfg.game.title;
       }
     })().catch((e) => toast(String(e), 'error'));
@@ -49,7 +69,32 @@
     { value: '', label: 'Automatic' },
     ...options.renderers.map((v) => ({ value: v, label: { wined3d: 'Wine’s own (Direct3D up to 9)', dxvk: 'DXVK (Direct3D 10 and 11)' }[v] ?? v })),
   ]);
+  const sizeOptions = $derived([
+    { value: '', label: 'Automatic (the game’s own)' },
+    ...options.sizes.map((v) => ({ value: v, label: v.replace('x', ' × ') })),
+    { value: 'custom', label: 'Custom…' },
+  ]);
+  const scalingOptions = $derived([
+    { value: '', label: 'Automatic' },
+    ...options.scalings.map((v) => ({ value: v, label: { smooth: 'Smooth (filtered, OpenGL)', basic: 'Basic (plain, GDI)' }[v] ?? v })),
+  ]);
+  const sizeOk = $derived(sizeValid(w));
   const engineOptions = $derived([{ value: '', label: 'The one the app fetches' }, ...engines.filter((e) => !e.builtin).map((e) => ({ value: e.id, label: e.id + (e.path ? '' : ' (not found)') }))]);
+
+  /** `C:\Games\G\game.exe` → the name of the file, and the folder it is in */
+  const fileName = (p) => p.split('\\').pop();
+  const folderOf = (p) => p.split('\\').slice(0, -1).join('\\');
+
+  async function browseProgram() {
+    try {
+      const start = await api.pcFolderPath(cfg.game.path, 'c-drive');
+      const file = await api.pickProgramFile(start);
+      if (!file) return;
+      w.program = await api.pcProgramFromFile(cfg.game.path, file);
+    } catch (e) {
+      toast(String(e), 'error');
+    }
+  }
 
   function toggleDep(id) {
     w.dependencies = w.dependencies.includes(id) ? w.dependencies.filter((d) => d !== id) : [...w.dependencies, id];
@@ -190,6 +235,23 @@
           <label class="check"><input type="checkbox" bind:checked={w.accepted} /><span>I understand the risk and want to go on</span></label>
         {:else if w.step === 'advanced'}
           <div class="form">
+            {#if cfg.mode === 'settings'}
+              <div class="program">
+                <span class="plabel">Program that Play starts</span>
+                <div class="pfield">
+                  {#if w.program}
+                    <span class="pname" title={w.program}>{fileName(w.program)}</span>
+                    <span class="pdir" title={w.program}>{folderOf(w.program)}</span>
+                    {#if w.program !== (kept?.program ?? '')}
+                      <button class="btn" type="button" onclick={() => (w.program = kept?.program ?? '')} aria-label="Back to the program Play starts now">Reset</button>
+                    {/if}
+                  {:else}
+                    <span class="pdir grow">Not recorded: Play starts the program it finds</span>
+                  {/if}
+                  <button class="btn" type="button" onclick={browseProgram}>Browse…</button>
+                </div>
+              </div>
+            {/if}
             <div class="two">
               <label>Windows version<Select bind:value={w.windows} options={windowsOptions} ariaLabel="Windows version" /></label>
               <label>Window<Select bind:value={w.window} options={windowOptions} ariaLabel="Window" /></label>
@@ -205,11 +267,36 @@
               </label>
             </div>
             <fieldset>
+              <legend>Window size</legend>
+              <div class="group">
+              <div class="two">
+                <label>Size
+                  <Select bind:value={w.size} options={sizeOptions} ariaLabel="Window size" />
+                </label>
+                <label>Scaling
+                  <Select bind:value={w.scaling} options={scalingOptions} ariaLabel="Scaling" />
+                </label>
+              </div>
+              {#if w.size === 'custom'}
+                <div class="sizebox">
+                  <input type="number" inputmode="numeric" min={SIZE_MIN} max={SIZE_MAX} bind:value={w.sizeW} aria-label="Width" class:bad={!sizeOk} />
+                  <span>×</span>
+                  <input type="number" inputmode="numeric" min={SIZE_MIN} max={SIZE_MAX} bind:value={w.sizeH} aria-label="Height" class:bad={!sizeOk} />
+                  <span class="muted small">pixels, {SIZE_MIN} to {SIZE_MAX}</span>
+                </div>
+              {/if}
+              <label class="check"><input type="checkbox" bind:checked={w.keepAspect} /><span>Keep the proportions of the picture (black bars where they differ)</span></label>
+              <p class="muted small">Forces the size of the window of games that open in a window of their own or on a virtual desktop. The picture of the game is scaled to it. It takes effect the next time the game starts.</p>
+              </div>
+            </fieldset>
+            <fieldset>
               <legend>Libraries the game needs</legend>
+              <div class="group">
               <div class="deps">
                 {#each options.dependencies as [id, label] (id)}
                   <label class="check"><input type="checkbox" checked={w.dependencies.includes(id)} onchange={() => toggleDep(id)} /><span>{label}</span></label>
                 {/each}
+              </div>
               </div>
             </fieldset>
             {#if cfg.mode === 'install'}
@@ -229,10 +316,19 @@
           <label class="form">Name of the game<input type="text" bind:value={w.name} maxlength="120" /></label>
           <p class="muted">The game and its Windows are kept in the data folder of the app. Do not use the computer much while it installs: it can take several minutes.</p>
         {:else if w.step === 'install'}
-          {#if w.running}<p>Installing <strong>{w.name}</strong>…</p>{/if}
+          {#if w.running}
+            <div class="working" role="status" aria-live="polite">
+              <span class="spinner" aria-hidden="true"></span>
+              <div>
+                <div>Installing <strong>{w.name}</strong>… <span class="muted">{clock}</span></div>
+                <div class="muted small">{lastLine || 'Starting'}</div>
+              </div>
+            </div>
+            <p class="muted small">This takes a few minutes, and the window can look still for a while: the installer works in the background. Do not close the app.</p>
+          {/if}
           {#if w.error}<p class="bad">{w.error}</p>{/if}
           {#if w.result && !w.running}<p class="ok">Installed.</p>{/if}
-          <pre class="log" aria-live="polite">{w.log.join('\n')}</pre>
+          <pre class="log" bind:this={logEl}>{w.log.join('\n')}</pre>
         {:else if w.step === 'summary'}
           <p class="ok"><strong>{w.result.profile.name}</strong> is in your library.</p>
           <p class="muted">Play starts: <code>{w.result.program}</code></p>
@@ -255,7 +351,7 @@
         <span class="grow"></span>
         {#if w.step !== 'summary'}<button class="btn" type="button" onclick={cancel}>Cancel</button>{/if}
         {#if cfg.mode === 'settings'}
-          <button class="btn primary" type="button" disabled={saving} onclick={saveSettings}>Save</button>
+          <button class="btn primary" type="button" disabled={saving || !sizeOk} onclick={saveSettings}>Save</button>
         {:else if w.step === 'summary'}
           <button class="btn" type="button" onclick={closePcWizard}>Done</button>
           <button class="btn primary" type="button" onclick={playNow}>Play</button>
@@ -288,15 +384,33 @@
   h3 { font-size: 17px; }
   .content { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; font-size: 14px; line-height: 1.5; }
   .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .working { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+  .spinner { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
   .ok { color: var(--ok); }
   .bad { color: var(--bad); }
   .warn { border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; background: rgba(255, 179, 71, .08); }
   .form { display: grid; gap: 12px; }
   .form label:not(.check) { display: grid; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .deps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
+  .program { display: grid; gap: 4px; min-width: 0; }
+  .plabel { font-size: 12px; color: var(--muted); }
+  .pfield { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 4px 4px 4px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 13px; }
+  .pname { font-weight: 600; white-space: nowrap; }
+  .pdir { flex: 1; min-width: 0; color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sizebox { display: flex; align-items: center; gap: 8px; }
+  .sizebox input { width: 96px; }
+  input[type='number'] { padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font: inherit; font-variant-numeric: tabular-nums; }
+  input[type='number']:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+  input.bad { border-color: var(--bad); }
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  .deps { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 16px; }
   input[type='text'] { padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font: inherit; }
-  fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px 12px; margin: 0; min-width: 0; }
+  fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px 14px; margin: 0; min-width: 0; }
+  /* what is in a group is spaced the same, whatever it is */
+  .group { display: grid; gap: 12px; min-width: 0; }
+  .group > p { margin: 0; line-height: 1.45; }
   legend { font-size: 12px; color: var(--muted); padding: 0 6px; }
   .check { display: flex; flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 13px; cursor: pointer; }
   .check input { flex: none; margin: 0; }

@@ -114,6 +114,12 @@ pub fn run_pc_tool(shell: State<'_, Shell>, path: String, tool: String) -> Resul
     shell.app.run_pc_tool(&path, &tool)
 }
 
+/// The drives of the Windows of a game besides `C:` (its CD drive...), as lower-case letters.
+#[tauri::command]
+pub fn pc_drives(shell: State<'_, Shell>, path: String) -> Vec<String> {
+    shell.app.pc_drives(&path)
+}
+
 /// Open a folder of the Windows of a game in Finder: `c-drive`, `game` (its files) or `data`
 /// (everything of it, with its log).
 #[tauri::command]
@@ -121,7 +127,7 @@ pub fn open_pc_folder(shell: State<'_, Shell>, path: String, which: String) -> R
     let folder = shell
         .app
         .pc_folder(&path, &which)
-        .ok_or("This game has no Windows of its own yet: press Play once")?;
+        .ok_or("That folder is not there (a game that was not installed here gets its Windows when it is played once)")?;
     platform::open_external(&folder.to_string_lossy());
     Ok(())
 }

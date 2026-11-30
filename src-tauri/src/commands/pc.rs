@@ -4,7 +4,7 @@
 use super::blocking;
 use crate::state::Shell;
 use tauri::{AppHandle, Emitter, State};
-use vuretro_core::pcprofile::{PcEngine, PcInstalled, PcInstallerInfo, PcOptions, PcProfile};
+use vuretro_core::pcprofile::{PcEngine, PcInstalled, PcInstallerInfo, PcOptions, PcProfile, PcProgram};
 
 /// The lists the choices of a game are made from (Windows versions, dependencies...).
 #[tauri::command]
@@ -26,6 +26,31 @@ pub fn set_pc_profile(
     profile: PcProfile,
 ) -> Result<(), String> {
     shell.app.set_pc_profile(&path, &profile)
+}
+
+/// The programs that can be started for a Windows game (the likeliest first).
+#[tauri::command]
+pub fn pc_programs(shell: State<'_, Shell>, path: String) -> Vec<PcProgram> {
+    shell.app.pc_programs(&path)
+}
+
+/// The Windows path of a file of a game that the person picked as the program to start.
+#[tauri::command]
+pub fn pc_program_from_file(
+    shell: State<'_, Shell>,
+    path: String,
+    file: String,
+) -> Result<String, String> {
+    shell.app.pc_program_from_file(&path, &file)
+}
+
+/// Where a folder of a Windows game is (`c-drive`, `game`, `data`), for a file dialog to start in.
+#[tauri::command]
+pub fn pc_folder_path(shell: State<'_, Shell>, path: String, which: String) -> Option<String> {
+    shell
+        .app
+        .pc_folder(&path, &which)
+        .map(|p| p.to_string_lossy().into_owned())
 }
 
 /// The Wine builds that can run a game.

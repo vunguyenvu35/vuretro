@@ -67,6 +67,32 @@ pub const WINDOW_MODES: [&str; 3] = ["frame", "desktop", "zoom"];
 /// What draws Direct3D: Wine's own (`wined3d`) or DXVK.
 pub const RENDERERS: [&str; 2] = ["wined3d", "dxvk"];
 
+/// The sizes offered for the window of a game (`WxH`); any size from 320 to 7680 can be typed.
+pub const WINDOW_SIZES: [&str; 6] = [
+    "640x480",
+    "800x600",
+    "1024x768",
+    "1280x960",
+    "1600x1200",
+    "1920x1440",
+];
+/// How the picture of a game is scaled to its window: `smooth` (OpenGL, which filters) or
+/// `basic` (GDI: plain and fast).
+pub const SCALINGS: [&str; 2] = ["smooth", "basic"];
+
+/// Whether `size` is a window size as `WxH` with both between 320 and 7680.
+pub fn valid_size(size: &str) -> bool {
+    let Some((w, h)) = size.split_once('x') else {
+        return false;
+    };
+    let ok = |n: &str| {
+        n.len() <= 4
+            && n.chars().all(|c| c.is_ascii_digit())
+            && n.parse::<u32>().is_ok_and(|v| (320..=7680).contains(&v))
+    };
+    ok(w) && ok(h)
+}
+
 /// The installer a game was set up from.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct InstallerInfo {
@@ -105,6 +131,16 @@ pub struct PcProfile {
     /// when it is left out.
     #[serde(default)]
     pub engine: Option<String>,
+    /// The size of the window of the game, `WxH`: forced when it is set, else the game's own.
+    #[serde(default)]
+    pub size: Option<String>,
+    /// Keep the proportions of the picture when it is scaled to the window (black bars where
+    /// they differ). `None` is yes.
+    #[serde(default)]
+    pub keep_aspect: Option<bool>,
+    /// How the picture is scaled (one of [`SCALINGS`]); the app picks when it is left out.
+    #[serde(default)]
+    pub scaling: Option<String>,
     /// Let the game see the files of the person (`Z:` and the folders of the user). Off: the
     /// Windows of the game only has what is in it.
     #[serde(default)]
@@ -190,6 +226,18 @@ impl PcProfile {
                 return Err(format!("a renderer is {}", RENDERERS.join(" or ")));
             }
         }
+        if let Some(size) = &self.size {
+            if !valid_size(size) {
+                return Err(format!(
+                    "\"{size}\" is not a window size: write it as 1024x768 (320 to 7680)"
+                ));
+            }
+        }
+        if let Some(sc) = &self.scaling {
+            if !SCALINGS.contains(&sc.as_str()) {
+                return Err(format!("a scaling is {}", SCALINGS.join(" or ")));
+            }
+        }
         if let Some(d) = self
             .dependencies
             .iter()
@@ -251,6 +299,17 @@ pub struct PcInstalled {
     pub notes: Vec<String>,
 }
 
+/// A program that can be started for a game.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct PcProgram {
+    /// Where it is, as Windows says it: a path on `C:` (the Windows of the game) or on `D:` (the
+    /// files of its disc).
+    pub path: String,
+    pub size: u64,
+    /// An uninstaller, a setup or a redistributable: not likely to be what to play.
+    pub helper: bool,
+}
+
 /// A Wine that can run a game: the one the app fetched (`default`) or one the person added.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct PcEngine {
@@ -269,6 +328,8 @@ pub struct PcOptions {
     pub window_modes: Vec<String>,
     pub renderers: Vec<String>,
     pub dependencies: Vec<(String, String)>,
+    pub sizes: Vec<String>,
+    pub scalings: Vec<String>,
 }
 
 impl PcOptions {
@@ -284,6 +345,8 @@ impl PcOptions {
                 .iter()
                 .map(|d| (d.id.to_string(), d.label.to_string()))
                 .collect(),
+            sizes: WINDOW_SIZES.iter().map(|s| s.to_string()).collect(),
+            scalings: SCALINGS.iter().map(|s| s.to_string()).collect(),
         }
     }
 }
@@ -331,6 +394,23 @@ mod tests {
         assert!(ok(&|p| p.engine = Some("sikarugir-10.0".into())).is_ok());
         assert!(ok(&|p| p.engine = Some("../x".into())).is_err());
         assert!(ok(&|p| p.name = "a".repeat(121)).is_err());
+        assert!(ok(&|p| p.size = Some("1024x768".into())).is_ok());
+        assert!(ok(&|p| p.size = Some("320x320".into())).is_ok());
+        for bad in [
+            "1024",
+            "1024x",
+            "x768",
+            "10x10",
+            "99999x768",
+            "1024X768",
+            "1024x768; rm",
+            "-1x-1",
+        ] {
+            assert!(ok(&|p| p.size = Some(bad.into())).is_err(), "{bad}");
+        }
+        assert!(ok(&|p| p.scaling = Some("smooth".into())).is_ok());
+        assert!(ok(&|p| p.scaling = Some("fancy".into())).is_err());
+        assert!(ok(&|p| p.keep_aspect = Some(false)).is_ok());
     }
 
     #[test]

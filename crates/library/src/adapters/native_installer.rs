@@ -233,7 +233,14 @@ impl NativeInstaller for RoadRashInstaller {
         &self,
         file: &Path,
     ) -> Result<vuretro_core::pcprofile::PcInstallerInfo, String> {
-        super::wine_installer::inspect_installer(file)
+        let mut info = super::wine_installer::inspect_installer(file)?;
+        // the name offered is one that no game of the library has (the entries are in `pc`)
+        info.name = super::wine_installer::unique_name(
+            &self.paths,
+            &self.paths.roms_dir().join("pc"),
+            &info.name,
+        );
+        Ok(info)
     }
 
     fn install_pc_game(
@@ -254,6 +261,14 @@ impl NativeInstaller for RoadRashInstaller {
         super::wine_installer::remove_installed(&self.paths, entry)
     }
 
+    fn pc_programs(&self, disc: &Path) -> Vec<vuretro_core::pcprofile::PcProgram> {
+        super::wine_installer::list_programs(&self.paths, disc)
+    }
+
+    fn pc_program_from_file(&self, disc: &Path, file: &Path) -> Result<String, String> {
+        super::wine_installer::program_from_file(&self.paths, disc, file)
+    }
+
     fn pc_engines(&self) -> Vec<vuretro_core::pcprofile::PcEngine> {
         super::engines::list(&self.paths)
     }
@@ -268,6 +283,10 @@ impl NativeInstaller for RoadRashInstaller {
 
     fn run_pc_tool(&self, disc: &Path, tool: &str) -> Result<(), String> {
         super::wine_installer::run_tool(&self.paths, disc, tool)
+    }
+
+    fn pc_drives(&self, disc: &Path) -> Vec<String> {
+        super::wine_installer::pc_drives(&self.paths, disc)
     }
 
     fn pc_folder(&self, disc: &Path, which: &str) -> Option<std::path::PathBuf> {

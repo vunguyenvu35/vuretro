@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newWizard, stepsOf, nextStep, prevStep, canGoNext, canGoBack, nameValid,
-  profileFrom, applyProfile, mergeProfile, installerText,
+  profileFrom, applyProfile, mergeProfile, installerText, sizeValid, sizeOf, normalizeOptions,
 } from './pcwizard.js';
 
 test('the agreement is a step until the person has agreed once', () => {
@@ -95,6 +95,8 @@ test('a kept profile fills the wizard and the choices go back over it without lo
   assert.equal(merged.windows, 'winxp');
   assert.deepEqual(merged.overrides, ['quartz=n,b']);
   assert.equal(merged.program, 'C:\\g\\g.exe');
+  w.program = 'C:\\g\\other.exe';
+  assert.equal(mergeProfile(kept, w).program, 'C:\\g\\other.exe', 'the program the person chose goes over the kept one');
   assert.equal(merged.installer.kind, 'inno');
   assert.equal(applyProfile(newWizard(), null).name, '');
 });
@@ -125,4 +127,67 @@ test('Back works on every step before the install, from the second one on', () =
   const agreed = newWizard({ agreed: true });
   agreed.step = 'advanced';
   assert.equal(prevStep(agreed), 'intro', 'the Agreement is skipped once it was given');
+});
+
+test('a window size is a preset, a size typed in range, or left to the game', () => {
+  const w = newWizard();
+  assert.equal(sizeOf(w), '', 'nothing chosen');
+  w.size = '1024x768';
+  assert.equal(sizeOf(w), '1024x768');
+  w.size = 'custom';
+  w.sizeW = '1366';
+  w.sizeH = '768';
+  assert.equal(sizeOf(w), '1366x768');
+  assert.equal(profileFrom(w).size, '1366x768');
+  for (const [a, b] of [['', '768'], ['319', '768'], ['7681', '768'], ['12ab', '768'], ['1024', '-5'], ['10.5', '768']]) {
+    w.sizeW = a;
+    w.sizeH = b;
+    assert.equal(sizeValid(w), false, `${a}x${b}`);
+    assert.equal(sizeOf(w), '');
+  }
+  w.step = 'advanced';
+  assert.equal(canGoNext(w).ok, false, 'a size that cannot be used stops the Advanced step');
+  assert.match(canGoNext(w).why, /320/);
+  w.sizeW = '800';
+  w.sizeH = '600';
+  assert.equal(canGoNext(w).ok, true);
+});
+
+test('keeping the proportions is the default and only the opposite is written', () => {
+  const w = newWizard();
+  assert.equal(profileFrom(w).keep_aspect, null);
+  assert.equal(profileFrom(w).scaling, null);
+  w.keepAspect = false;
+  w.scaling = 'basic';
+  assert.equal(profileFrom(w).keep_aspect, false);
+  assert.equal(profileFrom(w).scaling, 'basic');
+});
+
+test('a kept size fills the wizard: a preset as it is, another one in the two boxes', () => {
+  const presets = ['640x480', '800x600'];
+  const a = applyProfile(newWizard(), { size: '800x600', keep_aspect: false, scaling: 'smooth' }, presets);
+  assert.equal(a.size, '800x600');
+  assert.equal(a.keepAspect, false);
+  assert.equal(a.scaling, 'smooth');
+  const b = applyProfile(newWizard(), { size: '1366x768' }, presets);
+  assert.deepEqual([b.size, b.sizeW, b.sizeH], ['custom', '1366', '768']);
+  assert.equal(sizeOf(b), '1366x768');
+  const c = applyProfile(newWizard(), {}, presets);
+  assert.deepEqual([c.size, c.keepAspect], ['', true]);
+  // merging over a kept profile: the person's choice of "the game's own" takes the size away
+  const kept = { size: '800x600', name: 'g' };
+  const w = applyProfile(newWizard(), kept, presets);
+  w.size = '';
+  assert.equal(mergeProfile(kept, w).size, null);
+});
+
+test('the lists of choices are all there even when the backend sent only some of them', () => {
+  const old = normalizeOptions({ windows: [['winxp', 'Windows XP']], window_modes: ['frame'], renderers: ['dxvk'], dependencies: [] });
+  assert.deepEqual(old.sizes, [], 'a backend that does not know the sizes: an empty list, not a crash');
+  assert.deepEqual(old.scalings, []);
+  assert.equal(old.windows.length, 1);
+  for (const bad of [null, undefined, {}, { sizes: 'x' }]) {
+    const o = normalizeOptions(bad);
+    assert.ok(Object.values(o).every(Array.isArray), JSON.stringify(bad));
+  }
 });

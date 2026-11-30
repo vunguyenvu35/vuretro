@@ -15,6 +15,20 @@ export const STEP_TITLES = {
   summary: 'Summary',
 };
 
+/** The lists the choices are made from, with every list there when the backend sent less (an
+ *  older backend does not know the newer ones: the screen must still open). */
+export function normalizeOptions(o) {
+  const list = (v) => (Array.isArray(v) ? v : []);
+  return {
+    windows: list(o?.windows),
+    window_modes: list(o?.window_modes),
+    renderers: list(o?.renderers),
+    dependencies: list(o?.dependencies),
+    sizes: list(o?.sizes),
+    scalings: list(o?.scalings),
+  };
+}
+
 /** The state of a new wizard. `agreed`: the person agreed to the risk on this computer before. */
 export function newWizard({ agreed = false } = {}) {
   return {
@@ -30,6 +44,12 @@ export function newWizard({ agreed = false } = {}) {
     dependencies: [],
     engine: '', // '' is the one the app fetches
     hostAccess: false,
+    size: '', // '' leaves the size to the game, a size such as '1024x768', or 'custom' (sizeW and sizeH)
+    sizeW: '1024',
+    sizeH: '768',
+    keepAspect: true,
+    scaling: '', // '' leaves it to the app, 'smooth' or 'basic'
+    program: '', // the program Play starts (settings mode); '' leaves it as it is
     running: false,
     log: [],
     result: null, // what was installed
@@ -67,6 +87,8 @@ export function canGoNext(w) {
   switch (w.step) {
     case 'agreement':
       return w.accepted ? { ok: true } : { ok: false, why: 'Tick the box to go on' };
+    case 'advanced':
+      return sizeValid(w) ? { ok: true } : { ok: false, why: `The size is a number from ${SIZE_MIN} to ${SIZE_MAX} for each side` };
     case 'requirements':
       return w.installer ? { ok: true } : { ok: false, why: 'Choose the installer of the game' };
     case 'destination':
@@ -89,6 +111,23 @@ export function canGoBack(w) {
 
 const orNull = (s) => (s && s.length ? s : null);
 
+/** The smallest and the biggest side of a window the app accepts. */
+export const SIZE_MIN = 320;
+export const SIZE_MAX = 7680;
+
+const side = (n) => /^\d{1,4}$/.test(String(n).trim()) && Number(n) >= SIZE_MIN && Number(n) <= SIZE_MAX;
+
+/** Whether the size that is chosen can be used (a typed size must be whole numbers in range). */
+export function sizeValid(w) {
+  return w.size !== 'custom' || (side(w.sizeW) && side(w.sizeH));
+}
+
+/** The size the choices make, `WxH`, or '' to leave it to the game. */
+export function sizeOf(w) {
+  if (w.size === 'custom') return sizeValid(w) ? `${Number(w.sizeW)}x${Number(w.sizeH)}` : '';
+  return w.size;
+}
+
 /** The profile (what the backend keeps) that the choices of the wizard make. */
 export function profileFrom(w) {
   return {
@@ -100,6 +139,9 @@ export function profileFrom(w) {
     overrides: [],
     env: {},
     engine: orNull(w.engine),
+    size: orNull(sizeOf(w)),
+    keep_aspect: w.keepAspect ? null : false,
+    scaling: orNull(w.scaling),
     host_access: !!w.hostAccess,
     installer: null,
     program: null,
@@ -108,7 +150,7 @@ export function profileFrom(w) {
 }
 
 /** The choices of the wizard from a profile that was kept (to change it later). */
-export function applyProfile(w, p) {
+export function applyProfile(w, p, presets = []) {
   if (!p) return w;
   w.name = p.name ?? '';
   w.windows = p.windows ?? '';
@@ -117,6 +159,19 @@ export function applyProfile(w, p) {
   w.dependencies = [...(p.dependencies ?? [])];
   w.engine = p.engine ?? '';
   w.hostAccess = !!p.host_access;
+  w.program = p.program ?? '';
+  w.keepAspect = p.keep_aspect !== false;
+  w.scaling = p.scaling ?? '';
+  const size = p.size ?? '';
+  if (!size || presets.includes(size)) {
+    w.size = size;
+  } else {
+    // a size of their own: the two sides go to the two boxes
+    const [a, b] = size.split('x');
+    w.size = 'custom';
+    w.sizeW = a ?? '';
+    w.sizeH = b ?? '';
+  }
   return w;
 }
 
@@ -130,7 +185,7 @@ export function mergeProfile(kept, w) {
     overrides: kept?.overrides ?? [],
     env: kept?.env ?? {},
     installer: kept?.installer ?? null,
-    program: kept?.program ?? null,
+    program: orNull(w.program) ?? kept?.program ?? null,
     notes: kept?.notes ?? '',
   };
 }

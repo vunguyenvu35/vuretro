@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { app, refresh, covers, loadCovers, scheduleCovers, handleMenu, installLine } from './lib/store.svelte.js';
   import { api } from './lib/api.js';
+  import { toast } from './lib/ui.svelte.js';
   import { checkAtStart } from './lib/update.svelte.js';
   import Sidebar from './components/Sidebar.svelte';
   import Library from './components/Library.svelte';
@@ -86,7 +87,12 @@
     <SupportDialog onclose={() => (app.dialog = null)} />
   {/if}
   {#if app.pcWizard}
-    {#key app.pcWizard}<PcWizard />{/key}
+    {#key app.pcWizard}
+      <!-- a window that cannot be drawn says so and closes, instead of not opening for no reason -->
+      <svelte:boundary onerror={(e) => { toast(`The window could not open: ${e}`, 'error'); app.pcWizard = null; }}>
+        <PcWizard />
+      </svelte:boundary>
+    {/key}
   {/if}
   <Toasts />
   <DownloadBanner />

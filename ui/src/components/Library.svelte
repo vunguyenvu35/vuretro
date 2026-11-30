@@ -3,7 +3,7 @@
 import { gameScope } from '../lib/scope.js';
 import { lazyCover } from '../lib/lazyCovers.js';
 import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, applyPatch, covers, setLayout, pinCovers, pickRomFiles, pickRomFolder, clearRecent, setSort } from '../lib/store.svelte.js';
-  import { openMenu, confirmDialog, toast } from '../lib/ui.svelte.js';
+  import { ctx, openMenu, confirmDialog, toast } from '../lib/ui.svelte.js';
   import { visibleGames, heroFor, headingFor, pickRange, formatSize, sortDirection, STATUSES } from '../lib/library.js';
   import logo from '../lib/logo-mark.svg';
   import Select from './Select.svelte';
@@ -233,13 +233,29 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
       SEP,
       { label: 'Remove from library…', danger: true, disabled: !g.imported, hint: g.imported ? '⌫' : '', action: () => remove(g) },
     ], g.title);
+    if (g.system === 'windows') addDriveEntries(g);
+  }
+
+  /** Add "Open X: drive" for each drive besides C: (its CD drive...) to the menu that is open. */
+  async function addDriveEntries(g) {
+    let letters = [];
+    try {
+      letters = await api.pcDrives(g.path);
+    } catch {
+      return;
+    }
+    if (!letters.length || !ctx.open) return;
+    const at = ctx.items.findIndex((i) => i.label === 'Open C: drive');
+    if (at < 0) return;
+    const more = letters.map((l) => ({ label: `Open ${l.toUpperCase()}: drive`, action: () => openPcFolder(g, `drive:${l}`) }));
+    ctx.items.splice(at + 1, 0, ...more);
   }
 
   /** Tools to look into the Windows of a game that runs under Wine (it must have been played once). */
   function wineTools(g) {
     return [
       SEP,
-      { label: 'Windows settings…', action: () => openPcSettings(g) },
+      { label: 'Program and Windows settings…', action: () => openPcSettings(g) },
       { label: 'Wine: Registry editor', action: () => pcTool(g, 'registry') },
       { label: 'Wine: Configuration', action: () => pcTool(g, 'config') },
       { label: 'Wine: Command prompt', action: () => pcTool(g, 'console') },
