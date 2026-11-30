@@ -1618,10 +1618,10 @@ fn tool_args(tool: &str) -> Option<&'static [&'static str]> {
 /// change it (see [`tool_args`]). It opens in a window of its own and is left running: this does
 /// not wait for it.
 pub fn run_tool(paths: &Paths, disc: &Path, tool: &str) -> Result<(), String> {
+    let args = tool_args(tool).ok_or_else(|| format!("\"{tool}\" is not a tool of Wine"))?;
     if cfg!(windows) {
         return Err("On Windows use the tools of Windows itself".into());
     }
-    let args = tool_args(tool).ok_or_else(|| format!("\"{tool}\" is not a tool of Wine"))?;
     let wine = locate_wine(paths).ok_or("Wine is not on this computer")?;
     let root = paths.native_dir().join("pc").join(game_id(disc));
     let prefix = root.join("prefix");
@@ -1817,8 +1817,10 @@ mod tests {
         assert!(run_tool(&paths, disc, "rm -rf")
             .unwrap_err()
             .contains("not a tool"));
-        let err = run_tool(&paths, Path::new("/x/Other.iso"), "registry").unwrap_err();
-        assert!(err.contains("Wine") || err.contains("Play"), "{err}");
+        if !cfg!(windows) {
+            let err = run_tool(&paths, Path::new("/x/Other.iso"), "registry").unwrap_err();
+            assert!(err.contains("Wine") || err.contains("Play"), "{err}");
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 
