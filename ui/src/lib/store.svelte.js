@@ -404,6 +404,24 @@ export async function runInstaller(game) {
   refresh();
 }
 
+/** Open a tool of Wine (registry editor, configuration, command prompt, task manager) in the Windows of a game. */
+export async function pcTool(game, tool) {
+  try {
+    await api.runPcTool(game.path, tool);
+  } catch (e) {
+    toast(String(e), 'error');
+  }
+}
+
+/** Show a folder of the Windows of a game in Finder: `c-drive`, `game` or `data`. */
+export async function openPcFolder(game, which) {
+  try {
+    await api.openPcFolder(game.path, which);
+  } catch (e) {
+    toast(String(e), 'error');
+  }
+}
+
 export async function loadNative() {
   try {
     app.native = await api.nativeGames();

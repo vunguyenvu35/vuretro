@@ -81,6 +81,8 @@ const mock = {
   launch_game: async () => {},
   stop_game: async () => true,
   run_pc_installer: async () => 'GAME.EXE',
+  run_pc_tool: async () => {},
+  open_pc_folder: async () => {},
   launch_demo: async () => {},
 };
 

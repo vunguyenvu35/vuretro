@@ -1549,6 +1549,36 @@ impl App {
         installer.run_pc_installer(Path::new(path), &log)
     }
 
+    /// The installer of the runtime for Windows games, when `path` is a Windows game of the
+    /// library.
+    fn pc_installer_of(&self, path: &str) -> Option<&dyn NativeInstaller> {
+        let rom_dir = self
+            .settings
+            .lock()
+            .unwrap()
+            .rom_dir
+            .clone()
+            .unwrap_or_default();
+        let is_pc = detect::detect_system(Path::new(&rom_dir), Path::new(path))
+            .is_some_and(|s| s.runtime == "wine");
+        self.native_installer.as_deref().filter(|_| is_pc)
+    }
+
+    /// Open a tool of Wine (`registry`, `config`, `console`, `tasks`) in the Windows of a game that
+    /// was set up already, to look into it. It opens in its own window and is not waited for.
+    pub fn run_pc_tool(&self, path: &str, tool: &str) -> Result<(), String> {
+        self.pc_installer_of(path)
+            .ok_or("this is not a Windows game")?
+            .run_pc_tool(Path::new(path), tool)
+    }
+
+    /// A folder of a Windows game that shows what is in it (`c-drive`, `game` or `data`), when it
+    /// exists.
+    pub fn pc_folder(&self, path: &str, which: &str) -> Option<PathBuf> {
+        self.pc_installer_of(path)?
+            .pc_folder(Path::new(path), which)
+    }
+
     /// Start a Windows game from a disc image: made ready the first time (slow), then run
     /// under Wine like any other game of the library.
     fn launch_pc(&self, path: &str) -> Result<Option<Running>, String> {

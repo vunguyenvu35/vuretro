@@ -17,7 +17,7 @@ use crate::iso::Iso;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::NativeSpec;
 
@@ -1601,6 +1601,64 @@ pub fn run_installer(
         .unwrap_or_default())
 }
 
+/// The program of Wine (with its arguments) for a tool to look into the Windows of a game:
+/// `registry` (the registry editor), `config` (Wine's configuration), `console` (a command prompt
+/// in a window of its own) and `tasks` (the task manager).
+fn tool_args(tool: &str) -> Option<&'static [&'static str]> {
+    Some(match tool {
+        "registry" => &["regedit"],
+        "config" => &["winecfg"],
+        "console" => &["start", "cmd"],
+        "tasks" => &["taskmgr"],
+        _ => return None,
+    })
+}
+
+/// Open a tool of Wine in the Windows of a game that was set up already, to look into it or to
+/// change it (see [`tool_args`]). It opens in a window of its own and is left running: this does
+/// not wait for it.
+pub fn run_tool(paths: &Paths, disc: &Path, tool: &str) -> Result<(), String> {
+    if cfg!(windows) {
+        return Err("On Windows use the tools of Windows itself".into());
+    }
+    let args = tool_args(tool).ok_or_else(|| format!("\"{tool}\" is not a tool of Wine"))?;
+    let wine = locate_wine(paths).ok_or("Wine is not on this computer")?;
+    let root = paths.native_dir().join("pc").join(game_id(disc));
+    let prefix = root.join("prefix");
+    if !prefix.join("system.reg").is_file() {
+        return Err("This game has no Windows of its own yet: press Play once".into());
+    }
+    let mut child = Command::new(&wine)
+        .args(args)
+        .current_dir(&prefix)
+        .env("WINEPREFIX", &prefix)
+        .env("WINEDLLOVERRIDES", "mscoree,mshtml=")
+        .env("WINEDEBUG", "-all")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("cannot start Wine: {e}"))?;
+    // the process is reaped when the tool is closed
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// A folder that shows what is in the Windows of a game, when it is there: `c-drive` (its `C:`),
+/// `game` (the files of the game) or `data` (the folder that holds everything of it).
+pub fn tool_folder(paths: &Paths, disc: &Path, which: &str) -> Option<PathBuf> {
+    let root = paths.native_dir().join("pc").join(game_id(disc));
+    let folder = match which {
+        "c-drive" => root.join("prefix").join("drive_c"),
+        "game" => root.join("game"),
+        "data" => root,
+        _ => return None,
+    };
+    folder.is_dir().then_some(folder)
+}
+
 /// Bring a game set up with an older revision of its recipe up to date: the stand-ins, the program
 /// from the disc with the patches, and the registry.
 #[allow(clippy::too_many_arguments)]
@@ -1727,6 +1785,41 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn the_tools_of_wine_are_a_known_set_and_the_folders_are_those_that_exist() {
+        assert_eq!(tool_args("registry"), Some(&["regedit"][..]));
+        assert_eq!(tool_args("config"), Some(&["winecfg"][..]));
+        assert_eq!(tool_args("console"), Some(&["start", "cmd"][..]));
+        assert_eq!(tool_args("tasks"), Some(&["taskmgr"][..]));
+        assert!(tool_args("rm -rf").is_none());
+
+        let dir = temp("tools");
+        let paths = Paths::new(dir.to_str().unwrap());
+        let disc = Path::new("/x/My Game.iso");
+        assert!(
+            tool_folder(&paths, disc, "c-drive").is_none(),
+            "nothing before the game is set up"
+        );
+        let root = paths.native_dir().join("pc/my-game");
+        std::fs::create_dir_all(root.join("prefix/drive_c")).unwrap();
+        std::fs::create_dir_all(root.join("game")).unwrap();
+        assert_eq!(
+            tool_folder(&paths, disc, "c-drive"),
+            Some(root.join("prefix/drive_c"))
+        );
+        assert_eq!(tool_folder(&paths, disc, "game"), Some(root.join("game")));
+        assert_eq!(tool_folder(&paths, disc, "data"), Some(root.clone()));
+        assert!(tool_folder(&paths, disc, "../etc").is_none());
+        // an unknown tool is refused whatever else; a game with no Windows of its own is not
+        // given one just to look into it
+        assert!(run_tool(&paths, disc, "rm -rf")
+            .unwrap_err()
+            .contains("not a tool"));
+        let err = run_tool(&paths, Path::new("/x/Other.iso"), "registry").unwrap_err();
+        assert!(err.contains("Wine") || err.contains("Play"), "{err}");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

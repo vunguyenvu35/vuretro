@@ -1,5 +1,5 @@
 <script>
-  import { chooseCover, resetCover, regenerateCovers, runInstaller } from '../lib/store.svelte.js';
+  import { chooseCover, resetCover, regenerateCovers, runInstaller, pcTool, openPcFolder } from '../lib/store.svelte.js';
 import { gameScope } from '../lib/scope.js';
 import { lazyCover } from '../lib/lazyCovers.js';
 import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, applyPatch, covers, setLayout, pinCovers, pickRomFiles, pickRomFolder, clearRecent, setSort } from '../lib/store.svelte.js';
@@ -229,9 +229,25 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
       { label: 'Show in folder', action: () => api.reveal(g.path) },
       { label: 'Apply patch…', action: () => applyPatch(g) },
       { label: 'Select…', disabled: !g.imported, action: () => pick(g) },
+      ...(g.system === 'windows' ? wineTools(g) : []),
       SEP,
       { label: 'Remove from library…', danger: true, disabled: !g.imported, hint: g.imported ? '⌫' : '', action: () => remove(g) },
     ], g.title);
+  }
+
+  /** Tools to look into the Windows of a game that runs under Wine (it must have been played once). */
+  function wineTools(g) {
+    return [
+      SEP,
+      { label: 'Wine: Registry editor', action: () => pcTool(g, 'registry') },
+      { label: 'Wine: Configuration', action: () => pcTool(g, 'config') },
+      { label: 'Wine: Command prompt', action: () => pcTool(g, 'console') },
+      { label: 'Wine: Task manager', action: () => pcTool(g, 'tasks') },
+      SEP,
+      { label: 'Open C: drive', action: () => openPcFolder(g, 'c-drive') },
+      { label: 'Open game files', action: () => openPcFolder(g, 'game') },
+      { label: 'Open game data folder', action: () => openPcFolder(g, 'data') },
+    ];
   }
 
   /** Right-click on empty space. */

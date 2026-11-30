@@ -186,6 +186,8 @@ fn main() {
             launch_game,
             stop_game,
             run_pc_installer,
+            run_pc_tool,
+            open_pc_folder,
             launch_demo,
             get_controls,
             set_controls,

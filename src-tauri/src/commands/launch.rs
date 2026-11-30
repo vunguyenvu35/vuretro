@@ -1,4 +1,5 @@
 use super::blocking;
+use crate::platform;
 use crate::state::Shell;
 use tauri::{AppHandle, Emitter, State};
 use vuretro_core::model::NativeGame;
@@ -104,6 +105,25 @@ pub async fn run_pc_installer(
         done
     })
     .await?
+}
+
+/// Open a tool of Wine (`registry`, `config`, `console`, `tasks`) in the Windows of a game, to look
+/// into it or to change it. It opens in a window of its own.
+#[tauri::command]
+pub fn run_pc_tool(shell: State<'_, Shell>, path: String, tool: String) -> Result<(), String> {
+    shell.app.run_pc_tool(&path, &tool)
+}
+
+/// Open a folder of the Windows of a game in Finder: `c-drive`, `game` (its files) or `data`
+/// (everything of it, with its log).
+#[tauri::command]
+pub fn open_pc_folder(shell: State<'_, Shell>, path: String, which: String) -> Result<(), String> {
+    let folder = shell
+        .app
+        .pc_folder(&path, &which)
+        .ok_or("This game has no Windows of its own yet: press Play once")?;
+    platform::open_external(&folder.to_string_lossy());
+    Ok(())
 }
 
 /// End the game that is open (a Windows game has no window of its own to close).

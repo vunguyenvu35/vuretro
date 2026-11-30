@@ -220,6 +220,16 @@ pub trait NativeInstaller: Send + Sync {
     /// Run the installer of a Windows game's disc (the user follows it in its window) and make the
     /// program that it leaves the one that Play starts. Gives the name of that program.
     fn run_pc_installer(&self, disc: &Path, log: &dyn Fn(&str)) -> Result<String, String>;
+    /// Open a tool of Wine (`registry`, `config`, `console`, `tasks`) in the Windows of a game
+    /// that was set up already, to look into it or change it. It opens in a window of its own.
+    fn run_pc_tool(&self, _disc: &Path, _tool: &str) -> Result<(), String> {
+        Err("this build has no tools for Windows games".into())
+    }
+    /// A folder of a Windows game that shows what is in it, when it exists: `c-drive`, `game`
+    /// or `data`.
+    fn pc_folder(&self, _disc: &Path, _which: &str) -> Option<std::path::PathBuf> {
+        None
+    }
 }
 
 /// Measures the computer the app runs on.

@@ -214,6 +214,14 @@ impl NativeInstaller for RoadRashInstaller {
         super::wine_installer::run_installer(&self.paths, disc, self.pc_icon.as_deref(), log)
     }
 
+    fn run_pc_tool(&self, disc: &Path, tool: &str) -> Result<(), String> {
+        super::wine_installer::run_tool(&self.paths, disc, tool)
+    }
+
+    fn pc_folder(&self, disc: &Path, which: &str) -> Option<std::path::PathBuf> {
+        super::wine_installer::tool_folder(&self.paths, disc, which)
+    }
+
     fn prepare_pc_game(&self, disc: &Path, log: &dyn Fn(&str)) -> Result<NativeSpec, String> {
         super::wine_installer::prepare_with(
             &self.paths,
