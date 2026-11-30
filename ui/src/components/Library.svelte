@@ -1,5 +1,5 @@
 <script>
-  import { chooseCover, resetCover, regenerateCovers, runInstaller, pcTool, openPcFolder } from '../lib/store.svelte.js';
+  import { chooseCover, resetCover, regenerateCovers, runInstaller, pcTool, openPcFolder, openPcWizard, openPcSettings } from '../lib/store.svelte.js';
 import { gameScope } from '../lib/scope.js';
 import { lazyCover } from '../lib/lazyCovers.js';
 import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, applyPatch, covers, setLayout, pinCovers, pickRomFiles, pickRomFolder, clearRecent, setSort } from '../lib/store.svelte.js';
@@ -239,6 +239,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
   function wineTools(g) {
     return [
       SEP,
+      { label: 'Windows settings…', action: () => openPcSettings(g) },
       { label: 'Wine: Registry editor', action: () => pcTool(g, 'registry') },
       { label: 'Wine: Configuration', action: () => pcTool(g, 'config') },
       { label: 'Wine: Command prompt', action: () => pcTool(g, 'console') },
@@ -255,6 +256,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
     openMenu(e, [
       { label: 'Import ROMs…', hint: `${modKey}O`, action: pickRomFiles },
       { label: 'Import a folder…', hint: `${modKey}⇧O`, action: pickRomFolder },
+      { label: 'Add a Windows game from its installer…', action: openPcWizard },
       SEP,
       { label: 'Refresh library', hint: `${modKey}R`, action: refresh },
       { label: 'Make all previews again…', action: regenerateCovers },

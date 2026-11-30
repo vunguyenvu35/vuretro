@@ -214,6 +214,58 @@ impl NativeInstaller for RoadRashInstaller {
         super::wine_installer::run_installer(&self.paths, disc, self.pc_icon.as_deref(), log)
     }
 
+    fn pc_profile(&self, disc: &Path) -> Option<vuretro_core::pcprofile::PcProfile> {
+        super::pc_profile::read(&super::wine_installer::game_root(&self.paths, disc))
+    }
+
+    fn set_pc_profile(
+        &self,
+        disc: &Path,
+        profile: &vuretro_core::pcprofile::PcProfile,
+    ) -> Result<(), String> {
+        super::pc_profile::write(
+            &super::wine_installer::game_root(&self.paths, disc),
+            profile,
+        )
+    }
+
+    fn inspect_pc_installer(
+        &self,
+        file: &Path,
+    ) -> Result<vuretro_core::pcprofile::PcInstallerInfo, String> {
+        super::wine_installer::inspect_installer(file)
+    }
+
+    fn install_pc_game(
+        &self,
+        file: &Path,
+        profile: &vuretro_core::pcprofile::PcProfile,
+        entry_dir: &Path,
+        log: &dyn Fn(&str),
+    ) -> Result<vuretro_core::pcprofile::PcInstalled, String> {
+        super::wine_installer::install_game(&self.paths, file, profile, entry_dir, log)
+    }
+
+    fn cancel_pc_install(&self, name: &str) {
+        super::wine_installer::cancel_install(&self.paths, name);
+    }
+
+    fn remove_pc_game(&self, entry: &Path) -> Result<(), String> {
+        super::wine_installer::remove_installed(&self.paths, entry)
+    }
+
+    fn pc_engines(&self) -> Vec<vuretro_core::pcprofile::PcEngine> {
+        super::engines::list(&self.paths)
+    }
+
+    fn add_pc_engine(&self, folder: &Path) -> Result<vuretro_core::pcprofile::PcEngine, String> {
+        super::engines::add(&self.paths, folder)
+    }
+
+    fn remove_pc_engine(&self, id: &str) -> Result<(), String> {
+        super::engines::remove(&self.paths, id)
+    }
+
     fn run_pc_tool(&self, disc: &Path, tool: &str) -> Result<(), String> {
         super::wine_installer::run_tool(&self.paths, disc, tool)
     }

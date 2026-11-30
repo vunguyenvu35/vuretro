@@ -12,6 +12,7 @@ pub mod mamecfg;
 pub mod model;
 pub mod patch;
 pub mod paths;
+pub mod pcprofile;
 pub mod ports;
 pub mod protocol;
 pub mod registry;

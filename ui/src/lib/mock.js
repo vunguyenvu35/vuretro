@@ -83,6 +83,31 @@ const mock = {
   run_pc_installer: async () => 'GAME.EXE',
   run_pc_tool: async () => {},
   open_pc_folder: async () => {},
+  pc_options: async () => ({
+    windows: [['win11', 'Windows 11'], ['win10', 'Windows 10'], ['win7', 'Windows 7'], ['winxp', 'Windows XP'], ['win98', 'Windows 98']],
+    window_modes: ['frame', 'desktop', 'zoom'],
+    renderers: ['wined3d', 'dxvk'],
+    dependencies: [['vcrun2015', 'Visual C++ 2015 runtime'], ['directx9', 'DirectX 9 libraries (d3dx9)'], ['openal', 'OpenAL'], ['lavfilters', 'LAV Filters (video in cutscenes)']],
+  }),
+  get_pc_profile: async () => null,
+  set_pc_profile: async () => {},
+  pc_engines: async () => [{ id: 'default', name: 'Wine (the one the app fetches)', path: '/wine/bin/wine', builtin: true }],
+  add_pc_engine: async ({ folder }) => ({ id: folder.split('/').pop(), name: folder.split('/').pop(), path: folder + '/bin/wine64', builtin: false }),
+  remove_pc_engine: async () => {},
+  set_pc_install_agreed: async () => {},
+  inspect_pc_installer: async ({ file }) => ({ file, name: 'Sample Game', kind: 'inno', silent: true, size: 123456789 }),
+  install_pc_game: async ({ file, profile }) => {
+    await new Promise((r) => setTimeout(r, 1200));
+    return {
+      entry: '/roms/pc/' + (profile.name || 'Sample Game') + '.pcgame',
+      program: 'C:\\Program Files\\Sample\\game.exe',
+      programs: ['C:\\Program Files\\Sample\\game.exe', 'C:\\Program Files\\Sample\\editor.exe'],
+      profile: { ...profile, window: profile.window || 'frame' },
+      protection: [],
+      notes: ['The window is "frame", from what the game uses.'],
+    };
+  },
+  cancel_pc_install: async () => {},
   launch_demo: async () => {},
 };
 

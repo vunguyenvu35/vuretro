@@ -1,0 +1,86 @@
+//! Tauri commands of the wizard that installs Windows games, and of the settings of a game.
+//! Thin glue: the rules and the work are in `vuretro-core` and `vuretro-library`.
+
+use super::blocking;
+use crate::state::Shell;
+use tauri::{AppHandle, Emitter, State};
+use vuretro_core::pcprofile::{PcEngine, PcInstalled, PcInstallerInfo, PcOptions, PcProfile};
+
+/// The lists the choices of a game are made from (Windows versions, dependencies...).
+#[tauri::command]
+pub fn pc_options(shell: State<'_, Shell>) -> PcOptions {
+    shell.app.pc_options()
+}
+
+/// What the person chose for a Windows game of the library, if they chose anything.
+#[tauri::command]
+pub fn get_pc_profile(shell: State<'_, Shell>, path: String) -> Option<PcProfile> {
+    shell.app.pc_profile(&path)
+}
+
+/// Keep what the person chose for a Windows game; its next start puts it into effect.
+#[tauri::command]
+pub fn set_pc_profile(
+    shell: State<'_, Shell>,
+    path: String,
+    profile: PcProfile,
+) -> Result<(), String> {
+    shell.app.set_pc_profile(&path, &profile)
+}
+
+/// The Wine builds that can run a game.
+#[tauri::command]
+pub fn pc_engines(shell: State<'_, Shell>) -> Vec<PcEngine> {
+    shell.app.pc_engines()
+}
+
+/// Add the Wine in a folder as an engine.
+#[tauri::command]
+pub fn add_pc_engine(shell: State<'_, Shell>, folder: String) -> Result<PcEngine, String> {
+    shell.app.add_pc_engine(&folder)
+}
+
+/// Take an engine that was added away (the folder it points to stays).
+#[tauri::command]
+pub fn remove_pc_engine(shell: State<'_, Shell>, id: String) -> Result<(), String> {
+    shell.app.remove_pc_engine(&id)
+}
+
+/// The person read the risk of running an installer and agreed (asked once).
+#[tauri::command]
+pub fn set_pc_install_agreed(shell: State<'_, Shell>, agreed: bool) {
+    shell.app.set_pc_install_agreed(agreed);
+}
+
+/// Look at an installer file before the wizard goes on (it is not run).
+#[tauri::command]
+pub fn inspect_pc_installer(
+    shell: State<'_, Shell>,
+    file: String,
+) -> Result<PcInstallerInfo, String> {
+    shell.app.inspect_pc_installer(&file)
+}
+
+/// Install a Windows game from its installer; every line of progress goes to the page as
+/// `pc-install-log`. Gives what was installed.
+#[tauri::command]
+pub async fn install_pc_game(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    file: String,
+    profile: PcProfile,
+) -> Result<PcInstalled, String> {
+    let core = shell.app.clone();
+    blocking(move || {
+        core.install_pc_game(&file, profile, |line| {
+            let _ = app.emit("pc-install-log", line.trim());
+        })
+    })
+    .await?
+}
+
+/// End the installer that runs for the game `name` (the wizard's Cancel).
+#[tauri::command]
+pub fn cancel_pc_install(shell: State<'_, Shell>, name: String) {
+    shell.app.cancel_pc_install(&name);
+}

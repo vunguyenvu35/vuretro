@@ -230,6 +230,57 @@ pub trait NativeInstaller: Send + Sync {
     fn pc_folder(&self, _disc: &Path, _which: &str) -> Option<std::path::PathBuf> {
         None
     }
+    /// What the person chose for a Windows game, if they chose anything.
+    fn pc_profile(&self, _disc: &Path) -> Option<crate::pcprofile::PcProfile> {
+        None
+    }
+    /// Keep what the person chose for a Windows game (the next start of the game applies it).
+    fn set_pc_profile(
+        &self,
+        _disc: &Path,
+        _profile: &crate::pcprofile::PcProfile,
+    ) -> Result<(), String> {
+        Err("this build cannot keep settings of Windows games".into())
+    }
+    /// Look at an installer (a file, never run for this): its kind, and whether it can be run
+    /// without questions.
+    fn inspect_pc_installer(
+        &self,
+        _file: &Path,
+    ) -> Result<crate::pcprofile::PcInstallerInfo, String> {
+        Err("this build cannot install Windows games".into())
+    }
+    /// Install a Windows game from its installer into a Windows of its own, set it up as the
+    /// profile says, and put a file for it in `entry_dir` (the folder of the library for Windows
+    /// games). The first time this takes minutes.
+    fn install_pc_game(
+        &self,
+        _file: &Path,
+        _profile: &crate::pcprofile::PcProfile,
+        _entry_dir: &Path,
+        _log: &dyn Fn(&str),
+    ) -> Result<crate::pcprofile::PcInstalled, String> {
+        Err("this build cannot install Windows games".into())
+    }
+    /// End the installer that runs for the game named `name` (what the wizard was given).
+    fn cancel_pc_install(&self, _name: &str) {}
+    /// Delete what an installed Windows game keeps (its Windows and its files); the file of the
+    /// library is the caller's.
+    fn remove_pc_game(&self, _entry: &Path) -> Result<(), String> {
+        Ok(())
+    }
+    /// The Wine builds that can run a game.
+    fn pc_engines(&self) -> Vec<crate::pcprofile::PcEngine> {
+        Vec::new()
+    }
+    /// Add the Wine in a folder as an engine.
+    fn add_pc_engine(&self, _folder: &Path) -> Result<crate::pcprofile::PcEngine, String> {
+        Err("this build cannot add engines".into())
+    }
+    /// Take an engine that was added away.
+    fn remove_pc_engine(&self, _id: &str) -> Result<(), String> {
+        Err("this build cannot remove engines".into())
+    }
 }
 
 /// Measures the computer the app runs on.

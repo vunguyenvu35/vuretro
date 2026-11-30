@@ -11,7 +11,7 @@ use serde::Deserialize;
 use std::path::Path;
 use std::sync::OnceLock;
 
-#[derive(Debug, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Stub {
     /// The file to put in the game's folder.
     pub file: String,
@@ -20,7 +20,7 @@ pub struct Stub {
     pub kind: String,
 }
 
-#[derive(Debug, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct RegValue {
     pub name: String,
     /// `REG_SZ` or `REG_DWORD`.
@@ -30,7 +30,7 @@ pub struct RegValue {
     pub data: String,
 }
 
-#[derive(Debug, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct RegKey {
     /// The key under the hive.
     pub key: String,
@@ -42,7 +42,7 @@ pub struct RegKey {
     pub values: Vec<RegValue>,
 }
 
-#[derive(Debug, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Title {
     /// The title the program pushes, and what it becomes. A letter above 127 is one byte of the
     /// Windows code page 1252 (the program's text is not Unicode).
@@ -50,7 +50,7 @@ pub struct Title {
     pub to: String,
 }
 
-#[derive(Debug, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Recipe {
     pub id: String,
     pub name: String,

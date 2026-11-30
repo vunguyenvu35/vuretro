@@ -1,0 +1,302 @@
+<script>
+  // The wizard that installs a Windows game from its installer (the steps of docs/PC-INSTALL.md),
+  // and, in `settings` mode, the one screen that changes the choices of a game already in the
+  // library. The rules of the steps are in lib/pcwizard.js.
+  import { onMount } from 'svelte';
+  import { app, refresh, play, closePcWizard } from '../lib/store.svelte.js';
+  import { toast } from '../lib/ui.svelte.js';
+  import { api } from '../lib/api.js';
+  import Select from './Select.svelte';
+  import {
+    newWizard, stepsOf, STEP_TITLES, nextStep, prevStep, canGoNext, canGoBack,
+    profileFrom, applyProfile, mergeProfile, installerText,
+  } from '../lib/pcwizard.js';
+
+  const cfg = app.pcWizard;
+  const first = newWizard({ agreed: !!app.overview?.pc_install_agreed });
+  first.mode = cfg.mode;
+  if (cfg.mode === 'settings') first.step = 'advanced';
+  let w = $state(first);
+  let options = $state({ windows: [], window_modes: [], renderers: [], dependencies: [] });
+  let engines = $state([]);
+  let kept = null; // what was kept for the game, in settings mode
+  let saving = $state(false);
+  let unlisten = null;
+
+  const steps = $derived(stepsOf(w));
+  const gate = $derived(canGoNext(w));
+
+  onMount(() => {
+    (async () => {
+      options = await api.pcOptions();
+      engines = await api.pcEngines();
+      if (cfg.mode === 'settings') {
+        kept = await api.pcProfile(cfg.game.path);
+        applyProfile(w, kept ?? { name: cfg.game.title });
+        w.name = kept?.name || cfg.game.title;
+      }
+    })().catch((e) => toast(String(e), 'error'));
+    api.onPcInstallLog((line) => (w.log = [...w.log.slice(-200), line])).then((u) => (unlisten = u));
+    return () => unlisten?.();
+  });
+
+  const windowsOptions = $derived([{ value: '', label: 'Automatic (Wine’s own)' }, ...options.windows.map(([v, l]) => ({ value: v, label: l }))]);
+  const windowOptions = $derived([
+    { value: '', label: 'Automatic (from what the game uses)' },
+    ...options.window_modes.map((v) => ({ value: v, label: { frame: 'A window of its own (cnc-ddraw)', desktop: 'A virtual desktop', zoom: 'A window as big as the screen' }[v] ?? v })),
+  ]);
+  const rendererOptions = $derived([
+    { value: '', label: 'Automatic' },
+    ...options.renderers.map((v) => ({ value: v, label: { wined3d: 'Wine’s own (Direct3D up to 9)', dxvk: 'DXVK (Direct3D 10 and 11)' }[v] ?? v })),
+  ]);
+  const engineOptions = $derived([{ value: '', label: 'The one the app fetches' }, ...engines.filter((e) => !e.builtin).map((e) => ({ value: e.id, label: e.id + (e.path ? '' : ' (not found)') }))]);
+
+  function toggleDep(id) {
+    w.dependencies = w.dependencies.includes(id) ? w.dependencies.filter((d) => d !== id) : [...w.dependencies, id];
+  }
+
+  async function chooseInstaller() {
+    try {
+      const file = await api.pickInstaller();
+      if (!file) return;
+      w.installer = await api.inspectPcInstaller(file);
+      if (!w.name.trim()) w.name = w.installer.name;
+    } catch (e) {
+      toast(String(e), 'error');
+    }
+  }
+
+  async function addEngine() {
+    try {
+      const folder = await api.pickFolder('Choose the folder of an engine (a Wine build)');
+      if (!folder) return;
+      const e = await api.addPcEngine(folder);
+      engines = await api.pcEngines();
+      w.engine = e.id;
+    } catch (e) {
+      toast(String(e), 'error');
+    }
+  }
+
+  async function removeEngine() {
+    try {
+      await api.removePcEngine(w.engine);
+      w.engine = '';
+      engines = await api.pcEngines();
+    } catch (e) {
+      toast(String(e), 'error');
+    }
+  }
+
+  async function install() {
+    w.running = true;
+    w.error = '';
+    w.log = [];
+    try {
+      w.result = await api.installPcGame(w.installer.file, profileFrom(w));
+      await refresh();
+    } catch (e) {
+      w.error = String(e);
+    } finally {
+      w.running = false;
+    }
+  }
+
+  async function go() {
+    if (!gate.ok) return;
+    if (w.step === 'agreement') await api.setPcInstallAgreed(true);
+    const to = nextStep(w);
+    if (to === null) return;
+    w.step = to;
+    if (to === 'install') install();
+  }
+
+  function back() {
+    const to = prevStep(w);
+    if (to && canGoBack(w)) {
+      w.step = to;
+      w.error = '';
+    }
+  }
+
+  async function cancel() {
+    if (w.running) await api.cancelPcInstall(w.name);
+    closePcWizard();
+  }
+
+  async function saveSettings() {
+    saving = true;
+    try {
+      await api.setPcProfile(cfg.game.path, mergeProfile(kept, w));
+      toast('Saved: it takes effect the next time the game starts');
+      closePcWizard();
+    } catch (e) {
+      toast(String(e), 'error');
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function chooseProgram(p) {
+    try {
+      const profile = { ...w.result.profile, program: p };
+      await api.setPcProfile(w.result.entry, profile);
+      w.result = { ...w.result, program: p, profile };
+    } catch (e) {
+      toast(String(e), 'error');
+    }
+  }
+
+  async function playNow() {
+    await refresh();
+    const g = app.overview?.games.find((x) => x.path === w.result.entry);
+    closePcWizard();
+    if (g) play(g);
+  }
+
+  function onkeydown(e) {
+    if (e.key === 'Escape' && !w.running) {
+      e.preventDefault();
+      cancel();
+    }
+  }
+
+  const size = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : (n / 1e6).toFixed(0) + ' MB');
+</script>
+
+<svelte:window {onkeydown} />
+
+<div class="scrim" role="presentation">
+  <div class="wizard" role="dialog" aria-modal="true" aria-label={cfg.mode === 'settings' ? 'Settings of the game' : 'Add a Windows game'}>
+    <nav aria-label="Steps">
+      <h2>{cfg.mode === 'settings' ? 'Game settings' : 'Add a Windows game'}</h2>
+      <ol>
+        {#each steps as s (s)}
+          <li class:now={s === w.step} class:done={steps.indexOf(s) < steps.indexOf(w.step)}><span class="dot"></span>{STEP_TITLES[s]}</li>
+        {/each}
+      </ol>
+    </nav>
+
+    <section class="panel">
+      <h3>{STEP_TITLES[w.step]}{cfg.mode === 'settings' ? ` · ${cfg.game.title}` : ''}</h3>
+
+      <div class="content">
+        {#if w.step === 'intro'}
+          <p>You are about to add a Windows game from its installer. vuretro makes a Windows of its own for the game, runs the installer in it, and sets the game up.</p>
+          <p class="muted">Use a game you own. If a game checks for its original disc, it is told to you at the end: vuretro does not work around that.</p>
+        {:else if w.step === 'agreement'}
+          <p><strong>Running an installer is running a program from outside.</strong> Wine is not a sandbox: a game’s own Windows keeps its settings apart, but a program can still do harm. Install only games from sources you trust.</p>
+          <p class="muted">By default the game cannot see your files: it has no <code>Z:</code> drive and its Documents folder is its own. You can change that in the advanced settings.</p>
+          <label class="check"><input type="checkbox" bind:checked={w.accepted} /> I understand the risk and want to go on</label>
+        {:else if w.step === 'advanced'}
+          <div class="form">
+            <label>Windows version<Select bind:value={w.windows} options={windowsOptions} ariaLabel="Windows version" /></label>
+            <label>Window<Select bind:value={w.window} options={windowOptions} ariaLabel="Window" /></label>
+            <label>Direct3D<Select bind:value={w.renderer} options={rendererOptions} ariaLabel="Direct3D renderer" /></label>
+            <label>Engine (Wine)
+              <span class="row">
+                <Select bind:value={w.engine} options={engineOptions} ariaLabel="Engine" />
+                <button class="btn" type="button" onclick={addEngine}>Add…</button>
+                {#if w.engine}<button class="btn" type="button" onclick={removeEngine}>Remove</button>{/if}
+              </span>
+            </label>
+            <fieldset>
+              <legend>Libraries the game needs</legend>
+              {#each options.dependencies as [id, label] (id)}
+                <label class="check"><input type="checkbox" checked={w.dependencies.includes(id)} onchange={() => toggleDep(id)} /> {label}</label>
+              {/each}
+            </fieldset>
+            {#if cfg.mode === 'install'}
+              <label class="check"><input type="checkbox" bind:checked={w.hostAccess} /> Let the game see my files (less safe)</label>
+            {/if}
+          </div>
+        {:else if w.step === 'requirements'}
+          <p>You need the installer of the game (a <code>setup.exe</code> or a <code>.msi</code>), and the files that come beside it.</p>
+          <div class="row"><button class="btn primary" type="button" onclick={chooseInstaller}>Choose the installer…</button></div>
+          {#if w.installer}
+            <div class="card">
+              <div class="file">{w.installer.file}</div>
+              <div class="muted">{size(w.installer.size)} · {installerText(w.installer)}</div>
+            </div>
+          {/if}
+        {:else if w.step === 'destination'}
+          <label class="form">Name of the game<input type="text" bind:value={w.name} maxlength="120" /></label>
+          <p class="muted">The game and its Windows are kept in the data folder of the app. Do not use the computer much while it installs: it can take several minutes.</p>
+        {:else if w.step === 'install'}
+          {#if w.running}<p>Installing <strong>{w.name}</strong>…</p>{/if}
+          {#if w.error}<p class="bad">{w.error}</p>{/if}
+          {#if w.result && !w.running}<p class="ok">Installed.</p>{/if}
+          <pre class="log" aria-live="polite">{w.log.join('\n')}</pre>
+        {:else if w.step === 'summary'}
+          <p class="ok"><strong>{w.result.profile.name}</strong> is in your library.</p>
+          <p class="muted">Play starts: <code>{w.result.program}</code></p>
+          {#if w.result.programs.length > 1}
+            <label class="form">If that is not the game, choose the program
+              <Select value={w.result.program} options={w.result.programs.map((p) => ({ value: p, label: p }))} onchange={(p) => chooseProgram(p)} ariaLabel="Program" />
+            </label>
+          {/if}
+          {#if w.result.protection.length}
+            <div class="warn">
+              <strong>This game checks for its original disc</strong> ({w.result.protection.join(', ')}). A disc image or a folder cannot give it what it looks for, so it may refuse to start. vuretro does not work around that.
+            </div>
+          {/if}
+          {#each w.result.notes as n}<p class="muted">{n}</p>{/each}
+        {/if}
+      </div>
+
+      <footer>
+        {#if !gate.ok && w.step !== 'install'}<span class="why">{gate.why}</span>{/if}
+        <span class="grow"></span>
+        {#if w.step !== 'summary'}<button class="btn" type="button" onclick={cancel}>Cancel</button>{/if}
+        {#if cfg.mode === 'settings'}
+          <button class="btn primary" type="button" disabled={saving} onclick={saveSettings}>Save</button>
+        {:else if w.step === 'summary'}
+          <button class="btn" type="button" onclick={closePcWizard}>Done</button>
+          <button class="btn primary" type="button" onclick={playNow}>Play</button>
+        {:else}
+          <button class="btn" type="button" disabled={!canGoBack(w)} onclick={back}>Back</button>
+          {#if w.step === 'install' && w.error}
+            <button class="btn primary" type="button" onclick={install}>Try again</button>
+          {:else}
+            <button class="btn primary" type="button" disabled={!gate.ok} onclick={go}>{w.step === 'install' ? 'Summary' : 'Next'}</button>
+          {/if}
+        {/if}
+      </footer>
+    </section>
+  </div>
+</div>
+
+<style>
+  .scrim { position: fixed; inset: 0; background: rgba(5, 7, 12, .6); display: grid; place-items: center; z-index: 60; }
+  .wizard { width: min(820px, 94vw); height: min(560px, 90vh); display: grid; grid-template-columns: 210px 1fr; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+  nav { padding: 22px 18px; background: var(--surface-2); border-right: 1px solid var(--border); }
+  nav h2 { font-size: 15px; margin-bottom: 18px; }
+  ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+  li { display: flex; align-items: center; gap: 10px; color: var(--faint); font-size: 13px; }
+  li.now { color: var(--text); font-weight: 600; }
+  li.done { color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border); flex: none; }
+  li.now .dot { background: var(--accent); }
+  li.done .dot { background: var(--ok); }
+  .panel { display: flex; flex-direction: column; min-width: 0; padding: 22px 24px 18px; gap: 14px; }
+  h3 { font-size: 17px; }
+  .content { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 12px; font-size: 14px; line-height: 1.5; }
+  .muted { color: var(--muted); }
+  .ok { color: var(--ok); }
+  .bad { color: var(--bad); }
+  .warn { border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; background: rgba(255, 179, 71, .08); }
+  .form { display: grid; gap: 10px; }
+  .form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+  input[type='text'] { padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font: inherit; }
+  fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; display: grid; gap: 6px; }
+  legend { font-size: 12px; color: var(--muted); padding: 0 6px; }
+  .check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; }
+  .file { font-family: var(--font-mono); font-size: 12px; word-break: break-all; }
+  code { font-family: var(--font-mono); font-size: 12px; word-break: break-all; }
+  .log { margin: 0; flex: 1; min-height: 120px; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: var(--font-mono); font-size: 11.5px; white-space: pre-wrap; }
+  footer { display: flex; align-items: center; gap: 8px; }
+  .grow { flex: 1; }
+  .why { color: var(--faint); font-size: 12px; }
+</style>

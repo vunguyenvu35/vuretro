@@ -55,6 +55,7 @@ export const app = $state({
   picked: [], // paths of the chosen games
   capturing: false, // a key or button is being recorded on the Controls screen
   dialog: null, // 'about' | 'support': a small dialog over the page
+  pcWizard: null, // the wizard that installs a Windows game, or changes the choices of one: { mode: 'install' | 'settings', game? }
   scope: '', // system id the Settings and Controls screens edit; empty = all games
   downloading: null, // { core, percent } while Play fetches the core a game needs
   nativeFound: [], // installed native games not yet in the library: { id, name, exe, args }
@@ -420,6 +421,20 @@ export async function openPcFolder(game, which) {
   } catch (e) {
     toast(String(e), 'error');
   }
+}
+
+/** Open the wizard that installs a Windows game from its installer. */
+export function openPcWizard() {
+  app.pcWizard = { mode: 'install' };
+}
+
+/** Open the choices of a Windows game that is in the library (its Windows version, libraries, engine...). */
+export function openPcSettings(game) {
+  app.pcWizard = { mode: 'settings', game };
+}
+
+export function closePcWizard() {
+  app.pcWizard = null;
 }
 
 export async function loadNative() {

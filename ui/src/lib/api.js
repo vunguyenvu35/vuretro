@@ -82,6 +82,21 @@ export const api = {
   runPcInstaller: (path) => call('run_pc_installer', { path }),
   runPcTool: (path, tool) => call('run_pc_tool', { path, tool }),
   openPcFolder: (path, which) => call('open_pc_folder', { path, which }),
+  // installing Windows games (the wizard) and the settings of a game
+  pcOptions: () => call('pc_options'),
+  pcProfile: (path) => call('get_pc_profile', { path }),
+  setPcProfile: (path, profile) => call('set_pc_profile', { path, profile }),
+  pcEngines: () => call('pc_engines'),
+  addPcEngine: (folder) => call('add_pc_engine', { folder }),
+  removePcEngine: (id) => call('remove_pc_engine', { id }),
+  setPcInstallAgreed: (agreed) => call('set_pc_install_agreed', { agreed }),
+  inspectPcInstaller: (file) => call('inspect_pc_installer', { file }),
+  installPcGame: (file, profile) => call('install_pc_game', { file, profile }),
+  cancelPcInstall: (name) => call('cancel_pc_install', { name }),
+  async pickInstaller() {
+    if (!inTauri) return '/Downloads/setup.exe';
+    return (await open({ multiple: false, title: 'Choose the installer of the game', filters: [{ name: 'Installer', extensions: ['exe', 'msi'] }] })) || null;
+  },
   saveSlots: (path) => call('get_save_slots', { path }),
   slotThumbnail: (path, slot) => call('get_slot_thumbnail', { path, slot }),
   launchDemo: () => call('launch_demo'),
@@ -152,6 +167,7 @@ export const api = {
   onGameExited: (fn) => on('game-exited', fn),
   onPcPreparing: (fn) => on('pc-preparing', fn),
   onPcPrepared: (fn) => on('pc-prepared', fn),
+  onPcInstallLog: (fn) => on('pc-install-log', fn),
   // what the running game reports: {event: 'state', action: 'saved'|'loaded', slot},
   // {event: 'screenshot', path}, {event: 'progress', played_secs}, ...
   onGameEvent: (fn) => on('game-event', fn),

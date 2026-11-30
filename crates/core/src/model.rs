@@ -23,6 +23,10 @@ pub struct Settings {
     /// through SDL as Xbox-style pads. Off by default: SDL is what games understand.
     #[serde(default)]
     pub pc_raw_gamepads: bool,
+    /// The person read the risk of running an installer of a Windows game and agreed to go on
+    /// (asked once for the computer, see the install wizard).
+    #[serde(default)]
+    pub pc_install_agreed: bool,
     /// ScreenScraper account of the user (stored as plain text in settings.json).
     #[serde(default)]
     pub screenscraper: Option<ScreenScraperLogin>,
@@ -483,6 +487,7 @@ pub struct Overview {
     pub fetch_art: bool,
     pub auto_install_cores: bool,
     pub pc_raw_gamepads: bool,
+    pub pc_install_agreed: bool,
     /// Cover art sources this build offers, in the order they are tried.
     pub art_sources: Vec<&'static str>,
     /// The ScreenScraper user name saved, if any (never the password).

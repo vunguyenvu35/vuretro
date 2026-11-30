@@ -92,7 +92,9 @@ fn main() {
     let pad_names = shell.pad_names.clone();
     let dongle_waiting = shell.dongle_waiting.clone();
 
-    use commands::{backup::*, config::*, cores::*, covers::*, launch::*, library::*, update::*};
+    use commands::{
+        backup::*, config::*, cores::*, covers::*, launch::*, library::*, pc::*, update::*,
+    };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         // the shortcut that stops the open game (see `commands::launch::STOP_KEYS`)
@@ -188,6 +190,16 @@ fn main() {
             run_pc_installer,
             run_pc_tool,
             open_pc_folder,
+            pc_options,
+            get_pc_profile,
+            set_pc_profile,
+            pc_engines,
+            add_pc_engine,
+            remove_pc_engine,
+            set_pc_install_agreed,
+            inspect_pc_installer,
+            install_pc_game,
+            cancel_pc_install,
             launch_demo,
             get_controls,
             set_controls,

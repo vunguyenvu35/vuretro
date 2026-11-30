@@ -17,6 +17,7 @@
   import PlayingBanner from './components/PlayingBanner.svelte';
   import AboutDialog from './components/AboutDialog.svelte';
   import SupportDialog from './components/SupportDialog.svelte';
+  import PcWizard from './components/PcWizard.svelte';
   import { startGamepadNav } from './lib/gamepadNav.js';
   import { SIDEBAR_RAIL } from './lib/layout.js';
 
@@ -83,6 +84,9 @@
     <AboutDialog onclose={() => (app.dialog = null)} />
   {:else if app.dialog === 'support'}
     <SupportDialog onclose={() => (app.dialog = null)} />
+  {/if}
+  {#if app.pcWizard}
+    {#key app.pcWizard}<PcWizard />{/key}
   {/if}
   <Toasts />
   <DownloadBanner />

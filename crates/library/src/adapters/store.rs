@@ -277,6 +277,7 @@ mod tests {
             fetch_art: true,
             auto_install_cores: true,
             pc_raw_gamepads: true,
+            pc_install_agreed: true,
             hardware_on: vec!["n64".into()],
             screenscraper: Some(vuretro_core::model::ScreenScraperLogin {
                 user: "me".into(),

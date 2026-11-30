@@ -9,6 +9,7 @@ use crate::model::{
 };
 use crate::model::{game_views, CompiledMove, GameMeta, Outcome, Overview, Settings, SystemView};
 use crate::paths::Paths;
+use crate::pcprofile::{PcEngine, PcInstalled, PcInstallerInfo, PcOptions, PcProfile};
 use crate::ports::{
     Archive, ArtQuery, ArtSource, Catalog, CoreInstaller, CoverJob, GameProcess, LaunchSpec,
     Launcher, Locator, Machine, NativeInstaller, NativeSpec, Store,
@@ -415,6 +416,12 @@ impl App {
         self.save_settings();
     }
 
+    /// The person agreed to the risk of running installers of Windows games (asked once).
+    pub fn set_pc_install_agreed(&self, agreed: bool) {
+        self.settings.lock().unwrap().pc_install_agreed = agreed;
+        self.save_settings();
+    }
+
     pub fn set_auto_install_cores(&self, enabled: bool) {
         self.settings.lock().unwrap().auto_install_cores = enabled;
         self.save_settings();
@@ -663,6 +670,7 @@ impl App {
             fetch_art: settings.fetch_art,
             auto_install_cores: settings.auto_install_cores,
             pc_raw_gamepads: settings.pc_raw_gamepads,
+            pc_install_agreed: settings.pc_install_agreed,
             art_sources: self.art.iter().map(|a| a.id()).collect(),
             screenscraper_user: settings.screenscraper.as_ref().map(|l| l.user.clone()),
             collections,
@@ -1307,6 +1315,12 @@ impl App {
     /// Delete an imported ROM together with its bookkeeping and preview.
     fn remove_one(&self, path: &str) -> Result<(), String> {
         self.catalog.remove_rom(Path::new(path))?;
+        // a Windows game that was installed keeps a Windows of its own: that goes with it
+        if path.to_ascii_lowercase().ends_with(".pcgame") {
+            if let Some(installer) = &self.native_installer {
+                let _ = installer.remove_pc_game(Path::new(path));
+            }
+        }
         self.meta.lock().unwrap().remove(path);
         self.store.remove_cover(Path::new(path));
         Ok(())
@@ -1577,6 +1591,89 @@ impl App {
     pub fn pc_folder(&self, path: &str, which: &str) -> Option<PathBuf> {
         self.pc_installer_of(path)?
             .pc_folder(Path::new(path), which)
+    }
+
+    /// What the person chose for a Windows game of the library.
+    pub fn pc_profile(&self, path: &str) -> Option<PcProfile> {
+        self.pc_installer_of(path)?.pc_profile(Path::new(path))
+    }
+
+    /// Keep what the person chose for a Windows game; its next start puts it into effect.
+    pub fn set_pc_profile(&self, path: &str, profile: &PcProfile) -> Result<(), String> {
+        profile.validate()?;
+        self.pc_installer_of(path)
+            .ok_or("this is not a Windows game")?
+            .set_pc_profile(Path::new(path), profile)
+    }
+
+    /// The lists the choices of a Windows game are made from.
+    pub fn pc_options(&self) -> PcOptions {
+        PcOptions::current()
+    }
+
+    /// The Wine builds that can run a game.
+    pub fn pc_engines(&self) -> Vec<PcEngine> {
+        self.native_installer
+            .as_ref()
+            .map(|i| i.pc_engines())
+            .unwrap_or_default()
+    }
+
+    /// Add the Wine in a folder as an engine.
+    pub fn add_pc_engine(&self, folder: &str) -> Result<PcEngine, String> {
+        self.native_installer
+            .as_ref()
+            .ok_or("this build cannot add engines")?
+            .add_pc_engine(Path::new(folder))
+    }
+
+    /// Take an engine that was added away.
+    pub fn remove_pc_engine(&self, id: &str) -> Result<(), String> {
+        self.native_installer
+            .as_ref()
+            .ok_or("this build cannot remove engines")?
+            .remove_pc_engine(id)
+    }
+
+    /// Look at an installer file (it is not run) before the wizard goes on.
+    pub fn inspect_pc_installer(&self, file: &str) -> Result<PcInstallerInfo, String> {
+        self.native_installer
+            .as_ref()
+            .ok_or("this build cannot install Windows games")?
+            .inspect_pc_installer(Path::new(file))
+    }
+
+    /// Install a Windows game from its installer, as the profile says, and add it to the
+    /// library. Slow (as long as the installer): run it on a thread. One at a time.
+    pub fn install_pc_game(
+        &self,
+        file: &str,
+        profile: PcProfile,
+        log: impl Fn(&str),
+    ) -> Result<PcInstalled, String> {
+        profile.validate()?;
+        let installer = self
+            .native_installer
+            .as_ref()
+            .ok_or("this build cannot install Windows games")?;
+        if !self.settings.lock().unwrap().pc_install_agreed {
+            return Err("Agree to the risk of running an installer first".into());
+        }
+        let Some(_busy) = Busy::claim(&self.installing, "pc-install") else {
+            return Err(PC_BUSY.into());
+        };
+        if !installer.pc_ready() {
+            installer.install_pc_runtime(&|line: &str| log(line))?;
+        }
+        let entry_dir = self.paths.roms_dir().join("pc");
+        installer.install_pc_game(Path::new(file), &profile, &entry_dir, &log)
+    }
+
+    /// End the installer that runs for the game `name` (the wizard's Cancel).
+    pub fn cancel_pc_install(&self, name: &str) {
+        if let Some(installer) = &self.native_installer {
+            installer.cancel_pc_install(name);
+        }
     }
 
     /// Start a Windows game from a disc image: made ready the first time (slow), then run

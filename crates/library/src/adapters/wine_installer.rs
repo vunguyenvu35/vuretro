@@ -10,15 +10,20 @@
 //! - the entries in the registry that the installer of the disc writes;
 //! - a virtual desktop of 640x480, because the game changes the screen mode to 256 colours.
 
+use super::engines;
 use super::installer::offline_dirs;
+use super::installer_kind::{self, Kind};
 use super::native_installer::{find_tool, run, search_path};
+use super::pc_profile;
 use super::pc_recipes::{self, Recipe};
+use super::pe_info;
 use crate::iso::Iso;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use vuretro_core::paths::Paths;
+use vuretro_core::pcprofile::{InstallerInfo, PcInstalled, PcInstallerInfo, PcProfile};
 use vuretro_core::ports::NativeSpec;
 
 /// The Wine that is fetched when the computer has none: a build for macOS, of one version.
@@ -197,7 +202,7 @@ pub(super) fn copy_root(
 
 /// A Wine on this computer, if there is one: asked for in `VURETRO_WINE`, the one this app
 /// fetched earlier, one on the search path, or CrossOver's.
-fn locate_wine(paths: &Paths) -> Option<PathBuf> {
+pub(super) fn locate_wine(paths: &Paths) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(p) = std::env::var_os("VURETRO_WINE") {
         candidates.push(PathBuf::from(p));
@@ -317,6 +322,8 @@ struct Launch {
     overrides: Vec<String>,
     /// More variables for the game's process (from its recipe).
     env: Vec<(String, String)>,
+    /// What the engine needs to find its libraries (see `engines::env_for`).
+    engine_env: Vec<(String, String)>,
 }
 
 impl Launch {
@@ -332,7 +339,14 @@ impl Launch {
             env: recipe
                 .map(|r| r.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
                 .unwrap_or_default(),
+            engine_env: Vec::new(),
         }
+    }
+
+    /// The same, for an engine that needs variables to find its libraries.
+    fn with_engine_env(mut self, env: Vec<(String, String)>) -> Launch {
+        self.engine_env = env;
+        self
     }
 }
 
@@ -383,6 +397,7 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
         ("WINEDEBUG".to_string(), debug),
     ];
     env.extend(launch.env.iter().cloned());
+    env.extend(launch.engine_env.iter().cloned());
     NativeSpec {
         exe: wine.to_path_buf(),
         args: args
@@ -704,6 +719,11 @@ pub fn install_runtime(paths: &Paths, log: &dyn Fn(&str)) -> Result<(), String> 
     fetch_wine(paths, log).map(|_| ())
 }
 
+/// The folder that holds everything of a game: its Windows, its files, its settings.
+pub fn game_root(paths: &Paths, disc: &Path) -> PathBuf {
+    paths.native_dir().join("pc").join(game_id(disc))
+}
+
 /// A folder name for a disc image: its file name without the extension, in safe letters.
 pub(super) fn game_id(disc: &Path) -> String {
     let stem = disc
@@ -917,6 +937,8 @@ impl Ready {
 struct WineEnv {
     wine: PathBuf,
     prefix: PathBuf,
+    /// What the engine needs to find its libraries (see `engines::env_for`).
+    extra: Vec<(String, String)>,
 }
 
 /// How long one command of Wine may take (the first start of a new Windows takes a few minutes
@@ -976,6 +998,7 @@ impl WineEnv {
         }
         let result = run_bounded(
             command
+                .envs(self.extra.iter().map(|(k, v)| (k, v)))
                 .args(args)
                 .env("WINEPREFIX", &self.prefix)
                 .env("WINEDLLOVERRIDES", "mscoree,mshtml=")
@@ -1066,13 +1089,17 @@ pub fn prepare_with(
         // no Wine: the disc is mounted and the game runs as it is
         return super::windows_pc::prepare(paths, disc, icon, log);
     }
-    let wine = locate_wine(paths).ok_or("Wine is not on this computer")?;
     let root = paths.native_dir().join("pc").join(game_id(disc));
+    // what the person chose for this game, if they did (a profile)
+    let profile = pc_profile::read(&root);
+    let wine = engines::locate(paths, profile.as_ref().and_then(|p| p.engine.as_deref()))?;
+    let engine_env = engines::env_for(paths, &wine);
     let (game, prefix, cdroot) = (root.join("game"), root.join("prefix"), root.join("cdroot"));
     let done = root.join("ready");
     let env = WineEnv {
         wine: wine.clone(),
         prefix: prefix.clone(),
+        extra: engine_env.clone(),
     };
 
     if let Some(mut ready) = Ready::read(&done) {
@@ -1114,9 +1141,25 @@ pub fn prepare_with(
         if apply_gamepad(&env, raw_gamepads, &mut ready.marks, log) {
             let _ = ready.write(&done);
         }
+        // the program the person chose for an installed game is the one Play starts
+        if let Some(program) = profile.as_ref().and_then(|p| p.program.clone()) {
+            if program != ready.program && ready.marks.iter().any(|m| m == "installed") {
+                ready.program = program;
+                let _ = ready.write(&done);
+            }
+        }
+        // the choices of the person go over the recipe, and into the Windows of the game
+        let chosen = with_profile(recipe, profile.as_ref());
+        let recipe = chosen.as_ref().or(recipe);
+        if let (Some(profile), Some(recipe)) = (&profile, recipe) {
+            let folder = program_folder(&root, &ready.program).unwrap_or_else(|| game.clone());
+            if apply_profile(paths, &env, profile, recipe, &folder, &mut ready, log) {
+                let _ = ready.write(&done);
+            }
+        }
         // a game set up with an older revision of its recipe gets what changed: the program is
         // taken from the disc again, as the patches are written over it
-        let launch = Launch::of(recipe, ready.framed());
+        let launch = Launch::of(recipe, ready.framed()).with_engine_env(engine_env);
         if let Some(recipe) = recipe.filter(|r| r.revision != ready.revision()) {
             if disc.exists() {
                 match refresh(paths, &env, recipe, disc, &game, icon, &mut ready, log) {
@@ -1131,6 +1174,15 @@ pub fn prepare_with(
         return Ok(spec(&wine, &root, &ready.program, &ready.size, &launch));
     }
 
+    if disc
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("pcgame"))
+    {
+        return Err(
+            "This game was not installed completely: remove it from the library and add it again"
+                .into(),
+        );
+    }
     // a game that comes as an archive is unpacked first: its recipe is known from its files
     let recipe = if is_archive(disc) {
         pc_recipes::for_disc(&unpack_into_game(disc, &root, log)?)?
@@ -1138,6 +1190,8 @@ pub fn prepare_with(
         pc_recipes::for_disc(disc)?
     };
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let chosen = with_profile(Some(recipe), profile.as_ref());
+    let recipe: &Recipe = chosen.as_ref().unwrap_or(recipe);
 
     build_environment(&env, recipe, disc, &root, log)?;
     let program = apply_recipe(paths, &env, recipe, &game, icon, log)?;
@@ -1156,14 +1210,120 @@ pub fn prepare_with(
     if recipe.id != "generic" {
         ready.set_recipe(recipe);
     }
+    if let Some(profile) = &profile {
+        let folder = program_folder(&root, &ready.program).unwrap_or_else(|| game.clone());
+        apply_profile(paths, &env, profile, recipe, &folder, &mut ready, log);
+    }
     ready.write(&done)?;
     Ok(spec(
         &wine,
         &root,
         &ready.program,
         &ready.size,
-        &Launch::of(Some(recipe).filter(|r| r.id != "generic"), framed),
+        &Launch::of(
+            Some(recipe).filter(|r| r.id != "generic" || profile.is_some()),
+            ready.framed(),
+        )
+        .with_engine_env(engine_env),
     ))
+}
+
+/// The recipe with the choices of the person on top, when they made any.
+fn with_profile(recipe: Option<&Recipe>, profile: Option<&PcProfile>) -> Option<Recipe> {
+    let profile = profile?;
+    let base = recipe.unwrap_or_else(|| pc_recipes::by_id("generic"));
+    Some(pc_profile::over(base, profile))
+}
+
+/// The mark of the Windows version a game was told it runs on (`windows:winxp`).
+const WINDOWS_MARK: &str = "windows:";
+
+/// Tell the Windows of a game which version it is, if it was not told yet. `true` when it
+/// changed (the marks are then to be written). `None` takes the choice back (Wine's own).
+fn apply_windows_version(
+    env: &WineEnv,
+    want: Option<&str>,
+    marks: &mut Vec<String>,
+    log: &dyn Fn(&str),
+) -> bool {
+    let current = marks.iter().find_map(|m| m.strip_prefix(WINDOWS_MARK));
+    if current == want {
+        return false;
+    }
+    let command: Vec<String> = match want {
+        Some(v) => [
+            "reg",
+            "add",
+            "HKCU\\Software\\Wine",
+            "/v",
+            "Version",
+            "/t",
+            "REG_SZ",
+            "/d",
+            v,
+            "/f",
+        ]
+        .map(String::from)
+        .to_vec(),
+        // taking the value away fails when it was never there: that is as good as done
+        None => [
+            "reg",
+            "delete",
+            "HKCU\\Software\\Wine",
+            "/v",
+            "Version",
+            "/f",
+        ]
+        .map(String::from)
+        .to_vec(),
+    };
+    if let Err(e) = env.run(&command) {
+        if want.is_some() {
+            log(&format!("Could not set the version of Windows: {e}"));
+            return false;
+        }
+    }
+    marks.retain(|m| !m.starts_with(WINDOWS_MARK));
+    if let Some(v) = want {
+        marks.push(format!("{WINDOWS_MARK}{v}"));
+    }
+    true
+}
+
+/// Put what the person chose into the Windows of a game that is set up already: the Windows
+/// version, DXVK, the window frame, the libraries it needs. Each is done once (a mark says so);
+/// one that fails is told and the game goes on without it. `true` when `ready` changed.
+fn apply_profile(
+    paths: &Paths,
+    env: &WineEnv,
+    profile: &PcProfile,
+    recipe: &Recipe,
+    folder: &Path,
+    ready: &mut Ready,
+    log: &dyn Fn(&str),
+) -> bool {
+    let mut changed = apply_windows_version(env, profile.windows.as_deref(), &mut ready.marks, log);
+    if recipe.renderer == "dxvk" && !ready.marks.iter().any(|m| m == "dxvk") {
+        match dxvk_dir(paths, log).and_then(|dir| install_dxvk(&env.prefix, &dir)) {
+            Ok(()) => {
+                ready.marks.push("dxvk".into());
+                changed = true;
+            }
+            Err(e) => log(&format!("Could not set up DXVK: {e}")),
+        }
+    }
+    if recipe.window == "frame"
+        && !ready.framed()
+        && add_window_frame(paths, folder, &ready.size, log)
+    {
+        ready.mode = "framed".into();
+        changed = true;
+    }
+    let before = ready.marks.len();
+    if let Err(e) = apply_winetricks(paths, env, recipe, &mut ready.marks, log) {
+        log(&format!("Some libraries were not installed: {e}"));
+    }
+    changed || ready.marks.len() != before
 }
 
 /// Run the programs of a recipe's `setup` that were not run yet (`marks` says which were:
@@ -1236,6 +1396,12 @@ fn winetricks_command(tool: &Path, wine: &Path, prefix: &Path, verbs: &[&str]) -
         .env("WINE", wine)
         .env("WINEPREFIX", prefix)
         .env("PATH", path);
+    command
+}
+
+/// A command with more variables in its environment.
+fn with_env(mut command: Command, extra: &[(String, String)]) -> Command {
+    command.envs(extra.iter().map(|(k, v)| (k, v)));
     command
 }
 
@@ -1315,6 +1481,10 @@ fn winetricks_tool(paths: &Paths, log: &dyn Fn(&str)) -> Result<PathBuf, String>
 
 /// The verbs of the base set that were not run yet and that the recipe does not list itself.
 fn pending_base_verbs<'a>(recipe: &Recipe, marks: &[String]) -> Vec<&'a str> {
+    // a game that was installed brought what it needs: the person adds more as dependencies
+    if marks.iter().any(|m| m == "nobase") {
+        return Vec::new();
+    }
     BASE_VERBS
         .iter()
         .copied()
@@ -1358,7 +1528,10 @@ fn apply_winetricks(
     if !verbs.is_empty() {
         log(&format!("Installing {} (winetricks)", verbs.join(", ")));
         run(
-            &mut winetricks_command(&tool, &env.wine, &env.prefix, &verbs),
+            &mut with_env(
+                winetricks_command(&tool, &env.wine, &env.prefix, &verbs),
+                &env.extra,
+            ),
             log,
         )?;
         marks.extend(verbs.iter().map(|v| format!("winetricks:{v}")));
@@ -1366,7 +1539,10 @@ fn apply_winetricks(
     for verb in base {
         log(&format!("Installing {verb} (winetricks)"));
         match run(
-            &mut winetricks_command(&tool, &env.wine, &env.prefix, &[verb]),
+            &mut with_env(
+                winetricks_command(&tool, &env.wine, &env.prefix, &[verb]),
+                &env.extra,
+            ),
             log,
         ) {
             Ok(_) => marks.push(format!("winetricks:{verb}")),
@@ -1468,6 +1644,20 @@ fn choose_installed(
     after: &std::collections::BTreeMap<PathBuf, u64>,
     game: &str,
 ) -> Result<PathBuf, String> {
+    rank_installed(before, after, game)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| "no program was found".to_string())
+}
+
+/// Every program the installer left, the likeliest game first: those whose names are like the
+/// game's, then the other programs that are not helpers, then the helpers; the biggest first in
+/// each group.
+fn rank_installed(
+    before: &std::collections::BTreeMap<PathBuf, u64>,
+    after: &std::collections::BTreeMap<PathBuf, u64>,
+    game: &str,
+) -> Result<Vec<PathBuf>, String> {
     const HELPERS: [&str; 11] = [
         "unins", "uninst", "setup", "install", "update", "patch", "config", "readme", "dxsetup",
         "vcredist", "redist",
@@ -1485,14 +1675,6 @@ fn choose_installed(
             .map(|n| n.to_string_lossy().to_ascii_lowercase())
             .unwrap_or_default()
     };
-    let mut kept: Vec<(&PathBuf, u64)> = new
-        .iter()
-        .copied()
-        .filter(|(p, _)| !HELPERS.iter().any(|h| name(p).contains(h)))
-        .collect();
-    if kept.is_empty() {
-        kept = new;
-    }
     let flat = |s: &str| {
         s.chars()
             .filter(char::is_ascii_alphanumeric)
@@ -1500,19 +1682,28 @@ fn choose_installed(
             .to_ascii_lowercase()
     };
     let game = flat(game);
-    let like: Vec<(&PathBuf, u64)> = kept
-        .iter()
-        .copied()
-        .filter(|(p, _)| {
-            let n = flat(&name(p));
-            !n.is_empty() && !game.is_empty() && (game.contains(&n) || n.contains(&game))
-        })
-        .collect();
-    let pool = if like.is_empty() { kept } else { like };
-    pool.into_iter()
-        .max_by_key(|(_, size)| *size)
-        .map(|(p, _)| p.clone())
-        .ok_or_else(|| "no program was found".to_string())
+    let group = |(p, _): &(&PathBuf, u64)| {
+        let n = name(p);
+        if HELPERS.iter().any(|h| n.contains(h)) {
+            2
+        } else {
+            let n = flat(&n);
+            if !n.is_empty() && !game.is_empty() && (game.contains(&n) || n.contains(&game)) {
+                0
+            } else {
+                1
+            }
+        }
+    };
+    let mut ranked = new;
+    // the biggest first; of equal sizes the one that comes last by name (what `max_by_key` took)
+    ranked.sort_by(|a, b| {
+        group(a)
+            .cmp(&group(b))
+            .then(b.1.cmp(&a.1))
+            .then(b.0.cmp(a.0))
+    });
+    Ok(ranked.into_iter().map(|(p, _)| p.clone()).collect())
 }
 
 /// The Windows path (`C:\...`) of a file in the `C:` drive of a game.
@@ -1549,6 +1740,7 @@ pub fn run_installer(
     let env = WineEnv {
         wine: wine.clone(),
         prefix: prefix.clone(),
+        extra: engines::env_for(paths, &wine),
     };
     build_environment(&env, recipe, disc, &root, log)?;
     let installer = find_installer(&game, recipe).ok_or("this disc has no installer to run")?;
@@ -1622,13 +1814,15 @@ pub fn run_tool(paths: &Paths, disc: &Path, tool: &str) -> Result<(), String> {
     if cfg!(windows) {
         return Err("On Windows use the tools of Windows itself".into());
     }
-    let wine = locate_wine(paths).ok_or("Wine is not on this computer")?;
     let root = paths.native_dir().join("pc").join(game_id(disc));
+    let profile = pc_profile::read(&root);
+    let wine = engines::locate(paths, profile.as_ref().and_then(|p| p.engine.as_deref()))?;
     let prefix = root.join("prefix");
     if !prefix.join("system.reg").is_file() {
         return Err("This game has no Windows of its own yet: press Play once".into());
     }
     let mut child = Command::new(&wine)
+        .envs(engines::env_for(paths, &wine))
         .args(args)
         .current_dir(&prefix)
         .env("WINEPREFIX", &prefix)
@@ -1657,6 +1851,330 @@ pub fn tool_folder(paths: &Paths, disc: &Path, which: &str) -> Option<PathBuf> {
         _ => return None,
     };
     folder.is_dir().then_some(folder)
+}
+
+/// The name of a game as a file name and a folder: letters, digits, spaces and a few marks.
+pub fn entry_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || " -_.!()&'".contains(c) {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect();
+    // a word of only dots is not a name (and `..` must not be one)
+    let words: Vec<&str> = cleaned
+        .split_whitespace()
+        .filter(|w| !w.chars().all(|c| c == '.'))
+        .collect();
+    words
+        .join(" ")
+        .trim_matches('.')
+        .chars()
+        .take(80)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// A name for a game from the name of its installer: `Game_Setup.exe` → `Game Setup`.
+fn name_of_installer(file: &Path) -> String {
+    let stem = file
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    entry_name(&stem.replace(['_', '.'], " "))
+}
+
+/// Look at an installer file without running it.
+pub fn inspect_installer(file: &Path) -> Result<PcInstallerInfo, String> {
+    let meta =
+        std::fs::metadata(file).map_err(|e| format!("cannot open {}: {e}", file.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a file", file.display()));
+    }
+    let kind = installer_kind::detect(file)?;
+    Ok(PcInstallerInfo {
+        file: file.to_string_lossy().into_owned(),
+        name: name_of_installer(file),
+        kind: kind.id().into(),
+        silent: kind.silent_args().is_some(),
+        size: meta.len(),
+    })
+}
+
+/// Make the Windows of a game unable to see the files of the person: no `Z:` (Wine's way to the
+/// whole computer), and the folders of the user (Desktop, Documents...), which Wine links to the
+/// folders of the person, made real and empty. It is not a sandbox: a program can still do what
+/// the person can do through Wine's own ways in. It only removes the doors that are open by
+/// default.
+fn sandbox_prefix(prefix: &Path) -> Result<(), String> {
+    let z = prefix.join("dosdevices").join("z:");
+    if z.symlink_metadata().is_ok() {
+        std::fs::remove_file(&z).map_err(|e| e.to_string())?;
+    }
+    let Ok(users) = std::fs::read_dir(prefix.join("drive_c").join("users")) else {
+        return Ok(());
+    };
+    for user in users.flatten() {
+        let Ok(items) = std::fs::read_dir(user.path()) else {
+            continue;
+        };
+        for item in items.flatten() {
+            let path = item.path();
+            if item.file_type().is_ok_and(|t| t.is_symlink()) {
+                std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+                std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The file that tells that an installer is running for a game, and holds the program of Wine
+/// that runs it (so that Cancel can end it).
+const INSTALLING: &str = "installing";
+
+/// End the installer that runs for the game named `name`: the processes of its Windows are
+/// ended, and the install then fails and takes back what it made.
+pub fn cancel_install(paths: &Paths, name: &str) {
+    let id = game_id(Path::new(&format!("{}.pcgame", entry_name(name))));
+    let root = paths.native_dir().join("pc").join(id);
+    let Ok(wine) = std::fs::read_to_string(root.join(INSTALLING)) else {
+        return;
+    };
+    if let Some(server) = Path::new(wine.trim())
+        .parent()
+        .map(|bin| bin.join("wineserver"))
+    {
+        let _ = Command::new(server)
+            .arg("-k")
+            .env("WINEPREFIX", root.join("prefix"))
+            .status();
+    }
+}
+
+/// Delete what an installed game keeps: its Windows and its files (the folder named after its
+/// entry in the library). Only a folder of a game that was installed is deleted.
+pub fn remove_installed(paths: &Paths, entry: &Path) -> Result<(), String> {
+    let root = paths.native_dir().join("pc").join(game_id(entry));
+    let installed =
+        Ready::read(&root.join("ready")).is_some_and(|r| r.marks.iter().any(|m| m == "installed"));
+    if !installed || !root.join("prefix").is_dir() {
+        return Ok(());
+    }
+    std::fs::remove_dir_all(&root).map_err(|e| e.to_string())
+}
+
+/// Install a Windows game from its installer (`file`) into a Windows of its own, set it up as
+/// `profile` says (and as the program says where the profile leaves it to the app), and put the
+/// file that stands for it in `entry_dir`. A failure takes back everything that was made.
+pub fn install_game(
+    paths: &Paths,
+    file: &Path,
+    profile: &PcProfile,
+    entry_dir: &Path,
+    log: &dyn Fn(&str),
+) -> Result<PcInstalled, String> {
+    if cfg!(windows) {
+        return Err("On Windows run the installer yourself".into());
+    }
+    profile.validate()?;
+    let info = inspect_installer(file)?;
+    let name = entry_name(if profile.name.trim().is_empty() {
+        &info.name
+    } else {
+        &profile.name
+    });
+    if name.is_empty() {
+        return Err("The game needs a name".into());
+    }
+    let entry = entry_dir.join(format!("{name}.pcgame"));
+    let id = game_id(&entry);
+    let root = paths.native_dir().join("pc").join(&id);
+    if entry.exists() || root.exists() {
+        return Err(format!(
+            "A game named \"{name}\" is there already: choose another name"
+        ));
+    }
+    let wine = engines::locate(paths, profile.engine.as_deref())?;
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let _ = std::fs::write(root.join(INSTALLING), wine.to_string_lossy().as_bytes());
+    let result = install_into(
+        paths, file, &info, &name, &entry, &id, &root, &wine, profile, log,
+    );
+    let _ = std::fs::remove_file(root.join(INSTALLING));
+    if result.is_err() {
+        // nothing is left of a game that did not install
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_file(&entry);
+    }
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+fn install_into(
+    paths: &Paths,
+    file: &Path,
+    info: &PcInstallerInfo,
+    name: &str,
+    entry: &Path,
+    id: &str,
+    root: &Path,
+    wine: &Path,
+    profile: &PcProfile,
+    log: &dyn Fn(&str),
+) -> Result<PcInstalled, String> {
+    let prefix = root.join("prefix");
+    let drive_c = prefix.join("drive_c");
+    let env = WineEnv {
+        wine: wine.to_path_buf(),
+        prefix: prefix.clone(),
+        extra: engines::env_for(paths, wine),
+    };
+    log("Making a Windows environment for the game (about a minute)");
+    env.run(&["wineboot".into(), "--init".into()])?;
+    if !profile.host_access {
+        sandbox_prefix(&prefix)?;
+    }
+    // the folder of the installer is a drive of its own: the installer finds its files beside it
+    let source = file.parent().ok_or("the installer has no folder")?;
+    let dosdevices = prefix.join("dosdevices");
+    std::fs::create_dir_all(&dosdevices).map_err(|e| e.to_string())?;
+    engines::link_dir(source, &dosdevices.join("i:"))?;
+    let on_i = format!(
+        "I:\\{}",
+        file.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    );
+    let kind = match info.kind.as_str() {
+        "setupfactory" => Kind::SetupFactory,
+        "installshield" => Kind::InstallShield,
+        "inno" => Kind::Inno,
+        "nsis" => Kind::Nsis,
+        "msi" => Kind::Msi,
+        _ => Kind::Unknown,
+    };
+
+    let before = programs_under(&drive_c);
+    let mut after = before.clone();
+    if let Some(flags) = kind.silent_args() {
+        log(&format!(
+            "Running the installer without questions ({})",
+            kind.id()
+        ));
+        let mut args: Vec<String> = if kind == Kind::Msi {
+            vec!["msiexec".into(), "/i".into(), on_i.clone()]
+        } else {
+            vec![on_i.clone()]
+        };
+        args.extend(flags.iter().map(|f| f.to_string()));
+        match env.run_in(&args, Some(source)) {
+            Ok(()) => log("The installer ended"),
+            Err(e) => log(&format!("The installer did not end well: {e}")),
+        }
+        wait_for_wine(&env);
+        after = programs_under(&drive_c);
+    }
+    if after.keys().all(|p| before.contains_key(p)) {
+        // it left nothing (or cannot be run without questions): the person follows it
+        log("Running the installer: follow it in the window that opens");
+        let args: Vec<String> = if kind == Kind::Msi {
+            vec!["msiexec".into(), "/i".into(), on_i.clone()]
+        } else {
+            vec![
+                "explorer".into(),
+                "/desktop=Installer,800x600".into(),
+                on_i.clone(),
+            ]
+        };
+        let status = Command::new(wine)
+            .envs(env.extra.iter().map(|(k, v)| (k, v)))
+            .args(&args)
+            .current_dir(source)
+            .env("WINEPREFIX", &prefix)
+            .env("WINEDLLOVERRIDES", "mscoree,mshtml=")
+            .env("WINEDEBUG", "-all")
+            .status()
+            .map_err(|e| format!("cannot start Wine: {e}"))?;
+        log(&format!("The installer ended ({status})"));
+        wait_for_wine(&env);
+        after = programs_under(&drive_c);
+    }
+
+    let ranked = rank_installed(&before, &after, name)?;
+    let installed = ranked[0].clone();
+    let program = windows_path(&drive_c, &installed)?;
+    let programs = ranked
+        .iter()
+        .filter_map(|p| windows_path(&drive_c, p).ok())
+        .collect::<Vec<_>>();
+    log(&format!("The game is {program}"));
+
+    // what the program says about itself: how to run it, and whether it checks for its disc
+    let mut notes = Vec::new();
+    let mut protection = Vec::new();
+    let mut chosen = profile.clone();
+    match pe_info::read(&installed) {
+        Ok((pe, bytes)) => {
+            let suggestion = pe_info::suggest(&pe);
+            if chosen.window.is_none() {
+                if let Some(w) = suggestion.window {
+                    chosen.window = Some(w.into());
+                    notes.push(format!("The window is \"{w}\", from what the game uses."));
+                }
+            }
+            if chosen.renderer.is_none() {
+                chosen.renderer = suggestion.renderer.map(String::from);
+            }
+            protection = pe_info::protection(&bytes, &pe);
+        }
+        Err(e) => notes.push(format!("The program could not be read: {e}")),
+    }
+    chosen.name = name.to_string();
+    chosen.program = Some(program.clone());
+    chosen.installer = Some(InstallerInfo {
+        file: file.to_string_lossy().into_owned(),
+        kind: kind.id().into(),
+    });
+
+    // set the game up like any other: its Windows version, the libraries it needs, the frame
+    let effective = pc_profile::over(pc_recipes::by_id("generic"), &chosen);
+    let folder = installed.parent().unwrap_or(&drive_c).to_path_buf();
+    let mut ready = Ready {
+        program: program.clone(),
+        size: effective.screen.clone(),
+        mode: "desktop".into(),
+        marks: vec!["installed".into(), "nobase".into()],
+    };
+    apply_profile(paths, &env, &chosen, &effective, &folder, &mut ready, log);
+    ready.write(&root.join("ready"))?;
+    pc_profile::write(root, &chosen)?;
+    std::fs::create_dir_all(entry.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+    std::fs::write(entry, format!("{{\"id\":\"{id}\"}}\n")).map_err(|e| e.to_string())?;
+    Ok(PcInstalled {
+        entry: entry.to_string_lossy().into_owned(),
+        program,
+        programs,
+        profile: chosen,
+        protection,
+        notes,
+    })
+}
+
+/// Wait for every program of the Windows of a game to end (an installer may start the program that
+/// does the work and end).
+fn wait_for_wine(env: &WineEnv) {
+    if let Some(server) = env.wine.parent().map(|bin| bin.join("wineserver")) {
+        let _ = Command::new(server)
+            .arg("-w")
+            .env("WINEPREFIX", &env.prefix)
+            .status();
+    }
 }
 
 /// Bring a game set up with an older revision of its recipe up to date: the stand-ins, the program
@@ -1721,6 +2239,7 @@ mod tests {
             dxvk,
             overrides: Vec::new(),
             env: Vec::new(),
+            engine_env: Vec::new(),
         }
     }
 
@@ -1785,6 +2304,349 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// A stand-in for Wine: a script that writes the arguments it is given, one command a line,
+    /// to the file named in `FAKE_LOG`, and ends as `exit_code` says.
+    #[cfg(unix)]
+    fn fake_wine(dir: &Path, exit_code: i32) -> (WineEnv, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let wine = dir.join("wine");
+        std::fs::write(
+            &wine,
+            format!("#!/bin/sh\necho \"$@\" >> \"$FAKE_LOG\"\nexit {exit_code}\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&wine, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let log = dir.join("calls.log");
+        let env = WineEnv {
+            wine,
+            prefix: dir.join("prefix"),
+            extra: vec![("FAKE_LOG".into(), log.to_string_lossy().into_owned())],
+        };
+        (env, log)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_version_of_windows_is_set_once_changed_and_taken_back() {
+        let dir = temp("winver");
+        let (env, calls) = fake_wine(&dir, 0);
+        let said = std::cell::RefCell::new(Vec::new());
+        let log = |l: &str| said.borrow_mut().push(l.to_string());
+        let calls_of = || std::fs::read_to_string(&calls).unwrap_or_default();
+        let mut marks: Vec<String> = vec!["rev-1".into()];
+
+        assert!(apply_windows_version(&env, Some("winxp"), &mut marks, &log));
+        assert_eq!(
+            calls_of().trim(),
+            r"reg add HKCU\Software\Wine /v Version /t REG_SZ /d winxp /f"
+        );
+        assert!(
+            marks.contains(&"windows:winxp".to_string()) && marks.contains(&"rev-1".to_string())
+        );
+
+        // the same again: nothing is run
+        assert!(!apply_windows_version(
+            &env,
+            Some("winxp"),
+            &mut marks,
+            &log
+        ));
+        assert_eq!(calls_of().lines().count(), 1);
+
+        // another version replaces the mark
+        assert!(apply_windows_version(&env, Some("win98"), &mut marks, &log));
+        assert!(marks.contains(&"windows:win98".to_string()));
+        assert!(!marks.contains(&"windows:winxp".to_string()));
+
+        // no choice: Wine's own is back, the mark goes
+        assert!(apply_windows_version(&env, None, &mut marks, &log));
+        assert!(calls_of().lines().last().unwrap().starts_with("reg delete"));
+        assert_eq!(marks, vec!["rev-1".to_string()]);
+        assert!(!apply_windows_version(&env, None, &mut marks, &log));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_version_of_windows_that_could_not_be_set_is_told_and_not_marked() {
+        let dir = temp("winver-fail");
+        let (env, _) = fake_wine(&dir, 1);
+        let said = std::cell::RefCell::new(Vec::new());
+        let log = |l: &str| said.borrow_mut().push(l.to_string());
+        let mut marks: Vec<String> = Vec::new();
+        assert!(!apply_windows_version(
+            &env,
+            Some("winxp"),
+            &mut marks,
+            &log
+        ));
+        assert!(marks.is_empty(), "so it is tried again next time");
+        assert!(said
+            .borrow()
+            .iter()
+            .any(|l| l.contains("version of Windows")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_profile_goes_over_the_recipe_of_the_game_or_the_generic_one() {
+        let profile = PcProfile {
+            window: Some("zoom".into()),
+            ..PcProfile::default()
+        };
+        assert!(
+            with_profile(None, None).is_none(),
+            "no profile, nothing to put on"
+        );
+        // a game that no recipe knows gets the generic one with the choices on it
+        let generic = with_profile(None, Some(&profile)).unwrap();
+        assert_eq!(
+            (generic.id.as_str(), generic.window.as_str()),
+            ("generic", "zoom")
+        );
+        let launch = Launch::of(Some(&generic), false);
+        assert!(
+            launch.zoom,
+            "so that the choice reaches how the game is started"
+        );
+        let rr = with_profile(Some(pc_recipes::by_id("road-rash")), Some(&profile)).unwrap();
+        assert_eq!(rr.id, "road-rash");
+        assert_eq!(rr.window, "zoom");
+    }
+
+    #[test]
+    fn the_name_of_a_game_is_made_safe_as_a_file_and_a_folder() {
+        assert_eq!(
+            entry_name("  Yu-Gi-Oh!  Power of Chaos "),
+            "Yu-Gi-Oh! Power of Chaos"
+        );
+        assert_eq!(entry_name("../../etc/passwd"), "etc passwd");
+        assert_eq!(entry_name("a/b\\c:d"), "a b c d");
+        assert_eq!(entry_name("..."), "");
+        assert_eq!(entry_name(&"x".repeat(200)).len(), 80);
+        assert_eq!(
+            name_of_installer(Path::new("/x/Need_for_Speed_Setup.exe")),
+            "Need for Speed Setup"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_windows_of_a_game_loses_the_doors_to_the_files_of_the_person() {
+        let dir = temp("sandbox");
+        let prefix = dir.join("prefix");
+        let outside = dir.join("home/Documents");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret.txt"), "x").unwrap();
+        std::fs::create_dir_all(prefix.join("dosdevices")).unwrap();
+        std::fs::create_dir_all(prefix.join("drive_c/users/me")).unwrap();
+        std::os::unix::fs::symlink("/", prefix.join("dosdevices/z:")).unwrap();
+        std::os::unix::fs::symlink(prefix.join("drive_c"), prefix.join("dosdevices/c:")).unwrap();
+        std::os::unix::fs::symlink(&outside, prefix.join("drive_c/users/me/Documents")).unwrap();
+        std::fs::create_dir_all(prefix.join("drive_c/users/me/AppData")).unwrap();
+
+        sandbox_prefix(&prefix).unwrap();
+        assert!(
+            prefix.join("dosdevices/z:").symlink_metadata().is_err(),
+            "no Z:"
+        );
+        assert!(
+            prefix.join("dosdevices/c:").symlink_metadata().is_ok(),
+            "C: stays"
+        );
+        let docs = prefix.join("drive_c/users/me/Documents");
+        assert!(docs.is_dir() && !docs.symlink_metadata().unwrap().file_type().is_symlink());
+        assert_eq!(
+            std::fs::read_dir(&docs).unwrap().count(),
+            0,
+            "empty, not the person's"
+        );
+        assert!(
+            outside.join("secret.txt").is_file(),
+            "what it pointed to is untouched"
+        );
+        assert!(prefix.join("drive_c/users/me/AppData").is_dir());
+        // a prefix with nothing in it is fine
+        sandbox_prefix(&dir.join("none")).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_an_installer_left_is_ranked_the_game_first_and_the_helpers_last() {
+        let map = |items: &[(&str, u64)]| {
+            items
+                .iter()
+                .map(|(p, n)| (PathBuf::from(p), *n))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let before = map(&[("/c/old.exe", 5)]);
+        let after = map(&[
+            ("/c/old.exe", 5),
+            ("/c/G/uninstall.exe", 900),
+            ("/c/G/Launcher.exe", 50),
+            ("/c/G/mygame.exe", 10),
+            ("/c/G/config.exe", 20),
+        ]);
+        let ranked = rank_installed(&before, &after, "My Game").unwrap();
+        let names: Vec<_> = ranked
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            ["mygame.exe", "Launcher.exe", "uninstall.exe", "config.exe"]
+        );
+        assert_eq!(
+            choose_installed(&before, &after, "My Game").unwrap(),
+            ranked[0]
+        );
+        assert!(rank_installed(&after, &after, "x").is_err(), "nothing new");
+    }
+
+    /// A stand-in for Wine that does what a Windows would for these commands: makes the
+    /// environment (with the links Wine makes) and, when it is given the installer, a program.
+    #[cfg(unix)]
+    fn installing_wine(paths: &Paths, installer_exit: i32) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        // as an engine of the app, so that a profile can name it
+        let wine = paths.native_dir().join("engines/fake/bin/wine");
+        std::fs::create_dir_all(wine.parent().unwrap()).unwrap();
+        std::fs::write(
+            &wine,
+            format!(
+                r#"#!/bin/sh
+echo "$@" >> "$WINEPREFIX/../calls.log"
+case "$1" in
+  wineboot)
+    mkdir -p "$WINEPREFIX/drive_c/users/tester" "$WINEPREFIX/dosdevices"
+    ln -s /tmp "$WINEPREFIX/drive_c/users/tester/Desktop"
+    ln -s / "$WINEPREFIX/dosdevices/z:"
+    ln -s "$WINEPREFIX/drive_c" "$WINEPREFIX/dosdevices/c:"
+    touch "$WINEPREFIX/system.reg" ;;
+  'I:\setup.exe')
+    mkdir -p "$WINEPREFIX/drive_c/Program Files/My Game"
+    printf 'MZ' > "$WINEPREFIX/drive_c/Program Files/My Game/mygame.exe"
+    printf 'MZ' > "$WINEPREFIX/drive_c/Program Files/My Game/uninstall.exe"
+    exit {installer_exit} ;;
+esac
+exit 0
+"#
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&wine, std::fs::Permissions::from_mode(0o755)).unwrap();
+        wine
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_game_is_installed_from_its_installer_into_a_windows_of_its_own() {
+        let dir = temp("install");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        installing_wine(&paths, 0);
+        let src = dir.join("download");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(
+            src.join("setup.exe"),
+            "MZ... This installation was built with Inno Setup.",
+        )
+        .unwrap();
+        let entries = dir.join("roms/pc");
+        let profile = PcProfile {
+            name: "My Game".into(),
+            windows: Some("winxp".into()),
+            window: Some("desktop".into()),
+            engine: Some("fake".into()),
+            ..PcProfile::default()
+        };
+        let said = std::cell::RefCell::new(Vec::new());
+        let log = |l: &str| said.borrow_mut().push(l.to_string());
+
+        let done = install_game(&paths, &src.join("setup.exe"), &profile, &entries, &log).unwrap();
+
+        // the library has an entry, and the game has a Windows of its own
+        assert!(entries.join("My Game.pcgame").is_file());
+        assert_eq!(done.program, r"C:\Program Files\My Game\mygame.exe");
+        assert_eq!(
+            done.programs[0], done.program,
+            "the game first, the uninstaller last"
+        );
+        let root = game_root(&paths, &entries.join("My Game.pcgame"));
+        assert!(root.join("prefix/system.reg").is_file());
+        // the installer was run without questions, from the drive of its folder
+        let calls = std::fs::read_to_string(root.join("calls.log")).unwrap();
+        assert!(
+            calls.contains(r"I:\setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART"),
+            "{calls}"
+        );
+        assert!(
+            calls.contains(r"/v Version /t REG_SZ /d winxp"),
+            "the Windows version was set"
+        );
+        // the doors to the files of the person are shut, and the drive of the installer is there
+        assert!(root
+            .join("prefix/dosdevices/z:")
+            .symlink_metadata()
+            .is_err());
+        assert!(root.join("prefix/dosdevices/i:").symlink_metadata().is_ok());
+        // what was kept: the choices, with the program and the installer
+        let kept = pc_profile::read(&root).unwrap();
+        assert_eq!(kept.windows.as_deref(), Some("winxp"));
+        assert_eq!(kept.program.as_deref(), Some(done.program.as_str()));
+        assert_eq!(kept.installer.as_ref().unwrap().kind, "inno");
+        let ready = Ready::read(&root.join("ready")).unwrap();
+        assert_eq!(ready.program, done.program);
+        assert!(ready.marks.contains(&"installed".to_string()));
+        assert!(ready.marks.contains(&"windows:winxp".to_string()));
+        assert!(!root.join(INSTALLING).exists(), "no longer installing");
+        // a program that is not a program is told, not guessed
+        assert!(done.notes.iter().any(|n| n.contains("could not be read")));
+
+        // the same name again is refused, and the first game is left as it is
+        let again = install_game(&paths, &src.join("setup.exe"), &profile, &entries, &log);
+        assert!(again.unwrap_err().contains("is there already"));
+        assert!(root.join("ready").is_file());
+
+        // taking the game away takes its Windows with it
+        remove_installed(&paths, &entries.join("My Game.pcgame")).unwrap();
+        assert!(!root.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_install_that_leaves_no_program_takes_back_everything_it_made() {
+        let dir = temp("install-fail");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        // a stand-in that makes the environment but whose installer leaves nothing
+        let wine = installing_wine(&paths, 0);
+        let script = std::fs::read_to_string(&wine)
+            .unwrap()
+            .replace(
+                "mkdir -p \"$WINEPREFIX/drive_c/Program Files/My Game\"",
+                "true",
+            )
+            .replace("printf 'MZ' >", "true #");
+        std::fs::write(&wine, script).unwrap();
+        let src = dir.join("dl");
+        std::fs::create_dir_all(&src).unwrap();
+        // an installer of an unknown kind is run in a window: the same stand-in ends it at once
+        std::fs::write(src.join("setup.exe"), "MZ unknown installer").unwrap();
+        let entries = dir.join("roms/pc");
+        let profile = PcProfile {
+            name: "Empty".into(),
+            engine: Some("fake".into()),
+            ..PcProfile::default()
+        };
+        let err =
+            install_game(&paths, &src.join("setup.exe"), &profile, &entries, &|_| {}).unwrap_err();
+        assert!(err.contains("did not leave any program"), "{err}");
+        let root = game_root(&paths, &entries.join("Empty.pcgame"));
+        assert!(!root.exists(), "the folder of the game is gone");
+        assert!(!entries.join("Empty.pcgame").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
