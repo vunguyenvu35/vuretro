@@ -140,6 +140,25 @@ pub fn aweman32_stub() -> Vec<u8> {
     h
 }
 
+/// Whether a program that no installer kind claims is a game that is there already (no
+/// installer): its name does not say setup, and its folder holds data beside it.
+fn is_preinstalled(file: &Path) -> bool {
+    let stem = file
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    const INSTALLERS: [&str; 6] = ["setup", "install", "unins", "update", "patch", "redist"];
+    if INSTALLERS.iter().any(|w| stem.contains(w)) {
+        return false;
+    }
+    let beside = file
+        .parent()
+        .and_then(|d| std::fs::read_dir(d).ok())
+        .map(|d| d.flatten().filter(|e| e.path() != file).count())
+        .unwrap_or(0);
+    beside >= 2
+}
+
 /// A program that does nothing and ends with success: a minimal PE32 executable whose entry
 /// point is `xor eax,eax; ret 4`.
 pub fn succeed_exe() -> Vec<u8> {
@@ -2579,7 +2598,19 @@ fn install_into(
 
     let before = programs_under(&drive_c);
     let mut after = before.clone();
-    if let Some(flags) = kind.silent_args() {
+    // a game that is there already (no installer): its folder is copied into the game's Windows
+    let preinstalled = kind == Kind::Unknown && is_preinstalled(file);
+    if preinstalled {
+        log("This game needs no installer: copying its folder");
+        let folder: String = name
+            .chars()
+            .map(|c| if "/\\:*?\"<>|".contains(c) { '-' } else { c })
+            .collect();
+        let dest = drive_c.join("Program Files (x86)").join(folder.trim());
+        let mut count = 0;
+        copy_tree(source, &dest, &mut count, log)?;
+        after = programs_under(&drive_c);
+    } else if let Some(flags) = kind.silent_args() {
         log(&format!(
             "Running the installer without questions ({})",
             kind.id()
@@ -2599,7 +2630,7 @@ fn install_into(
         wait_for_wine(&env, &before, log);
         after = programs_under(&drive_c);
     }
-    if !has_game(&before, &after) {
+    if !preinstalled && !has_game(&before, &after) {
         // it left nothing (or cannot be run without questions): the person follows it
         log("Running the installer: follow it in the window that opens");
         let args: Vec<String> = if kind == Kind::Msi {
@@ -4264,6 +4295,23 @@ exit 0
             b"real"
         );
         std::fs::remove_dir_all(c).unwrap();
+    }
+
+    #[test]
+    fn a_program_with_its_data_beside_it_is_a_game_that_is_there_already() {
+        let d = temp("preinstalled");
+        std::fs::create_dir_all(d.join("Game Files/resources")).unwrap();
+        for f in ["FeedingFrenzy.exe", "GDF.dll", "FFArchive.saf"] {
+            std::fs::write(d.join("Game Files").join(f), "x").unwrap();
+        }
+        assert!(is_preinstalled(&d.join("Game Files/FeedingFrenzy.exe")));
+        // an installer by its name, or a program alone in its folder, is not
+        std::fs::write(d.join("Game Files/setup.exe"), "x").unwrap();
+        assert!(!is_preinstalled(&d.join("Game Files/setup.exe")));
+        std::fs::create_dir_all(d.join("alone")).unwrap();
+        std::fs::write(d.join("alone/tool.exe"), "x").unwrap();
+        assert!(!is_preinstalled(&d.join("alone/tool.exe")));
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
