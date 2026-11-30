@@ -1042,7 +1042,8 @@ fn apply_recipe(
 
 /// Make the game on `disc` ready to start under Wine, and say how to start it. The first time
 /// this builds an environment and copies the game's files (a minute or two); later it only
-/// finds them again.
+/// finds them again. The app itself goes through [`prepare_with`]; this one is for the tests.
+#[cfg(test)]
 pub fn prepare(
     paths: &Paths,
     disc: &Path,
@@ -1052,7 +1053,7 @@ pub fn prepare(
     prepare_with(paths, disc, icon, false, log)
 }
 
-/// [`prepare`], with the way gamepads are seen: `raw_gamepads` leaves them as raw HID devices
+/// `prepare`, with the way gamepads are seen: `raw_gamepads` leaves them as raw HID devices
 /// (Wine's own way), otherwise they come through SDL as Xbox-style pads.
 pub fn prepare_with(
     paths: &Paths,
