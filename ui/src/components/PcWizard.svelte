@@ -67,7 +67,7 @@
   ]);
   const rendererOptions = $derived([
     { value: '', label: 'Automatic' },
-    ...options.renderers.map((v) => ({ value: v, label: { wined3d: 'Wine’s own (Direct3D up to 9)', dxvk: 'DXVK (Direct3D 10 and 11)' }[v] ?? v })),
+    ...options.renderers.map((v) => ({ value: v, label: { wined3d: 'Wine’s own (Direct3D up to 9)', dxvk: 'DXVK (Direct3D 10 and 11)', dxvk9: 'DXVK (Direct3D 9, like Need for Speed)' }[v] ?? v })),
   ]);
   const sizeOptions = $derived([
     { value: '', label: 'Automatic (the game’s own)' },

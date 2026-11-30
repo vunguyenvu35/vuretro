@@ -423,6 +423,8 @@ struct Launch {
     zoom: bool,
     /// DXVK draws its Direct3D 10 and 11.
     dxvk: bool,
+    /// DXVK draws its Direct3D 9.
+    dxvk9: bool,
     /// More entries for `WINEDLLOVERRIDES`.
     overrides: Vec<String>,
     /// More variables for the game's process (from its recipe).
@@ -440,6 +442,7 @@ impl Launch {
             framed: framed && recipe.is_none_or(|r| r.window == "frame"),
             zoom: recipe.is_some_and(|r| r.window == "zoom"),
             dxvk: recipe.is_some_and(|r| r.renderer == "dxvk"),
+            dxvk9: recipe.is_some_and(|r| r.renderer == "dxvk9"),
             overrides: recipe.map(|r| r.overrides.clone()).unwrap_or_default(),
             env: recipe
                 .map(|r| r.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
@@ -482,6 +485,9 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
     };
     if launch.dxvk {
         overrides.push_str(";d3d11,d3d10core=n,b");
+    }
+    if launch.dxvk9 {
+        overrides.push_str(";d3d9=n,b");
     }
     for o in &launch.overrides {
         overrides.push(';');
@@ -566,24 +572,47 @@ fn download_checked(paths: &Paths, url: &str, max: u64, sha256: &str) -> Result<
     Ok(bytes)
 }
 
-/// DXVK for macOS (github.com/Gcenx/DXVK-macOS, zlib licence): Direct3D 10 and 11 over Vulkan
-/// (MoltenVK), as the `d3d10core.dll` and `d3d11.dll` that replace Wine's. Pinned to one release
-/// and checked against its SHA-256.
-const DXVK_URL: &str = "https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507-repack/dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz";
-const DXVK_SHA256: &str = "acd1520ad105d8ef124a09c8e11a259a5dc8bdc565ad18e0e52693f9807b2477";
-const DXVK_MAX_BYTES: u64 = 8 << 20;
-/// The libraries of DXVK that are put in a game's Windows, and where they go from the folders
-/// `x64` and `x32` of the release: 64-bit ones in `system32`, 32-bit ones in `syswow64`.
-const DXVK_DLLS: [&str; 2] = ["d3d10core.dll", "d3d11.dll"];
+/// DXVK for macOS (github.com/Gcenx/DXVK-macOS, zlib licence): Direct3D over Vulkan (MoltenVK),
+/// as libraries that replace those of Wine for a game. Each release is pinned to one version and
+/// checked against its SHA-256.
+struct DxvkRelease {
+    url: &'static str,
+    sha256: &'static str,
+    /// The folder under `<data dir>/native/wine` it is unpacked in.
+    dir: &'static str,
+    /// The libraries that are put in a game's Windows, from the folders `x64` and `x32` of the
+    /// release: 64-bit ones in `system32`, 32-bit ones in `syswow64`.
+    dlls: &'static [&'static str],
+    what: &'static str,
+}
 
-/// The folder with the release of DXVK (`x32` and `x64` in it), fetched once.
-fn dxvk_dir(paths: &Paths, log: &dyn Fn(&str)) -> Result<PathBuf, String> {
-    let dir = paths.native_dir().join("wine").join("dxvk");
-    if DXVK_DLLS.iter().all(|d| dir.join("x64").join(d).is_file()) {
+/// Direct3D 10 and 11 (`d3d10core.dll`, `d3d11.dll`).
+const DXVK: DxvkRelease = DxvkRelease {
+    url: "https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507-repack/dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz",
+    sha256: "acd1520ad105d8ef124a09c8e11a259a5dc8bdc565ad18e0e52693f9807b2477",
+    dir: "dxvk",
+    dlls: &["d3d10core.dll", "d3d11.dll"],
+    what: "Direct3D 11",
+};
+/// Direct3D 9 (`d3d9.dll` only: Wine's own DXGI stays). The repack above leaves it out.
+const DXVK9: DxvkRelease = DxvkRelease {
+    url: "https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507/dxvk-macOS-async-v1.10.3-20230507.tar.gz",
+    sha256: "f67d99d0a8eeedd7d406b283a3df9f939b5965acb00efcb33d0c6235c195a516",
+    dir: "dxvk9",
+    dlls: &["d3d9.dll"],
+    what: "Direct3D 9",
+};
+const DXVK_MAX_BYTES: u64 = 8 << 20;
+
+/// The folder with a release of DXVK (`x32` and `x64` in it), fetched once.
+fn dxvk_dir(paths: &Paths, rel: &DxvkRelease, log: &dyn Fn(&str)) -> Result<PathBuf, String> {
+    let dir = paths.native_dir().join("wine").join(rel.dir);
+    let there = |dir: &Path| rel.dlls.iter().all(|d| dir.join("x64").join(d).is_file());
+    if there(&dir) {
         return Ok(dir);
     }
-    log("Getting DXVK (Direct3D 11 for the game)");
-    let bytes = download_checked(paths, DXVK_URL, DXVK_MAX_BYTES, DXVK_SHA256)?;
+    log(&format!("Getting DXVK ({} for the game)", rel.what));
+    let bytes = download_checked(paths, rel.url, DXVK_MAX_BYTES, rel.sha256)?;
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let archive = dir.join("dxvk.tar.gz");
@@ -598,7 +627,7 @@ fn dxvk_dir(paths: &Paths, log: &dyn Fn(&str)) -> Result<PathBuf, String> {
         &|_| {},
     )?;
     let _ = std::fs::remove_file(&archive);
-    if DXVK_DLLS.iter().all(|d| dir.join("x64").join(d).is_file()) {
+    if there(&dir) {
         Ok(dir)
     } else {
         Err("DXVK was unpacked but its libraries are not where they should be".into())
@@ -607,19 +636,28 @@ fn dxvk_dir(paths: &Paths, log: &dyn Fn(&str)) -> Result<PathBuf, String> {
 
 /// Put DXVK in the Windows of a game (`prefix`): the libraries replace those of Wine for the
 /// game, with `WINEDLLOVERRIDES` saying so (see `spec`).
-fn install_dxvk(prefix: &Path, dxvk: &Path) -> Result<(), String> {
+fn install_dxvk(prefix: &Path, dxvk: &Path, rel: &DxvkRelease) -> Result<(), String> {
     let windows = prefix.join("drive_c").join("windows");
     for (from, to) in [("x64", "system32"), ("x32", "syswow64")] {
         let target = windows.join(to);
         if !target.is_dir() {
             continue; // a Windows of one kind only
         }
-        for dll in DXVK_DLLS {
+        for dll in rel.dlls {
             std::fs::copy(dxvk.join(from).join(dll), target.join(dll))
                 .map_err(|e| format!("{dll}: {e}"))?;
         }
     }
     Ok(())
+}
+
+/// The release of DXVK that a renderer needs, and the mark that says it is in the game's Windows.
+fn dxvk_for(renderer: &str) -> Option<(&'static DxvkRelease, &'static str)> {
+    match renderer {
+        "dxvk" => Some((&DXVK, "dxvk")),
+        "dxvk9" => Some((&DXVK9, "dxvk9")),
+        _ => None,
+    }
 }
 
 /// The `ddraw.dll` of cnc-ddraw, fetched once into `<data dir>/native/wine/cnc-ddraw`.
@@ -1249,8 +1287,8 @@ fn apply_recipe(
     log: &dyn Fn(&str),
 ) -> Result<String, String> {
     write_stubs(recipe, game)?;
-    if recipe.renderer == "dxvk" {
-        install_dxvk(&env.prefix, &dxvk_dir(paths, log)?)?;
+    if let Some((rel, _)) = dxvk_for(&recipe.renderer) {
+        install_dxvk(&env.prefix, &dxvk_dir(paths, rel, log)?, rel)?;
     }
     let program = match &recipe.program {
         Some(p) => p.clone(),
@@ -1574,13 +1612,15 @@ fn apply_profile(
     log: &dyn Fn(&str),
 ) -> bool {
     let mut changed = apply_windows_version(env, profile.windows.as_deref(), &mut ready.marks, log);
-    if recipe.renderer == "dxvk" && !ready.marks.iter().any(|m| m == "dxvk") {
-        match dxvk_dir(paths, log).and_then(|dir| install_dxvk(&env.prefix, &dir)) {
-            Ok(()) => {
-                ready.marks.push("dxvk".into());
-                changed = true;
+    if let Some((rel, mark)) = dxvk_for(&recipe.renderer) {
+        if !ready.marks.iter().any(|m| m == mark) {
+            match dxvk_dir(paths, rel, log).and_then(|dir| install_dxvk(&env.prefix, &dir, rel)) {
+                Ok(()) => {
+                    ready.marks.push(mark.into());
+                    changed = true;
+                }
+                Err(e) => log(&format!("Could not set up DXVK: {e}")),
             }
-            Err(e) => log(&format!("Could not set up DXVK: {e}")),
         }
     }
     if recipe.window == "frame"
@@ -2842,6 +2882,7 @@ mod tests {
             framed,
             zoom: false,
             dxvk,
+            dxvk9: false,
             overrides: Vec::new(),
             env: Vec::new(),
             engine_env: Vec::new(),
@@ -4008,11 +4049,25 @@ exit 0
     }
 
     #[test]
+    fn dxvk_for_direct3d_9_is_an_override_of_d3d9_alone() {
+        let (wine, root) = (Path::new("/w/wine"), Path::new("/g"));
+        let mut l = launch(false, false);
+        l.dxvk9 = true;
+        let s = spec(wine, root, "R:\\G.EXE", "800x600", &l);
+        let o = s.env.iter().find(|(k, _)| k == "WINEDLLOVERRIDES").unwrap();
+        assert_eq!(o.1, "mscoree,mshtml=;d3d9=n,b");
+        assert_eq!(dxvk_for("dxvk9").unwrap().0.dlls, ["d3d9.dll"]);
+        assert_eq!(dxvk_for("dxvk9").unwrap().1, "dxvk9");
+        assert_eq!(dxvk_for("dxvk9").unwrap().0.dlls, ["d3d9.dll"]);
+        assert!(dxvk_for("wined3d").is_none());
+    }
+
+    #[test]
     fn dxvk_is_copied_where_each_kind_of_windows_looks_for_its_libraries() {
         let dxvk = temp("dxvk-release");
         for arch in ["x32", "x64"] {
             std::fs::create_dir_all(dxvk.join(arch)).unwrap();
-            for dll in DXVK_DLLS {
+            for dll in DXVK.dlls {
                 std::fs::write(dxvk.join(arch).join(dll), arch).unwrap();
             }
         }
@@ -4020,7 +4075,7 @@ exit 0
         let windows = prefix.join("drive_c/windows");
         std::fs::create_dir_all(windows.join("system32")).unwrap();
         std::fs::create_dir_all(windows.join("syswow64")).unwrap();
-        install_dxvk(&prefix, &dxvk).unwrap();
+        install_dxvk(&prefix, &dxvk, &DXVK).unwrap();
         assert_eq!(
             std::fs::read(windows.join("system32/d3d11.dll")).unwrap(),
             b"x64"
@@ -4032,7 +4087,7 @@ exit 0
         // a Windows with no syswow64 gets the 64-bit ones only
         let small = temp("dxvk-small");
         std::fs::create_dir_all(small.join("drive_c/windows/system32")).unwrap();
-        install_dxvk(&small, &dxvk).unwrap();
+        install_dxvk(&small, &dxvk, &DXVK).unwrap();
         assert!(small.join("drive_c/windows/system32/d3d11.dll").is_file());
         for d in [dxvk, prefix, small] {
             std::fs::remove_dir_all(d).unwrap();
@@ -4045,15 +4100,15 @@ exit 0
     fn fetches_the_real_dxvk() {
         let dir = temp("dxvk-real");
         let paths = Paths::new(dir.to_str().unwrap());
-        let found = dxvk_dir(&paths, &|l| println!("{l}")).unwrap();
+        let found = dxvk_dir(&paths, &DXVK, &|l| println!("{l}")).unwrap();
         for arch in ["x32", "x64"] {
-            for dll in DXVK_DLLS {
+            for dll in DXVK.dlls {
                 assert!(found.join(arch).join(dll).metadata().unwrap().len() > 100_000);
             }
         }
         // the second time nothing is fetched
         assert_eq!(
-            dxvk_dir(&paths, &|_| panic!("fetched again")).unwrap(),
+            dxvk_dir(&paths, &DXVK, &|_| panic!("fetched again")).unwrap(),
             found
         );
         std::fs::remove_dir_all(dir).unwrap();

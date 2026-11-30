@@ -65,7 +65,7 @@ pub const DEPENDENCIES: [Dependency; 4] = [
 /// virtual desktop of Wine) or `zoom` (a window the app makes as big as the screen).
 pub const WINDOW_MODES: [&str; 3] = ["frame", "desktop", "zoom"];
 /// What draws Direct3D: Wine's own (`wined3d`) or DXVK.
-pub const RENDERERS: [&str; 2] = ["wined3d", "dxvk"];
+pub const RENDERERS: [&str; 3] = ["wined3d", "dxvk", "dxvk9"];
 
 /// The sizes offered for the window of a game (`WxH`); any size from 320 to 7680 can be typed.
 pub const WINDOW_SIZES: [&str; 6] = [

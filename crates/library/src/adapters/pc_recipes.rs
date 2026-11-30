@@ -258,8 +258,11 @@ pub fn parse(json: &str) -> Result<Vec<Recipe>, String> {
                 r.id
             ));
         }
-        if r.renderer != "wined3d" && r.renderer != "dxvk" {
-            return Err(format!("recipe {}: a renderer is wined3d or dxvk", r.id));
+        if !["wined3d", "dxvk", "dxvk9"].contains(&r.renderer.as_str()) {
+            return Err(format!(
+                "recipe {}: a renderer is wined3d, dxvk or dxvk9",
+                r.id
+            ));
         }
         if let Some((k, _)) = r.env.iter().find(|(k, v)| {
             k.is_empty()
