@@ -355,6 +355,27 @@ pub fn drive_command() -> Vec<String> {
     .to_vec()
 }
 
+/// The command that makes Wine read gamepads through SDL only (`reg add`): the gamepad is then one
+/// with the buttons and sticks of an Xbox pad, whatever it is. Left alone, Wine on a Mac also
+/// opens the same pad as a raw HID device and gives the game that one, whose reports (a Switch
+/// Pro Controller's, for one) the game cannot make sense of.
+pub fn gamepad_command() -> Vec<String> {
+    [
+        "reg",
+        "add",
+        "HKLM\\System\\CurrentControlSet\\Services\\winebus",
+        "/v",
+        "DisableHidraw",
+        "/t",
+        "REG_DWORD",
+        "/d",
+        "1",
+        "/f",
+    ]
+    .map(String::from)
+    .to_vec()
+}
+
 /// The `reg add` commands (program `reg` first) for the registry entries of a recipe. `install` is
 /// where the game was installed, with a backslash at the end.
 pub fn registry_commands(recipe: &Recipe, install: &str) -> Vec<Vec<String>> {
@@ -384,6 +405,21 @@ pub fn registry_commands(recipe: &Recipe, install: &str) -> Vec<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gamepads_are_read_through_sdl_only() {
+        let c = gamepad_command();
+        assert_eq!(
+            c[..3],
+            [
+                "reg",
+                "add",
+                "HKLM\\System\\CurrentControlSet\\Services\\winebus"
+            ]
+        );
+        assert!(c.windows(2).any(|w| w == ["/v", "DisableHidraw"]));
+        assert!(c.windows(2).any(|w| w == ["/d", "1"]));
+    }
 
     #[test]
     fn the_data_file_is_valid_and_road_rash_is_in_it() {

@@ -1084,6 +1084,16 @@ pub fn prepare(
                 log(&format!("Could not set up the CD drive: {e}"));
             }
         }
+        // a game set up before gamepads were read through SDL gets that setting too
+        if !ready.marks.iter().any(|m| m == GAMEPAD_MARK) {
+            match env.run(&pc_recipes::gamepad_command()) {
+                Ok(_) => {
+                    ready.marks.push(GAMEPAD_MARK.into());
+                    let _ = ready.write(&done);
+                }
+                Err(e) => log(&format!("Could not set up the gamepad: {e}")),
+            }
+        }
         // a game set up with an older revision of its recipe gets what changed: the program is
         // taken from the disc again, as the patches are written over it
         let launch = Launch::of(recipe, ready.framed());
@@ -1114,6 +1124,10 @@ pub fn prepare(
     let mut marks = Vec::new();
     apply_setup_programs(&env, recipe, &game, &mut marks, log)?;
     apply_winetricks(paths, &env, recipe, &mut marks, log)?;
+    match env.run(&pc_recipes::gamepad_command()) {
+        Ok(_) => marks.push(GAMEPAD_MARK.into()),
+        Err(e) => log(&format!("Could not set up the gamepad: {e}")),
+    }
 
     let framed = recipe.window == "frame" && add_window_frame(paths, &game, &recipe.screen, log);
     let mut ready = Ready {
@@ -1207,6 +1221,9 @@ fn winetricks_command(tool: &Path, wine: &Path, prefix: &Path, verbs: &[&str]) -
         .env("PATH", path);
     command
 }
+
+/// Marks a game whose Windows reads gamepads through SDL only (see `pc_recipes::gamepad_command`).
+const GAMEPAD_MARK: &str = "gamepad-sdl";
 
 /// `winetricks` (github.com/Winetricks/winetricks, LGPL): a script that installs the libraries
 /// that Windows programs expect. Used from the computer when it has one, else fetched once, pinned
