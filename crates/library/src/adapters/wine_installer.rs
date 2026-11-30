@@ -2422,12 +2422,63 @@ pub fn unique_name(paths: &Paths, entry_dir: &Path, name: &str) -> String {
         .unwrap_or_else(|| name.to_string())
 }
 
+/// Whether a file is a disc image that holds the installer of a game.
+fn is_iso(file: &Path) -> bool {
+    file.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("iso"))
+}
+
+/// The installer inside a disc image (a path in it, names separated by `/`): the one `autorun.inf`
+/// names if it looks like an installer, else a program with a usual name.
+fn installer_in_iso(iso: &Iso) -> Option<String> {
+    if let Ok(autorun) = iso.read("autorun.inf") {
+        let text = String::from_utf8_lossy(&autorun).into_owned();
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let lower = value.to_ascii_lowercase();
+            if key.trim().eq_ignore_ascii_case("open")
+                && (lower.contains("setup") || lower.contains("install"))
+            {
+                if let Some(end) = lower.find(".exe").map(|i| i + 4) {
+                    let path = value.trim()[..end].replace('\\', "/");
+                    if iso
+                        .find(path.trim_start_matches('/'))
+                        .is_ok_and(|e| !e.folder)
+                    {
+                        return Some(path.trim_start_matches('/').to_string());
+                    }
+                }
+            }
+        }
+    }
+    INSTALLER_NAMES
+        .iter()
+        .find(|name| iso.find(name).is_ok_and(|e| !e.folder))
+        .map(|name| name.to_string())
+}
+
 /// Look at an installer file without running it.
 pub fn inspect_installer(file: &Path) -> Result<PcInstallerInfo, String> {
     let meta =
         std::fs::metadata(file).map_err(|e| format!("cannot open {}: {e}", file.display()))?;
     if !meta.is_file() {
         return Err(format!("{} is not a file", file.display()));
+    }
+    if is_iso(file) {
+        // the installer is looked for inside the image; only its start is read to know its kind
+        let iso = Iso::open(file)?;
+        let inner = installer_in_iso(&iso).ok_or("there is no installer in this disc image")?;
+        let head = iso.read_head(&inner, 16 << 20)?;
+        let kind = installer_kind::detect_bytes(&head, &inner);
+        return Ok(PcInstallerInfo {
+            file: file.to_string_lossy().into_owned(),
+            name: name_of_installer(file),
+            kind: kind.id().into(),
+            silent: kind.silent_args().is_some(),
+            size: meta.len(),
+        });
     }
     let kind = installer_kind::detect(file)?;
     Ok(PcInstallerInfo {
@@ -2536,9 +2587,26 @@ pub fn install_game(
     let wine = engines::locate_or_fetch(paths, profile.engine.as_deref(), log)?;
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let _ = std::fs::write(root.join(INSTALLING), wine.to_string_lossy().as_bytes());
-    let result = install_into(
-        paths, file, &info, &name, &entry, &id, &root, &wine, profile, log,
-    );
+    // a disc image is unpacked beside the game's folder for the installer to read; the image
+    // stays what the profile remembers
+    let staging = root.with_file_name(format!(".iso-{id}"));
+    let result = (|| {
+        let installer = if is_iso(file) {
+            let iso = Iso::open(file)?;
+            let inner = installer_in_iso(&iso).ok_or("there is no installer in this disc image")?;
+            log("Unpacking the disc image");
+            let _ = std::fs::remove_dir_all(&staging);
+            copy_root(file, "", &staging, log)?;
+            super::pc_recipes::find_ci(&staging, &inner)
+                .ok_or("the installer is not in the unpacked disc")?
+        } else {
+            file.to_path_buf()
+        };
+        install_into(
+            paths, &installer, file, &info, &name, &entry, &id, &root, &wine, profile, log,
+        )
+    })();
+    let _ = std::fs::remove_dir_all(&staging);
     let _ = std::fs::remove_file(root.join(INSTALLING));
     if result.is_err() {
         // nothing is left of a game that did not install
@@ -2552,6 +2620,7 @@ pub fn install_game(
 fn install_into(
     paths: &Paths,
     file: &Path,
+    shown: &Path,
     info: &PcInstallerInfo,
     name: &str,
     entry: &Path,
@@ -2690,7 +2759,7 @@ fn install_into(
     chosen.name = name.to_string();
     chosen.program = Some(program.clone());
     chosen.installer = Some(InstallerInfo {
-        file: file.to_string_lossy().into_owned(),
+        file: shown.to_string_lossy().into_owned(),
         kind: kind.id().into(),
     });
 
@@ -4295,6 +4364,59 @@ exit 0
             b"real"
         );
         std::fs::remove_dir_all(c).unwrap();
+    }
+
+    /// A disc image made by the system (`hdiutil`), so that this runs on macOS only.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_installer_of_a_disc_image_is_found_inside_it_and_its_kind_is_read() {
+        let d = temp("iso-installer");
+        let disc = d.join("disc");
+        std::fs::create_dir_all(disc.join("Data")).unwrap();
+        std::fs::write(disc.join("Data/file.dat"), "x").unwrap();
+        // a setup that says what it is made with, and an autorun that names it
+        std::fs::write(disc.join("Setup.exe"), b"MZ....Nullsoft Install System....").unwrap();
+        std::fs::write(disc.join("autorun.inf"), "[autorun]\r\nopen=Setup.exe\r\n").unwrap();
+        let image = d.join("Some Game.iso");
+        let made = Command::new("hdiutil")
+            .args(["makehybrid", "-iso", "-joliet", "-o"])
+            .arg(&image)
+            .arg(&disc)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let iso = Iso::open(&image).unwrap();
+        assert_eq!(installer_in_iso(&iso).as_deref(), Some("Setup.exe"));
+        let info = inspect_installer(&image).unwrap();
+        assert_eq!(info.kind, "nsis");
+        assert!(info.silent);
+        assert_eq!(info.file, image.to_string_lossy());
+        // a disc with no installer says so
+        let empty = d.join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        std::fs::write(empty.join("readme.txt"), "x").unwrap();
+        let bare = d.join("Bare.iso");
+        let made = Command::new("hdiutil")
+            .args(["makehybrid", "-iso", "-joliet", "-o"])
+            .arg(&bare)
+            .arg(&empty)
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+        assert!(inspect_installer(&bare)
+            .unwrap_err()
+            .contains("no installer"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Needs a disc image of a game: `VURETRO_TEST_ISO=/path/to/game.iso`.
+    #[test]
+    #[ignore]
+    fn the_installer_of_a_real_disc_image() {
+        let image = std::env::var("VURETRO_TEST_ISO").expect("VURETRO_TEST_ISO");
+        let info = inspect_installer(Path::new(&image)).unwrap();
+        println!("{info:?}");
+        assert!(!info.name.is_empty());
     }
 
     #[test]

@@ -307,7 +307,7 @@
             {/if}
           </div>
         {:else if w.step === 'requirements'}
-          <p>You need the installer of the game (a <code>setup.exe</code> or a <code>.msi</code>), and the files that come beside it.</p>
+          <p>You need the installer of the game (a <code>setup.exe</code> or a <code>.msi</code>, with the files that come beside it) or its disc image (an <code>.iso</code>).</p>
           <div class="row"><button class="btn primary" type="button" onclick={chooseInstaller}>Choose the installer…</button></div>
           {#if w.installer}
             <div class="card">

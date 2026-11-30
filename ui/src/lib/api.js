@@ -104,7 +104,7 @@ export const api = {
   cancelPcInstall: (name) => call('cancel_pc_install', { name }),
   async pickInstaller() {
     if (!inTauri) return '/Downloads/setup.exe';
-    return (await open({ multiple: false, title: 'Choose the installer of the game', filters: [{ name: 'Installer', extensions: ['exe', 'msi'] }] })) || null;
+    return (await open({ multiple: false, title: 'Choose the installer or the disc image of the game', filters: [{ name: 'Installer or disc image', extensions: ['exe', 'msi', 'iso'] }] })) || null;
   },
   saveSlots: (path) => call('get_save_slots', { path }),
   slotThumbnail: (path, slot) => call('get_slot_thumbnail', { path, slot }),

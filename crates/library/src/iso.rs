@@ -136,6 +136,15 @@ impl Iso {
         self.bytes(entry.sector, entry.size)
     }
 
+    /// The first `max` bytes of the file at `path` (all of it when it is shorter).
+    pub fn read_head(&self, path: &str, max: u32) -> Result<Vec<u8>, String> {
+        let entry = self.find(path)?;
+        if entry.folder {
+            return Err(format!("{path} is a folder"));
+        }
+        self.bytes(entry.sector, entry.size.min(max))
+    }
+
     /// Every file under a folder (or on the whole disc with `""`), as paths from that folder.
     pub fn files_under(&self, folder: &str) -> Result<Vec<String>, String> {
         fn walk(
