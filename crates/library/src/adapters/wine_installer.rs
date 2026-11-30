@@ -3620,15 +3620,18 @@ exit 0
         );
         assert_eq!(tool_folder(&paths, disc, "data"), Some(root.clone()));
         assert!(tool_folder(&paths, disc, "../etc").is_none());
-        // other drives: only those that lead to a folder, never C: twice, never a bad letter
-        let dev = root.join("prefix/dosdevices");
-        std::fs::create_dir_all(dev.join("r:")).unwrap();
-        std::fs::create_dir_all(dev.join("c:")).unwrap();
-        std::fs::write(dev.join("d:"), "").unwrap();
-        assert_eq!(pc_drives(&paths, disc), vec!["r".to_string()]);
-        assert_eq!(tool_folder(&paths, disc, "drive:R"), Some(dev.join("r:")));
-        assert!(tool_folder(&paths, disc, "drive:zz").is_none());
-        assert!(tool_folder(&paths, disc, "drive:q").is_none());
+        // other drives: only those that lead to a folder, never C: twice, never a bad letter.
+        // Only where Wine is (a name with a colon cannot be made on Windows).
+        if cfg!(unix) {
+            let dev = root.join("prefix/dosdevices");
+            std::fs::create_dir_all(dev.join("r:")).unwrap();
+            std::fs::create_dir_all(dev.join("c:")).unwrap();
+            std::fs::write(dev.join("d:"), "").unwrap();
+            assert_eq!(pc_drives(&paths, disc), vec!["r".to_string()]);
+            assert_eq!(tool_folder(&paths, disc, "drive:R"), Some(dev.join("r:")));
+            assert!(tool_folder(&paths, disc, "drive:zz").is_none());
+            assert!(tool_folder(&paths, disc, "drive:q").is_none());
+        }
         // an unknown tool is refused whatever else; a game with no Windows of its own is not
         // given one just to look into it
         assert!(run_tool(&paths, disc, "rm -rf")
