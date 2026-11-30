@@ -108,6 +108,7 @@
       const file = await api.pickInstaller();
       if (!file) return;
       w.installer = await api.inspectPcInstaller(file);
+      w.preinstalled = !!w.installer.preinstalled; // the guess of the app; the person can change it
       if (!w.name.trim()) w.name = w.installer.name;
     } catch (e) {
       toast(String(e), 'error');
@@ -314,6 +315,13 @@
               <div class="file">{w.installer.file}</div>
               <div class="muted">{size(w.installer.size)} · {installerText(w.installer)}</div>
             </div>
+            {#if !/\.iso$/i.test(w.installer.file)}
+              <fieldset class="kind">
+                <legend>What is this file?</legend>
+                <label class="check"><input type="radio" name="filekind" checked={!w.preinstalled} onchange={() => (w.preinstalled = false)} /><span>An installer: run it to install the game</span></label>
+                <label class="check"><input type="radio" name="filekind" checked={w.preinstalled} onchange={() => (w.preinstalled = true)} /><span>A game that is installed already: copy its folder with its data</span></label>
+              </fieldset>
+            {/if}
           {/if}
         {:else if w.step === 'destination'}
           <label class="form">Name of the game<input type="text" bind:value={w.name} maxlength="120" /></label>
@@ -419,6 +427,7 @@
   .check input { flex: none; margin: 0; }
   .row { display: flex; gap: 8px; align-items: center; }
   .card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; }
+  fieldset.kind { display: grid; gap: 8px; margin-top: 12px; }
   .file { font-family: var(--font-mono); font-size: 12px; word-break: break-all; }
   code { font-family: var(--font-mono); font-size: 12px; word-break: break-all; }
   .log { margin: 0; flex: 1; min-height: 120px; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: var(--font-mono); font-size: 11.5px; white-space: pre-wrap; }

@@ -36,7 +36,8 @@ export function newWizard({ agreed = false } = {}) {
     step: 'intro',
     agreed,
     accepted: agreed,
-    installer: null, // what the app found out about the file: { file, name, kind, silent, size }
+    installer: null, // what the app found out about the file: { file, name, kind, silent, size, preinstalled }
+    preinstalled: false, // what the person says the file is: a game that is there already, or an installer
     name: '',
     windows: '', // '' leaves it to Wine
     window: '', // '' leaves it to the app (it looks at what the game uses)
@@ -143,6 +144,8 @@ export function profileFrom(w) {
     keep_aspect: w.keepAspect ? null : false,
     scaling: orNull(w.scaling),
     host_access: !!w.hostAccess,
+    // only an install has a file to say something about
+    preinstalled: w.mode === 'install' && w.installer ? !!w.preinstalled : null,
     installer: null,
     program: null,
     notes: '',

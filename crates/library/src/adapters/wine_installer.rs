@@ -2478,6 +2478,8 @@ pub fn inspect_installer(file: &Path) -> Result<PcInstallerInfo, String> {
             kind: kind.id().into(),
             silent: kind.silent_args().is_some(),
             size: meta.len(),
+            // a disc image holds an installer
+            preinstalled: false,
         });
     }
     let kind = installer_kind::detect(file)?;
@@ -2487,6 +2489,7 @@ pub fn inspect_installer(file: &Path) -> Result<PcInstallerInfo, String> {
         kind: kind.id().into(),
         silent: kind.silent_args().is_some(),
         size: meta.len(),
+        preinstalled: kind == Kind::Unknown && is_preinstalled(file),
     })
 }
 
@@ -2602,8 +2605,21 @@ pub fn install_game(
         } else {
             file.to_path_buf()
         };
+        // the person's word, else the guess of the app (a disc image holds an installer)
+        let preinstalled = !is_iso(file) && profile.preinstalled.unwrap_or(info.preinstalled);
         install_into(
-            paths, &installer, file, &info, &name, &entry, &id, &root, &wine, profile, log,
+            paths,
+            &installer,
+            file,
+            preinstalled,
+            &info,
+            &name,
+            &entry,
+            &id,
+            &root,
+            &wine,
+            profile,
+            log,
         )
     })();
     let _ = std::fs::remove_dir_all(&staging);
@@ -2621,6 +2637,7 @@ fn install_into(
     paths: &Paths,
     file: &Path,
     shown: &Path,
+    preinstalled: bool,
     info: &PcInstallerInfo,
     name: &str,
     entry: &Path,
@@ -2668,7 +2685,6 @@ fn install_into(
     let before = programs_under(&drive_c);
     let mut after = before.clone();
     // a game that is there already (no installer): its folder is copied into the game's Windows
-    let preinstalled = kind == Kind::Unknown && is_preinstalled(file);
     if preinstalled {
         log("This game needs no installer: copying its folder");
         let folder: String = name
@@ -4406,6 +4422,37 @@ exit 0
         assert!(inspect_installer(&bare)
             .unwrap_err()
             .contains("no installer"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn the_guess_of_the_app_is_told_to_the_wizard_for_a_program_but_never_for_an_installer() {
+        let d = temp("guess");
+        std::fs::create_dir_all(d.join("Game/data")).unwrap();
+        for f in ["Game.exe", "a.dat", "b.dat"] {
+            std::fs::write(d.join("Game").join(f), b"MZ plain program").unwrap();
+        }
+        // a program with its data beside it: the guess is a game that is there already
+        assert!(
+            inspect_installer(&d.join("Game/Game.exe"))
+                .unwrap()
+                .preinstalled
+        );
+        // a program that says what it is made with is an installer, whatever is beside it
+        std::fs::write(d.join("Game/Other.exe"), b"MZ Nullsoft Install System").unwrap();
+        assert!(
+            !inspect_installer(&d.join("Game/Other.exe"))
+                .unwrap()
+                .preinstalled
+        );
+        // the same program alone in its folder
+        std::fs::create_dir_all(d.join("alone")).unwrap();
+        std::fs::write(d.join("alone/Game.exe"), b"MZ plain program").unwrap();
+        assert!(
+            !inspect_installer(&d.join("alone/Game.exe"))
+                .unwrap()
+                .preinstalled
+        );
         std::fs::remove_dir_all(d).unwrap();
     }
 

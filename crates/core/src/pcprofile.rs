@@ -145,6 +145,11 @@ pub struct PcProfile {
     /// Windows of the game only has what is in it.
     #[serde(default)]
     pub host_access: bool,
+    /// What the person said the file they chose is: `true` a game that is there already (its
+    /// folder is copied), `false` an installer (it is run). Only read when a game is installed;
+    /// `None` leaves it to the app's guess.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preinstalled: Option<bool>,
     /// The installer the game was set up from, if it was.
     #[serde(default)]
     pub installer: Option<InstallerInfo>,
@@ -280,6 +285,9 @@ pub struct PcInstallerInfo {
     /// Whether it can be run without questions (otherwise the person follows it in a window).
     pub silent: bool,
     pub size: u64,
+    /// The app's guess: the file is a game that is there already (no installer), whose folder is
+    /// copied, rather than an installer to run. The person can say otherwise in the profile.
+    pub preinstalled: bool,
 }
 
 /// The result of installing a game.

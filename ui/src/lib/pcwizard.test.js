@@ -81,6 +81,18 @@ test('the choices make a profile that leaves what was not chosen to the app', ()
   assert.deepEqual(p.dependencies, ['openal'], 'a copy, not the list of the wizard');
 });
 
+test('what the person says the file is goes in the profile of an install, and not in other profiles', () => {
+  const w = newWizard();
+  assert.equal(profileFrom(w).preinstalled, null, 'no file chosen: nothing to say about it');
+  w.installer = { file: '/x/Game.exe', name: 'Game', kind: 'unknown', silent: false, size: 1, preinstalled: true };
+  w.preinstalled = true;
+  assert.equal(profileFrom(w).preinstalled, true, 'a game that is there already');
+  w.preinstalled = false;
+  assert.equal(profileFrom(w).preinstalled, false, 'an installer');
+  w.mode = 'settings';
+  assert.equal(profileFrom(w).preinstalled, null, 'the settings of a game that is installed have no file');
+});
+
 test('a kept profile fills the wizard and the choices go back over it without losing the rest', () => {
   const kept = {
     name: 'Game', windows: 'win98', window: 'frame', renderer: null, dependencies: ['openal'],

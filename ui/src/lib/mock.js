@@ -108,7 +108,7 @@ const mock = {
   add_pc_engine: async ({ folder }) => ({ id: folder.split('/').pop(), name: folder.split('/').pop(), path: folder + '/bin/wine64', builtin: false }),
   remove_pc_engine: async () => {},
   set_pc_install_agreed: async () => {},
-  inspect_pc_installer: async ({ file }) => ({ file, name: 'Sample Game', kind: 'inno', silent: true, size: 123456789 }),
+  inspect_pc_installer: async ({ file }) => ({ file, name: 'Sample Game', kind: 'inno', silent: true, size: 123456789, preinstalled: false }),
   install_pc_game: async ({ file, profile }) => {
     await new Promise((r) => setTimeout(r, 1200));
     return {
