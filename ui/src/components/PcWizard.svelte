@@ -187,27 +187,33 @@
         {:else if w.step === 'agreement'}
           <p><strong>Running an installer is running a program from outside.</strong> Wine is not a sandbox: a game’s own Windows keeps its settings apart, but a program can still do harm. Install only games from sources you trust.</p>
           <p class="muted">By default the game cannot see your files: it has no <code>Z:</code> drive and its Documents folder is its own. You can change that in the advanced settings.</p>
-          <label class="check"><input type="checkbox" bind:checked={w.accepted} /> I understand the risk and want to go on</label>
+          <label class="check"><input type="checkbox" bind:checked={w.accepted} /><span>I understand the risk and want to go on</span></label>
         {:else if w.step === 'advanced'}
           <div class="form">
-            <label>Windows version<Select bind:value={w.windows} options={windowsOptions} ariaLabel="Windows version" /></label>
-            <label>Window<Select bind:value={w.window} options={windowOptions} ariaLabel="Window" /></label>
-            <label>Direct3D<Select bind:value={w.renderer} options={rendererOptions} ariaLabel="Direct3D renderer" /></label>
-            <label>Engine (Wine)
-              <span class="row">
-                <Select bind:value={w.engine} options={engineOptions} ariaLabel="Engine" />
-                <button class="btn" type="button" onclick={addEngine}>Add…</button>
-                {#if w.engine}<button class="btn" type="button" onclick={removeEngine}>Remove</button>{/if}
-              </span>
-            </label>
+            <div class="two">
+              <label>Windows version<Select bind:value={w.windows} options={windowsOptions} ariaLabel="Windows version" /></label>
+              <label>Window<Select bind:value={w.window} options={windowOptions} ariaLabel="Window" /></label>
+            </div>
+            <div class="two">
+              <label>Direct3D<Select bind:value={w.renderer} options={rendererOptions} ariaLabel="Direct3D renderer" /></label>
+              <label>Engine (Wine)
+                <span class="row">
+                  <Select bind:value={w.engine} options={engineOptions} ariaLabel="Engine" />
+                  <button class="btn" type="button" onclick={addEngine}>Add…</button>
+                  {#if w.engine}<button class="btn" type="button" onclick={removeEngine}>Remove</button>{/if}
+                </span>
+              </label>
+            </div>
             <fieldset>
               <legend>Libraries the game needs</legend>
-              {#each options.dependencies as [id, label] (id)}
-                <label class="check"><input type="checkbox" checked={w.dependencies.includes(id)} onchange={() => toggleDep(id)} /> {label}</label>
-              {/each}
+              <div class="deps">
+                {#each options.dependencies as [id, label] (id)}
+                  <label class="check"><input type="checkbox" checked={w.dependencies.includes(id)} onchange={() => toggleDep(id)} /><span>{label}</span></label>
+                {/each}
+              </div>
             </fieldset>
             {#if cfg.mode === 'install'}
-              <label class="check"><input type="checkbox" bind:checked={w.hostAccess} /> Let the game see my files (less safe)</label>
+              <label class="check"><input type="checkbox" bind:checked={w.hostAccess} /><span>Let the game see my files (less safe)</span></label>
             {/if}
           </div>
         {:else if w.step === 'requirements'}
@@ -268,7 +274,7 @@
 
 <style>
   .scrim { position: fixed; inset: 0; background: rgba(5, 7, 12, .6); display: grid; place-items: center; z-index: 60; }
-  .wizard { width: min(820px, 94vw); height: min(560px, 90vh); display: grid; grid-template-columns: 210px 1fr; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+  .wizard { width: min(860px, 94vw); height: min(620px, 92vh); display: grid; grid-template-columns: 210px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
   nav { padding: 22px 18px; background: var(--surface-2); border-right: 1px solid var(--border); }
   nav h2 { font-size: 15px; margin-bottom: 18px; }
   ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
@@ -278,25 +284,29 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border); flex: none; }
   li.now .dot { background: var(--accent); }
   li.done .dot { background: var(--ok); }
-  .panel { display: flex; flex-direction: column; min-width: 0; padding: 22px 24px 18px; gap: 14px; }
+  .panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 22px 24px 18px; gap: 14px; }
   h3 { font-size: 17px; }
-  .content { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 12px; font-size: 14px; line-height: 1.5; }
+  .content { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; font-size: 14px; line-height: 1.5; }
   .muted { color: var(--muted); }
   .ok { color: var(--ok); }
   .bad { color: var(--bad); }
   .warn { border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; background: rgba(255, 179, 71, .08); }
-  .form { display: grid; gap: 10px; }
-  .form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+  .form { display: grid; gap: 12px; }
+  .form label:not(.check) { display: grid; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .deps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
   input[type='text'] { padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font: inherit; }
-  fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; display: grid; gap: 6px; }
+  fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px 12px; margin: 0; min-width: 0; }
   legend { font-size: 12px; color: var(--muted); padding: 0 6px; }
-  .check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
+  .check { display: flex; flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 13px; cursor: pointer; }
+  .check input { flex: none; margin: 0; }
   .row { display: flex; gap: 8px; align-items: center; }
   .card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; }
   .file { font-family: var(--font-mono); font-size: 12px; word-break: break-all; }
   code { font-family: var(--font-mono); font-size: 12px; word-break: break-all; }
   .log { margin: 0; flex: 1; min-height: 120px; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: var(--font-mono); font-size: 11.5px; white-space: pre-wrap; }
-  footer { display: flex; align-items: center; gap: 8px; }
+  footer { display: flex; align-items: center; gap: 8px; flex: none; padding-top: 4px; border-top: 1px solid var(--border); }
+  @media (max-width: 720px) { .wizard { grid-template-columns: 1fr; } nav { display: none; } .two, .deps { grid-template-columns: 1fr; } }
   .grow { flex: 1; }
   .why { color: var(--faint); font-size: 12px; }
 </style>

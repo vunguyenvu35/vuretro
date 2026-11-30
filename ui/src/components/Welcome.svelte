@@ -1,5 +1,5 @@
 <script>
-  import { app, pickRomFiles, pickRomFolder, runDemo, refresh } from '../lib/store.svelte.js';
+  import { app, pickRomFiles, pickRomFolder, openPcWizard, runDemo, refresh } from '../lib/store.svelte.js';
   import logo from '../lib/logo-mark.svg';
 
   const ov = $derived(app.overview);
@@ -37,6 +37,7 @@
     <div class="row">
       <button class="btn primary" onclick={pickRomFiles}>Import ROMs…</button>
       <button class="btn" onclick={pickRomFolder}>Import a folder…</button>
+      <button class="btn" onclick={openPcWizard}>Add a Windows game (installer)…</button>
       {#if linkedEmpty}<button class="btn" onclick={refresh}>Rescan</button>{/if}
       {#if ov?.demo_available}<button class="btn" onclick={runDemo}>Try the demo</button>{/if}
     </div>

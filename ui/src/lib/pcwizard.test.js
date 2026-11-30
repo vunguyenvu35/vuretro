@@ -50,6 +50,7 @@ test('the install step is done only when the game is installed, and Back is shut
   w.error = '';
   w.result = { entry: '/roms/pc/Game.pcgame' };
   assert.equal(canGoNext(w).ok, true);
+  assert.equal(canGoBack(w), false, 'installed: going back and on would install it twice');
   w.step = 'summary';
   assert.equal(canGoBack(w), false, 'the game is installed: there is no going back to install it again');
 });
@@ -111,4 +112,17 @@ test('the kind of installer is told in words', () => {
   assert.match(installerText({ kind: 'inno', silent: true }), /Inno Setup.*without questions/);
   assert.match(installerText({ kind: 'unknown', silent: false }), /own window/);
   assert.equal(installerText(null), '');
+});
+
+test('Back works on every step before the install, from the second one on', () => {
+  const w = newWizard();
+  for (const step of ['agreement', 'advanced', 'requirements', 'destination']) {
+    w.step = step;
+    assert.equal(canGoBack(w), true, step);
+  }
+  w.step = 'intro';
+  assert.equal(canGoBack(w), false, 'nothing before the first step');
+  const agreed = newWizard({ agreed: true });
+  agreed.step = 'advanced';
+  assert.equal(prevStep(agreed), 'intro', 'the Agreement is skipped once it was given');
 });

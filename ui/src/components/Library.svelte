@@ -307,6 +307,9 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
           <Select compact bind:value={app.status} options={STATUSES} ariaLabel="Filter by status" />
         </div>
         <div class="tools">
+          {#if !app.selecting}
+            <button onclick={openPcWizard} title="Install a Windows game from its setup.exe, with a wizard">+ Windows game</button>
+          {/if}
           {#if app.filter === 'recent' && !app.query && !app.selecting && visible.length}
             <button onclick={clearRecent} title="Empty the Recent list. Your games stay in the library.">Clear recent</button>
           {/if}

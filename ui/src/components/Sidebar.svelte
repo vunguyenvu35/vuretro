@@ -1,5 +1,5 @@
 <script>
-  import { app, pickRomFiles, pickRomFolder, linkFolder, unlinkFolder, setSidebarWidth, toggleSidebar, toggleSection } from '../lib/store.svelte.js';
+  import { app, pickRomFiles, pickRomFolder, openPcWizard, linkFolder, unlinkFolder, setSidebarWidth, toggleSidebar, toggleSection } from '../lib/store.svelte.js';
   import { colorOf } from '../lib/systems.js';
   import logo from '../lib/logo-mark.svg';
   import Icon from './Icon.svelte';
@@ -223,6 +223,9 @@
           </button>
           <button role="menuitem" onclick={() => run(pickRomFolder)}>
             <Icon name="folder" size={16} /><span>Import a folder…</span>
+          </button>
+          <button role="menuitem" onclick={() => run(openPcWizard)} title="Install a Windows game from its setup.exe, with a wizard">
+            <Icon name="file" size={16} /><span>Add a Windows game (installer)…</span>
           </button>
           <div class="sep" role="separator"></div>
           {#if app.overview?.rom_dir}

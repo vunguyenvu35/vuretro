@@ -79,9 +79,10 @@ export function canGoNext(w) {
   }
 }
 
-/** Whether Back is allowed: not while the installer runs, and not after the game is installed. */
+/** Whether Back is allowed: not while the installer runs, and not once the game is installed
+ * (going on from the Advanced step again would install it a second time). */
 export function canGoBack(w) {
-  if (w.running) return false;
+  if (w.running || w.result) return false;
   if (w.step === 'summary') return false;
   return prevStep(w) !== null;
 }
