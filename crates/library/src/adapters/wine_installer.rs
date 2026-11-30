@@ -1417,14 +1417,17 @@ fn display_ini(profile: &PcProfile, installed: bool) -> Option<String> {
         .as_deref()
         .and_then(|s| s.split_once('x'))
         .unwrap_or(("0", "0"));
-    // `auto` lets cnc-ddraw take OpenGL where there is one, which scales the picture; `gdi` does not
-    let renderer = match profile.scaling.as_deref() {
-        Some("basic") => "gdi",
-        Some("smooth") => "opengl",
-        _ => "auto",
+    // `gdi` is what has always opened the window of a game here; OpenGL scales the picture and is
+    // only asked for by the person (Smooth), with the mouse following the scaled picture
+    let smooth = profile.scaling.as_deref() == Some("smooth");
+    let renderer = if smooth { "opengl" } else { "gdi" };
+    let adjmouse = if smooth {
+        "; the mouse follows the picture when it is scaled\nadjmouse=true\n"
+    } else {
+        ""
     };
     Some(format!(
-        "[ddraw]\nwindowed=true\nborder=true\nfullscreen=false\nmaintas={}\nrenderer={renderer}\n; the mouse follows the picture when it is scaled\nadjmouse=true\n; the mouse is not kept inside the window\ndevmode=true\nwidth={w}\nheight={h}\nposX=-32000\nposY=-32000\n",
+        "[ddraw]\nwindowed=true\nborder=true\nfullscreen=false\nmaintas={}\nrenderer={renderer}\n{adjmouse}; the mouse is not kept inside the window\ndevmode=true\nwidth={w}\nheight={h}\nposX=-32000\nposY=-32000\n",
         profile.keep_aspect.unwrap_or(true)
     ))
 }
@@ -3264,8 +3267,12 @@ exit 0
         // a game that was installed gets a window that fits its picture
         let own = display_ini(&none, true).unwrap();
         assert!(
-            own.contains("width=0\nheight=0") && own.contains("renderer=auto"),
+            own.contains("width=0\nheight=0") && own.contains("renderer=gdi"),
             "{own}"
+        );
+        assert!(
+            !own.contains("adjmouse"),
+            "what is not scaled needs no help for the mouse: {own}"
         );
 
         let big = PcProfile {
@@ -3289,6 +3296,7 @@ exit 0
         };
         let ini = display_ini(&stretched, false).unwrap();
         assert!(ini.contains("maintas=false") && ini.contains("renderer=gdi"));
+        assert!(!ini.contains("adjmouse"));
         assert!(
             ini.contains("width=0\nheight=0"),
             "the size of the game when none was chosen: {ini}"
@@ -3439,6 +3447,7 @@ exit 0
         )
     }
 
+    #[cfg(unix)]
     fn ms(n: u64) -> std::time::Duration {
         std::time::Duration::from_millis(n)
     }

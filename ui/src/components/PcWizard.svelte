@@ -75,8 +75,8 @@
     { value: 'custom', label: 'Custom…' },
   ]);
   const scalingOptions = $derived([
-    { value: '', label: 'Automatic' },
-    ...options.scalings.map((v) => ({ value: v, label: { smooth: 'Smooth (filtered, OpenGL)', basic: 'Basic (plain, GDI)' }[v] ?? v })),
+    { value: '', label: 'Automatic (plain, as before)' },
+    ...options.scalings.map((v) => ({ value: v, label: { smooth: 'Smooth (scales the picture, OpenGL)', basic: 'Basic (plain, GDI)' }[v] ?? v })),
   ]);
   const sizeOk = $derived(sizeValid(w));
   const engineOptions = $derived([{ value: '', label: 'The one the app fetches' }, ...engines.filter((e) => !e.builtin).map((e) => ({ value: e.id, label: e.id + (e.path ? '' : ' (not found)') }))]);
@@ -286,7 +286,7 @@
                 </div>
               {/if}
               <label class="check"><input type="checkbox" bind:checked={w.keepAspect} /><span>Keep the proportions of the picture (black bars where they differ)</span></label>
-              <p class="muted small">Forces the size of the window of games that open in a window of their own or on a virtual desktop. The picture of the game is scaled to it. It takes effect the next time the game starts.</p>
+              <p class="muted small">Forces the size of the window of games that open in a window of their own or on a virtual desktop. The picture is scaled to it only with Smooth scaling; the other choices keep it at the size of the game. It takes effect the next time the game starts.</p>
               </div>
             </fieldset>
             <fieldset>
