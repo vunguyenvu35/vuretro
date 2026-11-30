@@ -112,6 +112,10 @@ pub struct Recipe {
     /// and 11 over Vulkan, which Wine's own does not do well).
     #[serde(default = "default_renderer")]
     pub renderer: String,
+    /// More environment variables for the game's process (`WINEMSYNC`, `DXVK_HUD`...): a name in
+    /// capitals and a value on one line.
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
 }
 
 fn default_window() -> String {
@@ -154,6 +158,7 @@ impl Recipe {
             overrides: Vec::new(),
             window: default_window(),
             renderer: default_renderer(),
+            env: Default::default(),
         }
     }
 
@@ -255,6 +260,19 @@ pub fn parse(json: &str) -> Result<Vec<Recipe>, String> {
         }
         if r.renderer != "wined3d" && r.renderer != "dxvk" {
             return Err(format!("recipe {}: a renderer is wined3d or dxvk", r.id));
+        }
+        if let Some((k, _)) = r.env.iter().find(|(k, v)| {
+            k.is_empty()
+                || !k
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                || k.starts_with("WINE") && ["WINEPREFIX", "WINEDLLOVERRIDES"].contains(&k.as_str())
+                || v.contains(['\n', '\r', '\0'])
+        }) {
+            return Err(format!(
+                "recipe {}: \"{k}\" is not a variable a recipe may set",
+                r.id
+            ));
         }
         if r.title.is_some() && r.title_bytes().is_none() {
             return Err(format!(
@@ -410,6 +428,21 @@ pub fn registry_commands(recipe: &Recipe, install: &str) -> Vec<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recipe_may_set_variables_but_not_the_ones_the_app_owns() {
+        let with = |env: &str| {
+            parse(&format!(
+                r#"[{{"id":"x","name":"X","detect":["X.EXE"],"env":{env}}}]"#
+            ))
+        };
+        let ok = with(r#"{"WINEMSYNC":"1","DXVK_HUD":"fps"}"#).unwrap();
+        assert_eq!(ok[0].env["WINEMSYNC"], "1");
+        assert!(with(r#"{"WINEPREFIX":"/tmp"}"#).is_err());
+        assert!(with(r#"{"WINEDLLOVERRIDES":"a=n"}"#).is_err());
+        assert!(with(r#"{"lower":"1"}"#).is_err());
+        assert!(with(r#"{"A":"1\n2"}"#).is_err());
+    }
 
     #[test]
     fn gamepads_are_read_through_sdl_only() {

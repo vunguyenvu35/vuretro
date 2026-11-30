@@ -315,6 +315,8 @@ struct Launch {
     dxvk: bool,
     /// More entries for `WINEDLLOVERRIDES`.
     overrides: Vec<String>,
+    /// More variables for the game's process (from its recipe).
+    env: Vec<(String, String)>,
 }
 
 impl Launch {
@@ -327,6 +329,9 @@ impl Launch {
             zoom: recipe.is_some_and(|r| r.window == "zoom"),
             dxvk: recipe.is_some_and(|r| r.renderer == "dxvk"),
             overrides: recipe.map(|r| r.overrides.clone()).unwrap_or_default(),
+            env: recipe
+                .map(|r| r.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                .unwrap_or_default(),
         }
     }
 }
@@ -363,6 +368,21 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
         overrides.push(';');
         overrides.push_str(o);
     }
+    // `VURETRO_WINEDEBUG=+loaddll,+timestamp` (what `WINEDEBUG` takes) makes Wine tell what it does
+    // into the log of the game; nothing by default
+    let debug = std::env::var("VURETRO_WINEDEBUG")
+        .ok()
+        .filter(|d| !d.is_empty() && !d.contains(char::is_whitespace))
+        .unwrap_or_else(|| "-all".into());
+    let mut env = vec![
+        (
+            "WINEPREFIX".to_string(),
+            root.join("prefix").to_string_lossy().into_owned(),
+        ),
+        ("WINEDLLOVERRIDES".to_string(), overrides),
+        ("WINEDEBUG".to_string(), debug),
+    ];
+    env.extend(launch.env.iter().cloned());
     NativeSpec {
         exe: wine.to_path_buf(),
         args: args
@@ -370,14 +390,7 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
             .map(|a| pc_recipes::on_cd_drive(&a))
             .collect(),
         cwd: Some(program_folder(root, program).unwrap_or_else(|| root.join("game"))),
-        env: vec![
-            (
-                "WINEPREFIX".into(),
-                root.join("prefix").to_string_lossy().into_owned(),
-            ),
-            ("WINEDLLOVERRIDES".into(), overrides),
-            ("WINEDEBUG".into(), "-all".into()),
-        ],
+        env,
         // the server that Wine keeps for the prefix outlives the program
         stop: wine
             .parent()
@@ -1648,6 +1661,7 @@ mod tests {
             zoom: false,
             dxvk,
             overrides: Vec::new(),
+            env: Vec::new(),
         }
     }
 
