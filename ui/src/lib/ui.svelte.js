@@ -38,8 +38,8 @@ export function closeMenu() {
 export const toasts = $state([]);
 let toastId = 0;
 
-export function toast(text, kind = 'info') {
-  toasts.push({ id: ++toastId, text, kind, ms: kind === 'error' ? 8000 : 4200 });
+export function toast(text, kind = 'info', ms = kind === 'error' ? 8000 : 4200) {
+  toasts.push({ id: ++toastId, text, kind, ms });
   if (toasts.length > 4) toasts.splice(0, toasts.length - 4);
 }
 export function dismissToast(id) {

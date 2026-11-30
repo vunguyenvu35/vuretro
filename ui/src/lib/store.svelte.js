@@ -357,8 +357,27 @@ export async function clearRecent() {
   await refresh();
 }
 
+let warnedNoPad = false;
+
+/**
+ * A Windows game reads its gamepad once, when it starts: one that is connected afterwards is not
+ * seen. So when none is connected, say so before the game opens (once for each run of the app,
+ * so a player on the keyboard is not nagged).
+ */
+async function warnIfNoPad(game) {
+  if (warnedNoPad || game.system !== 'windows') return;
+  try {
+    if ((await api.controls()).pads.length) return;
+  } catch {
+    return; // not knowing is not a reason to warn
+  }
+  warnedNoPad = true;
+  toast('No gamepad is connected. A Windows game only looks for one when it opens: connect your gamepad first, then start the game again.', 'info', 9000);
+}
+
 export async function play(game, slot = null) {
   if (game.blocked) return toast(game.blocked, 'error');
+  warnIfNoPad(game);
   try {
     await api.launchGame(game.path, slot);
     app.playing = game.title;
