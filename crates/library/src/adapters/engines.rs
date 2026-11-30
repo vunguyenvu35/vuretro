@@ -264,9 +264,10 @@ mod tests {
         std::fs::create_dir_all(dir.join("eng/lib/external")).unwrap();
         let env = env_for(&paths, &wine);
         assert_eq!(env[0].0, "DYLD_FALLBACK_LIBRARY_PATH");
-        assert!(env[0]
-            .1
-            .contains(&dir.join("eng/lib/external").display().to_string()));
+        // built the way the code builds it, one part at a time: on Windows the separators of
+        // a string typed with `/` are not the ones that `join` makes
+        let external = dir.join("eng").join("lib").join("external");
+        assert!(env[0].1.contains(&external.display().to_string()));
         // the Wine of the app is left alone
         let own = paths.native_dir().join("wine/x/bin/wine");
         fake_engine(&paths.native_dir().join("wine/x"), "bin/wine");
