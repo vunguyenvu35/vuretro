@@ -140,6 +140,111 @@ pub fn aweman32_stub() -> Vec<u8> {
     h
 }
 
+/// A program that does nothing and ends with success: a minimal PE32 executable whose entry
+/// point is `xor eax,eax; ret 4`.
+pub fn succeed_exe() -> Vec<u8> {
+    const FILE_ALIGN: usize = 0x200;
+    const SECT_RVA: u32 = 0x1000;
+    let mut h: Vec<u8> = Vec::new();
+    let mut dos = vec![0u8; 0x40];
+    dos[0..2].copy_from_slice(b"MZ");
+    dos[0x3C..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+    h.extend_from_slice(&dos);
+    h.extend_from_slice(b"PE\0\0");
+    // the file header: i386, one section, 224 bytes of optional header, an executable
+    for v in [0x14Cu16, 1] {
+        h.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [0u32, 0, 0] {
+        h.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [0xE0u16, 0x0102] {
+        h.extend_from_slice(&v.to_le_bytes());
+    }
+    // the optional header: the entry point is at the start of the section
+    h.extend_from_slice(&0x10Bu16.to_le_bytes());
+    h.extend_from_slice(&[14, 0]);
+    for v in [
+        0x200u32,
+        0,
+        0,
+        SECT_RVA,
+        SECT_RVA,
+        0x2000,
+        0x0040_0000,
+        0x1000,
+        FILE_ALIGN as u32,
+    ] {
+        h.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [4u16, 0, 0, 0, 4, 0] {
+        h.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [0u32, 0x2000, 0x200, 0] {
+        h.extend_from_slice(&v.to_le_bytes());
+    }
+    // the subsystem: a window program, so that no console opens
+    for v in [2u16, 0] {
+        h.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [0x10_0000u32, 0x1000, 0x10_0000, 0x1000, 0, 16] {
+        h.extend_from_slice(&v.to_le_bytes());
+    }
+    h.extend_from_slice(&[0u8; 16 * 8]);
+    h.extend_from_slice(b".text\0\0\0");
+    for v in [0x200u32, SECT_RVA, 0x200, FILE_ALIGN as u32, 0, 0] {
+        h.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [0u16, 0] {
+        h.extend_from_slice(&v.to_le_bytes());
+    }
+    h.extend_from_slice(&0x6000_0020u32.to_le_bytes());
+    h.resize(FILE_ALIGN, 0);
+    let mut code = vec![0u8; FILE_ALIGN];
+    code[..5].copy_from_slice(&[0x31, 0xC0, 0xC2, 0x04, 0x00]);
+    h.extend_from_slice(&code);
+    h
+}
+
+/// While an installer runs, `regsvr32` of the game's Windows does nothing and succeeds: an
+/// installer that registers a library with a command Wine does not understand (`regsvr32
+/// /sFILE.DLL`) would stop on a message box that no one is there to close. The real programs are
+/// put back when this is dropped (and at the next install, if the app ended in between).
+struct QuietRegsvr {
+    swapped: Vec<(PathBuf, PathBuf)>,
+}
+
+impl QuietRegsvr {
+    fn new(drive_c: &Path) -> Self {
+        let mut swapped = Vec::new();
+        for dir in ["system32", "syswow64"] {
+            let real = drive_c.join("windows").join(dir).join("regsvr32.exe");
+            let kept = real.with_file_name("regsvr32.exe.vuretro");
+            if kept.is_file() {
+                // an earlier install ended before it could put it back
+                let _ = std::fs::rename(&kept, &real);
+            }
+            if real.is_file() && std::fs::rename(&real, &kept).is_ok() {
+                if std::fs::write(&real, succeed_exe()).is_ok() {
+                    swapped.push((real, kept));
+                } else {
+                    let _ = std::fs::rename(&kept, &real);
+                }
+            }
+        }
+        QuietRegsvr { swapped }
+    }
+}
+
+impl Drop for QuietRegsvr {
+    fn drop(&mut self) {
+        for (real, kept) in &self.swapped {
+            let _ = std::fs::remove_file(real);
+            let _ = std::fs::rename(kept, real);
+        }
+    }
+}
+
 fn copy_tree(from: &Path, to: &Path, count: &mut usize, log: &dyn Fn(&str)) -> Result<(), String> {
     std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
     for e in std::fs::read_dir(from)
@@ -1819,6 +1924,15 @@ fn choose_installed(
         .ok_or_else(|| "no program was found".to_string())
 }
 
+/// Whether a program is in a folder where installers keep their own engine (`Common Files`, the
+/// icons of Windows Installer): never the game, even as a last resort.
+fn in_installer_engine(path: &Path) -> bool {
+    path.components().any(|c| {
+        let c = c.as_os_str().to_string_lossy().to_ascii_lowercase();
+        c == "common files" || c == "installer" || c.starts_with("installshield")
+    })
+}
+
 /// Whether a program that an installer left is a helper and not the game: an uninstaller, a
 /// setup, a redistributable, or the engine of the installer itself (which it puts in `Common
 /// Files`, where games do not live).
@@ -1850,7 +1964,7 @@ fn rank_installed(
 ) -> Result<Vec<PathBuf>, String> {
     let new: Vec<(&PathBuf, u64)> = after
         .iter()
-        .filter(|(p, _)| !before.contains_key(*p))
+        .filter(|(p, _)| !before.contains_key(*p) && !in_installer_engine(p))
         .map(|(p, n)| (p, *n))
         .collect();
     if new.is_empty() {
@@ -2398,6 +2512,7 @@ fn install_into(
     // the version of Windows is told before the installer runs: an old installer looks at it
     let mut marks: Vec<String> = vec!["installed".into(), "nobase".into()];
     apply_windows_version(&env, profile.windows.as_deref(), &mut marks, log);
+    let _quiet_regsvr = QuietRegsvr::new(&drive_c);
     // the folder of the installer is a drive of its own: the installer finds its files beside it
     let source = file.parent().ok_or("the installer has no folder")?;
     let dosdevices = prefix.join("dosdevices");
@@ -4057,6 +4172,39 @@ exit 0
 
     fn programs(list: &[(&str, u64)]) -> std::collections::BTreeMap<PathBuf, u64> {
         list.iter().map(|(p, n)| (PathBuf::from(p), *n)).collect()
+    }
+
+    #[test]
+    fn regsvr32_does_nothing_while_an_installer_runs_and_comes_back_after() {
+        let c = temp("quiet-regsvr");
+        for d in ["system32", "syswow64"] {
+            std::fs::create_dir_all(c.join("windows").join(d)).unwrap();
+            std::fs::write(c.join("windows").join(d).join("regsvr32.exe"), "real").unwrap();
+        }
+        {
+            let _q = QuietRegsvr::new(&c);
+            let during = std::fs::read(c.join("windows/syswow64/regsvr32.exe")).unwrap();
+            assert_eq!(during, succeed_exe());
+            assert_eq!(&during[..2], b"MZ");
+        }
+        for d in ["system32", "syswow64"] {
+            let back = std::fs::read(c.join("windows").join(d).join("regsvr32.exe")).unwrap();
+            assert_eq!(back, b"real");
+            assert!(!c
+                .join("windows")
+                .join(d)
+                .join("regsvr32.exe.vuretro")
+                .exists());
+        }
+        // an install that ended before it put things back is undone by the next one
+        std::fs::write(c.join("windows/system32/regsvr32.exe.vuretro"), "real").unwrap();
+        std::fs::write(c.join("windows/system32/regsvr32.exe"), succeed_exe()).unwrap();
+        drop(QuietRegsvr::new(&c));
+        assert_eq!(
+            std::fs::read(c.join("windows/system32/regsvr32.exe")).unwrap(),
+            b"real"
+        );
+        std::fs::remove_dir_all(c).unwrap();
     }
 
     #[test]
