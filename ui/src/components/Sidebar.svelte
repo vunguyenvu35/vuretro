@@ -225,7 +225,7 @@
             <Icon name="folder" size={16} /><span>Import a folder…</span>
           </button>
           <button role="menuitem" onclick={() => run(openPcWizard)} title="Install a Windows game from its setup.exe, with a wizard">
-            <Icon name="file" size={16} /><span>Add a Windows game (installer)…</span>
+            <Icon name="windows" size={16} /><span>Install a Windows game…</span>
           </button>
           <div class="sep" role="separator"></div>
           {#if app.overview?.rom_dir}
