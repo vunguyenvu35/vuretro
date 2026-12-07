@@ -13,3 +13,5 @@ Required output: code and tests on the branch; docs/work/reports/<date>-handoff-
 
 Must not: declare the work done or PASS; change expected values in tests; edit the spec or an accepted ADR; merge; fix out-of-scope defects (log them for the PM); run downloaded programs or destructive commands without being told.
 Stop and report when: the spec is contradictory or incomplete; an API, stored format or user-visible default must change.
+
+Design gate: an item with a screen needs a screen spec (docs/work/templates/screen-spec.md) and a mockup PNG in docs/work/design/<ITEM>/ before code (the user approves a new screen); make the real-page screenshots with `node scripts/ui-shots.mjs` for the Tester.

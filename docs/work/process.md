@@ -17,7 +17,7 @@ Every agent reads `AGENT.md`, then this file. A request moves through steps; eac
 | 0 | Stakeholder (user) | An idea | Change Request `docs/work/templates/change-request.md` (or the user's message, recorded by the PM) | Clear enough for the BA |
 | 1 | BA (+ domain expert, + designer for UI) | CR | Requirements with IDs and acceptance criteria in `spec/` | Spec `status: approved`; every requirement has a verifiable criterion |
 | 2 | Engineer (as TA) | Spec | ADR in `docs/work/adr/` when the architecture, a data format or an API changes (else the BA records why not) | ADR Accepted by the user |
-| 3 | Engineer | Spec + tests | Tests first (red), then code, on a branch; handoff report | Tests green locally, fmt/clippy clean, handoff report complete |
+| 3 | Engineer | Spec + tests (+ design, when there is a screen) | Tests first (red), then code, on a branch; handoff report | Tests green locally, fmt/clippy clean, handoff report complete; for a screen: the design exists and the screenshots of the real page are saved (see "Design gate") |
 | 4 | Tester | Handoff report | Test report; one defect report per defect | PASS: all cases green, 0 blocker/major. FAIL: back to 3 |
 | 5 | PM | PASS report | Backlog, PLAN, CHANGELOG updated; merge | CI green; full suite green on `main` after the merge |
 | 6 | PM → user | The result | Short report: done, test results, open items, decisions needed | – |
@@ -42,6 +42,7 @@ There are no shortcuts except: no architecture change skips step 2 (the BA recor
 - Parallel work: one worktree per role (`git worktree`).
 - Defects outside the scope go to the backlog, not into the change.
 - Handoff report: "self-check results — not a PASS confirmation"; spec gaps are reported, expected values in tests are never edited to turn them green.
+- Design gate (UI): an item that has a screen (any change a person sees) must have a design before step 3: a screen spec (`docs/work/templates/screen-spec.md`) and a mockup image (PNG), both in `docs/work/design/<ITEM>/`. The Engineer writes them in the designer capacity (a Designer role, when one exists, takes over); for a new screen the user approves the design before it is built. The Engineer makes screenshots of the real page with `node scripts/ui-shots.mjs` (after `npm run build`; no app and no user data are touched) and saves them next to the mockup. The Tester compares those screenshots with the mockup and the screen spec and records the comparison in the test report; a `Look` case is "unrun" only if the screenshot could not be made.
 - Defect rounds are numbered r1, r2…; severities: blocker, major, minor, trivial.
 
 ### Recorded exceptions (this is a one-person project)
@@ -63,8 +64,8 @@ Role · Task and ID · Read first (point to files, do not paste) · Outputs (fil
 | `docs/work/reports/` | the role that writes the report |
 
 ## Roles in use
-PM, BA, Engineer (also the architect), Tester, domain expert (Wine / macOS / Windows-game compatibility). Add a TA when the architecture has several components with contracts between them; a Designer when a screen is built from scratch (the existing `docs/dev/UI.md` holds the screens). To add a role: it must own documents no role owns, block a gate, and need different permissions; define it in `.claude/agents/` and note the date here.
+PM, BA, Engineer (also the architect), Tester, domain expert (Wine / macOS / Windows-game compatibility). Add a TA when the architecture has several components with contracts between them; a Designer when a screen is built from scratch (the existing `docs/dev/UI.md` holds the screens); until then the Engineer designs (design gate). To add a role: it must own documents no role owns, block a gate, and need different permissions; define it in `.claude/agents/` and note the date here.
 
 ## Quality gates (checklist)
-1. BA → Engineer: spec approved; IDs; verifiable criteria. 2. Architecture → Engineer: ADR Accepted. 3. Engineer → Tester: branch; tests green; fmt/clippy clean; handoff report complete. 4. Tester: PASS = all green, 0 blocker/major, report saved. 5. PM → `main`: docs, backlog, PLAN and CHANGELOG updated; CI green. 6. PM → user: report.
+1. BA → Engineer: spec approved; IDs; verifiable criteria. 2. Architecture → Engineer: ADR Accepted. 3. Engineer → Tester: branch; tests green; fmt/clippy clean; handoff report complete. 4. Tester: PASS = all green, 0 blocker/major, report saved. 5. PM → `main`: docs, backlog, PLAN and CHANGELOG updated; CI green. 6. PM → user: report. Design gate (items with a screen): screen spec + mockup in `docs/work/design/<ITEM>/` before step 3 (user approves a new screen); screenshots of the real page for the Tester.
 Before any push: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace` (and the same in `src-tauri`; `ui` tests when the UI changed).

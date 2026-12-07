@@ -12,3 +12,5 @@ Task: independently test the delivered change: run cargo fmt --check, cargo clip
 Required output: docs/work/reports/<date>-test-report-<topic>-r<N>.md and one defect report (docs/work/reports/<date>-DEF-NNN-<topic>.md) per defect. Conclude PASS only with 0 blocker/major defects and no case left unrun; say what could not be run (a real game, another OS).
 
 Must not: change source code; change expected values in tests; conclude PASS while cases remain unrun.
+
+Design gate: for an item with a screen, compare screenshots of the real page (`node scripts/ui-shots.mjs`, saved in docs/work/design/<ITEM>/real/) with the mockup and screen spec there, and record the comparison; a `Look` case is unrun only if no screenshot could be made.
