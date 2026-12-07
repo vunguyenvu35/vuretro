@@ -12,6 +12,7 @@ use vuretro_core::ports::*;
 use vuretro_core::protocol::Event;
 use vuretro_core::registry::{self, System};
 use vuretro_core::service::App;
+use vuretro_core::storage::StorageReport;
 use vuretro_settings::scoped::{Override, Overrides};
 use vuretro_settings::GameSettings;
 
@@ -2451,6 +2452,18 @@ struct FakeNative {
     runs: Arc<Mutex<Vec<String>>>,
 }
 
+/// How the fake installer writes down the library it was given.
+fn library_text(library_pc: Option<&[PathBuf]>) -> String {
+    match library_pc {
+        None => "unknown".into(),
+        Some(l) => l
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join("|"),
+    }
+}
+
 impl NativeInstaller for FakeNative {
     fn missing_tools(&self) -> Vec<String> {
         self.missing.clone()
@@ -2471,6 +2484,20 @@ impl NativeInstaller for FakeNative {
         }
         self.runs.lock().unwrap().push("runtime".into());
         Ok(())
+    }
+    fn storage_report(&self, library_pc: Option<&[PathBuf]>) -> StorageReport {
+        self.runs
+            .lock()
+            .unwrap()
+            .push(format!("report {}", library_text(library_pc)));
+        StorageReport::default()
+    }
+    fn clean_storage(&self, name: &str, library_pc: Option<&[PathBuf]>) -> Result<u64, String> {
+        self.runs
+            .lock()
+            .unwrap()
+            .push(format!("clean {name} {}", library_text(library_pc)));
+        Ok(7)
     }
     fn remove_pc_game(&self, entry: &Path) -> Result<(), String> {
         self.runs
@@ -2853,4 +2880,57 @@ fn the_installer_of_a_windows_disc_is_run_once_at_a_time_and_only_for_windows_ga
         .run_pc_installer("/roms/psx/a.cue", |_| {})
         .unwrap_err()
         .contains("not a Windows game"));
+}
+
+/// STO-18: the disk report and Clean must know which folders of `native/pc` a game of the library
+/// uses; the core hands over the Windows games of the library (its own and the linked folder).
+#[test]
+fn the_disk_report_and_clean_are_told_the_windows_games_of_the_library() {
+    let (app, f, runs) = pc_world(false);
+    {
+        let mut w = f.0.lock().unwrap();
+        w.scans.insert(
+            "/data/roms".into(),
+            vec![
+                entry("windows", "/data/roms/pc/Mega Man X8.zip"),
+                entry("snes", "/data/roms/snes/a.sfc"),
+            ],
+        );
+        w.scans.insert(
+            "/roms".into(),
+            vec![
+                entry("windows", "/roms/pc/Road Rash.iso"),
+                entry("windows", "/data/roms/pc/Mega Man X8.zip"), // seen twice
+            ],
+        );
+    }
+    app.storage_report();
+    assert_eq!(app.clean_storage("leftover:old"), Ok(7));
+    let runs = runs.lock().unwrap().clone();
+    let games = "/data/roms/pc/Mega Man X8.zip|/roms/pc/Road Rash.iso";
+    assert_eq!(
+        runs,
+        vec![
+            format!("report {games}"),
+            format!("clean leftover:old {games}")
+        ]
+    );
+}
+
+#[test]
+fn a_linked_folder_that_is_not_there_makes_the_library_unknown_so_nothing_is_left_behind() {
+    let (app, f, runs) = pc_world(false);
+    f.0.lock().unwrap().scans.insert(
+        "/data/roms".into(),
+        vec![entry("windows", "/data/roms/pc/Mega Man X8.zip")],
+    );
+    // an unplugged drive: its games would look removed
+    app.set_rom_dir(Some("/gone.d".into()));
+    app.storage_report();
+    assert!(app.clean_storage("leftover:mega-man-x8").is_ok());
+    let runs = runs.lock().unwrap().clone();
+    assert_eq!(
+        runs,
+        vec!["report unknown", "clean leftover:mega-man-x8 unknown"]
+    );
 }

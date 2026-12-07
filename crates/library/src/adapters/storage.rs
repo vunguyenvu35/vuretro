@@ -65,7 +65,7 @@ fn cleanable(paths: &Paths) -> [(&'static str, std::path::PathBuf); 3] {
 }
 
 /// Everything the app keeps, with the biggest first.
-pub fn report(paths: &Paths) -> StorageReport {
+pub fn report(paths: &Paths, _library_pc: Option<&[std::path::PathBuf]>) -> StorageReport {
     let mut items: Vec<StorageItem> = Vec::new();
     let native = paths.native_dir();
     let mut found: Vec<(&str, String, u64, Option<&str>)> = Vec::new();
@@ -141,7 +141,11 @@ fn copies_in_use(copies: &Path) -> bool {
 
 /// Take away one of the things that can be cleaned (by the name `report` gave); the room it gave
 /// back. Any other name is refused.
-pub fn clean(paths: &Paths, name: &str) -> Result<u64, String> {
+pub fn clean(
+    paths: &Paths,
+    name: &str,
+    _library_pc: Option<&[std::path::PathBuf]>,
+) -> Result<u64, String> {
     let (_, path) = cleanable(paths)
         .into_iter()
         .find(|(n, _)| *n == name)
@@ -181,12 +185,12 @@ mod tests {
         std::fs::write(native.join("templates/t1/f"), vec![1u8; 50_000]).unwrap();
         std::fs::create_dir_all(paths.data_dir().join("logs")).unwrap();
         std::fs::write(paths.data_dir().join("logs/runner.log"), vec![1u8; 50_000]).unwrap();
-        assert!(clean(&paths, "windows-templates").unwrap() >= 50_000);
+        assert!(clean(&paths, "windows-templates", None).unwrap() >= 50_000);
         assert!(!native.join("templates").exists());
-        assert!(clean(&paths, "logs").unwrap() >= 50_000);
+        assert!(clean(&paths, "logs", None).unwrap() >= 50_000);
         assert!(paths.data_dir().join("logs").is_dir());
         // nothing to clean is not an error
-        assert_eq!(clean(&paths, "windows-templates").unwrap(), 0);
+        assert_eq!(clean(&paths, "windows-templates", None).unwrap(), 0);
         for bad in [
             "",
             "pc",
@@ -196,7 +200,7 @@ mod tests {
             "roms",
             "LOGS",
         ] {
-            assert!(clean(&paths, bad).is_err(), "{bad}");
+            assert!(clean(&paths, bad, None).is_err(), "{bad}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -205,7 +209,7 @@ mod tests {
     fn an_empty_data_folder_is_reported_as_nothing() {
         let dir = temp("empty");
         let paths = Paths::new(dir.join("none").to_str().unwrap());
-        let r = report(&paths);
+        let r = report(&paths, None);
         assert_eq!(r.total, 0);
         assert!(r.items.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
@@ -220,7 +224,7 @@ mod tests {
         std::fs::write(native.join("wine/f"), vec![1u8; 10_000]).unwrap();
         std::fs::create_dir_all(native.join("engines/wine")).unwrap();
         std::fs::write(native.join("engines/wine/f"), vec![1u8; 10_000]).unwrap();
-        let r = report(&paths);
+        let r = report(&paths, None);
         let labels: Vec<&str> = r
             .items
             .iter()
@@ -264,12 +268,12 @@ mod tests {
                 .into_owned(),
         );
         std::thread::sleep(std::time::Duration::from_millis(300));
-        let refused = clean(&paths, "engine-copies");
+        let refused = clean(&paths, "engine-copies", None);
         assert!(copies.join("dxmt-1").is_dir());
         let _ = waiting.kill();
         let _ = waiting.wait();
         assert!(refused.is_err(), "{refused:?}");
-        assert!(clean(&paths, "engine-copies").is_ok());
+        assert!(clean(&paths, "engine-copies", None).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -283,7 +287,7 @@ mod tests {
         std::fs::create_dir_all(native.join("engine-copies/dxmt-1")).unwrap();
         std::fs::write(native.join("engine-copies/dxmt-1/f"), vec![1u8; 100_000]).unwrap();
 
-        let r = report(&paths);
+        let r = report(&paths, None);
         assert!(r.total >= 300_000);
         let game = r.items.iter().find(|i| i.group == "games").unwrap();
         assert_eq!(game.label, "nfs13");
@@ -293,12 +297,181 @@ mod tests {
         // the biggest first
         assert!(r.items[0].bytes >= r.items[r.items.len() - 1].bytes);
 
-        assert!(clean(&paths, "engine-copies").unwrap() >= 100_000);
+        assert!(clean(&paths, "engine-copies", None).unwrap() >= 100_000);
         assert!(!native.join("engine-copies").exists());
         assert!(native.join("pc/nfs13/prefix/big").is_file());
         // what is not on the list is refused, and a path is not a name
-        assert!(clean(&paths, "pc").is_err());
-        assert!(clean(&paths, "../pc").is_err());
+        assert!(clean(&paths, "pc", None).is_err());
+        assert!(clean(&paths, "../pc", None).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---------- STO-18: folders left behind by a removed game ----------
+
+    use std::path::PathBuf;
+
+    fn library(names: &[&str]) -> Vec<PathBuf> {
+        names
+            .iter()
+            .map(|n| PathBuf::from(format!("/lib/pc/{n}")))
+            .collect()
+    }
+
+    /// A data folder with `native/pc/<id>` folders (each holds 50 kB).
+    fn pc_world(name: &str, ids: &[&str]) -> (PathBuf, Paths, PathBuf) {
+        let dir = temp(name);
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let pc = paths.native_dir().join("pc");
+        for id in ids {
+            std::fs::create_dir_all(pc.join(id).join("prefix")).unwrap();
+            std::fs::write(pc.join(id).join("prefix/save"), vec![1u8; 50_000]).unwrap();
+        }
+        (dir, paths, pc)
+    }
+
+    #[test]
+    fn a_folder_no_library_game_uses_is_listed_as_left_behind_with_its_size() {
+        let (dir, paths, pc) = pc_world("left", &["megaman-x8", "roadrash", "new-install"]);
+        std::fs::write(pc.join("new-install/installing"), "/wine").unwrap();
+        let lib = library(&["Road Rash.iso"]);
+        let r = report(&paths, Some(&lib));
+        let label = |group: &str| -> Vec<String> {
+            let mut v: Vec<String> = r
+                .items
+                .iter()
+                .filter(|i| i.group == group)
+                .map(|i| i.label.clone())
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(label("leftover"), ["megaman-x8"]);
+        let left = r.items.iter().find(|i| i.group == "leftover").unwrap();
+        assert!(left.bytes >= 50_000);
+        assert_eq!(left.clean.as_deref(), Some("leftover:megaman-x8"));
+        // a game of the library, and a folder an installer works in, are games, never cleaned
+        assert_eq!(label("games"), ["new-install", "roadrash"]);
+        assert!(r
+            .items
+            .iter()
+            .filter(|i| i.group == "games")
+            .all(|i| i.clean.is_none()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn when_the_library_is_not_known_nothing_is_left_behind_and_nothing_is_cleaned() {
+        let (dir, paths, pc) = pc_world("unknown", &["megaman-x8"]);
+        let r = report(&paths, None);
+        assert!(r.items.iter().all(|i| i.group != "leftover"));
+        assert!(r.items.iter().any(|i| i.group == "games"));
+        assert!(clean(&paths, "leftover:megaman-x8", None).is_err());
+        assert!(pc.join("megaman-x8/prefix/save").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cleaning_a_left_behind_folder_deletes_it_and_only_it() {
+        let (dir, paths, pc) = pc_world("clean-left", &["megaman-x8", "roadrash"]);
+        // a link inside the folder to somewhere else: removed as a link, the target is kept
+        #[cfg(unix)]
+        {
+            let outside = dir.join("outside");
+            std::fs::create_dir_all(&outside).unwrap();
+            std::fs::write(outside.join("keep"), "mine").unwrap();
+            std::os::unix::fs::symlink(&outside, pc.join("megaman-x8/prefix/link")).unwrap();
+        }
+        let lib = library(&["Road Rash.iso"]);
+        let freed = clean(&paths, "leftover:megaman-x8", Some(&lib)).unwrap();
+        assert!(freed >= 50_000, "{freed}");
+        assert!(!pc.join("megaman-x8").exists());
+        assert!(pc.join("roadrash/prefix/save").is_file());
+        #[cfg(unix)]
+        assert!(
+            dir.join("outside/keep").is_file(),
+            "a link is never followed"
+        );
+        // again: already gone is not an error
+        assert_eq!(clean(&paths, "leftover:megaman-x8", Some(&lib)).unwrap(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clean_refuses_anything_but_a_real_unused_direct_child_of_native_pc() {
+        let (dir, paths, pc) = pc_world("refuse", &["megaman-x8", "roadrash", "busy"]);
+        std::fs::write(pc.join("busy/installing"), "/wine").unwrap();
+        std::fs::write(pc.join("afile"), "x").unwrap();
+        std::fs::create_dir_all(dir.join("outside")).unwrap();
+        std::fs::write(dir.join("outside/keep"), "mine").unwrap();
+        std::fs::create_dir_all(paths.native_dir().join("wine")).unwrap();
+        std::fs::write(paths.native_dir().join("wine/keep"), "mine").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.join("outside"), pc.join("escape")).unwrap();
+        let lib = library(&["Road Rash.iso"]);
+        let bad = [
+            "leftover:",
+            "leftover:.",
+            "leftover:..",
+            "leftover:../wine",
+            "leftover:../../outside",
+            "leftover:a/b",
+            "leftover:megaman-x8/prefix",
+            "leftover:megaman-x8/",
+            "leftover:/",
+            "leftover:/etc",
+            "leftover:C:\\x",
+            "leftover: megaman-x8",
+            "leftover:MEGAMAN-X8",
+            "leftover:mega.man",
+            "leftover:roadrash", // a library game uses it
+            "leftover:busy",     // an installer works in it
+            "leftover:afile",    // not a folder
+            "leftover:escape",   // a link to a folder elsewhere
+            "megaman-x8",        // not the name of a thing to clean
+            "leftover",
+            "leftover:megaman-x8\0",
+        ];
+        for name in bad {
+            assert!(clean(&paths, name, Some(&lib)).is_err(), "{name:?}");
+        }
+        assert!(pc.join("megaman-x8/prefix/save").is_file());
+        assert!(pc.join("roadrash/prefix/save").is_file());
+        assert!(pc.join("busy/prefix/save").is_file());
+        assert!(pc.join("afile").is_file());
+        assert!(dir.join("outside/keep").is_file());
+        assert!(paths.native_dir().join("wine/keep").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_left_behind_folder_is_not_cleaned_while_a_program_runs_from_it() {
+        let (dir, paths, pc) = pc_world("left-running", &["megaman-x8", "megaman-x8-old"]);
+        let lib = library(&[]);
+        let wait_on = |arg: String| {
+            std::process::Command::new("/bin/sh")
+                .args(["-c", "read x", "--"])
+                .arg(arg)
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let mut game = wait_on(
+            pc.join("megaman-x8/game/mmx8.exe")
+                .to_string_lossy()
+                .into_owned(),
+        );
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let refused = clean(&paths, "leftover:megaman-x8", Some(&lib));
+        // a folder that only starts with the same letters is another folder
+        let sibling = clean(&paths, "leftover:megaman-x8-old", Some(&lib));
+        let _ = game.kill();
+        let _ = game.wait();
+        assert!(refused.is_err(), "{refused:?}");
+        assert!(pc.join("megaman-x8").is_dir());
+        assert!(sibling.is_ok(), "{sibling:?}");
+        assert!(clean(&paths, "leftover:megaman-x8", Some(&lib)).is_ok());
+        assert!(!pc.join("megaman-x8").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

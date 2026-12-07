@@ -289,12 +289,19 @@ impl NativeInstaller for RoadRashInstaller {
         super::engines::remove(&self.paths, id)
     }
 
-    fn storage_report(&self) -> vuretro_core::storage::StorageReport {
-        super::storage::report(&self.paths)
+    fn storage_report(
+        &self,
+        library_pc: Option<&[std::path::PathBuf]>,
+    ) -> vuretro_core::storage::StorageReport {
+        super::storage::report(&self.paths, library_pc)
     }
 
-    fn clean_storage(&self, name: &str) -> Result<u64, String> {
-        super::storage::clean(&self.paths, name)
+    fn clean_storage(
+        &self,
+        name: &str,
+        library_pc: Option<&[std::path::PathBuf]>,
+    ) -> Result<u64, String> {
+        super::storage::clean(&self.paths, name, library_pc)
     }
 
     fn run_pc_tool(&self, disc: &Path, tool: &str) -> Result<(), String> {

@@ -606,6 +606,12 @@ impl App {
         scanned
     }
 
+    /// The files of the Windows games of the library, or `None` when the library cannot be read
+    /// completely. (stub, STO-18)
+    fn library_windows_games(&self) -> Option<Vec<PathBuf>> {
+        None
+    }
+
     /// Whether what runs `sys` is on this computer: its core, or Wine for Windows games.
     fn core_present(&self, sys: &System, core: &str) -> bool {
         if sys.runtime.is_empty() {
@@ -1681,7 +1687,7 @@ impl App {
     pub fn storage_report(&self) -> crate::storage::StorageReport {
         self.native_installer
             .as_ref()
-            .map(|n| n.storage_report())
+            .map(|n| n.storage_report(self.library_windows_games().as_deref()))
             .unwrap_or_default()
     }
 
@@ -1690,7 +1696,7 @@ impl App {
         self.native_installer
             .as_ref()
             .ok_or("this build cannot clean the disk")?
-            .clean_storage(name)
+            .clean_storage(name, self.library_windows_games().as_deref())
     }
 
     /// Look at an installer file (it is not run) before the wizard goes on.

@@ -302,13 +302,16 @@ pub trait NativeInstaller: Send + Sync {
     fn remove_pc_engine(&self, _id: &str) -> Result<(), String> {
         Err("this build cannot remove engines".into())
     }
-    /// What the app keeps on the disk, with the biggest first.
-    fn storage_report(&self) -> crate::storage::StorageReport {
+    /// What the app keeps on the disk, with the biggest first. `library_pc` is the files of the
+    /// Windows games of the library (their folders are told from the ones left behind by a game
+    /// that was removed); `None` when the library cannot be read completely: then nothing is
+    /// said to be left behind.
+    fn storage_report(&self, _library_pc: Option<&[PathBuf]>) -> crate::storage::StorageReport {
         crate::storage::StorageReport::default()
     }
     /// Clean one of the things the report says can be (it is made again when needed); the room it
-    /// gave back.
-    fn clean_storage(&self, _name: &str) -> Result<u64, String> {
+    /// gave back. `library_pc` as for `storage_report`.
+    fn clean_storage(&self, _name: &str, _library_pc: Option<&[PathBuf]>) -> Result<u64, String> {
         Err("this build cannot clean the disk".into())
     }
 }
