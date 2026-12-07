@@ -76,7 +76,7 @@
     <div class="txt">
       <div class="t">{report ? formatBytes(report.total) : 'Measuring…'} <span class="muted">in the Vuretro data folder</span></div>
       <div class="d">
-        To free room for a game, remove it from the library (its Windows and files go with it). Engines and other
+        To free room for a game, remove it from the library (its Windows, files and saves go with it). Engines and other
         things that are made again can be cleaned here. Copies that share their files on a Mac's disk are counted in
         full, so the sum can be more than the disk gives back.
       </div>

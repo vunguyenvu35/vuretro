@@ -2,6 +2,12 @@
 // Nothing here starts a process or opens a socket, so node:test can run it.
 import { extname } from 'node:path';
 
+export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover'];
+
+/** True when two {left, top, right, bottom} boxes share area (touching edges do not count). */
+export function boxesOverlap(a, b) {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
 export const SETTINGS_TABS = ['display', 'gameplay', 'sound', 'data', 'shortcuts', 'help'];
 
 /** States a mockup file may be asked for besides the six tabs (a file's default is the six tabs). */
@@ -71,6 +77,7 @@ export function listScenarios() {
     'settings:data:leftover',
     'settings:data:confirm-clean',
     'library:confirm-remove',
+    ...SIDEBAR_STATES.map((s) => `sidebar:${s}`),
   ];
 }
 
@@ -87,6 +94,9 @@ export function expandScenarios(names) {
         if (!SETTINGS_TABS.includes(tab) && !MOCKUP_EXTRA_STATES.includes(tab)) return { error: `unknown mockup state "${tab}" in ${name}` };
         list.push({ name: `mockup:${file}#${tab}`, kind: 'mockup', tab, file, id: tab });
       }
+    } else if (name.startsWith('sidebar:') && listScenarios().includes(name)) {
+      const state = name.slice('sidebar:'.length);
+      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover'), width: state.includes('narrow') ? 180 : null, id: `sidebar-${state}` });
     } else if (listScenarios().includes(name)) {
       const [kind, tab, variant] = name.split(':');
       const id = variant ? `${tab}-${variant}` : kind === 'library' ? `library-${tab}` : tab;

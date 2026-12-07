@@ -113,7 +113,7 @@
   </button>
 
   <button class="fold" onclick={toggleSidebar} aria-label={rail ? 'Open the sidebar' : 'Fold the sidebar'} title={rail ? 'Open the sidebar (Ctrl/⌘ B)' : 'Fold the sidebar to icons (Ctrl/⌘ B)'}>
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d={rail ? 'M6 3l5 5-5 5' : 'M10 3L5 8l5 5'} fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="3" /><path d="M8 4.5v11" /></svg>
   </button>
 
   <nav>
@@ -382,13 +382,21 @@
   .find button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
   .find button.only.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
   .none { margin: 4px 10px; color: var(--faint); font-size: 12px; }
-  /* the fold button sits on the sidebar's edge, level with the brand */
+  /* the fold button is a quiet square inside the sidebar, at the right end of the brand strip, level with the name so the tagline stays clear (never on the edge, where it
+     would collide with the corner of the page); it shows while the pointer is over the sidebar or the button has focus */
   .fold {
-    position: absolute; top: calc(var(--strip) / 2 - 11px); right: -11px; z-index: 6; width: 22px; height: 22px; display: grid; place-items: center;
-    border-radius: 50%; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); opacity: 0; transition: opacity .12s;
+    position: absolute; top: 8px; right: 10px; z-index: 6; width: 28px; height: 28px; display: grid; place-items: center; padding: 0;
+    border-radius: 8px; border: 1px solid transparent; background: var(--surface); color: var(--muted); opacity: 0; transition: opacity .12s, color .12s, background .12s, border-color .12s;
+  }
+  /* a narrow sidebar (at its 180 px minimum the name ends 4 px past where the button starts): the brand tightens and the button
+     moves 6 px closer to the edge, so the two never overlap */
+  @container side (max-width: 175px) {
+    aside:not(.rail) .brand { gap: 8px; padding-left: 4px; }
+    aside:not(.rail) .fold { right: 4px; }
   }
   aside:hover .fold, .fold:focus-visible { opacity: 1; }
-  .fold:hover { color: var(--text); border-color: var(--faint); }
+  .fold:hover { color: var(--text); background: var(--surface-2); border-color: var(--border); }
+  .fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   /* ---- the rail: icons only ---- */
   aside.rail { padding: 0 6px 12px; }
   aside.rail .words, aside.rail .nm, aside.rail small, aside.rail .label.head, aside.rail .tile span, aside.rail .hint, aside.rail .upill { display: none; }
@@ -399,7 +407,9 @@
   aside.rail .addbtn { padding: 10px 0; font-size: 0; gap: 0; }
   aside.rail .more { display: none; }
   aside.rail .gap { margin-top: 8px; }
-  aside.rail .fold { opacity: 1; }
+  /* in the rail there is no room beside the mark: the button is a full-width row under it, always shown */
+  aside.rail .fold { position: static; width: 100%; height: 32px; margin: -2px 0 2px; opacity: 1; background: none; }
+  aside.rail .fold:hover { background: var(--surface-2); }
   .gap { margin-top: 16px; }
   nav button {
     display: flex; align-items: center; gap: 10px; text-align: left; background: none; border: 0; white-space: nowrap;
