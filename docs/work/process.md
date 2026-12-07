@@ -46,7 +46,7 @@ There are no shortcuts except: no architecture change skips step 2 (the BA recor
 
 ### Recorded exceptions (this is a one-person project)
 - The stakeholder's answers to decision requests and the PM's updates of the backlog may be committed to `main` directly.
-- Level 0/1 changes may be committed on `main` after the Tester's confirmation, and only when the user asks for the commit. Level 2 always goes through a branch.
+- Level 0/1 changes are committed on `main` and pushed by the PM after the Tester's confirmation, without asking the user again (standing instruction of the user, 2026-12-07); before that confirmation nothing is committed, a push is never forced, and CI is watched until it is done. Level 2 goes through a branch, is merged by the PM after the Tester's PASS and pushed the same way.
 - Commit messages keep the repository's style (one sentence about what changed for the user), not Conventional Commits.
 
 ## Delegation instruction (seven parts)
