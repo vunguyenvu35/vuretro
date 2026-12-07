@@ -18,6 +18,7 @@ mod pc_profile;
 mod pc_recipes;
 mod pe_info;
 mod screenscraper;
+mod storage;
 mod store;
 mod windows_pc;
 mod wine_installer;

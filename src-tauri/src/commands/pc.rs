@@ -126,3 +126,19 @@ pub async fn install_pc_game(
 pub fn cancel_pc_install(shell: State<'_, Shell>, name: String) {
     shell.app.cancel_pc_install(&name);
 }
+
+/// What the app keeps on the disk, with the biggest first.
+#[tauri::command]
+pub async fn storage_report(
+    shell: State<'_, Shell>,
+) -> Result<vuretro_core::storage::StorageReport, String> {
+    let app = shell.app.clone();
+    blocking(move || app.storage_report()).await
+}
+
+/// Clean one of the things the report says can be cleaned; the room it gave back.
+#[tauri::command]
+pub async fn clean_storage(shell: State<'_, Shell>, name: String) -> Result<u64, String> {
+    let app = shell.app.clone();
+    blocking(move || app.clean_storage(&name)).await?
+}

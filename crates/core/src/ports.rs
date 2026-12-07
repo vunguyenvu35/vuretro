@@ -302,6 +302,15 @@ pub trait NativeInstaller: Send + Sync {
     fn remove_pc_engine(&self, _id: &str) -> Result<(), String> {
         Err("this build cannot remove engines".into())
     }
+    /// What the app keeps on the disk, with the biggest first.
+    fn storage_report(&self) -> crate::storage::StorageReport {
+        crate::storage::StorageReport::default()
+    }
+    /// Clean one of the things the report says can be (it is made again when needed); the room it
+    /// gave back.
+    fn clean_storage(&self, _name: &str) -> Result<u64, String> {
+        Err("this build cannot clean the disk".into())
+    }
 }
 
 /// Measures the computer the app runs on.

@@ -289,6 +289,14 @@ impl NativeInstaller for RoadRashInstaller {
         super::engines::remove(&self.paths, id)
     }
 
+    fn storage_report(&self) -> vuretro_core::storage::StorageReport {
+        super::storage::report(&self.paths)
+    }
+
+    fn clean_storage(&self, name: &str) -> Result<u64, String> {
+        super::storage::clean(&self.paths, name)
+    }
+
     fn run_pc_tool(&self, disc: &Path, tool: &str) -> Result<(), String> {
         super::wine_installer::run_tool(&self.paths, disc, tool)
     }

@@ -202,6 +202,8 @@ fn main() {
             import_gptk,
             auto_import_gptk,
             remove_pc_engine,
+            storage_report,
+            clean_storage,
             set_pc_install_agreed,
             inspect_pc_installer,
             install_pc_game,

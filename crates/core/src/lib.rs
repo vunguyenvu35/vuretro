@@ -17,3 +17,4 @@ pub mod ports;
 pub mod protocol;
 pub mod registry;
 pub mod service;
+pub mod storage;

@@ -1,0 +1,70 @@
+---
+id: PROCESS
+status: approved
+date: 2026-12-07
+author-role: pm
+sources: Building Software with an Agent Team (chapters 4, 11, 12; appendices C, D, E)
+links: CLAUDE.md
+---
+# Delegation process
+
+Every agent reads `CLAUDE.md`, then this file. A request moves through steps; each step has one role and a gate. A gate is a condition anyone can check by looking at a file or running a command.
+
+## Seven steps (level 2: a feature)
+
+| # | Role | Receives | Produces | Gate to the next step |
+|---|---|---|---|---|
+| 0 | Stakeholder (user) | An idea | Change Request `docs/templates/change-request.md` (or the user's message, recorded by the PM) | Clear enough for the BA |
+| 1 | BA (+ domain expert, + designer for UI) | CR | Requirements with IDs and acceptance criteria in `spec/` | Spec `status: approved`; every requirement has a verifiable criterion |
+| 2 | Engineer (as TA) | Spec | ADR in `docs/adr/` when the architecture, a data format or an API changes (else the BA records why not) | ADR Accepted by the user |
+| 3 | Engineer | Spec + tests | Tests first (red), then code, on a branch; handoff report | Tests green locally, fmt/clippy clean, handoff report complete |
+| 4 | Tester | Handoff report | Test report; one defect report per defect | PASS: all cases green, 0 blocker/major. FAIL: back to 3 |
+| 5 | PM | PASS report | Backlog, PLAN, CHANGELOG updated; merge | CI green; full suite green on `main` after the merge |
+| 6 | PM → user | The result | Short report: done, test results, open items, decisions needed | – |
+
+There are no shortcuts except: no architecture change skips step 2 (the BA records why); small work uses a lower level. Never skip the Tester; never let the author merge or declare PASS.
+
+## Levels (PM assigns at intake, records in the backlog; nobody lowers a level alone)
+
+| Level | Examples | Conditions | Flow | Documents |
+|---|---|---|---|---|
+| 0 Quick fix | typo, wording, a data entry in a JSON file, a library patch bump | under ~30 min; no behaviour change the user sees; no security/data/API impact | Engineer fixes, existing tests green → Tester confirms (runs tests, reads the diff) → PM merges | small-work ticket in the commit/PR text + one backlog line |
+| 1 Small task | minor bug, small tweak | half a day at most; behaviour fits in 1–3 sentences; no escalation condition | PM writes criteria → Engineer writes a failing test, then fixes → Tester tests → PM merges | small-work ticket `docs/templates/small-work-ticket.md` |
+| 2 Feature | everything else | size M/L or any escalation condition | the seven steps | the full set |
+
+**Escalation conditions (straight to level 2):** touches authentication, secrets, personal data; changes a stored data format, an API or a profile/recipe format; changes what the user sees by default or needs the stakeholder to decide; criteria cannot be written in 1–3 sentences; the estimate exceeds the level; or it FAILs twice. If a role finds one midway, it stops and asks the PM.
+
+**Never skipped, even at level 0:** a backlog item with an ID; work on a branch or in a separate change that the author does not merge alone; all existing tests green; a different agent (the Tester) confirms; a trail (ticket, or a commit that names the item).
+
+## Rules that go with it
+- Behaviour change: spec → tests → code, in the same change. Tests written first live on the feature branch.
+- `main` is always green. After a merge the PM runs the full suite; if it is red, other merges stop.
+- Parallel work: one worktree per role (`git worktree`).
+- Defects outside the scope go to the backlog, not into the change.
+- Handoff report: "self-check results — not a PASS confirmation"; spec gaps are reported, expected values in tests are never edited to turn them green.
+- Defect rounds are numbered r1, r2…; severities: blocker, major, minor, trivial.
+
+### Recorded exceptions (this is a one-person project)
+- The stakeholder's answers to decision requests and the PM's updates of the backlog may be committed to `main` directly.
+- Level 0/1 changes may be committed on `main` after the Tester's confirmation, and only when the user asks for the commit. Level 2 always goes through a branch.
+- Commit messages keep the repository's style (one sentence about what changed for the user), not Conventional Commits.
+
+## Delegation instruction (seven parts)
+Role · Task and ID · Read first (point to files, do not paste) · Outputs (file and template) · Limits (what it must not do) · Done criteria (checkable by someone else) · When to stop and report. One instruction, one role, one task; a business choice goes first into a decision request.
+
+## Who owns which file
+| File / folder | Owner |
+|---|---|
+| `CLAUDE.md`, `docs/process.md` | the user + PM |
+| `docs/PLAN.md`, `docs/backlog.md`, `docs/decisions/` | PM |
+| `spec/` (requirements) | BA; domain rules: domain expert; `spec/tests/` and test plans: Tester |
+| `docs/ARCHITECTURE.md`, `docs/adr/` | Engineer (as TA), approved by the user |
+| `crates/`, `src-tauri/`, `ui/`, `crates/library/data/` | Engineer |
+| `docs/reports/` | the role that writes the report |
+
+## Roles in use
+PM, BA, Engineer (also the architect), Tester, domain expert (Wine / macOS / Windows-game compatibility). Add a TA when the architecture has several components with contracts between them; a Designer when a screen is built from scratch (the existing `docs/UI.md` holds the screens). To add a role: it must own documents no role owns, block a gate, and need different permissions; define it in `.claude/agents/` and note the date here.
+
+## Quality gates (checklist)
+1. BA → Engineer: spec approved; IDs; verifiable criteria. 2. Architecture → Engineer: ADR Accepted. 3. Engineer → Tester: branch; tests green; fmt/clippy clean; handoff report complete. 4. Tester: PASS = all green, 0 blocker/major, report saved. 5. PM → `main`: docs, backlog, PLAN and CHANGELOG updated; CI green. 6. PM → user: report.
+Before any push: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace` (and the same in `src-tauri`; `ui` tests when the UI changed).

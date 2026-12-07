@@ -1673,6 +1673,23 @@ impl App {
             .remove_pc_engine(id)
     }
 
+    /// What the app keeps on the disk, with the biggest first. Slow on a big library: run it off
+    /// the main thread.
+    pub fn storage_report(&self) -> crate::storage::StorageReport {
+        self.native_installer
+            .as_ref()
+            .map(|n| n.storage_report())
+            .unwrap_or_default()
+    }
+
+    /// Clean one of the things the report says can be cleaned; the room it gave back.
+    pub fn clean_storage(&self, name: &str) -> Result<u64, String> {
+        self.native_installer
+            .as_ref()
+            .ok_or("this build cannot clean the disk")?
+            .clean_storage(name)
+    }
+
     /// Look at an installer file (it is not run) before the wizard goes on.
     pub fn inspect_pc_installer(&self, file: &str) -> Result<PcInstallerInfo, String> {
         self.native_installer

@@ -109,6 +109,14 @@ const mock = {
   auto_import_gptk: async () => null,
   import_gptk: async () => 'The Game Porting Toolkit is imported.',
   remove_pc_engine: async () => {},
+  storage_report: async () => ({
+    total: 21_000_000_000,
+    items: [
+      { group: 'games', label: 'nfs13', bytes: 6_600_000_000, clean: null },
+      { group: 'cleanable', label: 'Engine copies (made again when a game needs them)', bytes: 1_000_000_000, clean: 'engine-copies' },
+    ],
+  }),
+  clean_storage: async () => 1_000_000_000,
   set_pc_install_agreed: async () => {},
   inspect_pc_installer: async ({ file }) => ({ file, name: 'Sample Game', kind: 'inno', silent: true, size: 123456789, preinstalled: false }),
   install_pc_game: async ({ file, profile }) => {
