@@ -7,6 +7,9 @@ UNAME := $(shell uname -s)
 ifeq ($(UNAME),Darwin)
   LIB_EXT := dylib
   LIB_PREFIX := lib
+  # Some installs of the Command Line Tools have no C++ headers where `c++` looks (the build of
+  # `unrar_sys` then stops at "'new' file not found"): the SDK has them.
+  export CXXFLAGS ?= -isystem $(shell xcrun --show-sdk-path 2>/dev/null)/usr/include/c++/v1
 else ifeq ($(findstring MINGW,$(UNAME))$(findstring MSYS,$(UNAME)),)
   LIB_EXT := so
   LIB_PREFIX := lib
