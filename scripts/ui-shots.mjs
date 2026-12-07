@@ -16,7 +16,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, contentType, foldProblems } from './ui-shots.lib.mjs';
+import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, contentType, foldProblems, railAlignProblems } from './ui-shots.lib.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'ui', 'dist');
@@ -134,6 +134,12 @@ async function runScenario(page, sc, base, size) {
         const cs = getComputedStyle(document.querySelector('aside .fold'));
         return { fold: r('aside .fold'), name: r('aside .brand .name', true), tag: r('aside .brand .tag', true), opacity: cs.opacity, display: cs.display, inner: sb.left + side.clientLeft + side.clientWidth }; })()`);
       const bad = foldProblems(m);
+      if (sc.folded) {
+        // the rail column: the logo, a list icon, a bottom tile icon and the fold button (box and glyph) share one centre line
+        const ra = await page.evaluate(`(() => { const b = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+          return { fold: b('aside .fold'), glyph: b('aside .fold svg'), icons: [{ what: 'logo', box: b('aside .brand .mark') }, { what: 'list icon', box: b('aside nav button:not(.label) svg') }, { what: 'tile icon', box: b('aside .tiles .tile svg') }] }; })()`);
+        bad.push(...railAlignProblems(ra));
+      }
       if (bad.length) throw new Error(bad.join('; '));
       note += ' (button visible, clear of the name and the tagline, 3 to 8 px from the border)';
     }
