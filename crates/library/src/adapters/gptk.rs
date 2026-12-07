@@ -263,8 +263,8 @@ pub fn merge_env(paths: &Paths, env: &mut Vec<(String, String)>) {
         )),
     }
     env.push(("WINEDLLPATH".into(), lib.join("wine").display().to_string()));
-    // Direct3D 12 games want the AVX that Rosetta only tells about when asked
-    env.push(("ROSETTA_ADVERTISE_AVX".into(), "1".into()));
+    // `ROSETTA_ADVERTISE_AVX` is not set here: `machine_env` (wine_installer.rs) sets it, and only
+    // where the process really runs translated by Rosetta
 }
 
 /// Put the toolkit's libraries in the Windows of a game (`prefix`), over those of Wine.
@@ -432,6 +432,7 @@ mod tests {
         assert!(env
             .iter()
             .any(|(k, v)| k == "WINEDLLPATH" && v.ends_with("lib/wine")));
+        assert!(!env.iter().any(|(k, _)| k == "ROSETTA_ADVERTISE_AVX"));
         let mut none = Vec::new();
         merge_env(&p, &mut none);
         assert!(none[0].1.ends_with(":/usr/lib"));
