@@ -423,6 +423,10 @@ mod tests {
 
     #[test]
     fn a_layout_like_apples_is_imported_with_only_what_is_needed() {
+        // the copy is made with `/bin/cp` (the toolkit is Apple's: there is no Windows copy)
+        if !cfg!(unix) {
+            return;
+        }
         let root = temp("import");
         fake_image(&root.join("image"));
         let p = paths(&root);
@@ -488,6 +492,10 @@ mod tests {
 
     #[test]
     fn the_libraries_go_in_the_windows_of_a_game_and_the_environment_finds_them() {
+        // the copy is made with `/bin/cp` (the toolkit is Apple's: there is no Windows copy)
+        if !cfg!(unix) {
+            return;
+        }
         let root = temp("use");
         fake_image(&root.join("image"));
         let p = paths(&root);
