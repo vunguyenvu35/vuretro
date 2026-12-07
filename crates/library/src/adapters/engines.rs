@@ -127,6 +127,18 @@ pub fn locate(paths: &Paths, engine: Option<&str>) -> Result<PathBuf, String> {
     }
 }
 
+/// The engine that runs a game: the one it names; and for a game that draws with DXMT and names
+/// none, the engine of Sikarugir, because DXMT needs symbols of `winemac.drv` that only the
+/// builds of CrossOver's Wine have (the Wine the app fetches stops with "your Wine has no exported
+/// symbols needed by DXMT"). Nothing for the person to choose.
+pub fn engine_for(engine: Option<&str>, renderer: Option<&str>) -> Option<String> {
+    match (engine.filter(|e| *e != DEFAULT), renderer) {
+        (Some(e), _) => Some(e.to_string()),
+        (None, Some("dxmt")) => Some(SIKARUGIR.to_string()),
+        (None, _) => None,
+    }
+}
+
 /// Like `locate`, and the engine that the app knows (`SIKARUGIR`) is fetched first when it is not
 /// on this computer yet.
 pub fn locate_or_fetch(
@@ -391,6 +403,22 @@ pub fn env_for(paths: &Paths, wine: &Path) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_with_dxmt_and_no_engine_gets_the_one_that_can_run_it() {
+        assert_eq!(engine_for(None, Some("dxmt")).as_deref(), Some(SIKARUGIR));
+        assert_eq!(
+            engine_for(Some(DEFAULT), Some("dxmt")).as_deref(),
+            Some(SIKARUGIR)
+        );
+        assert_eq!(
+            engine_for(Some("mine"), Some("dxmt")).as_deref(),
+            Some("mine")
+        );
+        assert_eq!(engine_for(None, Some("dxvk")), None);
+        assert_eq!(engine_for(Some(DEFAULT), None), None);
+        assert_eq!(engine_for(None, None), None);
+    }
 
     fn temp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("vuretro-engines-{}-{name}", std::process::id()));

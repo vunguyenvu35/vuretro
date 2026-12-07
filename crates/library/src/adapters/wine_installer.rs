@@ -555,7 +555,7 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
         )
     };
     if launch.dxvk {
-        overrides.push_str(";d3d11,d3d10core=n,b");
+        overrides.push_str(";d3d11,d3d10core,dxgi=n,b");
     }
     if launch.dxvk9 {
         overrides.push_str(";d3d9=n,b");
@@ -670,19 +670,21 @@ struct DxvkRelease {
     what: &'static str,
 }
 
-/// Direct3D 10 and 11 (`d3d10core.dll`, `d3d11.dll`).
+/// Direct3D 10 and 11 (`d3d10core.dll`, `d3d11.dll`, and DXVK's own `dxgi.dll`: the DXGI of a stock
+/// Wine does not give DXVK its adapters, and the game then stops with "a DirectX 10 or better
+/// graphics card is required"). The same release as for Direct3D 9, which has all of them.
 const DXVK: DxvkRelease = DxvkRelease {
-    url: "https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507-repack/dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz",
-    sha256: "acd1520ad105d8ef124a09c8e11a259a5dc8bdc565ad18e0e52693f9807b2477",
-    dir: "dxvk",
-    dlls: &["d3d10core.dll", "d3d11.dll"],
+    url: "https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507/dxvk-macOS-async-v1.10.3-20230507.tar.gz",
+    sha256: "f67d99d0a8eeedd7d406b283a3df9f939b5965acb00efcb33d0c6235c195a516",
+    dir: "dxvk-full",
+    dlls: &["d3d10core.dll", "d3d11.dll", "dxgi.dll"],
     x64: "x64",
     x32: "x32",
     unix_lib: None,
     max_bytes: 8 << 20,
     what: "Direct3D 11",
 };
-/// Direct3D 9 (`d3d9.dll` only: Wine's own DXGI stays). The repack above leaves it out.
+/// Direct3D 9 (`d3d9.dll` only: Wine's own DXGI stays).
 const DXVK9: DxvkRelease = DxvkRelease {
     url: "https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507/dxvk-macOS-async-v1.10.3-20230507.tar.gz",
     sha256: "f67d99d0a8eeedd7d406b283a3df9f939b5965acb00efcb33d0c6235c195a516",
@@ -782,6 +784,69 @@ fn install_unix_lib(wine: &Path, dir: &Path, rel: &DxvkRelease) -> Result<(), St
     std::fs::copy(dir.join(lib), target.join(name))
         .map(|_| ())
         .map_err(|e| format!("{}: {e}", name.to_string_lossy()))
+}
+
+/// A copy of the engine of `wine` that has DXMT among its own libraries. DXMT's DLLs are of the
+/// kind Wine loads from its own folders (not from a game's Windows): in the prefix they only make
+/// Wine load its own `d3d11`. The copy is a clone of the files (instant, no space on APFS) and is
+/// made once; the engine the app fetched is not changed, so the games that do not use DXMT go on
+/// as before. Gives Wine's program in the copy.
+fn dxmt_engine(paths: &Paths, wine: &Path, log: &dyn Fn(&str)) -> Result<PathBuf, String> {
+    let real = wine.canonicalize().map_err(|e| e.to_string())?;
+    let root = real
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("the engine has no folder of its own")?
+        .to_path_buf();
+    let name = root
+        .file_name()
+        .ok_or("the engine has no name")?
+        .to_string_lossy()
+        .into_owned();
+    let parent = engines::engines_dir(paths).join(format!(
+        "dxmt-{}",
+        real.to_string_lossy()
+            .bytes()
+            .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))
+    ));
+    let copy = parent.join(&name);
+    let program = copy.join("bin").join(real.file_name().ok_or("no program")?);
+    let mark = parent.join(format!(".dxmt-{}", DXMT.sha256));
+    if mark.is_file() && program.is_file() {
+        return Ok(program);
+    }
+    let release = dxvk_dir(paths, &DXMT, log)?;
+    log("Making the engine for DXMT");
+    let _ = std::fs::remove_dir_all(&parent);
+    std::fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
+    let mut cp = Command::new("/bin/cp");
+    // `-c`: a clone of the files where the disk can (APFS), a plain copy elsewhere
+    cp.arg(if cfg!(target_os = "macos") {
+        "-cR"
+    } else {
+        "-R"
+    });
+    run(cp.arg(&root).arg(&copy), &|_| {})?;
+    let libs = copy.join("lib").join("wine");
+    for (from, to) in [
+        (DXMT.x32, "i386-windows"),
+        (DXMT.x64, "x86_64-windows"),
+        ("x86_64-unix", "x86_64-unix"),
+    ] {
+        let (source, target) = (release.join(from), libs.join(to));
+        if !source.is_dir() || !target.is_dir() {
+            continue;
+        }
+        for file in std::fs::read_dir(&source)
+            .map_err(|e| e.to_string())?
+            .flatten()
+        {
+            std::fs::copy(file.path(), target.join(file.file_name()))
+                .map_err(|e| format!("{}: {e}", file.file_name().to_string_lossy()))?;
+        }
+    }
+    std::fs::write(&mark, b"").map_err(|e| e.to_string())?;
+    Ok(program)
 }
 
 /// The release of DXVK that a renderer needs, and the mark that says it is in the game's Windows.
@@ -1484,11 +1549,13 @@ pub fn prepare_with(
     let root = paths.native_dir().join("pc").join(game_id(disc));
     // what the person chose for this game, if they did (a profile)
     let profile = pc_profile::read(&root);
-    let wine = engines::locate_or_fetch(
-        paths,
-        profile.as_ref().and_then(|p| p.engine.as_deref()),
-        log,
-    )?;
+    let renderer = profile.as_ref().and_then(|p| p.renderer.as_deref());
+    let engine_id =
+        engines::engine_for(profile.as_ref().and_then(|p| p.engine.as_deref()), renderer);
+    let mut wine = engines::locate_or_fetch(paths, engine_id.as_deref(), log)?;
+    if renderer == Some("dxmt") {
+        wine = dxmt_engine(paths, &wine, log)?;
+    }
     let engine_env = engines::env_for(paths, &wine);
     let (game, prefix, cdroot) = (root.join("game"), root.join("prefix"), root.join("cdroot"));
     let done = root.join("ready");
@@ -1556,7 +1623,7 @@ pub fn prepare_with(
         // a game set up with an older revision of its recipe gets what changed: the program is
         // taken from the disc again, as the patches are written over it
         let launch = Launch::of(recipe, ready.framed())
-            .with_machine_env(profile.as_ref().and_then(|p| p.engine.as_deref()))
+            .with_machine_env(engine_id.as_deref())
             .with_engine_env(engine_env);
         let launch = with_d3dmetal(paths, recipe, launch)?;
         if let Some(recipe) = recipe.filter(|r| r.revision != ready.revision()) {
@@ -1618,7 +1685,7 @@ pub fn prepare_with(
         Some(recipe).filter(|r| r.id != "generic" || profile.is_some()),
         ready.framed(),
     )
-    .with_machine_env(profile.as_ref().and_then(|p| p.engine.as_deref()))
+    .with_machine_env(engine_id.as_deref())
     .with_engine_env(engine_env);
     let launch = with_d3dmetal(paths, Some(recipe), launch)?;
     Ok(spec(&wine, &root, &ready.program, &ready.size, &launch))
@@ -4339,12 +4406,12 @@ exit 0
         let dxvk = spec(wine, root, "R:\\G.EXE", "800x600", &launch(true, true));
         assert_eq!(
             overrides(&dxvk),
-            "mscoree,mshtml=;ddraw=n,b;d3d11,d3d10core=n,b"
+            "mscoree,mshtml=;ddraw=n,b;d3d11,d3d10core,dxgi=n,b"
         );
         let on_desktop = spec(wine, root, "R:\\G.EXE", "800x600", &launch(false, true));
         assert_eq!(
             overrides(&on_desktop),
-            "mscoree,mshtml=;d3d11,d3d10core=n,b"
+            "mscoree,mshtml=;d3d11,d3d10core,dxgi=n,b"
         );
     }
 
@@ -4471,7 +4538,7 @@ exit 0
             .1;
         assert_eq!(
             o,
-            "mscoree,mshtml=;ddraw=n,b;d3d11,d3d10core=n,b;quartz=n,b;msvcrt=n"
+            "mscoree,mshtml=;ddraw=n,b;d3d11,d3d10core,dxgi=n,b;quartz=n,b;msvcrt=n"
         );
         // a game that no recipe knows has none
         let none = Launch::of(None, false);
