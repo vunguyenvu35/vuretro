@@ -1,7 +1,7 @@
 use super::blocking;
 use crate::platform;
 use crate::state::Shell;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use vuretro_core::model::NativeGame;
 use vuretro_core::service::Running;
 
@@ -75,7 +75,13 @@ pub async fn launch_game(
     watch(&app, &shell, running);
     if started {
         // a Wine game's window opens behind the app unless it is handed the front
-        std::thread::spawn(crate::front::raise_wine_game);
+        // the file that says macOS was asked for the permission to move the window (once only)
+        let asked = app
+            .path()
+            .app_data_dir()
+            .ok()
+            .map(|d| d.join("accessibility-asked"));
+        std::thread::spawn(move || crate::front::raise_wine_game(asked));
     }
     if zoom {
         // a game that takes the whole display for its window is zoomed to what the screen holds

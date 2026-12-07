@@ -11,7 +11,7 @@
 
 /// Wait for the game's app to appear and hand it the front. Slow: run it on a thread.
 #[cfg(target_os = "macos")]
-pub fn raise_wine_game() {
+pub fn raise_wine_game(asked: Option<std::path::PathBuf>) {
     use std::ffi::{c_char, c_void, CStr, CString};
     use std::mem::transmute;
     use std::time::Duration;
@@ -111,6 +111,9 @@ pub fn raise_wine_game() {
                 // the window of the game is made some seconds after the app is
                 std::thread::sleep(Duration::from_millis(2500));
                 give_frame(game);
+                // the frame is put on by now: put the window in the middle of the screen
+                std::thread::sleep(Duration::from_millis(1000));
+                center_window(game, asked.as_deref());
             }
             return;
         }
@@ -143,6 +146,172 @@ pub fn raise_wine_game() {
                 }
             }
             objc_autoreleasePoolPop(pool);
+        }
+    }
+}
+
+/// Ask macOS for the permission of Accessibility (the system shows its own dialog, which takes the
+/// person to the settings). Gives whether the app has it already.
+#[cfg(target_os = "macos")]
+fn ask_for_accessibility() -> bool {
+    use std::ffi::c_void;
+
+    type Cf = *const c_void;
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        static kAXTrustedCheckOptionPrompt: Cf;
+        fn AXIsProcessTrustedWithOptions(options: Cf) -> u8;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        static kCFBooleanTrue: Cf;
+        static kCFTypeDictionaryKeyCallBacks: u8;
+        static kCFTypeDictionaryValueCallBacks: u8;
+        fn CFDictionaryCreate(
+            alloc: Cf,
+            keys: *const Cf,
+            values: *const Cf,
+            count: isize,
+            key_callbacks: *const u8,
+            value_callbacks: *const u8,
+        ) -> Cf;
+        fn CFRelease(cf: Cf);
+    }
+    // SAFETY: the system's calls with the signatures they are documented with; the dictionary
+    // that is made here is released here.
+    unsafe {
+        let key = kAXTrustedCheckOptionPrompt;
+        let value = kCFBooleanTrue;
+        let options = CFDictionaryCreate(
+            std::ptr::null(),
+            &key,
+            &value,
+            1,
+            &kCFTypeDictionaryKeyCallBacks,
+            &kCFTypeDictionaryValueCallBacks,
+        );
+        let trusted = AXIsProcessTrustedWithOptions(options) != 0;
+        CFRelease(options);
+        trusted
+    }
+}
+
+/// Put the window of the Wine game (the program of `pid`) in the middle of the screen when it
+/// opened in the corner (the game's own window at the top left, as Wine places it). A window the
+/// person has moved is left where it is, and one that does not fit on the screen is left to the
+/// zoom. It needs the permission of Accessibility, like the zoom: macOS is asked for it once (the
+/// file `asked` says it was), and until it is given nothing is moved. Slow: run it on a thread.
+#[cfg(target_os = "macos")]
+fn center_window(pid: i32, asked: Option<&std::path::Path>) {
+    use std::ffi::{c_char, c_void, CString};
+
+    type Cf = *const c_void;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct Point {
+        x: f64,
+        y: f64,
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct Size {
+        width: f64,
+        height: f64,
+    }
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        fn AXIsProcessTrusted() -> u8;
+        fn AXUIElementCreateApplication(pid: i32) -> Cf;
+        fn AXUIElementCopyAttributeValue(element: Cf, attribute: Cf, value: *mut Cf) -> i32;
+        fn AXUIElementSetAttributeValue(element: Cf, attribute: Cf, value: Cf) -> i32;
+        fn AXValueGetValue(value: Cf, kind: u32, out: *mut c_void) -> u8;
+        fn AXValueCreate(kind: u32, value: *const c_void) -> Cf;
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGMainDisplayID() -> u32;
+        fn CGDisplayPixelsWide(display: u32) -> usize;
+        fn CGDisplayPixelsHigh(display: u32) -> usize;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFStringCreateWithCString(alloc: Cf, s: *const c_char, encoding: u32) -> Cf;
+        fn CFArrayGetCount(array: Cf) -> isize;
+        fn CFArrayGetValueAtIndex(array: Cf, index: isize) -> Cf;
+        fn CFRelease(cf: Cf);
+    }
+
+    // SAFETY: calls of the system's C interfaces with the signatures they are documented with
+    // (2 is `kAXValueTypeCGSize`, 1 is `kAXValueTypeCGPoint`); what is copied or made is
+    // released here.
+    unsafe {
+        if AXIsProcessTrusted() == 0 {
+            // ask macOS for the permission the first time only, so that the person is not
+            // asked at every start; the window is moved from the next start on
+            if let Some(file) = asked.filter(|f| !f.exists()) {
+                if let Some(dir) = file.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                if std::fs::write(file, b"asked\n").is_ok() {
+                    ask_for_accessibility();
+                }
+            }
+            return;
+        }
+        let string = |s: &str| {
+            let c = CString::new(s).unwrap();
+            CFStringCreateWithCString(std::ptr::null(), c.as_ptr(), 0x0800_0100)
+        };
+        let (windows, position, size) =
+            (string("AXWindows"), string("AXPosition"), string("AXSize"));
+        let app = AXUIElementCreateApplication(pid);
+        let mut list: Cf = std::ptr::null();
+        if AXUIElementCopyAttributeValue(app, windows, &mut list) == 0 && !list.is_null() {
+            let screen = Size {
+                width: CGDisplayPixelsWide(CGMainDisplayID()) as f64,
+                height: CGDisplayPixelsHigh(CGMainDisplayID()) as f64,
+            };
+            // the menu bar of a Mac with a notch is the tallest
+            let menu_bar = 38.0;
+            for i in 0..CFArrayGetCount(list) {
+                let window = CFArrayGetValueAtIndex(list, i);
+                let (mut p, mut z): (Cf, Cf) = (std::ptr::null(), std::ptr::null());
+                let got = AXUIElementCopyAttributeValue(window, position, &mut p) == 0
+                    && AXUIElementCopyAttributeValue(window, size, &mut z) == 0
+                    && !p.is_null()
+                    && !z.is_null();
+                if got {
+                    let (mut at, mut by) = (Point::default(), Size::default());
+                    let read = AXValueGetValue(p, 1, &mut at as *mut Point as *mut c_void) != 0
+                        && AXValueGetValue(z, 2, &mut by as *mut Size as *mut c_void) != 0;
+                    // in the corner: at the left edge, just under the menu bar
+                    let in_corner = at.x.abs() < 4.0 && at.y < menu_bar + 4.0;
+                    let fits = by.width <= screen.width && by.height <= screen.height - menu_bar;
+                    if read && in_corner && fits {
+                        let to = Point {
+                            x: ((screen.width - by.width) / 2.0).floor(),
+                            y: (menu_bar + (screen.height - menu_bar - by.height) / 2.0).floor(),
+                        };
+                        let value = AXValueCreate(1, &to as *const Point as *const c_void);
+                        if !value.is_null() {
+                            AXUIElementSetAttributeValue(window, position, value);
+                            CFRelease(value);
+                        }
+                    }
+                }
+                for v in [p, z] {
+                    if !v.is_null() {
+                        CFRelease(v);
+                    }
+                }
+            }
+            CFRelease(list);
+        }
+        CFRelease(app);
+        for s in [windows, position, size] {
+            CFRelease(s);
         }
     }
 }
@@ -340,4 +509,4 @@ pub fn zoom_wine_window() {
 pub fn zoom_wine_window() {}
 
 #[cfg(not(target_os = "macos"))]
-pub fn raise_wine_game() {}
+pub fn raise_wine_game(_asked: Option<std::path::PathBuf>) {}
