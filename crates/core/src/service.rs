@@ -1314,16 +1314,19 @@ impl App {
 
     /// Delete an imported ROM together with its bookkeeping and preview.
     fn remove_one(&self, path: &str) -> Result<(), String> {
+        let rom_dir = self.settings.lock().unwrap().rom_dir.clone();
+        let is_pc = detect::detect_system(Path::new(&rom_dir.unwrap_or_default()), Path::new(path))
+            .is_some_and(|s| s.runtime == "wine");
         self.catalog.remove_rom(Path::new(path))?;
-        // a Windows game that was installed keeps a Windows of its own: that goes with it
-        if path.to_ascii_lowercase().ends_with(".pcgame") {
-            if let Some(installer) = &self.native_installer {
-                let _ = installer.remove_pc_game(Path::new(path));
-            }
-        }
+        // a Windows game keeps a Windows and files of its own, whatever way it was added: they go
+        // with it, and a failure is told
+        let gone = match &self.native_installer {
+            Some(installer) if is_pc => installer.remove_pc_game(Path::new(path)),
+            _ => Ok(()),
+        };
         self.meta.lock().unwrap().remove(path);
         self.store.remove_cover(Path::new(path));
-        Ok(())
+        gone
     }
 
     pub fn remove_rom(&self, path: &str) -> Result<(), String> {

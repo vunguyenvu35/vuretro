@@ -268,7 +268,7 @@ pub trait NativeInstaller: Send + Sync {
     }
     /// End the installer that runs for the game named `name` (what the wizard was given).
     fn cancel_pc_install(&self, _name: &str) {}
-    /// Delete what an installed Windows game keeps (its Windows and its files); the file of the
+    /// Delete what a Windows game keeps (its Windows and its files, however it was added); the file of the
     /// library is the caller's.
     fn remove_pc_game(&self, _entry: &Path) -> Result<(), String> {
         Ok(())

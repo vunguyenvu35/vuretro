@@ -2472,6 +2472,16 @@ impl NativeInstaller for FakeNative {
         self.runs.lock().unwrap().push("runtime".into());
         Ok(())
     }
+    fn remove_pc_game(&self, entry: &Path) -> Result<(), String> {
+        self.runs
+            .lock()
+            .unwrap()
+            .push(format!("remove {}", entry.display()));
+        if entry.to_string_lossy().contains("locked") {
+            return Err("cannot delete the game's folder".into());
+        }
+        Ok(())
+    }
     fn run_pc_installer(&self, disc: &Path, log: &dyn Fn(&str)) -> Result<String, String> {
         log("running the installer");
         if self.fail {
@@ -2687,6 +2697,53 @@ fn a_windows_disc_image_in_the_pc_folder_belongs_to_the_pc_system() {
         Path::new("/roms/Road Rash.iso")
     )
     .is_none_or(|s| s.id != "windows"));
+}
+
+/// DEF-012: the Windows of a game that came as an archive or a disc image went on taking room
+/// after the game was removed; every Windows game takes its folder with it.
+#[test]
+fn removing_any_windows_game_takes_its_windows_and_files_with_it() {
+    let (app, _f, runs) = pc_world(false);
+    for path in [
+        "/data/roms/pc/Mega Man X8.zip",
+        "/data/roms/pc/Road Rash.iso",
+        "/data/roms/pc/My Game.pcgame",
+    ] {
+        let out = app.remove_roms(vec![path.into()]);
+        assert!(out[0].ok, "{path}: {}", out[0].message);
+    }
+    let runs = runs.lock().unwrap().clone();
+    assert_eq!(
+        runs,
+        vec![
+            "remove /data/roms/pc/Mega Man X8.zip",
+            "remove /data/roms/pc/Road Rash.iso",
+            "remove /data/roms/pc/My Game.pcgame",
+        ]
+    );
+}
+
+#[test]
+fn removing_a_rom_of_another_system_or_outside_the_library_leaves_the_windows_folders_alone() {
+    let (app, _f, runs) = pc_world(false);
+    let out = app.remove_roms(vec![
+        "/data/roms/snes/mega-man-x8.sfc".into(),
+        "/elsewhere/pc/Mega Man X8.zip".into(),
+    ]);
+    assert!(out[0].ok && !out[1].ok);
+    assert!(runs.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_windows_folder_that_cannot_be_deleted_is_told_not_hidden() {
+    let (app, _f, _runs) = pc_world(false);
+    let out = app.remove_roms(vec!["/data/roms/pc/locked.zip".into()]);
+    assert!(!out[0].ok);
+    assert!(
+        out[0].message.contains("cannot delete"),
+        "{}",
+        out[0].message
+    );
 }
 
 #[test]
