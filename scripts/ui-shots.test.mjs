@@ -115,19 +115,26 @@ test('DEF-013: narrow (180 px) sidebar scenarios and the overlap helper', () => 
   assert.equal(boxesOverlap(box(0, 0, 10, 10), box(10, 0, 10, 10)), false); // touching is not covering
 });
 
-test('DES-17 r3: foldProblems says what is wrong with the fold button (always visible, never over the brand)', () => {
+test('DES-17 r4: foldProblems for the edge tab (visible, big enough, at mid-height, over no text of the sidebar or the page)', () => {
   const box = (l, t, r, b) => ({ left: l, top: t, right: r, bottom: b });
-  const ok = { fold: box(186, 8, 214, 36), name: box(70, 14, 145, 38), tag: box(70, 41, 190, 50), opacity: 1, display: 'grid' };
+  // sidebar 224 x 800: the tab straddles the edge at x 224, centred at y 400, 24 x 40
+  const ok = {
+    fold: box(214, 380, 238, 420), opacity: 1, display: 'grid', side: box(0, 0, 224, 800), strip: 56,
+    texts: [{ what: 'Recent', box: box(49, 150, 92, 166) }, { what: 'All games', box: box(244, 215, 312, 230) }],
+  };
   assert.deepEqual(foldProblems(ok), []);
   assert.deepEqual(foldProblems({ ...ok, opacity: 0 }), ['the fold button is not visible (opacity 0)']);
   assert.deepEqual(foldProblems({ ...ok, display: 'none' }), ['the fold button is not shown (display none)']);
-  assert.deepEqual(foldProblems({ ...ok, fold: box(141, 9, 169, 37) }), ['the fold button covers the brand name']);
-  assert.deepEqual(foldProblems({ ...ok, tag: box(150, 30, 200, 50) }), ['the fold button covers the brand tagline']);
+  assert.deepEqual(foldProblems({ ...ok, texts: [...ok.texts, { what: 'Programs', box: box(200, 395, 222, 410) }] }), ['the fold button covers the text "Programs"']);
+  assert.deepEqual(foldProblems({ ...ok, texts: [{ what: 'Sample', box: box(236, 385, 300, 400) }] }), ['the fold button covers the text "Sample"']);
+  assert.deepEqual(foldProblems({ ...ok, fold: box(214, 40, 238, 80) }), ['the fold button is too near the top corner of the page', 'the fold button is not at the middle of the sidebar']);
+  assert.deepEqual(foldProblems({ ...ok, fold: box(214, 590, 238, 630) }), ['the fold button is not at the middle of the sidebar']);
+  assert.deepEqual(foldProblems({ ...ok, fold: box(214, 382, 234, 418) }), ['the fold button hit area is under 24 px']);
+  assert.deepEqual(foldProblems({ ...ok, fold: box(100, 380, 124, 420) }), ['the fold button is not on the sidebar edge']);
 });
 
-test('DES-17 r3: the expanded (pointer away) scenarios are checked too', () => {
-  for (const s of ['sidebar:expanded', 'sidebar:expanded-narrow']) assert.equal(expandScenarios([s]).list[0].checkFold, true, s);
-  assert.equal(expandScenarios(['sidebar:rail']).list[0].checkFold, false);
+test('DES-17 r4: every sidebar scenario, the rail too, is measured', () => {
+  for (const s of ['sidebar:expanded', 'sidebar:expanded-narrow', 'sidebar:rail', 'sidebar:rail-hover']) assert.equal(expandScenarios([s]).list[0].checkFold, true, s);
 });
 
 test('pickBrowser: CHROME env first, then Chrome, then Brave, else null', () => {
