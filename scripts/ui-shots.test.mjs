@@ -125,7 +125,7 @@ test('DES-17 r4: foldProblems for the edge tab (visible, big enough, at mid-heig
   assert.deepEqual(foldProblems(ok), []);
   assert.deepEqual(foldProblems({ ...ok, opacity: 0 }), ['the fold button is not visible (opacity 0)']);
   assert.deepEqual(foldProblems({ ...ok, display: 'none' }), ['the fold button is not shown (display none)']);
-  assert.deepEqual(foldProblems({ ...ok, texts: [...ok.texts, { what: 'Programs', box: box(190, 395, 212, 410) }] }), ['the fold button covers the text "Programs"']);
+  assert.deepEqual(foldProblems({ ...ok, texts: [...ok.texts, { what: 'Programs', box: box(200, 395, 222, 410) }] }), ['the fold button covers the text "Programs"']);
   assert.deepEqual(foldProblems({ ...ok, texts: [{ what: 'Sample', box: box(236, 385, 300, 400) }] }), ['the fold button covers the text "Sample"']);
   assert.deepEqual(foldProblems({ ...ok, fold: box(214, 40, 238, 80) }), ['the fold button is too near the top corner of the page', 'the fold button is not at the middle of the sidebar']);
   assert.deepEqual(foldProblems({ ...ok, fold: box(214, 590, 238, 630) }), ['the fold button is not at the middle of the sidebar']);

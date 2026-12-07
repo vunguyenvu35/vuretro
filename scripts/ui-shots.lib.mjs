@@ -4,13 +4,23 @@ import { extname } from 'node:path';
 
 export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover'];
 
-/** Problems of the fold button from page measurements { fold, name, tag, opacity, display }; [] when it is fine. */
+/**
+ * Problems of the fold button (an edge tab) from page measurements
+ * { fold, side, strip, texts: [{ what, box }], opacity, display }; [] when it is fine.
+ * Wanted: shown, on the sidebar's right edge, at the middle of the sidebar's height and below the top strip (clear of the
+ * page's rounded corner), at least 24 px each way, and over no text of the sidebar or of the page.
+ */
 export function foldProblems(m) {
   const out = [];
   if (m.display === 'none') out.push('the fold button is not shown (display none)');
   else if (Number(m.opacity) < 1) out.push(`the fold button is not visible (opacity ${m.opacity})`);
-  if (boxesOverlap(m.fold, m.name)) out.push('the fold button covers the brand name');
-  if (boxesOverlap(m.fold, m.tag)) out.push('the fold button covers the brand tagline');
+  for (const t of m.texts ?? []) if (boxesOverlap(m.fold, t.box)) out.push(`the fold button covers the text "${t.what}"`);
+  if (m.fold.top < (m.strip ?? 56)) out.push('the fold button is too near the top corner of the page');
+  const mid = (m.side.top + m.side.bottom) / 2;
+  const centre = (m.fold.top + m.fold.bottom) / 2;
+  if (Math.abs(centre - mid) > (m.side.bottom - m.side.top) * 0.15) out.push('the fold button is not at the middle of the sidebar');
+  if (m.fold.right - m.fold.left < 24 || m.fold.bottom - m.fold.top < 24) out.push('the fold button hit area is under 24 px');
+  if (!(m.fold.left <= m.side.right && m.fold.right >= m.side.right)) out.push('the fold button is not on the sidebar edge');
   return out;
 }
 
@@ -106,7 +116,7 @@ export function expandScenarios(names) {
       }
     } else if (name.startsWith('sidebar:') && listScenarios().includes(name)) {
       const state = name.slice('sidebar:'.length);
-      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover'), checkFold: !state.startsWith('rail'), width: state.includes('narrow') ? 180 : null, id: `sidebar-${state}` });
+      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover'), checkFold: true,width: state.includes('narrow') ? 180 : null, id: `sidebar-${state}` });
     } else if (listScenarios().includes(name)) {
       const [kind, tab, variant] = name.split(':');
       const id = variant ? `${tab}-${variant}` : kind === 'library' ? `library-${tab}` : tab;

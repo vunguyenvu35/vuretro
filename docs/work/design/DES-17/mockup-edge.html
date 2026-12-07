@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><title>DES-17 r4 placement</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#090b10;--surface:#0f121a;--surface-2:#131724;--border:#1c2130;--text:#e8eaf0;--muted:#8b93a7;--faint:#737b94;--accent:#ffb347}
+body{margin:0;background:var(--bg);color:var(--text);font:12px system-ui;padding:16px;display:flex;gap:24px}
+figure{margin:0}figcaption{color:var(--muted);margin-bottom:8px;width:330px;line-height:1.4}
+.frame{display:flex;height:300px;background:var(--bg);width:330px}
+.side{position:relative;width:224px;background:var(--surface);border-right:1px solid var(--border);padding:0 10px;flex:none}
+.rail{width:64px;padding:0 6px}
+.brand{height:56px;display:flex;align-items:center;gap:12px;padding:0 8px}
+.mark{width:40px;height:40px;border-radius:9px;background:#1a1226;box-shadow:0 0 0 1px #fff2}
+.name{font:700 22px/1 system-ui}.name b{color:#ff4f8b}.tag{font-size:9px;letter-spacing:.12em;color:var(--faint)}
+.row{height:28px;margin:6px 0;border-radius:6px;background:var(--surface-2)}
+.page{flex:1;margin:22px 8px 0 20px;border:1px solid var(--border);border-radius:10px;background:var(--surface);height:240px}
+.cards{position:absolute;left:244px;top:130px;width:80px;height:110px;border:1px solid var(--border);border-radius:6px;background:var(--surface)}
+.fold{position:absolute;z-index:6;width:26px;height:44px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--faint);display:grid;place-items:center}
+.edge{top:50%;right:-17px;margin-top:-22px}
+.toprow{top:6px;right:10px;height:44px}
+.frame{position:relative}
+</style>
+<body>
+<figure><figcaption><b>R. Recommended: edge tab at mid-height.</b> Literal reading of "in the middle"; 10 px in the sidebar's padding, 16 px in the page's 20 px padding; 130+ px below the page's rounded corner; the list and the brand untouched.</figcaption>
+<div class="frame"><div class="side"><div class="brand"><span class="mark"></span><span><div class="name"><b>Vu</b>retro</div><div class="tag">PLAY · SAVE · RESUME</div></span></div><div class="row"></div><div class="row"></div><div class="row"></div><div class="row"></div>
+<span class="fold edge"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="3" width="17" height="14" rx="3.4"/><path d="M6 3.4v13.2"/><path d="M14 6.8L10.8 10l3.2 3.2"/></svg></span></div><div class="page"></div></div></figure>
+<figure><figcaption><b>B. Alternative: centred in the brand row</b> (top right, vertically centred in the 56 px strip). Safe from the page and the list, but it needs room beside the name (at 180 px the tagline is already hidden and the name has 4 px to spare), and "the middle" is then only the middle of the header.</figcaption>
+<div class="frame"><div class="side"><div class="brand"><span class="mark"></span><span><div class="name"><b>Vu</b>retro</div></div></div><div class="row"></div><div class="row"></div><div class="row"></div><div class="row"></div>
+<span class="fold" style="height:40px;top:8px;left:188px"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="3" width="17" height="14" rx="3.4"/><path d="M6 3.4v13.2"/><path d="M14 6.8L10.8 10l3.2 3.2"/></svg></span></div><div class="page"></div></div></figure>
+</body>
