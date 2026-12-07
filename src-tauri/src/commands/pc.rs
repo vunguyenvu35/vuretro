@@ -65,6 +65,14 @@ pub fn add_pc_engine(shell: State<'_, Shell>, folder: String) -> Result<PcEngine
     shell.app.add_pc_engine(&folder)
 }
 
+/// Import the person's own Game Porting Toolkit (a `.dmg` or its folder) for D3DMetal. It mounts
+/// and copies, so it runs off the main thread. Gives a line to show.
+#[tauri::command]
+pub async fn import_gptk(shell: State<'_, Shell>, source: String) -> Result<String, String> {
+    let core = shell.app.clone();
+    blocking(move || core.import_gptk(&source)).await?
+}
+
 /// Take an engine that was added away (the folder it points to stays).
 #[tauri::command]
 pub fn remove_pc_engine(shell: State<'_, Shell>, id: String) -> Result<(), String> {

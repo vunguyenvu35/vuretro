@@ -106,6 +106,7 @@ const mock = {
     { id: 'sikarugir-10.0', name: 'Wine 10.0 (Sikarugir, the engine of Porting Kit)', path: '', builtin: true },
   ],
   add_pc_engine: async ({ folder }) => ({ id: folder.split('/').pop(), name: folder.split('/').pop(), path: folder + '/bin/wine64', builtin: false }),
+  import_gptk: async () => 'The Game Porting Toolkit is imported.',
   remove_pc_engine: async () => {},
   set_pc_install_agreed: async () => {},
   inspect_pc_installer: async ({ file }) => ({ file, name: 'Sample Game', kind: 'inno', silent: true, size: 123456789, preinstalled: false }),

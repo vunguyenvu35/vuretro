@@ -97,6 +97,7 @@ export const api = {
   setPcProfile: (path, profile) => call('set_pc_profile', { path, profile }),
   pcEngines: () => call('pc_engines'),
   addPcEngine: (folder) => call('add_pc_engine', { folder }),
+  importGptk: (source) => call('import_gptk', { source }),
   removePcEngine: (id) => call('remove_pc_engine', { id }),
   setPcInstallAgreed: (agreed) => call('set_pc_install_agreed', { agreed }),
   inspectPcInstaller: (file) => call('inspect_pc_installer', { file }),
@@ -165,6 +166,10 @@ export const api = {
   async pickFolder(title = 'Choose a folder') {
     if (!inTauri) return '~/Games/roms';
     return open({ directory: true, multiple: false, title });
+  },
+  async pickFile(title = 'Choose a file', extensions) {
+    if (!inTauri) return '~/Downloads/Game_Porting_Toolkit.dmg';
+    return open({ multiple: false, title, filters: extensions ? [{ name: 'File', extensions }] : undefined });
   },
   async pickFiles(title = 'Choose BIOS files') {
     if (!inTauri) return [];

@@ -67,7 +67,7 @@
   ]);
   const rendererOptions = $derived([
     { value: '', label: 'Automatic' },
-    ...options.renderers.map((v) => ({ value: v, label: { wined3d: 'Wine’s own (Direct3D up to 9)', dxvk: 'DXVK (Direct3D 10 and 11)', dxvk9: 'DXVK (Direct3D 9, like Need for Speed)' }[v] ?? v })),
+    ...options.renderers.map((v) => ({ value: v, label: { wined3d: 'Wine’s own (Direct3D up to 9)', dxvk: 'DXVK (Direct3D 10 and 11)', dxvk9: 'DXVK (Direct3D 9, like Need for Speed)', dxmt: 'DXMT (Direct3D 10 and 11 over Metal, Apple chips)', d3dmetal: 'D3DMetal (Apple’s Game Porting Toolkit, Apple chips)' }[v] ?? v })),
   ]);
   const sizeOptions = $derived([
     { value: '', label: 'Automatic (the game’s own)' },
@@ -124,6 +124,23 @@
       w.engine = e.id;
     } catch (e) {
       toast(String(e), 'error');
+    }
+  }
+
+  let importing = $state(false);
+  // D3DMetal is Apple's: the person gives their own copy (a .dmg, or its folder once opened)
+  async function importGptk(folder) {
+    try {
+      const source = folder
+        ? await api.pickFolder('Choose the folder of the Game Porting Toolkit')
+        : await api.pickFile('Choose the Game Porting Toolkit (.dmg)', ['dmg']);
+      if (!source) return;
+      importing = true;
+      toast(await api.importGptk(source));
+    } catch (e) {
+      toast(String(e), 'error');
+    } finally {
+      importing = false;
     }
   }
 
@@ -270,6 +287,15 @@
                 </span>
               </label>
             </div>
+            {#if w.renderer === 'd3dmetal'}
+              <div class="card">
+                <span class="muted small">D3DMetal is Apple’s and is not shipped with the app: import your own copy of the Game Porting Toolkit. It only runs on a Mac with an Apple chip.</span>
+                <span class="row">
+                  <button class="btn" type="button" disabled={importing} onclick={() => importGptk(false)}>{importing ? 'Importing…' : 'Import the .dmg…'}</button>
+                  <button class="btn" type="button" disabled={importing} onclick={() => importGptk(true)}>or a folder…</button>
+                </span>
+              </div>
+            {/if}
             <fieldset>
               <legend>Window size</legend>
               <div class="group">
