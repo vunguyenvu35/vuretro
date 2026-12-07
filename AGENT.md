@@ -14,12 +14,12 @@ This project is worked on by a **team of agents with one role each** (method: "B
 - `crates/library/data/*.json`: data files (recipes of PC games `pc_games.json`, known fixes `game_fixes.json`)
 - `spec/`: plain-language specs and domain rules of what is built (add as items are analysed)
 - `docs/` (index: [docs/README.md](docs/README.md)): `guide/` for users (USAGE, PC-INSTALL, MACROS, NETPLAY), `dev/` (DEVELOPMENT, ARCHITECTURE = the SAD, UI, PLAN = the master plan), `work/` (process, backlog, `templates/`, `adr/`, `decisions/` for CD-NNN, `reports/`), `assets/` (brand, images)
-- `.claude/agents/`: one definition per role (pm, ba, engineer, tester, domain-expert)
+- `.claude/agents/`: one definition per role (pm, ba, designer, engineer, tester, domain-expert)
 
 ## Hard rules
 - The main session only coordinates through subagents; it never does a role's work. For small work (level 0/1) it may hand the work to the Engineer and the Tester, and it still reports what was checked.
 - No spec, no code; no tests, no merge. Behaviour change: spec → tests → code, in the same change.
-- Only the Tester declares PASS; only the PM merges; the Engineer never declares the work done.
+- Only the Tester declares PASS; only the PM merges; the Engineer never declares the work done; the Designer owns screen specs and measurable visual criteria, writes no code, and the Engineer implements to them.
 - Out-of-scope defects: log them in `docs/work/backlog.md`, never fix them silently.
 - Stakeholder matters (scope, priority, what the user sees by default, releases): ask with an options table and a recommendation (`docs/work/templates/decision-request.md`); never decide.
 - Say honestly what was not verified (not run, not tried on a real game, only on one machine).
@@ -47,4 +47,4 @@ This project is worked on by a **team of agents with one role each** (method: "B
 ## Conventions
 - Talk to the user in Vietnamese; code, comments, docs, identifiers and commits in English. Commit messages say what changed for the user, in one sentence (the existing style).
 - Documents have front matter (`id`, `status`, `date`, `author-role`, `sources`, `links`); reports are `docs/work/reports/YYYY-MM-DD-<type>-<topic>.md`.
-- Design: a professional designer's eye and a master engineer's care; no redundant or cluttered UI.
+- Design (the Designer role): a professional designer's eye and a master engineer's care; no redundant or cluttered UI.
