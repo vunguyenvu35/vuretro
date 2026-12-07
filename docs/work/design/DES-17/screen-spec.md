@@ -3,50 +3,49 @@ id: SCREEN-DES-17
 status: draft
 date: 2026-12-08
 author-role: engineer
-sources: user screenshots of the fold button; the user's reference icon (panel, left divider, chevron in the right pane) and "the icon sits in the middle"
-links: DES-17 (docs/work/backlog.md), mockup/placement.png (mockup-edge.html), mockup/glyphs.png (mockup-glyphs.html, the r3 glyph study), real/before*/, real/after/
+sources: user screenshots of the fold button; the user's reference icon (panel, left divider, chevron in the right pane); the user's correction of 2026-12-08 (brand row and rail row are right)
+links: DES-17 (docs/work/backlog.md), mockup/glyphs.png (mockup-glyphs.html), mockup/placement.png (mockup-edge.html, rejected), real/before-r5/, real/after/
 ---
-# Screen spec — DES-17 Sidebar fold button (r4)
+# Screen spec — DES-17 Sidebar fold button (r5)
 
 ## 1. Purpose
-Fold the sidebar to an icon rail and open it again with the pointer (`Ctrl/⌘ B`, the `aria-label` and the `title` do not change). History: r0 a 22 px circle straddled the edge at the top and collided with the page's rounded top-left corner (the defect); r1-r3 moved it into the brand row; r4 follows the user's instruction: the reference icon, "sits in the middle".
+Fold the sidebar to an icon rail and open it again with the pointer (`Ctrl/⌘ B`, the `aria-label` and the `title` do not change). History: r0 a 22 px circle on the edge collided with the page's rounded top-left corner (the defect); r1-r3 moved it into the sidebar; r4 tried the middle of the edge (rejected by the user); r5 = the r3 placement, confirmed by the user, with the user's reference glyph.
 
 ## 2. States
 | State (file) | When | What differs |
 |---|---|---|
-| real/after/sidebar-expanded.png | 224 px sidebar, pointer away | tab on the right edge at mid-height, glyph ‹ in `--faint`; always visible |
-| real/after/sidebar-expanded-hover.png | pointer on the tab | glyph `--text`, `--surface-2` fill, `--faint` border |
-| real/after/sidebar-expanded-narrow.png, -narrow-hover.png | sidebar at its 180 px minimum | same place and size |
-| real/after/sidebar-rail.png, -rail-hover.png | folded (64 px) | same tab, glyph flips to › |
+| real/after/sidebar-expanded.png | 224 px sidebar, pointer away | button at the top right of the brand row, ‹ glyph in `--faint`, always visible |
+| real/after/sidebar-expanded-hover.png | pointer on the button | glyph `--text`, `--surface-2` fill, `--border` border |
+| real/after/sidebar-expanded-narrow.png, -narrow-hover.png | sidebar at its 180 px minimum | same, the brand tightened so the name stays clear |
+| real/after/sidebar-rail.png, -rail-hover.png | folded (64 px) | a full-width row under the logo, › glyph, always visible; hover fills it |
 | (not shot) pressed | mouse down | fill `--border` |
-| (not shot) focus-visible | keyboard | 2 px `--accent` ring, offset 2 |
+| (not shot) focus-visible | keyboard | 2 px `--accent` ring |
 
-**Placement (mockup/placement.png).** R (recommended, implemented): an edge tab at mid-height. B (alternative): the same tab centred in the brand row. Reasons for R: it is the literal reading of "in the middle" and of the reference (a handle on the edge it moves); at mid-height it is 130+ px below the page's rounded corner, which was the first defect; the brand row stays free (at 180 px the name has about 4 px to spare, B needs the brand tightened again); it is the same place in the expanded sidebar and in the rail, so the rail needs no extra row. Risk of R: it is an edge-sitting control again, so it must stay clear of text on both sides (checked by measurement). B is the safe fallback if the user prefers it.
+Before (r3 glyph, same placement): `real/before-r5/`.
 
-**Glyph.** The reference: a rounded panel, a divider near the left, a chevron in the right pane. Outline style on the app's 20 grid, 1.6 round stroke (`Icon.svelte`): rect x1.5 y3 w17 h14 rx3.4, divider x6, chevron legs 3.2 px. ‹ when expanded (fold), › when folded (open). Drawn at 20 px so the chevron stays legible (at 18 px it was too small).
+**Placement (decided by the user).** Expanded: top right of the brand row. Rail: the row under the logo. Rejected by the user: the edge tab at mid-height (r4, `mockup/placement.png` option R) and the alternative "tab centred in the brand row on the edge" (option B of the same mockup). The glyph alternatives of r3 (`mockup/glyphs.png`) are superseded by the user's reference icon.
+
+**Glyph.** The user's reference: a rounded panel, a divider near the left, a thin chevron in the right pane. Outline, the app's 20 grid, 1.6 round stroke (`Icon.svelte`): rect x1.5 y3 w17 h14 rx3.4, divider x6, chevron legs 3.2 px. ‹ when expanded (fold), › in the rail (open). Drawn at 20 px in the 28 px button (the r3 glyph was 18 px): at that size the chevron is legible (checked on a 4x enlargement of the real shot), which it was not at 18 px with the shorter panel.
 
 ## 3. Layout (px)
-Tab 26 x 44 (the hit area, above the 24 px minimum), radius 8, 1 px border, `top: 50%` of the sidebar's height, `right: -17` of the sidebar's padding box: 10 px inside the sidebar (its own padding: no list text, no scrollbar gutter) and 16 px outside (the page's 20 px padding: 4 px left before the cards). Above the sidebar's grip (z 6): the resize strip stays usable above and below the tab. Window 1280x800; the same at 224, 180 and the 64 px rail.
+Window 1280x800, sidebar 224 (rail 64). Expanded: button 28 x 28, radius 8, `top: 8; right: 10` of the sidebar, level with the name so the tagline stays clear (button bottom y36, tagline below). At a content width of 175 px or less (sidebar about 196 px or narrower) the brand tightens (gap 8, left padding 4) and the button moves to `right: 4`: at 180 the name ends x137, the button starts x147. Rail: in the column under the logo, full width (52), 32 high, `margin: -2 0 2`.
 
 ## 4. Colours and tokens
-Rest: glyph `--faint` (#737b94, 4.45:1 on `--surface`, computed), fill `--surface`, border `--border`. Hover: glyph `--text`, fill `--surface-2`, border `--faint`. Pressed: fill `--border`. Focus: `--accent` ring. No new colour.
+Rest: glyph `--faint` (#737b94, 4.45:1 on `--surface`, computed), no fill, no border. Hover: glyph `--text`, fill `--surface-2`, border `--border`. Pressed: fill `--border`. Focus-visible: `--accent` ring. No new colour.
 
 ## 5. Keyboard, focus, pointer
 Unchanged: `Ctrl/⌘ B`, a real `<button>` in the tab order, `aria-label` "Fold the sidebar" / "Open the sidebar", `title` with the shortcut. Always visible (no hover needed, so touch works).
 
 ## 6. Empty, error and long-content cases
-- 180 px sidebar: the tab is in the padding, the brand is untouched (the r2 tightening is gone); the tagline is hidden below 190 px by an older rule.
-- Rail (64): the tab covers the 6 px padding and 4 px of the edge of the nav buttons, not their icons.
-- The page starts 20 px right of the sidebar; any page whose content starts closer than 16 px to the edge would be covered at mid-height (not checked on every page; only the library).
-- Very short window (under about 250 px high): the tab would meet the top strip; the window minimum keeps it away.
+- 180 px sidebar: see section 3 (DEF-013 fix); the tagline is hidden below 190 px by an older rule.
+- The button never leaves the sidebar, so it cannot meet the page's rounded corner.
 
 ## 7. How it is checked
-`node scripts/ui-shots.mjs sidebar:expanded sidebar:expanded-narrow sidebar:rail ...` measures, for each of the six scenarios: the tab is visible; its box straddles the sidebar's right edge; its centre is within 15 % of the middle of the sidebar's height; it is below the 56 px strip (clear of the page's corner); it is at least 24 px each way; it covers no text box of the sidebar or of the page (a tree walker over every text node). A failure prints the reason and exits 1.
-- L1 expanded: the tab at mid-height on the edge, quiet, the glyph shows panel, divider and ‹.
-- L2 hover: fill and border, glyph brighter.
-- L3 narrow: same, nothing covered.
-- L4 rail: › and the tab not covering an icon.
-- L5 `Ctrl/⌘ B` and a click both fold and open.
+`node scripts/ui-shots.mjs sidebar:expanded sidebar:expanded-hover sidebar:expanded-narrow sidebar:expanded-narrow-hover ...` measures on the expanded scenarios: the button is visible (opacity 1, shown) and covers neither the text of the name nor of the tagline (a failure prints the reason and exits 1).
+- L1 expanded: ‹ visible at rest, quiet, top right; panel, divider and chevron can be told apart.
+- L2 hover: fill and border, glyph brighter; same at 180 px.
+- L3 rail: › row under the logo, not clipped.
+- L4 `Ctrl/⌘ B` and a click both fold and open.
 
 ## 8. Known differences (mockup vs real page)
-The mockup is a rough layout study (grey blocks); the real shots are the evidence. The mockup's alternative B is not built. Chrome only; the Tauri (WebKit) window was not seen.
+The mockups are rough studies; the real shots are the evidence. Chrome only; the Tauri (WebKit) window was not seen.

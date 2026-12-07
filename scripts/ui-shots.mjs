@@ -129,29 +129,13 @@ async function runScenario(page, sc, base, size) {
     await page.send('Input.dispatchMouseEvent', sc.hover ? { type: 'mouseMoved', x: at.x, y: at.y } : { type: 'mouseMoved', x: size.w - 40, y: size.h - 40 });
     note = sc.hover ? ' (pointer on the fold button)' : ' (pointer away from the sidebar)';
     if (sc.checkFold) {
-      // A real check, not only a picture: the tab is visible, on the edge, at mid-height, big enough and over no text
-      // (the text boxes of the sidebar and of the page, found with a tree walker and a range per text node).
-      const m = await page.evaluate(`(() => {
-        const box = (b) => ({ left: b.left, top: b.top, right: b.right, bottom: b.bottom });
-        const fold = document.querySelector('aside .fold');
-        const cs = getComputedStyle(fold);
-        const texts = [];
-        for (const root of [document.querySelector('aside'), document.querySelector('.shell > main')]) {
-          const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-          for (let n = w.nextNode(); n; n = w.nextNode()) {
-            const t = n.textContent.trim();
-            if (!t || fold.contains(n)) continue;
-            const rg = document.createRange();
-            rg.selectNodeContents(n);
-            const b = rg.getBoundingClientRect();
-            if (b.width > 0 && b.height > 0) texts.push({ what: t.slice(0, 24), box: box(b) });
-          }
-        }
-        return { fold: box(fold.getBoundingClientRect()), side: box(document.querySelector('aside').getBoundingClientRect()), strip: 56, texts, opacity: cs.opacity, display: cs.display };
-      })()`);
+      // A real check, not only a picture: the button is visible at rest and does not cover the name or the tagline.
+      const m = await page.evaluate(`(() => { const r = (s, text) => { const el = document.querySelector(s); const rg = document.createRange(); rg.selectNodeContents(el); const b = text ? rg.getBoundingClientRect() : el.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; };
+        const cs = getComputedStyle(document.querySelector('aside .fold'));
+        return { fold: r('aside .fold'), name: r('aside .brand .name', true), tag: r('aside .brand .tag', true), opacity: cs.opacity, display: cs.display }; })()`);
       const bad = foldProblems(m);
       if (bad.length) throw new Error(bad.join('; '));
-      note += ' (edge tab visible, at mid-height, over no text)';
+      note += ' (button visible, clear of the name and the tagline)';
     }
   } else {
     // Fresh state each time: only the remembered tab is set, then the app starts.
