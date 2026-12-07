@@ -1,5 +1,5 @@
 <script>
-  import { app, pickRomFiles, pickRomFolder, openPcWizard, linkFolder, unlinkFolder, setSidebarWidth, toggleSidebar, toggleSection } from '../lib/store.svelte.js';
+  import { app, pickRomFiles, pickRomFolder, openPcWizard, linkFolder, unlinkFolder, openSettings, setSidebarWidth, toggleSidebar, toggleSection } from '../lib/store.svelte.js';
   import { colorOf } from '../lib/systems.js';
   import logo from '../lib/logo-mark.svg';
   import Icon from './Icon.svelte';
@@ -38,7 +38,7 @@
     { view: 'cores', icon: 'cores', label: 'Cores', title: 'Cores & BIOS' },
     { view: 'controls', icon: 'controls', label: 'Controls', title: 'Controls' },
     { view: 'macros', icon: 'macros', label: 'Macros', title: 'Macros' },
-    { view: 'settings', icon: 'settings', label: 'Settings', title: 'Settings' },
+    { view: 'settings', icon: 'settings', label: 'Settings', title: 'Settings, data and backup' },
   ];
 
   // the "more ways to add games" menu
@@ -242,6 +242,10 @@
               <Icon name="link" size={16} /><span>Link a folder…</span>
             </button>
           {/if}
+          <div class="sep" role="separator"></div>
+          <button role="menuitem" onclick={() => run(() => openSettings('data'))} title="Back up, restore, export, and see what takes room on disk">
+            <Icon name="data" size={16} /><span>Data and backup…</span>
+          </button>
         </div>
       {/if}
     </div>
