@@ -13,6 +13,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
   import SaveSlots from './SaveSlots.svelte';
   import Cheats from './Cheats.svelte';
   import MacroProfile from './MacroProfile.svelte';
+  import { removeCopy } from '../lib/removal.js';
   import GameCore from './GameCore.svelte';
   import GameTitle from './GameTitle.svelte';
   import ScopedSettingsEditor from './ScopedSettingsEditor.svelte';
@@ -122,24 +123,12 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
     const games = [...pickedGames];
     const n = games.length;
     if (!n) return;
-    const yes = await confirmDialog({
-      title: n === 1 ? 'Remove this game?' : `Remove ${n} games?`,
-      message: `${n === 1 ? 'It' : 'They'} will be deleted from the vuretro library, along with ${n === 1 ? 'its' : 'their'} play history and preview.`,
-      note: `Your original files are not touched. You can import ${n === 1 ? 'it' : 'them'} again any time.`,
-      confirmLabel: n === 1 ? 'Remove game' : `Remove ${n} games`,
-      danger: true,
-    });
+    const yes = await confirmDialog(removeCopy(games));
     if (yes) removeMany(games);
   }
 
   async function remove(g) {
-    const yes = await confirmDialog({
-      title: `Remove “${g.title}”?`,
-      message: 'It will be deleted from the vuretro library, along with its play history and preview.',
-      note: 'Your original file is not touched. You can import it again any time.',
-      confirmLabel: 'Remove game',
-      danger: true,
-    });
+    const yes = await confirmDialog(removeCopy([g]));
     if (yes) removeRom(g);
   }
 

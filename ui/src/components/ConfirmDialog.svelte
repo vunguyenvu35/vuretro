@@ -29,6 +29,12 @@
       </div>
       <h2 id="dlg-t">{dlg.title}</h2>
       <p id="dlg-m" class="msg">{dlg.message}</p>
+      {#if dlg.warn}
+        <div class="warn" role="note">
+          <i aria-hidden="true">!</i>
+          <span>{dlg.warn}</span>
+        </div>
+      {/if}
       {#if dlg.note}
         <div class="note">
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4" /><path d="M5.2 8.2l2 2 3.6-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -65,6 +71,13 @@
   h2 { font-size: 20px; letter-spacing: -.01em; margin: 0 0 8px; }
   .msg { margin: 0 auto; max-width: 32ch; color: var(--muted); font-size: 14px; line-height: 1.5; white-space: pre-line; }
 
+  .warn {
+    display: flex; align-items: flex-start; gap: 10px; text-align: left; margin: 18px 0 0; padding: 11px 14px;
+    background: color-mix(in srgb, var(--bad) 8%, var(--bg)); border: 1px solid color-mix(in srgb, var(--bad) 30%, var(--border)); border-radius: 12px;
+    color: color-mix(in srgb, var(--bad) 30%, var(--text)); font-size: 13px; line-height: 1.45;
+  }
+  .warn i { flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; background: var(--bad); color: #17110a; font: 700 11px/16px var(--font-body); text-align: center; font-style: normal; }
+  .warn + .note { margin-top: 10px; }
   .note {
     display: flex; align-items: flex-start; gap: 10px; text-align: left; margin: 18px 0 0; padding: 11px 14px;
     background: color-mix(in srgb, var(--ok) 7%, var(--bg)); border: 1px solid color-mix(in srgb, var(--ok) 22%, var(--border)); border-radius: 12px;

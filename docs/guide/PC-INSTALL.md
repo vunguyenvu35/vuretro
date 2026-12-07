@@ -42,7 +42,7 @@ The way a Windows game gets into vuretro today is: put a disc image, a folder or
 - A program that imports `d3d8` or `d3d9` is suggested `window: zoom` (Direct3D games that take the whole display), `d3d10`/`d3d11` `zoom` with DXVK, `ddraw` `frame`. See `pe_info::suggest`.
 - The wizard has seven steps: *Install* and *Configure* are one screen (the app does both in one go and shows the log). *Agreement* is skipped once agreed.
 - A person can add engines and remove the links they added, never the folders they point to.
-- Taking a Windows game out of the library (installed, disc image or archive) also deletes its folder `native/pc/<id>`: its Windows, its files and its marks (`remove_installed`; DEF-012). Before, only a game installed by vuretro lost its folder.
+- Taking a Windows game out of the library (installed, disc image or archive) also deletes its folder `native/pc/<id>`: its Windows, its files and its marks (`remove_installed`; DEF-012). Before, only a game installed by vuretro lost its folder. The game's saves are inside that Windows, so the library asks first and says so (STO-18). A folder an earlier removal left behind is listed in Settings > Data > Disk space as "Left behind by a removed game" with a Clean button (only a direct child of `native/pc` that no library game uses, and nothing running from it).
 
 **Not done, or not verified:**
 

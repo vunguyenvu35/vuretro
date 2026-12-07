@@ -1,7 +1,8 @@
 //! How much room the app's data takes, and the things that are cleaned away when the person asks
 //! (they are made again when needed). Nothing is cleaned that holds a game, a save or a setting.
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use vuretro_core::paths::Paths;
 use vuretro_core::storage::{StorageItem, StorageReport};
 
@@ -65,12 +66,27 @@ fn cleanable(paths: &Paths) -> [(&'static str, std::path::PathBuf); 3] {
 }
 
 /// Everything the app keeps, with the biggest first.
-pub fn report(paths: &Paths, _library_pc: Option<&[std::path::PathBuf]>) -> StorageReport {
+///
+/// `library_pc` is the files of the Windows games of the library: a folder of `native/pc` that none
+/// of them uses is "left behind" by a game that was removed (and can be cleaned). `None` when the
+/// library is not known completely: then no folder is called left behind.
+pub fn report(paths: &Paths, library_pc: Option<&[PathBuf]>) -> StorageReport {
     let mut items: Vec<StorageItem> = Vec::new();
     let native = paths.native_dir();
-    let mut found: Vec<(&str, String, u64, Option<&str>)> = Vec::new();
+    let used = library_pc.map(game_ids);
+    let mut found: Vec<(&str, String, u64, Option<String>)> = Vec::new();
     for (name, bytes) in children(&native.join("pc")) {
-        found.push(("games", name, bytes, None));
+        let left = used.as_ref().is_some_and(|ids| {
+            is_game_id(&name)
+                && !ids.contains(&name)
+                && !native.join("pc").join(&name).join(INSTALLING).exists()
+        });
+        if left {
+            let clean = format!("{LEFTOVER}{name}");
+            found.push(("leftover", name, bytes, Some(clean)));
+        } else {
+            found.push(("games", name, bytes, None));
+        }
     }
     for (name, bytes) in children(&super::engines::engines_dir(paths)) {
         found.push(("engines", name, bytes, None));
@@ -87,7 +103,12 @@ pub fn report(paths: &Paths, _library_pc: Option<&[std::path::PathBuf]>) -> Stor
             "windows-templates" => "Windows templates (made again for the next game)",
             _ => "Logs",
         };
-        found.push(("cleanable", label.into(), size_of(&path), Some(name)));
+        found.push((
+            "cleanable",
+            label.into(),
+            size_of(&path),
+            Some(name.to_string()),
+        ));
     }
     for (name, bytes) in children(&paths.roms_dir()) {
         found.push(("roms", name, bytes, None));
@@ -108,7 +129,7 @@ pub fn report(paths: &Paths, _library_pc: Option<&[std::path::PathBuf]>) -> Stor
                 group: group.into(),
                 label,
                 bytes,
-                clean: clean.map(String::from),
+                clean,
             });
         }
     }
@@ -140,12 +161,11 @@ fn copies_in_use(copies: &Path) -> bool {
 }
 
 /// Take away one of the things that can be cleaned (by the name `report` gave); the room it gave
-/// back. Any other name is refused.
-pub fn clean(
-    paths: &Paths,
-    name: &str,
-    _library_pc: Option<&[std::path::PathBuf]>,
-) -> Result<u64, String> {
+/// back. Any other name is refused. `library_pc` is as for `report`.
+pub fn clean(paths: &Paths, name: &str, library_pc: Option<&[PathBuf]>) -> Result<u64, String> {
+    if let Some(id) = name.strip_prefix(LEFTOVER) {
+        return clean_leftover(paths, id, library_pc);
+    }
     let (_, path) = cleanable(paths)
         .into_iter()
         .find(|(n, _)| *n == name)
@@ -163,6 +183,64 @@ pub fn clean(
         let _ = std::fs::create_dir_all(&path);
     }
     Ok(before)
+}
+
+/// The start of the name of a folder a removed game left behind (`leftover:<id>`).
+const LEFTOVER: &str = "leftover:";
+
+/// The file an installer leaves in a game's folder while it works.
+const INSTALLING: &str = "installing";
+
+/// The ids (folder names in `native/pc`) of the games, as the app makes them from their files.
+fn game_ids(library_pc: &[PathBuf]) -> HashSet<String> {
+    library_pc
+        .iter()
+        .map(|p| super::wine_installer::game_id(p))
+        .collect()
+}
+
+/// Whether `s` is what `game_id` makes: letters a-z, digits and `-`. Never a path, `.` or `..`.
+fn is_game_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Delete the folder `native/pc/<id>` of a game that is not in the library any more, with its
+/// Windows, its files and its saves. Only a real folder that is a direct child of `native/pc`, that
+/// no library game uses, that no installer works in and that nothing runs from. The room it gave
+/// back; a folder that is gone already gives 0.
+fn clean_leftover(paths: &Paths, id: &str, library_pc: Option<&[PathBuf]>) -> Result<u64, String> {
+    if !is_game_id(id) {
+        return Err(format!("\"{id}\" is not the folder of a game"));
+    }
+    let used = library_pc.map(game_ids).ok_or(
+        "The library cannot be read completely (is a linked folder missing?): nothing is deleted until it can",
+    )?;
+    if used.contains(id) {
+        return Err("A game of the library uses this folder".into());
+    }
+    let path = paths.native_dir().join("pc").join(id);
+    let meta = match std::fs::symlink_metadata(&path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e.to_string()),
+    };
+    if meta.is_symlink() || !meta.is_dir() {
+        return Err(format!("\"{id}\" is not a folder of a game"));
+    }
+    if path.join(INSTALLING).exists() {
+        return Err("An installer is working in this folder".into());
+    }
+    if copies_in_use(&path) {
+        return Err("A game is running from this folder: close it first".into());
+    }
+    let before = size_of(&path);
+    match std::fs::remove_dir_all(&path) {
+        Ok(()) => Ok(before),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(before),
+        Err(e) => Err(format!("cannot delete {}: {e}", path.display())),
+    }
 }
 
 #[cfg(test)]
@@ -308,8 +386,6 @@ mod tests {
 
     // ---------- STO-18: folders left behind by a removed game ----------
 
-    use std::path::PathBuf;
-
     fn library(names: &[&str]) -> Vec<PathBuf> {
         names
             .iter()
@@ -333,7 +409,7 @@ mod tests {
     fn a_folder_no_library_game_uses_is_listed_as_left_behind_with_its_size() {
         let (dir, paths, pc) = pc_world("left", &["megaman-x8", "roadrash", "new-install"]);
         std::fs::write(pc.join("new-install/installing"), "/wine").unwrap();
-        let lib = library(&["Road Rash.iso"]);
+        let lib = library(&["RoadRash.iso"]);
         let r = report(&paths, Some(&lib));
         let label = |group: &str| -> Vec<String> {
             let mut v: Vec<String> = r
@@ -381,7 +457,7 @@ mod tests {
             std::fs::write(outside.join("keep"), "mine").unwrap();
             std::os::unix::fs::symlink(&outside, pc.join("megaman-x8/prefix/link")).unwrap();
         }
-        let lib = library(&["Road Rash.iso"]);
+        let lib = library(&["RoadRash.iso"]);
         let freed = clean(&paths, "leftover:megaman-x8", Some(&lib)).unwrap();
         assert!(freed >= 50_000, "{freed}");
         assert!(!pc.join("megaman-x8").exists());
@@ -407,7 +483,7 @@ mod tests {
         std::fs::write(paths.native_dir().join("wine/keep"), "mine").unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(dir.join("outside"), pc.join("escape")).unwrap();
-        let lib = library(&["Road Rash.iso"]);
+        let lib = library(&["RoadRash.iso"]);
         let bad = [
             "leftover:",
             "leftover:.",

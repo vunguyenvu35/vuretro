@@ -49,4 +49,10 @@ Unchanged from the existing box: Cancel has the focus when the box opens; Tab go
 - Needs a person on the running app: real folders in a real data folder; a game running while Clean is pressed.
 
 ## 8. Known differences (mockup vs real page)
-Filled after the screenshots, see the end of this file.
+Read from the PNGs on 2026-12-07 (Chrome headless, mock backend, 1280 x 800). The real page is the standard for wording; the mockup is a layout mock.
+1. **Cancel's focus ring is not drawn in the real shots** (headless Chrome does not show `:focus-visible` for a script focus); the mockup draws it. Mockup shortcut, not a defect; the Tester can see it on the running app (the focus goes to Cancel as before).
+2. **The green note has a check icon in the real page**, none in the mockup (the mockup shortcut; the existing note style).
+3. **The real sidebar is the full one** (icons, native games, systems); the mockup's is simplified.
+4. **The real "Disk space" head text is longer** (it keeps the sentence about copies on a Mac's disk), so the head row is taller than in the mockup; the group rows are as drawn. The scroll shows a sliver of the previous card above the heading (the shot scrolls the heading to the top of the scroller).
+5. **The real list uses the mock's sizes** (total 9.2 GB, megaman-x8 1.1 GB, road-rash 312.0 MB); the mock backend does not remove a folder after Clean (the real one does, and the list is measured again).
+6. **A single game picked with the selection tool now gets the same box as one removed from its details** (title with the game's name instead of "Remove this game?"). Other wording of a non-Windows game is as before.

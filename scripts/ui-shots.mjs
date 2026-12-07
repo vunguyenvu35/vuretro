@@ -118,11 +118,29 @@ async function runScenario(page, sc, base, size) {
     await waitFor(page, `document.readyState === 'complete'`, 'the mockup to load');
   } else {
     // Fresh state each time: only the remembered tab is set, then the app starts.
+    const viaGameplay = sc.variant === 'system-scope';
     const boot = await page.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `try { localStorage.clear(); localStorage.setItem('vuretro.settingsTab', ${JSON.stringify(sc.variant ? 'gameplay' : sc.tab)}); } catch (e) {}`,
+      source: `try { localStorage.clear(); localStorage.setItem('vuretro.settingsTab', ${JSON.stringify(viaGameplay ? 'gameplay' : sc.tab)}); } catch (e) {}`,
     });
     await page.send('Page.navigate', { url: `${base}/` });
-    await openSettings(page, sc.variant ? 'gameplay' : sc.tab);
+    if (sc.kind === 'library') {
+      // Select a Windows game of the mock library and press Remove, like a person
+      await waitFor(page, `[...document.querySelectorAll('.card')].some((c) => c.textContent.includes('Mega Man X8'))`, 'the Windows game in the library');
+      await page.evaluate(`[...document.querySelectorAll('.card')].find((c) => c.textContent.includes('Mega Man X8')).click()`);
+      await waitFor(page, `[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Remove from library')`, 'the Remove button of the details');
+      await page.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Remove from library').click()`);
+      await waitFor(page, `!!document.querySelector('[role=alertdialog]')`, 'the confirmation box');
+      note = ' (a Windows game selected, Remove pressed)';
+    } else await openSettings(page, viaGameplay ? 'gameplay' : sc.tab);
+    if (sc.variant === 'leftover' || sc.variant === 'confirm-clean') {
+      await waitFor(page, `!!document.querySelector('#spanel-data .gd')`, 'the group of folders left behind');
+      await page.evaluate(`[...document.querySelectorAll('#spanel-data h2.group')].find((h) => h.textContent.trim() === 'Disk space').scrollIntoView({ block: 'start' })`);
+      if (sc.variant === 'confirm-clean') {
+        await page.evaluate(`[...document.querySelectorAll('#spanel-data .row.item')].find((r) => r.textContent.includes('megaman-x8')).querySelector('button').click()`);
+        await waitFor(page, `!!document.querySelector('[role=alertdialog]')`, 'the confirmation box');
+      }
+      note = sc.variant === 'leftover' ? ' (Data scrolled to Disk space)' : ' (Clean pressed on a folder left behind)';
+    }
     if (sc.variant === 'system-scope') {
       // Choose the first system in the "Applies to" list (a real click, like a person), then open Data.
       await waitFor(page, click('button[aria-label="Settings apply to"]'), 'the Applies to box');
@@ -136,8 +154,8 @@ async function runScenario(page, sc, base, size) {
     }
     await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: boot.identifier });
     // Game tabs wait for the settings to load: a panel with rows in it.
-    if (['display', 'gameplay', 'sound'].includes(sc.tab) && !sc.variant) await waitFor(page, `!!document.querySelector('#spanel-${sc.tab} .row')`, 'the rows of the tab');
-    if (sc.tab === 'data') await waitFor(page, `!!document.querySelector('#spanel-data .group, #spanel-data .panel')`, 'the Data blocks');
+    if (sc.kind === 'settings' && ['display', 'gameplay', 'sound'].includes(sc.tab) && !sc.variant) await waitFor(page, `!!document.querySelector('#spanel-${sc.tab} .row')`, 'the rows of the tab');
+    if (sc.kind === 'settings' && sc.tab === 'data') await waitFor(page, `!!document.querySelector('#spanel-data .group, #spanel-data .panel')`, 'the Data blocks');
   }
   await page.evaluate(`document.fonts.ready.then(() => true)`);
   await sleep(500); // transitions, the disk measurement of the mock
