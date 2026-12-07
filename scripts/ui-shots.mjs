@@ -16,7 +16,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, contentType, foldProblems, railAlignProblems } from './ui-shots.lib.mjs';
+import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, contentType, foldProblems, railAlignProblems, scrollbarProblems } from './ui-shots.lib.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'ui', 'dist');
@@ -111,6 +111,7 @@ const measure = (page) =>
   page.evaluate(`(() => { const s = document.querySelector('.scroller'); return s ? { scrollHeight: s.scrollHeight, clientHeight: s.clientHeight } : null; })()`);
 
 async function runScenario(page, sc, base, size) {
+  if (sc.height) size = { ...size, h: sc.height };
   await page.send('Emulation.setDeviceMetricsOverride', { width: size.w, height: size.h, deviceScaleFactor: 1, mobile: false });
   let note = '';
   if (sc.kind === 'mockup') {
@@ -124,6 +125,7 @@ async function runScenario(page, sc, base, size) {
     await page.send('Page.navigate', { url: `${base}/` });
     await waitFor(page, `!!document.querySelector('aside .fold')`, 'the fold button');
     await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: boot.identifier });
+    if (sc.bar) await page.evaluate(`(() => { const st = document.createElement('style'); st.textContent = '::-webkit-scrollbar { width: ${sc.bar}px !important; background: #444 !important }'; document.head.append(st); return true; })()`);
     await sleep(400);
     const at = await page.evaluate(`(() => { const r = document.querySelector('aside .fold').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     await page.send('Input.dispatchMouseEvent', sc.hover ? { type: 'mouseMoved', x: at.x, y: at.y } : { type: 'mouseMoved', x: size.w - 40, y: size.h - 40 });
@@ -137,8 +139,23 @@ async function runScenario(page, sc, base, size) {
       if (sc.folded) {
         // the rail column: the logo, a list icon, a bottom tile icon and the fold button (box and glyph) share one centre line
         const ra = await page.evaluate(`(() => { const b = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
-          return { fold: b('aside .fold'), glyph: b('aside .fold svg'), icons: [{ what: 'logo', box: b('aside .brand .mark') }, { what: 'list icon', box: b('aside nav button:not(.label) svg') }, { what: 'tile icon', box: b('aside .tiles .tile svg') }] }; })()`);
+          return { fold: b('aside .fold'), glyph: b('aside .fold svg'), icons: [{ what: 'logo', box: b('aside .brand .mark') }, { what: 'list icon', box: b('aside nav button:not(.label) svg') }, { what: 'tile icon', box: b('aside .tiles .tile svg') }], active: b('aside nav button.active') }; })()`);
         bad.push(...railAlignProblems(ra));
+      }
+      if (sc.height) {
+        // the list overflows here: its scrollbar must be an overlay (no width, hidden at rest, shown only while scrolling)
+        const snap = () => page.evaluate(`(() => { const n = document.querySelector('aside nav'); const t = document.querySelector('aside .navthumb');
+          const sel = ['aside nav button:not(.label) svg', 'aside nav button:not(.label) small', 'aside nav button.active'];
+          const boxes = sel.map((q) => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); return { what: q.replace('aside nav ', ''), left: r.left, right: r.right }; }).filter(Boolean);
+          return { thumb: t ? getComputedStyle(t).opacity : 'missing', barWidth: n.offsetWidth - n.clientWidth - n.clientLeft * 2, boxes, over: n.scrollHeight > n.clientHeight }; })()`);
+        const rest = await snap();
+        if (!rest.over) throw new Error('the list does not overflow at this window height, so the scrollbar was not tested');
+        await page.evaluate(`(() => { document.querySelector('aside nav').scrollTop = 40; return true; })()`);
+        await sleep(450);
+        const scrolling = await snap();
+        await sleep(1900);
+        const idle = await snap();
+        bad.push(...scrollbarProblems({ rest, scrolling, idle }));
       }
       if (bad.length) throw new Error(bad.join('; '));
       note += ' (button visible, clear of the name and the tagline, 3 to 8 px from the border)';
@@ -216,7 +233,8 @@ async function main() {
         '--remote-debugging-port=0',
         `--user-data-dir=${profile}`,
         `--window-size=${args.size.w},${args.size.h}`,
-        '--hide-scrollbars',
+        // the short-window rail scenarios need the real scrollbars (they are what moved the icons); every other shot hides them
+        ...(plan.list.some((sc) => sc.height) ? [] : ['--hide-scrollbars']),
         '--no-first-run',
         '--no-default-browser-check',
         '--disable-extensions',

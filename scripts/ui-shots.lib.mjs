@@ -2,7 +2,7 @@
 // Nothing here starts a process or opens a socket, so node:test can run it.
 import { extname } from 'node:path';
 
-export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover'];
+export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover', 'rail-short', 'rail-short-bar15', 'expanded-short'];
 
 /** Problems of the fold button from page measurements { fold, name, tag, opacity, display, inner }; [] when it is fine.
  * `inner` is the x of the sidebar's inner right edge (its right border and any scrollbar excluded): the button box (the hover
@@ -116,7 +116,7 @@ export function expandScenarios(names) {
       }
     } else if (name.startsWith('sidebar:') && listScenarios().includes(name)) {
       const state = name.slice('sidebar:'.length);
-      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover'), checkFold: true, width: state.includes('narrow') ? 180 : null, id: `sidebar-${state}` });
+      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover'), checkFold: true, width: state.includes('narrow') ? 180 : null, height: state.includes('short') ? 400 : null, bar: state.includes('bar15') ? 15 : null, id: `sidebar-${state}` });
     } else if (listScenarios().includes(name)) {
       const [kind, tab, variant] = name.split(':');
       const id = variant ? `${tab}-${variant}` : kind === 'library' ? `library-${tab}` : tab;
@@ -152,7 +152,8 @@ export const contentType = (file) => TYPES[extname(file).toLowerCase()] ?? 'appl
 
 /**
  * Problems of the rail column from { fold, glyph, icons: [{ what, box }] } (boxes { left, top, right, bottom }): the rail icons
- * share one column (within 1 px of the first), and the fold button's hover box and glyph are centred on it; [] when it is fine.
+ * share one column (within 1 px of the first), the fold button's hover box and glyph are centred on it, and the active
+ * item's box (optional `active`) is symmetric around it; [] when it is fine. Must hold with any scrollbar of the list.
  */
 export function railAlignProblems(m) {
   const out = [];
@@ -161,5 +162,27 @@ export function railAlignProblems(m) {
   for (const i of m.icons.slice(1)) if (Math.abs(cx(i.box) - ref) > 1) out.push(`the rail icon "${i.what}" is at x ${Math.round(cx(i.box))}, the first rail icon is at x ${Math.round(ref)}`);
   if (Math.abs(cx(m.glyph) - ref) > 1) out.push(`the fold button glyph is at x ${Math.round(cx(m.glyph))}, the rail icons are at x ${Math.round(ref)}`);
   if (Math.abs(cx(m.fold) - ref) > 1) out.push(`the fold button box is at x ${Math.round(cx(m.fold))}, the rail icons are at x ${Math.round(ref)}`);
+  if (m.active && Math.abs(cx(m.active) - ref) > 1) out.push(`the active item box is at x ${Math.round(m.active.left)}-${Math.round(m.active.right)}, not symmetric around x ${Math.round(ref)}`);
+  return out;
+}
+
+/**
+ * Problems of the sidebar list's overlay scrollbar from { rest, scrolling, idle } (rest: the list at rest; scrolling: just after
+ * a scroll; idle: after the fade) where each is { thumb (opacity), barWidth (offsetWidth - clientWidth of the list), boxes:
+ * [{ what, left, right }] }. Wanted: no layout width at any time, the thumb invisible at rest, shown while scrolling, gone
+ * again when idle, and no box moving sideways between the states. [] when it is fine.
+ */
+export function scrollbarProblems(m) {
+  const out = [];
+  for (const k of ['rest', 'scrolling', 'idle']) if (m[k].barWidth !== 0) out.push(`the list reserves ${m[k].barWidth} px for a scrollbar (${k})`);
+  if (Number(m.rest.thumb) !== 0) out.push(`the scrollbar thumb is visible at rest (opacity ${m.rest.thumb})`);
+  if (Number(m.scrolling.thumb) < 0.5) out.push('the scrollbar thumb does not show while scrolling');
+  if (Number(m.idle.thumb) !== 0) out.push(`the scrollbar thumb did not fade out when idle (opacity ${m.idle.thumb})`);
+  for (const k of ['scrolling', 'idle']) {
+    m.rest.boxes.forEach((b, i) => {
+      const c = m[k].boxes[i];
+      if (Math.abs(c.left - b.left) > 0.5 || Math.abs(c.right - b.right) > 0.5) out.push(`"${b.what}" moved from x ${b.left}-${b.right} to x ${c.left}-${c.right} (${k})`);
+    });
+  }
   return out;
 }

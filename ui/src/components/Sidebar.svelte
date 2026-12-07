@@ -10,6 +10,22 @@
   import { SIDEBAR_DEFAULT, SIDEBAR_MIN, SIDEBAR_MAX, filterSystems } from '../lib/layout.js';
 
   let dragging = $state(false);
+
+  // The list's scrollbar is an overlay: it takes no width (so nothing shifts), is hidden at rest, appears while the list
+  // scrolls and fades about a second after the last scroll. The native bar is switched off in CSS; wheel, trackpad and keys
+  // still scroll the list. The thumb is a plain element positioned from the scroll position.
+  let navEl = $state(null);
+  let thumb = $state({ top: 0, height: 0, show: false });
+  let thumbTimer = null;
+  function onNavScroll() {
+    const el = navEl;
+    if (!el || el.scrollHeight <= el.clientHeight + 1) return;
+    const h = Math.max(24, (el.clientHeight * el.clientHeight) / el.scrollHeight);
+    const top = (el.scrollTop / (el.scrollHeight - el.clientHeight)) * (el.clientHeight - h);
+    thumb = { top, height: h, show: true };
+    clearTimeout(thumbTimer);
+    thumbTimer = setTimeout(() => (thumb = { ...thumb, show: false }), 1000);
+  }
   function startDrag(e) {
     e.preventDefault();
     dragging = true;
@@ -117,7 +133,8 @@
     <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="3" width="17" height="14" rx="3.4" /><path d="M6 3.4v13.2" /><path d={rail ? 'M10.8 6.8l3.2 3.2-3.2 3.2' : 'M14 6.8L10.8 10l3.2 3.2'} /></svg>
   </button>
 
-  <nav>
+  <div class="navwrap">
+  <nav bind:this={navEl} onscroll={onNavScroll}>
     <button class="label head" aria-expanded={open('library')} onclick={() => toggleSection('library')}><span class="chev" class:shut={!open('library')} aria-hidden="true">▾</span>Library</button>
     {#if open('library')}
     <div class="grp" transition:slide={{ duration: ms(170) }}>
@@ -193,6 +210,8 @@
       {/if}
     {/if}
   </nav>
+  <div class="navthumb" class:show={thumb.show} style="top: {thumb.top}px; height: {thumb.height}px" aria-hidden="true"></div>
+  </div>
 
   <div class="dock">
     <div class="tiles" role="group" aria-label="App">
@@ -330,7 +349,16 @@
   /* a narrow sidebar keeps the mark and the name and drops the tagline */
   @container side (max-width: 190px) { .tag { display: none; } }
   @media (prefers-reduced-motion: reduce) { .mark img { transition: none; } .brand:hover .mark img { transform: none; } }
-  nav { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overflow-x: hidden; flex: 1; min-height: 0; scrollbar-gutter: stable; }
+  .navwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  nav { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overflow-x: hidden; flex: 1; min-height: 0; }
+  /* no native scrollbar (it would take width and shift the icons): the overlay thumb below replaces it */
+  nav::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  .navthumb {
+    position: absolute; right: 2px; width: 4px; border-radius: 2px; pointer-events: none; z-index: 5;
+    background: color-mix(in srgb, var(--text) 32%, transparent); opacity: 0; transition: opacity .3s;
+  }
+  .navthumb.show { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .navthumb { transition: none; } }
   .label { padding: 0 8px; margin: 4px 0; }
   .grp { display: flex; flex-direction: column; gap: 2px; }
   /* effects: a system's own colour lights its row when it is open, and its icon lifts on hover */
@@ -407,8 +435,6 @@
   aside.rail .addbtn { padding: 10px 0; font-size: 0; gap: 0; }
   aside.rail .more { display: none; }
   aside.rail .gap { margin-top: 8px; }
-  /* the list's reserved scrollbar gutter would push its icons left of the logo, the tiles and the fold button: no gutter in the rail */
-  aside.rail nav { scrollbar-gutter: auto; }
   /* in the rail there is no room beside the mark: the button is a full-width row under it, always shown */
   aside.rail .fold { position: static; width: 100%; height: 32px; margin: -2px 0 2px; }
   aside.rail .fold:hover { background: var(--surface-2); }
