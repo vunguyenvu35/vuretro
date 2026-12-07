@@ -3755,6 +3755,33 @@ exit 0
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// DEF-012: a game that came as an archive or a disc image has no "installed" mark, and its
+    /// folder (Windows, unpacked files, marks) must go as well; nothing else may.
+    #[test]
+    fn removing_a_game_deletes_its_whole_folder_whatever_way_it_came_and_nothing_else() {
+        let dir = temp("remove-any");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let pc = paths.native_dir().join("pc");
+        for id in ["megaman-x8", "roadrash", "other"] {
+            std::fs::create_dir_all(pc.join(id).join("prefix")).unwrap();
+            std::fs::create_dir_all(pc.join(id).join("game")).unwrap();
+            std::fs::write(pc.join(id).join("unpacked"), "").unwrap();
+            std::fs::write(pc.join(id).join("ready"), "D:\\A.exe\n800x600\ndesktop\n").unwrap();
+        }
+        // an archive
+        remove_installed(&paths, Path::new("/lib/pc/Mega Man X8.zip")).unwrap();
+        assert!(!pc.join("megaman-x8").exists());
+        // a disc image, and a folder that holds nothing of the prefix yet
+        std::fs::remove_dir_all(pc.join("roadrash/prefix")).unwrap();
+        remove_installed(&paths, Path::new("/lib/pc/Road Rash.iso")).unwrap();
+        assert!(!pc.join("roadrash").exists());
+        // the others stay, and a game that has no folder is not an error
+        assert!(pc.join("other/ready").is_file());
+        remove_installed(&paths, Path::new("/lib/pc/Never Played.zip")).unwrap();
+        assert!(pc.join("other/ready").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_windows_is_made_once_for_an_engine_and_copied_for_every_game() {
