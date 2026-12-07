@@ -160,7 +160,8 @@ pub fn reset_mame_inputs(shell: State<'_, Shell>, path: String) -> Result<usize,
         };
         let mut backup = cfg.clone().into_os_string();
         backup.push(".bak-before-reset");
-        std::fs::copy(&cfg, &backup).map_err(|e| format!("cannot back up {}: {e}", cfg.display()))?;
+        std::fs::copy(&cfg, &backup)
+            .map_err(|e| format!("cannot back up {}: {e}", cfg.display()))?;
         std::fs::write(&cfg, clean).map_err(|e| format!("cannot write {}: {e}", cfg.display()))?;
         changed += 1;
     }

@@ -1,0 +1,12 @@
+[
+  {
+    "id": "fix:nfs13-reverb",
+    "game": "Need for Speed: Most Wanted (2012)",
+    "program": "NFS13.exe",
+    "file": "Criterion Games/Need For Speed(TM) Most Wanted/config.NFS13Save",
+    "section": "Sound",
+    "key": "Reverb",
+    "value": "0",
+    "why": "its reverb makes the sound stutter like a scratched disc when the game runs through Rosetta"
+  }
+]

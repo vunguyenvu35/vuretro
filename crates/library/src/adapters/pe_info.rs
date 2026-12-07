@@ -24,6 +24,8 @@ pub struct PeInfo {
 pub struct Suggestion {
     pub window: Option<&'static str>,
     pub renderer: Option<&'static str>,
+    /// The size of the window of the game (`WxH`), when the window is a virtual desktop.
+    pub size: Option<&'static str>,
 }
 
 fn u16_at(b: &[u8], at: usize) -> Option<u16> {
@@ -121,22 +123,26 @@ pub fn suggest(info: &PeInfo) -> Suggestion {
         Suggestion {
             window: Some("frame"),
             renderer: Some("wined3d"),
+            ..Default::default()
         }
     } else if has(&["d3d12.dll"]) {
         // Direct3D 12: only D3DMetal (Apple chips) can draw it
         Suggestion {
             window: Some("zoom"),
             renderer: Some("d3dmetal"),
+            ..Default::default()
         }
     } else if has(&["d3d10.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll"]) {
         Suggestion {
             window: Some("zoom"),
             renderer: Some("dxvk"),
+            ..Default::default()
         }
     } else if has(&["d3d9.dll", "d3d8.dll"]) {
         Suggestion {
             window: Some("zoom"),
             renderer: Some("wined3d"),
+            ..Default::default()
         }
     } else {
         Suggestion::default()
@@ -175,9 +181,13 @@ pub fn fit_to(mut s: Suggestion, g: &Graphics, gptk_ready: bool) -> (Suggestion,
         // DXMT (Direct3D 10/11 straight to Metal) is made for Apple chips; its documentation says
         // both 32-bit and 64-bit programs work, so the program's size does not matter here
         s.renderer = Some("dxmt");
+        // a game that opens a window as big as the whole display shows its picture stretched over
+        // a Retina screen: a virtual desktop of a size that fits any Mac keeps it as it is
+        s.window = Some("desktop");
+        s.size = Some("1280x800");
         Some(
-            "The renderer is \"dxmt\" (Direct3D 11 over Metal, for Apple chips); \"dxvk\" is the \
-             other choice if the game does not start with it."
+            "The renderer is \"dxmt\" (Direct3D 11 over Metal, for Apple chips) in a window of \
+             1280 × 800; the engine of Sikarugir runs it."
                 .into(),
         )
     } else {
@@ -353,18 +363,21 @@ mod tests {
         let d11 = Suggestion {
             window: Some("zoom"),
             renderer: Some("dxvk"),
+            ..Default::default()
         };
         let apple = Graphics {
             apple_silicon: true,
             gpu: "Apple M5 Pro".into(),
         };
         let (s, note) = fit_to(d11.clone(), &apple, false);
-        assert_eq!((s.window, s.renderer), (Some("zoom"), Some("dxmt")));
+        assert_eq!((s.window, s.renderer), (Some("desktop"), Some("dxmt")));
+        assert_eq!(s.size, Some("1280x800"));
         assert!(note.unwrap().contains("dxmt"));
         // nothing else changes: Direct3D 9 and DirectDraw games keep wined3d
         let d9 = Suggestion {
             window: Some("zoom"),
             renderer: Some("wined3d"),
+            ..Default::default()
         };
         assert_eq!(fit_to(d9.clone(), &apple, false), (d9, None));
         let amd = Graphics {

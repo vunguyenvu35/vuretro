@@ -11,6 +11,7 @@
 //! - a virtual desktop of 640x480, because the game changes the screen mode to 256 colours.
 
 use super::engines;
+use super::game_fixes;
 use super::gptk;
 use super::installer::offline_dirs;
 use super::installer_kind::{self, Kind};
@@ -541,6 +542,17 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
     } else if launch.zoom {
         // a window of its own, which the app zooms
         (vec![program.to_string()], "mscoree,mshtml=".to_string())
+    } else if launch.dxmt {
+        // the engine that runs DXMT (CrossOver's Wine) takes the program as it is, spaces
+        // included, and `cmd /c` loses it there: the game did not start
+        (
+            vec![
+                "explorer".to_string(),
+                format!("/desktop=Game,{size}"),
+                program.to_string(),
+            ],
+            "mscoree,mshtml=".to_string(),
+        )
     } else {
         (
             // `cmd /c` takes the whole program, which may have a space in its name
@@ -1636,6 +1648,15 @@ pub fn prepare_with(
                     Err(e) => log(&format!("The game keeps what it had: {e}")),
                 }
             }
+        }
+        if game_fixes::apply(
+            &prefix,
+            &ready.program,
+            super::machine::translated(),
+            &mut ready.marks,
+            log,
+        ) {
+            let _ = ready.write(&done);
         }
         return Ok(spec(&wine, &root, &ready.program, &ready.size, &launch));
     }
@@ -2978,6 +2999,9 @@ fn install_into(
             if chosen.window.is_none() {
                 if let Some(w) = suggestion.window {
                     chosen.window = Some(w.into());
+                    if chosen.size.is_none() {
+                        chosen.size = suggestion.size.map(String::from);
+                    }
                     notes.push(format!("The window is \"{w}\", from what the game uses."));
                 }
             }
@@ -4412,6 +4436,27 @@ exit 0
         assert_eq!(
             overrides(&on_desktop),
             "mscoree,mshtml=;d3d11,d3d10core,dxgi=n,b"
+        );
+    }
+
+    #[test]
+    fn a_dxmt_game_on_a_virtual_desktop_is_given_to_explorer_without_cmd() {
+        let mut l = launch(false, false);
+        l.dxmt = true;
+        let s = spec(
+            Path::new("/e/bin/wine"),
+            Path::new("/data/pc/g"),
+            "C:\\Program Files (x86)\\G\\G.EXE",
+            "1280x800",
+            &l,
+        );
+        assert_eq!(
+            s.args,
+            [
+                "explorer",
+                "/desktop=Game,1280x800",
+                "C:\\Program Files (x86)\\G\\G.EXE"
+            ]
         );
     }
 

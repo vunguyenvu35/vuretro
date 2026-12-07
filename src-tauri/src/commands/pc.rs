@@ -4,7 +4,9 @@
 use super::blocking;
 use crate::state::Shell;
 use tauri::{AppHandle, Emitter, State};
-use vuretro_core::pcprofile::{PcEngine, PcInstalled, PcInstallerInfo, PcOptions, PcProfile, PcProgram};
+use vuretro_core::pcprofile::{
+    PcEngine, PcInstalled, PcInstallerInfo, PcOptions, PcProfile, PcProgram,
+};
 
 /// The lists the choices of a game are made from (Windows versions, dependencies...).
 #[tauri::command]

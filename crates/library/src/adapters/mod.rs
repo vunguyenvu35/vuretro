@@ -6,6 +6,7 @@ mod bundle;
 mod catalog;
 mod dirs;
 mod engines;
+mod game_fixes;
 mod gptk;
 mod installer;
 mod installer_kind;

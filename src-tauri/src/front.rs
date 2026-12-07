@@ -104,7 +104,9 @@ pub fn raise_wine_game() {
 
 /// Make the window of the Wine game as big as the screen allows, as a double click on its title bar
 /// does (the zoom button of the window). The game takes the size of the whole display for its
-/// window, which on a Retina Mac is more than the screen holds. It needs the permission of
+/// window, which on a Retina Mac is more than the screen holds. A window that fits on the screen
+/// already (a game set to 1024 × 768 in its own settings) is left as it is: zoomed, the picture
+/// would only be stretched. It needs the permission of
 /// Accessibility for the app: the first time macOS asks for it, and until it is given nothing
 /// is done (the game keeps its window). Slow: run it on a thread.
 #[cfg(target_os = "macos")]
@@ -121,6 +123,23 @@ pub fn zoom_wine_window() {
         fn AXUIElementCreateApplication(pid: i32) -> Cf;
         fn AXUIElementCopyAttributeValue(element: Cf, attribute: Cf, value: *mut Cf) -> i32;
         fn AXUIElementPerformAction(element: Cf, action: Cf) -> i32;
+        fn AXValueGetValue(value: Cf, kind: u32, out: *mut c_void) -> u8;
+    }
+    #[repr(C)]
+    struct Size {
+        width: f64,
+        height: f64,
+    }
+    #[repr(C)]
+    struct Rect {
+        x: f64,
+        y: f64,
+        size: Size,
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGMainDisplayID() -> u32;
+        fn CGDisplayBounds(display: u32) -> Rect;
     }
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
@@ -214,10 +233,11 @@ pub fn zoom_wine_window() {
             found
         };
 
-        let (windows, zoom_button, press) = (
+        let (windows, zoom_button, press, size_attr) = (
             string("AXWindows"),
             string("AXZoomButton"),
             string("AXPress"),
+            string("AXSize"),
         );
         // up to a minute and a half: the first start sets the game up before its window opens
         for _ in 0..180 {
@@ -233,9 +253,29 @@ pub fn zoom_wine_window() {
                     if AXUIElementCopyAttributeValue(window, zoom_button, &mut button) == 0
                         && !button.is_null()
                     {
-                        // let the window settle (the game sizes it as it starts), then zoom
+                        // let the window settle (the game sizes it as it starts), then zoom it
+                        // if it is bigger than what the screen holds (with the menu bar and the
+                        // title bar taken out)
                         std::thread::sleep(Duration::from_secs(2));
-                        pressed = AXUIElementPerformAction(button, press) == 0;
+                        let mut fits = false;
+                        let mut value: Cf = std::ptr::null();
+                        if AXUIElementCopyAttributeValue(window, size_attr, &mut value) == 0
+                            && !value.is_null()
+                        {
+                            let mut size = Size {
+                                width: 0.0,
+                                height: 0.0,
+                            };
+                            // 2 is `kAXValueTypeCGSize`
+                            if AXValueGetValue(value, 2, &mut size as *mut Size as *mut c_void) != 0
+                            {
+                                let screen = CGDisplayBounds(CGMainDisplayID()).size;
+                                fits = size.width <= screen.width
+                                    && size.height <= screen.height - 120.0;
+                            }
+                            CFRelease(value);
+                        }
+                        pressed = fits || AXUIElementPerformAction(button, press) == 0;
                         CFRelease(button);
                         break;
                     }

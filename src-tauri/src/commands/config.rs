@@ -91,7 +91,9 @@ fn scoped_view(shell: &Shell, v: vuretro_core::model::ScopedControls) -> ScopedC
         config: v.config,
         custom: v.custom,
         pads: shell.named_pads(),
-        dongle_waiting: shell.dongle_waiting.load(std::sync::atomic::Ordering::Relaxed),
+        dongle_waiting: shell
+            .dongle_waiting
+            .load(std::sync::atomic::Ordering::Relaxed),
     }
 }
 
