@@ -11,6 +11,7 @@
 //! - a virtual desktop of 640x480, because the game changes the screen mode to 256 colours.
 
 use super::engines;
+use super::gptk;
 use super::installer::offline_dirs;
 use super::installer_kind::{self, Kind};
 use super::native_installer::{find_tool, run, search_path};
@@ -444,12 +445,17 @@ struct Launch {
     dxvk: bool,
     /// DXVK draws its Direct3D 9.
     dxvk9: bool,
+    /// DXMT draws its Direct3D 10 and 11 (over Metal).
+    dxmt: bool,
     /// More entries for `WINEDLLOVERRIDES`.
     overrides: Vec<String>,
     /// More variables for the game's process (from its recipe).
     env: Vec<(String, String)>,
     /// What the engine needs to find its libraries (see `engines::env_for`).
     engine_env: Vec<(String, String)>,
+    /// Defaults chosen from the machine and the engine (see `machine_env`); a recipe's own
+    /// variables come after them and win.
+    machine_env: Vec<(String, String)>,
 }
 
 impl Launch {
@@ -462,12 +468,24 @@ impl Launch {
             zoom: recipe.is_some_and(|r| r.window == "zoom"),
             dxvk: recipe.is_some_and(|r| r.renderer == "dxvk"),
             dxvk9: recipe.is_some_and(|r| r.renderer == "dxvk9"),
+            dxmt: recipe.is_some_and(|r| r.renderer == "dxmt"),
             overrides: recipe.map(|r| r.overrides.clone()).unwrap_or_default(),
             env: recipe
                 .map(|r| r.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
                 .unwrap_or_default(),
             engine_env: Vec::new(),
+            machine_env: Vec::new(),
         }
+    }
+
+    /// The same, with the defaults of this machine and of the engine (`None` is the default Wine).
+    fn with_machine_env(mut self, engine: Option<&str>) -> Launch {
+        self.machine_env = machine_env(
+            super::machine::graphics().apple_silicon,
+            super::machine::translated(),
+            engine,
+        );
+        self
     }
 
     /// The same, for an engine that needs variables to find its libraries.
@@ -475,6 +493,40 @@ impl Launch {
         self.engine_env = env;
         self
     }
+}
+
+/// Variables that suit this machine and engine. `ROSETTA_ADVERTISE_AVX` only where the process
+/// really runs translated by Rosetta on an Apple chip (it makes Rosetta report AVX); `WINEMSYNC`
+/// only for the engine of Sikarugir (CrossOver's Wine, which has msync), not for the default Wine
+/// or an engine that was added by hand, whose support is not known.
+fn machine_env(
+    apple_silicon: bool,
+    translated: bool,
+    engine: Option<&str>,
+) -> Vec<(String, String)> {
+    let mut env = Vec::new();
+    if apple_silicon && translated {
+        env.push(("ROSETTA_ADVERTISE_AVX".to_string(), "1".to_string()));
+    }
+    if apple_silicon && engine == Some(engines::SIKARUGIR) {
+        env.push(("WINEMSYNC".to_string(), "1".to_string()));
+    }
+    env
+}
+
+/// A game that draws with D3DMetal: it is started with the libraries of the imported Game Porting
+/// Toolkit, or the reason it cannot be is the answer.
+fn with_d3dmetal(
+    paths: &Paths,
+    recipe: Option<&Recipe>,
+    mut launch: Launch,
+) -> Result<Launch, String> {
+    if recipe.is_some_and(|r| r.renderer == gptk::RENDERER) {
+        gptk::check(paths, &super::machine::graphics())?;
+        launch.overrides.push(gptk::OVERRIDES.into());
+        gptk::merge_env(paths, &mut launch.engine_env);
+    }
+    Ok(launch)
 }
 
 /// How to start the game: Wine, in the game's folder. `program` is a Windows path on the CD
@@ -508,6 +560,10 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
     if launch.dxvk9 {
         overrides.push_str(";d3d9=n,b");
     }
+    if launch.dxmt {
+        // DXMT's own DXGI too (Wine's would hand it a Vulkan/OpenGL surface)
+        overrides.push_str(";d3d11,d3d10core,dxgi=n,b");
+    }
     for o in &launch.overrides {
         overrides.push(';');
         overrides.push_str(o);
@@ -526,6 +582,7 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
         ("WINEDLLOVERRIDES".to_string(), overrides),
         ("WINEDEBUG".to_string(), debug),
     ];
+    env.extend(launch.machine_env.iter().cloned());
     env.extend(launch.env.iter().cloned());
     env.extend(launch.engine_env.iter().cloned());
     NativeSpec {
@@ -592,8 +649,9 @@ fn download_checked(paths: &Paths, url: &str, max: u64, sha256: &str) -> Result<
 }
 
 /// DXVK for macOS (github.com/Gcenx/DXVK-macOS, zlib licence): Direct3D over Vulkan (MoltenVK),
-/// as libraries that replace those of Wine for a game. Each release is pinned to one version and
-/// checked against its SHA-256.
+/// as libraries that replace those of Wine for a game; and DXMT (github.com/3Shain/dxmt, zlib
+/// licence), Direct3D 10 and 11 over Metal, which is set up the same way. Each release is pinned
+/// to one version and checked against its SHA-256.
 struct DxvkRelease {
     url: &'static str,
     sha256: &'static str,
@@ -602,6 +660,13 @@ struct DxvkRelease {
     /// The libraries that are put in a game's Windows, from the folders `x64` and `x32` of the
     /// release: 64-bit ones in `system32`, 32-bit ones in `syswow64`.
     dlls: &'static [&'static str],
+    /// The folders of the release with the 64-bit and the 32-bit libraries.
+    x64: &'static str,
+    x32: &'static str,
+    /// A library for Wine's own folder of Unix libraries (`<engine>/lib/wine/x86_64-unix`), as a
+    /// path in the release: the part of DXMT that talks to Metal cannot be in a game's Windows.
+    unix_lib: Option<&'static str>,
+    max_bytes: u64,
     what: &'static str,
 }
 
@@ -611,6 +676,10 @@ const DXVK: DxvkRelease = DxvkRelease {
     sha256: "acd1520ad105d8ef124a09c8e11a259a5dc8bdc565ad18e0e52693f9807b2477",
     dir: "dxvk",
     dlls: &["d3d10core.dll", "d3d11.dll"],
+    x64: "x64",
+    x32: "x32",
+    unix_lib: None,
+    max_bytes: 8 << 20,
     what: "Direct3D 11",
 };
 /// Direct3D 9 (`d3d9.dll` only: Wine's own DXGI stays). The repack above leaves it out.
@@ -619,19 +688,44 @@ const DXVK9: DxvkRelease = DxvkRelease {
     sha256: "f67d99d0a8eeedd7d406b283a3df9f939b5965acb00efcb33d0c6235c195a516",
     dir: "dxvk9",
     dlls: &["d3d9.dll"],
+    x64: "x64",
+    x32: "x32",
+    unix_lib: None,
+    max_bytes: 8 << 20,
     what: "Direct3D 9",
 };
-const DXVK_MAX_BYTES: u64 = 8 << 20;
+/// Direct3D 10 and 11 over Metal, v0.80 (the only build its releases have: the "builtin" one,
+/// made for Wine's own folders, which a game's `system32` can hold too). Limits, from its own
+/// documentation: macOS 14 or later; Apple Silicon is the supported hardware (AMD 5000/6000 and
+/// Intel Macs are experimental); and the engine's `winemac.drv` has to export the symbols DXMT
+/// calls, which the stock Wine builds do not do (CrossOver 24+ built from source does). With an
+/// engine that does not, Wine says so in the log and the game fails to start or has no picture.
+/// It does not draw Direct3D 9 or older. `winemetal.so` is put into the engine's folder, so it is
+/// shared by every game that uses that engine.
+const DXMT: DxvkRelease = DxvkRelease {
+    url: "https://github.com/3Shain/dxmt/releases/download/v0.80/dxmt-v0.80-builtin.tar.gz",
+    sha256: "8f260e36b5739e68f3bad613381441385c4dc7b85b78ba8de653d5a6a264529d",
+    dir: "dxmt",
+    dlls: &["d3d10core.dll", "d3d11.dll", "dxgi.dll", "winemetal.dll"],
+    x64: "x86_64-windows",
+    x32: "i386-windows",
+    unix_lib: Some("x86_64-unix/winemetal.so"),
+    max_bytes: 32 << 20,
+    what: "Direct3D 11 over Metal",
+};
 
 /// The folder with a release of DXVK (`x32` and `x64` in it), fetched once.
 fn dxvk_dir(paths: &Paths, rel: &DxvkRelease, log: &dyn Fn(&str)) -> Result<PathBuf, String> {
     let dir = paths.native_dir().join("wine").join(rel.dir);
-    let there = |dir: &Path| rel.dlls.iter().all(|d| dir.join("x64").join(d).is_file());
+    let there = |dir: &Path| {
+        rel.dlls.iter().all(|d| dir.join(rel.x64).join(d).is_file())
+            && rel.unix_lib.is_none_or(|l| dir.join(l).is_file())
+    };
     if there(&dir) {
         return Ok(dir);
     }
-    log(&format!("Getting DXVK ({} for the game)", rel.what));
-    let bytes = download_checked(paths, rel.url, DXVK_MAX_BYTES, rel.sha256)?;
+    log(&format!("Getting the renderer ({} for the game)", rel.what));
+    let bytes = download_checked(paths, rel.url, rel.max_bytes, rel.sha256)?;
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let archive = dir.join("dxvk.tar.gz");
@@ -649,7 +743,7 @@ fn dxvk_dir(paths: &Paths, rel: &DxvkRelease, log: &dyn Fn(&str)) -> Result<Path
     if there(&dir) {
         Ok(dir)
     } else {
-        Err("DXVK was unpacked but its libraries are not where they should be".into())
+        Err("The release was unpacked but its libraries are not where they should be".into())
     }
 }
 
@@ -657,7 +751,7 @@ fn dxvk_dir(paths: &Paths, rel: &DxvkRelease, log: &dyn Fn(&str)) -> Result<Path
 /// game, with `WINEDLLOVERRIDES` saying so (see `spec`).
 fn install_dxvk(prefix: &Path, dxvk: &Path, rel: &DxvkRelease) -> Result<(), String> {
     let windows = prefix.join("drive_c").join("windows");
-    for (from, to) in [("x64", "system32"), ("x32", "syswow64")] {
+    for (from, to) in [(rel.x64, "system32"), (rel.x32, "syswow64")] {
         let target = windows.join(to);
         if !target.is_dir() {
             continue; // a Windows of one kind only
@@ -670,11 +764,32 @@ fn install_dxvk(prefix: &Path, dxvk: &Path, rel: &DxvkRelease) -> Result<(), Str
     Ok(())
 }
 
+/// Put the Unix library of a release (DXMT's `winemetal.so`) in the folder of Unix libraries of
+/// the engine `wine` is in (`<engine>/bin/wine` -> `<engine>/lib/wine/x86_64-unix`). Nothing to do
+/// for a release with none. It fails when the engine has no such folder (a 32-bit-only Wine).
+fn install_unix_lib(wine: &Path, dir: &Path, rel: &DxvkRelease) -> Result<(), String> {
+    let Some(lib) = rel.unix_lib else {
+        return Ok(());
+    };
+    let real = wine.canonicalize().unwrap_or_else(|_| wine.to_path_buf());
+    let target = real
+        .parent()
+        .and_then(Path::parent)
+        .map(|root| root.join("lib/wine/x86_64-unix"))
+        .filter(|t| t.is_dir())
+        .ok_or("the engine of this game has no lib/wine/x86_64-unix folder for winemetal.so")?;
+    let name = Path::new(lib).file_name().ok_or("bad library name")?;
+    std::fs::copy(dir.join(lib), target.join(name))
+        .map(|_| ())
+        .map_err(|e| format!("{}: {e}", name.to_string_lossy()))
+}
+
 /// The release of DXVK that a renderer needs, and the mark that says it is in the game's Windows.
 fn dxvk_for(renderer: &str) -> Option<(&'static DxvkRelease, &'static str)> {
     match renderer {
         "dxvk" => Some((&DXVK, "dxvk")),
         "dxvk9" => Some((&DXVK9, "dxvk9")),
+        "dxmt" => Some((&DXMT, "dxmt")),
         _ => None,
     }
 }
@@ -1307,7 +1422,13 @@ fn apply_recipe(
 ) -> Result<String, String> {
     write_stubs(recipe, game)?;
     if let Some((rel, _)) = dxvk_for(&recipe.renderer) {
-        install_dxvk(&env.prefix, &dxvk_dir(paths, rel, log)?, rel)?;
+        let dir = dxvk_dir(paths, rel, log)?;
+        install_dxvk(&env.prefix, &dir, rel)?;
+        install_unix_lib(&env.wine, &dir, rel)?;
+    }
+    if recipe.renderer == gptk::RENDERER {
+        gptk::check(paths, &super::machine::graphics())?;
+        gptk::install(paths, &env.prefix)?;
     }
     let program = match &recipe.program {
         Some(p) => p.clone(),
@@ -1434,7 +1555,10 @@ pub fn prepare_with(
         }
         // a game set up with an older revision of its recipe gets what changed: the program is
         // taken from the disc again, as the patches are written over it
-        let launch = Launch::of(recipe, ready.framed()).with_engine_env(engine_env);
+        let launch = Launch::of(recipe, ready.framed())
+            .with_machine_env(profile.as_ref().and_then(|p| p.engine.as_deref()))
+            .with_engine_env(engine_env);
+        let launch = with_d3dmetal(paths, recipe, launch)?;
         if let Some(recipe) = recipe.filter(|r| r.revision != ready.revision()) {
             if disc.exists() {
                 match refresh(paths, &env, recipe, disc, &game, icon, &mut ready, log) {
@@ -1490,17 +1614,14 @@ pub fn prepare_with(
         apply_profile(paths, &env, profile, recipe, &folder, &mut ready, log);
     }
     ready.write(&done)?;
-    Ok(spec(
-        &wine,
-        &root,
-        &ready.program,
-        &ready.size,
-        &Launch::of(
-            Some(recipe).filter(|r| r.id != "generic" || profile.is_some()),
-            ready.framed(),
-        )
-        .with_engine_env(engine_env),
-    ))
+    let launch = Launch::of(
+        Some(recipe).filter(|r| r.id != "generic" || profile.is_some()),
+        ready.framed(),
+    )
+    .with_machine_env(profile.as_ref().and_then(|p| p.engine.as_deref()))
+    .with_engine_env(engine_env);
+    let launch = with_d3dmetal(paths, Some(recipe), launch)?;
+    Ok(spec(&wine, &root, &ready.program, &ready.size, &launch))
 }
 
 /// The recipe with the choices of the person on top, when they made any.
@@ -1637,13 +1758,28 @@ fn apply_profile(
     let mut changed = apply_windows_version(env, profile.windows.as_deref(), &mut ready.marks, log);
     if let Some((rel, mark)) = dxvk_for(&recipe.renderer) {
         if !ready.marks.iter().any(|m| m == mark) {
-            match dxvk_dir(paths, rel, log).and_then(|dir| install_dxvk(&env.prefix, &dir, rel)) {
+            let set_up = dxvk_dir(paths, rel, log).and_then(|dir| {
+                install_dxvk(&env.prefix, &dir, rel)?;
+                install_unix_lib(&env.wine, &dir, rel)
+            });
+            match set_up {
                 Ok(()) => {
                     ready.marks.push(mark.into());
                     changed = true;
                 }
-                Err(e) => log(&format!("Could not set up DXVK: {e}")),
+                Err(e) => log(&format!("Could not set up {}: {e}", rel.dir)),
             }
+        }
+    }
+    if recipe.renderer == gptk::RENDERER && !ready.marks.iter().any(|m| m == gptk::MARK) {
+        match gptk::check(paths, &super::machine::graphics())
+            .and_then(|()| gptk::install(paths, &env.prefix))
+        {
+            Ok(()) => {
+                ready.marks.push(gptk::MARK.into());
+                changed = true;
+            }
+            Err(e) => log(&format!("Could not set up D3DMetal: {e}")),
         }
     }
     if recipe.window == "frame"
@@ -2758,7 +2894,9 @@ fn install_into(
     let mut chosen = profile.clone();
     match pe_info::read(&installed) {
         Ok((pe, bytes)) => {
-            let suggestion = pe_info::suggest(&pe);
+            let (suggestion, fit_note) =
+                pe_info::fit_to(pe_info::suggest(&pe), &super::machine::graphics());
+            notes.extend(fit_note);
             if chosen.window.is_none() {
                 if let Some(w) = suggestion.window {
                     chosen.window = Some(w.into());
@@ -3003,10 +3141,41 @@ mod tests {
             zoom: false,
             dxvk,
             dxvk9: false,
+            dxmt: false,
             overrides: Vec::new(),
             env: Vec::new(),
             engine_env: Vec::new(),
+            machine_env: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_machine_and_the_engine_choose_default_variables() {
+        let has = |e: &[(String, String)], k: &str| e.iter().any(|(n, v)| n == k && v == "1");
+        let sik = Some(engines::SIKARUGIR);
+        let e = machine_env(true, true, sik);
+        assert!(has(&e, "ROSETTA_ADVERTISE_AVX") && has(&e, "WINEMSYNC"));
+        let e = machine_env(true, false, sik);
+        assert!(!has(&e, "ROSETTA_ADVERTISE_AVX") && has(&e, "WINEMSYNC"));
+        let e = machine_env(true, true, None);
+        assert!(has(&e, "ROSETTA_ADVERTISE_AVX") && !has(&e, "WINEMSYNC"));
+        assert!(machine_env(false, false, sik).is_empty());
+        assert!(machine_env(false, true, Some("mine")).is_empty());
+        // a recipe's own variable comes after the default, so it wins
+        let l = Launch {
+            machine_env: vec![("WINEMSYNC".into(), "1".into())],
+            env: vec![("WINEMSYNC".into(), "0".into())],
+            ..launch(false, false)
+        };
+        let s = spec(
+            Path::new("/w/wine"),
+            Path::new("/r"),
+            "D:\\A.EXE",
+            "800x600",
+            &l,
+        );
+        let last = s.env.iter().rev().find(|(k, _)| k == "WINEMSYNC").unwrap();
+        assert_eq!(last.1, "0");
     }
 
     #[test]
@@ -4166,6 +4335,41 @@ exit 0
             overrides(&on_desktop),
             "mscoree,mshtml=;d3d11,d3d10core=n,b"
         );
+    }
+
+    #[test]
+    fn dxmt_overrides_dxgi_too_and_puts_its_unix_library_in_the_engine() {
+        let (wine, root) = (Path::new("/w/wine"), Path::new("/g"));
+        let mut l = launch(false, false);
+        l.dxmt = true;
+        let s = spec(wine, root, "R:\\G.EXE", "800x600", &l);
+        let o = s.env.iter().find(|(k, _)| k == "WINEDLLOVERRIDES").unwrap();
+        assert_eq!(o.1, "mscoree,mshtml=;d3d11,d3d10core,dxgi=n,b");
+        let (rel, mark) = dxvk_for("dxmt").unwrap();
+        assert_eq!(mark, "dxmt");
+        assert!(rel.dlls.contains(&"winemetal.dll") && rel.dlls.contains(&"dxgi.dll"));
+        assert_eq!(rel.sha256.len(), 64);
+
+        // engine/bin/wine and engine/lib/wine/x86_64-unix
+        let engine = temp("dxmt-engine");
+        std::fs::create_dir_all(engine.join("bin")).unwrap();
+        let rel_dir = temp("dxmt-release");
+        std::fs::create_dir_all(rel_dir.join("x86_64-unix")).unwrap();
+        std::fs::write(rel_dir.join("x86_64-unix/winemetal.so"), "so").unwrap();
+        let wine = engine.join("bin/wine");
+        // an engine with no folder for Unix libraries is refused
+        assert!(install_unix_lib(&wine, &rel_dir, rel).is_err());
+        std::fs::create_dir_all(engine.join("lib/wine/x86_64-unix")).unwrap();
+        install_unix_lib(&wine, &rel_dir, rel).unwrap();
+        assert_eq!(
+            std::fs::read(engine.join("lib/wine/x86_64-unix/winemetal.so")).unwrap(),
+            b"so"
+        );
+        // DXVK has no Unix library: nothing is done, whatever the engine
+        install_unix_lib(Path::new("/nowhere/bin/wine"), &rel_dir, &DXVK).unwrap();
+        for d in [engine, rel_dir] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
     }
 
     #[test]

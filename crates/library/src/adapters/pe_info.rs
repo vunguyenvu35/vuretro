@@ -2,6 +2,7 @@
 //! 32 or 64 bits, which of the graphics libraries it imports, and signs of a disc protection. Used
 //! to suggest how to run a game and to tell the person what to expect.
 
+use super::machine::Graphics;
 use std::io::Read;
 use std::path::Path;
 
@@ -134,6 +135,38 @@ pub fn suggest(info: &PeInfo) -> Suggestion {
     } else {
         Suggestion::default()
     }
+}
+
+/// What `suggest` says, changed to fit the computer. DXVK draws through MoltenVK, which the GPU of
+/// an Apple chip supports; on a Mac with an AMD or Intel GPU it cannot make its Vulkan device
+/// (`VK_ERROR_FEATURE_NOT_PRESENT`, no buffer robustness), so Wine's own `wined3d` is the one
+/// that runs there. On an Apple chip, Direct3D 10/11 goes to DXMT instead of DXVK. Returns the note to tell the person, if the suggestion was changed.
+pub fn fit_to(mut s: Suggestion, g: &Graphics) -> (Suggestion, Option<String>) {
+    let mac_without_apple_gpu = cfg!(target_os = "macos") && !g.apple_silicon;
+    let note = if s.renderer == Some("dxvk") && mac_without_apple_gpu {
+        s.renderer = Some("wined3d");
+        let gpu = if g.gpu.is_empty() {
+            "this GPU"
+        } else {
+            g.gpu.as_str()
+        };
+        Some(format!(
+            "The renderer is \"wined3d\": DXVK cannot run on {gpu} (MoltenVK lacks what it needs); \
+             it would work on a Mac with an Apple chip."
+        ))
+    } else if s.renderer == Some("dxvk") && g.apple_silicon {
+        // DXMT (Direct3D 10/11 straight to Metal) is made for Apple chips; its documentation says
+        // both 32-bit and 64-bit programs work, so the program's size does not matter here
+        s.renderer = Some("dxmt");
+        Some(
+            "The renderer is \"dxmt\" (Direct3D 11 over Metal, for Apple chips); \"dxvk\" is the \
+             other choice if the game does not start with it."
+                .into(),
+        )
+    } else {
+        None
+    };
+    (s, note)
 }
 
 /// Words that a disc protection leaves in a program, and what to call it.
@@ -296,5 +329,39 @@ mod tests {
         assert!(read(&dir.join("b.txt")).is_err());
         assert!(read(&dir.join("none.exe")).is_err());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn dxmt_is_suggested_on_apple_chips_and_dxvk_only_where_the_gpu_can_run_it() {
+        let d11 = Suggestion {
+            window: Some("zoom"),
+            renderer: Some("dxvk"),
+        };
+        let apple = Graphics {
+            apple_silicon: true,
+            gpu: "Apple M5 Pro".into(),
+        };
+        let (s, note) = fit_to(d11.clone(), &apple);
+        assert_eq!((s.window, s.renderer), (Some("zoom"), Some("dxmt")));
+        assert!(note.unwrap().contains("dxmt"));
+        // nothing else changes: Direct3D 9 and DirectDraw games keep wined3d
+        let d9 = Suggestion {
+            window: Some("zoom"),
+            renderer: Some("wined3d"),
+        };
+        assert_eq!(fit_to(d9.clone(), &apple), (d9, None));
+        let amd = Graphics {
+            apple_silicon: false,
+            gpu: "AMD Radeon Pro 5500M".into(),
+        };
+        let (s, note) = fit_to(d11, &amd);
+        // never DXMT off Apple chips
+        assert_ne!(s.renderer, Some("dxmt"));
+        if cfg!(target_os = "macos") {
+            assert_eq!(s.renderer, Some("wined3d"));
+            assert!(note.unwrap().contains("AMD Radeon Pro 5500M"));
+        } else {
+            assert_eq!(s.renderer, Some("dxvk"));
+        }
     }
 }

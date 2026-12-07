@@ -1648,6 +1648,14 @@ impl App {
             .add_pc_engine(Path::new(folder))
     }
 
+    /// Import Apple's Game Porting Toolkit (D3DMetal) from a `.dmg` or folder of the person's own.
+    pub fn import_gptk(&self, source: &str) -> Result<String, String> {
+        self.native_installer
+            .as_ref()
+            .ok_or("this build cannot import the Game Porting Toolkit")?
+            .import_gptk(Path::new(source))
+    }
+
     /// Take an engine that was added away.
     pub fn remove_pc_engine(&self, id: &str) -> Result<(), String> {
         self.native_installer

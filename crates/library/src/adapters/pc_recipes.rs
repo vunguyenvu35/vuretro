@@ -109,7 +109,9 @@ pub struct Recipe {
     #[serde(default = "default_window")]
     pub window: String,
     /// What draws Direct3D: `wined3d` (Wine's own, for Direct3D up to 9) or `dxvk` (Direct3D 10
-    /// and 11 over Vulkan, which Wine's own does not do well).
+    /// and 11 over Vulkan, which Wine's own does not do well), `dxvk9` (Direct3D 9 over Vulkan) or
+    /// `dxmt` (Direct3D 10 and 11 over Metal; Apple Silicon, macOS 14+, needs an engine whose Wine
+    /// exports what DXMT calls).
     #[serde(default = "default_renderer")]
     pub renderer: String,
     /// More environment variables for the game's process (`WINEMSYNC`, `DXVK_HUD`...): a name in
@@ -258,10 +260,11 @@ pub fn parse(json: &str) -> Result<Vec<Recipe>, String> {
                 r.id
             ));
         }
-        if !["wined3d", "dxvk", "dxvk9"].contains(&r.renderer.as_str()) {
+        if !vuretro_core::pcprofile::RENDERERS.contains(&r.renderer.as_str()) {
             return Err(format!(
-                "recipe {}: a renderer is wined3d, dxvk or dxvk9",
-                r.id
+                "recipe {}: a renderer is {}",
+                r.id,
+                vuretro_core::pcprofile::RENDERERS.join(", ")
             ));
         }
         if let Some((k, _)) = r.env.iter().find(|(k, v)| {

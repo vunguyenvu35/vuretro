@@ -289,6 +289,10 @@ pub trait NativeInstaller: Send + Sync {
     fn add_pc_engine(&self, _folder: &Path) -> Result<crate::pcprofile::PcEngine, String> {
         Err("this build cannot add engines".into())
     }
+    /// Import Apple's Game Porting Toolkit (D3DMetal) from the person's own `.dmg` or folder.
+    fn import_gptk(&self, _source: &Path) -> Result<String, String> {
+        Err("this build cannot import the Game Porting Toolkit".into())
+    }
     /// Take an engine that was added away.
     fn remove_pc_engine(&self, _id: &str) -> Result<(), String> {
         Err("this build cannot remove engines".into())

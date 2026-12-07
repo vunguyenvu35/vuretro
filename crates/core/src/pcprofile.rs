@@ -64,8 +64,10 @@ pub const DEPENDENCIES: [Dependency; 4] = [
 /// How the window of a game is made: `frame` (a window of its own, by cnc-ddraw), `desktop` (a
 /// virtual desktop of Wine) or `zoom` (a window the app makes as big as the screen).
 pub const WINDOW_MODES: [&str; 3] = ["frame", "desktop", "zoom"];
-/// What draws Direct3D: Wine's own (`wined3d`) or DXVK.
-pub const RENDERERS: [&str; 3] = ["wined3d", "dxvk", "dxvk9"];
+/// What draws Direct3D: Wine's own (`wined3d`), DXVK (`dxvk` for 10/11, `dxvk9` for 9), DXMT
+/// (`dxmt`, 10/11 over Metal) or D3DMetal (the Game Porting Toolkit the person imported, Apple
+/// chips only).
+pub const RENDERERS: [&str; 5] = ["wined3d", "dxvk", "dxvk9", "dxmt", "d3dmetal"];
 
 /// The sizes offered for the window of a game (`WxH`); any size from 320 to 7680 can be typed.
 pub const WINDOW_SIZES: [&str; 6] = [
@@ -228,7 +230,7 @@ impl PcProfile {
         }
         if let Some(r) = &self.renderer {
             if !RENDERERS.contains(&r.as_str()) {
-                return Err(format!("a renderer is {}", RENDERERS.join(" or ")));
+                return Err(format!("a renderer is {}", RENDERERS.join(", ")));
             }
         }
         if let Some(size) = &self.size {
@@ -386,6 +388,8 @@ mod tests {
         assert!(ok(&|p| p.window = Some("frame".into())).is_ok());
         assert!(ok(&|p| p.window = Some("fullscreen".into())).is_err());
         assert!(ok(&|p| p.renderer = Some("dxvk".into())).is_ok());
+        assert!(ok(&|p| p.renderer = Some("dxmt".into())).is_ok());
+        assert!(ok(&|p| p.renderer = Some("d3dmetal".into())).is_ok());
         assert!(ok(&|p| p.renderer = Some("metal".into())).is_err());
         assert!(ok(&|p| p.dependencies = vec!["openal".into()]).is_ok());
         assert!(ok(&|p| p.dependencies = vec!["rm -rf".into()]).is_err());

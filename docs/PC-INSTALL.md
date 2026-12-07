@@ -163,10 +163,29 @@ Alternative considered: list installed games from `native/pc/*/profile.json` wit
 |---|---|
 | `ddraw.dll` | `window: frame` (cnc-ddraw), as today |
 | `d3d9.dll` and older | `renderer: wined3d` |
-| `d3d10`/`d3d11` | `renderer: dxvk`, `window: zoom` |
+| `d3d10`/`d3d11` | `renderer: dxvk`, `window: zoom` (changed to fit the computer, below) |
 | nothing known | the defaults of today |
 
 These are only the first choice of the Advanced step; the person changes them.
+
+### Renderers, and what the computer decides
+
+A renderer is one of `wined3d` (Wine's own, over OpenGL), `dxvk` (Direct3D 10/11 over Vulkan and MoltenVK), `dxvk9` (Direct3D 9, the same way), `dxmt` (Direct3D 10/11 over Metal) and `d3dmetal` (Apple's Game Porting Toolkit).
+
+The app reads the computer (`machine::graphics()`: the name of the GPU, from `system_profiler`). It does not trust the architecture of the app itself, which is `x86_64` when an Intel build runs on an Apple chip through Rosetta. The suggestion for a Direct3D 10/11 game is then:
+
+| Computer | Suggested | Why |
+|---|---|---|
+| Apple chip (M1 and later) | `dxmt` | Metal directly; needs macOS 14 or later |
+| Mac with an AMD or Intel GPU | `wined3d` | DXVK cannot make its Vulkan device there: MoltenVK answers `VK_ERROR_FEATURE_NOT_PRESENT` (no buffer robustness) |
+
+When the suggestion is changed, the install says why. Direct3D 9 games stay on `wined3d`: DXMT has no Direct3D 9, and `dxvk9` failed on the one Mac with an AMD GPU that was tried.
+
+Variables for the game's process, from the computer and the engine (a recipe's or profile's own `env` always wins): `ROSETTA_ADVERTISE_AVX=1` only on an Apple chip when the process really runs translated by Rosetta; `WINEMSYNC=1` only on an Apple chip with the engine of Sikarugir (CrossOver's Wine). The default Wine and engines added by hand do not get it: their support is not known.
+
+**DXMT** (github.com/3Shain/dxmt, v0.80, the "builtin" build) is fetched and checked by SHA-256 like DXVK. It also puts `winemetal.so` in the engine's `lib/wine/x86_64-unix`, so the engine folder is changed. DXMT needs the engine's `winemac.drv` to export extra symbols: stock Wine builds, maybe the Sikarugir engine too, may not have them and the game then does not start. **This has not been tried with a game.**
+
+**D3DMetal** is never fetched or shipped (Apple's terms). The person gives the app their own Game Porting Toolkit (the `.dmg` or its folder): the `.dmg` is mounted read-only, the Direct3D parts are copied into `<data>/native/gptk/lib` and the image is detached, and nothing in it is run. A game that asks for `d3dmetal` without the import, or on a computer without an Apple chip, is refused with the reason. **Not tried with a real Game Porting Toolkit** (the layout is taken from Apple's documentation, tests use a made-up folder), and no button of the app calls the import yet.
 
 ## The wizard
 
@@ -233,7 +252,7 @@ Following the layers of [ARCHITECTURE.md](ARCHITECTURE.md): `core` has the rules
 
 1. **The library entry** (`.pcgame` in the `pc` folder, or a list read from `native/pc/*/profile.json`): the plan takes the first for the least change. Is that right?
 2. **`Z:` and the user folders**: remove both by default? Some installers look at `Z:` or at `Documents`; the person could be offered "let this game see my files" in the Advanced step.
-3. **Engines and licences.** Apple's D3DMetal (in Game Porting Toolkit) has its own terms and cannot be shipped with the app. Options: only open-source builds (Wine, DXVK, DXMT); or let the person point the app at an engine they installed. Which?
+3. **Engines and licences.** Apple's D3DMetal (in Game Porting Toolkit) has its own terms and cannot be shipped with the app. Options: only open-source builds (Wine, DXVK, DXMT); or let the person point the app at an engine they installed. Decided for D3DMetal: the person imports their own copy; the app never fetches it.
 4. **Agreement once or each time.** Porting Kit asks every time. Proposal: once per computer, and a short reminder in step 4 of every install.
 5. **Dependencies as a closed list or open verbs.** A closed list is safer; open winetricks verbs are more flexible. Proposal: closed list in the wizard, open `winetricks` still allowed in a recipe.
 6. **Order.** Phase 1 first (small, useful by itself), or Phase 2 first (what people ask for)?

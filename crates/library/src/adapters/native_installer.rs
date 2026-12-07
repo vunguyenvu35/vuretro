@@ -277,6 +277,10 @@ impl NativeInstaller for RoadRashInstaller {
         super::engines::add(&self.paths, folder)
     }
 
+    fn import_gptk(&self, source: &Path) -> Result<String, String> {
+        super::gptk::import(&self.paths, source)
+    }
+
     fn remove_pc_engine(&self, id: &str) -> Result<(), String> {
         super::engines::remove(&self.paths, id)
     }
