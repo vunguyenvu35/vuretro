@@ -4,15 +4,25 @@ import { extname } from 'node:path';
 
 export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover'];
 
-/** Problems of the fold button from page measurements { fold, name, tag, opacity, display }; [] when it is fine. */
+/** Problems of the fold button from page measurements { fold, name, tag, opacity, display, inner }; [] when it is fine.
+ * `inner` is the x of the sidebar's inner right edge (its right border and any scrollbar excluded): the button box (the hover
+ * box, not only the glyph) must end 3 to 8 px before it, flush but never touching or over the border. */
 export function foldProblems(m) {
   const out = [];
   if (m.display === 'none') out.push('the fold button is not shown (display none)');
   else if (Number(m.opacity) < 1) out.push(`the fold button is not visible (opacity ${m.opacity})`);
   if (boxesOverlap(m.fold, m.name)) out.push('the fold button covers the brand name');
   if (boxesOverlap(m.fold, m.tag)) out.push('the fold button covers the brand tagline');
+  if (m.inner !== undefined) {
+    const gap = m.inner - m.fold.right;
+    if (gap < 0) out.push(`the fold button overlaps the sidebar border by ${Math.round(-gap)} px`);
+    else if (gap < FOLD_GAP_MIN || gap > FOLD_GAP_MAX) out.push(`the fold button is ${Math.round(gap)} px from the sidebar border (wanted ${FOLD_GAP_MIN} to ${FOLD_GAP_MAX})`);
+  }
   return out;
 }
+
+const FOLD_GAP_MIN = 3;
+const FOLD_GAP_MAX = 8;
 
 /** True when two {left, top, right, bottom} boxes share area (touching edges do not count). */
 export function boxesOverlap(a, b) {
@@ -106,7 +116,7 @@ export function expandScenarios(names) {
       }
     } else if (name.startsWith('sidebar:') && listScenarios().includes(name)) {
       const state = name.slice('sidebar:'.length);
-      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover'), checkFold: !state.startsWith('rail'), width: state.includes('narrow') ? 180 : null, id: `sidebar-${state}` });
+      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover'), checkFold: true, width: state.includes('narrow') ? 180 : null, id: `sidebar-${state}` });
     } else if (listScenarios().includes(name)) {
       const [kind, tab, variant] = name.split(':');
       const id = variant ? `${tab}-${variant}` : kind === 'library' ? `library-${tab}` : tab;
@@ -139,3 +149,17 @@ const TYPES = {
 };
 
 export const contentType = (file) => TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
+
+/**
+ * Problems of the rail column from { fold, glyph, icons: [{ what, box }] } (boxes { left, top, right, bottom }): the rail icons
+ * share one column (within 1 px of the first), and the fold button's hover box and glyph are centred on it; [] when it is fine.
+ */
+export function railAlignProblems(m) {
+  const out = [];
+  const cx = (b) => (b.left + b.right) / 2;
+  const ref = cx(m.icons[0].box);
+  for (const i of m.icons.slice(1)) if (Math.abs(cx(i.box) - ref) > 1) out.push(`the rail icon "${i.what}" is at x ${Math.round(cx(i.box))}, the first rail icon is at x ${Math.round(ref)}`);
+  if (Math.abs(cx(m.glyph) - ref) > 1) out.push(`the fold button glyph is at x ${Math.round(cx(m.glyph))}, the rail icons are at x ${Math.round(ref)}`);
+  if (Math.abs(cx(m.fold) - ref) > 1) out.push(`the fold button box is at x ${Math.round(cx(m.fold))}, the rail icons are at x ${Math.round(ref)}`);
+  return out;
+}

@@ -130,12 +130,12 @@ async function runScenario(page, sc, base, size) {
     note = sc.hover ? ' (pointer on the fold button)' : ' (pointer away from the sidebar)';
     if (sc.checkFold) {
       // A real check, not only a picture: the button is visible at rest and does not cover the name or the tagline.
-      const m = await page.evaluate(`(() => { const r = (s, text) => { const el = document.querySelector(s); const rg = document.createRange(); rg.selectNodeContents(el); const b = text ? rg.getBoundingClientRect() : el.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; };
+      const m = await page.evaluate(`(() => { const side = document.querySelector('aside'); const sb = side.getBoundingClientRect(); const r = (s, text) => { const el = document.querySelector(s); const rg = document.createRange(); const b = !el ? { left: 0, top: 0, right: 0, bottom: 0 } : text ? (rg.selectNodeContents(el), rg.getBoundingClientRect()) : el.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; };
         const cs = getComputedStyle(document.querySelector('aside .fold'));
-        return { fold: r('aside .fold'), name: r('aside .brand .name', true), tag: r('aside .brand .tag', true), opacity: cs.opacity, display: cs.display }; })()`);
+        return { fold: r('aside .fold'), name: r('aside .brand .name', true), tag: r('aside .brand .tag', true), opacity: cs.opacity, display: cs.display, inner: sb.left + side.clientLeft + side.clientWidth }; })()`);
       const bad = foldProblems(m);
       if (bad.length) throw new Error(bad.join('; '));
-      note += ' (button visible, clear of the name and the tagline)';
+      note += ' (button visible, clear of the name and the tagline, 3 to 8 px from the border)';
     }
   } else {
     // Fresh state each time: only the remembered tab is set, then the app starts.

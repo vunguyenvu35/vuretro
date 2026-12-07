@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -134,6 +134,16 @@ test('DES-17 r6: foldProblems measures the gap between the button box and the si
   assert.deepEqual(foldProblems({ ...ok, fold: box(200, 8, 228, 36) }), ['the fold button overlaps the sidebar border by 5 px']);
   assert.deepEqual(foldProblems({ ...ok, fold: box(180, 8, 208, 36) }), ['the fold button is 15 px from the sidebar border (wanted 3 to 8)']);
   assert.deepEqual(foldProblems({ ...ok, fold: box(191, 8, 219, 36), inner: 205 }), ['the fold button overlaps the sidebar border by 14 px']); // a scrollbar or a narrower inner edge
+});
+
+test('DES-17 r6: railAlignProblems wants the fold button (hover box and glyph) in the same column as the rail icons', () => {
+  const box = (l, t, r, b) => ({ left: l, top: t, right: r, bottom: b });
+  // rail 64 wide: the column centre is x 32
+  const ok = { fold: box(6, 70, 58, 102), glyph: box(22, 76, 42, 96), icons: [{ what: 'logo', box: box(12, 8, 52, 48) }, { what: 'All', box: box(22, 120, 42, 140) }, { what: 'Settings', box: box(22, 700, 42, 720) }] };
+  assert.deepEqual(railAlignProblems(ok), []);
+  assert.deepEqual(railAlignProblems({ ...ok, icons: [ok.icons[0], { what: 'All', box: box(18, 120, 38, 140) }] }), ['the rail icon "All" is at x 28, the first rail icon is at x 32']);
+  assert.deepEqual(railAlignProblems({ ...ok, glyph: box(26, 76, 46, 96) }), ['the fold button glyph is at x 36, the rail icons are at x 32']);
+  assert.deepEqual(railAlignProblems({ ...ok, fold: box(10, 70, 62, 102) }), ['the fold button box is at x 36, the rail icons are at x 32']);
 });
 
 test('DES-17 r3/r6: every sidebar scenario, the rail too, is measured', () => {
