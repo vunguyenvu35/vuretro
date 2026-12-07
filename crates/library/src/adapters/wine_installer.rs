@@ -2827,16 +2827,16 @@ pub fn cancel_install(paths: &Paths, name: &str) {
     }
 }
 
-/// Delete what an installed game keeps: its Windows and its files (the folder named after its
-/// entry in the library). Only a folder of a game that was installed is deleted.
+/// Delete what a Windows game keeps: its Windows, its files and its marks (the folder named after
+/// its entry in the library), however it came (installed, a disc image, an archive). A game that
+/// has no folder is not an error.
 pub fn remove_installed(paths: &Paths, entry: &Path) -> Result<(), String> {
     let root = paths.native_dir().join("pc").join(game_id(entry));
-    let installed =
-        Ready::read(&root.join("ready")).is_some_and(|r| r.marks.iter().any(|m| m == "installed"));
-    if !installed || !root.join("prefix").is_dir() {
-        return Ok(());
+    match std::fs::remove_dir_all(&root) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("cannot delete {}: {e}", root.display())),
     }
-    std::fs::remove_dir_all(&root).map_err(|e| e.to_string())
 }
 
 /// Install a Windows game from its installer (`file`) into a Windows of its own, set it up as
@@ -3769,11 +3769,11 @@ exit 0
             std::fs::write(pc.join(id).join("ready"), "D:\\A.exe\n800x600\ndesktop\n").unwrap();
         }
         // an archive
-        remove_installed(&paths, Path::new("/lib/pc/Mega Man X8.zip")).unwrap();
+        remove_installed(&paths, Path::new("/lib/pc/MegaMan X8.zip")).unwrap();
         assert!(!pc.join("megaman-x8").exists());
         // a disc image, and a folder that holds nothing of the prefix yet
         std::fs::remove_dir_all(pc.join("roadrash/prefix")).unwrap();
-        remove_installed(&paths, Path::new("/lib/pc/Road Rash.iso")).unwrap();
+        remove_installed(&paths, Path::new("/lib/pc/RoadRash.iso")).unwrap();
         assert!(!pc.join("roadrash").exists());
         // the others stay, and a game that has no folder is not an error
         assert!(pc.join("other/ready").is_file());
