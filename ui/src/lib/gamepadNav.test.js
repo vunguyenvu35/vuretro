@@ -39,3 +39,18 @@ test('reads D-pad, stick and face buttons from a standard pad', () => {
   assert.equal(readPad(pad([0])).a, true);
   assert.equal(readPad(pad([1])).b, true);
 });
+
+test('REQ-SET-19: on the Settings page the pad walks the tab strip and drops into the tab', () => {
+  // a row of six tabs over a column of rows with a switch at the right of each
+  const tabs = [0, 1, 2, 3, 4, 5].map((i) => ({ x: 40 + i * 110, y: 100, w: 100, h: 36 }));
+  const rows = [0, 1, 2].map((i) => ({ x: 760, y: 200 + i * 70, w: 52, h: 30 }));
+  const items = [...tabs, ...rows];
+  assert.equal(pickNext(items, 0, 'right'), 1);
+  assert.equal(pickNext(items, 3, 'left'), 2);
+  assert.equal(pickNext(items, 5, 'right'), -1);
+  assert.equal(pickNext(items, 0, 'left'), -1);
+  // down from a tab reaches the first row's control (the nearest in that direction), and up returns to a tab
+  assert.equal(pickNext(items, 5, 'down'), 6);
+  assert.equal(pickNext(items, 6, 'up'), 5);
+  assert.equal(pickNext(items, 6, 'down'), 7);
+});
