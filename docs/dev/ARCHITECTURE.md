@@ -2,7 +2,7 @@
 
 ## Overview
 
-![vuretro architecture](images/architecture.svg)
+![vuretro architecture](../assets/images/architecture.svg)
 
 The runner is a **separate process**: cores are third-party C code, so if one crashes you only lose the running game and the UI stays alive. The app starts it with command-line arguments, and it answers with JSON lines on its standard output (see [Runner reports](#runner-reports)).
 
@@ -67,7 +67,7 @@ vuretro-library (adapters: disk, processes)           vuretro-play (game session
 
 ## How a game runs
 
-![Game flow](images/game-flow.svg)
+![Game flow](../assets/images/game-flow.svg)
 
 1. `Core::load`: `dlopen` the core, check `retro_api_version`, register 6 callbacks, call `retro_init`.
 2. `load_game`: if the core has `need_fullpath`, pass only the path; otherwise read the file into RAM. A missing BIOS is the usual failure here.
@@ -114,7 +114,7 @@ Checks that need a window and a GPU: `vuretro-runner --window-selftest` (colours
 
 ## System detection during ROM scan
 
-![System detection](images/rom-detection.svg)
+![System detection](../assets/images/rom-detection.svg)
 
 1. A file inside a system-named folder (`roms/neogeo/…`, `roms/psx/…`) → that system.
 2. No folder: use the file extension if it belongs to only one system (`.chd` → PS1).

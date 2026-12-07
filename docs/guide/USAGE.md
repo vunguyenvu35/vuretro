@@ -1,12 +1,12 @@
 # Using vuretro
 
-This guide is for playing games. To build or work on the code, see [DEVELOPMENT.md](DEVELOPMENT.md).
+This guide is for playing games. To build or work on the code, see [DEVELOPMENT.md](../dev/DEVELOPMENT.md).
 
 vuretro does **not** include ROMs or BIOS files and does not download them. Use copies of games and hardware you own.
 
 ## 1. Get it running
 
-vuretro is run from a source checkout for now (see the Quick start in the [README](../README.md)):
+vuretro is run from a source checkout for now (see the Quick start in the [README](../../README.md)):
 
 ```bash
 make setup     # once: Rust toolchain and checks
@@ -161,7 +161,7 @@ Hold **Select** and press another button. While you do, the game does not see th
 
 On macOS and Windows the game window also has **Game**, **State** and **Size** menus with the same actions. A short message about what just happened appears in the title bar.
 
-The default button layout is in the [README](../README.md#default-controls). Gamepads (Xbox, DualSense, Switch Pro and others) are detected automatically.
+The default button layout is in the [README](../../README.md#default-controls). Gamepads (Xbox, DualSense, Switch Pro and others) are detected automatically.
 
 ## 6. Controls
 
@@ -232,7 +232,7 @@ Everything lives in one data folder:
 | Gamepad not working | Check **Controls ▸ Connected gamepads**; press a button to see it react. Player 1 and 2 may be set to a different pad. |
 | Crackling sound or stutter | Try **Smooth motion** in **Settings**; run from a terminal with `RUST_LOG=debug` for details. |
 
-Found a bug? Use **Help ▸ Report an Issue…**. For security problems, see [SECURITY.md](../SECURITY.md).
+Found a bug? Use **Help ▸ Report an Issue…**. For security problems, see [SECURITY.md](../../SECURITY.md).
 
 ## Official names and collections
 

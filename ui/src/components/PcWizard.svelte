@@ -1,5 +1,5 @@
 <script>
-  // The wizard that installs a Windows game from its installer (the steps of docs/PC-INSTALL.md),
+  // The wizard that installs a Windows game from its installer (the steps of docs/guide/PC-INSTALL.md),
   // and, in `settings` mode, the one screen that changes the choices of a game already in the
   // library. The rules of the steps are in lib/pcwizard.js.
   import { onMount } from 'svelte';

@@ -44,7 +44,7 @@ Sharper and smoother pictures for 2D games. Still an early release with unsigned
 ### Fixes
 - With **Whole-number scaling** on, turning Smooth pixels on could make the picture smaller (a window of 3× came out 2×). The picture now keeps the size it has without smoothing, and the scanlines and LCD grid keep their cells on the smoothed picture. At an odd size the smoothed pixels are 1 or 2 screen pixels wide in turn.
 
-Earlier versions are listed below. How to use the app: [docs/USAGE.md](docs/USAGE.md).
+Earlier versions are listed below. How to use the app: [docs/guide/USAGE.md](docs/guide/USAGE.md).
 
 ## 0.1.5
 
@@ -73,7 +73,7 @@ More to play with and a few Neo Geo and arcade improvements. Still an early rele
 ### Fixes
 - The **Swap player 1 and 2** button on Controls lines up with the player cards.
 
-Features from earlier versions are listed below. How to use the app: [docs/USAGE.md](docs/USAGE.md).
+Features from earlier versions are listed below. How to use the app: [docs/guide/USAGE.md](docs/guide/USAGE.md).
 
 ## 0.1.4
 
@@ -115,7 +115,7 @@ A big step from the first builds: many more systems, a core installer inside the
 | Windows | `vuretro_0.1.2_x64-setup.exe` or `vuretro_0.1.2_x64_en-US.msi` |
 | Linux | `vuretro_0.1.2_amd64.AppImage`, `.deb` or `.rpm` |
 
-On first start open **Cores & BIOS**, press **Install** on the systems you want, add the BIOS files they need, then **Import ROMs**. No terminal needed. Full guide: [docs/USAGE.md](docs/USAGE.md).
+On first start open **Cores & BIOS**, press **Install** on the systems you want, add the BIOS files they need, then **Import ROMs**. No terminal needed. Full guide: [docs/guide/USAGE.md](docs/guide/USAGE.md).
 
 ### New
 

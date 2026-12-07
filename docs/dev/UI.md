@@ -8,7 +8,7 @@ The app is built with Tauri v2 and Svelte (`ui/` for the frontend, `src-tauri/` 
 
 - Dark background `#090B10`, surfaces `#0F121A` / `#131724`, border `#1C2130`
 - Amber accent `#FFB347`, one color per system: Neo Geo amber, PlayStation cyan `#5AD1FF`, SNES purple `#B79CFF`, GBA green `#9BE36B`
-- Brand: magenta `#FF4F8B` + amber play-button mark, see [docs/assets/brand](assets/brand/README.md)
+- Brand: magenta `#FF4F8B` + amber play-button mark, see [docs/assets/brand](../assets/brand/README.md)
 - Fonts (bundled, work offline): Space Grotesk (headings), Inter (body), JetBrains Mono (files, keys), Press Start 2P (cover titles)
 - CRT effect: scanlines on covers and the hero preview
 
@@ -16,23 +16,23 @@ The app is built with Tauri v2 and Svelte (`ui/` for the frontend, `src-tauri/` 
 
 ### Library
 
-![Library screen](images/app-library.png)
+![Library screen](../assets/images/app-library.png)
 
 Sidebar (Library: All / Recent / Favorites; Systems with game counts; ROM folder) · search (`⌘K` on macOS, `Ctrl+K` elsewhere) · "Continue playing" hero · cover grid sorted by Recent / A–Z / Size · details panel with core, file, BIOS state, play time and favorite. **Play** is locked with a reason when the BIOS or core is missing. Double-click a cover to play.
 
-![Welcome screen](images/app-welcome.png)
+![Welcome screen](../assets/images/app-welcome.png)
 
 First launch, before any ROM folder is chosen, shows a welcome screen with **Choose ROM folder** and, when the runner is built, **Try the demo** (the fake test core, no ROM needed).
 
 ### Cores & BIOS
 
-![Cores & BIOS screen](images/app-cores.png)
+![Cores & BIOS screen](../assets/images/app-cores.png)
 
 One card per system (core, extensions, game count, BIOS) with a status (Ready / BIOS missing / Core missing / Off) and a switch. Drop BIOS files on the window, or click the drop zone to browse: vuretro verifies the MD5 (a renamed dump still works) and copies it into `<data dir>/system/`.
 
 ### Controls
 
-![Controls screen](images/app-controls.png)
+![Controls screen](../assets/images/app-controls.png)
 
 Everything about input in one place, saved instantly to `<data dir>/config/controls.json` and applied the next time a game starts:
 

@@ -2,6 +2,12 @@
 //! seconds after Play and, started from another program, macOS leaves it behind it (the user then
 //! has to click its Dock icon). While the app is still the one in front, it hands the front to the
 //! game; if the user has moved on to something else, nothing is taken from them.
+//!
+//! The window of a game that opens while the app is in front is first a window without a title
+//! bar that floats (its bounds are as high as the picture, and it is of the floating layer); Wine
+//! gives it its frame when the app loses the front and gets it back, which is what the person did by
+//! hand (to another app and back). So once the game has the front, the app takes it for a moment
+//! and hands it back, once.
 
 /// Wait for the game's app to appear and hand it the front. Slow: run it on a thread.
 #[cfg(target_os = "macos")]
@@ -42,6 +48,10 @@ pub fn raise_wine_game() {
         let f: extern "C" fn(Id, Sel, usize) -> Id = transmute(objc_msgSend as *const ());
         f(o, sel(name), i)
     }
+    unsafe fn msg_pid(o: Id, name: &str, pid: i32) -> Id {
+        let f: extern "C" fn(Id, Sel, i32) -> Id = transmute(objc_msgSend as *const ());
+        f(o, sel(name), pid)
+    }
     unsafe fn msg_opts(o: Id, name: &str, opts: usize) {
         let f: extern "C" fn(Id, Sel, usize) -> u8 = transmute(objc_msgSend as *const ());
         f(o, sel(name), opts);
@@ -71,7 +81,7 @@ pub fn raise_wine_game() {
             let mut result = None;
             if !still_ours {
                 // the user is in another program: leave them there
-                result = Some(());
+                result = Some(0);
             } else {
                 let apps = msg(workspace, "runningApplications");
                 let count = msg_int(apps, "count") as usize;
@@ -88,7 +98,7 @@ pub fn raise_wine_game() {
                     if regular && path.ends_with("/wine") {
                         // all windows, ignoring the other apps
                         msg_opts(app, "activateWithOptions:", 3);
-                        result = Some(());
+                        result = Some(msg_int(app, "processIdentifier") as i32);
                         break;
                     }
                 }
@@ -96,8 +106,43 @@ pub fn raise_wine_game() {
             objc_autoreleasePoolPop(pool);
             result
         };
-        if done.is_some() {
+        if let Some(game) = done {
+            if game > 0 {
+                // the window of the game is made some seconds after the app is
+                std::thread::sleep(Duration::from_millis(2500));
+                give_frame(game);
+            }
             return;
+        }
+    }
+
+    /// Take the front for a moment and hand it back to the game (a program of `game`'s pid), if
+    /// the game still has it: if the person has moved on, nothing is done.
+    fn give_frame(game: i32) {
+        // SAFETY: see above.
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let workspace = msg(objc_getClass(c"NSWorkspace".as_ptr()), "sharedWorkspace");
+            let front = msg(workspace, "frontmostApplication");
+            let game_in_front =
+                !front.is_null() && msg_int(front, "processIdentifier") == game as isize;
+            if game_in_front {
+                let me = msg(
+                    objc_getClass(c"NSRunningApplication".as_ptr()),
+                    "currentApplication",
+                );
+                msg_opts(me, "activateWithOptions:", 3);
+                std::thread::sleep(Duration::from_millis(350));
+                let app = msg_pid(
+                    objc_getClass(c"NSRunningApplication".as_ptr()),
+                    "runningApplicationWithProcessIdentifier:",
+                    game,
+                );
+                if !app.is_null() {
+                    msg_opts(app, "activateWithOptions:", 3);
+                }
+            }
+            objc_autoreleasePoolPop(pool);
         }
     }
 }

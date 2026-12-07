@@ -4,7 +4,7 @@ status: draft
 date: 2026-12-07
 author-role: tester
 sources: git diff of the working tree, crates/core/src/storage.rs, crates/library/src/adapters/storage.rs, wine_installer.rs (prune_engine_copies), ui/src/components/Storage.svelte
-links: docs/backlog.md (STO-01), DEF-001, DEF-002, DEF-003
+links: docs/work/backlog.md (STO-01), DEF-001, DEF-002, DEF-003
 ---
 # Test report — STO-01 r1
 - Build tested (commit): 4240913 + uncommitted working tree   Date: 2026-12-07   Environment: macOS (Darwin 27.2.0), CXXFLAGS set for unrar_sys

@@ -14,9 +14,9 @@ Every agent reads `CLAUDE.md`, then this file. A request moves through steps; ea
 
 | # | Role | Receives | Produces | Gate to the next step |
 |---|---|---|---|---|
-| 0 | Stakeholder (user) | An idea | Change Request `docs/templates/change-request.md` (or the user's message, recorded by the PM) | Clear enough for the BA |
+| 0 | Stakeholder (user) | An idea | Change Request `docs/work/templates/change-request.md` (or the user's message, recorded by the PM) | Clear enough for the BA |
 | 1 | BA (+ domain expert, + designer for UI) | CR | Requirements with IDs and acceptance criteria in `spec/` | Spec `status: approved`; every requirement has a verifiable criterion |
-| 2 | Engineer (as TA) | Spec | ADR in `docs/adr/` when the architecture, a data format or an API changes (else the BA records why not) | ADR Accepted by the user |
+| 2 | Engineer (as TA) | Spec | ADR in `docs/work/adr/` when the architecture, a data format or an API changes (else the BA records why not) | ADR Accepted by the user |
 | 3 | Engineer | Spec + tests | Tests first (red), then code, on a branch; handoff report | Tests green locally, fmt/clippy clean, handoff report complete |
 | 4 | Tester | Handoff report | Test report; one defect report per defect | PASS: all cases green, 0 blocker/major. FAIL: back to 3 |
 | 5 | PM | PASS report | Backlog, PLAN, CHANGELOG updated; merge | CI green; full suite green on `main` after the merge |
@@ -29,7 +29,7 @@ There are no shortcuts except: no architecture change skips step 2 (the BA recor
 | Level | Examples | Conditions | Flow | Documents |
 |---|---|---|---|---|
 | 0 Quick fix | typo, wording, a data entry in a JSON file, a library patch bump | under ~30 min; no behaviour change the user sees; no security/data/API impact | Engineer fixes, existing tests green → Tester confirms (runs tests, reads the diff) → PM merges | small-work ticket in the commit/PR text + one backlog line |
-| 1 Small task | minor bug, small tweak | half a day at most; behaviour fits in 1–3 sentences; no escalation condition | PM writes criteria → Engineer writes a failing test, then fixes → Tester tests → PM merges | small-work ticket `docs/templates/small-work-ticket.md` |
+| 1 Small task | minor bug, small tweak | half a day at most; behaviour fits in 1–3 sentences; no escalation condition | PM writes criteria → Engineer writes a failing test, then fixes → Tester tests → PM merges | small-work ticket `docs/work/templates/small-work-ticket.md` |
 | 2 Feature | everything else | size M/L or any escalation condition | the seven steps | the full set |
 
 **Escalation conditions (straight to level 2):** touches authentication, secrets, personal data; changes a stored data format, an API or a profile/recipe format; changes what the user sees by default or needs the stakeholder to decide; criteria cannot be written in 1–3 sentences; the estimate exceeds the level; or it FAILs twice. If a role finds one midway, it stops and asks the PM.
@@ -55,15 +55,15 @@ Role · Task and ID · Read first (point to files, do not paste) · Outputs (fil
 ## Who owns which file
 | File / folder | Owner |
 |---|---|
-| `CLAUDE.md`, `docs/process.md` | the user + PM |
-| `docs/PLAN.md`, `docs/backlog.md`, `docs/decisions/` | PM |
+| `CLAUDE.md`, `docs/work/process.md` | the user + PM |
+| `docs/dev/PLAN.md`, `docs/work/backlog.md`, `docs/work/decisions/` | PM |
 | `spec/` (requirements) | BA; domain rules: domain expert; `spec/tests/` and test plans: Tester |
-| `docs/ARCHITECTURE.md`, `docs/adr/` | Engineer (as TA), approved by the user |
+| `docs/dev/ARCHITECTURE.md`, `docs/work/adr/` | Engineer (as TA), approved by the user |
 | `crates/`, `src-tauri/`, `ui/`, `crates/library/data/` | Engineer |
-| `docs/reports/` | the role that writes the report |
+| `docs/work/reports/` | the role that writes the report |
 
 ## Roles in use
-PM, BA, Engineer (also the architect), Tester, domain expert (Wine / macOS / Windows-game compatibility). Add a TA when the architecture has several components with contracts between them; a Designer when a screen is built from scratch (the existing `docs/UI.md` holds the screens). To add a role: it must own documents no role owns, block a gate, and need different permissions; define it in `.claude/agents/` and note the date here.
+PM, BA, Engineer (also the architect), Tester, domain expert (Wine / macOS / Windows-game compatibility). Add a TA when the architecture has several components with contracts between them; a Designer when a screen is built from scratch (the existing `docs/dev/UI.md` holds the screens). To add a role: it must own documents no role owns, block a gate, and need different permissions; define it in `.claude/agents/` and note the date here.
 
 ## Quality gates (checklist)
 1. BA → Engineer: spec approved; IDs; verifiable criteria. 2. Architecture → Engineer: ADR Accepted. 3. Engineer → Tester: branch; tests green; fmt/clippy clean; handoff report complete. 4. Tester: PASS = all green, 0 blocker/major, report saved. 5. PM → `main`: docs, backlog, PLAN and CHANGELOG updated; CI green. 6. PM → user: report.

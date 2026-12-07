@@ -1,6 +1,6 @@
 # Development guide
 
-All common commands live in the [Makefile](../Makefile). Run `make` to list them.
+All common commands live in the [Makefile](../../Makefile). Run `make` to list them.
 
 ## Setup
 
@@ -20,7 +20,7 @@ make dev      # the app: Library, Cores & BIOS, Controls
 
 The first run compiles the Tauri shell (a few minutes), later runs start in seconds. With no ROM folder yet you see a welcome screen; **Try the demo** launches the fake core so you can check video, audio and input without any ROM.
 
-![Library](images/app-library.png)
+![Library](../assets/images/app-library.png)
 
 (Screenshot with sample data.) The app finds `vuretro-runner` and the cores in `target/` and `cores/bin/` of this checkout; installed builds look next to the executable.
 
@@ -68,7 +68,7 @@ Change the window size: `make demo SCALE=4`.
 
 Real output of the fake core (`make screenshot`, converted to PNG):
 
-![Fake core output](images/test-core.png)
+![Fake core output](../assets/images/test-core.png)
 
 ## Play a real game
 
@@ -150,4 +150,4 @@ Delete a line to use the core default. Override the file with `--options <FILE>`
 
 ## CI
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on macOS, Windows and Ubuntu: `fmt`, `clippy`, `test`, then a runner smoke test with the fake core. `make ci` repeats these steps locally.
+[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs on macOS, Windows and Ubuntu: `fmt`, `clippy`, `test`, then a runner smoke test with the fake core. `make ci` repeats these steps locally.
