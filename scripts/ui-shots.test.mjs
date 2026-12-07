@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -95,6 +95,21 @@ test('DEF-013: narrow (180 px) sidebar scenarios and the overlap helper', () => 
   assert.equal(boxesOverlap(box(147, 8, 28, 28), box(62, 20, 75, 22)), false); // clear (the fixed 180 px layout)
   assert.equal(boxesOverlap(box(141, 9, 28, 28), box(70, 20, 75, 22)), true); // the DEF-013 geometry: covers the end of the name
   assert.equal(boxesOverlap(box(0, 0, 10, 10), box(10, 0, 10, 10)), false); // touching is not covering
+});
+
+test('DES-17 r3: foldProblems says what is wrong with the fold button (always visible, never over the brand)', () => {
+  const box = (l, t, r, b) => ({ left: l, top: t, right: r, bottom: b });
+  const ok = { fold: box(186, 8, 214, 36), name: box(70, 14, 145, 38), tag: box(70, 41, 190, 50), opacity: 1, display: 'grid' };
+  assert.deepEqual(foldProblems(ok), []);
+  assert.deepEqual(foldProblems({ ...ok, opacity: 0 }), ['the fold button is not visible (opacity 0)']);
+  assert.deepEqual(foldProblems({ ...ok, display: 'none' }), ['the fold button is not shown (display none)']);
+  assert.deepEqual(foldProblems({ ...ok, fold: box(141, 9, 169, 37) }), ['the fold button covers the brand name']);
+  assert.deepEqual(foldProblems({ ...ok, tag: box(150, 30, 200, 50) }), ['the fold button covers the brand tagline']);
+});
+
+test('DES-17 r3: the expanded (pointer away) scenarios are checked too', () => {
+  for (const s of ['sidebar:expanded', 'sidebar:expanded-narrow']) assert.equal(expandScenarios([s]).list[0].checkFold, true, s);
+  assert.equal(expandScenarios(['sidebar:rail']).list[0].checkFold, false);
 });
 
 test('pickBrowser: CHROME env first, then Chrome, then Brave, else null', () => {
