@@ -522,7 +522,7 @@ fn with_d3dmetal(
     mut launch: Launch,
 ) -> Result<Launch, String> {
     if recipe.is_some_and(|r| r.renderer == gptk::RENDERER) {
-        gptk::check(paths, &super::machine::graphics())?;
+        gptk::ensure(paths, &super::machine::graphics())?;
         launch.overrides.push(gptk::OVERRIDES.into());
         gptk::merge_env(paths, &mut launch.engine_env);
     }
@@ -1427,7 +1427,7 @@ fn apply_recipe(
         install_unix_lib(&env.wine, &dir, rel)?;
     }
     if recipe.renderer == gptk::RENDERER {
-        gptk::check(paths, &super::machine::graphics())?;
+        gptk::ensure(paths, &super::machine::graphics())?;
         gptk::install(paths, &env.prefix)?;
     }
     let program = match &recipe.program {
@@ -1772,7 +1772,7 @@ fn apply_profile(
         }
     }
     if recipe.renderer == gptk::RENDERER && !ready.marks.iter().any(|m| m == gptk::MARK) {
-        match gptk::check(paths, &super::machine::graphics())
+        match gptk::ensure(paths, &super::machine::graphics())
             .and_then(|()| gptk::install(paths, &env.prefix))
         {
             Ok(()) => {
@@ -2894,8 +2894,19 @@ fn install_into(
     let mut chosen = profile.clone();
     match pe_info::read(&installed) {
         Ok((pe, bytes)) => {
-            let (suggestion, fit_note) =
-                pe_info::fit_to(pe_info::suggest(&pe), &super::machine::graphics());
+            let gfx = super::machine::graphics();
+            let suggested = pe_info::suggest(&pe);
+            // a Direct3D 12 game on an Apple chip: the toolkit is looked for where people keep it
+            if suggested.renderer == Some(gptk::RENDERER) && gfx.apple_silicon {
+                match gptk::auto_import(paths) {
+                    Some(Ok(done)) => notes.push(done),
+                    Some(Err(e)) => notes.push(format!(
+                        "The Game Porting Toolkit was found but could not be imported: {e}"
+                    )),
+                    None => {}
+                }
+            }
+            let (suggestion, fit_note) = pe_info::fit_to(suggested, &gfx, gptk::imported(paths));
             notes.extend(fit_note);
             if chosen.window.is_none() {
                 if let Some(w) = suggestion.window {

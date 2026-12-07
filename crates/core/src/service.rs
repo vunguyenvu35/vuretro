@@ -1656,6 +1656,15 @@ impl App {
             .import_gptk(Path::new(source))
     }
 
+    /// Import the Game Porting Toolkit if it is on the computer where people keep it, without
+    /// being asked where: `Ok(None)` when it is imported already or not found.
+    pub fn auto_import_gptk(&self) -> Result<Option<String>, String> {
+        match self.native_installer.as_ref() {
+            Some(n) => n.auto_import_gptk(),
+            None => Ok(None),
+        }
+    }
+
     /// Take an engine that was added away.
     pub fn remove_pc_engine(&self, id: &str) -> Result<(), String> {
         self.native_installer

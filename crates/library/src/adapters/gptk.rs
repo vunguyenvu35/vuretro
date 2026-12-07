@@ -63,6 +63,90 @@ pub fn check(paths: &Paths, graphics: &Graphics) -> Result<(), String> {
     check_with(imported(paths), graphics)
 }
 
+/// `check`, after the toolkit was looked for where people keep it (see `auto_import`): nobody
+/// has to import it by hand when it is on the computer.
+pub fn ensure(paths: &Paths, graphics: &Graphics) -> Result<(), String> {
+    if graphics.apple_silicon && !imported(paths) {
+        if let Some(Err(e)) = auto_import(paths) {
+            return Err(e);
+        }
+    }
+    check(paths, graphics)
+}
+
+/// Whether `d` is the folder of the toolkit's libraries (Apple's `redist/lib`), looked at without
+/// going down: a volume holds it at its root, in `lib`, or in `redist/lib`.
+fn holds_lib(d: &Path) -> Option<PathBuf> {
+    ["", "lib", "redist/lib"]
+        .iter()
+        .map(|rel| d.join(rel))
+        .find(|c| {
+            c.join("external/D3DMetal.framework").is_dir()
+                && c.join("external/libd3dshared.dylib").is_file()
+                && c.join("wine").is_dir()
+        })
+}
+
+/// A file that is named like Apple's image ("Game_Porting_Toolkit_1.1.dmg", "Evaluation
+/// environment for Windows games 3.0.dmg").
+fn looks_like_toolkit(name: &str) -> bool {
+    let n = name.to_ascii_lowercase().replace(['_', '-'], " ");
+    n.ends_with(".dmg")
+        && (n.contains("game porting toolkit")
+            || n.contains("evaluation environment for windows games")
+            || n.contains("gptk"))
+}
+
+/// Where the toolkit may already be on this computer: a mounted image or folder in `volumes`, or
+/// an image with its name in one of `folders` (Downloads, Desktop). Only the top of each is read.
+pub fn find_source_in(folders: &[PathBuf], volumes: &Path) -> Option<PathBuf> {
+    let mut mounted: Vec<PathBuf> = std::fs::read_dir(volumes)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    mounted.sort();
+    if let Some(found) = mounted.iter().find_map(|v| holds_lib(v)) {
+        return Some(found);
+    }
+    for folder in folders {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .filter(|e| looks_like_toolkit(&e.file_name().to_string_lossy()))
+            .map(|e| e.path())
+            .collect();
+        files.sort();
+        // the newest name last: a higher version
+        if let Some(f) = files.pop() {
+            return Some(f);
+        }
+    }
+    None
+}
+
+/// The toolkit on this computer, if it is where people put it.
+pub fn find_source() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    find_source_in(
+        &[home.join("Downloads"), home.join("Desktop")],
+        Path::new("/Volumes"),
+    )
+}
+
+/// Import the toolkit from where it was found, if it is not imported yet. `None`: nothing to do
+/// (imported already) or nothing found.
+pub fn auto_import(paths: &Paths) -> Option<Result<String, String>> {
+    if imported(paths) {
+        return None;
+    }
+    let source = find_source()?;
+    Some(import(paths, &source))
+}
+
 fn check_with(imported: bool, graphics: &Graphics) -> Result<(), String> {
     if !graphics.apple_silicon {
         return Err(
@@ -436,6 +520,29 @@ mod tests {
         let mut none = Vec::new();
         merge_env(&p, &mut none);
         assert!(none[0].1.ends_with(":/usr/lib"));
+    }
+
+    #[test]
+    fn the_toolkit_is_found_where_people_keep_it() {
+        let root = temp("find");
+        let (downloads, volumes) = (root.join("Downloads"), root.join("Volumes"));
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::create_dir_all(volumes.join("Other")).unwrap();
+        assert_eq!(find_source_in(&[downloads.clone()], &volumes), None);
+        std::fs::write(downloads.join("notes.dmg"), b"x").unwrap();
+        assert_eq!(find_source_in(&[downloads.clone()], &volumes), None);
+        std::fs::write(downloads.join("Game_Porting_Toolkit_1.0.dmg"), b"x").unwrap();
+        std::fs::write(downloads.join("Game_Porting_Toolkit_1.1.dmg"), b"x").unwrap();
+        assert_eq!(
+            find_source_in(&[downloads.clone()], &volumes),
+            Some(downloads.join("Game_Porting_Toolkit_1.1.dmg"))
+        );
+        // an image that is mounted already comes first
+        let lib = volumes.join("Evaluation environment for Windows games 1.1/redist/lib");
+        std::fs::create_dir_all(lib.join("external/D3DMetal.framework")).unwrap();
+        std::fs::write(lib.join("external/libd3dshared.dylib"), b"x").unwrap();
+        std::fs::create_dir_all(lib.join("wine")).unwrap();
+        assert_eq!(find_source_in(&[downloads], &volumes), Some(lib));
     }
 
     #[test]

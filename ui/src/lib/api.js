@@ -97,6 +97,7 @@ export const api = {
   setPcProfile: (path, profile) => call('set_pc_profile', { path, profile }),
   pcEngines: () => call('pc_engines'),
   addPcEngine: (folder) => call('add_pc_engine', { folder }),
+  autoImportGptk: () => call('auto_import_gptk'),
   importGptk: (source) => call('import_gptk', { source }),
   removePcEngine: (id) => call('remove_pc_engine', { id }),
   setPcInstallAgreed: (agreed) => call('set_pc_install_agreed', { agreed }),

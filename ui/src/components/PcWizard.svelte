@@ -128,6 +128,17 @@
   }
 
   let importing = $state(false);
+  let gptkTried = false;
+  // choosing D3DMetal looks for the toolkit first: the person is asked only if it is not found
+  $effect(() => {
+    if (w.renderer !== 'd3dmetal' || gptkTried) return;
+    gptkTried = true;
+    importing = true;
+    api.autoImportGptk()
+      .then((done) => done && toast(done))
+      .catch((e) => toast(String(e), 'error'))
+      .finally(() => (importing = false));
+  });
   // D3DMetal is Apple's: the person gives their own copy (a .dmg, or its folder once opened)
   async function importGptk(folder) {
     try {

@@ -293,6 +293,11 @@ pub trait NativeInstaller: Send + Sync {
     fn import_gptk(&self, _source: &Path) -> Result<String, String> {
         Err("this build cannot import the Game Porting Toolkit".into())
     }
+    /// Look for the Game Porting Toolkit where people keep it (Downloads, a mounted image) and
+    /// import it. `Ok(None)`: imported already, or not found.
+    fn auto_import_gptk(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
     /// Take an engine that was added away.
     fn remove_pc_engine(&self, _id: &str) -> Result<(), String> {
         Err("this build cannot remove engines".into())

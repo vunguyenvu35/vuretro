@@ -122,6 +122,12 @@ pub fn suggest(info: &PeInfo) -> Suggestion {
             window: Some("frame"),
             renderer: Some("wined3d"),
         }
+    } else if has(&["d3d12.dll"]) {
+        // Direct3D 12: only D3DMetal (Apple chips) can draw it
+        Suggestion {
+            window: Some("zoom"),
+            renderer: Some("d3dmetal"),
+        }
     } else if has(&["d3d10.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll"]) {
         Suggestion {
             window: Some("zoom"),
@@ -141,9 +147,20 @@ pub fn suggest(info: &PeInfo) -> Suggestion {
 /// an Apple chip supports; on a Mac with an AMD or Intel GPU it cannot make its Vulkan device
 /// (`VK_ERROR_FEATURE_NOT_PRESENT`, no buffer robustness), so Wine's own `wined3d` is the one
 /// that runs there. On an Apple chip, Direct3D 10/11 goes to DXMT instead of DXVK. Returns the note to tell the person, if the suggestion was changed.
-pub fn fit_to(mut s: Suggestion, g: &Graphics) -> (Suggestion, Option<String>) {
+pub fn fit_to(mut s: Suggestion, g: &Graphics, gptk_ready: bool) -> (Suggestion, Option<String>) {
     let mac_without_apple_gpu = cfg!(target_os = "macos") && !g.apple_silicon;
-    let note = if s.renderer == Some("dxvk") && mac_without_apple_gpu {
+    let note = if s.renderer == Some("d3dmetal") && !(g.apple_silicon && gptk_ready) {
+        // nothing else draws Direct3D 12: no choice is better than one that cannot start
+        s.renderer = None;
+        Some(if g.apple_silicon {
+            "This game uses Direct3D 12, which needs Apple's Game Porting Toolkit: put its .dmg in \
+             Downloads, or import it in the Advanced step, and choose D3DMetal."
+        } else {
+            "This game uses Direct3D 12, which needs a Mac with an Apple chip (D3DMetal); it will \
+             probably not run on this computer."
+        }
+        .into())
+    } else if s.renderer == Some("dxvk") && mac_without_apple_gpu {
         s.renderer = Some("wined3d");
         let gpu = if g.gpu.is_empty() {
             "this GPU"
@@ -341,7 +358,7 @@ mod tests {
             apple_silicon: true,
             gpu: "Apple M5 Pro".into(),
         };
-        let (s, note) = fit_to(d11.clone(), &apple);
+        let (s, note) = fit_to(d11.clone(), &apple, false);
         assert_eq!((s.window, s.renderer), (Some("zoom"), Some("dxmt")));
         assert!(note.unwrap().contains("dxmt"));
         // nothing else changes: Direct3D 9 and DirectDraw games keep wined3d
@@ -349,12 +366,12 @@ mod tests {
             window: Some("zoom"),
             renderer: Some("wined3d"),
         };
-        assert_eq!(fit_to(d9.clone(), &apple), (d9, None));
+        assert_eq!(fit_to(d9.clone(), &apple, false), (d9, None));
         let amd = Graphics {
             apple_silicon: false,
             gpu: "AMD Radeon Pro 5500M".into(),
         };
-        let (s, note) = fit_to(d11, &amd);
+        let (s, note) = fit_to(d11, &amd, false);
         // never DXMT off Apple chips
         assert_ne!(s.renderer, Some("dxmt"));
         if cfg!(target_os = "macos") {
@@ -363,5 +380,31 @@ mod tests {
         } else {
             assert_eq!(s.renderer, Some("dxvk"));
         }
+    }
+
+    #[test]
+    fn direct3d_12_goes_to_d3dmetal_only_where_it_can_run() {
+        let info = PeInfo {
+            is_64bit: true,
+            imports: vec!["d3d12.dll".into(), "dxgi.dll".into()],
+            sections: vec![],
+        };
+        let s = suggest(&info);
+        assert_eq!(s.renderer, Some("d3dmetal"));
+        let apple = Graphics {
+            apple_silicon: true,
+            gpu: "Apple M5 Pro".into(),
+        };
+        assert_eq!(fit_to(s.clone(), &apple, true), (s.clone(), None));
+        let (none, note) = fit_to(s.clone(), &apple, false);
+        assert_eq!(none.renderer, None);
+        assert!(note.unwrap().contains("Game Porting Toolkit"));
+        let amd = Graphics {
+            apple_silicon: false,
+            gpu: "AMD".into(),
+        };
+        let (none, note) = fit_to(s, &amd, true);
+        assert_eq!(none.renderer, None);
+        assert!(note.unwrap().contains("Apple chip"));
     }
 }

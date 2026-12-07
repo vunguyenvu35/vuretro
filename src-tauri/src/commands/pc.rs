@@ -73,6 +73,13 @@ pub async fn import_gptk(shell: State<'_, Shell>, source: String) -> Result<Stri
     blocking(move || core.import_gptk(&source)).await?
 }
 
+/// Look for the Game Porting Toolkit where people keep it and import it (nothing to choose).
+#[tauri::command]
+pub async fn auto_import_gptk(shell: State<'_, Shell>) -> Result<Option<String>, String> {
+    let core = shell.app.clone();
+    blocking(move || core.auto_import_gptk()).await?
+}
+
 /// Take an engine that was added away (the folder it points to stays).
 #[tauri::command]
 pub fn remove_pc_engine(shell: State<'_, Shell>, id: String) -> Result<(), String> {

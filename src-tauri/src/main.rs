@@ -200,6 +200,7 @@ fn main() {
             pc_engines,
             add_pc_engine,
             import_gptk,
+            auto_import_gptk,
             remove_pc_engine,
             set_pc_install_agreed,
             inspect_pc_installer,
