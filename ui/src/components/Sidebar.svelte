@@ -10,6 +10,22 @@
   import { SIDEBAR_DEFAULT, SIDEBAR_MIN, SIDEBAR_MAX, filterSystems } from '../lib/layout.js';
 
   let dragging = $state(false);
+
+  // The list's scrollbar is an overlay: it takes no width (so nothing shifts), is hidden at rest, appears while the list
+  // scrolls and fades about a second after the last scroll. The native bar is switched off in CSS; wheel, trackpad and keys
+  // still scroll the list. The thumb is a plain element positioned from the scroll position.
+  let navEl = $state(null);
+  let thumb = $state({ top: 0, height: 0, show: false });
+  let thumbTimer = null;
+  function onNavScroll() {
+    const el = navEl;
+    if (!el || el.scrollHeight <= el.clientHeight + 1) return;
+    const h = Math.max(24, (el.clientHeight * el.clientHeight) / el.scrollHeight);
+    const top = (el.scrollTop / (el.scrollHeight - el.clientHeight)) * (el.clientHeight - h);
+    thumb = { top, height: h, show: true };
+    clearTimeout(thumbTimer);
+    thumbTimer = setTimeout(() => (thumb = { ...thumb, show: false }), 1000);
+  }
   function startDrag(e) {
     e.preventDefault();
     dragging = true;
@@ -117,7 +133,8 @@
     <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="3" width="17" height="14" rx="3.4" /><path d="M6 3.4v13.2" /><path d={rail ? 'M10.8 6.8l3.2 3.2-3.2 3.2' : 'M14 6.8L10.8 10l3.2 3.2'} /></svg>
   </button>
 
-  <nav>
+  <div class="navwrap">
+  <nav bind:this={navEl} onscroll={onNavScroll}>
     <button class="label head" aria-expanded={open('library')} onclick={() => toggleSection('library')}><span class="chev" class:shut={!open('library')} aria-hidden="true">▾</span>Library</button>
     {#if open('library')}
     <div class="grp" transition:slide={{ duration: ms(170) }}>
@@ -193,6 +210,8 @@
       {/if}
     {/if}
   </nav>
+  <div class="navthumb" class:show={thumb.show} style="top: {thumb.top}px; height: {thumb.height}px" aria-hidden="true"></div>
+  </div>
 
   <div class="dock">
     <div class="tiles" role="group" aria-label="App">
@@ -330,7 +349,16 @@
   /* a narrow sidebar keeps the mark and the name and drops the tagline */
   @container side (max-width: 190px) { .tag { display: none; } }
   @media (prefers-reduced-motion: reduce) { .mark img { transition: none; } .brand:hover .mark img { transform: none; } }
-  nav { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overflow-x: hidden; flex: 1; min-height: 0; scrollbar-gutter: stable; }
+  .navwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  nav { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overflow-x: hidden; flex: 1; min-height: 0; }
+  /* no native scrollbar (it would take width and shift the icons): the overlay thumb below replaces it */
+  nav::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  .navthumb {
+    position: absolute; right: 2px; width: 4px; border-radius: 2px; pointer-events: none; z-index: 5;
+    background: color-mix(in srgb, var(--text) 32%, transparent); opacity: 0; transition: opacity .3s;
+  }
+  .navthumb.show { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .navthumb { transition: none; } }
   .label { padding: 0 8px; margin: 4px 0; }
   .grp { display: flex; flex-direction: column; gap: 2px; }
   /* effects: a system's own colour lights its row when it is open, and its icon lifts on hover */
@@ -383,17 +411,16 @@
   .find button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
   .find button.only.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
   .none { margin: 4px 10px; color: var(--faint); font-size: 12px; }
-  /* the fold button is a quiet square inside the sidebar, at the right end of the brand strip, level with the name so the tagline stays clear (never on the edge, where it
+  /* the fold button is a quiet square inside the sidebar, flush at the right end of the brand strip (4 px clear of the sidebar's border, the hover box never touches it), level with the name so the tagline stays clear (never on the edge, where it
      would collide with the corner of the page); it is always shown, quiet (--faint) until the pointer or the focus is on it */
   .fold {
-    position: absolute; top: 8px; right: 10px; z-index: 6; width: 28px; height: 28px; display: grid; place-items: center; padding: 0;
+    position: absolute; top: 8px; right: 4px; z-index: 6; width: 28px; height: 28px; display: grid; place-items: center; padding: 0;
     border-radius: 8px; border: 1px solid transparent; background: none; color: var(--faint); transition: color .12s, background .12s, border-color .12s;
   }
-  /* a narrow sidebar (at its 180 px minimum the name ends 4 px past where the button starts): the brand tightens and the button
-     moves 6 px closer to the edge, so the two never overlap */
+  /* a narrow sidebar (at its 180 px minimum the name ends 4 px past where the button starts): the brand tightens so the name and
+     the button never overlap */
   @container side (max-width: 175px) {
     aside:not(.rail) .brand { gap: 8px; padding-left: 4px; }
-    aside:not(.rail) .fold { right: 4px; }
   }
   .fold:hover { color: var(--text); background: var(--surface-2); border-color: var(--border); }
   .fold:active { background: var(--border); color: var(--text); }

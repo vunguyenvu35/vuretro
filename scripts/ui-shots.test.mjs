@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -125,9 +125,50 @@ test('DES-17 r3: foldProblems says what is wrong with the fold button (always vi
   assert.deepEqual(foldProblems({ ...ok, tag: box(150, 30, 200, 50) }), ['the fold button covers the brand tagline']);
 });
 
-test('DES-17 r3: the expanded (pointer away) scenarios are checked too', () => {
-  for (const s of ['sidebar:expanded', 'sidebar:expanded-narrow']) assert.equal(expandScenarios([s]).list[0].checkFold, true, s);
-  assert.equal(expandScenarios(['sidebar:rail']).list[0].checkFold, false);
+test('DES-17 r6: foldProblems measures the gap between the button box and the sidebar border (flush, never touching)', () => {
+  const box = (l, t, r, b) => ({ left: l, top: t, right: r, bottom: b });
+  // sidebar 224 wide with a 1 px border: the inner edge is x 223; the 28 px button ends 4 px before it
+  const ok = { fold: box(191, 8, 219, 36), name: box(70, 14, 145, 38), tag: box(70, 41, 190, 50), opacity: 1, display: 'grid', inner: 223 };
+  assert.deepEqual(foldProblems(ok), []);
+  assert.deepEqual(foldProblems({ ...ok, fold: box(194, 8, 222, 36) }), ['the fold button is 1 px from the sidebar border (wanted 3 to 8)']);
+  assert.deepEqual(foldProblems({ ...ok, fold: box(200, 8, 228, 36) }), ['the fold button overlaps the sidebar border by 5 px']);
+  assert.deepEqual(foldProblems({ ...ok, fold: box(180, 8, 208, 36) }), ['the fold button is 15 px from the sidebar border (wanted 3 to 8)']);
+  assert.deepEqual(foldProblems({ ...ok, fold: box(191, 8, 219, 36), inner: 205 }), ['the fold button overlaps the sidebar border by 14 px']); // a scrollbar or a narrower inner edge
+});
+
+test('DES-17 r6: railAlignProblems wants the fold button (hover box and glyph) in the same column as the rail icons', () => {
+  const box = (l, t, r, b) => ({ left: l, top: t, right: r, bottom: b });
+  // rail 64 wide: the column centre is x 32
+  const ok = { fold: box(6, 70, 58, 102), glyph: box(22, 76, 42, 96), icons: [{ what: 'logo', box: box(12, 8, 52, 48) }, { what: 'All', box: box(22, 120, 42, 140) }, { what: 'Settings', box: box(22, 700, 42, 720) }] };
+  assert.deepEqual(railAlignProblems(ok), []);
+  assert.deepEqual(railAlignProblems({ ...ok, icons: [ok.icons[0], { what: 'All', box: box(18, 120, 38, 140) }] }), ['the rail icon "All" is at x 28, the first rail icon is at x 32']);
+  assert.deepEqual(railAlignProblems({ ...ok, glyph: box(26, 76, 46, 96) }), ['the fold button glyph is at x 36, the rail icons are at x 32']);
+  assert.deepEqual(railAlignProblems({ ...ok, active: box(6, 112, 58, 148) }), []);
+  assert.deepEqual(railAlignProblems({ ...ok, active: box(6, 112, 49, 148) }), ['the active item box is at x 6-49, not symmetric around x 32']);
+  assert.deepEqual(railAlignProblems({ ...ok, fold: box(10, 70, 62, 102) }), ['the fold button box is at x 36, the rail icons are at x 32']);
+});
+
+test('DES-17 r7: rail scenarios with a short window and with a forced 15 px scrollbar', () => {
+  const [a, b] = expandScenarios(['sidebar:rail-short', 'sidebar:rail-short-bar15']).list;
+  assert.deepEqual([a.folded, a.height, a.bar, a.checkFold, a.id], [true, 400, null, true, 'sidebar-rail-short']);
+  assert.deepEqual([b.folded, b.height, b.bar, b.id], [true, 400, 15, 'sidebar-rail-short-bar15']);
+  assert.equal(expandScenarios(['sidebar:rail']).list[0].height, null);
+  assert.deepEqual([expandScenarios(['sidebar:expanded-short']).list[0].folded, expandScenarios(['sidebar:expanded-short']).list[0].height], [false, 400]);
+});
+
+test('DES-17 r7: scrollbarProblems wants an overlay scrollbar (no width, hidden at rest, shown while scrolling, layout neutral)', () => {
+  const boxes = [{ what: 'list icon', left: 22, right: 42 }, { what: 'count', left: 180, right: 196 }];
+  const ok = { rest: { thumb: 0, barWidth: 0, boxes }, scrolling: { thumb: 1, barWidth: 0, boxes }, idle: { thumb: 0, barWidth: 0, boxes } };
+  assert.deepEqual(scrollbarProblems(ok), []);
+  assert.deepEqual(scrollbarProblems({ ...ok, rest: { ...ok.rest, thumb: 1 } }), ['the scrollbar thumb is visible at rest (opacity 1)']);
+  assert.deepEqual(scrollbarProblems({ ...ok, scrolling: { ...ok.scrolling, thumb: 0 } }), ['the scrollbar thumb does not show while scrolling']);
+  assert.deepEqual(scrollbarProblems({ ...ok, idle: { ...ok.idle, thumb: 0.4 } }), ['the scrollbar thumb did not fade out when idle (opacity 0.4)']);
+  assert.deepEqual(scrollbarProblems({ ...ok, rest: { ...ok.rest, barWidth: 8 } }), ['the list reserves 8 px for a scrollbar (rest)']);
+  assert.deepEqual(scrollbarProblems({ ...ok, scrolling: { thumb: 1, barWidth: 0, boxes: [{ what: 'list icon', left: 18, right: 38 }, boxes[1]] } }), ['"list icon" moved from x 22-42 to x 18-38 (scrolling)']);
+});
+
+test('DES-17 r3/r6: every sidebar scenario, the rail too, is measured', () => {
+  for (const s of ['sidebar:expanded', 'sidebar:expanded-narrow', 'sidebar:expanded-hover', 'sidebar:rail', 'sidebar:rail-hover']) assert.equal(expandScenarios([s]).list[0].checkFold, true, s);
 });
 
 test('pickBrowser: CHROME env first, then Chrome, then Brave, else null', () => {
