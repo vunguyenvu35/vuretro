@@ -536,13 +536,19 @@ mod tests {
         let (downloads, volumes) = (root.join("Downloads"), root.join("Volumes"));
         std::fs::create_dir_all(&downloads).unwrap();
         std::fs::create_dir_all(volumes.join("Other")).unwrap();
-        assert_eq!(find_source_in(&[downloads.clone()], &volumes), None);
+        assert_eq!(
+            find_source_in(std::slice::from_ref(&downloads), &volumes),
+            None
+        );
         std::fs::write(downloads.join("notes.dmg"), b"x").unwrap();
-        assert_eq!(find_source_in(&[downloads.clone()], &volumes), None);
+        assert_eq!(
+            find_source_in(std::slice::from_ref(&downloads), &volumes),
+            None
+        );
         std::fs::write(downloads.join("Game_Porting_Toolkit_1.0.dmg"), b"x").unwrap();
         std::fs::write(downloads.join("Game_Porting_Toolkit_1.1.dmg"), b"x").unwrap();
         assert_eq!(
-            find_source_in(&[downloads.clone()], &volumes),
+            find_source_in(std::slice::from_ref(&downloads), &volumes),
             Some(downloads.join("Game_Porting_Toolkit_1.1.dmg"))
         );
         // an image that is mounted already comes first
