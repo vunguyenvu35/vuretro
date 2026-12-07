@@ -16,7 +16,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, contentType, boxesOverlap } from './ui-shots.lib.mjs';
+import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, contentType, foldProblems } from './ui-shots.lib.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'ui', 'dist');
@@ -128,12 +128,14 @@ async function runScenario(page, sc, base, size) {
     const at = await page.evaluate(`(() => { const r = document.querySelector('aside .fold').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     await page.send('Input.dispatchMouseEvent', sc.hover ? { type: 'mouseMoved', x: at.x, y: at.y } : { type: 'mouseMoved', x: size.w - 40, y: size.h - 40 });
     note = sc.hover ? ' (pointer on the fold button)' : ' (pointer away from the sidebar)';
-    if (sc.hover && !sc.folded) {
-      // A real check, not only a picture: the button must not cover the name or the tagline.
+    if (sc.checkFold) {
+      // A real check, not only a picture: the button is visible at rest and does not cover the name or the tagline.
       const m = await page.evaluate(`(() => { const r = (s, text) => { const el = document.querySelector(s); const rg = document.createRange(); rg.selectNodeContents(el); const b = text ? rg.getBoundingClientRect() : el.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; };
-        return { fold: r('aside .fold'), name: r('aside .brand .name', true), tag: r('aside .brand .tag', true) }; })()`);
-      for (const part of ['name', 'tag']) if (boxesOverlap(m.fold, m[part])) throw new Error(`the fold button covers the brand ${part}`);
-      note += ' (button clear of the name and the tagline)';
+        const cs = getComputedStyle(document.querySelector('aside .fold'));
+        return { fold: r('aside .fold'), name: r('aside .brand .name', true), tag: r('aside .brand .tag', true), opacity: cs.opacity, display: cs.display }; })()`);
+      const bad = foldProblems(m);
+      if (bad.length) throw new Error(bad.join('; '));
+      note += ' (button visible, clear of the name and the tagline)';
     }
   } else {
     // Fresh state each time: only the remembered tab is set, then the app starts.

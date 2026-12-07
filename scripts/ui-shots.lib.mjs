@@ -4,6 +4,16 @@ import { extname } from 'node:path';
 
 export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover'];
 
+/** Problems of the fold button from page measurements { fold, name, tag, opacity, display }; [] when it is fine. */
+export function foldProblems(m) {
+  const out = [];
+  if (m.display === 'none') out.push('the fold button is not shown (display none)');
+  else if (Number(m.opacity) < 1) out.push(`the fold button is not visible (opacity ${m.opacity})`);
+  if (boxesOverlap(m.fold, m.name)) out.push('the fold button covers the brand name');
+  if (boxesOverlap(m.fold, m.tag)) out.push('the fold button covers the brand tagline');
+  return out;
+}
+
 /** True when two {left, top, right, bottom} boxes share area (touching edges do not count). */
 export function boxesOverlap(a, b) {
   return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
@@ -86,7 +96,7 @@ export function expandScenarios(names) {
       }
     } else if (name.startsWith('sidebar:') && listScenarios().includes(name)) {
       const state = name.slice('sidebar:'.length);
-      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover'), width: state.includes('narrow') ? 180 : null, id: `sidebar-${state}` });
+      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover'), checkFold: !state.startsWith('rail'), width: state.includes('narrow') ? 180 : null, id: `sidebar-${state}` });
     } else if (listScenarios().includes(name)) {
       const [, tab, variant] = name.split(':');
       list.push({ name, kind: 'settings', tab, variant: variant ?? null, id: variant ? `${tab}-${variant}` : tab });

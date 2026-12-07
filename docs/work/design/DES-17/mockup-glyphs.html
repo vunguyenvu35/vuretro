@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><title>DES-17 r3 glyph alternatives</title>
+<style>
+:root{--bg:#090b10;--surface:#0f121a;--surface-2:#131724;--border:#1c2130;--text:#e8eaf0;--muted:#8b93a7;--faint:#737b94;--accent:#ffb347}
+body{margin:0;background:var(--bg);color:var(--text);font:12px system-ui;padding:20px;width:760px}
+h4{margin:14px 0 8px;color:var(--muted);font-weight:500}
+.row{display:flex;gap:14px;flex-wrap:wrap}
+.cell{width:116px;text-align:center;color:var(--faint);font-size:11px}
+.cell small{display:block;margin-top:6px}
+.b{width:28px;height:28px;border-radius:8px;border:1px solid transparent;display:inline-grid;place-items:center;color:var(--faint);background:none;vertical-align:middle;margin:0 2px}
+.b.hover{color:var(--text);background:var(--surface-2);border-color:var(--border)}
+.b.active{color:var(--text);background:var(--border);border-color:var(--border)}
+.b.focus{color:var(--text);outline:2px solid var(--accent);outline-offset:1px}
+.big .b{transform:scale(1)}
+.pick{outline:1px dashed var(--accent);outline-offset:6px;border-radius:4px}
+.strip{display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--border);width:224px;height:50px;padding:0 10px 0 12px;position:relative}
+.mark{width:36px;height:36px;border-radius:9px;background:#1a1226;box-shadow:0 0 0 1px #fff2}
+.name{font:700 22px/1 system-ui}.name b{color:#ff4f8b}.tag{font-size:9px;letter-spacing:.12em;color:var(--faint)}
+.strip .b{position:absolute;top:8px;right:10px}
+svg{display:block}
+</style>
+<body>
+<h4>Alternatives at real size (28 px button, 18 px glyph, rest colour --faint). Left = fold (sidebar open), right = open (sidebar folded)</h4>
+<div class="row">
+<div class="cell"><span class="b"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="3"/><path d="M8 4.5v11"/></svg></span><small>A. panel (r1, rejected by the user: a box says "window", not "fold")</small></div>
+<div class="cell"><span class="b"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.5L7.5 10l4.5 4.5"/></svg></span><span class="b"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5.5l4.5 4.5L8 14.5"/></svg></span><small>B. single chevron: clear but the same glyph as every menu/expand control</small></div>
+<div class="cell pick"><span class="b"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 5.5L6 10l4.5 4.5M15.5 5.5L11 10l4.5 4.5"/></svg></span><span class="b"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5.5L14 10l-4.5 4.5M4.5 5.5L9 10l-4.5 4.5"/></svg></span><small>C. chevron pair « » (CHOSEN)</small></div>
+<div class="cell"><span class="b"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5v11"/><path d="M15.5 10H7.5M10.5 6.5L7 10l3.5 3.5"/></svg></span><span class="b"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5v11"/><path d="M7.5 10h8M12.5 6.5L16 10l-3.5 3.5"/></svg></span><small>D. arrow to a bar (collapse-to-edge): reads as "go to start"</small></div>
+<div class="cell"><span class="b"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="3"/><path d="M8 4.5v11" /><path d="M5.5 7v6" stroke-width="3" opacity=".6"/></svg></span><small>E. panel with filled left pane: still a box, busy at 18 px</small></div>
+</div>
+<h4>Chosen (C), the four states, then folded: rest / hover / focus / active</h4>
+<div class="row">
+<div class="cell"><span class="b"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 5.5L6 10l4.5 4.5M15.5 5.5L11 10l4.5 4.5"/></svg></span><small>rest --faint</small></div>
+<div class="cell"><span class="b hover"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 5.5L6 10l4.5 4.5M15.5 5.5L11 10l4.5 4.5"/></svg></span><small>hover --text, --surface-2</small></div>
+<div class="cell"><span class="b focus"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 5.5L6 10l4.5 4.5M15.5 5.5L11 10l4.5 4.5"/></svg></span><small>focus-visible, accent ring</small></div>
+<div class="cell"><span class="b active"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 5.5L6 10l4.5 4.5M15.5 5.5L11 10l4.5 4.5"/></svg></span><small>active --border fill</small></div>
+</div>
+<h4>In the brand strip at 224 px (always visible, quiet beside the name)</h4>
+<div class="strip"><span class="mark"></span><span><div class="name"><b>Vu</b>retro</div><div class="tag">PLAY · SAVE · RESUME</div></span><span class="b"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 5.5L6 10l4.5 4.5M15.5 5.5L11 10l4.5 4.5"/></svg></span></div>
+</body>
