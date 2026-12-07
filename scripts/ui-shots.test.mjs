@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -84,6 +84,18 @@ test('DES-17: sidebar scenarios cover expanded and rail, with and without the po
   assert.deepEqual([e.kind, e.folded, e.hover], ['sidebar', false, false]);
   assert.equal(outputPath(e, { item: 'DES-17', out: null }), 'docs/work/design/DES-17/real/sidebar-expanded.png');
   assert.match(expandScenarios(['sidebar:nope']).error, /sidebar:nope/);
+});
+
+test('DEF-013: narrow (180 px) sidebar scenarios and the overlap helper', () => {
+  const [n] = expandScenarios(['sidebar:expanded-narrow-hover']).list;
+  assert.deepEqual([n.kind, n.folded, n.hover, n.width, n.id], ['sidebar', false, true, 180, 'sidebar-expanded-narrow-hover']);
+  assert.equal(expandScenarios(['sidebar:expanded-hover']).list[0].width, null);
+  assert.ok(listScenarios().includes('sidebar:expanded-narrow'));
+  const box = (x, y, w, h) => ({ left: x, top: y, right: x + w, bottom: y + h });
+  assert.equal(boxesOverlap(box(141, 9, 28, 28), box(70, 20, 75, 22)), false); // clear
+  assert.equal(boxesOverlap(box(141, 9, 28, 28), box(70, 20, 75, 22)), false);
+  assert.equal(boxesOverlap(box(130, 9, 28, 28), box(70, 20, 75, 22)), true); // covers the end of the name
+  assert.equal(boxesOverlap(box(0, 0, 10, 10), box(10, 0, 10, 10)), false); // touching is not covering
 });
 
 test('pickBrowser: CHROME env first, then Chrome, then Brave, else null', () => {
