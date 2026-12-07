@@ -2,6 +2,7 @@
 // Nothing here starts a process or opens a socket, so node:test can run it.
 import { extname } from 'node:path';
 
+export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'rail', 'rail-hover'];
 export const SETTINGS_TABS = ['display', 'gameplay', 'sound', 'data', 'shortcuts', 'help'];
 
 const BROWSERS = [
@@ -62,7 +63,7 @@ export function pickBrowser({ env, exists }) {
 
 /** Names of the scenarios of the real page. */
 export function listScenarios() {
-  return [...SETTINGS_TABS.map((t) => `settings:${t}`), 'settings:data:system-scope'];
+  return [...SETTINGS_TABS.map((t) => `settings:${t}`), 'settings:data:system-scope', ...SIDEBAR_STATES.map((s) => `sidebar:${s}`)];
 }
 
 /** Scenario names -> { list: [{ name, kind, tab, file?, id }] } or { error }. No names or "all": every real-page scenario. */
@@ -78,6 +79,9 @@ export function expandScenarios(names) {
         if (!SETTINGS_TABS.includes(tab)) return { error: `unknown mockup state "${tab}" in ${name}` };
         list.push({ name: `mockup:${file}#${tab}`, kind: 'mockup', tab, file, id: tab });
       }
+    } else if (name.startsWith('sidebar:') && listScenarios().includes(name)) {
+      const state = name.slice('sidebar:'.length);
+      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover'), id: `sidebar-${state}` });
     } else if (listScenarios().includes(name)) {
       const [, tab, variant] = name.split(':');
       list.push({ name, kind: 'settings', tab, variant: variant ?? null, id: variant ? `${tab}-${variant}` : tab });

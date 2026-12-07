@@ -116,6 +116,18 @@ async function runScenario(page, sc, base, size) {
   if (sc.kind === 'mockup') {
     await page.send('Page.navigate', { url: `${base}/__repo/${sc.file}#${sc.tab}` });
     await waitFor(page, `document.readyState === 'complete'`, 'the mockup to load');
+  } else if (sc.kind === 'sidebar') {
+    // Fresh state, the sidebar folded or not; the pointer is parked away, or put on the fold button.
+    const boot = await page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `try { localStorage.clear(); localStorage.setItem('vuretro.sidebarFolded', ${sc.folded ? "'1'" : "'0'"}); } catch (e) {}`,
+    });
+    await page.send('Page.navigate', { url: `${base}/` });
+    await waitFor(page, `!!document.querySelector('aside .fold')`, 'the fold button');
+    await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: boot.identifier });
+    await sleep(400);
+    const at = await page.evaluate(`(() => { const r = document.querySelector('aside .fold').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await page.send('Input.dispatchMouseEvent', sc.hover ? { type: 'mouseMoved', x: at.x, y: at.y } : { type: 'mouseMoved', x: size.w - 40, y: size.h - 40 });
+    note = sc.hover ? ' (pointer on the fold button)' : ' (pointer away from the sidebar)';
   } else {
     // Fresh state each time: only the remembered tab is set, then the app starts.
     const boot = await page.send('Page.addScriptToEvaluateOnNewDocument', {
@@ -152,7 +164,7 @@ async function main() {
   if (args.help) return console.log(HELP);
   const plan = expandScenarios(args.scenarios);
   if (plan.error) fail(plan.error);
-  const needsDist = plan.list.some((s) => s.kind === 'settings');
+  const needsDist = plan.list.some((s) => s.kind === 'settings' || s.kind === 'sidebar');
   if (needsDist && !existsSync(join(DIST, 'index.html'))) fail('ui/dist is missing: run `npm run build` first (this script builds nothing).');
   const browser = pickBrowser({ env: process.env, exists: existsSync });
   if (!browser) fail(process.env.CHROME ? `CHROME=${process.env.CHROME} does not exist.` : 'no browser found. Install Google Chrome or Brave, or set CHROME=/path/to/chrome.');

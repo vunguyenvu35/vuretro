@@ -75,6 +75,17 @@ test('outputPath: default folders per kind, --out wins, file name is the state',
   assert.equal(outputPath(s, { item: null, out: null }), 'docs/work/design/_unsorted/real/data-system-scope.png');
 });
 
+test('DES-17: sidebar scenarios cover expanded and rail, with and without the pointer on the fold button', () => {
+  const l = listScenarios();
+  for (const s of ['sidebar:expanded', 'sidebar:expanded-hover', 'sidebar:rail', 'sidebar:rail-hover']) assert.ok(l.includes(s), s);
+  const [r] = expandScenarios(['sidebar:rail-hover']).list;
+  assert.deepEqual([r.kind, r.folded, r.hover, r.id], ['sidebar', true, true, 'sidebar-rail-hover']);
+  const [e] = expandScenarios(['sidebar:expanded']).list;
+  assert.deepEqual([e.kind, e.folded, e.hover], ['sidebar', false, false]);
+  assert.equal(outputPath(e, { item: 'DES-17', out: null }), 'docs/work/design/DES-17/real/sidebar-expanded.png');
+  assert.match(expandScenarios(['sidebar:nope']).error, /sidebar:nope/);
+});
+
 test('pickBrowser: CHROME env first, then Chrome, then Brave, else null', () => {
   const CH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const BR = '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser';
