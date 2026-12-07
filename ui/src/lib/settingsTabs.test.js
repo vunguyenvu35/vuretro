@@ -58,7 +58,7 @@ test('REQ-SET-03: the picture looks are on Display, nothing moved besides what t
   );
   assert.deepEqual(
     [...tabFields('gameplay')].sort(),
-    ['auto_coin', 'ff_sound', 'fast_forward', 'pause_on_blur', 'resume', 'rewind', 'rumble'],
+    ['auto_coin', 'fast_forward', 'ff_sound', 'pause_on_blur', 'resume', 'rewind', 'rumble'],
   );
   assert.deepEqual([...tabFields('sound')].sort(), ['sound', 'volume']);
 });

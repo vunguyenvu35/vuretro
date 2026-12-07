@@ -1,30 +1,34 @@
 <script>
   import { api } from '../lib/api.js';
   import { toast } from '../lib/ui.svelte.js';
+  import { overridableFields } from '../lib/settingsTabs.js';
 
   /**
    * Window size, picture look, rewind, fast-forward speed and carrying on for one system or one game. `load()` and `save(override)` talk
    * to the backend for that scope (both give { effective, inherited, overridden });
-   * `follows` names what everything not changed here is inherited from.
+   * `follows` names what everything not changed here is inherited from. `tab` (display | gameplay | sound) limits it to
+   * the settings that belong to that tab of the Settings page (see settingsTabs.js).
    */
-  let { name, load, save, follows = 'the general settings', coinOp = false } = $props();
+  let { name, load, save, follows = 'the general settings', coinOp = false, tab } = $props();
 
   const SCALES = [1, 2, 3, 4, 5, 6];
   const SPEEDS = [2, 3, 4, 8];
   /** The yes/no settings a system or game can change, in the order shown. */
   const SWITCHES = [
     { f: 'sound', title: 'Sound', d: 'Turn it off to keep this one silent. The volume stays the same everywhere.' },
+    { f: 'integer_scale', title: 'Whole-number scaling', d: 'Sharp pixels with black borders instead of a stretch.' },
+    { f: 'smooth', title: 'Smooth when enlarged (bilinear)', d: 'Softens the picture instead of showing big square pixels. Suits 3D and video games such as PlayStation.' },
     { f: 'crt', title: 'CRT scanlines', d: 'Looks best on low-resolution systems.' },
     { f: 'lcd', title: 'LCD pixel grid', d: 'A handheld look, for Game Boy and similar systems. CRT wins if both are on.' },
     { f: 'scale2x', title: 'Smooth pixels (Scale2x)', d: 'Doubles the picture and rounds the stairs on diagonal edges without blurring. Suits 2D pixel art.' },
-    { f: 'smooth', title: 'Smooth when enlarged (bilinear)', d: 'Softens the picture instead of showing big square pixels. Suits 3D and video games such as PlayStation.' },
-    { f: 'integer_scale', title: 'Whole-number scaling', d: 'Sharp pixels with black borders instead of a stretch.' },
     { f: 'rewind', title: 'Rewind', d: "Uses memory in proportion to the system's save states, so it suits small systems best." },
     { f: 'resume', title: 'Carry on where I left off', d: 'Saves when the game closes and loads it next time.' },
     { f: 'auto_coin', title: 'Insert a coin when Start is pressed', d: 'Arcade games ignore Start until a coin is in.', arcade: true },
   ];
-  const shown = $derived(SWITCHES.filter((x) => !x.arcade || coinOp));
-  const FIELDS = ['window_scale', 'fast_forward', ...SWITCHES.map((x) => x.f)];
+  const FIELDS = $derived(overridableFields(tab));
+  const has = (f) => FIELDS.includes(f);
+  const shown = $derived(SWITCHES.filter((x) => has(x.f) && (!x.arcade || coinOp)));
+  const empty = $derived(!has('window_scale') && !has('fast_forward') && shown.length === 0);
   let data = $state(null);
   let saved = $state(false);
   let timer;
@@ -85,7 +89,7 @@
     {#if anyOwn}<button class="btn" onclick={resetAll}>Follow {follows} again</button>{/if}
   </div>
 
-  {#if data.recommended}
+  {#if data.recommended && tab === 'display'}
     <div class="reco" class:done={recApplied}>
       <div class="txt">
         <div class="t">Recommended look for {name}</div>
@@ -99,7 +103,11 @@
     </div>
   {/if}
 
+  {#if empty}
+    <p class="muted">Nothing on this tab can differ for {name}.</p>
+  {:else}
   <div class="panel">
+    {#if has('window_scale')}
     <div class="row" class:own={own('window_scale')}>
       <div class="txt">
         <div class="t">Window size {#if own('window_scale')}<span class="badge">customised</span>{/if}</div>
@@ -112,7 +120,9 @@
       </div>
       {#if own('window_scale')}<button class="link" onclick={() => set('window_scale', null)}>Inherit</button>{/if}
     </div>
+    {/if}
 
+    {#if has('fast_forward')}
     <div class="row" class:own={own('fast_forward')}>
       <div class="txt">
         <div class="t">Fast-forward speed {#if own('fast_forward')}<span class="badge">customised</span>{/if}</div>
@@ -125,6 +135,7 @@
       </div>
       {#if own('fast_forward')}<button class="link" onclick={() => set('fast_forward', null)}>Inherit</button>{/if}
     </div>
+    {/if}
 
     {#each shown as sw (sw.f)}
       <div class="row" class:own={own(sw.f)}>
@@ -137,6 +148,7 @@
       </div>
     {/each}
   </div>
+  {/if}
 {:else}
   <p class="muted">Loading…</p>
 {/if}

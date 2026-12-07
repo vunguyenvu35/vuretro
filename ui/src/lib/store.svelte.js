@@ -2,6 +2,7 @@ import { api } from './api.js';
 import { missingCovers, nextSorts, summarizeBios, summarizeImport, summarizeRemoval } from './library.js';
 import { toast, confirmDialog } from './ui.svelte.js';
 import { clampSidebar, parseSidebar } from './layout.js';
+import { parseTab } from './settingsTabs.js';
 
 function readLayout() {
   try {
@@ -16,6 +17,14 @@ function readSidebar() {
     return parseSidebar(localStorage.getItem('vuretro.sidebar'));
   } catch {
     return parseSidebar(null);
+  }
+}
+
+function readSettingsTab() {
+  try {
+    return parseTab(localStorage.getItem('vuretro.settingsTab'));
+  } catch {
+    return parseTab(null);
   }
 }
 
@@ -56,6 +65,7 @@ export const app = $state({
   capturing: false, // a key or button is being recorded on the Controls screen
   dialog: null, // 'about' | 'support': a small dialog over the page
   pcWizard: null, // the wizard that installs a Windows game, or changes the choices of one: { mode: 'install' | 'settings', game? }
+  settingsTab: readSettingsTab(), // the tab of the Settings page (see settingsTabs.js); remembered
   scope: '', // system id the Settings and Controls screens edit; empty = all games
   downloading: null, // { core, percent } while Play fetches the core a game needs
   nativeFound: [], // installed native games not yet in the library: { id, name, exe, args }
@@ -78,6 +88,22 @@ const hash = typeof location !== "undefined" ? location.hash.slice(1).split(",")
 if (["cores", "controls", "macros", "settings", "native"].includes(hash[0])) app.view = hash[0];
 export const startSelect = hash.includes("select");
 if (["about", "support"].includes(hash[1])) app.dialog = hash[1]; // for development: #settings,support
+
+/** Choose a tab of the Settings page and remember it (a failure to store is silent). */
+export function setSettingsTab(tab) {
+  app.settingsTab = parseTab(tab);
+  try {
+    localStorage.setItem('vuretro.settingsTab', app.settingsTab);
+  } catch {
+    /* remembering is a convenience */
+  }
+}
+
+/** Open the Settings page, on `tab` when given (otherwise on the remembered one). */
+export function openSettings(tab) {
+  if (tab) setSettingsTab(tab);
+  app.view = 'settings';
+}
 
 /** A click on the heading of a sort: see `nextSorts`. With `add` (Shift) it joins the sorts already there. */
 export function setSort(key, { add = false } = {}) {

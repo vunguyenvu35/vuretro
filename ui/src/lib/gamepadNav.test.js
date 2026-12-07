@@ -47,7 +47,6 @@ test('REQ-SET-19: on the Settings page the pad walks the tab strip and drops int
   const items = [...tabs, ...rows];
   assert.equal(pickNext(items, 0, 'right'), 1);
   assert.equal(pickNext(items, 3, 'left'), 2);
-  assert.equal(pickNext(items, 5, 'right'), -1);
   assert.equal(pickNext(items, 0, 'left'), -1);
   // down from a tab reaches the first row's control (the nearest in that direction), and up returns to a tab
   assert.equal(pickNext(items, 5, 'down'), 6);

@@ -187,13 +187,22 @@ Choose **+ Move** to play a special move or a whole combo with one key: type it 
 
 ## 8. Settings
 
-Settings apply the next time a game starts.
+Settings has six tabs: **Display**, **Gameplay**, **Sound**, **Data**, **Shortcuts** and **Help**. Vuretro remembers the tab you used last. The first three hold the game settings and apply the next time a game starts; the **Applies to** box (All games, one system or one game) is shown on those three only. **Data** (backup, restore, export and disk space) is also in the **Add games** menu of the sidebar (**Data and backup…**) and in the tooltip of the Settings tile.
+
+**Display**
 
 - **Window size**: a multiple of the game's own resolution (1× to 8×).
 - **Smooth motion**: match your screen's refresh rate. This removes the small periodic stutter on 60 Hz displays; the game may run up to 5% faster than the original.
-- **Start in full screen**, **Whole-number scaling**, **CRT scanlines**, **LCD pixel grid**, **Smooth pixels (Scale2x)**, **Smooth when enlarged (bilinear)**.
+- **Start in full screen**, **Whole-number scaling**, **Smooth when enlarged (bilinear)**, and the picture looks **CRT scanlines**, **LCD pixel grid** and **Smooth pixels (Scale2x)**.
+
+**Gameplay**
+
 - **Pause when the window loses focus**: stops the game while you are in another app.
 - **Rewind**, **Fast-forward speed**, **Sound while fast-forwarding**, **Carry on where I left off**, **Insert a coin when Start is pressed** (arcade games), **Gamepad vibration**.
+
+**Sound**: **Game sound** and **Volume**.
+
+The last link of each of these three tabs, **Reset <tab> to defaults** (All games only), puts back the defaults of that tab and leaves the other tabs as they are. **Shortcuts** lists the keys of the app and of a game. **Help** has About Vuretro and Support Vuretro.
 - **Game sound** and **Volume**.
 
 ## 9. Where things are stored
@@ -251,7 +260,7 @@ For PS2 you also need a PS2 BIOS inside the `system/pcsx2/bios` folder of the vu
 
 ## Settings and controls per system
 
-On **Settings** and **Controls**, the **Applies to** box at the top chooses what you are editing: **All games** or one system.
+On **Controls**, and on the **Display**, **Gameplay** and **Sound** tabs of **Settings**, the **Applies to** box at the top chooses what you are editing: **All games** or one system.
 
 - **Settings per system:** window size, CRT scanlines, LCD grid, whole-number scaling, rewind, fast-forward speed and carrying on can be set for one system (a Game Boy wants a bigger window than a PlayStation). A customised row is tagged **customised** and has a **Use general** link. Anything you do not change follows **All games**, even if you change it there later. Sound can be turned off for one system or one game with the **Sound** switch; the volume and the other settings stay general.
 - **Recommended look:** with a system selected, Settings shows **Use the recommended look for <system>**. It turns on whole-number scaling (sharp pixels) and, depending on the system, the **LCD pixel grid** (Game Boy, Game Boy Color, Game Boy Advance, Game Gear, Lynx, Neo Geo Pocket, WonderSwan, Nintendo DS) or **CRT scanlines** (Neo Geo, SNES, NES, Genesis, Master System, PC Engine, Atari 2600 and 7800, 32X, Saturn, PlayStation, arcade). Nothing changes until you press the button; only those settings are touched, and **Follow the settings for All games again** undoes it. Full screen is a general setting and is not part of it. 3D systems have no recommended look.
@@ -264,7 +273,7 @@ The files are `config/overrides.json` and `config/controls/<system>.json` and `c
 
 ## Backup, restore and export
 
-On **Settings** (All games), the **Backup and export** section has three buttons.
+On **Settings**, the **Data** tab (also **Data and backup…** in the Add games menu of the sidebar) has a **Backup and export** section with three buttons, and a **Disk space** section.
 
 - **Back up…** saves one `.zip` file with your settings, favorites, collections, play time, controls, macros, cheats, core options, per-system and per-game choices and DAT files. Tick **Game saves and save states** to include saves (on by default) and **Cover pictures** to include previews and downloaded or chosen art (off by default: large, and previews can be made again). **Your games, BIOS files and cores are never included.**
 - **Restore…** brings a backup back, for example on a new computer. It shows what the file holds and asks first. Before anything is replaced, a copy of your current state is saved in the `backups` folder of the data folder (`before-restore-<time>.zip`). Games, BIOS and cores are not touched. The app reloads afterwards.
@@ -307,7 +316,7 @@ You can give a system or a single game its own buttons in the **Applies to** box
 
 ## Help, about and support
 
-- **Help ▸ About Vuretro** (also **Settings ▸ Help and support**) shows the version and links: GitHub, Report a bug, License and Ko-fi.
+- **Help ▸ About Vuretro** (also the **Help** tab of Settings) shows the version and links: GitHub, Report a bug, License and Ko-fi.
 - **Help ▸ Support Vuretro…** explains how to support the project (Ko-fi) and other ways to help. Vuretro is free; nothing in the app is locked behind a donation.
 - **Help ▸ Report an Issue…** opens the issue form on GitHub. Please say which game and system it is, and never attach ROMs or BIOS files.
 

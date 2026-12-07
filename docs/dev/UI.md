@@ -42,6 +42,12 @@ Everything about input in one place, saved instantly to `<data dir>/config/contr
 - **Stick**: dead zone slider and a switch for using the left stick as the D-pad.
 - Reserved keys (Esc, Tab, F2, F5, F6, F7) are runner hotkeys and cannot be bound.
 
+### Settings
+
+The page is a strip of six tabs under the heading: **Display**, **Gameplay**, **Sound** (game settings), then **Data**, **Shortcuts**, **Help** (app). Only the open tab is rendered. The scope bar ("Applies to"), the "Saved" pill and "Reset <tab> to defaults" (All games only; it resets that tab's settings only) show on the three game tabs; Data, Shortcuts and Help need neither the game settings nor the scope. Disk space (`Storage.svelte`) measures when it is created, so only when the Data tab opens.
+
+The tab list, which settings belong to which tab, the stored-value parser and the arrow-key rule are in `ui/src/lib/settingsTabs.js` (tested in `settingsTabs.test.js`). The last tab is kept in `localStorage` under `vuretro.settingsTab` (`app.settingsTab`); `openSettings(tab)` in the store opens the page on a tab (used by "Data and backup…" in the sidebar's add-games menu). The strip is a WAI-ARIA tab list with manual activation: arrow keys, Home and End move the focus, Enter or Space (a press) chooses.
+
 ## Notes for development
 
 - `npm run dev` in a plain browser (without Tauri) serves mock data, which is how the screenshots are produced. Deep links for screenshots: `#cores`, `#controls`, `#select`.
