@@ -31,7 +31,7 @@ Window 1280x800, sidebar 224 (rail 64). Expanded: 28x28, radius 8, `top: 9; righ
 Unchanged: `Ctrl/⌘ B`, a real `<button>` in tab order, `aria-label` "Fold the sidebar" / "Open the sidebar", `title` with the shortcut. New: it is shown on `:focus-visible` with an accent ring.
 
 ## 6. Empty, error and long-content cases
-Narrowest sidebar (180): the button can touch the end of the name only at an extra-wide name; it has an opaque fill so it stays readable. Touch: hover does not exist, so on touch the button is shown only in the rail (open) and by focus; the shortcut is the other way (open question: the app is a desktop one).
+Narrowest sidebar (180, the drag minimum): r1 let the button cover the last letter of "Vuretro" (DEF-013, `real/after/tester-sidebar-expanded-hover-180px.png`). Fixed in r2: when the sidebar is 175 px or less of content width (about 196 px wide or narrower) the brand tightens (gap 8, left padding 4) and the button moves to `right: 4`, so button and name never overlap (name ends x137, button starts x147 at 180). At 224 the button is clear of the name and the tagline (top 8, bottom 36, tagline below). `node scripts/ui-shots.mjs sidebar:expanded-hover sidebar:expanded-narrow-hover` measures the text boxes and fails if the button covers the name or the tagline; shots `real/after/sidebar-expanded-narrow*.png`. Touch: hover does not exist, so on touch the button is shown only in the rail (open) and by focus; the shortcut is the other way (open question: the app is a desktop one).
 
 ## 7. How it is checked
 - L1 expanded: no circle on the edge; nothing crosses the sidebar's right border.

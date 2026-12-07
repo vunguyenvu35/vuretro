@@ -113,7 +113,7 @@
   </button>
 
   <button class="fold" onclick={toggleSidebar} aria-label={rail ? 'Open the sidebar' : 'Fold the sidebar'} title={rail ? 'Open the sidebar (Ctrl/⌘ B)' : 'Fold the sidebar to icons (Ctrl/⌘ B)'}>
-    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="3" /><path d="M8 4.5v11" /><path d="M4.5 7.5v5" class="bar" /></svg>
+    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="3" /><path d="M8 4.5v11" /></svg>
   </button>
 
   <nav>
@@ -385,8 +385,14 @@
   /* the fold button is a quiet square inside the sidebar, at the right end of the brand strip, level with the name so the tagline stays clear (never on the edge, where it
      would collide with the corner of the page); it shows while the pointer is over the sidebar or the button has focus */
   .fold {
-    position: absolute; top: 9px; right: 10px; z-index: 6; width: 28px; height: 28px; display: grid; place-items: center; padding: 0;
+    position: absolute; top: 8px; right: 10px; z-index: 6; width: 28px; height: 28px; display: grid; place-items: center; padding: 0;
     border-radius: 8px; border: 1px solid transparent; background: var(--surface); color: var(--muted); opacity: 0; transition: opacity .12s, color .12s, background .12s, border-color .12s;
+  }
+  /* a narrow sidebar (at its 180 px minimum the name ends 4 px past where the button starts): the brand tightens and the button
+     moves 6 px closer to the edge, so the two never overlap */
+  @container side (max-width: 175px) {
+    aside:not(.rail) .brand { gap: 8px; padding-left: 4px; }
+    aside:not(.rail) .fold { right: 4px; }
   }
   aside:hover .fold, .fold:focus-visible { opacity: 1; }
   .fold:hover { color: var(--text); background: var(--surface-2); border-color: var(--border); }

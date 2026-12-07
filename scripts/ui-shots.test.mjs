@@ -92,9 +92,8 @@ test('DEF-013: narrow (180 px) sidebar scenarios and the overlap helper', () => 
   assert.equal(expandScenarios(['sidebar:expanded-hover']).list[0].width, null);
   assert.ok(listScenarios().includes('sidebar:expanded-narrow'));
   const box = (x, y, w, h) => ({ left: x, top: y, right: x + w, bottom: y + h });
-  assert.equal(boxesOverlap(box(141, 9, 28, 28), box(70, 20, 75, 22)), false); // clear
-  assert.equal(boxesOverlap(box(141, 9, 28, 28), box(70, 20, 75, 22)), false);
-  assert.equal(boxesOverlap(box(130, 9, 28, 28), box(70, 20, 75, 22)), true); // covers the end of the name
+  assert.equal(boxesOverlap(box(147, 8, 28, 28), box(62, 20, 75, 22)), false); // clear (the fixed 180 px layout)
+  assert.equal(boxesOverlap(box(141, 9, 28, 28), box(70, 20, 75, 22)), true); // the DEF-013 geometry: covers the end of the name
   assert.equal(boxesOverlap(box(0, 0, 10, 10), box(10, 0, 10, 10)), false); // touching is not covering
 });
 

@@ -2,7 +2,12 @@
 // Nothing here starts a process or opens a socket, so node:test can run it.
 import { extname } from 'node:path';
 
-export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'rail', 'rail-hover'];
+export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover'];
+
+/** True when two {left, top, right, bottom} boxes share area (touching edges do not count). */
+export function boxesOverlap(a, b) {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
 export const SETTINGS_TABS = ['display', 'gameplay', 'sound', 'data', 'shortcuts', 'help'];
 
 const BROWSERS = [
@@ -81,7 +86,7 @@ export function expandScenarios(names) {
       }
     } else if (name.startsWith('sidebar:') && listScenarios().includes(name)) {
       const state = name.slice('sidebar:'.length);
-      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover'), id: `sidebar-${state}` });
+      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover'), width: state.includes('narrow') ? 180 : null, id: `sidebar-${state}` });
     } else if (listScenarios().includes(name)) {
       const [, tab, variant] = name.split(':');
       list.push({ name, kind: 'settings', tab, variant: variant ?? null, id: variant ? `${tab}-${variant}` : tab });
