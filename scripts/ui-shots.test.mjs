@@ -75,6 +75,24 @@ test('outputPath: default folders per kind, --out wins, file name is the state',
   assert.equal(outputPath(s, { item: null, out: null }), 'docs/work/design/_unsorted/real/data-system-scope.png');
 });
 
+test('STO-18 scenarios: the leftover list, the two confirmation boxes, and mockup states of the same names', () => {
+  const l = listScenarios();
+  for (const n of ['settings:data:leftover', 'settings:data:confirm-clean', 'library:confirm-remove']) assert.ok(l.includes(n), n);
+  const list = expandScenarios(['settings:data:leftover', 'settings:data:confirm-clean', 'library:confirm-remove']).list;
+  assert.deepEqual(list.map((s) => [s.kind, s.id]), [
+    ['settings', 'data-leftover'],
+    ['settings', 'data-confirm-clean'],
+    ['library', 'library-confirm-remove'],
+  ]);
+  // a mockup of the same states; the default of a mockup file stays the six tabs
+  for (const st of ['data-leftover', 'data-confirm-clean', 'library-confirm-remove']) {
+    const [m] = expandScenarios([`mockup:m.html#${st}`]).list;
+    assert.deepEqual([m.kind, m.id], ['mockup', st]);
+  }
+  assert.equal(expandScenarios(['mockup:m.html']).list.length, SETTINGS_TABS.length);
+  assert.equal(outputPath(list[2], { item: 'STO-18', out: null }), 'docs/work/design/STO-18/real/library-confirm-remove.png');
+});
+
 test('pickBrowser: CHROME env first, then Chrome, then Brave, else null', () => {
   const CH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const BR = '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser';

@@ -4,6 +4,9 @@ import { extname } from 'node:path';
 
 export const SETTINGS_TABS = ['display', 'gameplay', 'sound', 'data', 'shortcuts', 'help'];
 
+/** States a mockup file may be asked for besides the six tabs (a file's default is the six tabs). */
+export const MOCKUP_EXTRA_STATES = ['data-leftover', 'data-confirm-clean', 'library-confirm-remove'];
+
 const BROWSERS = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
@@ -62,7 +65,13 @@ export function pickBrowser({ env, exists }) {
 
 /** Names of the scenarios of the real page. */
 export function listScenarios() {
-  return [...SETTINGS_TABS.map((t) => `settings:${t}`), 'settings:data:system-scope'];
+  return [
+    ...SETTINGS_TABS.map((t) => `settings:${t}`),
+    'settings:data:system-scope',
+    'settings:data:leftover',
+    'settings:data:confirm-clean',
+    'library:confirm-remove',
+  ];
 }
 
 /** Scenario names -> { list: [{ name, kind, tab, file?, id }] } or { error }. No names or "all": every real-page scenario. */
@@ -75,12 +84,13 @@ export function expandScenarios(names) {
       if (!file) return { error: 'mockup:<file> needs a file, for example mockup:docs/work/design/SET-13/mockup.html' };
       const tabs = state === undefined ? SETTINGS_TABS : [state];
       for (const tab of tabs) {
-        if (!SETTINGS_TABS.includes(tab)) return { error: `unknown mockup state "${tab}" in ${name}` };
+        if (!SETTINGS_TABS.includes(tab) && !MOCKUP_EXTRA_STATES.includes(tab)) return { error: `unknown mockup state "${tab}" in ${name}` };
         list.push({ name: `mockup:${file}#${tab}`, kind: 'mockup', tab, file, id: tab });
       }
     } else if (listScenarios().includes(name)) {
-      const [, tab, variant] = name.split(':');
-      list.push({ name, kind: 'settings', tab, variant: variant ?? null, id: variant ? `${tab}-${variant}` : tab });
+      const [kind, tab, variant] = name.split(':');
+      const id = variant ? `${tab}-${variant}` : kind === 'library' ? `library-${tab}` : tab;
+      list.push({ name, kind, tab, variant: variant ?? null, id });
     } else {
       return { error: `unknown scenario ${name}; known: ${listScenarios().join(', ')}, mockup:<file>[#tab]` };
     }
