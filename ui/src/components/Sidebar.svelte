@@ -383,17 +383,16 @@
   .find button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
   .find button.only.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
   .none { margin: 4px 10px; color: var(--faint); font-size: 12px; }
-  /* the fold button is a quiet square inside the sidebar, at the right end of the brand strip, level with the name so the tagline stays clear (never on the edge, where it
+  /* the fold button is a quiet square inside the sidebar, flush at the right end of the brand strip (4 px clear of the sidebar's border, the hover box never touches it), level with the name so the tagline stays clear (never on the edge, where it
      would collide with the corner of the page); it is always shown, quiet (--faint) until the pointer or the focus is on it */
   .fold {
-    position: absolute; top: 8px; right: 10px; z-index: 6; width: 28px; height: 28px; display: grid; place-items: center; padding: 0;
+    position: absolute; top: 8px; right: 4px; z-index: 6; width: 28px; height: 28px; display: grid; place-items: center; padding: 0;
     border-radius: 8px; border: 1px solid transparent; background: none; color: var(--faint); transition: color .12s, background .12s, border-color .12s;
   }
-  /* a narrow sidebar (at its 180 px minimum the name ends 4 px past where the button starts): the brand tightens and the button
-     moves 6 px closer to the edge, so the two never overlap */
+  /* a narrow sidebar (at its 180 px minimum the name ends 4 px past where the button starts): the brand tightens so the name and
+     the button never overlap */
   @container side (max-width: 175px) {
     aside:not(.rail) .brand { gap: 8px; padding-left: 4px; }
-    aside:not(.rail) .fold { right: 4px; }
   }
   .fold:hover { color: var(--text); background: var(--surface-2); border-color: var(--border); }
   .fold:active { background: var(--border); color: var(--text); }
@@ -408,6 +407,8 @@
   aside.rail .addbtn { padding: 10px 0; font-size: 0; gap: 0; }
   aside.rail .more { display: none; }
   aside.rail .gap { margin-top: 8px; }
+  /* the list's reserved scrollbar gutter would push its icons left of the logo, the tiles and the fold button: no gutter in the rail */
+  aside.rail nav { scrollbar-gutter: auto; }
   /* in the rail there is no room beside the mark: the button is a full-width row under it, always shown */
   aside.rail .fold { position: static; width: 100%; height: 32px; margin: -2px 0 2px; }
   aside.rail .fold:hover { background: var(--surface-2); }

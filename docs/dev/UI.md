@@ -18,7 +18,7 @@ The app is built with Tauri v2 and Svelte (`ui/` for the frontend, `src-tauri/` 
 
 ![Library screen](../assets/images/app-library.png)
 
-Sidebar (Library: All / Recent / Favorites; Systems with game counts; ROM folder) · search (`⌘K` on macOS, `Ctrl+K` elsewhere) · "Continue playing" hero · cover grid sorted by Recent / A–Z / Size · details panel with core, file, BIOS state, play time and favorite. **Play** is locked with a reason when the BIOS or core is missing. Double-click a cover to play. The sidebar folds to an icon rail with the panel-and-chevron button (always visible, quiet: top right of the brand row; in the rail a row under the logo; ‹ folds, › opens) or with `Ctrl/⌘ B` (design: `docs/work/design/DES-17/screen-spec.md`).
+Sidebar (Library: All / Recent / Favorites; Systems with game counts; ROM folder) · search (`⌘K` on macOS, `Ctrl+K` elsewhere) · "Continue playing" hero · cover grid sorted by Recent / A–Z / Size · details panel with core, file, BIOS state, play time and favorite. **Play** is locked with a reason when the BIOS or core is missing. Double-click a cover to play. The sidebar folds to an icon rail with the panel-and-chevron button (always visible, quiet: flush top right of the brand row; in the rail a row under the logo; ‹ folds, › opens) or with `Ctrl/⌘ B` (design: `docs/work/design/DES-17/screen-spec.md`).
 
 ![Welcome screen](../assets/images/app-welcome.png)
 
