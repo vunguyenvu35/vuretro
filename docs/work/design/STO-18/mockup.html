@@ -1,0 +1,137 @@
+<!doctype html>
+<!-- Mockup of STO-18 (removing a Windows game: the warning, and the folders it leaves behind). Static: the state is picked from the URL hash.
+     Open mockup.html#data-leftover, #data-confirm-clean or #library-confirm-remove. Window size of the design: 1280 x 800.
+     Colours are the CSS variables of ui/src/app.css; sizes follow screen-spec.md. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>STO-18 mockup</title>
+<style>
+  @font-face { font-family: 'Inter Variable'; font-weight: 100 900; src: url('../../../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Space Grotesk Variable'; font-weight: 300 700; src: url('../../../../node_modules/@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2') format('woff2'); }
+  :root { --bg:#090b10; --surface:#0f121a; --surface-2:#131724; --border:#1c2130; --text:#e8eaf0; --muted:#8b93a7; --faint:#737b94; --accent:#ffb347; --ok:#9be36b; --bad:#ff7a7a; --brand-magenta:#ff4f8b;
+          --font-body:'Inter Variable', system-ui, sans-serif; --font-head:'Space Grotesk Variable','Inter Variable',sans-serif; --font-mono: ui-monospace, Menlo, monospace; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; background: var(--bg); color: var(--text); font: 400 14px/1.45 var(--font-body); }
+  .app { display: flex; height: 800px; }
+  aside { width: 224px; flex: none; border-right: 1px solid var(--border); background: #0b0e15; padding: 16px 12px; display: flex; flex-direction: column; }
+  .brand { font: 700 20px var(--font-head); padding: 0 6px 20px; } .brand b { color: var(--brand-magenta); font-weight: 700; }
+  aside .lab { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding: 14px 6px 6px; }
+  aside .it { padding: 6px 6px 6px 12px; color: var(--muted); display: flex; justify-content: space-between; }
+  .grow { flex: 1; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .tiles div { height: 62px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--muted); display: grid; place-items: end center; padding-bottom: 8px; font-size: 12px; }
+  .tiles .on { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); color: var(--text); }
+  .add { margin-top: 10px; height: 40px; border-radius: 10px; background: var(--accent); color: #1a1205; font-weight: 600; display: grid; place-items: center; }
+  main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .top { flex: none; padding: 40px 32px 0; }
+  .col { max-width: 860px; margin: 0 auto; }
+  h1 { margin: 0; font: 600 28px/1.2 var(--font-head); }
+  .sub { color: var(--muted); margin: 8px 0 0; }
+  .tabs { display: flex; gap: 2px; margin-top: 22px; border-bottom: 1px solid var(--border); }
+  .tabs span { position: relative; padding: 10px 16px 12px; font: 600 14px var(--font-body); color: var(--muted); }
+  .tabs span.gap { margin-left: 22px; color: var(--accent); }
+  .tabs span.gap::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent); }
+  .scroller { flex: 1; min-height: 0; overflow: hidden; padding: 0 32px 64px; }
+  .panelwrap { padding-top: 22px; }
+  .group { font: 600 12px var(--font-body); text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin: 0 4px 10px; }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 18px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
+  .row:last-child { border-bottom: 0; } .row.head { padding: 16px 18px; }
+  .txt { flex: 1; min-width: 0; } .t { font-weight: 600; } .t.small { font-weight: 500; font-size: 13px; }
+  .d { color: var(--muted); font-size: 12px; margin-top: 2px; max-width: 64ch; } .muted { color: var(--faint); font-weight: 400; }
+  .gh { display: flex; justify-content: space-between; padding: 8px 18px; background: var(--surface-2); color: var(--muted); font: 600 11px var(--font-body); text-transform: uppercase; letter-spacing: .08em; border-bottom: 1px solid var(--border); }
+  .gd { padding: 8px 18px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--border); }
+  .mono { font-family: var(--font-mono); } .size { min-width: 72px; text-align: right; font-size: 12px; color: var(--muted); }
+  .bar { height: 4px; border-radius: 2px; background: var(--border); margin-top: 6px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--accent); }
+  .btn { height: 36px; padding: 0 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); display: grid; place-items: center; flex: none; font-weight: 500; }
+
+  /* the library behind the Remove box */
+  .lib { padding: 40px 32px; } .lib h1 { margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .card { aspect-ratio: 3/4; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 12px; display: flex; flex-direction: column; justify-content: flex-end; color: var(--muted); font-size: 13px; }
+  .card.sel { border-color: var(--accent); color: var(--text); }
+
+  /* the confirmation box: ui/src/components/ConfirmDialog.svelte, plus the new warning block */
+  .scrim { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px; background: rgba(3,5,9,.66); backdrop-filter: blur(4px); }
+  .dialog { --tone: #ff5a5f; width: 400px; text-align: center; padding: 30px 26px 24px; background: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 70%, var(--surface)), var(--surface)); border: 1px solid var(--border); border-radius: 22px; box-shadow: 0 40px 90px rgba(0,0,0,.7); }
+  .icon { width: 60px; height: 60px; margin: 0 auto 18px; border-radius: 50%; display: grid; place-items: center; color: var(--tone); background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--tone) 26%, transparent), color-mix(in srgb, var(--tone) 10%, transparent)); box-shadow: 0 0 0 6px color-mix(in srgb, var(--tone) 8%, transparent), 0 8px 28px color-mix(in srgb, var(--tone) 28%, transparent); }
+  h2 { font-size: 20px; letter-spacing: -.01em; margin: 0 0 8px; }
+  .msg { margin: 0 auto; max-width: 32ch; color: var(--muted); font-size: 14px; line-height: 1.5; white-space: pre-line; }
+  .warn { display: flex; align-items: flex-start; gap: 10px; text-align: left; margin: 18px 0 0; padding: 11px 14px; background: color-mix(in srgb, var(--bad) 8%, var(--bg)); border: 1px solid color-mix(in srgb, var(--bad) 30%, var(--border)); border-radius: 12px; color: color-mix(in srgb, var(--bad) 30%, var(--text)); font-size: 13px; line-height: 1.45; }
+  .warn i { flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; background: var(--bad); color: #17110a; font: 700 11px/16px var(--font-body); text-align: center; font-style: normal; }
+  .note { display: flex; gap: 10px; text-align: left; margin: 10px 0 0; padding: 11px 14px; background: color-mix(in srgb, var(--ok) 7%, var(--bg)); border: 1px solid color-mix(in srgb, var(--ok) 22%, var(--border)); border-radius: 12px; color: color-mix(in srgb, var(--ok) 35%, var(--text)); font-size: 13px; line-height: 1.45; }
+  .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 24px; }
+  .b { height: 44px; border-radius: 12px; font-size: 14px; font-weight: 600; display: grid; place-items: center; border: 1px solid transparent; }
+  .cancel { background: var(--surface-2); border-color: var(--border); outline: 2px solid color-mix(in srgb, var(--accent) 80%, transparent); outline-offset: 2px; }
+  .go { background: linear-gradient(180deg, #ff6b6f, #ef4146); color: #fff; box-shadow: 0 6px 20px rgba(255,90,95,.35); }
+
+  [data-state], .scrim { display: none; }
+  [data-s="data-leftover"] [data-state="data"], [data-s="data-confirm-clean"] [data-state="data"], [data-s="library-confirm-remove"] [data-state="lib"] { display: block; }
+  [data-s="data-confirm-clean"] .scrim.clean, [data-s="library-confirm-remove"] .scrim.remove { display: grid; }
+  [data-s="library-confirm-remove"] [data-state="tabs"] { display: none; }
+</style>
+</head>
+<body>
+<script>const pick = () => (document.body.dataset.s = (location.hash || '#data-leftover').slice(1)); pick(); addEventListener('hashchange', pick);</script>
+<div class="app">
+  <aside>
+    <div class="brand"><b>Vu</b>retro</div>
+    <div class="lab">Library</div><div class="it"><span>All</span><span>6</span></div><div class="it"><span>Recent</span><span>2</span></div>
+    <div class="lab">Systems</div><div class="it"><span>PC (Windows)</span><span>1</span></div><div class="it"><span>Super Nintendo</span><span>1</span></div>
+    <div class="grow"></div>
+    <div class="tiles"><div>Cores</div><div>Controls</div><div>Macros</div><div class="on">Settings</div></div>
+    <div class="add">+ Add games</div>
+  </aside>
+  <main>
+    <!-- DATA, scrolled to Disk space -->
+    <section data-state="data">
+      <div class="top"><div class="col">
+        <h1>Settings</h1>
+        <p class="sub">Back up, restore and export your library, and see what takes room on disk.</p>
+        <div class="tabs"><span>Display</span><span>Gameplay</span><span>Sound</span><span class="gap">Data</span><span>Shortcuts</span><span>Help</span></div>
+      </div></div>
+      <div class="scroller"><div class="col panelwrap">
+        <h2 class="group">Disk space</h2>
+        <div class="panel">
+          <div class="row head"><div class="txt"><div class="t">9.2 GB <span class="muted">in the Vuretro data folder</span></div><div class="d">To free room for a game, remove it from the library (its Windows and files go with it). Engines and other things that are made again can be cleaned here.</div></div><div class="btn">Measure again</div></div>
+          <div class="gh"><span>Windows games</span><span class="mono">6.6 GB</span></div>
+          <div class="row"><div class="txt"><div class="t small">nfs13</div><div class="bar"><i style="width:72%"></i></div></div><span class="mono size">6.6 GB</span></div>
+          <div class="gh"><span>Left behind by a removed game</span><span class="mono">1.4 GB</span></div>
+          <div class="gd">These games are no longer in the library. Their files, their Windows and their saves are still here.</div>
+          <div class="row"><div class="txt"><div class="t small">megaman-x8</div><div class="bar"><i style="width:12%"></i></div></div><span class="mono size">1.1 GB</span><div class="btn">Clean</div></div>
+          <div class="row"><div class="txt"><div class="t small">road-rash</div><div class="bar"><i style="width:4%"></i></div></div><span class="mono size">312.0 MB</span><div class="btn">Clean</div></div>
+          <div class="gh"><span>Can be cleaned</span><span class="mono">1.0 GB</span></div>
+          <div class="row"><div class="txt"><div class="t small">Engine copies (made again when a game needs them)</div><div class="bar"><i style="width:11%"></i></div></div><span class="mono size">1.0 GB</span><div class="btn">Clean</div></div>
+        </div>
+      </div></div>
+    </section>
+    <!-- LIBRARY behind the Remove box -->
+    <section data-state="lib"><div class="lib">
+      <h1>All games</h1>
+      <div class="grid"><div class="card">Sample Adventure</div><div class="card sel">Mega Man X8</div><div class="card">Sample Racer</div><div class="card">Sample Shooter</div><div class="card">Sample Platformer</div><div class="card">Road Rash</div></div>
+    </div></section>
+  </main>
+</div>
+
+<div class="scrim remove"><div class="dialog">
+  <div class="icon"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M4.5 7h15M9.5 7V5.2c0-.4.3-.7.7-.7h3.6c.4 0 .7.3.7.7V7M6.8 7l.8 11.2c0 .5.4.8.9.8h7c.5 0 .9-.3.9-.8L17.2 7M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+  <h2>Remove &ldquo;Mega Man X8&rdquo;?</h2>
+  <p class="msg">It will be deleted from the vuretro library, along with its play history, preview, and its Windows and game files.</p>
+  <div class="warn"><i>!</i><span>The game's saves are kept inside its Windows, so they are deleted too. This cannot be undone.</span></div>
+  <div class="note"><span>The installer, archive or disc image you added it from is not touched.</span></div>
+  <div class="buttons"><div class="b cancel">Cancel</div><div class="b go">Remove game</div></div>
+</div></div>
+
+<div class="scrim clean"><div class="dialog">
+  <div class="icon"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M4.5 7h15M9.5 7V5.2c0-.4.3-.7.7-.7h3.6c.4 0 .7.3.7.7V7M6.8 7l.8 11.2c0 .5.4.8.9.8h7c.5 0 .9-.3.9-.8L17.2 7M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+  <h2>Clean &ldquo;megaman-x8&rdquo;?</h2>
+  <p class="msg">It belongs to a game that is no longer in the library.
+&bull; Gives back about 1.1 GB.
+&bull; Deletes the game's files and its Windows.
+&bull; Close any game that is running first.</p>
+  <div class="warn"><i>!</i><span>Its saves, kept inside that Windows, are deleted too. This cannot be undone.</span></div>
+  <div class="buttons"><div class="b cancel">Cancel</div><div class="b go">Clean</div></div>
+</div></div>
+</body>
+</html>

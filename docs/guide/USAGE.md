@@ -88,6 +88,8 @@ A system runs on one core (chosen on its card in **Cores & BIOS**), but some sys
 
 Removing deletes the copy in vuretro's library together with its play history and preview. Games read from a linked folder cannot be removed from here.
 
+A Windows game also has a Windows of its own in vuretro's data folder, and the game's **saves are kept inside it**. Removing a Windows game deletes its Windows, its files and its saves with it, so the box that asks first says so (and cannot be undone); the installer, archive or disc image you added it from is never touched. The box names how many Windows games are among several you picked.
+
 - Select several: `⌘`/`Ctrl`-click, `Shift`-click for a range, `⌘A` / `Ctrl+A` for all imported games, or the **Select** button.
 - `Delete` or `⌫` removes the selected game(s) after you confirm.
 
@@ -273,7 +275,7 @@ The files are `config/overrides.json` and `config/controls/<system>.json` and `c
 
 ## Backup, restore and export
 
-On **Settings**, the **Data** tab (also **Data and backup…** in the Add games menu of the sidebar) has a **Backup and export** section with three buttons, and a **Disk space** section.
+On **Settings**, the **Data** tab (also **Data and backup…** in the Add games menu of the sidebar) has a **Backup and export** section with three buttons, and a **Disk space** section. Disk space lists what takes room, biggest first. A group **Left behind by a removed game** shows the folders of Windows games that are no longer in your library (for example removed with an older version); each has its size and a **Clean** button that, after asking, deletes the folder with its Windows and saves. Only a folder that no game of your library uses is offered, and not while a game runs from it or an installer works in it. If a linked folder cannot be read (an unplugged drive), nothing is offered, because its games would look removed.
 
 - **Back up…** saves one `.zip` file with your settings, favorites, collections, play time, controls, macros, cheats, core options, per-system and per-game choices and DAT files. Tick **Game saves and save states** to include saves (on by default) and **Cover pictures** to include previews and downloaded or chosen art (off by default: large, and previews can be made again). **Your games, BIOS files and cores are never included.**
 - **Restore…** brings a backup back, for example on a new computer. It shows what the file holds and asks first. Before anything is replaced, a copy of your current state is saved in the `backups` folder of the data folder (`before-restore-<time>.zip`). Games, BIOS and cores are not touched. The app reloads afterwards.

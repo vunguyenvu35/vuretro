@@ -15,6 +15,7 @@ const fullMock = () => ({
     { id: 'psx', name: 'PlayStation', core: 'pcsx_rearmed_libretro', core_choices: [{ name: 'pcsx_rearmed_libretro', installed: true }], extensions: ['chd', 'cue', 'pbp'], enabled: true, core_installed: true, bios_ready: false, game_count: 1, bios: [mockBios('psx', 'scph5501.bin', true, 'NTSC-U'), mockBios('psx', 'scph5500.bin', false, 'NTSC-J'), mockBios('psx', 'scph5502.bin', false, 'PAL')] },
     { id: 'snes', name: 'Super Nintendo', core: 'snes9x_libretro', core_choices: [{ name: 'snes9x_libretro', installed: true }], extensions: ['sfc', 'smc'], enabled: true, core_installed: true, bios_ready: true, game_count: 1, bios: [] },
     { id: 'gba', name: 'Game Boy Advance', core: 'mgba_libretro', core_choices: [{ name: 'mgba_libretro', installed: true }], extensions: ['gba'], enabled: true, core_installed: true, bios_ready: true, game_count: 1, bios: [mockBios('gba', 'gba_bios.bin', false, 'optional')] },
+    { id: 'windows', name: 'PC (Windows)', core: '', core_choices: [], extensions: ['exe', 'pcgame', 'iso', 'zip'], enabled: true, core_installed: true, bios_ready: true, game_count: 1, bios: [] },
     { id: 'n64', name: 'Nintendo 64', core: 'mupen64plus_next_libretro', core_choices: [{ name: 'mupen64plus_next_libretro', installed: false }], extensions: ['n64', 'z64'], enabled: false, core_installed: false, bios_ready: true, game_count: 0, bios: [], hardware: true, renderer_ready: false, assessment: { level: 'marginal', reasons: ['4 GB of memory is just enough; 6 GB or more is comfortable', 'the graphics chip cannot be checked: an old or weak one can still make games lag'] } },
   ],
   machine: { cpu_name: 'Mock CPU', cpu_cores: 8, ram_gb: 4, os: 'Mock OS' },
@@ -23,6 +24,7 @@ const fullMock = () => ({
     { system: 'psx', title: 'Sample Racer', path: '/roms/psx/racer.chd', size: 400_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: 'BIOS missing' },
     { system: 'snes', title: 'Sample Adventure', path: '/roms/snes/adventure.sfc', size: 1_048_576, last_played: Date.now() / 1000 - 90000, play_secs: 3600, favorite: false, blocked: null, imported: true },
     { system: 'gba', title: 'Sample Platformer', path: '/roms/gba/platformer.gba', size: 4_194_304, last_played: 0, play_secs: 0, favorite: false, blocked: null },
+    { system: 'windows', title: 'Mega Man X8', path: '/roms/pc/Mega Man X8.zip', size: 1_100_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true },
     { system: 'neogeo', title: 'Sample Fighter', path: '/roms/neogeo/fighter.zip', size: 28_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true },
   ],
 });
@@ -110,10 +112,13 @@ const mock = {
   import_gptk: async () => 'The Game Porting Toolkit is imported.',
   remove_pc_engine: async () => {},
   storage_report: async () => ({
-    total: 21_000_000_000,
+    total: 9_200_000_000,
     items: [
       { group: 'games', label: 'nfs13', bytes: 6_600_000_000, clean: null },
+      // folders of Windows games that were removed from the library (STO-18)
+      { group: 'leftover', label: 'megaman-x8', bytes: 1_100_000_000, clean: 'leftover:megaman-x8' },
       { group: 'cleanable', label: 'Engine copies (made again when a game needs them)', bytes: 1_000_000_000, clean: 'engine-copies' },
+      { group: 'leftover', label: 'road-rash', bytes: 312_000_000, clean: 'leftover:road-rash' },
     ],
   }),
   clean_storage: async () => 1_000_000_000,

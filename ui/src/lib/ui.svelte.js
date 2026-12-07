@@ -6,13 +6,13 @@
  * answers at once instead of waiting (the dialog plugin makes it asynchronous), so a
  * "Remove?" question would run its action before anyone had a chance to say no.
  */
-export const dlg = $state({ open: false, title: '', message: '', note: '', confirmLabel: 'OK', cancelLabel: 'Cancel', danger: false });
+export const dlg = $state({ open: false, title: '', message: '', warn: '', note: '', confirmLabel: 'OK', cancelLabel: 'Cancel', danger: false });
 let dlgResolve = null;
 
 /** Ask a yes/no question; resolves to true only when the user confirms. */
 export function confirmDialog(opts) {
   dlgResolve?.(false);
-  Object.assign(dlg, { note: '', confirmLabel: 'OK', cancelLabel: 'Cancel', danger: false, ...opts, open: true });
+  Object.assign(dlg, { warn: '', note: '', confirmLabel: 'OK', cancelLabel: 'Cancel', danger: false, ...opts, open: true });
   return new Promise((resolve) => (dlgResolve = resolve));
 }
 export function answerDialog(yes) {

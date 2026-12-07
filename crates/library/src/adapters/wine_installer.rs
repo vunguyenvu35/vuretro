@@ -3782,6 +3782,65 @@ exit 0
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// STO-18 (found by the Tester of DEF-012): whatever a game is called, the folder that is made
+    /// or deleted for it is a direct child of `native/pc`.
+    #[test]
+    fn a_hostile_game_name_never_gives_a_path_outside_native_pc() {
+        let dir = temp("hostile");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let pc = paths.native_dir().join("pc");
+        std::fs::create_dir_all(pc.join("keepme")).unwrap();
+        std::fs::create_dir_all(paths.native_dir().join("outside")).unwrap();
+        std::fs::write(paths.native_dir().join("outside/keep"), "mine").unwrap();
+        std::fs::write(dir.join("data/keep"), "mine").unwrap();
+        let long = "x".repeat(200);
+        let names = [
+            "..",
+            ".",
+            "a/b",
+            "",
+            "/etc/passwd",
+            "/",
+            "../../x.zip",
+            "../outside",
+            "C:\\Windows\\x.iso",
+            "....//",
+            "\0",
+            "é ü",
+            long.as_str(),
+        ];
+        for name in names {
+            let id = game_id(Path::new(name));
+            assert!(
+                !id.is_empty()
+                    && id
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'),
+                "{name:?} -> {id:?}"
+            );
+            assert_eq!(pc.join(&id).parent(), Some(pc.as_path()), "{name:?}");
+            // as the name of the entry the app makes (`<name>.pcgame`)
+            let entry = entry_name(name);
+            assert!(
+                !entry.contains('/') && !entry.contains('\\') && !entry.starts_with('.'),
+                "{name:?} -> {entry:?}"
+            );
+            let file = format!("{entry}.pcgame");
+            assert_eq!(Path::new(&file).components().count(), 1, "{file:?}");
+            // deleting for it touches nothing outside native/pc, nor another game
+            remove_installed(&paths, Path::new(name)).unwrap();
+            remove_installed(&paths, Path::new(&file)).unwrap();
+            assert!(pc.join("keepme").is_dir(), "{name:?}");
+            assert!(
+                paths.native_dir().join("outside/keep").is_file(),
+                "{name:?}"
+            );
+            assert!(dir.join("data/keep").is_file(), "{name:?}");
+            assert!(pc.is_dir(), "{name:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_windows_is_made_once_for_an_engine_and_copied_for_every_game() {

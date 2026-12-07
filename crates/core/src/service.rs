@@ -606,6 +606,26 @@ impl App {
         scanned
     }
 
+    /// The files of the Windows games of the library (the app's own and the linked folder), for
+    /// telling the folders they use from the ones a removed game left behind. `None` when the
+    /// library cannot be read completely (a linked folder that is not there, an unplugged drive):
+    /// its games would look removed.
+    fn library_windows_games(&self) -> Option<Vec<PathBuf>> {
+        let settings = self.settings.lock().unwrap().clone();
+        if let Some(dir) = settings.rom_dir.as_deref().filter(|d| !d.is_empty()) {
+            if !self.catalog.is_folder(Path::new(dir)) {
+                return None;
+            }
+        }
+        Some(
+            self.scan_all(&settings)
+                .into_iter()
+                .filter(|g| g.system == "windows")
+                .map(|g| g.path)
+                .collect(),
+        )
+    }
+
     /// Whether what runs `sys` is on this computer: its core, or Wine for Windows games.
     fn core_present(&self, sys: &System, core: &str) -> bool {
         if sys.runtime.is_empty() {
@@ -1681,7 +1701,7 @@ impl App {
     pub fn storage_report(&self) -> crate::storage::StorageReport {
         self.native_installer
             .as_ref()
-            .map(|n| n.storage_report())
+            .map(|n| n.storage_report(self.library_windows_games().as_deref()))
             .unwrap_or_default()
     }
 
@@ -1690,7 +1710,7 @@ impl App {
         self.native_installer
             .as_ref()
             .ok_or("this build cannot clean the disk")?
-            .clean_storage(name)
+            .clean_storage(name, self.library_windows_games().as_deref())
     }
 
     /// Look at an installer file (it is not run) before the wizard goes on.
