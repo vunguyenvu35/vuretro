@@ -50,6 +50,12 @@ pub fn engines_dir(paths: &Paths) -> PathBuf {
     paths.native_dir().join("engines")
 }
 
+/// The folder of the copies the app makes of an engine (with DXMT in it): its own, apart from the
+/// engines the person adds.
+pub fn copies_dir(paths: &Paths) -> PathBuf {
+    paths.native_dir().join("engine-copies")
+}
+
 /// Wine's program in a folder: in the usual places of it, then in the folders just under it (an
 /// engine often comes inside one folder).
 fn program_in(folder: &Path) -> Option<PathBuf> {

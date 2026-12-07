@@ -798,6 +798,65 @@ fn install_unix_lib(wine: &Path, dir: &Path, rel: &DxvkRelease) -> Result<(), St
         .map_err(|e| format!("{}: {e}", name.to_string_lossy()))
 }
 
+/// The name of the folder that holds the copy of an engine that has DXMT: from where the engine is.
+fn copy_key(real: &Path) -> String {
+    format!(
+        "dxmt-{}",
+        real.to_string_lossy()
+            .bytes()
+            .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))
+    )
+}
+
+/// Take away the copies of engines that nothing uses any more: of an engine that is not on this
+/// computer, made for another version of DXMT, or in the place where copies were kept before
+/// (among the engines the person adds, where they showed up as one). A copy is made again, in a
+/// moment, when a game needs it. Gives the names of what was taken away.
+pub fn prune_engine_copies(paths: &Paths) -> Vec<String> {
+    let keep: std::collections::HashSet<String> = engines::list(paths)
+        .iter()
+        .filter_map(|e| Path::new(&e.path).canonicalize().ok())
+        .map(|real| copy_key(&real))
+        .collect();
+    let mut gone = Vec::new();
+    let mut take = |dir: &Path| {
+        if std::fs::remove_dir_all(dir).is_ok() {
+            gone.push(
+                dir.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+        }
+    };
+    for e in std::fs::read_dir(engines::copies_dir(paths))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let current = e.path().join(format!(".dxmt-{}", DXMT.sha256)).is_file();
+        if !keep.contains(&name) || !current {
+            take(&e.path());
+        }
+    }
+    // the old place: a real folder (not a link of the person's) named like a copy
+    for e in std::fs::read_dir(engines::engines_dir(paths))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let is_copy = name
+            .strip_prefix("dxmt-")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        if is_copy && e.file_type().is_ok_and(|t| t.is_dir()) {
+            take(&e.path());
+        }
+    }
+    gone
+}
+
 /// A copy of the engine of `wine` that has DXMT among its own libraries. DXMT's DLLs are of the
 /// kind Wine loads from its own folders (not from a game's Windows): in the prefix they only make
 /// Wine load its own `d3d11`. The copy is a clone of the files (instant, no space on APFS) and is
@@ -815,12 +874,7 @@ fn dxmt_engine(paths: &Paths, wine: &Path, log: &dyn Fn(&str)) -> Result<PathBuf
         .ok_or("the engine has no name")?
         .to_string_lossy()
         .into_owned();
-    let parent = engines::engines_dir(paths).join(format!(
-        "dxmt-{}",
-        real.to_string_lossy()
-            .bytes()
-            .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))
-    ));
+    let parent = engines::copies_dir(paths).join(copy_key(&real));
     let copy = parent.join(&name);
     let program = copy.join("bin").join(real.file_name().ok_or("no program")?);
     let mark = parent.join(format!(".dxmt-{}", DXMT.sha256));
@@ -1561,6 +1615,11 @@ pub fn prepare_with(
     let root = paths.native_dir().join("pc").join(game_id(disc));
     // what the person chose for this game, if they did (a profile)
     let profile = pc_profile::read(&root);
+    for gone in prune_engine_copies(paths) {
+        log(&format!(
+            "Took away the engine copy {gone} (nothing used it)"
+        ));
+    }
     let renderer = profile.as_ref().and_then(|p| p.renderer.as_deref());
     let engine_id =
         engines::engine_for(profile.as_ref().and_then(|p| p.engine.as_deref()), renderer);
@@ -3575,6 +3634,40 @@ exit 0
         .unwrap();
         std::fs::set_permissions(&wine, std::fs::Permissions::from_mode(0o755)).unwrap();
         wine
+    }
+
+    #[test]
+    fn copies_of_engines_that_nothing_uses_are_taken_away() {
+        let dir = temp("prune-copies");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let engines = engines::engines_dir(&paths);
+        // an engine of the person's, whose copy is to stay
+        let wine = engines.join("mine").join("bin").join("wine");
+        std::fs::create_dir_all(wine.parent().unwrap()).unwrap();
+        std::fs::write(&wine, b"x").unwrap();
+        let mark = format!(".dxmt-{}", DXMT.sha256);
+        let copies = engines::copies_dir(&paths);
+        let used = copies.join(copy_key(&wine.canonicalize().unwrap()));
+        let orphan = copies.join("dxmt-1");
+        let stale = copies.join("dxmt-2");
+        for d in [&used, &orphan] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join(&mark), b"").unwrap();
+        }
+        std::fs::create_dir_all(&stale).unwrap();
+        std::fs::write(stale.join(".dxmt-oldversion"), b"").unwrap();
+        // the old place, and an engine of the person's that only looks like a copy
+        std::fs::create_dir_all(engines.join("dxmt-123")).unwrap();
+        std::fs::create_dir_all(engines.join("dxmt-mine")).unwrap();
+
+        let mut gone = prune_engine_copies(&paths);
+        gone.sort();
+        assert_eq!(gone, ["dxmt-1", "dxmt-123", "dxmt-2"]);
+        assert!(used.is_dir());
+        assert!(engines.join("mine").is_dir());
+        assert!(engines.join("dxmt-mine").is_dir());
+        assert!(prune_engine_copies(&paths).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]
