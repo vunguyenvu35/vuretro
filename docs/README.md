@@ -8,4 +8,4 @@
 | [assets/](assets/) | pictures | `brand/` (logo, icons) · `images/` (screenshots, diagrams) |
 | `bios/`, `rooms/` | your own files (not in git) | BIOS files and ROM archives kept next to the project; `make check-bios` reads `docs/bios` |
 
-Start with the [root instructions](../CLAUDE.md) if you are an agent, and with [DEVELOPMENT](dev/DEVELOPMENT.md) if you are a person.
+Start with the [root instructions](../AGENT.md) if you are an agent, and with [DEVELOPMENT](dev/DEVELOPMENT.md) if you are a person.

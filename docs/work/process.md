@@ -4,11 +4,11 @@ status: approved
 date: 2026-12-07
 author-role: pm
 sources: Building Software with an Agent Team (chapters 4, 11, 12; appendices C, D, E)
-links: CLAUDE.md
+links: AGENT.md
 ---
 # Delegation process
 
-Every agent reads `CLAUDE.md`, then this file. A request moves through steps; each step has one role and a gate. A gate is a condition anyone can check by looking at a file or running a command.
+Every agent reads `AGENT.md`, then this file. A request moves through steps; each step has one role and a gate. A gate is a condition anyone can check by looking at a file or running a command.
 
 ## Seven steps (level 2: a feature)
 
@@ -55,7 +55,7 @@ Role · Task and ID · Read first (point to files, do not paste) · Outputs (fil
 ## Who owns which file
 | File / folder | Owner |
 |---|---|
-| `CLAUDE.md`, `docs/work/process.md` | the user + PM |
+| `AGENT.md`, `docs/work/process.md` | the user + PM |
 | `docs/dev/PLAN.md`, `docs/work/backlog.md`, `docs/work/decisions/` | PM |
 | `spec/` (requirements) | BA; domain rules: domain expert; `spec/tests/` and test plans: Tester |
 | `docs/dev/ARCHITECTURE.md`, `docs/work/adr/` | Engineer (as TA), approved by the user |
