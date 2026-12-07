@@ -1,0 +1,229 @@
+#!/usr/bin/env node
+// Screenshots of the real UI (the built `ui/dist`, with the mock backend) and of mockup HTML files,
+// made with a headless Chrome that this script starts and ends itself (by its own pid).
+//
+//   npm run build
+//   node scripts/ui-shots.mjs --item SET-13                       # every real-page scenario
+//   node scripts/ui-shots.mjs --item SET-13 settings:data         # one scenario
+//   node scripts/ui-shots.mjs --item SET-13 mockup:docs/work/design/SET-13/mockup.html
+//
+// It builds nothing, installs nothing, never touches the user's own browser profile or windows
+// (a throwaway --user-data-dir under the OS temp folder is made and removed), and never calls the
+// Tauri app or the user's data folder: outside Tauri the UI talks to mock.js.
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, contentType } from './ui-shots.lib.mjs';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const DIST = join(ROOT, 'ui', 'dist');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const HELP = `Usage: node scripts/ui-shots.mjs [--item ID] [--out DIR] [--size WxH] [scenario ...]
+Scenarios: ${listScenarios().join(', ')}, mockup:<file>[#tab], all (default)
+Run \`npm run build\` first. Browser: $CHROME, else Google Chrome, else Brave.`;
+
+function fail(msg) {
+  console.error(`ui-shots: ${msg}`);
+  process.exit(1);
+}
+
+/** A tiny static server: the built UI at /, files of this repository at /__repo/ (for mockups). */
+function serve() {
+  const send = (res, file) => {
+    try {
+      if (!statSync(file).isFile()) throw new Error('not a file');
+      res.writeHead(200, { 'content-type': contentType(file), 'cache-control': 'no-store' });
+      res.end(readFileSync(file));
+    } catch {
+      res.writeHead(404).end('not found');
+    }
+  };
+  const inside = (base, rel) => {
+    const p = resolve(base, rel);
+    return p === base || p.startsWith(base + sep) ? p : null;
+  };
+  const server = http.createServer((req, res) => {
+    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (path.startsWith('/__repo/')) {
+      const p = inside(ROOT, path.slice('/__repo/'.length));
+      return p ? send(res, p) : res.writeHead(403).end('forbidden');
+    }
+    const p = inside(DIST, path === '/' ? 'index.html' : path.slice(1));
+    return p ? send(res, p) : res.writeHead(403).end('forbidden');
+  });
+  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(server)));
+}
+
+/** Minimal DevTools Protocol client over Node's built-in WebSocket. */
+async function connect(url) {
+  const ws = new WebSocket(url);
+  await new Promise((ok, no) => {
+    ws.onopen = ok;
+    ws.onerror = () => no(new Error('cannot open the DevTools socket'));
+  });
+  let id = 0;
+  const waiting = new Map();
+  ws.onmessage = (m) => {
+    const d = JSON.parse(m.data);
+    const w = waiting.get(d.id);
+    if (!w) return;
+    waiting.delete(d.id);
+    d.error ? w.no(new Error(`${d.error.message} (${w.method})`)) : w.ok(d.result);
+  };
+  const send = (method, params = {}) =>
+    new Promise((ok, no) => {
+      const n = ++id;
+      waiting.set(n, { ok, no, method });
+      ws.send(JSON.stringify({ id: n, method, params }));
+    });
+  const evaluate = async (expression) => {
+    const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(`page script failed: ${r.exceptionDetails.text} ${r.exceptionDetails.exception?.description ?? ''}`);
+    return r.result.value;
+  };
+  return { send, evaluate, close: () => ws.close() };
+}
+
+/** Wait until `expression` is truthy in the page. */
+async function waitFor(page, expression, what, ms = 8000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await page.evaluate(expression).catch(() => false)) return;
+    await sleep(80);
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+const click = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`;
+
+async function openSettings(page, tab) {
+  await waitFor(page, `!!document.querySelector('.tile[title^="Settings"]')`, 'the Settings tile in the sidebar');
+  await page.evaluate(click('.tile[title^="Settings"]'));
+  await waitFor(page, `!!document.querySelector('#spanel-${tab}') && document.querySelector('#stab-${tab}')?.getAttribute('aria-selected') === 'true'`, `the ${tab} tab panel`);
+}
+
+/** What the Tester needs next to the picture: does the open tab scroll at this window size? */
+const measure = (page) =>
+  page.evaluate(`(() => { const s = document.querySelector('.scroller'); return s ? { scrollHeight: s.scrollHeight, clientHeight: s.clientHeight } : null; })()`);
+
+async function runScenario(page, sc, base, size) {
+  await page.send('Emulation.setDeviceMetricsOverride', { width: size.w, height: size.h, deviceScaleFactor: 1, mobile: false });
+  let note = '';
+  if (sc.kind === 'mockup') {
+    await page.send('Page.navigate', { url: `${base}/__repo/${sc.file}#${sc.tab}` });
+    await waitFor(page, `document.readyState === 'complete'`, 'the mockup to load');
+  } else {
+    // Fresh state each time: only the remembered tab is set, then the app starts.
+    const boot = await page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `try { localStorage.clear(); localStorage.setItem('vuretro.settingsTab', ${JSON.stringify(sc.variant ? 'gameplay' : sc.tab)}); } catch (e) {}`,
+    });
+    await page.send('Page.navigate', { url: `${base}/` });
+    await openSettings(page, sc.variant ? 'gameplay' : sc.tab);
+    if (sc.variant === 'system-scope') {
+      // Choose the first system in the "Applies to" list (a real click, like a person), then open Data.
+      await waitFor(page, click('button[aria-label="Settings apply to"]'), 'the Applies to box');
+      await waitFor(page, `document.querySelectorAll('[role=option]').length > 1`, 'the list of systems');
+      await page.evaluate(`document.querySelectorAll('[role=option]')[1].click()`);
+      await waitFor(page, `!document.querySelector('[role=listbox]')`, 'the list to close');
+      await waitFor(page, `document.querySelector('button[aria-label="Settings apply to"]')?.textContent.trim() !== 'All games'`, 'the system to be chosen');
+      await page.evaluate(click('#stab-data'));
+      await waitFor(page, `!!document.querySelector('#spanel-data') && document.querySelector('#stab-data')?.getAttribute('aria-selected') === 'true'`, 'the Data tab panel');
+      note = ' (a system chosen in Applies to on Gameplay, then Data opened)';
+    }
+    await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: boot.identifier });
+    // Game tabs wait for the settings to load: a panel with rows in it.
+    if (['display', 'gameplay', 'sound'].includes(sc.tab) && !sc.variant) await waitFor(page, `!!document.querySelector('#spanel-${sc.tab} .row')`, 'the rows of the tab');
+    if (sc.tab === 'data') await waitFor(page, `!!document.querySelector('#spanel-data .group, #spanel-data .panel')`, 'the Data blocks');
+  }
+  await page.evaluate(`document.fonts.ready.then(() => true)`);
+  await sleep(500); // transitions, the disk measurement of the mock
+  const fit = sc.kind === 'settings' ? await measure(page) : null;
+  const shot = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+  return { png: Buffer.from(shot.data, 'base64'), fit, note };
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.error) fail(`${args.error}\n${HELP}`);
+  if (args.help) return console.log(HELP);
+  const plan = expandScenarios(args.scenarios);
+  if (plan.error) fail(plan.error);
+  const needsDist = plan.list.some((s) => s.kind === 'settings');
+  if (needsDist && !existsSync(join(DIST, 'index.html'))) fail('ui/dist is missing: run `npm run build` first (this script builds nothing).');
+  const browser = pickBrowser({ env: process.env, exists: existsSync });
+  if (!browser) fail(process.env.CHROME ? `CHROME=${process.env.CHROME} does not exist.` : 'no browser found. Install Google Chrome or Brave, or set CHROME=/path/to/chrome.');
+
+  const server = await serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const profile = mkdtempSync(join(tmpdir(), 'vuretro-shots-'));
+  let child;
+  let exited = false;
+  const results = [];
+  try {
+    child = spawn(
+      browser,
+      [
+        '--headless=new',
+        '--remote-debugging-port=0',
+        `--user-data-dir=${profile}`,
+        `--window-size=${args.size.w},${args.size.h}`,
+        '--hide-scrollbars',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-extensions',
+        '--disable-background-networking',
+        'about:blank',
+      ],
+      { stdio: 'ignore' },
+    );
+    child.on('exit', () => (exited = true));
+    // Chrome writes the chosen debugging port into the profile folder.
+    const portFile = join(profile, 'DevToolsActivePort');
+    const end = Date.now() + 15000;
+    while (!existsSync(portFile) && !exited && Date.now() < end) await sleep(100);
+    if (!existsSync(portFile)) throw new Error('the browser did not start in 15 s (no DevTools port)');
+    const port = readFileSync(portFile, 'utf8').split('\n')[0].trim();
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const target = targets.find((t) => t.type === 'page');
+    if (!target) throw new Error('the browser has no page to drive');
+    const page = await connect(target.webSocketDebuggerUrl);
+    await page.send('Page.enable');
+    await page.send('Runtime.enable');
+
+    for (const sc of plan.list) {
+      const file = resolve(ROOT, outputPath(sc, args));
+      try {
+        const r = await runScenario(page, sc, base, args.size);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, r.png);
+        const fit = r.fit ? `; content ${r.fit.scrollHeight} px in a ${r.fit.clientHeight} px viewport: ${r.fit.scrollHeight > r.fit.clientHeight + 1 ? 'SCROLLS' : 'fits'}` : '';
+        console.log(`ok    ${sc.name}${r.note} -> ${file}${fit}`);
+        results.push(true);
+      } catch (e) {
+        console.log(`FAIL  ${sc.name}: ${e.message}`);
+        results.push(false);
+      }
+    }
+    page.close();
+  } catch (e) {
+    console.error(`ui-shots: ${e.message}`);
+    results.push(false);
+  } finally {
+    // Only the process started here, by its own pid; then the throwaway profile.
+    if (child && !exited) {
+      child.kill('SIGTERM');
+      for (let i = 0; i < 50 && !exited; i++) await sleep(100);
+      if (!exited) child.kill('SIGKILL');
+    }
+    await sleep(200);
+    if (profile.startsWith(tmpdir()) && profile.includes('vuretro-shots-')) rmSync(profile, { recursive: true, force: true });
+    server.close();
+  }
+  process.exit(results.length && results.every(Boolean) ? 0 : 1);
+}
+
+main();

@@ -1,0 +1,196 @@
+<!doctype html>
+<!-- Mockup of SET-13 (Settings in six tabs). Static: no script besides picking the state from the URL hash.
+     Open mockup.html#display (or gameplay, sound, data, shortcuts, help). Window size of the design: 1280 x 800.
+     Colours are the CSS variables of ui/src/app.css; sizes follow screen-spec.md. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SET-13 mockup</title>
+<style>
+  @font-face { font-family: 'Inter Variable'; font-weight: 100 900; src: url('../../../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Space Grotesk Variable'; font-weight: 300 700; src: url('../../../../node_modules/@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2') format('woff2'); }
+  :root { --bg:#090b10; --surface:#0f121a; --surface-2:#131724; --border:#1c2130; --text:#e8eaf0; --muted:#8b93a7; --faint:#737b94; --accent:#ffb347; --ok:#9be36b; --brand-magenta:#ff4f8b;
+          --font-body:'Inter Variable', system-ui, sans-serif; --font-head:'Space Grotesk Variable','Inter Variable',sans-serif; --font-mono: ui-monospace, Menlo, monospace; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; background: var(--bg); color: var(--text); font: 400 14px/1.45 var(--font-body); }
+  .app { display: flex; height: 800px; }
+
+  /* sidebar: 224 px (unchanged by SET-13; simplified here) */
+  aside { width: 224px; flex: none; border-right: 1px solid var(--border); background: #0b0e15; padding: 16px 12px; display: flex; flex-direction: column; }
+  .brand { font: 700 20px var(--font-head); padding: 0 6px 20px; } .brand b { color: var(--brand-magenta); font-weight: 700; }
+  aside .lab { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding: 14px 6px 6px; }
+  aside .it { padding: 6px 6px 6px 12px; color: var(--muted); display: flex; justify-content: space-between; }
+  .grow { flex: 1; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .tiles div { height: 62px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--muted); display: grid; place-items: end center; padding-bottom: 8px; font-size: 12px; }
+  .tiles .on { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); color: var(--text); }
+  .add { margin-top: 10px; height: 40px; border-radius: 10px; background: var(--accent); color: #1a1205; font-weight: 600; display: grid; place-items: center; }
+
+  /* page */
+  main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .top { flex: none; padding: 40px 32px 0; }
+  .col { max-width: 860px; margin: 0 auto; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; }
+  h1 { margin: 0; font: 600 28px/1.2 var(--font-head); }
+  .sub { color: var(--muted); margin: 8px 0 0; }
+  .saved { color: var(--ok); font-size: 13px; font-weight: 500; padding: 6px 12px; border-radius: 999px; background: color-mix(in srgb, var(--ok) 12%, transparent); margin-top: 4px; }
+  .tabs { display: flex; gap: 2px; margin-top: 22px; border-bottom: 1px solid var(--border); }
+  .tabs span { position: relative; padding: 10px 16px 12px; font: 600 14px var(--font-body); color: var(--muted); }
+  .tabs span.gap { margin-left: 22px; }
+  .scroller { flex: 1; min-height: 0; overflow: hidden; padding: 0 32px 64px; }
+  .panelwrap { padding-top: 22px; }
+
+  .scope { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 20px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+  .scope .l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+  .select { min-width: 230px; height: 36px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 0 12px; display: flex; align-items: center; justify-content: space-between; }
+  .scope .h { color: var(--faint); font-size: 12px; }
+
+  .group { font: 600 12px var(--font-body); text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin: 0 4px 10px; }
+  .group.next { margin-top: 36px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; box-shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 12px 32px rgba(0,0,0,.25); }
+  .row { display: flex; align-items: center; gap: 16px; padding: 18px 22px; }
+  .row + .row { border-top: 1px solid var(--border); }
+  .ico { width: 36px; height: 36px; border-radius: 10px; flex: none; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .ico.g { background: color-mix(in srgb, var(--ok) 14%, transparent); } .ico.p { background: color-mix(in srgb, var(--brand-magenta) 14%, transparent); } .ico.b { background: color-mix(in srgb, #6cc8ff 14%, transparent); }
+  .txt { flex: 1; min-width: 0; } .t { font-weight: 600; } .d { color: var(--muted); font-size: 13px; margin-top: 3px; }
+  .switch { width: 52px; height: 28px; border-radius: 999px; background: var(--border); position: relative; flex: none; }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--muted); }
+  .switch.on { background: var(--accent); } .switch.on::after { left: 27px; background: #fff; }
+  .seg { display: flex; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+  .seg span { min-width: 40px; height: 32px; display: grid; place-items: center; padding: 0 10px; border-radius: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .seg span.on { background: var(--accent); color: #1a1205; }
+  .btn { height: 36px; padding: 0 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); display: grid; place-items: center; flex: none; font-weight: 500; }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: #1a1205; font-weight: 600; }
+  .preview { height: 320px; display: grid; place-items: center; background: radial-gradient(60% 60% at 50% 100%, color-mix(in srgb, var(--brand-magenta) 22%, transparent), transparent 70%); }
+  .mon { width: 120px; height: 90px; border-radius: 12px; padding: 10px; background: linear-gradient(180deg,#1b2030,#0b0e16); box-shadow: 0 0 0 1px rgba(255,255,255,.07), 0 24px 50px rgba(0,0,0,.55); }
+  .mon i { display: block; height: 100%; border-radius: 5px; background: linear-gradient(180deg,#ff4f8b,#2a1a4a); }
+  .pill { margin-top: 14px; font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; justify-self: center; }
+  .reset { text-align: right; margin: 16px 0 0; color: var(--muted); font-size: 13px; }
+  .reset span { border-bottom: 1px dashed var(--border); padding-bottom: 2px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--border); margin-top: 8px; } .bar i { display: block; height: 100%; width: 40%; background: var(--accent); border-radius: 3px; }
+  .kb { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; padding: 8px 22px; }
+  .kb div { padding: 9px 0; display: flex; gap: 16px; } .kb kbd { font: 600 11px var(--font-mono); background: var(--bg); border: 1px solid var(--border); border-radius: 5px; padding: 2px 6px; min-width: 66px; text-align: center; height: 22px; }
+  .chk { display: inline-block; width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--muted); vertical-align: -3px; margin-right: 8px; } .chk.on { background: var(--accent); border-color: var(--accent); }
+
+  /* the state is chosen by the URL hash */
+  [data-state] { display: none; }
+  body:not([data-s]) [data-state="display"], [data-s="display"] [data-state="display"], [data-s="gameplay"] [data-state="gameplay"], [data-s="sound"] [data-state="sound"],
+  [data-s="data"] [data-state="data"], [data-s="shortcuts"] [data-state="shortcuts"], [data-s="help"] [data-state="help"] { display: block; }
+  /* tab strip: mark the chosen tab */
+  [data-s="gameplay"] .tabs [data-tab="gameplay"], [data-s="sound"] .tabs [data-tab="sound"], [data-s="data"] .tabs [data-tab="data"], [data-s="shortcuts"] .tabs [data-tab="shortcuts"], [data-s="help"] .tabs [data-tab="help"],
+  body:not([data-s]) .tabs [data-tab="display"], [data-s="display"] .tabs [data-tab="display"] { color: var(--accent); }
+  [data-s="gameplay"] .tabs [data-tab="gameplay"]::after, [data-s="sound"] .tabs [data-tab="sound"]::after, [data-s="data"] .tabs [data-tab="data"]::after, [data-s="shortcuts"] .tabs [data-tab="shortcuts"]::after, [data-s="help"] .tabs [data-tab="help"]::after,
+  body:not([data-s]) .tabs [data-tab="display"]::after, [data-s="display"] .tabs [data-tab="display"]::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent); }
+  .tabs span::after { content: none; }
+  /* header texts and the Saved pill per state */
+  .subs span { display: none; } body:not([data-s]) .subs [data-for="display"], [data-s="display"] .subs [data-for="display"], [data-s="gameplay"] .subs [data-for="gameplay"], [data-s="sound"] .subs [data-for="sound"], [data-s="data"] .subs [data-for="data"], [data-s="shortcuts"] .subs [data-for="shortcuts"], [data-s="help"] .subs [data-for="help"] { display: inline; }
+  [data-s="data"] .saved, [data-s="shortcuts"] .saved, [data-s="help"] .saved { display: none; }
+</style>
+</head>
+<body>
+<script>const pick = () => (document.body.dataset.s = (location.hash || '#display').slice(1)); pick(); addEventListener('hashchange', pick);</script>
+<div class="app">
+  <aside>
+    <div class="brand"><b>Vu</b>retro</div>
+    <div class="lab">Library</div><div class="it"><span>All</span><span>5</span></div><div class="it"><span>Recent</span><span>2</span></div><div class="it"><span>Favorites</span><span>1</span></div>
+    <div class="lab">Systems</div><div class="it"><span>Neo Geo</span><span>2</span></div><div class="it"><span>PlayStation</span><span>1</span></div><div class="it"><span>Super Nintendo</span><span>1</span></div>
+    <div class="grow"></div>
+    <div class="tiles"><div>Cores</div><div>Controls</div><div>Macros</div><div class="on">Settings</div></div>
+    <div class="add">+ Add games</div>
+  </aside>
+  <main>
+    <div class="top"><div class="col">
+      <header class="head">
+        <div><h1>Settings</h1>
+          <p class="sub subs"><span data-for="display">Choose how games look. Applies the next time you start a game.</span><span data-for="gameplay">Choose how games play. Applies the next time you start a game.</span><span data-for="sound">Choose how games sound. Applies the next time you start a game.</span><span data-for="data">Back up, restore and export your library, and see what takes room on disk.</span><span data-for="shortcuts">The keys and gamepad buttons that work in the app and in a game.</span><span data-for="help">About Vuretro, and how to support it.</span></p></div>
+        <span class="saved">&#10003; Saved</span>
+      </header>
+      <div class="tabs"><span data-tab="display">Display</span><span data-tab="gameplay">Gameplay</span><span data-tab="sound">Sound</span><span class="gap" data-tab="data">Data</span><span data-tab="shortcuts">Shortcuts</span><span data-tab="help">Help</span></div>
+    </div></div>
+    <div class="scroller"><div class="col panelwrap">
+
+      <!-- DISPLAY -->
+      <section data-state="display">
+        <div class="scope"><span class="l">Applies to</span><div class="select"><span>All games</span><span>&#9662;</span></div><div style="flex-basis:100%" class="h">Window size and picture look can differ per system.</div></div>
+        <div class="card">
+          <div class="preview"><div><div class="mon"><i></i></div><div class="pill">608 &times; 448 px</div></div></div>
+          <div class="row"><div class="ico"></div><div class="txt"><div class="t">Window size</div><div class="d">A multiple of the game's own resolution. In a game, press F9 / F10 to make it smaller or bigger.</div></div><div class="seg"><span>1&times;</span><span class="on">2&times;</span><span>3&times;</span><span>4&times;</span><span>5&times;</span><span>6&times;</span></div></div>
+          <div class="row"><div class="ico b"></div><div class="txt"><div class="t">Smooth motion</div><div class="d">Matches the game to your screen's refresh.</div></div><div class="switch on"></div></div>
+          <div class="row"><div class="ico"></div><div class="txt"><div class="t">Start in full screen</div><div class="d">Games open full screen.</div></div><div class="switch"></div></div>
+          <div class="row"><div class="ico g"></div><div class="txt"><div class="t">Whole-number scaling</div><div class="d">Sharp pixels, with bars around the picture when it does not fit.</div></div><div class="switch"></div></div>
+          <div class="row"><div class="ico"></div><div class="txt"><div class="t">Smooth when enlarged (bilinear)</div><div class="d">Softens the picture when it is bigger than the game's resolution.</div></div><div class="switch on"></div></div>
+          <div class="row"><div class="ico p"></div><div class="txt"><div class="t">CRT scanlines</div><div class="d">Thin dark lines like an old television.</div></div><div class="switch"></div></div>
+          <div class="row"><div class="ico p"></div><div class="txt"><div class="t">LCD pixel grid</div><div class="d">A fine grid like a handheld's screen.</div></div><div class="switch"></div></div>
+          <div class="row"><div class="ico p"></div><div class="txt"><div class="t">Smooth pixels (Scale2x)</div><div class="d">Rounds the corners of big pixels.</div></div><div class="switch"></div></div>
+        </div>
+        <p class="reset"><span>Reset Display to defaults</span></p>
+      </section>
+
+      <!-- GAMEPLAY -->
+      <section data-state="gameplay">
+        <div class="scope"><span class="l">Applies to</span><div class="select"><span>All games</span><span>&#9662;</span></div><div style="flex-basis:100%" class="h">Rewind, fast-forward speed and carrying on can differ per system.</div></div>
+        <div class="card">
+          <div class="row"><div class="ico g"></div><div class="txt"><div class="t">Pause when the window loses focus</div><div class="d">The game stops and goes quiet while you are in another app, and carries on when you come back.</div></div><div class="switch"></div></div>
+          <div class="row"><div class="ico g"></div><div class="txt"><div class="t">Rewind</div><div class="d">Keeps recent moments in memory (up to 64 MB) so you can hold Backspace to go back in time.</div></div><div class="switch"></div></div>
+          <div class="row"><div class="ico g"></div><div class="txt"><div class="t">Fast-forward speed</div><div class="d">How fast the game runs while you hold Tab.</div></div><div class="seg"><span>2&times;</span><span>3&times;</span><span class="on">4&times;</span><span>8&times;</span></div></div>
+          <div class="row"><div class="ico g"></div><div class="txt"><div class="t">Sound while fast-forwarding</div><div class="d">Off: silent while it runs faster. On: the sound plays faster and higher.</div></div><div class="switch"></div></div>
+          <div class="row"><div class="ico g"></div><div class="txt"><div class="t">Carry on where I left off</div><div class="d">Saves the game when you close it and loads it again next time.</div></div><div class="switch"></div></div>
+          <div class="row"><div class="ico g"></div><div class="txt"><div class="t">Insert a coin on Start</div><div class="d">For arcade games: Start also puts in a coin.</div></div><div class="switch on"></div></div>
+          <div class="row"><div class="ico g"></div><div class="txt"><div class="t">Gamepad vibration</div><div class="d">Lets games shake your gamepad.</div></div><div class="switch on"></div></div>
+        </div>
+        <p class="reset"><span>Reset Gameplay to defaults</span></p>
+      </section>
+
+      <!-- SOUND -->
+      <section data-state="sound">
+        <div class="scope"><span class="l">Applies to</span><div class="select"><span>All games</span><span>&#9662;</span></div><div style="flex-basis:100%" class="h">Sound can be switched off for one system.</div></div>
+        <div class="card">
+          <div class="row"><div class="ico p"></div><div class="txt"><div class="t">Game sound</div><div class="d">Audio is on. Press F8 in a game to switch it without leaving.</div></div><div class="switch on"></div></div>
+          <div class="row"><div style="width:36px"></div><div class="txt"><div class="t">Volume</div></div><div style="width:240px"><div class="bar"><i style="width:100%"></i></div></div><div style="width:48px;text-align:right;font-family:var(--font-mono)">100%</div></div>
+        </div>
+        <p class="reset"><span>Reset Sound to defaults</span></p>
+      </section>
+
+      <!-- DATA -->
+      <section data-state="data">
+        <h2 class="group">Backup and export</h2>
+        <div class="card">
+          <div class="row"><div class="txt"><div class="t">Back up</div><div class="d">Saves your settings, favorites, collections, controls, cheats and game names into one file.</div><div style="margin-top:8px"><span class="chk on"></span>Game saves and save states</div><div style="margin-top:6px"><span class="chk"></span>Cover pictures</div></div><div class="btn pri">Back up&hellip;</div></div>
+          <div class="row"><div class="txt"><div class="t">Restore</div><div class="d">Bring back a backup, for example on a new computer.</div></div><div class="btn">Restore&hellip;</div></div>
+          <div class="row"><div class="txt"><div class="t">Export the game list</div><div class="d">A spreadsheet (CSV) with every game. 5 games.</div></div><div class="btn">Export&hellip;</div></div>
+        </div>
+        <h2 class="group next">Disk space</h2>
+        <div class="card">
+          <div class="row"><div class="txt"><div class="t">21.0 GB <span style="font-weight:400;color:var(--muted)">in the Vuretro data folder</span></div><div class="d">To free room for a game, remove it from the library.</div></div><div class="btn">Measure again</div></div>
+          <div class="row"><div class="txt"><div class="group" style="margin:0">Windows games</div><div class="t" style="margin-top:8px">nfs13</div><div class="bar"><i></i></div></div><div style="font-family:var(--font-mono);color:var(--muted)">6.6 GB</div></div>
+        </div>
+      </section>
+
+      <!-- SHORTCUTS -->
+      <section data-state="shortcuts">
+        <h2 class="group">Shortcuts in the app</h2>
+        <div class="card"><div class="kb">
+          <div><kbd>&#8984; F</kbd>Find a game</div><div><kbd>&#8984; O</kbd>Import games</div><div><kbd>&#8984; &#8679; O</kbd>Import a folder</div><div><kbd>&#8984; B</kbd>Import BIOS files</div>
+          <div><kbd>&#8984; R</kbd>Refresh the library</div><div><kbd>&#8984; 1</kbd>Library</div><div><kbd>&#8984; ,</kbd>Settings</div><div><kbd>Enter</kbd>Play the selected game</div>
+        </div></div>
+        <h2 class="group next">Shortcuts in a game</h2>
+        <div class="card"><div class="kb">
+          <div><kbd>F10 / F9</kbd>Bigger / smaller window</div><div><kbd>Alt Enter</kbd>Full screen on / off</div><div><kbd>P / F3</kbd>Pause / resume</div><div><kbd>F8</kbd>Sound on / off</div>
+        </div></div>
+        <h2 class="group next">Gamepad shortcuts</h2>
+        <div class="card"><div class="kb"><div><kbd>Select + Start</kbd>Leave the game</div><div><kbd>Select + R1</kbd>Save state</div></div></div>
+      </section>
+
+      <!-- HELP -->
+      <section data-state="help">
+        <div class="card">
+          <div class="row"><div class="txt"><div class="t">About Vuretro</div><div class="d">The version, what it is, and where to report a bug.</div></div><div class="btn">About&hellip;</div></div>
+          <div class="row"><div class="txt"><div class="t">Support Vuretro</div><div class="d">Vuretro is free and open source. If it saves you time, you can help keep it going.</div></div><div class="btn pri">Support&hellip;</div></div>
+        </div>
+      </section>
+
+    </div></div>
+  </main>
+</div>
+</body>
+</html>

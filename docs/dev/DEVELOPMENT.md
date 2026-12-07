@@ -151,3 +151,4 @@ Delete a line to use the core default. Override the file with `--options <FILE>`
 ## CI
 
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs on macOS, Windows and Ubuntu: `fmt`, `clippy`, `test`, then a runner smoke test with the fake core. `make ci` repeats these steps locally.
+- Screenshots of the UI (design gate, DES-16): `npm run build`, then `node scripts/ui-shots.mjs --item <ITEM>` (real built UI with the mock backend, headless Chrome or Brave, 1280x800; `--help` lists the scenarios; `mockup:<file>` renders a mockup). It starts and ends its own browser with a throwaway profile; it never touches your browser or the app data.

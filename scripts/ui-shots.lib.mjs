@@ -1,0 +1,111 @@
+// Pure helpers of scripts/ui-shots.mjs: arguments, browser choice, scenario list, output paths.
+// Nothing here starts a process or opens a socket, so node:test can run it.
+import { extname } from 'node:path';
+
+export const SETTINGS_TABS = ['display', 'gameplay', 'sound', 'data', 'shortcuts', 'help'];
+
+const BROWSERS = [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+];
+
+/** '1280x800' -> { w, h }; null when it is not two sensible numbers. */
+export function parseSize(text) {
+  const m = /^(\d{2,5})x(\d{2,5})$/i.exec(String(text ?? ''));
+  if (!m) return null;
+  const w = Number(m[1]);
+  const h = Number(m[2]);
+  if (w < 1 || h < 1 || w > 10000 || h > 10000) return null;
+  return { w, h };
+}
+
+/** Command line -> { item, out, size, scenarios, help } or { error }. */
+export function parseArgs(argv) {
+  const a = { item: null, out: null, size: { w: 1280, h: 800 }, scenarios: [], help: false };
+  const list = [...argv];
+  while (list.length) {
+    const raw = list.shift();
+    if (!raw.startsWith('--')) {
+      a.scenarios.push(raw);
+      continue;
+    }
+    const eq = raw.indexOf('=');
+    const name = eq < 0 ? raw : raw.slice(0, eq);
+    const value = () => (eq < 0 ? list.shift() : raw.slice(eq + 1));
+    if (name === '--help') a.help = true;
+    else if (name === '--item') {
+      const v = value();
+      if (!v || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(v)) return { error: '--item needs an id such as SET-13 (letters, digits, - and _)' };
+      a.item = v;
+    } else if (name === '--out') {
+      const v = value();
+      if (!v) return { error: '--out needs a folder' };
+      a.out = v;
+    } else if (name === '--size') {
+      const s = parseSize(value());
+      if (!s) return { error: '--size needs WIDTHxHEIGHT, for example 1280x800' };
+      a.size = s;
+    } else if (name === '--scenario') {
+      const v = value();
+      if (!v) return { error: '--scenario needs a name' };
+      a.scenarios.push(v);
+    } else return { error: `unknown option ${raw}` };
+  }
+  return a;
+}
+
+/** The browser to use: $CHROME (must exist), else Chrome, else Brave; null when none. */
+export function pickBrowser({ env, exists }) {
+  if (env.CHROME) return exists(env.CHROME) ? env.CHROME : null;
+  return BROWSERS.find((p) => exists(p)) ?? null;
+}
+
+/** Names of the scenarios of the real page. */
+export function listScenarios() {
+  return [...SETTINGS_TABS.map((t) => `settings:${t}`), 'settings:data:system-scope'];
+}
+
+/** Scenario names -> { list: [{ name, kind, tab, file?, id }] } or { error }. No names or "all": every real-page scenario. */
+export function expandScenarios(names) {
+  const wanted = names.length === 0 || names.includes('all') ? listScenarios() : names;
+  const list = [];
+  for (const name of wanted) {
+    if (name.startsWith('mockup:')) {
+      const [file, state] = name.slice('mockup:'.length).split('#');
+      if (!file) return { error: 'mockup:<file> needs a file, for example mockup:docs/work/design/SET-13/mockup.html' };
+      const tabs = state === undefined ? SETTINGS_TABS : [state];
+      for (const tab of tabs) {
+        if (!SETTINGS_TABS.includes(tab)) return { error: `unknown mockup state "${tab}" in ${name}` };
+        list.push({ name: `mockup:${file}#${tab}`, kind: 'mockup', tab, file, id: tab });
+      }
+    } else if (listScenarios().includes(name)) {
+      const [, tab, variant] = name.split(':');
+      list.push({ name, kind: 'settings', tab, variant: variant ?? null, id: variant ? `${tab}-${variant}` : tab });
+    } else {
+      return { error: `unknown scenario ${name}; known: ${listScenarios().join(', ')}, mockup:<file>[#tab]` };
+    }
+  }
+  return { list };
+}
+
+/** Where a scenario's PNG goes (relative to the repository root unless --out is absolute). */
+export function outputPath(scenario, { item, out }) {
+  const dir = out ?? `docs/work/design/${item ?? '_unsorted'}/${scenario.kind === 'mockup' ? 'mockup' : 'real'}`;
+  return `${dir.replace(/\/+$/, '')}/${scenario.id}.png`;
+}
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.wasm': 'application/wasm',
+};
+
+export const contentType = (file) => TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
