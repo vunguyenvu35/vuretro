@@ -2,7 +2,7 @@
 // Nothing here starts a process or opens a socket, so node:test can run it.
 import { extname } from 'node:path';
 
-export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover', 'rail-short', 'rail-short-bar15', 'expanded-short', 'rail-tip-hover', 'rail-tip-focus', 'rail-short-tip'];
+export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover', 'rail-short', 'rail-short-bar15', 'expanded-short', 'rail-tip-hover', 'rail-tip-focus', 'rail-short-tip', 'rail-hover-column', 'rail-short-hover-column'];
 
 /** Problems of the fold button from page measurements { fold, name, tag, opacity, display, inner }; [] when it is fine.
  * `inner` is the x of the sidebar's inner right edge (its right border and any scrollbar excluded): the button box (the hover
@@ -116,7 +116,7 @@ export function expandScenarios(names) {
       }
     } else if (name.startsWith('sidebar:') && listScenarios().includes(name)) {
       const state = name.slice('sidebar:'.length);
-      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover') && !state.includes('tip'), tip: state.includes('tip') ? (state.endsWith('focus') ? 'focus' : 'hover') : null, checkFold: true, width: state.includes('narrow') ? 180 : null, height: state.includes('short') ? 400 : null, bar: state.includes('bar15') ? 15 : null, id: `sidebar-${state}` });
+      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover') && !state.includes('tip'), hoverColumn: state.endsWith('hover-column'), tip: state.includes('tip') ? (state.endsWith('focus') ? 'focus' : 'hover') : null, checkFold: true, width: state.includes('narrow') ? 180 : null, height: state.includes('short') ? 400 : null, bar: state.includes('bar15') ? 15 : null, id: `sidebar-${state}` });
     } else if (listScenarios().includes(name)) {
       const [kind, tab, variant] = name.split(':');
       const id = variant ? `${tab}-${variant}` : kind === 'library' ? `library-${tab}` : tab;
@@ -317,5 +317,94 @@ export function tipTimingProblems(m) {
   want(m.goneAfterBlur, 'the tooltip did not go within 100 ms of the focus leaving');
   if (m.maxVisible > 1) out.push(`${m.maxVisible} tooltips were visible at once (wanted one)`);
   if (m.expandedVisible > 0) out.push('the custom tooltip showed in the expanded sidebar');
+  return out;
+}
+
+// ---- UI-06: the rail without the hover nudge (docs/work/design/UI-06/screen-spec.md, C1-C8) ----
+
+/** The rail's centre line as measured (DES-17 calls it 32; spec rev 2: 31.5 +/- 1) and the fill of a hovered row measured before the change (C4 reference). */
+export const RAIL_CENTRE = 31.5;
+export const RAIL_FILL_REF = { rest: 'rgba(0, 0, 0, 0)', hover: 'rgb(19, 23, 36)', rail: 'rgb(15, 18, 26)', ratio: 1.05 };
+/** The row width of the rail (spec rev 2: 51 +/- 1). */
+export const RAIL_ROW_WIDTH = 51;
+
+const BOX_KEYS = ['left', 'top', 'right', 'bottom'];
+const cxOf = (b) => (b.left + b.right) / 2;
+const cyOf = (b) => (b.top + b.bottom) / 2;
+const isIdentity = (t) => t === 'none' || /^matrix\(1, 0, 0, 1, 0, 0\)$/.test(String(t));
+
+/**
+ * C1-C3 for one rail item. m: { what, rest, hover, focus, prev?, next? } where rest/hover/focus are { btn, icon, transform } (boxes
+ * { left, top, right, bottom }) and prev/next are the neighbours as { rest, hover, focus } of boxes only. [] when it is fine.
+ * The icon is judged by its centre: a row's own icon effect (the system icon grows 12 % on hover) is not the nudge. `waiveY`: the logo's own
+ * 1 px vertical lift is not checked (only x).
+ */
+export function railHoverItemProblems(m) {
+  const out = [];
+  const x0 = cxOf(m.rest.icon);
+  if (Math.abs(x0 - RAIL_CENTRE) > 1) out.push(`"${m.what}": the icon is at x ${x0.toFixed(1)} at rest, wanted ${RAIL_CENTRE} +/- 1`);
+  for (const k of ['hover', 'focus']) {
+    const x = cxOf(m[k].icon);
+    if (Math.abs(x - x0) > 1) out.push(`"${m.what}": the icon is at x ${x.toFixed(1)} at ${k}, at rest it is at ${x0.toFixed(1)} (wanted the same +/- 1)`);
+  }
+  for (const k of ['hover', 'focus']) {
+    const a = m.rest.btn;
+    const b = m[k].btn;
+    for (const e of BOX_KEYS) if (Math.abs(a[e] - b[e]) > 0.5) { out.push(`"${m.what}": the button box moved at ${k} (${e} ${a[e]} -> ${b[e]})`); break; }
+    if (Math.abs(cxOf(m.rest.icon) - cxOf(m[k].icon)) > 0.5 || (!m.waiveY && Math.abs(cyOf(m.rest.icon) - cyOf(m[k].icon)) > 0.5)) out.push(`"${m.what}": the icon centre moved at ${k}`);
+    if (!isIdentity(m[k].transform)) out.push(`"${m.what}": the button has transform ${m[k].transform} at ${k}, wanted none`);
+  }
+  for (const [side, n] of [['above', m.prev], ['below', m.next]]) {
+    if (!n) continue;
+    for (const k of ['hover', 'focus']) for (const e of BOX_KEYS) if (Math.abs(n.rest[e] - n[k][e]) > 0.5) { out.push(`"${m.what}": the item ${side} moved at ${k} (${e} ${n.rest[e]} -> ${n[k][e]})`); break; }
+  }
+  return out;
+}
+
+/**
+ * C4 for one row with a fill. m: { what, rest, hover (CSS background colours), rail (the rail's), width (the hovered button's), ref }.
+ * Problems: no change of colour, a contrast other than before the change (+/- 0.05), a fill narrower than the row (51 +/- 1).
+ */
+export function railFillProblems(m) {
+  const out = [];
+  const ref = m.ref ?? RAIL_FILL_REF;
+  const hover = parseRgb(m.hover);
+  const rail = parseRgb(m.rail);
+  if (m.hover === m.rest) out.push(`"${m.what}": the hover background is the same as at rest (${m.rest})`);
+  if (!hover || !rail) return [...out, `"${m.what}": the hover colours cannot be read (${m.hover} on ${m.rail})`];
+  const ratio = contrastRatio(hover, rail);
+  if (Math.abs(ratio - ref.ratio) > 0.05) out.push(`"${m.what}": the hover fill contrast is ${ratio.toFixed(2)}:1, it was ${ref.ratio}:1 before the change`);
+  if (Math.abs(m.width - RAIL_ROW_WIDTH) > 1) out.push(`"${m.what}": the hover fill is ${m.width} px wide (wanted the whole ${RAIL_ROW_WIDTH} px row)`);
+  return out;
+}
+
+/**
+ * C4 for the other item types. m: { what, kind: 'tile' | 'add', rest, hover } with { bg, border, color, filter } and faint, text (the
+ * tokens as CSS colours). Tile: border goes to --faint and text to --text, background unchanged. Add games: filter brightness(1.08),
+ * background unchanged. [] when it is fine.
+ */
+export function railCueProblems(m) {
+  const out = [];
+  if (m.hover.bg !== m.rest.bg) out.push(`"${m.what}": the background changed on hover (${m.rest.bg} -> ${m.hover.bg}), wanted unchanged`);
+  if (m.kind === 'tile') {
+    if (m.hover.border !== m.faint) out.push(`"${m.what}": the border is ${m.hover.border} on hover, wanted --faint ${m.faint}`);
+    if (m.hover.color !== m.text) out.push(`"${m.what}": the text is ${m.hover.color} on hover, wanted --text ${m.text}`);
+  } else if (m.hover.filter !== 'brightness(1.08)') out.push(`"${m.what}": the filter is ${m.hover.filter} on hover, wanted brightness(1.08)`);
+  return out;
+}
+
+/** C6: in the expanded sidebar a hovered row still moves 2 px right and comes back. m: { what, rest, hover, left } (button left edges). */
+export function expandedNudgeProblems(m) {
+  const out = [];
+  if (Math.abs(m.hover - m.rest - 2) > 0.5) out.push(`"${m.what}": the expanded row moved ${(m.hover - m.rest).toFixed(1)} px on hover (wanted 2 +/- 0.5)`);
+  if (Math.abs(m.left - m.rest) > 0.5) out.push(`"${m.what}": the expanded row did not return after the pointer left (x ${m.left}, at rest ${m.rest})`);
+  return out;
+}
+
+/** C7: after a fold or unfold with the pointer resting on an item, nothing is stuck. m: { what, when, cx, transform }. */
+export function railStuckProblems(m) {
+  const out = [];
+  if (Math.abs(m.cx - RAIL_CENTRE) > 1) out.push(`"${m.what}": ${m.when}, the hovered icon is at x ${m.cx.toFixed(1)}, wanted ${RAIL_CENTRE} +/- 1`);
+  if (!isIdentity(m.transform)) out.push(`"${m.what}": ${m.when}, the button has transform ${m.transform}, wanted none`);
   return out;
 }

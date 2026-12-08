@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, RAIL_FILL_REF } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -308,4 +308,86 @@ test('UI-03 C4: expandedCountProblems keeps the Systems heading count in the exp
   assert.deepEqual(expandedCountProblems({ display: 'block', text: '7', expected: 7, width: 20 }), []);
   assert.match(expandedCountProblems({ display: 'none', text: '7', expected: 7, width: 0 })[0], /count/);
   assert.match(expandedCountProblems({ display: 'block', text: '5', expected: 7, width: 20 })[0], /7/);
+});
+
+// ---- UI-06: the rail without the hover nudge (docs/work/design/UI-06/screen-spec.md, C1-C8) ----
+
+const B = (left, top, right, bottom) => ({ left, top, right, bottom });
+const still = (dx = 0) => ({ btn: B(6 + dx, 100, 57 + dx, 140), icon: B(21.5 + dx, 110, 41.5 + dx, 130), transform: 'none' });
+const row = (over = {}) => ({ what: 'Neo Geo', rest: still(), hover: still(), focus: still(), prev: { rest: B(6, 60, 58, 98), hover: B(6, 60, 58, 98), focus: B(6, 60, 58, 98) }, next: { rest: B(6, 142, 58, 180), hover: B(6, 142, 58, 180), focus: B(6, 142, 58, 180) }, ...over });
+
+test('UI-06: the rail scenarios of the hover column exist (1280x800 and 1280x400) and are measured', () => {
+  const l = listScenarios();
+  for (const n of ['sidebar:rail-hover-column', 'sidebar:rail-short-hover-column']) assert.ok(l.includes(n), n);
+  const [a, b] = expandScenarios(['sidebar:rail-hover-column', 'sidebar:rail-short-hover-column']).list;
+  assert.deepEqual([a.folded, a.hoverColumn, a.hover, a.tip, a.height, a.id], [true, true, false, null, null, 'sidebar-rail-hover-column']);
+  assert.deepEqual([b.folded, b.hoverColumn, b.hover, b.tip, b.height, b.id], [true, true, false, null, 400, 'sidebar-rail-short-hover-column']);
+  assert.equal(expandScenarios(['sidebar:rail-hover']).list[0].hoverColumn, false);
+  assert.equal(expandScenarios(['sidebar:rail']).list[0].hoverColumn, false);
+});
+
+test('UI-06 C1/C2/C3: railHoverItemProblems accepts a still row and names every kind of movement', () => {
+  assert.deepEqual(railHoverItemProblems(row()), []);
+  // the nudge: the hovered row 2 px right, with a transform
+  const nudged = railHoverItemProblems(row({ hover: { ...still(2), transform: 'matrix(1, 0, 0, 1, 2, 0)' } }));
+  assert.equal(nudged.length, 4, nudged.join('\n'));
+  assert.match(nudged[0], /icon is at x 33\.5 at hover, at rest it is at 31\.5/);
+  assert.match(nudged.join(), /button box moved at hover \(left 6 -> 8\)/);
+  assert.match(nudged.join(), /icon centre moved at hover/);
+  assert.match(nudged.join(), /transform matrix\(1, 0, 0, 1, 2, 0\) at hover, wanted none/);
+  // a 1 px drift of the icon is allowed for the column (C1) but not for the box (C2)
+  assert.deepEqual(railHoverItemProblems(row({ hover: { ...still(), icon: B(21.9, 110, 41.9, 130) } })), []);
+  assert.match(railHoverItemProblems(row({ hover: { ...still(), icon: B(22.5, 110, 42.5, 130) } })).join(), /icon centre moved at hover/);
+  // an icon that grows around its centre (the system icon effect) is not a movement
+  assert.deepEqual(railHoverItemProblems(row({ hover: { ...still(), icon: B(20.3, 108.8, 42.7, 131.2) } })), []);
+  // focus is judged the same way; an identity matrix counts as none
+  assert.match(railHoverItemProblems(row({ focus: still(2) })).join(), /at focus/);
+  assert.deepEqual(railHoverItemProblems(row({ hover: { ...still(), transform: 'matrix(1, 0, 0, 1, 0, 0)' } })), []);
+  // the logo's own 1 px lift is waived (only x is judged), a sideways move is not
+  const lift = { ...still(), icon: B(21.5, 109, 41.5, 129) };
+  assert.match(railHoverItemProblems(row({ hover: lift })).join(), /icon centre moved/);
+  assert.deepEqual(railHoverItemProblems(row({ hover: lift, waiveY: true })), []);
+  assert.match(railHoverItemProblems(row({ hover: { ...still(2), transform: 'none' }, waiveY: true })).join(), /icon is at x 33\.5/);
+  // an icon off the column already at rest
+  assert.match(railHoverItemProblems(row({ rest: still(5), hover: still(5), focus: still(5) }))[0], /x 36\.5 at rest, wanted 31\.5/);
+});
+
+test('UI-06 C3: a neighbour that moves is named, above or below', () => {
+  const moved = B(6, 62, 58, 100);
+  const p = railHoverItemProblems(row({ prev: { rest: B(6, 60, 58, 98), hover: moved, focus: B(6, 60, 58, 98) }, next: { rest: B(6, 142, 58, 180), hover: B(6, 142, 58, 180), focus: B(8, 142, 60, 180) } }));
+  assert.equal(p.length, 2, p.join('\n'));
+  assert.match(p[0], /item above moved at hover \(top 60 -> 62\)/);
+  assert.match(p[1], /item below moved at focus \(left 6 -> 8\)/);
+  assert.deepEqual(railHoverItemProblems(row({ prev: null, next: null })), []);
+});
+
+test('UI-06 C4: railFillProblems wants a visible fill of the same contrast as before, across the whole row', () => {
+  const ok = { what: 'Recent', rest: RAIL_FILL_REF.rest, hover: RAIL_FILL_REF.hover, rail: RAIL_FILL_REF.rail, width: 51 };
+  assert.deepEqual(railFillProblems(ok), []);
+  assert.deepEqual(railFillProblems({ ...ok, width: 52 }), []);
+  assert.match(railFillProblems({ ...ok, hover: ok.rest }).join(), /same as at rest/);
+  assert.match(railFillProblems({ ...ok, hover: 'rgb(60, 66, 90)' }).join(), /it was 1\.05:1 before the change/);
+  assert.match(railFillProblems({ ...ok, width: 40 }).join(), /40 px wide \(wanted the whole 51 px row\)/);
+  assert.match(railFillProblems({ ...ok, hover: 'transparent' }).join(), /cannot be read/);
+});
+
+test('UI-06 C4: tiles change border and text, Add games changes brightness, neither changes the background', () => {
+  const t = { what: 'Controls', kind: 'tile', faint: 'rgb(115, 123, 148)', text: 'rgb(232, 234, 240)', rest: { bg: 'rgb(19, 23, 36)', border: 'rgb(28, 33, 48)', color: 'rgb(140, 148, 170)', filter: 'none' }, hover: { bg: 'rgb(19, 23, 36)', border: 'rgb(115, 123, 148)', color: 'rgb(232, 234, 240)', filter: 'none' } };
+  assert.deepEqual(railCueProblems(t), []);
+  assert.match(railCueProblems({ ...t, hover: { ...t.hover, border: t.rest.border } }).join(), /border is rgb\(28, 33, 48\) on hover, wanted --faint/);
+  assert.match(railCueProblems({ ...t, hover: { ...t.hover, bg: 'rgb(31, 36, 52)' } }).join(), /background changed on hover/);
+  const a = { what: 'Add games', kind: 'add', rest: { bg: 'rgb(255, 179, 71)', filter: 'none' }, hover: { bg: 'rgb(255, 179, 71)', filter: 'brightness(1.08)' } };
+  assert.deepEqual(railCueProblems(a), []);
+  assert.match(railCueProblems({ ...a, hover: { ...a.hover, filter: 'none' } }).join(), /wanted brightness\(1\.08\)/);
+});
+
+test('UI-06 C6: the expanded sidebar keeps its 2 px hover nudge and returns', () => {
+  assert.deepEqual(expandedNudgeProblems({ what: 'All', rest: 10, hover: 12, left: 10 }), []);
+  assert.match(expandedNudgeProblems({ what: 'All', rest: 10, hover: 10, left: 10 })[0], /moved 0\.0 px on hover \(wanted 2/);
+  assert.match(expandedNudgeProblems({ what: 'All', rest: 10, hover: 12, left: 12 })[0], /did not return/);
+});
+
+test('UI-06 C7: no stuck offset after a fold or unfold', () => {
+  assert.deepEqual(railStuckProblems({ what: 'Neo Geo', when: 'after the fold', cx: 31.5, transform: 'none' }), []);
+  assert.match(railStuckProblems({ what: 'Neo Geo', when: 'after the fold', cx: 34, transform: 'matrix(1, 0, 0, 1, 2, 0)' }).join(), /after the fold, the hovered icon is at x 34\.0.*transform matrix/);
 });

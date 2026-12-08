@@ -6,7 +6,7 @@ import { expectedRailTip, railAlignProblems, railCountProblems, expandedCountPro
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Installed once per page: small readers of the rail, so the Node side stays short.
-const PROBE = `(() => {
+export const PROBE = `(() => {
   const vis = (e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden'; };
   const box = (r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
   const TILE = { Cores: 'Cores & BIOS', Controls: 'Controls', Macros: 'Macros', Settings: 'Settings, data and backup' };
