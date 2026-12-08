@@ -51,21 +51,37 @@ export function readPad(pad) {
   };
 }
 
+/**
+ * The shoulder buttons (standard mapping 4 and 5). They are read apart from `readPad` on purpose:
+ * a command that went through `move` would be treated by `pickNext` as "right" (any unknown
+ * direction is), so LB/RB only ever reach `hooks.onCommand`.
+ */
+export function readShoulders(pad) {
+  const b = (i) => !!pad.buttons[i]?.pressed;
+  return { lb: b(4), rb: b(5) };
+}
+
 const FOCUSABLE = 'button:not([disabled]), [role="button"]:not([aria-disabled="true"]), a[href], input:not([disabled]), [role="switch"]';
 
 function focusables() {
   return [...document.querySelectorAll(FOCUSABLE)].filter((el) => {
     const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+    return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[inert]');
   });
 }
 
-/** Start listening. Returns a function that stops it. */
-export function startGamepadNav(paused = () => false) {
+/**
+ * Start listening. Returns a function that stops it. `hooks.onCommand(cmd)` is optional: a screen
+ * that moves its own focus (Home) gets every command first ('up' 'down' 'left' 'right' 'a' 'b', and
+ * 'lb' 'rb', which nobody else reads) and returns true when it took it; commands it declines go on
+ * as before. Without hooks nothing changes.
+ */
+export function startGamepadNav(paused = () => false, hooks = {}) {
   if (typeof window === 'undefined' || !navigator.getGamepads) return () => {};
   let raf = 0;
   const held = {}; // command -> time it was first seen / last repeated
   const was = {};
+  const shoulderWas = {};
 
   const move = (dir) => {
     document.documentElement.dataset.input = 'pad';
@@ -83,6 +99,11 @@ export function startGamepadNav(paused = () => false) {
   };
 
   const press = (cmd, now) => {
+    if (hooks.onCommand?.(cmd)) {
+      document.documentElement.dataset.input = 'pad';
+      held[cmd] = now;
+      return;
+    }
     if (cmd === 'a') document.activeElement?.click?.();
     else if (cmd === 'b') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     else move(cmd);
@@ -103,6 +124,16 @@ export function startGamepadNav(paused = () => false) {
           press(cmd, now + REPEAT_FIRST - REPEAT_EVERY);
         } else if (cmd !== 'a' && cmd !== 'b' && now - held[cmd] >= REPEAT_EVERY) {
           press(cmd, now);
+        }
+      }
+      // LB / RB: once per press, no repeat (a jump of ten repeated at 110 ms would cross 90 tiles a second)
+      if (hooks.onCommand) {
+        for (const [cmd, down] of Object.entries(readShoulders(pad))) {
+          if (down && !shoulderWas[cmd]) {
+            document.documentElement.dataset.input = 'pad';
+            hooks.onCommand(cmd);
+          }
+          shoulderWas[cmd] = down;
         }
       }
     }
