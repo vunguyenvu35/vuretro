@@ -21,6 +21,7 @@ This project is worked on by a **team of agents with one role each** (method: "B
 - No spec, no code; no tests, no merge. Behaviour change: spec → tests → code, in the same change.
 - Only the Tester declares PASS; only the PM merges; the Engineer never declares the work done; the Designer owns screen specs and measurable visual criteria, writes no code, and the Engineer implements to them.
 - Every delegation sets `subagent_type` to the task's role (never general-purpose), and every report and hand-back starts with `Role: <role>`; a report without it is re-delegated (process.md).
+- Every delegation prompt opens with one sentence stating the role as a master expert in its field, then the `Role:` first-line instruction (process.md, PRO-20).
 - Out-of-scope defects: log them in `docs/work/backlog.md`, never fix them silently.
 - Stakeholder matters (scope, priority, what the user sees by default, releases): ask with an options table and a recommendation (`docs/work/templates/decision-request.md`); never decide.
 - Say honestly what was not verified (not run, not tried on a real game, only on one machine).

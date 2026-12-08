@@ -55,6 +55,8 @@ Role · Task and ID · Read first (point to files, do not paste) · Outputs (fil
 
 **Role guarantee (PRO-19).** Every delegation sets `subagent_type` to the role of the task: pm, ba, designer, engineer, tester or domain-expert; the general-purpose agent is never used for a role's work. The first line of every handoff, test, design and defect report and of every subagent hand-back is `Role: <role name>`. A report without that line is treated as run with the wrong role: the PM or main session re-delegates the task to the right role.
 
+**Master-expert framing (PRO-20).** Every delegation prompt opens with one sentence that states the role as a master expert in its field (for the Designer, in the domain of the screen being asked for), and then gives the `Role: <role>` first-line instruction. The role definitions in `.claude/agents/` carry the same framing.
+
 ## Who owns which file
 | File / folder | Owner |
 |---|---|
