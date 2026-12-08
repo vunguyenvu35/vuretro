@@ -1,6 +1,6 @@
 ---
 id: SCREEN-UI-09
-status: draft
+status: approved-for-build
 date: 2026-12-08
 author-role: designer
 sources: spec/ui-09-home.md (rev 4, 79 requirements, sections 10 and 14), docs/work/decisions/CD-001.md, docs/dev/UI.md, ui/src/app.css (tokens), ui/src/components/Library.svelte, Sidebar.svelte, SaveSlots.svelte, Welcome.svelte, PlayingBanner.svelte, ContextMenu.svelte, Icon.svelte, ui/src/lib/systems.js (formatAgo, formatPlaytime, colorOf), gamepadNav.js, settingsTabs.js, docs/work/design/UI-03/screen-spec.md (format and rail rules), src-tauri/tauri.conf.json (minimum window 1000 x 640)
@@ -10,7 +10,32 @@ Role: designer
 
 # Screen spec: UI-09 Home (the console-style screen)
 
-Saved in `docs/work/design/UI-09/screen-spec.md`, with the mockup (`mockup.html` + `mockup/<state>-<size>.png`). Real-page screenshots (`real/<state>-<size>.png`, `node scripts/ui-shots.mjs`) do not exist yet (the screen is not built); section 8 is filled when they do. **Status: draft. The user approves this new screen before it is built (design gate); section 9 lists the choices that need the user.**
+## 0. Change note, revision 2 (2026-12-08): the shelf moves to the top
+
+The user looked at revision 1 and asked for the order of their reference screen: top bar, then the shelf immediately under it, then a large open area where the hero shows through, then Play and "..." at the bottom left and the progress panel at the bottom right. Revision 1 had the shelf in the lower third.
+
+| What moved | Revision 1 | Revision 2 | Why |
+|---|---|---|---|
+| Shelf | bottom third (ring top at y 502) | right under the top bar: ring top = top bar bottom + 24u (y 134 at 1080p) | the user's reference order |
+| Title block (title, system, last played) | under the shelf near the bottom (y 774) | still right under the shelf, now at the top (y 406) | same rule, "title right under the shelf" |
+| Open hero area | the top (y 110-502) | the middle band, between the title block and the buttons (y 490-898, 408 px at 1080p) | the reference |
+| Play and "..." | bottom left | unchanged | |
+| Progress panel, pad hints | bottom right | unchanged | |
+| Scrims | top .66 short, bottom .90 | top .64 solid down to 46 % of the height (bar, shelf and title live there), bottom .90 down to 26 % (buttons, panel, hints), the middle band is only dimmed; dim .42 to .32 so the open band shows more artwork | text must stay at 4.5:1 over a white picture at the new positions |
+| Gradient hero | glow at 78 % x, 18 % y | glow at 72 % x, 58 % y (inside the open band) | the artwork shows where nothing else is |
+| Caption max-width | window - 2 sx - 584u | unchanged (kept so a long title never reaches the panel at 1000 x 640) | |
+| Running banner | centred under the top bar | left, 24u above the buttons (the top is now the shelf) | the old place is covered by the shelf |
+| "..." menu | up to the safe top | up to the top bar bottom + 24u | the shelf is at the top |
+| Empty-tab and "No games match" message | bottom | in place of the shelf, under the bar (top = bar bottom + 40u) | it takes the shelf's place |
+| Focus ring of tiles | box-shadow transition with the scale | ring appears at once (no transition), only the scale animates | TA rule: only transform and opacity animate |
+
+**Revision 2b (same pass): the Home background is designed from the Vuretro logo.** The old fallback (two plain radial glows) is replaced by a brand scene built from `docs/assets/brand/logo-mark.svg` (night violet `#1B1530` to `#0B0916`, magenta `#FF4F8B`, amber `#FFB93B`, mist `#F4F1FF`): see section 4.1. It is used when the focused game has no usable picture (always for a Windows game without a cover), for the empty library, for loading, and, tinted by the game's system colour, as the per-game fallback. Behind real artwork only a faint brand glow is added. It is static, needs no live blur, and is cheap (section 4.1). New: D14, D15 in section 9; V75 to V87.
+
+**Revision 2c (2026-12-08): decision D16.** The user decided YES: the Windows system colour `#6ea8fe` applies to the Library tiles and the sidebar rail too, not only to Home (this extends D10). Effects: (1) `colorOf('windows')` is the single source for Home, Library and Sidebar; (2) **BA note:** `spec/ui-09-home.md` R1 says "The Library, its sidebar and all its features are unchanged"; D16 is a required wording exception (the only visual change to the Library and the rail is the Windows system colour, nothing else; V94 checks that); the BA edits R1, the Designer does not; (3) **Tester note:** the Library `ui-shots` baseline for Windows games (grid tile, list row system cell, sidebar and rail icon) changes from grey `#8b93a7` to blue `#6ea8fe`; do not compare against the old baseline, compare against V88 to V95, and refresh the baseline only after PASS; other systems must be pixel-equal to the old baseline (V94). Contrast against the real backgrounds (computed, dark theme): tile gradient start `#23334e` 5.25:1 (grey was 4.42, below 4.5), rail/sidebar icon on `--surface` 7.75:1 (grey 6.09), on the active tint 5.73:1 (grey 4.71), on hover 7.40:1. All pass 4.5:1; the change improves every number. New criteria V88 to V95.
+
+Not changed: D1 to D11, now approved by the user (2026-12-08, as recommended), tile, focus scale, anchoring (D2), type scale, tokens, every other state. Section 9 has the new rows D12 to D14 (the reference's info block, the TA's constraints). Criteria V1 to V72 were recomputed where positions changed; V73, V74 (layout) and V75 to V87 (brand backgrounds) were added: 87 in total.
+
+Saved in `docs/work/design/UI-09/screen-spec.md`, with the mockup (`mockup.html` + `mockup/<state>-<size>.png`). Real-page screenshots (`real/<state>-<size>.png`, `node scripts/ui-shots.mjs`) do not exist yet (the screen is not built); section 8 is filled when they do. **Status: approved-for-build, revision 2: screen design approved by the user 2026-12-08 (D1-D15 and the final layout with the logo-based backgrounds).**
 
 Nothing of any console vendor is used: no name, logo, icon, font, sound, artwork or wording. Only the layout idea (a row of tiles, a big picture behind, one Play button) is taken. All icons are drawn for vuretro in the style of `Icon.svelte` (20x20, 1.6 round strokes); all pictures in the mockup are generated by script (made-up games).
 
@@ -24,7 +49,7 @@ Sizes: `-1920` = 1920x1080 (a TV, safe margins), `-1280` = 1280x800 (the default
 
 | State (file) | When | What differs |
 |---|---|---|
-| mockup/home-1920.png, home-1280.png, home-1000x640.png, home-640x400.png | first open, Games tab, a libretro game with 3 save states played 2 h ago, pad in use | the reference state: ring on the current tile, "Continue" chip, "Resume", panel with the newest slot picture, pad hints |
+| mockup/home-1920.png, home-1280.png, home-1000x640.png, home-640x400.png | first open, Games tab, a libretro game with 3 save states played 2 h ago, pad in use | the reference state, top to bottom: bar, shelf with the ring on the current tile and a "Continue" chip, title block, open hero band, "Resume" and "..." (left), panel with the newest slot picture and pad hints (right) |
 | mockup/guides-1920.png | same, with the 5 % safe area drawn | the dashed line is the safe area (96 x 54 px at 1920x1080) |
 | mockup/home-moved-1280.png | focus moved to the 3rd tile (box art, portrait) | the shelf slid so the current tile stays at the left anchor; hero follows |
 | mockup/home-mouse-hover-1280.png | mouse in use, pointer over a tile | no ring, no hints; current tile still enlarged; hovered tile x1.04 + light outline |
@@ -38,18 +63,22 @@ Sizes: `-1920` = 1920x1080 (a TV, safe margins), `-1280` = 1280x800 (the default
 | mockup/blocked-1280.png, blocked-1000x640.png | blocked game (BIOS missing) | "Unavailable" chip with lock, Play with lock and outline (disabled), the reason in the panel, hint "A" removed |
 | mockup/longtitle-1280.png | 38-character title | title one line (ellipsis only beyond the caption width), slot without a picture in the panel (placeholder) |
 | mockup/starting-1280.png | after Play was pressed | "Starting…", disabled, dimmed accent |
-| mockup/running-1280.png | a game is running | "Playing <title> / Stop" banner under the top bar, inside the safe area |
-| mockup/menu-1920.png, menu-1280.png, menu-1000x640.png, menu-640x400.png | "..." open on a libretro game | veil, menu above the buttons, first row focused, "..." shows the open state |
+| mockup/running-1280.png | a game is running | "Playing <title> / Stop" banner on the left above the buttons, inside the safe area |
+| mockup/menu-1920.png, menu-1280.png, menu-1000x640.png, menu-640x400.png | "..." open on a libretro game | veil, menu above the buttons (it covers the open band and may reach the shelf), first row focused, "..." shows the open state |
 | mockup/menu-windows-1280.png | "..." open on a Windows game, Wine tools flyout | no "Play from the start" and no slots; "Set a cover…" offered; flyout right of the menu |
 | mockup/search-1280.png, search-1000x640.png | typing "st" | field replaces the tab strip; the shelf is the result |
 | mockup/search-none-1280.png | no match | "No games match", no shelf, no buttons |
-| mockup/loading-1280.png | the overview is loading | 8 flat tiles of the final size, two grey bars for the title block, no Play, no panel |
+| mockup/loading-1280.png | the overview is loading | 8 flat tiles of the final size at the top, two grey bars for the title block, no Play, no panel |
 | mockup/empty-1280.png | new user, no games | Welcome content over a magenta/amber gradient, first button focused; top bar has only Library, settings, clock |
 | mockup/empty-tab-1280.png | Favorites with none | message in place of the shelf; the tab strip stays |
 | mockup/tab-added-1280.png | optional "Recently added" tab (R79) | fourth tab, only when the date-added data exists |
 | mockup/hero-thumb-1280.png | no cover, a plausible slot picture | hero from the slot picture (pixelated source, blurred) |
 | mockup/hero-bright-1920.png | worst case: a pure white 256x192 picture as hero | the contrast test picture (V45) |
 | mockup/hero-noblur-1920.png, reduced-noblur-1920.png, hero-bright-noblur-1920.png | blur off (slow frames, reduced motion, setting Off) | flat dark stage, picture contained, pixelated, dim, centred (V47) |
+| mockup/brand-variants-1920.png | specimen sheet | the three brand scenes A (logo mark + aurora), B (retro horizon grid), C (pixel dust), each default and tinted for Windows, SNES, Game Boy |
+| mockup/empty-1280.png, empty-1000x640.png, empty-640x400.png (variant A), empty-A-1920.png, empty-B-1920.png, empty-C-1920.png | empty library, each variant | brand scene behind Welcome |
+| mockup/windows-B-1920.png, windows-C-1920.png | a Windows game without cover, variants B and C (A is windows-1920.png) | tinted `#6ea8fe` scene behind the real layout |
+| mockup/loading-1920.png | loading, 1920x1080 | brand scene, default tint |
 | mockup/sidebar-1280.png | the Home entry | "Home screen" first row of the sidebar and of the rail, with the rail tooltip |
 | mockup/settings-1280.png | the blur setting | a seventh Settings tab "Home" |
 
@@ -71,14 +100,15 @@ Derived tokens (all on the Home root): `--sx = 5vw`, `--sy = 5vh` (safe margins,
 
 ```
 y 54    [‹ Library | Games Recent Favorites ............ (search)(settings) 9:41]   top bar, 56 high
-        hero: full-bleed, blurred, dimmed (no controls here)
-y 502   ┌───────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─ ...fade         shelf: 216 tiles, gap 28
+y 134   ┌───────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─ ...fade         shelf: 216 tiles, gap 28
         │current│ │     │ │     │ │     │ │     │ │     │ │     │                   current x1.12 = 242, ring 7 out
-y 758   └───────┘                                                                    (ring bottom)
-y 774   Starlight Racer                                       ┌ panel 560 x 196 ──────┐
-        SNES · Last played 2 h ago                            │ [thumb 208x156] Play time 12h 40m
-y 898   [   Resume   ] (...)                                  │                Save states 3
-y 970   └ 280 x 72 ┘  72                                      └───────────────────────┘
+y 390   └───────┘                                                                    (ring bottom)
+y 406   Starlight Racer                                                              title block, right under the shelf
+y 458   SNES · Last played 2 h ago
+y 490   ........................ open band: only the hero shows (408 high) ..........
+y 774                                                         ┌ panel 560 x 196 ──────┐
+y 898   [   Resume   ] (...)                                  │ [thumb 208x156] Play time 12h 40m
+y 970   └ 280 x 72 ┘  72                                      └ Save states 3 ────────┘
 y 994                                                           [A] Resume   [B] Back   hints, 32 high
 y 1026  (safe bottom)
 ```
@@ -92,15 +122,16 @@ All left-aligned content (Back button, caption, Play, ring of the current tile) 
 | Separator | 1 x 28, margin 0 16 | between Back and the tabs |
 | Tabs | 56 high, padding 0 28, radius 28, gap 8; text 24 | selected: weight 700, fill `rgba(232,234,240,.14)`, 3 high accent underline inset 28 each side, 6 from the bottom |
 | Right group | search 56 circle, settings 56 circle, gap 8; clock 24 text, margin-left 16, min-width 72, right aligned | order fixed (R41); clock is not focusable |
-| Shelf viewport | left `sx`, width window - 2 sx, bottom edge 16 above the caption top (= ring bottom of the current tile), height 256 | clips at both safe edges; right 48 fades to transparent (mask) |
+| Shelf viewport | left `sx`, width window - 2 sx, top = top bar bottom + 24 (= ring top of the current tile), height 256, so its bottom = ring bottom, 16 above the caption top | clips at both safe edges; right 48 fades to transparent (mask) |
 | Tile | 216 x 216, radius 16, gap 28; layout left of the current tile = `sx` + 20 | see 3.3 |
-| Caption | left `sx`, bottom `sy` + 168; title 40/48 Space Grotesk 700, info 24/32 | max-width = window - 2 sx - 584 |
+| Caption | left `sx`, top `sy` + 352 (= shelf bottom + 16); title 40/48 Space Grotesk 700, info 24/32 | max-width = window - 2 sx - 584 |
 | Actions | left `sx`, bottom `sy` + 56, height 72, gap 16 | Play 72 high, min-width 280, radius 36; "..." 72 circle |
 | Progress panel | right `sx`, bottom = Play bottom (`sy` + 56); width 560 (400 without a thumbnail); padding 20 24; radius 20; gap 24 | thumbnail 208 x 156 (4:3), radius 12; rows gap 12, min-height 36, icon 28 |
 | Pad hints | right `sx`, bottom `sy`, height 32, gap 32 | text 22; key box 32 square, radius 8, 2 outline |
-| Running banner | centred, top = top bar bottom + 16 | `PlayingBanner` content, same words, Home placement (R6) |
+| Open band | from the caption bottom (`sy` + 436) to the Play top (H - `sy` - 128): 408 at 1080p | nothing is placed here: the hero shows through. It is the only flexible part: it shrinks with the window (see section 6) |
+| Running banner | left `sx`, bottom = `sy` + 152, max-width 760 | `PlayingBanner` content, same words, Home placement (R6); sits in the open band just above Play |
 
-Vertical budget: from the bottom the stack is hints 32 + 24 + actions 72 + 40 + caption 84 + 36 + shelf; at the smallest window (1000x640, `u` = 0.85) the shelf's ring top is at y 162.6 and the top bar ends at 79.6, so the stack always fits (checked at 4 windows, section 7 table).
+Vertical budget (design px): from `sy` down, top bar 56, gap 24, shelf 256 (tiles and ring), gap 16, title block 84: they end 436 below `sy`. From the bottom up, hints 32 (at `sy`), gap 24, Play row 72: they start 128 above the bottom margin. The open band is what is left between them: 408 at 1920x1080, 240.6 at 1280x800, 96.6 at 1000x640 (the smallest window), 78 at 640x400 (V73, V74).
 
 ### 3.3 Tile: the choice (R70, DR-9, DR-12)
 
@@ -116,7 +147,7 @@ Focus scale **1.12** (inside the 1.08-1.15 default): it grows the tile by 13 px 
 
 ### 3.4 The shelf is focus-anchored
 
-The current tile always sits at the left anchor (x = `sx`); Left/Right slides the track by one pitch (244u, 220 ms); tiles that pass the left edge are clipped there, the right end fades out. Reasons: (1) the current tile is always directly above the caption and Play, so "Down" and "Up" are plain geometry (`pickNext`, R18) and the eye never searches; (2) one caption under the current tile serves both R13 (title below the focused tile) and R36 (title block), so the title shows once (R40); (3) a 1000+ game shelf needs no scroll-into-view maths. Cost: the tiles before the current one are not visible; the hint is that Left works until the first tile.
+The current tile always sits at the left anchor (x = `sx`); Left/Right slides the track by one pitch (244u, 220 ms); tiles that pass the left edge are clipped there, the right end fades out. Reasons: (1) the current tile is always directly above the caption and Play, so "Down" and "Up" are plain geometry (`pickNext`, R18) and the eye never searches; (2) one caption under the current tile serves both R13 (title below the focused tile) and R36 (title block), so the title shows once (R40); (3) a 1000+ game shelf needs no scroll-into-view maths. Cost: the tiles before the current one are not visible; the hint is that Left works until the first tile. With the shelf at the top the current tile is also right under the top bar, so Up from the shelf reaches the tabs in one step; Down from the shelf crosses the open band to Play (R18), the focus jump is longer but still one key.
 
 ### 3.5 Type scale (design px at 1080p; real = x `--u`)
 
@@ -156,13 +187,36 @@ Hero layers (bottom to top), all static, no per-frame work:
 | Layer | Value |
 |---|---|
 | Picture | `background-size: cover`, `transform: scale(1.12)` (so the blur never shows a transparent edge), `filter: blur(32u)` |
-| Dim | `rgba(9,11,16,.42)` over the whole window |
-| Top scrim | `rgba(9,11,16,.66)` from 0 to 6 % of the height, to 0 at 24 % |
-| Bottom scrim | `rgba(9,11,16,.90)` from the bottom to 30 % of the height, to 0 at 64 % |
-| Gradient source (R24) | `radial-gradient(70% 90% at 78% 18%, mix(c 55%, bg), transparent 70%), radial-gradient(60% 80% at 20% 60%, mix(c 28%, bg), transparent 72%), #10131d`, no blur, no text; `c` = the system colour (or the cover's dominant colour when there is an implausible one) |
+| Dim | `rgba(9,11,16,.32)` over the whole window |
+| Top scrim | `rgba(9,11,16,.64)` from 0 down to 46 % of the height (it holds the bar, the shelf and the title block), to 0 at 62 % |
+| Bottom scrim | `rgba(9,11,16,.90)` from the bottom up to 26 % of the height (Play, panel, hints), to 0 at 52 % |
+| Fallback scene (R24) | the brand scene of 4.1 in place of the picture; no text; dim off, light scrims (4.1) |
+| Brand glow behind real artwork | two faint radial glows above the scrims: `rgba(255,79,139,.14)` at 6 % x, 104 % y (55 % x 45 %) and `rgba(255,185,59,.09)` at 98 % x, 104 % y (45 % x 40 %); `transparent` at 70 %; they sit at the bottom corners, behind Play and the panel, and never over the middle band |
 | Blur off (R28, R29, R53, R73) | picture hidden; instead a stage image: contained, centred, `image-rendering: pixelated` for screenshots, `width = min(100 %, 4 x natural width)`, `opacity .5`, edges feathered by `radial-gradient(closest-side, #000 55%, transparent)`; the dim and both scrims stay; no `filter` anywhere. This is the flat, cheap look the TA's slow-frame rule drops to |
 
-Worst-case numbers (a pure white 256x192 picture as hero, sampled next to the text, mockup): top bar background luminance 0.056 (text 8.2:1, text-2 6.0:1), caption/actions/hints area 0.010 (text 14.6:1, text-2 10.7:1). The 4.5:1 line is therefore met with margin; the margin is the room for a brighter real display.
+### 4.1 Brand backgrounds (designed from the logo)
+
+The logo (`docs/assets/brand/README.md`): the V of the Vu family turned 90 degrees into a play button; two round-capped strokes, magenta on top and amber below, meeting in a flat seam at the tip; a white (mist) rounded block like a cartridge. Night violet tile `#1B1530` to `#0B0916`. Brand rules: flat strokes (no gradient or glow on the mark), not rotated, not outlined, arm colours not swapped.
+
+**One scene, three variants, one rule for tinting.** Every variant is static art made of flat shapes and CSS/SVG gradients, drawn once and composited as a layer: no `filter`, no `backdrop-filter`, no live blur, no canvas work, no raster file, no network. Layers (bottom to top): night gradient `linear-gradient(180deg, #1B1530, #0B0916)`; aurora (three radial glows of the two tint colours); the variant's motif; a vignette `radial-gradient(120% 100% at 50% 52%, transparent 52%, rgba(5,4,12,.60) 100%)` that darkens the corners toward the UI areas. Tint colours: default `t1` = `#FF4F8B`, `t2` = `#FFB93B`; for a game `t1` = `colorOf(system)` and `t2` = `color-mix(in srgb, t1 45%, #F4F1FF)` (a light tone of the same hue). The tile placeholder and the hero therefore share the system colour, so the tile and its hero look related; the system icon and the title stay as designed.
+
+| Variant | Motif | Look | Markup size (mockup, measured) | Verdict |
+|---|---|---|---|---|
+| A. Logo mark + aurora | the mark, oversized (x1.5 of its 1024 box on a 1600 x 900 canvas, centre at x 1230, y 480), cropped by the window, flat arm colours, group opacity .15, with a soft mist light behind it (`#F4F1FF` .10 radial) | calm, recognisably the logo, lets the cover colours of the tiles stand out | 1.1 KB | **recommended**: the most direct use of the logo, the cheapest, and the shape (a play chevron) points at the Play button area |
+| B. Retro horizon grid | a striped sun (t2 to t1) on a horizon at 58 % of the height and a perspective grid below it (t1 lines, 2 px, opacity .42), fading to night | the strongest retro mood, but a big bright sun competes with the shelf row and reads as a generic synthwave poster, not as the logo | 3.4 KB | a good alternative for a later theme |
+| C. Pixel dust | about 170 square pixels (8, 16, 24 on a 16 grid) in t1, t2 and mist, opacity .1-.4, denser toward the right | quiet and playful, pixel motif from the logo block, but the busiest under text (worst text-2 contrast 5.5:1) | 15.3 KB as generated (over the budget: cut to 90 squares, about 8 KB) | acceptable; needs trimming |
+
+**Asset format and budget.** The scene is drawn by an inline SVG plus CSS gradients in a small component (`HomeScene.svelte`, name for the Engineer): no new binary file. The path data of the mark is copied verbatim from `docs/assets/brand/logo-mark.svg` (two polylines, the clip at the seam, the block rectangle), so it is a **new bundled source (ours, same licence as the logo), derived from the logo; the origin is written in the handoff (R66)**. Budget: at most 12 KB of markup per variant (the recommended A: 1.1 KB), no raster image, no font, no request. It is rasterised once by the webview and stays a static layer; the cross-fade with the hero picture is an `opacity` transition (V46) and nothing else. If banding appears on 8-bit panels, a 1 % noise tile (a 64 px PNG under 2 KB) may be added; not needed in the mockup.
+
+**Motion.** None by default: nothing animates while idle (R56). There is no ambient drift. If one is ever wanted it must be optional, slower than 40 s per cycle, `transform` only, and off under `prefers-reduced-motion`; it is not part of this design.
+
+**Light touch behind real artwork.** Only the faint bottom-corner glow of the hero table above (V86), above the scrims, away from the middle band, so the picture is untouched; it adds under 1 % to the luminance behind the buttons (white test: text-2 10.25:1 at the Play row, was 10.39).
+
+**Scrims over the brand scene.** The scene is dark by itself, so it uses lighter scrims than a picture: no dim layer, top scrim `rgba(9,11,16,.28)` from 0 to 46 % of the height (0 at 62 %), bottom scrim `rgba(9,11,16,.50)` from the bottom to 26 % (0 at 52 %). Contrast sample of `--text-2` next to the text at 1920x1080: A 8.1:1 or better at the top bar, title block, info row, Play row and hints; B 9.7:1 or better; C 6.5:1 or better (worst 5.5:1 with the lightest tints, `#ffd24d`, `#c2c8d6`). Tile placeholder: a small copy of the mark (170u, right -34u, bottom -40u, opacity .09, colour = the system colour) sits under the icon and the title.
+
+**Brand-rule note (D15).** The brand README forbids recolouring the mark; the tinted scenes recolour it at 15 % opacity as a background texture, not as a logo. Section 9 asks.
+
+Worst-case numbers (a pure white 256x192 picture as hero, blur on, sampled next to the text, mockup at 1920x1080): background luminance 0.063 around the top bar, the shelf gaps and the title block (text 7.7:1, text-2 5.65:1), 0.012 around Play, the panel and the hints (text 14.2:1, text-2 10.4:1). The open band is the brightest part (luminance 0.136) and holds no text. The 4.5:1 line is met at the new positions; the margin (5.65 against 4.5) is smaller at the top than before because the title block now lives in the scrim that starts to fade at 46 % of the height, so the top scrim must not be thinned. Sampled gap between shelf tiles: luminance 0.096 (the ring is 4.3:1 against it).
 
 Computed contrast of fixed pairs (WCAG): Play text #090b10 on #ffb347 = 11.05; "New" chip text on magenta = 6.32; menu text on `--surface-2` = 14.85, `--text-2` = 10.88; "Remove" `--bad` on `--surface-2` = 7.07; ring `--accent` against its inner gap `--bg` = 11.05; placeholder title on the gradient = 6.5-8.9 and icon = 4.0-5.1 for the 10 system colours checked (3.5 for the grey default, hence the `windows` proposal). Disabled menu rows use `--faint` (4.24 on `--surface-2`; disabled text is exempt from WCAG, and still readable).
 
@@ -207,7 +261,7 @@ One rule: **a click on a tile makes it current (the shelf slides); a click on th
 
 | Motion | Duration / easing | Reduced motion |
 |---|---|---|
-| Tile scale (current changes) | 200 ms, `cubic-bezier(.2,.8,.2,1)` | no animation, the tile is just larger |
+| Tile scale (current changes) | 200 ms, `cubic-bezier(.2,.8,.2,1)`; the ring is not animated (it appears with the focus, TA: only transform and opacity animate) | no animation, the tile is just larger |
 | Shelf slide | 220 ms, same easing | none (instant) |
 | Hero cross-fade (two stacked layers) | 200 ms linear; only the picture where focus rests (the key-held skipping of R26) | instant swap; blur off |
 | Press feedback (Play, "...", tab, icon) | 150 ms | none |
@@ -228,23 +282,23 @@ A row **Home screen** (icon: a screen with two small tiles, drawn for the app) i
 
 | Case | What shows | Why |
 |---|---|---|
-| No games at all (R35) | no tabs, no search, no shelf, no Play, no panel; the Welcome words (reused strings, section 10) in a 56 title and a 24 paragraph, three pill buttons of 72 high, the first focused; top bar: Back, settings, clock; hero = magenta/amber gradient | nothing to filter, so nothing to show |
-| A tab with no games | the tab strip stays; in place of the shelf: a 40 title and a 24 line (section 10); no caption, no Play, no panel | R35 |
+| No games at all (R35) | no tabs, no search, no shelf, no Play, no panel; the Welcome words (reused strings, section 10) in a 56 title and a 24 paragraph, three pill buttons of 72 high, the first focused; top bar: Back, settings, clock; hero = the brand scene in its default colours (variant A: the oversized mark and the magenta/amber aurora) | nothing to filter, so nothing to show |
+| A tab with no games | the tab strip stays; in place of the shelf, right under the bar: a 40 title and a 24 line (section 10); no caption, no Play, no panel | R35 |
 | No match (R43) | field with the query; "No games match"; Esc clears | |
 | Loading (R77) | 8 flat `--surface-2` tiles of the final size (216), two grey bars (420 x 40 and 300 x 24, radius 8) in the title block; no Play, no panel; keys work; when the data arrives the first tile grows in place (same layout box, no jump) | no blocking "Loading…" |
-| No cover (R12, R24) | the same tile with a gradient, the system icon (60) and the title (22, 2 lines); the hero is the gradient | normal for Windows |
+| No cover (R12, R24) | the same tile with a gradient, a faint copy of the logo mark, the system icon (60) and the title (22, 2 lines); the hero is the brand scene tinted by the system colour (4.1) | normal for Windows |
 | Cover still loading | the placeholder above; the picture replaces it in the same box | no jump |
-| Windows game (DR-2, DR-5, DR-8) | gradient hero, placeholder tile, label "Play Game", time "about 2h", "No save states (the game saves by itself)", panel without a thumbnail (400 wide), menu without slots and with "Set a cover…" | |
+| Windows game (DR-2, DR-5, DR-8) | brand-scene hero tinted `#6ea8fe`, placeholder tile, label "Play Game", time "about 2h", "No save states (the game saves by itself)", panel without a thumbnail (400 wide), menu without slots and with "Set a cover…" | |
 | Never played (R38) | info line "<System> · Not played yet"; no play-time row; only the save-state line | one place for the fact |
 | Played, no time (DR-3) | "No time recorded" (muted, with the clock icon) | |
 | Blocked (R11) | tile chip with lock + "Unavailable"; Play shows the lock, is outlined, disabled; panel starts with a lock row "Unavailable" and the reason text (wraps); no "A" hint | text and icon, not colour |
 | Starting (R75) | "Starting…", disabled, accent mixed 42 % into `--surface-2`; no second launch | |
-| Game running (R6, R71) | banner under the top bar (centred, 20 radius): "Playing <title>", the stop keys, "Stop"; Home values unchanged | inside the safe area, not at the old bottom-right 20 px |
+| Game running (R6, R71) | banner in the open band above Play (left, 20 radius): "Playing <title>", the stop keys, "Stop"; Home values unchanged | inside the safe area, not at the old bottom-right 20 px, and not over the shelf |
 | Long title (R13) | one line, ellipsis beyond (window - 2 sx - 584); full title is the tile's accessible name | |
-| Many slots | the menu shows every slot; it scrolls (thin scrollbar) when taller than the space between the top safe edge and the buttons | |
+| Many slots | the menu shows every slot; it scrolls (thin scrollbar) when taller than the space between the top bar bottom + 24u and the buttons | |
 | Slot picture black or missing | the panel thumbnail becomes a flat box with the stack icon (same plausibility rule as the hero, R22); with zero slots there is no thumbnail and the panel is 400 wide | a black rectangle reads as a bug |
-| Narrow window 1000x640 | `--u` 0.85; nothing moves relative to the others; panel (476) stays clear of Play and "..." (111 px apart) | |
-| 200 % zoom (640x400) | `--u` 0.5; same layout, text 12 css px = 24 device px | R63 |
+| Narrow window 1000x640 | `--u` 0.85; the three bands (bar + shelf + title block at the top, Play row and panel at the bottom) keep their order; the open hero band shrinks from 408 to 96.6 px and is the only thing that gives; panel (476) stays clear of Play and "..." (111 px apart) | nothing is hidden |
+| 200 % zoom (640x400) | `--u` 0.5; same order, the open band is 78 px; text 12 css px = 24 device px; the shelf shows 4 tiles and a cut fifth | R63 |
 | Weak machine | blur off automatically (R28); the stage look; no setting to touch | |
 
 ## 7. How it is checked: measurable criteria
@@ -260,7 +314,11 @@ Method for the Tester. Open the built UI (or the real app) at each window size o
 | tile pitch (neighbour left to left) | 244 | 207.4 | 207.4 | 122 |
 | current tile box (x1.12) | 241.9 | 205.6 | 205.6 | 121 |
 | current tile box left | 103 | 70 | 56 | 35.5 |
-| title block top (title box top) | 774 | 545.8 | 393.8 | 254 |
+| shelf viewport top (= ring top of the current tile) | 134 | 108 | 100 | 60 |
+| current tile box top | 141 | 114 | 106 | 63.5 |
+| title block top (title box top) | 406 | 339.2 | 331.2 | 196 |
+| title block bottom (info box bottom) | 490 | 410.6 | 402.6 | 238 |
+| open band height (Play top - title block bottom) | 408 | 240.6 | 96.6 | 78 |
 | Play top / height / width | 898 / 72 / 280 | 651.2 / 61.2 / 238 | 499.2 / 61.2 / 238 | 316 / 36 / 140 |
 | "..." left (Play right + 16u) | 392 | 315.6 | 301.6 | 180 |
 | panel with thumbnail: left / width / height | 1264 / 560 / 196 | 740 / 476 / 166.6 | 474 / 476 / 166.6 | 328 / 280 / 98 |
@@ -268,7 +326,7 @@ Method for the Tester. Open the built UI (or the real app) at each window size o
 | hints top / height | 994 / 32 | 732.8 / 27.2 | 580.8 / 27.2 | 364 / 16 |
 | font: title / body / Play / hints / chip | 40 / 24 / 28 / 22 / 20 | 34 / 20.4 / 23.8 / 18.7 / 17 | same as 1280x800 | 20 / 12 / 14 / 11 / 10 |
 
-(The 1000x640 and 1280x800 windows share `--u` and therefore all sizes; only the positions from the right and the bottom differ.)
+(The 1000x640 and 1280x800 windows share `--u` and therefore all sizes; only the positions from the right and the bottom differ. At 1000x640 the panel's top, 393.8, is above the title block's bottom, 402.6: they never touch because the title block is capped at `width - 2 sx - 584u` and the panel is at the right.)
 
 ### 7.1 Window, margins, hero
 
@@ -294,8 +352,8 @@ Method for the Tester. Open the built UI (or the real app) at each window size o
 - **V14** Every tile layout box: 216u x 216u, +/- 1; width = height, +/- 0.5; all tiles identical, +/- 0.5, in one row (equal top, +/- 0.5).
 - **V15** Pitch between neighbouring non-current tiles' left edges: 244u, +/- 1 (gap 28u).
 - **V16** Exactly one tile has transform scale 1.12 (+/- 0.005; box 241.9u +/- 1). No other tile has scale above 1.04. Moving the focus moves the enlargement; two tiles are never enlarged together (R13).
-- **V17** Current tile box left = safe x + 7u, +/- 1 (so the ring's outer left edge = safe x, +/- 1); current tile box vertical centre = the layout centre of the row, +/- 1.
-- **V18** Ring bottom of the current tile (box bottom + 7u) is 16u above the title box top, +/- 1.
+- **V17** Current tile box left = safe x + 7u, +/- 1 (so the ring's outer left edge = safe x, +/- 1); current tile box top = top bar bottom + 24u + 7u, +/- 1 (so the ring's outer top = top bar bottom + 24u, +/- 1; 134 / 108 / 100 / 60 at the four windows).
+- **V18** Ring bottom of the current tile (box bottom + 7u) is 16u above the title box top, +/- 1 (the title block is right under the shelf).
 - **V19** Clear space between the ring's outer edge of the current tile and the next tile's edge: at least 8u (+/- 1) and never below 4 px.
 - **V20** Shelf viewport: left = safe x, right = width - safe x, +/- 1; a tile past the right edge is not painted beyond it (the element at (width - safe x + 4, tile row centre) is not a tile).
 - **V21** The last 48u of the shelf viewport is masked from opaque to transparent (computed `mask-image` is a gradient, stop at `100% - 48u`, +/- 2). With 1000+ games the shelf's DOM has at most the visible tiles plus a buffer (R14; Read).
@@ -310,7 +368,7 @@ Method for the Tester. Open the built UI (or the real app) at each window size o
 
 ### 7.4 Title block, actions, panel, hints
 
-- **V30** Caption box: left = safe x, +/- 1; title box top = `height - safe y - 252u`, +/- 1; title font 40u, line 48u, weight 700, family Space Grotesk; info font 24u, line 32u, 4u below the title; both on one line each (`white-space: nowrap`, `text-overflow: ellipsis`); caption max-width = `width - 2 safe x - 584u`, +/- 2.
+- **V30** Caption box: left = safe x, +/- 1; title box top = `safe y + 352u`, +/- 1 (406 / 339.2 / 331.2 / 196); title font 40u, line 48u, weight 700, family Space Grotesk; info font 24u, line 32u, 4u below the title; both on one line each (`white-space: nowrap`, `text-overflow: ellipsis`); caption max-width = `width - 2 safe x - 584u`, +/- 2.
 - **V31** Info line text matches `^<System name> · (Last played (just now|\d+ min ago|\d+ h ago|\d+ d ago)|Not played yet)$`. The visible text "Last played" occurs exactly once on the page (R36, R40).
 - **V32** The current tile's accessible name is the full title (also when the visible title is cut with an ellipsis); a 60-character title at 1280x800 has `scrollWidth > clientWidth` and ellipsis computed.
 - **V33** Play button: height 72u, min-width 280u, radius = height / 2, left = safe x, bottom = `height - safe y - 56u` (all +/- 1); fill `#ffb347` (+/- 2), text `#090b10`, font 28u weight 700.
@@ -320,18 +378,18 @@ Method for the Tester. Open the built UI (or the real app) at each window size o
 - **V37** Panel: right = width - safe x, bottom = Play bottom, +/- 1; width 560u with a thumbnail, 400u without (+/- 1); padding 20u 24u; radius 20u; fill `rgba(15,18,26,.86)` (+/- .02); 1 px border `#1c2130`; height with a thumbnail 196u (+/- 1).
 - **V38** Panel thumbnail: only with 1 or more slots; 208u x 156u (+/- 1, ratio 4:3 +/- 0.01), radius 12u, `image-rendering: pixelated`, picture contained (not cropped); gap to the text 24u; a missing or implausible picture shows the stack icon on `#131724`.
 - **V39** Panel rows: font 24u, icon 28u, row gap 12u (+/- 1), row min-height 36u; labels `--text-2`, values weight 700 `--text`.
-- **V40** Panel text by case (exact strings, section 10): played with time: "Play time <formatPlaytime>"; Windows or native: "Play time about <formatPlaytime>"; played, no time: "No time recorded"; never played (last_played 0 and play_secs 0): no play-time row at all; slots: "Save states <n>"; none (libretro): "No save states"; none (Windows, native): "No save states (the game saves by itself)". The strings "0 min", "1970", "-" and "No saves" never occur (R38).
-- **V41** Spacing between regions (no overlap, at all four windows): the boxes of the top bar, shelf, caption, Play row, panel and hints do not intersect; panel left minus "..." right is at least 24u (111 px at 1000x640, +/- 1); panel left minus the caption's right edge is at least 24u.
+- **V40** Panel text by case (exact strings, section 10): played with time: "Play time <formatPlaytime>"; Windows or native: "Play time <formatPlaytimeApprox>"; played, no time: "No time recorded"; never played (last_played 0 and play_secs 0): no play-time row at all; slots: "Save states <n>"; none (libretro): "No save states"; none (Windows, native): "No save states (the game saves by itself)". The strings "0 min", "1970", "-" and "No saves" never occur (R38).
+- **V41** Spacing between regions (no overlap, at all four windows): the boxes of the top bar, shelf, caption, Play row, panel and hints do not intersect; the shelf viewport top is at least 24u under the top bar bottom; panel left minus "..." right is at least 24u (111 px at 1000x640, +/- 1); panel left minus the caption's right edge is at least 24u.
 - **V42** Pad hints: right = width - safe x, bottom = height - safe y (+/- 1), height 32u; key box 32u square (+/- 1), radius 8u, outline 2u `--text-2`, letter 20u mono 700; text 22u; gap between hints 32u. Visible only when `data-input="pad"`; absent within 200 ms after a mouse move. Labels exactly "A Play" / "A Resume" / "A Select" and "B Back".
 
 ### 7.5 Hero, blur, contrast
 
-- **V43** Blur on: the picture layer has `filter: blur(32u)` (+/- 1 px) and `transform: scale(1.12)`; the dim layer `rgba(9,11,16,.42)` (+/- .02); top scrim alpha .66 (+/- .03) from 0 to 6 %, 0 at 24 % (+/- 1 %); bottom scrim alpha .90 (+/- .03) up to 30 %, 0 at 64 % (+/- 1 %). The pixels in the four window corners are never transparent or white.
-- **V44** The hero is never sharp (R73): for any source narrower than 640 px, with blur on the picture layer has a blur of at least 24u; with blur off see V47. `object-fit: cover` without a blur never occurs.
-- **V45** Worst-case contrast (hero = a pure white picture, blur on): contrast sample against `--text` for the title, tabs (selected), clock, icons: at least 4.5 (the mockup measures 8.2 at the top bar, 14.6 below); against `--text-2` for inactive tabs, info line, panel labels, hints: at least 4.5 (the mockup: 6.0 and 10.7). Repeat with a pure black picture (must still be at least 4.5 for `--text-2`).
+- **V43** Blur on (what the user sees; the real page draws the blurred picture on a small canvas, TA, so this reads the computed look): the picture is scaled by at least 1.12 and blurred at the equivalent of 32u (the mockup's CSS filter; the Tester checks the look by V44 and the pixels, not the property); the dim layer `rgba(9,11,16,.32)` (+/- .02); top scrim alpha .64 (+/- .03) solid from 0 to 46 % of the height, 0 at 62 % (+/- 1 %); bottom scrim alpha .90 (+/- .03) solid from the bottom to 26 %, 0 at 52 % (+/- 1 %). The pixels in the four window corners are never transparent or white.
+- **V44** The hero is never sharp (R73): for any source narrower than 640 px the hero shows no 1:1 pixel edges (a pixel row of the test picture, a 1-px black/white stripe pattern, is smoothed to a gradient at least 24u wide); with blur off see V47. A sharp `cover` picture never occurs.
+- **V45** Worst-case contrast (hero = a pure white picture, blur on): contrast sample against `--text` for the title, selected tab, clock, icons: at least 4.5 (the mockup measures 7.7 in the top zone including the title block and shelf gaps, 14.2 at Play, the panel and the hints); against `--text-2` for inactive tabs, Back, info line, panel labels, hints: at least 4.5 (the mockup: 5.65 in the top zone, 10.4 at the bottom). Sample at the top bar, the title row, the info row, the Play row and the hints row. Repeat with a pure black picture (still at least 4.5 for `--text-2`). The open band is exempt: it holds no text.
 - **V46** Cross-fade: the hero swaps with two layers; duration 200 ms (+/- 20); at no sampled frame (16 ms steps) is the combined opacity below 1; holding Right across 30 games shows no more than one decoded hero load per rest, and none queued after the key is released.
 - **V47** Blur off (slow frames, `prefers-reduced-motion`, setting Off): no element on Home has a `filter` with blur; the stage picture is contained (never `cover`), centred (+/- 1), `opacity .5` (+/- .05), `pixelated` for screenshot kinds, rendered width at most 4 x natural width (+/- 1) and at most the window width; the dim and scrims are unchanged (V43); V45 holds again with a white picture.
-- **V48** Gradient hero (no usable picture): no `img`, no text in the hero; the colour at (78 % width, 18 % height) has the hue of the system colour +/- 15 degrees (Windows: `#6ea8fe`); the same game gives the same colours on every open (R24).
+- **V48** Fallback hero (no usable picture: Windows without a cover, no cover, loading, empty library, all picture sources implausible): the hero holds one brand scene (V75-V81) and no `img`, no text; the same game gives the same scene on every open (R24).
 - **V49** Hero source order (R22) is Look-checked with five games: plausible cover; no cover plus a plausible slot picture (newest `saved_at`); black slot picture falls to the gradient; no slots plus no cover (Windows) = gradient.
 
 ### 7.6 Focus, hover, pressed, motion
@@ -340,14 +398,14 @@ Method for the Tester. Open the built UI (or the real app) at each window size o
 - **V51** Ring contrast: the ring colour against the inner gap at least 3:1 (11.05 computed) and against the outside neighbour at least 3:1 at four sampled points, also over the white test hero (the mockup: 4.3).
 - **V52** After Tab, an arrow, or a pad press exactly one element shows the ring; after a mouse move the current tile shows none and `data-input="mouse"`; after the next pad press the ring is back on the focused element without a click (R50).
 - **V53** Play focus: scale 1.04 (+/- 0.005) + ring; "...", a tab, an icon, Back: ring only. Hover: Play brightness 1.08 (+/- 0.02); "..." fill = mix(`--text` 24 %, `#131724`) (+/- 4 per channel); icon/tab/Back fill `rgba(232,234,240,.14)`, text `--text`. Pressed: Play scale 0.97 + brightness 0.9; "..." scale 0.94; tab/icon/Back scale 0.96.
-- **V54** Durations (computed `transition-duration`): tile scale 200 ms, shelf slide 220 ms, hero 200 ms, press 150 ms, menu 160 ms, hints 150 ms, each +/- 20; none is outside 150-250.
+- **V54** Durations (computed `transition-duration`): tile scale 200 ms, shelf slide 220 ms, hero 200 ms, press 150 ms, menu 160 ms, hints 150 ms, each +/- 20; none is outside 150-250. Only `transform` and `opacity` have a transition on the shelf, the tiles and the hero (no `box-shadow`, `filter`, `width`, `left`; TA).
 - **V55** Reduced motion (the OS option on): every `transition-duration` and `animation` on Home is 0 or none; the current tile is still scale 1.12 and the ring still shows; the blur is off (V47).
 - **V56** Idle: after 5 s on Home with no input, `document.getAnimations().length` is 0 and the only timer is the clock's minute tick (R56).
 - **V57** Holding Right for 2 s on a shelf of 100: the index rises by one per repeat (first after 380 ms, then every 110 ms, +/- 15), skips none, and is still within one repeat interval of its final value 110 ms after release (R48).
 
 ### 7.7 Menu and flyout (R34)
 
-- **V58** Menu box: width 480u, left = safe x (+/- 1), bottom = Play top - 16u (+/- 1); radius 20u, padding 8u, fill `#131724`, 1 px border `#1c2130`, shadow `0 16u 48u rgba(0,0,0,.6)`; header row 44u (font 20u `--text-2`, the game title); item rows 56u high (+/- 1), font 24u, right-hand text 20u `--text-2`, radius 12u; separators 1 px `#1c2130` inset 12u. The menu's top edge is not above the safe y; when it would be, it scrolls.
+- **V58** Menu box: width 480u, left = safe x (+/- 1), bottom = Play top - 16u (+/- 1), top not above top bar bottom + 24u; radius 20u, padding 8u, fill `#131724`, 1 px border `#1c2130`, shadow `0 16u 48u rgba(0,0,0,.6)`; header row 44u (font 20u `--text-2`, the game title); item rows 56u high (+/- 1), font 24u, right-hand text 20u `--text-2`, radius 12u; separators 1 px `#1c2130` inset 12u. When it would be taller than the space between the top bar and Play, it scrolls.
 - **V59** Veil: `rgba(9,11,16,.55)`, no `backdrop-filter`.
 - **V60** Rows for a libretro game with slots, in order: "Play from the start", one "Continue from slot N" per slot (right-hand: `formatAgo(saved_at)`), separator, [optional "Set a cover…"], "Add to favorites" or "Remove from favorites", "Rename…", separator, "Show in folder", "Apply patch…", separator, "Remove from library…" (colour `#ff7a7a`, ends with an ellipsis). A game without slots has no "Play from the start" and no slot rows (the Play button already does it). A Windows game adds "Wine tools" (right-hand ›) before the last separator. "Select…" is never offered on Home. The entries come from the Library's own definition.
 - **V61** Flyout: left = menu right + 8u (+/- 1), width 360u, same row metrics; Left or B closes only the flyout.
@@ -356,15 +414,15 @@ Method for the Tester. Open the built UI (or the real app) at each window size o
 ### 7.8 Other states
 
 - **V63** Empty library: no element with role tab, no shelf, no Play, no "...", no panel, no Search icon; the title 56u (+/- 1), buttons 72u high (+/- 1), gap 16u, first button focused with the ring and scale 1.04; top bar items: Back, Settings, clock only; hero is the gradient (no picture).
-- **V64** Empty tab: the three tabs remain and are focusable; message title 40u, line 24u, left = safe x; no caption, Play or panel; no shelf box.
+- **V64** Empty tab: the three tabs remain and are focusable; message title 40u, line 24u, left = safe x, top = top bar bottom + 40u (+/- 1); no caption, Play or panel; no shelf box.
 - **V65** Search: the field replaces the tab strip: height 56u, pill radius, max-width 640u, left after the separator; shows the query; "Esc" hint at its right end; no results: title "No games match"; the first Esc clears the text, the second closes the field and restores the tabs.
 - **V66** Loading: 8 skeleton tiles (V25); title bars 420u x 40u and 300u x 24u, radius 8u, fill `rgba(232,234,240,.14)`; no Play, "...", panel; a key press during loading moves the focus (input is not blocked).
-- **V67** Running banner: top = top bar bottom + 16u (+/- 1), centred horizontally (+/- 1), max-width `width - 2 safe x`, radius 20u, padding 12u 16u 12u 24u; its words as `PlayingBanner`; all of it inside the safe area. Toasts on Home also stay inside the safe area (V4).
+- **V67** Running banner: left = safe x (+/- 1), bottom = `height - safe y - 152u` (+/- 1), max-width 760u or `width - 2 safe x`, radius 20u, padding 12u 16u 12u 24u; its words as `PlayingBanner`; it does not intersect the shelf, the title block, Play or the panel; all of it inside the safe area. Toasts on Home also stay inside the safe area (V4).
 - **V68** Windows game: V40 strings; no thumbnail (panel width 400u, V37); hero gradient (V48); the tile is the placeholder (V24) with the desktop icon.
 
 ### 7.9 Narrow and zoomed
 
-- **V69** At 1000x640 and 640x400: every box listed in the table matches its column (+/- 1); no horizontal or vertical scrollbar on Home; the title, info, Play and "..." are fully inside the window; V41 holds.
+- **V69** At 1000x640 and 640x400: every box listed in the table matches its column (+/- 1); no horizontal or vertical scrollbar on Home; the title, info, Play and "..." are fully inside the window; V41 holds. The layout collapses only by the open band shrinking (V74); no control or text is hidden or reflowed.
 - **V70** At 640x400 the caption, Play and "..." are fully inside the window with at least the safe margin; the text sizes are `u` 0.5 x the table values (title 20, body 12, Play 14); nothing is clipped except an ellipsis.
 
 ### 7.10 The way in
@@ -372,7 +430,34 @@ Method for the Tester. Open the built UI (or the real app) at each window size o
 - **V71** Sidebar expanded: "Home screen" is the first row of the list, row height 36 px, icon 20 px, a 1 px `#1c2130` hairline below it inset 8 px. Rail: the same row first, 52 px wide row (as the other rail rows), icon centre on x 32 (+/- 1), `aria-label` "Home screen", tooltip "Home screen · ⌘⇧H" by the UI-05 rules (400 ms after rest, at once on keyboard focus).
 - **V72** Settings: the tab strip has 7 tabs, "Home" last; on it no scope bar, no "Saved" pill, no "Reset"; one `radiogroup` "Home background blur" with Auto, On, Off, Auto selected by default; choosing changes Home without a restart (Look).
 
-Count: 72 criteria (V1-V72), plus the table of expected values at four windows.
+- **V73** Shelf position: shelf viewport top = top bar bottom + 24u (+/- 1); ring top of the current tile = shelf viewport top (+/- 1); no element other than the hero lies between the top bar bottom and the shelf top.
+- **V74** Open band: from the title block bottom to the Play top its height is 408 / 240.6 / 96.6 / 78 px at the four windows (+/- 1; = Play top - title block bottom) and at least 96 px at 1000x640. No box of a control, text, chip or panel intersects the band, except the running banner and the open "..." menu (V58, V67).
+
+### 7.12 Brand backgrounds (4.1)
+
+- **V75** The scene element (`data-variant` = A, B or C; A by default) is in the hero exactly when there is no usable picture; with a picture there is none (a brand glow layer instead, V86). Its box = the window (0, 0, width, height).
+- **V76** Base: `linear-gradient(180deg, #1B1530, #0B0916)` (computed stops, +/- 2 per channel).
+- **V77** Aurora (A): three radial gradients centred at (74 %, 56 %), (18 %, 40 %) and (52 %, 104 %) of the box, colours t1 at 52 %, t2 at 34 %, t1 at 26 % mixed with transparent (+/- 3 %), each `transparent` by 70-72 %.
+- **V78** Watermark (A): the mark's two arms (stroke width 92 in its 1024 box, round caps, flat colours t1 top / t2 bottom, no gradient, no filter, a straight seam at y 512) and the block `#F4F1FF`, scale 1.5 +/- 0.05, centred at (1230, 480) +/- 8 on the 1600 x 900 canvas (slice-fit), group opacity .15 +/- .02; its right and bottom parts are cut by the window (the mark is never shown whole).
+- **V79** Tint: default scene t1 `#FF4F8B`, t2 `#FFB93B`; for a game t1 = `colorOf(system)` +/- 1 per channel and t2 = 45 % of it mixed into `#F4F1FF`; the Windows tint is `#6ea8fe`; the tile placeholder's gradient start and the hero's t1 use the same system colour (equal +/- 1).
+- **V80** Vignette: `radial-gradient(120% 100% at 50% 52%, transparent 52%, rgba(5,4,12,.60) 100%)` (+/- .03); the four window corners are darker than the box centre.
+- **V81** Over a brand scene: no dim layer; top scrim alpha .28 (+/- .03) from 0 to 46 % (0 at 62 %, +/- 1 %); bottom scrim alpha .50 (+/- .03) from the bottom to 26 % (0 at 52 %, +/- 1 %).
+- **V82** Contrast over every scene: contrast sample against `--text-2` (inactive tabs, Back, info line, panel labels, hints) and `--text` (title, selected tab, clock) at the top bar, title row, info row, Play row and hints row is at least 4.5 for variants A and B and for the chosen variant with each system colour of `systems.js` (the mockup measured A at least 8.1, B at least 9.7, C at least 5.5 with `#ffd24d` and `#c2c8d6`, `--text-2`).
+- **V83** The scene does not depend on the blur: with blur On, Off, Auto-dropped or reduced motion it is the same; no element of the scene has a `filter` or `backdrop-filter` (computed `none`).
+- **V84** No `animation` and no `transition` on the scene or its layers except the hero's opacity cross-fade (200 ms, V46); idle `document.getAnimations().length` is 0 (V56).
+- **V85** Asset: the scene's markup is at most 12 KB for the chosen variant (A measured 1.1 KB; B 3.4 KB; C must be cut from 15.3 KB), no raster file, no font, no network request, no new binary in the diff; the origin note (derived from `logo-mark.svg`, ours) is in the handoff.
+- **V86** Over a real picture: a glow layer above the scrims with two radial gradients, `rgba(255,79,139,.14)` at (6 %, 104 %) and `rgba(255,185,59,.09)` at (98 %, 104 %), transparent by 70 % (+/- .02); no brand colour is added to the middle band (sample at (50 %, 62 %): within 3 per channel of the same picture without the glow); V45 still holds (Play row text-2 at least 10.0 over the white picture).
+- **V87** Tile placeholder: a copy of the mark (170u square, `right: -34u`, `bottom: -40u`, +/- 1) at opacity .09 (+/- .02) in the system colour, clipped by the tile, below the icon and the title; the title keeps at least 4.5:1.
+- **V88** (D16) `colorOf('windows')` returns `#6ea8fe` (exact) in Home, Library and Sidebar; no screen shows the grey fallback `#8b93a7` for a Windows game or the Windows system row.
+- **V89** (D16) Library grid tile of a Windows game without a cover (`.cover`, gradient start = `#6ea8fe` 24 % into `#0b0e16` = `#23334e` +/- 1 per channel, end `#0b0e16`): the system colour text/icon `#6ea8fe` against the gradient start >= 4.5:1 (computed 5.25:1; against the middle 6.72, the end 7.99); the title `--text` over the gradient start >= 4.5:1 (computed 10.55). Before (grey): 4.42, so the new colour is the better one.
+- **V90** (D16) Library tile hover and selected states for a Windows game: hover border `#6ea8fe` 1 px (+/- 0) against `--bg` `#090b10` >= 3:1 (computed 8.15); the selected ring stays `--accent` 2 px and is unchanged (the Library's selected state does not use the system colour).
+- **V91** (D16) Library list row, system cell (`.sico`, 16 px icon, `#6ea8fe`) on `--surface` `#0f121a` >= 4.5:1 (computed 7.75); on the hover fill `--surface-2` `#131724` >= 4.5:1 (computed 7.40).
+- **V92** (D16) Sidebar expanded, Windows row icon (`.sysico`, 20 px) `#6ea8fe` on `--surface` >= 4.5:1 (7.75); on the active-row tint (`#6ea8fe` 18 % over `--surface` = `#202d43` +/- 1) >= 4.5:1 (computed 5.73); on hover `--surface-2` 7.40. Count and name keep their existing colours.
+- **V93** (D16) Rail, Windows icon on the centre line x 32 (+/- 1), colour `#6ea8fe`, same four numbers as V92 (7.75 / 5.73 / 7.40) and >= 3:1 as a non-text icon in the worst state; the focus ring (3 px `--accent`) and the tooltip are unchanged. Active state is not shown by colour alone (the row keeps its fill and left bar), light and dark.
+- **V94** (D16) No other system's colour, size, position or spacing changes in the Library or the rail: every pixel region outside the Windows tiles, rows and icons equals the previous baseline (tolerance 0 outside Windows elements, +/- 1 per channel inside).
+- **V95** (D16) Contrast table recomputed on the real page: the Tester measures the rendered pixels (icon stroke colour and the tile gradient start) and compares with V89 to V93 with a tolerance of +/- 0.1:1. If the Library theme is light, the numbers are re-computed against the light surfaces and recorded here before PASS (the dark numbers above are the only ones computed; the app has no light theme today).
+
+Count: 98 criteria (V1-V98), plus the table of expected values at four windows.
 
 ### 7.11 Look checks (a person, per state)
 
@@ -394,23 +479,46 @@ Known mockup shortcuts, not defects in the design:
 - Pictures are generated (made up); the real covers are screenshots or box art.
 - WKWebView, WebView2 and WebKitGTK were not tried: `mask-image` needs the `-webkit-` prefix (the mockup writes both), `color-mix` is already used by the app.
 
-## 9. For the PM: choices that change what the user sees by default (the user approves this new screen)
+## 9. Decisions: D1-D16 all approved by the user 2026-12-08 (as recommended)
+
+The user approved D1 to D11 exactly as recommended ("duyệt theo gợi ý", 2026-12-08), and D8 is A: `⌘/Ctrl + ⇧ + H` (the TA's `⌘/Ctrl + 6` is not used). D12 to D15 and the final screen (shelf at the top, section 0, and the brand backgrounds, 4.1) were approved by the user on 2026-12-08 as well.
 
 The mockup shows the recommendation of each row.
 
 | # | Choice | Options | Recommendation and reason |
 |---|---|---|---|
-| D1 | Tile shape (R9, R70) | A square 216 contain over backdrop; B 4:3 like the Library; C per-system shapes | **A** (section 3.3): matches "square" in R9, no cropping, uniform pitch for 1000+ games |
-| D2 | Shelf motion | A focus-anchored (current tile fixed at the left edge, shelf slides); B free scroll (the focus walks, the shelf scrolls only at the edge) | **A**: Down/Up are plain geometry, one caption serves R13 and R36, no scroll maths. Cost: tiles before the current one are hidden |
-| D3 | Title block (R13 vs R36, R40) | A one caption under the current tile (title once, then system and last played); B the caption under the tile plus a second large title in a separate block | **A**: B shows the title twice, against "no fact twice". The no-cover tile still carries its title on the placeholder (it stands in for the picture) |
-| D4 | The way out of Home (R4 vs R41) | A a "‹ Library" button at the left of the top bar; B a "Library" tab | **A**: a tab selects a shelf and R4 allows a button; R41's "exactly these" is read as the exclusion list (no avatar, news). If the user wants the bar strictly as R41, the way out is B or Esc/B only (not mouse-visible, breaks R4) |
-| D5 | Where the blur setting lives (R29) | A seventh Settings tab "Home"; B a group at the bottom of Display | **A**: Display is scoped to games and has Reset; an app preference there reads as per-game. The tab also takes the future "Start in" setting |
-| D6 | Menu entry "Play from the start" (R34) | A shown only when the game has save states; B always | **A**: without slots it is the same action as the Play button (redundant). R34 lists it unconditionally, so this is a small change of the BA's text: the BA/user to confirm |
-| D7 | Sidebar entry (R2) | A first row above the Library group; B a bottom tile beside Cores, Controls | **A**: it is a mode switch, not a tool; first row is reachable by pad and mouse in the rail |
-| D8 | Shortcut (R2) | A `⌘/Ctrl + ⇧ + H`; B `⌘/Ctrl + 6` (next in the 1-5 row) | **A**: mnemonic; `⌘H` is Hide on macOS; the Engineer checks it is free |
-| D9 | Text size in a desktop window | A floor 0.85 (body 20.4 px at 1280x800); B pure scale (17.8 px) | **A**: the 24 px / 1080p rule is for a TV; 17.8 px is too small for a "couch" screen used at a desk too |
-| D10 | Windows colour | A add `windows: '#6ea8fe'` to `systems.js`; B keep the grey fallback | **A**: otherwise every Windows tile and hero is grey and the icon falls to 3.5:1 (Engineer's one-line change) |
-| D11 | Spelling | "Favorites" (the app's) or "favourites" (R35's example) | **Favorites** everywhere ("No favorites yet"), as the tab and the Library use |
+| D1 | Tile shape (R9, R70) | A square 216 contain over backdrop; B 4:3 like the Library; C per-system shapes | **Approved by the user 2026-12-08 (as recommended).** **A** (section 3.3): matches "square" in R9, no cropping, uniform pitch for 1000+ games |
+| D2 | Shelf motion | A focus-anchored (current tile fixed at the left edge, shelf slides); B free scroll (the focus walks, the shelf scrolls only at the edge) | **Approved by the user 2026-12-08 (as recommended).** **A**: Down/Up are plain geometry, one caption serves R13 and R36, no scroll maths. Cost: tiles before the current one are hidden |
+| D3 | Title block (R13 vs R36, R40) | A one caption under the current tile (title once, then system and last played); B the caption under the tile plus a second large title in a separate block | **Approved by the user 2026-12-08 (as recommended).** **A**: B shows the title twice, against "no fact twice". The no-cover tile still carries its title on the placeholder (it stands in for the picture) |
+| D4 | The way out of Home (R4 vs R41) | A a "‹ Library" button at the left of the top bar; B a "Library" tab | **Approved by the user 2026-12-08 (as recommended).** **A**: a tab selects a shelf and R4 allows a button; R41's "exactly these" is read as the exclusion list (no avatar, news). If the user wants the bar strictly as R41, the way out is B or Esc/B only (not mouse-visible, breaks R4) |
+| D5 | Where the blur setting lives (R29) | A seventh Settings tab "Home"; B a group at the bottom of Display | **Approved by the user 2026-12-08 (as recommended).** **A**: Display is scoped to games and has Reset; an app preference there reads as per-game. The tab also takes the future "Start in" setting |
+| D6 | Menu entry "Play from the start" (R34) | A shown only when the game has save states; B always | **Approved by the user 2026-12-08 (as recommended).** **A**: without slots it is the same action as the Play button (redundant). R34 lists it unconditionally, so this is a small change of the BA's text, approved with D6 (the BA records it in R34) |
+| D7 | Sidebar entry (R2) | A first row above the Library group; B a bottom tile beside Cores, Controls | **Approved by the user 2026-12-08 (as recommended).** **A**: it is a mode switch, not a tool; first row is reachable by pad and mouse in the rail |
+| D8 | Shortcut (R2) | A `⌘/Ctrl + ⇧ + H`; B `⌘/Ctrl + 6` (next in the 1-5 row) | **Approved by the user 2026-12-08 (as recommended).** **A**: mnemonic; `⌘H` is Hide on macOS; the Engineer checks it is free |
+| D9 | Text size in a desktop window | A floor 0.85 (body 20.4 px at 1280x800); B pure scale (17.8 px) | **Approved by the user 2026-12-08 (as recommended).** **A**: the 24 px / 1080p rule is for a TV; 17.8 px is too small for a "couch" screen used at a desk too |
+| D10 | Windows colour | A add `windows: '#6ea8fe'` to `systems.js`; B keep the grey fallback | **Approved by the user 2026-12-08 (as recommended).** **A**: otherwise every Windows tile and hero is grey and the icon falls to 3.5:1 (Engineer's one-line change) |
+| D11 | Spelling | "Favorites" (the app's) or "favourites" (R35's example) | **Approved by the user 2026-12-08 (as recommended).** **Favorites** everywhere ("No favorites yet"), as the tab and the Library use |
+| D12 | The reference's info block (a tag, a headline, a line of text, "Learn more") in the open band | A leave it out: the title block under the shelf already holds the title, system and last played, the tile chips ("Continue", "New") are the tags, and the open band stays artwork; B a local-only block in the band (one line from local data, for example "Continue from slot 2, saved 3 d ago"), no "Learn more"; C also a "Learn more" button that opens a game details view | **Approved by the user 2026-12-08 (as recommended).** **A.** The reference block is online editorial content, which CD-001 Q3 and R41 exclude (no news, no feed, no network); a "Learn more" with no target would be a dead control; B repeats facts already on screen (R40); C is a new screen outside UI-09's scope. Revision 2 changes no requirement |
+| D13 | Shelf slide time against the TA's repeat rule (tech-design: the track transition must be shorter than 110 ms or retarget) | A keep 220 ms; the transition retargets from its current value on each key repeat (CSS does this, nothing queues); B shorten to 100 ms | **Approved by the user 2026-12-08 (as recommended).** **A**, if the TA confirms retargeting meets R48 and V57 (hold Right 2 s: one tile per repeat, stop within one interval). B if the TA's measurement at 4x throttle fails. The tile scale (200 ms) and the hero fade (200 ms) already retarget |
+| D14 | The Home fallback background (the logo scene) | A logo mark + aurora; B retro horizon grid; C pixel dust (section 4.1, mockup/brand-variants-1920.png) | **Approved by the user 2026-12-08 (as recommended).** **A**: it is literally the logo, 1.1 KB, calm behind the tiles; B's bright sun competes with the shelf; C is busiest under text and over budget as generated. This changes what the user sees by default (Windows games, empty library, loading) |
+| D15 | Tint of the watermark per game | A recolour the mark with the game's system colour (all scenes look related to their tile); B keep the brand magenta/amber mark and tint only the aurora | **Approved by the user 2026-12-08 (as recommended).** **A**: B puts a magenta/amber mark on a blue Windows scene and breaks the relation with the tile. The brand README forbids recolouring the mark; A does it at 15 % opacity as a background texture, so the user decides |
+| D16 | Windows colour `#6ea8fe` beyond Home (2026-12-08) | A Home only; B also the Library tiles and the sidebar rail (one system colour everywhere) | **Approved by the user 2026-12-08: B.** One colour per system everywhere is the app's rule (UI.md); a Windows game blue on Home and grey in the Library would contradict it. Changes the Library and the rail: R1 "Library unchanged" needs a wording exception (BA note below); the Library ui-shots baseline for Windows games changes (Tester note below). Contrast numbers: V88 to V95 |
+
+### D17-D19: edge cases raised by the Engineer (UI-17 b, c, d; 2026-12-08, Designer)
+
+None of the three changes what the user approved in the final screen: D17 makes the code match the approved mockup, D18 and D19 fill cases the approved spec left open.
+
+- **D17 Windows play-time text.** "about 2h" (mockup) wins; "about 2h 0m" is wrong for an estimate. Add a formatter `formatPlaytimeApprox(secs)`: under 1 min "about <1m"; under 1 h "about 48m" (whole minutes); 1 h or more rounded to whole hours, "about 2h" (7200 -> "about 2h", 8400 -> "about 2h", 9900 -> "about 3h"). `formatPlaytime` is unchanged (exact, libretro). Copy table (section 10) and V40 now read "Play time <formatPlaytimeApprox>" for Windows and native. Tests affected: the Home panel/info tests for Windows and native games (expected strings), new unit tests for `formatPlaytimeApprox` (0, 59, 60, 3599, 3600, 7200, 8400, 9900), and V40's test; the `formatPlaytime` tests do not change.
+- **D18 `last_played == 0` and `play_secs > 0` (after "Clear recent").** Caption under the tile: the system name only (no "Last played", no "never"). Panel: "Play time <formatPlaytime or Approx>" shown; no "Last played" row. The Resume/Play label follows the save states as usual. "never", "1970", "0 min" stay forbidden (R38).
+- **D19 Empty shelf, a direction key or A-less press.** Focus lands on the selected tab (not top-bar item 0 = Back). Reason: on a console the user is "in" the tab whose empty message is on screen; Back is a leave action and one slip of a thumb stick must not pick the way out as the nearest target; the three tabs stay focusable (V64) so left/right then moves between tabs at once. Up from an empty shelf: same landing. The Engineer changes one line in `homeMove`; the TA's "first focusable thing (R21)" still holds, with the selected tab as the first focusable thing in an empty tab. With an empty library (no tabs) the landing is the first button of the Welcome state (V63).
+
+New criteria:
+- **V96** Windows game with 7200 s: panel row text is exactly "Play time about 2h"; with 2820 s "Play time about 47m"; with 30 s "Play time about <1m". Never "2h 0m" or "about 2h 0m".
+- **V97** `last_played` 0, `play_secs` 3600 (libretro): caption equals the system name only; panel shows "Play time 1h 0m" and no "Last played" row; text never contains "never" or "1970".
+- **V98** Empty tab, focus on the shelf area, press each of Down, Left, Right, Up: document.activeElement is the selected tab (aria-selected true), ring visible (3 px, 3:1); never Back.
+
+
+Checked against the TA's constraints (`tech-design.md`), no conflict left after revision 2: the hero is a small blurred canvas, not a CSS filter (the design fixes the look by the dim, the scrims and the contrast test, V43-V45, not by how the blur is made); only `transform` and `opacity` animate (the tile ring no longer transitions, 5.5, V54); the shelf is windowed with a constant pitch (244u, V15); focus is index-based (the design's paths in 5.2 are index moves, not geometry, so the shelf-on-top order needs nothing else); the hero cache is untouched. Against the BA's requirements: R13 and R36 ("title below the focused tile", "info block under the shelf") are now met literally; R18 "Down from the shelf goes to Play" still holds across the open band; R3, R74 unchanged. No requirement conflicts with the reference order except the info block (D12).
 
 Also raised, not options: the Home entry in the sidebar adds one row to a screen the user has already approved (the rail's rules are unchanged); and the new token `--text-2`.
 
@@ -427,7 +535,7 @@ Also raised, not options: the Home entry in the sidebar adds one row to a screen
 | "..." button | accessible name "More actions for <title>" | R31 |
 | Info line | "<System name> · Last played <ago>" or "<System name> · Not played yet"; `<ago>` = `formatAgo`: just now, N min ago, N h ago, N d ago | the app has no weeks or months, so none here |
 | Chips on tiles | Continue, New, Unavailable | R79, R11 |
-| Panel, rows | Play time <formatPlaytime> (e.g. 12h 40m, 48m, <1m); Play time about <formatPlaytime> (Windows, native); No time recorded; Save states <n>; No save states; No save states (the game saves by itself) | R37, R38; no play-time row when never played |
+| Panel, rows | Play time <formatPlaytime> (e.g. 12h 40m, 48m, <1m); Play time <formatPlaytimeApprox> (Windows, native); No time recorded; Save states <n>; No save states; No save states (the game saves by itself) | R37, R38; no play-time row when never played |
 | Panel, blocked | Unavailable + the game's own reason text (`blocked`) | R11 |
 | Panel thumbnail | accessible name "Newest save state" | |
 | Pad hints | A Play, A Resume, A Select, B Back | R52 |
@@ -438,20 +546,33 @@ Also raised, not options: the Home entry in the sidebar adds one row to a screen
 | Empty library | the strings of `Welcome.svelte`: "Welcome to vuretro", "Play your retro games with one clean library. Import your ROMs and vuretro keeps a copy in its own library; your original files are never changed.", buttons "Import ROMs…", "Import a folder…", "Add a Windows game (installer)…" | R35, reused so the two cannot drift |
 | Running banner | "Playing <title>", "<keys> stops it from anywhere", "Stop" (as `PlayingBanner`) | R6 |
 | Sidebar, rail | Home screen; tooltip "Home screen · ⌘⇧H" (Ctrl+Shift+H) | R2 |
+| Asset: Home scene | inline SVG + CSS (component `HomeScene.svelte`), at most 12 KB markup, derived from `docs/assets/brand/logo-mark.svg`; no raster file; ours, same licence as the logo; origin recorded in the handoff (R66) | 4.1 |
+| Asset: tile watermark | the same mark path, 170u, opacity .09, in the tile placeholder | 4.1 |
+| Not on Home (D12) | the reference's tag, headline, text line and "Learn more"; any editorial or online text | excluded by CD-001 Q3 / R41 |
 | Settings | tab "Home"; card "Home background blur"; options Auto, On, Off; text "The blurred picture behind the Home screen. Auto turns it off by itself when the machine is slow or reduced motion is on." | R29 |
 | Shortcuts list | "Home screen" with ⌘/Ctrl + ⇧ + H; and "/" (Home: search) | R2, R47 |
 
 ## 11. Requirements covered (pointer)
 
-R2 5.7; R3 V5-V6; R4 D4, V8; R9, R70 3.3; R10-R15 5.2, V14-V21; R16-R21 5.1-5.2; R22-R30 4, 5.5, 5.6, V43-V49; R31-R35 V33-V36, V58-V62, V63-V64; R36-R40 V30-V31, V40; R41-R45 V7-V13; R46-R51 5.2, 5.3, V52, V57; R52, R67 5.4, V42; R53-R58 5.5, V54-V56 (numbers of the TA are not set here); R59-R63 V8, V32, V34, V69-V70 and section 4 contrast; R64-R66 the note at the top (drawn icons, generated pictures); R71 section 6 (running); R72 native games follow the Windows rules (section 6); R73 V44, V47; R74 V2-V4; R75-R79 section 6, V27, V35, V60.
+R2 5.7; R3 V5-V6; shelf order of the reference V73-V74, section 0; R4 D4, V8; R9, R70 3.3; R10-R15 5.2, V14-V21; R16-R21 5.1-5.2; R22-R30 4, 5.5, 5.6, V43-V49; R31-R35 V33-V36, V58-V62, V63-V64; R36-R40 V30-V31, V40; R41-R45 V7-V13; R46-R51 5.2, 5.3, V52, V57; R52, R67 5.4, V42; R53-R58 5.5, V54-V56 (numbers of the TA are not set here); R59-R63 V8, V32, V34, V69-V70 and section 4 contrast; R64-R66 the note at the top (drawn icons, generated pictures); R71 section 6 (running); R72 native games follow the Windows rules (section 6); R73 V44, V47; R74 V2-V4; R75-R79 section 6, V27, V35, V60.
 
 R68 (documents) is the Engineer's; `docs/dev/UI.md` has the Home section (this item).
 
 ## 12. Not measured / open
 
+- Revision 2 moved only positions and scrims; contrast was re-measured on the white picture at the new positions (the margin of the title block, 5.65:1 against 4.5:1, is the smallest). The 4x throttle, real-pad and real-TV points below still hold.
+- The logo's licence is the project's own (the brand README); nothing from any console vendor was used. Real GPU cost of the scene was not measured: it is gradients and a few SVG shapes drawn once, but a weak-GPU run (TA's 4x throttle) is the Tester's. Banding of dark gradients on 8-bit panels was seen in compressed previews only; not verified on a real TV. The PNG set is large (about 23 MB); the Engineer or PM may optimise it.
 - The real page is not built: no check was run against real code. All numbers come from the mockup (headless Chrome 1920x1080, 1280x800, 1000x640, 640x400).
 - Nothing was tried on a real TV, a real gamepad, VoiceOver or a slow GPU. The blur cost and the frame numbers (R54-R58) are the TA's.
 - Text widths use the system font, not the bundled Inter / Space Grotesk.
 - Contrast was measured on generated pictures; real pictures only reach the same numbers because of the scrims (V45 is the test).
 - The shelf's behaviour with 1000+ games, focus memory, and the click and wheel rules are design statements; only the Tester's run can show them.
 - Whether `PsGlyph`-free hints look right on a real pad: they are plain labels, so any pad is covered.
+
+## 13. Build notes for the Engineer
+
+- Brand scene (R66): variant A, an inline SVG + CSS component (at most 12 KB markup, no raster, no filter, no animation). Copy the mark's path data from `docs/assets/brand/logo-mark.svg` and write in the handoff: "derived from the project's own logo, same licence". Tinted by `colorOf(system)` with the watermark recoloured at .15 opacity (D15 A); tile placeholders carry the small mark (V87).
+- Add the token `--text-2: #c4cad8` to `ui/src/app.css`; add `windows: '#6ea8fe'` to `SYSTEM_COLORS` in `systems.js` (D10).
+- Shelf slide stays 220 ms with retargeting (D13 A); the TA/Engineer confirm R48 in the W1/W3 tests. Only `transform` and `opacity` animate; the ring is not animated.
+- Left out on purpose: the reference's info block and any "Learn more" control (D12 A). Strings: section 10.
+- The Tester uses V1-V98 (98 criteria) and the table in section 7, on the real page at 1920x1080, 1280x800, 1000x640 and 640x400. Checkable only on the real page: V1-V6 and V69-V70 (the `--u` rule, real boxes), V8-V13, V14-V29 (tiles, ring, covers, 1000+ games V21), V30-V42 (the real fonts), V43-V49 and V82-V87 (the hero as drawn by the TA's canvas, contrast, asset size), V50-V57 (focus, hover, motion, reduced motion, idle, the 2 s hold), V58-V68 and V71-V74. Mockup-only today: nothing is yet verified on code.

@@ -4,8 +4,8 @@
 use crate::backup::{self, BackupManifest, BackupOptions, BackupSummary};
 use crate::detect;
 use crate::model::{
-    assess, CoreChoice, CoreOptionView, MachineInfo, NativeGame, ScopedControls, ScopedSettings,
-    SlotInfo,
+    assess, CoreChoice, CoreOptionView, MachineInfo, NativeGame, NativeGameView, ScopedControls,
+    ScopedSettings, SlotInfo,
 };
 use crate::model::{game_views, CompiledMove, GameMeta, Outcome, Overview, Settings, SystemView};
 use crate::paths::Paths;
@@ -1273,13 +1273,29 @@ impl App {
             .unwrap_or_else(|| self.settings.lock().unwrap().core_for(sys))
     }
 
+    /// Write the date a game was added to the library, once: a game that has one keeps it.
+    fn stamp_added(&self, path: &Path) {
+        {
+            let mut meta = self.meta.lock().unwrap();
+            let m = meta.entry(path.to_string_lossy().into_owned()).or_default();
+            if m.added_at != 0 {
+                return;
+            }
+            m.added_at = now();
+        }
+        self.save_meta();
+    }
+
     /// Copy ROM files, or every ROM found inside the folders given, into the app's library.
     /// `system` is the system chosen in the sidebar; it settles archives (.zip) whose
     /// system cannot be told from the file.
     pub fn import_roms(&self, paths: Vec<String>, system: Option<String>) -> Vec<Outcome> {
         let describe = |r: Result<crate::model::ImportedRom, String>, source: String| match r {
             Ok(i) if i.already_there => Outcome::ok(source, "already in the library"),
-            Ok(i) => Outcome::ok(source, format!("added to {}", i.system)),
+            Ok(i) => {
+                self.stamp_added(&i.dest);
+                Outcome::ok(source, format!("added to {}", i.system))
+            }
             Err(message) => Outcome::failed(source, message),
         };
         let mut out = Vec::new();
@@ -1321,6 +1337,7 @@ impl App {
         match self.catalog.apply_patch(Path::new(&rom), Path::new(&patch)) {
             Ok(i) if i.already_there => Outcome::ok(rom, "already in the library"),
             Ok(i) => {
+                self.stamp_added(&i.dest);
                 let file = i
                     .dest
                     .file_name()
@@ -1744,7 +1761,9 @@ impl App {
             installer.install_pc_runtime(&|line: &str| log(line))?;
         }
         let entry_dir = self.paths.roms_dir().join("pc");
-        installer.install_pc_game(Path::new(file), &profile, &entry_dir, &log)
+        let installed = installer.install_pc_game(Path::new(file), &profile, &entry_dir, &log)?;
+        self.stamp_added(Path::new(&installed.entry));
+        Ok(installed)
     }
 
     /// End the installer that runs for the game `name` (the wizard's Cancel).
@@ -1785,6 +1804,23 @@ impl App {
     /// The programs the user added to the library as games of their own.
     pub fn native_games(&self) -> Vec<NativeGame> {
         self.settings.lock().unwrap().native_games.clone()
+    }
+
+    /// The native games with when each was last started and how long it was played, from the
+    /// bookkeeping under `native:<id>` (zeros for a game that never was).
+    pub fn native_games_view(&self) -> Vec<NativeGameView> {
+        let meta = self.meta.lock().unwrap();
+        self.native_games()
+            .into_iter()
+            .map(|game| {
+                let m = meta.get(&format!("native:{}", game.id));
+                NativeGameView {
+                    last_played: m.map_or(0, |m| m.last_played),
+                    play_secs: m.map_or(0, |m| m.play_secs),
+                    game,
+                }
+            })
+            .collect()
     }
 
     /// Add a program (or change the one with the same name). `exe` must be a file that exists.

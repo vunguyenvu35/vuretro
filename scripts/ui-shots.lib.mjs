@@ -97,6 +97,11 @@ export function listScenarios() {
     'settings:data:leftover',
     'settings:data:confirm-clean',
     'library:confirm-remove',
+    'library:menu:normal',
+    'library:menu:blocked',
+    'library:menu:windows',
+    'library:menu:wine',
+    'home:menu-bottom',
     ...SIDEBAR_STATES.map((s) => `sidebar:${s}`),
   ];
 }
@@ -119,8 +124,8 @@ export function expandScenarios(names) {
       list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover') && !state.includes('tip'), hoverColumn: state.endsWith('hover-column'), tip: state.includes('tip') ? (state.endsWith('focus') ? 'focus' : 'hover') : null, checkFold: true, width: state.includes('narrow') ? 180 : null, height: state.includes('short') ? 400 : null, bar: state.includes('bar15') ? 15 : null, id: `sidebar-${state}` });
     } else if (listScenarios().includes(name)) {
       const [kind, tab, variant] = name.split(':');
-      const id = variant ? `${tab}-${variant}` : kind === 'library' ? `library-${tab}` : tab;
-      list.push({ name, kind, tab, variant: variant ?? null, id });
+      const id = kind === 'library' || kind === 'home' ? [kind, tab, variant].filter(Boolean).join('-') : variant ? `${tab}-${variant}` : tab;
+      list.push({ name, kind, tab, variant: variant ?? null, id, ...(name === 'home:menu-bottom' ? { height: 480 } : {}) });
     } else {
       return { error: `unknown scenario ${name}; known: ${listScenarios().join(', ')}, mockup:<file>[#tab]` };
     }
@@ -500,5 +505,21 @@ export function railStuckProblems(m) {
   const out = [];
   if (Math.abs(m.cx - RAIL_CENTRE) > 1) out.push(`"${m.what}": ${m.when}, the hovered icon is at x ${m.cx.toFixed(1)}, wanted ${RAIL_CENTRE} +/- 1`);
   if (!isIdentity(m.transform)) out.push(`"${m.what}": ${m.when}, the button has transform ${m.transform}, wanted none`);
+  return out;
+}
+
+// ---- UI-09 W3 step 2: where a menu opened from a button goes (R19) ----
+
+/**
+ * Problems of an open menu opened from `button` in `win` ({ left, top, right, bottom } boxes; `win` { width, height }):
+ * the menu must lie inside the window (`pad` px from each edge, default 20 minus 1 for rounding) and must not
+ * share area with the button. [] when it is fine.
+ */
+export function menuPlacementProblems({ menu, button, win, pad = 19 }) {
+  const out = [];
+  if (menu.left < pad || menu.top < pad || menu.right > win.width - pad || menu.bottom > win.height - pad) {
+    out.push(`the menu is outside the window (${Math.round(menu.left)},${Math.round(menu.top)} to ${Math.round(menu.right)},${Math.round(menu.bottom)} in ${win.width}x${win.height}, wanted ${pad} px inside)`);
+  }
+  if (boxesOverlap(menu, button)) out.push('the menu covers the button it opened from');
   return out;
 }

@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -459,4 +459,32 @@ test('UI-10 C10: the count of a hovered row is --muted with 4.5:1 on the fill, a
   assert.match(countHoverProblems({ ...m, hover: 'rgb(115, 123, 148)', muted: 'rgb(115, 123, 148)' }).join(), /contrast 3\.\d+:1 on the row fill/);
   assert.match(countHoverProblems({ ...m, rest: 'rgb(139, 147, 167)' }).join(), /at rest is rgb\(139, 147, 167\), wanted --faint/);
   assert.match(countHoverProblems({ ...m, ratio: 5.8 }).join(), /expected 5\.8/);
+});
+
+// ---- UI-09 W3: the game menu scenarios (library:menu:*, home:menu-bottom) ----
+test('UI-09 W3 scenarios: library:menu in four states and home:menu-bottom in a short window', () => {
+  const l = listScenarios();
+  const names = ['library:menu:normal', 'library:menu:blocked', 'library:menu:windows', 'library:menu:wine', 'home:menu-bottom'];
+  for (const n of names) assert.ok(l.includes(n), n);
+  const list = expandScenarios(names).list;
+  assert.deepEqual(list.map((s) => [s.kind, s.id]), [
+    ['library', 'library-menu-normal'],
+    ['library', 'library-menu-blocked'],
+    ['library', 'library-menu-windows'],
+    ['library', 'library-menu-wine'],
+    ['home', 'home-menu-bottom'],
+  ]);
+  assert.equal(list[4].height, 480, 'home:menu-bottom needs a short window, so the button is near the bottom');
+  assert.equal(list[0].height, undefined);
+  assert.equal(outputPath(list[3], { item: 'UI-09', out: 'docs/work/design/UI-09/real/w3a-before' }), 'docs/work/design/UI-09/real/w3a-before/library-menu-wine.png');
+});
+
+test('menuPlacementProblems: the menu is inside the window and clear of the button', () => {
+  const win = { width: 1000, height: 400 };
+  const button = { left: 100, top: 340, right: 140, bottom: 380 };
+  assert.deepEqual(menuPlacementProblems({ menu: { left: 100, top: 36, right: 340, bottom: 336 }, button, win }), []);
+  assert.match(menuPlacementProblems({ menu: { left: 100, top: 100, right: 340, bottom: 350 }, button, win })[0], /covers the button/);
+  assert.match(menuPlacementProblems({ menu: { left: 100, top: 5, right: 340, bottom: 300 }, button, win })[0], /outside the window/);
+  assert.match(menuPlacementProblems({ menu: { left: 900, top: 36, right: 1100, bottom: 300 }, button, win })[0], /outside the window/);
+  assert.deepEqual(menuPlacementProblems({ menu: { left: 100, top: 36, right: 340, bottom: 339 }, button, win }), [], 'a 1 px gap is enough: touching edges do not overlap');
 });

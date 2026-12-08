@@ -1,3 +1,11 @@
+---
+id: UI-GUIDE
+status: current
+date: 2026-12-08
+author-role: designer
+sources: ui/src/app.css (tokens), docs/work/design/*/screen-spec.md, scripts/ui-shots.mjs
+links: docs/work/design/UI-09/screen-spec.md, docs/assets/brand/README.md, docs/dev/ARCHITECTURE.md
+---
 # UI
 
 The app is built with Tauri v2 and Svelte (`ui/` for the frontend, `src-tauri/` for the Rust side). Start it with `make dev`.
@@ -7,7 +15,7 @@ The app is built with Tauri v2 and Svelte (`ui/` for the frontend, `src-tauri/` 
 ## Style
 
 - Dark background `#090B10`, surfaces `#0F121A` / `#131724`, border `#1C2130`
-- Amber accent `#FFB347`, one color per system: Neo Geo amber, PlayStation cyan `#5AD1FF`, SNES purple `#B79CFF`, GBA green `#9BE36B`
+- Amber accent `#FFB347`, one color per system: Neo Geo amber, PlayStation cyan `#5AD1FF`, SNES purple `#B79CFF`, GBA green `#9BE36B`, Windows blue `#6ea8fe` (D16, 2026-12-08: the same colour on Home, Library tiles and the sidebar rail; `systems.js` `windows: '#6ea8fe'`; contrast 5.25:1 on the tile, 7.75:1 on `--surface`, spec UI-09 V88-V95)
 - Brand: magenta `#FF4F8B` + amber play-button mark, see [docs/assets/brand](../assets/brand/README.md)
 - Fonts (bundled, work offline): Space Grotesk (headings), Inter (body), JetBrains Mono (files, keys), Press Start 2P (cover titles)
 - CRT effect: scanlines on covers and the hero preview
@@ -28,9 +36,9 @@ First launch, before any ROM folder is chosen, shows a welcome screen with **Cho
 
 ### Home (couch screen) — designed, not built yet (UI-09)
 
-Status: the design is a draft that the user has not approved (design gate). Full spec, mockup PNGs and the 72 measurable checks: `docs/work/design/UI-09/screen-spec.md`; requirements `spec/ui-09-home.md`. When it is built, this section gets the real screenshot.
+Status: the design is a draft that the user has not approved (design gate). Full spec, mockup PNGs and the 87 measurable checks: `docs/work/design/UI-09/screen-spec.md`; requirements `spec/ui-09-home.md`. When it is built, this section gets the real screenshot.
 
-A second mode next to the Library (the Library stays the start screen). One full-window screen, no sidebar: a full-bleed hero (the focused game's cover, else a plausible save-state picture, else a generated gradient; always blurred and dimmed), a top bar (‹ Library, tabs Games / Recent / Favorites, search, settings, clock), one row of square tiles, the title block, a big **Play Game / Resume** button with a round **…** menu, a progress panel (play time, save states) and pad hints (`A Play`, `B Back`, neutral text labels). Opened from a "Home screen" row at the top of the sidebar (also in the rail), from a menu item and with `⌘/Ctrl + ⇧ + H`.
+A second mode next to the Library (the Library stays the start screen). One full-window screen, no sidebar: a full-bleed hero (the focused game's cover, else a plausible save-state picture, else a generated gradient; always blurred and dimmed), top to bottom: a top bar (‹ Library, tabs Games / Recent / Favorites, search, settings, clock), **one row of square tiles right under the bar** (the current tile enlarged at the left edge), the title block (title, system, last played) right under the shelf, an open band where only the hero shows, then at the bottom a big **Play Game / Resume** button with a round **…** menu on the left, and a progress panel (play time, save states) with the pad hints on the right (`A Play`, `B Back`, neutral text labels). Opened from a "Home screen" row at the top of the sidebar (also in the rail), from a menu item and with `⌘/Ctrl + ⇧ + H`.
 
 Design rules that Home introduces (apply them to any 10-foot screen):
 
@@ -38,8 +46,9 @@ Design rules that Home introduces (apply them to any 10-foot screen):
 - **Safe margins 5 %** (`5vw` / `5vh`) for every control; only the hero bleeds to the edges.
 - **Tiles are a fixed 216 x 216 square; the picture is contained, never cropped**, over a blurred copy of itself; screenshots scale pixelated, box art smooth; a missing cover is a gradient with the system icon and the title. Focused tile x1.12 (clearance to the neighbour at least 8 px), the shelf is focus-anchored (the current tile stays at the left edge).
 - **One focus ring for everything:** a dark gap of `max(2px, 3u)` (`--bg`) then `max(3px, 4u)` of `--accent`; the focused tile and Play also grow (never the ring alone). The mouse shows hover only.
-- **Hero:** picture blurred `32u`, dimmed `.42`, with a top scrim `.66` and a bottom scrim `.90`; text over it must reach 4.5:1 even over a pure white picture, which is why secondary text uses the new token **`--text-2` `#c4cad8`** (`--muted` is not enough over artwork). Blur off (slow frames, reduced motion, setting Off): no filter at all, a dim, contained, pixelated picture over the same scrims.
-- **Motion:** 150-250 ms (tile 200, shelf 220, hero cross-fade 200, press 150), never blocks or queues input, none under `prefers-reduced-motion`; nothing animates while idle (loading tiles are flat, "Starting…" is text).
+- **Hero:** picture blurred `32u` (the real page draws it on a small canvas, not a CSS filter), dimmed `.32`, with a top scrim `.64` over the bar, shelf and title block (down to 46 % of the height) and a bottom scrim `.90` over the buttons, panel and hints (up to 26 %); the open middle band holds no text and shows the artwork; text over it must reach 4.5:1 even over a pure white picture, which is why secondary text uses the new token **`--text-2` `#c4cad8`** (`--muted` is not enough over artwork). Blur off (slow frames, reduced motion, setting Off): no filter at all, a dim, contained, pixelated picture over the same scrims.
+- **Brand background (no picture):** a static scene drawn from the logo (`docs/assets/brand/logo-mark.svg`): night gradient `#1B1530` to `#0B0916`, a three-glow aurora in magenta `#FF4F8B` / amber `#FFB93B`, the mark oversized and cropped at 15 % opacity, a corner vignette. Used for games with no usable picture (tinted by `colorOf(system)`, so a Windows game is blue `#6ea8fe`), the empty library and loading; behind real artwork only a faint bottom-corner glow. Pure SVG/CSS (at most 12 KB, no raster, no filter), no ambient motion. Variants B (horizon grid) and C (pixel dust) are in the spec for the user's choice.
+- **Motion:** 150-250 ms (tile 200, shelf 220, hero cross-fade 200, press 150), only `transform` and `opacity` animate (the focus ring appears at once), never blocks or queues input, none under `prefers-reduced-motion`; nothing animates while idle (loading tiles are flat, "Starting…" is text).
 - **States by shape or text, never colour alone** (blocked = lock icon + "Unavailable"; selected tab = bold + fill + underline).
 - **No fact twice:** the title and "Last played" appear once; "Play from the start" is in the … menu only when the game has save states.
 

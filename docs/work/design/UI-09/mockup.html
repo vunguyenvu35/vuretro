@@ -30,15 +30,29 @@ svg.i.s{width:calc(24*var(--u));height:calc(24*var(--u))}
 .hero,.hero>*{position:absolute;inset:0}
 .hero .img{background-size:cover;background-position:center;transform:scale(1.12);filter:blur(calc(32*var(--u)));opacity:1;transition:opacity 200ms linear}
 .hero .grad{}
-.hero .dim{background:rgba(9,11,16,.42)}
-.hero .scrim-top{background:linear-gradient(180deg,rgba(9,11,16,.66) 0,rgba(9,11,16,.66) 6%,rgba(9,11,16,0) 24%)}
-.hero .scrim-bot{background:linear-gradient(0deg,rgba(9,11,16,.90) 0,rgba(9,11,16,.90) 30%,rgba(9,11,16,0) 64%)}
+.hero .dim{background:rgba(9,11,16,.32)}
+.hero .scrim-top{background:linear-gradient(180deg,rgba(9,11,16,.64) 0,rgba(9,11,16,.64) 46%,rgba(9,11,16,0) 62%)}
+.hero .scrim-bot{background:linear-gradient(0deg,rgba(9,11,16,.90) 0,rgba(9,11,16,.90) 26%,rgba(9,11,16,0) 52%)}
 /* blur off (slow frames, reduced motion, setting Off): flat dark stage + the picture contained, never enlarged sharp */
 .home.noblur .hero .img{display:none}
 .hero .stage{display:none;align-items:center;justify-content:center}
 .home.noblur .hero .stage{display:flex}
 .hero .stage img{width:calc(4 * var(--nat-w,256) * 1px);max-width:100%;max-height:100%;object-fit:contain;opacity:.5;-webkit-mask-image:radial-gradient(closest-side,#000 55%,transparent);mask-image:radial-gradient(closest-side,#000 55%,transparent)}
 .hero .stage img.px{image-rendering:pixelated}
+/* brand scene (fallback hero): static, no live blur, no filter */
+.brand{position:absolute;inset:0;overflow:hidden;background:linear-gradient(180deg,#1B1530 0,#0B0916 100%)}
+.brand>*{position:absolute;inset:0;width:100%;height:100%}
+.b-aurora{background:
+  radial-gradient(60% 62% at 74% 56%,color-mix(in srgb,var(--t1) 52%,transparent),transparent 70%),
+  radial-gradient(52% 60% at 18% 40%,color-mix(in srgb,var(--t2) 34%,transparent),transparent 72%),
+  radial-gradient(46% 38% at 52% 104%,color-mix(in srgb,var(--t1) 26%,transparent),transparent 70%)}
+.b-vig{background:radial-gradient(120% 100% at 50% 52%,transparent 52%,rgba(5,4,12,.60) 100%)}
+.hero .dim.lite{background:transparent}
+.hero .scrim-top.lite{background:linear-gradient(180deg,rgba(9,11,16,.28) 0,rgba(9,11,16,.28) 46%,rgba(9,11,16,0) 62%)}
+.hero .scrim-bot.lite{background:linear-gradient(0deg,rgba(9,11,16,.50) 0,rgba(9,11,16,.50) 26%,rgba(9,11,16,0) 52%)}
+.hero .glow{background:radial-gradient(55% 45% at 6% 104%,rgba(255,79,139,.14),transparent 70%),radial-gradient(45% 40% at 98% 104%,rgba(255,185,59,.09),transparent 70%)}
+.ph svg.phmark{position:absolute;right:calc(-34*var(--u));bottom:calc(-40*var(--u));width:calc(170*var(--u));height:calc(170*var(--u));opacity:.09;z-index:0}
+.ph>*:not(.phmark){position:relative;z-index:1}
 /* top bar */
 .top{position:absolute;left:var(--sx);right:var(--sx);top:var(--sy);height:calc(56*var(--u));display:flex;align-items:center}
 .back{height:calc(56*var(--u));padding:0 calc(20*var(--u)) 0 calc(12*var(--u));border-radius:calc(28*var(--u));display:flex;align-items:center;gap:calc(4*var(--u));color:var(--text-2)}
@@ -55,7 +69,7 @@ svg.i.s{width:calc(24*var(--u));height:calc(24*var(--u))}
 .field .caret{display:inline-block;width:2px;height:calc(30*var(--u));background:var(--accent);vertical-align:middle;margin-left:1px}
 .field .x{color:var(--text-2)}
 /* shelf */
-.shelfwrap{position:absolute;left:var(--sx);width:calc(100vw - 2*var(--sx));bottom:calc(var(--sy) + 268*var(--u));height:calc(256*var(--u));overflow:hidden;
+.shelfwrap{position:absolute;left:var(--sx);width:calc(100vw - 2*var(--sx));top:calc(var(--sy) + 80*var(--u));height:calc(256*var(--u));overflow:hidden;
   -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 48*var(--u)),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 48*var(--u)),transparent)}
 .track{position:absolute;left:calc(20*var(--u));top:calc(20*var(--u));display:flex;gap:calc(var(--tile-gap)*var(--u));transition:transform 220ms cubic-bezier(.2,.8,.2,1)}
 .tile{position:relative;flex:none;width:calc(var(--tile)*var(--u));height:calc(var(--tile)*var(--u));border-radius:calc(16*var(--u));overflow:hidden;background:var(--surface-2);
@@ -80,7 +94,7 @@ svg.i.s{width:calc(24*var(--u));height:calc(24*var(--u))}
 .chip.unav{left:calc(12*var(--u));bottom:calc(12*var(--u));background:var(--bg);color:var(--text);box-shadow:inset 0 0 0 1.5px var(--text-2)}
 .chip svg.i{width:calc(20*var(--u));height:calc(20*var(--u));stroke-width:1.8}
 /* caption (the title block: title once, system and last played once) */
-.caption{position:absolute;left:var(--sx);bottom:calc(var(--sy) + 168*var(--u));max-width:calc(100vw - 2*var(--sx) - 584*var(--u))}
+.caption{position:absolute;left:var(--sx);top:calc(var(--sy) + 352*var(--u));max-width:calc(100vw - 2*var(--sx) - 584*var(--u))}
 .caption h1{margin:0;font:700 calc(40*var(--u))/calc(48*var(--u)) var(--font-head);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .caption p{margin:calc(4*var(--u)) 0 0;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:calc(32*var(--u))}
 .caption p .dot{margin:0 calc(10*var(--u));opacity:.7}
@@ -124,7 +138,7 @@ svg.i.s{width:calc(24*var(--u));height:calc(24*var(--u))}
 .hide{display:none!important}
 /* menu */
 .veil{position:absolute;inset:0;background:rgba(9,11,16,.55)}
-.menu{position:absolute;left:var(--sx);bottom:calc(var(--sy) + 56*var(--u) + 72*var(--u) + 16*var(--u));width:calc(480*var(--u));max-height:calc(100vh - var(--sy) - 56*var(--u) - 72*var(--u) - 16*var(--u) - var(--sy) - 56*var(--u) - 24*var(--u));overflow:hidden;background:var(--surface-2);border-radius:calc(20*var(--u));box-shadow:inset 0 0 0 1px var(--border),0 calc(16*var(--u)) calc(48*var(--u)) rgba(0,0,0,.6);padding:calc(8*var(--u))}
+.menu{position:absolute;left:var(--sx);bottom:calc(var(--sy) + 56*var(--u) + 72*var(--u) + 16*var(--u));width:calc(480*var(--u));max-height:calc(100vh - 2*var(--sy) - 216*var(--u));overflow:hidden;background:var(--surface-2);border-radius:calc(20*var(--u));box-shadow:inset 0 0 0 1px var(--border),0 calc(16*var(--u)) calc(48*var(--u)) rgba(0,0,0,.6);padding:calc(8*var(--u))}
 .menu .mh{height:calc(44*var(--u));padding:0 calc(16*var(--u));display:flex;align-items:center;color:var(--text-2);font-size:calc(20*var(--u));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .menu .row{height:calc(56*var(--u));padding:0 calc(16*var(--u));border-radius:calc(12*var(--u));display:flex;align-items:center;gap:calc(12*var(--u));white-space:nowrap}
 .menu .row .sub{color:var(--text-2);margin-left:auto;font-size:calc(20*var(--u))}
@@ -135,10 +149,10 @@ svg.i.s{width:calc(24*var(--u));height:calc(24*var(--u))}
 .menu .row svg.i{width:calc(24*var(--u));height:calc(24*var(--u))}
 .fly{position:absolute;left:calc(var(--sx) + 480*var(--u) + 8*var(--u));width:calc(360*var(--u))}
 /* banners and messages */
-.run{position:absolute;left:50%;transform:translateX(-50%);top:calc(var(--sy) + 56*var(--u) + 16*var(--u));max-width:calc(100vw - 2*var(--sx));display:flex;align-items:center;gap:calc(20*var(--u));background:rgba(15,18,26,.92);box-shadow:inset 0 0 0 1px var(--border);border-radius:calc(20*var(--u));padding:calc(12*var(--u)) calc(16*var(--u)) calc(12*var(--u)) calc(24*var(--u))}
+.run{position:absolute;left:var(--sx);bottom:calc(var(--sy) + 152*var(--u));max-width:min(calc(760*var(--u)),calc(100vw - 2*var(--sx)));display:flex;align-items:center;gap:calc(20*var(--u));background:rgba(15,18,26,.92);box-shadow:inset 0 0 0 1px var(--border);border-radius:calc(20*var(--u));padding:calc(12*var(--u)) calc(16*var(--u)) calc(12*var(--u)) calc(24*var(--u))}
 .run small{display:block;color:var(--text-2);font-size:calc(20*var(--u));line-height:calc(26*var(--u))}
 .run .stop{height:calc(48*var(--u));padding:0 calc(24*var(--u));border-radius:calc(24*var(--u));background:rgba(232,234,240,.14)}
-.msg{position:absolute;left:var(--sx);right:var(--sx);bottom:calc(var(--sy) + 300*var(--u));text-align:left}
+.msg{position:absolute;left:var(--sx);right:var(--sx);top:calc(var(--sy) + 96*var(--u));text-align:left}
 .msg h2{margin:0 0 calc(8*var(--u));font:700 calc(40*var(--u))/calc(48*var(--u)) var(--font-head)}
 .msg p{margin:0;color:var(--text-2)}
 .welcome{position:absolute;left:var(--sx);bottom:calc(var(--sy) + 56*var(--u));max-width:calc(100vw - 2*var(--sx) - 480*var(--u));min-width:calc(700*var(--u))}
@@ -287,6 +301,46 @@ const LIB = [
 ];
 const byT = (t) => LIB.find((g) => g.t === t);
 
+// ---------- brand scenes (derived from docs/assets/brand/logo-mark.svg; flat shapes, no filter, no blur) ----------
+let SID = 0;
+function markSvg(cls, top, bottom) {          // the mark's two arms and block, flat colours, cropped by the viewport
+  const id = 'm' + (SID++);
+  return `<svg class="${cls}" viewBox="0 0 1024 1024" aria-hidden="true"><defs><clipPath id="${id}t"><rect width="1024" height="512"/></clipPath><clipPath id="${id}b"><rect y="512" width="1024" height="512"/></clipPath></defs><g transform="translate(60 0)" fill="none" stroke-width="92" stroke-linecap="round" stroke-linejoin="round"><polyline points="292,252 602,512 292,772" style="stroke:${top}" clip-path="url(#${id}t)"/><polyline points="292,252 602,512 292,772" style="stroke:${bottom}" clip-path="url(#${id}b)"/></g><rect x="342" y="466" width="150" height="92" rx="20" style="fill:#F4F1FF"/></svg>`;
+}
+function brandScene(v, tint) {
+  const t1 = tint || '#FF4F8B', t2 = tint ? `color-mix(in srgb,${tint} 45%,#F4F1FF)` : '#FFB93B';
+  const id = 's' + (SID++);
+  let body = '';
+  if (v === 'A') {
+    const k = 1.5, cx = 512, cy = 512, X = 1230, Y = 480;        // oversized mark, cropped by the window
+    const m = markSvg('x', 'var(--t1)', 'var(--t2)').replace(/^<svg[^>]*>/, '').replace('</svg>', '');
+    body = `<div class="b-aurora"></div>
+      <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><radialGradient id="${id}l" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#F4F1FF" stop-opacity=".10"/><stop offset="1" stop-color="#F4F1FF" stop-opacity="0"/></radialGradient></defs>
+      <circle cx="${X}" cy="${Y}" r="560" fill="url(#${id}l)"/><g opacity=".15" transform="translate(${X - cx * k} ${Y - cy * k}) scale(${k})">${m}</g></svg>`;
+  } else if (v === 'B') {
+    let g = '';
+    const hy = 520;
+    for (let i = -14; i <= 14; i++) g += `<line x1="800" y1="${hy}" x2="${800 + i * 230}" y2="900"/>`;
+    let y = hy, step = 8; while (y < 900) { y += step; step *= 1.32; g += `<line x1="0" y1="${y.toFixed(1)}" x2="1600" y2="${y.toFixed(1)}"/>`; }
+    let stripes = ''; for (let i = 0; i < 6; i++) stripes += `<rect x="880" y="${400 + i * 20 + i * i * 2}" width="440" height="${4 + i * 3}" fill="#0B0916"/>`;
+    body = `<div class="b-aurora" style="opacity:.55"></div>
+      <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="${id}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--t2)"/><stop offset="1" style="stop-color:var(--t1)"/></linearGradient><linearGradient id="${id}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0B0916" stop-opacity="0"/><stop offset="1" stop-color="#0B0916" stop-opacity=".9"/></linearGradient></defs>
+      <circle cx="1100" cy="${hy - 10}" r="230" fill="url(#${id}s)" opacity=".85"/>${stripes}
+      <rect x="0" y="${hy}" width="1600" height="380" fill="#0B0916"/>
+      <g stroke-width="2" style="stroke:var(--t1)" opacity=".42">${g}</g><rect x="0" y="${hy}" width="1600" height="380" fill="url(#${id}f)"/></svg>`;
+  } else {
+    let r = 7, d = '';
+    const rnd = (() => { let q = 12345; return () => ((q = (q * 1664525 + 1013904223) >>> 0) / 4294967296); })();
+    for (let i = 0; i < 170; i++) {
+      const x = Math.floor(rnd() * 100) * 16, y = Math.floor(rnd() * 56) * 16, sz = [8, 8, 8, 16, 16, 24][Math.floor(rnd() * 6)], c = ['var(--t1)', 'var(--t2)', '#F4F1FF'][Math.floor(rnd() * 3)];
+      const bias = .2 + .8 * (x / 1600) * (1 - Math.abs(y / 900 - .5));
+      d += `<rect x="${x}" y="${y}" width="${sz}" height="${sz}" style="fill:${c}" opacity="${(bias * (.18 + rnd() * .5)).toFixed(2)}"/>`;
+    }
+    body = `<div class="b-aurora" style="opacity:.8"></div><svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${d}</svg>`;
+  }
+  return `<div class="brand" data-variant="${v}" style="--t1:${t1};--t2:${t2}">${body}<div class="b-vig"></div></div>`;
+}
+
 // ---------- builders ----------
 const tileHTML = (g, o = {}) => {
   const [, col, icon] = SYS[g.s];
@@ -294,7 +348,7 @@ const tileHTML = (g, o = {}) => {
   if (o.skel) return `<div class="${cls}"></div>`;
   let inner;
   if (g.art && !o.noart) inner = `<div class="bd" style="background-image:url(${g.art})"></div><img class="art ${g.kind === 'shot' ? 'px' : ''}" src="${g.art}" alt="">`;
-  else inner = `<div class="ph" style="--c:${col};background:linear-gradient(150deg,color-mix(in srgb,${col} 34%,#0f121a),color-mix(in srgb,${col} 8%,#090b10))">${ic(icon)}<b>${g.t}</b></div>`;
+  else inner = `<div class="ph" style="--c:${col};background:linear-gradient(150deg,color-mix(in srgb,${col} 34%,#0f121a),color-mix(in srgb,${col} 8%,#090b10))">${markSvg('phmark', col, col)}${ic(icon)}<b>${g.t}</b></div>`;
   let chip = '';
   if (g.chip === 'cont' && !o.nochip) chip = '<span class="chip cont">Continue</span>';
   if (g.chip === 'new') chip = '<span class="chip new">New</span>';
@@ -302,14 +356,14 @@ const tileHTML = (g, o = {}) => {
   return `<div class="${cls}" style="--c:${col}" aria-label="${g.t}">${inner}${chip}</div>`;
 };
 const hero = (o) => {
-  // o: {src, px, gradient:[c1,c2], noblur}
+  // o: {src, px, nat} real picture; or {tint, variant} brand scene (no picture)
   let layers = '';
   if (o.src) layers += `<div class="img" style="background-image:url(${o.src})"></div>`;
-  else { const [a, b] = o.gradient; layers += `<div class="img grad" style="filter:none;transform:none;background:radial-gradient(70% 90% at 78% 18%,${a},transparent 70%),radial-gradient(60% 80% at 20% 60%,${b},transparent 72%),#10131d"></div>`; }
+  else layers += brandScene(o.variant || VAR, o.tint);
   const stage = o.src ? `<div class="stage"><img class="${o.px ? 'px' : ''}" src="${o.src}" alt="" style="--nat-w:${o.nat || 256}"></div>` : `<div class="stage"></div>`;
-  return `<div class="hero" aria-hidden="true">${layers}${stage}<div class="dim"></div><div class="scrim-top"></div><div class="scrim-bot"></div></div>`;
+  return `<div class="hero" aria-hidden="true">${layers}${stage}<div class="dim ${o.src ? '' : 'lite'}"></div><div class="scrim-top ${o.src ? '' : 'lite'}"></div><div class="scrim-bot ${o.src ? '' : 'lite'}"></div>${o.src ? '<div class="glow"></div>' : ''}</div>`;
 };
-const gradOf = (g) => { const c = SYS[g.s][1]; return [`color-mix(in srgb,${c} 55%,#090b10)`, `color-mix(in srgb,${c} 28%,#090b10)`]; };
+const VAR = (['A', 'B', 'C'].includes(location.hash.split(':').pop()) ? location.hash.split(':').pop() : 'A');
 const tabsHTML = (sel = 'Games', o = {}) => ['Games', 'Recent', 'Favorites', ...(o.added ? ['Recently added'] : [])].map((t) =>
   `<button class="tab ${o.foc === t ? 'foc' : ''} ${o.hov === t ? 'hov' : ''}" role="tab" aria-selected="${t === sel}">${t}</button>`).join('');
 const topHTML = (o = {}) => `<header class="top">
@@ -337,7 +391,7 @@ function playLabel(g, o) { if (o.starting) return 'Starting…'; return g.slots.
 function homeHTML(g, o = {}) {
   const idx = o.idx ?? 0;
   const list = o.list || LIB;
-  const tiles = list.map((x, i) => tileHTML(x, { cur: i === idx, ring: o.pad !== false && i === idx && !o.ringOff && !o.focOther, hov: o.hovTile === i, press: o.pressTile === i, nochip: i !== 0 || o.tab !== undefined && o.tab !== 'Games', noart: o.noart && i === idx })).join('');
+  const tiles = list.map((x, i) => tileHTML(x, { cur: i === idx, ring: o.pad !== false && i === idx && !o.ringOff && !o.f, hov: o.hovTile === i, press: o.pressTile === i, nochip: i !== 0 || o.tab !== undefined && o.tab !== 'Games', noart: o.noart && i === idx })).join('');
   const lab = playLabel(g, o);
   const pf = o.f === 'play', mf = o.f === 'more';
   const playCls = ['play', pf ? 'foc' : '', o.h === 'play' ? 'hov' : '', o.press === 'play' ? 'press' : '', g.blocked ? 'dis' : '', o.starting ? 'starting' : ''].join(' ');
@@ -366,7 +420,7 @@ const menuLib = (g, o = {}) => {
   if (i >= 0 && !o.noFocus) items[i] = items[i].replace('class="row ', 'class="row cur foc ');
   return `<div class="veil"></div><div class="menu" role="menu"><div class="mh">${g.t}</div>${items.join('')}</div>`;
 };
-const mouseHero = (g) => g.art ? { src: g.art, px: g.kind === 'shot', nat: g.kind === 'shot' ? 256 : 280 } : { gradient: gradOf(g) };
+const mouseHero = (g) => g.art ? { src: g.art, px: g.kind === 'shot', nat: g.kind === 'shot' ? 256 : 280 } : { tint: SYS[g.s][1] };
 
 // ---------- states ----------
 const STATES = {
@@ -392,9 +446,9 @@ const STATES = {
   'menu-windows'() { const g = byT('Orbit Miner'); const fly = `<div class="menu fly" style="bottom:calc(var(--sy) + 56*var(--u) + 72*var(--u) + 16*var(--u) + 150*var(--u))"><div class="row cur foc">Run winecfg</div><div class="row">Open folder</div><div class="row">Registry editor</div><div class="row">Kill Wine processes</div></div>`; return homeHTML(g, { hero: mouseHero(g), idx: 6, f: 'more', menu: menuLib(g, { cover: true, noFocus: true, wineHl: true }) + fly }); },
   search() { const g = LIB[0]; const l = [LIB[0], LIB[5]]; return homeHTML(g, { hero: mouseHero(g), list: l, top: { search: 'st', noTabs: true } }); },
   'search-none'() { const g = LIB[0]; return `<div class="home">${hero(mouseHero(g))}${topHTML({ search: 'zzq' })}<div class="msg"><h2>No games match</h2><p>Nothing in Games has “zzq” in its name. Esc clears the search.</p></div>${hintsHTML('')}</div>`; },
-  loading() { const g = LIB[0]; const sk = Array.from({ length: 8 }, () => tileHTML(g, { skel: true })).join(''); return `<div class="home">${hero({ gradient: ['color-mix(in srgb,#8b93a7 40%,#090b10)', 'color-mix(in srgb,#ffb347 14%,#090b10)'] })}${topHTML({ sel: 'Games' })}<div class="shelfwrap"><div class="track">${sk}</div></div><div class="caption"><span class="skbar" style="width:calc(420*var(--u));height:calc(40*var(--u));margin-bottom:calc(10*var(--u))"></span><span class="skbar" style="width:calc(300*var(--u));height:calc(24*var(--u))"></span></div></div>`; },
-  empty() { return `<div class="home">${hero({ gradient: ['color-mix(in srgb,#ff4f8b 38%,#090b10)', 'color-mix(in srgb,#ffb347 26%,#090b10)'] })}${topHTML({ noTabs: true, noSearchIcon: true })}<div class="welcome"><h1>Welcome to vuretro</h1><p>Play your retro games with one clean library. Import your ROMs and vuretro keeps a copy in its own library; your original files are never changed.</p><div class="btns"><button class="btn2 p foc">Import ROMs…</button><button class="btn2">Import a folder…</button><button class="btn2">Add a Windows game (installer)…</button></div></div>${hintsHTML('Select').replace('<span><kbd>B</kbd>Back</span>', '<span><kbd>B</kbd>Back</span>')}</div>`; },
-  'empty-tab'() { return `<div class="home">${hero({ gradient: ['color-mix(in srgb,#ffb347 36%,#090b10)', 'color-mix(in srgb,#b79cff 22%,#090b10)'] })}${topHTML({ sel: 'Favorites', foc: 'Favorites' })}<div class="msg"><h2>No favorites yet</h2><p>Open the “…” menu on a game and choose Add to favorites.</p></div>${hintsHTML('Select')}</div>`; },
+  loading() { const g = LIB[0]; const sk = Array.from({ length: 8 }, () => tileHTML(g, { skel: true })).join(''); return `<div class="home">${hero({})}${topHTML({ sel: 'Games' })}<div class="shelfwrap"><div class="track">${sk}</div></div><div class="caption"><span class="skbar" style="width:calc(420*var(--u));height:calc(40*var(--u));margin-bottom:calc(10*var(--u))"></span><span class="skbar" style="width:calc(300*var(--u));height:calc(24*var(--u))"></span></div></div>`; },
+  empty() { return `<div class="home">${hero({})}${topHTML({ noTabs: true, noSearchIcon: true })}<div class="welcome"><h1>Welcome to vuretro</h1><p>Play your retro games with one clean library. Import your ROMs and vuretro keeps a copy in its own library; your original files are never changed.</p><div class="btns"><button class="btn2 p foc">Import ROMs…</button><button class="btn2">Import a folder…</button><button class="btn2">Add a Windows game (installer)…</button></div></div>${hintsHTML('Select').replace('<span><kbd>B</kbd>Back</span>', '<span><kbd>B</kbd>Back</span>')}</div>`; },
+  'empty-tab'() { return `<div class="home">${hero({})}${topHTML({ sel: 'Favorites', foc: 'Favorites' })}<div class="msg"><h2>No favorites yet</h2><p>Open the “…” menu on a game and choose Add to favorites.</p></div>${hintsHTML('Select')}</div>`; },
   'tab-added'() { const g = LIB[7]; const list = [LIB[7], LIB[4]]; return homeHTML(g, { hero: mouseHero(g), list, tab: 'Recently added', top: { added: true, foc: 'Recently added' }, ringOff: true }); },
 };
 // the sheets
@@ -461,6 +515,12 @@ STATES.settings = () => `<div class="app"><div class="set" style="max-width:900p
   <div class="card"><h3>Home background blur</h3><p>The blurred picture behind the Home screen. Auto turns it off by itself when the machine is slow or reduced motion is on.</p>
   <div class="seg"><div class="on">Auto</div><div>On</div><div>Off</div></div></div>
   <div class="sub" style="margin-top:14px;max-width:640px">No scope bar, no “Saved” pill, no “Reset” on this tab (an app tab, like Data, Shortcuts and Help). The change applies on Home at once.</div></div></div>`;
+STATES['brand-variants'] = () => {
+  const tints = [[undefined, 'Brand default (no game colour)'], ['#6ea8fe', 'Windows'], ['#b79cff', 'SNES'], ['#a3c46a', 'Game Boy']];
+  let cells = '';
+  for (const v of ['A', 'B', 'C']) for (const [t, n] of tints) cells += `<div class="cell" style="width:calc(440*var(--u))"><div style="position:relative;width:calc(440*var(--u));height:calc(248*var(--u));border-radius:calc(12*var(--u));overflow:hidden">${brandScene(v, t)}</div><div class="cap"><b>${v}${t ? '' : ''}</b>${n}</div></div>`;
+  return `<div class="sheet"><h2>Brand backgrounds: A logo mark + aurora, B retro horizon grid, C pixel dust (each tinted by the game's system colour)</h2><div class="note">Static art: gradients and flat shapes from logo-mark.svg, no live blur or filter. Tint = the system colour replaces magenta (top arm) and its light tone replaces amber.</div><div class="grid" style="gap:calc(8*var(--u)) calc(16*var(--u));margin-top:calc(12*var(--u))">${cells}</div></div>`;
+};
 STATES.guides = () => STATES.home() + `<div class="guide" style="left:var(--sx);right:var(--sx);top:var(--sy);bottom:var(--sy)"></div><div class="glabel" style="left:calc(var(--sx) + 6px);top:calc(var(--sy) + 60*var(--u))">safe area: 5 % (96 x 54 at 1920x1080)</div>`;
 
 // ---------- metrics for the measurable criteria (--dump-dom with #m:<state>) ----------
@@ -468,7 +528,7 @@ function metrics() {
   const q = (s) => document.querySelector(s);
   const r = (s) => { const e = q(s); if (!e) return null; const b = e.getBoundingClientRect(); return { l: +b.left.toFixed(1), t: +b.top.toFixed(1), r: +b.right.toFixed(1), b: +b.bottom.toFixed(1), w: +b.width.toFixed(1), h: +b.height.toFixed(1) }; };
   const fs = (s) => { const e = q(s); return e ? parseFloat(getComputedStyle(e).fontSize) : null; };
-  const out = { W, H, hu, safe: { x: W * .05, y: H * .05 }, top: r('.top'), back: r('.back'), tabs: r('.tabs'), tab1: r('.tab'), tabSel: r('.tab[aria-selected=true]'), searchIcon: r('.ib'), settingsIcon: r('.ib:nth-of-type(2)'), clock: r('.clock'),
+  const out = { brandBytes: (document.querySelector('.brand') || {outerHTML: ''}).outerHTML.length, W, H, hu, safe: { x: W * .05, y: H * .05 }, top: r('.top'), back: r('.back'), tabs: r('.tabs'), tab1: r('.tab'), tabSel: r('.tab[aria-selected=true]'), searchIcon: r('.ib'), settingsIcon: r('.ib:nth-of-type(2)'), clock: r('.clock'),
     shelfwrap: r('.shelfwrap'), curTile: r('.tile.cur'), tiles: [...document.querySelectorAll('.tile')].slice(0, 4).map((e) => { const b = e.getBoundingClientRect(); return { l: +b.left.toFixed(1), r: +b.right.toFixed(1), t: +b.top.toFixed(1), b: +b.bottom.toFixed(1), w: +b.width.toFixed(1) }; }),
     caption: r('.caption'), title: r('.caption h1'), info: r('.caption p'), actions: r('.actions'), play: r('.play'), more: r('.more'), panel: r('.panel'), thumb: r('.panel .thumb'), hints: r('.hints'),
     fontTitle: fs('.caption h1'), fontInfo: fs('.caption p'), fontTab: fs('.tab'), fontPlay: fs('.play'), fontPanel: fs('.prow'), fontHints: fs('.hints'), fontChip: fs('.chip'), fontPh: fs('.ph b') };
@@ -477,7 +537,8 @@ function metrics() {
 
 // ---------- boot ----------
 const hash = location.hash.slice(1);
-const name = hash.startsWith('m:') ? hash.slice(2) : (hash || 'home');
+const hp = hash.split(':'); const name = (hp[0] === 'm' ? hp[1] : hp[0]) || 'home';
+if (name.startsWith('tint-')) { const g = Object.assign({}, byT('Orbit Miner'), {}); STATES[name] = () => homeHTML(g, { hero: { tint: '#' + name.slice(5) }, idx: 6 }); }
 document.getElementById('root').innerHTML = (STATES[name] || STATES.home)();
 if (hash.startsWith('m:')) setTimeout(metrics, 300);
 </script>
