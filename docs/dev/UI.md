@@ -1,3 +1,11 @@
+---
+id: UI-GUIDE
+status: current
+date: 2026-12-08
+author-role: designer
+sources: ui/src/app.css (tokens), docs/work/design/*/screen-spec.md, scripts/ui-shots.mjs
+links: docs/work/design/UI-09/screen-spec.md, docs/assets/brand/README.md, docs/dev/ARCHITECTURE.md
+---
 # UI
 
 The app is built with Tauri v2 and Svelte (`ui/` for the frontend, `src-tauri/` for the Rust side). Start it with `make dev`.
@@ -7,7 +15,7 @@ The app is built with Tauri v2 and Svelte (`ui/` for the frontend, `src-tauri/` 
 ## Style
 
 - Dark background `#090B10`, surfaces `#0F121A` / `#131724`, border `#1C2130`
-- Amber accent `#FFB347`, one color per system: Neo Geo amber, PlayStation cyan `#5AD1FF`, SNES purple `#B79CFF`, GBA green `#9BE36B`
+- Amber accent `#FFB347`, one color per system: Neo Geo amber, PlayStation cyan `#5AD1FF`, SNES purple `#B79CFF`, GBA green `#9BE36B`, Windows blue `#6ea8fe` (D16, 2026-12-08: the same colour on Home, Library tiles and the sidebar rail; `systems.js` `windows: '#6ea8fe'`; contrast 5.25:1 on the tile, 7.75:1 on `--surface`, spec UI-09 V88-V95)
 - Brand: magenta `#FF4F8B` + amber play-button mark, see [docs/assets/brand](../assets/brand/README.md)
 - Fonts (bundled, work offline): Space Grotesk (headings), Inter (body), JetBrains Mono (files, keys), Press Start 2P (cover titles)
 - CRT effect: scanlines on covers and the hero preview
