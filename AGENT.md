@@ -14,12 +14,12 @@ This project is worked on by a **team of agents with one role each** (method: "B
 - `crates/library/data/*.json`: data files (recipes of PC games `pc_games.json`, known fixes `game_fixes.json`)
 - `spec/`: plain-language specs and domain rules of what is built (add as items are analysed)
 - `docs/` (index: [docs/README.md](docs/README.md)): `guide/` for users (USAGE, PC-INSTALL, MACROS, NETPLAY), `dev/` (DEVELOPMENT, ARCHITECTURE = the SAD, UI, PLAN = the master plan), `work/` (process, backlog, `templates/`, `adr/`, `decisions/` for CD-NNN, `reports/`), `assets/` (brand, images)
-- `.claude/agents/`: one definition per role (pm, ba, designer, engineer, tester, domain-expert)
+- `.claude/agents/`: one definition per role (pm, ba, designer, ta, engineer, tester, domain-expert)
 
 ## Hard rules
 - The main session only coordinates through subagents; it never does a role's work. For small work (level 0/1) it may hand the work to the Engineer and the Tester, and it still reports what was checked.
 - No spec, no code; no tests, no merge. Behaviour change: spec → tests → code, in the same change.
-- Only the Tester declares PASS; only the PM merges; the Engineer never declares the work done; the Designer owns screen specs and measurable visual criteria, writes no code, and the Engineer implements to them.
+- Only the Tester declares PASS; only the PM merges; the Engineer never declares the work done; the Designer owns screen specs and measurable visual criteria, writes no code, and the Engineer implements to them; the TA owns the SAD, the ADRs and the technical design, writes no code or tests, and the Engineer implements to the design.
 - Every delegation sets `subagent_type` to the task's role (never general-purpose), and every report and hand-back starts with `Role: <role>`; a report without it is re-delegated (process.md).
 - Every delegation prompt opens with one sentence stating the role as a master expert in its field, then the `Role:` first-line instruction (process.md, PRO-20).
 - Out-of-scope defects: log them in `docs/work/backlog.md`, never fix them silently.
@@ -39,7 +39,7 @@ This project is worked on by a **team of agents with one role each** (method: "B
 |---|---|
 | New requests, changed requirements, acceptance | the user (vuvn) |
 | Scope, priority, what is shown by default, releases, publishing | the user |
-| Architecture (ADR) | the user, on the proposal of the Engineer |
+| Architecture (ADR) | the user, on the proposal of the TA |
 | Production/release (version tags, packages, publishing) | the user, when asked. Pushing a change that has the Tester's PASS to `main` is the PM's (see Hard rules) |
 
 ## Non-negotiable

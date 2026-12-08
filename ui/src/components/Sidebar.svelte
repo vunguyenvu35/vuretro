@@ -467,6 +467,8 @@
   nav button[style*="--c"].active small { color: var(--muted); }
   nav button { transition: background .14s, color .14s, border-color .14s, transform .14s; }
   nav button:not(.label):hover { transform: translateX(2px); }
+  /* the rail keeps its icons on one centre line: hover shows the fill only (UI-06) */
+  aside.rail nav button:not(.label):hover { transform: none; }
   .sysico { transition: transform .18s cubic-bezier(.3, 1.6, .5, 1), filter .18s; }
   nav button:hover .sysico { transform: scale(1.12) rotate(-4deg); filter: drop-shadow(0 0 6px color-mix(in srgb, currentColor 55%, transparent)); }
   @media (prefers-reduced-motion: reduce) {

@@ -11,7 +11,8 @@ The app is built with Tauri v2 and Svelte (`ui/` for the frontend, `src-tauri/` 
 - Brand: magenta `#FF4F8B` + amber play-button mark, see [docs/assets/brand](../assets/brand/README.md)
 - Fonts (bundled, work offline): Space Grotesk (headings), Inter (body), JetBrains Mono (files, keys), Press Start 2P (cover titles)
 - CRT effect: scanlines on covers and the hero preview
-- **The rail (folded sidebar)**: icons only, one centre line (x 32), no number anywhere (counts and names live in the tooltip, not on the icon); groups are separated by a 1 px hairline, not by a blank heading row. Every rail item has an `aria-label` and a custom tooltip (name, and the count after " · ", e.g. "Nintendo 64 · 32 games") to the right of the rail: 400 ms after a pointer rests, at once on keyboard focus, hidden by Escape, never blocking clicks or shifting layout, clamped inside the window, no motion under `prefers-reduced-motion`. Criteria: `docs/work/design/UI-03/screen-spec.md`. Sidebar hover (rail and expanded): the fill is `--hover` (8% `--text` in `--surface`, 1.19:1), never the active row's `--surface-2`, so hover, active (accent text + 3 px bar) and focus (2 px accent ring) are three distinct states; criteria: `docs/work/design/UI-10/screen-spec.md` (UI-10, after UI-06).
+- **`--text-2` `#c4cad8`** (proposed with UI-09, not in `app.css` yet): secondary text over artwork or a hero (4.5:1 on the darkest allowed scrim; `--muted` is for text on `--bg` and the surfaces only)
+- **The rail (folded sidebar)**: icons only, one centre line (x 32), no number anywhere (counts and names live in the tooltip, not on the icon); groups are separated by a 1 px hairline, not by a blank heading row. Every rail item has an `aria-label` and a custom tooltip (name, and the count after " · ", e.g. "Nintendo 64 · 32 games") to the right of the rail: 400 ms after a pointer rests, at once on keyboard focus, hidden by Escape, never blocking clicks or shifting layout, clamped inside the window, no motion under `prefers-reduced-motion`. Criteria: `docs/work/design/UI-03/screen-spec.md`. Hover in the rail shows only the fill: no 2 px nudge, the icon stays on x 32 (the expanded sidebar keeps the nudge); criteria: `docs/work/design/UI-06/screen-spec.md`. Sidebar hover (rail and expanded): the fill is `--hover` (8% `--text` in `--surface`, 1.19:1), never the active row's `--surface-2`, so hover, active (accent text + 3 px bar) and focus (2 px accent ring) are three distinct states; criteria: `docs/work/design/UI-10/screen-spec.md` (UI-10, after UI-06).
 
 ## Screens
 
@@ -24,6 +25,25 @@ Sidebar (Library: All / Recent / Favorites; Systems with game counts; ROM folder
 ![Welcome screen](../assets/images/app-welcome.png)
 
 First launch, before any ROM folder is chosen, shows a welcome screen with **Choose ROM folder** and, when the runner is built, **Try the demo** (the fake test core, no ROM needed).
+
+### Home (couch screen) — designed, not built yet (UI-09)
+
+Status: the design is a draft that the user has not approved (design gate). Full spec, mockup PNGs and the 72 measurable checks: `docs/work/design/UI-09/screen-spec.md`; requirements `spec/ui-09-home.md`. When it is built, this section gets the real screenshot.
+
+A second mode next to the Library (the Library stays the start screen). One full-window screen, no sidebar: a full-bleed hero (the focused game's cover, else a plausible save-state picture, else a generated gradient; always blurred and dimmed), a top bar (‹ Library, tabs Games / Recent / Favorites, search, settings, clock), one row of square tiles, the title block, a big **Play Game / Resume** button with a round **…** menu, a progress panel (play time, save states) and pad hints (`A Play`, `B Back`, neutral text labels). Opened from a "Home screen" row at the top of the sidebar (also in the rail), from a menu item and with `⌘/Ctrl + ⇧ + H`.
+
+Design rules that Home introduces (apply them to any 10-foot screen):
+
+- **One scale number.** Sizes are written in design px at 1080p and multiplied by `--u = clamp(floor, min(h / 1080, w / 1920), 2)`; floor 0.85 for a window of at least 1000 x 640 (desktop distance), 0.5 below (200 % zoom). Body 24 px at 1080p (20.4 px at 1280 x 800), titles 40, nothing under 20 x `--u`.
+- **Safe margins 5 %** (`5vw` / `5vh`) for every control; only the hero bleeds to the edges.
+- **Tiles are a fixed 216 x 216 square; the picture is contained, never cropped**, over a blurred copy of itself; screenshots scale pixelated, box art smooth; a missing cover is a gradient with the system icon and the title. Focused tile x1.12 (clearance to the neighbour at least 8 px), the shelf is focus-anchored (the current tile stays at the left edge).
+- **One focus ring for everything:** a dark gap of `max(2px, 3u)` (`--bg`) then `max(3px, 4u)` of `--accent`; the focused tile and Play also grow (never the ring alone). The mouse shows hover only.
+- **Hero:** picture blurred `32u`, dimmed `.42`, with a top scrim `.66` and a bottom scrim `.90`; text over it must reach 4.5:1 even over a pure white picture, which is why secondary text uses the new token **`--text-2` `#c4cad8`** (`--muted` is not enough over artwork). Blur off (slow frames, reduced motion, setting Off): no filter at all, a dim, contained, pixelated picture over the same scrims.
+- **Motion:** 150-250 ms (tile 200, shelf 220, hero cross-fade 200, press 150), never blocks or queues input, none under `prefers-reduced-motion`; nothing animates while idle (loading tiles are flat, "Starting…" is text).
+- **States by shape or text, never colour alone** (blocked = lock icon + "Unavailable"; selected tab = bold + fill + underline).
+- **No fact twice:** the title and "Last played" appear once; "Play from the start" is in the … menu only when the game has save states.
+
+The blur choice lives in a seventh Settings tab **Home** (Auto / On / Off), an app tab with no scope bar. Pending Engineer notes from the design: add `windows: '#6ea8fe'` to `SYSTEM_COLORS`; Home entries in the sidebar, the menu and the Shortcuts list.
 
 ### Cores & BIOS
 

@@ -12,7 +12,7 @@ Role: designer
 
 Level 1, no new screen, no mockup (a colour value; the comparison page and its PNG are the evidence, kept in the Designer's scratchpad and summarised below). Real-page shots by the Tester with `node scripts/ui-shots.mjs`.
 
-**Dependency: implement AFTER UI-06 is merged** (both edit `ui/src/components/Sidebar.svelte`; UI-06 keeps the fill unchanged, UI-10 changes it).
+**Dependency: UI-06 is merged (main 53aa661), so UI-10 can be built now** (both edit `ui/src/components/Sidebar.svelte`; UI-06 kept the fill unchanged, UI-10 changes it). `RAIL_FILL_REF` in `scripts/ui-shots.lib.mjs` is UI-06's C4 reference colour (the old hover fill): the Engineer updates it to the new `--hover` fill. UI-06 C4 ('hover fill unchanged') is superseded by UI-10 C1/C2: the Engineer updates the UI-06 judge to the new fill and does not weaken it (it still asserts the exact fill, now the new one).
 
 ## 1. Purpose
 The hover fill of the sidebar rows is `--surface-2` rgb(19,23,36) on the sidebar rgb(15,18,26): 1.05:1, nearly invisible, and in the rail (icons only, and from UI-06 on without the 2 px nudge) the only hover cue is the icon brightening. Key finding: **hover and the active row use the same fill (`--surface-2`)**, so a hovered plain row looks almost like the selected one. Decision (user, 2026-12-08): a hover fill of 8% `--text` mixed into `--surface`.
@@ -53,7 +53,7 @@ Focus ring unchanged (2 px `--accent`, offset 2 px). Tooltip, fold, nudge (expan
 - C7 Expanded nudge unchanged: a hovered expanded row moves 2 px right (x = rest + 2, +/- 0.5), and (UI-06 C1 to C3) a hovered rail row does not move.
 - C8 Untouched hovers: `.seek`, `.find button`, `.tile`, `.addbtn`, `.menu > button` keep their computed hover values (equal before and after).
 - C9 Hover, active and focus are three distinct states on one row: report the colours; the three must differ (fill, text colour or bar, ring).
-UI-06 C4 (hover fill unchanged) is superseded by C1/C2 once UI-10 is merged; the UI-06 judges' reference colour in `scripts/ui-shots.lib.mjs` (`RAIL_FILL_REF`) must be updated by the UI-10 Engineer.
+UI-06 C4 (hover fill unchanged) is superseded by C1/C2 once UI-10 is merged; the UI-10 Engineer updates `RAIL_FILL_REF` in `scripts/ui-shots.lib.mjs` and the UI-06 judge to the new fill, without weakening the check.
 
 ## 7. Known differences (mockup vs real page)
 No mockup. To be filled after the Tester's before/after shots (rail and expanded, one row hovered).
