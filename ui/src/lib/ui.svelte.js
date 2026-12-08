@@ -1,5 +1,6 @@
 // Presentation infrastructure shared by the components: the confirmation box, the
 // right-click menu and toast notifications. No app rules live here.
+import { anchorFor } from './menuAnchor.js';
 
 /**
  * Our own confirmation box. The browser's confirm() cannot be used here: inside the app it
@@ -22,13 +23,23 @@ export function answerDialog(yes) {
 }
 
 /** The right-click menu: where it is, what it says, what each entry does. */
-export const ctx = $state({ open: false, x: 0, y: 0, title: '', items: [] });
+export const ctx = $state({ open: false, x: 0, y: 0, anchor: null, title: '', items: [] });
 
 /** Open the menu at the pointer. `items` are { label, hint?, danger?, disabled?, action } or { separator: true }. */
 export function openMenu(e, items, title = '') {
   e.preventDefault();
   e.stopPropagation();
-  Object.assign(ctx, { open: true, x: e.clientX, y: e.clientY, title, items });
+  Object.assign(ctx, { open: true, x: e.clientX, y: e.clientY, anchor: null, title, items });
+}
+
+/**
+ * Open the menu from a button (Home's "..."), anchored to the button's rectangle instead of the
+ * pointer, which is (0, 0) for a click made by Enter or the pad's A. `ctx.anchor` holds the
+ * button's top and bottom so the menu can choose to open above it.
+ */
+export function openMenuAt(rect, items, title = '') {
+  const { x, y, top, bottom } = anchorFor(rect);
+  Object.assign(ctx, { open: true, x, y, anchor: { top, bottom }, title, items });
 }
 export function closeMenu() {
   ctx.open = false;
