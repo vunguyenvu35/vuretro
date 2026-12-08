@@ -2,6 +2,7 @@ Role: tester
 
 # DEF-001: Designer numeric values are not labelled as defaults (PRO-20)
 
+- Status: CLOSED in round 2 (commit 85eda3f): the list header now says the numbers are starting defaults chosen by the PM, not approved by the user, to refine per screen with the reason recorded in the screen spec. Verified by the Tester.
 - Severity: major (an explicit requirement of the user's brief, requirement 5, is not met)
 - Where: `.claude/agents/designer.md`, list "Domain knowledge to apply"
 - Found with: `grep -n -i 'default\|refine\|starting' .claude/agents/designer.md` returns only the unrelated line 22.
