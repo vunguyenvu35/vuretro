@@ -53,6 +53,8 @@ There are no shortcuts except: no architecture change skips step 2 (the BA recor
 ## Delegation instruction (seven parts)
 Role · Task and ID · Read first (point to files, do not paste) · Outputs (file and template) · Limits (what it must not do) · Done criteria (checkable by someone else) · When to stop and report. One instruction, one role, one task; a business choice goes first into a decision request.
 
+**Role guarantee (PRO-19).** Every delegation sets `subagent_type` to the role of the task: pm, ba, designer, engineer, tester or domain-expert; the general-purpose agent is never used for a role's work. The first line of every handoff, test, design and defect report and of every subagent hand-back is `Role: <role name>`. A report without that line is treated as run with the wrong role: the PM or main session re-delegates the task to the right role.
+
 ## Who owns which file
 | File / folder | Owner |
 |---|---|
