@@ -61,9 +61,9 @@ test('plausible: bad input (empty, wrong length, tiny) is not ok and never throw
   assert.equal(plausible(null, W, H).ok, false);
 });
 
-test('plausible: thresholds are named constants (uncalibrated) and the check is deterministic and fast', () => {
+test('plausible: thresholds are named constants and the check is deterministic and fast', () => {
   for (const k of ['MIN_COLOURS', 'MAX_TOP2_SHARE', 'MAX_NOISE', 'MIN_MEAN_LUMA', 'MIN_LUMA_SPREAD', 'MIN_DETAIL_SHARE']) assert.equal(typeof PLAUSIBLE[k], 'number', k);
-  assert.equal(PLAUSIBLE.MIN_COLOURS, 16);
+  assert.equal(PLAUSIBLE.MIN_COLOURS, 32); // was 16 before UI-15 (C1): the pin follows the calibrated number
   assert.equal(PLAUSIBLE.MAX_TOP2_SHARE, 0.88);
   assert.equal(PLAUSIBLE.MAX_NOISE, 0.92);
   const px = scene();
@@ -71,6 +71,70 @@ test('plausible: thresholds are named constants (uncalibrated) and the check is 
   const t = performance.now();
   for (let i = 0; i < 20; i++) plausible(px, W, H);
   assert.ok((performance.now() - t) / 20 < 5, 'well under a frame');
+});
+
+// ---- UI-15 calibration C1 (DEF-W4-02): synthetic fixtures that reproduce the STATISTICS (never the pixels) of the
+// real pictures seen when the thresholds were checked on a real library (docs/work/reports/2026-12-08-handoff-UI-15.md).
+// An emulator "missing files" text page: a light page, a blue strip at the top and short grey lines of text.
+// Real ones: about 21 distinct colours (4 bits per channel), mean luma 216-227, spread 40-44, top colour 60-86 %.
+const hash2 = (n) => hash(hash(n) + 12345) >>> 0;
+const textPage = () => make((x, y) => {
+  if (y < 2) return [x < 32 ? 0 : x < 64 ? 20 : x < 96 ? 40 : 60, 20, x < 32 ? 220 : x < 64 ? 200 : x < 96 ? 180 : 160];
+  const line = y >= 8 && y < 84 && (y % 5) < 2 && x >= 8 && x < 152;
+  if (!line || hash2(x + y * 977) % 100 < 45) return [242, 242, 242];
+  const v = 16 * (hash2(x * 7 + y) % 15);
+  return [v, v, v];
+});
+// A boot warning: black screen with a small bordered text box. Real ones: mean luma 6.6-9.4 (one at 9.4), 12-46 colours,
+// top two colours 82-94 %.
+const bootWarning = () => make((x, y) => {
+  if (x < 6 || x >= 110 || y < 24 || y >= 76) return [0, 0, 0];
+  if (x === 6 || x === 109 || y === 24 || y === 75) return [128, 128, 128];
+  const h = hash2(x * 13 + y * 101);
+  if (h % 100 < 15) return [0, 0, 0];
+  return [10 + 10 * ((h >> 8) % 7), 10 + 10 * ((h >> 12) % 7), 10 + 10 * ((h >> 16) % 7)];
+});
+// A dark but real scene (an intro card with a little art on black). Real ones: mean luma 13-14 and up, 90-1200 colours,
+// the top colour 55-80 %.
+const darkScene = () => make((x, y) => {
+  if (hash((x >> 4) + (y >> 4) * 17) % 100 < 70) return [0, 0, 0];
+  const b = hash(x + y * 1000);
+  return [(b & 255) * 0.7, ((b >> 8) & 255) * 0.7, ((b >> 16) & 255) * 0.7];
+});
+// soft painted art (the Tester's DEF-W4-02 case A): a smooth gradient with real structure
+const softCover = () => make((x, y) => { const a = 128 + 25 * Math.sin(x / 17) + 20 * Math.cos(y / 11); return [a, 0.9 * a, 0.8 * a + 10]; });
+
+test('plausible (C1): an emulator text page on a light background is rejected (it has about 21 colours, a game has 90 or more)', () => {
+  const px = textPage();
+  assert.equal(plausible(px, W, H).ok, false);
+  assert.equal(plausible(px, W, H).reason, 'flat');
+});
+
+test('plausible (C1): a black boot warning with a text box (mean luma about 9) is rejected as black', () => {
+  const px = bootWarning();
+  const m = mean(px);
+  assert.ok(m > 7 && m < 10.5, `fixture mean ${m}`);
+  assert.equal(plausible(px, W, H).reason, 'black');
+});
+
+test('plausible (C1): a dark scene with real art (mean luma 13 or more, many colours) is still accepted', () => {
+  const px = darkScene();
+  const m = mean(px);
+  assert.ok(m > 13 && m < 30, `fixture mean ${m}`);
+  assert.deepEqual(plausible(px, W, H), { ok: true, reason: null });
+});
+
+test('plausible (C1): the calibrated numbers are pinned (colours 32, mean luma 11); the others were checked and kept', () => {
+  assert.equal(PLAUSIBLE.MIN_COLOURS, 32);
+  assert.equal(PLAUSIBLE.MIN_MEAN_LUMA, 11);
+  assert.equal(PLAUSIBLE.MAX_TOP2_SHARE, 0.88);
+  assert.equal(PLAUSIBLE.MIN_LUMA_SPREAD, 8);
+  assert.equal(PLAUSIBLE.MIN_DETAIL_SHARE, 0.03);
+  assert.equal(PLAUSIBLE.DETAIL_STEP, 8);
+});
+
+test('plausible (C1): soft painted art is still rejected, as fade or as flat (DEF-W4-02 stays a documented rejection: no real soft art was available)', () => {
+  assert.equal(plausible(softCover(), W, H).ok, false);
 });
 
 // ---- boxBlur --------------------------------------------------------------

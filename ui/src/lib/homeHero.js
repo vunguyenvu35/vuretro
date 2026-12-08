@@ -12,17 +12,21 @@ export const HERO_W = 160;
 export const HERO_H = 90;
 
 // ---- plausibility (R22, DR-7, DR-11) --------------------------------------
-// ALL OF THESE ARE UNCALIBRATED. The first three are the cover.rs values; the last three are new and
-// were not tried on real covers or slot thumbnails (none were available when this was written).
+// UI-15 calibration C1 (2026-12-08): checked on 172 real pictures (124 saved covers, 48 headless captures of 5 games on
+// 3 systems: Neo Geo, arcade, PlayStation), decoded in headless Chrome to 160x90 like the canvas path. Changed on that
+// evidence: MIN_COLOURS 16 -> 32 and MIN_MEAN_LUMA 8 -> 11. Kept (not contradicted, no data to move them): the others.
+// NOT covered by the data: 8-bit and handheld screens (few colours), box art, JPEG covers, static noise, soft art.
+// Evidence and the numbers: docs/work/reports/2026-12-08-handoff-UI-15.md.
 export const PLAUSIBLE = {
-  /** Distinct colours (4 bits per channel) a game screen needs; a black or one-colour boot screen has 1 to 3. */
-  MIN_COLOURS: 16,
+  /** Distinct colours (4 bits per channel) a game screen needs; a black or one-colour boot screen has 1 to 3.
+   *  Real: an emulator "missing files" text page has 21, real game screens 89 or more (32 sits between, 11 over the pages). */
+  MIN_COLOURS: 32,
   /** If two colours cover more than this share, it is a flat fill or stripes, not a game screen. */
   MAX_TOP2_SHARE: 0.88,
   /** If more than this share of neighbouring pixels differ, it is static. */
   MAX_NOISE: 0.92,
-  /** Mean luminance (0-255) under this is a black frame. */
-  MIN_MEAN_LUMA: 8,
+  /** Mean luminance (0-255) under this is a black frame. Real: black boot frames with a text box 6.6-9.4, dark real scenes 13.0 and up. */
+  MIN_MEAN_LUMA: 11,
   /** Luminance standard deviation (0-255) under this is a near-uniform picture (also a fade to one colour). */
   MIN_LUMA_SPREAD: 8,
   /** Share of neighbouring pixel pairs whose luminance differs by at least DETAIL_STEP; under it: no detail (a pure fade). */
