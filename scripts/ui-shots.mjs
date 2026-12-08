@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, contentType, foldProblems, railAlignProblems, scrollbarProblems } from './ui-shots.lib.mjs';
+import { runTipChecks, railRestProblems, expandedCountCheck } from './ui-shots.tip.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'ui', 'dist');
@@ -77,7 +78,11 @@ async function connect(url) {
   const send = (method, params = {}) =>
     new Promise((ok, no) => {
       const n = ++id;
-      waiting.set(n, { ok, no, method });
+      const timer = setTimeout(() => {
+        waiting.delete(n);
+        no(new Error(`the browser did not answer ${method} in 30 s`));
+      }, 30000);
+      waiting.set(n, { ok: (v) => (clearTimeout(timer), ok(v)), no: (e) => (clearTimeout(timer), no(e)), method });
       ws.send(JSON.stringify({ id: n, method, params }));
     });
   const evaluate = async (expression) => {
@@ -139,9 +144,10 @@ async function runScenario(page, sc, base, size) {
       if (sc.folded) {
         // the rail column: the logo, a list icon, a bottom tile icon and the fold button (box and glyph) share one centre line
         const ra = await page.evaluate(`(() => { const b = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
-          return { fold: b('aside .fold'), glyph: b('aside .fold svg'), icons: [{ what: 'logo', box: b('aside .brand .mark') }, { what: 'list icon', box: b('aside nav button:not(.label) svg') }, { what: 'tile icon', box: b('aside .tiles .tile svg') }], active: b('aside nav button.active') }; })()`);
+          return { fold: b('aside .fold'), glyph: b('aside .fold svg'), icons: [{ what: 'logo', box: b('aside .brand .mark') }, { what: 'list icon', box: b('aside nav button:not(.label) svg') }, { what: 'system icon', box: b('aside nav .sysico svg') }, { what: 'tile icon', box: b('aside .tiles .tile svg') }], active: b('aside nav button.active') }; })()`);
         bad.push(...railAlignProblems(ra));
-      }
+        bad.push(...(await railRestProblems(page)));
+      } else bad.push(...(await expandedCountCheck(page)));
       if (sc.height) {
         // the list overflows here: its scrollbar must be an overlay (no width, hidden at rest, shown only while scrolling)
         const snap = () => page.evaluate(`(() => { const n = document.querySelector('aside nav'); const t = document.querySelector('aside .navthumb');
@@ -156,6 +162,11 @@ async function runScenario(page, sc, base, size) {
         await sleep(1900);
         const idle = await snap();
         bad.push(...scrollbarProblems({ rest, scrolling, idle }));
+      }
+      if (sc.tip) {
+        const t = await runTipChecks(page, sc, size);
+        bad.push(...t.problems);
+        if (t.notes.length) note += ` (${[...new Set(t.notes)].join('; ')})`;
       }
       if (bad.length) throw new Error(bad.join('; '));
       note += ' (button visible, clear of the name and the tagline, 3 to 8 px from the border)';
@@ -256,6 +267,8 @@ async function main() {
     const page = await connect(target.webSocketDebuggerUrl);
     await page.send('Page.enable');
     await page.send('Runtime.enable');
+    // a headless page that has had real key events can lose focus and render slowly for the next scenario: keep it focused
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
 
     for (const sc of plan.list) {
       const file = resolve(ROOT, outputPath(sc, args));

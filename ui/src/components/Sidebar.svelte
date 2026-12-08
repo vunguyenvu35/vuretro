@@ -3,11 +3,12 @@
   import { colorOf } from '../lib/systems.js';
   import logo from '../lib/logo-mark.svg';
   import Icon from './Icon.svelte';
-  import { tick } from 'svelte';
+  import { tick, untrack, onDestroy } from 'svelte';
   import { slide, fade } from 'svelte/transition';
   import { flip } from 'svelte/animate';
   import { update } from '../lib/update.svelte.js';
   import { SIDEBAR_DEFAULT, SIDEBAR_MIN, SIDEBAR_MAX, filterSystems } from '../lib/layout.js';
+  import { tipLabel, splitTip, tipPlace, tipDelay, visiblePart, TIP_GRACE } from '../lib/railtip.js';
 
   let dragging = $state(false);
 
@@ -18,6 +19,7 @@
   let thumb = $state({ top: 0, height: 0, show: false });
   let thumbTimer = null;
   function onNavScroll() {
+    if (tipBtn) tipVia === 'pointer' ? hideTip() : placeTip(); // a scroll takes the pointer away from the item; a focused item moves with it
     const el = navEl;
     if (!el || el.scrollHeight <= el.clientHeight + 1) return;
     const h = Math.max(24, (el.clientHeight * el.clientHeight) / el.scrollHeight);
@@ -26,6 +28,91 @@
     clearTimeout(thumbTimer);
     thumbTimer = setTimeout(() => (thumb = { ...thumb, show: false }), 1000);
   }
+
+  // The rail's tooltip (UI-05): one shared element, moved to <body> so no list or sidebar can clip it. Each rail item carries
+  // its text in `data-tip` and `aria-label` (the same string). A resting pointer shows it after 400 ms, keyboard focus at once;
+  // it hides on leave, click, list scroll, window blur, focus leaving and Escape. It never takes the pointer or the focus.
+  let tip = $state({ on: false, fade: false, text: '', left: 0, top: 0 });
+  let tipEl = $state(null);
+  let tipBtn = null; // the item whose tooltip is shown or waiting
+  let tipVia = null; // 'pointer' | 'focus'
+  let tipTimer = null;
+  let tipHiddenAt = 0;
+  let dismissed = null; // an item whose tooltip Escape or a click put away: it stays away until a new hover or focus
+  const tipParts = $derived(splitTip(tip.text));
+  const lab = (text) => ({ 'aria-label': text, 'data-tip': text });
+  const tipItem = (e) => (e.target instanceof Element ? e.target.closest('[data-tip]') : null);
+  function portal(node) {
+    document.body.appendChild(node);
+    return { destroy: () => node.remove() };
+  }
+  function hideTip() {
+    clearTimeout(tipTimer);
+    tipTimer = null;
+    if (untrack(() => tip.on)) tipHiddenAt = performance.now();
+    tip = { ...untrack(() => tip), on: false, fade: false };
+    tipBtn = null;
+    tipVia = null;
+  }
+  function placeTip() {
+    if (!tipBtn || !tipEl) return;
+    const side = tipBtn.closest('aside').getBoundingClientRect();
+    // level with what the list shows of the row (a row half hidden by a short list), the whole box for items outside the list
+    const item = visiblePart(tipBtn.getBoundingClientRect(), tipBtn.closest('nav')?.getBoundingClientRect() ?? null);
+    const { left, top } = tipPlace({ item, railRight: side.right, w: tipEl.offsetWidth, h: tipEl.offsetHeight, vw: document.documentElement.clientWidth, vh: document.documentElement.clientHeight });
+    tip = { ...tip, left, top };
+  }
+  function showTip(btn, via) {
+    const now = performance.now();
+    const delay = tipDelay({ via, visible: tip.on, hiddenAt: tipHiddenAt, now });
+    const fade = !tip.on && now - tipHiddenAt >= TIP_GRACE; // moving between items is instant, a first appearance fades in
+    clearTimeout(tipTimer);
+    tipBtn = btn;
+    tipVia = via;
+    const go = async () => {
+      tip = { ...tip, text: btn.dataset.tip };
+      await tick();
+      if (tipBtn !== btn) return;
+      placeTip();
+      tip = { ...tip, on: true, fade };
+    };
+    if (delay === 0) go();
+    else tipTimer = setTimeout(go, delay);
+  }
+  function tipOver(e) {
+    if (!rail || e.pointerType === 'touch') return;
+    const btn = tipItem(e);
+    if (!btn) {
+      dismissed = null;
+      return hideTip();
+    }
+    if (btn === dismissed) return;
+    dismissed = null;
+    if (btn === tipBtn && tipVia === 'pointer') return;
+    showTip(btn, 'pointer');
+  }
+  function tipLeave() {
+    dismissed = null;
+    hideTip();
+  }
+  function tipDown(e) {
+    if (!rail) return;
+    dismissed = tipItem(e);
+    hideTip();
+  }
+  function tipFocusIn(e) {
+    const btn = rail ? tipItem(e) : null;
+    if (!btn || !btn.matches(':focus-visible')) return;
+    dismissed = null;
+    showTip(btn, 'focus');
+  }
+  function tipFocusOut(e) {
+    if (e.target === tipBtn) hideTip();
+  }
+  $effect(() => {
+    if (!rail) untrack(hideTip);
+  });
+  onDestroy(() => clearTimeout(tipTimer));
   function startDrag(e) {
     e.preventDefault();
     dragging = true;
@@ -93,7 +180,13 @@
 
   /** ⌘B / Ctrl+B folds or opens the sidebar. */
   function key(e) {
-    if (e.key === 'Escape') menu = false;
+    if (e.key === 'Escape') {
+      menu = false;
+      if (tipBtn) {
+        dismissed = tipBtn;
+        hideTip();
+      }
+    }
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b' && !(e.target instanceof HTMLElement && e.target.closest('input, textarea'))) {
       e.preventDefault();
       toggleSidebar();
@@ -119,8 +212,9 @@
   const libActive = (f) => app.view === 'library' && !app.system && !app.collection && app.filter === f;
 </script>
 
-<aside class:rail>
-  <button class="brand" onclick={() => go('all')} title="Vuretro: back to the library" aria-label="Vuretro, back to the library">
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<aside class:rail onpointerover={tipOver} onpointerleave={tipLeave} onpointerdown={tipDown} onfocusin={tipFocusIn} onfocusout={tipFocusOut}>
+  <button class="brand" onclick={() => go('all')} title={rail ? undefined : 'Vuretro: back to the library'} {...lab('Vuretro: back to the library')}>
     <span class="mark"><img src={logo} alt="" width="40" height="40" /></span>
     <span class="words">
       <span class="name"><b>Vu</b><span class="re">retro</span></span>
@@ -128,7 +222,7 @@
     </span>
   </button>
 
-  <button class="fold" onclick={toggleSidebar} aria-label={rail ? 'Open the sidebar' : 'Fold the sidebar'} title={rail ? 'Open the sidebar (Ctrl/⌘ B)' : 'Fold the sidebar to icons (Ctrl/⌘ B)'}>
+  <button class="fold" onclick={toggleSidebar} {...lab(rail ? 'Open the sidebar · Ctrl/⌘ B' : 'Fold the sidebar')} title={rail ? undefined : 'Fold the sidebar to icons (Ctrl/⌘ B)'}>
     <!-- the user's reference: a panel, a divider near its left and a chevron in the right pane; ‹ folds, › opens (the app's 20 grid, 1.6 round stroke, like Icon.svelte) -->
     <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="3" width="17" height="14" rx="3.4" /><path d="M6 3.4v13.2" /><path d={rail ? 'M10.8 6.8l3.2 3.2-3.2 3.2' : 'M14 6.8L10.8 10l3.2 3.2'} /></svg>
   </button>
@@ -138,22 +232,23 @@
     <button class="label head" aria-expanded={open('library')} onclick={() => toggleSection('library')}><span class="chev" class:shut={!open('library')} aria-hidden="true">▾</span>Library</button>
     {#if open('library')}
     <div class="grp" transition:slide={{ duration: ms(170) }}>
-    <button class:active={libActive('all')} onclick={() => go('all')}><Icon name="all" /><span class="nm">All</span> <small>{total}</small></button>
-    <button class:active={libActive('recent')} onclick={() => go('recent')}><Icon name="recent" /><span class="nm">Recent</span> <small>{recent}</small></button>
-    <button class:active={libActive('favorites')} onclick={() => go('favorites')}><Icon name="favorites" /><span class="nm">Favorites</span> <small>{favs}</small></button>
+    <button class:active={libActive('all')} onclick={() => go('all')} {...lab(tipLabel('All', total))}><Icon name="all" /><span class="nm">All</span> <small>{total}</small></button>
+    <button class:active={libActive('recent')} onclick={() => go('recent')} {...lab(tipLabel('Recent', recent))}><Icon name="recent" /><span class="nm">Recent</span> <small>{recent}</small></button>
+    <button class:active={libActive('favorites')} onclick={() => go('favorites')} {...lab(tipLabel('Favorites', favs))}><Icon name="favorites" /><span class="nm">Favorites</span> <small>{favs}</small></button>
     </div>
     {/if}
 
     <button class="label head gap" aria-expanded={open('native')} onclick={() => toggleSection('native')}><span class="chev" class:shut={!open('native')} aria-hidden="true">▾</span>Native games</button>
     {#if open('native')}
     <div class="grp" transition:slide={{ duration: ms(170) }}>
-    <button class:active={app.view === 'native'} aria-current={app.view === 'native' ? 'page' : undefined} onclick={() => (app.view = 'native')}>
+    <button class:active={app.view === 'native'} aria-current={app.view === 'native' ? 'page' : undefined} onclick={() => (app.view = 'native')} {...lab(tipLabel('Programs', app.native.length))}>
       <Icon name="all" /><span class="nm" title="Games that are programs of their own">Programs</span> <small>{app.native.length}</small>
     </button>
     </div>
     {/if}
 
     <div class="headrow gap">
+      <span class="sepline" aria-hidden="true"></span>
       {#if searching}
         <div class="find" class:filled={query || onlyWithGames} transition:slide={{ axis: 'x', duration: ms(200) }}>
           <svg class="mag" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
@@ -186,8 +281,8 @@
         style="--c:{colorOf(s.id)}"
         class:active={app.view === 'library' && app.system === s.id}
         class:off={!s.enabled}
-        title={rail ? `${s.name} (${s.game_count})` : undefined}
         onclick={() => go('all', s.id)}
+        {...lab(tipLabel(s.name, s.game_count, s.enabled ? '' : 'no core'))}
       >
         <span class="sysico" style="color:{colorOf(s.id)}"><Icon name={s.id} /></span><span class="nm" title={s.name}>{s.name}</span> <small>{s.game_count}</small>
       </button>
@@ -202,7 +297,7 @@
       {#if open('collections')}
       <div class="grp" transition:slide={{ duration: ms(170) }}>
       {#each app.overview.collections as c (c)}
-        <button class:active={app.view === 'library' && app.collection === c} onclick={() => goCollection(c)}>
+        <button class:active={app.view === 'library' && app.collection === c} onclick={() => goCollection(c)} {...lab(tipLabel(c, app.overview.games.filter((g) => g.tags?.includes(c)).length))}>
           <Icon name="favorites" /><span class="nm" title={c}>{c}</span> <small>{app.overview.games.filter((g) => g.tags?.includes(c)).length}</small>
         </button>
       {/each}
@@ -216,7 +311,7 @@
   <div class="dock">
     <div class="tiles" role="group" aria-label="App">
       {#each APP as t (t.view)}
-        <button class="tile" class:active={app.view === t.view} aria-current={app.view === t.view ? 'page' : undefined} title={t.title} onclick={() => (app.view = t.view)}>
+        <button class="tile" class:active={app.view === t.view} aria-current={app.view === t.view ? 'page' : undefined} title={rail ? undefined : t.title} onclick={() => (app.view = t.view)} {...lab(t.title)}>
           <Icon name={t.icon} size={20} />
           <span>{t.label}</span>
         </button>
@@ -224,7 +319,7 @@
     </div>
 
     <div class="addrow">
-      <button class="addbtn" onclick={pickRomFiles} disabled={app.busy} aria-busy={app.busy}>
+      <button class="addbtn" onclick={pickRomFiles} disabled={app.busy} aria-busy={app.busy} {...lab(app.busy ? 'Importing…' : 'Add games')}>
         {#if app.busy}
           <span class="spin" aria-hidden="true"></span> Importing…
         {:else}
@@ -303,7 +398,9 @@
   ></div>{/if}
 </aside>
 
-<svelte:window onblur={endDrag} onpointerdown={() => (menu = false)} onkeydown={key} />
+<div class="railtip" class:on={tip.on} class:fade={tip.fade} style="left: {tip.left}px; top: {tip.top}px" aria-hidden="true" bind:this={tipEl} use:portal><span class="tn">{tipParts.name}</span>{#if tipParts.rest}<span class="tc">{tipParts.rest}</span>{/if}</div>
+
+<svelte:window onblur={() => { endDrag(); hideTip(); }} onpointerdown={() => (menu = false)} onkeydown={key} />
 {#if dragging}<div class="dragshield"></div>{/if}
 
 <style>
@@ -435,6 +532,11 @@
   aside.rail .addbtn { padding: 10px 0; font-size: 0; gap: 0; }
   aside.rail .more { display: none; }
   aside.rail .gap { margin-top: 8px; }
+  /* the Systems heading has nothing to say in the rail (its count lives in the tooltips): it becomes a 9 px row with a hairline */
+  aside.rail .headrow.gap { display: block; position: relative; flex: none; height: 9px; min-height: 0; margin-top: 0; }
+  aside.rail .headrow > *:not(.sepline) { display: none; }
+  .sepline { display: none; }
+  aside.rail .sepline { display: block; position: absolute; left: 8px; right: 8px; top: 4px; height: 1px; background: var(--border); }
   /* in the rail there is no room beside the mark: the button is a full-width row under it, always shown */
   aside.rail .fold { position: static; width: 100%; height: 32px; margin: -2px 0 2px; }
   aside.rail .fold:hover { background: var(--surface-2); }
@@ -453,6 +555,17 @@
   nav button:hover :global(svg), nav button.active :global(svg) { opacity: 1; }
   .sysico { display: inline-flex; flex: none; }
   i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  /* the rail's tooltip: one box, fixed to the window (moved to <body>), never in the layout, never under the pointer */
+  .railtip {
+    position: fixed; z-index: 300; box-sizing: border-box; width: max-content; max-width: 280px; padding: 6px 10px;
+    border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); box-shadow: 0 8px 24px rgb(0 0 0 / .5);
+    font: 500 12.5px/1.3 var(--font-body); color: var(--text); overflow-wrap: anywhere;
+    pointer-events: none; opacity: 0; visibility: hidden; transition: none;
+  }
+  .railtip.on { opacity: 1; visibility: visible; }
+  .railtip.on.fade { transition: opacity .12s; }
+  .railtip .tc { color: var(--muted); font-weight: 400; }
+  @media (prefers-reduced-motion: reduce) { .railtip.on.fade { transition: none; } }
   /* ---- the dock: app screens and adding games, always at the bottom ---- */
   .dock { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 12px 2px 2px; border-top: 1px solid var(--border); }
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }

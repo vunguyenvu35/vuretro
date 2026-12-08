@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -189,4 +189,123 @@ test('contentType knows what a built UI holds', () => {
   assert.match(contentType('a.css'), /text\/css/);
   assert.match(contentType('a.woff2'), /font\/woff2/);
   assert.equal(contentType('a.unknown'), 'application/octet-stream');
+});
+
+// ---- UI-03 + UI-05 (docs/work/design/UI-03/screen-spec.md, criteria C1-C4 and T1-T13) ----
+
+test('UI-05: the tooltip scenarios (hover, focus, short window) exist and are measured', () => {
+  const l = listScenarios();
+  for (const n of ['sidebar:rail-tip-hover', 'sidebar:rail-tip-focus', 'sidebar:rail-short-tip']) assert.ok(l.includes(n), n);
+  const [h, f, s] = expandScenarios(['sidebar:rail-tip-hover', 'sidebar:rail-tip-focus', 'sidebar:rail-short-tip']).list;
+  assert.deepEqual([h.folded, h.tip, h.hover, h.height, h.id], [true, 'hover', false, null, 'sidebar-rail-tip-hover']);
+  assert.deepEqual([f.folded, f.tip, f.hover, f.height, f.id], [true, 'focus', false, null, 'sidebar-rail-tip-focus']);
+  assert.deepEqual([s.folded, s.tip, s.hover, s.height, s.id], [true, 'hover', false, 400, 'sidebar-rail-short-tip']);
+  assert.equal(expandScenarios(['sidebar:rail-hover']).list[0].tip, null); // the fold-button hover keeps its meaning
+  assert.equal(expandScenarios(['sidebar:rail']).list[0].tip, null);
+});
+
+test('UI-05 T1: the expected tooltip text follows the screen spec table', () => {
+  assert.equal(expectedRailTip({ name: 'Nintendo 64', count: 32 }), 'Nintendo 64 · 32 games');
+  assert.equal(expectedRailTip({ name: 'Recent', count: 1 }), 'Recent · 1 game');
+  assert.equal(expectedRailTip({ name: 'Programs', count: 0 }), 'Programs · 0 games');
+  assert.equal(expectedRailTip({ name: 'Sega Saturn', count: 12, off: true }), 'Sega Saturn · 12 games · no core');
+  assert.equal(expectedRailTip({ name: 'Settings, data and backup' }), 'Settings, data and backup');
+});
+
+test('UI-05 T7: contrast of the tooltip colours is computed from the real pixels (14.85:1 and 5.81:1 expected)', () => {
+  assert.deepEqual(parseRgb('rgb(232, 234, 240)'), [232, 234, 240]);
+  assert.deepEqual(parseRgb('rgba(19, 23, 36, 1)'), [19, 23, 36]);
+  assert.equal(parseRgb('transparent'), null);
+  assert.ok(Math.abs(contrastRatio([232, 234, 240], [19, 23, 36]) - 14.85) < 0.05);
+  assert.ok(Math.abs(contrastRatio([139, 147, 167], [19, 23, 36]) - 5.81) < 0.05);
+  const ok = { name: { fg: 'rgb(232, 234, 240)', bg: 'rgb(19, 23, 36)' }, count: { fg: 'rgb(139, 147, 167)', bg: 'rgb(19, 23, 36)' } };
+  assert.deepEqual(tipContrastProblems(ok), []);
+  assert.match(tipContrastProblems({ ...ok, count: { fg: 'rgb(90, 95, 110)', bg: 'rgb(19, 23, 36)' } })[0], /count/);
+  assert.match(tipContrastProblems({ ...ok, name: { fg: 'rgb(0, 0, 0)', bg: 'rgba(0, 0, 0, 0)' } })[0], /name/);
+});
+
+const box = (left, top, right, bottom) => ({ left, top, right, bottom });
+const tipOk = () => ({
+  expected: 'Nintendo 64 · 0 games · no core', text: 'Nintendo 64 · 0 games · no core', label: 'Nintendo 64 · 0 games · no core', hasTitle: false,
+  box: box(72, 300, 262, 330), item: box(6, 295, 58, 335), railRight: 64, vw: 1280, vh: 800, pointerEvents: 'none', hit: true, clippers: [], fontSize: 12.5,
+});
+
+test('UI-05 T1/T3/T4/T6/T7/T11: tipProblems says what is wrong with one shown tooltip', () => {
+  assert.deepEqual(tipProblems(tipOk()), []);
+  assert.match(tipProblems({ ...tipOk(), text: 'Nintendo 64 (0)' })[0], /text/);
+  assert.match(tipProblems({ ...tipOk(), label: 'Nintendo 64' })[0], /aria-label/);
+  assert.match(tipProblems({ ...tipOk(), hasTitle: true })[0], /title/);
+  assert.match(tipProblems({ ...tipOk(), box: box(80, 300, 270, 330) })[0], /8 px/); // 16 px from the rail
+  assert.match(tipProblems({ ...tipOk(), box: box(72, 310, 262, 340) })[0], /centre/); // 10 px below the item centre
+  assert.match(tipProblems({ ...tipOk(), hit: false })[0], /clipped|covered/);
+  assert.match(tipProblems({ ...tipOk(), clippers: ['nav (overflow-y: auto)'] })[0], /overflow/);
+  assert.match(tipProblems({ ...tipOk(), pointerEvents: 'auto' })[0], /pointer-events/);
+  assert.match(tipProblems({ ...tipOk(), fontSize: 14 })[0], /font/);
+});
+
+test('UI-05 T3: a tooltip may leave the item centre only when it is clamped 8 px inside the window; never outside it', () => {
+  // first row at the very top: clamped to top 8
+  const top = { ...tipOk(), item: box(6, 0, 58, 20), box: box(72, 8, 262, 38) };
+  assert.deepEqual(tipProblems(top), []);
+  // clamped but cut off at the top
+  assert.match(tipProblems({ ...top, box: box(72, -2, 262, 28) }).join(), /inside the window/);
+  // 400 px window, bottom tile: bottom edge exactly 8 px from the bottom
+  const bottom = { ...tipOk(), vh: 400, item: box(6, 380, 58, 420), box: box(72, 362, 262, 392) };
+  assert.deepEqual(tipProblems(bottom), []);
+  assert.match(tipProblems({ ...bottom, box: box(72, 375, 262, 405) }).join(), /inside the window/);
+  // not clamped, just off centre near the bottom
+  assert.match(tipProblems({ ...bottom, item: box(6, 200, 58, 240) }).join(), /centre/);
+  // no room on the right
+  assert.match(tipProblems({ ...tipOk(), vw: 260 }).join(), /inside the window/);
+});
+
+test('UI-05 T5: tipShiftProblems wants every box and the scroll size identical while the tooltip shows', () => {
+  const before = { boxes: [box(6, 100, 58, 140), box(6, 142, 58, 182)], scroll: { w: 1280, h: 800 } };
+  assert.deepEqual(tipShiftProblems(before, JSON.parse(JSON.stringify(before))), []);
+  assert.match(tipShiftProblems(before, { ...before, boxes: [box(6, 100, 58, 140), box(8, 142, 60, 182)] })[0], /moved/);
+  assert.match(tipShiftProblems(before, { ...before, scroll: { w: 1290, h: 800 } })[0], /scroll/);
+  assert.match(tipShiftProblems(before, { ...before, boxes: [box(6, 100, 58, 140)] })[0], /number/);
+});
+
+test('UI-05 T2/T8/T9/T11: tipTimingProblems', () => {
+  const ok = { hidden250: true, shown600: true, neighbour100: true, focus150: true, goneAfterLeave: true, goneAfterClick: true, goneAfterScroll: true, goneAfterEscape: true, focusKept: true, goneAfterBlur: true, maxVisible: 1, expandedVisible: 0 };
+  assert.deepEqual(tipTimingProblems(ok), []);
+  assert.match(tipTimingProblems({ ...ok, hidden250: false })[0], /250 ms/);
+  assert.match(tipTimingProblems({ ...ok, shown600: false })[0], /600 ms/);
+  assert.match(tipTimingProblems({ ...ok, neighbour100: false })[0], /neighbour/);
+  assert.match(tipTimingProblems({ ...ok, focus150: false })[0], /focus/);
+  assert.match(tipTimingProblems({ ...ok, goneAfterLeave: false })[0], /leaving/);
+  assert.match(tipTimingProblems({ ...ok, goneAfterClick: false })[0], /click/);
+  assert.match(tipTimingProblems({ ...ok, goneAfterScroll: false })[0], /scroll/);
+  assert.match(tipTimingProblems({ ...ok, goneAfterEscape: false })[0], /Escape/);
+  assert.match(tipTimingProblems({ ...ok, focusKept: false })[0], /focus/);
+  assert.match(tipTimingProblems({ ...ok, goneAfterBlur: false })[0], /blur|focus leav/);
+  assert.match(tipTimingProblems({ ...ok, maxVisible: 2 })[0], /one/);
+  assert.match(tipTimingProblems({ ...ok, expandedVisible: 1 })[0], /expanded/);
+  // checks that do not apply to a run are null and are not problems
+  assert.deepEqual(tipTimingProblems({ ...ok, neighbour100: null, focus150: null, goneAfterScroll: null }), []);
+});
+
+test('UI-03 C1/C2/C3: railCountProblems (no bare number, one column, a 9 px hairline row for the Systems heading)', () => {
+  const ok = {
+    numbers: [], hidden: { cnt: 'none', small: ['none', 'none'], nm: ['none'] }, rightmostText: 40,
+    headrow: { height: 9, rowCy: 500, sep: { height: 1, cy: 500, width: 36 } }, maxGap: 4,
+  };
+  assert.deepEqual(railCountProblems(ok), []);
+  assert.match(railCountProblems({ ...ok, numbers: [{ text: '32', left: 40, top: 380 }] })[0], /32/);
+  assert.match(railCountProblems({ ...ok, hidden: { ...ok.hidden, cnt: 'block' } })[0], /\.cnt/);
+  assert.match(railCountProblems({ ...ok, hidden: { ...ok.hidden, small: ['none', 'block'] } })[0], /small/);
+  assert.match(railCountProblems({ ...ok, hidden: { ...ok.hidden, nm: ['inline'] } })[0], /\.nm/);
+  assert.match(railCountProblems({ ...ok, rightmostText: 60 })[0], /right of x 52/);
+  assert.match(railCountProblems({ ...ok, headrow: { ...ok.headrow, height: 30 } })[0], /9 px/);
+  assert.match(railCountProblems({ ...ok, headrow: { ...ok.headrow, sep: { height: 1, cy: 507, width: 36 } } })[0], /centred/);
+  assert.match(railCountProblems({ ...ok, headrow: { ...ok.headrow, sep: { height: 1, cy: 500, width: 52 } } })[0], /36/);
+  assert.match(railCountProblems({ ...ok, headrow: { ...ok.headrow, sep: null } })[0], /separator/);
+  assert.match(railCountProblems({ ...ok, maxGap: 24 })[0], /gap/);
+});
+
+test('UI-03 C4: expandedCountProblems keeps the Systems heading count in the expanded sidebar', () => {
+  assert.deepEqual(expandedCountProblems({ display: 'block', text: '7', expected: 7, width: 20 }), []);
+  assert.match(expandedCountProblems({ display: 'none', text: '7', expected: 7, width: 0 })[0], /count/);
+  assert.match(expandedCountProblems({ display: 'block', text: '5', expected: 7, width: 20 })[0], /7/);
 });

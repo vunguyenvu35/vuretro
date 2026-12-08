@@ -2,7 +2,7 @@
 // Nothing here starts a process or opens a socket, so node:test can run it.
 import { extname } from 'node:path';
 
-export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover', 'rail-short', 'rail-short-bar15', 'expanded-short'];
+export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover', 'rail-short', 'rail-short-bar15', 'expanded-short', 'rail-tip-hover', 'rail-tip-focus', 'rail-short-tip'];
 
 /** Problems of the fold button from page measurements { fold, name, tag, opacity, display, inner }; [] when it is fine.
  * `inner` is the x of the sidebar's inner right edge (its right border and any scrollbar excluded): the button box (the hover
@@ -116,7 +116,7 @@ export function expandScenarios(names) {
       }
     } else if (name.startsWith('sidebar:') && listScenarios().includes(name)) {
       const state = name.slice('sidebar:'.length);
-      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover'), checkFold: true, width: state.includes('narrow') ? 180 : null, height: state.includes('short') ? 400 : null, bar: state.includes('bar15') ? 15 : null, id: `sidebar-${state}` });
+      list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover') && !state.includes('tip'), tip: state.includes('tip') ? (state.endsWith('focus') ? 'focus' : 'hover') : null, checkFold: true, width: state.includes('narrow') ? 180 : null, height: state.includes('short') ? 400 : null, bar: state.includes('bar15') ? 15 : null, id: `sidebar-${state}` });
     } else if (listScenarios().includes(name)) {
       const [kind, tab, variant] = name.split(':');
       const id = variant ? `${tab}-${variant}` : kind === 'library' ? `library-${tab}` : tab;
@@ -184,5 +184,138 @@ export function scrollbarProblems(m) {
       if (Math.abs(c.left - b.left) > 0.5 || Math.abs(c.right - b.right) > 0.5) out.push(`"${b.what}" moved from x ${b.left}-${b.right} to x ${c.left}-${c.right} (${k})`);
     });
   }
+  return out;
+}
+
+// ---- UI-03 + UI-05: the rail without a bare count, and its tooltips (docs/work/design/UI-03/screen-spec.md, C1-C4, T1-T13) ----
+
+/** The tooltip text the spec table asks for. `count` undefined: no count (tiles, buttons); `off`: a system with no core. */
+export function expectedRailTip({ name, count, off = false }) {
+  if (count === undefined) return name;
+  return `${name} · ${count} game${count === 1 ? '' : 's'}${off ? ' · no core' : ''}`;
+}
+
+/** 'rgb(1, 2, 3)' or 'rgba(1, 2, 3, 1)' -> [1, 2, 3]; null for transparent or anything else. */
+export function parseRgb(css) {
+  const m = /^rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)(?:[ ,/]+([\d.]+))?\s*\)$/.exec(String(css).trim());
+  if (!m) return null;
+  if (m[4] !== undefined && Number(m[4]) === 0) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+/** WCAG contrast ratio of two [r, g, b]. */
+export function contrastRatio(a, b) {
+  const lum = ([r, g, bl]) => {
+    const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(bl);
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** T7: the name and the count part of the tooltip are at least 4.5:1 on its background. m: { name: { fg, bg }, count: { fg, bg } } (CSS colours). */
+export function tipContrastProblems(m) {
+  const out = [];
+  for (const k of ['name', 'count']) {
+    const fg = parseRgb(m[k].fg);
+    const bg = parseRgb(m[k].bg);
+    if (!fg || !bg) out.push(`the tooltip ${k} colours cannot be read (${m[k].fg} on ${m[k].bg})`);
+    else if (contrastRatio(fg, bg) < 4.5) out.push(`the tooltip ${k} contrast is ${contrastRatio(fg, bg).toFixed(2)}:1 (wanted 4.5:1)`);
+  }
+  return out;
+}
+
+/**
+ * C1-C3, rail at rest. m: { numbers: [{ text }] visible elements whose text is only digits; hidden: { cnt, small: [display], nm: [display] };
+ * rightmostText: x of the right edge of the right-most visible text; headrow: { height, rowCy, sep: { height, cy, width } | null }; maxGap: the
+ * tallest empty gap in the list between the last Library/Native icon and the first system icon, separator excluded }.
+ */
+export function railCountProblems(m) {
+  const out = [];
+  for (const n of m.numbers) out.push(`a bare number "${n.text}" is visible in the rail`);
+  if (m.hidden.cnt !== 'none') out.push(`the Systems .cnt is shown in the rail (display ${m.hidden.cnt})`);
+  if (m.hidden.small.some((d) => d !== 'none')) out.push('a small count is shown in the rail');
+  if (m.hidden.nm.some((d) => d !== 'none')) out.push('a .nm name is shown in the rail');
+  if (m.rightmostText > 52) out.push(`text is visible right of x 52 in the rail (to x ${Math.round(m.rightmostText)})`);
+  const h = m.headrow;
+  if (Math.abs(h.height - 9) > 1) out.push(`the Systems heading row is ${Math.round(h.height)} px tall (wanted 9 px)`);
+  if (!h.sep) out.push('the Systems heading row has no separator line');
+  else {
+    if (Math.abs(h.sep.height - 1) > 0.5) out.push(`the separator is ${h.sep.height} px high (wanted 1 px)`);
+    if (Math.abs(h.sep.cy - h.rowCy) > 1) out.push('the separator is not centred in its row');
+    if (Math.abs(h.sep.width - 36) > 1) out.push(`the separator is ${Math.round(h.sep.width)} px wide (wanted 36 px)`);
+  }
+  if (m.maxGap > 10) out.push(`an empty gap of ${Math.round(m.maxGap)} px in the rail list (wanted 10 px at most)`);
+  return out;
+}
+
+/** C4: in the expanded sidebar the Systems heading count is still shown and equals the number of systems. */
+export function expandedCountProblems(m) {
+  const out = [];
+  if (m.display === 'none' || m.width <= 0) out.push('the Systems heading count is not shown in the expanded sidebar');
+  else if (Number(m.text) !== m.expected) out.push(`the Systems heading count is ${m.text}, wanted ${m.expected}`);
+  return out;
+}
+
+/**
+ * One shown tooltip (T1, T3, T4, T6, T7, T11). m: { expected, text, label, hasTitle, box, item, railRight, vw, vh, pointerEvents, hit,
+ * clippers: [what], fontSize }. Boxes are { left, top, right, bottom } in viewport px; `item` is the item's whole box.
+ */
+export function tipProblems(m) {
+  const out = [];
+  if (m.text !== m.expected) out.push(`the tooltip text is "${m.text}", wanted "${m.expected}"`);
+  if (m.label !== m.expected) out.push(`the aria-label is "${m.label}", wanted "${m.expected}"`);
+  if (m.hasTitle) out.push('the item still has a native title attribute (two tooltips would show)');
+  const b = m.box;
+  const inside = b.top >= 8 - 1 && b.bottom <= m.vh - 8 + 1 && b.right <= m.vw - 8 + 1 && b.left >= 7;
+  if (!inside) out.push(`the tooltip is not inside the window with 8 px margins (${Math.round(b.left)},${Math.round(b.top)} to ${Math.round(b.right)},${Math.round(b.bottom)} in ${m.vw}x${m.vh})`);
+  const wide = b.right - b.left;
+  if (Math.abs(b.left - m.railRight - 8) > 1 && !(b.right > m.vw - 8 - 1 && wide > 0 && m.vw - 8 - wide < m.railRight + 8)) out.push(`the tooltip is ${Math.round(b.left - m.railRight)} px from the rail, wanted 8 px`);
+  const dy = (b.top + b.bottom) / 2 - (m.item.top + m.item.bottom) / 2;
+  // off-centre is allowed only when the centred position would have left the 8 px margins
+  const half = (b.bottom - b.top) / 2;
+  const icy = (m.item.top + m.item.bottom) / 2;
+  const clamped = icy - half < 8 - 1 || icy + half > m.vh - 8 + 1;
+  if (Math.abs(dy) > 1 && !clamped) out.push(`the tooltip centre is ${Math.round(dy)} px from the item centre`);
+  if (!m.hit) out.push('the tooltip is clipped or covered (nothing of it is at its centre point)');
+  for (const c of m.clippers) out.push(`an ancestor of the tooltip clips it: ${c} (wanted overflow visible)`);
+  if (m.pointerEvents !== 'none') out.push(`the tooltip has pointer-events ${m.pointerEvents}, wanted none`);
+  if (Math.abs(m.fontSize - 12.5) > 0.5) out.push(`the tooltip font is ${m.fontSize} px, wanted 12.5`);
+  return out;
+}
+
+/** T5: the boxes of the rail items, the dock and the page, and the document's scroll size, are identical with and without the tooltip. */
+export function tipShiftProblems(before, during) {
+  const out = [];
+  if (before.boxes.length !== during.boxes.length) return [`the number of boxes changed from ${before.boxes.length} to ${during.boxes.length}`];
+  before.boxes.forEach((a, i) => {
+    const c = during.boxes[i];
+    for (const k of ['left', 'top', 'right', 'bottom']) {
+      if (Math.abs(a[k] - c[k]) > 0.5) {
+        out.push(`box ${i} moved: ${k} ${a[k]} -> ${c[k]} while the tooltip shows`);
+        break;
+      }
+    }
+  });
+  if (before.scroll.w !== during.scroll.w || before.scroll.h !== during.scroll.h) out.push(`the document scroll size changed from ${before.scroll.w}x${before.scroll.h} to ${during.scroll.w}x${during.scroll.h}`);
+  return out;
+}
+
+/** T2, T8, T9, T11 from booleans (true = the wanted outcome); null = the check does not apply to this run. */
+export function tipTimingProblems(m) {
+  const out = [];
+  const want = (v, msg) => v === false && out.push(msg);
+  want(m.hidden250, 'the tooltip is already visible 250 ms after the pointer rests (wanted about 400 ms)');
+  want(m.shown600, 'the tooltip is not visible 600 ms after the pointer rests');
+  want(m.neighbour100, 'moving to a neighbouring item while one is shown did not show the new tooltip within 100 ms');
+  want(m.focus150, 'the tooltip is not visible 150 ms after keyboard focus');
+  want(m.goneAfterLeave, 'the tooltip did not go within 100 ms of the pointer leaving the item');
+  want(m.goneAfterClick, 'the tooltip did not go within 100 ms of a click');
+  want(m.goneAfterScroll, 'the tooltip did not go within 100 ms of a scroll of the list');
+  want(m.goneAfterEscape, 'the tooltip did not go within 100 ms of Escape');
+  want(m.focusKept, 'Escape moved the focus away from the item');
+  want(m.goneAfterBlur, 'the tooltip did not go within 100 ms of the focus leaving');
+  if (m.maxVisible > 1) out.push(`${m.maxVisible} tooltips were visible at once (wanted one)`);
+  if (m.expandedVisible > 0) out.push('the custom tooltip showed in the expanded sidebar');
   return out;
 }
