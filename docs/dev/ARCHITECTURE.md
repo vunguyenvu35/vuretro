@@ -137,7 +137,7 @@ Resolved with the `directories` crate (`ProjectDirs::from("dev", "vuvn", "vuretr
 <data dir>/
 ├─ system/   BIOS (neogeo.zip, scph5501.bin, …)
 ├─ config/   per-core option files (<core>.cfg)
-└─ saves/    <rom>.srm, <rom>.state1 … .state4
+└─ saves/    <rom>.srm, <rom>.state1 … .state10
 ```
 
 ## License
