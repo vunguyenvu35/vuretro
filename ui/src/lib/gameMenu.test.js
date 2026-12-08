@@ -130,3 +130,8 @@ test('gameMenuItems gives fresh objects each time (the Library appends drive row
   find(a, 'Open folder').children.push({ label: 'D: drive' });
   assert.equal(find(b, 'Open folder').children.length, 4);
 });
+
+test('the Remove entry is styled as danger, with and without save slots', () => {
+  assert.equal(find(gameMenuItems(game(), actions), 'Remove from library…').danger, true);
+  assert.equal(find(gameMenuItems(game(), actions, { home: true, slots: [slot(1, 1)] }), 'Remove from library…').danger, true);
+});

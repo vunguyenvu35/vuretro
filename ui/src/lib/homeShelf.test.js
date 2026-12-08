@@ -180,3 +180,17 @@ test('UI-09-R79: markerFor gives New for games added in the last 7 days; Continu
   assert.equal(markerFor(g('A', { added_at: NOW - DAY, last_played: 3 }), true, NOW), 'Continue');
   assert.equal(markerFor(g('A', { added_at: NOW - DAY }), true, NOW), 'New', 'never played, first tile: New is still true');
 });
+
+test('UI-09-R78: PageUp and LB jump back 10 tiles and stop at the start', () => {
+  for (const key of ['pageup', 'PageUp', 'lb']) {
+    assert.equal(shelfMove(15, 30, key), 5, key);
+    assert.equal(shelfMove(5, 30, key), 0, `${key} clamps at 0`);
+  }
+});
+
+test('UI-09-R79: the 7-day edge is inclusive for the Recently added tab and for the New marker', () => {
+  const o = ov([g('Edge', { added_at: NOW - 7 * DAY }), g('Over', { added_at: NOW - 7 * DAY - 1 })]);
+  assert.deepEqual(titles(homeShelf(o, 'added', '', NOW)), ['Edge']);
+  assert.equal(markerFor(g('Edge', { added_at: NOW - 7 * DAY }), false, NOW), 'New');
+  assert.equal(markerFor(g('Over', { added_at: NOW - 7 * DAY - 1 }), false, NOW), null);
+});

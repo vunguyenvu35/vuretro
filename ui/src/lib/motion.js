@@ -24,57 +24,8 @@ export function fadeOn(reducedMotion, slowLevel) {
   return !reducedMotion && slowLevel < 2;
 }
 
-/**
- * Slow-frame detector, fed with animation-frame timestamps (ms) during a motion window only.
- * A frame whose delta is over 40 ms is slow; 6 slow frames within 1.5 s raise `level` (0 -> 1: the
- * blur goes; 1 -> 2: the fade goes too, after a second run that starts at least 1 s later). The
- * level only goes up. Ignored: the first 800 ms after `open`, deltas over 400 ms (a hidden or
- * blocked page) and frames while the window has no focus.
- */
-export class SlowFrames {
-  constructor({ slowMs = 40, windowMs = 1500, needed = 6, startMs = 800, hiddenMs = 400, gapMs = 1000 } = {}) {
-    Object.assign(this, { slowMs, windowMs, needed, startMs, hiddenMs, gapMs });
-    this.level = 0;
-    this.openedAt = -Infinity;
-    this.levelAt = -Infinity;
-    this.prev = null;
-    this.slow = [];
-  }
-
-  /** Home was opened at `t`: its start-up frames are not counted. */
-  open(t) {
-    this.openedAt = t;
-    this.prev = null;
-    this.slow = [];
-  }
-
-  /** The motion window ended: forget the last frame so the idle gap is not measured as one. */
-  pause() {
-    this.prev = null;
-  }
-
-  /** One animation frame at time `t`; `focused` is whether the window has focus. Returns the level. */
-  frame(t, focused = true) {
-    if (!focused) {
-      this.prev = null;
-      return this.level;
-    }
-    const prev = this.prev;
-    this.prev = t;
-    if (prev === null || this.level >= 2 || t - this.openedAt < this.startMs) return this.level;
-    const delta = t - prev;
-    if (delta > this.hiddenMs || delta <= this.slowMs) return this.level;
-    if (this.level === 1 && t - this.levelAt < this.gapMs) return this.level; // too soon after level 1
-    this.slow.push(t);
-    while (t - this.slow[0] > this.windowMs) this.slow.shift();
-    if (this.slow.length >= this.needed) {
-      this.level++;
-      this.levelAt = t;
-      this.slow = [];
-    }
-    return this.level;
-  }
-}
+/** The slow-frame detector is slowFrames.js's (one implementation, tech-design 9d). */
+export { SlowFrames } from './slowFrames.js';
 
 /**
  * Follow the system's "reduce motion" preference. `matchMedia` is `window.matchMedia` (injected so

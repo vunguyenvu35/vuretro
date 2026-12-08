@@ -126,3 +126,31 @@ test('UI-09-R15: changing the sizes keeps the remembered tile inside the shelf',
   assert.equal(s.tile, 2);
   assert.equal(homeState({ shelf: 0, topbar: 6, actions: 0, tabIndex: 1 }).tile, -1);
 });
+
+test('UI-09-R18: Up from the shelf lands on the selected tab; an out-of-range tab index lands on the first control', () => {
+  assert.equal(homeMove(base(), 'up').index, 2);
+  assert.equal(homeMove(base({ tabIndex: 6 }), 'up').index, 0, 'tabIndex == topbar count is out of range');
+  assert.equal(homeMove(base({ tabIndex: -1 }), 'up').index, 0);
+  assert.equal(homeMove(base({ tabIndex: 5 }), 'up').index, 5, 'the last control is in range');
+});
+
+test('UI-09-R21: Down does nothing from the buttons, Up from the top bar does nothing, and with no buttons Down from the shelf stays', () => {
+  const buttons = homeMove(base(), 'down');
+  assert.equal(buttons.zone, 'actions');
+  assert.equal(homeMove(buttons, 'down'), buttons);
+  const top = homeMove(base(), 'up');
+  assert.equal(homeMove(top, 'up'), top);
+  const none = base({ actions: 0 });
+  assert.equal(homeMove(none, 'down'), none);
+});
+
+test('UI-09-R17: top bar and button row step one sideways, never past the ends; defaults make an empty shelf state', () => {
+  let s = homeMove(base(), 'up'); // top bar, index 2
+  s = homeMove(homeMove(homeMove(homeMove(s, 'right'), 'right'), 'right'), 'right');
+  assert.equal(s.index, 5, 'stops at the last control');
+  assert.equal(homeMove(s, 'right'), s);
+  assert.equal(homeMove(homeMove(s, 'pageup'), 'home').zone, 'topbar', 'shelf-only keys do not move the top bar');
+  const empty = homeState();
+  assert.equal(empty.zone, 'topbar');
+  assert.equal(empty.tile, -1);
+});
