@@ -2,6 +2,7 @@
   import { chooseCover, resetCover, regenerateCovers, runInstaller, pcTool, openPcFolder, openPcWizard, openPcSettings } from '../lib/store.svelte.js';
 import { gameScope } from '../lib/scope.js';
 import { lazyCover } from '../lib/lazyCovers.js';
+import { gameMenuItems } from '../lib/gameMenu.js';
 import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, applyPatch, covers, setLayout, pinCovers, pickRomFiles, pickRomFolder, clearRecent, setSort } from '../lib/store.svelte.js';
   import { ctx, openMenu, confirmDialog, toast } from '../lib/ui.svelte.js';
   import { visibleGames, heroFor, headingFor, pickRange, formatSize, sortDirection, STATUSES } from '../lib/library.js';
@@ -198,6 +199,20 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
   }
   const SEP = { separator: true };
 
+  /** What the entries of a game's menu do here (the entries themselves are in gameMenu.js). */
+  const menuActions = {
+    play: (g) => play(g),
+    favorite: (g) => fav(g),
+    rename: (g) => { app.selected = g.path; app.renaming = g.path; },
+    reveal: (g) => api.reveal(g.path),
+    patch: (g) => applyPatch(g),
+    select: (g) => pick(g),
+    remove: (g) => remove(g),
+    pcSettings: (g) => openPcSettings(g),
+    pcTool: (g, tool) => pcTool(g, tool),
+    pcFolder: (g, where) => openPcFolder(g, where),
+  };
+
   /** Right-click on a game. */
   function gameMenu(e, g) {
     const many = app.selecting && app.picked.includes(g.path) && pickedGames.length > 1;
@@ -210,18 +225,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
       ], `${pickedGames.length} selected`);
     }
     if (!app.selecting) app.selected = g.path;
-    openMenu(e, [
-      { label: g.blocked ? 'Play (unavailable)' : 'Play', hint: '⏎', disabled: !!g.blocked, action: () => play(g) },
-      { label: g.favorite ? 'Remove from favorites' : 'Add to favorites', hint: 'F', action: () => fav(g) },
-      { label: 'Rename…', action: () => { app.selected = g.path; app.renaming = g.path; } },
-      SEP,
-      { label: 'Show in folder', action: () => api.reveal(g.path) },
-      { label: 'Apply patch…', action: () => applyPatch(g) },
-      { label: 'Select…', disabled: !g.imported, action: () => pick(g) },
-      ...(g.system === 'windows' ? wineTools(g) : []),
-      SEP,
-      { label: 'Remove from library…', danger: true, disabled: !g.imported, hint: g.imported ? '⌫' : '', action: () => remove(g) },
-    ], g.title);
+    openMenu(e, gameMenuItems(g, menuActions), g.title);
     if (g.system === 'windows') addDriveEntries(g);
   }
 
@@ -239,32 +243,6 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
     if (at < 0) return;
     const more = letters.map((l) => ({ label: `${l.toUpperCase()}: drive`, action: () => openPcFolder(g, `drive:${l}`) }));
     open.children.splice(at + 1, 0, ...more);
-  }
-
-  /** Tools to look into the Windows of a game that runs under Wine (it must have been played once). */
-  function wineTools(g) {
-    return [
-      SEP,
-      { label: 'Program and Windows settings…', action: () => openPcSettings(g) },
-      {
-        label: 'Wine tools',
-        children: [
-          { label: 'Registry editor', action: () => pcTool(g, 'registry') },
-          { label: 'Configuration', action: () => pcTool(g, 'config') },
-          { label: 'Command prompt', action: () => pcTool(g, 'console') },
-          { label: 'Task manager', action: () => pcTool(g, 'tasks') },
-        ],
-      },
-      {
-        label: 'Open folder',
-        children: [
-          { label: 'Game files', action: () => openPcFolder(g, 'game') },
-          { label: 'Game data', action: () => openPcFolder(g, 'data') },
-          SEP,
-          { label: 'C: drive', action: () => openPcFolder(g, 'c-drive') },
-        ],
-      },
-    ];
   }
 
   /** Right-click on empty space. */

@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, contentType, foldProblems, railAlignProblems, scrollbarProblems } from './ui-shots.lib.mjs';
 import { runTipChecks, railRestProblems, expandedCountCheck } from './ui-shots.tip.mjs';
 import { runHoverColumnChecks } from './ui-shots.hover.mjs';
+import { runLibraryMenu, runHomeMenuBottom } from './ui-shots.menu.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'ui', 'dist');
@@ -188,7 +189,9 @@ async function runScenario(page, sc, base, size) {
       source: `try { localStorage.clear(); localStorage.setItem('vuretro.settingsTab', ${JSON.stringify(viaGameplay ? 'gameplay' : sc.tab)}); } catch (e) {}`,
     });
     await page.send('Page.navigate', { url: `${base}/` });
-    if (sc.kind === 'library') {
+    if (sc.kind === 'library' && sc.tab === 'menu') note = await runLibraryMenu(page, sc, waitFor);
+    else if (sc.kind === 'home') note = await runHomeMenuBottom(page, size, waitFor);
+    else if (sc.kind === 'library') {
       // Select a Windows game of the mock library and press Remove, like a person
       await waitFor(page, `[...document.querySelectorAll('.card')].some((c) => c.textContent.includes('Mega Man X8'))`, 'the Windows game in the library');
       await page.evaluate(`[...document.querySelectorAll('.card')].find((c) => c.textContent.includes('Mega Man X8')).click()`);
@@ -235,7 +238,7 @@ async function main() {
   if (args.help) return console.log(HELP);
   const plan = expandScenarios(args.scenarios);
   if (plan.error) fail(plan.error);
-  const needsDist = plan.list.some((s) => s.kind === 'settings' || s.kind === 'sidebar');
+  const needsDist = plan.list.some((s) => ['settings', 'sidebar', 'library', 'home'].includes(s.kind));
   if (needsDist && !existsSync(join(DIST, 'index.html'))) fail('ui/dist is missing: run `npm run build` first (this script builds nothing).');
   const browser = pickBrowser({ env: process.env, exists: existsSync });
   if (!browser) fail(process.env.CHROME ? `CHROME=${process.env.CHROME} does not exist.` : 'no browser found. Install Google Chrome or Brave, or set CHROME=/path/to/chrome.');

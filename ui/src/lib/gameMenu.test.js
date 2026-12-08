@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { gameMenuItems } from './gameMenu.js';
 
 const game = (extra = {}) => ({ path: '/roms/a.sfc', title: 'A Game', system: 'snes', favorite: false, blocked: null, imported: true, ...extra });
@@ -62,16 +61,6 @@ test('the Library menu: every entry calls the Library\'s own action with the gam
   assert.deepEqual(run('Game files', 'Open folder'), ['pcFolder', g, 'game']);
   assert.deepEqual(run('Game data', 'Open folder'), ['pcFolder', g, 'data']);
   assert.deepEqual(run('C: drive', 'Open folder'), ['pcFolder', g, 'c-drive']);
-});
-
-test('R34 (guard against drift): every Library entry label is still written in Library.svelte', () => {
-  const src = readFileSync(new URL('../components/Library.svelte', import.meta.url), 'utf8');
-  const all = [
-    ...gameMenuItems(game({ system: 'windows', favorite: false, blocked: 'x' }), actions),
-    ...gameMenuItems(game({ favorite: true }), actions),
-  ];
-  const walk = (items) => items.flatMap((i) => (i.separator ? [] : [i.label, ...(i.children ? walk(i.children) : [])]));
-  for (const label of new Set(walk(all))) assert.ok(src.includes(`'${label}'`) || src.includes(`"${label}"`) || src.includes(`label: '${label}`), `Library.svelte has no "${label}"`);
 });
 
 test('UI-09-R34: Home without save states (Windows, native, no-savestate cores) has no Play from the start and no slot rows', () => {

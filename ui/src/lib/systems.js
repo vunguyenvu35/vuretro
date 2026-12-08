@@ -31,6 +31,7 @@ export const SYSTEM_COLORS = {
   c64: '#8fa6ff',
   amiga: '#ff9f6b',
   msx: '#ff5d73',
+  windows: '#6ea8fe', // D16: the same blue on Home, the Library tiles and the rail (contrast in screen-spec V89-V93)
 };
 export const colorOf = (id) => SYSTEM_COLORS[id] ?? '#8b93a7';
 

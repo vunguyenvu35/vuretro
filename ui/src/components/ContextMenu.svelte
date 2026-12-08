@@ -1,5 +1,6 @@
 <script>
   import { ctx, closeMenu } from '../lib/ui.svelte.js';
+  import { placeMenu } from '../lib/menuAnchor.js';
 
   let el = $state();
   let subEl = $state();
@@ -7,6 +8,11 @@
   /** The open flyout: which item it belongs to, and where it goes. */
   let sub = $state(null);
   let subPos = $state({ x: 0, y: 0 });
+  /** Set when the menu opened from a button had to be shortened to fit (it then scrolls). */
+  let maxHeight = $state(null);
+  let above = $state(false);
+  /** The side of the last placement, so a menu that grows later does not jump while it still fits. */
+  let lastAbove;
 
   $effect(() => {
     if (!ctx.open) sub = null;
@@ -29,16 +35,24 @@
     if (focusFirst) queueMicrotask(() => requestAnimationFrame(() => subEl?.querySelector('button:not(:disabled)')?.focus()));
   }
 
-  // Keep the menu inside the window: measure it, then flip or shift as needed.
+  // Keep the menu inside the window: measure it, then place it (menuAnchor.js: a menu opened from a
+  // button goes below it or above it and never over it; a right-click menu is only clamped).
   $effect(() => {
-    if (!ctx.open || !el) return;
+    if (!ctx.open || !el) {
+      lastAbove = undefined;
+      maxHeight = null;
+      above = false;
+      return;
+    }
     ctx.items.length; // items can be added after it opened (the drives): measure again
-    const { width, height } = el.getBoundingClientRect();
-    const pad = 20;
-    pos = {
-      x: Math.max(pad, Math.min(ctx.x, window.innerWidth - width - pad)),
-      y: Math.max(pad, Math.min(ctx.y, window.innerHeight - height - pad)),
-    };
+    const rect = el.getBoundingClientRect();
+    // a capped menu reports its capped height: the natural one is its scroll height plus the border
+    const height = ctx.anchor ? el.scrollHeight + (el.offsetHeight - el.clientHeight) : rect.height;
+    const r = placeMenu(ctx, { width: rect.width, height }, { width: window.innerWidth, height: window.innerHeight }, 20, lastAbove);
+    pos = { x: r.x, y: r.y };
+    maxHeight = r.maxHeight;
+    above = r.above;
+    lastAbove = ctx.anchor ? r.above : undefined;
     el.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
   });
 
@@ -79,7 +93,7 @@
 {#if ctx.open}
   <!-- a transparent layer catches the click that dismisses the menu -->
   <div class="scrim" role="presentation" onmousedown={closeMenu} oncontextmenu={(e) => { e.preventDefault(); closeMenu(); }}></div>
-  <div class="menu" role="menu" bind:this={el} style="left:{pos.x}px; top:{pos.y}px" oncontextmenu={(e) => e.preventDefault()}>
+  <div class="menu" class:above role="menu" bind:this={el} style="left:{pos.x}px; top:{pos.y}px{maxHeight ? `; max-height:${maxHeight}px` : ''}" oncontextmenu={(e) => e.preventDefault()}>
     {#if ctx.title}<div class="mtitle">{ctx.title}</div>{/if}
     {#each ctx.items as it, i (i)}
       {#if it.separator}
@@ -123,6 +137,7 @@
     box-shadow: 0 18px 50px rgba(0, 0, 0, .6), 0 2px 0 rgba(255, 255, 255, .03) inset;
     animation: pop .12s cubic-bezier(.3, .8, .2, 1); transform-origin: top left;
   }
+  .menu.above { transform-origin: bottom left; }
   @keyframes pop { from { opacity: 0; transform: scale(.97); } }
   .mtitle { padding: 6px 10px 8px; color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .07em; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 18px; background: none; border: 0; border-radius: 8px; padding: 7px 10px; color: var(--text); font-size: 13px; text-align: left; }
