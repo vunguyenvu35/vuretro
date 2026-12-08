@@ -66,6 +66,12 @@ pub fn build(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::W
         .build()?;
 
     let view = SubmenuBuilder::new(app, "View")
+        .item(&item(
+            "view-home",
+            "Home Screen",
+            Some("CmdOrCtrl+Shift+H"),
+        )?)
+        .separator()
         .item(&item("view-library", "Library", Some("CmdOrCtrl+1"))?)
         .item(&item(
             "view-recent",
@@ -121,5 +127,56 @@ pub fn handle(app: &tauri::AppHandle, id: &str) {
         _ => {
             let _ = app.emit("menu", id.to_string());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // The menu is built from an `AppHandle`, which a unit test cannot make, so these read the
+    // source of `build` and check the items and accelerators it declares (UI-09-R2, D8).
+    const SRC: &str = include_str!("menu.rs");
+
+    /// Every `item("id", "Text", Some("accelerator"))` of `build`, as (id, accelerator).
+    fn accelerators() -> Vec<(String, String)> {
+        let build = SRC.split("pub fn build").nth(1).unwrap();
+        let build = build.split("pub fn handle").next().unwrap();
+        let flat: String = build.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut out = Vec::new();
+        for part in flat.split("item(").skip(1) {
+            let id = part.split('"').nth(1).unwrap_or("").to_string();
+            if let Some(a) = part.split("Some(\"").nth(1) {
+                let a = a.split('"').next().unwrap().to_string();
+                out.push((id, a));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn view_menu_has_the_home_screen_item_with_ctrl_shift_h() {
+        let got = accelerators();
+        assert!(
+            got.contains(&("view-home".to_string(), "CmdOrCtrl+Shift+H".to_string())),
+            "{got:?}"
+        );
+        assert!(SRC.contains("\"Home Screen\""));
+    }
+
+    #[test]
+    fn no_two_menu_items_share_an_accelerator() {
+        let got = accelerators();
+        assert!(got.len() >= 10, "the scan found too few items: {got:?}");
+        let mut seen = std::collections::HashSet::new();
+        for (id, a) in &got {
+            assert!(seen.insert(a.to_lowercase()), "{id} repeats {a}");
+        }
+    }
+
+    #[test]
+    fn home_is_not_the_hide_shortcut_of_macos() {
+        // Cmd+H is "Hide" on macOS: Home must use Shift as well
+        assert!(!accelerators()
+            .iter()
+            .any(|(_, a)| a.eq_ignore_ascii_case("CmdOrCtrl+H")));
     }
 }

@@ -102,8 +102,23 @@ export function listScenarios() {
     'library:menu:windows',
     'library:menu:wine',
     'home:menu-bottom',
+    'home:shell',
+    'home:shell:rail',
     ...SIDEBAR_STATES.map((s) => `sidebar:${s}`),
   ];
+}
+
+/**
+ * Home is one full-window column (UI-09 R3): no sidebar (and so no rail tooltip left in the page) and
+ * `main` as big as the window. `main` is the box of the screen's root, `asides` and `tips` are counts.
+ */
+export function homeShellProblems({ win, main, asides, tips }) {
+  const bad = [];
+  if (asides) bad.push('the sidebar is still mounted on Home');
+  if (tips) bad.push('a rail tooltip element is still in the page on Home');
+  const fills = main && main.left <= 0 && main.top <= 0 && main.right >= win.width && main.bottom >= win.height;
+  if (!fills) bad.push(`Home does not fill the window (box ${JSON.stringify(main)} in ${win.width}x${win.height})`);
+  return bad;
 }
 
 /** Scenario names -> { list: [{ name, kind, tab, file?, id }] } or { error }. No names or "all": every real-page scenario. */

@@ -1,10 +1,11 @@
 <script>
   import { onMount } from 'svelte';
-  import { app, refresh, covers, loadCovers, scheduleCovers, handleMenu, installLine } from './lib/store.svelte.js';
+  import { app, refresh, covers, loadCovers, scheduleCovers, handleMenu, installLine, escapeBack } from './lib/store.svelte.js';
   import { api } from './lib/api.js';
   import { toast } from './lib/ui.svelte.js';
   import { checkAtStart } from './lib/update.svelte.js';
   import Sidebar from './components/Sidebar.svelte';
+  import Home from './components/Home.svelte';
   import Library from './components/Library.svelte';
   import NativeGames from './components/NativeGames.svelte';
   import Cores from './components/Cores.svelte';
@@ -21,6 +22,11 @@
   import PcWizard from './components/PcWizard.svelte';
   import { startGamepadNav } from './lib/gamepadNav.js';
   import { SIDEBAR_RAIL } from './lib/layout.js';
+
+  // Settings remembers where it was opened from only while it is open
+  $effect(() => {
+    if (app.view !== 'settings' && app.settingsOrigin) app.settingsOrigin = null;
+  });
 
   onMount(() => {
     refresh();
@@ -58,13 +64,16 @@
 
 <!-- No browser menu (Reload, Inspect…) anywhere: this is an app. Text fields keep the
      system's Cut / Copy / Paste menu. Screens that have their own menu stop the event. -->
-<svelte:window oncontextmenu={(e) => { if (!(e.target instanceof HTMLElement && e.target.closest('input, textarea'))) e.preventDefault(); }} />
+<svelte:window onkeydown={escapeBack} oncontextmenu={(e) => { if (!(e.target instanceof HTMLElement && e.target.closest('input, textarea'))) e.preventDefault(); }} />
 
-<div class="shell" class:moving={app.foldMoving} style="grid-template-columns: {app.sidebarFolded ? SIDEBAR_RAIL : app.sidebarW}px 1fr">
-  <Sidebar />
+<!-- Home fills the window (R3): the sidebar is not hidden but unmounted, so its window listeners and tooltips do not run behind it -->
+<div class="shell" class:moving={app.foldMoving} style="grid-template-columns: {app.view === 'home' ? '1fr' : `${app.sidebarFolded ? SIDEBAR_RAIL : app.sidebarW}px 1fr`}">
+  {#if app.view !== 'home'}<Sidebar />{/if}
   <main>
     {#if !app.loaded}
       <div class="loading">Loading…</div>
+    {:else if app.view === 'home'}
+      <Home />
     {:else if app.view === 'library'}
       <Library />
     {:else if app.view === 'native'}

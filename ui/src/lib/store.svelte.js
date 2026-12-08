@@ -1,8 +1,10 @@
 import { api } from './api.js';
 import { missingCovers, nextSorts, summarizeBios, summarizeImport, summarizeRemoval } from './library.js';
-import { toast, confirmDialog } from './ui.svelte.js';
+import { toast, confirmDialog, ctx, dlg } from './ui.svelte.js';
 import { clampSidebar, parseSidebar } from './layout.js';
 import { parseTab } from './settingsTabs.js';
+import { settingsOriginFor } from './homeNav.js';
+import { viewFromHash, escapeTarget } from './shellNav.js';
 
 function readLayout() {
   try {
@@ -47,7 +49,8 @@ function readSections() {
 
 export const app = $state({
   sidebarW: readSidebar(), // px, dragged by the user
-  view: 'library', // library | native | cores | controls | macros | settings
+  view: 'library', // library | home | native | cores | controls | macros | settings (never remembered: the app starts on the Library)
+  settingsOrigin: null, // 'home' while Settings is open and was opened from Home (so Back returns there); see homeNav.js
   overview: null,
   loaded: false,
   filter: 'all', // all | recent | favorites
@@ -85,7 +88,8 @@ export const app = $state({
 });
 
 const hash = typeof location !== "undefined" ? location.hash.slice(1).split(",") : [];
-if (["cores", "controls", "macros", "settings", "native"].includes(hash[0])) app.view = hash[0];
+const hashView = viewFromHash(hash[0]); // for development only (#home); the packaged app has no hash
+if (hashView) app.view = hashView;
 export const startSelect = hash.includes("select");
 if (["about", "support"].includes(hash[1])) app.dialog = hash[1]; // for development: #settings,support
 
@@ -102,7 +106,33 @@ export function setSettingsTab(tab) {
 /** Open the Settings page, on `tab` when given (otherwise on the remembered one). */
 export function openSettings(tab) {
   if (tab) setSettingsTab(tab);
+  app.settingsOrigin = settingsOriginFor(app.view);
   app.view = 'settings';
+}
+
+/** Open Home (UI-09): it replaces the Library and the sidebar until the user leaves it. */
+export function openHome() {
+  app.view = 'home';
+}
+
+/**
+ * Escape or the gamepad's B (sent as Escape): leave Home for the Library, or Settings for Home when it
+ * was opened from there. Does nothing while a menu, dialog or the Controls capture is open, a text
+ * field or a list has the focus, or another handler already used the key (see `escapeTarget`).
+ */
+export function escapeBack(e) {
+  const t = e.target;
+  const to = escapeTarget({
+    view: app.view,
+    origin: app.settingsOrigin,
+    key: e.key,
+    defaultPrevented: e.defaultPrevented,
+    overlayOpen: ctx.open || dlg.open || !!app.dialog || !!app.pcWizard || app.capturing,
+    inField: t instanceof HTMLElement && !!t.closest('input, textarea, select, [role="listbox"]'),
+  });
+  if (!to) return;
+  e.preventDefault();
+  app.view = to;
 }
 
 /** A click on the heading of a sort: see `nextSorts`. With `add` (Shift) it joins the sorts already there. */
@@ -569,12 +599,13 @@ export async function handleMenu(id) {
     case 'link-folder': return linkFolder();
     case 'unlink-folder': return unlinkFolder();
     case 'run-demo': return runDemo();
+    case 'view-home': return openHome();
     case 'view-library': return library('all');
     case 'view-recent': return library('recent');
     case 'view-favorites': return library('favorites');
     case 'view-cores': return (app.view = 'cores');
     case 'view-controls': return (app.view = 'controls');
-    case 'view-settings': return (app.view = 'settings');
+    case 'view-settings': return openSettings();
     case 'refresh': return refresh();
     case 'help-about': return (app.dialog = 'about');
     case 'help-support': return (app.dialog = 'support');

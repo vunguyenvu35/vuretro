@@ -20,6 +20,7 @@ import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, con
 import { runTipChecks, railRestProblems, expandedCountCheck } from './ui-shots.tip.mjs';
 import { runHoverColumnChecks } from './ui-shots.hover.mjs';
 import { runLibraryMenu, runHomeMenuBottom } from './ui-shots.menu.mjs';
+import { runHomeShell } from './ui-shots.home.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'ui', 'dist');
@@ -186,10 +187,11 @@ async function runScenario(page, sc, base, size) {
     // Fresh state each time: only the remembered tab is set, then the app starts.
     const viaGameplay = sc.variant === 'system-scope';
     const boot = await page.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `try { localStorage.clear(); localStorage.setItem('vuretro.settingsTab', ${JSON.stringify(viaGameplay ? 'gameplay' : sc.tab)}); } catch (e) {}`,
+      source: `try { localStorage.clear(); localStorage.setItem('vuretro.settingsTab', ${JSON.stringify(viaGameplay ? 'gameplay' : sc.tab)}); ${sc.kind === 'home' && sc.variant === 'rail' ? "localStorage.setItem('vuretro.sidebarFolded', '1');" : ''} } catch (e) {}`,
     });
     await page.send('Page.navigate', { url: `${base}/` });
     if (sc.kind === 'library' && sc.tab === 'menu') note = await runLibraryMenu(page, sc, waitFor);
+    else if (sc.kind === 'home' && sc.tab === 'shell') note = await runHomeShell(page, sc, size, waitFor, base);
     else if (sc.kind === 'home') note = await runHomeMenuBottom(page, size, waitFor);
     else if (sc.kind === 'library') {
       // Select a Windows game of the mock library and press Remove, like a person

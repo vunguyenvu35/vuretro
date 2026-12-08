@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ACTIONS, NEOGEO_NAMES, actionLabel } from './controls.js';
+import { ACTIONS, NEOGEO_NAMES, actionLabel, APP_SHORTCUTS } from './controls.js';
 
 const by = (id) => ACTIONS.find((a) => a.id === id);
 
@@ -59,4 +59,15 @@ test('arcade keys give a PlayStation player Z = □ (attack), X = ✕ (jump), A 
   assert.deepEqual([player.keyboard.y, player.keyboard.b, player.keyboard.a, player.keyboard.x], [['Z'], ['X'], ['A'], ['S']]);
   assert.deepEqual(player.keyboard.l, ['Q'], 'A is no longer also L1');
   assert.deepEqual(player.keyboard.start, ['Enter']);
+});
+
+test('UI-09-R2 (D8): Settings > Shortcuts lists "Home screen" as modifier + Shift + H', () => {
+  const row = APP_SHORTCUTS.find((r) => r.what === 'Home screen');
+  assert.ok(row, 'the row exists');
+  assert.deepEqual(row.keys.slice(1), ['⇧', 'H']);
+});
+
+test('UI-09-R2 (D8): the shortcut does not clash with another one of the list', () => {
+  const combos = APP_SHORTCUTS.flatMap((r) => [r.keys, r.also].filter(Boolean).map((k) => k.join('+')));
+  assert.equal(new Set(combos).size, combos.length, `duplicate combination in ${combos.join(', ')}`);
 });

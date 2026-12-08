@@ -110,6 +110,7 @@ export const APP_SHORTCUTS = [
   { keys: [modKey, '⇧', 'O'], what: 'Import a folder' },
   { keys: [modKey, 'B'], what: 'Import BIOS files' },
   { keys: [modKey, 'R'], what: 'Refresh the library' },
+  { keys: [modKey, '⇧', 'H'], what: 'Home screen' },
   { keys: [modKey, '1'], what: 'Library' },
   { keys: [modKey, '2'], what: 'Recently played' },
   { keys: [modKey, '3'], what: 'Favorites' },

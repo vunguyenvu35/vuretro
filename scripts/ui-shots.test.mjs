@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems, homeShellProblems } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -487,4 +487,21 @@ test('menuPlacementProblems: the menu is inside the window and clear of the butt
   assert.match(menuPlacementProblems({ menu: { left: 100, top: 5, right: 340, bottom: 300 }, button, win })[0], /outside the window/);
   assert.match(menuPlacementProblems({ menu: { left: 900, top: 36, right: 1100, bottom: 300 }, button, win })[0], /outside the window/);
   assert.deepEqual(menuPlacementProblems({ menu: { left: 100, top: 36, right: 340, bottom: 339 }, button, win }), [], 'a 1 px gap is enough: touching edges do not overlap');
+});
+
+// ---- UI-09 W3 step 4: the Home shell scenarios (home:shell, home:shell:rail) ----
+test('UI-09 W3 step 4 scenarios: home:shell and home:shell:rail', () => {
+  const l = listScenarios();
+  for (const n of ['home:shell', 'home:shell:rail']) assert.ok(l.includes(n), n);
+  const list = expandScenarios(['home:shell', 'home:shell:rail']).list;
+  assert.deepEqual(list.map((s) => [s.kind, s.id, s.variant]), [['home', 'home-shell', null], ['home', 'home-shell-rail', 'rail']]);
+});
+
+test('homeShellProblems: no sidebar, no rail tooltip, one column as wide as the window', () => {
+  const ok = { win: { width: 1280, height: 800 }, main: { left: 0, top: 0, right: 1280, bottom: 800 }, asides: 0, tips: 0 };
+  assert.deepEqual(homeShellProblems(ok), []);
+  assert.match(homeShellProblems({ ...ok, asides: 1 }).join(), /sidebar is still mounted/);
+  assert.match(homeShellProblems({ ...ok, tips: 1 }).join(), /rail tooltip/);
+  assert.match(homeShellProblems({ ...ok, main: { left: 64, top: 0, right: 1280, bottom: 800 } }).join(), /fill the window/);
+  assert.match(homeShellProblems({ ...ok, main: { left: 0, top: 0, right: 1280, bottom: 700 } }).join(), /fill the window/);
 });

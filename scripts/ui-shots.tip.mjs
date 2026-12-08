@@ -17,6 +17,7 @@ export const PROBE = `(() => {
     if (el.matches('.fold')) return { name: 'Open the sidebar · Ctrl/⌘ B' };
     if (el.matches('.tile')) return { name: TILE[el.querySelector('span').textContent.trim()] };
     if (el.matches('.addbtn')) return { name: 'Add games' };
+    if (el.matches('.homerow')) return { name: el.dataset.tip }; // the Home row has no count: its tooltip names the shortcut
     return { name: el.querySelector('.nm').textContent.trim(), count: Number(el.querySelector('small').textContent), off: el.classList.contains('off') };
   };
   const tip = () => document.querySelector('.railtip');

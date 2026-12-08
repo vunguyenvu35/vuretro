@@ -8,7 +8,7 @@ import { menuPlacementProblems } from './ui-shots.lib.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const KEYS = { ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Enter: 13, Escape: 27, Delete: 46 };
-async function press(page, key) {
+export async function press(page, key) {
   const text = key.length === 1 ? key : key === 'Enter' ? '\r' : undefined;
   const base = { key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, windowsVirtualKeyCode: KEYS[key] ?? key.toUpperCase().charCodeAt(0) };
   await page.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...base, ...(text ? { text } : {}) });

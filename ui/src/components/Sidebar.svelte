@@ -1,6 +1,7 @@
 <script>
-  import { app, pickRomFiles, pickRomFolder, openPcWizard, linkFolder, unlinkFolder, openSettings, setSidebarWidth, toggleSidebar, toggleSection } from '../lib/store.svelte.js';
-  import { colorOf } from '../lib/systems.js';
+  import { app, pickRomFiles, pickRomFolder, openPcWizard, linkFolder, unlinkFolder, openSettings, openHome, setSidebarWidth, toggleSidebar, toggleSection } from '../lib/store.svelte.js';
+  import { colorOf, isMac } from '../lib/systems.js';
+  import { shortcutLabel, HOME_ROW_LABEL } from '../lib/shellNav.js';
   import logo from '../lib/logo-mark.svg';
   import Icon from './Icon.svelte';
   import { tick, untrack, onDestroy } from 'svelte';
@@ -40,6 +41,7 @@
   let tipHiddenAt = 0;
   let dismissed = null; // an item whose tooltip Escape or a click put away: it stays away until a new hover or focus
   const tipParts = $derived(splitTip(tip.text));
+  const homeKeys = shortcutLabel(isMac);
   const lab = (text) => ({ 'aria-label': text, 'data-tip': text });
   const tipItem = (e) => (e.target instanceof Element ? e.target.closest('[data-tip]') : null);
   function portal(node) {
@@ -229,6 +231,11 @@
 
   <div class="navwrap">
   <nav bind:this={navEl} onscroll={onNavScroll}>
+    <!-- the way to Home (R2): first row, above the Library group; the rail shows the icon with a tooltip that names the shortcut -->
+    <button class="homerow" onclick={openHome} {...lab(`${HOME_ROW_LABEL} · ${homeKeys}`)} title={rail ? undefined : `${HOME_ROW_LABEL} (${homeKeys})`}>
+      <Icon name="home" size={20} /><span class="nm">{HOME_ROW_LABEL}</span>
+    </button>
+    <div class="homesep" aria-hidden="true"></div>
     <button class="label head" aria-expanded={open('library')} onclick={() => toggleSection('library')}><span class="chev" class:shut={!open('library')} aria-hidden="true">▾</span>Library</button>
     {#if open('library')}
     <div class="grp" transition:slide={{ duration: ms(170) }}>
@@ -457,6 +464,9 @@
   .navthumb.show { opacity: 1; }
   @media (prefers-reduced-motion: reduce) { .navthumb { transition: none; } }
   .label { padding: 0 8px; margin: 4px 0; }
+  /* the Home row (rail rule: no gap over 10 px between rows, so the hairline takes 9 px with the flex gaps): 36 px high, in the text colour (it is a door, not a filter), a hairline under it inset 8 px */
+  nav button.homerow { flex: none; height: 36px; padding-top: 0; padding-bottom: 0; color: var(--text); }
+  .homesep { flex: none; height: 1px; margin: 2px 8px; background: var(--border); }
   .grp { display: flex; flex-direction: column; gap: 2px; }
   /* effects: a system's own colour lights its row when it is open, and its icon lifts on hover */
   nav button[style*="--c"].active {

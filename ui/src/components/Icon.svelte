@@ -31,6 +31,10 @@
   {:else if name === 'windows' || name === 'c64' || name === 'amiga' || name === 'msx'}
     <!-- desktop computer -->
     <rect x="2.6" y="3.4" width="14.8" height="10" rx="1.6" /><path d="M7.5 17h5M10 13.4V17" />
+  {:else if name === 'home'}
+    <!-- a screen with two small tiles (the Home screen) -->
+    <rect x="2.4" y="3.6" width="15.2" height="12.8" rx="2.4" /><rect x="5" y="8.4" width="3.2" height="3.2" rx=".8" />
+    <rect x="9.2" y="8.4" width="3.2" height="3.2" rx=".8" /><path d="M5 14h10" />
   {:else if name === 'cores'}
     <rect x="5.2" y="5.2" width="9.6" height="9.6" rx="1.9" /><rect x="8.3" y="8.3" width="3.4" height="3.4" rx=".6" />
     <path d="M8 2.8v2.4M12 2.8v2.4M8 14.8v2.4M12 14.8v2.4M2.8 8h2.4M2.8 12h2.4M14.8 8h2.4M14.8 12h2.4" />
