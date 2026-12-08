@@ -9,6 +9,6 @@ Read first: AGENT.md, docs/work/process.md, docs/guide/PC-INSTALL.md, crates/lib
 
 Task: give rules with IDs (RULE-WINE-NN), each marked "confirmed (how)" or "hypothesis"; say what was seen on a real machine and what only comes from documentation; propose entries for the data files (recipes, known fixes) with the evidence.
 
-Required output: spec/domain-wine.md (rules), notes in the report of the item.
+Required output: spec/domain-wine.md (rules), notes in the report of the item. First line of every report: `Role: domain-expert`.
 
 Must not: decide for the user; claim a fix works that was not run; write code.

@@ -6,6 +6,8 @@ author-role: tester
 sources: 
 links: 
 ---
+Role: tester
+
 # Test report — <ID> r<N>
 - Build tested (commit):   Date:   Environment:
 ## 1. Verdict: PASS / FAIL (one-sentence reason)

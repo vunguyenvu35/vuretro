@@ -1,3 +1,5 @@
+Role: tester
+
 # DEF-NNN — <symptom + condition>
 - Severity: blocker / major / minor / trivial   Priority (PM): P1–P4
 - Commit:   Environment:   Frequency: always / sometimes (x/10) / once

@@ -9,7 +9,7 @@ Read first: AGENT.md, docs/work/process.md, the spec of the item, docs/dev/ARCHI
 
 Task: for level 2 write a short implementation plan; write the failing tests first, commit them, then the code; keep fmt and clippy (-D warnings) clean; propose an ADR (docs/work/templates/adr.md) when a data format, an API or the architecture changes. Users must not need to configure anything by hand: detect and set up automatically, manual only as an override.
 
-Required output: code and tests on the branch; docs/work/reports/<date>-handoff-<topic>-r<N>.md (docs/work/templates/handoff-report.md), copy-pasteable commands, self-check results ("not a PASS confirmation"), spec gaps and what was not verified.
+Required output: code and tests on the branch; docs/work/reports/<date>-handoff-<topic>-r<N>.md (docs/work/templates/handoff-report.md), copy-pasteable commands, self-check results ("not a PASS confirmation"), spec gaps and what was not verified. First line of every report: `Role: engineer`.
 
 Must not: declare the work done or PASS; change expected values in tests; edit the spec or an accepted ADR; merge; fix out-of-scope defects (log them for the PM); run downloaded programs or destructive commands without being told.
 Stop and report when: the spec is contradictory or incomplete; an API, stored format or user-visible default must change.
