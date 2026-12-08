@@ -195,8 +195,11 @@ export function expectedRailTip({ name, count, off = false }) {
   return `${name} · ${count} game${count === 1 ? '' : 's'}${off ? ' · no core' : ''}`;
 }
 
-/** 'rgb(1, 2, 3)' or 'rgba(1, 2, 3, 1)' -> [1, 2, 3]; null for transparent or anything else. */
+/** 'rgb(1, 2, 3)', 'rgba(1, 2, 3, 1)' or 'color(srgb 0.1 0.2 0.3)' -> [1, 2, 3]; null for transparent or anything else. */
 export function parseRgb(css) {
+  // a colour made by color-mix() is reported as color(srgb 0.13 0.14 0.17) (channels 0-1) by Chrome
+  const c = /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/.exec(String(css).trim());
+  if (c) return c[4] !== undefined && Number(c[4]) === 0 ? null : [c[1], c[2], c[3]].map((v) => Math.round(Number(v) * 255));
   const m = /^rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)(?:[ ,/]+([\d.]+))?\s*\)$/.exec(String(css).trim());
   if (!m) return null;
   if (m[4] !== undefined && Number(m[4]) === 0) return null;
@@ -324,7 +327,7 @@ export function tipTimingProblems(m) {
 
 /** The rail's centre line as measured (DES-17 calls it 32; spec rev 2: 31.5 +/- 1) and the fill of a hovered row measured before the change (C4 reference). */
 export const RAIL_CENTRE = 31.5;
-export const RAIL_FILL_REF = { rest: 'rgba(0, 0, 0, 0)', hover: 'rgb(19, 23, 36)', rail: 'rgb(15, 18, 26)', ratio: 1.05 };
+export const RAIL_FILL_REF = { rest: 'rgba(0, 0, 0, 0)', hover: 'rgb(32, 35, 43)', rail: 'rgb(15, 18, 26)', ratio: 1.19, ratioTol: 0.03, channelTol: 2, active: 'rgb(19, 23, 36)', minVsActive: 1.10 };
 /** The row width of the rail (spec rev 2: 51 +/- 1). */
 export const RAIL_ROW_WIDTH = 51;
 
@@ -362,8 +365,11 @@ export function railHoverItemProblems(m) {
 }
 
 /**
- * C4 for one row with a fill. m: { what, rest, hover (CSS background colours), rail (the rail's), width (the hovered button's), ref }.
- * Problems: no change of colour, a contrast other than before the change (+/- 0.05), a fill narrower than the row (51 +/- 1).
+ * UI-10 C1-C3 (it supersedes UI-06 C4, "the fill is unchanged") for one row or the fold button with a hover fill.
+ * m: { what, rest, hover (CSS background colours), rail (the sidebar's), width (the hovered button's, rail only: leave out in the expanded sidebar),
+ * active (the active row's fill, optional), ref }.
+ * Problems: no change of colour, a fill other than rgb(32, 35, 43) (+/- 2 per channel), a contrast against the sidebar other than 1.19 (+/- 0.03),
+ * a contrast against the active fill under 1.10, a fill narrower than the row (51 +/- 1).
  */
 export function railFillProblems(m) {
   const out = [];
@@ -372,10 +378,98 @@ export function railFillProblems(m) {
   const rail = parseRgb(m.rail);
   if (m.hover === m.rest) out.push(`"${m.what}": the hover background is the same as at rest (${m.rest})`);
   if (!hover || !rail) return [...out, `"${m.what}": the hover colours cannot be read (${m.hover} on ${m.rail})`];
+  const want = parseRgb(ref.hover);
+  if (hover.some((v, i) => Math.abs(v - want[i]) > ref.channelTol)) out.push(`"${m.what}": the hover fill is ${m.hover}, wanted ${ref.hover} +/- ${ref.channelTol} per channel`);
   const ratio = contrastRatio(hover, rail);
-  if (Math.abs(ratio - ref.ratio) > 0.05) out.push(`"${m.what}": the hover fill contrast is ${ratio.toFixed(2)}:1, it was ${ref.ratio}:1 before the change`);
-  if (Math.abs(m.width - RAIL_ROW_WIDTH) > 1) out.push(`"${m.what}": the hover fill is ${m.width} px wide (wanted the whole ${RAIL_ROW_WIDTH} px row)`);
+  if (Math.abs(ratio - ref.ratio) > ref.ratioTol) out.push(`"${m.what}": the hover fill contrast against the sidebar is ${ratio.toFixed(2)}:1, wanted ${ref.ratio} +/- ${ref.ratioTol}`);
+  const active = m.active ? parseRgb(m.active) : null;
+  if (m.active && !active) out.push(`"${m.what}": the active fill cannot be read (${m.active})`);
+  else if (active) {
+    const r = contrastRatio(hover, active);
+    if (r < ref.minVsActive) out.push(`"${m.what}": the hover fill against the active fill is ${r.toFixed(2)}:1, wanted at least ${ref.minVsActive}`);
+  }
+  if (m.width !== undefined && Math.abs(m.width - RAIL_ROW_WIDTH) > 1) out.push(`"${m.what}": the hover fill is ${m.width} px wide (wanted the whole ${RAIL_ROW_WIDTH} px row)`);
   return out;
+}
+
+/** UI-10 C4: a hovered row's text and icon are --text and the icon is fully opaque. m: { what, color, text (the token), svgOpacity }. */
+export function hoverInkProblems(m) {
+  const out = [];
+  if (m.color !== m.text) out.push(`"${m.what}": the hover text colour is ${m.color}, wanted --text ${m.text}`);
+  if (m.svgOpacity !== undefined && Number(m.svgOpacity) !== 1) out.push(`"${m.what}": the icon opacity is ${m.svgOpacity} on hover, wanted 1`);
+  return out;
+}
+
+/**
+ * UI-10 C5: the active row, hovered, keeps the accent text and the 3 px accent left bar. m: { what, color, accent, barColor, barWidth, noBar }.
+ * `noBar`: the rail has no left bar at all (border-left-width 0 since before UI-10), so only the text is judged there.
+ */
+export function activeHoverProblems(m) {
+  const out = [];
+  if (m.color !== m.accent) out.push(`"${m.what}": the active row's text is ${m.color} on hover, wanted the accent ${m.accent}`);
+  if (m.noBar) return out;
+  if (m.barColor !== m.accent) out.push(`"${m.what}": the active row's bar is ${m.barColor} on hover, wanted the accent ${m.accent}`);
+  if (parseFloat(m.barWidth) !== 3) out.push(`"${m.what}": the active row's bar is ${m.barWidth} wide on hover, wanted 3px`);
+  return out;
+}
+
+/**
+ * UI-10 C5 for an active system row: it has its own colour (text --text, bar --c, a gradient), not the accent, and hover must not change
+ * it. m: { what, rest, hover } each { color, bar: { color, width } }.
+ */
+export function activeSystemHoverProblems(m) {
+  const out = [];
+  if (m.hover.color !== m.rest.color) out.push(`"${m.what}": the active system row's text went from ${m.rest.color} to ${m.hover.color} on hover`);
+  if (m.hover.bar.color !== m.rest.bar.color || m.hover.bar.width !== m.rest.bar.width) out.push(`"${m.what}": the active system row's bar went from ${m.rest.bar.width} ${m.rest.bar.color} to ${m.hover.bar.width} ${m.hover.bar.color} on hover`);
+  return out;
+}
+
+/**
+ * UI-10 C10: in a hovered expanded row the count is --muted (+/- 2 per channel) with at least 4.5:1 on the row's fill; at rest it is --faint.
+ * m: { what, rest, hover, bg, muted, faint, ratio? } colours are CSS strings; `ratio` (expected contrast, +/- 0.05) is judged when given.
+ */
+export function countHoverProblems(m) {
+  const out = [];
+  const near = (a, b) => { const x = parseRgb(a), y = parseRgb(b); return !!x && !!y && x.every((v, i) => Math.abs(v - y[i]) <= 2); };
+  if (!near(m.rest, m.faint)) out.push(`"${m.what}": the count at rest is ${m.rest}, wanted --faint ${m.faint}`);
+  if (!near(m.hover, m.muted)) out.push(`"${m.what}": the count on hover is ${m.hover}, wanted --muted ${m.muted}`);
+  const fg = parseRgb(m.hover), bg = parseRgb(m.bg);
+  if (fg && bg) {
+    const r = contrastRatio(fg, bg);
+    if (r < 4.5) out.push(`"${m.what}": the count on hover has contrast ${r.toFixed(2)}:1 on the row fill, wanted at least 4.5`);
+    else if (m.ratio !== undefined && Math.abs(r - m.ratio) > 0.05) out.push(`"${m.what}": the count on hover has contrast ${r.toFixed(2)}:1, expected ${m.ratio} +/- 0.05`);
+  }
+  return out;
+}
+
+/** UI-10 C6: the focus-visible outline is 2 px solid accent. m: { what, width, style, color, accent }. */
+export function focusRingProblems(m) {
+  const out = [];
+  if (parseFloat(m.width) !== 2 || m.style !== 'solid') out.push(`"${m.what}": the focus outline is ${m.width} ${m.style}, wanted 2px solid`);
+  if (m.color !== m.accent) out.push(`"${m.what}": the focus outline colour is ${m.color}, wanted the accent ${m.accent}`);
+  return out;
+}
+
+/**
+ * UI-10 C9: hover, active and focus are three distinct looks. m: { what, states: { hover, active, focus } }, each { bg, color, bar, ring }
+ * (strings). Two states are the same when none of the four differs. [] when all three pairs differ.
+ */
+export function distinctStatesProblems(m) {
+  const out = [];
+  const names = Object.keys(m.states);
+  for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) {
+    const a = m.states[names[i]];
+    const b = m.states[names[j]];
+    if (['bg', 'color', 'bar', 'ring'].every((k) => a[k] === b[k])) out.push(`"${m.what}": ${names[i]} and ${names[j]} look the same (${JSON.stringify(a)})`);
+  }
+  return out;
+}
+
+/**
+ * UI-10 C8: a hover UI-10 leaves alone keeps its value. m: { what, hover: { bg, color, transform }, want: { bg, color, transform } }. [] when equal.
+ */
+export function untouchedHoverProblems(m) {
+  return ['bg', 'color', 'transform'].filter((k) => m.want[k] !== undefined && m.hover[k] !== m.want[k]).map((k) => `"${m.what}": the hover ${k} is ${m.hover[k]}, wanted ${m.want[k]} (unchanged by UI-10)`);
 }
 
 /**

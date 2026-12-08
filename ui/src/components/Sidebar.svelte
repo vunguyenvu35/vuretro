@@ -521,7 +521,7 @@
   @container side (max-width: 175px) {
     aside:not(.rail) .brand { gap: 8px; padding-left: 4px; }
   }
-  .fold:hover { color: var(--text); background: var(--surface-2); border-color: var(--border); }
+  .fold:hover { color: var(--text); background: var(--hover); border-color: var(--border); }
   .fold:active { background: var(--border); color: var(--text); }
   .fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   /* ---- the rail: icons only ---- */
@@ -541,18 +541,20 @@
   aside.rail .sepline { display: block; position: absolute; left: 8px; right: 8px; top: 4px; height: 1px; background: var(--border); }
   /* in the rail there is no room beside the mark: the button is a full-width row under it, always shown */
   aside.rail .fold { position: static; width: 100%; height: 32px; margin: -2px 0 2px; }
-  aside.rail .fold:hover { background: var(--surface-2); }
+  aside.rail .fold:hover { background: var(--hover); }
   .gap { margin-top: 16px; }
   nav button {
     display: flex; align-items: center; gap: 10px; text-align: left; background: none; border: 0; white-space: nowrap;
     border-left: 3px solid transparent; padding: 7px 8px; border-radius: 0 6px 6px 0; color: var(--muted);
   }
-  nav button:hover { background: var(--surface-2); color: var(--text); }
+  nav button:hover { background: var(--hover); color: var(--text); }
   nav button.active { color: var(--accent); background: var(--surface-2); border-left-color: var(--accent); }
   nav button.off { opacity: .62; }
   /* the name takes the free space and is cut with an ellipsis; the count stays in its own column */
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   small { flex: none; min-width: 2.2ch; text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; }
+  /* UI-10 C10: on the hover fill --faint is 3.73:1, --muted 5.11:1 (an active system row's count too: it is not the row's text colour) */
+  nav button:hover small { color: var(--muted); }
   nav button :global(svg) { flex: none; opacity: .85; transition: opacity .12s; }
   nav button:hover :global(svg), nav button.active :global(svg) { opacity: 1; }
   .sysico { display: inline-flex; flex: none; }

@@ -5,6 +5,7 @@
   --bg: #090b10;
   --surface: #0f121a;
   --surface-2: #131724;
+  --hover: color-mix(in srgb, var(--text) 8%, var(--surface)); /* the hover fill of the sidebar rows (UI-10) */
   --border: #1c2130;
   --text: #e8eaf0;
   --muted: #8b93a7;

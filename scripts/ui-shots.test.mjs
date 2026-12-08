@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, RAIL_FILL_REF } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -361,14 +361,74 @@ test('UI-06 C3: a neighbour that moves is named, above or below', () => {
   assert.deepEqual(railHoverItemProblems(row({ prev: null, next: null })), []);
 });
 
-test('UI-06 C4: railFillProblems wants a visible fill of the same contrast as before, across the whole row', () => {
-  const ok = { what: 'Recent', rest: RAIL_FILL_REF.rest, hover: RAIL_FILL_REF.hover, rail: RAIL_FILL_REF.rail, width: 51 };
+test('UI-10 C1-C3 (supersedes UI-06 C4): railFillProblems wants rgb(32, 35, 43), 1.19:1 on the sidebar, 1.10:1 off the active fill, the whole row', () => {
+  const ok = { what: 'Recent', rest: RAIL_FILL_REF.rest, hover: RAIL_FILL_REF.hover, rail: RAIL_FILL_REF.rail, active: RAIL_FILL_REF.active, width: 51 };
+  assert.equal(RAIL_FILL_REF.hover, 'rgb(32, 35, 43)');
   assert.deepEqual(railFillProblems(ok), []);
   assert.deepEqual(railFillProblems({ ...ok, width: 52 }), []);
+  assert.deepEqual(railFillProblems({ ...ok, hover: 'rgb(34, 33, 45)' }), []);
+  assert.deepEqual(railFillProblems({ ...ok, width: undefined }), []);
   assert.match(railFillProblems({ ...ok, hover: ok.rest }).join(), /same as at rest/);
-  assert.match(railFillProblems({ ...ok, hover: 'rgb(60, 66, 90)' }).join(), /it was 1\.05:1 before the change/);
+  // the old fill (1.05:1) is now wrong, and so is a heavier one
+  assert.match(railFillProblems({ ...ok, hover: 'rgb(19, 23, 36)' }).join(), /is rgb\(19, 23, 36\), wanted rgb\(32, 35, 43\) \+\/- 2/);
+  assert.match(railFillProblems({ ...ok, hover: 'rgb(19, 23, 36)' }).join(), /1\.05:1, wanted 1\.19/);
+  assert.match(railFillProblems({ ...ok, hover: 'rgb(45, 48, 56)' }).join(), /1\.42:1, wanted 1\.19/);
+  assert.match(railFillProblems({ ...ok, hover: 'rgb(36, 35, 43)' }).join(), /wanted rgb\(32, 35, 43\)/);
   assert.match(railFillProblems({ ...ok, width: 40 }).join(), /40 px wide \(wanted the whole 51 px row\)/);
   assert.match(railFillProblems({ ...ok, hover: 'transparent' }).join(), /cannot be read/);
+  // C3: against the active fill (the contrast 1.14 passes, an almost equal one does not)
+  assert.deepEqual(railFillProblems({ ...ok, active: 'rgb(19, 23, 36)' }), []);
+  assert.match(railFillProblems({ ...ok, active: 'rgb(30, 33, 41)' }).join(), /against the active fill is 1\.0\d:1, wanted at least 1\.1/);
+});
+
+test('UI-10: parseRgb reads the color(srgb ...) form of a color-mix() fill', () => {
+  assert.deepEqual(parseRgb('color(srgb 0.126902 0.138353 0.169098)'), [32, 35, 43]);
+  assert.equal(parseRgb('color(srgb 0.1 0.2 0.3 / 0)'), null);
+  assert.deepEqual(railFillProblems({ what: 'Recent', rest: 'rgba(0, 0, 0, 0)', hover: 'color(srgb 0.126902 0.138353 0.169098)', rail: 'rgb(15, 18, 26)', active: 'rgb(19, 23, 36)', width: 51 }), []);
+});
+
+test('UI-10 C4: the hovered text is --text and the icon is fully opaque', () => {
+  const t = 'rgb(232, 234, 240)';
+  assert.deepEqual(hoverInkProblems({ what: 'Recent', color: t, text: t, svgOpacity: '1' }), []);
+  assert.match(hoverInkProblems({ what: 'Recent', color: 'rgb(140, 148, 170)', text: t, svgOpacity: '1' }).join(), /hover text colour is rgb\(140, 148, 170\), wanted --text/);
+  assert.match(hoverInkProblems({ what: 'Recent', color: t, text: t, svgOpacity: '0.7' }).join(), /icon opacity is 0\.7/);
+});
+
+test('UI-10 C5: the active row keeps the accent text and the 3 px bar on hover', () => {
+  const a = 'rgb(255, 179, 71)';
+  assert.deepEqual(activeHoverProblems({ what: 'All', color: a, accent: a, barColor: a, barWidth: '3px' }), []);
+  assert.match(activeHoverProblems({ what: 'All', color: 'rgb(232, 234, 240)', accent: a, barColor: a, barWidth: '3px' }).join(), /text is rgb\(232, 234, 240\) on hover/);
+  assert.match(activeHoverProblems({ what: 'All', color: a, accent: a, barColor: 'rgba(0, 0, 0, 0)', barWidth: '3px' }).join(), /bar is rgba/);
+  assert.match(activeHoverProblems({ what: 'All', color: a, accent: a, barColor: a, barWidth: '0px' }).join(), /0px wide/);
+});
+
+test('UI-10 C5: the rail has no bar to judge, and an active system row keeps its own colours on hover', () => {
+  const a = 'rgb(255, 179, 71)';
+  assert.deepEqual(activeHoverProblems({ what: 'All', color: a, accent: a, barColor: 'rgba(0, 0, 0, 0)', barWidth: '0px', noBar: true }), []);
+  assert.match(activeHoverProblems({ what: 'All', color: 'x', accent: a, noBar: true }).join(), /text is x on hover/);
+  const st = { color: 'rgb(232, 234, 240)', bar: { color: 'rgb(1, 2, 3)', width: '3px' } };
+  assert.deepEqual(activeSystemHoverProblems({ what: 'SNES', rest: st, hover: st }), []);
+  assert.match(activeSystemHoverProblems({ what: 'SNES', rest: st, hover: { ...st, color: 'rgb(255, 179, 71)' } }).join(), /text went from/);
+  assert.match(activeSystemHoverProblems({ what: 'SNES', rest: st, hover: { ...st, bar: { color: 'rgb(1, 2, 3)', width: '0px' } } }).join(), /bar went from 3px/);
+});
+
+test('UI-10 C6: the focus ring is 2 px solid accent', () => {
+  const a = 'rgb(255, 179, 71)';
+  assert.deepEqual(focusRingProblems({ what: 'Recent', width: '2px', style: 'solid', color: a, accent: a }), []);
+  assert.match(focusRingProblems({ what: 'Recent', width: '0px', style: 'none', color: a, accent: a }).join(), /0px none, wanted 2px solid/);
+  assert.match(focusRingProblems({ what: 'Recent', width: '2px', style: 'solid', color: 'red', accent: a }).join(), /colour is red/);
+});
+
+test('UI-10 C8: a hover left alone keeps its value', () => {
+  const v = { bg: 'rgb(19, 23, 36)', color: 'rgb(255, 179, 71)', transform: 'matrix(1.1, 0, 0, 1.1, 0, 0)' };
+  assert.deepEqual(untouchedHoverProblems({ what: 'seek', hover: v, want: v }), []);
+  assert.match(untouchedHoverProblems({ what: 'seek', hover: { ...v, bg: 'rgb(32, 35, 43)' }, want: v }).join(), /hover bg is rgb\(32, 35, 43\), wanted rgb\(19, 23, 36\)/);
+});
+
+test('UI-10 C9: hover, active and focus must be three distinct looks', () => {
+  const states = { hover: { bg: 'rgb(32, 35, 43)', color: 'T', bar: 'none', ring: 'none' }, active: { bg: 'rgb(19, 23, 36)', color: 'A', bar: 'A', ring: 'none' }, focus: { bg: 'none', color: 'M', bar: 'none', ring: 'A' } };
+  assert.deepEqual(distinctStatesProblems({ what: 'row', states }), []);
+  assert.match(distinctStatesProblems({ what: 'row', states: { ...states, focus: { ...states.hover } } }).join(), /hover and focus look the same/);
 });
 
 test('UI-06 C4: tiles change border and text, Add games changes brightness, neither changes the background', () => {
@@ -390,4 +450,13 @@ test('UI-06 C6: the expanded sidebar keeps its 2 px hover nudge and returns', ()
 test('UI-06 C7: no stuck offset after a fold or unfold', () => {
   assert.deepEqual(railStuckProblems({ what: 'Neo Geo', when: 'after the fold', cx: 31.5, transform: 'none' }), []);
   assert.match(railStuckProblems({ what: 'Neo Geo', when: 'after the fold', cx: 34, transform: 'matrix(1, 0, 0, 1, 2, 0)' }).join(), /after the fold, the hovered icon is at x 34\.0.*transform matrix/);
+});
+
+test('UI-10 C10: the count of a hovered row is --muted with 4.5:1 on the fill, at rest --faint', () => {
+  const m = { what: 'All', rest: 'rgb(115, 123, 148)', hover: 'rgb(139, 147, 167)', bg: 'rgb(32, 35, 43)', muted: 'rgb(139, 147, 167)', faint: 'rgb(115, 123, 148)', ratio: 5.11 };
+  assert.deepEqual(countHoverProblems(m), []);
+  assert.match(countHoverProblems({ ...m, hover: 'rgb(115, 123, 148)' }).join(), /on hover is rgb\(115, 123, 148\), wanted --muted/);
+  assert.match(countHoverProblems({ ...m, hover: 'rgb(115, 123, 148)', muted: 'rgb(115, 123, 148)' }).join(), /contrast 3\.\d+:1 on the row fill/);
+  assert.match(countHoverProblems({ ...m, rest: 'rgb(139, 147, 167)' }).join(), /at rest is rgb\(139, 147, 167\), wanted --faint/);
+  assert.match(countHoverProblems({ ...m, ratio: 5.8 }).join(), /expected 5\.8/);
 });
