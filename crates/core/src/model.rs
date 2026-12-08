@@ -93,6 +93,21 @@ pub struct GameMeta {
     /// The name the user gave this game in the library. The file keeps its own name.
     #[serde(default)]
     pub custom_name: Option<String>,
+    /// When the game was added to the library (unix seconds), written once at import. 0 =
+    /// unknown: games added before this field existed, and games read in place from a linked
+    /// folder, have no date and are never "new".
+    #[serde(default)]
+    pub added_at: u64,
+}
+
+/// A native game as the UI lists it: the game as it was added, with when it was last started and
+/// how long it was played (both 0 when it never was). The time is wall-clock, so approximate.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct NativeGameView {
+    #[serde(flatten)]
+    pub game: NativeGame,
+    pub last_played: u64,
+    pub play_secs: u64,
 }
 
 /// A ROM found on disk.
@@ -469,6 +484,8 @@ pub struct GameView {
     pub tags: Vec<String>,
     /// The core chosen for this game alone; `None` = the one of its system.
     pub core: Option<String>,
+    /// When the game was added to the library (unix seconds); 0 = unknown (see [`GameMeta`]).
+    pub added_at: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -529,6 +546,7 @@ pub fn game_views(
                 duplicate: false,
                 tags: m.tags,
                 core: m.core,
+                added_at: m.added_at,
             })
         })
         .collect();
@@ -649,6 +667,43 @@ mod tests {
         let on = Settings::default();
         // gba's BIOS is optional, so "missing" is fine
         assert!(view("gba", &on, true, false, 0).bios_ready);
+    }
+
+    #[test]
+    fn game_views_copy_the_date_added_and_serialise_it() {
+        let on = Settings::default();
+        let systems = vec![view("snes", &on, true, true, 2)];
+        let entry = |path: &str| GameEntry {
+            system: "snes".into(),
+            title: "t".into(),
+            path: PathBuf::from(path),
+            size: 1,
+        };
+        let mut meta = HashMap::new();
+        meta.insert(
+            "/lib/a.sfc".to_string(),
+            GameMeta {
+                added_at: 1_700_000_000,
+                ..Default::default()
+            },
+        );
+        let games = game_views(
+            vec![entry("/lib/a.sfc"), entry("/lib/b.sfc")],
+            &systems,
+            &meta,
+            Path::new("/lib"),
+        );
+        assert_eq!(games[0].added_at, 1_700_000_000);
+        assert_eq!(games[1].added_at, 0, "no meta: unknown, never new");
+        let json = serde_json::to_value(&games[0]).unwrap();
+        assert_eq!(json["added_at"], 1_700_000_000u64);
+    }
+
+    #[test]
+    fn game_meta_without_the_date_added_deserialises_with_zero() {
+        let m: GameMeta =
+            serde_json::from_str(r#"{"last_played":1,"play_secs":2,"favorite":false}"#).unwrap();
+        assert_eq!(m.added_at, 0);
     }
 
     #[test]

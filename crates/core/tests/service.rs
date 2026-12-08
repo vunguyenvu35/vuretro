@@ -8,6 +8,7 @@ use vuretro_controls::{macros::MacroConfig, ControlsConfig};
 use vuretro_core::backup::BackupOptions;
 use vuretro_core::model::*;
 use vuretro_core::paths::Paths;
+use vuretro_core::pcprofile::{PcInstalled, PcProfile};
 use vuretro_core::ports::*;
 use vuretro_core::protocol::Event;
 use vuretro_core::registry::{self, System};
@@ -391,7 +392,7 @@ impl Launcher for Fake {
         w.native_spawned.push(spec.clone());
         Ok(Box::new(FakeProcess {
             exit: w.runner_exit.clone(),
-            events: Vec::new(),
+            events: std::mem::take(&mut w.runner_events),
             ends_after_polls: w.runner_ends_after_polls,
             polls: 0,
         }))
@@ -2536,6 +2537,27 @@ impl NativeInstaller for FakeNative {
         })
     }
 
+    fn install_pc_game(
+        &self,
+        file: &Path,
+        profile: &PcProfile,
+        entry_dir: &Path,
+        _log: &dyn Fn(&str),
+    ) -> Result<PcInstalled, String> {
+        self.runs
+            .lock()
+            .unwrap()
+            .push(format!("install {}", file.display()));
+        Ok(PcInstalled {
+            entry: entry_dir.join("g.pcgame").to_string_lossy().into_owned(),
+            program: "C:\\GAME.EXE".into(),
+            programs: vec![],
+            profile: profile.clone(),
+            protection: vec![],
+            notes: vec![],
+        })
+    }
+
     fn install_road_rash(&self, disc: &Path, log: &dyn Fn(&str)) -> Result<(), String> {
         log("building");
         self.runs
@@ -2933,4 +2955,189 @@ fn a_linked_folder_that_is_not_there_makes_the_library_unknown_so_nothing_is_lef
         runs,
         vec!["report unknown", "clean leftover:mega-man-x8 unknown"]
     );
+}
+
+// ---------- UI-12: the date a game was added ----------
+
+fn added(f: &Fake, path: &str) -> u64 {
+    f.0.lock().unwrap().meta.get(path).map_or(0, |m| m.added_at)
+}
+
+#[test]
+fn a_rom_import_writes_the_date_added_once_and_a_repeat_keeps_it() {
+    let f = ready_world();
+    let a = app(&f);
+    a.import_roms(vec!["/in/new.sfc".into(), "/in/dup.sfc".into()], None);
+    assert!(added(&f, "/in/new.sfc") > 0, "a new game is dated");
+    assert!(
+        !f.0.lock().unwrap().meta.contains_key("/in/dup.sfc"),
+        "a file that was there already is not a new game"
+    );
+    // a later import of the same file never moves the date
+    f.0.lock()
+        .unwrap()
+        .meta
+        .get_mut("/in/new.sfc")
+        .unwrap()
+        .added_at = 5;
+    a.import_roms(vec!["/in/new.sfc".into()], None);
+    assert_eq!(added(&f, "/in/new.sfc"), 5);
+}
+
+#[test]
+fn a_folder_import_dates_each_new_game_but_not_the_ones_already_there_or_failed() {
+    let f = ready_world();
+    {
+        let rom = |p: &str, already_there| {
+            (
+                PathBuf::from(p),
+                Ok(ImportedRom {
+                    system: "snes",
+                    dest: PathBuf::from(format!("/data/roms/snes/{p}")),
+                    already_there,
+                }),
+            )
+        };
+        let mut w = f.0.lock().unwrap();
+        w.folder_games = vec![
+            rom("a.sfc", false),
+            rom("b.sfc", true),
+            (PathBuf::from("c.sfc"), Err("broken".into())),
+        ];
+    }
+    app(&f).import_roms(vec!["/in/folder".into()], None);
+    assert!(added(&f, "/data/roms/snes/a.sfc") > 0);
+    assert_eq!(added(&f, "/data/roms/snes/b.sfc"), 0);
+    assert_eq!(added(&f, "/data/roms/snes/c.sfc"), 0);
+}
+
+#[test]
+fn a_patched_copy_is_dated_and_an_existing_copy_is_not() {
+    let f = ready_world();
+    let a = app(&f);
+    // the fake makes a new copy for a ROM of the library and "finds it there" for any other
+    a.apply_patch("/data/roms/gba/game.gba".into(), "/p/fix.ips".into());
+    assert!(added(&f, "/data/roms/gba/game [fix].gba") > 0);
+    a.apply_patch("/elsewhere/game.gba".into(), "/p/fix.ips".into());
+    assert_eq!(added(&f, "/elsewhere/game [fix].gba"), 0);
+    assert!(!f
+        .0
+        .lock()
+        .unwrap()
+        .meta
+        .contains_key("/elsewhere/game [fix].gba"));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_installed_windows_game_is_dated_at_install_and_a_reinstall_keeps_the_date() {
+    let root = std::env::temp_dir().join(format!("vuretro-native-{}-pc-dated", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let f = Fake::default();
+    let app = App::new(
+        Paths::new(root.to_str().unwrap()),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+    )
+    .with_native_installer(Box::new(FakeNative {
+        root: root.clone(),
+        missing: vec![],
+        fail: false,
+        runs: Arc::new(Mutex::new(Vec::new())),
+    }));
+    app.set_pc_install_agreed(true);
+    let done = app
+        .install_pc_game("/in/setup.exe", PcProfile::default(), |_| {})
+        .unwrap();
+    let t = added(&f, &done.entry);
+    assert!(t > 0, "the entry of the game has a date");
+    f.0.lock()
+        .unwrap()
+        .meta
+        .get_mut(&done.entry)
+        .unwrap()
+        .added_at = 5;
+    app.install_pc_game("/in/setup.exe", PcProfile::default(), |_| {})
+        .unwrap();
+    assert_eq!(added(&f, &done.entry), 5);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn the_overview_carries_the_date_added_and_zero_for_games_without_one() {
+    let f = ready_world();
+    {
+        let mut w = f.0.lock().unwrap();
+        w.scans.insert(
+            "/data/roms".into(),
+            vec![
+                entry("snes", "/data/roms/snes/a.sfc"),
+                entry("snes", "/data/roms/snes/b.sfc"),
+            ],
+        );
+        w.meta.insert(
+            "/data/roms/snes/a.sfc".into(),
+            GameMeta {
+                added_at: 1_700_000_000,
+                ..Default::default()
+            },
+        );
+    }
+    let o = app(&f).overview();
+    let by = |p: &str| o.games.iter().find(|g| g.path == p).unwrap().added_at;
+    assert_eq!(by("/data/roms/snes/a.sfc"), 1_700_000_000);
+    assert_eq!(by("/data/roms/snes/b.sfc"), 0);
+}
+
+// ---------- UI-13: last played and play time of native games ----------
+
+#[test]
+fn a_native_game_never_launched_has_zero_last_played_and_play_time() {
+    let f = Fake::default();
+    let a = app(&f);
+    a.add_native_game("Road Rash (PC)", &some_program(), vec![])
+        .unwrap();
+    let v = a.native_games_view();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].game.id, "road-rash--pc");
+    assert_eq!((v[0].last_played, v[0].play_secs), (0, 0));
+}
+
+#[test]
+fn a_native_game_carries_last_played_after_launch_and_play_time_after_exit() {
+    let f = Fake::default();
+    let a = app(&f);
+    a.add_native_game("Road Rash (PC)", &some_program(), vec![])
+        .unwrap();
+    f.0.lock().unwrap().runner_events = vec![Event::Exit { played_secs: 42 }];
+    let running = a.launch_native("road-rash--pc").unwrap().unwrap();
+    let v = a.native_games_view();
+    assert!(v[0].last_played > 0, "set at the start");
+    assert_eq!(v[0].play_secs, 0, "not yet counted");
+    f.0.lock().unwrap().runner_exit = None;
+    a.wait_for_exit(running);
+    let v = a.native_games_view();
+    assert!(v[0].last_played > 0);
+    assert!(v[0].play_secs >= 42, "{}", v[0].play_secs);
+    // the list of plain games is unchanged
+    assert_eq!(a.native_games()[0].id, "road-rash--pc");
+}
+
+#[test]
+fn the_native_view_serialises_flat_with_the_new_fields_added() {
+    let f = Fake::default();
+    let a = app(&f);
+    a.add_native_game("Road Rash (PC)", &some_program(), vec![])
+        .unwrap();
+    let json = serde_json::to_value(a.native_games_view()).unwrap();
+    let g = &json[0];
+    // the fields the Programs view reads stay where they were
+    for k in ["id", "name", "exe", "args"] {
+        assert!(g.get(k).is_some(), "{k} is missing: {g}");
+    }
+    assert_eq!(g["last_played"], 0);
+    assert_eq!(g["play_secs"], 0);
 }

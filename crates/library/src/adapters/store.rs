@@ -305,6 +305,7 @@ mod tests {
                 tags: vec!["Favorites 2".into()],
                 core: Some("mame2003_libretro".into()),
                 custom_name: Some("Metal Slug \u{2014} my copy".into()),
+                added_at: 1_700_000_000,
             },
         );
         store.save_meta(&m);
@@ -326,6 +327,25 @@ mod tests {
         let m = &meta["/a"];
         assert_eq!((m.last_played, m.play_secs, m.favorite), (7, 90, true));
         assert_eq!(m.custom_name, None);
+    }
+
+    #[test]
+    fn a_library_file_from_before_the_date_added_still_loads_with_no_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path());
+        std::fs::create_dir_all(paths.library_file().parent().unwrap()).unwrap();
+        std::fs::write(
+            paths.library_file(),
+            r#"{"/a": {"last_played": 7, "play_secs": 90, "favorite": true, "tags": ["x"]}}"#,
+        )
+        .unwrap();
+        let store = JsonStore::new(paths);
+        assert_eq!(store.load_meta()["/a"].added_at, 0);
+        // and the date survives a save and a load
+        let mut m = store.load_meta();
+        m.get_mut("/a").unwrap().added_at = 1_700_000_000;
+        store.save_meta(&m);
+        assert_eq!(store.load_meta()["/a"].added_at, 1_700_000_000);
     }
 
     #[test]

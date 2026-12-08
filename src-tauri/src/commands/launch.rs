@@ -2,7 +2,7 @@ use super::blocking;
 use crate::platform;
 use crate::state::Shell;
 use tauri::{AppHandle, Emitter, Manager, State};
-use vuretro_core::model::NativeGame;
+use vuretro_core::model::{NativeGame, NativeGameView};
 use vuretro_core::service::Running;
 
 /// Watch the game on its own thread, passing on what it reports, then tell the page it ended.
@@ -153,8 +153,8 @@ pub async fn launch_demo(app: AppHandle, shell: State<'_, Shell>) -> Result<(), 
 }
 
 #[tauri::command]
-pub fn list_native_games(shell: State<'_, Shell>) -> Vec<NativeGame> {
-    shell.app.native_games()
+pub fn list_native_games(shell: State<'_, Shell>) -> Vec<NativeGameView> {
+    shell.app.native_games_view()
 }
 
 #[tauri::command]

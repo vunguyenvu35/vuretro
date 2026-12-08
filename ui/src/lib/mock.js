@@ -23,18 +23,18 @@ const fullMock = () => ({
   machine: { cpu_name: 'Mock CPU', cpu_cores: 8, ram_gb: 4, os: 'Mock OS' },
   collections: withCollections ? ['Co-op'] : [],
   games: [
-    { system: 'neogeo', title: 'Sample Shooter', path: '/roms/neogeo/shooter.zip', size: 31_000_000, last_played: Date.now() / 1000 - 7200, play_secs: 11520, favorite: true, blocked: null, imported: true, tags: withCollections ? ['Co-op'] : [] },
-    { system: 'psx', title: 'Sample Racer', path: '/roms/psx/racer.chd', size: 400_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: 'BIOS missing' },
-    { system: 'snes', title: 'Sample Adventure', path: '/roms/snes/adventure.sfc', size: 1_048_576, last_played: Date.now() / 1000 - 90000, play_secs: 3600, favorite: false, blocked: null, imported: true },
-    { system: 'gba', title: 'Sample Platformer', path: '/roms/gba/platformer.gba', size: 4_194_304, last_played: 0, play_secs: 0, favorite: false, blocked: null },
-    { system: 'windows', title: 'Mega Man X8', path: '/roms/pc/Mega Man X8.zip', size: 1_100_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true },
-    { system: 'neogeo', title: 'Sample Fighter', path: '/roms/neogeo/fighter.zip', size: 28_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true },
+    { system: 'neogeo', title: 'Sample Shooter', path: '/roms/neogeo/shooter.zip', size: 31_000_000, last_played: Date.now() / 1000 - 7200, play_secs: 11520, favorite: true, blocked: null, imported: true, tags: withCollections ? ['Co-op'] : [], added_at: Date.now() / 1000 - 5 * 86400 },
+    { system: 'psx', title: 'Sample Racer', path: '/roms/psx/racer.chd', size: 400_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: 'BIOS missing', added_at: 0 },
+    { system: 'snes', title: 'Sample Adventure', path: '/roms/snes/adventure.sfc', size: 1_048_576, last_played: Date.now() / 1000 - 90000, play_secs: 3600, favorite: false, blocked: null, imported: true, added_at: Date.now() / 1000 - 40 * 86400 },
+    { system: 'gba', title: 'Sample Platformer', path: '/roms/gba/platformer.gba', size: 4_194_304, last_played: 0, play_secs: 0, favorite: false, blocked: null, added_at: 0 },
+    { system: 'windows', title: 'Mega Man X8', path: '/roms/pc/Mega Man X8.zip', size: 1_100_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true, added_at: Date.now() / 1000 - 20 * 86400 },
+    { system: 'neogeo', title: 'Sample Fighter', path: '/roms/neogeo/fighter.zip', size: 28_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true, added_at: Date.now() / 1000 - 2 * 86400 },
   ],
 });
 
 let mockNative = [];
 const mock = {
-  list_native_games: async () => mockNative,
+  list_native_games: async () => mockNative.map((g) => ({ last_played: 0, play_secs: 0, ...g })),
   found_native_games: async () => [],
   native_tools_missing: async () => ['cmake', 'SDL3'],
   install_native_tools: async () => {},
