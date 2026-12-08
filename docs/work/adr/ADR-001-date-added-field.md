@@ -1,8 +1,8 @@
 Role: ta
 
 # ADR-001: Store the date a game was added, so Home can mark "New" and list "Recently added"
-- Status: Proposed
-- Date: 2026-12-08   Proposed by (role): ta   Decided by: the user (pending)   Links: spec/ui-09-home.md (R79), docs/work/design/UI-09/tech-design.md (section 3, point 1), crates/core/src/model.rs:80-98, crates/library/src/adapters/store.rs:45-50
+- Status: Accepted
+- Date: 2026-12-08   Proposed by (role): ta   Decided by: the user 2026-12-08: option B   Links: spec/ui-09-home.md (R79), docs/work/design/UI-09/tech-design.md (section 3, point 1), crates/core/src/model.rs:80-98, crates/library/src/adapters/store.rs:45-50
 
 ## Context (problem, forces, constraints)
 The user accepted proposal P5 (CD-001 follow-up, 2026-12-08): games added in the last 7 days carry a "New" marker and an optional "Recently added" tab. The code does not store when a game was added: `GameMeta` holds `last_played, play_secs, favorite, name, tags, core, custom_name`; `GameView` and `GameEntry` have no date; importing copies a file and writes nothing to the meta (`service.rs:1278-1331`). `library.json` is a flat map of path to `GameMeta` with no version number, read and written by `read_json` and `write_json` (`store.rs:45-50`); `GameMeta` has no `deny_unknown_fields`, so an additive field with `#[serde(default)]` loads from old files and is ignored by an older app. The spec (R79) allows dropping the marker and tab if the date is too costly, and the "Continue" label does not depend on it. Home can feature-detect the field, so Home does not have to wait for this decision.
@@ -16,7 +16,7 @@ The user accepted proposal P5 (CD-001 follow-up, 2026-12-08): games added in the
 | B2 | B plus "first seen" dating for linked-folder games | linked games also get a date | the first launch after upgrading would mark the whole linked library as "New" unless a one-time baseline marker is also stored (a second new stored value); more states to test | about 2 days |
 
 ## Decision (one sentence)
-Recommended: option B, delivered as its own small item (level 1) so that Home v1 does not wait for it; until the field exists Home hides the marker and the tab.
+Decided by the user 2026-12-08 (option B): `added_at` in `GameMeta`, written at import, exposed on `GameView`, additive; delivered as its own small item (level 1) so that Home v1 does not wait for it; until the field exists Home hides the marker and the tab.
 
 ## Consequences (good, bad, follow-up work, remaining risks)
 - Good: "New" and "Recently added" become true statements; no migration; a backup made by the new app restores in an older app (unknown field ignored).
