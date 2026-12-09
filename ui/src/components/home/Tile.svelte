@@ -50,6 +50,10 @@
   .tile.current { --s: 1.12; z-index: 2; }
   .tile:not(.current):hover { --s: 1.04; outline: 2px solid rgba(232, 234, 240, .72); }
   .tile:active { transform: scale(calc(var(--s) * .97)); filter: brightness(.85); }
+  /* UI-32: while a drag is on the strip moves under a pointer that stays down: no hover, no pressed look, and no tile takes the pointer (VD12, VD13) */
+  :global(:root[data-dragging]) .tile { pointer-events: none; }
+  :global(:root[data-dragging]) .tile:not(.current):hover { --s: 1; outline: none; }
+  :global(:root[data-dragging]) .tile:active { transform: scale(var(--s)); filter: none; }
   /* the ring is outside the tile, so the tile cannot clip it; its size is divided by the scale so it is the same everywhere */
   .tile:focus-visible, :global(:root[data-input='pad']) .tile:focus {
     outline: none;

@@ -48,6 +48,8 @@
   home.searchOpen = false;
   home.starting = null;
   let cur = $state(0);
+  let dragging = $state(false); // the shelf is being dragged with the pointer (UI-32)
+  let view = $state(null); // and the tile nearest to the anchor meanwhile
   let seen = { list: [], path: null, at: 0 };
   {
     const lists = {};
@@ -144,7 +146,7 @@
 
   // covers: only the games near the focus are asked for (the shared store makes previews only for these, R14)
   $effect(() => {
-    const l = list, i = cur;
+    const l = list, i = view ?? cur; // a drag shows tiles far from the current one: their covers are wanted, and not trimmed (UI-32)
     untrack(() => {
       pinCovers(l.slice(Math.max(0, i), i + 10).map((g) => g.path).concat(l[i] ? [l[i].path] : []));
       if (l.length > 300) {
@@ -183,6 +185,7 @@
   /** One direction or shoulder command. Returns true when Home took it (the pad then does nothing else with it). */
   function move(cmd) {
     if (!root || overlay) return false;
+    if (dragging) return true; // the pad does not move the shelf under a drag (DRG17)
     if (noGames) {
       const w = zoneEls('welcome');
       if (!w.includes(document.activeElement) && !zoneEls('topbar').includes(document.activeElement)) w[0]?.focus();
@@ -517,7 +520,7 @@
     </div>
   {:else}
     <Shelf
-      {list} {cur} tab={home.tab} {covers}
+      {list} {cur} tab={home.tab} {covers} {u} locked={overlay} bind:dragging bind:view onrefocus={focusTile}
       onpick={(i) => { go(i); focusTile(); }} onplay={() => startGame(game, action?.slot ?? null)} oncontext={tileMenu}
       onstep={(n) => { go(Math.min(list.length - 1, Math.max(0, cur + n))); }}
     />
