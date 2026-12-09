@@ -4,7 +4,7 @@ import { toast, confirmDialog, ctx, dlg } from './ui.svelte.js';
 import { clampSidebar, parseSidebar } from './layout.js';
 import { parseTab } from './settingsTabs.js';
 import { settingsOriginFor } from './homeNav.js';
-import { viewFromHash, escapeTarget, overlayOpen, inField } from './shellNav.js';
+import { viewFromHash, escapeTarget, overlayOpen, inField, START_VIEW } from './shellNav.js';
 import { home, homeInput } from './homeState.svelte.js';
 
 function readLayout() {
@@ -50,7 +50,7 @@ function readSections() {
 
 export const app = $state({
   sidebarW: readSidebar(), // px, dragged by the user
-  view: 'library', // library | home | native | cores | controls | macros | settings (never remembered: the app starts on the Library)
+  view: START_VIEW, // library | home | native | cores | controls | macros | settings (never remembered: the app always starts on Home, UI-31)
   settingsOrigin: null, // 'home' while Settings is open and was opened from Home (so Back returns there); see homeNav.js
   overview: null,
   loaded: false,
