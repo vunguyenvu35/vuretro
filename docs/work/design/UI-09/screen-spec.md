@@ -10,7 +10,7 @@ Role: designer
 
 # Screen spec: UI-09 Home (the console-style screen)
 
-**Revision 3 (2026-12-09, UI-31, CD-007):** Home is the screen the app opens on; section 1 reworded, the first-screen frames and checks V107-V126 are section 16; the empty library row and the copy table now name Rescan and Try the demo. No layout, token or mockup changed.
+**Revision 3 (2026-12-09, UI-31, CD-007):** Home is the screen the app opens on; section 1 reworded, the first-screen frames and checks V107-V126 are section 16, the update toast on Home is 16.8 (V127-V138); the empty library row and the copy table now name Rescan and Try the demo. No layout, token or mockup changed.
 
 ## 0. Change note, revision 2 (2026-12-08): the shelf moves to the top
 
@@ -724,7 +724,87 @@ Dark theme only. "Window" = the four sizes of section 7.
 - Whether a script `focus()` at mount shows the ring before any key in WKWebView, WebView2 and WebKitGTK (V109); the `:focus-visible` rule differs by engine.
 - Whether the Welcome block is centred or left-aligned in the real page: read from the CSS only (V118).
 - Discoverability for a first-time user (Q8): judged from the picture and the rules, no one was observed.
-- The update toast over Home (Q13, R82 d) was not looked at; its slot is V105 and it must not take the focus (V124 applies).
+- The update toast over Home (Q13, R82 d) was not looked at; it is designed in 16.8 (V127-V138).
 - Light theme: the app has none; the OS light appearance was considered only for the window colour (V121).
 
 Criteria added: V107-V126 (20). The Tester's set is now V1-V126.
+
+### 16.8 The update toast (CD-009 B, CD-011 Q14a = A and Q14b = A, 2026-12-09; Designer)
+
+Scope: one quiet, text-only toast when the start-up check finds a newer version, on whichever screen is current when the check finishes (Home, Library, Settings or another view). No new screen, no new layout, no change to the Toasts component's parts. Requirements: `spec/ui-09-home.md` R83-R88 (BA's, not edited here). Facts read from the code, not run: `checkAtStart()` waits 4000 ms, then `checkForUpdate({quiet:true})` sets `update.status = 'available'` and `update.version`; the Sidebar pill "Update X available" is the only other signal and is not mounted on Home; `toast()` has kinds info and error, 4200 ms for info, 8000 ms for error, a `✕` and a progress bar; `Toasts` is mounted for the whole app; on Home `.stack.onhome .toast` has `pointer-events: none` (15.3 b); elsewhere the stack is fixed, right 20 px, bottom 20 px, width `min(380px, 100vw - 40px)`, z-index 120, `pointer-events: auto` on the toast. Product reference: none.
+
+**Rulings**
+
+1. **Copy (Q15, final):** one line, `Update {version} available`, the same words as the pill (one phrase for one thing). No second line, no "install" instruction, no "View": text only (CD-011 Q14b = A). Reason for not naming where to install: the visible line stays short enough for the narrowest slot (about 22 characters), and About is reached by the existing routes: native Help, About; Settings, Help, "About..."; the sidebar pill in the Library. The `title` and the live-region text carry the same line.
+2. **Look:** the existing information toast, unchanged (check-mark icon, `--text` weight 500, `✕`, progress bar), because CD-011 asks for no change to the component. Known small mismatch: the check mark reads as "done", not "news"; a different icon (an up arrow) would be a cosmetic change of the Engineer's component, left to the PM as an optional follow-up, not required here. The words carry the meaning.
+3. **Quiet:** it never receives focus on show, never moves `document.activeElement`, never calls `focus()`; no sound, no dialog, no window raised. The live region is `role="status"` / `aria-live="polite"`. Esc and B keep their meaning (on Home: leave to the Library, V114). The toast has no action. Its only controls are the ones the toast already has: `✕` and the hover pause of the bar; no keyboard or pad route is added or needed.
+4. **Pointer:** on Home the toast keeps `pointer-events: none` (V105, DEF-09), so nothing under it is blocked (the existing `✕` is then reachable by Tab only, as today). On the Library and Settings the existing stack behaviour applies unchanged (the toast takes the pointer; `✕` works with the mouse; hover pauses the bar).
+5. **Duration:** 4200 ms (+/- 300) visible, the `toast()` default for information, as R84 (c) says (plus the 240 ms entrance); removal is instant, as the existing toast. Designer note: with no action to read about, 4200 ms for a 22-character line is enough; a longer time was considered and not applied because it contradicts R84 (c).
+6. **Reduced motion:** the entrance animation is off (the existing `.toast` rule); the progress bar is the existing linear indicator and is not changed; the duration is unchanged.
+7. **Blur and contrast (computed from the tokens):** fill `color-mix(in srgb, var(--surface-2) 94%, transparent)` with `backdrop-filter: blur(14px)`; when the blur is off or the machine is weak (R29) the fill must be 100 % `--surface-2` and no backdrop filter. Text `--text` #e8eaf0 on the toast: 15.05:1 over a black backdrop, 12.71:1 over white (worst cases of the 6 % that shows through), 14.8:1 or better opaque. Icon `--ok` #9be36b on its 14 % chip: 8.61:1 / 7.08:1; against the toast fill 11.72:1 / 9.90:1. The `✕` in `--faint` #737b94: 4.30:1 / 3.63:1, a control glyph, so the 3:1 limit applies and holds. Everything text is at least 4.5:1 (V135). The outline `--border` is 1.11:1: decoration only.
+
+#### 16.8.1 When it appears: one rule, three screens
+
+The toast is a state with a condition, not a timer. It is created **once per session in total, on the screen that is current when the conditions first hold**; it is not created again on another screen (R87; the flag lives in memory, nothing stored, R8). It never needs a screen change to be seen: if the user is in the Library at 4.5 s, the toast shows there.
+
+| # | Condition | Home | Library, Settings, other views |
+|---|---|---|---|
+| a | the start-up check set `update.status = 'available'` (a manual check in About or Settings never makes a toast; automatic check off: no toast) | yes | yes |
+| b | `app.loaded` is true; on Home also the state is `shelf` or `empty-tab`, not `loading`, not the Welcome | yes | `app.loaded` only |
+| c | at least 1500 ms (+/- 100) since the first F1 frame with the focus on tile 0 (V109) | yes | not needed (no first-tile ring) |
+| d | no game running (`app.playing` empty) and no "..." menu, search box, rename field or dialog open | yes | not needed |
+| e | no other toast on screen | yes (the slot holds one line) | not needed (the stack stacks them, newest on top) |
+
+It waits while a Home condition is false and shows at the first moment they all hold. If the user leaves Home to the Library or Settings (or any other view) while it waits, it is not cancelled: it shows there at once, by the right-hand column (this replaces the earlier "cancelled when the Library is shown"). Once it has been shown on any screen, it is never shown again that session, including when it left by time or by `✕`.
+
+Typical timeline: window shown 0 ms, check starts at 4000 ms, answer about 4500 ms or later, toast at the later of that answer and (F1 + 1500 ms) on Home, or the answer (with `app.loaded`) on the Library.
+
+#### 16.8.2 Home: slot, banner, Welcome
+
+- **Slot:** the existing Home toast slot (V105): left = safe x, bottom = Play top - 24u, right <= panel left - 24u, height <= 56u (about 46u for one line), one line, ellipsis. It lies over the open band, never on the shelf, title block, Play, "..." or the panel.
+- **Playing banner:** no update toast while a game runs (condition d); it waits and shows when Home is shown again with the conditions true. Reason: the banner and its Stop button share the slot and an information line is not worth covering the Stop button, even though the toast is pointer-transparent. This is stricter than R88 (a) (which lets the toast take the banner's slot for its duration); the BA's text is not changed here; if the BA's text stays, V105-V106 already cover that case and condition d can be dropped without any other change.
+- **Welcome (F2):** no toast while the Welcome shows. At 1280 x 800 and narrower the three buttons wrap onto two rows (V118); the first row then lies exactly in the slot (the slot bottom is 24u above the Play top and the first row's bottom is 88u above the last row's bottom), so the toast would cover the focused first button for its whole life. If the Welcome goes away on Home (first game added, R80), the toast follows 1500 ms after the shelf is first painted; if the user opens the Library or Settings first, it shows there. This is stricter than R88 (b) ("shows over the Welcome state"); see the table in 16.8.4.
+
+#### 16.8.3 Library and Settings: nothing new, one check
+
+They use the existing stack as it is today (fixed bottom-right, 20 px from the right and bottom, width up to 380 px, wrapping allowed, stacked above one another with a 10 px gap, newest on top). It cannot cover the sidebar or the rail (they are at the left edge), the Settings tab list (left) or the top bar; it covers the lower right corner of the content for 4.2 s and the `✕` stays clickable. On a window 640 px wide the 380 px toast spans 59 % of the width; accepted for 4.2 s. The Library's own bottom-right content (action buttons, scrollbar) was not looked at, so what is covered there is not verified (16.8.6).
+
+#### 16.8.4 Decision table (one design choice that departs from the BA's R88)
+
+| Case | Option | What it does | Recommendation |
+|---|---|---|---|
+| Welcome on Home | A. Wait until it is gone (ruled above) | Never hides the focused first button; the toast comes later, or on the Library | **yes** |
+| | B. Show over it (R88 b as written) | Same slot at once; hides the first button row at 1280 x 800 and narrower for 4.2 s | no |
+| Playing banner | A. Wait until the game ends (ruled above) | Stop is never covered | **yes** |
+| | B. Take the banner's slot for its duration (R88 a as written) | Banner returns afterwards (V106); Stop is covered but clickable | acceptable, if the BA's wording stays |
+
+Neither case changes what the user decides in CD-011; they are the Designer's ruling on collisions. The BA and PM settle R88 (a) and (b) one way or the other; the checks V138 follow the recommended option.
+
+#### 16.8.5 Measurable checks (dark theme; windows 1920x1080, 1280x800, 1000x640, 640x400; `u`, safe x as in the section 16 header)
+
+Fixture: a library with games, the update API mocked to answer `available` with version `9.9.9` at 4500 ms; a second run with the overview delayed 6000 ms; a third on an empty library.
+
+- **V127** Copy and kind: exactly one toast node; its text is `Update 9.9.9 available` (one line, no second line, no button other than the existing `✕`); `role="status"`; `title` equals the text.
+- **V128** Home slot: left = safe x (+/- 1); bottom = Play top - 24u (+/- 1); right <= panel left - 24u (+1); height <= 56u (+1); no intersection with the shelf, title block, caption, Play, "..." or the panel (the method of V105); the toast box has computed `pointer-events: none`.
+- **V129** Timing on Home, not in F0: with the overview delayed 6000 ms the number of update toast nodes in every frame from window show to `app.loaded` is 0; insertion time minus the first F1 frame with focus on tile 0 is 1400..1900 ms; with a fast overview (100 ms) insertion is at the check's answer, 4500 ms (+ 200) after window show, never earlier.
+- **V130** No competition with the first ring: from 100 ms before to 600 ms after insertion on Home, tile 0's ring box and scale (1.12 +/- 0.01) are unchanged (box +/- 0) and `document.activeElement` is the same node in every frame (0 changes); the toast box does not intersect the ring box.
+- **V131** Quiet: during the toast's life `document.activeElement` never becomes a node in the toast on show (0 frames; the existing `✕` is reachable only by an explicit Tab); there is no element in the toast other than the icon, the text, the `✕` and the bar; Esc or B on Home with the toast shown still takes Home to the Library within 250 ms (V114); no `focus()` call from the toast code (read).
+- **V132** Home pointer: `elementFromPoint` at the centre of the toast returns an element under the toast (not the toast); the Stop button, when the banner is up, is clickable (`elementFromPoint` at its centre returns the Stop button).
+- **V133** Duration: from insertion to removal 4440 ms (+/- 300) = 240 ms entrance + 4200 ms, measured with no hover; with `prefers-reduced-motion: reduce` the entrance has no transform or opacity animation (computed `animation-name: none` on the toast, final position on the first frame) and the duration is the same.
+- **V134** Library and Settings: with the Library (and with Settings) as the current view at the check's answer, one toast appears, right = window width - 20 (+/- 1), bottom = window height - 20 (+/- 1) when alone, width <= 380 (+/- 1) and <= window width - 40; its box does not intersect the sidebar or rail box, the Settings tab list or the top bar (0 px overlap); `document.activeElement` is unchanged; the `✕` click removes it within one frame.
+- **V135** Contrast, by the V45 method (the real pixels behind the toast, worst-case scene, blur on and off, four windows on Home; the Library background as it is): text 4.5:1 or better (expected 12.71 or more), icon against the toast fill 3:1 or better (expected 9.90), `✕` 3:1 or better (expected 3.63); blur off: the fill is the opaque `--surface-2` (+/- 2 per channel).
+- **V136** Once per session across screens: in one session the toast appears at most once in total; after it shows on any screen it adds 0 nodes on Home, Library, Settings (navigate Home, Library, Settings, Home for 10 s); a second `available` result with the same version, or a check the user starts in About, adds 0; automatic check off: 0 nodes on every screen (6 s observed).
+- **V137** Home waiting and moving: with the Welcome shown, a game running, a menu or the search box open, or another toast on screen, the toast node count on Home is 0; the toast appears 1500 ms (+/- 100) after the last such condition ended if Home is still current; if the user opens the Library or Settings during the wait, it appears there within 300 ms of the view being shown (and `app.loaded`), and not again on Home afterwards (V136).
+- **V138** Welcome and banner frames: F2 at all four windows has 0 update toast nodes (V118 button boxes unchanged); with the banner shown the Stop button box is intersected by 0 toast boxes (the toast is not shown); when the banner is gone and the toast shows, V128 holds.
+
+#### 16.8.6 Mockup, and what was not verified
+
+- **No new mockup**: no new layout; Home uses the V105 slot, the Library and Settings use the existing stack. The Engineer's `ui-shots` scenario `home:update-toast` (the three fixtures; also a Library and a Settings frame) saves `real/update-toast-<screen>-<size>.png`, and the Designer compares them with the numbers above for section 8 (generated, nothing drawn by hand).
+- Not run: no real window, no real update check, no frame capture. Contrast is computed from the tokens, not measured on the real page. The 1500 ms is a design choice from the cold-start timings and was not tied to real load times; nobody was observed.
+- The Welcome overlap (16.8.2) comes from the drawn picture and V118, not from the real page.
+- What the toast covers in the Library's bottom-right corner, and how it sits with an open dialog (z-index 120 against the dialog layer), were not looked at.
+- Whether `app.playing` is set during game launch and the name of the Home state flag are for the Engineer to confirm in code.
+- Whether the existing toast already uses a flat fill when the blur is off was not checked; if not, it is a small defect of the existing toast and V135 covers it.
+- Light theme: none.
+
+Criteria added: V127-V138 (12). The Tester's set is now V1-V138.

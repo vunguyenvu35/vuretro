@@ -3,8 +3,8 @@ id: TD-UI-31
 status: draft
 date: 2026-12-09
 author-role: ta
-sources: spec/ui-09-home.md (R7, R8, R16, R80-R82, sections 14-15, commit 3a20675); docs/work/reports/2026-12-09-ba-UI-31.md; docs/work/decisions/CD-007.md; docs/work/design/UI-09/tech-design.md; ui/src/App.svelte; ui/src/lib/store.svelte.js; ui/src/lib/shellNav.js; ui/src/lib/update.svelte.js; ui/src/lib/mock.js; ui/src/components/Home.svelte, home/HomeEmpty.svelte, Sidebar.svelte; scripts/ui-shots*.mjs; src-tauri/tauri.conf.json
-links: UI-31, CD-007, SPEC-UI-09, TD-UI-09
+sources: spec/ui-09-home.md (R7, R8, R16, R80-R82, sections 14-15, commit 3a20675); docs/work/reports/2026-12-09-ba-UI-31.md; docs/work/decisions/CD-007.md; docs/work/design/UI-09/tech-design.md; docs/work/design/UI-09/screen-spec.md section 16.8 (V127-V138); spec R83-R88 (as the BA has them now; CD-009 and CD-011 are not in this worktree, cited through the screen-spec); ui/src/App.svelte; ui/src/lib/store.svelte.js; ui/src/lib/shellNav.js; ui/src/lib/update.svelte.js; ui/src/lib/mock.js; ui/src/components/Home.svelte, home/HomeEmpty.svelte, Sidebar.svelte; scripts/ui-shots*.mjs; src-tauri/tauri.conf.json
+links: UI-31, CD-007, CD-009, CD-011, SPEC-UI-09, TD-UI-09
 ---
 Role: ta
 
@@ -15,7 +15,7 @@ Role: ta
 - The start-view change is one value (`app.view` initial value). **No ADR needed**: no stored format, API, IPC contract or dependency changes; nothing new is stored (R8); the start view is an in-memory initial value of the Svelte store, and the only new input, a `#library` development hash, is not a contract (R82 a: no deep links, the packaged app has no hash). I read the code to confirm this (section 2).
 - Reading the code found **two things the spec does not know**, one of them a real defect for R16/R80 that the one-line change would expose:
   1. **Focus at cold start is wrong today** (section 4): Home takes its first focus in `onMount`, but at cold start Home mounts while `app.loaded` is still false, so the focus lands on the tab strip, not on the first tile (R16) and not on the first Welcome button (R80). It was never reachable before because Home was only opened after load. A small fix in `Home.svelte` is part of this item.
-  2. **There is no update toast** (section 3.1): the start-up check only sets `update.status`; the only visible signal is the pill in the sidebar (`Sidebar.svelte:375`), and the sidebar is not mounted on Home. R82 (d) assumes a toast that does not exist. This needs a decision (options in 3.1); it is not mine to take.
+  2. **There was no update toast** (section 3.1): the start-up check only set `update.status`, and the sidebar pill is not mounted on Home. The user decided (CD-009 B, CD-011): one quiet text-only toast on the current screen. Section 3.1 is its technical design (memory, pure helper, one reactive effect, tests).
 - Test and scenario work is mostly the ui-shots scenarios that boot at `/` and expect the Library (section 6).
 
 ## 1. The minimal change
@@ -53,17 +53,53 @@ Guard to keep it true: a unit-testable allowlist is overkill; use (a) the Tester
 
 ## 3. Start-up behaviours (R82, spec section 14)
 
-### 3.1 Update check and "toast" (R82 d, Q13): needs a decision
+### 3.1 The update toast (CD-009 B, CD-011 Q14a = A and Q14b = A; R83-R88; screen-spec 16.8)
 
-Code facts: `checkAtStart()` runs `checkForUpdate({quiet:true})` 4 s after start (if the user did not switch it off). It never calls `toast()`. It sets `update.status = 'available'`; the visible signals are the sidebar pill "Update X available" (`Sidebar.svelte:375`, opens About) and the About dialog. On Home the sidebar is unmounted, so **with Home as the start screen an available update is invisible until the user opens the Library or About**. R82 (d) ("the toast shows over Home with the same text, place and timing as over the Library") describes a toast that is not in the code; the BA's Q13 is based on that assumption.
+Code facts (read, not run): `checkAtStart()` runs `checkForUpdate({quiet:true})` 4 s after start when `update.auto` is true; it sets `update.status = 'available'` and `update.version` and never called `toast()`. The only other signal is the sidebar pill, not mounted on Home. The user decided: one quiet, text-only toast, `Update {version} available`, on whichever screen is current when the conditions first hold; no action control (so the "Open About" question, R85/Q14b, is closed: About stays reachable by the menu, Settings and the pill). This replaces my earlier options A/B/C. No ADR: it uses the existing `toast()` and `Toasts.svelte` and stores nothing.
 
-| Option | What the user sees | Cost | Risk |
-|---|---|---|---|
-| A. Keep as is (no toast; pill in the Library sidebar only) | Update news appears only after leaving Home; users who stay on Home or play from it never see it | nothing; R82 d is reworded by the BA to say there is no toast | Update adoption drops for the majority who now start on Home; a security fix could go unseen |
-| B. Add one quiet toast when the start-up check finds an update (once per session; text "Update X available", action opens About) | A toast over Home, then the pill in the Library | small: one `toast()` call in `checkForUpdate` when `quiet` and found; text, slot and timing are the Designer's; Toasts already has an `onhome` layout and does not take focus (its Dismiss button is only focusable by Tab) | New visible string and behaviour: a Designer and BA matter; Q13 then becomes testable |
-| C. Add a small "Update available" entry to Home's top bar | A persistent signal on Home | Designer work, more UI on a screen the Designer has kept lean | Larger change |
+**Where the "announced this session" memory lives (Q17).** In memory, at module level, beside `update` in `ui/src/lib/update.svelte.js`:
 
-Recommendation: B, sized as a follow-up or part of this item, only if the user wants updates visible from the start screen; A is acceptable for this item if the BA rewords R82 (d). This is a PM/BA question, not decided here. Engineer: do not add a toast without it.
+```js
+export const notice = $state({ pending: null, announced: null }); // version found by the START-UP check / version already shown; never stored
+```
+
+A module is evaluated once per page load, so the memory survives the unmount of Home, Library and Settings (components) and is lost at restart (R87: accepted, the toast shows again after a restart). No `localStorage`, file or setting is added (the allowlist of 2.2 is unchanged). `checkAtStart` becomes `setTimeout(async () => { await checkForUpdate({ quiet: true }); if (update.status === 'available') notice.pending = update.version; }, 4000)` and is still only scheduled when `update.auto` is true (R86). `pending` is set from this path only: a check the user starts in About or Settings calls `checkForUpdate()` without touching `notice`, so it can never toast (R83); an error or "current" leaves `pending` null. If a manual check is running when the 4 s timer fires, `checkForUpdate` returns early with status `checking`, nothing is pending, no toast: accepted edge case.
+
+**The pure helper** (new file `ui/src/lib/updateNotice.js`, no Svelte, so `node --test` covers R83, R84, R86, R87 and the Designer's conditions):
+
+```js
+// -> { announce: boolean, waitMs: number | null }   waitMs: when to ask again (only the Home 1500 ms rule is time-based)
+export function shouldAnnounce({
+  pending,          // version string found by the start-up check, or null
+  announced,        // version string already announced this session, or null
+  checkUpdates,     // update.auto
+  loaded,           // app.loaded
+  view,             // app.view
+  homeState,        // 'loading' | 'empty' (Welcome) | 'shelf' | 'empty-tab' | null (Home not mounted)
+  firstFocusAgeMs,  // ms since Home's first-tile frame (section 4), or -1 when not yet
+  playing,          // !!(app.playing || home.starting): a game is running or starting
+  overlayOpen,      // the shellNav.overlayOpen(...) result (menu, confirm, dialog, wizard, capturing, Home search, Home rename)
+  otherToast,       // toasts.length > 0
+})
+export const ANNOUNCE_AFTER_MS = 1500;
+export const announceText = (version) => `Update ${version} available`;
+```
+
+Rules, in this order: `pending` null, `checkUpdates` false, or `pending === announced` gives `{announce:false, waitMs:null}`; not `loaded` gives false; `view !== 'home'` gives `announce:true` (the Library, Settings and other views need only `loaded`, screen-spec 16.8.1); on Home it needs `homeState` in `shelf` or `empty-tab` (never `loading` or the Welcome `empty`), `!playing`, `!overlayOpen`, `!otherToast`, and `firstFocusAgeMs >= 1500`; when only the age is short it returns `{announce:false, waitMs: 1500 - age}`. Not a "once only" flag but a version compare: the start-up check runs once, so "once per session" and "once per version" are the same in practice; the version compare satisfies the R87 unit case "a different version later is announced again".
+
+The Designer's conditions d and e and the Welcome rule are stricter than R88 (a), (b); they are plain boolean inputs, so if the BA/PM keep R88 as written the Engineer drops those inputs (one line each) with no other change. The helper follows the Designer's recommended option (16.8.4).
+
+**Trigger points: one reactive effect, not four hooks.** All inputs are Svelte state, so a single `$effect` re-evaluates `shouldAnnounce` whenever one changes; this covers every trigger without per-case code: the start-up result (`notice.pending` set), leaving Home early (`app.view` changes, the Home-only conditions no longer apply, so it announces at once on the Library/Settings), the Home conditions becoming true later (`homeStatus.state`, `ctx.open`, `dlg.open`, `home.searchOpen`, `home.renaming`, `toasts.length`), and the game ending (`app.playing` set to null in `App.svelte:38` by `onGameExited`; `home.starting` cleared by Home). It lives in a new non-visual module `ui/src/lib/updateNotice.svelte.js`: `export function startUpdateNotice()` creates an `$effect.root`, returns its stop function; `App.svelte` calls it in `onMount` and calls the stop function in its cleanup (same place as `stopNav`). The effect does: compute the inputs; `const r = shouldAnnounce(...)`; if `r.announce`: `notice.announced = notice.pending; toast(announceText(notice.pending), 'info', 4200)` (explicit kind `info` and 4200 ms = the default, R84 c; never `focus()`); else if `r.waitMs != null`: `const t = setTimeout(() => (recheck += 1), r.waitMs)` and `return () => clearTimeout(t)`. The 1500 ms timer therefore lives in that effect, is cancelled by the effect's cleanup every time any input changes (so it never fires for a stale decision), and is cancelled by `stop()`. `recheck` is a local `$state(0)` the effect reads so the timer's firing re-runs it. No `requestAnimationFrame` and no interval: at idle nothing runs. `announced` is set before `toast()` is called so a re-run cannot double-announce.
+
+**What Home publishes** (nothing here existed): in `ui/src/lib/homeState.svelte.js` add `export const homeStatus = $state({ state: null, firstFocusAt: 0 })`. `Home.svelte` sets `homeStatus.state` from the same expression it already uses for `data-state` (the derived flag in `Home.svelte`, the attribute at its `<section>`: `loading ? 'loading' : noGames ? 'empty' : list.length ? 'shelf' : 'empty-tab'`), sets `homeStatus.firstFocusAt = performance.now()` when the first tile of the shelf gets its first focus after load (the same place as the first-focus fix of section 4; this is the "F1 frame" of V109), and in its `onMount` cleanup resets `state` to null and `firstFocusAt` to 0 (so a Home that is mounted again restarts the 1500 ms wait). The effect computes `firstFocusAgeMs = firstFocusAt ? performance.now() - firstFocusAt : -1`. Home's `overlay` derived (ctx.open || dlg.open || renaming || pcWizard || app.dialog) is not exported; the effect rebuilds the same facts with the existing pure `overlayOpen({ menu: ctx.open, confirm: dlg.open, dialog: !!app.dialog, wizard: !!app.pcWizard, capturing: app.capturing, view: app.view, homeSearch: home.searchOpen, homeRename: !!home.renaming })` from `shellNav.js`, which `escapeBack` already calls, so the two never drift.
+
+**Names the Designer asked to be confirmed** (found in the code):
+- When `app.playing` is set: `play()` in `store.svelte.js` sets `app.playing = game.title` (and `app.playingNote`) **after** `await api.launchGame(...)` resolves, i.e. when the process was started, not when its window is up; before that, Home's `home.starting` (a game path; the "Starting" state of R75) is set. It is cleared to `null` by `api.onGameExited` in `App.svelte` (lines 36-40). So "a game is running or starting" is `!!(app.playing || home.starting)`; `app.playing` alone would leave a gap between Play and the process start.
+- The Home state flag: there is none as a variable; it is the `data-state` attribute on `<section class="home">` (`loading | empty | shelf | empty-tab`, computed inline in `Home.svelte`). Hence `homeStatus.state` above. `empty` is the Welcome.
+- The toast helper: `toast(text, kind = 'info', ms = kind === 'error' ? 8000 : 4200)` in `ui.svelte.js` (keeps at most 4, evicts the oldest); `Toasts.svelte` has `.stack.onhome` (no pointer) and no focus code.
+- Other toast on screen: `toasts.length > 0` (`toasts` from `ui.svelte.js`).
+
+Open point, not mine to decide: the Designer's rule "once per session in total" and the BA's R87 "once per found version" are equivalent as built (one start-up check per run), see above.
 
 ### 3.2 `view-home` menu event (R82 b)
 
@@ -114,6 +150,8 @@ Not measurable here: the real time from process start to window show on WKWebVie
 | `escapeTarget(free)` is `'library'` on Home (R81 b) | `shellNav.test.js:14` | **unchanged**, stays green (the back target did not change) |
 | `backTarget('home', null)` and `backTarget('home','home')` are `'library'` | `homeNav.test.js:6-7` | **unchanged**, stays green; they are the guard of R81 |
 | `firstFocus` cases: loading, no games, games with tile, empty tab, user already moved | `homeFocus.test.js` (or a new pure file) | new |
+| `shouldAnnounce` (R83, R84, R86, R87, screen-spec 16.8.1): no pending; pending with every Home condition true gives announce; `pending === announced` gives no; a different version gives announce; `checkUpdates` false gives no; not loaded gives no; Home with `homeState` `loading` or `empty` (Welcome) gives no; with `playing`, `overlayOpen` or `otherToast` gives no; with `firstFocusAgeMs` -1 or 1499 gives no and `waitMs` = the remainder (1500 at -1 is not a wait: no timer until the first tile exists, so `waitMs` is null there); at 1500 gives announce; on Library or Settings with `loaded` it announces whatever `homeState`, age, `playing` or `otherToast` say; `announceText('9.9.9') === 'Update 9.9.9 available'` | new file `ui/src/lib/updateNotice.test.js`, added to the `test` script in `package.json` | new |
+| the state memory (`notice`), `checkAtStart` setting `pending`, the effect and its timer | none | they need runes; checked by the ui-shots scenario below and by `Read` (the diff has no `localStorage`; `notice.pending` is set only in `checkAtStart`; no `focus()` in the new files) |
 | R8: no new storage key | none | by `Read` of the diff |
 
 `store.svelte.js` itself is not importable by `node --test` (runes), so the default view is pinned through `START_VIEW`; the line `view: START_VIEW` is a `Read` check for the Tester.
@@ -139,20 +177,27 @@ One change at `ui-shots.mjs:192` (`#library` for every real-page scenario) and o
 3. R81: at cold start Esc goes to the Library and shows the sidebar; with the "..." menu open the first Esc closes only the menu (existing checks for Esc/B/Enter/click stay; they now start from a cold Home).
 4. R8: after Library, Settings and Home, the `localStorage` keys are in the allowlist of 2.2; no key or value holds a view name.
 
+### 6.3b The update toast: mock backend and scenario `home:update-toast`
+
+- Mock: in `ui/src/lib/mock.js` the handler `check_update` (line 188, returns `null`) answers `{ version: '9.9.9', notes: '' }` when the hash includes `update` (a new dev switch like `empty` or `slow`; the string `update` is in no other switch). Combinable: `#update`, `#update,empty`, `#library,update`, `#settings,update`. `#update` alone has `hash[0] = 'update'`, so `viewFromHash` gives null and the app starts on Home.
+- New scenario `home:update-toast` (registered in `scripts/ui-shots.lib.mjs` `listScenarios`, with its case in `scripts/ui-shots.test.mjs`): runs on a fresh page per variant, waits about 7 s because the check starts 4 s after start. Variants and what they assert (screen-spec V127-V138): (1) `/#update` on Home: one node with the text `Update 9.9.9 available`, role `status`, insertion at >= 4000 ms and 1400..1900 ms after the first-tile frame, slot box (V128), `pointer-events: none`, `document.activeElement` unchanged (V130, V131), gone after 4440 ms +/- 300; (2) navigate Home, Library, Settings, Home for 10 s: no second node (V136); (3) a delayed overview (a mock switch, for example `slowload`, or a CDP network-free `setTimeout` wrapper on the mock `get_overview`): 0 toast nodes while `data-state="loading"` (V129); (4) `/#update,empty`: 0 nodes while the Welcome shows (V138); (5) `/#library,update` and `/#settings,update`: one node, right and bottom 20 px, focus unchanged (V134); (6) automatic check off (`localStorage vuretro.checkUpdates = off` in the boot script): 0 nodes in 6 s on every screen (V136); (7) Esc on Home while the toast shows goes to the Library (V131). The contrast checks V135 and the banner frame V138 are the Designer's/Tester's `Look` on screenshots, not asserted in code. SSR render tests are not needed: `Toasts.svelte` does not change.
+- Boot scripts of the scenarios clear `localStorage`, so `update.auto` is true by default there, as in the packaged app.
+
 ### 6.4 What needs a real machine (not run)
 
 - The first frame in WKWebView (macOS), WebView2 (Windows) and WebKitGTK (Ubuntu): "no Library frame" is proven in headless Chrome only.
 - A real empty profile (R80) and a real import dialog followed by the shelf appearing.
-- The update pill/toast question (3.1) on a real build; B/A pad at start on a real pad.
+- The update toast on a real build with a real update (the mock answers instantly; the real check can finish late or fail), and whether the toast is seen when vuretro is in the background (Q16); B/A pad at start on a real pad.
 - Cold-start timings (section 5) on a real window and a large library.
 
 ## 7. Scoped checks for the Tester (process.md: scoped testing, no cargo, no full suite)
 
 1. `node --test ui/src/lib/shellNav.test.js ui/src/lib/homeNav.test.js ui/src/lib/homeFocus.test.js` (plus any test file the Engineer adds for `firstFocus`).
+1b. `node --test ui/src/lib/updateNotice.test.js` (new, also in `npm test`'s list).
 2. `node --test scripts/ui-shots.test.mjs` only if a file in `scripts/` changed (it will have: the boot URLs).
 3. `npm run build` (Svelte compile of `App.svelte`, `Home.svelte`, the store).
-4. The touched ui-shots scenarios, after the build: `sidebar:expanded` and `sidebar:rail` (rest states), one `*-hover` and one `*-tip-*` state, `sidebar:*-hover-column` (the `#library,collections` boot), `library:menu` and one other `library:*` kind (Remove), two `settings:*` scenarios (for example `settings:display`, `settings:data`), `home:shell`, `home:states` (Welcome/empty) and `home:keys`. The Home scenarios that re-navigate (`open`, `pad`, `many`, `reduced`, `contrast`, `settings`) are not run: they only touch the line-192 boot, which they replace.
-5. Read the diff: `view: START_VIEW`, no new `localStorage` or `setItem`, no deep-link handler or start argument (R82 a), `HASH_VIEWS` gains only `library`.
+4. The touched ui-shots scenarios, after the build: `sidebar:expanded` and `sidebar:rail` (rest states), one `*-hover` and one `*-tip-*` state, `sidebar:*-hover-column` (the `#library,collections` boot), `library:menu` and one other `library:*` kind (Remove), two `settings:*` scenarios (for example `settings:display`, `settings:data`), `home:shell`, `home:states` (Welcome/empty), `home:keys` and the new `home:update-toast` (all variants of 6.3b; about 7 s each because of the 4 s start-up delay). The Home scenarios that re-navigate (`open`, `pad`, `many`, `reduced`, `contrast`, `settings`) are not run: they only touch the line-192 boot, which they replace.
+5. Read the diff: `view: START_VIEW`, no new `localStorage` or `setItem` (the `notice` memory is module state), `notice.pending` set only in `checkAtStart`, no `focus()` and no new `fetch`/IPC in the update code (R84 a, R86), the toast raised only through `toast(..., 'info', 4200)`, no deep-link handler or start argument (R82 a), `HASH_VIEWS` gains only `library`.
 6. Not run by default: `cargo`, `src-tauri`, the whole `npm test`, all ui-shots scenarios (full suite only if the user asks "test all").
 
 ## 8. Risks
@@ -160,7 +205,9 @@ One change at `ui-shots.mjs:192` (`#library` for every real-page scenario) and o
 | # | Risk | P / impact | Handling |
 |---|---|---|---|
 | 1 | Cold-start focus is on the tab strip, not on the tile or Welcome button (section 4) | certain without the fix / medium (R16, R80 fail; pad users see no ring on a game) | fix in `Home.svelte` + pure `firstFocus`; ui-shots check 1 and 2 |
-| 2 | No visible signal for an update available while the user stays on Home (3.1) | certain / medium (adoption, security fixes) | decision A/B/C by the user through the PM |
+| 2 | The toast is missed (shown while a game window has the focus, covered by the stack-of-4 eviction, or the user is away) and is never shown again that session (R87, Q16, R88 c) | low-medium / low | accepted by the BA; the pill in the Library and About remain; the toast is not re-raised |
+| 2b | Effect re-runs are mistaken for new announcements | low / low (a second toast) | `notice.announced` is set before `toast()`; the helper returns false when `pending === announced`; unit test |
+| 2c | Home's first-tile mark (`firstFocusAt`) depends on the cold-start focus fix of section 4; without it the 1500 ms wait never starts on Home (the toast would wait until the user leaves Home) | medium without the fix / low | same Engineer step; ui-shots variant (1) catches it |
 | 3 | A Library frame flashes in a real webview | low (code path says no) / high (R7 is M) | MutationObserver check in headless Chrome; the Tester looks at a real build; reported as not verified on three webviews |
 | 4 | Many ui-shots scenarios time out after the change | certain if the boot URL is not updated / low (loud, easy) | section 6.2; run the touched scenarios |
 | 5 | A future change reads a remembered view (for example UI-11 "Start in") | low / medium | UI-11 stays New; it would need its own spec and probably an ADR (a stored key) |
@@ -169,8 +216,8 @@ One change at `ui-shots.mjs:192` (`#library` for every real-page scenario) and o
 
 ## 9. ADR check
 
-No ADR needed, reason: the item changes an in-memory initial value and a development-only URL hash. It adds no stored key (R8, confirmed in 2.2), no backend call, no IPC or file format, no dependency, no platform-specific code. The update-visibility question (3.1) would also need no ADR if the choice is B (a toast uses the existing `toast()` and Toasts component); it would need none for C either unless a setting is stored.
+No ADR needed, reason: the item changes an in-memory initial value and a development-only URL hash. It adds no stored key (R8, confirmed in 2.2), no backend call, no IPC or file format, no dependency, no platform-specific code. The update toast (3.1) needs none either: it uses the existing `toast()` and `Toasts.svelte`, the memory is module state that is never stored, no IPC or network call is added (the check already existed), and no setting is added.
 
 ## 10. Honesty note
 
-Nothing was run: no `node --test`, no `npm run build`, no ui-shots, no browser, and above all no real Tauri window (WKWebView, WebView2, WebKitGTK). The findings in sections 2, 3 and 4 come from reading the code; the focus defect in section 4 is derived from the order of `onMount`, `refresh()` and the `hadGames` effect and should be reproduced by the Engineer's check 1/2 before it is fixed (if the reproduction shows the focus already lands correctly, the fix reduces to the unit test). Timings in section 5 are budgets, not measurements.
+The mock switch `update`, the scenario `home:update-toast` and the timings (1500 ms, 4440 ms) are designed, not run; the claim that a manual check never toasts, that `play()` sets `app.playing` only after `launchGame` resolves, and the circular-import safety of `updateNotice.svelte.js` (it imports `store.svelte.js`, `ui.svelte.js`, `homeState.svelte.js`, `shellNav.js` and `update.svelte.js`; none of them imports it) come from reading the code. `CD-011` is not in this worktree; its content is taken from the Designer's section 16.8 and the coordinator's message. Nothing was run: no `node --test`, no `npm run build`, no ui-shots, no browser, and above all no real Tauri window (WKWebView, WebView2, WebKitGTK). The findings in sections 2, 3 and 4 come from reading the code; the focus defect in section 4 is derived from the order of `onMount`, `refresh()` and the `hadGames` effect and should be reproduced by the Engineer's check 1/2 before it is fixed (if the reproduction shows the focus already lands correctly, the fix reduces to the unit test). Timings in section 5 are budgets, not measurements.
