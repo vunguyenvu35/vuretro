@@ -1,5 +1,5 @@
 // The measured part of the rail scenarios of scripts/ui-shots.mjs: UI-03 (no bare count, C1-C4) and UI-05 (tooltips, T1-T13),
-// criteria in docs/work/design/UI-03/screen-spec.md. It drives the page like a person (real mouse and key events over the
+// criteria in docs/03-design/UI-03/screen-spec.md. It drives the page like a person (real mouse and key events over the
 // DevTools protocol); the pure judgements are in ui-shots.lib.mjs and are unit-tested there.
 import { expectedRailTip, railAlignProblems, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems } from './ui-shots.lib.mjs';
 

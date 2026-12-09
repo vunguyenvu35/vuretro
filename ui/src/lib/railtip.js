@@ -1,4 +1,4 @@
-// The rail's tooltip: text, position and timing rules (UI-03 / UI-05, docs/work/design/UI-03/screen-spec.md section 4).
+// The rail's tooltip: text, position and timing rules (UI-03 / UI-05, docs/03-design/UI-03/screen-spec.md section 4).
 // Pure functions; Sidebar.svelte owns the element and the events.
 
 /** Pointer: the tooltip appears this long after the pointer rests on an item. */

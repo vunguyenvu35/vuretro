@@ -1,11 +1,23 @@
 # Documentation
 
-| Folder | For | Contents |
-|---|---|---|
-| [guide/](guide/) | people who use vuretro | [USAGE](guide/USAGE.md) · [PC-INSTALL](guide/PC-INSTALL.md) (Windows games) · [MACROS](guide/MACROS.md) · [NETPLAY](guide/NETPLAY.md) |
-| [dev/](dev/) | people who change vuretro | [DEVELOPMENT](dev/DEVELOPMENT.md) (setup, commands) · [ARCHITECTURE](dev/ARCHITECTURE.md) · [UI](dev/UI.md) (screens) · [PLAN](dev/PLAN.md) (roadmap) |
-| [work/](work/) | how the work is run | [process](work/process.md) · [backlog](work/backlog.md) · `templates/` · `adr/` (architecture decisions) · `decisions/` (questions for the owner) · `reports/` (handoff, test and defect reports) · `docs/context.md` (one page for agents) |
-| [assets/](assets/) | pictures | `brand/` (logo, icons) · `images/` (screenshots, diagrams) |
-| `bios/`, `rooms/` | your own files (not in git) | BIOS files and ROM archives kept next to the project; `make check-bios` reads `docs/bios` |
+The folders are numbered by the life of the work, from the idea to the user. There is no `07`. Reports sit in `reports/<role>/` under the home of the role that writes them; file names stay `YYYY-MM-DD-<type>-<topic>.md`.
 
-Start with the [root instructions](../AGENT.md) if you are an agent, and with [DEVELOPMENT](dev/DEVELOPMENT.md) if you are a person.
+| Folder | What it holds | Reports of |
+|---|---|---|
+| [00-overview/](00-overview/) | [context](00-overview/context.md) (one page for agents) · [PLAN](00-overview/PLAN.md) (roadmap, milestones) | |
+| [01-business-analysis/](01-business-analysis/) | the plain-language specs (requirements, domain rules) in a `spec` subfolder · `templates/` (change request) | ba, domain-expert |
+| [02-architecture/](02-architecture/) | [ARCHITECTURE](02-architecture/ARCHITECTURE.md) (the SAD) · `adr/` (architecture decisions) | ta |
+| [03-design/](03-design/) | [UI](03-design/UI.md) (screens) · one folder per item (screen spec, mockups, real-page shots, the TA's tech-design) · `templates/` (screen spec) | designer |
+| [04-wbs/](04-wbs/) | [backlog](04-wbs/backlog.md) | |
+| [05-quality/](05-quality/) | `templates/` (test report, defect report) | tester |
+| [06-governance/](06-governance/) | [process](06-governance/process.md) · `decisions/` (questions for the owner, CD-NNN) · [risks](06-governance/risks.md) · `templates/` | pm, main (the coordinating session) |
+| [08-implementation/](08-implementation/) | [DEVELOPMENT](08-implementation/DEVELOPMENT.md) (setup, commands) · `templates/` (implementation plan, handoff report) | engineer |
+| [09-user-guide/](09-user-guide/) | [USAGE](09-user-guide/USAGE.md) · [PC-INSTALL](09-user-guide/PC-INSTALL.md) (Windows games) · [MACROS](09-user-guide/MACROS.md) · [NETPLAY](09-user-guide/NETPLAY.md) | |
+| [assets/](assets/) | `brand/` (logo, icons) · `images/` (screenshots, diagrams) | |
+| [features/](features/) | one folder per shipped feature (user-facing notes with links to its spec, design and tests); empty so far | |
+| [presentation/](presentation/) | slides, pitch and brand story; empty so far | |
+| `bios/`, `rooms/` | your own files, not in git: BIOS files and ROM archives; `make check-bios` reads `docs/bios` | |
+
+Moving documents written in the old layout (the folders work, dev, guide and the root spec folder) into this tree, and checking the links, is done by `node scripts/docs-restructure.mjs` and `node scripts/docs-linkcheck.mjs` (see the comment at the top of each).
+
+Start with the [root instructions](../AGENT.md) if you are an agent, and with [DEVELOPMENT](08-implementation/DEVELOPMENT.md) if you are a person.

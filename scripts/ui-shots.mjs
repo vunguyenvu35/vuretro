@@ -5,7 +5,7 @@
 //   npm run build
 //   node scripts/ui-shots.mjs --item SET-13                       # every real-page scenario
 //   node scripts/ui-shots.mjs --item SET-13 settings:data         # one scenario
-//   node scripts/ui-shots.mjs --item SET-13 mockup:docs/work/design/SET-13/mockup.html
+//   node scripts/ui-shots.mjs --item SET-13 mockup:docs/03-design/SET-13/mockup.html
 //
 // It builds nothing, installs nothing, never touches the user's own browser profile or windows
 // (a throwaway --user-data-dir under the OS temp folder is made and removed), and never calls the

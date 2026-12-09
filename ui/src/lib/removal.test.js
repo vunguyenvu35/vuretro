@@ -1,5 +1,5 @@
 // STO-18: what the confirmation boxes say when a Windows game is removed and when a folder that a
-// removed game left behind is cleaned (spec/pc-game-removal.md, REQ-RM-05..07, REQ-LO-05).
+// removed game left behind is cleaned (docs/01-business-analysis/spec/pc-game-removal.md, REQ-RM-05..07, REQ-LO-05).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { removeCopy, leftoverCopy, isWindowsGame } from './removal.js';

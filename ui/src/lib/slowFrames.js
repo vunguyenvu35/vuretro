@@ -1,4 +1,4 @@
-// UI-09 R28 / R55: the slow-frame ladder (docs/work/design/UI-09/tech-design.md section 3).
+// UI-09 R28 / R55: the slow-frame ladder (docs/03-design/UI-09/tech-design.md section 3).
 // A pure object fed with requestAnimationFrame timestamps (ms). The level only goes up for the rest of
 // the session (no flapping): 1 = blur off, 2 = cross-fade off too. The thresholds below are the TA's
 // numbers and have not been tuned on a real weak GPU.

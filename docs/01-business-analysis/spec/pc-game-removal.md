@@ -1,0 +1,55 @@
+---
+id: SPEC-PC-REMOVE
+status: draft
+date: 2026-12-07
+author-role: engineer
+sources: the user's report (2026-12-07: "megaman-x8" removed but Settings > Data still lists it); the user's decisions of 2026-12-07 (Q1 = b, Q2 = a); docs/09-user-guide/PC-INSTALL.md; crates/core/src/service.rs `remove_one`; crates/library/src/adapters/wine_installer.rs `remove_installed`; crates/library/src/adapters/storage.rs
+links: DEF-012, STO-18 (docs/04-wbs/backlog.md); docs/03-design/STO-18/screen-spec.md
+---
+# Removing a Windows game removes everything it keeps
+
+Status draft: written by the Engineer; the PM or BA confirms it. Part A was built for DEF-012 (level 1). Part B and C are STO-18 (level 2) and record the two decisions the user made on 2026-12-07.
+
+## A. Removing deletes the folder (DEF-012, built)
+- REQ-RM-01: Removing a game of the system "PC (Windows)" from the library (a `.pcgame` entry, a disc image, or an archive) also deletes its folder `native/pc/<id>` (its game files, its Windows (prefix) and its marks), however the game was added.
+- REQ-RM-02: Nothing under `native/pc` is deleted unless the library file itself was removed, and a game of another system never touches `native/pc`.
+- REQ-RM-03: If the folder cannot be deleted, the removal reports the error for that game (it is not silent). The entry is already out of the library: the folder is then a leftover (part C).
+- REQ-RM-04: A game that never ran (no folder) is removed without error.
+- REQ-RM-08: Whatever the game is called (`..`, `a/b`, an empty name, an absolute path), the folder that is deleted is a direct child of `native/pc`, never a path outside it. (The id is made of the letters a-z, the digits and `-` only; `game` when nothing is left.)
+
+## B. Remove asks first and says what is lost (user decision Q1 = b)
+The Windows of a game also holds that game's own saves. They are deleted with the game. The person is told before, in plain words, and can say no.
+- REQ-RM-05: Removing one Windows game from the library shows a confirmation that names the game and says plainly that the game's saves, kept inside its Windows, are deleted with it (and its Windows and files). The choices are Cancel (the one with the focus) and Remove game.
+- REQ-RM-06: Removing several games at once, when at least one is a Windows game, shows the same warning in the confirmation (it says how many Windows games are among them). With none, the confirmation is as before.
+- REQ-RM-07: Cancel, Esc or a click outside does nothing: the game stays in the library and its folder stays.
+- The confirmation for a game of another system is not changed.
+
+## C. Folders left behind (user decision Q2 = a)
+Folders of games that were removed before REQ-RM-01 existed (for example `megaman-x8`), or whose folder could not be deleted (REQ-RM-03), are listed and can be cleaned.
+- REQ-LO-01: Settings > Data > Disk space lists a folder `native/pc/<id>` that no game of the library maps to (the id the library game's file name gives) in its own group, "Left behind by a removed game", with its size and a Clean button. It is no longer in the group "Windows games".
+- REQ-LO-02: A folder that a library game maps to is never listed as left behind (it stays in "Windows games", with no button). The library is the app's own library plus the folder the person linked, if any.
+- REQ-LO-03: When the library cannot be read completely (a linked folder that is not there, for example an unplugged drive), nothing is listed as left behind and nothing can be cleaned, because a game of that folder would look removed.
+- REQ-LO-04: A folder that an installer is working in (the file `installing` is in it) is not left behind.
+- REQ-LO-05: Clean asks first. The question names the folder, says how much room it gives back, says that the game's files, its Windows and its saves are deleted, and that the game is not in the library. Cancel changes nothing.
+- REQ-LO-06: Clean accepts only a direct child of `native/pc` (a name of the letters a-z, digits and `-`; not a path, not `.` or `..`) that is a real folder (not a link), that no library game uses, with nothing running from it. Otherwise it is refused with a message and nothing is deleted. A game that is running from the folder (its path is in a process command line, as for the engine copies) refuses; when the processes cannot be listed, the answer is "running".
+- REQ-LO-07: Clean deletes the folder with a plain recursive delete; links inside it are removed as links, never followed. It reports the room given back. A folder that is already gone is not an error (0 bytes).
+- REQ-LO-08: A failure is told in a message (toast), and the list is measured again afterwards.
+- REQ-LO-09: The engine copies, templates and logs rows keep working as before.
+
+## Acceptance criteria (each is checked by a test or a screenshot)
+| ID | Check |
+|---|---|
+| REQ-RM-01..04 | existing tests (wine_installer, core service) stay green |
+| REQ-RM-08 | test: hostile names `..`, `a/b`, ``, `/etc/passwd`, `../../x`, `C:\x`, a very long name give an id of `[a-z0-9-]+`; `remove_installed` with such an entry deletes only a direct child of `native/pc` and a sibling folder outside it (and the `native` folder) survives |
+| REQ-RM-05..07 | UI unit test of the wording (`removeCopy` in `library.js`); screenshot `confirm-remove` of the real page (mock backend) |
+| REQ-LO-01, 02, 04 | storage test: report with three folders (one used, one left behind, one installing); core test: the list of library Windows games reaches the adapter |
+| REQ-LO-03 | core test: a linked folder that is not a folder gives "library unknown"; storage test: unknown library lists none and refuses to clean |
+| REQ-LO-05, 08 | screenshots `data-leftover` and `confirm-clean-leftover`; wording kept by a UI test |
+| REQ-LO-06 | storage tests: `..`, `a/b`, `/`, an empty name, `UPPER`, a name with a dot, a folder a library game uses, a link to a folder outside, a file, a folder with a running program (a process that holds its path) are all refused and nothing outside is touched |
+| REQ-LO-07 | storage test: the folder is gone, the size is returned, a link inside it is removed and its target is intact; a second Clean of the same name returns 0 |
+
+## Not decided here
+Nothing is open. The Engineer chose: no ADR (no stored format or API changes: the two Tauri commands keep their names and arguments; the list the app builds from the library is passed inside the app, between the core and the adapter).
+
+## Known limit
+Detecting "running" is by the command lines of processes (`ps`), like the engine copies. A game of a removed folder that was started in another way and holds no path of the folder in any command line is not seen; the person is also told in the question to close games first.
