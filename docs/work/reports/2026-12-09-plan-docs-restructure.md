@@ -1,6 +1,6 @@
 ---
 id: PLAN-DOCS-RESTRUCTURE
-status: draft
+status: decided
 date: 2026-12-09
 author-role: pm
 sources: the user's request of 2026-12-09 (a screenshot of a target docs tree); git ls-files docs (404 files); grep of "docs/" in the repository
@@ -102,3 +102,10 @@ Q4. `docs/bios` (BIOS files, git-ignored) and `docs/rooms` (a ROM archive, git-i
 
 ## 7. When to start
 After UI-31 and UI-32 have merged to `main` (their documents then land on the old layout and move once with the rest), or earlier if the user prefers: the move is mechanical but every open branch with docs edits would conflict. If the user does not want to wait, the in-flight branches would have to rebase onto the new layout after the move (allowed only for unshared branches). Recommendation: wait for UI-31 (its docs phase is finished and it is small) and for the BA/Designer/TA phase of UI-32 to be committed, then pause new documents for the move (one day at most, no other doc-writing role at that time).
+
+## 8. Decision (the user, 2026-12-09, "theo khuyến nghị", as recommended)
+- Q1 = B: `spec/*.md` move to `docs/01-business-analysis/`.
+- Q2 = A: reports by type (test and DEF reports in `05-quality`, handoffs in `08-implementation`, process reports in `06-governance`).
+- Q3: `process.md` moves to `docs/06-governance/`; `AGENT.md` stays at the repository root; the name `work/` disappears.
+- Q4 = A: `docs/bios` and `docs/rooms` stay in place.
+- Timing: the move starts only after UI-31 has merged and UI-32's BA, Designer and TA documents are committed. Not started.
