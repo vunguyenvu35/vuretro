@@ -1,14 +1,32 @@
 ---
 id: PROCESS
 status: approved
-date: 2026-12-08
+date: 2026-12-09
 author-role: pm
-sources: Building Software with an Agent Team (chapters 4, 11, 12; appendices C, D, E)
-links: AGENT.md
+sources: Building Software with an Agent Team v1.0, December 2026 (all chapters; gap analysis docs/work/reports/2026-12-09-process-gap-analysis-handbook-v1.md)
+links: AGENT.md, docs/context.md, docs/work/decisions/CD-003.md, docs/work/decisions/CD-004.md
 ---
 # Delegation process
 
 Every agent reads `AGENT.md`, then this file. A request moves through steps; each step has one role and a gate. A gate is a condition anyone can check by looking at a file or running a command.
+
+## Intake and the life of a backlog item (PRO-22)
+The PM classifies every new request before it enters the backlog:
+
+| Type | Path |
+|---|---|
+| New feature, behaviour change | backlog "New" (the BA may analyse early); waits for the user's priority |
+| Blocker or major bug in a released build | backlog with high priority; the user decides when it is inserted |
+| Minor or trivial bug, small tweak | backlog, normal priority; usually level 0 or 1 |
+| Technical debt | backlog, type `debt`, with its cost of leaving it and the condition for paying it back |
+| Question, clarification | answered directly; if it leads to a change, it becomes a backlog item |
+| Needs the user's decision | decision request `docs/work/decisions/CD-NNN.md`, with a deadline; the blocked item says which CD |
+
+States: New → Triaged (type, level, requester recorded) → Ready (Definition of Ready met) → Selected (the user's choice) → In progress → Awaiting test → Done; side states Blocked (with the reason, often a CD) and Cancelled (with the reason, never deleted). An agent never starts an item that is not Selected, however small or urgent it looks.
+
+**Definition of Ready:** requirements or criteria with IDs; acceptance criteria written; the tests planned; no unfinished dependency; no open CD. **Definition of Done:** spec updated; tests green; checked by another role (the Tester); no licence or non-negotiable rule broken; documents (guide, UI.md, ARCHITECTURE, CHANGELOG when the user sees it) updated.
+
+**One flow, one item.** A flow carries one backlog ID everywhere (at level 2, or where a branch is already used, branch `<type>/<ID>-<short-name>`; reports `<date>-<type>-<ID>-r<N>.md`). Anything else found goes to a new item, not into the running flow. An item bigger than about five days is split by the BA/PM into items that can be delivered and tested alone. A flow closes when the user has accepted it, the documents are updated and every follow-up has its own backlog item.
 
 ## Seven steps (level 2: a feature)
 
@@ -17,9 +35,9 @@ Every agent reads `AGENT.md`, then this file. A request moves through steps; eac
 | 0 | Stakeholder (user) | An idea | Change Request `docs/work/templates/change-request.md` (or the user's message, recorded by the PM) | Clear enough for the BA |
 | 1 | BA (+ domain expert, + designer for UI) | CR | Requirements with IDs and acceptance criteria in `spec/` | Spec `status: approved`; every requirement has a verifiable criterion |
 | 2 | TA (after the Designer's design, when there is a screen) | Spec | Technical design `docs/work/design/<ITEM>/tech-design.md`; an ADR proposal in `docs/work/adr/` when the architecture, a data format, an API or a dependency changes (else the TA records why not) | Design saved; ADR Accepted by the user |
-| 3 | Engineer | Spec + TA design + tests (+ designer's spec and measurable criteria, when there is a screen) | Implementation plan (level 2, reviewed by the TA for conformance), tests first (red), then code, on a branch; handoff report | Tests green locally, fmt/clippy clean, handoff report complete; for a screen: the Designer's spec exists and the screenshots of the real page are saved (see "Design gate") |
+| 3 | Engineer | Spec + TA design + tests (+ designer's spec and measurable criteria, when there is a screen) | Implementation plan (level 2, reviewed by the TA for conformance), tests first (red), then code, on a branch; handoff report | Tests green locally, the scoped checks of the table "Which checks to run" green, handoff report complete; for a screen: the Designer's spec exists and the screenshots of the real page are saved (see "Design gate") |
 | 4 | Tester | Handoff report | Test report; one defect report per defect | PASS: all cases green, 0 blocker/major. FAIL: back to 3 |
-| 5 | PM | PASS report | Backlog, PLAN, CHANGELOG updated; merge | CI green; full suite green on `main` after the merge |
+| 5 | PM | PASS report | Backlog, PLAN, CHANGELOG updated; merge | CI green (while CI is on); the checks of the table for the merged diff green on `main` after the merge (the full suite only on "test all") |
 | 6 | PM → user | The result | Short report: done, test results, open items, decisions needed | – |
 
 There are no shortcuts except: no architecture change skips step 2 (the TA records why); small work uses a lower level. Never skip the Tester; never let the author merge or declare PASS.
@@ -40,16 +58,26 @@ There are no shortcuts except: no architecture change skips step 2 (the TA recor
 
 ## Rules that go with it
 - Behaviour change: spec → tests → code, in the same change. Tests written first live on the feature branch.
-- `main` is always green. After a merge the PM runs the full suite; if it is red, other merges stop.
+- `main` is kept green. After a merge the PM runs the checks of the table for the merged diff (scoped; the full suite only when the user asks "test all"); if one fails, other merges stop.
 - Parallel work: one worktree per role (`git worktree`).
 - Defects outside the scope go to the backlog, not into the change.
 - Handoff report: "self-check results — not a PASS confirmation"; spec gaps are reported, expected values in tests are never edited to turn them green.
 - Design gate (UI): an item that has a screen (any change a person sees) must have a design before step 3: a screen spec (`docs/work/templates/screen-spec.md`) and a mockup image (PNG), both in `docs/work/design/<ITEM>/`. The Designer writes them (since 2026-12-08; the Engineer no longer authors the screen spec), with the visual checks as measurable criteria (element, property, value, tolerance; states expanded/narrow/rail/hover/focus, light/dark); for a UI item at level 1/2 the Designer works before the tests are written, and the Engineer implements to that spec; for a new screen the user approves the design before it is built. The Engineer makes screenshots of the real page with `node scripts/ui-shots.mjs` (after `npm run build`; no app and no user data are touched) and saves them next to the mockup. The Designer reviews them against the mockup and lists differences; the Tester verifies the measurable criteria on them and records the comparison in the test report; a `Look` case is "unrun" only if the screenshot could not be made.
 - Defect rounds are numbered r1, r2…; severities: blocker, major, minor, trivial.
+- Batching (PRO-22): several level-0 items of the same kind (five typos, three patch bumps) may share one change, each keeping its own ID in the ticket; never batch different kinds, because one FAIL holds the whole batch.
+- History (PRO-22): never rewrite history that has been handed over or merged (no `--force`, no rebase or amend after handover); fix with a new commit. Amend or rebase only on your own unshared branch.
+- Environment (PRO-22): installing or upgrading tools (toolchain versions, system libraries, global packages) is done only by the PM, with the commands logged in the report; other roles ask for it. Installing the project's own locked dependencies (`npm ci`, `cargo fetch`) is part of building and is allowed to every role.
+- Minimal context (PRO-22): each agent reads `AGENT.md`, `docs/work/process.md`, `docs/context.md` (one page) and exactly the files its instruction points to, not the whole of `docs/`. Hand-off reports stay short: results and commands, never a copy of the spec.
+- Stakeholder questions (PRO-22): a decision request asks business questions only (at most 5; split by topic); technical choices go to the TA as an ADR. A recommendation needs evidence; a recommendation from judgement alone is marked "opinion, no evidence", because the user may answer "as recommended". Say what is blocked and the deadline.
+- Spikes (PRO-22): a spike's result is written into the ADR as environment, an item → result table, a one-sentence conclusion and the remaining work. What an agent could not run is listed in an "Honesty note" with the manual checks still needed.
+- Process changes (PRO-22): `AGENT.md` and this file change only through a dated entry in "Revisions" below, approved by the user.
 
 ### Recorded exceptions (this is a one-person project)
 - The stakeholder's answers to decision requests and the PM's updates of the backlog may be committed to `main` directly.
-- Level 0/1 changes are committed on `main` and pushed by the PM after the Tester's confirmation, without asking the user again (standing instruction of the user, 2026-12-07); before that confirmation nothing is committed, a push is never forced, and CI is watched until it is done. Level 2 goes through a branch, is merged by the PM after the Tester's PASS and pushed the same way.
+- Branch rule (CD-003 Q1 B, the user, 2026-12-09, "theo gợi ý đi"): level 0 is committed on `main` and pushed by the PM after the Tester's confirmation; level 1 and level 2 go through a branch (worktree), with the tests-first commits on it, and are merged by the PM after the Tester's PASS and pushed. In every case the PM pushes by itself without asking the user again (standing instruction of the user, 2026-12-07, kept); before the PASS nothing is committed to `main`, a push is never forced, and CI is watched until it is done (while the user keeps CI off, local checks only).
+- Fast lane for level 0 is not adopted (CD-003 Q2 A: small fixes still use two agents, the author and the Tester); revisit when CI is back on.
+- Tokens (CD-003 Q3 B): no backlog column; a report carries a "Tokens" note when the main session has the figure.
+- Clean-room (CD-004 Q3 B): only when the user names a reference source as restricted, only the BA and the domain expert may read it, only to write plain-language rules in `spec/`, and each reading is logged in `spec/CLEANROOM-LOG.md` (date, source, what was read, which requirement it fed); the Engineer does not read that source.
 - Commit messages keep the repository's style (one sentence about what changed for the user), not Conventional Commits.
 
 ## Delegation instruction (seven parts)
@@ -71,8 +99,66 @@ Role · Task and ID · Read first (point to files, do not paste) · Outputs (fil
 | `docs/work/reports/` | the role that writes the report |
 
 ## Roles in use
-PM, BA, Designer (added 2026-12-08 by the stakeholder: screens, mockups, measurable visual criteria; no code, no PASS), TA (added 2026-12-08 by the stakeholder: technical design, SAD and ADRs, conformance review of the Engineer's plan; no code, no tests, no PASS), Engineer, Tester, domain expert (Wine / macOS / Windows-game compatibility). To add a role: it must own documents no role owns, block a gate, and need different permissions; define it in `.claude/agents/` and note the date here.
+PM, BA, Designer (added 2026-12-08 by the stakeholder: screens, mockups, measurable visual criteria; no code, no PASS), TA (added 2026-12-08 by the stakeholder: technical design, SAD and ADRs, conformance review of the Engineer's plan; no code, no tests, no PASS), Engineer, Tester, domain expert (Wine / macOS / Windows-game compatibility). To add a role (PRO-22): it must own documents no role owns, block a gate, and need different permissions (answer all three, else it is an item on an existing role's checklist). Then four steps: define it with `docs/work/templates/role-definition.md` in `.claude/agents/`; attach it (which step it joins, which gate it approves, file ownership, escalation conditions); record the decision as a dated entry in "Revisions" or an ADR, approved by the user; trial it on one real item and review it at the next retro. Handbook roles for services at scale (Reviewer, Security, SRE/DevOps, Data/DBA, Tech Writer) are not in use: see the gap analysis.
 
 ## Quality gates (checklist)
-1. BA → Engineer: spec approved; IDs; verifiable criteria. 2. TA → Engineer: technical design saved; any ADR Accepted by the user. 3. Engineer → Tester: branch; tests green; fmt/clippy clean; handoff report complete. 4. Tester: PASS = all green, 0 blocker/major, report saved. 5. PM → `main`: docs, backlog, PLAN and CHANGELOG updated; CI green. 6. PM → user: report. Design gate (items with a screen): Designer's screen spec + mockup + measurable criteria in `docs/work/design/<ITEM>/` before step 3 (user approves a new screen); screenshots of the real page for the Tester.
-Before any push: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace` (and the same in `src-tauri`; `ui` tests when the UI changed).
+1. BA → Engineer: spec approved; IDs; verifiable criteria. 2. TA → Engineer: technical design saved; any ADR Accepted by the user. 3. Engineer → Tester: branch; tests green; the scoped checks of the table "Which checks to run" green; handoff report complete. 4. Tester: PASS = all green, 0 blocker/major, report saved. 5. PM → `main`: docs, backlog, PLAN and CHANGELOG updated; CI green. 6. PM → user: report. Design gate (items with a screen): Designer's screen spec + mockup + measurable criteria in `docs/work/design/<ITEM>/` before step 3 (user approves a new screen); screenshots of the real page for the Tester.
+Before any push: the checks of the table "Which checks to run" below, scoped to the files in the push and the feature in work; when unsure, widen to the nearest covering scope and say what was not run; the full suite only when the user asks "test all".
+
+## Which checks to run (decision table; PRO-25, PRO-26, CD-005, CD-006)
+**Default: scoped testing.** Run only the checks and tests that cover the changed files and the feature in work; parts not touched are not run. The PM or the Tester weighs how much testing is appropriate (the Engineer does the same for the handoff). The **full suite** (`cargo test --workspace`, the `src-tauri` tests, the whole `npm test`, all ui-shots scenarios) runs **only when the user asks "test all"**; it is never an automatic requirement (not for a Cargo.toml change, not for a level 2 merge, not for a push).
+
+Terms. "Crate checks" for a changed crate `X` = `cargo fmt --all --check` (cheap, always with a `.rs` change), `cargo clippy -p X --all-targets -- -D warnings`, and `cargo test -p X` (or the module/test filter that covers the change). "Dependents" = the crates that list `X` as a path dependency in their Cargo.toml (direct dependents only); run their clippy and the tests that exercise the changed API, by judgement. "Tauri checks" = the same commands with `--manifest-path src-tauri/Cargo.toml` (a separate workspace). Take the union of the rows that match `git diff --name-only`.
+
+| Changed path | Checks (scoped) |
+|---|---|
+| `docs/**`, `spec/**`, `*.md`, `docs/work/**`, `AGENT.md`, `CLAUDE.md`, `.claude/agents/**`, `LICENSE` | none (re-read the diff) |
+| `crates/**/*.rs` | Crate checks of each changed crate, plus clippy and the relevant tests of its direct dependents; for core, library, controls, settings, play or procon also `cargo check` in src-tauri (it depends on them by path) and the src-tauri tests that touch the changed API. A leaf crate (`runner`, `test-core`) has no dependents |
+| `src-tauri/src/**`, `src-tauri/build.rs`, `src-tauri/capabilities/**`, `src-tauri/tauri*.conf.json` | Tauri checks for the changed module (its clippy; its tests that cover it) |
+| `crates/core/data/*.json` | `cargo test -p vuretro-core` (the registry tests); the tests of a dependent only if it reads the changed entries; no fmt or clippy |
+| `crates/library/data/*.json` | `cargo test -p vuretro-library` with the filter of the changed file (`pc_recipes`, `game_fixes`); no fmt or clippy |
+| `src-tauri/icons/128x128@2x.png` | `cargo check -p vuretro-runner -p vuretro-library`, `cargo check` in src-tauri, and the src-tauri test that decodes the icon, if there is one |
+| `crates/*/Cargo.toml` | `cargo test -p vuretro-core --test architecture` (it reads the Cargo.toml of the crates; the Tester names this test, not the suite), `cargo check` of the crate and its dependents, and of src-tauri when it is one of its path dependencies |
+| `Cargo.lock` (root), `Cargo.toml` (root), `vendor/**` | `cargo check --workspace`, and clippy and tests of the crates that use the changed dependency; say that the others were not run |
+| `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` | `cargo check` in src-tauri and its clippy; tests of the code that uses the changed dependency |
+| `rust-toolchain.toml` | `cargo clippy --all-targets -- -D warnings` at the root and in src-tauri (the lints change; this is a lint run, not the test suite); tests only on "test all" |
+| `ui/src/**`, `ui/index.html`, `vite.config.js`, `svelte.config.js`, `package*.json` | `node --test` on the test files of the touched components, and `npm run build`; no cargo (`ui/dist` is git-ignored and only embedded when the app is built) |
+| a change a person sees | the UI row plus the ui-shots scenarios of the touched screen (Design gate), not all of them |
+| `scripts/*.mjs` | `node --test scripts/ui-shots.test.mjs` |
+| `scripts/*.sh`, `Makefile`, `cores/*.sh` | `make smoke` when smoke or the Makefile changed; otherwise `bash -n` and a safe offline run |
+| `.github/workflows/**` | cannot run locally: read the diff, check the YAML, report "workflow not run"; run locally only the commands of ci.yml that changed |
+| `.githooks/**` | run the hook on a staged `.rs` and on a staged non-`.rs` change |
+| a path not in this table, a rename or move, a generated file, or you are unsure | widen to the nearest covering scope (the crate, then its direct dependents; for the UI, the component, then the screen) and say what was not run |
+
+Who decides: the Engineer runs the scoped checks for the handoff and names them. The Tester derives the scope from `git diff --name-only` and the feature, judges how much testing the change deserves, and lists in the test report every check as `run: result` or `skipped: reason`; where a row says to name a narrow test, the report names it. A skip without a reason is a gap and the report is returned. The PM, at the merge and at the push, compares the checks named in the PASS with the rows for the files actually pushed (for a merge: the merged diff against the previous `main`) and runs only what is missing, never the full suite unless the user said "test all". Nothing is pushed claiming a check that was not run, and the report to the user says what was not verified (for example: "workspace tests not run; scoped to vuretro-library"). Evidence for the rows: `docs/work/reports/2026-12-09-analysis-when-to-run-cargo.md`.
+
+## Cadence (PRO-22)
+- **Session start:** read `AGENT.md`, this file, `docs/context.md`, the backlog and the latest reports in `docs/work/reports/`.
+- **Session end:** the PM updates the backlog (states, new items, Blocked reasons) and, when the user has to know something, writes a short report (`docs/work/templates/status-report.md`).
+- **Milestone (M1..M5 in `docs/dev/PLAN.md`):** the PM writes a retrospective (`docs/work/templates/retro.md`: FAIL rounds per item, spec gaps found at the Engineer step, defects found after PASS, slips), runs the self-assessment below, and proposes process changes for the user's approval.
+- Risk register (CD-003 Q4 B): `docs/work/risks.md`, reviewed by the PM at each milestone; no weekly status report.
+- Test-first author stays as it is (CD-004 Q2 A: the Engineer writes the failing tests first, the Tester adds independent cases and mutation checks). The Reviewer role is not adopted (CD-004 Q4 A).
+
+## Gaps against the standard (PRO-22; the PM reviews this at each milestone)
+| Standard document | Current file | State |
+|---|---|---|
+| Master plan | `docs/dev/PLAN.md` (roadmap; MoSCoW and cut points for M1-M5 to be drafted by the PM for the user's approval, PRO-24; no estimates: CD-004 Q1 B) | partial |
+| Requirements (SRS) | `spec/<topic>.md` per item, IDs `REQ-<topic>-NN` | present, one file per topic |
+| Traceability matrix | refs inside each spec and test report; no consolidated matrix | partial, not adopted (one file per topic is enough at this size) |
+| Domain rules | `spec/domain-wine.md` (RULE-WINE-NN) | present |
+| SAD, ADRs | `docs/dev/ARCHITECTURE.md`, `docs/work/adr/` with `README.md` summary table | present |
+| Screen specs, mockups | `docs/work/design/<ITEM>/`, `docs/dev/UI.md` | present |
+| Implementation plan, handoff, test and defect reports | `docs/work/templates/`, `docs/work/reports/` | present |
+| Test plan | per item in the spec and the test report | not adopted |
+| Status report, retrospective | templates added; first retro at the next milestone | new |
+| Risk register | `docs/work/risks.md` | new (CD-003 Q4 B) |
+| Release notes | `CHANGELOG.md` | present |
+
+## Revisions
+| Date | Change | Approved by |
+|---|---|---|
+| 2026-12-08 | Designer (PRO-18), role guarantee (PRO-19), master-expert framing (PRO-20), TA (PRO-21) | the user |
+| 2026-12-09 | PRO-22: the user's handbook "Building Software with an Agent Team" v1.0 adopted as the method; intake table, lifecycle, DoR/DoD, one-flow rule, batching, history, environment, minimal context, stakeholder-question rules, spike format, cadence, gap table, role-adding procedure; new templates; items that needed the user were put in CD-003 and CD-004 | approved by the user 2026-12-09 ("I approve per the suggestions of you, the expert": the new mandatory rules, with the `main`-green wording of CD-006; Tester PASS r2 recorded 2026-12-09; CD-003/CD-004 answered) |
+| 2026-12-09 | PRO-23: the user's answers to CD-003 (Q1 B, Q2 A, Q3 B, Q4 B) and CD-004 (Q1 B, Q2 A, Q3 B, Q4 A) applied: level 1 on a branch, fast lane and tokens column not adopted, risk register, MoSCoW draft, clean-room rule | the user ("theo gợi ý đi", 2026-12-09); Tester check of this delta pending |
+| 2026-12-09 | PRO-25: the checks before a push depend on the changed paths (decision table "Which checks to run"); the Tester lists each check as run or skipped with the row; tester.md and the test-report template follow | the user ("theo khuyến nghị", CD-005) |
+| 2026-12-09 | PRO-26: testing is scoped to the changed files and the feature in work; the full suite only when the user asks "test all"; "when unsure run everything" becomes "widen to the nearest covering scope and say what was not run"; the table, the merge step, tester.md, pm.md, the report template and the level 1 prompt follow | the user (CD-006) |
