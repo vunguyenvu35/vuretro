@@ -148,7 +148,7 @@ export function expandScenarios(names) {
   for (const name of wanted) {
     if (name.startsWith('mockup:')) {
       const [file, state] = name.slice('mockup:'.length).split('#');
-      if (!file) return { error: 'mockup:<file> needs a file, for example mockup:docs/work/design/SET-13/mockup.html' };
+      if (!file) return { error: 'mockup:<file> needs a file, for example mockup:docs/03-design/SET-13/mockup.html' };
       const tabs = state === undefined ? SETTINGS_TABS : [state];
       for (const tab of tabs) {
         if (!SETTINGS_TABS.includes(tab) && !MOCKUP_EXTRA_STATES.includes(tab)) return { error: `unknown mockup state "${tab}" in ${name}` };
@@ -170,7 +170,7 @@ export function expandScenarios(names) {
 
 /** Where a scenario's PNG goes (relative to the repository root unless --out is absolute). */
 export function outputPath(scenario, { item, out }) {
-  const dir = out ?? `docs/work/design/${item ?? '_unsorted'}/${scenario.kind === 'mockup' ? 'mockup' : 'real'}`;
+  const dir = out ?? `docs/03-design/${item ?? '_unsorted'}/${scenario.kind === 'mockup' ? 'mockup' : 'real'}`;
   return `${dir.replace(/\/+$/, '')}/${scenario.id}.png`;
 }
 
@@ -227,7 +227,7 @@ export function scrollbarProblems(m) {
   return out;
 }
 
-// ---- UI-03 + UI-05: the rail without a bare count, and its tooltips (docs/work/design/UI-03/screen-spec.md, C1-C4, T1-T13) ----
+// ---- UI-03 + UI-05: the rail without a bare count, and its tooltips (docs/03-design/UI-03/screen-spec.md, C1-C4, T1-T13) ----
 
 /** The tooltip text the spec table asks for. `count` undefined: no count (tiles, buttons); `off`: a system with no core. */
 export function expectedRailTip({ name, count, off = false }) {
@@ -363,7 +363,7 @@ export function tipTimingProblems(m) {
   return out;
 }
 
-// ---- UI-06: the rail without the hover nudge (docs/work/design/UI-06/screen-spec.md, C1-C8) ----
+// ---- UI-06: the rail without the hover nudge (docs/03-design/UI-06/screen-spec.md, C1-C8) ----
 
 /** The rail's centre line as measured (DES-17 calls it 32; spec rev 2: 31.5 +/- 1) and the fill of a hovered row measured before the change (C4 reference). */
 export const RAIL_CENTRE = 31.5;

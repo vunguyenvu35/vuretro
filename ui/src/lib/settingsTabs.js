@@ -1,4 +1,4 @@
-// The tabs of the Settings page and the pure rules around them (SET-13, spec/settings-layout.md).
+// The tabs of the Settings page and the pure rules around them (SET-13, docs/01-business-analysis/spec/settings-layout.md).
 // Kept free of Svelte so `npm test` covers it.
 
 /** Whatever the backend sends, fill in anything missing so a switch never gets stuck. */

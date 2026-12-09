@@ -1,6 +1,6 @@
 // The logic of the wizard that installs a Windows game, with no UI in it: which steps there are,
 // when the person can go on, and the profile that the choices make. The screens are in
-// `components/PcWizard.svelte`. See docs/guide/PC-INSTALL.md.
+// `components/PcWizard.svelte`. See docs/09-user-guide/PC-INSTALL.md.
 
 /** The steps, in order. `agreement` is left out when the person agreed before (it is asked once). */
 export const STEP_IDS = ['intro', 'agreement', 'advanced', 'requirements', 'destination', 'install', 'summary'];

@@ -9,7 +9,7 @@ Supported systems: 26, from Neo Geo (FBNeo), PlayStation (PCSX ReARMed), SNES (s
 
 ## Status
 
-Early releases (0.1.x, unsigned packages). The plan is in [docs/dev/PLAN.md](docs/dev/PLAN.md), what changed in [CHANGELOG.md](CHANGELOG.md).
+Early releases (0.1.x, unsigned packages). The plan is in [docs/00-overview/PLAN.md](docs/00-overview/PLAN.md), what changed in [CHANGELOG.md](CHANGELOG.md).
 
 | Component | Status |
 |---|---|
@@ -43,7 +43,7 @@ make help                                        # list all commands
 ```
 
 `make dev` opens the vuretro app. Without a ROM folder it shows a welcome screen with **Try the demo**; `make demo` runs the bare runner with the fake core (color bars, a square you move with the arrow keys, a 440 Hz tone).
-More on commands, debugging and CI: [docs/dev/DEVELOPMENT.md](docs/dev/DEVELOPMENT.md).
+More on commands, debugging and CI: [docs/08-implementation/DEVELOPMENT.md](docs/08-implementation/DEVELOPMENT.md).
 
 Default `<data dir>`:
 macOS `~/Library/Application Support/dev.vuvn.vuretro`,
@@ -52,11 +52,11 @@ Linux `~/.local/share/vuretro`.
 
 ## The app
 
-How to add games and BIOS, play, remap controls and set up macros: [docs/guide/USAGE.md](docs/guide/USAGE.md). Making fighting-game moves and combos with one key: [docs/guide/MACROS.md](docs/guide/MACROS.md).
+How to add games and BIOS, play, remap controls and set up macros: [docs/09-user-guide/USAGE.md](docs/09-user-guide/USAGE.md). Making fighting-game moves and combos with one key: [docs/09-user-guide/MACROS.md](docs/09-user-guide/MACROS.md).
 
 ![Library](docs/assets/images/app-library.png)
 
-The screenshot uses sample data. Details and the other screens: [docs/dev/UI.md](docs/dev/UI.md).
+The screenshot uses sample data. Details and the other screens: [docs/03-design/UI.md](docs/03-design/UI.md).
 
 **One badge per system.** A game runs in its own window; on macOS its Dock icon shows the badge of its system, so open games of different systems are told apart at a glance.
 
@@ -113,7 +113,7 @@ The screenshot uses sample data. Details and the other screens: [docs/dev/UI.md]
 | `Right Shift` or `5` | Select | Coin |
 | `Q` / `E` / `W` / `R` | L / R / L2 / R2 | |
 
-Hotkeys: `Esc` quit · `F5` save state · `F7` load state · `F6` change slot · hold `Tab` to fast-forward (`F1` to leave it on) · `F2` reset. On a gamepad hold `Select` plus another button. Full list: [docs/guide/USAGE.md](docs/guide/USAGE.md#5-in-the-game-window).
+Hotkeys: `Esc` quit · `F5` save state · `F7` load state · `F6` change slot · hold `Tab` to fast-forward (`F1` to leave it on) · `F2` reset. On a gamepad hold `Select` plus another button. Full list: [docs/09-user-guide/USAGE.md](docs/09-user-guide/USAGE.md#5-in-the-game-window).
 Gamepads (Xbox, DualSense, Switch Pro…) are detected automatically; the second pad is player 2.
 
 ## Layout
@@ -139,7 +139,7 @@ Makefile          make dev, play, cores, scan, check, ci …
 
 Dependencies point inward only (`core` knows nothing of the others); a test fails the build if that breaks.
 
-Docs: [CHANGELOG](CHANGELOG.md) · [USAGE](docs/guide/USAGE.md) · [MACROS](docs/guide/MACROS.md) · [BRAND](docs/assets/brand/README.md) · [DEVELOPMENT](docs/dev/DEVELOPMENT.md) · [ARCHITECTURE](docs/dev/ARCHITECTURE.md) · [UI](docs/dev/UI.md) · [PLAN](docs/dev/PLAN.md)
+Docs: [CHANGELOG](CHANGELOG.md) · [USAGE](docs/09-user-guide/USAGE.md) · [MACROS](docs/09-user-guide/MACROS.md) · [BRAND](docs/assets/brand/README.md) · [DEVELOPMENT](docs/08-implementation/DEVELOPMENT.md) · [ARCHITECTURE](docs/02-architecture/ARCHITECTURE.md) · [UI](docs/03-design/UI.md) · [PLAN](docs/00-overview/PLAN.md)
 
 ## Support Vuretro
 
@@ -165,4 +165,4 @@ Other ways to help: [report a bug](https://github.com/vunguyenvu35/vuretro/issue
 ## License
 
 vuretro source: [MIT](LICENSE). Security reports: see [SECURITY.md](SECURITY.md).
-Cores are separate programs loaded at run time and have their own licenses (FBNeo and snes9x: non-commercial, PCSX ReARMed: GPLv2, mGBA: MPL-2.0), see [docs/dev/ARCHITECTURE.md](docs/dev/ARCHITECTURE.md#license).
+Cores are separate programs loaded at run time and have their own licenses (FBNeo and snes9x: non-commercial, PCSX ReARMed: GPLv2, mGBA: MPL-2.0), see [docs/02-architecture/ARCHITECTURE.md](docs/02-architecture/ARCHITECTURE.md#license).

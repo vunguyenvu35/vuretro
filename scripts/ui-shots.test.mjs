@@ -56,9 +56,9 @@ test('expandScenarios: none or "all" means every settings scenario; unknown name
 });
 
 test('expandScenarios: mockup:<file> gives one scenario per tab, #state picks one', () => {
-  const all = expandScenarios(['mockup:docs/work/design/SET-13/mockup.html']).list;
+  const all = expandScenarios(['mockup:docs/03-design/SET-13/mockup.html']).list;
   assert.deepEqual(all.map((s) => s.tab), SETTINGS_TABS);
-  assert.ok(all.every((s) => s.kind === 'mockup' && s.file === 'docs/work/design/SET-13/mockup.html'));
+  assert.ok(all.every((s) => s.kind === 'mockup' && s.file === 'docs/03-design/SET-13/mockup.html'));
   const one = expandScenarios(['mockup:m.html#help']).list;
   assert.equal(one.length, 1);
   assert.equal(one[0].tab, 'help');
@@ -69,10 +69,10 @@ test('expandScenarios: mockup:<file> gives one scenario per tab, #state picks on
 test('outputPath: default folders per kind, --out wins, file name is the state', () => {
   const [s] = expandScenarios(['settings:data:system-scope']).list;
   const [m] = expandScenarios(['mockup:m.html#data']).list;
-  assert.equal(outputPath(s, { item: 'SET-13', out: null }), 'docs/work/design/SET-13/real/data-system-scope.png');
-  assert.equal(outputPath(m, { item: 'SET-13', out: null }), 'docs/work/design/SET-13/mockup/data.png');
+  assert.equal(outputPath(s, { item: 'SET-13', out: null }), 'docs/03-design/SET-13/real/data-system-scope.png');
+  assert.equal(outputPath(m, { item: 'SET-13', out: null }), 'docs/03-design/SET-13/mockup/data.png');
   assert.equal(outputPath(s, { item: 'SET-13', out: 'tmp/o' }), 'tmp/o/data-system-scope.png');
-  assert.equal(outputPath(s, { item: null, out: null }), 'docs/work/design/_unsorted/real/data-system-scope.png');
+  assert.equal(outputPath(s, { item: null, out: null }), 'docs/03-design/_unsorted/real/data-system-scope.png');
 });
 
 test('STO-18 scenarios: the leftover list, the two confirmation boxes, and mockup states of the same names', () => {
@@ -90,7 +90,7 @@ test('STO-18 scenarios: the leftover list, the two confirmation boxes, and mocku
     assert.deepEqual([m.kind, m.id], ['mockup', st]);
   }
   assert.equal(expandScenarios(['mockup:m.html']).list.length, SETTINGS_TABS.length);
-  assert.equal(outputPath(list[2], { item: 'STO-18', out: null }), 'docs/work/design/STO-18/real/library-confirm-remove.png');
+  assert.equal(outputPath(list[2], { item: 'STO-18', out: null }), 'docs/03-design/STO-18/real/library-confirm-remove.png');
 });
 
 test('DES-17: sidebar scenarios cover expanded and rail, with and without the pointer on the fold button', () => {
@@ -100,7 +100,7 @@ test('DES-17: sidebar scenarios cover expanded and rail, with and without the po
   assert.deepEqual([r.kind, r.folded, r.hover, r.id], ['sidebar', true, true, 'sidebar-rail-hover']);
   const [e] = expandScenarios(['sidebar:expanded']).list;
   assert.deepEqual([e.kind, e.folded, e.hover], ['sidebar', false, false]);
-  assert.equal(outputPath(e, { item: 'DES-17', out: null }), 'docs/work/design/DES-17/real/sidebar-expanded.png');
+  assert.equal(outputPath(e, { item: 'DES-17', out: null }), 'docs/03-design/DES-17/real/sidebar-expanded.png');
   assert.match(expandScenarios(['sidebar:nope']).error, /sidebar:nope/);
 });
 
@@ -191,7 +191,7 @@ test('contentType knows what a built UI holds', () => {
   assert.equal(contentType('a.unknown'), 'application/octet-stream');
 });
 
-// ---- UI-03 + UI-05 (docs/work/design/UI-03/screen-spec.md, criteria C1-C4 and T1-T13) ----
+// ---- UI-03 + UI-05 (docs/03-design/UI-03/screen-spec.md, criteria C1-C4 and T1-T13) ----
 
 test('UI-05: the tooltip scenarios (hover, focus, short window) exist and are measured', () => {
   const l = listScenarios();
@@ -310,7 +310,7 @@ test('UI-03 C4: expandedCountProblems keeps the Systems heading count in the exp
   assert.match(expandedCountProblems({ display: 'block', text: '5', expected: 7, width: 20 })[0], /7/);
 });
 
-// ---- UI-06: the rail without the hover nudge (docs/work/design/UI-06/screen-spec.md, C1-C8) ----
+// ---- UI-06: the rail without the hover nudge (docs/03-design/UI-06/screen-spec.md, C1-C8) ----
 
 const B = (left, top, right, bottom) => ({ left, top, right, bottom });
 const still = (dx = 0) => ({ btn: B(6 + dx, 100, 57 + dx, 140), icon: B(21.5 + dx, 110, 41.5 + dx, 130), transform: 'none' });
@@ -476,7 +476,7 @@ test('UI-09 W3 scenarios: library:menu in four states and home:menu-bottom in a 
   ]);
   assert.equal(list[4].height, 480, 'home:menu-bottom needs a short window, so the button is near the bottom');
   assert.equal(list[0].height, undefined);
-  assert.equal(outputPath(list[3], { item: 'UI-09', out: 'docs/work/design/UI-09/real/w3a-before' }), 'docs/work/design/UI-09/real/w3a-before/library-menu-wine.png');
+  assert.equal(outputPath(list[3], { item: 'UI-09', out: 'docs/03-design/UI-09/real/w3a-before' }), 'docs/03-design/UI-09/real/w3a-before/library-menu-wine.png');
 });
 
 test('menuPlacementProblems: the menu is inside the window and clear of the button', () => {
