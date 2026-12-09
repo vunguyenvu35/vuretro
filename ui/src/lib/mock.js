@@ -5,7 +5,40 @@ const mockBios = (system, file, required, note, state = 'missing') => ({ system,
 const emptyMock = typeof location !== "undefined" && location.hash.includes("empty");
 // "#collections" in the address gives the preview one collection, so the rail's collection row can be measured (UI-06)
 const withCollections = typeof location !== "undefined" && location.hash.includes("collections");
-const mockOverview = () => (emptyMock ? { ...fullMock(), rom_dir: null, games: [], systems: fullMock().systems.map((s) => ({ ...s, game_count: 0 })) } : fullMock());
+// "#home" in the address gives Home a library to show (UI-09): more games, made-up pictures, save states. "#home,slow" makes starting a game take a moment.
+const homeMock = typeof location !== "undefined" && location.hash.includes("home") && !emptyMock;
+const slowLaunch = typeof location !== "undefined" && location.hash.includes("slow");
+// "#home,nofavs" has no favourite at all, so the Favorites tab is empty
+const noFavs = typeof location !== "undefined" && location.hash.includes("nofavs");
+// "#home,many" adds 140 more games (the shelf must keep at most 60 tiles in the page), "#home,bright" draws very bright but
+// plausible cover pictures (the worst case for the text over the hero, screen-spec V45b), "#home,nosys" switches every system off
+// (the library has games and none is visible: the empty Games tab)
+const manyGames = typeof location !== "undefined" && location.hash.includes("many");
+const brightCovers = typeof location !== "undefined" && location.hash.includes("bright");
+// "#home,noise" gives every cover and thumbnail static the app rejects as a picture, so every hero is the generated scene of its system (the worst
+// case for the text over the light scenes, V45b amended in 15.8); it adds one PC Engine game, the lightest tint
+const noiseCovers = typeof location !== "undefined" && location.hash.includes("noise");
+const noSystems = typeof location !== "undefined" && location.hash.includes("nosys");
+const mockOverview = () => {
+  if (emptyMock) return { ...fullMock(), rom_dir: null, games: [], systems: fullMock().systems.map((s) => ({ ...s, game_count: 0 })) };
+  let o = fullMock();
+  if (noFavs) o = { ...o, games: o.games.map((g) => ({ ...g, favorite: false })) };
+  if (homeMock && manyGames) o = { ...o, games: [...o.games, ...fillerGames(140)] };
+  if (homeMock && noiseCovers) {
+    o = {
+      ...o,
+      games: [...o.games, { system: 'pce', title: 'Sample Shmup', path: '/roms/pce/shmup.pce', size: 1_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true, added_at: 0 }],
+      systems: [...o.systems, { id: 'pce', name: 'PC Engine', core: 'mednafen_pce_libretro', core_choices: [{ name: 'mednafen_pce_libretro', installed: true }], extensions: ['pce'], enabled: true, core_installed: true, bios_ready: true, game_count: 1, bios: [] }],
+    };
+  }
+  if (homeMock && noSystems) o = { ...o, systems: o.systems.map((s) => ({ ...s, enabled: false })) };
+  return o;
+};
+// made-up filler games for the "many" case: numbered so the last one can be named
+const fillerGames = (n) => Array.from({ length: n }, (_, i) => ({
+  system: ['neogeo', 'snes', 'gba'][i % 3], title: `Filler Game ${String(i + 1).padStart(3, '0')}`, path: `/roms/filler/game-${i + 1}.zip`, size: 1_000_000,
+  last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true, added_at: 0,
+}));
 const fullMock = () => ({
   data_dir: '~/Library/Application Support/dev.vuvn.vuretro',
   system_dir: '~/Library/Application Support/dev.vuvn.vuretro/system',
@@ -29,8 +62,91 @@ const fullMock = () => ({
     { system: 'gba', title: 'Sample Platformer', path: '/roms/gba/platformer.gba', size: 4_194_304, last_played: 0, play_secs: 0, favorite: false, blocked: null, added_at: 0 },
     { system: 'windows', title: 'Mega Man X8', path: '/roms/pc/Mega Man X8.zip', size: 1_100_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true, added_at: Date.now() / 1000 - 20 * 86400 },
     { system: 'neogeo', title: 'Sample Fighter', path: '/roms/neogeo/fighter.zip', size: 28_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true, added_at: Date.now() / 1000 - 2 * 86400 },
+    ...(homeMock ? homeGames() : []),
   ],
 });
+// More made-up games for Home: one of each picture shape, a long title, a played Windows game (the others are above)
+const homeGames = () => [
+  { system: 'snes', title: 'The Legend of the Seven Sample Realms II', path: '/roms/snes/realms.sfc', size: 3_000_000, last_played: Date.now() / 1000 - 3 * 86400, play_secs: 7200, favorite: true, blocked: null, imported: true, added_at: 0 },
+  { system: 'gba', title: 'Sample Puzzler', path: '/roms/gba/puzzler.gba', size: 2_000_000, last_played: Date.now() / 1000 - 5 * 86400, play_secs: 600, favorite: false, blocked: null, imported: true, added_at: 0 },
+  { system: 'neogeo', title: 'Sample Brawler', path: '/roms/neogeo/brawler.zip', size: 30_000_000, last_played: Date.now() / 1000 - 9 * 86400, play_secs: 0, favorite: false, blocked: null, imported: true, added_at: 0 },
+  { system: 'snes', title: 'Sample Quest', path: '/roms/snes/quest.sfc', size: 2_000_000, last_played: 0, play_secs: 3600, favorite: false, blocked: null, imported: true, added_at: 0 },
+  { system: 'windows', title: 'Sample Tycoon', path: '/roms/pc/Sample Tycoon.zip', size: 900_000_000, last_played: Date.now() / 1000 - 4 * 86400, play_secs: 8400, favorite: false, blocked: null, imported: true, added_at: 0 },
+  { system: 'psx', title: 'Sample Kart', path: '/roms/psx/kart.chd', size: 300_000_000, last_played: 0, play_secs: 0, favorite: true, blocked: null, imported: true, added_at: 0 },
+];
+
+// ---- Home's made-up pictures: generated on a canvas in the page, never a file (UI-09 R65) ----
+function art(w, h, seed, mode = 'scene') {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d');
+  if (noiseCovers && mode !== 'black') mode = 'noise';
+  if (mode === 'noise') {
+    // per-pixel noise between 228 and 255: static, so the app rejects it and shows the system's scene
+    const d = g.createImageData(w, h);
+    let x = seed * 104729 + 7;
+    const rnd = () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (let i = 0; i < d.data.length; i += 4) { d.data[i] = 228 + Math.floor(rnd() * 28); d.data[i + 1] = 228 + Math.floor(rnd() * 28); d.data[i + 2] = 228 + Math.floor(rnd() * 28); d.data[i + 3] = 255; }
+    g.putImageData(d, 0, 0);
+    return c.toDataURL('image/png');
+  }
+  if (mode === 'bright') {
+    // 8 x 8 px blocks of a random colour with every channel between 170 and 255: bright, but not flat, so the app accepts it as a picture
+    let x = seed * 7919 + 13;
+    const rnd = () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (let by = 0; by < h; by += 8) for (let bx = 0; bx < w; bx += 8) {
+      g.fillStyle = `rgb(${170 + Math.floor(rnd() * 86)},${170 + Math.floor(rnd() * 86)},${170 + Math.floor(rnd() * 86)})`;
+      g.fillRect(bx, by, 8, 8);
+    }
+    return c.toDataURL('image/png');
+  }
+  if (mode === 'black' || mode === 'white') {
+    g.fillStyle = mode === 'black' ? '#000' : '#fff';
+    g.fillRect(0, 0, w, h);
+    return c.toDataURL('image/png');
+  }
+  const hue = (seed * 53) % 360;
+  const sky = g.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, `hsl(${hue} 70% 62%)`);
+  sky.addColorStop(1, `hsl(${(hue + 50) % 360} 60% 28%)`);
+  g.fillStyle = sky;
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = `hsl(${(hue + 160) % 360} 80% 70%)`;
+  g.beginPath();
+  g.arc(w * (0.2 + 0.1 * (seed % 5)), h * 0.28, Math.min(w, h) * 0.12, 0, 7);
+  g.fill();
+  for (let i = 0; i < 6; i++) {
+    g.fillStyle = `hsl(${(hue + 20 * i) % 360} 55% ${22 + 6 * i}%)`;
+    const bw = w / 5;
+    const bh = h * (0.18 + 0.1 * ((seed + i * 3) % 5));
+    g.fillRect(i * bw * 0.85, h - bh, bw, bh);
+  }
+  g.strokeStyle = 'rgba(255,255,255,.55)';
+  g.lineWidth = Math.max(1, w / 80);
+  g.strokeRect(w * 0.08, h * 0.08, w * 0.84, h * 0.84);
+  return c.toDataURL('image/png');
+}
+const HOME_COVER_SHAPES = [[350, 500], [420, 300], [256, 192], [224, 288], [160, 144], [500, 350], [256, 224], [300, 300], [320, 240]];
+function homeCovers(paths) {
+  const out = {};
+  const none = ['/roms/pc/Mega Man X8.zip', '/roms/pc/Sample Tycoon.zip', '/roms/gba/platformer.gba'];
+  paths.forEach((p, i) => {
+    if (none.includes(p)) return;
+    let n = 0;
+    for (const ch of p) n = (n * 31 + ch.charCodeAt(0)) % 9973;
+    const [w, h] = HOME_COVER_SHAPES[n % HOME_COVER_SHAPES.length];
+    out[p] = art(w, h, n, brightCovers ? 'bright' : 'scene');
+  });
+  return out;
+}
+const homeSlots = (path) => {
+  const now = Date.now() / 1000;
+  if (path === '/roms/neogeo/shooter.zip') return [{ slot: 1, saved_at: now - 7200, has_thumb: true }, { slot: 2, saved_at: now - 3 * 86400, has_thumb: true }, { slot: 3, saved_at: now - 600, has_thumb: true }];
+  if (path === '/roms/snes/adventure.sfc') return [{ slot: 1, saved_at: now - 90000, has_thumb: true }];
+  return [];
+};
+const homeThumb = (path, slot) => (path === '/roms/snes/adventure.sfc' ? art(256, 224, 1, 'black') : art(256, 192, 11 * slot, 'scene'));
 
 let mockNative = [];
 const mock = {
@@ -57,7 +173,7 @@ const mock = {
   set_pc_raw_gamepads: async () => {},
   missing_cores: async () => [],
   core_updates: async () => [],
-  get_save_slots: async () => [],
+  get_save_slots: async ({ path }) => (homeMock ? homeSlots(path) : []),
   import_dats: async (a) => a.paths.map((p) => ({ source: p, ok: true, message: "3 dumps added" })),
   identify_games: async () => 0,
   set_tags: async (a) => a.tags,
@@ -75,7 +191,7 @@ const mock = {
   set_screenscraper: async () => {},
   get_cheats: async () => "",
   set_cheats: async () => {},
-  get_slot_thumbnail: async () => null,
+  get_slot_thumbnail: async ({ path, slot }) => (homeMock ? homeThumb(path, slot) : null),
   get_core_options: async () => [
     { key: "region", description: "Region", values: ["auto", "pal", "ntsc"], default: "auto", value: "auto" },
     { key: "overscan", description: "Show overscan", values: ["off", "on"], default: "off", value: "off" },
@@ -83,7 +199,7 @@ const mock = {
   set_core_options: async () => {},
   toggle_favorite: async () => true,
   import_bios: async ({ paths }) => paths.map((p) => ({ source: p, ok: false, message: 'Not available in browser preview' })),
-  launch_game: async () => {},
+  launch_game: async () => { if (slowLaunch) await new Promise((r) => setTimeout(r, 900)); },
   stop_game: async () => true,
   run_pc_installer: async () => 'GAME.EXE',
   run_pc_tool: async () => {},
@@ -187,7 +303,7 @@ mock.get_game_settings = async () => ({ ...mockGame });
 mock.set_game_settings = async ({ settings }) => ((mockGame = { ...settings }), { ...mockGame });
 
 // ---- preview images, macros, reveal ----
-mock.get_covers = async () => ({});
+mock.get_covers = async ({ paths }) => (homeMock ? homeCovers(paths) : {});
 mock.generate_covers = async () => {};
 let mockMacros = { global: [], systems: {}, games: {}, profiles: {}, active: {} };
 mock.get_macros = async () => mockMacros;

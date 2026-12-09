@@ -1,5 +1,6 @@
 <script>
   import { toasts, dismissToast } from '../lib/ui.svelte.js';
+  import { app } from '../lib/store.svelte.js';
 
   // "✓ 3 games added" style lines: the symbol becomes a proper icon instead.
   const lines = (text) => text.split('\n');
@@ -7,9 +8,9 @@
   const mark = (l) => (l.startsWith('✓') ? 'ok' : l.startsWith('✕') ? 'bad' : '');
 </script>
 
-<div class="stack" role="region" aria-label="Notifications" aria-live="polite">
+<div class="stack" class:onhome={app.view === 'home'} role="region" aria-label="Notifications" aria-live="polite">
   {#each toasts as t (t.id)}
-    <div class="toast {t.kind}" role={t.kind === 'error' ? 'alert' : 'status'}>
+    <div class="toast {t.kind}" role={t.kind === 'error' ? 'alert' : 'status'} title={t.text.replace(/^[✓✕]\s*/gm, '').replace(/\n/g, ' · ')}>
       <span class="ico" aria-hidden="true">
         {#if t.kind === 'error'}
           <svg viewBox="0 0 20 20" width="18" height="18"><path d="M10 3.2l7.2 12.6H2.8L10 3.2zM10 8.4v3.4m0 2.2v.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -34,6 +35,17 @@
     position: fixed; right: 20px; bottom: 20px; z-index: 120; display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
     width: min(380px, calc(100vw - 40px)); pointer-events: none;
   }
+  /* on Home a toast uses the slot of the "Playing" banner (screen-spec V105): left at the safe margin, its bottom 24u above Play, as wide as the
+     room left of the panel, one line with an ellipsis, 56u at most. Several toasts lie on one another (the newest on top) so the slot never grows into the title block. */
+  .stack.onhome { --u: var(--home-u, 1px); left: 5vw; right: auto; bottom: calc(5vh + 152 * var(--u)); width: var(--home-slot, calc(760 * var(--u))); height: 0; display: block; }
+  /* the toast never takes the pointer on Home: the Stop button under it stays clickable (15.3 b) */
+  .stack.onhome .toast { pointer-events: none; position: absolute; left: 0; bottom: 0; align-items: center; max-height: calc(56 * var(--u)); padding: calc(6 * var(--u)) calc(10 * var(--u)) calc(8 * var(--u)) calc(14 * var(--u)); gap: calc(12 * var(--u)); border-radius: calc(14 * var(--u)); }
+  .stack.onhome .ico { width: max(18px, calc(36 * var(--u))); height: max(18px, calc(36 * var(--u))); }
+  .stack.onhome .body { padding-top: 0; font-size: max(11px, calc(20 * var(--u))); line-height: calc(32 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stack.onhome .line { display: inline; overflow-wrap: normal; }
+  .stack.onhome .toast .line + .line { margin-top: 0; }
+  .stack.onhome .line + .line::before { content: ' · '; color: var(--faint); }
+  .stack.onhome .x { margin-top: 0; width: max(16px, calc(28 * var(--u))); height: max(16px, calc(28 * var(--u))); }
   .toast {
     position: relative; width: 100%; display: flex; align-items: flex-start; gap: 12px; padding: 13px 12px 15px 14px; overflow: hidden; pointer-events: auto;
     background: color-mix(in srgb, var(--surface-2) 94%, transparent); backdrop-filter: blur(14px);

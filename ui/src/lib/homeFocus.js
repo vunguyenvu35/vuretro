@@ -14,7 +14,9 @@ import { shelfMove } from './homeShelf.js';
 export function homeState({ shelf = 0, topbar = 0, actions = 0, tabIndex = 0, tile = 0, zone = 'shelf', index } = {}) {
   const t = shelf ? Math.min(shelf - 1, Math.max(0, tile)) : -1;
   const z = zone === 'shelf' && !shelf ? 'topbar' : zone;
-  return { zone: z, index: z === 'shelf' ? t : Math.max(0, index ?? 0), tile: t, tabIndex, counts: { topbar, shelf, actions } };
+  // an empty tab starts on the selected tab, not on Back (D19)
+  const first = z === 'topbar' && !shelf && tabIndex >= 0 && tabIndex < topbar ? tabIndex : 0;
+  return { zone: z, index: z === 'shelf' ? t : Math.max(0, index ?? first), tile: t, tabIndex, counts: { topbar, shelf, actions } };
 }
 
 /** Up and Down between zones. A zone not listed does nothing for that key. */
@@ -35,13 +37,13 @@ const SHELF_KEYS = new Set(['left', 'right', 'lb', 'rb', 'home', 'end', 'pageup'
 /**
  * The state after `cmd` ('up' | 'down' | 'left' | 'right' | 'lb' | 'rb' | 'home' | 'end' |
  * 'pageup' | 'pagedown'). Returns the same object when nothing moves (and for 'a' and 'b', which
- * the screen handles itself). From an empty shelf any move lands on the first control of the top
- * bar, so the focus is never lost (R21).
+ * the screen handles itself). From an empty shelf any move lands on the selected tab (D19: a console
+ * user is "in" the tab whose message is on screen; Back is a leave action), so the focus is never lost (R21).
  */
 export function homeMove(s, cmd) {
   const moves = cmd === 'up' || cmd === 'down' || SHELF_KEYS.has(cmd);
   if (!moves) return s;
-  if (s.zone === 'shelf' && s.counts.shelf === 0) return { ...s, zone: 'topbar', index: 0 };
+  if (s.zone === 'shelf' && s.counts.shelf === 0) return { ...s, zone: 'topbar', index: enter(s, 'topbar') };
 
   if (cmd === 'up' || cmd === 'down') {
     let to = GO[cmd][s.zone];

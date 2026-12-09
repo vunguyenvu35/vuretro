@@ -1,10 +1,14 @@
 <script>
   import { app } from '../lib/store.svelte.js';
-  import { toast } from '../lib/ui.svelte.js';
+  import { toast, toasts } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';
 
   // the keys that stop the game from anywhere (registered by the app while a game is open)
   const keys = /Mac/i.test(navigator.platform) ? '⌘⌥Q' : 'Ctrl+Alt+Q';
+
+  // the stop keys line (and, for a Windows game, where it runs); the whole text is also the title of the banner and of its lines, which are cut at their end
+  const note = $derived(`${app.playingNote ? `Runs in ${app.playingNote} (the Dock shows “${app.playingNote}”). ` : ''}${keys} stops it from anywhere`);
+  const full = $derived(`Playing ${app.playing}. ${note}`);
 
   async function stop() {
     try {
@@ -16,11 +20,10 @@
 </script>
 
 {#if app.playing}
-  <div class="banner" role="status" aria-live="polite">
+  <!-- on Home a toast covers the banner for its few seconds; the banner is then not drawn (it would show as half a line above the toast, 15.3) but stays in place, so Stop keeps working -->
+  <div class="banner" class:onhome={app.view === 'home'} class:covered={app.view === 'home' && toasts.length > 0} role="status" aria-live="polite" title={full}>
     <span class="name"
-      ><strong>Playing</strong> {app.playing}<small
-        >{app.playingNote ? `Runs in ${app.playingNote} (the Dock shows “${app.playingNote}”). ` : ''}{keys} stops it from anywhere</small
-      ></span
+      ><span class="t" title="Playing {app.playing}"><strong>Playing</strong> {app.playing}</span><small title={note}>{note}</small></span
     >
     <button class="stop" onclick={stop}>Stop</button>
   </div>
@@ -28,6 +31,18 @@
 
 <style>
   .banner { position: fixed; right: 20px; bottom: 20px; z-index: 40; max-width: 360px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px 10px 14px; box-shadow: 0 8px 28px rgba(0,0,0,.35); display: flex; align-items: center; gap: 12px; font-size: 13px; }
+  /* on Home: left, in the open band above Play, inside the safe area (screen-spec V67, V104): one row of at most 80u, two lines that never wrap
+     (the title line and the stop keys end in an ellipsis), as wide as the room left of the panel (`--home-slot`, set by Home) */
+  .banner.onhome {
+    --u: var(--home-u, 1px); left: 5vw; right: auto; bottom: calc(5vh + 152 * var(--u)); z-index: 4; box-sizing: border-box; height: calc(80 * var(--u));
+    max-width: var(--home-slot, calc(760 * var(--u))); border: 0; box-shadow: inset 0 0 0 1px var(--border), 0 8px 28px rgba(0,0,0,.35);
+    border-radius: calc(20 * var(--u)); padding: calc(12 * var(--u)) calc(16 * var(--u)) calc(12 * var(--u)) calc(24 * var(--u)); font-size: calc(24 * var(--u)); line-height: calc(30 * var(--u)); gap: calc(16 * var(--u));
+  }
+  .banner.onhome.covered { opacity: 0; }
+  .banner.onhome .name { min-width: 0; gap: 0; }
+  .banner.onhome .t, .banner.onhome small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .banner.onhome small { font-size: calc(20 * var(--u)); line-height: calc(26 * var(--u)); color: var(--text-2); }
+  .banner.onhome .stop { height: calc(48 * var(--u)); font-size: calc(18 * var(--u)); padding: 0 calc(20 * var(--u)); border-radius: calc(10 * var(--u)); }
   .name { overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
   small { color: var(--muted); font-size: 11px; }
   .stop { flex: none; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--border); background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); cursor: pointer; }

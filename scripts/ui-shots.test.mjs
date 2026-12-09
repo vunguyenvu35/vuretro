@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems, homeShellProblems } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems, homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeMenuProblems, homeSlotProblems, homeTileMenuProblems, contrastBoxProblems } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -504,4 +504,285 @@ test('homeShellProblems: no sidebar, no rail tooltip, one column as wide as the 
   assert.match(homeShellProblems({ ...ok, tips: 1 }).join(), /rail tooltip/);
   assert.match(homeShellProblems({ ...ok, main: { left: 64, top: 0, right: 1280, bottom: 800 } }).join(), /fill the window/);
   assert.match(homeShellProblems({ ...ok, main: { left: 0, top: 0, right: 1280, bottom: 700 } }).join(), /fill the window/);
+});
+
+// ---- UI-09 W3 step 5: the Home scenarios ----
+test('UI-09 W3 step 5 scenarios: home:open, keys, settings, states, pad, reduced are in the list, the shell ones keep their ids', () => {
+  const l = listScenarios();
+  for (const n of ['home:open', 'home:keys', 'home:settings', 'home:states', 'home:pad', 'home:reduced', 'home:many', 'home:contrast', 'home:shell', 'home:shell:rail', 'home:menu-bottom']) assert.ok(l.includes(n), n);
+  const list = expandScenarios(['home:open', 'home:keys', 'home:settings', 'home:states', 'home:pad', 'home:reduced', 'home:menu-bottom']).list;
+  assert.deepEqual(list.map((s) => [s.kind, s.tab, s.id]), [['home', 'open', 'home-open'], ['home', 'keys', 'home-keys'], ['home', 'settings', 'home-settings'], ['home', 'states', 'home-states'], ['home', 'pad', 'home-pad'], ['home', 'reduced', 'home-reduced'], ['home', 'menu-bottom', 'home-menu-bottom']]);
+  assert.equal(list[6].height, 480);
+});
+
+// what the real page measures at 1280x800 (u 0.85, safe x 64, safe y 40): the screen-spec table, section 7
+const OPEN = {
+  win: { width: 1280, height: 800 }, u: 0.85,
+  hero: { left: 0, top: 0, right: 1280, bottom: 800 },
+  bar: { left: 64, top: 40, right: 1216, bottom: 87.6 },
+  tiles: [{ w: 183.6, h: 183.6, scale: 1 }, { w: 183.6, h: 183.6, scale: 1.12 }, { w: 183.6, h: 183.6, scale: 1 }, { w: 183.6, h: 183.6, scale: 1 }],
+  pitches: [207.4, 207.4],
+  current: { left: 70, top: 114, right: 275.6, bottom: 319.6 },
+  caption: { left: 64, top: 339.2 },
+  play: { left: 64, top: 651.2, right: 302, bottom: 712.4, width: 238, height: 61.2 },
+  more: { left: 315.6, top: 651.2, right: 376.8, bottom: 712.4, width: 61.2, height: 61.2 },
+  atEdge: 'hero',
+};
+
+test('homeOpenProblems: the real page of the spec table at 1280x800 has none', () => {
+  assert.deepEqual(homeOpenProblems(OPEN), []);
+});
+
+test('homeOpenProblems: each wrong number is named (V1 V3 V5 V6 V14 V15 V16 V17 V30 V33 V34)', () => {
+  const bad = (patch) => homeOpenProblems({ ...OPEN, ...patch }).join('; ');
+  assert.match(bad({ u: 1 }), /--u is 1, wanted 0\.85/);
+  assert.match(bad({ hero: { left: 0, top: 0, right: 1200, bottom: 800 } }), /hero/);
+  assert.match(bad({ atEdge: 'aside' }), /sidebar/);
+  assert.match(bad({ bar: { ...OPEN.bar, top: 20 } }), /top bar top/);
+  assert.match(bad({ tiles: [{ w: 200, h: 183.6, scale: 1.12 }] }), /tile is 200 x 183\.6, wanted 183\.6/);
+  assert.match(bad({ tiles: OPEN.tiles.map((t) => ({ ...t, scale: 1.12 })) }), /4 tiles are enlarged/);
+  assert.match(bad({ tiles: OPEN.tiles.map((t) => ({ ...t, scale: 1 })) }), /0 tiles are enlarged/);
+  assert.match(bad({ pitches: [207.4, 230] }), /pitch 230/);
+  assert.match(bad({ current: { ...OPEN.current, left: 90 } }), /current tile left/);
+  assert.match(bad({ current: { ...OPEN.current, top: 130 } }), /current tile top/);
+  assert.match(bad({ caption: { left: 64, top: 360 } }), /caption top/);
+  assert.match(bad({ play: { ...OPEN.play, height: 50 } }), /Play is .* high/);
+  assert.match(bad({ play: { ...OPEN.play, bottom: 700 } }), /Play bottom/);
+  assert.match(bad({ more: { ...OPEN.more, left: 340 } }), /"\.\.\." left/);
+  assert.match(bad({ more: { ...OPEN.more, width: 70, height: 70 } }), /"\.\.\." is 70\.0 x 70\.0/);
+});
+
+test('escapeLadder: the number of Escapes that each layer needs, from the open layers (menu, search text, search field, Home)', () => {
+  assert.deepEqual(escapeLadder({ menu: false, query: '', search: false }), ['leave']);
+  assert.deepEqual(escapeLadder({ menu: true, query: '', search: false }), ['menu', 'leave']);
+  assert.deepEqual(escapeLadder({ menu: false, query: 'st', search: true }), ['clear', 'close', 'leave']);
+  assert.deepEqual(escapeLadder({ menu: false, query: '', search: true }), ['close', 'leave']);
+  assert.deepEqual(escapeLadder({ menu: true, query: 'st', search: true }), ['menu', 'clear', 'close', 'leave']);
+});
+
+test('homeNavProblems: the tile moved, the zone is right, nothing else moved', () => {
+  const ok = { step: 'Right', before: { tile: 0, zone: 'shelf' }, after: { tile: 1, zone: 'shelf' }, want: { tile: 1, zone: 'shelf' } };
+  assert.deepEqual(homeNavProblems(ok), []);
+  assert.match(homeNavProblems({ ...ok, after: { tile: 0, zone: 'shelf' } }).join(), /Right: tile 0, wanted 1/);
+  assert.match(homeNavProblems({ ...ok, after: { tile: 1, zone: 'actions' } }).join(), /Right: focus is in the actions, wanted the shelf/);
+  assert.deepEqual(homeNavProblems({ ...ok, want: { tile: 0, zone: 'actions' }, after: { tile: 0, zone: 'actions' } }), []);
+});
+
+// ---- Designer rulings 15 (after the Tester's FAIL of step 5): the judges of the extra checks ----------------------------
+const mkbox = (left, top, width, height) => ({ left, top, right: left + width, bottom: top + height, width, height });
+
+/** A bar as the real page draws it: the tab padding is 28u from 1280 css px wide and 16u below, separator margin 16u / 8u. */
+function barFixture(W, H, { tabs = ['Games', 'Recent', 'Favorites', 'Recently added'] } = {}) {
+  const u = W >= 1000 && H >= 640 ? Math.max(0.85, Math.min(H / 1080, W / 1920)) : Math.max(0.5, Math.min(H / 1080, W / 1920));
+  const narrow = W < 1280;
+  const pad = (narrow ? 16 : 28) * u;
+  const sx = W * 0.05, sy = H * 0.05, h = 56 * u, centre = sy + h / 2;
+  const tw = { Games: 70, Recent: 79, Favorites: 119, 'Recently added': 178 };
+  let x = sx;
+  const back = mkbox(x, sy, 152 * u, h);
+  x = back.right;
+  const sepMargin = (narrow ? 8 : 16) * u;
+  x += sepMargin + 1 + sepMargin;
+  const tabBoxes = tabs.map((t) => {
+    const b = mkbox(x, sy, tw[t] * u + 2 * pad, h);
+    x = b.right + 8 * u;
+    return { box: b, textWidth: tw[t] * u, textHeight: 29 * u };
+  });
+  const clockW = (narrow ? 115 : 120) * u;
+  const clock = mkbox(W - sx - clockW, centre - 15 * u, clockW, 30 * u);
+  const settings = mkbox(clock.left - 16 * u - 56 * u, sy, 56 * u, h);
+  const search = mkbox(settings.left - 8 * u - 56 * u, sy, 56 * u, h);
+  return {
+    win: { width: W, height: H }, u,
+    bar: { left: sx, right: W - sx, top: sy, bottom: sy + h, scrollWidth: W - 2 * sx, clientWidth: W - 2 * sx },
+    back: { box: back }, sep: { width: 1, height: 28 * u, marginLeft: sepMargin, marginRight: sepMargin },
+    tabs: tabBoxes, strip: { scrollWidth: 500, clientWidth: 500 },
+    search: { box: search }, settings: { box: settings }, clock: { box: clock, textHeight: 29 * u, text: '11:18 PM' },
+    underline: { tab: 0, width: tw.Games * u },
+  };
+}
+
+test('homeBarProblems: four tabs at the four windows of the spec are right (V9 V10 V11 V12 V99 V100)', () => {
+  for (const [W, H] of [[1920, 1080], [1280, 800], [1000, 640], [640, 400]]) {
+    const m = barFixture(W, H);
+    assert.deepEqual(homeBarProblems(m), [], `${W}x${H}`);
+  }
+});
+
+test('homeBarProblems: a wrapped tab, a wrapped clock, a squeezed icon, and no room are each named (V99, V100)', () => {
+  const ok = barFixture(1000, 640);
+  const bad = (patch) => homeBarProblems({ ...ok, ...patch }).join('; ');
+  const t = ok.tabs.map((x) => ({ ...x }));
+  t[3] = { box: mkbox(t[3].box.left, 32, 156.9, 47.6), textWidth: 151, textHeight: 2 * 24.5 };
+  assert.match(bad({ tabs: t }), /tab 4 .*one line/);
+  assert.match(bad({ tabs: t }), /tab 4 is 156\.9 wide/);
+  assert.match(bad({ clock: { ...ok.clock, box: mkbox(ok.clock.box.left, 32, 87.7, 59.2), textHeight: 59.2 } }), /clock .*one line/);
+  assert.match(bad({ search: { box: mkbox(ok.search.box.left, 32, 43.7, 47.6) } }), /Search is 43\.7 x 47\.6/);
+  assert.match(bad({ settings: { box: mkbox(ok.settings.box.left, 32, 47.6, 40) } }), /Settings is 47\.6 x 40\.0/);
+  assert.match(bad({ bar: { ...ok.bar, scrollWidth: 966 } }), /the bar scrolls/);
+  assert.match(bad({ strip: { scrollWidth: 560, clientWidth: 500 } }), /tab strip is scrolled or scrollable/);
+  const tight = barFixture(1000, 640);
+  tight.search = { box: mkbox(tight.tabs[3].box.right + 5, 32, 47.6, 47.6) };
+  assert.match(homeBarProblems(tight).join('; '), /only 5\.0 px between the last tab and Search, wanted 13\.6/);
+});
+
+test('homeBarProblems: padding is 28u from 1280 css px wide and 16u below; the separator margin follows (V9, V10)', () => {
+  const narrowBar = barFixture(1000, 640);
+  const wideAtNarrow = { ...narrowBar, tabs: narrowBar.tabs.map((x) => ({ ...x, box: mkbox(x.box.left, 32, x.textWidth + 2 * 28 * 0.85, 47.6) })) };
+  assert.match(homeBarProblems(wideAtNarrow).join('; '), /tab 1 is .* wide, wanted .* text .* padding/);
+  assert.match(homeBarProblems({ ...narrowBar, sep: { ...narrowBar.sep, marginLeft: 13.6, marginRight: 13.6 } }).join('; '), /separator margin/);
+  const w = barFixture(1280, 800);
+  assert.match(homeBarProblems({ ...w, clock: { ...w.clock, box: mkbox(w.clock.box.left, 40, 40, 29) } }).join('; '), /clock .* at least 72u/);
+});
+
+test('homeBarProblems: the selected tab underline is as wide as its label, +/- 1, at every window (V10, DEF-W3C-08)', () => {
+  const ok = barFixture(1000, 640);
+  assert.deepEqual(homeBarProblems(ok), []);
+  // the r2 bug: the inset stays 28u while the padding is 16u, so the line is 2 x 12u = 20.4 px shorter than the label (48.95 under 69.4 at 1000x640)
+  const short = { ...ok, underline: { tab: 0, width: ok.tabs[0].textWidth - 2 * 12 * 0.85 } };
+  assert.match(homeBarProblems(short).join('; '), /underline is .* wide, wanted the label width/);
+  assert.deepEqual(homeBarProblems({ ...ok, underline: { tab: 0, width: ok.tabs[0].textWidth + 0.9 } }), [], 'within 1 px');
+});
+
+test('homeBarProblems: every item must sit on the bar centre (V12)', () => {
+  const ok = barFixture(1280, 800);
+  const moved = { ...ok, settings: { box: mkbox(ok.settings.box.left, ok.settings.box.top + 4, 47.6, 47.6) } };
+  assert.match(homeBarProblems(moved).join('; '), /Settings is 4\.0 px off the bar centre/);
+});
+
+// V102 / V103: the menu cap
+function menuFixture(win, over = {}) {
+  const [W, H] = win;
+  const u = W >= 1000 && H >= 640 ? Math.max(0.85, Math.min(H / 1080, W / 1920)) : Math.max(0.5, Math.min(H / 1080, W / 1920));
+  const barBottom = H * 0.05 + 56 * u;
+  const playTop = H - H * 0.05 - 56 * u - 72 * u;
+  const cap = playTop - 16 * u - (barBottom + 24 * u);
+  const natural = 644 * u; // 3 slots: 11 rows of 56u + header 44u
+  const h = Math.min(natural, cap);
+  const top = playTop - 16 * u - h;
+  return {
+    win: { width: W, height: H }, u, bar: { bottom: barBottom }, play: { top: playTop },
+    menu: mkbox(W * 0.05, top, 480 * u, h), natural, scrolls: natural > cap + 1, overflowY: natural > cap + 1 ? 'auto' : 'visible',
+    headerTop: top + 8 * u, lastRowInside: true, ...over,
+  };
+}
+
+test('homeMenuProblems: the capped menu and the one that fits are right at the four windows (V102, V103)', () => {
+  for (const win of [[1920, 1080], [1280, 800], [1000, 640], [640, 400]]) assert.deepEqual(homeMenuProblems(menuFixture(win)), [], win.join('x'));
+});
+
+test('homeMenuProblems: above the bar + 24u, off the Play line, taller than the cap, no scrolling, header lost, last row hidden are named (V102, V103)', () => {
+  const ok = menuFixture([1000, 640]);
+  const bad = (patch) => homeMenuProblems({ ...ok, ...patch }).join('; ');
+  assert.match(bad({ menu: mkbox(ok.menu.left, 20, ok.menu.width, ok.menu.height + (ok.menu.top - 20)) }), /menu top 20\.0 is above the bar bottom \+ 24u/);
+  assert.match(bad({ menu: mkbox(ok.menu.left, ok.menu.top - 10, ok.menu.width, ok.menu.height) }), /menu bottom .* wanted Play top - 16u/);
+  assert.match(bad({ menu: mkbox(ok.menu.left, ok.menu.top - 40, ok.menu.width, ok.menu.height + 40) }), /taller than the cap/);
+  assert.match(bad({ overflowY: 'visible' }), /overflow-y is visible/);
+  assert.match(bad({ scrolls: false }), /does not scroll/);
+  assert.match(bad({ headerTop: ok.menu.top + 100 }), /header row top/);
+  assert.match(bad({ lastRowInside: false }), /last row .* not fully inside/);
+  const fit = menuFixture([1920, 1080]);
+  assert.match(homeMenuProblems({ ...fit, scrolls: true }).join('; '), /scrolls although its content fits/);
+});
+
+// V104 to V106: the banner and the toast share one slot
+function slotFixture(win, panelW = 560) {
+  const [W, H] = win;
+  const u = W >= 1000 && H >= 640 ? Math.max(0.85, Math.min(H / 1080, W / 1920)) : Math.max(0.5, Math.min(H / 1080, W / 1920));
+  const sx = W * 0.05, sy = H * 0.05;
+  const playTop = H - sy - 56 * u - 72 * u;
+  const slotW = Math.max(0, Math.min(760 * u, W - 2 * sx - panelW * u - 24 * u));
+  const bottom = playTop - 24 * u;
+  const infoBottom = sy + 352 * u + 48 * u + 4 * u + 32 * u;
+  return {
+    win: { width: W, height: H }, u,
+    banner: mkbox(sx, bottom - 80 * u, slotW, 80 * u),
+    toast: mkbox(sx, bottom - 50 * u, slotW, 50 * u),
+    others: {
+      shelf: mkbox(sx, sy + 80 * u, W - 2 * sx, 256 * u), caption: mkbox(sx, sy + 352 * u, W - 2 * sx - 584 * u, 84 * u), play: mkbox(sx, playTop, 238, 72 * u),
+      more: mkbox(sx + 238 + 16 * u, playTop, 72 * u, 72 * u), panel: mkbox(W - sx - panelW * u, H - sy - 56 * u - 196 * u, panelW * u, 196 * u),
+    },
+    infoBottom, bannerAfterToast: mkbox(sx, bottom - 80 * u, slotW, 80 * u),
+    stopHit: 'stop', toastPointerEvents: 'none', toastTitle: 'Started Sample Shooter', bannerTitle: 'Playing Sample Shooter', bannerOpacityUnderToast: 0,
+  };
+}
+
+test('homeSlotProblems: banner and toast in the slot clear everything at the four windows (V104, V105, V106)', () => {
+  for (const win of [[1920, 1080], [1280, 800], [1000, 640], [640, 400]]) assert.deepEqual(homeSlotProblems(slotFixture(win, win[0] === 640 ? 400 : 560)), [], win.join('x'));
+});
+
+test('homeSlotProblems: a banner that is too tall, on the info line, too wide, a toast off the slot or hiding the banner for good are named', () => {
+  const ok = slotFixture([1000, 640]);
+  const bad = (patch) => homeSlotProblems({ ...ok, ...patch }).join('; ');
+  assert.match(bad({ banner: mkbox(ok.banner.left, ok.banner.top - 32, ok.banner.width, ok.banner.height + 32) }), /banner is .* high, wanted at most 80u/);
+  assert.match(bad({ banner: mkbox(ok.banner.left, ok.infoBottom - 12, ok.banner.width, ok.banner.height) }), /banner top .* info line/);
+  assert.match(bad({ banner: mkbox(ok.banner.left, ok.banner.top, ok.banner.width + 60, ok.banner.height) }), /banner right .* panel left - 24u/);
+  assert.match(bad({ banner: mkbox(ok.banner.left, ok.banner.top + 20, ok.banner.width, ok.banner.height) }), /banner bottom .* Play top - 24u/);
+  assert.match(bad({ banner: mkbox(ok.banner.left, ok.banner.top, ok.banner.width, ok.banner.height + 60), }), /banner/);
+  assert.match(bad({ toast: mkbox(ok.toast.left + 40, ok.toast.top, ok.toast.width - 40, ok.toast.height) }), /toast left/);
+  assert.match(bad({ toast: mkbox(ok.toast.left, ok.toast.top - 40, ok.toast.width, ok.toast.height + 40) }), /toast is .* high, wanted at most 56u/);
+  assert.match(bad({ toast: mkbox(ok.toast.left, ok.others.shelf.bottom - 20, ok.toast.width, ok.toast.height) }), /toast .*shelf/);
+  assert.match(bad({ bannerAfterToast: mkbox(ok.banner.left, ok.banner.top - 30, ok.banner.width, ok.banner.height) }), /banner did not return/);
+});
+
+test('homeSlotProblems: the toast never takes the pointer, has its full text in a title, and leaves no part of the banner text above it (15.3 a b c, DEF-W3C-09)', () => {
+  const ok = slotFixture([1000, 640]);
+  const bad = (patch) => homeSlotProblems({ ...ok, ...patch }).join('; ');
+  assert.match(bad({ stopHit: 'toast' }), /at the centre of Stop is the toast/);
+  assert.match(bad({ toastPointerEvents: 'auto' }), /toast has pointer-events auto/);
+  assert.match(bad({ toastTitle: '' }), /toast has no title/);
+  assert.match(bad({ bannerTitle: '' }), /banner has no title/);
+  // a toast 44.5 px high over a 68 px banner: 23.5 px of the banner show above it; allowed only when the banner is not drawn
+  const lowToast = { toast: mkbox(ok.toast.left, ok.banner.bottom - 44.5, ok.toast.width, 44.5), banner: mkbox(ok.banner.left, ok.banner.bottom - 68, ok.banner.width, 68), bannerAfterToast: mkbox(ok.banner.left, ok.banner.bottom - 68, ok.banner.width, 68) };
+  assert.match(bad({ ...lowToast, bannerOpacityUnderToast: 1 }), /part of the banner shows above the toast/);
+  assert.doesNotMatch(bad({ ...lowToast, bannerOpacityUnderToast: 0 }), /part of the banner/);
+});
+
+test('homeSlotProblems: a 40-character title keeps the banner on two lines inside the slot (V104, DEF-W3C-11)', () => {
+  const ok = slotFixture([1000, 640]);
+  assert.deepEqual(homeSlotProblems({ ...ok, bannerLines: { title: 25.5, small: 22 } }), []);
+  assert.match(homeSlotProblems({ ...ok, bannerLines: { title: 51, small: 22 } }).join('; '), /title line wraps/);
+});
+
+// V102b: the right-click menu on a tile
+function tileMenuFixture(win, over = {}) {
+  const [W, H] = win;
+  const u = W >= 1000 && H >= 640 ? Math.max(0.85, Math.min(H / 1080, W / 1920)) : Math.max(0.5, Math.min(H / 1080, W / 1920));
+  const barBottom = H * 0.05 + 56 * u;
+  const floor = barBottom + 24 * u, ceil = H - H * 0.05;
+  const natural = 644 * u;
+  const h = Math.min(natural, ceil - floor);
+  const top = Math.max(floor, Math.min(300, ceil - h));
+  return { win: { width: W, height: H }, u, bar: { bottom: barBottom }, menu: mkbox(W * 0.3, top, 480 * u, h), natural, scrolls: natural > ceil - floor + 1, overflowY: natural > ceil - floor + 1 ? 'auto' : 'visible', headerTop: top + 8 * u, lastRowInside: true, ...over };
+}
+
+test('homeTileMenuProblems: a right-click menu inside the safe area and below the bar + 24u is right at the four windows (V102b)', () => {
+  for (const win of [[1920, 1080], [1280, 800], [1000, 640], [640, 400]]) assert.deepEqual(homeTileMenuProblems(tileMenuFixture(win)), [], win.join('x'));
+});
+
+test('homeTileMenuProblems: over the bar, past the bottom safe margin, taller than the room and not scrolling, header lost are named (V102b, DEF-W3C-07)', () => {
+  const ok = tileMenuFixture([1000, 640]);
+  const bad = (patch) => homeTileMenuProblems({ ...ok, ...patch }).join('; ');
+  // the r2 numbers: top 62.6 at 1000x640 (needs 100), 557.4 high, no scrolling
+  assert.match(bad({ menu: mkbox(ok.menu.left, 62.6, 408, 557.4), scrolls: false }), /menu top 62\.6 is above the bar bottom \+ 24u \(100\.0\)/);
+  assert.match(bad({ menu: mkbox(ok.menu.left, 62.6, 408, 557.4), scrolls: false }), /does not scroll/);
+  assert.match(bad({ menu: mkbox(ok.menu.left, 300, 408, 330) }), /bottom safe margin/);
+  assert.match(bad({ headerTop: ok.menu.top + 30 }), /header row top/);
+  assert.match(bad({ lastRowInside: false }), /last row/);
+});
+
+test('homeOpenProblems: the progress panel with a thumbnail is 196u high, its border inside (V37, DEF-W3C-05)', () => {
+  const panel = { left: 740, top: 545.8, right: 1216, bottom: 712.4, width: 476, height: 166.6, thumb: true };
+  assert.deepEqual(homeOpenProblems({ ...OPEN, panel }), []);
+  assert.match(homeOpenProblems({ ...OPEN, panel: { ...panel, height: 168.6, top: 543.8 } }).join(), /panel is 168\.6 high, wanted 166\.6/);
+  assert.match(homeOpenProblems({ ...OPEN, panel: { ...panel, bottom: 710, top: 543.4 } }).join(), /panel bottom/);
+  assert.deepEqual(homeOpenProblems({ ...OPEN, panel: { ...panel, height: 120, top: 592.4, thumb: false, width: 340, left: 876 } }), [], 'only the thumbnail panel has a fixed height');
+});
+
+test('contrastBoxProblems: a 40 x 20 box of background next to a text must give 4.5:1 (V45b)', () => {
+  const text = '#c4cad8';
+  assert.deepEqual(contrastBoxProblems([{ name: 'info line', color: text, bg: [60, 62, 70] }], 4.5), []);
+  const r = contrastBoxProblems([{ name: 'info line', color: text, bg: [200, 200, 200] }, { name: 'title', color: '#e8eaf0', bg: [10, 10, 10] }], 4.5);
+  assert.equal(r.length, 1);
+  assert.match(r[0], /info line .* 1\.\d+:1, wanted at least 4\.5/);
 });

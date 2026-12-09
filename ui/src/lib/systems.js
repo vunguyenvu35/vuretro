@@ -43,6 +43,17 @@ export function formatPlaytime(secs) {
   return m ? `${m}m` : '<1m';
 }
 
+/**
+ * An estimate of a play time that was only measured by the wall clock (Windows and native games, DR-2): under a
+ * minute "about <1m", under an hour whole minutes "about 47m", from an hour whole hours "about 2h" (never "2h 0m").
+ */
+export function formatPlaytimeApprox(secs) {
+  const s = secs || 0;
+  if (s < 60) return 'about <1m';
+  if (s < 3600) return `about ${Math.floor(s / 60)}m`;
+  return `about ${Math.round(s / 3600)}h`;
+}
+
 export function formatAgo(ts) {
   if (!ts) return 'never';
   const s = Math.max(0, Date.now() / 1000 - ts);

@@ -140,10 +140,6 @@ function parseColor(c) {
   return [0, 2, 4].map((i) => parseInt(s.slice(i, i + 2), 16));
 }
 
-/** The system colour of Windows (R24, D10); `colorOf('windows')` is the grey fallback until systems.js has it. */
-export const WINDOWS_COLOR = '#6ea8fe';
-export const systemColor = (system) => (system === 'windows' ? WINDOWS_COLOR : colorOf(system));
-
 /** Two colours from a picture: the mean of its top half and of its bottom half. Deterministic.
  *  null when the buffer is not a picture. */
 export function gradientFor(rgba, w, h) {
@@ -253,12 +249,17 @@ export const HERO_OVERLAY = {
     dim: 0.32,
     top: { alpha: 0.64, solidTo: 0.46, zeroAt: 0.62 },
     bottom: { alpha: 0.90, solidTo: 0.26, zeroAt: 0.52 },
+    // compact windows (height 700 or less, screen-spec 15.5, V43b): the title block sits lower in the window, so the
+    // bottom scrim reaches further up; the other numbers are unchanged
+    bottomCompact: { alpha: 0.90, solidTo: 0.26, zeroAt: 0.66 },
   },
   // over the brand scene (dark by itself: no dim, lighter scrims)
   scene: {
     dim: 0,
     top: { alpha: 0.28, solidTo: 0.46, zeroAt: 0.62 },
     bottom: { alpha: 0.50, solidTo: 0.26, zeroAt: 0.52 },
+    // compact windows (screen-spec 15.8, V81): the same reach as the picture's, with the scene's own alpha
+    bottomCompact: { alpha: 0.50, solidTo: 0.26, zeroAt: 0.66 },
   },
   // faint brand glow behind real artwork, at the bottom corners (V86)
   glow: [
@@ -278,12 +279,12 @@ export function scrimAlpha(profile, y, side) {
 const over = (under, top, a) => under.map((v, i) => v * (1 - a) + top[i] * a);
 
 /** The colour a picture pixel `rgb` has at height `y` once the dim and both scrims are on it
- *  (no blur: the worst case for contrast is a flat picture, which blur does not change). `kind` is 'picture' or 'scene'. */
-export function overlayAt(rgb, y, kind = 'picture', overlay = HERO_OVERLAY) {
+ *  (no blur: the worst case for contrast is a flat picture, which blur does not change). `kind` is 'picture' or 'scene'; `compact` is a window of 700 px height or less (V43b). */
+export function overlayAt(rgb, y, kind = 'picture', overlay = HERO_OVERLAY, compact = false) {
   const p = overlay[kind];
   let c = over(parseColor(rgb), overlay.base, p.dim);
   c = over(c, overlay.base, scrimAlpha(p.top, y, 'top'));
-  return over(c, overlay.base, scrimAlpha(p.bottom, y, 'bottom'));
+  return over(c, overlay.base, scrimAlpha(compact ? (p.bottomCompact ?? p.bottom) : p.bottom, y, 'bottom'));
 }
 export const heroTone = overlayAt;
 
@@ -310,7 +311,7 @@ function newestSlot(slots) {
  */
 export function heroCandidates(game, ctx = {}) {
   const list = [];
-  if (!game) return [{ kind: 'logo', key: 'logo|none', src: null, loaded: true, color: systemColor(undefined) }];
+  if (!game) return [{ kind: 'logo', key: 'logo|none', src: null, loaded: true, color: colorOf(undefined) }];
   if (hasText(ctx.override)) list.push({ kind: 'override', key: fingerprint(ctx.override), src: ctx.override, loaded: true });
   if (hasText(ctx.cover)) list.push({ kind: 'cover', key: fingerprint(ctx.cover), src: ctx.cover, loaded: true });
   const slot = newestSlot(ctx.slots);
@@ -322,7 +323,7 @@ export function heroCandidates(game, ctx = {}) {
     });
   }
   const system = game.system;
-  list.push({ kind: 'logo', key: `logo|${system ?? 'none'}`, src: null, loaded: true, color: systemColor(system) });
+  list.push({ kind: 'logo', key: `logo|${system ?? 'none'}`, src: null, loaded: true, color: colorOf(system) });
   return list;
 }
 

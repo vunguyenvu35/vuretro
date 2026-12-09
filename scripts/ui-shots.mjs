@@ -20,7 +20,7 @@ import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, con
 import { runTipChecks, railRestProblems, expandedCountCheck } from './ui-shots.tip.mjs';
 import { runHoverColumnChecks } from './ui-shots.hover.mjs';
 import { runLibraryMenu, runHomeMenuBottom } from './ui-shots.menu.mjs';
-import { runHomeShell } from './ui-shots.home.mjs';
+import { runHomeShell, runHomeOpen, runHomeKeys, runHomeSettings, runHomeStates, runHomePad, runHomeReduced, runHomeMany, runHomeContrast } from './ui-shots.home.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'ui', 'dist');
@@ -192,7 +192,15 @@ async function runScenario(page, sc, base, size) {
     await page.send('Page.navigate', { url: `${base}/` });
     if (sc.kind === 'library' && sc.tab === 'menu') note = await runLibraryMenu(page, sc, waitFor);
     else if (sc.kind === 'home' && sc.tab === 'shell') note = await runHomeShell(page, sc, size, waitFor, base);
-    else if (sc.kind === 'home') note = await runHomeMenuBottom(page, size, waitFor);
+    else if (sc.kind === 'home' && sc.tab === 'open') note = await runHomeOpen(page, size, waitFor, base);
+    else if (sc.kind === 'home' && sc.tab === 'keys') note = await runHomeKeys(page, size, waitFor, base);
+    else if (sc.kind === 'home' && sc.tab === 'settings') note = await runHomeSettings(page, size, waitFor, base);
+    else if (sc.kind === 'home' && sc.tab === 'states') note = await runHomeStates(page, size, waitFor, base);
+    else if (sc.kind === 'home' && sc.tab === 'pad') note = await runHomePad(page, size, waitFor, base);
+    else if (sc.kind === 'home' && sc.tab === 'reduced') note = await runHomeReduced(page, size, waitFor, base);
+    else if (sc.kind === 'home' && sc.tab === 'many') note = await runHomeMany(page, size, waitFor, base);
+    else if (sc.kind === 'home' && sc.tab === 'contrast') note = await runHomeContrast(page, size, waitFor, base);
+    else if (sc.kind === 'home') note = await runHomeMenuBottom(page, size, waitFor, base);
     else if (sc.kind === 'library') {
       // Select a Windows game of the mock library and press Remove, like a person
       await waitFor(page, `[...document.querySelectorAll('.card')].some((c) => c.textContent.includes('Mega Man X8'))`, 'the Windows game in the library');

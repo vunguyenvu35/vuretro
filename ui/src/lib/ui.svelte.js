@@ -23,26 +23,31 @@ export function answerDialog(yes) {
 }
 
 /** The right-click menu: where it is, what it says, what each entry does. */
-export const ctx = $state({ open: false, x: 0, y: 0, anchor: null, title: '', items: [] });
+export const ctx = $state({ open: false, x: 0, y: 0, anchor: null, home: false, cap: null, limits: null, title: '', items: [] });
 
-/** Open the menu at the pointer. `items` are { label, hint?, danger?, disabled?, action } or { separator: true }. */
-export function openMenu(e, items, title = '') {
+/**
+ * Open the menu at the pointer. `items` are { label, hint?, danger?, disabled?, action } or { separator: true }.
+ * `opts.limits` { top, bottom, cap } (Home's tile menu, screen-spec V102b) keeps the menu between `top` and `bottom` and no taller than `cap`: a taller one scrolls.
+ */
+export function openMenu(e, items, title = '', opts = {}) {
   e.preventDefault();
   e.stopPropagation();
   opener = null;
-  Object.assign(ctx, { open: true, x: e.clientX, y: e.clientY, anchor: null, title, items });
+  Object.assign(ctx, { open: true, x: e.clientX, y: e.clientY, anchor: null, home: !!opts.home, cap: null, limits: opts.limits ?? null, title, items });
 }
 
 /**
  * Open the menu from a button (Home's "..."), anchored to the button's rectangle instead of the
  * pointer, which is (0, 0) for a click made by Enter or the pad's A. `ctx.anchor` holds the
- * button's top and bottom so the menu can choose to open above it.
+ * button's top and bottom so the menu can choose to open above it. `opts.home` draws the menu at Home's size
+ * (10-foot rows, a veil behind it); `opts.cap` is the tallest it may be in px (Home keeps it below the top bar, screen-spec V102):
+ * a taller menu scrolls inside that height.
  */
-export function openMenuAt(rect, items, title = '') {
+export function openMenuAt(rect, items, title = '', opts = {}) {
   const { x, y, top, bottom } = anchorFor(rect);
   // a menu opened from a button gives the focus back to it when it closes (a pad user would be lost otherwise)
   opener = typeof document !== 'undefined' && document.activeElement !== document.body ? document.activeElement : null;
-  Object.assign(ctx, { open: true, x, y, anchor: { top, bottom }, title, items });
+  Object.assign(ctx, { open: true, x, y, anchor: { top, bottom }, home: !!opts.home, cap: opts.cap ?? null, limits: null, title, items });
 }
 /** The element that had the focus when a menu was opened from a button; right-click menus set none. */
 let opener = null;
@@ -66,7 +71,3 @@ export function dismissToast(id) {
   const i = toasts.findIndex((t) => t.id === id);
   if (i >= 0) toasts.splice(i, 1);
 }
-
-// The ui-shots scenarios drive a menu opened from a button before Home exists; this door exists only in a
-// plain browser (the mock), never inside the app.
-if (typeof window !== 'undefined' && !('__TAURI_INTERNALS__' in window)) window.__vuretroUi = { openMenuAt, closeMenu };

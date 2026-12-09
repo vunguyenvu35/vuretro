@@ -1,7 +1,7 @@
 // The words on Home's title block, progress panel and Play button (R32, R36-R38, R75, R76) and the
 // clock (R44, R45). Pure: every text is decided here so the empty states cannot drift from the
 // spec (DR-1..DR-8). Copy is the screen spec's table.
-import { formatAgo, formatPlaytime } from './systems.js';
+import { formatAgo, formatPlaytime, formatPlaytimeApprox } from './systems.js';
 
 /** Windows games and native programs: wall-clock time (approximate), no save states of vuretro's. */
 const ownsItsSaves = (g) => g.system === 'windows' || g.system === 'native' || String(g.path ?? '').startsWith('native:');
@@ -11,7 +11,7 @@ const ownsItsSaves = (g) => g.system === 'windows' || g.system === 'native' || S
  * arrived (a stale or failed one is `loaded` false). `opts.systemName` is the system's display name.
  * - `lastPlayed`: "Last played <ago>", "Not played yet" (only when last_played and play_secs are both
  *   0), or null when the game was cleared from Recent but has play time (nothing true to say).
- * - `playTime`: "Play time 2h 5m", "Play time about 2h 5m" (Windows, native), "No time recorded",
+ * - `playTime`: "Play time 2h 5m", "Play time about 2h" (Windows, native, D17), "No time recorded",
  *   or null for a game never played (no row at all).
  * - `saveStates`: "Save states 3", "No save states", "No save states (the game saves by itself)",
  *   or null until the slots have loaded.
@@ -28,7 +28,7 @@ export function homeInfo(game, slots, loaded, opts = {}) {
 
   let playTime = null;
   if (!never) {
-    playTime = game.play_secs ? `Play time ${approximate ? 'about ' : ''}${formatPlaytime(game.play_secs)}` : 'No time recorded';
+    playTime = game.play_secs ? `Play time ${approximate ? formatPlaytimeApprox(game.play_secs) : formatPlaytime(game.play_secs)}` : 'No time recorded';
   }
 
   let saveStates = null;

@@ -31,8 +31,18 @@ test('UI-09-R37: a libretro game with time shows it exactly (formatPlaytime), no
 
 test('UI-09-R38 and DR-2: a Windows game shows its time as approximate, never "-"', () => {
   const i = homeInfo(game({ system: 'windows', last_played: ago(100), play_secs: 3 * 3600 + 5 * 60 }), [], true, { systemName: 'Windows' });
-  assert.equal(i.playTime, 'Play time about 3h 5m');
+  assert.equal(i.playTime, 'Play time about 3h'); // D17: whole hours, never "about 3h 5m"
   assert.equal(i.approximate, true);
+});
+
+test('UI-09-D17-V96: a Windows game with 7200 s reads exactly "Play time about 2h"; 2820 s "about 47m"; 30 s "about <1m"', () => {
+  const win = (secs) => homeInfo(game({ system: 'windows', last_played: ago(100), play_secs: secs }), [], true, { systemName: 'Windows' }).playTime;
+  assert.equal(win(7200), 'Play time about 2h');
+  assert.equal(win(2820), 'Play time about 47m');
+  assert.equal(win(30), 'Play time about <1m');
+  assert.doesNotMatch(win(7200), /2h 0m/);
+  const native = homeInfo(game({ system: 'native', last_played: ago(100), play_secs: 8400 }), [], true).playTime;
+  assert.equal(native, 'Play time about 2h');
 });
 
 test('UI-09-R72: a native game is approximate too, from its system or its path', () => {
@@ -121,4 +131,19 @@ test('UI-09-R45: msToNextMinute lands on :00', () => {
   assert.equal(msToNextMinute(60_000 * 5 + 59_999), 1);
   assert.equal(msToNextMinute(60_000 * 5), 60_000, 'on the minute: the next one');
   assert.equal(msToNextMinute(new Date(2026, 11, 8, 9, 41, 27, 500)), 32_500);
+});
+
+test('UI-09-D18-V97: last_played 0 with play_secs 3600 (libretro): caption is the system name only, panel has the time and no "Last played" row', () => {
+  const i = homeInfo(game({ play_secs: 3600 }), [], true, opts);
+  assert.equal(i.infoLine, 'Super Nintendo');
+  assert.equal(i.lastPlayed, null);
+  assert.equal(i.playTime, 'Play time 1h 0m');
+  assert.doesNotMatch(JSON.stringify(i), /never|1970|0 min|Last played/i);
+});
+
+test('UI-09-D18: the same for a Windows game: caption is the system name, the time is the approximate one', () => {
+  const i = homeInfo(game({ system: 'windows', play_secs: 7200 }), [], true, { systemName: 'Windows' });
+  assert.equal(i.infoLine, 'Windows');
+  assert.equal(i.playTime, 'Play time about 2h');
+  assert.equal(i.lastPlayed, null);
 });

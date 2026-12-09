@@ -1,6 +1,7 @@
 // Pure helpers of scripts/ui-shots.mjs: arguments, browser choice, scenario list, output paths.
 // Nothing here starts a process or opens a socket, so node:test can run it.
 import { extname } from 'node:path';
+import { homeScale } from '../ui/src/lib/homeLayout.js';
 
 export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover', 'rail-short', 'rail-short-bar15', 'expanded-short', 'rail-tip-hover', 'rail-tip-focus', 'rail-short-tip', 'rail-hover-column', 'rail-short-hover-column'];
 
@@ -102,6 +103,14 @@ export function listScenarios() {
     'library:menu:windows',
     'library:menu:wine',
     'home:menu-bottom',
+    'home:open',
+    'home:keys',
+    'home:settings',
+    'home:states',
+    'home:pad',
+    'home:reduced',
+    'home:many',
+    'home:contrast',
     'home:shell',
     'home:shell:rail',
     ...SIDEBAR_STATES.map((s) => `sidebar:${s}`),
@@ -537,4 +546,230 @@ export function menuPlacementProblems({ menu, button, win, pad = 19 }) {
   }
   if (boxesOverlap(menu, button)) out.push('the menu covers the button it opened from');
   return out;
+}
+
+// ---- UI-09 W3 step 5: the real Home screen (screen-spec section 7) ----
+
+const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
+
+/**
+ * Problems of the first state of Home against the spec's numbers (V1, V3, V5, V6, V7, V14-V17, V30, V33, V34), from what
+ * the page measured: `win`, `u` (the page's `--u`), `hero`, `bar` and `current` and `play` and `more` (boxes, the current
+ * tile's box is the transformed one), `tiles` ([{ w, h, scale }] layout size and transform scale of every tile in the DOM),
+ * `pitches` (left-to-left distances of neighbouring tiles that are not enlarged), `caption` ({ left, top }) and `atEdge`
+ * (what lies at the point 2 px in from the left edge, mid-height: 'hero' or a sidebar). `[]` when it is right.
+ */
+export function homeOpenProblems(m) {
+  const bad = [];
+  const { width: W, height: H } = m.win;
+  const u = m.u;
+  const sx = W * 0.05, sy = H * 0.05;
+  const want = homeScale(W, H);
+  if (!near(u, want, 0.01)) bad.push(`--u is ${u}, wanted ${want.toFixed(2)}`);
+  if (m.atEdge !== 'hero') bad.push(`the sidebar (or something else, "${m.atEdge}") lies at the left edge of Home, wanted the hero`);
+  const h = m.hero;
+  if (h.left !== 0 || h.top !== 0 || h.right < W || h.bottom < H) bad.push(`the hero box is ${JSON.stringify(h)}, wanted 0,0 to ${W},${H}`);
+  if (!near(m.bar.left, sx) || !near(m.bar.right, W - sx)) bad.push(`top bar is at x ${m.bar.left.toFixed(1)} to ${m.bar.right.toFixed(1)}, wanted ${sx} to ${W - sx}`);
+  if (!near(m.bar.top, sy)) bad.push(`top bar top is ${m.bar.top.toFixed(1)}, wanted ${sy}`);
+  if (!near(m.bar.bottom - m.bar.top, 56 * u)) bad.push(`top bar is ${(m.bar.bottom - m.bar.top).toFixed(1)} high, wanted ${(56 * u).toFixed(1)}`);
+  for (const t of m.tiles) {
+    if (!near(t.w, 216 * u) || !near(t.h, 216 * u)) bad.push(`a tile is ${t.w} x ${t.h}, wanted ${(216 * u).toFixed(1)} x ${(216 * u).toFixed(1)}`);
+  }
+  const big = m.tiles.filter((t) => t.scale > 1.04);
+  if (big.length !== 1) bad.push(`${big.length} tiles are enlarged, wanted exactly 1`);
+  else if (!near(big[0].scale, 1.12, 0.005)) bad.push(`the enlarged tile has scale ${big[0].scale}, wanted 1.12`);
+  for (const p of m.pitches) if (!near(p, 244 * u)) bad.push(`tile pitch ${p}, wanted ${(244 * u).toFixed(1)}`);
+  if (!near(m.current.left, sx + 7 * u)) bad.push(`current tile left is ${m.current.left.toFixed(1)}, wanted ${(sx + 7 * u).toFixed(1)}`);
+  const shelfTop = m.bar.bottom + 24 * u;
+  if (!near(m.current.top, shelfTop + 7 * u)) bad.push(`current tile top is ${m.current.top.toFixed(1)}, wanted ${(shelfTop + 7 * u).toFixed(1)}`);
+  if (!near(m.caption.left, sx)) bad.push(`caption left is ${m.caption.left.toFixed(1)}, wanted ${sx}`);
+  if (!near(m.caption.top, sy + 352 * u)) bad.push(`caption top is ${m.caption.top.toFixed(1)}, wanted ${(sy + 352 * u).toFixed(1)}`);
+  const p = m.play;
+  if (!near(p.height, 72 * u)) bad.push(`Play is ${p.width.toFixed(1)} x ${p.height.toFixed(1)}, wanted ${(72 * u).toFixed(1)} high`);
+  if (p.width < 280 * u - 1) bad.push(`Play is ${p.width.toFixed(1)} wide, wanted at least ${(280 * u).toFixed(1)}`);
+  if (!near(p.left, sx)) bad.push(`Play left is ${p.left.toFixed(1)}, wanted ${sx}`);
+  if (!near(p.bottom, H - sy - 56 * u)) bad.push(`Play bottom is ${p.bottom.toFixed(1)}, wanted ${(H - sy - 56 * u).toFixed(1)}`);
+  const r = m.more;
+  if (!near(r.width, 72 * u) || !near(r.height, 72 * u)) bad.push(`"..." is ${r.width.toFixed(1)} x ${r.height.toFixed(1)}, wanted ${(72 * u).toFixed(1)} square`);
+  if (!near(r.left, p.right + 16 * u)) bad.push(`"..." left is ${r.left.toFixed(1)}, wanted ${(p.right + 16 * u).toFixed(1)}`);
+  if (!near((r.top + r.bottom) / 2, (p.top + p.bottom) / 2)) bad.push('"..." is not centred on Play');
+  // V37: the panel with a thumbnail is 196u high, the 1 px border inside it (an inset shadow, not a border that adds 2 px)
+  const q = m.panel;
+  if (q && typeof q === 'object') {
+    if (!near(q.bottom, p.bottom)) bad.push(`panel bottom is ${q.bottom.toFixed(1)}, wanted Play bottom ${p.bottom.toFixed(1)}`);
+    if (q.thumb && !near(q.height, 196 * u)) bad.push(`panel is ${q.height.toFixed(1)} high, wanted ${(196 * u).toFixed(1)} (196u, border inside)`);
+  }
+  return bad;
+}
+
+/** What each Escape closes on Home, from the open layers: the menu, the search text, the search field, then Home itself. */
+export function escapeLadder({ menu, query, search }) {
+  const steps = [];
+  if (menu) steps.push('menu');
+  if (search && query) steps.push('clear');
+  if (search) steps.push('close');
+  steps.push('leave');
+  return steps;
+}
+
+/** Problems of one key press on Home: `want` { tile, zone } against `after`. `before` is only for the message. */
+export function homeNavProblems({ step, before, after, want }) {
+  const bad = [];
+  if (after.zone !== want.zone) bad.push(`${step}: focus is in the ${after.zone}, wanted the ${want.zone} (it was in the ${before.zone})`);
+  if (want.tile !== undefined && after.tile !== want.tile) bad.push(`${step}: tile ${after.tile}, wanted ${want.tile}`);
+  return bad;
+}
+
+
+// ---- the checks added after the Tester's FAIL of step 5 (screen-spec 15, V99-V106, V45b) ----
+
+const px = (n) => n.toFixed(1);
+const cx = (b) => (b.top + b.bottom) / 2;
+
+/**
+ * V9-V12, V99, V100: the top bar at one window. `m`: `win`, `u`, `bar` (box, `scrollWidth`, `clientWidth`), `back` { box },
+ * `sep` { width, height, marginLeft, marginRight }, `tabs` [{ box, textWidth, textHeight }], `strip` { scrollWidth, clientWidth },
+ * `search`, `settings` { box }, `clock` { box, textHeight }. The tab padding is 28u from 1280 css px wide, 16u below.
+ */
+export function homeBarProblems(m) {
+  const bad = [];
+  const { u } = m;
+  const narrow = m.win.width < 1280;
+  const pad = (narrow ? 16 : 28) * u;
+  const centre = cx(m.bar);
+  const off = (name, b) => {
+    if (Math.abs(cx(b) - centre) > 1) bad.push(`${name} is ${Math.abs(cx(b) - centre).toFixed(1)} px off the bar centre (V12)`);
+  };
+  off('Back', m.back.box);
+  m.tabs.forEach((t, i) => {
+    const n = i + 1;
+    if (!near(t.box.height, 56 * u)) bad.push(`tab ${n} is ${px(t.box.height)} high, wanted ${px(56 * u)} (56u)`);
+    if (t.textHeight > 32 * u + 1) bad.push(`the label of tab ${n} is not on one line (text height ${px(t.textHeight)}, at most ${px(32 * u + 1)})`);
+    const want = t.textWidth + 2 * pad;
+    if (!near(t.box.width, want, 2)) bad.push(`tab ${n} is ${px(t.box.width)} wide, wanted ${px(want)} = text ${px(t.textWidth)} + 2 x ${px(pad)} padding`);
+    if (i && !near(t.box.left - m.tabs[i - 1].box.right, 8 * u)) bad.push(`the gap before tab ${n} is ${px(t.box.left - m.tabs[i - 1].box.right)}, wanted ${px(8 * u)} (8u)`);
+    off(`tab ${n}`, t.box);
+  });
+  for (const [name, b] of [['Search', m.search.box], ['Settings', m.settings.box]]) {
+    if (!near(b.width, 56 * u) || !near(b.height, 56 * u)) bad.push(`${name} is ${px(b.width)} x ${px(b.height)}, wanted ${px(56 * u)} square (56u)`);
+    off(name, b);
+  }
+  const c = m.clock;
+  if (c.textHeight > 32 * u + 1 || c.box.height > 32 * u + 1) bad.push(`the clock is not on one line (text height ${px(c.textHeight)}, box ${px(c.box.height)}, at most ${px(32 * u + 1)})`);
+  if (!narrow && c.box.width < 72 * u - 1) bad.push(`the clock is ${px(c.box.width)} wide, wanted at least 72u (${px(72 * u)})`);
+  off('the clock', c.box);
+  const margin = (narrow ? 8 : 16) * u;
+  if (!near(m.sep.width, 1) || !near(m.sep.height, 28 * u)) bad.push(`separator is ${px(m.sep.width)} x ${px(m.sep.height)}, wanted 1 x ${px(28 * u)}`);
+  if (!near(m.sep.marginLeft, margin) || !near(m.sep.marginRight, margin)) bad.push(`separator margin ${px(m.sep.marginLeft)} / ${px(m.sep.marginRight)}, wanted ${px(margin)} (${narrow ? 8 : 16}u) each side`);
+  const last = m.tabs[m.tabs.length - 1];
+  if (last) {
+    const gap = m.search.box.left - last.box.right;
+    if (gap < 16 * u - 1) bad.push(`only ${px(gap)} px between the last tab and Search, wanted ${px(16 * u)} (16u)`);
+  }
+  // V10: the underline of the selected tab is as wide as its label (its inset is the tab padding)
+  if (m.underline && !near(m.underline.width, m.tabs[m.underline.tab].textWidth, 1)) bad.push(`the selected tab underline is ${px(m.underline.width)} wide, wanted the label width ${px(m.tabs[m.underline.tab].textWidth)} +/- 1 (inset = the ${narrow ? 16 : 28}u padding, V10)`);
+  if (m.bar.scrollWidth !== m.bar.clientWidth) bad.push(`the bar scrolls (scrollWidth ${m.bar.scrollWidth}, clientWidth ${m.bar.clientWidth})`);
+  if (m.strip.scrollWidth !== m.strip.clientWidth) bad.push(`the tab strip is scrolled or scrollable (scrollWidth ${m.strip.scrollWidth}, clientWidth ${m.strip.clientWidth})`);
+  return bad;
+}
+
+/**
+ * V102, V103: the "..." menu at one window. `m`: `win`, `u`, `bar` { bottom }, `play` { top }, `menu` (box), `natural` (the height
+ * the content wants, px), `scrolls` (scrollHeight > clientHeight), `overflowY`, `headerTop` (after scrolling the list to the end) and
+ * `lastRowInside` (after Down to the last row, that row is fully inside the menu box).
+ */
+export function homeMenuProblems(m) {
+  const bad = [];
+  const { u, menu } = m;
+  const floor = m.bar.bottom + 24 * u;
+  const bottom = m.play.top - 16 * u;
+  const cap = bottom - floor;
+  if (menu.top < floor - 1) bad.push(`menu top ${px(menu.top)} is above the bar bottom + 24u (${px(floor)})`);
+  if (!near(menu.bottom, bottom)) bad.push(`menu bottom ${px(menu.bottom)}, wanted Play top - 16u (${px(bottom)})`);
+  if (menu.height > cap + 1) bad.push(`menu is ${px(menu.height)} high, taller than the cap ${px(cap)}`);
+  if (m.natural > cap + 1) {
+    if (!m.scrolls) bad.push(`the menu does not scroll although its content (${px(m.natural)}) is taller than the cap ${px(cap)}`);
+    if (m.overflowY !== 'auto') bad.push(`overflow-y is ${m.overflowY}, wanted auto`);
+    if (!near(m.headerTop, menu.top + 8 * u)) bad.push(`header row top ${px(m.headerTop)} after scrolling to the end, wanted menu top + 8u (${px(menu.top + 8 * u)})`);
+    if (!m.lastRowInside) bad.push('the last row of the menu is not fully inside the menu box after Down presses');
+  } else {
+    if (m.scrolls) bad.push('the menu scrolls although its content fits');
+    if (!near(menu.height, m.natural)) bad.push(`menu is ${px(menu.height)} high, wanted its natural height ${px(m.natural)}`);
+  }
+  return bad;
+}
+
+/**
+ * V104-V106: the "Playing" banner and a toast share one slot. `m`: `win`, `u`, `banner`, `toast` (boxes), `others` { shelf, caption,
+ * play, more, panel }, `infoBottom` (the bottom of the info line) and `bannerAfterToast` (the banner's box once the toast left).
+ */
+export function homeSlotProblems(m) {
+  const bad = [];
+  const { u, banner, toast } = m;
+  const { width: W, height: H } = m.win;
+  const sx = W * 0.05, sy = H * 0.05;
+  const o = m.others;
+  const playTop = o.play.top;
+  const slotRight = o.panel.left - 24 * u;
+  const touches = (name, b) => {
+    for (const [what, other] of Object.entries(o)) if (boxesOverlap(b, other)) bad.push(`${name} overlaps the ${what}`);
+  };
+  if (banner.height > 80 * u + 1) bad.push(`the banner is ${px(banner.height)} high, wanted at most 80u (${px(80 * u)})`);
+  if (banner.top < m.infoBottom + 8 * u - 1) bad.push(`banner top ${px(banner.top)} is closer than 8u to the info line bottom (${px(m.infoBottom)})`);
+  if (!near(banner.bottom, playTop - 24 * u)) bad.push(`banner bottom ${px(banner.bottom)}, wanted Play top - 24u (${px(playTop - 24 * u)})`);
+  if (banner.right > slotRight + 1) bad.push(`banner right ${px(banner.right)} is past panel left - 24u (${px(slotRight)})`);
+  if (!near(banner.left, sx) || banner.right > W - sx + 1 || banner.bottom > H - sy + 1) bad.push(`the banner is outside the safe area (${px(banner.left)}, ${px(banner.right)}, ${px(banner.bottom)})`);
+  touches('the banner', banner);
+  if (toast) {
+    if (!near(toast.left, sx)) bad.push(`toast left ${px(toast.left)}, wanted safe x ${px(sx)}`);
+    if (!near(toast.bottom, playTop - 24 * u)) bad.push(`toast bottom ${px(toast.bottom)}, wanted Play top - 24u (${px(playTop - 24 * u)})`);
+    if (toast.right > slotRight + 1) bad.push(`toast right ${px(toast.right)} is past panel left - 24u (${px(slotRight)})`);
+    if (toast.height > 56 * u + 1) bad.push(`the toast is ${px(toast.height)} high, wanted at most 56u (${px(56 * u)})`);
+    touches('the toast', toast);
+  }
+  // 15.3 (a) (b) (c): the pointer goes through the toast to Stop, the toast and the banner carry their full text, no banner text shows above the toast
+  if (toast) {
+    if (m.stopHit !== undefined && m.stopHit !== 'stop') bad.push(`the element at the centre of Stop is the ${m.stopHit}, wanted the Stop button (toast pointer-events none, 15.3 b)`);
+    if (m.toastPointerEvents !== undefined && m.toastPointerEvents !== 'none') bad.push(`the toast has pointer-events ${m.toastPointerEvents}, wanted none (15.3 b)`);
+    if (m.toastTitle !== undefined && !m.toastTitle) bad.push('the toast has no title with its full text (15.3 a)');
+    if (m.bannerTitle !== undefined && !m.bannerTitle) bad.push('the banner has no title with its full text (15.3 c)');
+    if (m.bannerOpacityUnderToast !== undefined && banner.top < toast.top - 1 && m.bannerOpacityUnderToast > 0) bad.push(`part of the banner shows above the toast (${px(toast.top - banner.top)} px, its opacity ${m.bannerOpacityUnderToast}), wanted none (15.3, V106)`);
+  }
+  if (m.bannerLines && (m.bannerLines.title > 30 * u * 1.5 || m.bannerLines.small > 26 * u * 1.5)) bad.push(`the banner title line wraps (title ${px(m.bannerLines.title)}, stop keys ${px(m.bannerLines.small)} high; one line is ${px(30 * u)} and ${px(26 * u)}, V104)`);
+  if (m.bannerAfterToast && ['left', 'top', 'right', 'bottom'].some((k) => !near(m.bannerAfterToast[k], banner[k]))) bad.push('the banner did not return to its place when the toast left (V106)');
+  return bad;
+}
+
+/**
+ * V102b: the right-click menu on a tile. `m`: `win`, `u`, `bar` { bottom }, `menu` (box), `natural`, `scrolls`, `overflowY`, `headerTop` (after scrolling to the end), `lastRowInside`.
+ * Inside the safe area (5 % margins), top >= bar bottom + 24u, scrolls (overflow-y auto) when its content is taller than the room.
+ */
+export function homeTileMenuProblems(m) {
+  const bad = [];
+  const { u, menu, win } = m;
+  const floor = m.bar.bottom + 24 * u;
+  const ceil = win.height - win.height * 0.05;
+  const room = ceil - floor;
+  if (menu.top < floor - 1) bad.push(`menu top ${px(menu.top)} is above the bar bottom + 24u (${px(floor)})`);
+  if (menu.bottom > ceil + 1) bad.push(`menu bottom ${px(menu.bottom)} is past the bottom safe margin (${px(ceil)})`);
+  if (menu.left < win.width * 0.05 - 1 || menu.right > win.width * 0.95 + 1) bad.push(`menu is outside the side safe margins (${px(menu.left)} to ${px(menu.right)})`);
+  if (m.natural > room + 1) {
+    if (!m.scrolls) bad.push(`the menu does not scroll although its content (${px(m.natural)}) is taller than the room ${px(room)}`);
+    if (m.overflowY !== 'auto') bad.push(`overflow-y is ${m.overflowY}, wanted auto`);
+    if (!near(m.headerTop, menu.top + 8 * u)) bad.push(`header row top ${px(m.headerTop)} after scrolling to the end, wanted menu top + 8u (${px(menu.top + 8 * u)})`);
+    if (!m.lastRowInside) bad.push('the last row of the menu is not fully inside the menu box after Down presses');
+  }
+  return bad;
+}
+
+const toRgb = (c) => (Array.isArray(c) ? c : /^#([0-9a-f]{6})$/i.test(c) ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : parseRgb(c));
+
+/** V45b: each sample { name, color, bg } (a text colour and the mean colour of a 40 x 20 box of background next to it) must reach `min`:1. */
+export function contrastBoxProblems(samples, min = 4.5) {
+  const bad = [];
+  for (const s of samples) {
+    const ratio = contrastRatio(toRgb(s.color), toRgb(s.bg));
+    if (ratio < min) bad.push(`${s.name} has ${ratio.toFixed(2)}:1, wanted at least ${min}:1`);
+  }
+  return bad;
 }

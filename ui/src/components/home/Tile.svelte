@@ -1,0 +1,81 @@
+<script>
+  /** One tile of the shelf (R9, R11-R13, R70, R79): 216 x 216 design pixels, the picture contained over a backdrop made from it. */
+  import Icon from '../Icon.svelte';
+  import { colorOf } from '../../lib/systems.js';
+  import { imageKind, isPixelated } from '../../lib/imageKind.js';
+  import { tileBackdrop } from '../../lib/heroCanvas.js';
+
+  let { game, index, current = false, cover = null, marker = null, onclick, oncontextmenu } = $props();
+  let natural = $state(null);
+  const pix = $derived(natural ? isPixelated(imageKind(natural.w, natural.h)) : false);
+  // the picture box is as big as the picture inside the tile (one side 100 %), so it is never cut or stretched (V22)
+  const side = $derived(natural ? Math.min(1, natural.w / natural.h) : 1);
+  const aspect = $derived(natural ? `${natural.w} / ${natural.h}` : '1');
+  const name = $derived(game.blocked ? `${game.title}, unavailable: ${game.blocked}` : game.title);
+</script>
+
+<button
+  class="tile" class:current data-zone="shelf" data-tile={index} data-current={current ? '' : undefined} tabindex={current ? 0 : -1}
+  aria-label={name} style="left: calc({index} * 244 * var(--u)); --c: {colorOf(game.system)}" {onclick} {oncontextmenu}
+>
+  {#if cover}
+    <canvas class="backdrop" use:tileBackdrop={cover} aria-hidden="true"></canvas>
+    <img
+      class="art" class:pix src={cover} alt="" aria-hidden="true" draggable="false"
+      style="width: calc({216 * side} * var(--u)); aspect-ratio: {aspect}" onload={(e) => (natural = { w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+    />
+  {:else}
+    <span class="ph">
+      <svg class="mark" viewBox="0 0 1024 1024" aria-hidden="true" focusable="false">
+        <g transform="translate(60 0)" fill="none" stroke="currentColor" stroke-width="92" stroke-linecap="round" stroke-linejoin="round"><polyline points="292,252 602,512 292,772" /></g>
+        <rect x="342" y="466" width="150" height="92" rx="20" fill="currentColor" />
+      </svg>
+      <span class="ico"><Icon name={game.system} size={60} /></span>
+      <em>{game.title}</em>
+    </span>
+  {/if}
+  {#if game.blocked}
+    <span class="chip off"><Icon name="lock" size={20} />Unavailable</span>
+  {:else if marker}
+    <span class="chip {marker === 'New' ? 'new' : 'go'}">{marker}</span>
+  {/if}
+</button>
+
+<style>
+  .tile {
+    --s: 1; position: absolute; top: calc(20 * var(--u)); width: calc(216 * var(--u)); height: calc(216 * var(--u)); padding: 0; border: 0;
+    border-radius: calc(16 * var(--u)); overflow: hidden; background: #131724; color: var(--text); display: grid; place-items: center;
+    transform: scale(var(--s)); transform-origin: center; transition: transform .2s cubic-bezier(.2, .8, .2, 1); contain: layout paint style;
+  }
+  .tile.current { --s: 1.12; z-index: 2; }
+  .tile:not(.current):hover { --s: 1.04; outline: 2px solid rgba(232, 234, 240, .72); }
+  .tile:active { transform: scale(calc(var(--s) * .97)); filter: brightness(.85); }
+  /* the ring is outside the tile, so the tile cannot clip it; its size is divided by the scale so it is the same everywhere */
+  .tile:focus-visible, :global(:root[data-input='pad']) .tile:focus {
+    outline: none;
+    box-shadow: 0 0 0 calc(var(--gap) / var(--s)) var(--bg), 0 0 0 calc((var(--gap) + var(--ring)) / var(--s)) var(--accent);
+  }
+  .backdrop { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .6; transform: scale(1.3); image-rendering: auto; }
+  .art { position: relative; display: block; height: auto; image-rendering: auto; border-radius: calc(4 * var(--u)); }
+  .art.pix { image-rendering: pixelated; }
+  .ph {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(10 * var(--u)); padding: calc(16 * var(--u));
+    background: linear-gradient(150deg, color-mix(in srgb, var(--c) 34%, #0f121a), color-mix(in srgb, var(--c) 8%, #090b10)); overflow: hidden;
+  }
+  .mark { position: absolute; width: calc(170 * var(--u)); height: calc(170 * var(--u)); right: calc(-34 * var(--u)); bottom: calc(-40 * var(--u)); color: var(--c); opacity: .09; }
+  .ico { position: relative; color: var(--c); display: grid; }
+  .ico :global(svg) { width: calc(60 * var(--u)); height: calc(60 * var(--u)); stroke-width: 1.4; }
+  em {
+    position: relative; font-style: normal; font-weight: 600; font-size: calc(22 * var(--u)); line-height: 1.25; text-align: center; color: var(--text);
+    display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; overflow-wrap: anywhere;
+  }
+  .chip {
+    position: absolute; z-index: 1; height: calc(30 * var(--u)); padding: 0 calc(10 * var(--u)); border-radius: calc(15 * var(--u)); display: inline-flex; align-items: center; gap: calc(6 * var(--u));
+    font-size: calc(20 * var(--u)); font-weight: 700; color: #090b10; line-height: 1;
+  }
+  .chip.go, .chip.new { left: calc(12 * var(--u)); top: calc(12 * var(--u)); }
+  .chip.go { background: #ffb347; }
+  .chip.new { background: #ff4f8b; }
+  .chip.off { left: calc(12 * var(--u)); bottom: calc(12 * var(--u)); background: var(--bg); color: var(--text); outline: 1.5px solid var(--text-2); }
+  .chip.off :global(svg) { width: calc(20 * var(--u)); height: calc(20 * var(--u)); }
+</style>

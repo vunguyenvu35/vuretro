@@ -39,3 +39,31 @@ test('UI-09-R2: the shortcut is written ⌘⇧H on macOS and Ctrl+Shift+H elsewh
   assert.equal(shortcutLabel(false), 'Ctrl+Shift+H');
   assert.equal(HOME_ROW_LABEL, 'Home screen');
 });
+
+// ---- UI-09 W3 step 5: what counts as "something is open" for Escape, now that Home has a search and a rename box ----
+import { overlayOpen, inField } from './shellNav.js';
+
+const none = { menu: false, confirm: false, dialog: false, wizard: false, capturing: false, view: 'home', homeSearch: false, homeRename: false };
+
+test('UI-09-R4: nothing open means no overlay', () => {
+  assert.equal(overlayOpen(none), false);
+});
+
+test('UI-09-R4: each existing overlay counts (menu, confirm box, About/Support, the PC wizard, a capture on Controls)', () => {
+  for (const k of ['menu', 'confirm', 'dialog', 'wizard', 'capturing']) assert.equal(overlayOpen({ ...none, [k]: true }), true, k);
+});
+
+test('UI-09-R4-V65: Home\'s open search and its rename box count, but only on Home (a stale flag never blocks Escape elsewhere)', () => {
+  assert.equal(overlayOpen({ ...none, homeSearch: true }), true);
+  assert.equal(overlayOpen({ ...none, homeRename: true }), true);
+  assert.equal(overlayOpen({ ...none, view: 'library', homeSearch: true }), false);
+  assert.equal(overlayOpen({ ...none, view: 'settings', homeRename: true }), false);
+});
+
+test('UI-09-R4: inField is true inside a text field, a select or an open list, false on a button, on the page and for no target', () => {
+  const el = (...matches) => ({ closest: (sel) => (matches.some((m) => sel.includes(m)) ? {} : null) });
+  for (const m of ['input', 'textarea', 'select', '[role="listbox"]']) assert.equal(inField(el(m)), true, m);
+  assert.equal(inField(el()), false);
+  assert.equal(inField(null), false);
+  assert.equal(inField({}), false);
+});

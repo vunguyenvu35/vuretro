@@ -26,3 +26,20 @@ export function escapeTarget({ view, origin, key, defaultPrevented, overlayOpen,
 export function shortcutLabel(mac) {
   return mac ? '⌘⇧H' : 'Ctrl+Shift+H';
 }
+
+/**
+ * Is something open that must take Escape before the screen does (R4)? A menu, a confirm box, About or Support, the
+ * PC wizard, a key being recorded on Controls; on Home also its open search and its rename box. The Home flags only
+ * count on Home, so a stale one can never block Escape on another screen.
+ */
+export function overlayOpen({ menu, confirm, dialog, wizard, capturing, view, homeSearch, homeRename }) {
+  return !!(menu || confirm || dialog || wizard || capturing || (view === 'home' && (homeSearch || homeRename)));
+}
+
+/** The kinds of element that keep Escape for themselves (a text field, a select, an open list). */
+const FIELD = 'input, textarea, select, [role="listbox"]';
+
+/** Is `target` (an element, or null) inside a field? Takes anything with `closest`, so tests need no DOM. */
+export function inField(target) {
+  return !!target?.closest?.(FIELD);
+}

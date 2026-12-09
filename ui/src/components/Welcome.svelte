@@ -1,6 +1,7 @@
 <script>
   import { app, pickRomFiles, pickRomFolder, openPcWizard, runDemo, refresh } from '../lib/store.svelte.js';
   import logo from '../lib/logo-mark.svg';
+  import { WELCOME } from '../lib/welcome.js';
 
   const ov = $derived(app.overview);
   const noFolder = $derived(!ov?.rom_dir && !(ov?.games.length));
@@ -10,10 +11,10 @@
 <div class="wrap">
   <div class="panel">
     <img src={logo} alt="" width="72" height="72" />
-    <h1>{noFolder ? 'Welcome to vuretro' : 'No games yet'}</h1>
+    <h1>{noFolder ? WELCOME.titleFirst : WELCOME.titleNone}</h1>
     <p class="lead">
       {#if noFolder}
-        Play your retro games with one clean library. Import your ROMs and vuretro keeps a copy in its own library; your original files are never changed.
+        {WELCOME.leadFirst}
       {:else}
         vuretro found no games it recognizes{#if linkedEmpty} in <span class="mono path">{ov.rom_dir}</span>{/if}. Import some ROMs to get started.
       {/if}
@@ -35,9 +36,9 @@
     </ol>
 
     <div class="row">
-      <button class="btn primary" onclick={pickRomFiles}>Import ROMs…</button>
-      <button class="btn" onclick={pickRomFolder}>Import a folder…</button>
-      <button class="btn" onclick={openPcWizard}>Add a Windows game (installer)…</button>
+      <button class="btn primary" onclick={pickRomFiles}>{WELCOME.importRoms}</button>
+      <button class="btn" onclick={pickRomFolder}>{WELCOME.importFolder}</button>
+      <button class="btn" onclick={openPcWizard}>{WELCOME.addWindows}</button>
       {#if linkedEmpty}<button class="btn" onclick={refresh}>Rescan</button>{/if}
       {#if ov?.demo_available}<button class="btn" onclick={runDemo}>Try the demo</button>{/if}
     </div>

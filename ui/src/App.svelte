@@ -21,6 +21,7 @@
   import SupportDialog from './components/SupportDialog.svelte';
   import PcWizard from './components/PcWizard.svelte';
   import { startGamepadNav } from './lib/gamepadNav.js';
+  import { homeInput } from './lib/homeState.svelte.js';
   import { SIDEBAR_RAIL } from './lib/layout.js';
 
   // Settings remembers where it was opened from only while it is open
@@ -53,8 +54,8 @@
     api.onCoversDone(() => scheduleCovers()).then((f) => off.push(f));
     // the lines of the build while Road Rash is being set up
     api.onNativeInstallLog(installLine).then((f) => off.push(f));
-    // a pad on the Controls screen is being recorded, not used to move around
-    const stopNav = startGamepadNav(() => app.capturing);
+    // a pad on the Controls screen is being recorded, not used to move around; Home takes the directions in its own zones
+    const stopNav = startGamepadNav(() => app.capturing, { onCommand: (cmd) => homeInput.handle?.(cmd) ?? false });
     return () => {
       stopNav();
       off.forEach((f) => f());
@@ -70,10 +71,11 @@
 <div class="shell" class:moving={app.foldMoving} style="grid-template-columns: {app.view === 'home' ? '1fr' : `${app.sidebarFolded ? SIDEBAR_RAIL : app.sidebarW}px 1fr`}">
   {#if app.view !== 'home'}<Sidebar />{/if}
   <main>
-    {#if !app.loaded}
-      <div class="loading">Loading…</div>
-    {:else if app.view === 'home'}
+    {#if app.view === 'home'}
+      <!-- Home draws its own loading state (flat tiles, no blocking text) -->
       <Home />
+    {:else if !app.loaded}
+      <div class="loading">Loading…</div>
     {:else if app.view === 'library'}
       <Library />
     {:else if app.view === 'native'}

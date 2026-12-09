@@ -9,6 +9,7 @@
   --border: #1c2130;
   --text: #e8eaf0;
   --muted: #8b93a7;
+  --text-2: #c4cad8; /* secondary text over Home's picture: 6:1 or better on the worst-case hero (screen-spec V45); --muted fails there */
   --faint: #737b94;
   --accent: #ffb347;
   --ok: #9be36b;

@@ -47,6 +47,14 @@
     <circle cx="7" cy="5.5" r="1.8" /><path d="M3 5.5h2.2M8.8 5.5H17" />
     <circle cx="13" cy="10" r="1.8" /><path d="M3 10h8.2M14.8 10H17" />
     <circle cx="8.5" cy="14.5" r="1.8" /><path d="M3 14.5h3.7M10.3 14.5H17" />
+  {:else if name === 'search'}
+    <circle cx="8.6" cy="8.6" r="5.4" /><path d="M12.6 12.6L17 17" />
+  {:else if name === 'lock'}
+    <rect x="4.6" y="9" width="10.8" height="7.6" rx="1.8" /><path d="M7 9V6.6a3 3 0 016 0V9" />
+  {:else if name === 'stack'}
+    <rect x="3" y="3.4" width="11" height="8.2" rx="1.6" /><path d="M6 14.4h11V6M8.6 17h8.4" />
+  {:else if name === 'timer'}
+    <circle cx="10" cy="11" r="6.4" /><path d="M10 7.8V11l2.2 1.4M8 2.8h4" />
   {:else if name === 'edit'}
     <path d="M12.5 4.3l3.2 3.2-8 8-3.9.7.7-3.9 8-8z" /><path d="M10.9 5.9l3.2 3.2" />
   {:else if name === 'file'}

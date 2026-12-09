@@ -3,10 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  HERO_W, HERO_H, HERO_CACHE_ENTRIES, HERO_CACHE_BYTES, HERO_VARIANT, WINDOWS_COLOR, HERO_OVERLAY, PLAUSIBLE,
-  plausible, boxBlur, blurRadius, gradientFor, systemGradient, systemColor, LruCache, fingerprint, cacheKey,
+  HERO_W, HERO_H, HERO_CACHE_ENTRIES, HERO_CACHE_BYTES, HERO_VARIANT, HERO_OVERLAY, PLAUSIBLE,
+  plausible, boxBlur, blurRadius, gradientFor, systemGradient, LruCache, fingerprint, cacheKey,
   contrastRatio, overlayAt, heroTone, scrimAlpha, heroCandidates, heroSource,
 } from './homeHero.js';
+import { colorOf } from './systems.js';
 
 // ---- fixtures -------------------------------------------------------------
 const W = HERO_W, H = HERO_H;
@@ -125,11 +126,10 @@ test('gradientFor: top and bottom colours are the means of the two halves, deter
   assert.equal(gradientFor(new Uint8ClampedArray(0), 0, 0), null);
 });
 
-test('systemGradient and systemColor: the system colour, a light tone of it, and Windows is #6ea8fe', () => {
-  assert.equal(WINDOWS_COLOR, '#6ea8fe');
-  assert.equal(systemColor('windows'), '#6ea8fe');
-  assert.equal(systemColor('snes'), '#b79cff');
-  assert.equal(systemColor('nothing-known'), '#8b93a7');
+test('systemGradient and colorOf: the system colour, a light tone of it, and Windows is #6ea8fe', () => {
+  assert.equal(colorOf('windows'), '#6ea8fe');
+  assert.equal(colorOf('snes'), '#b79cff');
+  assert.equal(colorOf('nothing-known'), '#8b93a7');
   const g = systemGradient('#6ea8fe');
   assert.equal(g.top, '#6ea8fe');
   assert.match(g.bottom, /^#[0-9a-f]{6}$/);
@@ -347,4 +347,43 @@ test('heroSource: one ordered list (R30): an override goes first without changin
   assert.deepEqual(withOverride.map((c) => c.kind), ['override', 'cover', 'thumb', 'logo']);
   assert.equal(heroSource(null, ctx()).kind, 'logo');
   assert.equal(heroCandidates(game(), ctx()).at(-1).kind, 'logo');
+});
+
+// ---- Designer ruling 15.5 (DEF-W3C-06): compact windows get a longer bottom scrim ---------------------------------
+test('V43b: for compact windows (height 700 or less) the bottom scrim over a picture is .90 solid to 26 % and reaches 0 at 66 %; the normal one is unchanged', () => {
+  const p = HERO_OVERLAY.picture;
+  assert.deepEqual(p.bottom, { alpha: 0.90, solidTo: 0.26, zeroAt: 0.52 });
+  assert.deepEqual(p.bottomCompact, { alpha: 0.90, solidTo: 0.26, zeroAt: 0.66 });
+  // Designer ruling 15.8 (DEF-W3C-10, V81): the brand scene gets a compact bottom scrim too, lighter than the picture's
+  assert.deepEqual(HERO_OVERLAY.scene.bottomCompact, { alpha: 0.50, solidTo: 0.26, zeroAt: 0.66 });
+  assert.deepEqual(HERO_OVERLAY.scene.bottom, { alpha: 0.50, solidTo: 0.26, zeroAt: 0.52 }, 'the scene scrim above 700 px high is unchanged, byte for byte');
+  assert.equal(scrimAlpha(p.bottomCompact, 1 - 0.26, 'bottom'), 0.90);
+  assert.equal(scrimAlpha(p.bottomCompact, 1 - 0.66, 'bottom'), 0);
+});
+
+test('V43b: overlayAt with compact = false is the old colour to the last digit; compact = true is darker between 48 % and 74 % of the height only', () => {
+  for (const y of [0.1, 0.3, 0.46, 0.5, 0.9]) assert.deepEqual(overlayAt([255, 255, 255], y, 'picture', HERO_OVERLAY, false), overlayAt([255, 255, 255], y));
+  const lum = (c) => c[0] + c[1] + c[2];
+  assert.ok(lum(overlayAt([255, 255, 255], 0.55, 'picture', HERO_OVERLAY, true)) < lum(overlayAt([255, 255, 255], 0.55)));
+  assert.deepEqual(overlayAt([255, 255, 255], 0.2, 'picture', HERO_OVERLAY, true), overlayAt([255, 255, 255], 0.2), 'the top zone is the same');
+  assert.deepEqual(overlayAt([255, 255, 255], 0.9, 'picture', HERO_OVERLAY, true), overlayAt([255, 255, 255], 0.9), 'the bottom zone is the same');
+  // the scene: compact is darker only in the band between 48 % and 74 % of the height (15.8); not compact is the old colour
+  assert.deepEqual(overlayAt([30, 40, 50], 0.55, 'scene', HERO_OVERLAY, false), overlayAt([30, 40, 50], 0.55, 'scene'));
+  assert.ok(lum(overlayAt([30, 40, 50], 0.55, 'scene', HERO_OVERLAY, true)) < lum(overlayAt([30, 40, 50], 0.55, 'scene')), 'the compact scene scrim reaches further up');
+  assert.deepEqual(overlayAt([30, 40, 50], 0.2, 'scene', HERO_OVERLAY, true), overlayAt([30, 40, 50], 0.2, 'scene'), 'the scene top zone is the same');
+  assert.deepEqual(overlayAt([30, 40, 50], 0.9, 'scene', HERO_OVERLAY, true), overlayAt([30, 40, 50], 0.9, 'scene'), 'the scene bottom zone is the same');
+});
+
+test('V45b: over a white picture with the compact scrim the info line (text-2) and the title (text) reach 4.5:1 at 1000x640 and 640x400', () => {
+  // top of the info row (the worst place of the line: the bottom scrim is weakest there): 1000x640 p top 375.4 of 640; 640x400 p top 222 of 400
+  // title row top: 1000x640 331.2 / 640; 640x400 196 / 400
+  const rows = { '1000x640': { info: 375.4 / 640, title: 331.2 / 640 }, '640x400': { info: 222 / 400, title: 196 / 400 } };
+  for (const [win, r] of Object.entries(rows)) {
+    const info = overlayAt([255, 255, 255], r.info, 'picture', HERO_OVERLAY, true);
+    const title = overlayAt([255, 255, 255], r.title, 'picture', HERO_OVERLAY, true);
+    assert.ok(contrastRatio(TEXT2, info) >= 4.5, `${win} info line: ${contrastRatio(TEXT2, info).toFixed(2)}`);
+    assert.ok(contrastRatio(TEXT, title) >= 4.5, `${win} title: ${contrastRatio(TEXT, title).toFixed(2)}`);
+    // and the old profile really did fail there for the info line (the defect), so this test can fail
+    assert.ok(contrastRatio(TEXT2, overlayAt([255, 255, 255], r.info)) < contrastRatio(TEXT2, info), `${win}: the compact scrim must help`);
+  }
 });

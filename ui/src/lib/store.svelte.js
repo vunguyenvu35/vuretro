@@ -4,7 +4,8 @@ import { toast, confirmDialog, ctx, dlg } from './ui.svelte.js';
 import { clampSidebar, parseSidebar } from './layout.js';
 import { parseTab } from './settingsTabs.js';
 import { settingsOriginFor } from './homeNav.js';
-import { viewFromHash, escapeTarget } from './shellNav.js';
+import { viewFromHash, escapeTarget, overlayOpen, inField } from './shellNav.js';
+import { home, homeInput } from './homeState.svelte.js';
 
 function readLayout() {
   try {
@@ -127,8 +128,11 @@ export function escapeBack(e) {
     origin: app.settingsOrigin,
     key: e.key,
     defaultPrevented: e.defaultPrevented,
-    overlayOpen: ctx.open || dlg.open || !!app.dialog || !!app.pcWizard || app.capturing,
-    inField: t instanceof HTMLElement && !!t.closest('input, textarea, select, [role="listbox"]'),
+    overlayOpen: overlayOpen({
+      menu: ctx.open, confirm: dlg.open, dialog: !!app.dialog, wizard: !!app.pcWizard, capturing: app.capturing,
+      view: app.view, homeSearch: home.searchOpen, homeRename: !!home.renaming,
+    }),
+    inField: inField(t),
   });
   if (!to) return;
   e.preventDefault();
@@ -610,6 +614,7 @@ export async function handleMenu(id) {
     case 'help-about': return (app.dialog = 'about');
     case 'help-support': return (app.dialog = 'support');
     case 'find':
+      if (app.view === 'home') return homeInput.find?.(); // Home filters its own shelf (R43), never the Library's search
       app.view = 'library';
       await new Promise((r) => setTimeout(r, 50));
       document.querySelector('input[aria-label="Search games"]')?.focus();

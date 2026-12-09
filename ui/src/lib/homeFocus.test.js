@@ -89,14 +89,29 @@ test('UI-09-R18: from the top bar Down reaches the tile even after moving throug
   assert.deepEqual([s.zone, s.index], ['shelf', 0]);
 });
 
-test('UI-09-R21: from an empty shelf any key lands on the first focusable thing (the top bar)', () => {
+test('UI-09-R21-D19: from an empty shelf any key lands on the selected tab, never on Back', () => {
   // the focus was on the shelf and the list became empty (a tab change, a filter): counts shrink, zone is stale
   const stale = { ...base(), counts: { topbar: 6, shelf: 0, actions: 0 }, tile: -1, index: -1 };
   for (const cmd of ['left', 'right', 'up', 'down', 'lb', 'rb']) {
     const s = homeMove(stale, cmd);
-    assert.deepEqual([s.zone, s.index], ['topbar', 0], cmd);
+    assert.deepEqual([s.zone, s.index], ['topbar', 2], cmd); // tabIndex 2 = the selected tab (Recent), not Back (0)
   }
   assert.equal(homeState({ shelf: 0, topbar: 6, actions: 0, tabIndex: 2 }).zone, 'topbar', 'a fresh state on an empty shelf starts in the top bar');
+  assert.equal(homeState({ shelf: 0, topbar: 6, actions: 0, tabIndex: 2 }).index, 2, 'and on the selected tab');
+});
+
+test('UI-09-V98: an empty tab, the focus not in the strip: Down, Left, Right, Up each land on the selected tab', () => {
+  for (const tabIndex of [1, 2, 3]) {
+    const stale = { ...homeState({ shelf: 0, topbar: 6, actions: 0, tabIndex }), zone: 'shelf', index: -1 };
+    for (const cmd of ['down', 'left', 'right', 'up']) {
+      const s = homeMove(stale, cmd);
+      assert.deepEqual([s.zone, s.index], ['topbar', tabIndex], `${cmd} with tab ${tabIndex}`);
+    }
+  }
+  // with the focus already in the strip Left/Right keep walking the strip (the tabs stay focusable)
+  const inStrip = homeState({ shelf: 0, topbar: 6, actions: 0, tabIndex: 2, index: 2 });
+  assert.equal(homeMove(inStrip, 'left').index, 1);
+  assert.equal(homeMove(inStrip, 'right').index, 3);
 });
 
 test('UI-09-R35: in the top bar of an empty tab the strip stays walkable', () => {

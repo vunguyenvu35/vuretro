@@ -47,10 +47,17 @@
     ctx.items.length; // items can be added after it opened (the drives): measure again
     const rect = el.getBoundingClientRect();
     // a capped menu reports its capped height: the natural one is its scroll height plus the border
-    const height = ctx.anchor ? el.scrollHeight + (el.offsetHeight - el.clientHeight) : rect.height;
-    const r = placeMenu(ctx, { width: rect.width, height }, { width: window.innerWidth, height: window.innerHeight }, 20, lastAbove);
-    pos = { x: r.x, y: r.y };
-    maxHeight = r.maxHeight;
+    const natural = ctx.anchor || ctx.limits ? el.scrollHeight + (el.offsetHeight - el.clientHeight) : rect.height;
+    // Home's cap (V102): never taller than the room between its bar and Play; the menu then scrolls inside it.
+    // A Home menu with no button (the tile's right-click menu, V102b) is capped to the room between the bar + 24u and the bottom safe margin
+    const room = ctx.limits?.cap ?? ctx.cap;
+    const cap = room && natural > room ? room : null;
+    const height = cap ?? natural;
+    // the side margin of a Home tile menu is the safe margin (5 % of the width); other menus keep 20 px
+    const r = placeMenu(ctx, { width: rect.width, height }, { width: window.innerWidth, height: window.innerHeight }, ctx.limits ? window.innerWidth * 0.05 : 20, lastAbove);
+    const y = ctx.limits ? Math.max(ctx.limits.top, Math.min(r.y, ctx.limits.bottom - height)) : r.y;
+    pos = { x: r.x, y };
+    maxHeight = cap ? Math.min(cap, r.maxHeight ?? cap) : r.maxHeight;
     above = r.above;
     lastAbove = ctx.anchor ? r.above : undefined;
     el.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
@@ -92,8 +99,8 @@
 
 {#if ctx.open}
   <!-- a transparent layer catches the click that dismisses the menu -->
-  <div class="scrim" role="presentation" onmousedown={closeMenu} oncontextmenu={(e) => { e.preventDefault(); closeMenu(); }}></div>
-  <div class="menu" class:above role="menu" bind:this={el} style="left:{pos.x}px; top:{pos.y}px{maxHeight ? `; max-height:${maxHeight}px` : ''}" oncontextmenu={(e) => e.preventDefault()}>
+  <div class="scrim" class:home={ctx.home} role="presentation" onmousedown={closeMenu} oncontextmenu={(e) => { e.preventDefault(); closeMenu(); }}></div>
+  <div class="menu" class:above class:home={ctx.home} role="menu" bind:this={el} style="left:{pos.x}px; top:{pos.y}px{maxHeight ? `; max-height:${maxHeight}px` : ''}" oncontextmenu={(e) => e.preventDefault()}>
     {#if ctx.title}<div class="mtitle">{ctx.title}</div>{/if}
     {#each ctx.items as it, i (i)}
       {#if it.separator}
@@ -112,7 +119,7 @@
     {/each}
   </div>
   {#if sub && ctx.items[sub.index]?.children}
-    <div class="menu flyout" role="menu" bind:this={subEl} style="left:{subPos.x}px; top:{subPos.y}px" oncontextmenu={(e) => e.preventDefault()}>
+    <div class="menu flyout" class:home={ctx.home} role="menu" bind:this={subEl} style="left:{subPos.x}px; top:{subPos.y}px" oncontextmenu={(e) => e.preventDefault()}>
       {#each ctx.items[sub.index].children as it, i (i)}
         {#if it.separator}
           <div class="sep" role="separator"></div>
@@ -150,4 +157,28 @@
   button.open:not(:disabled) { background: color-mix(in srgb, var(--accent) 16%, transparent); }
   .chev { color: var(--faint); font-size: 16px; line-height: 1; }
   .sep { height: 1px; background: var(--border); margin: 5px 4px; }
+
+  /* Home's menu (screen-spec V58, V59, V61): the 10-foot size. `--home-u` is Home's one scale, set on the page while Home is open. */
+  .scrim.home { background: rgba(9, 11, 16, .55); }
+  .menu.home {
+    --u: var(--home-u, 1px);
+    width: calc(480 * var(--u)); min-width: 0; max-width: none; padding: calc(8 * var(--u)); border-radius: calc(20 * var(--u));
+    background: var(--surface-2); backdrop-filter: none; border: 1px solid var(--border);
+    box-shadow: 0 calc(16 * var(--u)) calc(48 * var(--u)) rgba(0, 0, 0, .6); animation: homepop .16s ease-out;
+  }
+  .menu.home.flyout { width: calc(360 * var(--u)); }
+  /* the header row stays at the top of a scrolling menu (V103): its top is the menu top + 8u (sticky offsets count from the padding, which is 8u); its own shadow, 8u up, hides rows that pass above it */
+  .menu.home { scroll-padding-top: calc(52 * var(--u)); scroll-padding-bottom: calc(8 * var(--u)); scrollbar-width: thin; }
+  .menu.home .mtitle { position: sticky; top: 0; z-index: 2; background: var(--surface-2); box-shadow: 0 calc(-8 * var(--u)) 0 var(--surface-2); }
+  .menu.home .mtitle { height: calc(44 * var(--u)); padding: 0 calc(12 * var(--u)); display: flex; align-items: center; max-width: none; font-size: calc(20 * var(--u)); letter-spacing: 0; text-transform: none; color: var(--text-2); }
+  .menu.home button { height: calc(56 * var(--u)); padding: 0 calc(12 * var(--u)); border-radius: calc(12 * var(--u)); font-size: calc(24 * var(--u)); gap: calc(18 * var(--u)); }
+  .menu.home kbd { font: 500 calc(20 * var(--u)) var(--font-body); color: var(--text-2); }
+  .menu.home .chev { font-size: calc(28 * var(--u)); color: var(--text-2); }
+  .menu.home .sep { margin: calc(5 * var(--u)) calc(12 * var(--u)); }
+  .menu.home button:focus-visible, :global(:root[data-input='pad']) .menu.home button:focus {
+    outline: none; background: color-mix(in srgb, var(--accent) 16%, transparent);
+    box-shadow: 0 0 0 max(2px, calc(3 * var(--u))) var(--bg), 0 0 0 max(5px, calc(7 * var(--u))) var(--accent);
+  }
+  @keyframes homepop { from { opacity: 0; transform: translateY(calc(8 * var(--u))); } }
+  @media (prefers-reduced-motion: reduce) { .menu.home { animation: none; } }
 </style>

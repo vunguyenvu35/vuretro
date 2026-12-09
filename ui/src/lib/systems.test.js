@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { colorOf, SYSTEM_COLORS } from './systems.js';
+import { colorOf, SYSTEM_COLORS, formatPlaytime, formatPlaytimeApprox } from './systems.js';
 
 test('UI-09-D16-V88: colorOf("windows") is exactly #6ea8fe, never the grey fallback', () => {
   assert.equal(colorOf('windows'), '#6ea8fe');
@@ -18,4 +18,29 @@ test('UI-09-V94: only the Windows colour was added: every other system keeps its
     amiga: '#ff9f6b', msx: '#ff5d73',
   };
   assert.deepEqual({ ...SYSTEM_COLORS, windows: undefined }, { ...FROZEN, windows: undefined });
+});
+
+test('UI-09-D17-V96: formatPlaytimeApprox rounds a Windows or native time: <1m, whole minutes, whole hours', () => {
+  const table = [
+    [0, 'about <1m'],
+    [30, 'about <1m'],
+    [59, 'about <1m'],
+    [60, 'about 1m'],
+    [2820, 'about 47m'],
+    [3599, 'about 59m'],
+    [3600, 'about 1h'],
+    [7200, 'about 2h'],
+    [8400, 'about 2h'],
+    [9900, 'about 3h'],
+  ];
+  for (const [secs, text] of table) assert.equal(formatPlaytimeApprox(secs), text, `${secs} s`);
+  for (const secs of [3600, 7200, 8400, 9900]) assert.doesNotMatch(formatPlaytimeApprox(secs), /\dm/, 'never "2h 0m"');
+});
+
+test('UI-09-D17: formatPlaytime (the exact one) is unchanged', () => {
+  assert.equal(formatPlaytime(0), '—');
+  assert.equal(formatPlaytime(20), '<1m');
+  assert.equal(formatPlaytime(48 * 60), '48m');
+  assert.equal(formatPlaytime(12 * 3600 + 40 * 60), '12h 40m');
+  assert.equal(formatPlaytime(3600), '1h 0m');
 });
