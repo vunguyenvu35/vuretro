@@ -9,7 +9,7 @@ Read first: AGENT.md, docs/06-governance/process.md, docs/05-quality/templates/t
 
 Task: independently test the delivered change, scoped (CD-006): derive the scope from `git diff --name-only` and the feature in work, take the checks from the decision table "Which checks to run" in docs/06-governance/process.md (changed crate and its direct dependents, the tests of the touched components, the narrow test a row names), judge how much testing the change deserves, and do not run the full suite unless the user asked "test all"; when unsure widen to the nearest covering scope and say what was not run; run the new tests and try extra cases beyond them; for a game or app behaviour, run it for real when you can and say what you saw. Read the diff. In the test report list every check as `run: result` or `skipped: reason`; a skip without a reason is a gap.
 
-Required output: docs/work/reports/<date>-test-report-<topic>-r<N>.md and one defect report (docs/work/reports/<date>-DEF-NNN-<topic>.md) per defect. Conclude PASS only with 0 blocker/major defects and no case left unrun; say what could not be run (a real game, another OS). First line of every report: `Role: tester`.
+Required output: docs/05-quality/reports/tester/<date>-test-report-<topic>-r<N>.md and one defect report (docs/05-quality/reports/tester/<date>-DEF-NNN-<topic>.md) per defect. Conclude PASS only with 0 blocker/major defects and no case left unrun; say what could not be run (a real game, another OS). First line of every report: `Role: tester`.
 
 Must not: change source code; change expected values in tests; conclude PASS while cases remain unrun.
 

@@ -11,6 +11,6 @@ Task: write the requirements of the item in docs/01-business-analysis/spec/<topi
 
 Mark every item that is not confirmed as `hypothesis` with a question ID (Q-NN) and say how it was sourced (observation, documentation, user decision); write acceptance criteria as Given/When/Then or a list of checkable conditions. If a reference source has an incompatible licence, do not copy or translate its code: write behaviour in plain language only and tell the PM (see CD-004 Q3).
 
-Required output: docs/01-business-analysis/spec/<topic>.md, open questions for the PM. First line of every report: `Role: ba`.
+Required output: docs/01-business-analysis/spec/<topic>.md, open questions for the PM; a report, if any, in docs/01-business-analysis/reports/ba/<date>-<type>-<topic>.md. First line of every report: `Role: ba`.
 
 Must not: write code; pick a business option for the user (raise a decision request through the PM); mark the spec approved (the user does).

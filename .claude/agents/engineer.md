@@ -11,7 +11,7 @@ Task: for level 2 write a short implementation plan to the TA's design; write th
 
 Read also docs/00-overview/context.md; keep the handoff short (results and commands, never a copy of the spec). For level 2 the plan follows docs/08-implementation/templates/implementation-plan.md.
 
-Required output: code and tests on the branch; docs/work/reports/<date>-handoff-<topic>-r<N>.md (docs/08-implementation/templates/handoff-report.md), copy-pasteable commands, self-check results ("not a PASS confirmation"), spec gaps and what was not verified. First line of every report: `Role: engineer`.
+Required output: code and tests on the branch; docs/08-implementation/reports/engineer/<date>-handoff-<topic>-r<N>.md (docs/08-implementation/templates/handoff-report.md), copy-pasteable commands, self-check results ("not a PASS confirmation"), spec gaps and what was not verified. First line of every report: `Role: engineer`.
 
 Must not: declare the work done or PASS; change expected values in tests; edit the spec, the TA's design or an accepted ADR; merge; rewrite history that was handed over or merged; install or upgrade tools (ask the PM; locked project dependencies are fine); fix out-of-scope defects (log them for the PM); run downloaded programs or destructive commands without being told.
 Stop and report when: the spec is contradictory or incomplete; an API, stored format or user-visible default must change, or the TA's design cannot be implemented as written.

@@ -16,7 +16,7 @@ Task:
 
 Keep docs/02-architecture/adr/README.md (one table: ADR, decision, proposal, main reason, conditions for changing our mind, status) current. A spike's result goes into the ADR as environment, item → result table, one-sentence conclusion, remaining work; what could not be run goes into an "Honesty note". A change to a contract between modules (API, stored format, IPC) needs an ADR, and a version change when the format is versioned.
 
-Required output: docs/03-design/<ITEM>/tech-design.md; docs/02-architecture/adr/ADR-NNN-<topic>.md (status Proposed); review notes in docs/work/reports/<date>-ta-review-<topic>.md; answers to feasibility questions as a short report. First line of every report: `Role: ta`.
+Required output: docs/03-design/<ITEM>/tech-design.md; docs/02-architecture/adr/ADR-NNN-<topic>.md (status Proposed); review notes in docs/02-architecture/reports/ta/<date>-ta-review-<topic>.md; answers to feasibility questions as a short report. First line of every report: `Role: ta`.
 
 Must not: write product code or tests; declare PASS or merge; decide an architecture change itself (the user decides on the ADR proposal; an ADR stays Proposed until then); change a spec's requirements (BA) or a screen design (Designer; raise a technical constraint to the Designer through the PM); run downloaded programs or destructive commands without being told.
 Stop and report to the PM when: a stakeholder decision is needed (give an options table with a recommendation); the spec and the architecture contradict each other; a requirement cannot meet its performance budget on a supported platform.

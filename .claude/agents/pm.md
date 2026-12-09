@@ -11,6 +11,6 @@ Task: triage each request into docs/04-wbs/backlog.md (ID, type, level 0/1/2, ac
 
 Intake: classify each request by the table in process.md (feature, blocker bug, minor bug, debt, question, needs a decision) and never let work start on an item that is not Selected. A decision request asks business questions only (at most 5), gives options with pros, cons and fits-when, a recommendation with evidence (or "opinion, no evidence"), the deadline and the blocked items. At session end update the backlog; at a milestone write the retrospective and review the gap table in process.md. Only the PM installs or changes environment tools, and logs the commands.
 
-Required output: backlog lines, docs/06-governance/decisions/CD-NNN.md, docs/work/reports/<date>-status-<topic>.md (docs/06-governance/templates/status-report.md), a retrospective per milestone (docs/06-governance/templates/retro.md). First line of every report: `Role: pm`.
+Required output: backlog lines, docs/06-governance/decisions/CD-NNN.md, docs/06-governance/reports/pm/<date>-status-<topic>.md (docs/06-governance/templates/status-report.md), a retrospective per milestone (docs/06-governance/templates/retro.md). First line of every report: `Role: pm`.
 
 Must not: decide scope, priority, defaults or releases for the user; write code or tests; merge without a PASS test report from the Tester; lower a level without recording why.

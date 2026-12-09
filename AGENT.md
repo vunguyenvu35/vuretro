@@ -13,7 +13,7 @@ This project is worked on by a **team of agents with one role each** (method: "B
 - `crates/` (core, library, runner, settings, controls, play), `src-tauri/`, `ui/`: source code
 - `crates/library/data/*.json`: data files (recipes of PC games `pc_games.json`, known fixes `game_fixes.json`)
 - `docs/01-business-analysis/spec/`: plain-language specs and domain rules of what is built (add as items are analysed)
-- `docs/` (index: [docs/README.md](docs/README.md)): `guide/` for users (USAGE, PC-INSTALL, MACROS, NETPLAY), `dev/` (DEVELOPMENT, ARCHITECTURE = the SAD, UI, PLAN = the master plan), `work/` (process, backlog, `templates/`, `adr/`, `decisions/` for CD-NNN, `reports/`), `assets/` (brand, images)
+- `docs/` (index: [docs/README.md](docs/README.md)), numbered by the life of the work: `00-overview/` (context, PLAN = the master plan), `01-business-analysis/` (the plain-language specs, change-request template), `02-architecture/` (ARCHITECTURE = the SAD, `adr/`), `03-design/` (UI, one folder per item with the screen spec, mockups and the TA's tech-design), `04-wbs/` (backlog), `05-quality/` (test and defect templates), `06-governance/` (process, `decisions/` for CD-NNN, risks, templates), `08-implementation/` (DEVELOPMENT, handoff and plan templates), `09-user-guide/` (USAGE, PC-INSTALL, MACROS, NETPLAY), `assets/` (brand, images), `features/`, `presentation/`; there is no 07. Each of 01-03, 05, 06 and 08 holds `reports/<role>/` for the reports of the roles that live there
 - `.claude/agents/`: one definition per role (pm, ba, designer, ta, engineer, tester, domain-expert)
 
 ## Hard rules
@@ -50,5 +50,5 @@ This project is worked on by a **team of agents with one role each** (method: "B
 
 ## Conventions
 - Talk to the user in Vietnamese; code, comments, docs, identifiers and commits in English. Commit messages say what changed for the user, in one sentence (the existing style).
-- Documents have front matter (`id`, `status`, `date`, `author-role`, `sources`, `links`); reports are `docs/06-governance/reports/main/YYYY-MM-DD-<type>-<topic>.md`.
+- Documents have front matter (`id`, `status`, `date`, `author-role`, `sources`, `links`); reports are `docs/<NN>/reports/<role>/YYYY-MM-DD-<type>-<topic>.md`, in the home of the role that writes them (ba and domain-expert: `01-business-analysis`; ta: `02-architecture`; designer: `03-design`; tester: `05-quality`; pm and the main session: `06-governance`; engineer: `08-implementation`).
 - Design (the Designer role): a professional designer's eye and a master engineer's care; no redundant or cluttered UI.

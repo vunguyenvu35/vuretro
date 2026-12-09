@@ -14,7 +14,7 @@ import { mapPath, buildRoles, ROLE_HOME, isBinaryName, isExempt } from './docs-r
 
 const posix = path.posix;
 // Paths that are named in the rules as things to be created later, or are prose or ignored output folders; they never existed.
-const ALLOW_MISSING = /^(docs\/01-business-analysis\/spec\/(CLEANROOM-LOG\.md|tests|domain-wine\.md)|docs\/agent|docs\/03-design\/_unsorted|docs\/06-governance\/reports\/main\/2026-12-08-wip-UI-06\.md)(\/|$)/;
+const ALLOW_MISSING = /^(docs\/\d\d-[a-z-]+\/reports(\/[a-z-]+)?|docs\/01-business-analysis\/spec\/(CLEANROOM-LOG\.md|tests|domain-wine\.md)|docs\/agent|docs\/03-design\/_unsorted|docs\/06-governance\/reports\/main\/2026-12-08-wip-UI-06\.md)(\/|$)/;
 const LOCAL_IGNORED = /^docs\/(bios|rooms)(\/|$)/;
 
 function treeOf(files) {
@@ -40,9 +40,12 @@ export function checkText(text, file, tree) {
     if (cut.startsWith('..') || !ok(cut)) out.push({ file, ref: t, problem: 'link does not resolve' });
   }
   if (!isTest) for (const m of text.matchAll(/(?<![\w.\-/])((?:docs|spec|scripts|\.claude)\/[^\s`'"()[\]>,;|}$]*)/g)) {
+    // old reports describe the old layout in prose ("docs/work/reports/"): a record, not a link
+    if (file.includes('/reports/') && /^docs\/(work|dev|guide)(\/|$)/.test(m[1])) continue;
     let tok = m[1].replace(/[#:]\d*[\w-]*$/, '').replace(/[.:!?*]+$/, ''); if (/^\.claude\/worktrees/.test(tok)) continue;
     const { path: cut } = cutAtPlaceholder(tok);
-    if (/^(docs|spec|scripts|\.claude)$/.test(cut) || !ok(cut)) { if (/^(docs|spec|scripts|\.claude)$/.test(cut)) continue; out.push({ file, ref: tok, problem: 'path does not exist' }); }
+    if (/^(docs|spec|scripts|\.claude)\/?$/.test(cut)) continue;
+    if (!ok(cut)) { out.push({ file, ref: tok, problem: 'path does not exist' }); }
   }
   return out;
 }

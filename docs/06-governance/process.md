@@ -26,7 +26,7 @@ States: New → Triaged (type, level, requester recorded) → Ready (Definition 
 
 **Definition of Ready:** requirements or criteria with IDs; acceptance criteria written; the tests planned; no unfinished dependency; no open CD. **Definition of Done:** spec updated; tests green; checked by another role (the Tester); no licence or non-negotiable rule broken; documents (guide, UI.md, ARCHITECTURE, CHANGELOG when the user sees it) updated.
 
-**One flow, one item.** A flow carries one backlog ID everywhere (at level 2, or where a branch is already used, branch `<type>/<ID>-<short-name>`; reports `<date>-<type>-<ID>-r<N>.md`). Anything else found goes to a new item, not into the running flow. An item bigger than about five days is split by the BA/PM into items that can be delivered and tested alone. A flow closes when the user has accepted it, the documents are updated and every follow-up has its own backlog item.
+**One flow, one item.** A flow carries one backlog ID everywhere (at level 2, or where a branch is already used, branch `<type>/<ID>-<short-name>`; reports `<date>-<type>-<ID>-r<N>.md`, in `docs/<NN>/reports/<role>/` of the role that writes them). Anything else found goes to a new item, not into the running flow. An item bigger than about five days is split by the BA/PM into items that can be delivered and tested alone. A flow closes when the user has accepted it, the documents are updated and every follow-up has its own backlog item.
 
 ## Seven steps (level 2: a feature)
 
@@ -96,7 +96,7 @@ Role · Task and ID · Read first (point to files, do not paste) · Outputs (fil
 | `docs/03-design/<ITEM>/` (screen spec, mockups, shot review), `docs/03-design/UI.md` | Designer |
 | `docs/02-architecture/ARCHITECTURE.md`, `docs/02-architecture/adr/`, `docs/03-design/<ITEM>/tech-design.md` | TA; an ADR is decided by the user |
 | `crates/`, `src-tauri/`, `ui/`, `crates/library/data/` | Engineer |
-| `docs/work/reports/` | the role that writes the report |
+| `docs/01-business-analysis/reports/{ba,domain-expert}/`, `docs/02-architecture/reports/ta/`, `docs/03-design/reports/designer/`, `docs/05-quality/reports/tester/`, `docs/06-governance/reports/{pm,main}/`, `docs/08-implementation/reports/engineer/` | the role named by the folder (a report is placed by its front matter `author-role`, else its `Role:` line, else the file-name type) |
 
 ## Roles in use
 PM, BA, Designer (added 2026-12-08 by the stakeholder: screens, mockups, measurable visual criteria; no code, no PASS), TA (added 2026-12-08 by the stakeholder: technical design, SAD and ADRs, conformance review of the Engineer's plan; no code, no tests, no PASS), Engineer, Tester, domain expert (Wine / macOS / Windows-game compatibility). To add a role (PRO-22): it must own documents no role owns, block a gate, and need different permissions (answer all three, else it is an item on an existing role's checklist). Then four steps: define it with `docs/06-governance/templates/role-definition.md` in `.claude/agents/`; attach it (which step it joins, which gate it approves, file ownership, escalation conditions); record the decision as a dated entry in "Revisions" or an ADR, approved by the user; trial it on one real item and review it at the next retro. Handbook roles for services at scale (Reviewer, Security, SRE/DevOps, Data/DBA, Tech Writer) are not in use: see the gap analysis.
@@ -112,7 +112,7 @@ Terms. "Crate checks" for a changed crate `X` = `cargo fmt --all --check` (cheap
 
 | Changed path | Checks (scoped) |
 |---|---|
-| `docs/**`, `docs/01-business-analysis/spec/**`, `*.md`, `docs/work/**`, `AGENT.md`, `CLAUDE.md`, `.claude/agents/**`, `LICENSE` | none (re-read the diff) |
+| `docs/**`, `docs/01-business-analysis/spec/**`, `*.md`, `AGENT.md`, `CLAUDE.md`, `.claude/agents/**`, `LICENSE` | none (re-read the diff) |
 | `crates/**/*.rs` | Crate checks of each changed crate, plus clippy and the relevant tests of its direct dependents; for core, library, controls, settings, play or procon also `cargo check` in src-tauri (it depends on them by path) and the src-tauri tests that touch the changed API. A leaf crate (`runner`, `test-core`) has no dependents |
 | `src-tauri/src/**`, `src-tauri/build.rs`, `src-tauri/capabilities/**`, `src-tauri/tauri*.conf.json` | Tauri checks for the changed module (its clippy; its tests that cover it) |
 | `crates/core/data/*.json` | `cargo test -p vuretro-core` (the registry tests); the tests of a dependent only if it reads the changed entries; no fmt or clippy |
@@ -133,7 +133,7 @@ Terms. "Crate checks" for a changed crate `X` = `cargo fmt --all --check` (cheap
 Who decides: the Engineer runs the scoped checks for the handoff and names them. The Tester derives the scope from `git diff --name-only` and the feature, judges how much testing the change deserves, and lists in the test report every check as `run: result` or `skipped: reason`; where a row says to name a narrow test, the report names it. A skip without a reason is a gap and the report is returned. The PM, at the merge and at the push, compares the checks named in the PASS with the rows for the files actually pushed (for a merge: the merged diff against the previous `main`) and runs only what is missing, never the full suite unless the user said "test all". Nothing is pushed claiming a check that was not run, and the report to the user says what was not verified (for example: "workspace tests not run; scoped to vuretro-library"). Evidence for the rows: `docs/06-governance/reports/pm/2026-12-09-analysis-when-to-run-cargo.md`.
 
 ## Cadence (PRO-22)
-- **Session start:** read `AGENT.md`, this file, `docs/00-overview/context.md`, the backlog and the latest reports in `docs/work/reports/`.
+- **Session start:** read `AGENT.md`, this file, `docs/00-overview/context.md`, the backlog and the latest reports in the `reports/<role>/` folders of `docs/`.
 - **Session end:** the PM updates the backlog (states, new items, Blocked reasons) and, when the user has to know something, writes a short report (`docs/06-governance/templates/status-report.md`).
 - **Milestone (M1..M5 in `docs/00-overview/PLAN.md`):** the PM writes a retrospective (`docs/06-governance/templates/retro.md`: FAIL rounds per item, spec gaps found at the Engineer step, defects found after PASS, slips), runs the self-assessment below, and proposes process changes for the user's approval.
 - Risk register (CD-003 Q4 B): `docs/06-governance/risks.md`, reviewed by the PM at each milestone; no weekly status report.
@@ -148,7 +148,7 @@ Who decides: the Engineer runs the scoped checks for the handoff and names them.
 | Domain rules | `docs/01-business-analysis/spec/domain-wine.md` (RULE-WINE-NN) | present |
 | SAD, ADRs | `docs/02-architecture/ARCHITECTURE.md`, `docs/02-architecture/adr/` with `README.md` summary table | present |
 | Screen specs, mockups | `docs/03-design/<ITEM>/`, `docs/03-design/UI.md` | present |
-| Implementation plan, handoff, test and defect reports | `docs/work/templates/`, `docs/work/reports/` | present |
+| Implementation plan, handoff, test and defect reports | the `templates/` folders (`docs/01-business-analysis`, `03-design`, `05-quality`, `06-governance`, `08-implementation`) and the `reports/<role>/` folders | present |
 | Test plan | per item in the spec and the test report | not adopted |
 | Status report, retrospective | templates added; first retro at the next milestone | new |
 | Risk register | `docs/06-governance/risks.md` | new (CD-003 Q4 B) |
@@ -160,5 +160,6 @@ Who decides: the Engineer runs the scoped checks for the handoff and names them.
 | 2026-12-08 | Designer (PRO-18), role guarantee (PRO-19), master-expert framing (PRO-20), TA (PRO-21) | the user |
 | 2026-12-09 | PRO-22: the user's handbook "Building Software with an Agent Team" v1.0 adopted as the method; intake table, lifecycle, DoR/DoD, one-flow rule, batching, history, environment, minimal context, stakeholder-question rules, spike format, cadence, gap table, role-adding procedure; new templates; items that needed the user were put in CD-003 and CD-004 | approved by the user 2026-12-09 ("I approve per the suggestions of you, the expert": the new mandatory rules, with the `main`-green wording of CD-006; Tester PASS r2 recorded 2026-12-09; CD-003/CD-004 answered) |
 | 2026-12-09 | PRO-23: the user's answers to CD-003 (Q1 B, Q2 A, Q3 B, Q4 B) and CD-004 (Q1 B, Q2 A, Q3 B, Q4 A) applied: level 1 on a branch, fast lane and tokens column not adopted, risk register, MoSCoW draft, clean-room rule | the user ("theo gợi ý đi", 2026-12-09); Tester check of this delta pending |
+| 2026-12-09 | DOC-14: `docs/` reorganised into the numbered layout (00-overview ... 09-user-guide); this file moved to `docs/06-governance/`; reports are kept by author role under each role's numbered home; paths in this file follow, no rule changed | the user (2026-12-09: the layout, Q1 B, Q3, Q5 A) |
 | 2026-12-09 | PRO-25: the checks before a push depend on the changed paths (decision table "Which checks to run"); the Tester lists each check as run or skipped with the row; tester.md and the test-report template follow | the user ("theo khuyến nghị", CD-005) |
 | 2026-12-09 | PRO-26: testing is scoped to the changed files and the feature in work; the full suite only when the user asks "test all"; "when unsure run everything" becomes "widen to the nearest covering scope and say what was not run"; the table, the merge step, tester.md, pm.md, the report template and the level 1 prompt follow | the user (CD-006) |
