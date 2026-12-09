@@ -1,7 +1,7 @@
 ---
 id: BACKLOG
 status: approved
-date: 2026-12-08
+date: 2026-12-09
 author-role: pm
 sources: work of 2026-12-07 with the user
 links: docs/work/process.md
@@ -58,6 +58,8 @@ States: New → Triaged → Ready → Selected → In progress → Awaiting test
 | PRO-19 | Every delegated task runs with its role definition (the user, 2026-12-08): `subagent_type` is always the task's role (never general-purpose), and every report and hand-back starts with `Role: <role>`; a report without it is re-delegated | process | 1 | Rule in `process.md` and `AGENT.md`; `Role:` first line in the report templates and in each `.claude/agents/*.md` Required output | Done: the user approved level 1 (2026-12-08) |
 | PRO-20 | Every role is framed as a master expert of its field, and the Designer as a master of the screen being asked for now (console / TV-style 10-foot launchers, retro library UX, accessibility) (the user, 2026-12-08) | process | 1 | Opening sentence of each `.claude/agents/*.md` changed; Designer has a 'Domain knowledge to apply' list; rule in `process.md` and `AGENT.md` that each delegation prompt opens with the master-expert sentence then `Role:` | Done: the user asked for it 2026-12-08; merged after the Tester's PASS |
 | PRO-21 | Add a TA (Technical Architect) role (`.claude/agents/ta.md`) for the technical architecture of what comes next, e.g. the console-style home screen UI-09 (the user, 2026-12-08); it owns the SAD, the ADRs and the technical design, and the Engineer no longer acts as architect | process | 1 | `ta.md` created; `engineer.md`, `process.md` (TA step, file ownership, roles in use, gates, role lists), `AGENT.md` and the ADR template updated | Done: the user asked for it 2026-12-08; Tester PASS, merged to main |
+| PRO-22 | Update the process to the user's handbook "Building Software with an Agent Team" v1.0 (the user, 2026-12-09): gap analysis, process.md revision, AGENT.md hard rules, role definitions, new templates, `docs/context.md` | process | 2 | Gap analysis report saved; `process.md` has the revision; `AGENT.md` adds only mandatory missing hard rules; templates added; no existing hard rule weakened; items that need the user are in CD-003 and CD-004 | Done: Tester PASS r2 recorded (2026-12-09); the user's answers to CD-003/CD-004 and approval of the new mandatory rules are still pending (docs only; level 2 because AGENT.md and a decision request are involved; the handbook is the spec, the gap analysis is the BA step; no architecture change, so no TA step) |
+| PRO-23 | Apply the user's answers to CD-003 and CD-004 (branch rule for level 0/1, fast lane, tokens, cadence and risk register, plan structure, who writes tests first, clean-room rule, Reviewer role) | process | 1 | Each answered item is in `process.md`/`AGENT.md`/role files as decided; each rejected item is recorded as not adopted | Blocked: CD-003, CD-004 |
 | UI-04 | At a window height of 400px the rail list is only 31px tall because the dock below takes the rest (already so in r5 and r6; found by the Tester in DES-17) | defect (UI) | 1 | At 400px height the rail list shows more than one icon, or the user decides this is acceptable | New |
 | DOC-13 | The overlay scroll thumb of the sidebar list (DES-17 r7) is not draggable or clickable by design: mention it in the release notes (CHANGELOG at release time) | change | 0 | The release notes say that the list scrollbar appears only while scrolling and cannot be dragged | New |
 | TST-08 | Test `frontend::env_tests::other_threads_do_not_count_as_nested` failed once in 5 runs (thread timing), found by the Tester | defect | 1 | The test passes 50 runs in a row | New |
@@ -68,7 +70,8 @@ States: New → Triaged → Ready → Selected → In progress → Awaiting test
 | REL-07 | Push the commits of 2026-12-07 | release | 0 | Pushed; CI green | Cancelled: covered by the standing instruction (DOC-12); pushes follow the Tester's PASS |
 
 ## Decisions waiting for the user
-None.
+- CD-003: process rules that change commits, checks and measuring (branch for level 0/1, fast lane, tokens, cadence and risk register).
+- CD-004: plan structure, who writes tests first, clean-room reading rule, Reviewer role.
 
 ## Done today (2026-12-07), for the trail
 DXMT engine copy, DXVK full release, window as virtual desktop, known fixes per game (NFS Most Wanted 2012 reverb), serde_json update (RUSTSEC-2026-0649/0650); CI and Audit green on 174b330.

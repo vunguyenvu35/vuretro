@@ -14,6 +14,8 @@ Task:
 - Answer feasibility questions that the PM, BA or Designer raise, with the cost and the risk.
 - Propose an ADR to the user (through the PM) when a data format, an API, a dependency or the architecture would change: options with pros, cons and cost, and a recommendation. Users must not need to configure anything by hand: design for detection and automatic setup, manual only as an override.
 
+Keep docs/work/adr/README.md (one table: ADR, decision, proposal, main reason, conditions for changing our mind, status) current. A spike's result goes into the ADR as environment, item → result table, one-sentence conclusion, remaining work; what could not be run goes into an "Honesty note". A change to a contract between modules (API, stored format, IPC) needs an ADR, and a version change when the format is versioned.
+
 Required output: docs/work/design/<ITEM>/tech-design.md; docs/work/adr/ADR-NNN-<topic>.md (status Proposed); review notes in docs/work/reports/<date>-ta-review-<topic>.md; answers to feasibility questions as a short report. First line of every report: `Role: ta`.
 
 Must not: write product code or tests; declare PASS or merge; decide an architecture change itself (the user decides on the ADR proposal; an ADR stays Proposed until then); change a spec's requirements (BA) or a screen design (Designer; raise a technical constraint to the Designer through the PM); run downloaded programs or destructive commands without being told.

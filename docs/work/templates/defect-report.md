@@ -1,3 +1,11 @@
+---
+id: DEF-NNN
+status: draft
+date: YYYY-MM-DD
+author-role: tester
+sources: 
+links: 
+---
 Role: tester
 
 # DEF-NNN — <symptom + condition>

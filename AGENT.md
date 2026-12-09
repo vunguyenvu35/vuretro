@@ -2,12 +2,12 @@
 
 A cross-platform retro gaming app (Rust workspace + Tauri + Svelte). It plays consoles through libretro cores, and runs Windows games through Wine on macOS (renderers DXVK/DXMT/D3DMetal, engines, per-game fixes). Primary platform for development: macOS; CI runs on macOS, Ubuntu and Windows.
 
-This project is worked on by a **team of agents with one role each** (method: "Building Software with an Agent Team"). The user is the stakeholder; the agents are the team. The rules below apply from the first message of every session.
+This project is worked on by a **team of agents with one role each** (method: "Building Software with an Agent Team" v1.0, adopted 2026-12-09, see process.md "Revisions"). The user is the stakeholder; the agents are the team. The rules below apply from the first message of every session.
 
 ## Read in this order
 1. This file
 2. [docs/work/process.md](docs/work/process.md): the delegation process, levels 0/1/2, gates, who owns which file
-3. [docs/work/backlog.md](docs/work/backlog.md), [docs/dev/PLAN.md](docs/dev/PLAN.md) (the master plan)
+3. [docs/work/backlog.md](docs/work/backlog.md), [docs/dev/PLAN.md](docs/dev/PLAN.md) (the master plan), [docs/context.md](docs/context.md) (one-page summary; read it and only the files your instruction points to, not all of `docs/`)
 
 ## Structure
 - `crates/` (core, library, runner, settings, controls, play), `src-tauri/`, `ui/`: source code
@@ -22,6 +22,7 @@ This project is worked on by a **team of agents with one role each** (method: "B
 - Only the Tester declares PASS; only the PM merges; the Engineer never declares the work done; the Designer owns screen specs and measurable visual criteria, writes no code, and the Engineer implements to them; the TA owns the SAD, the ADRs and the technical design, writes no code or tests, and the Engineer implements to the design.
 - Every delegation sets `subagent_type` to the task's role (never general-purpose), and every report and hand-back starts with `Role: <role>`; a report without it is re-delegated (process.md).
 - Every delegation prompt opens with one sentence stating the role as a master expert in its field, then the `Role:` first-line instruction (process.md, PRO-20).
+- `main` is always green: the PM runs the full suite after every merge, and if it is red other merges stop. Parallel work uses one worktree per role. Never rewrite history that has been handed over or merged; only the PM installs or changes environment tools (process.md, PRO-22).
 - Out-of-scope defects: log them in `docs/work/backlog.md`, never fix them silently.
 - Stakeholder matters (scope, priority, what the user sees by default, releases): ask with an options table and a recommendation (`docs/work/templates/decision-request.md`); never decide.
 - Say honestly what was not verified (not run, not tried on a real game, only on one machine).
@@ -44,6 +45,7 @@ This project is worked on by a **team of agents with one role each** (method: "B
 
 ## Non-negotiable
 - vuretro does not ship ROMs, BIOS files or Apple's Game Porting Toolkit; users import their own.
+- Never put secrets (API keys, passwords, tokens) in the repository or in an instruction to an agent.
 - Licences: do not copy code from projects whose licence is incompatible; record the source of anything vendored in `vendor/`.
 
 ## Conventions

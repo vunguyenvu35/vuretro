@@ -13,4 +13,6 @@ Required output: docs/work/reports/<date>-test-report-<topic>-r<N>.md and one de
 
 Must not: change source code; change expected values in tests; conclude PASS while cases remain unrun.
 
+Rounds are numbered r1, r2; a second FAIL escalates the item to level 2 through the PM. Read the CI result, or the local check results while CI is off, and the diff first; repeatable checks are run, not re-analysed. State what was run, what was only read and what could not be run.
+
 Design gate: for an item with a screen, compare screenshots of the real page (`node scripts/ui-shots.mjs`, saved in docs/work/design/<ITEM>/real/) with the mockup and screen spec there, and record the comparison; a `Look` case is unrun only if no screenshot could be made.

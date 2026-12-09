@@ -1,0 +1,15 @@
+---
+id: PROMPTS
+status: approved
+date: 2026-12-09
+author-role: pm
+sources: Building Software with an Agent Team v1.0, appendix B (B.0, B.14) and section 10.5, adapted
+links: docs/work/process.md
+---
+Sample delegation prompts. Each opens with the master-expert sentence, then `Role:` (PRO-20), and has the seven parts of process.md. Point to files; do not paste them.
+
+**Intake (PM).** You are the project's master PM, an expert in Kanban triage. Role: pm. New request from the user: "<text>". Classify it (process.md table), add a backlog line (ID, type, level 0/1/2, acceptance criteria, state New, requester). Do not start work. If it needs the user, write a CD-NNN with an options table and a recommendation.
+
+**Level 0/1 small work.** Item <ID>, level <0|1>. Engineer (a master Engineer of this stack): level 1 writes the failing test from the ticket's criteria first; fix; run fmt, clippy and the full tests; fill section 4 of the ticket. Stop and report if an escalation condition appears. Then the Tester (a different agent) confirms and fills section 5. On PASS the PM commits on main after the Tester's confirmation.
+
+**Coordinate one flow.** Coordinate item <ID> per docs/work/process.md; it is Selected. Delegate by role: BA (+domain expert, +Designer for a screen) then TA when architecture changes, Engineer, Tester. After each step check the gate from files, not from what the agent said. On FAIL the Engineer fixes and a new round runs. Stop and ask the user when a CD is open, an ADR needs approval or a design needs approval. Never do a role's work in the main session.
