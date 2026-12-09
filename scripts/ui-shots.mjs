@@ -21,7 +21,7 @@ import { runTipChecks, railRestProblems, expandedCountCheck } from './ui-shots.t
 import { runHoverColumnChecks } from './ui-shots.hover.mjs';
 import { runLibraryMenu, runHomeMenuBottom } from './ui-shots.menu.mjs';
 import { runHomeCold, runHomeUpdateToast } from './ui-shots.cold.mjs';
-import { runHomeShell, runHomeOpen, runHomeKeys, runHomeSettings, runHomeStates, runHomePad, runHomeReduced, runHomeMany, runHomeContrast } from './ui-shots.home.mjs';
+import { runHomeShell, runHomeOpen, runHomeKeys, runHomeSettings, runHomeStates, runHomePad, runHomeReduced, runHomeMany, runHomeDrag, runHomeContrast } from './ui-shots.home.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'ui', 'dist');
@@ -205,6 +205,7 @@ async function runScenario(page, sc, base, size) {
     else if (sc.kind === 'home' && sc.tab === 'pad') note = await runHomePad(page, size, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'reduced') note = await runHomeReduced(page, size, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'many') note = await runHomeMany(page, size, waitFor, base);
+    else if (sc.kind === 'home' && sc.tab === 'drag') note = await runHomeDrag(page, size, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'contrast') note = await runHomeContrast(page, size, waitFor, base);
     else if (sc.kind === 'home') note = await runHomeMenuBottom(page, size, waitFor, base);
     else if (sc.kind === 'library') {

@@ -6,9 +6,10 @@
 //   home:settings     Home > Settings (the real icon) > Esc or B > Home, the same game still focused (R5, R78);
 //   home:states       the empty library, an empty tab, every system off, a blocked game, a Windows game, the banner and toast slot (R35, R11, R24, D17, D19, V104-V106);
 //   home:many         150 games: the shelf keeps at most 60 tiles in the page (R14);
+//   home:drag         dragging the shelf with real mouse events over 1000 games (UI-32): follow, snap, ends, Esc, every way to lose a drag, click and cursor;
 //   home:contrast     the scrims (V43, V43b) and the text over a very bright picture at the four windows (V45b).
 // Real key events and clicks over the DevTools protocol; the pure judgement is in ui-shots.lib.mjs.
-import { homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeSlotProblems, contrastBoxProblems, contrastRatio, parseRgb } from './ui-shots.lib.mjs';
+import { homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeSlotProblems, contrastBoxProblems, contrastRatio, parseRgb, homeDragProblems } from './ui-shots.lib.mjs';
 import { press } from './ui-shots.menu.mjs';
 
 const contrastRatioOf = (x) => contrastRatio(parseRgb(x.color), x.bg);
@@ -727,6 +728,280 @@ export async function runHomeMany(page, size, waitFor, base) {
   if (total !== 'shelf') bad.push(`Home is in state "${total}"`);
   if (bad.length) throw new Error(bad.join('; '));
   return ` (150 games: ${Math.max(...seen)} tiles at most in the page over ${seen.length} samples (open, End, PageUp, PageDown, wheel); End reached tile ${end.tile})`;
+}
+
+// ---- home:drag (UI-32) ----------------------------------------------------------------------------------------------
+
+const D_GEO = `(() => { const s = document.querySelector('[data-shelf]').getBoundingClientRect(); return { left: s.left, top: s.top, right: s.right, bottom: s.bottom, u: parseFloat(getComputedStyle(document.querySelector('section.home')).getPropertyValue('--u')) }; })()`;
+const D_TX = `new DOMMatrix(getComputedStyle(document.querySelector('[data-shelf] .track')).transform).m41`;
+const D_TITLE = `document.querySelector('[data-caption] h2')?.textContent ?? null`;
+const D_STARTED = `[...document.querySelectorAll('.toast')].filter((t) => t.textContent.includes('Started')).length`;
+const D_ATTR = `document.documentElement.hasAttribute('data-dragging')`;
+const mouse = (page, type, x, y, extra = {}) => page.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !extra.buttons ? 'none' : 'left', buttons: 0, clickCount: type === 'mouseMoved' ? 0 : 1, ...extra });
+const mDown = (page, x, y) => mouse(page, 'mousePressed', x, y, { buttons: 1 });
+const mMove = (page, x, y) => mouse(page, 'mouseMoved', x, y, { buttons: 1 });
+const mUp = (page, x, y) => mouse(page, 'mouseReleased', x, y, { buttons: 0 });
+const tileCenter = (page, i) => page.evaluate(`(() => { const r = document.querySelector('[data-tile="${i}"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+const curTile = async (page) => (await page.evaluate(NOW)).tile;
+/** Move the pointer from x0 to x1 in steps of `step` px, 16 ms apart; `at` is called with (x, k) after each. */
+async function slide(page, x0, y, x1, step, at) {
+  const n = Math.max(1, Math.round(Math.abs(x1 - x0) / step));
+  for (let k = 1; k <= n; k++) {
+    const x = x0 + ((x1 - x0) * k) / n;
+    await mMove(page, x, y);
+    await sleep(16);
+    if (at) await at(x, k);
+  }
+}
+const clickOn = (page, i, detail) => page.evaluate(`document.querySelector('[data-tile="${i}"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: ${detail} }))`);
+
+/**
+ * home:drag: the shelf pulled with real mouse events (Input.dispatchMouseEvent) over 1000 games (#home,many1000), at the window the run
+ * was started with. Measures; the judging is homeDragProblems. UI_SHOTS_DRAG_SHOT=<file.png> also writes a picture taken in the middle of a drag.
+ */
+export async function runHomeDrag(page, size, waitFor, base) {
+  try {
+    return await dragRun(page, size, waitFor, base);
+  } catch (e) {
+    throw new Error(`${e.message} (at: ${dragAt.step})`);
+  }
+}
+const dragAt = { step: 'start' };
+async function dragRun(page, size, waitFor, base) {
+  const m = { cancels: [], band: [], follow: [] };
+  const bad = [];
+  await page.send('Performance.enable');
+  const layouts = async () => (await page.send('Performance.getMetrics')).metrics.find((x) => x.name === 'LayoutCount').value;
+  const watch = (what) => page.evaluate(`(() => { window.__changes = 0; window.__obs?.disconnect(); window.__obs = new MutationObserver((ms) => { for (const r of ms) if (r.target.hasAttribute('data-current')) window.__changes++; });
+    window.__obs.observe(document.querySelector('[data-shelf]'), { attributes: true, subtree: true, attributeFilter: ['data-current'] }); return '${what}'; })()`);
+  const changes = () => page.evaluate('window.__changes');
+  const toTile = async (n) => { // from the first tile, PageDown is 10 tiles
+    await key(page, 'Home');
+    for (let i = 0; i < n / 10; i++) await key(page, 'PageDown');
+    await sleep(450);
+    return curTile(page);
+  };
+  const fresh = async () => {
+    await openHome(page, base, waitFor, ',many1000');
+    await waitFor(page, `document.querySelectorAll('[data-zone="shelf"]').length > 10`, '1000 games on the shelf');
+    return page.evaluate(D_GEO);
+  };
+
+  // ---- page 1: the follow, the release, the click, the ends, a long drag ----
+  let g = await fresh();
+  const { u } = g;
+  m.u = u;
+  const pitch = 244 * u;
+  const y = g.top + 128 * u;
+  if ((await toTile(100)) !== 100) bad.push('PageDown x10 did not reach tile 100');
+  await watch('page 1');
+  dragAt.step = '1. a press on a tile';
+  // 1. a press on a tile and 3 px: nothing moves, the hand is open, and the release is a click (the tile becomes current)
+  let rest = await page.evaluate(D_TX);
+  const t101 = await tileCenter(page, 101);
+  await mDown(page, t101.x, t101.y);
+  await mMove(page, t101.x + 3, t101.y);
+  await sleep(80);
+  m.click = { rest, after3: await page.evaluate(D_TX), cursor: await page.evaluate(`getComputedStyle(document.querySelector('[data-shelf]')).cursor`), tileCursor: await page.evaluate(`getComputedStyle(document.querySelector('[data-tile="101"]')).cursor`), expect: 101 };
+  await mUp(page, t101.x + 3, t101.y);
+  await sleep(450);
+  m.click.current = await curTile(page);
+
+  dragAt.step = '2. a drag from tile 101';
+  // 2. a drag from tile 101: the strip follows 1:1, nothing that is current changes, the closed hand is everywhere
+  rest = await page.evaluate(D_TX);
+  const start = await curTile(page);
+  const startTitle = await page.evaluate(D_TITLE);
+  await watch('drag');
+  const x0 = g.right - 100;
+  await mDown(page, x0, y);
+  const total = -3.2 * pitch;
+  let sampled = 0;
+  const wantSamples = [-10, -100, -400].map((v) => v * u / 0.85);
+  await slide(page, x0, y, x0 + total, 10, async (x) => {
+    const dx = x - x0;
+    if (sampled < wantSamples.length && dx <= wantSamples[sampled]) {
+      await sleep(70);
+      m.follow.push({ dx: Math.round(dx * 10) / 10, shown: Math.round(((await page.evaluate(D_TX)) - rest) * 10) / 10 });
+      sampled++;
+    }
+  });
+  if (process.env.UI_SHOTS_DRAG_SHOT) {
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(process.env.UI_SHOTS_DRAG_SHOT, Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  }
+  await mMove(page, x0 + total, g.bottom + 200);
+  await sleep(80);
+  m.during = {
+    current: await curTile(page), start, title: await page.evaluate(D_TITLE), startTitle, changes: await changes(), attr: await page.evaluate(D_ATTR),
+    rootCursor: await page.evaluate(`getComputedStyle(document.documentElement).cursor`),
+    belowCursor: await page.evaluate(`getComputedStyle(document.elementFromPoint(${x0 + total}, ${g.bottom + 200})).cursor`),
+    played: (await page.evaluate(D_STARTED)) > 0,
+  };
+  dragAt.step = '3. the release, below';
+  // 3. the release, below the shelf: one pick, the target at the anchor, the click after it swallowed, the keys go on from the target
+  await mUp(page, x0 + total, g.bottom + 200);
+  await clickOn(page, start + 5, 1); // what a webview that sends the click to a tile would do right after the release
+  await sleep(60);
+  const immediate = await curTile(page);
+  await sleep(500);
+  const target = start + 3;
+  m.release = {
+    current: await curTile(page), expect: target, title: await page.evaluate(D_TITLE), tileTitle: await page.evaluate(`document.querySelector('[data-tile="${target}"]')?.getAttribute('aria-label') ?? null`),
+    changes: await changes(), attr: await page.evaluate(D_ATTR), cursor: await page.evaluate(`getComputedStyle(document.querySelector('[data-shelf]')).cursor`),
+    relLeft: await page.evaluate(`${D_TX} + document.querySelector('[data-tile="${target}"]').offsetLeft`), played: (await page.evaluate(D_STARTED)) > 0,
+  };
+  await key(page, 'ArrowRight');
+  await sleep(300);
+  const keyed = await curTile(page);
+  await clickOn(page, target + 2, 1); // 250 ms are over: a real click selects again
+  await sleep(300);
+  m.swallow = { immediate, late: await curTile(page), key: keyed };
+
+  dragAt.step = '4. past the first tile';
+  // 4. past the first tile: the rubber band, then back
+  await key(page, 'Home');
+  await sleep(450);
+  rest = await page.evaluate(D_TX);
+  const xb = g.left + 10;
+  await mDown(page, xb, y);
+  await mMove(page, xb + 8, y);
+  const o1 = pitch, o2 = 3 * pitch;
+  for (const o of [o1, o2]) {
+    await slide(page, xb + 8, y, xb + o, 20);
+    await mMove(page, xb + o, y);
+    await sleep(80);
+    m.band.push({ o: Math.round(o * 10) / 10, shown: Math.round(((await page.evaluate(D_TX)) - rest) * 10) / 10 });
+  }
+  await mUp(page, xb + o2, y);
+  await sleep(500);
+  m.end = { current: await curTile(page), off: Math.abs((await page.evaluate(D_TX)) - rest) };
+
+  dragAt.step = '5. layouts over';
+  // 5. layouts over a short drag (inside one tile), then 40 tiles in one gesture with the tile count and the anchor sampled
+  const xs = g.right - 60;
+  const l0 = await layouts();
+  await mDown(page, xs, y);
+  await slide(page, xs, y, xs - 180, 3);
+  const l1 = await layouts();
+  await mUp(page, xs - 180, y);
+  await sleep(500);
+  await key(page, 'Home');
+  await sleep(450);
+  await page.evaluate(`(() => { window.__frames = []; window.__rec = true; let last = 0; const t = (now) => { if (last) window.__frames.push(now - last); last = now; if (window.__rec) requestAnimationFrame(t); }; requestAnimationFrame(t); return true; })()`);
+  const samples = [];
+  const far = -40.1 * pitch;
+  await mDown(page, xs, y);
+  await slide(page, xs, y, xs + far, pitch / 3, async (x, k) => {
+    if (k % 10) return;
+    await sleep(25);
+    const dx = x - xs;
+    const k0 = Math.max(0, Math.floor(-dx / pitch));
+    samples.push(await page.evaluate(`(() => ({ tiles: document.querySelectorAll('[data-zone="shelf"]').length, anchor: [0, 1, 2, 3, 4].every((i) => !!document.querySelector('[data-tile="' + (${k0} + i) + '"]')) }))()`));
+  });
+  await mUp(page, xs + far, y);
+  await page.evaluate(`window.__rec = false`);
+  await sleep(500);
+  const endTile = await curTile(page);
+  if (endTile !== 40) bad.push(`a drag of 40.1 pitches from tile 0 ended on tile ${endTile}, wanted 40`);
+  m.window = { samples, frames: await page.evaluate(`window.__frames`), layouts: l1 - l0 };
+
+  dragAt.step = '6. Esc: back';
+  // 6. Esc: back to the start tile, Home stays, the release does nothing, the second Esc leaves as before
+  await toTile(50);
+  rest = await page.evaluate(D_TX);
+  await mDown(page, x0, y);
+  await slide(page, x0, y, x0 - 300, 20);
+  await key(page, 'Escape');
+  await sleep(450);
+  m.esc = { current: await curTile(page), start: 50, view: (await page.evaluate(NOW)).view, attr: await page.evaluate(D_ATTR), off: Math.abs((await page.evaluate(D_TX)) - rest) };
+  await mUp(page, x0 - 300, y);
+  await sleep(300);
+  m.esc.afterRelease = await curTile(page);
+  await key(page, 'Escape');
+  await sleep(300);
+  m.esc.second = (await page.evaluate(NOW)).view;
+
+  dragAt.step = '---- page 2';
+  // ---- page 2: every other way to lose a drag ----
+  g = await fresh();
+  await toTile(50);
+  const lose = async (what, fn) => {
+    const from = await curTile(page);
+    rest = await page.evaluate(D_TX);
+    await mDown(page, x0, y);
+    await slide(page, x0, y, x0 - 100, 20);
+    await fn();
+    await sleep(450);
+    const k = { what, attr: await page.evaluate(D_ATTR), current: await curTile(page), start: from, off: Math.abs((await page.evaluate(D_TX)) - rest) };
+    await mUp(page, x0 - 100, y);
+    return k;
+  };
+  const next = async (k) => { // the next drag must be a normal one: 1.2 pitches left is one tile on
+    const from = await curTile(page);
+    await mDown(page, x0, y);
+    await slide(page, x0, y, x0 - 1.2 * pitch, 20);
+    await mUp(page, x0 - 1.2 * pitch, y);
+    await sleep(500);
+    k.next = await curTile(page);
+    k.expectNext = from + 1;
+    return k;
+  };
+  m.cancels.push(await next(await lose('blur', () => page.evaluate(`window.dispatchEvent(new Event('blur'))`))));
+  m.cancels.push(await next(await lose('hidden', () => page.evaluate(`(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.visibilityState; return true; })()`))));
+  const menu = await lose('menu', () => page.evaluate(`document.querySelector('section.home [data-more]').click()`));
+  if (!(await page.evaluate(`!!document.querySelector('.menu')`))) bad.push('the "..." menu did not open during the drag');
+  await key(page, 'Escape');
+  await sleep(300);
+  m.cancels.push(await next(menu));
+  const tabFrom = await curTile(page);
+  const tab = await lose('tab', async () => {
+    await page.evaluate(`[...document.querySelectorAll('[role=tab]')].find((t) => t.getAttribute('aria-selected') !== 'true').click()`);
+    await sleep(200);
+    await page.evaluate(`[...document.querySelectorAll('[role=tab]')].find((t) => t.dataset.tab === 'games').click()`);
+    await sleep(300);
+  });
+  tab.start = tabFrom; // Games remembers its game (R78)
+  m.cancels.push(await next(tab));
+  await mDown(page, x0, y);
+  await slide(page, x0, y, x0 - 100, 20);
+  await page.evaluate(`document.querySelector('section.home .back').click()`);
+  await sleep(450);
+  m.cancels.push({ what: 'leave', attr: await page.evaluate(D_ATTR), view: (await page.evaluate(NOW)).view });
+  await mUp(page, x0 - 100, y);
+
+  dragAt.step = '---- page 3';
+  // ---- page 3: a drag never plays; reduced motion snaps at once; a click still plays ----
+  g = await fresh();
+  await toTile(50);
+  const c50 = await tileCenter(page, 50);
+  await mDown(page, c50.x, c50.y);
+  await slide(page, c50.x, c50.y, c50.x + 30, 10);
+  await mUp(page, c50.x + 30, c50.y);
+  await sleep(450);
+  const stayed = await curTile(page);
+  if (stayed !== 50) bad.push(`a drag of 30 px (below half a pitch) ended on tile ${stayed}, wanted 50`);
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await sleep(200);
+  await mDown(page, x0, y);
+  await slide(page, x0, y, x0 - 1.2 * pitch, 30);
+  await mUp(page, x0 - 1.2 * pitch, y);
+  await sleep(50);
+  const rt = await curTile(page);
+  m.reduced = { relLeft: await page.evaluate(`${D_TX} + document.querySelector('[data-tile="${rt}"]').offsetLeft`) };
+  await page.send('Emulation.setEmulatedMedia', { features: [] });
+  await sleep(500);
+  const afterDrag = (await page.evaluate(D_STARTED)) > 0;
+  const cc = await tileCenter(page, rt);
+  await mDown(page, cc.x, cc.y);
+  await mUp(page, cc.x, cc.y);
+  const played = await waitFor(page, `${D_STARTED} > 0`, 'a click on the current tile to start the game', 3000).then(() => true, () => false);
+  m.play = { afterDrag, afterClick: played };
+  await mMove(page, 1, 1).catch(() => {});
+  bad.push(...homeDragProblems(m));
+  if (bad.length) throw new Error(bad.join('; '));
+  const worst = Math.max(...m.window.frames).toFixed(0);
+  return ` (1000 games at u ${u}: follows within 1 px, release on tile ${m.release.expect}, rubber band ${m.band.map((b) => b.shown).join('/')} px, ${Math.max(...m.window.samples.map((s) => s.tiles))} tiles at most over ${m.window.samples.length} samples, slowest frame ${worst} ms, ${m.window.layouts} layouts in a short drag; Esc, blur, hidden, menu, tab change, leaving Home all cancel; reduced motion snaps at once; a click after a drag plays)`;
 }
 
 /** The two bottom/top scrims of the hero as the stops the page really has (computed gradient, "to top" for the bottom one). */

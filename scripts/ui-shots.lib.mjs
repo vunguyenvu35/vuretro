@@ -110,6 +110,7 @@ export function listScenarios() {
     'home:pad',
     'home:reduced',
     'home:many',
+    'home:drag',
     'home:contrast',
     'home:shell',
     'home:shell:rail',
@@ -782,5 +783,92 @@ export function contrastBoxProblems(samples, min = 4.5) {
     const ratio = contrastRatio(toRgb(s.color), toRgb(s.bg));
     if (ratio < min) bad.push(`${s.name} has ${ratio.toFixed(2)}:1, wanted at least ${min}:1`);
   }
+  return bad;
+}
+
+const nearTo = (a, b, tol) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= tol;
+
+/**
+ * home:drag (UI-32, DRG1-DRG27, VD4-VD36): the numbers the scenario read from the real page while it dragged the shelf with real mouse
+ * events; every figure is a plain number or string, so this judge needs no page. Positions are CSS px; `u` is the page's --u.
+ * `frames` are the gaps between animation frames (ms) over the long drag; headless Chrome has no GPU, so the bound is loose (95th percentile 25 ms).
+ */
+export function homeDragProblems(m) {
+  if (!m || typeof m !== 'object' || !m.click || !m.during || !m.release || !m.window) return ['the drag measurements are missing'];
+  const bad = [];
+  const { u = 1 } = m;
+  const c = m.click;
+  // 1. a press and 3 px: still a click, the strip stays; the hand is open (VD4, VD35)
+  if (!nearTo(c.after3, c.rest, 0.5)) bad.push(`the strip moved from ${c.rest} to ${c.after3} after 3 px (the threshold is 6 px)`);
+  if (c.cursor !== 'grab') bad.push(`the cursor of the shelf is "${c.cursor}", wanted grab`);
+  if (c.tileCursor !== 'grab') bad.push(`the cursor of a tile is "${c.tileCursor}", wanted grab (not the pointer hand)`);
+  if (c.current !== c.expect) bad.push(`a click without a drag made tile ${c.current} current, wanted ${c.expect} (the click is as before)`);
+  // 2. the strip follows the pointer one to one (VD8)
+  for (const f of m.follow ?? []) if (!nearTo(f.shown, f.dx, 1)) bad.push(`the strip is ${f.shown} px from rest at dx ${f.dx}, wanted ${f.dx} +/- 1`);
+  if (!m.follow?.length) bad.push('no follow sample was taken');
+  const d = m.during;
+  if (d.current !== d.start) bad.push(`during the drag the current tile is ${d.current}, wanted the start tile ${d.start} (DRG3)`);
+  if (d.title !== d.startTitle) bad.push(`during the drag the title is "${d.title}", wanted "${d.startTitle}"`);
+  if (d.changes !== 0) bad.push(`data-current changed ${d.changes} times during the drag, wanted 0`);
+  if (!d.attr) bad.push('no data-dragging on the root while dragging');
+  if (d.rootCursor !== 'grabbing') bad.push(`the cursor of the page while dragging is "${d.rootCursor}", wanted grabbing`);
+  if (d.belowCursor !== 'grabbing') bad.push(`the cursor 200 px below the shelf while dragging is "${d.belowCursor}", wanted grabbing`);
+  if (d.played) bad.push('the drag started a game');
+  // 3. the release (VD16, VD17, VD21)
+  const r = m.release;
+  if (r.current !== r.expect) bad.push(`after the release tile ${r.current} is current, wanted the target ${r.expect}`);
+  if (r.title !== r.tileTitle) bad.push(`after the release the caption reads "${r.title}", wanted the title of the target game "${r.tileTitle}"`);
+  if (r.changes !== 1) bad.push(`data-current changed ${r.changes} times for one drag, wanted 1`);
+  if (r.attr) bad.push('data-dragging is still on the root after the release');
+  if (r.cursor !== 'grab') bad.push(`the cursor after the release is "${r.cursor}", wanted back to grab`);
+  if (!nearTo(r.relLeft, 20 * u, 1.5)) bad.push(`the target tile is ${r.relLeft} px from the left edge of the shelf, wanted 20u = ${20 * u} (the anchor)`);
+  if (r.played) bad.push('the drag started a game');
+  const w = m.swallow ?? {};
+  if (w.immediate !== r.expect) bad.push(`a click right after the drag selected tile ${w.immediate}, wanted it swallowed (still ${r.expect})`);
+  if (w.late !== r.expect + 2) bad.push(`a click after 250 ms made tile ${w.late} current, wanted ${r.expect + 2}: the swallow must end`);
+  if (w.key !== r.expect + 1) bad.push(`the Right key after the drag made tile ${w.key} current, wanted ${r.expect + 1} (the keys go on from the target)`);
+  // 4. past the first tile: rubber band, never 122u (VD26, VD27)
+  const M = 122 * u;
+  for (const b of m.band ?? []) {
+    const want = (M * b.o) / (b.o + M);
+    if (!nearTo(b.shown, want, 1.5)) bad.push(`the rubber band shows ${b.shown} px at ${b.o} px past the end, wanted ${want.toFixed(1)}`);
+    if (b.shown >= M) bad.push(`the strip went ${b.shown} px past the end, never more than 122u = ${M}`);
+  }
+  if (!m.band?.length) bad.push('no rubber band sample was taken');
+  if (m.end?.current !== 0) bad.push(`after the release past the first tile, tile ${m.end?.current} is current, wanted the first tile`);
+  if (!(m.end?.off <= 1)) bad.push(`the strip is ${m.end?.off} px from rest after the release at the end, wanted back`);
+  // 5. a long drag in a big library (DRG20, DRG21)
+  const win = m.window;
+  for (const [i, s] of (win.samples ?? []).entries()) {
+    if (s.tiles > 60) bad.push(`sample ${i}: ${s.tiles} tiles in the page, wanted at most 60 (R14)`);
+    if (!s.anchor) bad.push(`sample ${i}: a blank area, a tile that the strip shows is not in the page`);
+  }
+  if (!win.samples?.length) bad.push('no window sample was taken');
+  const fr = [...(win.frames ?? [])].sort((a, b) => a - b);
+  if (fr.length < 5) bad.push('too few frames were timed');
+  else if (fr[Math.min(fr.length - 1, Math.ceil(fr.length * 0.95) - 1)] > 25) bad.push(`95th percentile of the frame time is ${fr[Math.ceil(fr.length * 0.95) - 1]} ms while dragging, wanted at most 25 (loose, headless)`);
+  if (!(win.layouts <= 3)) bad.push(`${win.layouts} layouts over a short drag, wanted at most 3 (the strip moves by transform only)`);
+  // 6. Esc (DRG23, VD31)
+  const e = m.esc ?? {};
+  if (e.current !== e.start) bad.push(`after Esc tile ${e.current} is current, wanted the start tile ${e.start}`);
+  if (e.view !== 'home') bad.push(`Esc during a drag went to "${e.view}", wanted to stay on Home (the Library must not open)`);
+  if (e.attr) bad.push('data-dragging is still on the root after Esc');
+  if (!nearTo(e.off, 0, 1)) bad.push(`the strip is ${e.off} px from rest after Esc, wanted back`);
+  if (e.afterRelease !== e.start) bad.push(`the release after Esc changed the current tile to ${e.afterRelease}, wanted nothing`);
+  if (e.second !== 'library') bad.push(`the second Esc left to "${e.second}", wanted the Library as before`);
+  // 7. every other way to lose a drag (DRG24, DRG27, VD33)
+  if (!m.cancels?.length) bad.push('no cancel case was run');
+  for (const k of m.cancels ?? []) {
+    if (k.attr) bad.push(`${k.what}: data-dragging is still on the root`);
+    if (k.start !== undefined && k.current !== k.start) bad.push(`${k.what}: tile ${k.current} is current, wanted the start tile ${k.start}`);
+    if (k.off != null && !nearTo(k.off, 0, 1)) bad.push(`${k.what}: the strip is ${k.off} px from rest`);
+    if (k.expectNext !== undefined && k.next !== k.expectNext) bad.push(`${k.what}: the next drag made tile ${k.next} current, wanted ${k.expectNext}`);
+    if (k.view !== undefined && k.view !== 'library') bad.push(`${k.what}: the view is "${k.view}", wanted the Library`);
+  }
+  // 8. reduced motion: the snap is at once (DRG11, VD22)
+  if (!nearTo(m.reduced?.relLeft, 20 * u, 1.5)) bad.push(`with reduced motion the target tile is ${m.reduced?.relLeft} px from the left edge 2 frames after the release, wanted 20u = ${20 * u}`);
+  // 9. a drag never plays, a click still does (DRG12, DRG13)
+  if (m.play?.afterDrag) bad.push('a drag started a game');
+  if (!m.play?.afterClick) bad.push('a click on the current tile after a drag did not start the game');
   return bad;
 }

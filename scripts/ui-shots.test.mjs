@@ -816,7 +816,7 @@ const DRAG = {
   during: { current: 101, start: 101, title: 'Game 101', startTitle: 'Game 101', changes: 0, attr: true, rootCursor: 'grabbing', belowCursor: 'grabbing', played: false },
   release: { current: 104, expect: 104, title: 'Game 104', tileTitle: 'Game 104', changes: 1, attr: false, cursor: 'grab', relLeft: 17, played: false },
   swallow: { immediate: 104, late: 106, key: 105 },
-  band: [{ o: 207.4, shown: 69.1 }, { o: 1037, shown: 92.6 }],
+  band: [{ o: 207.4, shown: 69.1 }, { o: 1037, shown: 94.3 }],
   end: { current: 0, off: 0.2 },
   window: { samples: [{ tiles: 31, anchor: true }, { tiles: 33, anchor: true }], frames: [16.7, 16.6, 16.8, 17, 16.5, 16.7, 20], layouts: 1 },
   esc: { current: 50, start: 50, view: 'home', attr: false, off: 0, afterRelease: 50, second: 'library' },
@@ -897,6 +897,13 @@ test('homeDragProblems: every lost drag is a cancel, with no stuck mark and the 
   assert.match(dragWith('cancels', [{ what: 'blur', attr: true, current: 50, start: 50, off: 0, next: 51, expectNext: 51 }]).join(), /blur.*data-dragging/);
   assert.match(dragWith('cancels', [{ what: 'menu', attr: false, current: 52, start: 50, off: 0, next: 51, expectNext: 51 }]).join(), /menu.*start tile/);
   assert.match(dragWith('cancels', [{ what: 'tab', attr: false, current: 50, start: 50, off: 0, next: 50, expectNext: 51 }]).join(), /tab.*next drag/);
+});
+
+test('homeDragProblems: leaving Home during a drag leaves nothing behind (DRG24)', () => {
+  const leave = { what: 'leave', attr: false, view: 'library' };
+  assert.deepEqual(dragWith('cancels', [leave]), []);
+  assert.match(dragWith('cancels', [{ ...leave, attr: true }]).join(), /leave.*data-dragging/);
+  assert.match(dragWith('cancels', [{ ...leave, view: 'home' }]).join(), /leave.*Library/);
 });
 
 test('homeDragProblems: reduced motion puts the target at the anchor at once; Play still works after a drag (DRG11, DRG13)', () => {

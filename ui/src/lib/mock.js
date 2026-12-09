@@ -17,7 +17,9 @@ const noFavs = typeof location !== "undefined" && location.hash.includes("nofavs
 // "#home,many" adds 140 more games (the shelf must keep at most 60 tiles in the page), "#home,bright" draws very bright but
 // plausible cover pictures (the worst case for the text over the hero, screen-spec V45b), "#home,nosys" switches every system off
 // (the library has games and none is visible: the empty Games tab)
+// "#home,many1000" adds 1000 instead (dragging the shelf across 40 tiles, UI-32)
 const manyGames = typeof location !== "undefined" && location.hash.includes("many");
+const manyCount = typeof location !== "undefined" ? Number(/many(\d+)/.exec(location.hash)?.[1] || 140) : 140;
 const brightCovers = typeof location !== "undefined" && location.hash.includes("bright");
 // "#home,noise" gives every cover and thumbnail static the app rejects as a picture, so every hero is the generated scene of its system (the worst
 // case for the text over the light scenes, V45b amended in 15.8); it adds one PC Engine game, the lightest tint
@@ -27,7 +29,7 @@ const mockOverview = () => {
   if (emptyMock) return { ...fullMock(), rom_dir: null, games: [], systems: fullMock().systems.map((s) => ({ ...s, game_count: 0 })) };
   let o = fullMock();
   if (noFavs) o = { ...o, games: o.games.map((g) => ({ ...g, favorite: false })) };
-  if (homeMock && manyGames) o = { ...o, games: [...o.games, ...fillerGames(140)] };
+  if (homeMock && manyGames) o = { ...o, games: [...o.games, ...fillerGames(manyCount)] };
   if (homeMock && noiseCovers) {
     o = {
       ...o,
