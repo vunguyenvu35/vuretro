@@ -33,8 +33,7 @@ Mark: J = judgement call (the user may change it).
 | `docs/work/design/<ITEM>/**` (7 folders: DES-17, SET-13, STO-18, UI-03, UI-06, UI-09, UI-10; plus UI-31, UI-32 in flight) | `docs/03-design/<ITEM>/**` (the TA's `tech-design.md` / `technical-design.md` move with them) | J: tech-design could go to `02-architecture/` |
 | `docs/work/backlog.md` | `docs/04-wbs/backlog.md` | |
 | milestones M1-M5 (in PLAN.md) | stay inside PLAN.md | |
-| `docs/work/reports/*` test reports (42), DEF reports (40) | `docs/05-quality/reports/` | |
-| `docs/work/reports/*` handoff (29), plans, status, analysis, ba, designer, retro, gap analysis | `docs/08-implementation/reports/` for handoffs; `docs/06-governance/reports/` for process, gap analysis, retro, status | J: reports are split by type; the alternative is one folder `docs/work/reports` kept whole |
+| `docs/work/reports/*` (114 files today) | by AUTHOR ROLE, see section 9 (this replaces the by-type split of the first draft: the user, 2026-12-09, "the reports part also needs folders split by role") | refined by section 9; layout choice open: Q5 |
 | `docs/work/templates/test-report.md`, `defect-report.md` | `docs/05-quality/templates/` | J |
 | `docs/work/process.md` | `docs/06-governance/process.md` | J (see 6, Q3: AGENT.md names it) |
 | `docs/work/decisions/**` (CD-001..CD-009) | `docs/06-governance/decisions/**` | |
@@ -109,3 +108,33 @@ After UI-31 and UI-32 have merged to `main` (their documents then land on the ol
 - Q3: `process.md` moves to `docs/06-governance/`; `AGENT.md` stays at the repository root; the name `work/` disappears.
 - Q4 = A: `docs/bios` and `docs/rooms` stay in place.
 - Timing: the move starts only after UI-31 has merged and UI-32's BA, Designer and TA documents are committed. Not started.
+
+## 9. Reports split by author role (the user's refinement, 2026-12-09: "the reports part also needs folders split by role, because it is too long if many agents put everything in one place")
+Goal: no folder holds 100+ files. Q2 A (by type) is refined: the role is the split; the type stays in the file name.
+
+**How a file's role is decided (read-only count of the 114 reports on main at 758be57 + a1e9457).** 1) `author-role:` in the front matter; 2) else the `Role:` first line; 3) else the file-name type (`DEF` = tester, `handoff` = engineer, `test` = tester). Rule 3 was needed for 3 files only (`2026-12-07-DEF-009/010/011-set-13.md`, written by the Tester in test round r1; their "Owner: Engineer" line names who fixes it, not who wrote it). Front matter and the `Role:` line never disagreed (0 mismatches among the 98 files that have both). A report with two authors: the front matter's one `author-role` decides (the file already has one). A role not in the seven (the main session, the user): `main` folder; none exist today.
+
+| Role | Files today | Of which |
+|---|---|---|
+| tester | 82 | 42 test reports, 37 DEF defect reports, 3 DEF by rule 3 |
+| engineer | 29 | 29 handoffs |
+| pm | 3 | 1 analysis, 1 plan (this one is new), 1 process (gap analysis) |
+| ba, designer, ta, domain-expert | 0 on main | 2 are on `feature/UI-31-home-default` (BA and Designer reports of UI-31) and will land where this rule sends them |
+| total | 114 | + `.gitkeep` |
+
+Kept in their own place, not reports: the CDs (`decisions/`), the ADRs (`adr/`), the TA's `tech-design.md` (stays with the design of its item).
+
+**Filename.** Unchanged and date first, so each folder sorts by time: `YYYY-MM-DD-<type>-<topic>.md`. The role is the folder, not part of the name.
+
+**Q5 (open for the user): where do the role folders sit?**
+| Option | Layout | Pros | Cons |
+|---|---|---|---|
+| A. Under each role's numbered home: `01-business-analysis/reports/{ba,domain-expert}/`, `02-architecture/reports/ta/`, `03-design/reports/designer/`, `05-quality/reports/tester/`, `06-governance/reports/{pm,main}/`, `08-implementation/reports/engineer/` | one rule: a role's home folder is fixed | Matches the numbered tree (test reports sit with quality); each folder stays small; the Tester's 82 and the Engineer's 29 are in different places | A flow's reports are in up to six folders; the reader must know the role of a report |
+| B. One reports root: `docs/06-governance/reports/<role>/` for all roles | one place to look; the convention changes by one segment | `05-quality` and `08-implementation` hold no reports, which weakens the numbered meaning; the Tester's folder is the largest either way | you want one place for all reports |
+Recommendation: A. Opinion, no evidence. If a role's folder still grows past about 100, a year subfolder (`2027/`) is added for that role only; the date-first name stays.
+
+**Effects.** Both options move the same files, so the cost is the same.
+- Links: 143 references to `work/reports/...` in 81 files (outside `.claude/worktrees`) are rewritten from the table (one table, role by file name, built by the Engineer's script from the rules above); the link check verifies them.
+- Convention text to change: AGENT.md line 53 (`docs/work/reports/YYYY-MM-DD-<type>-<topic>.md` becomes `docs/<NN>/reports/<role>/YYYY-MM-DD-<type>-<topic>.md` for option A), `process.md` (the line 29 report naming, the "Who owns which file" row for reports, the Delegation and Done rules that name `docs/work/reports/`), all seven `.claude/agents/*.md` (where each writes its report), and `docs/work/templates/*.md` that name an output folder.
+- The ui-shots default output (`docs/work/design/<ITEM>/real|mockup`) is not affected by this refinement: shots stay beside the screen spec in `03-design/<ITEM>/`. Reports are not written by the scripts.
+- Risk: an agent that writes a report to the old flat folder after the move. The link check also fails on any file in `reports/` that is not inside a role folder.
