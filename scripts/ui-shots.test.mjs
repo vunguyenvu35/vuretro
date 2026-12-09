@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems, homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeMenuProblems, homeSlotProblems, homeTileMenuProblems, contrastBoxProblems, bootUrl, homeDragProblems } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems, homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeMenuProblems, homeSlotProblems, homeTileMenuProblems, contrastBoxProblems, bootUrl, homeDragProblems, layoutsSettled } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -818,7 +818,7 @@ const DRAG = {
   swallow: { immediate: 104, late: 106, key: 105 },
   band: [{ o: 207.4, shown: 69.1 }, { o: 1037, shown: 94.3 }],
   end: { current: 0, off: 0.2 },
-  window: { samples: [{ tiles: 31, anchor: true }, { tiles: 33, anchor: true }], frames: [16.7, 16.6, 16.8, 17, 16.5, 16.7, 20], layouts: 1 },
+  window: { samples: [{ tiles: 31, anchor: true }, { tiles: 33, anchor: true }], frames: [16.7, 16.6, 16.8, 17, 16.5, 16.7, 20], layouts: 1, restTiles: 33, covered: true },
   area: [{ what: 'above the shelf', inside: false, off: 0 }, { what: 'on a tab', inside: false, off: 0.2 }, { what: 'corner', inside: true, off: -40 }, { what: 'gap', inside: true, off: -40.5 }],
   select: { selection: '', ghost: false, scroll: 0 },
   look: { enlarged: 1, enlargedIndex: 101, others: 0, hover: 1.04, pressed: 1.0088, released: 1, chip: { found: true, tile: '0', rest: { dx: 13.4, dy: 13.4 }, during: { dx: 13.6, dy: 13.2 } }, tabCursor: 'grabbing' },
@@ -973,4 +973,17 @@ test('homeDragProblems: reduced motion puts the target at the anchor at once; Pl
 test('homeDragProblems: a missing measurement is a problem, not a pass', () => {
   assert.ok(homeDragProblems({}).length > 0);
   assert.ok(homeDragProblems(null).length > 0);
+});
+
+test('homeDragProblems: 33 tiles at rest, and the covers of the tiles a long drag shows are asked for (buffer, cover effect on view)', () => {
+  assert.match(dragWith('window.restTiles', 31).join(), /31 tiles at rest, wanted 33/);
+  assert.match(dragWith('window.restTiles', 35).join(), /35 tiles at rest/);
+  assert.match(dragWith('window.covered', false).join(), /cover/);
+});
+
+test('layoutsSettled: the layout counter is quiet when the last two readings are equal (count only the drag, not a late cover)', () => {
+  assert.equal(layoutsSettled([10, 12, 12]), true);
+  assert.equal(layoutsSettled([10, 12, 13]), false);
+  assert.equal(layoutsSettled([12]), false);
+  assert.equal(layoutsSettled([]), false);
 });
