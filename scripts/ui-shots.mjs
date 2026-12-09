@@ -16,10 +16,11 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, contentType, foldProblems, railAlignProblems, scrollbarProblems } from './ui-shots.lib.mjs';
+import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, bootUrl, contentType, foldProblems, railAlignProblems, scrollbarProblems } from './ui-shots.lib.mjs';
 import { runTipChecks, railRestProblems, expandedCountCheck } from './ui-shots.tip.mjs';
 import { runHoverColumnChecks } from './ui-shots.hover.mjs';
 import { runLibraryMenu, runHomeMenuBottom } from './ui-shots.menu.mjs';
+import { runHomeCold, runHomeUpdateToast } from './ui-shots.cold.mjs';
 import { runHomeShell, runHomeOpen, runHomeKeys, runHomeSettings, runHomeStates, runHomePad, runHomeReduced, runHomeMany, runHomeContrast } from './ui-shots.home.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -133,7 +134,7 @@ async function runScenario(page, sc, base, size) {
     // from a blank page every time: a navigation that differs only in the #hash keeps the old document (its state, folded rail, mock data)
     await page.send('Page.navigate', { url: 'about:blank' });
     await waitFor(page, `location.href === 'about:blank'`, 'a blank page');
-    await page.send('Page.navigate', { url: `${base}/${sc.hoverColumn ? '#collections' : ''}` });
+    await page.send('Page.navigate', { url: bootUrl(base, sc) });
     await waitFor(page, `!!document.querySelector('aside .fold')`, 'the fold button');
     await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: boot.identifier });
     if (sc.bar) await page.evaluate(`(() => { const st = document.createElement('style'); st.textContent = '::-webkit-scrollbar { width: ${sc.bar}px !important; background: #444 !important }'; document.head.append(st); return true; })()`);
@@ -189,9 +190,14 @@ async function runScenario(page, sc, base, size) {
     const boot = await page.send('Page.addScriptToEvaluateOnNewDocument', {
       source: `try { localStorage.clear(); localStorage.setItem('vuretro.settingsTab', ${JSON.stringify(viaGameplay ? 'gameplay' : sc.tab)}); ${sc.kind === 'home' && sc.variant === 'rail' ? "localStorage.setItem('vuretro.sidebarFolded', '1');" : ''} } catch (e) {}`,
     });
-    await page.send('Page.navigate', { url: `${base}/` });
+    // from a blank page: a navigation that differs only in the #hash (the previous scenario left `/#update`) keeps the old document
+    await page.send('Page.navigate', { url: 'about:blank' });
+    await waitFor(page, `location.href === 'about:blank'`, 'a blank page');
+    await page.send('Page.navigate', { url: bootUrl(base, sc) });
     if (sc.kind === 'library' && sc.tab === 'menu') note = await runLibraryMenu(page, sc, waitFor);
     else if (sc.kind === 'home' && sc.tab === 'shell') note = await runHomeShell(page, sc, size, waitFor, base);
+    else if (sc.kind === 'home' && sc.tab === 'cold') note = await runHomeCold(page, size, waitFor, base);
+    else if (sc.kind === 'home' && sc.tab === 'update-toast') note = await runHomeUpdateToast(page, size, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'open') note = await runHomeOpen(page, size, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'keys') note = await runHomeKeys(page, size, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'settings') note = await runHomeSettings(page, size, waitFor, base);

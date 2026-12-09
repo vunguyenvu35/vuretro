@@ -113,8 +113,19 @@ export function listScenarios() {
     'home:contrast',
     'home:shell',
     'home:shell:rail',
+    'home:cold',
+    'home:update-toast',
     ...SIDEBAR_STATES.map((s) => `sidebar:${s}`),
   ];
+}
+
+/**
+ * The page a real-page scenario boots on. The app starts on Home (UI-31), so every scenario that needs the Library or its
+ * sidebar asks for it with the development hash `#library` (as `#settings` and `#home` already work); the Home scenarios
+ * that open Home themselves navigate again, so for them it is only the first page.
+ */
+export function bootUrl(base, sc) {
+  return `${base}/#library${sc.kind === 'sidebar' && sc.hoverColumn ? ',collections' : ''}`;
 }
 
 /**

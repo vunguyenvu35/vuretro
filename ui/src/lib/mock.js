@@ -7,10 +7,10 @@ const emptyMock = typeof location !== "undefined" && location.hash.includes("emp
 const withCollections = typeof location !== "undefined" && location.hash.includes("collections");
 // "#home" in the address gives Home a library to show (UI-09): more games, made-up pictures, save states. "#home,slow" makes starting a game take a moment.
 const homeMock = typeof location !== "undefined" && location.hash.includes("home") && !emptyMock;
-// "#update" makes the update check find version 9.9.9 (UI-31); "#lateload" makes the library list arrive after 1500 ms (cold start, UI-31).
-// (Not "slowload": that would also switch on "slow", the launch delay.)
+// "#update" makes the update check find version 9.9.9 (UI-31). "#lateload" makes the library list arrive after 1500 ms, "#lateload6000" after 6000 ms
+// (cold start, UI-31). Not named "slowload": that would also switch on "slow", the launch delay.
 const updateAvailable = typeof location !== "undefined" && location.hash.includes("update");
-const lateLoad = typeof location !== "undefined" && location.hash.includes("lateload");
+const lateLoad = typeof location !== "undefined" ? Number(/lateload(\d*)/.exec(location.hash)?.[1] || (location.hash.includes("lateload") ? 1500 : 0)) : 0;
 const slowLaunch = typeof location !== "undefined" && location.hash.includes("slow");
 // "#home,nofavs" has no favourite at all, so the Favorites tab is empty
 const noFavs = typeof location !== "undefined" && location.hash.includes("nofavs");
@@ -169,7 +169,7 @@ const mock = {
   remove_native_game: async (a) => { mockNative = mockNative.filter((x) => x.id !== a.id); },
   launch_native: async () => {},
   get_overview: async () => {
-    if (lateLoad) await new Promise((r) => setTimeout(r, 1500));
+    if (lateLoad) await new Promise((r) => setTimeout(r, lateLoad));
     return mockOverview();
   },
   set_rom_dir: async () => {},

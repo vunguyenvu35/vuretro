@@ -95,11 +95,41 @@ export async function runHomeShell(page, sc, size, waitFor, base) {
   await page.evaluate(`document.querySelector('section.home .back').click()`);
   await waitFor(page, `!document.querySelector('section.home')`, 'a click on ‹ Library').catch(() => bad.push('a click on ‹ Library did not leave Home'));
 
-  // 7. the development hash opens Home from a fresh page (the packaged app has no hash), and the app still starts on the Library without it
+  // 7. a fresh start with no hash is Home: no sidebar and no Library card in the page, ever before Home (R7, UI-31); the development hash
+  //    #library opens the Library, #home still opens Home. The page keeps no view between runs (R8: the keys it stores are not views).
   await page.send('Page.navigate', { url: 'about:blank' });
   await waitFor(page, `location.href === 'about:blank'`, 'a blank page');
+  const seen = await page.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `window.__sawLibrary = false; window.__homeSeen = false; const hit = (n, s) => n.nodeType === 1 && (n.matches(s) || !!n.querySelector(s));
+      new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) { if (hit(n, 'section.home')) window.__homeSeen = true; if (hit(n, 'aside, .card') && !window.__homeSeen) window.__sawLibrary = true; } }).observe(document, { childList: true, subtree: true });`,
+  });
   await page.send('Page.navigate', { url: `${base}/` });
-  await waitFor(page, `!!document.querySelector('.card')`, 'the Library at start').catch(() => bad.push('the app did not start on the Library'));
+  await waitFor(page, `!!document.querySelector('section.home')`, 'Home at start').catch(() => bad.push('the app did not start on Home'));
+  await sleep(400);
+  if (await page.evaluate(`window.__sawLibrary`)) bad.push('a sidebar or a Library card was added to the page before Home at start (R7)');
+  s = await page.evaluate(STATE);
+  if (s.asides || s.cards) bad.push(`at start: ${s.asides} sidebar(s) and ${s.cards} card(s) on screen, wanted none`);
+  bad.push(...homeShellProblems({ win, main: s.main, asides: s.asides, tips: s.tips }).map((p) => `at start: ${p}`));
+  if (!s.focusTile) bad.push(`at start the focus is on "${s.focus}", wanted the first tile (R16)`);
+  // R81 from a cold start: Escape goes to the Library with its sidebar
+  await press(page, 'Escape');
+  await waitFor(page, `!document.querySelector('section.home') && !!document.querySelector('aside')`, 'Escape to leave Home at start').catch(() => bad.push('Escape at a cold start did not reach the Library (R81)'));
+  // R8: the keys the app stores (none of them a view) after visiting the Library, Settings and Home
+  await page.evaluate(`document.querySelector('.tile[title^="Settings"]')?.click()`);
+  await sleep(300);
+  await page.evaluate(`document.querySelector('aside .homerow')?.click()`);
+  await sleep(300);
+  const keys = await page.evaluate(`Object.entries(localStorage).map(([k, v]) => [k, String(v)])`);
+  const ALLOWED = ['vuretro.layout', 'vuretro.sidebar', 'vuretro.sidebarFolded', 'vuretro.sections', 'vuretro.settingsTab', 'vuretro.checkUpdates', 'vuretro.macro-names', 'vuretro.homeBlur'];
+  for (const [k, v] of keys) {
+    if (!ALLOWED.some((a) => k === a || k.startsWith(a))) bad.push(`an unexpected stored key "${k}" (R8)`);
+    if (['home', 'library', 'cores', 'controls', 'macros', 'native'].includes(v.trim().toLowerCase()) && k !== 'vuretro.settingsTab') bad.push(`the stored value of "${k}" looks like a view: "${v}" (R8)`);
+  }
+  await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: seen.identifier });
+  await page.send('Page.navigate', { url: 'about:blank' });
+  await waitFor(page, `location.href === 'about:blank'`, 'a blank page');
+  await page.send('Page.navigate', { url: `${base}/#library` });
+  await waitFor(page, `!!document.querySelector('.card') && !!document.querySelector('aside')`, '#library to open the Library').catch(() => bad.push('#library did not open the Library'));
   await page.send('Page.navigate', { url: 'about:blank' });
   await waitFor(page, `location.href === 'about:blank'`, 'a blank page');
   await page.send('Page.navigate', { url: `${base}/#home` });
