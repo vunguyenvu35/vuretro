@@ -18,7 +18,9 @@ A core is downloaded **the first time a game needs it**: press **Play** on a gam
 
 **No internet?** Prepare the cores once on a computer that has it, with `make cores-offline` (add `ARGS=--all` for the alternative cores too). It saves the core zips in `cores/offline/<platform>/`. Copy that folder next to the app (or to `<data dir>/cores-offline`, or point `VURETRO_CORES_OFFLINE` at it) and the cores install from it with no connection. The zips are not committed to the repository: they are large (the MAME core is ~100 MB), differ per OS and CPU, and some cores have licences that do not allow passing them on.
 
-On first launch the app shows a welcome screen. **Try the demo** runs a built-in test program (a square you move with the arrow keys), so you can check video, sound and controls before adding any game.
+vuretro always opens on **Home**, the full-window screen with one row of game tiles (the game you played last comes first), a big **Play Game** (or **Resume**) button and no sidebar. It does not remember the screen you closed it on. To get to the Library and its sidebar, press `Esc` (or **B** on a gamepad) or click **‹ Library** at the top left; to come back to Home use the **Home screen** row at the top of the sidebar, the menu item, or `⌘⇧H` / `Ctrl+Shift+H`.
+
+On first launch, when you have no games yet, Home shows a welcome screen with buttons to import games and add a Windows game. The Library's welcome screen also has **Try the demo**, which runs a built-in test program (a square you move with the arrow keys), so you can check video, sound and controls before adding any game.
 
 ## 2. Add games
 

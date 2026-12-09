@@ -4,10 +4,11 @@ status: draft
 date: 2026-12-08
 author-role: ba
 sources: CD-001 (the user's five decisions, 2026-12-08); the user's answers to Q1-Q7 and proposals P1-P6 (2026-12-08, "theo khuyến nghị của BA"); the user's description of a reference console home screen (no image in the repository); docs/work/backlog.md (UI-09); docs/dev/PLAN.md (M4); docs/dev/UI.md; ui/src/App.svelte, components/Library.svelte, SaveSlots.svelte, Sidebar.svelte, lib/store.svelte.js, lib/library.js, lib/gamepadNav.js; crates/core/src/model.rs (GameInfo, SaveSlot); spec/settings-layout.md (format)
-links: UI-09 (docs/work/backlog.md), docs/work/decisions/CD-001.md
+links: UI-09 (docs/work/backlog.md), UI-31 (docs/work/backlog.md), docs/work/decisions/CD-001.md, docs/work/decisions/CD-007.md
 ---
 # A console-style Home screen (UI-09)
 
+> Revision 8 (2026-12-09, item UI-31): Home is the screen the app opens on (CD-007: Q1 = A, Q2 = A, Q3 = A, Q4 = A). Changed R7, R8, R16; new R80-R82; superseded: UI-09 Q1 = A. See the change note at the end of section 12. `status` stays `draft`.
 > Revision 7 (2026-12-08): R42 is reworded so it agrees with R78 (first visit of a tab lands on its first tile, a revisit restores the remembered game); see the change note at the end of section 12. `status` stays `draft`.
 > Revision 6 (2026-12-08): the Designer's and TA's decisions D15-D19 are applied (see the change note at the end of section 12). `status` stays `draft`.
 >
@@ -17,7 +18,7 @@ Requirement ids are `UI-09-R<n>` (as the PM asked). "Look" = a person looks at t
 
 ## 1. Problem and goal
 
-Today vuretro has one way to browse: the Library (sidebar + cover grid/list, a "Continue playing" card, a details panel). It is dense and mouse-first. The user wants a second, couch-style way: one full-window screen where a row of big tiles, a large picture of the focused game and one big "Play Game" button are all you need, driven by a gamepad, keyboard or mouse. The Library stays (CD-001 Q1 = a). Only the layout idea of the reference is used (CD-001 Q4); nothing of its vendor.
+Today vuretro has one way to browse: the Library (sidebar + cover grid/list, a "Continue playing" card, a details panel). It is dense and mouse-first. The user wants a second, couch-style way: one full-window screen where a row of big tiles, a large picture of the focused game and one big "Play Game" button are all you need, driven by a gamepad, keyboard or mouse. The Library stays (CD-001 Q1 = a); since UI-31 (CD-007) Home, not the Library, is the screen the app opens on. Only the layout idea of the reference is used (CD-001 Q4); nothing of its vendor.
 
 Goal in one sentence: from a cold start of the Home you can see what you played last and start it with two inputs (for example "A" on the first tile, then "A" on Play), with no configuration.
 
@@ -43,7 +44,7 @@ Goal in one sentence: from a cold start of the Home you can see what you played 
 | Blurred, cached image per hero source | **New** | | derived in the UI; not stored in a backup |
 | Generated gradient from cover colours | **New (derived)** | `colorOf(system)` exists (one colour per system); a gradient from the picture's own colours does not | derived once per image, cached |
 | Setting "Home background blur" (Auto / On / Off) | **New** | | one preference, shown in a seventh Settings tab "Home" (D5); where it is stored is the TA's call |
-| Setting for the start screen | Not in v1 (Q1 = A decided) | | |
+| Setting for the start screen | Not now (CD-007 Q4 = A; UI-11 stays New). Home is always the start screen (R7); nothing is stored (R8) | | |
 | Date a game was added | **New / not verified**: the code may not store it (needed by R79 only) | | see section 9 |
 | Shoulder buttons / PageUp-PageDown | **New**: `gamepadNav.js` maps only A, B and the D-pad today (needed by R78) | | see section 9 |
 | Clock | **New** (no data, the system time of the machine) | | |
@@ -64,8 +65,8 @@ Priority: M = must for v1, S = should. Each row: ID, priority, requirement, sour
 | UI-09-R4 | M | Leaving Home: the Escape key and the gamepad B button go back to the previous view (the Library, or Settings' origin per R5) when no menu, dialog or search is open; with one open, they close that first. (Changed, D4.) The visible way out of Home is a "‹ Library" button at the left of the top bar, reachable by keyboard and pad and clickable with the mouse; it goes to the Library. | BA; `gamepadNav.js` sends B as Escape; D4 approved 2026-12-08 | Look: from Home with nothing open, Esc and B land on the Library; with the "..." menu open, the first Esc closes only the menu. Look: the "‹ Library" button at the left of the top bar leaves Home with Enter, A and a click. |
 | UI-09-R5 | M | The settings icon opens the existing Settings view. Leaving Settings returns to the screen it was opened from (Home when opened from Home). | CD-001 Q3 (settings icon); BA | Look: Home > settings > Esc/B or the way back returns to Home with the same game focused. |
 | UI-09-R6 | M | A game started from Home does not hide or break the running-game feedback of the Library: the "now playing" banner and "Started <title>" toast appear as they do from the Library, and a second press of Play while a game runs behaves as in the Library. | `play()` sets `app.playing` | Look: start a game from Home and from the Library; compare the feedback. |
-| UI-09-R7 | M | (Changed.) The app always starts on the Library, as today, whichever screen was open when it closed. Starting on Home is not part of v1. | Decided by the user 2026-12-08: Q1 = A | Look: open Home, quit, start: the Library shows. |
-| UI-09-R8 | S | (Changed.) The app stores no "start screen" or "last screen" preference in v1. A later setting "Start in: Library / Home / Auto" is a separate future item. | Q1 = A | Read: no such preference in the diff. |
+| UI-09-R7 | M | (Changed again by UI-31, CD-007 Q2 = A; supersedes UI-09 Q1 = A, "the Library is the start screen".) At every cold start the app opens on Home, whichever screen was open when it closed last time (Library, Settings, Cores, Home or any other). Home is the first screen shown; the Library is not shown first, not even for a moment, so no Library frame flashes before Home. | CD-007 Q2 = A (user, 2026-12-09, "theo khuyến nghị") | Look (cold start, library with at least one game): the first window content is Home (full window, no sidebar, hero, shelf, Play button). Then, for each of Library, Settings, Cores & BIOS and Home as the screen open at quit: quit, start again, Home shows every time. Look: no Library frame is visible between window show and Home (hypothesis Q12: a frame-by-frame check on a real build has not been done). |
+| UI-09-R8 | M | (Changed again by UI-31, CD-007 Q2 = A and Q4 = A; priority S to M because it now guards the start rule.) The app stores no "start screen", "last screen" or "last view" value anywhere (not in `localStorage`, not in the backend settings, not in the backup). There is no "Start in" setting in this item: the setting of UI-11 stays New and unselected (CD-007 Q4 = A). | CD-007 Q2 = A, Q4 = A | Read: `app.view` and the view name are in no storage call; the diff adds no preference key for the start screen; Settings has no "Start in" control; UI-11 in `docs/work/backlog.md` is still New. Look: change the view, quit, inspect the profile's stored settings: no screen name is stored. |
 
 ### 3.2 The shelf (which games, order, count)
 
@@ -85,7 +86,7 @@ The code has no rule that combines "continue playing", "recent" and "favourites"
 
 | ID | Pri | Requirement | Source | Criterion |
 |---|---|---|---|---|
-| UI-09-R16 | M | (Changed, P4.) The first time Home is opened in a session the focus is on the first tile of the Games tab (the game to continue, per R10) and the hero shows that game. Later openings in the same session follow R78 (focus memory). | the goal in section 1; P4 accepted | Look: start the app, open Home: first tile focused. |
+| UI-09-R16 | M | (Changed by UI-31; earlier by P4.) At cold start Home is already open (R7) and the focus is on the first tile of the Games tab (the game to continue, per R10); the hero shows that game; the Play / Resume button is enabled for it (or disabled with the reason when blocked, R11). The user does not have to "open" Home first. This first showing of Home in the session is the one R78 calls "the first opening"; later showings in the same session (back from Library or Settings) follow R78 (focus memory). With an empty library R16 does not apply, R80 does. | the goal in section 1; P4 accepted; CD-007 Q2 = A | Look: start the app with a non-empty library and press nothing: the first tile of the Games tab has the focus ring (keyboard or pad as last input, or after the first key press) and the hero shows that game; Enter on it, or A, starts it (R33). Look: Home to Library to Home in the same session restores the last focused game (R78), it does not jump back to the first tile. |
 | UI-09-R17 | M | Left/Right move the focus one tile at a time along the shelf; at the first/last tile there is no wrap and no error (the focus stays; the pad may give a short "bump" feedback only if reduced motion is off). Home/End jump to the first/last tile; the 10-tile jump of R78 is in addition. | BA | Unit: a function maps (index, count, key) to the new index. Look: both ends. |
 | UI-09-R18 | M | Down from the shelf goes to the Play button; Up from the Play button goes back to the tile last focused; Up from the shelf goes to the top bar. Left/Right in the bottom row moves between Play and "...", in the top bar between its items. | BA; `pickNext` moves by geometry | Unit: `pickNext` with the rectangles of the Home layout moves as stated in all four directions. Look: with a pad. |
 | UI-09-R19 | M | The shelf is the main stop: after any other control is used and closed (menu, dialog, search), the focus returns to the control that opened it, or to the last focused tile. | BA | Look: open "...", close it with Esc/B: focus is on "...". |
@@ -202,6 +203,20 @@ All are (New). Pri S = should, C = could. They are requirements of v1 at that pr
 | UI-09-R78 | S | (New, P4.) Focus memory and fast jump. Within a session Home remembers the last focused game and tab: leaving to Settings or the Library and coming back, and switching tabs and back, restores them (if the game is gone, its neighbour); only the first opening of a session follows R16. A jump moves the focus 10 tiles along the shelf (stopping at the ends) with the pad's shoulder buttons and with PageUp/PageDown on the keyboard. | P4 accepted; R16, R17 | Unit: `shelfMove` covers the 10-tile jump and both ends; a function restores (tab, path) from the remembered pair. Look: Settings and back, tab and back: same game focused; with a 100-game shelf, one shoulder press moves 10. Data dependency: see section 9 (shoulder buttons). |
 | UI-09-R79 | C | (New, P5.) Marking. The first tile of the Games tab carries a small text label "Continue" when its game has a last-played time (and is not blocked). Games added in the last 7 days carry a text marker "New" (not colour alone), and an optional tab "Recently added" lists them, newest added first. (Changed, ADR-001 = option B.) The "New" marker and the "Recently added" tab depend on the new `added_at` field, which is built as its own small item; R79 stays S/C until that item lands. Home feature-detects the field: when `added_at` is absent on the games it receives, the "New" marker and the "Recently added" tab are not shown and nothing else changes; the "Continue" label does not depend on it. | P5 accepted (user: both the marker and the optional tab); ADR-001 = B (user's decision, 2026-12-08) | Unit: a function maps (game, now) to marker; the tab list function orders by date added. Look: the labels appear only when true and not on a never-played first tile. Data dependency: date-added, see section 9. |
 
+### 3.14 Added by UI-31 (Home is the screen vuretro opens on; CD-007, decided by the user 2026-12-09)
+
+All are (New). Sources: CD-007 Q1-Q4, all answered "A" (as recommended). R7, R8 and R16 above are the changed start rules.
+
+| ID | Pri | Requirement | Source | Criterion |
+|---|---|---|---|---|
+| UI-09-R80 | M | (New, CD-007 Q1 = A.) Cold start with an empty library (no games at all, as on a first run): the app opens on Home, showing its Welcome state of R35 (import ROMs, add a Windows game; no shelf, no Play button), with focus on its first button (R21). There is no exception that opens the Library instead. When the first game is added from there (import, add a Windows game), Home shows the shelf without a restart (R15) and the Welcome state is gone. | CD-007 Q1 = A; R35, R21 | Look (empty profile): first content is Home in its Welcome state with working buttons and a focused first button; no sidebar. Look: import one game from that screen: the shelf with that game appears, focused on its tile. Not verified: on a real empty profile; whether the Welcome state of Home also offers "Try the demo" as the Library's Welcome does (Q9). |
+| UI-09-R81 | M | (New, CD-007 Q3 = A; makes R4 explicit for the entry screen.) Because Home is where the app opens and has no sidebar, the Library and its sidebar stay reachable from Home at cold start, with no step that needs a mouse, by: (a) the "‹ Library" button of the top bar (R4); (b) Esc on the keyboard and B on the pad, which, with no menu, dialog or search open, go to the Library (the rule `backTarget('home')` = Library is unchanged); (c) the native menu item and the shortcut of R2 for Home (the way back to Home). In the Library the sidebar is shown as before. Esc/B on Home never does nothing and never closes or hides the app window. With a menu, dialog or search open, the first Esc/B closes that first (R4). Library and Home stay reachable from each other with no limit on the number of trips. | CD-007 Q3 = A; R1, R2, R4 | Look (cold start): press Esc: the Library shows with its sidebar. Press B on a pad: the same. Click, Enter or A on "‹ Library": the same. Then use the sidebar's Home row, the menu item and the shortcut: Home shows again (R78 restores the focus). Look: with the "..." menu open at cold start, the first Esc closes the menu only; the second goes to the Library. Unit: `backTarget('home')` returns the Library (existing test `homeNav.test.js` stays green). Not verified: how a first-time user finds the sidebar from Home (Q8). |
+| UI-09-R82 | M | (New, CD-007 section 1; start-up behaviours that stay as they are.) At cold start: (a) there are no deep links: no URL or file association opens a given screen; the `#home` hash is for development only and is not a user feature; (b) the native menu and Cmd+Shift+H (macOS) / Ctrl+Shift+H (Windows, Linux) keep working; while Home is already shown they leave it shown with no error; (c) no game is running, so the "now playing" banner is not shown; a game started from Home follows R6; (d) the update-check toast, when it appears, shows over Home with the same text, place and timing as it did over the Library, and does not take the focus from Home's focused control; (e) the same start rule (R7) applies after the user quits from a game or any other screen; nothing about a running or finished game changes it. | CD-007 section 1 (no decision needed) | Look: cold start: no banner, no game running; the menu's Home item and the shortcut do not error while on Home. Look: with an update available the toast shows over Home and the focus stays on the first tile. Read: no deep-link handler or start argument that selects a screen is added in the diff; the `#home` hash code is dev-only as before. Not verified: the update toast over Home on a real build (the toast has been seen over the Library only). |
+
+Notes for the reader:
+- Superseded: UI-09 Q1 = A (2026-12-08, "the Library stays the default start screen in v1; a Start-in setting is a separate future item") and the original wordings of R7, R8, R16 and the "Library stays the start screen" lines in section 1 of `docs/dev/UI.md` and the screen spec. The user replaced it on 2026-12-09 (CD-007; the earlier decision is not asked again). The part of Q1 that stays: no "Start in" setting (CD-007 Q4 = A; UI-11 stays New).
+- The Library itself is unchanged by UI-31 (R1): it is only no longer the first screen.
+
 ## 4. Pure functions for `node:test` (suggested)
 
 | Function | Checks |
@@ -242,7 +257,8 @@ Also relevant, from the code (unchanged): a Windows game runs in Wine as a separ
 
 - UI only: a new view value (`app.view = 'home'`) next to the existing ones, Svelte components, pure modules in `ui/src/lib`. No Rust crate, Tauri command, `api.js` function or stored data format is needed: play time, last played, favourites, save slots and covers are read through calls that exist (section 2).
 - The shell layout in `App.svelte` today always shows `Sidebar` next to `main`; showing Home without the sidebar is a change inside the UI shell, not an architectural one.
-- New preferences (the blur setting; no start-screen preference, Q1 = A) are of the same kind as `vuretro.layout` and `vuretro.sidebar` in `localStorage`; whether the blur preference needs to be in the backup, or in the backend settings with the other game settings, is for the TA. If the TA decides it must be stored by the backend, that is a data-format change and needs an ADR.
+- UI-31 (Home as the start screen) keeps this: it only changes which `app.view` value the UI starts with (R7); nothing is stored (R8), no backend or data-format change, no ADR. Not verified in code by the BA; the TA may overrule if the start view is restored from somewhere the BA did not see.
+- New preferences (the blur setting; no start-screen preference, CD-007 Q4 = A) are of the same kind as `vuretro.layout` and `vuretro.sidebar` in `localStorage`; whether the blur preference needs to be in the backup, or in the backend settings with the other game settings, is for the TA. If the TA decides it must be stored by the backend, that is a data-format change and needs an ADR.
 - Caveat for the TA: if the save-state screenshot is too small (R22), making a larger hero image would need the runner or the core service to write a bigger image: that would leave "UI only" and need an ADR. Not assumed here.
 - Hence no ADR is requested by the BA for this item (process step 2: the BA records why); the TA may overrule it for the two cases above.
 
@@ -250,7 +266,7 @@ Also relevant, from the code (unchanged): a Windows game runs in Wine as a separ
 
 | CD-001 decision | Requirements |
 |---|---|
-| Q1 = a: Home mode next to the Library; Library stays (and the spec's Q1 = A: Library is the start screen) | R1-R8 |
+| Q1 = a: Home mode next to the Library; Library stays (the spec's Q1 = A "Library is the start screen" is superseded by CD-007, 2026-12-09: Home is the start screen) | R1-R8, R80-R82 |
 | Q2 = a: keyboard, gamepad, mouse in v1, on `gamepadNav.js` | R16-R21, R46-R52, R62, R78 |
 | Q3 = b: shelf, hero, Play, "...", search, settings, clock, tabs, info block, progress panel; no avatar, no online news | R9-R15, R31-R44 (R41 for the exclusions) |
 | Q4 = a now (existing covers, save-state screenshot, gradient); c later; b only after a terms check; no vendor assets | R22-R24, R30, R64-R67 |
@@ -262,7 +278,8 @@ Also relevant, from the code (unchanged): a Windows game runs in Wine as a separ
 - ScreenScraper wide artwork or any new artwork source (needs its own terms check, CD-001 Q4 b).
 - A per-game user image override (CD-001 Q4 c, later).
 - RetroAchievements and trophies on the progress panel (M5).
-- Making Home the start screen, or any "Start in" setting (decided Q1 = A; a separate future item).
+- Any "Start in" setting or remembering the last screen (CD-007 Q2 = A, Q4 = A; UI-11 stays New). Making Home the start screen is NOT out of scope any more: it is R7, R80-R82 (UI-31).
+- Deep links, start arguments or file associations that open a given screen.
 - Changing the Library, its sort/filter, the sidebar, Cores, Controls, Macros, Settings (beyond one new setting and one sidebar/menu entry).
 - An on-screen keyboard for the pad (decided Q5 = A).
 - Pad-specific glyphs by detected pad (a possible later item, Q7 = A).
@@ -288,7 +305,7 @@ Also relevant, from the code (unchanged): a Windows game runs in Wine as a separ
 
 | # | Question | Decided by the user 2026-12-08 | Where it landed |
 |---|---|---|---|
-| Q1 | Start screen | Option A: the Library stays the default start screen in v1; a "Start in: Library / Home / Auto" setting is a separate future item | R7, R8 |
+| Q1 | Start screen | SUPERSEDED on 2026-12-09 by CD-007 (the user decided Home is the screen the app opens on; the earlier answer "Option A: the Library stays the default start screen in v1" no longer applies). Now: Q1 = A (empty library opens Home's Welcome), Q2 = A (always Home, nothing remembered), Q3 = A (Esc/B on Home goes to the Library), Q4 = A (no "Start in" setting now; UI-11 stays New) | R7, R8, R16, R80-R82 |
 | Q2 | Shelf order and tabs | Option A: tabs Games, Recent, Favorites; Games = last started first, then never played A-Z | R10, R42 |
 | Q3 | Shelf size | Option A: all games, loaded lazily, no cap | R14, R78 |
 | Q4 | Hero source | Option B: cover first, then a plausible slot thumbnail, then the gradient | R22 |
@@ -311,6 +328,8 @@ Q4 (revised with DR-5, DR-7, DR-10, DR-11). Facts: slot thumbnails exist only fo
 ### BA recommendations (console-experience view, revision 3)
 
 These are recommendations only. Anything that changes the default start screen, what is shown by default, or the scope of CD-001 is the user's call. Evidence is general launcher conventions and the code facts above; nothing was measured and no player was observed.
+
+**(Superseded 2026-12-09 by CD-007: Home is now the start screen; the paragraph below is the BA's earlier reasoning, kept for the record. Its risk note "B surprises every existing user with a screen without a sidebar" is the risk the user accepted; the mitigations are R81 and the open questions Q8-Q12 in section 15.)**
 
 **Q1. Start screen. Recommendation: A, keep the Library as the start screen in v1.** Reason: on this app the main use is mouse and keyboard on a Mac with a big imported collection, and a person who opens it to import, sort or fix a game expects the Library. The couch screen is something you choose to enter. Risk if the user picks otherwise: B surprises every existing user with a screen without a sidebar and with sparse art; C (last used) makes the app start differently each time, so a user who left on Home with a game closed meets a screen they cannot predict. D (Home when a gamepad is connected, Library otherwise) is the best later idea, because a connected pad is a good sign of couch use, but a pad connected at a desk, or a pad that wakes late, would change the default without asking, and it hides the choice; if the user wants it, add it after v1 as an explicit setting "Start in: Library / Home / Auto (Home when a pad is connected)" with Library as the default. Watch after release: how often Home is opened, how long a Home session lasts, how often users go straight back to the Library within 10 s (a sign Home does not serve them), and whether anyone turns the start setting on.
 
@@ -336,6 +355,7 @@ Also open for the Designer (not the user): clock/search placement details, the w
 - R28 "stays off for the session once switched off for slow frames" is the BA's choice to avoid a flapping image; the user may change it.
 - WCAG 2.1 AA (R60) is the BA's choice of level; the repository has no stated accessibility standard.
 - The domain rules DR-1..DR-13 (section 5) come from the Domain Expert reading the code, not from running the app.
+- UI-31 (2026-12-09): "Home opens first, with no Library frame" (R7), "empty library opens Welcome on Home" (R80), "update toast over Home" (R82) and the discoverability of the sidebar from Home (R81) were not run or looked at by the BA; see Q8-Q13 in section 15.
 - Not verified: nothing was run. Still open: whether native games (the Road Rash port) appear as `GameInfo` rows (R72); the exact thumbnail and cover pixel sizes on a real library; whether the `cover.rs` plausibility check can be reused from the UI as it is (R22/DR-7/DR-11 need a UI-side equivalent or a backend flag); the exact keyboard shortcuts already taken; nothing on a real TV or a real gamepad.
 
 ## 13. Proposed additions: accepted by the user 2026-12-08 (kept for the record)
@@ -381,6 +401,12 @@ Revision 7 (Tester finding, W3c, 2026-12-08). Docs only; no new IDs. Status stay
 - Not changed: counts (79 requirements: 69 M, 9 S, 1 C). The built behaviour already matches this reading.
 - Open for the Designer (notes only, not requirements, not decided by the BA): (1) whether Settings shows a visible Back control; (2) the copy of the empty Games tab; (3) the wording of the backdrop. They become requirements only after the Designer rules and the user approves.
 
+Revision 8 (UI-31, 2026-12-09; CD-007 answered by the user, "theo khuyến nghị"). Docs only. Status stays `draft`.
+- Changed: R7 (always starts on Home, no Library frame first), R8 (nothing stored, no "Start in"; S to M), R16 (cold start = Home with the first tile focused; later showings follow R78), section 1, section 2 (start-screen row), section 6 (UI-31 note), section 7 (Q1 row), section 8 (making Home the start screen is no longer out of scope; deep links out), section 10 (Q1 marked superseded), section 10b (superseded note on the Q1 recommendation), section 11, section 14.
+- New: R80 (empty library opens Home's Welcome), R81 (Library and sidebar reachable from Home: button, Esc, B, menu), R82 (deep links, menu and shortcut, no running game, update toast over Home).
+- Superseded: UI-09 Q1 = A (2026-12-08, "the Library is the default start screen in v1") by CD-007 (2026-12-09).
+- Not changed: R4 and `backTarget('home')` (Esc/B on Home goes to the Library, CD-007 Q3 = A), R35, R78. Counts: 82 requirements (72 M, 9 S, 1 C): R8 moved S to M and R80-R82 are M.
+
 ## 14. Hand-off lists for the next roles
 
 ### For the Designer
@@ -396,10 +422,28 @@ Revision 7 (Tester finding, W3c, 2026-12-08). Docs only; no new IDs. Status stay
 ### For the TA (Engineer)
 - Data dependencies: date added (R79, may not exist, ADR if a new field); shoulder buttons in `gamepadNav.js` (R78); the plausibility check of `cover.rs` reused in the UI or exposed by the backend (R22, DR-11; backend is an ADR); image size and kind for each cover (R70, R73); native games as `GameInfo` rows (R72).
 - Performance: budgets and the test machine (R54-R58), the slow-frame rule (R28), blur cache and its bound (R27, R58), lazy covers for 1000+ games with no cap (R14).
-- Settings: where the "Home background blur" setting is stored and whether it goes into the backup (R29); no start-screen preference in v1 (R8).
+- Settings: where the "Home background blur" setting is stored and whether it goes into the backup (R29); no start-screen preference (R8, CD-007 Q4 = A).
+- UI-31: the initial `app.view` is Home (R7) without a Library frame first; the Welcome state on an empty library (R80); `backTarget('home')` stays the Library (R81); say whether the update toast, the `view-home` menu event and the Shortcuts list behave over Home at start as R82 says; whether anything stored today restores a view (R8).
 - Shared "..." menu definition between the Library and Home (R34); `gamepadNav.js` changes only as additions (R46).
 - Pure functions and tests listed in section 4 plus: the resume label and slot (R76), focus restore and 10-tile jump (R78), marker and Recently added list (R79).
 - ADR candidates: backend storage of the blur setting; a new date-added field; a backend plausibility flag or a larger hero image written by the runner. None is required if the UI-only route holds.
 
+### For the Designer, UI-31 additions
+- Screen spec (`docs/work/design/UI-09/screen-spec.md`, not touched by the BA): its line "The Library is unchanged and stays the start screen" (section 1 text) must be reworded; a cold-start state of Home (first frame, hero and covers filling in, the focus ring before any key press) and Home's Welcome state as the very first screen (R80) need frames and `V` checks; check that the "‹ Library" button and the pad hint "B Back" are clear enough as the only visible way to the sidebar for a first-time user (R81, Q8); say whether Home's Welcome offers "Try the demo" (Q9); wording of the hint that tells the user Esc/B goes to the Library, if any.
+
 ### For the Domain Expert
 - Nothing open from the BA beyond confirming, when the Engineer reports, whether native games (the Road Rash port) report play time and have slots as DR-2 and DR-5 assume, and whether slot thumbnails for a given core are usually plausible (DR-7, DR-11).
+- UI-31: no new Wine, macOS or game rule is needed; Home as the start screen does not change how games run.
+
+## 15. Open questions after UI-31 (all unverified; none is a user decision unless marked)
+
+| # | Question | Status / how sourced | Owner |
+|---|---|---|---|
+| Q8 | How does a first-time user find the sidebar and the Library from Home at start? Specified routes: "‹ Library" button, Esc, B, menu (R81). Whether they are discoverable enough is a hypothesis: no first-time user was observed and it was not looked at in a real window. | hypothesis; source: CD-007 section 3 ("Not verified") | Designer (look at the real window); PM to ask the user if the finding is poor |
+| Q9 | Does Home's Welcome state (R35, R80) offer "Try the demo" as the Library's Welcome does (USAGE section 1 says the welcome screen has it)? R35 names only import ROMs and add a Windows game. | hypothesis; source: documentation (USAGE.md line 21 versus R35) | Designer / TA |
+| Q10 | After Home to Library, what does Esc/B do in the Library (nothing today, hypothesis)? A pad user may expect to return to Home. Not changed by UI-31; not decided. | hypothesis; observation of the existing behaviour not repeated | Designer; user only if the answer changes visible defaults |
+| Q11 | Does a user who leaves vuretro on Settings or the Library each time find "always Home" annoying (CD-007 Q2 = A cons)? Watch item only; UI-11 (Start in) is the answer if people ask (CD-007 Q4). | hypothesis; user decision 2026-12-09 | PM (backlog watch) |
+| Q12 | Is a Library frame visible for a moment before Home at cold start (R7)? Depends on how the shell picks the first view; not looked at. | hypothesis; not run | TA / Tester |
+| Q13 | Does the update-check toast over Home keep working and not steal focus (R82 d)? Not run. | hypothesis; not run | Tester |
+
+Watch after release (from the BA's earlier list, now relevant): how often users go from Home to the Library within 10 s of start (a sign Home does not serve them) and whether anyone asks for UI-11.
