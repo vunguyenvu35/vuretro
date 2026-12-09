@@ -1,0 +1,113 @@
+// UI-32: the shelf drawn on the server side of Vite (no DOM, no jsdom), in the style of pcwizard.render.test.js, plus
+// reads of the wiring that only a real page could otherwise show. Events (pointer, keys) are covered by the ui-shots
+// scenario home:drag; this file holds what a render and the source can prove.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+
+const here = (f) => fileURLToPath(new URL(f, import.meta.url));
+const games = (n) => Array.from({ length: n }, (_, i) => ({ system: 'snes', title: `Game ${i}`, path: `/roms/g${i}.sfc`, favorite: false, blocked: null, last_played: 0, added_at: 0 }));
+const tilesIn = (html) => [...html.matchAll(/data-tile="(\d+)"/g)].map((m) => +m[1]);
+
+async function draw(cases) {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+  try {
+    const { render } = await vite.ssrLoadModule('svelte/server');
+    const Shelf = (await vite.ssrLoadModule('/src/components/home/Shelf.svelte')).default;
+    const noop = () => {};
+    return cases.map((props) => render(Shelf, { props: { covers: {}, onpick: noop, onplay: noop, oncontext: noop, onstep: noop, u: 1, ...props } }).body);
+  } finally {
+    await vite.close();
+  }
+}
+
+test('the shelf draws at rest: at most 31 tiles of 1000, the track transform is the resting one plus 0px, no drag marks', async () => {
+  const [html] = await draw([{ list: games(1000), cur: 500 }]);
+  const t = tilesIn(html);
+  assert.equal(t.length, 31);
+  assert.equal(Math.min(...t), 485);
+  assert.equal(Math.max(...t), 515);
+  assert.match(html, /transform: translateX\(calc\(-121980 \* var\(--u\) \+ 0px\)\)/);
+  assert.doesNotMatch(html, /data-dragging/);
+  assert.doesNotMatch(html, /class="[^"]*\bdragging\b/);
+});
+
+test('the grab cursor class is there with 2 or more tiles and absent with 1 or 0 (VD35, VD37)', async () => {
+  const [two, one, none] = await draw([{ list: games(2), cur: 0 }, { list: games(1), cur: 0 }, { list: [], cur: 0 }]);
+  assert.match(two, /class="shelf[^"]*\bgrab\b/);
+  assert.doesNotMatch(one, /\bgrab\b/);
+  assert.doesNotMatch(none, /\bgrab\b/);
+  assert.equal(tilesIn(one).length, 1);
+  assert.equal(tilesIn(none).length, 0);
+});
+
+test('while dragging the window follows the view tile, not the current one, and stays under 60 (DRG20)', async () => {
+  const [html] = await draw([{ list: games(1000), cur: 10, view: 700 }]);
+  const t = tilesIn(html);
+  assert.ok(t.includes(700));
+  assert.ok(!t.includes(10));
+  assert.ok(t.length <= 60, `${t.length} tiles`);
+  assert.ok(t.includes(700 + 16) && t.includes(700 - 16), 'a tile more than the resting buffer on each side');
+});
+
+test('the shelf adds no child, text, title or label for the drag (VD39)', async () => {
+  const [html] = await draw([{ list: games(3), cur: 0 }]);
+  assert.doesNotMatch(html, /drag|Drag/);
+  assert.equal([...html.matchAll(/class="track/g)].length, 1);
+});
+
+// ---- reads of the wiring ------------------------------------------------------------------------------------------
+const shelf = readFileSync(here('./Shelf.svelte'), 'utf8');
+const tile = readFileSync(here('./Tile.svelte'), 'utf8');
+const home = readFileSync(here('../Home.svelte'), 'utf8');
+
+test('Shelf: the strip does not scroll, select or ghost-drag; touch hands the move to the script (DRG5, VD10, DRG28)', () => {
+  assert.match(shelf, /touch-action:\s*none/);
+  assert.match(shelf, /user-select:\s*none/);
+  assert.match(shelf, /-webkit-user-select:\s*none/);
+  assert.match(shelf, /ondragstart=/);
+});
+
+test('Shelf: the cursor is grab on the shelf and its tiles, grabbing everywhere while data-dragging is set (DRG18, DRG19)', () => {
+  assert.match(shelf, /cursor:\s*grab/);
+  assert.match(shelf, /:root\[data-dragging\][^{]*\{[^}]*cursor:\s*grabbing\s*!important/);
+});
+
+test('Shelf: nothing is captured at the press, only after the threshold; the window gets the nets (design 4, 6, 8)', () => {
+  const down = /function onpointerdown[\s\S]*?\n  }/.exec(shelf)?.[0] ?? '';
+  assert.ok(down.length > 50, 'onpointerdown found');
+  assert.doesNotMatch(down, /setPointerCapture|preventDefault/);
+  for (const ev of ['pointermove', 'pointerup', 'pointercancel', 'blur', 'visibilitychange', 'keydown']) assert.match(shelf, new RegExp(`'${ev}'`), ev);
+  assert.match(shelf, /requestAnimationFrame/);
+  assert.match(shelf, /e\.buttons\s*===\s*0/);
+  assert.match(shelf, /e\.key === 'Escape'[\s\S]{0,120}preventDefault[\s\S]{0,60}stopPropagation/);
+});
+
+test('Shelf: the click after a drag is swallowed only for a real click within 250 ms (design 10)', () => {
+  assert.match(shelf, /onclickcapture/);
+  assert.match(shelf, /e\.detail\s*>\s*0/);
+  assert.match(shelf, /250/);
+});
+
+test('Shelf: the end of a drag asks for one pick at most, and removes the root mark on teardown (DRG14, DRG24)', () => {
+  assert.match(shelf, /result\.changed/);
+  assert.match(shelf, /onrefocus/);
+  assert.match(shelf, /delete document\.documentElement\.dataset\.dragging/);
+  assert.match(shelf, /\$effect\(\(\) => \(\) =>|return \(\) => \{[\s\S]{0,200}dataset\.dragging/);
+});
+
+test('Tile: hover and pressed looks are suspended while a drag is on (VD12), the tile cannot be hit by it', () => {
+  assert.match(tile, /:root\[data-dragging\]/);
+  assert.match(tile, /pointer-events:\s*none/);
+});
+
+test('Home: the cover effect and the pad follow the drag (design 5, 6)', () => {
+  assert.match(home, /view \?\? cur/);
+  assert.match(home, /if \(dragging\) return true/);
+  assert.match(home, /bind:dragging/);
+  assert.match(home, /bind:view/);
+  assert.match(home, /locked=\{overlay\}/);
+  assert.match(home, /onrefocus=\{focusTile\}/);
+});

@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems, homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeMenuProblems, homeSlotProblems, homeTileMenuProblems, contrastBoxProblems, bootUrl } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems, homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeMenuProblems, homeSlotProblems, homeTileMenuProblems, contrastBoxProblems, bootUrl, homeDragProblems } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -799,4 +799,113 @@ test('UI-31: the real-page scenarios that need the Library open it with #library
   assert.equal(bootUrl('http://x', { kind: 'sidebar' }), 'http://x/#library');
   assert.equal(bootUrl('http://x', { kind: 'sidebar', hoverColumn: true }), 'http://x/#library,collections');
   for (const kind of ['library', 'settings', 'home']) assert.equal(bootUrl('http://x', { kind }), 'http://x/#library', kind);
+});
+
+// ---- UI-32: dragging the Home shelf; the scenario home:drag and its judge ----
+test('UI-32: home:drag is registered with its id and no special height', () => {
+  assert.ok(listScenarios().includes('home:drag'));
+  const list = expandScenarios(['home:drag']).list;
+  assert.deepEqual(list.map((s) => [s.kind, s.tab, s.id, s.variant, s.height]), [['home', 'drag', 'home-drag', null, undefined]]);
+});
+
+// what the real page measures at 1280x800 (u 0.85, pitch 207.4): a drag of 3.2 pitches from tile 101
+const DRAG = {
+  u: 0.85,
+  click: { rest: -20736, after3: -20736, cursor: 'grab', tileCursor: 'grab', current: 101, expect: 101 },
+  follow: [{ dx: -10, shown: -10 }, { dx: -100, shown: -100.3 }, { dx: -400, shown: -399.6 }],
+  during: { current: 101, start: 101, title: 'Game 101', startTitle: 'Game 101', changes: 0, attr: true, rootCursor: 'grabbing', belowCursor: 'grabbing', played: false },
+  release: { current: 104, expect: 104, title: 'Game 104', tileTitle: 'Game 104', changes: 1, attr: false, cursor: 'grab', relLeft: 17, played: false },
+  swallow: { immediate: 104, late: 106, key: 105 },
+  band: [{ o: 207.4, shown: 69.1 }, { o: 1037, shown: 92.6 }],
+  end: { current: 0, off: 0.2 },
+  window: { samples: [{ tiles: 31, anchor: true }, { tiles: 33, anchor: true }], frames: [16.7, 16.6, 16.8, 17, 16.5, 16.7, 20], layouts: 1 },
+  esc: { current: 50, start: 50, view: 'home', attr: false, off: 0, afterRelease: 50, second: 'library' },
+  cancels: [{ what: 'blur', attr: false, current: 50, start: 50, off: 0, next: 51, expectNext: 51 }, { what: 'menu', attr: false, current: 50, start: 50, off: 0, next: 51, expectNext: 51 }],
+  reduced: { relLeft: 17.2 },
+  play: { afterDrag: false, afterClick: true },
+};
+const dragBad = (over) => homeDragProblems({ ...DRAG, ...over });
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const dragWith = (path, v) => { const m = clone(DRAG); const k = path.split('.'); let o = m; for (const p of k.slice(0, -1)) o = o[p]; o[k.at(-1)] = v; return homeDragProblems(m); };
+
+test('homeDragProblems: a good run has no problem', () => {
+  assert.deepEqual(homeDragProblems(DRAG), []);
+});
+
+test('homeDragProblems: a press and a 3 px move must not move the strip, and the cursor is grab (VD4, VD35)', () => {
+  assert.match(dragWith('click.after3', -20730).join(), /3 px/);
+  assert.match(dragWith('click.cursor', 'auto').join(), /cursor of the shelf/);
+  assert.match(dragWith('click.tileCursor', 'pointer').join(), /cursor of a tile/);
+  assert.match(dragWith('click.current', 102).join(), /click/);
+});
+
+test('homeDragProblems: the strip follows the pointer within 1 px (VD8)', () => {
+  assert.match(dragWith('follow', [{ dx: -100, shown: -90 }]).join(), /dx -100/);
+  assert.deepEqual(dragWith('follow', [{ dx: -100, shown: -100.9 }]), []);
+});
+
+test('homeDragProblems: during the drag nothing that is current changes, the root cursor is grabbing everywhere (DRG3, VD14, VD36)', () => {
+  assert.match(dragWith('during.current', 102).join(), /current tile/);
+  assert.match(dragWith('during.title', 'Other').join(), /title/);
+  assert.match(dragWith('during.changes', 2).join(), /data-current/);
+  assert.match(dragWith('during.attr', false).join(), /data-dragging/);
+  assert.match(dragWith('during.rootCursor', 'grab').join(), /grabbing/);
+  assert.match(dragWith('during.belowCursor', 'pointer').join(), /below the shelf/);
+  assert.match(dragWith('during.played', true).join(), /started a game/);
+});
+
+test('homeDragProblems: the release lands on the target, once, with the hero of that game (DRG6, DRG14, DRG15)', () => {
+  assert.match(dragWith('release.current', 103).join(), /target 104/);
+  assert.match(dragWith('release.title', 'Game 103').join(), /caption/);
+  assert.match(dragWith('release.changes', 3).join(), /changed 3 times/);
+  assert.match(dragWith('release.attr', true).join(), /data-dragging/);
+  assert.match(dragWith('release.cursor', 'grabbing').join(), /back to grab/);
+  assert.match(dragWith('release.relLeft', 90).join(), /anchor/);
+  assert.match(dragWith('release.played', true).join(), /started a game/);
+});
+
+test('homeDragProblems: the click after a drag is swallowed for 250 ms and not later; a key goes on from the target (DRG13, DRG14)', () => {
+  assert.match(dragWith('swallow.immediate', 106).join(), /swallow/);
+  assert.match(dragWith('swallow.late', 104).join(), /after 250 ms/);
+  assert.match(dragWith('swallow.key', 104).join(), /Right key/);
+});
+
+test('homeDragProblems: past the first tile the strip bends by 122u*o/(o+122u), never 122u (DRG10, VD26, VD27)', () => {
+  assert.match(dragWith('band', [{ o: 207.4, shown: 207.4 }]).join(), /rubber band/);
+  assert.match(dragWith('band', [{ o: 100000, shown: 104 }]).join(), /122u|never/);
+  assert.match(dragWith('end.current', 1).join(), /first tile/);
+  assert.match(dragWith('end.off', 5).join(), /back/);
+});
+
+test('homeDragProblems: at most 60 tiles, the tile under the anchor exists, frames loose at 25 ms p95, few layouts (DRG20, DRG21)', () => {
+  assert.match(dragWith('window.samples', [{ tiles: 61, anchor: true }]).join(), /61 tiles/);
+  assert.match(dragWith('window.samples', [{ tiles: 31, anchor: false }]).join(), /blank/);
+  assert.match(dragWith('window.frames', Array(100).fill(40)).join(), /frame/);
+  assert.deepEqual(dragWith('window.frames', [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 90]), [], 'one hitch of a hundred is not the 95th percentile');
+  assert.match(dragWith('window.layouts', 9).join(), /layout/);
+});
+
+test('homeDragProblems: Esc cancels and is used up; the second Esc goes back as before (DRG23, VD31)', () => {
+  assert.match(dragWith('esc.current', 51).join(), /Esc/);
+  assert.match(dragWith('esc.view', 'library').join(), /Library/);
+  assert.match(dragWith('esc.attr', true).join(), /data-dragging/);
+  assert.match(dragWith('esc.afterRelease', 51).join(), /release after/);
+  assert.match(dragWith('esc.second', 'home').join(), /second Esc/);
+});
+
+test('homeDragProblems: every lost drag is a cancel, with no stuck mark and the next drag working (DRG24, DRG27, VD33)', () => {
+  assert.match(dragWith('cancels', [{ what: 'blur', attr: true, current: 50, start: 50, off: 0, next: 51, expectNext: 51 }]).join(), /blur.*data-dragging/);
+  assert.match(dragWith('cancels', [{ what: 'menu', attr: false, current: 52, start: 50, off: 0, next: 51, expectNext: 51 }]).join(), /menu.*start tile/);
+  assert.match(dragWith('cancels', [{ what: 'tab', attr: false, current: 50, start: 50, off: 0, next: 50, expectNext: 51 }]).join(), /tab.*next drag/);
+});
+
+test('homeDragProblems: reduced motion puts the target at the anchor at once; Play still works after a drag (DRG11, DRG13)', () => {
+  assert.match(dragWith('reduced.relLeft', 60).join(), /reduced motion/);
+  assert.match(dragWith('play.afterDrag', true).join(), /drag started a game/);
+  assert.match(dragWith('play.afterClick', false).join(), /click.*did not start/);
+});
+
+test('homeDragProblems: a missing measurement is a problem, not a pass', () => {
+  assert.ok(homeDragProblems({}).length > 0);
+  assert.ok(homeDragProblems(null).length > 0);
 });
