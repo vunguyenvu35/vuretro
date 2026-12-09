@@ -35,7 +35,7 @@ States: New → Triaged (type, level, requester recorded) → Ready (Definition 
 | 0 | Stakeholder (user) | An idea | Change Request `docs/work/templates/change-request.md` (or the user's message, recorded by the PM) | Clear enough for the BA |
 | 1 | BA (+ domain expert, + designer for UI) | CR | Requirements with IDs and acceptance criteria in `spec/` | Spec `status: approved`; every requirement has a verifiable criterion |
 | 2 | TA (after the Designer's design, when there is a screen) | Spec | Technical design `docs/work/design/<ITEM>/tech-design.md`; an ADR proposal in `docs/work/adr/` when the architecture, a data format, an API or a dependency changes (else the TA records why not) | Design saved; ADR Accepted by the user |
-| 3 | Engineer | Spec + TA design + tests (+ designer's spec and measurable criteria, when there is a screen) | Implementation plan (level 2, reviewed by the TA for conformance), tests first (red), then code, on a branch; handoff report | Tests green locally, fmt/clippy clean, handoff report complete; for a screen: the Designer's spec exists and the screenshots of the real page are saved (see "Design gate") |
+| 3 | Engineer | Spec + TA design + tests (+ designer's spec and measurable criteria, when there is a screen) | Implementation plan (level 2, reviewed by the TA for conformance), tests first (red), then code, on a branch; handoff report | Tests green locally, the checks of the table "Which checks to run" green, handoff report complete; for a screen: the Designer's spec exists and the screenshots of the real page are saved (see "Design gate") |
 | 4 | Tester | Handoff report | Test report; one defect report per defect | PASS: all cases green, 0 blocker/major. FAIL: back to 3 |
 | 5 | PM | PASS report | Backlog, PLAN, CHANGELOG updated; merge | CI green; full suite green on `main` after the merge |
 | 6 | PM → user | The result | Short report: done, test results, open items, decisions needed | – |
@@ -102,8 +102,31 @@ Role · Task and ID · Read first (point to files, do not paste) · Outputs (fil
 PM, BA, Designer (added 2026-12-08 by the stakeholder: screens, mockups, measurable visual criteria; no code, no PASS), TA (added 2026-12-08 by the stakeholder: technical design, SAD and ADRs, conformance review of the Engineer's plan; no code, no tests, no PASS), Engineer, Tester, domain expert (Wine / macOS / Windows-game compatibility). To add a role (PRO-22): it must own documents no role owns, block a gate, and need different permissions (answer all three, else it is an item on an existing role's checklist). Then four steps: define it with `docs/work/templates/role-definition.md` in `.claude/agents/`; attach it (which step it joins, which gate it approves, file ownership, escalation conditions); record the decision as a dated entry in "Revisions" or an ADR, approved by the user; trial it on one real item and review it at the next retro. Handbook roles for services at scale (Reviewer, Security, SRE/DevOps, Data/DBA, Tech Writer) are not in use: see the gap analysis.
 
 ## Quality gates (checklist)
-1. BA → Engineer: spec approved; IDs; verifiable criteria. 2. TA → Engineer: technical design saved; any ADR Accepted by the user. 3. Engineer → Tester: branch; tests green; fmt/clippy clean; handoff report complete. 4. Tester: PASS = all green, 0 blocker/major, report saved. 5. PM → `main`: docs, backlog, PLAN and CHANGELOG updated; CI green. 6. PM → user: report. Design gate (items with a screen): Designer's screen spec + mockup + measurable criteria in `docs/work/design/<ITEM>/` before step 3 (user approves a new screen); screenshots of the real page for the Tester.
-Before any push: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace` (and the same in `src-tauri`; `ui` tests when the UI changed).
+1. BA → Engineer: spec approved; IDs; verifiable criteria. 2. TA → Engineer: technical design saved; any ADR Accepted by the user. 3. Engineer → Tester: branch; tests green; the checks of the table "Which checks to run" green; handoff report complete. 4. Tester: PASS = all green, 0 blocker/major, report saved. 5. PM → `main`: docs, backlog, PLAN and CHANGELOG updated; CI green. 6. PM → user: report. Design gate (items with a screen): Designer's screen spec + mockup + measurable criteria in `docs/work/design/<ITEM>/` before step 3 (user approves a new screen); screenshots of the real page for the Tester.
+Before any push: the checks of the table "Which checks to run" below, for the files in the push; when unsure, everything.
+
+## Which checks to run (decision table; PRO-25, CD-005)
+"Rust checks" = `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace` at the root. "Tauri checks" = the same with `--manifest-path src-tauri/Cargo.toml` (a separate workspace; the root commands do not cover it). Take the union of all rows that match the changed files (`git diff --name-only`).
+
+| Changed path | Required checks |
+|---|---|
+| `docs/**`, `spec/**`, `*.md`, `docs/work/**`, `AGENT.md`, `CLAUDE.md`, `.claude/agents/**`, `LICENSE` | none (re-read the diff) |
+| `crates/**/*.rs` | Rust checks (whole workspace); only a leaf crate (`runner`, `test-core`) may use `-p <crate>` for clippy and test, fmt stays whole; plus Tauri checks when core, library, controls, settings, play or procon changed |
+| `src-tauri/src/**`, `src-tauri/build.rs`, `src-tauri/capabilities/**`, `src-tauri/tauri*.conf.json` | Tauri checks only |
+| `crates/core/data/*.json` | `cargo test --workspace` (+ Tauri tests); no fmt or clippy |
+| `crates/library/data/*.json` | `cargo test -p vuretro-library` at least; `--workspace` when unsure; no fmt or clippy |
+| `src-tauri/icons/128x128@2x.png` | `cargo check` in the root and in src-tauri, and the src-tauri tests |
+| `Cargo.toml`, `Cargo.lock`, `crates/*/Cargo.toml`, `rust-toolchain.toml`, `vendor/**` | everything: Rust checks, Tauri checks, smoke |
+| `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` | Tauri checks (+ Rust checks if `crates/` also changed) |
+| `ui/src/**`, `ui/index.html`, `vite.config.js`, `svelte.config.js`, `package*.json` | `npm test`, `npm run build`; no cargo (`ui/dist` is git-ignored and only embedded when the app is built) |
+| a change a person sees | the UI row plus `node scripts/ui-shots.mjs` (Design gate) |
+| `scripts/*.mjs` | `npm test` |
+| `scripts/*.sh`, `Makefile`, `cores/*.sh` | `make smoke` when smoke or the Makefile changed; otherwise `bash -n` and a safe offline run; say what was not run |
+| `.github/workflows/**` | cannot run locally: read the diff, check the YAML, report "workflow not run"; run locally any command of ci.yml that changed |
+| `.githooks/**` | run the hook on a staged `.rs` and on a staged non-`.rs` change |
+| anything else, a rename or move, a generated file, or you are unsure | everything: Rust checks, Tauri checks, `npm test`, `npm run build` |
+
+Who decides: the Engineer runs the rows that match before the handoff and names them. The Tester takes the rows from the diff, may widen but never narrow them, and the test report lists each check as "run: result" or "skipped: reason (row)"; a skip without a reason returns the report. The PM, at the push, compares the checks named in the PASS with the rows for the files actually pushed (for a merge: the merged diff against the previous `main`) and runs what is missing. Nothing is pushed on a check that was not run; a skip is always stated in the report to the user. Evidence for each row: `docs/work/reports/2026-12-09-analysis-when-to-run-cargo.md`.
 
 ## Cadence (PRO-22)
 - **Session start:** read `AGENT.md`, this file, `docs/context.md`, the backlog and the latest reports in `docs/work/reports/`.
@@ -133,3 +156,4 @@ Before any push: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings
 | 2026-12-08 | Designer (PRO-18), role guarantee (PRO-19), master-expert framing (PRO-20), TA (PRO-21) | the user |
 | 2026-12-09 | PRO-22: the user's handbook "Building Software with an Agent Team" v1.0 adopted as the method; intake table, lifecycle, DoR/DoD, one-flow rule, batching, history, environment, minimal context, stakeholder-question rules, spike format, cadence, gap table, role-adding procedure; new templates; items that needed the user were put in CD-003 and CD-004 | pending the user (the user ordered the update 2026-12-09; Tester PASS r2 recorded 2026-12-09; the user's approval of the new mandatory rules and the answers to CD-003/CD-004 are still pending) |
 | 2026-12-09 | PRO-23: the user's answers to CD-003 (Q1 B, Q2 A, Q3 B, Q4 B) and CD-004 (Q1 B, Q2 A, Q3 B, Q4 A) applied: level 1 on a branch, fast lane and tokens column not adopted, risk register, MoSCoW draft, clean-room rule | the user ("theo gợi ý đi", 2026-12-09); Tester check of this delta pending |
+| 2026-12-09 | PRO-25: the checks before a push depend on the changed paths (decision table "Which checks to run"); the Tester lists each check as run or skipped with the row; tester.md and the test-report template follow | the user ("theo khuyến nghị", CD-005) |
