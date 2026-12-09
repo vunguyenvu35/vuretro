@@ -7,6 +7,15 @@
 //   node scripts/docs-restructure.mjs --dry-run   # print the plan, change nothing
 //   node scripts/docs-restructure.mjs             # git mv + rewrite links (moves are staged, rewrites are not)
 //
+// Also relocates a report that sits in the wrong role folder (front matter author-role, else Role: line, else name; no
+// evidence means it stays): Git's rename detection puts new reports of a branch into the folder of their neighbours.
+//
+// Recipe for a branch that has files in the old layout (tested on UI-31 and UI-32 in scratch worktrees):
+//   git merge main                      # NOT -X no-renames: that gives modify/delete conflicts on every edited moved file
+//   (resolve content conflicts by hand; the old-layout and misplaced new reports show as "added in HEAD" conflicts: git add them as they are)
+//   node scripts/docs-restructure.mjs   # moves and relocates them, rewrites links
+//   node scripts/docs-linkcheck.mjs --before <merge-base of the branch and main before DOC-14>
+//
 // Then check: node scripts/docs-linkcheck.mjs [--before <rev>]. The mapping rules are in mapPath() below.
 // No dependency: node and git only.
 import { execFileSync } from 'node:child_process';
