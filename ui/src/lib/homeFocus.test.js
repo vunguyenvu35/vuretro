@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { homeState, homeMove } from './homeFocus.js';
+import { homeState, homeMove, firstFocus } from './homeFocus.js';
 
 // top bar: 0 Back, 1 Games, 2 Recent, 3 Favorites, 4 Search, 5 Settings; selected tab = 2 (Recent)
 const base = (over = {}) => homeState({ shelf: 10, topbar: 6, actions: 2, tabIndex: 2, ...over });
@@ -168,4 +168,30 @@ test('UI-09-R17: top bar and button row step one sideways, never past the ends; 
   const empty = homeState();
   assert.equal(empty.zone, 'topbar');
   assert.equal(empty.tile, -1);
+});
+
+// UI-31 R16, R80: where the first focus goes once the data is there (cold start opens Home before the overview arrives)
+const ff = (over = {}) => firstFocus({ loading: false, noGames: false, hasTile: true, movedByUser: false, ...over });
+
+test('UI-31-R16: with games the first focus is the first tile', () => {
+  assert.equal(ff(), 'tile');
+});
+
+test('UI-31-R80: with no games the first focus is the first Welcome button', () => {
+  assert.equal(ff({ noGames: true, hasTile: false }), 'welcome');
+});
+
+test('UI-31-D19: an empty tab (games exist, none shown) lands on the selected tab', () => {
+  assert.equal(ff({ hasTile: false }), 'tab');
+});
+
+test('UI-31-V124: nothing is focused while the data is loading', () => {
+  assert.equal(ff({ loading: true }), 'none');
+  assert.equal(ff({ loading: true, noGames: true, hasTile: false }), 'none');
+});
+
+test('UI-31-V124: a focus the user already moved is left alone, in every state', () => {
+  assert.equal(ff({ movedByUser: true }), 'none');
+  assert.equal(ff({ movedByUser: true, noGames: true, hasTile: false }), 'none');
+  assert.equal(ff({ movedByUser: true, hasTile: false }), 'none');
 });

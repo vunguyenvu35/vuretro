@@ -5,7 +5,11 @@ import { backTarget } from './homeNav.js';
 /** The name of the sidebar row, the rail's `aria-label` and the menu item (R2). */
 export const HOME_ROW_LABEL = 'Home screen';
 
-const HASH_VIEWS = ['home', 'cores', 'controls', 'macros', 'settings', 'native'];
+/** The screen the app opens on, at every cold start (UI-31, R7). Nothing is remembered between runs (R8). */
+export const START_VIEW = 'home';
+
+/** `library` is for development only (the ui-shots scenarios boot into the Library); it is not a start setting (R82 a). */
+const HASH_VIEWS = ['home', 'library', 'cores', 'controls', 'macros', 'settings', 'native'];
 
 /** The view a development hash (`#home`) opens, or null. The packaged app has no hash. */
 export function viewFromHash(name) {

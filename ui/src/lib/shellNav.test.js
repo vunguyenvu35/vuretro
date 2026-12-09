@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { viewFromHash, escapeTarget, shortcutLabel, HOME_ROW_LABEL } from './shellNav.js';
+import { viewFromHash, escapeTarget, shortcutLabel, HOME_ROW_LABEL, START_VIEW } from './shellNav.js';
 
 const free = { view: 'home', origin: null, key: 'Escape', defaultPrevented: false, overlayOpen: false, inField: false };
 
 test('UI-09-R2 (dev hash): #home opens Home, the other known hashes keep their views, anything else is nothing', () => {
   assert.equal(viewFromHash('home'), 'home');
-  for (const v of ['cores', 'controls', 'macros', 'settings', 'native']) assert.equal(viewFromHash(v), v);
-  for (const v of ['', 'library', 'nope', undefined]) assert.equal(viewFromHash(v), null, String(v));
+  for (const v of ['library', 'cores', 'controls', 'macros', 'settings', 'native']) assert.equal(viewFromHash(v), v);
+  for (const v of ['', 'nope', 'update', 'lateload', undefined]) assert.equal(viewFromHash(v), null, String(v));
 });
 
 test('UI-09-R4: Escape on Home with nothing open goes to the Library', () => {
@@ -66,4 +66,14 @@ test('UI-09-R4: inField is true inside a text field, a select or an open list, f
   assert.equal(inField(el()), false);
   assert.equal(inField(null), false);
   assert.equal(inField({}), false);
+});
+
+test('UI-31-R7: the app starts on Home, and Home is a view the shell knows (the store starts from START_VIEW)', () => {
+  assert.equal(START_VIEW, 'home');
+  assert.equal(viewFromHash(START_VIEW), START_VIEW);
+});
+
+test('UI-31-R81: Escape on the start view still leads to the Library, and the Library has no Escape target', () => {
+  assert.equal(escapeTarget({ ...free, view: START_VIEW }), 'library');
+  assert.equal(escapeTarget({ ...free, view: 'library' }), null);
 });

@@ -14,10 +14,10 @@
   import { removeCopy } from '../lib/removal.js';
   import { gameMenuItems } from '../lib/gameMenu.js';
   import { homeTabs, homeShelf, keepFocus, restoreFocus, rememberFocus } from '../lib/homeShelf.js';
-  import { homeState, homeMove } from '../lib/homeFocus.js';
+  import { homeState, homeMove, firstFocus } from '../lib/homeFocus.js';
   import { homeInfo, playAction } from '../lib/homeInfo.js';
   import { homeScale, homeMenuCap, homeTileMenuLimits, homeSlotWidth, pointerMoved } from '../lib/homeLayout.js';
-  import { home, homeInput } from '../lib/homeState.svelte.js';
+  import { home, homeInput, homeStatus } from '../lib/homeState.svelte.js';
   import { motion, blurIsOn, fadeIsOn, startMotion, stopMotion, motionWindow } from '../lib/motion.svelte.js';
   import { slotPicture, slotKey, analyze } from '../lib/heroCanvas.js';
   import TopBar from './home/TopBar.svelte';
@@ -414,13 +414,9 @@
     homeInput.handle = onCommand;
     homeInput.find = openSearch;
     startMotion();
-    // first frame: the first tile (R16, R57) or, with no games, the first button of the first-run help (R35)
-    tick().then(() => {
-      if (noGames) zoneEls('welcome')[0]?.focus({ preventScroll: true });
-      else if (currentTile()) currentTile().focus({ preventScroll: true });
-      else landOnShelf();
-    });
     return () => {
+      homeStatus.state = null;
+      homeStatus.firstFocusAt = 0;
       window.removeEventListener('mousemove', onPointerMove);
       window.removeEventListener('keydown', onAnyKey, true);
       if (document.documentElement.dataset.input === 'mouse') delete document.documentElement.dataset.input;
@@ -438,12 +434,42 @@
     document.documentElement.style.setProperty('--home-slot', `${homeSlotWidth({ width: winW, u, panel })}px`);
   });
 
-  // an empty library got its first game (an import while Home is open): land on the first tile
-  let hadGames = !noGames;
+  // What the update toast needs to know (R89): Home's state, and when the first tile got the focus (the 1500 ms start).
+  const dataState = $derived(loading ? 'loading' : noGames ? 'empty' : list.length ? 'shelf' : 'empty-tab');
+  $effect(() => {
+    homeStatus.state = dataState;
+  });
+  const markFocused = () => {
+    if (!homeStatus.firstFocusAt) homeStatus.firstFocusAt = performance.now();
+  };
+
+  // The first focus (R16, R80), taken once, when the data is there. At a cold start Home mounts before the overview
+  // arrives, so it waits for `loading` to end; opened from the Library it is loaded already and this runs at once.
+  // Only if nothing in Home has the focus yet (V124): a key or click during loading is not undone.
+  // Later, an empty library that gets its first game (an import while Home is open) lands on the first tile.
+  let firstDone = false;
+  let hadGames = false;
   $effect(() => {
     const has = !noGames && !loading;
     untrack(() => {
-      if (has && !hadGames) focusTile();
+      if (loading) return;
+      if (!firstDone) {
+        firstDone = true;
+        hadGames = has;
+        tick().then(() => {
+          const a = document.activeElement;
+          const what = firstFocus({ loading: false, noGames, hasTile: !!currentTile(), movedByUser: !!a && a !== document.body && !!root?.contains(a) });
+          if (what === 'welcome') zoneEls('welcome')[0]?.focus({ preventScroll: true });
+          else if (what === 'tile') currentTile().focus({ preventScroll: true });
+          else if (what === 'tab') landOnShelf();
+          if (!noGames) markFocused();
+        });
+        return;
+      }
+      if (has && !hadGames) {
+        focusTile();
+        markFocused();
+      }
       hadGames = has;
     });
   });
@@ -468,7 +494,7 @@
 <section
   bind:this={root} class="home" class:calm={!fade} aria-label="Home screen" inert={overlay}
   style="--u: {u}px; --sx: 5vw; --sy: 5vh; --ring: max(3px, calc(4 * var(--u))); --gap: max(2px, calc(3 * var(--u)))"
-  data-state={loading ? 'loading' : noGames ? 'empty' : list.length ? 'shelf' : 'empty-tab'}
+  data-state={dataState}
 >
   <Hero game={noGames || loading ? null : rest} cover={rest ? (covers[rest.path] ?? null) : null} slots={heroSlots} {blur} {fade} />
 

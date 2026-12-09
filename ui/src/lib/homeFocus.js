@@ -63,3 +63,14 @@ export function homeMove(s, cmd) {
   const i = Math.min(size - 1, Math.max(0, s.index + step));
   return step && i !== s.index ? { ...s, index: i } : s;
 }
+
+/**
+ * Where the first focus of a Home goes once its data is there (R16, R80, V124): 'welcome' = the first Welcome button,
+ * 'tile' = the current tile, 'tab' = the selected tab (an empty tab, D19), 'none' = leave it (still loading, or the
+ * user has already moved the focus in Home: the data arriving never steals it).
+ */
+export function firstFocus({ loading, noGames, hasTile, movedByUser }) {
+  if (loading || movedByUser) return 'none';
+  if (noGames) return 'welcome';
+  return hasTile ? 'tile' : 'tab';
+}

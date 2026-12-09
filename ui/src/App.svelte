@@ -4,6 +4,7 @@
   import { api } from './lib/api.js';
   import { toast } from './lib/ui.svelte.js';
   import { checkAtStart } from './lib/update.svelte.js';
+  import { startUpdateNotice } from './lib/updateNotice.svelte.js';
   import Sidebar from './components/Sidebar.svelte';
   import Home from './components/Home.svelte';
   import Library from './components/Library.svelte';
@@ -32,6 +33,7 @@
   onMount(() => {
     refresh();
     checkAtStart();
+    const stopNotice = startUpdateNotice();
     let off = [];
     // closing a game no longer replaces its picture: it keeps the one it had
     api.onGameExited(() => {
@@ -58,6 +60,7 @@
     const stopNav = startGamepadNav(() => app.capturing, { onCommand: (cmd) => homeInput.handle?.(cmd) ?? false });
     return () => {
       stopNav();
+      stopNotice();
       off.forEach((f) => f());
     };
   });
