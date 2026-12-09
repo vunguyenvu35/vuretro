@@ -814,6 +814,41 @@ export function homeDragProblems(m) {
   if (d.rootCursor !== 'grabbing') bad.push(`the cursor of the page while dragging is "${d.rootCursor}", wanted grabbing`);
   if (d.belowCursor !== 'grabbing') bad.push(`the cursor 200 px below the shelf while dragging is "${d.belowCursor}", wanted grabbing`);
   if (d.played) bad.push('the drag started a game');
+  // 2b. where a press starts a drag and where it does not (VD1-VD3)
+  if (!m.area?.length) bad.push('no drag-area sample was taken');
+  for (const a of m.area ?? []) {
+    if (a.inside && !nearTo(a.off, -40, 1)) bad.push(`a press ${a.what} and 40 px left moved the strip ${a.off} px, wanted -40`);
+    if (!a.inside && !nearTo(a.off, 0, 0.5)) bad.push(`a press ${a.what} and 40 px left moved the strip ${a.off} px: not a drag area, wanted 0`);
+  }
+  // VD10: nothing selected, no ghost picture, no scroll
+  const sel = m.select ?? {};
+  if (sel.selection !== '') bad.push(`"${sel.selection}" is selected after a drag (nothing may be)`);
+  if (sel.ghost !== false) bad.push('a browser ghost image drag started (dragstart was not cancelled)');
+  if (sel.scroll !== 0) bad.push(`the page or the shelf scrolled ${sel.scroll} px during a drag`);
+  // VD11-VD13, VD15, VD36: the look while dragging
+  const lk = m.look ?? {};
+  if (lk.enlarged !== 1) bad.push(`${lk.enlarged} enlarged tiles during the drag, wanted 1`);
+  if (lk.enlargedIndex !== d.start) bad.push(`the enlarged tile is ${lk.enlargedIndex}, wanted the start tile ${d.start}`);
+  if (lk.others !== 0) bad.push(`${lk.others} tiles show a hover or pressed look during the drag (scale or outline), wanted none`);
+  if (!nearTo(lk.pressed, 0.97, 0.01)) bad.push(`a pressed tile has scale ${lk.pressed} before the threshold, wanted 0.97`);
+  if (!nearTo(lk.released, 1, 0.005)) bad.push(`the pressed tile still looks dimmed (scale ${lk.released}) after the threshold, wanted 1`);
+  const ch = lk.chip;
+  if (!ch?.found) bad.push('no chip was found on the first tile to check that it travels with its tile');
+  else if (!nearTo(ch.during?.dx, ch.rest?.dx, 1) || !nearTo(ch.during?.dy, ch.rest?.dy, 1) || ch.tile !== '0') bad.push(`the chip is ${ch.during?.dx}/${ch.during?.dy} px from its tile during the drag, ${ch.rest?.dx}/${ch.rest?.dy} at rest: it must travel with its tile`);
+  if (lk.tabCursor !== 'grabbing') bad.push(`over the tabs during the drag the cursor is "${lk.tabCursor}", wanted grabbing`);
+  if (m.after?.belowCursor === 'grabbing') bad.push('the cursor below the shelf is still grabbing after the release');
+  if (m.after?.tabCursor !== 'pointer') bad.push(`the cursor over a tab after the release is "${m.after?.tabCursor}", wanted pointer`);
+  // a right button, focus, Enter
+  const rb = m.rightButton ?? {};
+  if (!rb.attr || rb.final !== rb.current + 1) bad.push(`a right button during a drag ended it (dragging ${rb.attr}) or changed the target (tile ${rb.final}, wanted ${rb.current + 1})`);
+  if (!m.refocus?.onCurrent) bad.push('after a drag that ends on the start tile the focus is not on the current tile');
+  if (!m.enter?.played) bad.push('Enter right after a drag did not start the game (a keyboard click must not be swallowed)');
+  // wheel, keys and the pad are dropped during a drag, and leave no half step behind (DRG17, VD30)
+  const inp = m.inputs ?? {};
+  if (inp.during !== inp.start) bad.push(`during the drag a wheel, a key and the pad moved the current tile to ${inp.during}, wanted ${inp.start}`);
+  if (!nearTo(inp.shown, inp.dx, 1)) bad.push(`during the drag the strip is ${inp.shown} px from rest, wanted the pointer's ${inp.dx} (an input moved it too)`);
+  if (inp.after59 !== inp.target) bad.push(`a wheel of 59 px after the drag moved to tile ${inp.after59}, wanted ${inp.target}: a half step was left over`);
+  if (inp.after60 !== inp.target + 1) bad.push(`a wheel of 60 px after the drag made tile ${inp.after60} current, wanted ${inp.target + 1}`);
   // 3. the release (VD16, VD17, VD21)
   const r = m.release;
   if (r.current !== r.expect) bad.push(`after the release tile ${r.current} is current, wanted the target ${r.expect}`);
@@ -847,7 +882,7 @@ export function homeDragProblems(m) {
   const fr = [...(win.frames ?? [])].sort((a, b) => a - b);
   if (fr.length < 5) bad.push('too few frames were timed');
   else if (fr[Math.min(fr.length - 1, Math.ceil(fr.length * 0.95) - 1)] > 25) bad.push(`95th percentile of the frame time is ${fr[Math.ceil(fr.length * 0.95) - 1]} ms while dragging, wanted at most 25 (loose, headless)`);
-  if (!(win.layouts <= 3)) bad.push(`${win.layouts} layouts over a short drag, wanted at most 3 (the strip moves by transform only)`);
+  if (!(win.layouts <= 2)) bad.push(`${win.layouts} layouts over a short drag, wanted at most 2 (the strip moves by transform only)`);
   // 6. Esc (DRG23, VD31)
   const e = m.esc ?? {};
   if (e.current !== e.start) bad.push(`after Esc tile ${e.current} is current, wanted the start tile ${e.start}`);
@@ -863,6 +898,7 @@ export function homeDragProblems(m) {
     if (k.start !== undefined && k.current !== k.start) bad.push(`${k.what}: tile ${k.current} is current, wanted the start tile ${k.start}`);
     if (k.off != null && !nearTo(k.off, 0, 1)) bad.push(`${k.what}: the strip is ${k.off} px from rest`);
     if (k.expectNext !== undefined && k.next !== k.expectNext) bad.push(`${k.what}: the next drag made tile ${k.next} current, wanted ${k.expectNext}`);
+    if (k.keyMoved === false) bad.push(`${k.what}: a key did nothing afterwards, Home stayed blocked`);
     if (k.view !== undefined && k.view !== 'library') bad.push(`${k.what}: the view is "${k.view}", wanted the Library`);
   }
   // 8. reduced motion: the snap is at once (DRG11, VD22)

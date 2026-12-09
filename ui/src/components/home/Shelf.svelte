@@ -17,8 +17,8 @@
     onpick, onplay, oncontext, onstep, onrefocus,
   } = $props();
 
-  // while dragging the window follows the tile nearest to the anchor; one tile more on each side than at rest, because the strip is up to half a pitch off a tile
-  const win = $derived(shelfWindow(view ?? cur, list.length, view === null ? {} : { buffer: 16 }));
+  // 16 tiles on each side (not the default 15): while dragging the strip is up to half a pitch off a tile, and the same window at rest means nothing mounts at the first drag frame (TA ruling)
+  const win = $derived(shelfWindow(view ?? cur, list.length, { buffer: 16 }));
   const tiles = $derived(list.slice(win.start, win.end).map((game, k) => ({ game, index: win.start + k })));
   const now = Date.now() / 1000;
   const grab = $derived(canDrag(list.length));
