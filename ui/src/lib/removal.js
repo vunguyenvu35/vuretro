@@ -1,5 +1,5 @@
 // What the confirmation boxes say when a Windows game is removed from the library and when the
-// folder that a removed game left behind is cleaned (spec/pc-game-removal.md). Wording only: the
+// folder that a removed game left behind is cleaned (docs/01-business-analysis/spec/pc-game-removal.md). Wording only: the
 // components show it, the backend does the deleting.
 
 /** A game of the system "PC (Windows)": it has a Windows of its own, with its saves inside. */

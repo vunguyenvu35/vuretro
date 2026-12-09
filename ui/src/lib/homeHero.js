@@ -1,4 +1,4 @@
-// UI-09 W4: the pure hero pipeline of Home (docs/work/design/UI-09/tech-design.md section 3 and 5).
+// UI-09 W4: the pure hero pipeline of Home (docs/03-design/UI-09/tech-design.md section 3 and 5).
 // No DOM, no canvas, no Svelte: pixel buffers are RGBA Uint8ClampedArray, as getImageData returns them.
 // The component (Hero.svelte) draws the picture into a HERO_W x HERO_H canvas, calls plausible and
 // boxBlur here, and keeps the result in one LruCache.
@@ -16,7 +16,7 @@ export const HERO_H = 90;
 // 3 systems: Neo Geo, arcade, PlayStation), decoded in headless Chrome to 160x90 like the canvas path. Changed on that
 // evidence: MIN_COLOURS 16 -> 32 and MIN_MEAN_LUMA 8 -> 11. Kept (not contradicted, no data to move them): the others.
 // NOT covered by the data: 8-bit and handheld screens (few colours), box art, JPEG covers, static noise, soft art.
-// Evidence and the numbers: docs/work/reports/2026-12-08-handoff-UI-15.md.
+// Evidence and the numbers: docs/08-implementation/reports/engineer/2026-12-08-handoff-UI-15.md.
 export const PLAUSIBLE = {
   /** Distinct colours (4 bits per channel) a game screen needs; a black or one-colour boot screen has 1 to 3.
    *  Real: an emulator "missing files" text page has 21, real game screens 89 or more (32 sits between, 11 over the pages). */

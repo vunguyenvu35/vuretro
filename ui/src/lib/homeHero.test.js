@@ -1,4 +1,4 @@
-// UI-09 W4: the pure hero pipeline (docs/work/design/UI-09/tech-design.md section 3 and 5).
+// UI-09 W4: the pure hero pipeline (docs/03-design/UI-09/tech-design.md section 3 and 5).
 // Pixel fixtures are synthetic RGBA arrays; no DOM, no canvas.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -75,7 +75,7 @@ test('plausible: thresholds are named constants and the check is deterministic a
 });
 
 // ---- UI-15 calibration C1 (DEF-W4-02): synthetic fixtures that reproduce the STATISTICS (never the pixels) of the
-// real pictures seen when the thresholds were checked on a real library (docs/work/reports/2026-12-08-handoff-UI-15.md).
+// real pictures seen when the thresholds were checked on a real library (docs/08-implementation/reports/engineer/2026-12-08-handoff-UI-15.md).
 // An emulator "missing files" text page: a light page, a blue strip at the top and short grey lines of text.
 // Real ones: about 21 distinct colours (4 bits per channel), mean luma 216-227, spread 40-44, top colour 60-86 %.
 const hash2 = (n) => hash(hash(n) + 12345) >>> 0;

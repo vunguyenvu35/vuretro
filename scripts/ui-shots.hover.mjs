@@ -1,5 +1,5 @@
 // The measured part of the rail hover scenarios of scripts/ui-shots.mjs: UI-06 (the rail has no hover nudge, C1-C8) and UI-10 (the hover fill, C1-C9),
-// criteria in docs/work/design/UI-06/screen-spec.md and docs/work/design/UI-10/screen-spec.md. It drives the page like a person (real mouse and key events over the
+// criteria in docs/03-design/UI-06/screen-spec.md and docs/03-design/UI-10/screen-spec.md. It drives the page like a person (real mouse and key events over the
 // DevTools protocol); the pure judgements are in ui-shots.lib.mjs and are unit-tested there.
 import { expectedRailTip, tipProblems, railHoverItemProblems, railFillProblems, railCueProblems, expandedNudgeProblems, railStuckProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems } from './ui-shots.lib.mjs';
 import { PROBE, makeDriver } from './ui-shots.tip.mjs';
