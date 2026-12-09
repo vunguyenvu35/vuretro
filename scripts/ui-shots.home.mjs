@@ -753,6 +753,11 @@ async function slide(page, x0, y, x1, step, at) {
     if (at) await at(x, k);
   }
 }
+const tileScale = (page, i) => page.evaluate(`new DOMMatrix(getComputedStyle(document.querySelector('[data-tile="${i}"]')).transform).a`);
+const cursorAt = (page, x, y) => page.evaluate(`getComputedStyle(document.elementFromPoint(${x}, ${y})).cursor`);
+const wheel = (page, n) => page.evaluate(`document.querySelector('[data-shelf]').dispatchEvent(new WheelEvent('wheel', { deltaY: ${n}, bubbles: true, cancelable: true }))`);
+const chipOffset = (page) => page.evaluate(`(() => { const c = document.querySelector('[data-tile] .chip'); if (!c) return null; const t = c.closest('[data-tile]'); const a = c.getBoundingClientRect(); const b = t.getBoundingClientRect();
+  return { tile: t.dataset.tile, dx: Math.round((a.left - b.left) * 10) / 10, dy: Math.round((a.top - b.top) * 10) / 10 }; })()`);
 const clickOn = (page, i, detail) => page.evaluate(`document.querySelector('[data-tile="${i}"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: ${detail} }))`);
 
 /**
@@ -807,6 +812,53 @@ async function dragRun(page, size, waitFor, base) {
   await sleep(450);
   m.click.current = await curTile(page);
 
+  await page.evaluate(`window.__ghost = false; window.addEventListener('dragstart', (e) => { if (!e.defaultPrevented) window.__ghost = true; });`);
+  // 1b. where a press starts a drag (VD1-VD3): inside the band 40 px left moves the strip 40 px; outside it moves nothing
+  dragAt.step = 'drag area';
+  m.area = [];
+  const P = await page.evaluate(`(() => { const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; };
+    return { caption: r('[data-caption] h2'), play: r('[data-play]'), tab: r('[role=tab][aria-selected=true]'), t101: r('[data-tile="101"]') }; })()`);
+  const area = async (what, x, yy, inside, dir = -1) => {
+    const r0 = await page.evaluate(D_TX);
+    await mDown(page, x, yy);
+    await slide(page, x, yy, x + dir * 40, 10);
+    await sleep(80);
+    const off = Math.round(((await page.evaluate(D_TX)) - r0) * 10) / 10;
+    await mUp(page, x + dir * 40, yy);
+    await sleep(inside ? 450 : 200);
+    m.area.push({ what, inside, off });
+  };
+  await area('above the shelf', g.left + 500, g.top - 4 * u, false);
+  await area('below the shelf', g.left + 500, g.bottom + 4 * u, false);
+  await area('in the left safe margin', g.left - 4 * u, y, false);
+  await area('in the right safe margin', g.right + 4 * u, y, false);
+  await area('on the caption', P.caption.left + 30, (P.caption.top + P.caption.bottom) / 2, false);
+  await area('on a tab', (P.tab.left + P.tab.right) / 2, (P.tab.top + P.tab.bottom) / 2, false, 1);
+  await area('on Play', P.play.right - 4, (P.play.top + P.play.bottom) / 2, false, 1);
+  await area('in the open band', g.left + 600, (P.caption.bottom + P.play.top) / 2, false);
+  await area('at the top left corner of the shelf', g.left + 4 * u, g.top + 4 * u, true);
+  await area('at the top right corner of the shelf', g.right - 4 * u, g.top + 4 * u, true);
+  await area('at the bottom left corner of the shelf', g.left + 4 * u, g.bottom - 4 * u, true);
+  await area('at the bottom right corner of the shelf', g.right - 4 * u, g.bottom - 4 * u, true);
+  await area('in a gap between tiles', P.t101.right + 14 * u, y, true);
+  await area('on the faded end', g.right - 24 * u, y, true);
+  const afterArea = await page.evaluate(NOW);
+  if (afterArea.tile !== 101 || (await page.evaluate(D_STARTED)) > 0) bad.push(`presses around the shelf changed the current tile to ${afterArea.tile} or started a game`);
+  // 1c. the pressed look before the threshold (0.97) and not after it (VD13); the drag ends on the start tile, so the focus goes back to the current tile (onrefocus)
+  dragAt.step = 'pressed look';
+  const t102 = await tileCenter(page, 102);
+  await mouse(page, 'mouseMoved', t102.x, t102.y);
+  await sleep(300);
+  const hoverScale = await tileScale(page, 102);
+  await mDown(page, t102.x, t102.y);
+  await sleep(300);
+  const pressedScale = await tileScale(page, 102);
+  await slide(page, t102.x, t102.y, t102.x - 30, 10);
+  await sleep(300);
+  const releasedScale = await tileScale(page, 102);
+  await mUp(page, t102.x - 30, t102.y);
+  await sleep(450);
+  m.refocus = { onCurrent: await page.evaluate(`document.activeElement?.hasAttribute('data-current') === true`) };
   dragAt.step = '2. a drag from tile 101';
   // 2. a drag from tile 101: the strip follows 1:1, nothing that is current changes, the closed hand is everywhere
   rest = await page.evaluate(D_TX);
@@ -824,12 +876,26 @@ async function dragRun(page, size, waitFor, base) {
       await sleep(70);
       m.follow.push({ dx: Math.round(dx * 10) / 10, shown: Math.round(((await page.evaluate(D_TX)) - rest) * 10) / 10 });
       sampled++;
+      if (sampled === wantSamples.length) {
+        // VD11, VD12: one enlarged tile (the start tile), no hover or pressed scale and no hover outline on any other
+        m.look = await page.evaluate(`(() => { const ts = [...document.querySelectorAll('[data-zone="shelf"]')]; const sc = (e) => new DOMMatrix(getComputedStyle(e).transform).a;
+          const big = ts.filter((t) => Math.abs(sc(t) - 1.12) < 0.005); const other = ts.filter((t) => !big.includes(t) && (Math.abs(sc(t) - 1) > 0.005 || getComputedStyle(t).outlineStyle !== 'none'));
+          return { enlarged: big.length, enlargedIndex: big[0] ? +big[0].dataset.tile : null, others: other.length }; })()`);
+      }
     }
   });
   if (process.env.UI_SHOTS_DRAG_SHOT) {
     const { writeFileSync } = await import('node:fs');
     writeFileSync(process.env.UI_SHOTS_DRAG_SHOT, Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   }
+  m.select = await page.evaluate(`({ selection: getSelection().toString(), ghost: !!window.__ghost, scroll: Math.abs(document.scrollingElement.scrollTop) + Math.abs(document.scrollingElement.scrollLeft) + document.querySelector('[data-shelf]').scrollLeft + document.querySelector('[data-shelf]').scrollTop })`);
+  const tabC = { x: (P.tab.left + P.tab.right) / 2, y: (P.tab.top + P.tab.bottom) / 2 };
+  await mMove(page, tabC.x, tabC.y);
+  await sleep(60);
+  m.look.tabCursor = await cursorAt(page, tabC.x, tabC.y);
+  m.look.hover = hoverScale;
+  m.look.pressed = pressedScale;
+  m.look.released = releasedScale;
   await mMove(page, x0 + total, g.bottom + 200);
   await sleep(80);
   m.during = {
@@ -851,6 +917,7 @@ async function dragRun(page, size, waitFor, base) {
     changes: await changes(), attr: await page.evaluate(D_ATTR), cursor: await page.evaluate(`getComputedStyle(document.querySelector('[data-shelf]')).cursor`),
     relLeft: await page.evaluate(`${D_TX} + document.querySelector('[data-tile="${target}"]').offsetLeft`), played: (await page.evaluate(D_STARTED)) > 0,
   };
+  m.after = { belowCursor: await cursorAt(page, x0 + total, g.bottom + 200), tabCursor: await cursorAt(page, tabC.x, tabC.y) };
   await key(page, 'ArrowRight');
   await sleep(300);
   const keyed = await curTile(page);
@@ -859,6 +926,18 @@ async function dragRun(page, size, waitFor, base) {
   m.swallow = { immediate, late: await curTile(page), key: keyed };
 
   dragAt.step = '4. past the first tile';
+  // 3c. a right button pressed and released during a drag does not end it or change the target
+  dragAt.step = 'right button';
+  const rb0 = await curTile(page);
+  await mDown(page, x0, y);
+  await slide(page, x0, y, x0 - 1.2 * pitch, 20);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x0 - 1.2 * pitch, y, button: 'right', buttons: 3, clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x0 - 1.2 * pitch, y, button: 'right', buttons: 1, clickCount: 1 });
+  await sleep(100);
+  const rbAttr = await page.evaluate(D_ATTR);
+  await mUp(page, x0 - 1.2 * pitch, y);
+  await sleep(500);
+  m.rightButton = { attr: rbAttr, current: rb0, final: await curTile(page) };
   // 4. past the first tile: the rubber band, then back
   await key(page, 'Home');
   await sleep(450);
@@ -880,10 +959,13 @@ async function dragRun(page, size, waitFor, base) {
   dragAt.step = '5. layouts over';
   // 5. layouts over a short drag (inside one tile), then 40 tiles in one gesture with the tile count and the anchor sampled
   const xs = g.right - 60;
+  const chipRest = await chipOffset(page);
   const l0 = await layouts();
   await mDown(page, xs, y);
   await slide(page, xs, y, xs - 180, 3);
   const l1 = await layouts();
+  const chipDuring = await chipOffset(page);
+  m.look.chip = { found: !!chipRest && !!chipDuring, tile: chipDuring?.tile, rest: chipRest, during: chipDuring };
   await mUp(page, xs - 180, y);
   await sleep(500);
   await key(page, 'Home');
@@ -931,7 +1013,7 @@ async function dragRun(page, size, waitFor, base) {
     rest = await page.evaluate(D_TX);
     await mDown(page, x0, y);
     await slide(page, x0, y, x0 - 100, 20);
-    await fn();
+    await fn(from);
     await sleep(450);
     const k = { what, attr: await page.evaluate(D_ATTR), current: await curTile(page), start: from, off: Math.abs((await page.evaluate(D_TX)) - rest) };
     await mUp(page, x0 - 100, y);
@@ -954,6 +1036,32 @@ async function dragRun(page, size, waitFor, base) {
   await key(page, 'Escape');
   await sleep(300);
   m.cancels.push(await next(menu));
+  // a ctrl+click (a right click on macOS) and a context menu while dragging open the tile menu: the drag is cancelled, no pick
+  const ctxAt = (i) => page.evaluate(`(() => { const t = document.querySelector('[data-tile="${i}"]'); const r = t.getBoundingClientRect(); return t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10 })); })()`);
+  const ctx = await lose('context menu', (from) => ctxAt(from));
+  if (!(await page.evaluate(`!!document.querySelector('.menu')`))) bad.push('the tile menu did not open during the drag');
+  await key(page, 'Escape');
+  await sleep(300);
+  m.cancels.push(await next(ctx));
+  {
+    const from = await curTile(page);
+    rest = await page.evaluate(D_TX);
+    const c = await tileCenter(page, from);
+    await mouse(page, 'mousePressed', c.x, c.y, { buttons: 1, modifiers: 2 }); // ctrl held, before any move: still only a press
+    await ctxAt(from);
+    await sleep(450);
+    const k = { what: 'ctrl+press', attr: await page.evaluate(D_ATTR), current: await curTile(page), start: from, off: Math.abs((await page.evaluate(D_TX)) - rest) };
+    if (!(await page.evaluate(`!!document.querySelector('.menu')`))) bad.push('the tile menu did not open on a ctrl+press');
+    await mUp(page, c.x, c.y);
+    await key(page, 'Escape');
+    await sleep(300);
+    m.cancels.push(await next(k));
+  }
+  // the window is resized during a drag: the pitch in the state is stale, so it is cancelled
+  const rz = await lose('resize', () => setWindow(page, 1920, 1080));
+  await setWindow(page, size.w, size.h);
+  rz.off = null;
+  m.cancels.push(await next(rz));
   const tabFrom = await curTile(page);
   const tab = await lose('tab', async () => {
     await page.evaluate(`[...document.querySelectorAll('[role=tab]')].find((t) => t.getAttribute('aria-selected') !== 'true').click()`);
@@ -962,7 +1070,35 @@ async function dragRun(page, size, waitFor, base) {
     await sleep(300);
   });
   tab.start = tabFrom; // Games remembers its game (R78)
+  const beforeKey = await curTile(page);
+  await key(page, 'ArrowRight'); // Home is not left blocked by a stale "dragging"
+  await sleep(250);
+  tab.keyMoved = (await curTile(page)) === beforeKey + 1;
   m.cancels.push(await next(tab));
+  // the list empties under the drag (a search with no match): the shelf is removed with the drag in it
+  {
+    const from = await curTile(page);
+    await mDown(page, x0, y);
+    await slide(page, x0, y, x0 - 100, 20);
+    await page.evaluate(`document.querySelector('section.home [data-search]').click()`);
+    await sleep(250);
+    const typeQuery = (q) => page.evaluate(`(() => { const i = document.querySelector('section.home .field input'); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await typeQuery('zzzzqq');
+    await sleep(450);
+    const k = { what: 'empty list', attr: await page.evaluate(D_ATTR) };
+    if (await page.evaluate(`!!document.querySelector('[data-shelf]')`)) bad.push('the shelf is still there with a search that matches nothing');
+    await mUp(page, x0 - 100, y);
+    await typeQuery('');
+    await sleep(450);
+    await key(page, 'ArrowDown'); // from the search field to the first tile
+    await sleep(200);
+    const at = await curTile(page);
+    await key(page, 'ArrowRight');
+    await sleep(250);
+    k.keyMoved = (await curTile(page)) === at + 1;
+    void from;
+    m.cancels.push(await next(k));
+  }
   await mDown(page, x0, y);
   await slide(page, x0, y, x0 - 100, 20);
   await page.evaluate(`document.querySelector('section.home .back').click()`);
@@ -990,13 +1126,46 @@ async function dragRun(page, size, waitFor, base) {
   const rt = await curTile(page);
   m.reduced = { relLeft: await page.evaluate(`${D_TX} + document.querySelector('[data-tile="${rt}"]').offsetLeft`) };
   await page.send('Emulation.setEmulatedMedia', { features: [] });
-  await sleep(500);
+  await sleep(250); // the click below comes about 300 ms after the release
   const afterDrag = (await page.evaluate(D_STARTED)) > 0;
   const cc = await tileCenter(page, rt);
   await mDown(page, cc.x, cc.y);
   await mUp(page, cc.x, cc.y);
   const played = await waitFor(page, `${D_STARTED} > 0`, 'a click on the current tile to start the game', 3000).then(() => true, () => false);
   m.play = { afterDrag, afterClick: played };
+
+  // ---- page 4: wheel, keys and the pad during a drag; Enter right after a drag (a keyboard click is not swallowed) ----
+  dragAt.step = '---- page 4';
+  const padBoot = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE_PAD });
+  try {
+    g = await fresh();
+    await toTile(50);
+    await wheel(page, 30); // half a step waits in the accumulator
+    rest = await page.evaluate(D_TX);
+    const dx4 = Math.round(-1.2 * pitch);
+    await mDown(page, x0, y);
+    await slide(page, x0, y, x0 + dx4, 20);
+    await wheel(page, 300);
+    await key(page, 'ArrowRight');
+    await hold(page, 'right', 250);
+    await sleep(100);
+    m.inputs = { start: 50, during: await curTile(page), shown: Math.round(((await page.evaluate(D_TX)) - rest) * 10) / 10, dx: Math.round((x0 + dx4 - x0) * 10) / 10, target: 51 };
+    await mUp(page, x0 + dx4, y);
+    await sleep(500);
+    await wheel(page, 59);
+    await sleep(200);
+    m.inputs.after59 = await curTile(page);
+    await wheel(page, 1);
+    await sleep(300);
+    m.inputs.after60 = await curTile(page);
+    await mDown(page, x0, y);
+    await slide(page, x0, y, x0 - 1.2 * pitch, 20);
+    await mUp(page, x0 - 1.2 * pitch, y);
+    await press(page, 'Enter'); // at once: the click of a key has detail 0 and is not swallowed
+    m.enter = { played: await waitFor(page, `${D_STARTED} > 0`, 'Enter right after a drag to start the game', 3000).then(() => true, () => false) };
+  } finally {
+    await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: padBoot.identifier });
+  }
   await mMove(page, 1, 1).catch(() => {});
   bad.push(...homeDragProblems(m));
   if (bad.length) throw new Error(bad.join('; '));

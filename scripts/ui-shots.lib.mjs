@@ -830,7 +830,8 @@ export function homeDragProblems(m) {
   if (lk.enlarged !== 1) bad.push(`${lk.enlarged} enlarged tiles during the drag, wanted 1`);
   if (lk.enlargedIndex !== d.start) bad.push(`the enlarged tile is ${lk.enlargedIndex}, wanted the start tile ${d.start}`);
   if (lk.others !== 0) bad.push(`${lk.others} tiles show a hover or pressed look during the drag (scale or outline), wanted none`);
-  if (!nearTo(lk.pressed, 0.97, 0.01)) bad.push(`a pressed tile has scale ${lk.pressed} before the threshold, wanted 0.97`);
+  // V29: pressed is 0.97 of the look it had (a hovered tile is 1.04 already, so 1.0088 under the pointer)
+  if (!nearTo(lk.pressed / (lk.hover || 1), 0.97, 0.01)) bad.push(`a pressed tile has scale ${lk.pressed} before the threshold, wanted 0.97 x its hover scale ${lk.hover}`);
   if (!nearTo(lk.released, 1, 0.005)) bad.push(`the pressed tile still looks dimmed (scale ${lk.released}) after the threshold, wanted 1`);
   const ch = lk.chip;
   if (!ch?.found) bad.push('no chip was found on the first tile to check that it travels with its tile');

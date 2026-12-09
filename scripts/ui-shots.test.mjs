@@ -821,7 +821,7 @@ const DRAG = {
   window: { samples: [{ tiles: 31, anchor: true }, { tiles: 33, anchor: true }], frames: [16.7, 16.6, 16.8, 17, 16.5, 16.7, 20], layouts: 1 },
   area: [{ what: 'above the shelf', inside: false, off: 0 }, { what: 'on a tab', inside: false, off: 0.2 }, { what: 'corner', inside: true, off: -40 }, { what: 'gap', inside: true, off: -40.5 }],
   select: { selection: '', ghost: false, scroll: 0 },
-  look: { enlarged: 1, enlargedIndex: 101, others: 0, pressed: 0.97, released: 1, chip: { found: true, tile: '0', rest: { dx: 13.4, dy: 13.4 }, during: { dx: 13.6, dy: 13.2 } }, tabCursor: 'grabbing' },
+  look: { enlarged: 1, enlargedIndex: 101, others: 0, hover: 1.04, pressed: 1.0088, released: 1, chip: { found: true, tile: '0', rest: { dx: 13.4, dy: 13.4 }, during: { dx: 13.6, dy: 13.2 } }, tabCursor: 'grabbing' },
   after: { belowCursor: 'auto', tabCursor: 'pointer' },
   rightButton: { attr: true, current: 101, final: 102 },
   refocus: { onCurrent: true },
@@ -925,7 +925,7 @@ test('homeDragProblems: one enlarged tile, no hover or pressed look, the chip tr
   assert.match(dragWith('look.enlarged', 2).join(), /enlarged/);
   assert.match(dragWith('look.enlargedIndex', 104).join(), /start tile/);
   assert.match(dragWith('look.others', 1).join(), /hover or pressed/);
-  assert.match(dragWith('look.pressed', 1).join(), /pressed/);
+  assert.match(dragWith('look.pressed', 1.04).join(), /pressed/);
   assert.match(dragWith('look.released', 0.97).join(), /dimmed/);
   assert.match(dragWith('look.chip.during', { dx: 60, dy: 13 }).join(), /chip/);
   assert.match(dragWith('look.chip.found', false).join(), /chip/);
