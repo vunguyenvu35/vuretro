@@ -69,7 +69,7 @@ test('rewriteText: relative links, anchors, directory links, from a file that mo
 
 test('rewriteText: a link from a file that does not move but whose target does', () => {
   assert.equal(rewriteText('[u](docs/guide/USAGE.md) [t](docs/dev/UI.md#x)', 'README.md', roles), '[u](docs/09-user-guide/USAGE.md) [t](docs/03-design/UI.md#x)');
-  assert.equal(rewriteText('[c](../docs/context.md)', 'spec/a.md', roles), '[c](../../../00-overview/context.md)');
+  assert.equal(rewriteText('[c](../docs/context.md)', 'spec/a.md', roles), '[c](../../00-overview/context.md)');
 });
 
 test('rewriteText: backtick and plain paths, front matter, placeholders, agents', () => {
@@ -81,7 +81,7 @@ test('rewriteText: backtick and plain paths, front matter, placeholders, agents'
 
 test('rewriteText: a backtick path relative to the file is re-expressed; an unknown one is left', () => {
   const out = rewriteText('Use `templates/adr.md` and `nothing/here.md`.', 'docs/work/process.md', roles, exists);
-  assert.equal(out, 'Use `../06-governance/templates/adr.md` and `nothing/here.md`.'.replace('../06-governance/', ''));
+  assert.equal(out, 'Use `templates/adr.md` and `nothing/here.md`.');
 });
 
 test('rewriteText is idempotent', () => {
