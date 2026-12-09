@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems, homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeMenuProblems, homeSlotProblems, homeTileMenuProblems, contrastBoxProblems, bootUrl, homeDragProblems, layoutsSettled } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems, homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeMenuProblems, homeSlotProblems, homeTileMenuProblems, contrastBoxProblems, bootUrl, homeDragProblems, layoutsSettled, moveLayouts } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -986,4 +986,14 @@ test('layoutsSettled: the layout counter is quiet when the last two readings are
   assert.equal(layoutsSettled([10, 12, 13]), false);
   assert.equal(layoutsSettled([12]), false);
   assert.equal(layoutsSettled([]), false);
+});
+
+test('moveLayouts: only the layouts of frames where nothing arrived count (a tile mounted, a cover loaded and the frame after are the drag asking for content, not the strip moving)', () => {
+  const f = (delta, dirty = false) => ({ delta, dirty });
+  assert.equal(moveLayouts([f(0), f(0), f(0)]), 0);
+  assert.equal(moveLayouts([f(0), f(1, true), f(1), f(0)]), 0, 'the frame of the arrival and the next one are excluded');
+  assert.equal(moveLayouts([f(0), f(1, true), f(0), f(0), f(1)]), 1, 'a layout in a quiet frame counts');
+  assert.equal(moveLayouts([f(1), f(1), f(1)]), 3, 'three layouts with nothing arriving is the strip laying out');
+  assert.equal(moveLayouts([f(2, true), f(0)]), 0);
+  assert.equal(moveLayouts([]), 0);
 });

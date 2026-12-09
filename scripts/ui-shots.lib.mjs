@@ -916,3 +916,19 @@ export function homeDragProblems(m) {
 export function layoutsSettled(counts) {
   return counts.length >= 2 && counts.at(-1) === counts.at(-2);
 }
+
+/**
+ * Layouts caused by the strip moving. `frames` are the moves of a drag, each `{ delta, dirty }`: the LayoutCount change over the move and
+ * whether content arrived during it (a tile mounted or unmounted, an image loaded). The strip moves by transform only, so a frame where nothing
+ * arrived must add none. A frame where something arrived, and the one after it (the layout of that change runs in the next frame), are not
+ * counted: a tile crossing the half pitch is mounted, and its cover (or a late cover of a tile already there) loads some frames later.
+ */
+export function moveLayouts(frames) {
+  let n = 0;
+  let after = false;
+  for (const f of frames) {
+    if (!f.dirty && !after) n += f.delta;
+    after = !!f.dirty;
+  }
+  return n;
+}

@@ -9,7 +9,7 @@
 //   home:drag         dragging the shelf with real mouse events over 1000 games (UI-32): follow, snap, ends, Esc, every way to lose a drag, click and cursor;
 //   home:contrast     the scrims (V43, V43b) and the text over a very bright picture at the four windows (V45b).
 // Real key events and clicks over the DevTools protocol; the pure judgement is in ui-shots.lib.mjs.
-import { homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeSlotProblems, contrastBoxProblems, contrastRatio, parseRgb, homeDragProblems, layoutsSettled } from './ui-shots.lib.mjs';
+import { homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeSlotProblems, contrastBoxProblems, contrastRatio, parseRgb, homeDragProblems, layoutsSettled, moveLayouts } from './ui-shots.lib.mjs';
 import { press } from './ui-shots.menu.mjs';
 
 const contrastRatioOf = (x) => contrastRatio(parseRgb(x.color), x.bg);
@@ -972,10 +972,24 @@ async function dragRun(page, size, waitFor, base) {
     readings.push(await layouts());
   }
   const chipRest = await chipOffset(page);
-  const l0 = await layouts();
+  // the strip moves by transform only, so a move where no content arrived must add no layout. Content that arrives during the drag is not the strip
+  // moving: a tile mounted when the half pitch is crossed, and covers that load late (the cover of the last pinned tile lands about 1.4 s after
+  // the page opens, inside this window; DEF-UI32-01 traced it with a MutationObserver). A move with such an arrival, and the next one, are left out.
+  await page.evaluate(`(() => { window.__dirty = false; window.__mo?.disconnect(); window.__mo = new MutationObserver((ms) => { for (const r of ms) if (r.type === 'childList' || r.target.tagName === 'IMG' || r.target.tagName === 'CANVAS') window.__dirty = true; });
+    window.__mo.observe(document.querySelector('[data-shelf]'), { attributes: true, childList: true, subtree: true }); return true; })()`);
   await mDown(page, xs, y);
-  await slide(page, xs, y, xs - 180, 3);
-  const l1 = await layouts();
+  const moves = [];
+  for (let k = 1; k <= 60; k++) {
+    await page.evaluate(`window.__dirty = false`);
+    const a = await layouts();
+    await mMove(page, xs - (180 * k) / 60, y);
+    await sleep(16);
+    const dirty = await page.evaluate(`window.__dirty`);
+    moves.push({ delta: (await layouts()) - a, dirty });
+  }
+  await page.evaluate(`window.__mo.disconnect()`);
+  const l0 = 0;
+  const l1 = moveLayouts(moves);
   const chipDuring = await chipOffset(page);
   m.look.chip = { found: !!chipRest && !!chipDuring, tile: chipDuring?.tile, rest: chipRest, during: chipDuring };
   await mUp(page, xs - 180, y);
