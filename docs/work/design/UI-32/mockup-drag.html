@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>UI-32 drag frames (shelf band only, 1280 wide, u = 0.85)</title>
+<style>
+  :root { --u: .85px; --sx: 64px; }
+  * { box-sizing: border-box; }
+  body { margin: 0; width: 1280px; background: #0b0e15; color: #e8eaf0; font: 500 14px/1.3 Inter, system-ui, sans-serif; }
+  .frame { position: relative; height: 296px; border-bottom: 1px dashed #3a4256; }
+  .lab { position: absolute; left: 12px; top: 6px; font-size: 13px; color: #c4cad8; }
+  .lab b { color: #ffb347; }
+  .band { position: absolute; left: var(--sx); right: var(--sx); top: 30px; height: calc(256 * var(--u)); overflow: hidden;
+    outline: 1px dotted #7aa2ff; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48 * var(--u)), transparent); }
+  .track { position: absolute; left: 0; top: 0; height: 100%; width: 0; }
+  .t { position: absolute; top: calc(20 * var(--u)); width: calc(216 * var(--u)); height: calc(216 * var(--u)); border-radius: calc(16 * var(--u));
+    display: grid; place-items: center; font: 700 22px Inter; color: #090b10; }
+  .t.cur { transform: scale(1.12); box-shadow: 0 0 0 3px #0b0e15, 0 0 0 7px #7aa2ff; z-index: 2; }
+  .chip { position: absolute; left: 10px; top: 10px; background: #ffb347; color: #090b10; font: 700 12px Inter; padding: 3px 8px; border-radius: 6px; }
+  .cap { position: absolute; left: var(--sx); top: calc(30px + 256 * var(--u) + 14px); font: 700 22px "Space Grotesk", Inter; }
+  .cap small { display: block; font: 500 13px Inter; color: #c4cad8; }
+  .ptr { position: absolute; width: 18px; height: 18px; border-radius: 50%; border: 3px solid #fff; background: rgba(255,255,255,.25); z-index: 5; }
+  .ptr + i { position: absolute; font: 600 12px Inter; z-index: 5; color: #fff; font-style: normal; }
+  .void { position: absolute; left: 0; top: calc(20 * var(--u)); width: 0; }
+  .note { position: absolute; right: 12px; top: 6px; font-size: 12px; color: #8f98ad; }
+</style>
+<script>
+  // frame = { lab, cur (tile at the anchor), shiftPx (track offset from the drag, after resistance), ptrX }
+  const U = .85, P = 244 * U, SX = 64;
+  const hues = [210, 150, 30, 280, 340, 60, 190, 100];
+  const frames = [
+    { lab: '<b>F1 rest.</b> Tile 5 is current (x1.12, ring). Caption and hero show game 5. Cursor over the shelf: grab.', cur: 4, shift: 0, cap: 4, ptr: [170, 120], cursor: 'grab' },
+    { lab: '<b>F2 dragging, 100 px left.</b> Tile 5 stays the enlarged one and travels with the track; caption, hero and Play stay on game 5; no ring, no tile hover. Cursor: grabbing.', cur: 4, shift: -100, cap: 4, ptr: [70, 120], cursor: 'grabbing' },
+    { lab: '<b>F3 released after 130 px left</b> (0.63 pitch, nearest tile is 6). Tile 6 is at the anchor and x1.12, tile 5 back to x1.0; caption and hero switch to game 6 (slide 220 ms, scale 200 ms, cross-fade 200 ms). Cursor: grab.', cur: 5, shift: 0, cap: 5, ptr: [40, 120], cursor: 'grab' },
+    { lab: '<b>F4 first tile dragged 150 px right.</b> Resistance: shown 62 px (150 x 104 / (150 + 104), 104 px = 122u, never more). The space shows the hero. On release it returns to the anchor in 220 ms. Cursor: grabbing.', cur: 0, shift: 62, cap: 0, ptr: [320, 120], cursor: 'grabbing' },
+  ];
+  addEventListener('DOMContentLoaded', () => {
+    for (const f of frames) {
+      const d = document.createElement('div'); d.className = 'frame';
+      let h = '<div class="lab" style="max-width:1200px">' + f.lab + '</div><div class="band"><div class="track" style="transform: translateX(' + ((20 - f.cur * 244) * U + f.shift) + 'px)">';
+      for (let i = 0; i < 16; i++) {
+        const c = hues[i % 8];
+        h += '<div class="t' + (i === f.cur ? ' cur' : '') + '" style="left:' + (i * P) + 'px; background: linear-gradient(135deg, hsl(' + c + ' 55% 60%), hsl(' + c + ' 45% 38%))">' + (i + 1) + (i === 0 ? '<span class="chip">Continue</span>' : '') + '</div>';
+      }
+      h += '</div></div><div class="cap">Game ' + (f.cap + 1) + '<small>SNES · Last played 2 h ago</small></div>';
+      h += '<div class="ptr" style="left:' + f.ptr[0] + 'px; top:' + f.ptr[1] + 'px"></div><i style="position:absolute;left:' + (f.ptr[0] + 24) + 'px;top:' + (f.ptr[1] + 1) + 'px;font:600 12px Inter;color:#fff;z-index:5">cursor: ' + f.cursor + '</i>';
+      d.innerHTML = h; document.body.appendChild(d);
+    }
+  });
+</script>
