@@ -1,6 +1,6 @@
 // Updates of the app itself. `status` is one of: idle, checking, current (this is the latest),
 // available, installing, error. The check is also made once at start (unless switched off),
-// quietly: it only ever shows a pill in the sidebar, never a dialog.
+// quietly: it shows a pill in the sidebar and one text-only toast (updateNotice.svelte.js), never a dialog.
 import { api } from './api.js';
 
 const KEY = 'vuretro.checkUpdates';
@@ -58,7 +58,17 @@ export async function installUpdate() {
   }
 }
 
-/** At start: look once, a few seconds in so the library gets the first go. */
+/**
+ * The update toast's memory (UI-31, R87): `pending` is the version the START-UP check found, `announced` the version already
+ * shown this session. Module state only: it lives as long as the page and is never stored (R8).
+ */
+export const notice = $state({ pending: null, announced: null });
+
+/** At start: look once, a few seconds in so the library gets the first go. Only this check can raise the toast (R83). */
 export function checkAtStart() {
-  if (update.auto) setTimeout(() => checkForUpdate({ quiet: true }), 4000);
+  if (!update.auto) return;
+  setTimeout(async () => {
+    await checkForUpdate({ quiet: true });
+    if (update.status === 'available') notice.pending = update.version;
+  }, 4000);
 }

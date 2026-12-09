@@ -12,6 +12,12 @@ export const home = $state({
 });
 
 /**
+ * What Home tells the rest of the app (UI-31): its data-state ('loading' | 'empty' | 'shelf' | 'empty-tab', null when Home
+ * is not open) and when its first tile got the focus (performance.now(), 0 = not yet). The update toast reads it (R89).
+ */
+export const homeStatus = $state({ state: null, firstFocusAt: 0 });
+
+/**
  * The gamepad hook: Home sets `handle(cmd) -> boolean` while it is mounted; App.svelte passes it to `startGamepadNav`
  * so Home takes the directions (and LB/RB) in its own zones. `find` opens Home's filter field (Cmd+F). Both are null without Home and nothing changes.
  */
