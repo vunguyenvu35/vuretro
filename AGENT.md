@@ -46,7 +46,7 @@ This project is worked on by a **team of agents with one role each** (method: "B
 ## Non-negotiable
 - vuretro does not ship ROMs, BIOS files or Apple's Game Porting Toolkit; users import their own.
 - Never put secrets (API keys, passwords, tokens) in the repository or in an instruction to an agent.
-- Licences: do not copy code from projects whose licence is incompatible; record the source of anything vendored in `vendor/`.
+- Licences: do not copy code from projects whose licence is incompatible; when the user names a reference source as restricted, only the BA and the domain expert read it and log it in `spec/CLEANROOM-LOG.md` (process.md, CD-004); record the source of anything vendored in `vendor/`.
 
 ## Conventions
 - Talk to the user in Vietnamese; code, comments, docs, identifiers and commits in English. Commit messages say what changed for the user, in one sentence (the existing style).

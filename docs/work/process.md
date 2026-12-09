@@ -74,7 +74,10 @@ There are no shortcuts except: no architecture change skips step 2 (the TA recor
 
 ### Recorded exceptions (this is a one-person project)
 - The stakeholder's answers to decision requests and the PM's updates of the backlog may be committed to `main` directly.
-- Level 0/1 changes are committed on `main` and pushed by the PM after the Tester's confirmation, without asking the user again (standing instruction of the user, 2026-12-07); before that confirmation nothing is committed, a push is never forced, and CI is watched until it is done. Level 2 goes through a branch, is merged by the PM after the Tester's PASS and pushed the same way.
+- Branch rule (CD-003 Q1 B, the user, 2026-12-09, "theo gợi ý đi"): level 0 is committed on `main` and pushed by the PM after the Tester's confirmation; level 1 and level 2 go through a branch (worktree), with the tests-first commits on it, and are merged by the PM after the Tester's PASS and pushed. In every case the PM pushes by itself without asking the user again (standing instruction of the user, 2026-12-07, kept); before the PASS nothing is committed to `main`, a push is never forced, and CI is watched until it is done (while the user keeps CI off, local checks only).
+- Fast lane for level 0 is not adopted (CD-003 Q2 A: small fixes still use two agents, the author and the Tester); revisit when CI is back on.
+- Tokens (CD-003 Q3 B): no backlog column; a report carries a "Tokens" note when the main session has the figure.
+- Clean-room (CD-004 Q3 B): only when the user names a reference source as restricted, only the BA and the domain expert may read it, only to write plain-language rules in `spec/`, and each reading is logged in `spec/CLEANROOM-LOG.md` (date, source, what was read, which requirement it fed); the Engineer does not read that source.
 - Commit messages keep the repository's style (one sentence about what changed for the user), not Conventional Commits.
 
 ## Delegation instruction (seven parts)
@@ -106,12 +109,13 @@ Before any push: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings
 - **Session start:** read `AGENT.md`, this file, `docs/context.md`, the backlog and the latest reports in `docs/work/reports/`.
 - **Session end:** the PM updates the backlog (states, new items, Blocked reasons) and, when the user has to know something, writes a short report (`docs/work/templates/status-report.md`).
 - **Milestone (M1..M5 in `docs/dev/PLAN.md`):** the PM writes a retrospective (`docs/work/templates/retro.md`: FAIL rounds per item, spec gaps found at the Engineer step, defects found after PASS, slips), runs the self-assessment below, and proposes process changes for the user's approval.
-- Weekly status reports and a risk register are pending the user's decision (CD-003).
+- Risk register (CD-003 Q4 B): `docs/work/risks.md`, reviewed by the PM at each milestone; no weekly status report.
+- Test-first author stays as it is (CD-004 Q2 A: the Engineer writes the failing tests first, the Tester adds independent cases and mutation checks). The Reviewer role is not adopted (CD-004 Q4 A).
 
 ## Gaps against the standard (PRO-22; the PM reviews this at each milestone)
 | Standard document | Current file | State |
 |---|---|---|
-| Master plan | `docs/dev/PLAN.md` (roadmap; no MoSCoW, estimates or cut points: CD-004) | partial |
+| Master plan | `docs/dev/PLAN.md` (roadmap; MoSCoW and cut points for M1-M5 to be drafted by the PM for the user's approval, PRO-24; no estimates: CD-004 Q1 B) | partial |
 | Requirements (SRS) | `spec/<topic>.md` per item, IDs `REQ-<topic>-NN` | present, one file per topic |
 | Traceability matrix | refs inside each spec and test report; no consolidated matrix | partial, not adopted (one file per topic is enough at this size) |
 | Domain rules | `spec/domain-wine.md` (RULE-WINE-NN) | present |
@@ -120,11 +124,12 @@ Before any push: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings
 | Implementation plan, handoff, test and defect reports | `docs/work/templates/`, `docs/work/reports/` | present |
 | Test plan | per item in the spec and the test report | not adopted |
 | Status report, retrospective | templates added; first retro at the next milestone | new |
-| Risk register | none | pending CD-003 |
+| Risk register | `docs/work/risks.md` | new (CD-003 Q4 B) |
 | Release notes | `CHANGELOG.md` | present |
 
 ## Revisions
 | Date | Change | Approved by |
 |---|---|---|
 | 2026-12-08 | Designer (PRO-18), role guarantee (PRO-19), master-expert framing (PRO-20), TA (PRO-21) | the user |
-| 2026-12-09 | PRO-22: the user's handbook "Building Software with an Agent Team" v1.0 adopted as the method; intake table, lifecycle, DoR/DoD, one-flow rule, batching, history, environment, minimal context, stakeholder-question rules, spike format, cadence, gap table, role-adding procedure; new templates; items that need the user are in CD-003 and CD-004 and are not adopted until answered | pending the user (the user ordered the update 2026-12-09; Tester PASS r2 recorded 2026-12-09; the user's approval of the new mandatory rules and the answers to CD-003/CD-004 are still pending) |
+| 2026-12-09 | PRO-22: the user's handbook "Building Software with an Agent Team" v1.0 adopted as the method; intake table, lifecycle, DoR/DoD, one-flow rule, batching, history, environment, minimal context, stakeholder-question rules, spike format, cadence, gap table, role-adding procedure; new templates; items that needed the user were put in CD-003 and CD-004 | pending the user (the user ordered the update 2026-12-09; Tester PASS r2 recorded 2026-12-09; the user's approval of the new mandatory rules and the answers to CD-003/CD-004 are still pending) |
+| 2026-12-09 | PRO-23: the user's answers to CD-003 (Q1 B, Q2 A, Q3 B, Q4 B) and CD-004 (Q1 B, Q2 A, Q3 B, Q4 A) applied: level 1 on a branch, fast lane and tokens column not adopted, risk register, MoSCoW draft, clean-room rule | the user ("theo gợi ý đi", 2026-12-09); Tester check of this delta pending |
