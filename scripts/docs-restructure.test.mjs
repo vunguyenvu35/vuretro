@@ -126,3 +126,52 @@ test('a report not on disk is placed by the role in its name; ":line" and "#anch
 test('checkText: line suffixes, anchors, planned names and CD-NNN placeholders are not errors', () => {
   assert.deepEqual(checkText('docs/03-design/UI.md:14 docs/03-design/UI.md#x docs/06-governance/CD-NNN.md', 'AGENT.md', tree), []);
 });
+
+// DEF-001 (DOC-14): a merge can leave a report in the wrong role folder (Git's directory-rename detection)
+import { misplacedReports, planMoves } from './docs-restructure.mjs';
+import { checkReportRoles } from './docs-linkcheck.mjs';
+
+const content = {
+  'docs/05-quality/reports/tester/2026-12-09-ba-UI-31.md': '---\nauthor-role: ba\n---\nRole: ba\n',
+  'docs/05-quality/reports/tester/2026-12-09-test-x.md': '---\nauthor-role: tester\n---\nRole: tester\n',
+  'docs/05-quality/reports/tester/2026-12-09-DEF-001-y.md': 'no role line\n',
+  'docs/06-governance/reports/pm/2026-12-09-note.md': 'nothing about a role\n',
+  'docs/06-governance/reports/main/.gitkeep': '',
+  'docs/work/reports/2026-12-09-designer-UI-31.md': '---\nauthor-role: designer\n---\n',
+  'docs/context.md': 'x',
+};
+const read = (f) => content[f] ?? '';
+
+test('misplacedReports: a report whose folder is not the home of its role; no evidence means keep', () => {
+  const m = misplacedReports(Object.keys(content), read);
+  assert.deepEqual([...m], [['docs/05-quality/reports/tester/2026-12-09-ba-UI-31.md', 'docs/01-business-analysis/reports/ba/2026-12-09-ba-UI-31.md']]);
+});
+
+test('planMoves: old-layout files and misplaced reports both move; a second run moves nothing', () => {
+  const files = Object.keys(content);
+  const { plan, extra } = planMoves(files, read);
+  const asObj = Object.fromEntries(plan);
+  assert.equal(asObj['docs/05-quality/reports/tester/2026-12-09-ba-UI-31.md'], 'docs/01-business-analysis/reports/ba/2026-12-09-ba-UI-31.md');
+  assert.equal(asObj['docs/work/reports/2026-12-09-designer-UI-31.md'], 'docs/03-design/reports/designer/2026-12-09-designer-UI-31.md');
+  assert.equal(asObj['docs/context.md'], 'docs/00-overview/context.md');
+  assert.equal(plan.length, 3); assert.equal(extra.size, 1);
+  const after = files.map((f) => asObj[f] ?? f);
+  const content2 = Object.fromEntries(files.map((f) => [asObj[f] ?? f, content[f]]));
+  assert.deepEqual(planMoves(after, (f) => content2[f] ?? '').plan, []);
+});
+
+test('rewriteText follows a relocated report', () => {
+  const roles = new Map(); roles.extra = new Map([['docs/05-quality/reports/tester/a-ba.md', 'docs/01-business-analysis/reports/ba/a-ba.md']]);
+  assert.equal(rewriteText('see `docs/05-quality/reports/tester/a-ba.md`', 'AGENT.md', roles), 'see `docs/01-business-analysis/reports/ba/a-ba.md`');
+});
+
+test('checkReportRoles: the link check fails on a misplaced report', () => {
+  const p = checkReportRoles(Object.keys(content).filter((f) => !f.startsWith('docs/work') && f !== 'docs/context.md'), read);
+  assert.equal(p.length, 1); assert.match(p[0].problem, /01-business-analysis\/reports\/ba/);
+});
+
+test('checkText: a missing report inside an existing role folder is not allowed by the placeholder rule', () => {
+  const t = { files: new Set(['docs/README.md']), dirs: new Set(['docs']) };
+  assert.equal(checkText('`docs/01-business-analysis/reports/ba/2026-12-09-nope.md`', 'AGENT.md', t).length, 1);
+  assert.deepEqual(checkText('`docs/01-business-analysis/reports/ba/<date>-x.md`', 'AGENT.md', t), []);
+});
