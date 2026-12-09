@@ -819,8 +819,16 @@ const DRAG = {
   band: [{ o: 207.4, shown: 69.1 }, { o: 1037, shown: 94.3 }],
   end: { current: 0, off: 0.2 },
   window: { samples: [{ tiles: 31, anchor: true }, { tiles: 33, anchor: true }], frames: [16.7, 16.6, 16.8, 17, 16.5, 16.7, 20], layouts: 1 },
+  area: [{ what: 'above the shelf', inside: false, off: 0 }, { what: 'on a tab', inside: false, off: 0.2 }, { what: 'corner', inside: true, off: -40 }, { what: 'gap', inside: true, off: -40.5 }],
+  select: { selection: '', ghost: false, scroll: 0 },
+  look: { enlarged: 1, enlargedIndex: 101, others: 0, pressed: 0.97, released: 1, chip: { found: true, tile: '0', rest: { dx: 13.4, dy: 13.4 }, during: { dx: 13.6, dy: 13.2 } }, tabCursor: 'grabbing' },
+  after: { belowCursor: 'auto', tabCursor: 'pointer' },
+  rightButton: { attr: true, current: 101, final: 102 },
+  refocus: { onCurrent: true },
+  inputs: { start: 50, during: 50, shown: -250, dx: -250, after59: 51, target: 51, after60: 52 },
+  enter: { played: true },
   esc: { current: 50, start: 50, view: 'home', attr: false, off: 0, afterRelease: 50, second: 'library' },
-  cancels: [{ what: 'blur', attr: false, current: 50, start: 50, off: 0, next: 51, expectNext: 51 }, { what: 'menu', attr: false, current: 50, start: 50, off: 0, next: 51, expectNext: 51 }],
+  cancels: [{ what: 'blur', attr: false, current: 50, start: 50, off: 0, next: 51, expectNext: 51 }, { what: 'menu', attr: false, current: 50, start: 50, off: 0, next: 51, expectNext: 51 }, { what: 'tab', attr: false, current: 50, start: 50, off: 0, keyMoved: true, next: 51, expectNext: 51 }],
   reduced: { relLeft: 17.2 },
   play: { afterDrag: false, afterClick: true },
 };
@@ -883,6 +891,8 @@ test('homeDragProblems: at most 60 tiles, the tile under the anchor exists, fram
   assert.match(dragWith('window.frames', Array(100).fill(40)).join(), /frame/);
   assert.deepEqual(dragWith('window.frames', [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 90]), [], 'one hitch of a hundred is not the 95th percentile');
   assert.match(dragWith('window.layouts', 9).join(), /layout/);
+  assert.match(dragWith('window.layouts', 3).join(), /3 layouts.*at most 2/);
+  assert.deepEqual(dragWith('window.layouts', 2), []);
 });
 
 test('homeDragProblems: Esc cancels and is used up; the second Esc goes back as before (DRG23, VD31)', () => {
@@ -897,6 +907,54 @@ test('homeDragProblems: every lost drag is a cancel, with no stuck mark and the 
   assert.match(dragWith('cancels', [{ what: 'blur', attr: true, current: 50, start: 50, off: 0, next: 51, expectNext: 51 }]).join(), /blur.*data-dragging/);
   assert.match(dragWith('cancels', [{ what: 'menu', attr: false, current: 52, start: 50, off: 0, next: 51, expectNext: 51 }]).join(), /menu.*start tile/);
   assert.match(dragWith('cancels', [{ what: 'tab', attr: false, current: 50, start: 50, off: 0, next: 50, expectNext: 51 }]).join(), /tab.*next drag/);
+});
+
+test('homeDragProblems: a press outside the shelf band does not drag, one inside does, 40 px for 40 px (VD1-VD3)', () => {
+  assert.match(dragWith('area', [{ what: 'on Play', inside: false, off: -40 }]).join(), /on Play.*not a drag/);
+  assert.match(dragWith('area', [{ what: 'corner', inside: true, off: 0 }]).join(), /corner.*wanted -40/);
+  assert.match(dragWith('area', []).join(), /area/);
+});
+
+test('homeDragProblems: no selection, no ghost image, no scroll (VD10)', () => {
+  assert.match(dragWith('select.selection', 'Game 1').join(), /selected/);
+  assert.match(dragWith('select.ghost', true).join(), /ghost/);
+  assert.match(dragWith('select.scroll', 4).join(), /scroll/);
+});
+
+test('homeDragProblems: one enlarged tile, no hover or pressed look, the chip travels with its tile (VD11-VD13, VD15)', () => {
+  assert.match(dragWith('look.enlarged', 2).join(), /enlarged/);
+  assert.match(dragWith('look.enlargedIndex', 104).join(), /start tile/);
+  assert.match(dragWith('look.others', 1).join(), /hover or pressed/);
+  assert.match(dragWith('look.pressed', 1).join(), /pressed/);
+  assert.match(dragWith('look.released', 0.97).join(), /dimmed/);
+  assert.match(dragWith('look.chip.during', { dx: 60, dy: 13 }).join(), /chip/);
+  assert.match(dragWith('look.chip.found', false).join(), /chip/);
+  assert.match(dragWith('look.tabCursor', 'pointer').join(), /tabs/);
+});
+
+test('homeDragProblems: after the release the cursor is the normal one of the place (VD36)', () => {
+  assert.match(dragWith('after.belowCursor', 'grabbing').join(), /below/);
+  assert.match(dragWith('after.tabCursor', 'grabbing').join(), /tab/);
+});
+
+test('homeDragProblems: a right button does not end the drag; focus returns; Enter right after a drag plays', () => {
+  assert.match(dragWith('rightButton.attr', false).join(), /right button/);
+  assert.match(dragWith('rightButton.final', 105).join(), /right button/);
+  assert.match(dragWith('refocus.onCurrent', false).join(), /focus/);
+  assert.match(dragWith('enter.played', false).join(), /Enter/);
+});
+
+test('homeDragProblems: wheel, keys and pad are dropped during a drag and leave no half step after it (DRG17, VD30)', () => {
+  assert.match(dragWith('inputs.during', 51).join(), /during the drag/);
+  assert.match(dragWith('inputs.shown', -200).join(), /strip/);
+  assert.match(dragWith('inputs.after59', 52).join(), /59/);
+  assert.match(dragWith('inputs.after60', 51).join(), /60/);
+});
+
+test('homeDragProblems: a key still works after a teardown (Home does not stay blocked)', () => {
+  const m = clone(DRAG);
+  m.cancels[2].keyMoved = false;
+  assert.match(homeDragProblems(m).join(), /tab.*key/);
 });
 
 test('homeDragProblems: leaving Home during a drag leaves nothing behind (DRG24)', () => {
