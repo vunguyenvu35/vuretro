@@ -10,11 +10,11 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { mapPath, buildRoles, ROLE_HOME, isBinaryName, isExempt } from './docs-restructure.mjs';
+import { mapPath, buildRoles, misplacedReports, ROLE_HOME, isBinaryName, isExempt } from './docs-restructure.mjs';
 
 const posix = path.posix;
 // Paths that are named in the rules as things to be created later, or are prose or ignored output folders; they never existed.
-const ALLOW_MISSING = /^(docs\/\d\d-[a-z-]+\/reports(\/[a-z-]+)?|docs\/01-business-analysis\/spec\/(CLEANROOM-LOG\.md|tests|domain-wine\.md)|docs\/agent|docs\/03-design\/_unsorted|docs\/06-governance\/reports\/main\/2026-12-08-wip-UI-06\.md)(\/|$)/;
+const ALLOW_MISSING = /^(docs\/\d\d-[a-z-]+\/reports(\/[a-z-]+)?$|docs\/01-business-analysis\/spec\/(CLEANROOM-LOG\.md|tests|domain-wine\.md)|docs\/agent|docs\/03-design\/_unsorted|docs\/06-governance\/reports\/main\/2026-12-08-wip-UI-06\.md)(\/|$)/;
 const LOCAL_IGNORED = /^docs\/(bios|rooms)(\/|$)/;
 
 function treeOf(files) {
@@ -62,6 +62,11 @@ export function checkReportPlacement(files) {
   return out;
 }
 
+// A report in a role folder that is not the home of its role (see misplacedReports in docs-restructure.mjs).
+export function checkReportRoles(files, read) {
+  return [...misplacedReports(files, read)].map(([f, to]) => ({ file: f, ref: f, problem: `report in the wrong role folder, belongs in ${to}` }));
+}
+
 // before/after: lists of tracked paths. Each old path must exist in `after` (unchanged or mapped), mapped once.
 export function checkNoLoss(before, after, roles) {
   const out = []; const seen = new Map(); const A = new Set(after);
@@ -85,6 +90,7 @@ function main(argv) {
     problems.push(...checkText(fs.readFileSync(f, 'utf8'), f, tree));
   }
   problems.push(...checkReportPlacement(files));
+  problems.push(...checkReportRoles(files, (f) => fs.readFileSync(f, 'utf8')));
   const bi = argv.indexOf('--before');
   if (bi >= 0) {
     const rev = argv[bi + 1]; const before = git(['ls-tree', '-r', '--name-only', rev]).split('\n').filter(Boolean);

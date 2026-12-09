@@ -63,6 +63,7 @@ export function roleOfReport(name, content = '') {
 // existing or not, a directory (with or without a trailing slash) or a file; unknown paths map to themselves.
 export function mapPath(p, roles = new Map()) {
   if (!p) return p;
+  if (roles.extra?.has(p)) return roles.extra.get(p);
   const slash = p.endsWith('/') ? '/' : '';
   const q = slash ? p.slice(0, -1) : p;
   if (FIXED_FILES[q]) return FIXED_FILES[q] + slash;
@@ -91,6 +92,32 @@ export function buildRoles(files, read) {
     if (note) notes.push({ file: f, role, note });
   }
   return { roles, notes };
+}
+
+const PLACED = /^docs\/\d\d-[^/]+\/reports\/[^/]+\/([^/]+)$/;
+// Reports already under docs/<NN>/reports/<role>/ whose folder is not the home of their role (front matter, Role line,
+// name). A merge can leave them there: Git's directory-rename detection moves a new report into the folder of its
+// neighbours. With no evidence of a role the report stays where it is. Returns Map old -> new.
+export function misplacedReports(files, read) {
+  const out = new Map();
+  for (const f of files) {
+    const m = PLACED.exec(f);
+    if (!m || m[1] === '.gitkeep') continue;
+    const { role, note } = roleOfReport(m[1], read(f));
+    if (note === 'no role found, put in main') continue;
+    const target = `${ROLE_HOME[role]}/${m[1]}`;
+    if (target !== f) out.set(f, target);
+  }
+  return out;
+}
+
+// All moves: the old layout by the mapping rules, then misplaced reports. Returns { plan: [[old, new]], roles, notes, extra }.
+export function planMoves(files, read) {
+  const { roles, notes } = buildRoles(files, read);
+  const extra = misplacedReports(files, read);
+  roles.extra = extra;
+  const plan = files.map((f) => [f, mapPath(f, roles)]).filter(([a, b]) => a !== b);
+  return { plan, roles, notes, extra };
 }
 
 const BIN = /\.(png|jpe?g|gif|webp|ico|icns|woff2?|ttf|7z|zip|pdf)$/i;
@@ -150,8 +177,8 @@ function main(argv) {
   const root = git(['rev-parse', '--show-toplevel']).trim();
   process.chdir(root);
   const files = git(['ls-files']).split('\n').filter(Boolean);
-  const { roles, notes } = buildRoles(files, (f) => fs.readFileSync(f, 'utf8'));
-  const plan = files.map((f) => [f, mapPath(f, roles)]).filter(([a, b]) => a !== b);
+  const { plan, roles, notes, extra } = planMoves(files, (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } });
+  for (const [a, b] of extra) console.log(`misplaced report: ${a} -> ${b}`);
   const targets = new Map();
   for (const [a, b] of plan) { if (targets.has(b) || files.includes(b)) throw new Error(`collision: ${a} -> ${b}`); targets.set(b, a); }
   const perFolder = {};
