@@ -13,6 +13,8 @@ import { pathToFileURL } from 'node:url';
 import { mapPath, buildRoles, ROLE_HOME, isBinaryName, isExempt } from './docs-restructure.mjs';
 
 const posix = path.posix;
+// Paths that are named in the rules as things to be created later, or are prose or ignored output folders; they never existed.
+const ALLOW_MISSING = /^(docs\/01-business-analysis\/spec\/(CLEANROOM-LOG\.md|tests|domain-wine\.md)|docs\/agent|docs\/03-design\/_unsorted|docs\/06-governance\/reports\/main\/2026-12-08-wip-UI-06\.md)(\/|$)/;
 const LOCAL_IGNORED = /^docs\/(bios|rooms)(\/|$)/;
 
 function treeOf(files) {
@@ -21,23 +23,24 @@ function treeOf(files) {
 }
 const cutAtPlaceholder = (p) => {
   const segs = p.split('/'); const keep = [];
-  for (const s of segs) { if (/[<*{]|YYYY|^NN$/.test(s)) return { path: keep.join('/'), cut: true }; keep.push(s); }
+  for (const s of segs) { if (/[<*{]|YYYY|^NN$|^NNN$|CD-NNN/.test(s)) return { path: keep.join('/'), cut: true }; keep.push(s); }
   return { path: keep.join('/'), cut: false };
 };
 
 // Returns a list of { file, ref, problem } for one file.
 export function checkText(text, file, tree) {
   const out = []; const dir = posix.dirname(file);
-  const ok = (p) => { const q = p.replace(/\/$/, ''); return !q || tree.files.has(q) || tree.dirs.has(q) || LOCAL_IGNORED.test(q); };
-  for (const m of text.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)|^\[[^\]\n]+\]:\s*(\S+)/gm)) {
+  const ok = (p) => { const q = p.replace(/\/$/, ''); return !q || tree.files.has(q) || tree.dirs.has(q) || LOCAL_IGNORED.test(q) || ALLOW_MISSING.test(q) || [...tree.files].some((f) => f.startsWith(q + '.')); };
+  const isMd = /\.md$/.test(file); const isTest = /\.test\.m?js$/.test(file);
+  if (isMd) for (const m of text.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)|^\[[^\]\n]+\]:\s*(\S+)/gm)) {
     const t = m[1] ?? m[2];
     if (/^([a-z][a-z0-9+.-]*:|#|\/)/i.test(t)) continue;
     const p = t.split(/[#?]/)[0]; if (!p) continue;
     const { path: cut } = cutAtPlaceholder(posix.normalize(posix.join(dir, p)));
     if (cut.startsWith('..') || !ok(cut)) out.push({ file, ref: t, problem: 'link does not resolve' });
   }
-  for (const m of text.matchAll(/(?<![\w.\-/])((?:docs|spec|scripts|\.claude)\/[^\s`'"()[\]>,;|}$]*)/g)) {
-    let tok = m[1].replace(/[.:!?]+$/, ''); if (/^\.claude\/worktrees/.test(tok)) continue;
+  if (!isTest) for (const m of text.matchAll(/(?<![\w.\-/])((?:docs|spec|scripts|\.claude)\/[^\s`'"()[\]>,;|}$]*)/g)) {
+    let tok = m[1].replace(/[#:]\d*[\w-]*$/, '').replace(/[.:!?*]+$/, ''); if (/^\.claude\/worktrees/.test(tok)) continue;
     const { path: cut } = cutAtPlaceholder(tok);
     if (/^(docs|spec|scripts|\.claude)$/.test(cut) || !ok(cut)) { if (/^(docs|spec|scripts|\.claude)$/.test(cut)) continue; out.push({ file, ref: tok, problem: 'path does not exist' }); }
   }

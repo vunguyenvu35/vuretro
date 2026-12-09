@@ -47,7 +47,8 @@ export function roleOfReport(name, content = '') {
   const fmRole = fm && /^author-role:\s*([^\n#]+)/m.exec(fm[1]);
   const lineRole = /^Role:\s*([^\n(]+)/m.exec(content);
   const typeRole = /^\d{4}-\d{2}-\d{2}-(DEF|handoff|test)\b/.exec(name);
-  const byType = typeRole ? { DEF: 'tester', handoff: 'engineer', test: 'tester' }[typeRole[1]] : null;
+  const roleInName = /^\d{4}-\d{2}-\d{2}-(ba|designer|ta|pm|domain-expert)-/.exec(name); // a report named by its role, e.g. 2026-12-09-ba-UI-31-x.md
+  const byType = typeRole ? { DEF: 'tester', handoff: 'engineer', test: 'tester' }[typeRole[1]] : roleInName ? roleInName[1] : null;
   const a = fmRole ? norm(fmRole[1]) : null;
   const b = lineRole ? norm(lineRole[1]) : null;
   let role, note = null;
@@ -134,7 +135,8 @@ export function rewriteText(text, oldFile, roles, exists = () => false) {
   });
   // 3. repo-root paths in prose, front matter and backticks
   text = text.replace(/(?<![\w.\-/])((?:docs|spec)\/[^\s`'"()[\]<>,;|*{}$]*)/g, (all, tok) => {
-    const trail = /[.:!?]+$/.exec(tok)?.[0] ?? '';
+    // keep a trailing "." or "," and a ":line" or "#anchor" suffix out of the path
+    const trail = /(?:[#:]\d*[\w-]*|[.:!?])*$/.exec(tok)?.[0] ?? '';
     const core = trail ? tok.slice(0, -trail.length) : tok;
     return mapDirOrFile(core, roles) + trail;
   });

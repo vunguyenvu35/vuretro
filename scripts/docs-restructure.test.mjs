@@ -115,3 +115,14 @@ test('checkNoLoss: every old path stays or maps to one new path', () => {
   assert.equal(checkNoLoss(before, ['docs/00-overview/context.md', 'docs/README.md'], new Map()).length, 1);
   assert.equal(checkNoLoss(['docs/a.md', 'docs/context.md', 'docs/00-overview/context.md'], ['docs/a.md', 'docs/00-overview/context.md'], new Map()).length, 1);
 });
+
+test('a report not on disk is placed by the role in its name; ":line" and "#anchor" suffixes stay', () => {
+  assert.equal(roleOfReport('2026-12-09-ba-UI-31-update-toast.md', '').role, 'ba');
+  assert.equal(mapPath('docs/work/reports/2026-12-09-designer-UI-31-x.md'), 'docs/03-design/reports/designer/2026-12-09-designer-UI-31-x.md');
+  const out = rewriteText('see docs/work/process.md:77, docs/dev/UI.md#a and docs/work/backlog.md.', 'AGENT.md', roles);
+  assert.equal(out, 'see docs/06-governance/process.md:77, docs/03-design/UI.md#a and docs/04-wbs/backlog.md.');
+});
+
+test('checkText: line suffixes, anchors, planned names and CD-NNN placeholders are not errors', () => {
+  assert.deepEqual(checkText('docs/03-design/UI.md:14 docs/03-design/UI.md#x docs/06-governance/CD-NNN.md', 'AGENT.md', tree), []);
+});
