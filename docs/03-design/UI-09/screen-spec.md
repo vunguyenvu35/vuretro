@@ -255,6 +255,8 @@ Remembered per session (R78): last tile and tab; after Settings or the Library, 
 
 One rule: **a click on a tile makes it current (the shelf slides); a click on the tile that is already current plays it.** So a double-click anywhere on a tile plays it (the first click makes it current, the second lands on the current one), as in the Library. Hover on a non-current tile only shows x1.04 and a 2 px light outline; it never moves the focus or the current tile. Right-click on a tile opens the menu for that game (it also makes it current). The wheel and a horizontal swipe move the current tile by one tile per 60 px of accumulated delta (the same as Left/Right). Clicking Play, "...", the tabs and the icons works as usual. `data-input="mouse"` hides the ring and the hints.
 
+Dragging the shelf with the mouse (UI-32) extends R49, D2 and 5.3: see docs/03-design/UI-32/screen-spec-drag.md (checks VD1 to VD43; it refines V16, V28, V29 and V52 while a drag is on).
+
 ### 5.4 Pad hints (R52, R67)
 
 `A Play` (`A Resume` when the button says Resume, `A Select` inside a menu or the empty library, no "A" while the game is blocked), and `B Back`. Neutral: a square outlined key box with the letter in the mono font, then the word. Shown while the last input was the pad, hidden on the first mouse move or key press (150 ms fade). No vendor glyph shape, colour or `PsGlyph`.
@@ -368,7 +370,7 @@ Method for the Tester. Open the built UI (or the real app) at each window size o
 - **V26** No jump: the box (x, y, w, h) of a tile before and after its cover arrives (or the overview loads) is identical, +/- 0.5.
 - **V27** Chips: "Continue" and "New": height 30u, font 20u weight 700, offset 12u from the tile's top and left (+/- 1), "Continue" fill `#ffb347`, "New" fill `#ff4f8b`, text `#090b10`. "Unavailable": 12u from the left and bottom (+/- 1), contains a lock icon (20u) and the text, outline 1.5 px `--text-2`. "Continue" exists only on the first tile of the Games tab, when `last_played` > 0 and the game is not blocked (R79).
 - **V28** Hover on a non-current tile: scale 1.04 (+/- 0.005) and a 2 px outline `rgba(232,234,240,.72)`; `document.activeElement` and the current tile do not change (R49).
-- **V29** Pressed tile: scale = 0.97 x its resting scale (+/- 0.01), brightness 0.85 (+/- 0.03).
+- **V29** Pressed tile: scale = 0.97 x its resting scale (+/- 0.01), brightness 0.85 (+/- 0.03). Clarification (UI-32, the Designer): "resting scale" is the scale in force, hover included: a pressed non-current tile under the pointer is 0.97 x 1.04 = 1.009; the current tile is 0.97 x 1.12.
 
 ### 7.4 Title block, actions, panel, hints
 
