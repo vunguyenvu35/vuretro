@@ -883,6 +883,8 @@ export function homeDragProblems(m) {
   const fr = [...(win.frames ?? [])].sort((a, b) => a - b);
   if (fr.length < 5) bad.push('too few frames were timed');
   else if (fr[Math.min(fr.length - 1, Math.ceil(fr.length * 0.95) - 1)] > 25) bad.push(`95th percentile of the frame time is ${fr[Math.ceil(fr.length * 0.95) - 1]} ms while dragging, wanted at most 25 (loose, headless)`);
+  if (win.restTiles !== 33) bad.push(`${win.restTiles} tiles at rest, wanted 33 (16 on each side of the current tile)`);
+  if (win.covered !== true) bad.push('the tiles a long drag shows had no cover after 300 ms: the cover effect must follow the view tile');
   if (!(win.layouts <= 2)) bad.push(`${win.layouts} layouts over a short drag, wanted at most 2 (the strip moves by transform only)`);
   // 6. Esc (DRG23, VD31)
   const e = m.esc ?? {};
@@ -908,4 +910,9 @@ export function homeDragProblems(m) {
   if (m.play?.afterDrag) bad.push('a drag started a game');
   if (!m.play?.afterClick) bad.push('a click on the current tile after a drag did not start the game');
   return bad;
+}
+
+/** Is the layout counter quiet? True when the last two readings (taken a moment apart) are equal: nothing is still loading or sliding. */
+export function layoutsSettled(counts) {
+  return counts.length >= 2 && counts.at(-1) === counts.at(-2);
 }

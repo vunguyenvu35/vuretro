@@ -9,7 +9,7 @@
 //   home:drag         dragging the shelf with real mouse events over 1000 games (UI-32): follow, snap, ends, Esc, every way to lose a drag, click and cursor;
 //   home:contrast     the scrims (V43, V43b) and the text over a very bright picture at the four windows (V45b).
 // Real key events and clicks over the DevTools protocol; the pure judgement is in ui-shots.lib.mjs.
-import { homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeSlotProblems, contrastBoxProblems, contrastRatio, parseRgb, homeDragProblems } from './ui-shots.lib.mjs';
+import { homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeSlotProblems, contrastBoxProblems, contrastRatio, parseRgb, homeDragProblems, layoutsSettled } from './ui-shots.lib.mjs';
 import { press } from './ui-shots.menu.mjs';
 
 const contrastRatioOf = (x) => contrastRatio(parseRgb(x.color), x.bg);
@@ -765,10 +765,15 @@ const clickOn = (page, i, detail) => page.evaluate(`document.querySelector('[dat
  * was started with. Measures; the judging is homeDragProblems. UI_SHOTS_DRAG_SHOT=<file.png> also writes a picture taken in the middle of a drag.
  */
 export async function runHomeDrag(page, size, waitFor, base) {
+  // a real controller on this machine (B is Escape for Home) would leave Home in the middle of a run: the pages see no pad unless a step fakes one
+  const noPad = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: 'navigator.getGamepads = () => [null, null, null, null];' });
   try {
     return await dragRun(page, size, waitFor, base);
   } catch (e) {
-    throw new Error(`${e.message} (at: ${dragAt.step})`);
+    const where = await page.evaluate(`({ href: location.href, view: document.querySelector('section.home') ? 'home' : document.querySelector('.card') ? 'library' : 'other', shelf: !!document.querySelector('[data-shelf]'), state: document.querySelector('section.home')?.dataset.state ?? null, tiles: document.querySelectorAll('[data-zone="shelf"]').length })`).catch(() => null);
+    throw new Error(`${e.message} (at: ${dragAt.step}; page: ${JSON.stringify(where)})`);
+  } finally {
+    await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: noPad.identifier });
   }
 }
 const dragAt = { step: 'start' };
@@ -799,6 +804,7 @@ async function dragRun(page, size, waitFor, base) {
   const pitch = 244 * u;
   const y = g.top + 128 * u;
   if ((await toTile(100)) !== 100) bad.push('PageDown x10 did not reach tile 100');
+  const restTiles = await page.evaluate(`document.querySelectorAll('[data-zone="shelf"]').length`); // mid-list: 16 on each side
   await watch('page 1');
   dragAt.step = '1. a press on a tile';
   // 1. a press on a tile and 3 px: nothing moves, the hand is open, and the release is a click (the tile becomes current)
@@ -959,6 +965,12 @@ async function dragRun(page, size, waitFor, base) {
   dragAt.step = '5. layouts over';
   // 5. layouts over a short drag (inside one tile), then 40 tiles in one gesture with the tile count and the anchor sampled
   const xs = g.right - 60;
+  // count only what the drag causes: wait until the counter is quiet (a late cover or the end of a slide is not the drag)
+  const readings = [await layouts()];
+  for (let i = 0; i < 16 && !layoutsSettled(readings); i++) {
+    await sleep(250);
+    readings.push(await layouts());
+  }
   const chipRest = await chipOffset(page);
   const l0 = await layouts();
   await mDown(page, xs, y);
@@ -972,9 +984,15 @@ async function dragRun(page, size, waitFor, base) {
   await sleep(450);
   await page.evaluate(`(() => { window.__frames = []; window.__rec = true; let last = 0; const t = (now) => { if (last) window.__frames.push(now - last); last = now; if (window.__rec) requestAnimationFrame(t); }; requestAnimationFrame(t); return true; })()`);
   const samples = [];
+  let covered = false;
   const far = -40.1 * pitch;
   await mDown(page, xs, y);
   await slide(page, xs, y, xs + far, pitch / 3, async (x, k) => {
+    if (k === 60) {
+      await sleep(300);
+      const k1 = Math.max(0, Math.floor(-(x - xs) / pitch));
+      covered = await page.evaluate(`[0, 1, 2, 3].every((i) => !!document.querySelector('[data-tile="' + (${k1} + i) + '"] img.art'))`);
+    }
     if (k % 10) return;
     await sleep(25);
     const dx = x - xs;
@@ -986,7 +1004,7 @@ async function dragRun(page, size, waitFor, base) {
   await sleep(500);
   const endTile = await curTile(page);
   if (endTile !== 40) bad.push(`a drag of 40.1 pitches from tile 0 ended on tile ${endTile}, wanted 40`);
-  m.window = { samples, frames: await page.evaluate(`window.__frames`), layouts: l1 - l0 };
+  m.window = { samples, frames: await page.evaluate(`window.__frames`), layouts: l1 - l0, restTiles, covered };
 
   dragAt.step = '6. Esc: back';
   // 6. Esc: back to the start tile, Home stays, the release does nothing, the second Esc leaves as before
