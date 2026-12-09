@@ -225,3 +225,9 @@ Changed paths will be `ui/src/**`, `package.json`, `scripts/*.mjs`, and a change
 - DRG20 asks the TA to choose: refill live (section 5).
 - DRG29 (fallback B) is not triggered; it stays in the spec unused.
 - Q-14 is answered from the code only: `inert={overlay}`; to be confirmed by the Tester in the scenario or by hand.
+
+## 16. Rulings after the implementation (2026-12-09, TA)
+1. Window buffer: use `buffer: 16` at rest as well as while dragging (33 tiles at rest, `homeLayout.js` default unchanged; Shelf passes the option always). This removes the 15 to 16 growth at the first drag frame. The budget stays at most 2 layouts for a short drag.
+2. `dragRelease` applying the release `x` before deciding (a quick move and release past 6 px is a drag), and the extra `crossed` flag of `dragCancel`: accepted, additive to the API of section 3.
+3. VD41 (press during the 220 ms slide): not built; a known difference. Without it the track jumps to the end of the running slide at the threshold (at most the remaining slide: one pitch for a single key step, more after a PageUp/PageDown or a big wheel turn within 220 ms). Building it costs one `getComputedStyle(track).transform` read at the threshold frame (one forced style recalc, not per frame) and a carry that decays over about 120 ms in the rAF loop (it must decay, or the visual position and `targetIndex` disagree). Build it only if the Designer makes VD41 a must.
+4. The cursor override in `Shelf.svelte` instead of `app.css`: accepted (global rule bundled with the component; the teardown removes `data-dragging`). Esc before the threshold goes to Home as before: accepted (DRG23 and Q-12 speak of Esc during a drag; no drag runs before the threshold).
