@@ -3,7 +3,7 @@ id: TEST-GFX-09-POS-10-r1
 status: draft
 date: 2026-12-07
 author-role: tester
-sources: docs/work/backlog.md (GFX-09, POS-10), src-tauri/src/front.rs, src-tauri/src/commands/launch.rs
+sources: docs/04-wbs/backlog.md (GFX-09, POS-10), src-tauri/src/front.rs, src-tauri/src/commands/launch.rs
 links: DEF-005, DEF-006, DEF-007
 ---
 # Test report — GFX-09 and POS-10 r1

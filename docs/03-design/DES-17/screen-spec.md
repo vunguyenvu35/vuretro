@@ -4,7 +4,7 @@ status: draft
 date: 2026-12-08
 author-role: engineer
 sources: user screenshots of the fold button; the user's reference icon (panel, left divider, chevron in the right pane); the user's correction of 2026-12-08 (brand row and rail row are right)
-links: DES-17 (docs/work/backlog.md), mockup/glyphs.png (mockup-glyphs.html), mockup/placement.png (mockup-edge.html, rejected), real/before-r5/, real/after/
+links: DES-17 (docs/04-wbs/backlog.md), mockup/glyphs.png (mockup-glyphs.html), mockup/placement.png (mockup-edge.html, rejected), real/before-r5/, real/after/
 ---
 # Screen spec — DES-17 Sidebar fold button (r6)
 

@@ -5,8 +5,8 @@ status: open
 date: 2026-12-08
 author-role: tester
 severity: minor
-sources: docs/work/reports/2026-12-08-test-UI-09-W3a.md
-links: docs/work/design/UI-09/real/w3a-before, docs/work/design/UI-09/real/w3a-after
+sources: docs/05-quality/reports/tester/2026-12-08-test-UI-09-W3a.md
+links: docs/03-design/UI-09/real/w3a-before, docs/03-design/UI-09/real/w3a-after
 ---
 # DEF-W3A-01: the committed-to-be before/after PNGs were shot in different ui-shots modes, so they differ in the details panel
 

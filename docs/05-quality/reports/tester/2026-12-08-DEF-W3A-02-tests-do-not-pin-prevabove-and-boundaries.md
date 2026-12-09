@@ -5,7 +5,7 @@ status: open
 date: 2026-12-08
 author-role: tester
 severity: minor
-sources: docs/work/reports/2026-12-08-test-UI-09-W3a.md
+sources: docs/05-quality/reports/tester/2026-12-08-test-UI-09-W3a.md
 links: ui/src/lib/menuAnchor.test.js, ui/src/lib/imageKind.test.js
 ---
 # DEF-W3A-02: seven mutants of `placeMenu` and `imageKind` survive the unit tests

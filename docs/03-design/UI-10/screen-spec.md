@@ -4,7 +4,7 @@ status: draft
 date: 2026-12-08
 author-role: designer
 sources: Designer's comparison page and screenshot (scratchpad, 2026-12-08: hover-fill/compare.png, index.html); UI-06 section 8; ui/src/components/Sidebar.svelte; ui/src/app.css; the user's approval of option B at 8% (2026-12-08)
-links: UI-10 (docs/work/backlog.md), docs/work/design/UI-06/screen-spec.md (C6, C4), docs/work/design/DES-17/screen-spec.md, docs/dev/UI.md
+links: UI-10 (docs/04-wbs/backlog.md), docs/03-design/UI-06/screen-spec.md (C6, C4), docs/03-design/DES-17/screen-spec.md, docs/03-design/UI.md
 ---
 Role: designer
 

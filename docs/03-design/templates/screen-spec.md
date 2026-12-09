@@ -4,13 +4,13 @@ status: draft
 date: YYYY-MM-DD
 author-role: designer
 sources: 
-links: <ITEM> (docs/work/backlog.md), the item's spec, mockup.html / mockup/*.png
+links: <ITEM> (docs/04-wbs/backlog.md), the item's spec, mockup.html / mockup/*.png
 ---
 Role: designer
 
 # Screen spec — <ITEM> <screen name>
 
-Saved in `docs/work/design/<ITEM>/screen-spec.md`, with the mockup (`mockup.html` + `mockup/<state>.png`) and the real-page screenshots (`real/<state>.png`, made by `node scripts/ui-shots.mjs`). The user approves it before a new screen is built.
+Saved in `docs/03-design/<ITEM>/screen-spec.md`, with the mockup (`mockup.html` + `mockup/<state>.png`) and the real-page screenshots (`real/<state>.png`, made by `node scripts/ui-shots.mjs`). The user approves it before a new screen is built.
 
 ## 1. Purpose
 One or two sentences: who uses the screen and what for.

@@ -5,7 +5,7 @@ status: open
 date: 2026-12-08
 author-role: tester
 severity: minor
-sources: docs/work/design/UI-09/screen-spec.md (V91, V92, V93, V95), docs/work/reports/2026-12-08-test-UI-09-W3a.md
+sources: docs/03-design/UI-09/screen-spec.md (V91, V92, V93, V95), docs/05-quality/reports/tester/2026-12-08-test-UI-09-W3a.md
 links: ui/src/components/Library.svelte (.lrow), ui/src/components/Sidebar.svelte (nav button.active)
 ---
 # DEF-W3A-03: some contrast figures of V91 and V93 do not match the real page backgrounds

@@ -1,6 +1,6 @@
 # Using vuretro
 
-This guide is for playing games. To build or work on the code, see [DEVELOPMENT.md](../dev/DEVELOPMENT.md).
+This guide is for playing games. To build or work on the code, see [DEVELOPMENT.md](../08-implementation/DEVELOPMENT.md).
 
 vuretro does **not** include ROMs or BIOS files and does not download them. Use copies of games and hardware you own.
 

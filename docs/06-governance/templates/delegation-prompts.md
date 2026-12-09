@@ -4,7 +4,7 @@ status: approved
 date: 2026-12-09
 author-role: pm
 sources: Building Software with an Agent Team v1.0, appendix B (B.0, B.14) and section 10.5, adapted
-links: docs/work/process.md
+links: docs/06-governance/process.md
 ---
 Sample delegation prompts. Each opens with the master-expert sentence, then `Role:` (PRO-20), and has the seven parts of process.md. Point to files; do not paste them.
 
@@ -14,4 +14,4 @@ Sample delegation prompts. Each opens with the master-expert sentence, then `Rol
 
 **Level 1 small task (on a branch).** Item <ID>, level 1, branch <name> in its own worktree. Engineer (a master Engineer of this stack): commit the failing test from the ticket's criteria first on the branch; fix; run fmt and the scoped clippy and tests of the table "Which checks to run" (changed crate and its direct dependents, the tests of the touched components), not the full suite; fill section 4 of the ticket. Stop and report if an escalation condition appears. Then the Tester (a different agent) tests the branch and fills section 5. After the Tester's PASS the PM merges the branch into `main`, runs the scoped checks for the merged diff and pushes.
 
-**Coordinate one flow.** Coordinate item <ID> per docs/work/process.md; it is Selected. Delegate by role: BA (+domain expert, +Designer for a screen) then TA when architecture changes, Engineer, Tester. After each step check the gate from files, not from what the agent said. On FAIL the Engineer fixes and a new round runs. Stop and ask the user when a CD is open, an ADR needs approval or a design needs approval. Never do a role's work in the main session.
+**Coordinate one flow.** Coordinate item <ID> per docs/06-governance/process.md; it is Selected. Delegate by role: BA (+domain expert, +Designer for a screen) then TA when architecture changes, Engineer, Tester. After each step check the gate from files, not from what the agent said. On FAIL the Engineer fixes and a new round runs. Stop and ask the user when a CD is open, an ADR needs approval or a design needs approval. Never do a role's work in the main session.

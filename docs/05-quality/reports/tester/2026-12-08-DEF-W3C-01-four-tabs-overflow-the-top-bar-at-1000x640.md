@@ -3,8 +3,8 @@ id: DEF-W3C-01
 status: new
 date: 2026-12-08
 author-role: tester
-sources: docs/work/design/UI-09/screen-spec.md (V10, V11, V12, V69)
-links: docs/work/reports/2026-12-08-test-UI-09-W3c.md
+sources: docs/03-design/UI-09/screen-spec.md (V10, V11, V12, V69)
+links: docs/05-quality/reports/tester/2026-12-08-test-UI-09-W3c.md
 ---
 Role: tester
 
@@ -21,7 +21,7 @@ V10 tab width = text width + 56u (Recently added: 199.3 px at u 0.85); V11 Searc
 ## 3. Actual result
 - "Recently added" is 156.9 px wide and its text wraps onto two lines ("Recently / added"); the clock "11:18 PM" wraps to "11:18 / PM" (clock box 87.7 x 59.2 px, expected one line of about 29.6 px); Search and Settings are 43.7 x 47.6 px (not square, not 47.6 wide). The row's content (Back 123 + separator + 4 tabs 592 + right group 216 = about 966 px) is wider than the 900 px bar.
 - With 3 tabs (no recently added game) the same window is fine; 1280x800, 1920x1080 and 640x400 are fine with 4 tabs.
-- Evidence: `docs/work/design/UI-09/real/w3c-open-1000x640.png`; the mockup `mockup/home-1000x640.png` draws only 3 tabs, so the 4-tab case at this width was never designed.
+- Evidence: `docs/03-design/UI-09/real/w3c-open-1000x640.png`; the mockup `mockup/home-1000x640.png` draws only 3 tabs, so the 4-tab case at this width was never designed.
 ## 4. Failing test / test to add
 A `home:open`-style measurement at 1000x640 with the 4 tabs: every tab, the clock and both icons single-line and at their V10/V11 sizes. The shipped `home:open` runs only at 1280x800, which is why it is green.
 ## 5. Notes on cause

@@ -3,8 +3,8 @@ id: SPEC-PC-REMOVE
 status: draft
 date: 2026-12-07
 author-role: engineer
-sources: the user's report (2026-12-07: "megaman-x8" removed but Settings > Data still lists it); the user's decisions of 2026-12-07 (Q1 = b, Q2 = a); docs/guide/PC-INSTALL.md; crates/core/src/service.rs `remove_one`; crates/library/src/adapters/wine_installer.rs `remove_installed`; crates/library/src/adapters/storage.rs
-links: DEF-012, STO-18 (docs/work/backlog.md); docs/work/design/STO-18/screen-spec.md
+sources: the user's report (2026-12-07: "megaman-x8" removed but Settings > Data still lists it); the user's decisions of 2026-12-07 (Q1 = b, Q2 = a); docs/09-user-guide/PC-INSTALL.md; crates/core/src/service.rs `remove_one`; crates/library/src/adapters/wine_installer.rs `remove_installed`; crates/library/src/adapters/storage.rs
+links: DEF-012, STO-18 (docs/04-wbs/backlog.md); docs/03-design/STO-18/screen-spec.md
 ---
 # Removing a Windows game removes everything it keeps
 

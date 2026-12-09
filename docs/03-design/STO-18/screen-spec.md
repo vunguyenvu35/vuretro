@@ -3,8 +3,8 @@ id: SCREEN-STO-18
 status: draft
 date: 2026-12-07
 author-role: engineer
-sources: spec/pc-game-removal.md (SPEC-PC-REMOVE); ui/src/components/ConfirmDialog.svelte, Storage.svelte, Library.svelte; ui/src/app.css
-links: STO-18 (docs/work/backlog.md); mockup.html; mockup/*.png; real/*.png
+sources: docs/01-business-analysis/spec/pc-game-removal.md (SPEC-PC-REMOVE); ui/src/components/ConfirmDialog.svelte, Storage.svelte, Library.svelte; ui/src/app.css
+links: STO-18 (docs/04-wbs/backlog.md); mockup.html; mockup/*.png; real/*.png
 ---
 # Screen spec — STO-18 Removing a Windows game: the warning, and the folders it leaves behind
 
@@ -41,7 +41,7 @@ Unchanged from the existing box: Cancel has the focus when the box opens; Tab go
 - 720 px wide: rows keep name and size, the button stays at the right; the description wraps.
 
 ## 7. How it is checked
-`npm run build`, then `node scripts/ui-shots.mjs --item STO-18 settings:data:leftover settings:data:confirm-clean library:confirm-remove` and `node scripts/ui-shots.mjs --item STO-18 mockup:docs/work/design/STO-18/mockup.html#data-leftover` (and `#data-confirm-clean`, `#library-confirm-remove`). Compare `real/<state>.png` with `mockup/<state>.png`:
+`npm run build`, then `node scripts/ui-shots.mjs --item STO-18 settings:data:leftover settings:data:confirm-clean library:confirm-remove` and `node scripts/ui-shots.mjs --item STO-18 mockup:docs/03-design/STO-18/mockup.html#data-leftover` (and `#data-confirm-clean`, `#library-confirm-remove`). Compare `real/<state>.png` with `mockup/<state>.png`:
 - L1 data-leftover: the group "Left behind by a removed game" with the explanation line, its rows have a size and a Clean button; "Windows games" rows have none; sizes are readable.
 - L2 data-confirm-clean: title names the folder; the message says the game is not in the library and gives the size; red warning block says saves are deleted and it cannot be undone; Cancel focused; red Clean button.
 - L3 library-confirm-remove: title names the game; message mentions the Windows and game files; red warning says saves are deleted and it cannot be undone; the green note says the installer or archive is not touched; Cancel focused; red "Remove game".

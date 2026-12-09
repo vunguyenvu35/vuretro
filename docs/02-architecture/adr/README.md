@@ -4,7 +4,7 @@ status: approved
 date: 2026-12-09
 author-role: ta
 sources: ADR-001, ADR-002; handbook v1.0 section 6.3
-links: docs/work/process.md
+links: docs/06-governance/process.md
 ---
 # Architecture decisions
 

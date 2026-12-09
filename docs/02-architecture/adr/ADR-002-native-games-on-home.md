@@ -2,7 +2,7 @@ Role: ta
 
 # ADR-002: Show native games (the Road Rash port) on Home, and how the UI gets their play time
 - Status: Accepted
-- Date: 2026-12-08   Proposed by (role): ta   Decided by: the user 2026-12-08: option C   Links: spec/ui-09-home.md (R72, R37, R38), docs/work/design/UI-09/tech-design.md (section 3, point 6), crates/core/src/model.rs:44-49, crates/core/src/service.rs:1963-1978, 2093-2100, 2166-2172, src-tauri/src/commands/launch.rs:156, 236-248
+- Date: 2026-12-08   Proposed by (role): ta   Decided by: the user 2026-12-08: option C   Links: docs/01-business-analysis/spec/ui-09-home.md (R72, R37, R38), docs/03-design/UI-09/tech-design.md (section 3, point 6), crates/core/src/model.rs:44-49, crates/core/src/service.rs:1963-1978, 2093-2100, 2166-2172, src-tauri/src/commands/launch.rs:156, 236-248
 
 ## Context (problem, forces, constraints)
 Native games (programs of their own, such as the Road Rash port built from the user's disc) are not `GameView` rows. They are `Settings.native_games` (`NativeGame { id, name, exe, args, cover }`), listed by `list_native_games`, shown only in the "Programs" view, started by `launch_native(id)`, with pictures from `native_covers` keyed by id. The backend does track them: `launch_native` uses the key `native:<id>`, so `last_played` and `play_secs` (wall-clock, approximate) are saved in `library.json`; but no command returns them, so the UI cannot show "last played" or "time played" for a native game. Consequence for Home as specified: the Road Rash port is not on the shelf, can never be "the game you played last" and cannot be "Continue". The spec (R72) allows that outcome if it is recorded, but the goal of Home is "see what you played last and start it with two inputs".

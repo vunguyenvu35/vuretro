@@ -3,7 +3,7 @@
 Goal: a retro gaming app with a real UI, running on macOS, Windows and Linux.
 Games run through libretro cores; the app handles the interface, library management and controls.
 
-Try the current state: `make dev` (see [DEVELOPMENT.md](DEVELOPMENT.md)). Architecture: [ARCHITECTURE.md](ARCHITECTURE.md). Screen designs: [UI.md](UI.md).
+Try the current state: `make dev` (see [DEVELOPMENT.md](../08-implementation/DEVELOPMENT.md)). Architecture: [ARCHITECTURE.md](../02-architecture/ARCHITECTURE.md). Screen designs: [UI.md](../03-design/UI.md).
 
 ## Roadmap
 
@@ -11,7 +11,7 @@ Try the current state: `make dev` (see [DEVELOPMENT.md](DEVELOPMENT.md)). Archit
 |---|---|---|---|
 | 0 | Workspace, CI, fake core | `make ci` | ✅ |
 | 1 | Runner plays games | `make dev`, `make play ROM=…` | in progress |
-| 2 | Tauri UI (see [UI.md](UI.md)) | `make dev` | first version done |
+| 2 | Tauri UI (see [UI.md](../03-design/UI.md)) | `make dev` | first version done |
 | M1 | Releasable base: real-game checks on 3 OSes, in-app core installer, installers, updater | install from a package, play without a terminal | in progress: in-app core installer, unsigned macOS dmg and release workflow done; 3-OS checks, signing, Flatpak, updater open |
 | M2 | Play experience: `wgpu`, shaders, in-game menu, slots with thumbnails, core options UI, rewind | real play | in progress: core options, slots with thumbnails, CRT scanlines, rewind, cheats done; wgpu, rumble, per-game overrides open |
 | M3 | More systems: data-driven registry, NES, GB/GBC, Genesis, SMS, PC Engine, multi-disc | `make cores` + ROMs | data registry, core choice, wave 1 and 2 registered, disc swap; only SNES + GBA play-tested |
@@ -103,7 +103,7 @@ Goal: fullscreen, shaders, slots with thumbnails and core options without leavin
 - [x] Dock icon on macOS: the runner is started from a small app bundle in the data folder (`runner/Vuretro.app`, made by `adapters/bundle.rs` around a copy of the runner, refreshed when the runner changes), so the Dock shows the Vuretro icon from the first moment. Checked by screenshots of the Dock at 0.12 s steps: a bare runner shows the generic "exec" icon for a moment, the bundled one never does. An installed app whose runner is already inside the bundle is left alone
 - [x] Moves and combos in fighting-game notation (`vuretro-controls::moves`, pure and tested): `236P`, `j.D, cl.C > 236P`, `A+B`, named motions, `cr.` `j.` prefixes, `,` `>` `xN` `[ ]`, facing left; turned into the steps of a macro sequence (`Macro.notation`, recompiled when the macro is saved) and played by one keyboard key or pad button (checked with the runner's input code and a fake keyboard). The Macros screen has **+ Move**, the live check of the notation and a notation guide. Button names follow the Neo Geo (A B C D) on a Neo Geo game; the mapping to RetroPad buttons was read from the core (`RUST_LOG=debug`). A built library of games and characters was tried and removed: it only had a template with placeholder rows. Timings are approximations (3 frames per direction or button, 8 for a link) and not tried in a real game
 - [x] Moves that pick their side (`Macro.auto_facing`): when the trigger goes down, holding left plays the notation mirrored and holding right as written (`Engine::hint_facing`, tested with the engine and the runner's input code)
-- [x] Macro profiles per game (`MacroConfig.profiles` and `active`, `Profile`): the game's shared macros, the profile in use and the global macros play together (`for_game`); the Macros screen has a profile bar, the game's details a "Profile in use" selector and a button into the screen. Tested; the guide is `docs/guide/MACROS.md`
+- [x] Macro profiles per game (`MacroConfig.profiles` and `active`, `Profile`): the game's shared macros, the profile in use and the global macros play together (`for_game`); the Macros screen has a profile bar, the game's details a "Profile in use" selector and a button into the screen. Tested; the guide is `docs/09-user-guide/MACROS.md`
 - [x] Diagonal keys (`up_left` … `down_right`, keyboard only): one key presses two directions, for keyboards without a numpad; bound on the Controls screen and understood by Record
 - [x] Rumble: `GET_RUMBLE_INTERFACE` answered, requests passed to the gamepad through gilrs force feedback (`rumble.rs`, tested; the gamepad call itself is not). gilrs has no force feedback on macOS
 - [x] Rewind: bounded state stack (`rewind.rs`, 64 MB), hold Backspace, Settings switch (off by default). Tested with fakes, not felt in a real game
@@ -142,7 +142,7 @@ Order of work: registry as data first, then systems one by one (each is a data e
 | DOS | `dosbox_pure` | folder or `.zip`, keyboard and mouse input |
 
 - [x] Disc swap: the runner handles `SET_DISK_CONTROL_INTERFACE` (`disc.rs`, tested with a fake core) and F11 / Game menu changes disc; `.m3u` playlists are already accepted. Not yet tried with a real multi-disc game. Grouping discs of one game in the library is still open
-- [ ] Each system must have: a registry entry, a core download entry, a documented BIOS list, a synthetic-ROM or fake-core test, and a line in [USAGE.md](../guide/USAGE.md)
+- [ ] Each system must have: a registry entry, a core download entry, a documented BIOS list, a synthetic-ROM or fake-core test, and a line in [USAGE.md](../09-user-guide/USAGE.md)
 
 ## M4: Rich library
 
@@ -191,9 +191,9 @@ Risks:
 | BIOS files cannot be shipped | Users hit "BIOS missing" | Keep the BIOS check and import flow; give exact file names and MD5 in the UI |
 | Cover-art services have terms and API keys | M4 metadata blocked | Support user-supplied art first; one `MetadataSource` adapter per service |
 | Hardware rendering shares a GL/Vulkan context with the renderer | M5 rework | Design the `wgpu` renderer in M2 with a hardware-frame path in mind |
-| Real-game behaviour differs from synthetic ROMs | Late bugs | Do the 3-OS real-game check at the start of M1 and keep a short manual checklist in [DEVELOPMENT.md](DEVELOPMENT.md) |
+| Real-game behaviour differs from synthetic ROMs | Late bugs | Do the 3-OS real-game check at the start of M1 and keep a short manual checklist in [DEVELOPMENT.md](../08-implementation/DEVELOPMENT.md) |
 
-Architecture rule for all of it: rules and use cases go in `vuretro-core` behind ports, adapters in `vuretro-library`, glue in `src-tauri`, and each new use case gets fake-based tests (see [ARCHITECTURE.md](ARCHITECTURE.md#layers)). Size estimates in this plan are rough.
+Architecture rule for all of it: rules and use cases go in `vuretro-core` behind ports, adapters in `vuretro-library`, glue in `src-tauri`, and each new use case gets fake-based tests (see [ARCHITECTURE.md](../02-architecture/ARCHITECTURE.md#layers)). Size estimates in this plan are rough.
 
 ## Decisions made
 

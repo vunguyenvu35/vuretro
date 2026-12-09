@@ -3,7 +3,7 @@ id: DEF-002
 status: new
 date: 2026-12-08
 author-role: tester
-sources: docs/work/design/UI-03/screen-spec.md T3 and section 9 item 3
+sources: docs/03-design/UI-03/screen-spec.md T3 and section 9 item 3
 links: TEST-UI-03-r1
 ---
 # DEF-002 — Rail tooltip is centred on the whole row, not on the part of it the 31 px list shows (1280x400)

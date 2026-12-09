@@ -4,7 +4,7 @@ status: new
 date: 2026-12-07
 author-role: tester
 sources: test DES-17 r1
-links: docs/work/reports/2026-12-07-test-DES-17-r1.md, docs/work/design/DES-17/real/after/tester-sidebar-expanded-hover-180px.png
+links: docs/05-quality/reports/tester/2026-12-07-test-DES-17-r1.md, docs/03-design/DES-17/real/after/tester-sidebar-expanded-hover-180px.png
 ---
 # DEF-013 — the new fold button covers the last letter of "Vuretro" when the sidebar is at its minimum width (180 px)
 - Severity: major (a regression in the very control being redesigned; the user is sensitive to exactly this spot)   Priority (PM): P2
@@ -16,7 +16,7 @@ links: docs/work/reports/2026-12-07-test-DES-17-r1.md, docs/work/design/DES-17/r
 ## 2. Expected result
 The button does not cover the brand (screen-spec section 6: "touch the end of the name only at an extra-wide name"; section 3: "level with the name so the tagline stays clear"). The old circle never covered text.
 ## 3. Actual result
-Button box x 141-169, y 9-37; the name box is x 70-145, so the button (opaque `--surface` fill) hides the right part of the final "o": it reads "Vuretr". See `docs/work/design/DES-17/real/after/tester-sidebar-expanded-hover-180px.png` (4x crop). At 224 px (default) the button is clear (name box ends 191; tagline starts 1 px below the button's bottom edge, 38 vs 37).
+Button box x 141-169, y 9-37; the name box is x 70-145, so the button (opaque `--surface` fill) hides the right part of the final "o": it reads "Vuretr". See `docs/03-design/DES-17/real/after/tester-sidebar-expanded-hover-180px.png` (4x crop). At 224 px (default) the button is clear (name box ends 191; tagline starts 1 px below the button's bottom edge, 38 vs 37).
 ## 4. Failing test / test to add
 No UI component test infrastructure exists; add a rendered check: a `sidebar:expanded-hover` scenario at width 180 (a `--size`-independent localStorage seed) and assert `fold.left >= name.right` in the page, or keep a shot in the design folder.
 ## 5. Notes on cause (optional)

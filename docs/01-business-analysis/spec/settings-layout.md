@@ -3,8 +3,8 @@ id: SPEC-SET-13
 status: approved
 date: 2026-12-07
 author-role: ba
-sources: the user's request (2026-12-07, "settings quá dài, cần design lại, ngoài tôi vẫn chưa thấy chỗ quản lý data của vuretro đâu"); PM design input for SET-13; ui/src/components/Settings.svelte, Backup.svelte, Storage.svelte, ScopeBar.svelte, ScopedSettingsEditor.svelte, Sidebar.svelte, Welcome.svelte, App.svelte; ui/src/lib/store.svelte.js, gamepadNav.js, scope.js, layout.js; src-tauri/src/menu.rs; docs/guide/USAGE.md (sections 8, "Settings and controls per system", "Backup, restore and export"); docs/dev/ARCHITECTURE.md; AGENT.md ("no redundant or cluttered UI", "no manual configuration")
-links: SET-13 (docs/work/backlog.md)
+sources: the user's request (2026-12-07, "settings quá dài, cần design lại, ngoài tôi vẫn chưa thấy chỗ quản lý data của vuretro đâu"); PM design input for SET-13; ui/src/components/Settings.svelte, Backup.svelte, Storage.svelte, ScopeBar.svelte, ScopedSettingsEditor.svelte, Sidebar.svelte, Welcome.svelte, App.svelte; ui/src/lib/store.svelte.js, gamepadNav.js, scope.js, layout.js; src-tauri/src/menu.rs; docs/09-user-guide/USAGE.md (sections 8, "Settings and controls per system", "Backup, restore and export"); docs/02-architecture/ARCHITECTURE.md; AGENT.md ("no redundant or cluttered UI", "no manual configuration")
+links: SET-13 (docs/04-wbs/backlog.md)
 ---
 # Settings layout: tabs, and a findable place for the data
 
@@ -137,7 +137,7 @@ Priority: M = must, S = should. "Unit" = a `node:test` test of a pure function i
 
 | ID | Pri | Requirement | Source | Criterion |
 |---|---|---|---|---|
-| REQ-SET-23 | M | In the same change: `docs/dev/UI.md` gets a short Settings section (the tabs, which show the scope bar, where the last tab is stored); `docs/guide/USAGE.md` is updated where it says "On Settings (All games), the Backup and export section" (now Settings, Data tab), "Settings > Help and support" (now Help tab), the "Applies to box at the top" text (shown on Display, Gameplay and Sound) and section 8 (names the tabs). | process: docs updated with the change | Read: the diff of these two files; no sentence still describes the old long page. |
+| REQ-SET-23 | M | In the same change: `docs/03-design/UI.md` gets a short Settings section (the tabs, which show the scope bar, where the last tab is stored); `docs/09-user-guide/USAGE.md` is updated where it says "On Settings (All games), the Backup and export section" (now Settings, Data tab), "Settings > Help and support" (now Help tab), the "Applies to box at the top" text (shown on Display, Gameplay and Sound) and section 8 (names the tabs). | process: docs updated with the change | Read: the diff of these two files; no sentence still describes the old long page. |
 | REQ-SET-24 | M | The pure logic lives in one module, `ui/src/lib/settingsTabs.js`, with `ui/src/lib/settingsTabs.test.js` added to the `test` script in `package.json`, and a case added to `gamepadNav.test.js` (REQ-SET-19). The module holds: the list of tabs (id, label, kind game/app, scope bar yes/no, reset yes/no, "Saved" pill yes/no, subtitle), the fields of each game tab, the parser of the stored tab (REQ-SET-13), and the key-to-tab function (REQ-SET-20). The settings defaults move to a place the test can import (today `DEFAULTS` lives inside `Settings.svelte`). | repo convention: UI tests are `node:test` files in `ui/src/lib` | `npm test` runs and passes the new file; the file is named in `package.json`. |
 
 ## 4. Pure functions for `node:test`

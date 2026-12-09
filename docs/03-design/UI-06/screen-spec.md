@@ -4,7 +4,7 @@ status: draft (rev 2, 2026-12-08)
 date: 2026-12-08
 author-role: designer
 sources: the user's decision 2026-12-08 (UI-06 option A); UI-03 r2 finding D1; ui/src/components/Sidebar.svelte line 469 (`nav button:not(.label):hover { transform: translateX(2px) }`)
-links: UI-06 (docs/work/backlog.md), docs/work/design/DES-17/screen-spec.md (rail column x 32, fold button), docs/work/design/UI-03/screen-spec.md (tooltip, 8 px from the rail), docs/dev/UI.md (rail rule)
+links: UI-06 (docs/04-wbs/backlog.md), docs/03-design/DES-17/screen-spec.md (rail column x 32, fold button), docs/03-design/UI-03/screen-spec.md (tooltip, 8 px from the rail), docs/03-design/UI.md (rail rule)
 ---
 Role: designer
 
@@ -54,7 +54,7 @@ Items ("every rail item type"): a system row (an enabled and a `.off` one), All,
 - C8 Rail click and drag-free: clicking a hovered item still activates it (no hit-box change follows from C2).
 
 ## 8. Review of the fill strength (decided 2026-12-08)
-Decided by the user: the hover fill is raised to `color-mix(in srgb, var(--text) 8%, var(--surface))` (1.19:1) as its own item, **UI-10** (`docs/work/design/UI-10/screen-spec.md`), implemented after UI-06 merges. **UI-06 keeps the fill unchanged** (C4 as written: rgb(19,23,36), 1.05:1 +/- 0.05); no colour changes in this item, and UI-06 does not wait for UI-10. When UI-10 merges, its criteria C1/C2 replace UI-06 C4.
+Decided by the user: the hover fill is raised to `color-mix(in srgb, var(--text) 8%, var(--surface))` (1.19:1) as its own item, **UI-10** (`docs/03-design/UI-10/screen-spec.md`), implemented after UI-06 merges. **UI-06 keeps the fill unchanged** (C4 as written: rgb(19,23,36), 1.05:1 +/- 0.05); no colour changes in this item, and UI-06 does not wait for UI-10. When UI-10 merges, its criteria C1/C2 replace UI-06 C4.
 
 ## 9. Known differences (mockup vs real page)
-No mockup. Tester PASS 2026-12-08, no difference from the criteria found, no mockup (real/before and real/after of one system row hovered, rail 1280x800). Rev 2 changes (from the Engineer's measurements, `docs/work/reports/2026-12-08-wip-UI-06.md`): C1 relative, rows 51 px and column 31.5, C2 icon centre, C4 per item type and colour unchanged, section 8 added.
+No mockup. Tester PASS 2026-12-08, no difference from the criteria found, no mockup (real/before and real/after of one system row hovered, rail 1280x800). Rev 2 changes (from the Engineer's measurements, `docs/06-governance/reports/main/2026-12-08-wip-UI-06.md`): C1 relative, rows 51 px and column 31.5, C2 icon centre, C4 per item type and colour unchanged, section 8 added.

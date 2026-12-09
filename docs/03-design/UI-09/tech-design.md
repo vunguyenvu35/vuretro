@@ -3,8 +3,8 @@ id: TD-UI-09
 status: draft
 date: 2026-12-08
 author-role: ta
-sources: spec/ui-09-home.md (rev 4, 79 requirements, sections 2, 9, 14), docs/work/decisions/CD-001.md, ui/src (App.svelte, lib/gamepadNav.js, lib/store.svelte.js, lib/library.js, lib/lazyCovers.js, lib/ui.svelte.js, components/Library.svelte, SaveSlots.svelte, ContextMenu.svelte), src-tauri/src/commands (library.rs, covers.rs, launch.rs), crates/core (model.rs, service.rs), crates/library/src/adapters/store.rs, crates/play (cover.rs, session.rs), docs/dev/ARCHITECTURE.md
-links: UI-09 (docs/work/backlog.md), spec/ui-09-home.md, docs/work/adr/ADR-001-date-added-field.md, docs/work/adr/ADR-002-native-games-on-home.md
+sources: docs/01-business-analysis/spec/ui-09-home.md (rev 4, 79 requirements, sections 2, 9, 14), docs/06-governance/decisions/CD-001.md, ui/src (App.svelte, lib/gamepadNav.js, lib/store.svelte.js, lib/library.js, lib/lazyCovers.js, lib/ui.svelte.js, components/Library.svelte, SaveSlots.svelte, ContextMenu.svelte), src-tauri/src/commands (library.rs, covers.rs, launch.rs), crates/core (model.rs, service.rs), crates/library/src/adapters/store.rs, crates/play (cover.rs, session.rs), docs/02-architecture/ARCHITECTURE.md
+links: UI-09 (docs/04-wbs/backlog.md), docs/01-business-analysis/spec/ui-09-home.md, docs/02-architecture/adr/ADR-001-date-added-field.md, docs/02-architecture/adr/ADR-002-native-games-on-home.md
 ---
 Role: ta
 
@@ -48,7 +48,7 @@ Pure modules (`ui/src/lib`, no Svelte, each with a `*.test.js` listed in `packag
 
 Components (`ui/src/components`): `Home.svelte` (root: keyboard, focus, overlay state), `home/TopBar.svelte`, `home/Shelf.svelte` (virtualised), `home/Hero.svelte` (two canvases, cross-fade), `home/InfoBlock.svelte`, `home/Actions.svelte` (Play/Resume/Starting, "..."), plus reuse of `Welcome.svelte` for the empty state (R35). Reactive state, not pure: `lib/homeState.svelte.js` (session focus memory R78, current tab, Home's own filter text, `starting` flag R75) and `lib/motion.svelte.js` (reduced-motion media query, slow-frame level, the blur setting).
 
-Existing files that change (additions unless noted): `store.svelte.js` (`openHome`, `leaveHome`, `settingsOrigin`, `handleMenu('view-home')`, `handleMenu('find')` aware of Home), `ui.svelte.js` (`openMenuAt(rect, items, title)`, see 6.3), `Library.svelte` (menu definition moved into `gameMenu.js`; **behaviour unchanged**), `Sidebar.svelte` (Home entry, also in the rail), `controls.js` (`APP_SHORTCUTS` row), `src-tauri/src/menu.rs` (View > Home item), `mock.js` (a 1000-game variant, made-up names), `package.json` (test list), `docs/dev/UI.md`, `docs/guide/USAGE.md` (R68).
+Existing files that change (additions unless noted): `store.svelte.js` (`openHome`, `leaveHome`, `settingsOrigin`, `handleMenu('view-home')`, `handleMenu('find')` aware of Home), `ui.svelte.js` (`openMenuAt(rect, items, title)`, see 6.3), `Library.svelte` (menu definition moved into `gameMenu.js`; **behaviour unchanged**), `Sidebar.svelte` (Home entry, also in the rail), `controls.js` (`APP_SHORTCUTS` row), `src-tauri/src/menu.rs` (View > Home item), `mock.js` (a 1000-game variant, made-up names), `package.json` (test list), `docs/03-design/UI.md`, `docs/09-user-guide/USAGE.md` (R68).
 
 ### 1.3 Data flow
 
@@ -423,7 +423,7 @@ Nothing was run, built or measured. Image dimensions in real libraries, real thu
 
 ## 12. Edits made outside this file
 
-`docs/dev/ARCHITECTURE.md`: the `saves/` line corrected from `.state1 ... .state4` to the real count of 10 slots (`SAVE_SLOTS`, `model.rs:178`), a factual fix to a document the TA owns; no decision is recorded there yet.
+`docs/02-architecture/ARCHITECTURE.md`: the `saves/` line corrected from `.state1 ... .state4` to the real count of 10 slots (`SAVE_SLOTS`, `model.rs:178`), a factual fix to a document the TA owns; no decision is recorded there yet.
 
 ## 13. Technical constraints for the Designer and notes for the BA (through the PM)
 

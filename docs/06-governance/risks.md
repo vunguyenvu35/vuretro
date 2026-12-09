@@ -4,7 +4,7 @@ status: draft
 date: 2026-12-09
 author-role: pm
 sources: CD-003 Q4 B (the user, 2026-12-09)
-links: docs/work/process.md
+links: docs/06-governance/process.md
 ---
 Role: pm
 

@@ -4,7 +4,7 @@ status: new
 date: 2026-12-09
 author-role: tester
 sources: scripts/ui-shots.home.mjs (home:states, home:open), Engineer handoff r2 section 3
-links: docs/work/reports/2026-12-09-test-UI-09-W3c-r2.md
+links: docs/05-quality/reports/tester/2026-12-09-test-UI-09-W3c-r2.md
 ---
 Role: tester
 

@@ -3,7 +3,7 @@ id: TEST-SET-13-r1
 status: draft
 date: 2026-12-07
 author-role: tester
-sources: spec/settings-layout.md (approved), docs/work/reports/2026-12-07-handoff-SET-13-r1.md, git diff c2cf345..9c3cb2f
+sources: docs/01-business-analysis/spec/settings-layout.md (approved), docs/08-implementation/reports/engineer/2026-12-07-handoff-SET-13-r1.md, git diff c2cf345..9c3cb2f
 links: SET-13, DEF-009, DEF-010, DEF-011
 ---
 # Test report — SET-13 r1

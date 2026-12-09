@@ -235,7 +235,7 @@ Phase 4 depends on a decision about where engines come from (see the questions).
 
 ## Where the changes go
 
-Following the layers of [ARCHITECTURE.md](../dev/ARCHITECTURE.md): `core` has the rules and the port, `library` runs Wine, the shell only passes arguments.
+Following the layers of [ARCHITECTURE.md](../02-architecture/ARCHITECTURE.md): `core` has the rules and the port, `library` runs Wine, the shell only passes arguments.
 
 | Phase | `core` | `library` | `src-tauri` | `ui` |
 |---|---|---|---|---|

@@ -3,8 +3,8 @@ id: SCREEN-UI-03
 status: reviewed
 date: 2026-12-08
 author-role: designer
-sources: the user's screenshot of the rail (2026-12-08): a bare "32" at the right of the column above a yellow icon; the user's request for a tooltip on rail icons; ui/src/components/Sidebar.svelte; docs/work/design/DES-17/screen-spec.md
-links: UI-03 and UI-05 (docs/work/backlog.md), mockup.html, mockup/rail-tooltip.png, docs/dev/UI.md (rail rule)
+sources: the user's screenshot of the rail (2026-12-08): a bare "32" at the right of the column above a yellow icon; the user's request for a tooltip on rail icons; ui/src/components/Sidebar.svelte; docs/03-design/DES-17/screen-spec.md
+links: UI-03 and UI-05 (docs/04-wbs/backlog.md), mockup.html, mockup/rail-tooltip.png, docs/03-design/UI.md (rail rule)
 ---
 # Screen spec — UI-03 + UI-05 Rail: no bare count, a tooltip on every icon
 

@@ -3,8 +3,8 @@ id: DEF-W3C-02
 status: new
 date: 2026-12-08
 author-role: tester
-sources: docs/work/design/UI-09/screen-spec.md (V58, V4)
-links: docs/work/reports/2026-12-08-test-UI-09-W3c.md
+sources: docs/03-design/UI-09/screen-spec.md (V58, V4)
+links: docs/05-quality/reports/tester/2026-12-08-test-UI-09-W3c.md
 ---
 Role: tester
 
@@ -20,7 +20,7 @@ V58: bottom = Play top - 16u (met), top not above bar bottom + 24u; when taller 
 - 1280x800 (u 0.85): menu top 80.6 px, height 557.4, bar bottom 87.6, required top 108; `scrolls` false. The menu overlaps the bottom of the tab strip by 7 px. (The mockup menu at the same size has 11 rows because it has no "Set a cover…" row, and fits.)
 - 1000x640: menu top 20 px (above the safe margin 32 and above the bar's top 32), so it covers Back, the tabs and the icons; it scrolls (`scrollHeight > clientHeight`) but at the wrong limit.
 - 1920x1080 and 1280x480 fit or are capped as designed.
-- Evidence: `docs/work/design/UI-09/real/w3c-menu-1280x800.png`, `w3c-menu-1000x640.png`.
+- Evidence: `docs/03-design/UI-09/real/w3c-menu-1280x800.png`, `w3c-menu-1000x640.png`.
 ## 4. Failing test / test to add
 Extend `home:menu-bottom` (or add a case) with a menu of 12 rows at 1280x800 and 1000x640: menu top >= bar bottom + 24u. `menuPlacementProblems` only checks that the menu clears the button.
 ## 5. Notes on cause

@@ -6,7 +6,7 @@
 
 The runner is a **separate process**: cores are third-party C code, so if one crashes you only lose the running game and the UI stays alive. The app starts it with command-line arguments, and it answers with JSON lines on its standard output (see [Runner reports](#runner-reports)).
 
-Try the runner now: `make dev` (see [DEVELOPMENT.md](DEVELOPMENT.md)).
+Try the runner now: `make dev` (see [DEVELOPMENT.md](../08-implementation/DEVELOPMENT.md)).
 
 ## Runner reports
 

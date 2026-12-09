@@ -1,4 +1,4 @@
-// Per-system accent colors (docs/dev/UI.md) and display helpers.
+// Per-system accent colors (docs/03-design/UI.md) and display helpers.
 export const SYSTEM_COLORS = {
   neogeo: '#ffb347',
   psx: '#5ad1ff',

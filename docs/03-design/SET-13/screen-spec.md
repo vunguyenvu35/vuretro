@@ -3,8 +3,8 @@ id: SCREEN-SET-13
 status: draft
 date: 2026-12-07
 author-role: engineer
-sources: spec/settings-layout.md (SPEC-SET-13, approved); ui/src/components/Settings.svelte, ScopeBar.svelte, Backup.svelte, Storage.svelte; ui/src/app.css; the real page rendered by scripts/ui-shots.mjs
-links: SET-13, DES-16 (docs/work/backlog.md); mockup.html; mockup/*.png; real/*.png
+sources: docs/01-business-analysis/spec/settings-layout.md (SPEC-SET-13, approved); ui/src/components/Settings.svelte, ScopeBar.svelte, Backup.svelte, Storage.svelte; ui/src/app.css; the real page rendered by scripts/ui-shots.mjs
+links: SET-13, DES-16 (docs/04-wbs/backlog.md); mockup.html; mockup/*.png; real/*.png
 ---
 # Screen spec — SET-13 Settings in six tabs
 
@@ -69,7 +69,7 @@ Not drawn (the Tester checks them on the real page): a system or game chosen in 
 - 720 px wide window: the strip scrolls sideways without a scrollbar and the focused tab scrolls into view; the content column shrinks (REQ-SET-06). Not drawn; to be checked with `--size 720x800`.
 
 ## 7. How it is checked
-Make the screenshots (`npm run build` first): `node scripts/ui-shots.mjs --item SET-13` and `node scripts/ui-shots.mjs --item SET-13 mockup:docs/work/design/SET-13/mockup.html`. The script prints, per tab, whether the content scrolls at the window size. Compare `real/<tab>.png` with `mockup/<tab>.png`:
+Make the screenshots (`npm run build` first): `node scripts/ui-shots.mjs --item SET-13` and `node scripts/ui-shots.mjs --item SET-13 mockup:docs/03-design/SET-13/mockup.html`. The script prints, per tab, whether the content scrolls at the window size. Compare `real/<tab>.png` with `mockup/<tab>.png`:
 - L1 display: strip with six tabs, a visible gap before Data, Display chosen (accent text and bar); scope bar; 320 px preview; Window size row; reset link at the end.
 - L2 gameplay / sound: same header and strip with the chosen tab moved; scope bar; rows as listed in section 2; reset link named after the tab.
 - L3 data: no scope bar, no Saved pill, no reset; "Backup and export" with three rows; "Disk space" with the total and the list.

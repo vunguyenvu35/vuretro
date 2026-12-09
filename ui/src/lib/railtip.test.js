@@ -1,4 +1,4 @@
-// UI-03 / UI-05: the rail tooltip's text, position and timing rules (docs/work/design/UI-03/screen-spec.md section 4).
+// UI-03 / UI-05: the rail tooltip's text, position and timing rules (docs/03-design/UI-03/screen-spec.md section 4).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { plural, tipLabel, splitTip, tipPlace, tipDelay, visiblePart, TIP_DELAY, TIP_GRACE, TIP_GAP, TIP_MARGIN } from './railtip.js';

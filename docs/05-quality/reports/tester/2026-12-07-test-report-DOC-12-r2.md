@@ -3,7 +3,7 @@ id: TEST-DOC-12-r2
 status: draft
 date: 2026-12-07
 author-role: tester
-sources: AGENT.md, docs/work/process.md, docs/work/backlog.md
+sources: AGENT.md, docs/06-governance/process.md, docs/04-wbs/backlog.md
 links: DEF-008, TEST-DOC-12-r1
 ---
 # Test report — DOC-12 r2
@@ -16,7 +16,7 @@ Docs only. `cargo fmt --check`: exit 0. Checks 1-5 below: 5 run, 5 passed, 0 fai
 2. process.md line 49: PM commits and pushes after the Tester's confirmation without asking again; nothing committed before; push never forced; CI watched until done; level 2 via a branch, merged by the PM after PASS and pushed the same way. Matches AGENT.md line 27. Pass.
 3. Backlog: REL-07 "Cancelled: covered by the standing instruction (DOC-12)", criterion changed to "Pushed; CI green"; DOC-12 row criterion matches both files (PASS first, no force, CI watched, no push-only-when-asked rule). DOC-11, DOC-12, REL-07 rows all have the same column count (8 fields by `|` split). Pass.
 4. Grep of AGENT.md, CLAUDE.md, .claude/agents, docs (reports excluded), README for "when asked", "user asks", "ask before", "wait for the user", "on request", "if asked", "user's decision": no remaining sentence that says to commit/push only when asked. Pass. (process.md line 48 allows the PM's backlog commits to main, which agrees.)
-5. Diff: only AGENT.md, docs/work/backlog.md, docs/work/process.md (+ two untracked earlier reports, and this report). Pass.
+5. Diff: only AGENT.md, docs/04-wbs/backlog.md, docs/06-governance/process.md (+ two untracked earlier reports, and this report). Pass.
 ## 3. New, closed and open defects
 Closed: DEF-008 (minor), closed (r2). New: none. Open: none.
 ## 4. Beyond the suite

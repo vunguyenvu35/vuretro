@@ -3,8 +3,8 @@ id: GAP-HANDBOOK-V1
 status: review
 date: 2026-12-09
 author-role: pm
-sources: "Building Software with an Agent Team" v1.0, December 2026 (text from the author's .docx, cross-checked with the PDF text); docs/work/process.md, AGENT.md, .claude/agents/*, docs/work/templates/* as of 2026-12-08
-links: docs/work/process.md, docs/work/decisions/CD-003.md, docs/work/decisions/CD-004.md, docs/work/backlog.md (PRO-22, PRO-23)
+sources: "Building Software with an Agent Team" v1.0, December 2026 (text from the author's .docx, cross-checked with the PDF text); docs/06-governance/process.md, AGENT.md, .claude/agents/*, docs/work/templates/* as of 2026-12-08
+links: docs/06-governance/process.md, docs/06-governance/decisions/CD-003.md, docs/06-governance/decisions/CD-004.md, docs/04-wbs/backlog.md (PRO-22, PRO-23)
 ---
 Role: pm
 
@@ -49,7 +49,7 @@ State: present / partial / missing / conflicting. "Adopted" means changed in PRO
 | 5.6 | Report naming | AGENT.md | present | none |
 | 5.7 | "Gaps against the standard" section, PM reviews each milestone | none | missing | adopted in process.md |
 | 5.8 | Language, diagrams in files | present | present | none |
-| 6.1-6.3 | ADR 6 parts; summary table with "conditions for changing our mind" | ADR template present; no `README.md` table | partial | adopted: `docs/work/adr/README.md`, template Honesty note |
+| 6.1-6.3 | ADR 6 parts; summary table with "conditions for changing our mind" | ADR template present; no `README.md` table | partial | adopted: `docs/02-architecture/adr/README.md`, template Honesty note |
 | 6.4-6.5 | Spike result format; honesty note | none | missing | adopted in process.md, `ta.md` |
 | 6.6 | Foundational ADRs Accepted before source opens | project is past this | n/a | |
 | 7.1-7.2 | Golden tests, test levels by role | tests exist; who writes first differs | partial / conflicting | CD-004 Q2 |
@@ -99,5 +99,5 @@ State: present / partial / missing / conflicting. "Adopted" means changed in PRO
 
 ## What could not be verified
 - Extraction fidelity: the docx text was used as the main source (cleaner tables); the PDF text was read first. Numbers and rules re-checked agree (levels, escalation conditions, five never-skipped, token rules, 30 lines/3 files, 15 lines, 5 questions, 15-20%, DoD/DoR, E.1 gates); layout differs (the PDF text has page numbers and broken table cells). Only the PDF text was read for the whole of Part IV and the appendices in full; the docx text was spot-checked there.
-- Whether `docs/dev/UI.md` has a terminology table was not checked; whether the Tester's tool list is enough was not tried.
+- Whether `docs/03-design/UI.md` has a terminology table was not checked; whether the Tester's tool list is enough was not tried.
 - The new text was not run through the Tester yet; no product code or test was touched.

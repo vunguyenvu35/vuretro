@@ -4,7 +4,7 @@ status: draft
 date: 2026-12-07
 author-role: tester
 sources: git diff of the working tree, crates/core/src/storage.rs, crates/library/src/adapters/storage.rs, wine_installer.rs (prune_engine_copies), ui/src/components/Storage.svelte
-links: docs/work/backlog.md (STO-01), DEF-001, DEF-002, DEF-003
+links: docs/04-wbs/backlog.md (STO-01), DEF-001, DEF-002, DEF-003
 ---
 # Test report — STO-01 r1
 - Build tested (commit): 4240913 + uncommitted working tree   Date: 2026-12-07   Environment: macOS (Darwin 27.2.0), CXXFLAGS set for unrar_sys
@@ -26,7 +26,7 @@ links: docs/work/backlog.md (STO-01), DEF-001, DEF-002, DEF-003
 - Trivial, in DEF-002: bar width not clamped; total 0 with an item gives Infinity%.
 ## 4. Beyond the suite
 - Criterion 1: read the report code: groups games, engines, cleanable, roms, cores, saves, other; sizes by blocks, symlinks skipped (no loops: tested with a symlink loop in a game, no hang); groups are disjoint (no double count); empty data folder gives total 0 and no rows. OK.
-- Criterion 2: only the 3 exact names are cleaned; 12 refused names tried (`""`, `pc`, `../pc`, `engine-copies/`, ` logs`, `logs/..`, `LOGS`, `native`, `engines`, `saves`, `roms`, `.`) all refused; `windows-templates`, `logs` (recreated empty) and `engine-copies` clean, and `pc/g/x` stays. If `engine-copies` is itself a symlink, only the link is removed (checked with rustc), the target stays. OK.
+- Criterion 2: only the 3 exact names are cleaned; 12 refused names tried (`""`, `pc`, `../pc`, `engine-copies/`, ` logs`, `../../../work/reports`, `LOGS`, `native`, `engines`, `saves`, `roms`, `.`) all refused; `windows-templates`, `logs` (recreated empty) and `engine-copies` clean, and `pc/g/x` stays. If `engine-copies` is itself a symlink, only the link is removed (checked with rustc), the target stays. OK.
 - Criterion 3 (prune): the existing test covers kept/orphan/stale/old-place/`dxmt-mine`. By reading: the keep list includes the default and Sikarugir engines; a real symlink named `dxmt-123` is not a dir for `DirEntry::file_type`, so it stays. Not run with a symlink case.
 - Criterion 4: tests exist but partial (DEF-003).
 - Real data folder read-only: layout matches (`native/engine-copies`, `templates`, `logs` exist, ~1 GB, 0.3 GB, 0.3 MB). Nothing there was changed.

@@ -4,7 +4,7 @@ status: final (approved by the user 2026-12-09, CD-005; applied on branch proces
 date: 2026-12-09
 author-role: pm
 sources: Cargo.toml, crates/*/Cargo.toml, src-tauri/Cargo.toml, src-tauri/tauri.conf.json, Makefile, .github/workflows/ci.yml, .githooks/pre-commit, package.json, grep of include_str!/include_bytes! and of file reads in tests
-links: AGENT.md:31, docs/work/process.md:38, docs/work/process.md:103, .claude/agents/tester.md:10
+links: AGENT.md:31, docs/06-governance/process.md:38, docs/06-governance/process.md:103, .claude/agents/tester.md:10
 ---
 Role: pm
 
@@ -26,7 +26,7 @@ AGENT.md:31 and process.md:103 say "Before any push" run fmt, clippy, `cargo tes
 | Data embedded: `crates/library/data/pc_games.json`, `game_fixes.json`, parsed with `.expect(...)` "checked by tests" | crates/library/src/adapters/pc_recipes.rs:200-201, game_fixes.rs:34-35; their test modules at pc_recipes.rs:435, game_fixes.rs:163 |
 | The icon `src-tauri/icons/128x128@2x.png` is embedded by 3 places in 3 crates (runner, library, src-tauri) | crates/runner/src/appicon.rs:7, crates/library/src/adapters/bundle.rs:11, src-tauri/src/main.rs:33,240 |
 | A src-tauri test reads its own source (`include_str!("menu.rs")`), so it only matters when menu.rs changes | src-tauri/src/menu.rs:137 |
-| No Rust test reads `docs/`, `spec/`, `ui/` or `scripts/` (grep over crates/ and src-tauri/src found only the embeds above and `../evil`-style test strings) | grep, this session |
+| No Rust test reads `docs/`, `docs/01-business-analysis/spec/`, `ui/` or `scripts/` (grep over crates/ and src-tauri/src found only the embeds above and `../evil`-style test strings) | grep, this session |
 | The UI is built by vite; its output `ui/dist` is git-ignored and is what Tauri embeds | .gitignore:18, src-tauri/tauri.conf.json:8 (`frontendDist: ../ui/dist`), :11 (`beforeBuildCommand: npm run build`) |
 | `npm test` runs a hard-coded list of test files; a new `*.test.js` is not run until added to the script | package.json "test" script |
 | One UI test reads a component's source (`Library.svelte`), so UI tests are tied to ui/src only | ui/src/lib/gameMenu.library.test.js:7,106 |
@@ -45,7 +45,7 @@ Not verified in this analysis: (a) whether `cargo clippy` in `src-tauri` fails w
 
 | Changed path (anything else not listed: use row 15, "unsure") | Required checks | Why (evidence) |
 |---|---|---|
-| 1. Only `docs/**`, `spec/**`, `*.md` at the root, `docs/work/**` (backlog, reports, templates, decisions, ADRs), `AGENT.md`, `CLAUDE.md`, `.claude/agents/**`, `LICENSE`, `CHANGELOG.md` | None. Re-read the diff; check the links/front matter of what was edited | No Rust or JS test reads these paths (grep, section 2) |
+| 1. Only `docs/**`, `docs/01-business-analysis/spec/**`, `*.md` at the root, `docs/work/**` (backlog, reports, templates, decisions, ADRs), `AGENT.md`, `CLAUDE.md`, `.claude/agents/**`, `LICENSE`, `CHANGELOG.md` | None. Re-read the diff; check the links/front matter of what was edited | No Rust or JS test reads these paths (grep, section 2) |
 | 2. `crates/**/*.rs` (any crate) | Rust checks, whole workspace. Narrowing allowed only for a leaf crate (`runner` or `test-core`): `cargo fmt --all --check`, `cargo clippy -p <crate> --all-targets -- -D warnings`, `cargo test -p <crate>`. Plus Tauri checks if the changed crate is one of core, library, controls, settings, play, procon, or if a pub item changed | Almost every crate has dependents (section 2); src-tauri is a separate workspace that consumes six of them |
 | 3. `src-tauri/src/**/*.rs`, `src-tauri/build.rs`, `src-tauri/capabilities/**`, `src-tauri/tauri*.conf.json` | Tauri checks only; Rust checks are not needed (nothing in the root workspace depends on src-tauri). `tauri.bundle.conf.json` only affects `make app-build`: say "bundle not built" | src-tauri/Cargo.toml:9-11 |
 | 4. `crates/core/data/systems.json` | `cargo test --workspace`. fmt and clippy not needed (JSON is not formatted or linted by them). Tauri tests too (src-tauri uses core) | Embedded at registry.rs:172 |
@@ -79,10 +79,10 @@ Notes on the table.
 ### 5.1 AGENT.md, replaces line 31 (the "Before any push" bullet)
 
 ```
-- Before any push, run the checks that the changed paths require (decision table: `docs/work/process.md`, "Which checks to run"). Docs, specs, templates and agent files only: no cargo, no npm. Rust code or data in `crates/`: `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace` (and the same with `--manifest-path src-tauri/Cargo.toml` when src-tauri or a crate it uses changed). UI only: `npm test` and `npm run build`. Cargo.toml/Cargo.lock/toolchain: everything. When unsure, run everything. The Tester names every check run or skipped (with the table row) in the test report; the PM checks that this covers the pushed files; nothing is pushed on checks that were not run. On macOS with a broken Command Line Tools, set `CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"` (the Makefile does).
+- Before any push, run the checks that the changed paths require (decision table: `docs/06-governance/process.md`, "Which checks to run"). Docs, specs, templates and agent files only: no cargo, no npm. Rust code or data in `crates/`: `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace` (and the same with `--manifest-path src-tauri/Cargo.toml` when src-tauri or a crate it uses changed). UI only: `npm test` and `npm run build`. Cargo.toml/Cargo.lock/toolchain: everything. When unsure, run everything. The Tester names every check run or skipped (with the table row) in the test report; the PM checks that this covers the pushed files; nothing is pushed on checks that were not run. On macOS with a broken Command Line Tools, set `CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"` (the Makefile does).
 ```
 
-### 5.2 docs/work/process.md
+### 5.2 docs/06-governance/process.md
 
 (a) Replace line 103 ("Before any push: ...") with:
 
@@ -98,7 +98,7 @@ Before any push: the checks of the table "Which checks to run" below, for the fi
 
 | Changed path | Required checks |
 |---|---|
-| `docs/**`, `spec/**`, `*.md`, `docs/work/**`, `AGENT.md`, `CLAUDE.md`, `.claude/agents/**`, `LICENSE` | none (re-read the diff) |
+| `docs/**`, `docs/01-business-analysis/spec/**`, `*.md`, `docs/work/**`, `AGENT.md`, `CLAUDE.md`, `.claude/agents/**`, `LICENSE` | none (re-read the diff) |
 | `crates/**/*.rs` | Rust checks (whole workspace); only a leaf crate (`runner`, `test-core`) may use `-p <crate>` for clippy and test, fmt stays whole; plus Tauri checks when core, library, controls, settings, play or procon changed |
 | `src-tauri/src/**`, `src-tauri/build.rs`, `src-tauri/capabilities/**`, `src-tauri/tauri*.conf.json` | Tauri checks only |
 | `crates/core/data/*.json` | `cargo test --workspace` (+ Tauri tests); no fmt or clippy |
@@ -122,7 +122,7 @@ Who decides: the Engineer runs the rows that match before the handoff and names 
 ### 5.3 Parts that go beyond what the user asked (flagged)
 
 1. `.claude/agents/tester.md:10` says the Tester runs fmt, clippy, `cargo test --workspace`, in src-tauri, ui tests. It would conflict with the new rule, so it should be changed to "run the checks the decision table requires for the diff and name every check run or skipped". This edits a role definition, which the user did not explicitly name; I propose it but will not apply it without approval.
-2. The report requirement ("run/skipped with row") adds a field to `docs/work/templates/test-report.md` (which has a "skipped" figure at line 14 but no per-check list). Optional.
+2. The report requirement ("run/skipped with row") adds a field to `docs/05-quality/templates/test-report.md` (which has a "skipped" figure at line 14 but no per-check list). Optional.
 3. The src-tauri gap (CI runs only `cargo check` there, ci.yml:65): not part of the request; to be logged as a backlog item if the user wants it.
 4. The leaf-crate narrowing (`-p runner`/`test-core`) and the JSON-only "no fmt/clippy" rows are my judgement of risk, not something the user stated; the user may prefer "whole workspace tests for any crates/ change" as the stricter default (delete the narrowing in rows 2 and 5).
 5. Rows 1 to 15 are a new mandatory process table, and changing an AGENT.md hard rule needs the user's approval; the user asked for this change, but the exact table is mine.

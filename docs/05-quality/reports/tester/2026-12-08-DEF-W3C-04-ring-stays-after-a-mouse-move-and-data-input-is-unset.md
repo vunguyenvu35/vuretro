@@ -3,8 +3,8 @@ id: DEF-W3C-04
 status: new
 date: 2026-12-08
 author-role: tester
-sources: docs/work/design/UI-09/screen-spec.md (V52)
-links: docs/work/reports/2026-12-08-test-UI-09-W3c.md
+sources: docs/03-design/UI-09/screen-spec.md (V52)
+links: docs/05-quality/reports/tester/2026-12-08-test-UI-09-W3c.md
 ---
 Role: tester
 

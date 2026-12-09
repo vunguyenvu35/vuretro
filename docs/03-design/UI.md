@@ -3,8 +3,8 @@ id: UI-GUIDE
 status: current
 date: 2026-12-08
 author-role: designer
-sources: ui/src/app.css (tokens), docs/work/design/*/screen-spec.md, scripts/ui-shots.mjs
-links: docs/work/design/UI-09/screen-spec.md, docs/assets/brand/README.md, docs/dev/ARCHITECTURE.md
+sources: ui/src/app.css (tokens), docs/03-design/*/screen-spec.md, scripts/ui-shots.mjs
+links: docs/03-design/UI-09/screen-spec.md, docs/assets/brand/README.md, docs/02-architecture/ARCHITECTURE.md
 ---
 # UI
 
@@ -20,7 +20,7 @@ The app is built with Tauri v2 and Svelte (`ui/` for the frontend, `src-tauri/` 
 - Fonts (bundled, work offline): Space Grotesk (headings), Inter (body), JetBrains Mono (files, keys), Press Start 2P (cover titles)
 - CRT effect: scanlines on covers and the hero preview
 - **`--text-2` `#c4cad8`** (proposed with UI-09, not in `app.css` yet): secondary text over artwork or a hero (4.5:1 on the darkest allowed scrim; `--muted` is for text on `--bg` and the surfaces only)
-- **The rail (folded sidebar)**: icons only, one centre line (x 32), no number anywhere (counts and names live in the tooltip, not on the icon); groups are separated by a 1 px hairline, not by a blank heading row. Every rail item has an `aria-label` and a custom tooltip (name, and the count after " · ", e.g. "Nintendo 64 · 32 games") to the right of the rail: 400 ms after a pointer rests, at once on keyboard focus, hidden by Escape, never blocking clicks or shifting layout, clamped inside the window, no motion under `prefers-reduced-motion`. Criteria: `docs/work/design/UI-03/screen-spec.md`. Hover in the rail shows only the fill: no 2 px nudge, the icon stays on x 32 (the expanded sidebar keeps the nudge); criteria: `docs/work/design/UI-06/screen-spec.md`. Sidebar hover (rail and expanded): the fill is `--hover` (8% `--text` in `--surface`, 1.19:1), never the active row's `--surface-2`, so hover, active (accent text + 3 px bar) and focus (2 px accent ring) are three distinct states; criteria: `docs/work/design/UI-10/screen-spec.md` (UI-10, after UI-06).
+- **The rail (folded sidebar)**: icons only, one centre line (x 32), no number anywhere (counts and names live in the tooltip, not on the icon); groups are separated by a 1 px hairline, not by a blank heading row. Every rail item has an `aria-label` and a custom tooltip (name, and the count after " · ", e.g. "Nintendo 64 · 32 games") to the right of the rail: 400 ms after a pointer rests, at once on keyboard focus, hidden by Escape, never blocking clicks or shifting layout, clamped inside the window, no motion under `prefers-reduced-motion`. Criteria: `docs/03-design/UI-03/screen-spec.md`. Hover in the rail shows only the fill: no 2 px nudge, the icon stays on x 32 (the expanded sidebar keeps the nudge); criteria: `docs/03-design/UI-06/screen-spec.md`. Sidebar hover (rail and expanded): the fill is `--hover` (8% `--text` in `--surface`, 1.19:1), never the active row's `--surface-2`, so hover, active (accent text + 3 px bar) and focus (2 px accent ring) are three distinct states; criteria: `docs/03-design/UI-10/screen-spec.md` (UI-10, after UI-06).
 
 ## Screens
 
@@ -28,7 +28,7 @@ The app is built with Tauri v2 and Svelte (`ui/` for the frontend, `src-tauri/` 
 
 ![Library screen](../assets/images/app-library.png)
 
-Sidebar (Library: All / Recent / Favorites; Systems with game counts; ROM folder) · search (`⌘K` on macOS, `Ctrl+K` elsewhere) · "Continue playing" hero · cover grid sorted by Recent / A–Z / Size · details panel with core, file, BIOS state, play time and favorite. **Play** is locked with a reason when the BIOS or core is missing. Double-click a cover to play. The sidebar folds to an icon rail with the panel-and-chevron button (always visible, quiet: flush top right of the brand row; in the rail a row under the logo; ‹ folds, › opens) or with `Ctrl/⌘ B`. The sidebar list's scrollbar shows only while it scrolls and takes no width (design: `docs/work/design/DES-17/screen-spec.md`).
+Sidebar (Library: All / Recent / Favorites; Systems with game counts; ROM folder) · search (`⌘K` on macOS, `Ctrl+K` elsewhere) · "Continue playing" hero · cover grid sorted by Recent / A–Z / Size · details panel with core, file, BIOS state, play time and favorite. **Play** is locked with a reason when the BIOS or core is missing. Double-click a cover to play. The sidebar folds to an icon rail with the panel-and-chevron button (always visible, quiet: flush top right of the brand row; in the rail a row under the logo; ‹ folds, › opens) or with `Ctrl/⌘ B`. The sidebar list's scrollbar shows only while it scrolls and takes no width (design: `docs/03-design/DES-17/screen-spec.md`).
 
 ![Welcome screen](../assets/images/app-welcome.png)
 
@@ -36,7 +36,7 @@ First launch, before any ROM folder is chosen, shows a welcome screen with **Cho
 
 ### Home (couch screen) — designed, not built yet (UI-09)
 
-Status: the design is a draft that the user has not approved (design gate). Full spec, mockup PNGs and the 87 measurable checks: `docs/work/design/UI-09/screen-spec.md`; requirements `spec/ui-09-home.md`. When it is built, this section gets the real screenshot.
+Status: the design is a draft that the user has not approved (design gate). Full spec, mockup PNGs and the 87 measurable checks: `docs/03-design/UI-09/screen-spec.md`; requirements `docs/01-business-analysis/spec/ui-09-home.md`. When it is built, this section gets the real screenshot.
 
 A second mode next to the Library (the Library stays the start screen). One full-window screen, no sidebar: a full-bleed hero (the focused game's cover, else a plausible save-state picture, else a generated gradient; always blurred and dimmed), top to bottom: a top bar (‹ Library, tabs Games / Recent / Favorites, search, settings, clock), **one row of square tiles right under the bar** (the current tile enlarged at the left edge), the title block (title, system, last played) right under the shelf, an open band where only the hero shows, then at the bottom a big **Play Game / Resume** button with a round **…** menu on the left, and a progress panel (play time, save states) with the pad hints on the right (`A Play`, `B Back`, neutral text labels). Opened from a "Home screen" row at the top of the sidebar (also in the rail), from a menu item and with `⌘/Ctrl + ⇧ + H`.
 
@@ -74,7 +74,7 @@ Everything about input in one place, saved instantly to `<data dir>/config/contr
 
 ### Settings
 
-The page is a strip of six tabs under the heading: **Display**, **Gameplay**, **Sound** (game settings), then **Data**, **Shortcuts**, **Help** (app). Only the open tab is rendered. The scope bar ("Applies to"), the "Saved" pill and "Reset <tab> to defaults" (All games only; it resets that tab's settings only) show on the three game tabs; Data, Shortcuts and Help need neither the game settings nor the scope. Disk space (`Storage.svelte`) measures when it is created, so only when the Data tab opens. Its group "Left behind by a removed game" (STO-18; item group `leftover`, Clean name `leftover:<id>`) lists the `native/pc/<id>` folders no library game uses, with a line of explanation; its Clean box is the confirmation box with a red warning block. The confirmation box (`ConfirmDialog.svelte`) has an optional `warn` block (red, `--bad`) above the green note: the Remove box of a Windows game and the Clean box of a leftover folder use it to say that the game's saves are deleted. The words of both boxes are in `ui/src/lib/removal.js` (tested). Design: `docs/work/design/STO-18/`.
+The page is a strip of six tabs under the heading: **Display**, **Gameplay**, **Sound** (game settings), then **Data**, **Shortcuts**, **Help** (app). Only the open tab is rendered. The scope bar ("Applies to"), the "Saved" pill and "Reset <tab> to defaults" (All games only; it resets that tab's settings only) show on the three game tabs; Data, Shortcuts and Help need neither the game settings nor the scope. Disk space (`Storage.svelte`) measures when it is created, so only when the Data tab opens. Its group "Left behind by a removed game" (STO-18; item group `leftover`, Clean name `leftover:<id>`) lists the `native/pc/<id>` folders no library game uses, with a line of explanation; its Clean box is the confirmation box with a red warning block. The confirmation box (`ConfirmDialog.svelte`) has an optional `warn` block (red, `--bad`) above the green note: the Remove box of a Windows game and the Clean box of a leftover folder use it to say that the game's saves are deleted. The words of both boxes are in `ui/src/lib/removal.js` (tested). Design: `docs/03-design/STO-18/`.
 
 The tab list, which settings belong to which tab, the stored-value parser and the arrow-key rule are in `ui/src/lib/settingsTabs.js` (tested in `settingsTabs.test.js`). The last tab is kept in `localStorage` under `vuretro.settingsTab` (`app.settingsTab`); `openSettings(tab)` in the store opens the page on a tab (used by "Data and backup…" in the sidebar's add-games menu). The strip is a WAI-ARIA tab list with manual activation: arrow keys, Home and End move the focus, Enter or Space (a press) chooses.
 
