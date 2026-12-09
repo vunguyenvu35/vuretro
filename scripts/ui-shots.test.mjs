@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems, homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeMenuProblems, homeSlotProblems, homeTileMenuProblems, contrastBoxProblems } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems, homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeMenuProblems, homeSlotProblems, homeTileMenuProblems, contrastBoxProblems, bootUrl } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -785,4 +785,18 @@ test('contrastBoxProblems: a 40 x 20 box of background next to a text must give 
   const r = contrastBoxProblems([{ name: 'info line', color: text, bg: [200, 200, 200] }, { name: 'title', color: '#e8eaf0', bg: [10, 10, 10] }], 4.5);
   assert.equal(r.length, 1);
   assert.match(r[0], /info line .* 1\.\d+:1, wanted at least 4\.5/);
+});
+
+// ---- UI-31: Home is the start screen; the cold-start and update-toast scenarios ----
+test('UI-31 scenarios: home:cold and home:update-toast are registered, with their ids and no special height', () => {
+  const l = listScenarios();
+  for (const n of ['home:cold', 'home:update-toast']) assert.ok(l.includes(n), n);
+  const list = expandScenarios(['home:cold', 'home:update-toast']).list;
+  assert.deepEqual(list.map((s) => [s.kind, s.tab, s.id, s.variant, s.height]), [['home', 'cold', 'home-cold', null, undefined], ['home', 'update-toast', 'home-update-toast', null, undefined]]);
+});
+
+test('UI-31: the real-page scenarios that need the Library open it with #library (the app starts on Home)', () => {
+  assert.equal(bootUrl('http://x', { kind: 'sidebar' }), 'http://x/#library');
+  assert.equal(bootUrl('http://x', { kind: 'sidebar', hoverColumn: true }), 'http://x/#library,collections');
+  for (const kind of ['library', 'settings', 'home']) assert.equal(bootUrl('http://x', { kind }), 'http://x/#library', kind);
 });
