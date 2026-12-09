@@ -4,11 +4,13 @@ status: approved-for-build
 date: 2026-12-08
 author-role: designer
 sources: spec/ui-09-home.md (rev 4, 79 requirements, sections 10 and 14), docs/work/decisions/CD-001.md, docs/dev/UI.md, ui/src/app.css (tokens), ui/src/components/Library.svelte, Sidebar.svelte, SaveSlots.svelte, Welcome.svelte, PlayingBanner.svelte, ContextMenu.svelte, Icon.svelte, ui/src/lib/systems.js (formatAgo, formatPlaytime, colorOf), gamepadNav.js, settingsTabs.js, docs/work/design/UI-03/screen-spec.md (format and rail rules), src-tauri/tauri.conf.json (minimum window 1000 x 640)
-links: UI-09 (docs/work/backlog.md), spec/ui-09-home.md, mockup.html, mockup/*.png
+links: UI-31, CD-007, UI-09 (docs/work/backlog.md), spec/ui-09-home.md, mockup.html, mockup/*.png
 ---
 Role: designer
 
 # Screen spec: UI-09 Home (the console-style screen)
+
+**Revision 3 (2026-12-09, UI-31, CD-007):** Home is the screen the app opens on; section 1 reworded, the first-screen frames and checks V107-V126 are section 16; the empty library row and the copy table now name Rescan and Try the demo. No layout, token or mockup changed.
 
 ## 0. Change note, revision 2 (2026-12-08): the shelf moves to the top
 
@@ -41,7 +43,7 @@ Nothing of any console vendor is used: no name, logo, icon, font, sound, artwork
 
 ## 1. Purpose
 
-A second, couch-style way to open a game: one full-window screen with a single row of tiles, a large blurred picture of the focused game behind, and one big Play (or Resume) button. It is driven by a gamepad, keyboard or mouse with no configuration. Goal (spec section 1): from a cold start of Home, "A" on the first tile, then "A" on Play, starts what you played last. The Library is unchanged and stays the start screen.
+A second, couch-style way to open a game: one full-window screen with a single row of tiles, a large blurred picture of the focused game behind, and one big Play (or Resume) button. It is driven by a gamepad, keyboard or mouse with no configuration. Goal (spec section 1): from a cold start of Home, "A" on the first tile, then "A" on Play, starts what you played last. Home is the screen the app opens on at every cold start, with its Welcome state when the library is empty (UI-31, CD-007, 2026-12-09; nothing is remembered, no "Start in" setting; the Library and its sidebar are one Esc / B or the "‹ Library" button away; section 16). **Superseded by CD-007:** the earlier sentence "The Library is unchanged and stays the start screen" (UI-09 Q1 = A) no longer applies; the Library itself (apart from D16) is still unchanged.
 
 ## 2. States
 
@@ -282,6 +284,8 @@ A row **Home screen** (icon: a screen with two small tiles, drawn for the app) i
 
 | Case | What shows | Why |
 |---|---|---|
+| Cold start, library with games (R7, R16, section 16) | Home is the first and only frame: the reference state of section 2 with the ring on the first tile (the game to continue) and the hero showing it; no Library, no sidebar before it | the goal in section 1 |
+| Cold start, empty library (R80, 16.2) | the next row, as the very first screen | no exception that opens the Library |
 | No games at all (R35) | no tabs, no search, no shelf, no Play, no panel; the Welcome words (reused strings, section 10) in a 56 title and a 24 paragraph, three pill buttons of 72 high, the first focused; top bar: Back, settings, clock; hero = the brand scene in its default colours (variant A: the oversized mark and the magenta/amber aurora) | nothing to filter, so nothing to show |
 | A tab with no games | the tab strip stays; in place of the shelf, right under the bar: a 40 title and a 24 line (section 10); no caption, no Play, no panel | R35 |
 | No match (R43) | field with the query; "No games match"; Esc clears | |
@@ -544,7 +548,7 @@ Also raised, not options: the Home entry in the sidebar adds one row to a screen
 | Empty tab | Favorites: "No favorites yet" + "Open the “…” menu on a game and choose Add to favorites."; Recent: "Nothing played yet" + "Games you start show up here."; Recently added: "Nothing new in the last 7 days" | R35 |
 | Empty Games tab (every system switched off, 15.6) | "No games to show" + "Check which systems are switched on in Settings." | R35 |
 | Search, no result | "No games match" + "Nothing in <tab> has “<query>” in its name. Esc clears the search." | R43 |
-| Empty library | the strings of `Welcome.svelte`: "Welcome to vuretro", "Play your retro games with one clean library. Import your ROMs and vuretro keeps a copy in its own library; your original files are never changed.", buttons "Import ROMs…", "Import a folder…", "Add a Windows game (installer)…" | R35, reused so the two cannot drift |
+| Empty library | the strings of `Welcome.svelte`: "Welcome to vuretro", "Play your retro games with one clean library. Import your ROMs and vuretro keeps a copy in its own library; your original files are never changed.", buttons "Import ROMs…", "Import a folder…", "Add a Windows game (installer)…"; plus, only when they apply as in `Welcome.svelte`, "Rescan" (a folder is linked but empty) and "Try the demo" (`demo_available`), both after the three (Q9, 16.5) | R35, R80, reused so the two cannot drift |
 | Running banner | "Playing <title>", "<keys> stops it from anywhere", "Stop" (as `PlayingBanner`) | R6 |
 | Sidebar, rail | Home screen; tooltip "Home screen · ⌘⇧H" (Ctrl+Shift+H) | R2 |
 | Asset: Home scene | inline SVG + CSS (component `HomeScene.svelte`), at most 12 KB markup, derived from `docs/assets/brand/logo-mark.svg`; no raster file; ours, same licence as the logo; origin recorded in the handoff (R66) | 4.1 |
@@ -646,3 +650,81 @@ Ruling: **the limit stays 4.5:1 and the approved look is not touched.** Fix (a),
 2. **Blur off, picture.** The stage picture's opacity is .45 (was .5; V47 tolerance was +/- .05 so the old value was inside it). The flat blur-off look is the TA's fallback, not the approved blur-on look; blur on is unchanged. Estimate: the brightest pixel next to the info line at 1280x800 drops to about 0.79 of its luminance, contrast from 4.46 to about 5.1; the Tester measures. The blur-off result at 1000x640 (5.54) and 640x400 (5.45) only goes up.
 Condition for (b), not applied: the maximum luminance next to the text must be at most 0.090 for `--text-2` and 0.139 for `--text`; it would mean a visibly darker SNES, GBA, PC Engine, NDS and WonderSwan scene, which is the user's choice if ever wanted.
 Retest: `home:contrast` adds (1) blur off at 1280x800 and 1920x1080, (2) a scene hero (noise fixture) at 1000x640 and 640x400 for the colours above.
+
+## 16. UI-31: Home is the screen the app opens on (Designer, 2026-12-09; CD-007 Q1-Q4 = A)
+
+Scope: no new screen and no new layout. Home and its Welcome state are the approved ones; what is new is that they are now the FIRST thing seen, so the first second (before the data is there) has to look intentional. Requirements: `spec/ui-09-home.md` R7, R8, R16, R80, R81, R82; open questions Q8-Q13 of its section 15. Sizes, `--u`, safe x and the tokens are those of section 7; `u` = design px, safe x = 0.05 x window width (96 / 64 / 50 / 32 px at 1920 / 1280 / 1000 / 640 wide), `--u` = 1 / 0.85 / 0.85 / 0.5. The app has one theme (dark); the numbers below are dark. The one light-versus-dark matter is the window's own colour before the first paint (V121), which depends on the OS appearance and is checked in both.
+
+### 16.1 The frames (no new picture is needed)
+
+No new layout means no new mockup: the existing generated PNGs in `mockup/` are the reference frames, and nothing is edited by hand. A transition frame (the middle of a cross-fade) cannot be a PNG; it is checked by sampling (V122-V123).
+
+| Frame | When | Reference picture | What the Tester compares |
+|---|---|---|---|
+| F0 | cold start, window shown, the library list has not arrived (`app.loaded` false) | `mockup/loading-1920.png`, `loading-1280.png` (brand scene, 8 flat tiles, two grey bars; no tabs, no search, no Play, no panel) | V66, V25, V121-V123 |
+| F1 | cold start, library with games, data arrived, no key pressed yet | `mockup/home-1920.png`, `home-1280.png`, `home-1000x640.png`, `home-640x400.png` (ring on the first tile, "Continue" chip, Resume or Play Game, panel) | V107-V114 |
+| F2 | cold start, first run, empty library, data arrived | `mockup/empty-1920.png`, `empty-1280.png`, `empty-1000x640.png`, `empty-640x400.png` (Welcome over the brand scene, first button focused) | V115-V120 |
+| F3 | any later showing of Home in the same session | as F1, but focus per R78 | R78 (not changed) |
+
+There is never an "F-1": no Library frame, no sidebar frame, no empty window before F0 (V107).
+
+### 16.2 Home at cold start with a non-empty library (F1)
+
+Dark theme only. "Window" = the four sizes of section 7.
+
+- **V107** The first frame the user can see after the window is shown is Home (F0 or F1), never the Library. Method: start the real page with a MutationObserver installed at document start (the `ui-shots` harness) and with the overview call delayed 1500 ms; the Tester records frames every 16 ms (or 60 ms steps) from the window show. Expected: the Library root, the sidebar and the rail are never in the DOM before Home has mounted (count 0), and in no frame is a region of 240 px (sidebar) or 52 px (rail) at the left edge filled with `--surface` `#0f121a` (+/- 2 per channel). Tolerance: 0 frames.
+- **V108** Home root box: x 0, y 0, width = window width, height = window height (+/- 0); no sidebar or rail box with width > 0 exists on Home (this is also V1-V6 at cold start).
+- **V109** Focus at F1: `document.activeElement` is the first tile of the Games tab (data-index 0), no later than the frame in which the tiles are first painted. Its ring (when the input mode is not "mouse") passes V50 and V51; its scale is 1.12 (+/- 0.01); ring top = shelf viewport top (V73, +/- 1). Before any key press the initial input mode must not be "mouse" (the ring is visible; the real WKWebView / WebView2 behaviour of a script focus is not verified, see 16.7).
+- **V110** The hero shows that game: tile 0, the title block text and the hero source (V43-V49: cover, else slot picture, else brand scene tinted by its system) name the same game, the same one the Continue chip marks (R10); title text equals the game's title.
+- **V111** Play is ready: the Play / Resume button is enabled (no `disabled`, `aria-disabled` false) in the frame after the data is there, its label follows V35 ("Resume" with slots, else "Play Game"), box per V37-V40 (unchanged) and it is reachable by one Down key from the shelf, or by Enter or A on the focused tile (R33). If the first game is blocked (R11) Play is disabled with the lock and the reason (V-blocked rows of section 6), not hidden.
+- **V112** Layout equals the reference: at the four windows the boxes of the cold-start F1 frame equal the boxes of section 7 (V1-V74) with the same tolerances, in particular V73 (shelf top), V74 (open band 408 / 240.6 / 96.6 / 78 px) and V69 (no scrollbar). The cold start is not allowed its own measures.
+- **V113** The way to the Library is visible at F1 without any input: the "‹ Library" pill is present, text "Library" (not an icon only), box left = safe x (+/- 1), height 56u (+/- 1), first in the tab order of the bar (V8 unchanged); its label colour `--text-2` over the scene or picture reaches 4.5:1 by the V45 method at the four windows (the 4.5:1 limit, not a new number).
+- **V114** Esc and B at F1 with nothing open: the Library shows within 250 ms with its sidebar (expanded or rail as the user left it; the sidebar state is the Library's own and is unchanged); a second trip Library to Home and back repeats with no limit (R81). With the "..." menu or the search open, the first Esc closes it only (V62, V65). Esc never leaves Home with no result and never closes the window.
+
+### 16.3 Home's Welcome as the first screen (F2)
+
+- **V115** No false Welcome: with the overview call delayed 1500 ms on a profile that HAS games, the Welcome title ("Welcome to vuretro") never exists in the DOM or on screen in any frame before the data arrives (0 frames); `data-state` is `loading` until `app.loaded` and only then `empty`, `shelf` or `empty-tab`. Reason: a user with 200 games must not see a "first run" screen for a moment.
+- **V116** On a profile with no games, the first frame after the data arrives is F2: title, paragraph and buttons present; no tabs, no search, no shelf, no Play, no "...", no panel (V63 holds); the top bar holds "‹ Library", Settings and the clock only. There is no Library frame between F0 and F2.
+- **V117** Focus at F2: `document.activeElement` is the first button ("Import ROMs…") in the same frame in which the buttons are painted; ring per V50, scale 1.04 (V63); a Down, Left, Right or Up key press keeps the focus on a Welcome button or the bar, never on `body` (R21).
+- **V118** Layout of F2 as the approved picture (section 6 row "No games at all", `mockup/empty-<size>.png`): title and paragraph text left-aligned, title left edge = safe x (+/- 1) and button row left edge = safe x (+/- 1); title 56u, buttons 72u high, pill radius 36u, gap 16u (V63, +/- 1); the buttons wrap onto a second row when they do not fit (three buttons wrap at 1280 x 800 as drawn); the bottom of the last button row = the bottom of the Play button of the reference F1 at the same window (712 px at 1280 x 800, +/- 1; the Tester reads the other three from F1); every button inside the safe area (V4) and no button box intersects the pad hints row; the optional buttons of 16.5 follow the three in the same row flow with the same metrics. **Difference to settle:** `HomeEmpty.svelte` as read centres the block (`align-items: center`, `text-align: center`), the approved picture is left-aligned at safe x; the Tester's screenshot decides, the picture wins (the Engineer aligns the code, not the picture).
+- **V119** Hero at F2 = brand scene, variant A, default colours, no picture, no text (V48, V75-V81); the same scene as F0, so F0 to F2 changes only the foreground, with no re-tint.
+- **V120** First game added from F2 (import or Windows game): without a restart Home shows the shelf with that game focused (R80); at every sampled frame (16 ms steps) exactly one of {Welcome, skeleton, shelf} is on screen, never an empty frame; the Welcome title is gone at the end (0 nodes).
+
+### 16.4 The loading moment, no flash and no jump (F0 to F1 / F2)
+
+- **V121** First paint colour: the window's own background before the page paints is dark: the sampled pixel at (width/2, height/2) in the first captured frame has luminance at most that of `#1B1530` (relative luminance 0.014), never white, with the OS appearance set to light and to dark. A white or grey flash is a defect. (Native window colour and the page's `<html>` background; owner: the Engineer / TA, `src-tauri` and `app.css`.)
+- **V122** No layout jump from F0 to F1: between the last F0 frame and the first F1 frame these boxes are identical (+/- 1): Home root, "‹ Library", Settings, clock, shelf viewport top, tile 0 box (216u, V25) and its ring top, title block top, Play top, panel box where shown, hint row. Only these may change: tiles gain their pictures or placeholders in the same boxes; the grey bars become the title text; tabs and search appear in the bar's free middle and left of Settings (no other bar item moves; the Settings and clock boxes are identical, +/- 0); Play, "..." and the panel appear in the fixed bottom band. The open band (V74) is the same in both.
+- **V123** No flash in the hero: from F0 to F1 the hero goes from the brand scene to the game's picture or scene by the existing cross-fade (opacity only, 150-250 ms, V50-V57 rules), or instantly under reduced motion (V55); sampling 10 frames across the change, the mean colour of the hero region of every frame lies between the means of the first and last frame (+/- 8 % per channel) and no frame has both layers at opacity 0 (no black or white frame). Covers arriving later replace the placeholder in the same tile box with no change of the focus or of the ring.
+- **V124** Focus is not stolen: when the data arrives, if `document.activeElement` is `body` (the user pressed nothing) it moves to tile 0 (F1) or the first Welcome button (F2); if the user already moved the focus to a bar item during loading (V66: keys work), it stays there; the data arriving never moves it. Time from data arrival to the focus on tile 0 at most one frame (16 ms + 1 frame).
+- **V125** Fast load: when the overview arrives within 100 ms, F0 may last one or two frames; it is the same flat F0 (no spinner, no "Loading..." text, V66), so there is nothing to flicker. When it takes 2 s or more, F0 stays unchanged and still (two screenshots 1 s apart are identical, V25), keys keep working, and no text appears.
+
+### 16.5 Answers to the BA's questions (Designer, 2026-12-09)
+
+**Q8, how a first-time user finds the Library and its sidebar from Home.** Reviewed against the approved picture (`mockup/home-1280.png`, `empty-1280.png`; a real window was not looked at). Finding: **no change needed.** Reasons: (1) the top-left item of the first row is a labelled pill, "‹ Library", the first thing in the focus order of the bar and the place the eye starts; it names the destination (the Library is where the sidebar lives), it is 56u high, 4.5:1 or better (V113); (2) on a pad the hint row shows "B Back" at the bottom right, accurate because Back from Home is the Library (the neutral hint text of R52 is kept; "B Library" would break the one-word hint rule); (3) Esc and B work with no explanation needed, because on a TV-style screen "back" is the first thing everyone tries; (4) three more ways exist after the first visit (the sidebar's first row "Home screen", the menu item, the shortcut), so no one is trapped on either side. Adding a first-run tip or a second "Library" icon would be clutter, and a "seen it" flag would be one more stored value in a design whose rule is to store nothing (R8). The minimum is therefore zero visual change; what is added is the measurable guarantee (V113, V114) that the pill and the keys keep working at cold start. A hypothesis, not a fact: nobody has been observed; if a first-time user is seen not finding it, the first thing to try is the tooltip or accessible name "Back to the Library (Esc)" on the pill (text only, no layout change), and the user decides if more is wanted (Q11 is the PM's watch item for this).
+
+**Q9, does Home's Welcome offer "Try the demo".** Recommended: **yes, the same way as the Library's Welcome**: "Try the demo" only when `demo_available`, and "Rescan" only when a folder is linked but empty, both after the three main buttons, the same metrics (V118). Reason: R35 says Home shows "the same first-run help as the Library's Welcome", the demo is the only way for a first-time user to check video, sound and controls before owning a game, and USAGE.md section 1 already promises it on the Library's Welcome; leaving it out of the first screen the app now shows would take that away by accident. It costs nothing when absent (no placeholder), and nothing changes by default for a machine without the demo, so it is not a user decision. `HomeEmpty.svelte` already has both buttons; the copy table in section 10 now lists them. The BA's R35 wording ("import ROMs, add a Windows game") should then add "and, when available, try the demo" (BA's change, not made here).
+
+**Q10, Esc / B in the Library after Home to Library.** Recommended: **keep it as it is: Esc and B do nothing in the Library (R1, no change), and Home is reached by the sidebar's "Home screen" row, the menu item or the shortcut.** Reason: with CD-007 Q3 = A, B on Home goes to the Library; if B in the Library went back to Home, B would swap the two screens for ever and no button would ever "go up and out": a loop is worse than a button that does nothing. The Library is also the app's real top level (all games, the sidebar, Settings); Home is the shortcut in front of it. The "up one level" rule of the pad is kept on Home (B leaves to the Library) and in Settings opened from Home (B goes back to Home, R5). Nothing visible changes by default, so no user decision; the Tester checks V126.
+
+- **V126** Library, nothing open, Esc and B: the view stays the Library, no error, no window close, no focus loss (`backTarget('library')` is null, existing); the sidebar's "Home screen" row, the menu item and Cmd/Ctrl+Shift+H show Home (V71, R2).
+
+### 16.6 What the Engineer must implement to (design view; the code is the Engineer's)
+
+1. The first view is Home (R7): not a Library frame first; F0 shows from the first paint, with the brand scene and the flat tiles (V107, V122); `app.loaded` false never renders the Welcome (V115).
+2. Initial input mode is not "mouse" at cold start (V109); focus goes to tile 0, or the first Welcome button, in the frame the content paints, and only if nothing else has the focus (V124).
+3. Native window and `<html>` background dark before first paint, in light and dark OS appearance (V121); the TA/Engineer own the `src-tauri` part.
+4. Welcome on Home left-aligned at safe x as drawn (V118), with Rescan and Try the demo only when they apply (Q9).
+5. No change to the layout, tokens, `backTarget`, the Library or the sidebar; nothing stored (R8); the "Library" pill label stays (V113).
+6. The `ui-shots` scenario `home:cold` (new, Engineer): delays the overview call 1500 ms on a library with games and on an empty one, records frames, checks V107, V115, V122-V125; the empty-profile run checks V116-V120. Saves `real/cold-f0-<size>.png`, `cold-f1-<size>.png`, `cold-f2-<size>.png` for section 8.
+
+### 16.7 What was not verified
+
+- No real window, no real cold start, no frame capture: every number above is a design statement; the reference pictures are the earlier mockups (headless Chrome), not new ones, and no screenshot of the real built page was taken.
+- Whether a Library frame or a white window flash appears today (Q12, V107, V121): not run.
+- Whether a script `focus()` at mount shows the ring before any key in WKWebView, WebView2 and WebKitGTK (V109); the `:focus-visible` rule differs by engine.
+- Whether the Welcome block is centred or left-aligned in the real page: read from the CSS only (V118).
+- Discoverability for a first-time user (Q8): judged from the picture and the rules, no one was observed.
+- The update toast over Home (Q13, R82 d) was not looked at; its slot is V105 and it must not take the focus (V124 applies).
+- Light theme: the app has none; the OS light appearance was considered only for the window colour (V121).
+
+Criteria added: V107-V126 (20). The Tester's set is now V1-V126.
