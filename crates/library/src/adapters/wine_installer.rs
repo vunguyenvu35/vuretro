@@ -3405,6 +3405,29 @@ mod tests {
     }
 
     #[test]
+    fn a_game_that_needs_the_virtual_desktop_gets_it_even_if_it_was_set_up_framed() {
+        let root = Path::new("/data/pc/kc-utimate-masters");
+        let wine = Path::new("/opt/wine/bin/wine");
+        let kc = "C:\\Program Files (x86)\\KC Utimate Masters\\KC Utimate Masters.exe";
+        // set up framed (cnc-ddraw), but the game loads Wine's own ddraw by its full path: it is
+        // started on the virtual desktop of its screen, with no cnc-ddraw override
+        let s = spec(wine, root, kc, "800x600", &launch(true, false));
+        assert_eq!(s.args[..3], ["explorer", "/desktop=Game,800x600", "cmd"]);
+        assert!(!s.zoom);
+        assert!(!s
+            .env
+            .iter()
+            .any(|(k, v)| k == "WINEDLLOVERRIDES" && v.contains("ddraw")));
+        // another framed game is not changed
+        let other = spec(wine, root, "R:\\GAME.EXE", "800x600", &launch(true, false));
+        assert_eq!(other.args, ["R:\\GAME.EXE"]);
+        assert!(other
+            .env
+            .iter()
+            .any(|(k, v)| k == "WINEDLLOVERRIDES" && v.contains("ddraw=n,b")));
+    }
+
+    #[test]
     fn the_window_of_a_game_is_one_and_a_half_times_its_screen() {
         let ini = ddraw_ini("640x480");
         assert!(ini.contains("width=960") && ini.contains("height=720"));

@@ -225,6 +225,15 @@ mod tests {
     }
 
     #[test]
+    fn the_games_that_need_the_virtual_desktop_are_listed() {
+        assert!(on_desktop("KC Utimate Masters.exe"));
+        assert!(on_desktop(
+            "C:\\Program Files (x86)\\KC Utimate Masters\\kc utimate masters.EXE"
+        ));
+        assert!(!on_desktop("GGST-Win64-Shipping.exe") && !on_desktop("GAME.EXE"));
+    }
+
+    #[test]
     fn changes_a_key_in_its_section_only() {
         let t = "[A]\nReverb=1\n[Sound]\nMusic=8\nReverb=1\n[B]\nX=1\n";
         let n = set_ini(t, "Sound", "Reverb", "0").unwrap();
