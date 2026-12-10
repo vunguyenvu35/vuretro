@@ -242,6 +242,19 @@ mod tests {
     }
 
     #[test]
+    fn a_game_in_its_own_window_may_be_given_arguments() {
+        // KC Ultimate Masters has a `-win` switch: it opens in a window whatever it saved
+        assert_eq!(own_window_args("C:\\KC\\KC Utimate Masters.exe"), ["-win"]);
+        assert!(own_window("KC Utimate Masters.exe"));
+        // GGST and the others get none
+        assert!(own_window_args("GGST-Win64-Shipping.exe").is_empty());
+        assert!(own_window_args("GAME.EXE").is_empty());
+        // `args` is optional in the data file
+        let list = parse_windows(r#"[{"game":"g","program":"p.exe","why":"w"}]"#).unwrap();
+        assert!(list[0].args.is_empty());
+    }
+
+    #[test]
     fn the_games_that_need_the_virtual_desktop_are_listed() {
         assert!(on_desktop("KC Utimate Masters.exe"));
         assert!(on_desktop(

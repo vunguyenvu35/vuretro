@@ -3412,15 +3412,16 @@ mod tests {
     }
 
     #[test]
-    fn a_game_that_needs_the_virtual_desktop_gets_it_even_if_it_was_set_up_framed() {
+    fn a_game_that_needs_its_own_window_gets_it_even_if_it_was_set_up_framed() {
         let root = Path::new("/data/pc/kc-utimate-masters");
         let wine = Path::new("/opt/wine/bin/wine");
         let kc = "C:\\Program Files (x86)\\KC Utimate Masters\\KC Utimate Masters.exe";
         // set up framed (cnc-ddraw), but the game loads Wine's own ddraw by its full path: it is
-        // started on the virtual desktop of its screen, with no cnc-ddraw override
+        // started directly (a window with a title bar, no virtual desktop and no `cmd` console
+        // that would be a second Dock icon), asked for its window mode, with no cnc-ddraw override
         let s = spec(wine, root, kc, "800x600", &launch(true, false));
-        assert_eq!(s.args[..3], ["explorer", "/desktop=Game,800x600", "cmd"]);
-        assert!(!s.zoom);
+        assert_eq!(s.args, [kc, "-win"]);
+        assert!(s.zoom);
         assert!(!s
             .env
             .iter()
