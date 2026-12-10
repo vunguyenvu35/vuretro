@@ -66,6 +66,11 @@ pub struct OwnWindow {
     /// The program of the game (file name, any case).
     pub program: String,
     pub why: String,
+    /// The game's settings file under `drive_c` of its Windows (forward slashes): when the game
+    /// no longer opens because of what it saved, it can be put aside so the game writes its own
+    /// default. Never a copy of the file: the app ships none.
+    #[serde(default)]
+    pub reset_file: Option<String>,
 }
 
 static WINDOWS: OnceLock<Vec<OwnWindow>> = OnceLock::new();
@@ -239,6 +244,21 @@ mod tests {
         assert!(!own_window("NFS13.exe") && !own_window("GAME.EXE"));
         assert!(parse_windows("{").is_err());
         assert!(parse_windows(r#"[{"game":"g","program":" ","why":"w"}]"#).is_err());
+    }
+
+    #[test]
+    fn the_reset_file_of_a_game_is_a_safe_relative_path() {
+        let bad = |f: &str| {
+            parse_windows(&format!(
+                r#"[{{"game":"g","program":"p.exe","why":"w","reset_file":"{f}"}}]"#
+            ))
+            .is_err()
+        };
+        assert!(bad("../x.dat") && bad("/etc/x") && bad("a/../../x") && bad("C:/x") && bad(""));
+        assert!(!bad("Program Files/G/system.dat"));
+        let kc = reset_file("kc utimate masters.EXE").expect("KC names its settings file");
+        assert!(kc.ends_with("/system.dat"));
+        assert_eq!(reset_file("GAME.EXE"), None);
     }
 
     #[test]

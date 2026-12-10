@@ -7,6 +7,7 @@ mod catalog;
 mod dirs;
 mod engines;
 mod game_fixes;
+mod game_reset;
 mod gptk;
 mod installer;
 mod installer_kind;
