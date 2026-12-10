@@ -2520,6 +2520,25 @@ pub fn tool_folder(paths: &Paths, disc: &Path, which: &str) -> Option<PathBuf> {
     folder.is_dir().then_some(folder)
 }
 
+/// The program that Play starts for a game that was set up (its `ready` file).
+fn ready_program(paths: &Paths, disc: &Path) -> Option<String> {
+    Ready::read(&game_root(paths, disc).join("ready")).map(|r| r.program)
+}
+
+/// Whether the game has a settings file that can be put aside (see [`reset_settings`]).
+pub fn reset_offer(paths: &Paths, disc: &Path) -> bool {
+    ready_program(paths, disc)
+        .is_some_and(|p| super::game_reset::offer(&game_root(paths, disc), &p))
+}
+
+/// Put the settings file of a listed game aside as a `.bak`; the game writes its default the
+/// next time. Gives the name of the backup, `None` when the game had no file.
+pub fn reset_settings(paths: &Paths, disc: &Path) -> Result<Option<String>, String> {
+    let program = ready_program(paths, disc).ok_or("this game was not set up yet")?;
+    let backup = super::game_reset::reset(&game_root(paths, disc), &program)?;
+    Ok(backup.and_then(|b| b.file_name().map(|n| n.to_string_lossy().into_owned())))
+}
+
 fn is_drive_letter(s: &str) -> bool {
     s.len() == 1 && s.as_bytes()[0].is_ascii_alphabetic()
 }

@@ -234,6 +234,15 @@ pub trait NativeInstaller: Send + Sync {
     fn pc_folder(&self, _disc: &Path, _which: &str) -> Option<std::path::PathBuf> {
         None
     }
+    /// Whether the game has a settings file that can be put aside (see `reset_pc_game_settings`).
+    fn pc_reset_offer(&self, _disc: &Path) -> bool {
+        false
+    }
+    /// Put the settings file of a listed game aside as a `.bak` (the game writes its default the
+    /// next time). Gives the name of the backup, `None` when there was no file.
+    fn reset_pc_game_settings(&self, _disc: &Path) -> Result<Option<String>, String> {
+        Err("this build cannot reset the settings of a game".into())
+    }
     /// What the person chose for a Windows game, if they chose anything.
     fn pc_profile(&self, _disc: &Path) -> Option<crate::pcprofile::PcProfile> {
         None

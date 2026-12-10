@@ -112,6 +112,28 @@ impl Running {
     }
 }
 
+/// How a watched game ended.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ended {
+    /// Seconds from the start to the end.
+    pub secs: u64,
+    /// The process ended without an error (when it could be told).
+    pub success: bool,
+    /// The person asked for it to end.
+    pub stopped: bool,
+}
+
+/// A game that ends sooner than this by itself did not get started properly.
+const EARLY_SECS: u64 = 20;
+
+impl Ended {
+    /// It ended on its own within a few seconds, or with an error: it may not have started
+    /// properly (a game that was stopped by the person never counts).
+    pub fn early(&self) -> bool {
+        !self.stopped && (!self.success || self.secs < EARLY_SECS)
+    }
+}
+
 /// Previews waiting to be made, and whether a worker is making them.
 #[derive(Default)]
 struct CoverQueue {
@@ -1640,6 +1662,24 @@ impl App {
             .pc_folder(Path::new(path), which)
     }
 
+    /// Whether a Windows game of the library has a settings file that can be put aside.
+    pub fn pc_reset_offer(&self, path: &str) -> bool {
+        self.pc_installer_of(path)
+            .is_some_and(|i| i.pc_reset_offer(Path::new(path)))
+    }
+
+    /// Put the settings file of a listed Windows game aside (a `.bak` is kept; the game writes its
+    /// default). Refused while a game is open. Gives the backup's name, `None` if no file was there.
+    pub fn reset_game_settings(&self, path: &str) -> Result<Option<String>, String> {
+        let installer = self
+            .pc_installer_of(path)
+            .ok_or("this is not a Windows game")?;
+        if self.playing.lock().unwrap().is_some() {
+            return Err("Close the game first, then reset its settings".into());
+        }
+        installer.reset_pc_game_settings(Path::new(path))
+    }
+
     /// What the person chose for a Windows game of the library.
     pub fn pc_profile(&self, path: &str) -> Option<PcProfile> {
         self.pc_installer_of(path)?.pc_profile(Path::new(path))
@@ -2161,12 +2201,14 @@ impl App {
 
     /// Like [`wait_for_exit`](App::wait_for_exit), but hands `on_event` everything the game
     /// reports while it plays (save slots used, screenshots, play time), as it happens.
-    pub fn watch(&self, mut running: Running, mut on_event: impl FnMut(&Event)) {
+    pub fn watch(&self, mut running: Running, mut on_event: impl FnMut(&Event)) -> Ended {
+        let (mut success, mut stopped) = (true, false);
         for event in std::mem::take(&mut running.pending) {
             on_event(&event);
         }
         loop {
             if self.stop_requested.swap(false, Ordering::SeqCst) {
+                stopped = true;
                 running.process.stop();
             }
             for event in running.process.events() {
@@ -2175,8 +2217,12 @@ impl App {
             }
             match running.process.poll() {
                 Ok(None) => std::thread::sleep(WATCH_POLL),
-                // ended, or no longer possible to ask: either way it is over
-                Ok(Some(_)) | Err(_) => break,
+                Ok(Some(exit)) => {
+                    success = exit.success;
+                    break;
+                }
+                // no longer possible to ask: it is over
+                Err(_) => break,
             }
         }
         running.process.wait();
@@ -2184,7 +2230,13 @@ impl App {
             running.note(&event);
             on_event(&event);
         }
+        let secs = running.started.elapsed().as_secs();
         self.finish(running);
+        Ended {
+            secs,
+            success,
+            stopped,
+        }
     }
 
     /// Ask the open game to end (a Windows game has no window to close). `false` when no game

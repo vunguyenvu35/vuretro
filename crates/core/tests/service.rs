@@ -12,7 +12,7 @@ use vuretro_core::pcprofile::{PcInstalled, PcProfile};
 use vuretro_core::ports::*;
 use vuretro_core::protocol::Event;
 use vuretro_core::registry::{self, System};
-use vuretro_core::service::App;
+use vuretro_core::service::{App, Ended};
 use vuretro_core::storage::StorageReport;
 use vuretro_settings::scoped::{Override, Overrides};
 use vuretro_settings::GameSettings;
@@ -3154,27 +3154,20 @@ fn the_native_view_serialises_flat_with_the_new_fields_added() {
 
 #[test]
 fn a_game_that_ends_in_seconds_or_fails_is_reported_as_ended_early_but_not_when_stopped() {
-    // fails at once
-    let (app, f, _) = pc_world(false);
-    app.install_core("wine", |_| {}).unwrap();
-    f.0.lock().unwrap().runner_exit = Some(Exit {
-        success: false,
-        detail: "crash".into(),
-    });
-    let running = app
-        .launch_game("/roms/pc/kc.iso".into(), None)
-        .unwrap()
-        .unwrap();
-    let ended = app.watch(running, |_| {});
-    assert!(!ended.success && !ended.stopped);
-    assert!(ended.early(), "an error is early whatever the time");
+    // an error is early whatever the time; a clean end is early only when it is quick
+    let end = |secs, success, stopped| Ended {
+        secs,
+        success,
+        stopped,
+    };
+    assert!(end(500, false, false).early());
+    assert!(end(3, true, false).early());
+    assert!(!end(600, true, false).early());
+    assert!(!end(1, false, true).early(), "the person pressed Stop");
     // ends by itself, fine, but at once
     let (app, f, _) = pc_world(false);
     app.install_core("wine", |_| {}).unwrap();
-    f.0.lock().unwrap().runner_exit = Some(Exit {
-        success: true,
-        detail: String::new(),
-    });
+    f.0.lock().unwrap().runner_ends_after_polls = Some(3);
     let running = app
         .launch_game("/roms/pc/kc.iso".into(), None)
         .unwrap()

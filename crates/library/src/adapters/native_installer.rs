@@ -316,6 +316,14 @@ impl NativeInstaller for RoadRashInstaller {
         super::wine_installer::tool_folder(&self.paths, disc, which)
     }
 
+    fn pc_reset_offer(&self, disc: &Path) -> bool {
+        super::wine_installer::reset_offer(&self.paths, disc)
+    }
+
+    fn reset_pc_game_settings(&self, disc: &Path) -> Result<Option<String>, String> {
+        super::wine_installer::reset_settings(&self.paths, disc)
+    }
+
     fn prepare_pc_game(&self, disc: &Path, log: &dyn Fn(&str)) -> Result<NativeSpec, String> {
         super::wine_installer::prepare_with(
             &self.paths,
