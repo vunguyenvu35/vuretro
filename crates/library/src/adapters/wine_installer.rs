@@ -536,7 +536,7 @@ fn with_d3dmetal(
 /// puts it on a virtual desktop of `size`, which has no title bar.
 fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) -> NativeSpec {
     // a game on the list of `game_desktops.json` never uses the cnc-ddraw of its folder: it is
-    // started on the virtual desktop, whatever it was set up with
+    // started without it, whatever it was set up with (KC Ultimate Masters: in its own window)
     let launch = &Launch {
         framed: launch.framed && !game_fixes::on_desktop(program),
         ..launch.clone()
@@ -550,8 +550,10 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
             "mscoree,mshtml=;ddraw=n,b".to_string(),
         )
     } else if zoom {
-        // a window of its own, which the app zooms
-        (vec![program.to_string()], "mscoree,mshtml=".to_string())
+        // a window of its own, which the app zooms (and the switches the game has for it)
+        let mut args = vec![program.to_string()];
+        args.extend(game_fixes::own_window_args(program));
+        (args, "mscoree,mshtml=".to_string())
     } else if launch.dxmt {
         // the engine that runs DXMT (CrossOver's Wine) takes the program as it is, spaces
         // included, and `cmd /c` loses it there: the game did not start

@@ -65,6 +65,9 @@ pub struct OwnWindow {
     pub game: String,
     /// The program of the game (file name, any case).
     pub program: String,
+    /// More arguments for the program, for a game that has a switch for its window mode.
+    #[serde(default)]
+    pub args: Vec<String>,
     pub why: String,
 }
 
@@ -79,16 +82,29 @@ pub fn parse_windows(json: &str) -> Result<Vec<OwnWindow>, String> {
     }
 }
 
+fn windows() -> &'static [OwnWindow] {
+    WINDOWS.get_or_init(|| {
+        parse_windows(include_str!("../../data/game_windows.json"))
+            .expect("data/game_windows.json is valid (checked by tests)")
+    })
+}
+
 /// Whether the program (a file name or a Windows path) is of a game that wants its own window.
 pub fn own_window(program: &str) -> bool {
     let name = program.rsplit(['\\', '/']).next().unwrap_or(program);
-    WINDOWS
-        .get_or_init(|| {
-            parse_windows(include_str!("../../data/game_windows.json"))
-                .expect("data/game_windows.json is valid (checked by tests)")
-        })
+    windows()
         .iter()
         .any(|w| w.program.eq_ignore_ascii_case(name))
+}
+
+/// The arguments a game that wants its own window is started with (none for most).
+pub fn own_window_args(program: &str) -> Vec<String> {
+    let name = program.rsplit(['\\', '/']).next().unwrap_or(program);
+    windows()
+        .iter()
+        .find(|w| w.program.eq_ignore_ascii_case(name))
+        .map(|w| w.args.clone())
+        .unwrap_or_default()
 }
 
 static DESKTOPS: OnceLock<Vec<OwnWindow>> = OnceLock::new();
