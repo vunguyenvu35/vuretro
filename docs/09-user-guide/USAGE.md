@@ -243,6 +243,7 @@ Everything lives in one data folder:
 | "Game runner not found" | Run `make build` once, then restart the app. |
 | No preview image for a game | Previews are made one at a time, only for the games on screen; wait a moment or scroll a little. A game with a missing BIOS or core gets none. Some games never produce a good frame: choose a picture with **Set cover image…**. |
 | Gamepad not working | Check **Controls ▸ Connected gamepads**; press a button to see it react. Player 1 and 2 may be set to a different pad. |
+| **Yu-Gi-Oh! Kaiba Corp Ultimate Masters** shows a black screen, closes at once or does not open again | In the game's **Options** keep SCREEN on **FULL SCREEN**; do not choose **WINDOW** (the game's own window mode draws nothing under Wine). If it was chosen, the app asks "Reset game settings" when the game closes at once or fails to start: press it. By hand: close the game, then in `~/Library/Application Support/dev.vuvn.vuretro/native/pc/kc-utimate-masters/prefix/drive_c/Program Files (x86)/Yu-Gi-Oh! Power of Chaos Common/` rename `system.dat` to `system.dat.bak` (do not delete it: it also holds your sound volume). The game writes a new one, in FULL SCREEN, the next time. |
 | Crackling sound or stutter | Try **Smooth motion** in **Settings**; run from a terminal with `RUST_LOG=debug` for details. |
 
 Found a bug? Use **Help ▸ Report an Issue…**. For security problems, see [SECURITY.md](../../SECURITY.md).

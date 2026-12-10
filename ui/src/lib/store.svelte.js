@@ -1,5 +1,6 @@
 import { api } from './api.js';
 import { missingCovers, nextSorts, summarizeBios, summarizeImport, summarizeRemoval } from './library.js';
+import { offerReset } from './resetPrompt.js';
 import { toast, confirmDialog, ctx, dlg } from './ui.svelte.js';
 import { clampSidebar, parseSidebar } from './layout.js';
 import { parseTab } from './settingsTabs.js';
@@ -447,10 +448,17 @@ export async function play(game, slot = null) {
     toast(`Started ${game.title}`);
   } catch (e) {
     toast(String(e), 'error');
+    // a game that fails to start may have saved a setting it cannot start with
+    if (game.system === 'windows') offerGameReset(game);
   } finally {
     app.downloading = null;
   }
   refresh();
+}
+
+/** Offer to reset the saved settings of a game that closed at once or failed to start. */
+export function offerGameReset(game) {
+  return offerReset(game, { api, confirm: confirmDialog, toast });
 }
 
 /** Run the installer of the disc of a Windows game; Play then starts what it installed. */

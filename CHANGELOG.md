@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- **Reset game settings** (Windows games on a Mac): when Yu-Gi-Oh! Kaiba Corp Ultimate Masters closes within 20 seconds on its own or fails to start (for example after choosing WINDOW in its Options, which shows nothing), the app asks whether to reset the game's settings. Only on **Reset game settings** is its `system.dat` renamed to `system.dat.bak` (never deleted; refused while a game is open), and the game then writes its full screen default. The list is `data/game_desktops.json` (`reset_file`); other games are not changed. The guide says what to avoid and how to do it by hand. Not yet seen in the app.
 - **KC Ultimate Masters** (Windows, on a Mac) always starts on a virtual desktop of 800x600, so its full screen mode fits the window; the window-frame choice is ignored for this game, and the game's own WINDOW mode still shows a black screen (keep SCREEN = FULL SCREEN). Not yet checked in the app.
 - **Guilty Gear -Strive-** (Windows, on a Mac) starts in a window of its own, not on a borderless desktop; pick Windowed once in the game's Display options. The list is `data/game_windows.json`; other games are not changed. Not yet checked on screen.
 - **Native games** in the sidebar: games that are programs of their own (not run by a core) can be added from their folder, or found by themselves from a `game.json`, and started from the library.

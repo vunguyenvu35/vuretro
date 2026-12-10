@@ -210,6 +210,8 @@ const mock = {
   import_bios: async ({ paths }) => paths.map((p) => ({ source: p, ok: false, message: 'Not available in browser preview' })),
   launch_game: async () => { if (slowLaunch) await new Promise((r) => setTimeout(r, 900)); },
   stop_game: async () => true,
+  pc_reset_offer: async () => false,
+  reset_game_settings: async () => null,
   run_pc_installer: async () => 'GAME.EXE',
   run_pc_tool: async () => {},
   open_pc_folder: async () => {},

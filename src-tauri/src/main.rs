@@ -187,6 +187,8 @@ fn main() {
             remove_roms,
             launch_game,
             stop_game,
+            pc_reset_offer,
+            reset_game_settings,
             run_pc_installer,
             run_pc_tool,
             open_pc_folder,

@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { app, refresh, covers, loadCovers, scheduleCovers, handleMenu, installLine, escapeBack } from './lib/store.svelte.js';
+  import { app, refresh, covers, loadCovers, scheduleCovers, handleMenu, installLine, escapeBack, offerGameReset } from './lib/store.svelte.js';
   import { api } from './lib/api.js';
   import { toast } from './lib/ui.svelte.js';
   import { checkAtStart } from './lib/update.svelte.js';
@@ -41,6 +41,12 @@
       app.playingNote = '';
       refresh();
     }).then((f) => off.push(f));
+    api
+      .onGameEndedEarly((path) => {
+        const game = app.overview?.games?.find((g) => g.path === path);
+        if (game) offerGameReset(game);
+      })
+      .then((f) => off.push(f));
     api.onPcPreparing((line) => (app.preparing = line)).then((f) => off.push(f));
     api.onPcPrepared(() => (app.preparing = null)).then((f) => off.push(f));
     api.onCoversUpdated((path) => loadCovers([path])).then((f) => off.push(f));

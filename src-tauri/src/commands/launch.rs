@@ -10,7 +10,7 @@ use vuretro_core::service::Running;
 /// its window hides the one of the app). Taken only while a game is open.
 pub const STOP_KEYS: &str = "CommandOrControl+Alt+Q";
 
-fn watch(app: &AppHandle, shell: &Shell, running: Option<Running>) {
+fn watch(app: &AppHandle, shell: &Shell, running: Option<Running>, path: Option<String>) {
     let Some(running) = running else { return };
     let (app, core) = (app.clone(), shell.app.clone());
     // if another program holds the keys, the Stop button is still there
@@ -20,7 +20,7 @@ fn watch(app: &AppHandle, shell: &Shell, running: Option<Running>) {
     std::thread::spawn(move || {
         // what the game reports while it plays (save slots used, screenshots, play time) goes
         // to the page as it happens
-        core.watch(running, |event| {
+        let ended = core.watch(running, |event| {
             let _ = app.emit("game-event", event);
         });
         if shortcut {
@@ -28,6 +28,11 @@ fn watch(app: &AppHandle, shell: &Shell, running: Option<Running>) {
                 .unregister(STOP_KEYS);
         }
         let _ = app.emit("game-exited", ());
+        // a game that closed at once or failed may have saved a setting it cannot start with: the
+        // page offers to reset it, only for a game that has one
+        if let Some(path) = path.filter(|p| ended.early() && core.pc_reset_offer(p)) {
+            let _ = app.emit("game-ended-early", path);
+        }
     });
 }
 
@@ -40,6 +45,7 @@ pub async fn launch_game(
 ) -> Result<(), String> {
     let core = shell.app.clone();
     let events = app.clone();
+    let watched = path.clone();
     let running = blocking(move || {
         // The core is downloaded first when the game needs one that is not here yet
         // (from the offline set when there is one), so Play just works.
@@ -72,7 +78,7 @@ pub async fn launch_game(
     .await??;
     let started = running.is_some();
     let zoom = running.as_ref().is_some_and(|r| r.zoom());
-    watch(&app, &shell, running);
+    watch(&app, &shell, running, Some(watched));
     if started {
         // a Wine game's window opens behind the app unless it is handed the front
         // the file that says macOS was asked for the permission to move the window (once only)
@@ -138,6 +144,22 @@ pub fn open_pc_folder(shell: State<'_, Shell>, path: String, which: String) -> R
     Ok(())
 }
 
+/// Whether the game has saved settings that can be put aside (see `reset_game_settings`).
+#[tauri::command]
+pub fn pc_reset_offer(shell: State<'_, Shell>, path: String) -> bool {
+    shell.app.pc_reset_offer(&path)
+}
+
+/// Put the saved settings of a listed game aside as a `.bak`, so the game writes its defaults.
+/// Refused while a game is open. The file is found from the game, never given by the page.
+#[tauri::command]
+pub fn reset_game_settings(
+    shell: State<'_, Shell>,
+    path: String,
+) -> Result<Option<String>, String> {
+    shell.app.reset_game_settings(&path)
+}
+
 /// End the game that is open (a Windows game has no window of its own to close).
 #[tauri::command]
 pub fn stop_game(shell: State<'_, Shell>) -> bool {
@@ -148,7 +170,7 @@ pub fn stop_game(shell: State<'_, Shell>) -> bool {
 pub async fn launch_demo(app: AppHandle, shell: State<'_, Shell>) -> Result<(), String> {
     let core = shell.app.clone();
     let running = blocking(move || core.launch_demo()).await??;
-    watch(&app, &shell, running);
+    watch(&app, &shell, running, None);
     Ok(())
 }
 
@@ -181,7 +203,7 @@ pub async fn launch_native(
 ) -> Result<(), String> {
     let core = shell.app.clone();
     let running = blocking(move || core.launch_native(&id)).await??;
-    watch(&app, &shell, running);
+    watch(&app, &shell, running, None);
     Ok(())
 }
 

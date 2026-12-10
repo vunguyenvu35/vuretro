@@ -79,6 +79,10 @@ export const api = {
   // running games
   launchGame: (path, slot = null) => call('launch_game', { path, slot }),
   stopGame: () => call('stop_game'),
+  /** whether a Windows game has saved settings that can be reset (see resetPrompt.js) */
+  pcResetOffer: (path) => call('pc_reset_offer', { path }),
+  /** put the saved settings of a listed game aside as a .bak; the name of the backup or null */
+  resetGameSettings: (path) => call('reset_game_settings', { path }),
   runPcInstaller: (path) => call('run_pc_installer', { path }),
   runPcTool: (path, tool) => call('run_pc_tool', { path, tool }),
   pcDrives: (path) => call('pc_drives', { path }),
@@ -182,6 +186,8 @@ export const api = {
 
   // events (each returns a promise of an unsubscribe function)
   onGameExited: (fn) => on('game-exited', fn),
+  /** a game ended in seconds or with an error: the path of its file */
+  onGameEndedEarly: (fn) => on('game-ended-early', fn),
   onPcPreparing: (fn) => on('pc-preparing', fn),
   onPcPrepared: (fn) => on('pc-prepared', fn),
   onPcInstallLog: (fn) => on('pc-install-log', fn),
