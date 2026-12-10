@@ -437,6 +437,7 @@ fn program_folder(root: &Path, program: &str) -> Option<PathBuf> {
 }
 
 /// What a game is started with, besides Wine and its program.
+#[derive(Clone)]
 struct Launch {
     /// The game draws in a window of its own (cnc-ddraw), not on a virtual desktop.
     framed: bool,
@@ -534,6 +535,12 @@ fn with_d3dmetal(
 /// drive. With `launch.framed` the game draws in a window of its own (cnc-ddraw); without, Wine
 /// puts it on a virtual desktop of `size`, which has no title bar.
 fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) -> NativeSpec {
+    // a game on the list of `game_desktops.json` never uses the cnc-ddraw of its folder: it is
+    // started on the virtual desktop, whatever it was set up with
+    let launch = &Launch {
+        framed: launch.framed && !game_fixes::on_desktop(program),
+        ..launch.clone()
+    };
     // a game on the list of `game_windows.json` is started as it is, in a window of its own that
     // the app fits (the same as `zoom`); the person picks Windowed in the game's options
     let zoom = launch.zoom || (!launch.framed && game_fixes::own_window(program));
@@ -3402,6 +3409,29 @@ mod tests {
         let plain = spec(wine, root, "D:\\GAME.EXE", "800x600", &launch(false, true));
         assert_eq!(plain.args[0], "explorer");
         assert!(!plain.zoom);
+    }
+
+    #[test]
+    fn a_game_that_needs_the_virtual_desktop_gets_it_even_if_it_was_set_up_framed() {
+        let root = Path::new("/data/pc/kc-utimate-masters");
+        let wine = Path::new("/opt/wine/bin/wine");
+        let kc = "C:\\Program Files (x86)\\KC Utimate Masters\\KC Utimate Masters.exe";
+        // set up framed (cnc-ddraw), but the game loads Wine's own ddraw by its full path: it is
+        // started on the virtual desktop of its screen, with no cnc-ddraw override
+        let s = spec(wine, root, kc, "800x600", &launch(true, false));
+        assert_eq!(s.args[..3], ["explorer", "/desktop=Game,800x600", "cmd"]);
+        assert!(!s.zoom);
+        assert!(!s
+            .env
+            .iter()
+            .any(|(k, v)| k == "WINEDLLOVERRIDES" && v.contains("ddraw")));
+        // another framed game is not changed
+        let other = spec(wine, root, "R:\\GAME.EXE", "800x600", &launch(true, false));
+        assert_eq!(other.args, ["R:\\GAME.EXE"]);
+        assert!(other
+            .env
+            .iter()
+            .any(|(k, v)| k == "WINEDLLOVERRIDES" && v.contains("ddraw=n,b")));
     }
 
     #[test]

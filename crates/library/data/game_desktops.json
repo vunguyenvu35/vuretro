@@ -1,0 +1,7 @@
+[
+  {
+    "game": "Yu-Gi-Oh! Kaiba Corp Ultimate Masters",
+    "program": "KC Utimate Masters.exe",
+    "why": "it loads Wine's own ddraw by its full path, so cnc-ddraw is never used; its full screen mode opens a window of the whole display with the picture in a corner, and its Window mode shows nothing; on a virtual desktop of its own screen size the full screen mode fits"
+  }
+]
