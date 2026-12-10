@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- **KC Ultimate Masters** (Windows, on a Mac) always starts on a virtual desktop of 800x600, so its full screen mode fits the window; the window-frame choice is ignored for this game, and the game's own WINDOW mode still shows a black screen (keep SCREEN = FULL SCREEN). Not yet checked in the app.
 - **Guilty Gear -Strive-** (Windows, on a Mac) starts in a window of its own, not on a borderless desktop; pick Windowed once in the game's Display options. The list is `data/game_windows.json`; other games are not changed. Not yet checked on screen.
 - **Native games** in the sidebar: games that are programs of their own (not run by a core) can be added from their folder, or found by themselves from a `game.json`, and started from the library.
 - **Road Rash:** one button sets the native port up from your own PC disc: it fetches the source of the port, builds it on your computer, reads the game's data from the disc and adds the game with a cover. See Using vuretro.
