@@ -534,12 +534,15 @@ fn with_d3dmetal(
 /// drive. With `launch.framed` the game draws in a window of its own (cnc-ddraw); without, Wine
 /// puts it on a virtual desktop of `size`, which has no title bar.
 fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) -> NativeSpec {
+    // a game on the list of `game_windows.json` is started as it is, in a window of its own that
+    // the app fits (the same as `zoom`); the person picks Windowed in the game's options
+    let zoom = launch.zoom || (!launch.framed && game_fixes::own_window(program));
     let (args, mut overrides) = if launch.framed {
         (
             vec![program.to_string()],
             "mscoree,mshtml=;ddraw=n,b".to_string(),
         )
-    } else if launch.zoom {
+    } else if zoom {
         // a window of its own, which the app zooms
         (vec![program.to_string()], "mscoree,mshtml=".to_string())
     } else if launch.dxmt {
@@ -610,7 +613,7 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
             .parent()
             .map(|bin| bin.join("wineserver").to_string_lossy().into_owned())
             .map(|server| vec![server, "-k".into()]),
-        zoom: launch.zoom,
+        zoom,
     }
 }
 

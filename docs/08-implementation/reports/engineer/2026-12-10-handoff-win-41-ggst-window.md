@@ -1,5 +1,5 @@
 ---
-id: HANDOFF-WIN-41-r1
+id: HANDOFF-WIN-41-r2
 status: draft
 date: 2026-12-10
 author-role: engineer
@@ -25,3 +25,13 @@ A title bar with the three buttons for GGST needs the game in its own Windowed m
 
 ## Checks
 Run: none (no code changed). Not run: fmt, clippy, tests. Processes started were stopped with `wineserver -k` of the game's own prefix; nothing else was run.
+
+## r2: option (a) implemented (level 1)
+- Why not in `game_fixes.json`: `game_fixes::apply` is called for Wine games (wine_installer.rs ~1714, `ready.marks`), not only native; but a `Fix` is only `file/section/key/value` of an INI under `Documents` (game_fixes.rs `Fix`). It cannot say window mode or launch form. Recipes in `pc_games.json` match by disc files, and for an installed game the profile (`window: desktop`, set by `pe_info::fit_to` for every D3D11 game on Apple chips) wins over a recipe (`pc_profile::over`). So a new, smallest field was needed: `crates/library/data/game_windows.json` (program name -> own window), read by `game_fixes::own_window`.
+- Code: `game_fixes.rs` (`OwnWindow`, `parse_windows`, `own_window`), `wine_installer.rs` `spec()` line ~539: such a program takes the existing `zoom` form (program started as it is, `NativeSpec.zoom` true so the app runs `zoom_wine_window`). No other launch form changed. Works for the existing GGST install without touching its profile.json.
+- Tests (committed first): `a_game_that_wants_its_own_window_starts_directly_and_no_other_game_changes`, `the_games_that_want_their_own_window_are_listed`.
+- Checks run: `cargo fmt --all --check` ok; `cargo clippy -p vuretro-library -p vuretro-core --all-targets -D warnings` ok; `cargo clippy -p vuretro-runner` ok; `cargo test -p vuretro-library` 197 passed. Skipped: src-tauri (heavy, only depends on the unchanged API), core tests (no core change).
+- On screen: ran GGST by hand with exactly the new args (no explorer). Result: borderless fullscreen, no menu bar (`d1.png`), because SYSTEM.sav still says fullscreen. NOT verified: title bar and buttons, centring, gamepad in Windowed mode; I cannot click. The app's zoom (front.rs `zoom_wine_window`) only maximises; it does not centre, and I added no centring code.
+- User steps: Play GGST from vuretro, open SETTINGS (top-left of the menu) > Display, set Screen Mode to Windowed (and a resolution that fits, e.g. 1280x720). The game stores it in SYSTEM.sav (`.../AppData/Local/GGST/Saved/SaveGames/4660/SYSTEM.sav`), so later runs start windowed. Then check title bar and three buttons, position, gamepad.
+- Processes: stopped via the engine's own `wineserver -k` on the GGST prefix (needs `DYLD_FALLBACK_LIBRARY_PATH` of the engine bundle).
+- Recipe data: `{"game":"Guilty Gear -Strive-","program":"GGST-Win64-Shipping.exe"}` in game_windows.json; the user's profile stays renderer dxmt, size 1280x800.

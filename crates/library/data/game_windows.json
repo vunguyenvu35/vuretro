@@ -1,0 +1,7 @@
+[
+  {
+    "game": "Guilty Gear -Strive-",
+    "program": "GGST-Win64-Shipping.exe",
+    "why": "on a virtual desktop it has no title bar and jumps to a corner; it is started in a window of its own, the person picks Windowed once in its options, and the app fits the window"
+  }
+]
