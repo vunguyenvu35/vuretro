@@ -534,12 +534,15 @@ fn with_d3dmetal(
 /// drive. With `launch.framed` the game draws in a window of its own (cnc-ddraw); without, Wine
 /// puts it on a virtual desktop of `size`, which has no title bar.
 fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) -> NativeSpec {
+    // a game on the list of `game_windows.json` is started as it is, in a window of its own that
+    // the app fits (the same as `zoom`); the person picks Windowed in the game's options
+    let zoom = launch.zoom || (!launch.framed && game_fixes::own_window(program));
     let (args, mut overrides) = if launch.framed {
         (
             vec![program.to_string()],
             "mscoree,mshtml=;ddraw=n,b".to_string(),
         )
-    } else if launch.zoom {
+    } else if zoom {
         // a window of its own, which the app zooms
         (vec![program.to_string()], "mscoree,mshtml=".to_string())
     } else if launch.dxmt {
@@ -610,7 +613,7 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
             .parent()
             .map(|bin| bin.join("wineserver").to_string_lossy().into_owned())
             .map(|server| vec![server, "-k".into()]),
-        zoom: launch.zoom,
+        zoom,
     }
 }
 
@@ -3373,6 +3376,32 @@ mod tests {
             wine.parent().unwrap().join("wineserver")
         );
         assert_eq!(stop[1], "-k");
+    }
+
+    #[test]
+    fn a_game_that_wants_its_own_window_starts_directly_and_no_other_game_changes() {
+        let root = Path::new("/data/pc/guilty-gear-strive");
+        let wine = Path::new("/opt/wine/bin/wine");
+        let ggst = "C:\\Program Files (x86)\\GUILTY.GEAR.STRIVE\\RED\\Binaries\\Win64\\GGST-Win64-Shipping.exe";
+        let dxmt = Launch {
+            dxmt: true,
+            ..launch(false, false)
+        };
+        // GGST: no `explorer /desktop`, the program as it is, and the app fits the window
+        let s = spec(wine, root, ggst, "1280x800", &dxmt);
+        assert_eq!(s.args, [ggst]);
+        assert!(s.zoom);
+        assert!(s
+            .env
+            .iter()
+            .any(|(k, v)| k == "WINEDLLOVERRIDES" && v.contains("d3d11,d3d10core,dxgi=n,b")));
+        // NFS (also DXMT) and a default game keep the virtual desktop
+        let nfs = spec(wine, root, "C:\\NFS\\NFS13.exe", "1280x800", &dxmt);
+        assert_eq!(nfs.args[..2], ["explorer", "/desktop=Game,1280x800"]);
+        assert!(!nfs.zoom);
+        let plain = spec(wine, root, "D:\\GAME.EXE", "800x600", &launch(false, true));
+        assert_eq!(plain.args[0], "explorer");
+        assert!(!plain.zoom);
     }
 
     #[test]

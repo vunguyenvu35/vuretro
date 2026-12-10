@@ -58,6 +58,39 @@ pub fn parse(json: &str) -> Result<Vec<Fix>, String> {
     Ok(fixes)
 }
 
+/// A game that is started in a window of its own (no Wine virtual desktop), which the app fits to
+/// the screen. The list is in `data/game_windows.json`.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct OwnWindow {
+    pub game: String,
+    /// The program of the game (file name, any case).
+    pub program: String,
+    pub why: String,
+}
+
+static WINDOWS: OnceLock<Vec<OwnWindow>> = OnceLock::new();
+
+/// Read the data file of the games that want their own window; errors name the problem.
+pub fn parse_windows(json: &str) -> Result<Vec<OwnWindow>, String> {
+    let list: Vec<OwnWindow> = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    match list.iter().find(|w| w.program.trim().is_empty()) {
+        Some(w) => Err(format!("{} has no program", w.game)),
+        None => Ok(list),
+    }
+}
+
+/// Whether the program (a file name or a Windows path) is of a game that wants its own window.
+pub fn own_window(program: &str) -> bool {
+    let name = program.rsplit(['\\', '/']).next().unwrap_or(program);
+    WINDOWS
+        .get_or_init(|| {
+            parse_windows(include_str!("../../data/game_windows.json"))
+                .expect("data/game_windows.json is valid (checked by tests)")
+        })
+        .iter()
+        .any(|w| w.program.eq_ignore_ascii_case(name))
+}
+
 /// The fixes that are for this program and not done yet.
 pub fn pending(program: &str, marks: &[String]) -> Vec<&'static Fix> {
     let name = program.rsplit(['\\', '/']).next().unwrap_or(program);
@@ -180,6 +213,15 @@ mod tests {
                 .replace('}', "}]")
         )
         .is_err());
+    }
+
+    #[test]
+    fn the_games_that_want_their_own_window_are_listed() {
+        assert!(own_window("GGST-Win64-Shipping.exe"));
+        assert!(own_window("C:\\Games\\RED\\ggst-win64-shipping.EXE"));
+        assert!(!own_window("NFS13.exe") && !own_window("GAME.EXE"));
+        assert!(parse_windows("{").is_err());
+        assert!(parse_windows(r#"[{"game":"g","program":" ","why":"w"}]"#).is_err());
     }
 
     #[test]
