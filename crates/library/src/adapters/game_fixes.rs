@@ -91,6 +91,23 @@ pub fn own_window(program: &str) -> bool {
         .any(|w| w.program.eq_ignore_ascii_case(name))
 }
 
+static DESKTOPS: OnceLock<Vec<OwnWindow>> = OnceLock::new();
+
+/// Whether the program (a file name or a Windows path) is of a game that must run on the Wine
+/// virtual desktop of its screen size, even if it was set up with a window frame (cnc-ddraw): a
+/// game that loads `ddraw.dll` by its full path never uses the one of its folder. The list is in
+/// `data/game_desktops.json`.
+pub fn on_desktop(program: &str) -> bool {
+    let name = program.rsplit(['\\', '/']).next().unwrap_or(program);
+    DESKTOPS
+        .get_or_init(|| {
+            parse_windows(include_str!("../../data/game_desktops.json"))
+                .expect("data/game_desktops.json is valid (checked by tests)")
+        })
+        .iter()
+        .any(|w| w.program.eq_ignore_ascii_case(name))
+}
+
 /// The fixes that are for this program and not done yet.
 pub fn pending(program: &str, marks: &[String]) -> Vec<&'static Fix> {
     let name = program.rsplit(['\\', '/']).next().unwrap_or(program);

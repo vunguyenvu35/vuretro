@@ -437,6 +437,7 @@ fn program_folder(root: &Path, program: &str) -> Option<PathBuf> {
 }
 
 /// What a game is started with, besides Wine and its program.
+#[derive(Clone)]
 struct Launch {
     /// The game draws in a window of its own (cnc-ddraw), not on a virtual desktop.
     framed: bool,
@@ -534,6 +535,12 @@ fn with_d3dmetal(
 /// drive. With `launch.framed` the game draws in a window of its own (cnc-ddraw); without, Wine
 /// puts it on a virtual desktop of `size`, which has no title bar.
 fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) -> NativeSpec {
+    // a game on the list of `game_desktops.json` never uses the cnc-ddraw of its folder: it is
+    // started on the virtual desktop, whatever it was set up with
+    let launch = &Launch {
+        framed: launch.framed && !game_fixes::on_desktop(program),
+        ..launch.clone()
+    };
     // a game on the list of `game_windows.json` is started as it is, in a window of its own that
     // the app fits (the same as `zoom`); the person picks Windowed in the game's options
     let zoom = launch.zoom || (!launch.framed && game_fixes::own_window(program));
