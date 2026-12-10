@@ -183,6 +183,15 @@ mod tests {
     }
 
     #[test]
+    fn the_games_that_want_their_own_window_are_listed() {
+        assert!(own_window("GGST-Win64-Shipping.exe"));
+        assert!(own_window("C:\\Games\\RED\\ggst-win64-shipping.EXE"));
+        assert!(!own_window("NFS13.exe") && !own_window("GAME.EXE"));
+        assert!(parse_windows("{").is_err());
+        assert!(parse_windows(r#"[{"game":"g","program":" ","why":"w"}]"#).is_err());
+    }
+
+    #[test]
     fn changes_a_key_in_its_section_only() {
         let t = "[A]\nReverb=1\n[Sound]\nMusic=8\nReverb=1\n[B]\nX=1\n";
         let n = set_ini(t, "Sound", "Reverb", "0").unwrap();

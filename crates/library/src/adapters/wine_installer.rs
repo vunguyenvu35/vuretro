@@ -3376,6 +3376,32 @@ mod tests {
     }
 
     #[test]
+    fn a_game_that_wants_its_own_window_starts_directly_and_no_other_game_changes() {
+        let root = Path::new("/data/pc/guilty-gear-strive");
+        let wine = Path::new("/opt/wine/bin/wine");
+        let ggst = "C:\\Program Files (x86)\\GUILTY.GEAR.STRIVE\\RED\\Binaries\\Win64\\GGST-Win64-Shipping.exe";
+        let dxmt = Launch {
+            dxmt: true,
+            ..launch(false, false)
+        };
+        // GGST: no `explorer /desktop`, the program as it is, and the app fits the window
+        let s = spec(wine, root, ggst, "1280x800", &dxmt);
+        assert_eq!(s.args, [ggst]);
+        assert!(s.zoom);
+        assert!(s
+            .env
+            .iter()
+            .any(|(k, v)| k == "WINEDLLOVERRIDES" && v.contains("d3d11,d3d10core,dxgi=n,b")));
+        // NFS (also DXMT) and a default game keep the virtual desktop
+        let nfs = spec(wine, root, "C:\\NFS\\NFS13.exe", "1280x800", &dxmt);
+        assert_eq!(nfs.args[..2], ["explorer", "/desktop=Game,1280x800"]);
+        assert!(!nfs.zoom);
+        let plain = spec(wine, root, "D:\\GAME.EXE", "800x600", &launch(false, true));
+        assert_eq!(plain.args[0], "explorer");
+        assert!(!plain.zoom);
+    }
+
+    #[test]
     fn the_window_of_a_game_is_one_and_a_half_times_its_screen() {
         let ini = ddraw_ini("640x480");
         assert!(ini.contains("width=960") && ini.contains("height=720"));
