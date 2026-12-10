@@ -78,10 +78,36 @@ static WINDOWS: OnceLock<Vec<OwnWindow>> = OnceLock::new();
 /// Read the data file of the games that want their own window; errors name the problem.
 pub fn parse_windows(json: &str) -> Result<Vec<OwnWindow>, String> {
     let list: Vec<OwnWindow> = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    match list.iter().find(|w| w.program.trim().is_empty()) {
-        Some(w) => Err(format!("{} has no program", w.game)),
+    if let Some(w) = list.iter().find(|w| w.program.trim().is_empty()) {
+        return Err(format!("{} has no program", w.game));
+    }
+    // a settings file is a plain path under `drive_c`: no way out of it
+    let unsafe_path = |f: &str| {
+        f.is_empty()
+            || f.starts_with(['/', '\\'])
+            || f.contains(['\\', ':'])
+            || f.split('/').any(|part| part.is_empty() || part == "..")
+    };
+    match list
+        .iter()
+        .find(|w| w.reset_file.as_deref().is_some_and(unsafe_path))
+    {
+        Some(w) => Err(format!(
+            "{} has a reset file that is not a plain path",
+            w.game
+        )),
         None => Ok(list),
     }
+}
+
+/// The settings file (under `drive_c`) that can be put aside for the game that runs `program`.
+pub fn reset_file(program: &str) -> Option<&'static str> {
+    let name = program.rsplit(['\\', '/']).next().unwrap_or(program);
+    desktops()
+        .iter()
+        .find(|w| w.program.eq_ignore_ascii_case(name))?
+        .reset_file
+        .as_deref()
 }
 
 /// Whether the program (a file name or a Windows path) is of a game that wants its own window.
@@ -98,17 +124,20 @@ pub fn own_window(program: &str) -> bool {
 
 static DESKTOPS: OnceLock<Vec<OwnWindow>> = OnceLock::new();
 
+fn desktops() -> &'static [OwnWindow] {
+    DESKTOPS.get_or_init(|| {
+        parse_windows(include_str!("../../data/game_desktops.json"))
+            .expect("data/game_desktops.json is valid (checked by tests)")
+    })
+}
+
 /// Whether the program (a file name or a Windows path) is of a game that must run on the Wine
 /// virtual desktop of its screen size, even if it was set up with a window frame (cnc-ddraw): a
 /// game that loads `ddraw.dll` by its full path never uses the one of its folder. The list is in
 /// `data/game_desktops.json`.
 pub fn on_desktop(program: &str) -> bool {
     let name = program.rsplit(['\\', '/']).next().unwrap_or(program);
-    DESKTOPS
-        .get_or_init(|| {
-            parse_windows(include_str!("../../data/game_desktops.json"))
-                .expect("data/game_desktops.json is valid (checked by tests)")
-        })
+    desktops()
         .iter()
         .any(|w| w.program.eq_ignore_ascii_case(name))
 }

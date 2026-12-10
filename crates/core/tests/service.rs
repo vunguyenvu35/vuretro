@@ -2500,6 +2500,16 @@ impl NativeInstaller for FakeNative {
             .push(format!("clean {name} {}", library_text(library_pc)));
         Ok(7)
     }
+    fn pc_reset_offer(&self, disc: &Path) -> bool {
+        disc.to_string_lossy().contains("kc")
+    }
+    fn reset_pc_game_settings(&self, disc: &Path) -> Result<Option<String>, String> {
+        self.runs
+            .lock()
+            .unwrap()
+            .push(format!("reset {}", disc.display()));
+        Ok(Some("system.dat.bak".into()))
+    }
     fn remove_pc_game(&self, entry: &Path) -> Result<(), String> {
         self.runs
             .lock()
@@ -3140,4 +3150,80 @@ fn the_native_view_serialises_flat_with_the_new_fields_added() {
     }
     assert_eq!(g["last_played"], 0);
     assert_eq!(g["play_secs"], 0);
+}
+
+#[test]
+fn a_game_that_ends_in_seconds_or_fails_is_reported_as_ended_early_but_not_when_stopped() {
+    // fails at once
+    let (app, f, _) = pc_world(false);
+    app.install_core("wine", |_| {}).unwrap();
+    f.0.lock().unwrap().runner_exit = Some(Exit {
+        success: false,
+        detail: "crash".into(),
+    });
+    let running = app
+        .launch_game("/roms/pc/kc.iso".into(), None)
+        .unwrap()
+        .unwrap();
+    let ended = app.watch(running, |_| {});
+    assert!(!ended.success && !ended.stopped);
+    assert!(ended.early(), "an error is early whatever the time");
+    // ends by itself, fine, but at once
+    let (app, f, _) = pc_world(false);
+    app.install_core("wine", |_| {}).unwrap();
+    f.0.lock().unwrap().runner_exit = Some(Exit {
+        success: true,
+        detail: String::new(),
+    });
+    let running = app
+        .launch_game("/roms/pc/kc.iso".into(), None)
+        .unwrap()
+        .unwrap();
+    assert!(app.watch(running, |_| {}).early());
+    // the person pressed Stop: never early
+    let (app, _, _) = pc_world(false);
+    let app = Arc::new(app);
+    app.install_core("wine", |_| {}).unwrap();
+    let running = app
+        .launch_game("/roms/pc/kc.iso".into(), None)
+        .unwrap()
+        .unwrap();
+    app.stop_game();
+    assert!(!app.watch(running, |_| {}).early());
+}
+
+#[test]
+fn game_settings_are_offered_and_reset_only_for_a_listed_windows_game_that_is_not_open() {
+    let (app, _, runs) = pc_world(false);
+    assert!(app.pc_reset_offer("/roms/pc/kc.iso"));
+    assert!(!app.pc_reset_offer("/roms/pc/other.iso"));
+    assert!(
+        !app.pc_reset_offer("/roms/snes/kc.sfc"),
+        "not a Windows game"
+    );
+    assert!(app.reset_game_settings("/roms/snes/kc.sfc").is_err());
+    assert!(!runs.lock().unwrap().iter().any(|r| r.starts_with("reset")));
+    // not while a game is open
+    app.install_core("wine", |_| {}).unwrap();
+    let running = app
+        .launch_game("/roms/pc/kc.iso".into(), None)
+        .unwrap()
+        .unwrap();
+    let err = app.reset_game_settings("/roms/pc/kc.iso").unwrap_err();
+    assert!(err.contains("Close the game"), "{err}");
+    assert!(!runs.lock().unwrap().iter().any(|r| r.starts_with("reset")));
+    app.stop_game();
+    app.watch(running, |_| {});
+    // closed: it is done, once
+    assert_eq!(
+        app.reset_game_settings("/roms/pc/kc.iso").unwrap(),
+        Some("system.dat.bak".to_string())
+    );
+    let n = runs
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.starts_with("reset"))
+        .count();
+    assert_eq!(n, 1);
 }
