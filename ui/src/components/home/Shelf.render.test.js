@@ -154,3 +154,40 @@ test('UI-39: the current tile is aria-current', async () => {
   assert.equal([...html.matchAll(/aria-current="true"/g)].length, 1);
   assert.match(html, /data-tile="1"[^>]*aria-current="true"|aria-current="true"[^>]*data-tile="1"/);
 });
+
+// ---- UI-39: lit and dimmed tiles, the tile that grows -------------------------------------------------------------
+const classOf = (html, i) => new RegExp(`<button class="([^"]*)"[^>]*data-tile="${i}"`).exec(html)?.[1].split(/\s+/) ?? [];
+
+test('UI-39-VF3-VF14: at rest the current tile is lit and grown, every other tile is neither; with a drag view the view tile is lit, nobody is grown', async () => {
+  const [rest, viewed] = await draw([{ list: games(30), cur: 5 }, { list: games(30), cur: 5, view: 9 }]);
+  assert.ok(classOf(rest, 5).includes('lit') && classOf(rest, 5).includes('grow') && classOf(rest, 5).includes('current'));
+  for (const i of [3, 4, 6, 7]) assert.ok(!classOf(rest, i).includes('lit') && !classOf(rest, i).includes('grow'), `tile ${i}`);
+  assert.equal([...rest.matchAll(/\blit\b/g)].length, 1);
+  // the view is only ever set while a drag runs; the start tile stays `current` (tab stop, z-index) but is not lit
+  assert.ok(classOf(viewed, 9).includes('lit'));
+  assert.ok(!classOf(viewed, 5).includes('lit') && classOf(viewed, 5).includes('current'));
+});
+
+test('UI-39-VF3: the dimming is a black overlay whose opacity is switched: no filter on tiles at rest, no tile opacity, the chip stays above it', () => {
+  assert.match(tile, /\.tile::after\s*\{[^}]*content:\s*''[^}]*background:\s*#000[^}]*opacity:\s*\.22[^}]*pointer-events:\s*none/);
+  assert.match(tile, /\.tile::after\s*\{[^}]*z-index:\s*0/);
+  assert.match(tile, /\.tile::after\s*\{[^}]*transition:\s*opacity \.2s/);
+  assert.match(tile, /\.tile\.lit::after\s*\{[^}]*opacity:\s*0/);
+  assert.match(tile, /\.tile:not\(\.lit\):hover::after\s*\{[^}]*opacity:\s*0/);
+  assert.doesNotMatch(tile, /brightness\(\.78\)|opacity:\s*\.78/);
+  assert.match(tile, /\.chip\s*\{[^}]*z-index:\s*1/);
+  // the only filter left is the short pressed look (V29)
+  assert.deepEqual([...tile.matchAll(/filter:\s*([^;]+);/g)].map((m) => m[1]), ['brightness(.85)', 'none']);
+});
+
+test('UI-39-VF10: reduced motion and the calm class already zero every transition inside Home, pseudo-elements included', () => {
+  assert.match(home, /\.home\.calm :global\(\*::after\)[^}]*transition:\s*none !important/);
+  assert.match(home, /prefers-reduced-motion: reduce\)[^}]*\.home :global\(\*::after\)[^}]*transition:\s*none !important/);
+});
+
+test('UI-39-VF13: the start tile shrinks while dragging: Tile gets `grow`, Shelf passes it as current and not dragging', () => {
+  assert.match(shelf, /grow=\{t\.index === cur && !drag\}/);
+  assert.match(shelf, /lit=\{t\.index === \(view \?\? cur\)\}/);
+  assert.match(tile, /\.tile\.grow\s*\{[^}]*--s:\s*var\(--focus-scale/);
+  assert.doesNotMatch(tile, /\.tile\.current\s*\{[^}]*--s/);
+});
