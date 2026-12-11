@@ -23,13 +23,13 @@ async function draw(cases) {
   }
 }
 
-test('the shelf draws at rest: 33 tiles of 1000 (16 each side), the track transform is the resting one plus 0px, no drag marks', async () => {
+test('the shelf draws at rest: 41 tiles of 1000 (20 each side), the track transform is the resting one plus 0px, no drag marks', async () => {
   const [html] = await draw([{ list: games(1000), cur: 500 }]);
   const t = tilesIn(html);
-  assert.equal(t.length, 33);
-  assert.equal(Math.min(...t), 484);
-  assert.equal(Math.max(...t), 516);
-  assert.match(html, /transform: translateX\(calc\(-121980 \* var\(--u\) \+ 0px\)\)/);
+  assert.equal(t.length, 41);
+  assert.equal(Math.min(...t), 480);
+  assert.equal(Math.max(...t), 520);
+  assert.match(html, /transform: translateX\(calc\(-105980 \* var\(--u\) \+ 0px\)\)/);
   assert.doesNotMatch(html, /data-dragging/);
   assert.doesNotMatch(html, /class="[^"]*\bdragging\b/);
 });
@@ -43,10 +43,10 @@ test('the grab cursor class is there with 2 or more tiles and absent with 1 or 0
   assert.equal(tilesIn(none).length, 0);
 });
 
-test('the window at the first tile and at the end is clipped, never more than 33', async () => {
+test('the window at the first tile and at the end is clipped, never more than 41', async () => {
   const [a, b] = await draw([{ list: games(1000), cur: 0 }, { list: games(1000), cur: 999 }]);
-  assert.equal(tilesIn(a).length, 17);
-  assert.equal(tilesIn(b).length, 17);
+  assert.equal(tilesIn(a).length, 21);
+  assert.equal(tilesIn(b).length, 21);
 });
 
 test('while dragging the window follows the view tile, not the current one, and stays under 60 (DRG20)', async () => {
@@ -55,8 +55,8 @@ test('while dragging the window follows the view tile, not the current one, and 
   assert.ok(t.includes(700));
   assert.ok(!t.includes(10));
   assert.ok(t.length <= 60, `${t.length} tiles`);
-  assert.ok(t.includes(700 + 16) && t.includes(700 - 16), 'the same 16 on each side as at rest: nothing mounts at the first drag frame');
-  assert.equal(t.length, 33);
+  assert.ok(t.includes(700 + 20) && t.includes(700 - 20), 'the same 20 on each side as at rest: nothing mounts at the first drag frame');
+  assert.equal(t.length, 41);
 });
 
 test('the shelf adds no child, text, title or label for the drag (VD39)', async () => {
@@ -88,7 +88,7 @@ test('Shelf: nothing is captured at the press, only after the threshold; the win
   assert.doesNotMatch(down, /setPointerCapture|preventDefault/);
   for (const ev of ['pointermove', 'pointerup', 'pointercancel', 'blur', 'visibilitychange', 'keydown']) assert.match(shelf, new RegExp(`'${ev}'`), ev);
   assert.match(shelf, /requestAnimationFrame/);
-  assert.match(shelf, /buffer:\s*16/);
+  assert.match(shelf, /buffer:\s*SHELF_BUFFER/);
   assert.doesNotMatch(shelf, /view === null \?/, 'the same buffer at rest and while dragging');
   assert.match(shelf, /e\.buttons\s*===\s*0/);
   assert.match(shelf, /e\.key === 'Escape'[\s\S]{0,120}preventDefault[\s\S]{0,60}stopPropagation/);
