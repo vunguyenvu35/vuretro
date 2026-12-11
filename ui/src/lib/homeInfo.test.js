@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { homeInfo, playAction, clockText, msToNextMinute } from './homeInfo.js';
+import { homeInfo, captionLine, playAction, clockText, msToNextMinute } from './homeInfo.js';
 
 const ago = (secs) => Math.floor(Date.now() / 1000) - secs;
 const game = (extra = {}) => ({ path: '/g', title: 'Game', system: 'snes', last_played: 0, play_secs: 0, blocked: null, ...extra });
@@ -146,4 +146,17 @@ test('UI-09-D18: the same for a Windows game: caption is the system name, the ti
   assert.equal(i.infoLine, 'Windows');
   assert.equal(i.playTime, 'Play time about 2h');
   assert.equal(i.lastPlayed, null);
+});
+
+test('UI-39-VF14: captionLine is the info line of homeInfo for every kind of game (the caption during a drag and at rest cannot differ)', () => {
+  const games = [
+    game(), game({ last_played: ago(7200) }), game({ play_secs: 90 }), game({ last_played: ago(60), play_secs: 5000, system: 'windows' }),
+    game({ blocked: 'No core' }), game({ system: 'native', path: 'native:x' }),
+  ];
+  for (const g of games) {
+    for (const o of [opts, {}, { systemName: '' }]) assert.equal(captionLine(g, o), homeInfo(g, [], true, o).infoLine);
+    assert.equal(captionLine(g, opts), homeInfo(g, [slot(1, 5)], false, opts).infoLine, 'slots and loaded do not matter');
+  }
+  assert.equal(captionLine(game(), opts), 'Super Nintendo · Not played yet');
+  assert.equal(captionLine(game({ play_secs: 90 }), {}), 'snes');
 });

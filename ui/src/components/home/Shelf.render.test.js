@@ -69,6 +69,7 @@ test('the shelf adds no child, text, title or label for the drag (VD39)', async 
 const shelf = readFileSync(here('./Shelf.svelte'), 'utf8');
 const tile = readFileSync(here('./Tile.svelte'), 'utf8');
 const home = readFileSync(here('../Home.svelte'), 'utf8');
+const infoBlock = readFileSync(here('./InfoBlock.svelte'), 'utf8');
 
 test('Shelf: the strip does not scroll, select or ghost-drag; touch hands the move to the script (DRG5, VD10, DRG28)', () => {
   assert.match(shelf, /touch-action:\s*none/);
@@ -190,4 +191,18 @@ test('UI-39-VF13: the start tile shrinks while dragging: Tile gets `grow`, Shelf
   assert.match(shelf, /lit=\{t\.index === \(view \?\? cur\)\}/);
   assert.match(tile, /\.tile\.grow\s*\{[^}]*--s:\s*var\(--focus-scale/);
   assert.doesNotMatch(tile, /\.tile\.current\s*\{[^}]*--s/);
+});
+
+test('UI-39-VF14-VF15: the caption follows `view ?? cur`; hero, Play, panel, rest timer and slots keep reading the start game', () => {
+  assert.match(home, /const capGame = \$derived\(view != null \? \(list\[view\] \?\? game\) : game\)/);
+  assert.match(home, /captionLine\(capGame, \{ systemName: sysName\(capGame\.system\) \}\)/);
+  assert.match(home, /<InfoBlock[^>]*title=\{capGame\.title\}[^>]*line=\{capLine\}/);
+  const code = home.slice(0, home.indexOf('</script>'));
+  assert.equal([...code.matchAll(/\bview\b/g)].length, [...code.matchAll(/(?:\bview\b)/g)].length);
+  for (const [name, re] of [['rest', /let rest[^\n]*|const g = game;/], ['info', /const info = \$derived\([^\n]*/], ['action', /const action = \$derived\([^\n]*/]]) {
+    assert.doesNotMatch(re.exec(code)?.[0] ?? '', /\bview\b/, name);
+  }
+  assert.match(infoBlock, /title = game\.title, line = info\.infoLine/);
+  assert.match(infoBlock, /<h2 title=\{title\}>\{title\}<\/h2>[\s\S]*<p>\{line\}<\/p>/);
+  assert.doesNotMatch(infoBlock, /transition|animation/);
 });
