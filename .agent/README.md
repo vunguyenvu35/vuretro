@@ -22,6 +22,9 @@ vuretro is built by a team of agents with one role each, under the method "Agent
 ## Where reports go
 `docs/<NN>/reports/<role>/YYYY-MM-DD-<type>-<topic>.md` in the home of the role that writes it: ba and domain-expert in `01-business-analysis`, ta in `02-architecture`, designer in `03-design`, tester in `05-quality`, pm and main session in `06-governance`, engineer in `08-implementation`. Templates are in the `templates/` folder of the same numbered folder.
 
+## Skills
+Packaged, verified procedures per role are in `.agent/skills/` (start at `.agent/skills/README.md`). A delegation names the skill file it wants used; a skill never overrides `AGENT.md` or `process.md`.
+
 ## Single source of truth for the roles
 `.claude/agents/*.md` is canonical (Claude Code loads it, so it is not moved or changed). `.agent/roles/*.md` is generated from it by the command below and is never edited by hand. The only differences: the Claude Code header (name, description, tool list) becomes a title, the description and a "Suggested access" line. The body is identical. Whoever changes a file in `.claude/agents/` (PM, with the user's approval of the process change) regenerates and commits both in the same change.
 
