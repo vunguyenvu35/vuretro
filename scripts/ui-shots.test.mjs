@@ -515,17 +515,17 @@ test('UI-09 W3 step 5 scenarios: home:open, keys, settings, states, pad, reduced
   assert.equal(list[6].height, 480);
 });
 
-// what the real page measures at 1280x800 (u 0.85, safe x 64, safe y 40): the screen-spec table, section 7
+// what the real page measures at 1280x800 (u 0.70, safe x 64, safe y 40): UI-39 section 6, the recomputed screen-spec table
 const OPEN = {
-  win: { width: 1280, height: 800 }, u: 0.85,
+  win: { width: 1280, height: 800 }, u: 0.7,
   hero: { left: 0, top: 0, right: 1280, bottom: 800 },
-  bar: { left: 64, top: 40, right: 1216, bottom: 87.6 },
-  tiles: [{ w: 183.6, h: 183.6, scale: 1 }, { w: 183.6, h: 183.6, scale: 1.12 }, { w: 183.6, h: 183.6, scale: 1 }, { w: 183.6, h: 183.6, scale: 1 }],
-  pitches: [207.4, 207.4],
-  current: { left: 70, top: 114, right: 275.6, bottom: 319.6 },
-  caption: { left: 64, top: 339.2 },
-  play: { left: 64, top: 651.2, right: 302, bottom: 712.4, width: 238, height: 61.2 },
-  more: { left: 315.6, top: 651.2, right: 376.8, bottom: 712.4, width: 61.2, height: 61.2 },
+  bar: { left: 64, top: 40, right: 1216, bottom: 79.2 },
+  tiles: [{ w: 128.8, h: 128.8, scale: 1 }, { w: 128.8, h: 128.8, scale: 1.12 }, { w: 128.8, h: 128.8, scale: 1 }, { w: 128.8, h: 128.8, scale: 1 }],
+  pitches: [148.4, 148.4],
+  current: { left: 68.9, top: 100.9, right: 213.2, bottom: 245.2 },
+  caption: { left: 64, top: 264 },
+  play: { left: 64, top: 670.4, right: 260, bottom: 720.8, width: 196, height: 50.4 },
+  more: { left: 271.2, top: 670.4, right: 321.6, bottom: 720.8, width: 50.4, height: 50.4 },
   atEdge: 'hero',
 };
 
@@ -535,18 +535,18 @@ test('homeOpenProblems: the real page of the spec table at 1280x800 has none', (
 
 test('homeOpenProblems: each wrong number is named (V1 V3 V5 V6 V14 V15 V16 V17 V30 V33 V34)', () => {
   const bad = (patch) => homeOpenProblems({ ...OPEN, ...patch }).join('; ');
-  assert.match(bad({ u: 1 }), /--u is 1, wanted 0\.85/);
+  assert.match(bad({ u: 1 }), /--u is 1, wanted 0\.70/);
   assert.match(bad({ hero: { left: 0, top: 0, right: 1200, bottom: 800 } }), /hero/);
   assert.match(bad({ atEdge: 'aside' }), /sidebar/);
   assert.match(bad({ bar: { ...OPEN.bar, top: 20 } }), /top bar top/);
-  assert.match(bad({ tiles: [{ w: 200, h: 183.6, scale: 1.12 }] }), /tile is 200 x 183\.6, wanted 183\.6/);
+  assert.match(bad({ tiles: [{ w: 200, h: 128.8, scale: 1.12 }] }), /tile is 200 x 128\.8, wanted 128\.8/);
   assert.match(bad({ tiles: OPEN.tiles.map((t) => ({ ...t, scale: 1.12 })) }), /4 tiles are enlarged/);
   assert.match(bad({ tiles: OPEN.tiles.map((t) => ({ ...t, scale: 1 })) }), /0 tiles are enlarged/);
-  assert.match(bad({ pitches: [207.4, 230] }), /pitch 230/);
+  assert.match(bad({ pitches: [148.4, 230] }), /pitch 230/);
   assert.match(bad({ current: { ...OPEN.current, left: 90 } }), /current tile left/);
   assert.match(bad({ current: { ...OPEN.current, top: 130 } }), /current tile top/);
   assert.match(bad({ caption: { left: 64, top: 360 } }), /caption top/);
-  assert.match(bad({ play: { ...OPEN.play, height: 50 } }), /Play is .* high/);
+  assert.match(bad({ play: { ...OPEN.play, height: 60 } }), /Play is .* high/);
   assert.match(bad({ play: { ...OPEN.play, bottom: 700 } }), /Play bottom/);
   assert.match(bad({ more: { ...OPEN.more, left: 340 } }), /"\.\.\." left/);
   assert.match(bad({ more: { ...OPEN.more, width: 70, height: 70 } }), /"\.\.\." is 70\.0 x 70\.0/);
@@ -573,7 +573,7 @@ const mkbox = (left, top, width, height) => ({ left, top, right: left + width, b
 
 /** A bar as the real page draws it: the tab padding is 28u from 1280 css px wide and 16u below, separator margin 16u / 8u. */
 function barFixture(W, H, { tabs = ['Games', 'Recent', 'Favorites', 'Recently added'] } = {}) {
-  const u = W >= 1000 && H >= 640 ? Math.max(0.85, Math.min(H / 1080, W / 1920)) : Math.max(0.5, Math.min(H / 1080, W / 1920));
+  const u = W >= 1000 && H >= 640 ? Math.max(0.70, Math.min(H / 1080, W / 1920)) : Math.max(0.5, Math.min(H / 1080, W / 1920));
   const narrow = W < 1280;
   const pad = (narrow ? 16 : 28) * u;
   const sx = W * 0.05, sy = H * 0.05, h = 56 * u, centre = sy + h / 2;
@@ -628,7 +628,7 @@ test('homeBarProblems: a wrapped tab, a wrapped clock, a squeezed icon, and no r
 
 test('homeBarProblems: padding is 28u from 1280 css px wide and 16u below; the separator margin follows (V9, V10)', () => {
   const narrowBar = barFixture(1000, 640);
-  const wideAtNarrow = { ...narrowBar, tabs: narrowBar.tabs.map((x) => ({ ...x, box: mkbox(x.box.left, 32, x.textWidth + 2 * 28 * 0.85, 47.6) })) };
+  const wideAtNarrow = { ...narrowBar, tabs: narrowBar.tabs.map((x) => ({ ...x, box: mkbox(x.box.left, 32, x.textWidth + 2 * 28 * 0.7, 47.6) })) };
   assert.match(homeBarProblems(wideAtNarrow).join('; '), /tab 1 is .* wide, wanted .* text .* padding/);
   assert.match(homeBarProblems({ ...narrowBar, sep: { ...narrowBar.sep, marginLeft: 13.6, marginRight: 13.6 } }).join('; '), /separator margin/);
   const w = barFixture(1280, 800);
@@ -639,7 +639,7 @@ test('homeBarProblems: the selected tab underline is as wide as its label, +/- 1
   const ok = barFixture(1000, 640);
   assert.deepEqual(homeBarProblems(ok), []);
   // the r2 bug: the inset stays 28u while the padding is 16u, so the line is 2 x 12u = 20.4 px shorter than the label (48.95 under 69.4 at 1000x640)
-  const short = { ...ok, underline: { tab: 0, width: ok.tabs[0].textWidth - 2 * 12 * 0.85 } };
+  const short = { ...ok, underline: { tab: 0, width: ok.tabs[0].textWidth - 2 * 12 * 0.7 } };
   assert.match(homeBarProblems(short).join('; '), /underline is .* wide, wanted the label width/);
   assert.deepEqual(homeBarProblems({ ...ok, underline: { tab: 0, width: ok.tabs[0].textWidth + 0.9 } }), [], 'within 1 px');
 });
@@ -653,7 +653,7 @@ test('homeBarProblems: every item must sit on the bar centre (V12)', () => {
 // V102 / V103: the menu cap
 function menuFixture(win, over = {}) {
   const [W, H] = win;
-  const u = W >= 1000 && H >= 640 ? Math.max(0.85, Math.min(H / 1080, W / 1920)) : Math.max(0.5, Math.min(H / 1080, W / 1920));
+  const u = W >= 1000 && H >= 640 ? Math.max(0.70, Math.min(H / 1080, W / 1920)) : Math.max(0.5, Math.min(H / 1080, W / 1920));
   const barBottom = H * 0.05 + 56 * u;
   const playTop = H - H * 0.05 - 56 * u - 72 * u;
   const cap = playTop - 16 * u - (barBottom + 24 * u);
@@ -688,7 +688,7 @@ test('homeMenuProblems: above the bar + 24u, off the Play line, taller than the 
 // V104 to V106: the banner and the toast share one slot
 function slotFixture(win, panelW = 560) {
   const [W, H] = win;
-  const u = W >= 1000 && H >= 640 ? Math.max(0.85, Math.min(H / 1080, W / 1920)) : Math.max(0.5, Math.min(H / 1080, W / 1920));
+  const u = W >= 1000 && H >= 640 ? Math.max(0.70, Math.min(H / 1080, W / 1920)) : Math.max(0.5, Math.min(H / 1080, W / 1920));
   const sx = W * 0.05, sy = H * 0.05;
   const playTop = H - sy - 56 * u - 72 * u;
   const slotW = Math.max(0, Math.min(760 * u, W - 2 * sx - panelW * u - 24 * u));
@@ -747,7 +747,7 @@ test('homeSlotProblems: a 40-character title keeps the banner on two lines insid
 // V102b: the right-click menu on a tile
 function tileMenuFixture(win, over = {}) {
   const [W, H] = win;
-  const u = W >= 1000 && H >= 640 ? Math.max(0.85, Math.min(H / 1080, W / 1920)) : Math.max(0.5, Math.min(H / 1080, W / 1920));
+  const u = W >= 1000 && H >= 640 ? Math.max(0.70, Math.min(H / 1080, W / 1920)) : Math.max(0.5, Math.min(H / 1080, W / 1920));
   const barBottom = H * 0.05 + 56 * u;
   const floor = barBottom + 24 * u, ceil = H - H * 0.05;
   const natural = 644 * u;
@@ -808,20 +808,21 @@ test('UI-32: home:drag is registered with its id and no special height', () => {
   assert.deepEqual(list.map((s) => [s.kind, s.tab, s.id, s.variant, s.height]), [['home', 'drag', 'home-drag', null, undefined]]);
 });
 
-// what the real page measures at 1280x800 (u 0.85, pitch 207.4): a drag of 3.2 pitches from tile 101
+// what the real page measures at 1280x800 (u 0.70, pitch 148.4): a drag of 3.2 pitches from tile 101 (UI-39: the caption follows the tile under the frame, no tile is enlarged, one is lit, the frame stays)
 const DRAG = {
-  u: 0.85,
-  click: { rest: -20736, after3: -20736, cursor: 'grab', tileCursor: 'grab', current: 101, expect: 101 },
+  u: 0.7,
+  click: { rest: -14840, after3: -14840, cursor: 'grab', tileCursor: 'grab', current: 101, expect: 101 },
   follow: [{ dx: -10, shown: -10 }, { dx: -100, shown: -100.3 }, { dx: -400, shown: -399.6 }],
-  during: { current: 101, start: 101, title: 'Game 101', startTitle: 'Game 101', changes: 0, attr: true, rootCursor: 'grabbing', belowCursor: 'grabbing', played: false },
-  release: { current: 104, expect: 104, title: 'Game 104', tileTitle: 'Game 104', changes: 1, attr: false, cursor: 'grab', relLeft: 17, played: false },
+  during: { current: 101, start: 101, title: 'Game 104', viewTitle: 'Game 104', changes: 0, attr: true, rootCursor: 'grabbing', belowCursor: 'grabbing', played: false },
+  release: { current: 104, expect: 104, title: 'Game 104', tileTitle: 'Game 104', changes: 1, attr: false, cursor: 'grab', relLeft: 14, played: false },
   swallow: { immediate: 104, late: 106, key: 105 },
-  band: [{ o: 207.4, shown: 69.1 }, { o: 1037, shown: 94.3 }],
+  band: [{ o: 148.4, shown: 54.2 }, { o: 742, shown: 76.6 }],
   end: { current: 0, off: 0.2 },
-  window: { samples: [{ tiles: 31, anchor: true }, { tiles: 33, anchor: true }], frames: [16.7, 16.6, 16.8, 17, 16.5, 16.7, 20], layouts: 1, restTiles: 33, covered: true },
+  window: { samples: [{ tiles: 39, anchor: true }, { tiles: 41, anchor: true }], frames: [16.7, 16.6, 16.8, 17, 16.5, 16.7, 20], layouts: 1, restTiles: 41, covered: true },
+  frame: { rest: { left: 61.8, top: 93.8, width: 144.2, height: 144.2 }, during: { left: 61.8, top: 93.8, width: 144.2, height: 144.2 } },
   area: [{ what: 'above the shelf', inside: false, off: 0 }, { what: 'on a tab', inside: false, off: 0.2 }, { what: 'corner', inside: true, off: -40 }, { what: 'gap', inside: true, off: -40.5 }],
   select: { selection: '', ghost: false, scroll: 0 },
-  look: { enlarged: 1, enlargedIndex: 101, others: 0, hover: 1.04, pressed: 1.0088, released: 1, chip: { found: true, tile: '0', rest: { dx: 13.4, dy: 13.4 }, during: { dx: 13.6, dy: 13.2 } }, tabCursor: 'grabbing' },
+  look: { enlarged: 0, lit: [103], nearest: 103, others: 0, hover: 1.04, pressed: 1.0088, released: 1, chip: { found: true, tile: '0', rest: { dx: 13.4, dy: 13.4 }, during: { dx: 13.6, dy: 13.2 } }, tabCursor: 'grabbing' },
   after: { belowCursor: 'auto', tabCursor: 'pointer' },
   rightButton: { attr: true, current: 101, final: 102 },
   refocus: { onCurrent: true },
@@ -829,7 +830,7 @@ const DRAG = {
   enter: { played: true },
   esc: { current: 50, start: 50, view: 'home', attr: false, off: 0, afterRelease: 50, second: 'library' },
   cancels: [{ what: 'blur', attr: false, current: 50, start: 50, off: 0, next: 51, expectNext: 51 }, { what: 'menu', attr: false, current: 50, start: 50, off: 0, next: 51, expectNext: 51 }, { what: 'tab', attr: false, current: 50, start: 50, off: 0, keyMoved: true, next: 51, expectNext: 51 }],
-  reduced: { relLeft: 17.2 },
+  reduced: { relLeft: 14.2 },
   play: { afterDrag: false, afterClick: true },
 };
 const dragBad = (over) => homeDragProblems({ ...DRAG, ...over });
@@ -854,7 +855,7 @@ test('homeDragProblems: the strip follows the pointer within 1 px (VD8)', () => 
 
 test('homeDragProblems: during the drag nothing that is current changes, the root cursor is grabbing everywhere (DRG3, VD14, VD36)', () => {
   assert.match(dragWith('during.current', 102).join(), /current tile/);
-  assert.match(dragWith('during.title', 'Other').join(), /title/);
+  assert.match(dragWith('during.title', 'Game 101').join(), /caption .* under the frame/);
   assert.match(dragWith('during.changes', 2).join(), /data-current/);
   assert.match(dragWith('during.attr', false).join(), /data-dragging/);
   assert.match(dragWith('during.rootCursor', 'grab').join(), /grabbing/);
@@ -921,9 +922,14 @@ test('homeDragProblems: no selection, no ghost image, no scroll (VD10)', () => {
   assert.match(dragWith('select.scroll', 4).join(), /scroll/);
 });
 
-test('homeDragProblems: one enlarged tile, no hover or pressed look, the chip travels with its tile (VD11-VD13, VD15)', () => {
-  assert.match(dragWith('look.enlarged', 2).join(), /enlarged/);
-  assert.match(dragWith('look.enlargedIndex', 104).join(), /start tile/);
+test('homeDragProblems: no enlarged tile while dragging, exactly the tile nearest the frame is lit, the frame stays, no hover or pressed look, the chip travels (VF13, VF14, VF12, VD12, VD15)', () => {
+  assert.match(dragWith('look.enlarged', 1).join(), /1 enlarged tiles during the drag, wanted none/);
+  assert.match(dragWith('look.lit', [101]).join(), /lit tile/);
+  assert.match(dragWith('look.lit', [103, 104]).join(), /lit tile/);
+  assert.match(dragWith('look.lit', []).join(), /lit tile/);
+  assert.match(dragWith('frame.during.left', 80).join(), /frame moved/);
+  assert.match(dragWith('frame.during.width', 128.8).join(), /frame is .* wide, wanted 206u/);
+  assert.match(dragWith('frame', undefined).join(), /frame/);
   assert.match(dragWith('look.others', 1).join(), /hover or pressed/);
   assert.match(dragWith('look.pressed', 1.04).join(), /pressed/);
   assert.match(dragWith('look.released', 0.97).join(), /dimmed/);
@@ -975,8 +981,8 @@ test('homeDragProblems: a missing measurement is a problem, not a pass', () => {
   assert.ok(homeDragProblems(null).length > 0);
 });
 
-test('homeDragProblems: 33 tiles at rest, and the covers of the tiles a long drag shows are asked for (buffer, cover effect on view)', () => {
-  assert.match(dragWith('window.restTiles', 31).join(), /31 tiles at rest, wanted 33/);
+test('homeDragProblems: 41 tiles at rest (20 on each side), and the covers of the tiles a long drag shows are asked for (buffer, cover effect on view)', () => {
+  assert.match(dragWith('window.restTiles', 31).join(), /31 tiles at rest, wanted 41/);
   assert.match(dragWith('window.restTiles', 35).join(), /35 tiles at rest/);
   assert.match(dragWith('window.covered', false).join(), /cover/);
 });
