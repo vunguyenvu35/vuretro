@@ -5,11 +5,8 @@
 /** The pointer must move this far sideways from the press before it is a drag. CSS px: it does not scale with --u (DRG1). */
 export const DRAG_THRESHOLD = 6;
 
-/**
- * The rubber band's limit, in pitches (DRG10): 122 design px, which was half of the old 244 pitch. UI-39 (screen spec section 6) keeps it at
- * 122u while the pitch is 212, so it is a little more than half a pitch now (0.575); snapping to the nearest tile still uses half a pitch.
- */
-export const RUBBER_LIMIT = 122 / 212;
+/** How far, in pitches, the strip may be pulled past the first or the last tile (DRG10): half a pitch, 106u at the 212u pitch (UI-39 rev 6). */
+export const RUBBER_LIMIT = 0.5;
 
 /** Is there anything to drag? One tile or none: no (DRG10). */
 export const canDrag = (count) => Number.isFinite(count) && count >= 2;

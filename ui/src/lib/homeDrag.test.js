@@ -8,7 +8,7 @@ import {
 const P = 212; // u = 1 (homeLayout PITCH, UI-39); half a pitch (106u) snaps and is also the rubber band's limit (UI-39 rev 6)
 const t = (dx, over = {}) => targetIndex({ start: 10, dx, pitch: P, count: 100, ...over });
 
-test('constants: 6 CSS px, the rubber band's limit is half a pitch', () => {
+test('constants: 6 CSS px, the rubber band limit is half a pitch', () => {
   assert.equal(DRAG_THRESHOLD, 6);
   assert.equal(RUBBER_LIMIT, 0.5);
   assert.equal(RUBBER_LIMIT * 212, 106);
