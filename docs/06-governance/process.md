@@ -1,9 +1,9 @@
 ---
 id: PROCESS
 status: approved
-date: 2026-12-09
+date: 2026-12-11
 author-role: pm
-sources: Building Software with an Agent Team v1.0, December 2026 (all chapters; gap analysis docs/06-governance/reports/pm/2026-12-09-process-gap-analysis-handbook-v1.md)
+sources: Building Software with an Agent Team v1.0, December 2026, and Agentic Software Delivery v1.1.0, 2026-12-10 (gap table in this file; v1.0: all chapters; gap analysis docs/06-governance/reports/pm/2026-12-09-process-gap-analysis-handbook-v1.md)
 links: AGENT.md, docs/00-overview/context.md, docs/06-governance/decisions/CD-003.md, docs/06-governance/decisions/CD-004.md
 ---
 # Delegation process
@@ -80,12 +80,19 @@ There are no shortcuts except: no architecture change skips step 2 (the TA recor
 - Clean-room (CD-004 Q3 B): only when the user names a reference source as restricted, only the BA and the domain expert may read it, only to write plain-language rules in `docs/01-business-analysis/spec/`, and each reading is logged in `docs/01-business-analysis/spec/CLEANROOM-LOG.md` (date, source, what was read, which requirement it fed); the Engineer does not read that source.
 - Commit messages keep the repository's style (one sentence about what changed for the user), not Conventional Commits.
 
+## Aids from the handbook v1.1 (reference for the PM; they add no gate)
+**Golden rules (handbook E.2).** The fourteen rules are already in `AGENT.md` and this file; two are read as this project decided: rule 13 ("the PM runs the full suite after every merge") is the scoped check of the decision table (CD-006), and rule 14 (fast lane) is not adopted (CD-003 Q2 A).
+
+**Token economy (handbook 4.11, rules 1-8).** Already in force: levels by the condition table (1), minimal context pack (2), machine checks first, the Tester reads the local check results and the diff (4), short reports (5), batching (7), a second FAIL escalates (8). Not in force and not required: "do not call a second agent" (3; this project keeps the author and the Tester apart, CD-003 Q2 A) and a budget per level (no tokens column, CD-003 Q3 B). Rule 6, a smaller model for level 0-1 work and test reruns and a stronger one for level 2 analysis and design, is a choice of whoever launches the agent; the PM may suggest it in a delegation.
+
+**Scoring (handbook 4.12; the handbook marks it as reference, not mandatory).** An aid at intake when the level is unclear, never a replacement for the level table or the escalation conditions, which stay a veto above any score. Score 0, 1 or 2 for size (up to 30 lines and 3 files / about half a day / larger), behaviour the user sees (none / one sentence / new or changed flow), clarity of the request (criteria exist / writable in 1-3 sentences / not yet), test coverage of the changed area (full / partial / none), blast radius (1 module / 2-3 / many or external) and reversibility (revert is enough / data or config to clean / hard). Total 0-2: level 0; 3-5: level 1 (one agent works, one checks); 6-8: level 1-2 with the BA, Engineer and Tester; 9-12: level 2, all steps; too big for one item: the BA splits it. The PM may note the score in the backlog line. No anchors yet: pick them at the next retro from past items, and adjust after about 20 items.
+
 ## Delegation instruction (seven parts)
 Role · Task and ID · Read first (point to files, do not paste) · Outputs (file and template) · Limits (what it must not do) · Done criteria (checkable by someone else) · When to stop and report. One instruction, one role, one task; a business choice goes first into a decision request.
 
 **Role guarantee (PRO-19).** Every delegation sets `subagent_type` to the role of the task: pm, ba, designer, ta, engineer, tester or domain-expert; the general-purpose agent is never used for a role's work. The first line of every handoff, test, design and defect report and of every subagent hand-back is `Role: <role name>`. A report without that line is treated as run with the wrong role: the PM or main session re-delegates the task to the right role.
 
-**Master-expert framing (PRO-20).** Every delegation prompt opens with one sentence that states the role as a master expert in its field (for the Designer, in the domain of the screen being asked for), and then gives the `Role: <role>` first-line instruction. The role definitions in `.claude/agents/` carry the same framing.
+**Master-expert framing (PRO-20).** Every delegation prompt opens with one sentence that states the role as a master expert in its field (for the Designer, in the domain of the screen being asked for), and then gives the `Role: <role>` first-line instruction. The role definitions in `.claude/agents/` (canonical) and their tool-neutral copy in `.agent/roles/` carry the same framing.
 
 ## Who owns which file
 | File / folder | Owner |
@@ -96,6 +103,7 @@ Role · Task and ID · Read first (point to files, do not paste) · Outputs (fil
 | `docs/03-design/<ITEM>/` (screen spec, mockups, shot review), `docs/03-design/UI.md` | Designer |
 | `docs/02-architecture/ARCHITECTURE.md`, `docs/02-architecture/adr/`, `docs/03-design/<ITEM>/tech-design.md` | TA; an ADR is decided by the user |
 | `crates/`, `src-tauri/`, `ui/`, `crates/library/data/` | Engineer |
+| `.claude/agents/` (canonical role definitions), `.agent/` (generated copy and guide for other tools; regenerate with the command in `.agent/README.md`) | PM, changed only through "Revisions" |
 | `docs/01-business-analysis/reports/{ba,domain-expert}/`, `docs/02-architecture/reports/ta/`, `docs/03-design/reports/designer/`, `docs/05-quality/reports/tester/`, `docs/06-governance/reports/{pm,main}/`, `docs/08-implementation/reports/engineer/` | the role named by the folder (a report is placed by its front matter `author-role`, else its `Role:` line, else the file-name type) |
 
 ## Roles in use
@@ -112,7 +120,7 @@ Terms. "Crate checks" for a changed crate `X` = `cargo fmt --all --check` (cheap
 
 | Changed path | Checks (scoped) |
 |---|---|
-| `docs/**`, `docs/01-business-analysis/spec/**`, `*.md`, `AGENT.md`, `CLAUDE.md`, `.claude/agents/**`, `LICENSE` | none (re-read the diff) |
+| `docs/**`, `docs/01-business-analysis/spec/**`, `*.md`, `AGENT.md`, `CLAUDE.md`, `.claude/agents/**`, `.agent/**`, `LICENSE` | none (re-read the diff) |
 | `crates/**/*.rs` | Crate checks of each changed crate, plus clippy and the relevant tests of its direct dependents; for core, library, controls, settings, play or procon also `cargo check` in src-tauri (it depends on them by path) and the src-tauri tests that touch the changed API. A leaf crate (`runner`, `test-core`) has no dependents |
 | `src-tauri/src/**`, `src-tauri/build.rs`, `src-tauri/capabilities/**`, `src-tauri/tauri*.conf.json` | Tauri checks for the changed module (its clippy; its tests that cover it) |
 | `crates/core/data/*.json` | `cargo test -p vuretro-core` (the registry tests); the tests of a dependent only if it reads the changed entries; no fmt or clippy |
@@ -153,6 +161,11 @@ Who decides: the Engineer runs the scoped checks for the handoff and names them.
 | Status report, retrospective | templates added; first retro at the next milestone | new |
 | Risk register | `docs/06-governance/risks.md` | new (CD-003 Q4 B) |
 | Release notes | `CHANGELOG.md` | present |
+| Fast lane, tokens column, weekly status report | not adopted (CD-003 Q2 A, Q3 B, Q4 B) | decided |
+| Day-one checklist (Appendix D) | PM's claim, not verified by the Tester: all items done before 2026-12-11 except the analysis plan and the fast-lane CI script; nothing to do for a running project | n/a |
+| Reference structure (handbook 3.8) | see the layout table below | partial by choice |
+
+**Layout against handbook 3.8** (the handbook says it is a reference, not a requirement; what counts is that each kind of document has one fixed place, recorded here). Same: `docs/00-overview` to `09-user-guide`, `06-governance` holds decisions, retros and templates, `reports/<role>/` in each role's home, 07 unused, `docs/assets/`. Different, kept for now: the root file is `AGENT.md` (the handbook says `AGENTS.md`, tool-dependent); the planning folder is `docs/04-wbs/` (the handbook: `04-planning/`, and it allows keeping another name when recorded here: this is that record) and holds the backlog while the master plan is `docs/00-overview/PLAN.md`, the risk register `docs/06-governance/risks.md`; plain-language specs live in `docs/01-business-analysis/spec/` (the handbook: root `spec/`, DOC-14 Q1 B); there is no shared templates folder and no exports folder (templates sit in each numbered folder; nothing is exported); no `10-operations` (a desktop app has no service to run); the role copy for other tools is `.agent/roles/`. Renaming the root file or folders touches many links and every agent's paths; not done (decision request CD-015).
 
 ## Revisions
 | Date | Change | Approved by |
@@ -163,3 +176,4 @@ Who decides: the Engineer runs the scoped checks for the handoff and names them.
 | 2026-12-09 | DOC-14: `docs/` reorganised into the numbered layout (00-overview ... 09-user-guide); this file moved to `docs/06-governance/`; reports are kept by author role under each role's numbered home; paths in this file follow, no rule changed | the user (2026-12-09, "theo khuyến nghị": the layout given by the user, Q1 B (specs under `01-business-analysis`), Q2 A (reports by type, refined to by role), Q3 (this file moves out of `work/`), Q4 A (`docs/bios`, `docs/rooms` stay); Q5 A delegated by the user to the PM ("You are the project-organisation expert, recommend and do it"); Tester PASS r2 in `docs/05-quality/reports/tester/2026-12-09-test-DOC-14-r2.md`) |
 | 2026-12-09 | PRO-25: the checks before a push depend on the changed paths (decision table "Which checks to run"); the Tester lists each check as run or skipped with the row; tester.md and the test-report template follow | the user ("theo khuyến nghị", CD-005) |
 | 2026-12-09 | PRO-26: testing is scoped to the changed files and the feature in work; the full suite only when the user asks "test all"; "when unsure run everything" becomes "widen to the nearest covering scope and say what was not run"; the table, the merge step, tester.md, pm.md, the report template and the level 1 prompt follow | the user (CD-006) |
+| 2026-12-11 | PRO-28: the user's handbook is now v1.1.0 (2026-12-10: tool-neutral wording, reference structure 3.8, ownership table, scoring, fast-lane and token rules). Applied: this "Revisions" entry; the section "Aids from the handbook v1.1" (golden rules, token economy, scoring, as reference with the project's decisions noted); the gap table with the layout table against 3.8; the ownership table (`.claude/agents/`, `.agent/`); `.agent/` added at the root (README and `roles/`, a generated tool-neutral copy of `.claude/agents/`, canonical stays `.claude/agents/`); `AGENT.md` points to `.agent/`. No rule, decision (CD-003 to CD-006, PRO-xx) or hard rule changed; `AGENT.md` not renamed, no folder renamed | the user's request 2026-12-11 ("apply this process, add .agent", relayed by the main session); approved by the user (vuvn) on 2026-12-11, answer "đồng ý" to the question whether to commit and push this process change after the Tester's PASS; Tester PASS for the docs checks recorded (the Tester did not read the handbook, so the "Aids from the handbook v1.1" section is not verified against the book). The approval covers committing and pushing PRO-28 only; it does not answer CD-015 |

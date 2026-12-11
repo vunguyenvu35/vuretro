@@ -14,7 +14,7 @@ This project is worked on by a **team of agents with one role each** (method: "B
 - `crates/library/data/*.json`: data files (recipes of PC games `pc_games.json`, known fixes `game_fixes.json`)
 - `docs/01-business-analysis/spec/`: plain-language specs and domain rules of what is built (add as items are analysed)
 - `docs/` (index: [docs/README.md](docs/README.md)), numbered by the life of the work: `00-overview/` (context, PLAN = the master plan), `01-business-analysis/` (the plain-language specs, change-request template), `02-architecture/` (ARCHITECTURE = the SAD, `adr/`), `03-design/` (UI, one folder per item with the screen spec, mockups and the TA's tech-design), `04-wbs/` (backlog), `05-quality/` (test and defect templates), `06-governance/` (process, `decisions/` for CD-NNN, risks, templates), `08-implementation/` (DEVELOPMENT, handoff and plan templates), `09-user-guide/` (USAGE, PC-INSTALL, MACROS, NETPLAY), `assets/` (brand, images), `features/`, `presentation/`; there is no 07. Each of 01-03, 05, 06 and 08 holds `reports/<role>/` for the reports of the roles that live there
-- `.claude/agents/`: one definition per role (pm, ba, designer, ta, engineer, tester, domain-expert)
+- `.claude/agents/`: one definition per role (pm, ba, designer, ta, engineer, tester, domain-expert); canonical. `.agent/`: the same roles in a tool-neutral copy and a short guide for agents of other tools (start at `.agent/README.md`; regenerate it when a role file changes)
 
 ## Hard rules
 - The main session only coordinates through subagents; it never does a role's work. For small work (level 0/1) it may hand the work to the Engineer and the Tester, and it still reports what was checked.
