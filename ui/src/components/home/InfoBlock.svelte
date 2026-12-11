@@ -6,7 +6,8 @@
   import Icon from '../Icon.svelte';
 
   /** `info` is the result of homeInfo; `thumb` the newest save state's picture when it is usable (null: none or implausible). */
-  let { game, info, hasSlots = false, thumb = null } = $props();
+  /** `title` and `line` default to the game's own; Home passes those of the tile under the frame while the shelf is dragged (UI-39): plain text swap. */
+  let { game, info, hasSlots = false, thumb = null, title = game.title, line = info.infoLine } = $props();
   // "Play time 12h 40m": the label and its value are two spans with a space between, so the text reads as one line
   const split = (t) => {
     const m = /^(Play time|Save states) (.+)$/.exec(t ?? '');
@@ -17,8 +18,8 @@
 </script>
 
 <div class="caption" data-caption>
-  <h2 title={game.title}>{game.title}</h2>
-  <p>{info.infoLine}</p>
+  <h2 title={title}>{title}</h2>
+  <p>{line}</p>
 </div>
 
 <div class="panel" class:wide={hasSlots} role="group" aria-label="Progress">

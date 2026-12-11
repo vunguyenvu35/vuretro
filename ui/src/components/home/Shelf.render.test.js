@@ -198,7 +198,6 @@ test('UI-39-VF14-VF15: the caption follows `view ?? cur`; hero, Play, panel, res
   assert.match(home, /captionLine\(capGame, \{ systemName: sysName\(capGame\.system\) \}\)/);
   assert.match(home, /<InfoBlock[^>]*title=\{capGame\.title\}[^>]*line=\{capLine\}/);
   const code = home.slice(0, home.indexOf('</script>'));
-  assert.equal([...code.matchAll(/\bview\b/g)].length, [...code.matchAll(/(?:\bview\b)/g)].length);
   for (const [name, re] of [['rest', /let rest[^\n]*|const g = game;/], ['info', /const info = \$derived\([^\n]*/], ['action', /const action = \$derived\([^\n]*/]]) {
     assert.doesNotMatch(re.exec(code)?.[0] ?? '', /\bview\b/, name);
   }

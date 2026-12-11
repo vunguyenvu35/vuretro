@@ -15,7 +15,7 @@
   import { gameMenuItems } from '../lib/gameMenu.js';
   import { homeTabs, homeShelf, keepFocus, restoreFocus, rememberFocus } from '../lib/homeShelf.js';
   import { homeState, homeMove, firstFocus } from '../lib/homeFocus.js';
-  import { homeInfo, playAction } from '../lib/homeInfo.js';
+  import { homeInfo, captionLine, playAction } from '../lib/homeInfo.js';
   import { homeScale, TILE, PITCH, BAND, CAPTION_TOP, FOCUS_SCALE, homeMenuCap, homeTileMenuLimits, homeSlotWidth, pointerMoved } from '../lib/homeLayout.js';
   import { home, homeInput, homeStatus } from '../lib/homeState.svelte.js';
   import { motion, blurIsOn, fadeIsOn, startMotion, stopMotion, motionWindow } from '../lib/motion.svelte.js';
@@ -122,6 +122,9 @@
   const loaded = $derived(!!game && slots.path === game.path && slots.loaded);
   const slotList = $derived(loaded ? slots.list : []);
   const info = $derived(game ? homeInfo(game, slotList, loaded, { systemName: sysName(game.system) }) : null);
+  // UI-39: while the shelf is dragged the title and info line are those of the tile under the frame (`view`); everything else (hero, Play, panel) stays on the start game until release
+  const capGame = $derived(view != null ? (list[view] ?? game) : game);
+  const capLine = $derived(capGame ? captionLine(capGame, { systemName: sysName(capGame.system) }) : '');
   const action = $derived(game ? playAction(game, slotList, loaded, home.starting === game.path) : null);
 
   // the newest save state's picture for the panel, kept only when it is plausible (the hero rule, R22)
@@ -525,7 +528,7 @@
       onstep={(n) => { go(Math.min(list.length - 1, Math.max(0, cur + n))); }}
     />
     {#if game && info && action}
-      <InfoBlock {game} {info} hasSlots={loaded && slotList.length > 0} {thumb} />
+      <InfoBlock {game} {info} title={capGame.title} line={capLine} hasSlots={loaded && slotList.length > 0} {thumb} />
       <Actions bind:play={playEl} bind:more={moreEl} {game} {action} open={ctx.open && ctx.home} onplay={() => startGame(game, action.slot)} onmore={openMore} />
     {/if}
   {/if}

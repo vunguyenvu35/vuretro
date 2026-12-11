@@ -6,6 +6,22 @@ import { formatAgo, formatPlaytime, formatPlaytimeApprox } from './systems.js';
 /** Windows games and native programs: wall-clock time (approximate), no save states of vuretro's. */
 const ownsItsSaves = (g) => g.system === 'windows' || g.system === 'native' || String(g.path ?? '').startsWith('native:');
 
+/** The "Last played ..." part of the info line: "Not played yet", "Last played <ago>", or null (cleared from Recent but has play time). */
+function lastPlayedText(game) {
+  if (!game.last_played && !game.play_secs) return 'Not played yet';
+  return game.last_played ? `Last played ${formatAgo(game.last_played)}` : null;
+}
+
+/**
+ * The one line under the title: "<system> · Last played 2 h ago". Alone because the title block shows it for the game under the frame
+ * while the shelf is dragged (UI-39), and `homeInfo` uses this same function, so the two can never differ.
+ */
+export function captionLine(game, opts = {}) {
+  const lastPlayed = lastPlayedText(game);
+  const system = opts.systemName ?? game.system;
+  return lastPlayed ? `${system} · ${lastPlayed}` : system;
+}
+
 /**
  * Every text for the focused game. `slots` is the answer of `saveSlots` and `loaded` says it has
  * arrived (a stale or failed one is `loaded` false). `opts.systemName` is the system's display name.
@@ -20,11 +36,7 @@ const ownsItsSaves = (g) => g.system === 'windows' || g.system === 'native' || S
 export function homeInfo(game, slots, loaded, opts = {}) {
   const never = !game.last_played && !game.play_secs;
   const approximate = ownsItsSaves(game);
-  const system = opts.systemName ?? game.system;
-
-  let lastPlayed = null;
-  if (never) lastPlayed = 'Not played yet';
-  else if (game.last_played) lastPlayed = `Last played ${formatAgo(game.last_played)}`;
+  const lastPlayed = lastPlayedText(game);
 
   let playTime = null;
   if (!never) {
@@ -39,7 +51,7 @@ export function homeInfo(game, slots, loaded, opts = {}) {
   }
 
   return {
-    infoLine: lastPlayed ? `${system} · ${lastPlayed}` : system,
+    infoLine: captionLine(game, opts),
     lastPlayed,
     playTime,
     approximate,
