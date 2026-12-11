@@ -16,7 +16,7 @@
 </script>
 
 <button
-  class="tile" class:current data-zone="shelf" data-tile={index} data-current={current ? '' : undefined} tabindex={current ? 0 : -1}
+  class="tile" class:current data-zone="shelf" data-tile={index} data-current={current ? '' : undefined} aria-current={current ? 'true' : undefined} tabindex={current ? 0 : -1}
   aria-label={name} style="left: calc({index * PITCH} * var(--u)); --c: {colorOf(game.system)}" {onclick} {oncontextmenu}
 >
   {#if cover}
@@ -48,18 +48,15 @@
     border-radius: calc(16 * var(--u)); overflow: hidden; background: #131724; color: var(--text); display: grid; place-items: center;
     transform: scale(var(--s)); transform-origin: center; transition: transform .2s cubic-bezier(.2, .8, .2, 1); contain: layout paint style;
   }
-  .tile.current { --s: 1.12; z-index: 2; }
+  .tile.current { --s: var(--focus-scale, 1.12); z-index: 2; }
   .tile:not(.current):hover { --s: 1.04; outline: 2px solid rgba(232, 234, 240, .72); }
   .tile:active { transform: scale(calc(var(--s) * .97)); filter: brightness(.85); }
   /* UI-32: while a drag is on the strip moves under a pointer that stays down: no hover, no pressed look, and no tile takes the pointer (VD12, VD13) */
   :global(:root[data-dragging]) .tile { pointer-events: none; }
   :global(:root[data-dragging]) .tile:not(.current):hover { --s: 1; outline: none; }
   :global(:root[data-dragging]) .tile:active { transform: scale(var(--s)); filter: none; }
-  /* the ring is outside the tile, so the tile cannot clip it; its size is divided by the scale so it is the same everywhere */
-  .tile:focus-visible, :global(:root[data-input='pad']) .tile:focus {
-    outline: none;
-    box-shadow: 0 0 0 calc(var(--gap) / var(--s)) var(--bg), 0 0 0 calc((var(--gap) + var(--ring)) / var(--s)) var(--accent);
-  }
+  /* UI-39: the ring is the one fixed frame of the Shelf, not a ring on each tile; the browser's own outline stays off */
+  .tile:focus, .tile:focus-visible { outline: none; }
   .backdrop { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .6; transform: scale(1.3); image-rendering: auto; }
   .art { position: relative; display: block; height: auto; image-rendering: auto; border-radius: calc(4 * var(--u)); }
   .art.pix { image-rendering: pixelated; }

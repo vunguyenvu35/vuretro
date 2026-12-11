@@ -137,7 +137,8 @@ test('UI-39-VF1: exactly one frame, outside the moving track, aria-hidden, at re
 });
 
 test('UI-39-VF1-VF2-VF12-VF18: the frame is the only ring (tile has no focus ring), same ring maths and box as the tile, forced-colors outline', () => {
-  assert.doesNotMatch(tile, /:focus-visible|:focus\b[^{]*\{[^}]*box-shadow/);
+  assert.doesNotMatch(tile, /:focus[^{]*\{[^}]*box-shadow/);
+  assert.doesNotMatch(tile, /data-input/);
   assert.match(tile, /outline:\s*none/);
   assert.match(shelf, /\.frame\s*\{[^}]*box-shadow:[^;]*var\(--gap\)[^;]*var\(--bg\)[^;]*var\(--ring\)[^;]*var\(--accent\)/);
   assert.match(shelf, /\.frame\s*\{[^}]*width:\s*calc\(var\(--tile\) \* var\(--u\)\)/);

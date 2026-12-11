@@ -204,6 +204,7 @@
       />
     {/each}
   </div>
+  <div class="frame" data-frame aria-hidden="true"></div>
 </div>
 
 <style>
@@ -216,6 +217,14 @@
   .shelf.grab, .shelf.grab :global(.tile) { cursor: grab; }
   /* the whole page shows the closed hand while the button is down and the threshold is crossed, also outside the shelf (it does not depend on capture) */
   :global(:root[data-dragging]), :global(:root[data-dragging] *) { cursor: grabbing !important; }
+  /* UI-39: the one selection frame, fixed at the left slot and outside the moving track: the tile inside it is the selected one, at rest and while dragging.
+     Same box and ring as the enlarged tile (TILE x 1.12); no state, no transition, not tied to the input mode or the window focus. */
+  .frame {
+    position: absolute; left: calc(20 * var(--u)); top: calc(20 * var(--u)); width: calc(var(--tile) * var(--u)); height: calc(var(--tile) * var(--u));
+    border-radius: calc(16 * var(--u)); transform: scale(var(--focus-scale)); pointer-events: none; z-index: 3;
+    box-shadow: 0 0 0 calc(var(--gap) / var(--focus-scale)) var(--bg), 0 0 0 calc((var(--gap) + var(--ring)) / var(--focus-scale)) var(--accent);
+  }
+  @media (forced-colors: active) { .frame { box-shadow: none; outline: 3px solid Highlight; outline-offset: 3px; } }
   .track.dragging { transition: none; }
   .track { position: absolute; left: 0; top: 0; width: 0; height: 100%; will-change: transform; transition: transform .22s cubic-bezier(.2, .8, .2, 1); }
 </style>
