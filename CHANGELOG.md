@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- **Home:** the selected game now sits in a fixed frame at the left of the shelf, also while you drag, and the whole Home is smaller to suit a desktop screen (text stays at least 14 px; 24 px body only at 1920x1080 and up). Checked with automated tests only, not yet on a real screen.
 - **KC Ultimate Masters** (Windows, on a Mac) now opens directly in a titled 800x600 window (started with `-win`), centred by macOS, with one Dock icon instead of two and no virtual desktop. Its full screen mode cannot fill the display: the Mac has no 800x600 mode. The game still crashes now and then a few seconds after it starts (not fixed). Not yet checked in the app.
 - **Guilty Gear -Strive-** (Windows, on a Mac) starts in a window of its own, not on a borderless desktop; pick Windowed once in the game's Display options. The list is `data/game_windows.json`; other games are not changed. Not yet checked on screen.
 - **Native games** in the sidebar: games that are programs of their own (not run by a core) can be added from their folder, or found by themselves from a `game.json`, and started from the library.

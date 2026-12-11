@@ -8,6 +8,8 @@ links: UI-31, CD-007, UI-09 (docs/04-wbs/backlog.md), docs/01-business-analysis/
 ---
 Role: designer
 
+> **Revision 4 (2026-12-11, UI-39, CD-016): numbers recomputed.** Sections 3.1-3.4, 3.5 (last paragraph), 5.1, 5.3, 6 (narrow window), 7 (table and V1, V14-V19, V22, V25, V30, V50, V52, V73, V74, V99, V100, V109, V112), 15.1-15.5 and decisions D1 and D9 now carry the UI-39 values: floor 0.70, tile 184, pitch 212, shelf band 224, caption top `sy` + 320, title block bottom `sy` + 404, open band 440 at 1080p, and one fixed selection frame instead of the per-tile ring (criteria VF1-VF19 of `docs/03-design/UI-39/screen-spec.md`, which win on any conflict about the frame, the 78 % dimming and the drag). Recomputed by hand from UI-39 rev 6 section 6 (formula: design px x `u`); the Tester's run is the proof. Not recomputed and still old: the PNGs in `mockup/` and `real/` (drawn at tile 216, u 0.85; regenerate with the scripts after the build, the UI-40 mockup is drawn at the new scale), the revision-2 and 2b change tables (history), and sections 8 onward that quote no Home px.
+
 # Screen spec: UI-09 Home (the console-style screen)
 
 **Revision 3 (2026-12-09, UI-31, CD-007):** Home is the screen the app opens on; section 1 reworded, the first-screen frames and checks V107-V126 are section 16, the update toast on Home is 16.8 (V127-V138); the empty library row and the copy table now name Rescan and Try the demo. No layout, token or mockup changed.
@@ -19,8 +21,8 @@ The user looked at revision 1 and asked for the order of their reference screen:
 | What moved | Revision 1 | Revision 2 | Why |
 |---|---|---|---|
 | Shelf | bottom third (ring top at y 502) | right under the top bar: ring top = top bar bottom + 24u (y 134 at 1080p) | the user's reference order |
-| Title block (title, system, last played) | under the shelf near the bottom (y 774) | still right under the shelf, now at the top (y 406) | same rule, "title right under the shelf" |
-| Open hero area | the top (y 110-502) | the middle band, between the title block and the buttons (y 490-898, 408 px at 1080p) | the reference |
+| Title block (title, system, last played) | under the shelf near the bottom (y 774) | still right under the shelf, now at the top (y 406 in rev 2; y 374 since UI-39) | same rule, "title right under the shelf" |
+| Open hero area | the top (y 110-502) | the middle band, between the title block and the buttons (y 490-898, 408 px at 1080p in rev 2; y 458-898, 440 px since UI-39) | the reference |
 | Play and "..." | bottom left | unchanged | |
 | Progress panel, pad hints | bottom right | unchanged | |
 | Scrims | top .66 short, bottom .90 | top .64 solid down to 46 % of the height (bar, shelf and title live there), bottom .90 down to 26 % (buttons, panel, hints), the middle band is only dimmed; dim .42 to .32 so the open band shows more artwork | text must stay at 4.5:1 over a white picture at the new positions |
@@ -51,10 +53,10 @@ Sizes: `-1920` = 1920x1080 (a TV, safe margins), `-1280` = 1280x800 (the default
 
 | State (file) | When | What differs |
 |---|---|---|
-| mockup/home-1920.png, home-1280.png, home-1000x640.png, home-640x400.png | first open, Games tab, a libretro game with 3 save states played 2 h ago, pad in use | the reference state, top to bottom: bar, shelf with the ring on the current tile and a "Continue" chip, title block, open hero band, "Resume" and "..." (left), panel with the newest slot picture and pad hints (right) |
+| mockup/home-1920.png, home-1280.png, home-1000x640.png, home-640x400.png | first open, Games tab, a libretro game with 3 save states played 2 h ago, pad in use | the reference state (PNGs drawn before UI-39: tile 216, u 0.85, a ring on the tile; the numbers of section 7 win), top to bottom: bar, shelf with the selection frame on the current tile and a "Continue" chip, title block, open hero band, "Resume" and "..." (left), panel with the newest slot picture and pad hints (right) |
 | mockup/guides-1920.png | same, with the 5 % safe area drawn | the dashed line is the safe area (96 x 54 px at 1920x1080) |
 | mockup/home-moved-1280.png | focus moved to the 3rd tile (box art, portrait) | the shelf slid so the current tile stays at the left anchor; hero follows |
-| mockup/home-mouse-hover-1280.png | mouse in use, pointer over a tile | no ring, no hints; current tile still enlarged; hovered tile x1.04 + light outline |
+| mockup/home-mouse-hover-1280.png | mouse in use, pointer over a tile | no control rings, no hints; the selection frame stays; current tile still enlarged; hovered tile x1.04 + light outline |
 | mockup/home-play-focus-1280.png, home-more-hover-1280.png | focus on Play / pointer over "..." | scale 1.04 + ring / lighter fill |
 | mockup/states-1920.png | specimen sheet | tile rest / current / focus / hover / pressed; Play rest / hover / focus / pressed / unavailable / starting; "..." rest / hover / focus / open; tab selected / focus / hover; icon rest / focus |
 | mockup/tiles-1920.png | specimen sheet | tile shapes: box art 0.7 and 1.4, 4:3 screenshot, portrait arcade frame, tiny handheld frame, no cover, Windows, loading, blocked, Continue, New |
@@ -92,9 +94,9 @@ Light theme: the app has only a dark theme (`color-scheme: dark`, no light token
 
 Every Home size is written as N design pixels at 1080p. The real size is N x `--u`. `--u` is set once on the Home root by script (CSS cannot divide two lengths):
 
-`--u = clamp(floor, min(innerHeight / 1080, innerWidth / 1920), 2)` px, with `floor = 0.85` when the window is at least 1000 x 640, else `0.5`.
+`--u = clamp(floor, min(innerHeight / 1080, innerWidth / 1920), 2)` px, with `floor = 0.70` when the window is at least 1000 x 640, else `0.5` (UI-39, CD-016: was 0.85).
 
-Why: a TV at 1080p must be exact (1.0); a desktop window (1280x800) is read at about 60 cm, so a floor of 0.85 keeps body text at 20.4 px (1.57 times the app's 13 px) instead of 17.8 px; the 0.5 floor exists only for the 200 % zoom case (R63), where 12 css px are 24 device px. A TV at 1440p or 4K scales up (max 2). Values at the four windows of section 2: 1.000 / 0.850 / 0.850 / 0.500.
+Why: a TV at 1080p must be exact (1.0); a desktop window (1280x800) is read at about 60 cm, so a floor of 0.70 (it was 0.85 until UI-39; the pure scale at 1280x800 would be 0.667, body 16.0 px) keeps body text at 16.8 px (1.29 times the app's 13 px) and the smallest text at 14 px (amended reading rule, CD-016 Q3: at 1920x1080 and above body is at least 24 px, in a smaller window body at least 16 px and the smallest text at least 14 px); the 0.5 floor exists only for the 200 % zoom case (R63), where 12 css px are 24 device px. A TV at 1440p or 4K scales up (max 2). Values at the four windows of section 2: 1.000 / 0.700 / 0.700 / 0.500.
 
 Derived tokens (all on the Home root): `--sx = 5vw`, `--sy = 5vh` (safe margins, R74), `--ring = max(3px, 4u)`, `--gap = max(2px, 3u)`.
 
@@ -102,12 +104,12 @@ Derived tokens (all on the Home root): `--sx = 5vw`, `--sy = 5vh` (safe margins,
 
 ```
 y 54    [‹ Library | Games Recent Favorites ............ (search)(settings) 9:41]   top bar, 56 high
-y 134   ┌───────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─ ...fade         shelf: 216 tiles, gap 28
-        │current│ │     │ │     │ │     │ │     │ │     │ │     │                   current x1.12 = 242, ring 7 out
-y 390   └───────┘                                                                    (ring bottom)
-y 406   Starlight Racer                                                              title block, right under the shelf
-y 458   SNES · Last played 2 h ago
-y 490   ........................ open band: only the hero shows (408 high) ..........
+y 134   ┌───────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐ ┌─ ...fade         shelf band 224 (tiles 184, gap 28)
+        │current│ │     │ │     │ │     │ │     │ │     │ │     │                   current x1.12 = 206, ring 7 out (frame)
+y 358   └───────┘                                                                    (band bottom; ring bottom at y 356)
+y 374   Starlight Racer                                                              title block, right under the shelf
+y 426   SNES · Last played 2 h ago
+y 458   ........................ open band: only the hero shows (440 high) ..........
 y 774                                                         ┌ panel 560 x 196 ──────┐
 y 898   [   Resume   ] (...)                                  │ [thumb 208x156] Play time 12h 40m
 y 970   └ 280 x 72 ┘  72                                      └ Save states 3 ────────┘
@@ -115,7 +117,7 @@ y 994                                                           [A] Resume   [B]
 y 1026  (safe bottom)
 ```
 
-All left-aligned content (Back button, caption, Play, ring of the current tile) shares the left edge x = 96. All right-aligned content (clock, panel, hints, right end of the shelf clip) shares x = 1824.
+All left-aligned content (Back button, caption, Play) shares the left edge x = 96; the current tile's box is 9 right of it (8.96, so its ring is 2 inside the shelf's clip edge, UI-39 2.1). All right-aligned content (clock, panel, hints, right end of the shelf clip) shares x = 1824.
 
 | Region | Size and position (design px) | Notes |
 |---|---|---|
@@ -124,32 +126,32 @@ All left-aligned content (Back button, caption, Play, ring of the current tile) 
 | Separator | 1 x 28, margin 0 16 | between Back and the tabs |
 | Tabs | 56 high, padding 0 28, radius 28, gap 8; text 24 | selected: weight 700, fill `rgba(232,234,240,.14)`, 3 high accent underline inset 28 each side, 6 from the bottom |
 | Right group | search 56 circle, settings 56 circle, gap 8; clock 24 text, margin-left 16, min-width 72, right aligned | order fixed (R41); clock is not focusable |
-| Shelf viewport | left `sx`, width window - 2 sx, top = top bar bottom + 24 (= ring top of the current tile), height 256, so its bottom = ring bottom, 16 above the caption top | clips at both safe edges; right 48 fades to transparent (mask) |
-| Tile | 216 x 216, radius 16, gap 28; layout left of the current tile = `sx` + 20 | see 3.3 |
-| Caption | left `sx`, top `sy` + 352 (= shelf bottom + 16); title 40/48 Space Grotesk 700, info 24/32 | max-width = window - 2 sx - 584 |
+| Shelf viewport | left `sx`, width window - 2 sx, top = top bar bottom + 24, height 224 (20 + 184 + 20); the current tile's box top is 8.96 below it and its ring outer top 1.96 below it; the band bottom is 16 above the caption top | clips at both safe edges; right 48 fades to transparent (mask) |
+| Tile | 184 x 184, radius 16, gap 28; layout left of the current tile = `sx` + 20, top = shelf top + 20 | see 3.3 |
+| Caption | left `sx`, top `sy` + 320 (= shelf bottom + 16); title 40/48 Space Grotesk 700, info 24/32 | max-width = window - 2 sx - 584 |
 | Actions | left `sx`, bottom `sy` + 56, height 72, gap 16 | Play 72 high, min-width 280, radius 36; "..." 72 circle |
 | Progress panel | right `sx`, bottom = Play bottom (`sy` + 56); width 560 (400 without a thumbnail); padding 20 24; radius 20; gap 24 | thumbnail 208 x 156 (4:3), radius 12; rows gap 12, min-height 36, icon 28 |
 | Pad hints | right `sx`, bottom `sy`, height 32, gap 32 | text 22; key box 32 square, radius 8, 2 outline |
-| Open band | from the caption bottom (`sy` + 436) to the Play top (H - `sy` - 128): 408 at 1080p | nothing is placed here: the hero shows through. It is the only flexible part: it shrinks with the window (see section 6) |
+| Open band | from the caption bottom (`sy` + 404) to the Play top (H - `sy` - 128): 440 at 1080p | nothing is placed here: the hero shows through. It is the only flexible part: it shrinks with the window (see section 6) |
 | Running banner | left `sx`, bottom = `sy` + 152, max-width 760 | `PlayingBanner` content, same words, Home placement (R6); sits in the open band just above Play |
 
-Vertical budget (design px): from `sy` down, top bar 56, gap 24, shelf 256 (tiles and ring), gap 16, title block 84: they end 436 below `sy`. From the bottom up, hints 32 (at `sy`), gap 24, Play row 72: they start 128 above the bottom margin. The open band is what is left between them: 408 at 1920x1080, 240.6 at 1280x800, 96.6 at 1000x640 (the smallest window), 78 at 640x400 (V73, V74).
+Vertical budget (design px): from `sy` down, top bar 56, gap 24, shelf band 224 (tiles and ring), gap 16, title block 84: they end 404 below `sy`. From the bottom up, hints 32 (at `sy`), gap 24, Play row 72: they start 128 above the bottom margin. The open band is what is left between them: 440 at 1920x1080, 347.6 at 1280x800, 203.6 at 1000x640 (the smallest window), 94 at 640x400 (V73, V74).
 
 ### 3.3 Tile: the choice (R70, DR-9, DR-12)
 
-**Chosen: one fixed 216 x 216 (1:1) tile; the picture is contained (never cropped, never stretched) over a backdrop made from the same picture (cover-fit, blurred, darkened).** Screenshots (the default cover, DR-9) are scaled pixelated (`image-rendering: pixelated`), box art smooth (`auto`). The backdrop is a cached, pre-blurred small copy (R27), never a live `filter` per tile (nine tiles at once would cost too much on a weak GPU).
+**Chosen: one fixed 184 x 184 (1:1) tile (216 until UI-39); the picture is contained (never cropped, never stretched) over a backdrop made from the same picture (cover-fit, blurred, darkened).** Screenshots (the default cover, DR-9) are scaled pixelated (`image-rendering: pixelated`), box art smooth (`auto`). The backdrop is a cached, pre-blurred small copy (R27), never a live `filter` per tile (nine tiles at once would cost too much on a weak GPU).
 
 | Option | Result for the five shapes of R70 | Verdict |
 |---|---|---|
-| A. Square 216, contain over backdrop (chosen) | box art 0.7 uses 70 % of the width, 1.4 uses 71 % of the height, 4:3 screenshots 75 % of the height (bars 27 px each, filled by the backdrop), the 7:9 arcade frame 78 % of the width, the 160x144 handheld 100 % of the width at x1.35 | The user described the tiles as square (R9). The worst loss is 30 %, and the backdrop makes the bars look intentional. Uniform pitch (244) gives O(1) index to x for 1000+ games (R14) |
+| A. Square 184, contain over backdrop (chosen) | box art 0.7 uses 70 % of the width, 1.4 uses 71 % of the height, 4:3 screenshots 75 % of the height (bars 23 px each, filled by the backdrop), the 7:9 arcade frame 78 % of the width, the 160x144 handheld 100 % of the width at x1.35 | The user described the tiles as square (R9). The worst loss is 30 %, and the backdrop makes the bars look intentional. Uniform pitch (212) gives O(1) index to x for 1000+ games (R14) |
 | B. 4:3 tile (the Library's) | box art 0.7 would use 52 % of the width (small, hard to read) | The Library crops (`object-fit: cover`); Home must not (R70) |
 | C. Per-system shapes | each shape exact | Ragged row on the Games tab (all systems mixed), jumping pitch, and the shape of a game's art is unknown when the cover is a screenshot (the default). Rejected |
 
-Focus scale **1.12** (inside the 1.08-1.15 default): it grows the tile by 13 px each side at 216; with ring 7 the outer edge is 20 px, and the gap is 28, so the neighbour clearance is 8 px (needs at least 4). 1.15 would leave 3 px only (rejected). Tile radius 16 matches the 8 px of Library tiles scaled for 10 feet.
+Focus scale **1.12** (inside the 1.08-1.15 default): it grows the tile by 11.04 px each side at 184; with ring 7 the outer edge is 18.04 px, and the gap is 28, so the neighbour clearance is 9.96 px (needs at least 4; V19 asks 8). 1.15 would leave 7.2 px (below the 8 px of V19, rejected). Tile radius 16 matches the 8 px of Library tiles scaled for 10 feet.
 
 ### 3.4 The shelf is focus-anchored
 
-The current tile always sits at the left anchor (x = `sx`); Left/Right slides the track by one pitch (244u, 220 ms); tiles that pass the left edge are clipped there, the right end fades out. Reasons: (1) the current tile is always directly above the caption and Play, so "Down" and "Up" are plain geometry (`pickNext`, R18) and the eye never searches; (2) one caption under the current tile serves both R13 (title below the focused tile) and R36 (title block), so the title shows once (R40); (3) a 1000+ game shelf needs no scroll-into-view maths. Cost: the tiles before the current one are not visible; the hint is that Left works until the first tile. With the shelf at the top the current tile is also right under the top bar, so Up from the shelf reaches the tabs in one step; Down from the shelf crosses the open band to Play (R18), the focus jump is longer but still one key.
+The current tile always sits at the left anchor (x = `sx`); Left/Right slides the track by one pitch (212u, 220 ms); tiles that pass the left edge are clipped there, the right end fades out. Reasons: (1) the current tile is always directly above the caption and Play, so "Down" and "Up" are plain geometry (`pickNext`, R18) and the eye never searches; (2) one caption under the current tile serves both R13 (title below the focused tile) and R36 (title block), so the title shows once (R40); (3) a 1000+ game shelf needs no scroll-into-view maths. Cost: the tiles before the current one are not visible; the hint is that Left works until the first tile. With the shelf at the top the current tile is also right under the top bar, so Up from the shelf reaches the tabs in one step; Down from the shelf crosses the open band to Play (R18), the focus jump is longer but still one key.
 
 ### 3.5 Type scale (design px at 1080p; real = x `--u`)
 
@@ -161,7 +163,7 @@ The current tile always sits at the left anchor (x = `sx`); Left/Right slides th
 | Small | 22 / 28 | Inter | pad hints, placeholder tile title (600) |
 | Smallest | 20 | Inter, 700 for chips | chips ("Continue", "New", "Unavailable"), key letter in the hints, menu header and menu right-hand text |
 
-Nothing on Home is smaller than 20 x `--u`. This is below the "24 px body" default only for secondary marks (chips, hints, menu header): 20 px at 1080p is 1.54 times the Library's 13 px and these carry no information that is not elsewhere (the chip text repeats nothing, the hints are labels of keys the user sees). Body is exactly 24 at 1080p and 20.4 px in the default window.
+Nothing on Home is smaller than 20 x `--u`. This is below the "24 px body" default only for secondary marks (chips, hints, menu header): 20 px at 1080p is 1.54 times the Library's 13 px and these carry no information that is not elsewhere (the chip text repeats nothing, the hints are labels of keys the user sees). Body is exactly 24 at 1080p and 16.8 px in the default window (smallest text 14 px; reading rule amended by CD-016 Q3, see 3.1).
 
 ## 4. Colours and tokens
 
@@ -226,7 +228,7 @@ Computed contrast of fixed pairs (WCAG): Play text #090b10 on #ffb347 = 11.05; "
 
 ### 5.1 Focus ring (one rule for everything)
 
-Ring = `box-shadow: 0 0 0 var(--gap) var(--bg), 0 0 0 calc(var(--gap) + var(--ring)) var(--accent)`: a 3u dark gap, then a 4u accent line (at least 2 and 3 device px). The dark gap guarantees 11:1 on the inside; the outside neighbour is the dimmed hero (at least 4.3:1 even over the white worst case). For a scaled element the spread is divided by the scale so the ring is the same size everywhere. Shown on `:focus-visible` and when `data-input="pad"` (the existing rule in `app.css`); with the mouse the current tile is enlarged and has no ring. The ring is never the only cue on the tile (it is enlarged) or on Play (x1.04).
+Ring = `box-shadow: 0 0 0 var(--gap) var(--bg), 0 0 0 calc(var(--gap) + var(--ring)) var(--accent)`: a 3u dark gap, then a 4u accent line (at least 2 and 3 device px). The dark gap guarantees 11:1 on the inside; the outside neighbour is the dimmed hero (at least 4.3:1 even over the white worst case). For a scaled element the spread is divided by the scale so the ring is the same size everywhere. Shown on `:focus-visible` and when `data-input="pad"` (the existing rule in `app.css`); for controls. The selected tile is marked by ONE fixed selection frame at the shelf's left slot, drawn with this same ring, always shown with any input and when the window is blurred (UI-39 2.1, VF1, VF2; this replaces the per-tile ring and the "no ring with the mouse" rule); a tile has no ring of its own. The ring is never the only cue on the tile (it is enlarged and the other tiles are 78 % bright) or on Play (x1.04).
 
 ### 5.2 Order and paths (R16-R21, R47, R78)
 
@@ -253,9 +255,9 @@ Remembered per session (R78): last tile and tab; after Settings or the Library, 
 
 ### 5.3 Pointer (R49, the click rule chosen here)
 
-One rule: **a click on a tile makes it current (the shelf slides); a click on the tile that is already current plays it.** So a double-click anywhere on a tile plays it (the first click makes it current, the second lands on the current one), as in the Library. Hover on a non-current tile only shows x1.04 and a 2 px light outline; it never moves the focus or the current tile. Right-click on a tile opens the menu for that game (it also makes it current). The wheel and a horizontal swipe move the current tile by one tile per 60 px of accumulated delta (the same as Left/Right). Clicking Play, "...", the tabs and the icons works as usual. `data-input="mouse"` hides the ring and the hints.
+One rule: **a click on a tile makes it current (the shelf slides); a click on the tile that is already current plays it.** So a double-click anywhere on a tile plays it (the first click makes it current, the second lands on the current one), as in the Library. Hover on a non-current tile only shows x1.04 and a 2 px light outline; it never moves the focus or the current tile. Right-click on a tile opens the menu for that game (it also makes it current). The wheel and a horizontal swipe move the current tile by one tile per 60 px of accumulated delta (the same as Left/Right). Clicking Play, "...", the tabs and the icons works as usual. `data-input="mouse"` hides the hints and the controls' rings; the selection frame stays (VF1).
 
-Dragging the shelf with the mouse (UI-32) extends R49, D2 and 5.3: see docs/03-design/UI-32/screen-spec-drag.md (checks VD1 to VD43; it refines V16, V28, V29 and V52 while a drag is on).
+Dragging the shelf with the mouse (UI-32) extends R49, D2 and 5.3: see docs/03-design/UI-32/screen-spec-drag.md (checks VD1 to VD43; it refines V16, V28, V29 and V52 while a drag is on; UI-39 changes its pitch to 212u and its rubber band to 106u).
 
 ### 5.4 Pad hints (R52, R67)
 
@@ -291,7 +293,7 @@ A row **Home screen** (icon: a screen with two small tiles, drawn for the app) i
 | No games at all (R35) | no tabs, no search, no shelf, no Play, no panel; the Welcome words (reused strings, section 10) in a 56 title and a 24 paragraph, three pill buttons of 72 high, the first focused; top bar: Back, settings, clock; hero = the brand scene in its default colours (variant A: the oversized mark and the magenta/amber aurora) | nothing to filter, so nothing to show |
 | A tab with no games | the tab strip stays; in place of the shelf, right under the bar: a 40 title and a 24 line (section 10); no caption, no Play, no panel | R35 |
 | No match (R43) | field with the query; "No games match"; Esc clears | |
-| Loading (R77) | 8 flat `--surface-2` tiles of the final size (216), two grey bars (420 x 40 and 300 x 24, radius 8) in the title block; no Play, no panel; keys work; when the data arrives the first tile grows in place (same layout box, no jump) | no blocking "Loading…" |
+| Loading (R77) | 8 flat `--surface-2` tiles of the final size (184), two grey bars (420 x 40 and 300 x 24, radius 8) in the title block; no Play, no panel; keys work; when the data arrives the first tile grows in place (same layout box, no jump) | no blocking "Loading…" |
 | No cover (R12, R24) | the same tile with a gradient, a faint copy of the logo mark, the system icon (60) and the title (22, 2 lines); the hero is the brand scene tinted by the system colour (4.1) | normal for Windows |
 | Cover still loading | the placeholder above; the picture replaces it in the same box | no jump |
 | Windows game (DR-2, DR-5, DR-8) | brand-scene hero tinted `#6ea8fe`, placeholder tile, label "Play Game", time "about 2h", "No save states (the game saves by itself)", panel without a thumbnail (400 wide), menu without slots and with "Set a cover…" | |
@@ -303,40 +305,40 @@ A row **Home screen** (icon: a screen with two small tiles, drawn for the app) i
 | Long title (R13) | one line, ellipsis beyond (window - 2 sx - 584); full title is the tile's accessible name | |
 | Many slots | the menu shows every slot; it scrolls (thin scrollbar) when taller than the space between the top bar bottom + 24u and the buttons | |
 | Slot picture black or missing | the panel thumbnail becomes a flat box with the stack icon (same plausibility rule as the hero, R22); with zero slots there is no thumbnail and the panel is 400 wide | a black rectangle reads as a bug |
-| Narrow window 1000x640 | `--u` 0.85; the three bands (bar + shelf + title block at the top, Play row and panel at the bottom) keep their order; the open hero band shrinks from 408 to 96.6 px and is the only thing that gives; panel (476) stays clear of Play and "..." (111 px apart) | nothing is hidden |
-| 200 % zoom (640x400) | `--u` 0.5; same order, the open band is 78 px; text 12 css px = 24 device px; the shelf shows 4 tiles and a cut fifth | R63 |
+| Narrow window 1000x640 | `--u` 0.70; the three bands (bar + shelf + title block at the top, Play row and panel at the bottom) keep their order; the open hero band shrinks from 440 to 203.6 px and is the only thing that gives; panel (392) stays clear of Play and "..." (250 px apart) | nothing is hidden |
+| 200 % zoom (640x400) | `--u` 0.5; same order, the open band is 94 px; text 12 css px = 24 device px; the shelf shows 5 tiles and a cut sixth | R63 |
 | Weak machine | blur off automatically (R28); the stage look; no setting to touch | |
 
 ## 7. How it is checked: measurable criteria
 
-Method for the Tester. Open the built UI (or the real app) at each window size of the table, put Home in the named state, read boxes with `getBoundingClientRect()` (current tile: the transformed box), computed styles and the `--u` custom property, and take a PNG for the contrast samples. **Contrast sample** = the maximum luminance in a 40 x 20 px box of background next to the text (the text pixels excluded), then WCAG contrast of the text colour against it. Tolerance is +/- 1 px unless stated (+/- 2 px for text widths: the mockup used the system font; Inter and Space Grotesk may differ by a few px in width, never in height). `u` = `--u`. All values are written "design px x u"; the table below gives the real px at the four windows (measured in the mockup, `mockup.html#m:home`).
+Method for the Tester. Open the built UI (or the real app) at each window size of the table, put Home in the named state, read boxes with `getBoundingClientRect()` (current tile: the transformed box), computed styles and the `--u` custom property, and take a PNG for the contrast samples. **Contrast sample** = the maximum luminance in a 40 x 20 px box of background next to the text (the text pixels excluded), then WCAG contrast of the text colour against it. Tolerance is +/- 1 px unless stated (+/- 2 px for text widths: the mockup used the system font; Inter and Space Grotesk may differ by a few px in width, never in height). `u` = `--u`. All values are written "design px x u"; the table below gives the real px at the four windows (recomputed by formula in rev 4 from UI-39 rev 6 section 6; the mockup PNGs predate UI-39).
 
 | Quantity | 1920x1080 | 1280x800 | 1000x640 | 640x400 |
 |---|---|---|---|---|
-| `--u` | 1.000 | 0.850 | 0.850 | 0.500 |
+| `--u` | 1.000 | 0.700 | 0.700 | 0.500 |
 | safe x / safe y | 96 / 54 | 64 / 40 | 50 / 32 | 32 / 20 |
-| top bar height; Back, icons, tabs height | 56 | 47.6 | 47.6 | 28 |
-| tile edge (layout) | 216 | 183.6 | 183.6 | 108 |
-| tile pitch (neighbour left to left) | 244 | 207.4 | 207.4 | 122 |
-| current tile box (x1.12) | 241.9 | 205.6 | 205.6 | 121 |
-| current tile box left | 103 | 70 | 56 | 35.5 |
-| shelf viewport top (= ring top of the current tile) | 134 | 108 | 100 | 60 |
-| current tile box top | 141 | 114 | 106 | 63.5 |
-| title block top (title box top) | 406 | 339.2 | 331.2 | 196 |
-| title block bottom (info box bottom) | 490 | 410.6 | 402.6 | 238 |
-| open band height (Play top - title block bottom) | 408 | 240.6 | 96.6 | 78 |
-| Play top / height / width | 898 / 72 / 280 | 651.2 / 61.2 / 238 | 499.2 / 61.2 / 238 | 316 / 36 / 140 |
-| "..." left (Play right + 16u) | 392 | 315.6 | 301.6 | 180 |
-| panel with thumbnail: left / width / height | 1264 / 560 / 196 | 740 / 476 / 166.6 | 474 / 476 / 166.6 | 328 / 280 / 98 |
-| panel thumbnail | 208 x 156 | 176.8 x 132.6 | 176.8 x 132.6 | 104 x 78 |
-| hints top / height | 994 / 32 | 732.8 / 27.2 | 580.8 / 27.2 | 364 / 16 |
-| font: title / body / Play / hints / chip | 40 / 24 / 28 / 22 / 20 | 34 / 20.4 / 23.8 / 18.7 / 17 | same as 1280x800 | 20 / 12 / 14 / 11 / 10 |
+| top bar height; Back, icons, tabs height | 56 | 39.2 | 39.2 | 28 |
+| tile edge (layout) | 184 | 128.8 | 128.8 | 92 |
+| tile pitch (neighbour left to left) | 212 | 148.4 | 148.4 | 106 |
+| current tile box (x1.12) | 206.1 | 144.3 | 144.3 | 103.0 |
+| current tile box left (`sx` + 8.96u) | 105.0 | 70.3 | 56.3 | 36.5 |
+| shelf viewport top (`sy` + 80u; the current tile box top is 8.96u below it) | 134 | 96 | 88 | 60 |
+| current tile box top (shelf top + 8.96u) | 143.0 | 102.3 | 94.3 | 64.5 |
+| title block top (title box top = `sy` + 320u) | 374 | 264 | 256 | 180 |
+| title block bottom (info box bottom = `sy` + 404u) | 458 | 322.8 | 314.8 | 222 |
+| open band height (Play top - title block bottom) | 440 | 347.6 | 203.6 | 94 |
+| Play top / height / width | 898 / 72 / 280 | 670.4 / 50.4 / 196 | 518.4 / 50.4 / 196 | 316 / 36 / 140 |
+| "..." left (Play right + 16u) | 392 | 271.2 | 257.2 | 180 |
+| panel with thumbnail: left / width / height | 1264 / 560 / 196 | 824 / 392 / 137.2 | 558 / 392 / 137.2 | 328 / 280 / 98 |
+| panel thumbnail | 208 x 156 | 145.6 x 109.2 | 145.6 x 109.2 | 104 x 78 |
+| hints top / height | 994 / 32 | 737.6 / 22.4 | 585.6 / 22.4 | 364 / 16 |
+| font: title / body / Play / hints / chip | 40 / 24 / 28 / 22 / 20 | 28 / 16.8 / 19.6 / 15.4 / 14 | same as 1280x800 | 20 / 12 / 14 / 11 / 10 |
 
-(The 1000x640 and 1280x800 windows share `--u` and therefore all sizes; only the positions from the right and the bottom differ. At 1000x640 the panel's top, 393.8, is above the title block's bottom, 402.6: they never touch because the title block is capped at `width - 2 sx - 584u` and the panel is at the right.)
+(The 1000x640 and 1280x800 windows share `--u` and therefore all sizes; only the positions from the right and the bottom differ. At 1000x640 the panel's top, 431.6, is now below the title block's bottom, 314.8, so the two never share a row at any window; the title block is still capped at `width - 2 sx - 584u`.)
 
 ### 7.1 Window, margins, hero
 
-- **V1** Home root, property `--u`: the four values above, +/- 0.01. Rule: floor 0.85 if width >= 1000 and height >= 640, else 0.5; clamp max 2.
+- **V1** Home root, property `--u`: the four values above, +/- 0.01. Rule: floor 0.70 if width >= 1000 and height >= 640, else 0.5; clamp max 2.
 - **V2** Back button box left: `0.05 x width`, +/- 1. Clock right, panel right, hints right: `width - 0.05 x width`, +/- 1.
 - **V3** Top bar top: `0.05 x height`, +/- 1. Hints bottom: `height - 0.05 x height`, +/- 1 (at all four windows).
 - **V4** No button, tab, input or menu row has a box edge closer to any window edge than the safe margin minus 1 px. Exceptions: unfocused tiles inside the shelf's right fade zone; the focus ring of the current tile at 640x400 (3 px minimum ring, +/- 2 px).
@@ -355,18 +357,18 @@ Method for the Tester. Open the built UI (or the real app) at each window size o
 
 ### 7.3 Shelf and tiles
 
-- **V14** Every tile layout box: 216u x 216u, +/- 1; width = height, +/- 0.5; all tiles identical, +/- 0.5, in one row (equal top, +/- 0.5).
-- **V15** Pitch between neighbouring non-current tiles' left edges: 244u, +/- 1 (gap 28u).
-- **V16** Exactly one tile has transform scale 1.12 (+/- 0.005; box 241.9u +/- 1). No other tile has scale above 1.04. Moving the focus moves the enlargement; two tiles are never enlarged together (R13).
-- **V17** Current tile box left = safe x + 7u, +/- 1 (so the ring's outer left edge = safe x, +/- 1); current tile box top = top bar bottom + 24u + 7u, +/- 1 (so the ring's outer top = top bar bottom + 24u, +/- 1; 134 / 108 / 100 / 60 at the four windows).
-- **V18** Ring bottom of the current tile (box bottom + 7u) is 16u above the title box top, +/- 1 (the title block is right under the shelf).
-- **V19** Clear space between the ring's outer edge of the current tile and the next tile's edge: at least 8u (+/- 1) and never below 4 px.
+- **V14** Every tile layout box: 184u x 184u, +/- 1; width = height, +/- 0.5; all tiles identical, +/- 0.5, in one row (equal top, +/- 0.5).
+- **V15** Pitch between neighbouring non-current tiles' left edges: 212u, +/- 1 (gap 28u).
+- **V16** Exactly one tile has transform scale 1.12 (+/- 0.005; box 206.1u +/- 1). No other tile has scale above 1.04. Moving the focus moves the enlargement; two tiles are never enlarged together (R13).
+- **V17** Current tile box left = safe x + 8.96u, +/- 1 (so the ring's outer left edge = safe x + 1.96u, +/- 1, inside the shelf's clip edge); current tile box top = shelf viewport top + 8.96u, +/- 1, where the viewport top = top bar bottom + 24u (134 / 96 / 88 / 60 at the four windows; box top 143.0 / 102.3 / 94.3 / 64.5). The same box is the selection frame's box (VF12).
+- **V18** Ring bottom of the current tile (box bottom + 7u) is 17.96u above the title box top, +/- 1 (the band bottom is 16u above it; the title block is right under the shelf).
+- **V19** Clear space between the ring's outer edge of the current tile and the next tile's edge: 9.96u (about 10u), pass if at least 8u and never below 4 px (VF5).
 - **V20** Shelf viewport: left = safe x, right = width - safe x, +/- 1; a tile past the right edge is not painted beyond it (the element at (width - safe x + 4, tile row centre) is not a tile).
 - **V21** The last 48u of the shelf viewport is masked from opaque to transparent (computed `mask-image` is a gradient, stop at `100% - 48u`, +/- 2). With 1000+ games the shelf's DOM has at most the visible tiles plus a buffer (R14; Read).
-- **V22** Picture containment, for each of five test pictures (0.7, 1.4, 4:3, 7:9, 160x144): the rendered picture box lies inside the tile box on all four sides; its aspect ratio equals the file's, +/- 0.01 (not stretched); it is centred, +/- 1; width for 0.7 = 0.7 x 216u (+/- 2), height for 1.4 = 216u / 1.4 (+/- 2). No side of the picture is cut (its box is complete).
+- **V22** Picture containment, for each of five test pictures (0.7, 1.4, 4:3, 7:9, 160x144): the rendered picture box lies inside the tile box on all four sides; its aspect ratio equals the file's, +/- 0.01 (not stretched); it is centred, +/- 1; width for 0.7 = 0.7 x 184u (+/- 2), height for 1.4 = 184u / 1.4 (+/- 2). No side of the picture is cut (its box is complete).
 - **V23** Rendering: a screenshot-kind picture has `image-rendering: pixelated`; a box-art-kind picture has `auto`. The backdrop of the same picture is present on every picture tile, and its mean luminance is at most 0.6 x that of the picture (sample the bars in a 0.7 box art).
 - **V24** Placeholder tile (no cover): gradient start (top-left corner sample) within 6 per channel of `color-mix(system 34%, #0f121a)`; system icon 60u (+/- 2) centred horizontally +/- 1; title 22u, weight 600, centred, at most 2 lines (clamp), colour `--text`.
-- **V25** Loading tile: size 216u; fill `#131724` +/- 2 per channel; no text node; `getAnimations().length` = 0; two screenshots 1 s apart are identical.
+- **V25** Loading tile: size 184u; fill `#131724` +/- 2 per channel; no text node; `getAnimations().length` = 0; two screenshots 1 s apart are identical.
 - **V26** No jump: the box (x, y, w, h) of a tile before and after its cover arrives (or the overview loads) is identical, +/- 0.5.
 - **V27** Chips: "Continue" and "New": height 30u, font 20u weight 700, offset 12u from the tile's top and left (+/- 1), "Continue" fill `#ffb347`, "New" fill `#ff4f8b`, text `#090b10`. "Unavailable": 12u from the left and bottom (+/- 1), contains a lock icon (20u) and the text, outline 1.5 px `--text-2`. "Continue" exists only on the first tile of the Games tab, when `last_played` > 0 and the game is not blocked (R79).
 - **V28** Hover on a non-current tile: scale 1.04 (+/- 0.005) and a 2 px outline `rgba(232,234,240,.72)`; `document.activeElement` and the current tile do not change (R49).
@@ -374,7 +376,7 @@ Method for the Tester. Open the built UI (or the real app) at each window size o
 
 ### 7.4 Title block, actions, panel, hints
 
-- **V30** Caption box: left = safe x, +/- 1; title box top = `safe y + 352u`, +/- 1 (406 / 339.2 / 331.2 / 196); title font 40u, line 48u, weight 700, family Space Grotesk; info font 24u, line 32u, 4u below the title; both on one line each (`white-space: nowrap`, `text-overflow: ellipsis`); caption max-width = `width - 2 safe x - 584u`, +/- 2.
+- **V30** Caption box: left = safe x, +/- 1; title box top = `safe y + 320u`, +/- 1 (374 / 264 / 256 / 180); title font 40u, line 48u, weight 700, family Space Grotesk; info font 24u, line 32u, 4u below the title; both on one line each (`white-space: nowrap`, `text-overflow: ellipsis`); caption max-width = `width - 2 safe x - 584u`, +/- 2.
 - **V31** Info line text matches `^<System name> · (Last played (just now|\d+ min ago|\d+ h ago|\d+ d ago)|Not played yet)$`. The visible text "Last played" occurs exactly once on the page (R36, R40).
 - **V32** The current tile's accessible name is the full title (also when the visible title is cut with an ellipsis); a 60-character title at 1280x800 has `scrollWidth > clientWidth` and ellipsis computed.
 - **V33** Play button: height 72u, min-width 280u, radius = height / 2, left = safe x, bottom = `height - safe y - 56u` (all +/- 1); fill `#ffb347` (+/- 2), text `#090b10`, font 28u weight 700.
@@ -400,9 +402,9 @@ Method for the Tester. Open the built UI (or the real app) at each window size o
 
 ### 7.6 Focus, hover, pressed, motion
 
-- **V50** Focus ring on any element: `box-shadow` has an inner layer of `max(2px, 3u)` colour `#090b10` and an outer layer of `max(3px, 4u)` colour `#ffb347`, total offset `3u + 4u` (+/- 1); the ring is 3 px or thicker at every window (3.4 px at `u` 0.85). On a tile with scale s the painted ring is the same size (spread divided by s).
+- **V50** Focus ring on any element: `box-shadow` has an inner layer of `max(2px, 3u)` colour `#090b10` and an outer layer of `max(3px, 4u)` colour `#ffb347`, total offset `3u + 4u` (+/- 1); the ring is 3 px or thicker at every window (`max(3px, 4u)` = 3 px at `u` 0.70; the inner gap is 2 px). The selection frame of the shelf uses the same ring (VF1). On a tile with scale s the painted ring is the same size (spread divided by s).
 - **V51** Ring contrast: the ring colour against the inner gap at least 3:1 (11.05 computed) and against the outside neighbour at least 3:1 at four sampled points, also over the white test hero (the mockup: 4.3).
-- **V52** After Tab, an arrow, or a pad press exactly one element shows the ring; after a mouse move the current tile shows none and `data-input="mouse"`; after the next pad press the ring is back on the focused element without a click (R50).
+- **V52** (changed by UI-39: VF1, VF2 win for tiles) After Tab, an arrow, or a pad press exactly one control (Back, tab, icon, Play, "...") shows the ring; after a mouse move the controls show none and `data-input="mouse"`; the selection frame `[data-frame]` stays shown in every input mode and no tile has a ring of its own (R50).
 - **V53** Play focus: scale 1.04 (+/- 0.005) + ring; "...", a tab, an icon, Back: ring only. Hover: Play brightness 1.08 (+/- 0.02); "..." fill = mix(`--text` 24 %, `#131724`) (+/- 4 per channel); icon/tab/Back fill `rgba(232,234,240,.14)`, text `--text`. Pressed: Play scale 0.97 + brightness 0.9; "..." scale 0.94; tab/icon/Back scale 0.96.
 - **V54** Durations (computed `transition-duration`): tile scale 200 ms, shelf slide 220 ms, hero 200 ms, press 150 ms, menu 160 ms, hints 150 ms, each +/- 20; none is outside 150-250. Only `transform` and `opacity` have a transition on the shelf, the tiles and the hero (no `box-shadow`, `filter`, `width`, `left`; TA).
 - **V55** Reduced motion (the OS option on): every `transition-duration` and `animation` on Home is 0 or none; the current tile is still scale 1.12 and the ring still shows; the blur is off (V47).
@@ -436,8 +438,8 @@ Method for the Tester. Open the built UI (or the real app) at each window size o
 - **V71** Sidebar expanded: "Home screen" is the first row of the list, row height 36 px, icon 20 px, a 1 px `#1c2130` hairline below it inset 8 px (9 px separator block, see section 14). Rail: the same row first, 52 px wide row (as the other rail rows), icon centre on x 32 (+/- 1), `aria-label` = tooltip text (see section 14), tooltip "Home screen · ⌘⇧H" by the UI-05 rules (400 ms after rest, at once on keyboard focus).
 - **V72** Settings: the tab strip has 7 tabs, "Home" last; on it no scope bar, no "Saved" pill, no "Reset"; one `radiogroup` "Home background blur" with Auto, On, Off, Auto selected by default; choosing changes Home without a restart (Look).
 
-- **V73** Shelf position: shelf viewport top = top bar bottom + 24u (+/- 1); ring top of the current tile = shelf viewport top (+/- 1); no element other than the hero lies between the top bar bottom and the shelf top.
-- **V74** Open band: from the title block bottom to the Play top its height is 408 / 240.6 / 96.6 / 78 px at the four windows (+/- 1; = Play top - title block bottom) and at least 96 px at 1000x640. No box of a control, text, chip or panel intersects the band, except the running banner and the open "..." menu (V58, V67).
+- **V73** Shelf position: shelf viewport top = top bar bottom + 24u (+/- 1); box top of the current tile = shelf viewport top + 8.96u and its ring top = viewport top + 1.96u (+/- 1); no element other than the hero lies between the top bar bottom and the shelf top.
+- **V74** Open band: from the title block bottom to the Play top its height is 440 / 347.6 / 203.6 / 94 px at the four windows (+/- 1; = Play top - title block bottom) and at least 202 px at 1000x640 (was 96). No box of a control, text, chip or panel intersects the band, except the running banner and the open "..." menu (V58, V67).
 
 ### 7.12 Brand backgrounds (4.1)
 
@@ -493,7 +495,7 @@ The mockup shows the recommendation of each row.
 
 | # | Choice | Options | Recommendation and reason |
 |---|---|---|---|
-| D1 | Tile shape (R9, R70) | A square 216 contain over backdrop; B 4:3 like the Library; C per-system shapes | **Approved by the user 2026-12-08 (as recommended).** **A** (section 3.3): matches "square" in R9, no cropping, uniform pitch for 1000+ games |
+| D1 | Tile shape (R9, R70) | A square 216 contain over backdrop (184 since UI-39, CD-016); B 4:3 like the Library; C per-system shapes | **Approved by the user 2026-12-08 (as recommended).** **A** (section 3.3; the size changed to 184 by UI-39, the choice did not): matches "square" in R9, no cropping, uniform pitch for 1000+ games |
 | D2 | Shelf motion | A focus-anchored (current tile fixed at the left edge, shelf slides); B free scroll (the focus walks, the shelf scrolls only at the edge) | **Approved by the user 2026-12-08 (as recommended).** **A**: Down/Up are plain geometry, one caption serves R13 and R36, no scroll maths. Cost: tiles before the current one are hidden |
 | D3 | Title block (R13 vs R36, R40) | A one caption under the current tile (title once, then system and last played); B the caption under the tile plus a second large title in a separate block | **Approved by the user 2026-12-08 (as recommended).** **A**: B shows the title twice, against "no fact twice". The no-cover tile still carries its title on the placeholder (it stands in for the picture) |
 | D4 | The way out of Home (R4 vs R41) | A a "‹ Library" button at the left of the top bar; B a "Library" tab | **Approved by the user 2026-12-08 (as recommended).** **A**: a tab selects a shelf and R4 allows a button; R41's "exactly these" is read as the exclusion list (no avatar, news). If the user wants the bar strictly as R41, the way out is B or Esc/B only (not mouse-visible, breaks R4) |
@@ -501,7 +503,7 @@ The mockup shows the recommendation of each row.
 | D6 | Menu entry "Play from the start" (R34) | A shown only when the game has save states; B always | **Approved by the user 2026-12-08 (as recommended).** **A**: without slots it is the same action as the Play button (redundant). R34 lists it unconditionally, so this is a small change of the BA's text, approved with D6 (the BA records it in R34) |
 | D7 | Sidebar entry (R2) | A first row above the Library group; B a bottom tile beside Cores, Controls | **Approved by the user 2026-12-08 (as recommended).** **A**: it is a mode switch, not a tool; first row is reachable by pad and mouse in the rail |
 | D8 | Shortcut (R2) | A `⌘/Ctrl + ⇧ + H`; B `⌘/Ctrl + 6` (next in the 1-5 row) | **Approved by the user 2026-12-08 (as recommended).** **A**: mnemonic; `⌘H` is Hide on macOS; the Engineer checks it is free |
-| D9 | Text size in a desktop window | A floor 0.85 (body 20.4 px at 1280x800); B pure scale (17.8 px) | **Approved by the user 2026-12-08 (as recommended).** **A**: the 24 px / 1080p rule is for a TV; 17.8 px is too small for a "couch" screen used at a desk too |
+| D9 | Text size in a desktop window | A floor 0.85 (body 20.4 px at 1280x800); B pure scale (17.8 px). Amended 2026-12-11 by CD-016 Q2/Q3 (UI-39): floor 0.70, body 16.8 px at 1280x800, smallest text 14 px, 24 px kept at 1080p and above | **Approved by the user 2026-12-08 (as recommended).** **A**: the 24 px / 1080p rule is for a TV; 17.8 px is too small for a "couch" screen used at a desk too |
 | D10 | Windows colour | A add `windows: '#6ea8fe'` to `systems.js`; B keep the grey fallback | **Approved by the user 2026-12-08 (as recommended).** **A**: otherwise every Windows tile and hero is grey and the icon falls to 3.5:1 (Engineer's one-line change) |
 | D11 | Spelling | "Favorites" (the app's) or "favourites" (R35's example) | **Approved by the user 2026-12-08 (as recommended).** **Favorites** everywhere ("No favorites yet"), as the tab and the Library use |
 | D12 | The reference's info block (a tag, a headline, a line of text, "Learn more") in the open band | A leave it out: the title block under the shelf already holds the title, system and last played, the tile chips ("Continue", "New") are the tags, and the open band stays artwork; B a local-only block in the band (one line from local data, for example "Continue from slot 2, saved 3 d ago"), no "Learn more"; C also a "Learn more" button that opens a game details view | **Approved by the user 2026-12-08 (as recommended).** **A.** The reference block is online editorial content, which CD-001 Q3 and R41 exclude (no news, no feed, no network); a "Learn more" with no target would be a dead control; B repeats facts already on screen (R40); C is a new screen outside UI-09's scope. Revision 2 changes no requirement |
@@ -598,34 +600,34 @@ None of these changes what the user approved in the final screen: the row, its t
 Source: `docs/05-quality/reports/tester/2026-12-08-test-UI-09-W3c.md`, real shots `real/w3c-*.png`. Docs only; no code. **The app's minimum window is 1000 x 640** (`src-tauri/tauri.conf.json` minWidth 1000, minHeight 640). So 1000x640 is the real minimum and the case that must always work; 640x400 is only the 200 % zoom case (R63) and the same rules apply. Nothing below changes what the user approved: no control, text, position or order is removed or added; only paddings, line-breaking, caps and one scrim number are fixed. Item 15.6 lists the points that need the user.
 
 ### 15.1 DEF-W3C-01: the top bar with four tabs (V10, V11, V12, V69; new V99-V101)
-Arithmetic at 1000x640 (bar 900 px = 1059u). With Inter, text widths at 24u: Games about 70u, Recent 79u, Favorites 119u, Recently added 178u = 446u; tab padding 4 x 56u = 224u; gaps 3 x 8u = 24u; Back 12 + 28 + 92 + 20 = 152u; separator 1 + 2 x 16 = 33u; right group 56 + 8 + 56 + 16 + clock (8 characters, about 115u) = 251u. Total about 1130u = 960 px: 60 px too wide, which is why things wrapped and shrank. The old budget assumed a 72u clock.
+Arithmetic at 1000x640 (bar 900 px = 1059u at the old u 0.85; at u 0.70 it is 1286u, so the 1130u total below would now fit with about 109 px spare; recomputed in rev 4, the ruling below is kept unchanged because UI-40 and the built bar rely on it). With Inter, text widths at 24u: Games about 70u, Recent 79u, Favorites 119u, Recently added 178u = 446u; tab padding 4 x 56u = 224u; gaps 3 x 8u = 24u; Back 12 + 28 + 92 + 20 = 152u; separator 1 + 2 x 16 = 33u; right group 56 + 8 + 56 + 16 + clock (8 characters, about 115u) = 251u. Total about 1130u = 960 px: 60 px too wide, which is why things wrapped and shrank. The old budget assumed a 72u clock.
 Ruling, in this order of what gives (nothing is hidden, nothing is renamed):
 1. Every text in the bar is one line: tab labels, Back label, clock use `white-space: nowrap`; the clock, Search and Settings are `flex: none` (a 56u icon never shrinks).
 2. Narrow bar (window width below 1280 css px, which includes 1000x640 and 640x400): tab padding 28u becomes 16u (saves 96u), separator margin 16u becomes 8u (saves 16u), the clock's min-width is dropped. New total about 1018u = 865 px at 1000x640 (35 px, about 41u, spare); at 640x400 the bar is 1152u wide and needs the same 1018u.
 3. Last resort, if a future label or font still does not fit: the tab strip (the only flexible item, `min-width: 0`) scrolls horizontally without a visible scrollbar and keeps the selected tab fully in view; no wrapping, no hiding the clock. This must not occur with 4 tabs at 1000x640 (V100 fails if it does).
 Not chosen: hiding the clock (R44 approved), shortening "Recently added" (copy approved), shrinking icons.
-- **V99** At 1000x640 and 640x400, with four tabs ("Recently added" present, the longest realistic data), after `home:open`: every tab box height = 56u (+/- 1) and its label is one line (text node height at most 32u + 1); the clock box height at most 32u + 1 and its text has no line break ("11:18 PM" in one line); Search and Settings boxes 56u square (+/- 1) (47.6 px at 1000x640, 28 px at 640x400).
-- **V100** The bar has room: (Search left) - (last tab right) is at least 16u (13.6 px at 1000x640; 8 px at 640x400); `scrollWidth` of the bar equals `clientWidth`; the tab strip is not scrolled (`scrollWidth` = `clientWidth`).
+- **V99** At 1000x640 and 640x400, with four tabs ("Recently added" present, the longest realistic data), after `home:open`: every tab box height = 56u (+/- 1) and its label is one line (text node height at most 32u + 1); the clock box height at most 32u + 1 and its text has no line break ("11:18 PM" in one line); Search and Settings boxes 56u square (+/- 1) (39.2 px at 1000x640, 28 px at 640x400).
+- **V100** The bar has room: (Search left) - (last tab right) is at least 16u (11.2 px at 1000x640; 8 px at 640x400); `scrollWidth` of the bar equals `clientWidth`; the tab strip is not scrolled (`scrollWidth` = `clientWidth`).
 - **V101** The `home:open` scenario (Tester and Engineer) also runs at 1000x640 with four tabs and checks V99, V100, V12 (centres within 1) and V69; the same data at 1280x800 and 1920x1080 keeps tab padding 28u (V10) and the clock box at least 72u wide.
 
 ### 15.2 DEF-W3C-02: the "..." menu height (V58; new V102-V103)
-Cap: the menu's top is never above the bar bottom + 24u; its bottom is Play top - 16u. So max height = (Play top - 16u) - (bar bottom + 24u) = 385.6 px at 1000x640 (Play top 499.2, bar bottom 79.6), 529.6 px at 1280x800 (Play top 651.2, bar bottom 87.6), 748 px at 1920x1080, 248 px at 640x400 (316 - 8 - 60). Correction (r2): the earlier 383.2 and 527.2 were arithmetic slips; the FORMULA WINS and the Tester computes the cap from the measured Play top and bar bottom of the same run, the numbers here being only the expected values (tolerance +/- 1 as in V102). The box uses `max-height` of that value with `overflow-y: auto`; the header row (the title) stays pinned at the top, the rows scroll under it; thin scrollbar 6u; the focused row is always scrolled fully into view (keyboard and pad), and Esc/B still close the menu first.
+Cap: the menu's top is never above the bar bottom + 24u; its bottom is Play top - 16u. So max height = (Play top - 16u) - (bar bottom + 24u) = 419.2 px at 1000x640 (Play top 518.4, bar bottom 71.2), 563.2 px at 1280x800 (Play top 670.4, bar bottom 79.2), 748 px at 1920x1080, 248 px at 640x400 (316 - 8 - 60) (rev 4 values at u 0.70; they were 385.6 and 529.6 at u 0.85). Correction (r2): the earlier 383.2 and 527.2 were arithmetic slips at u 0.85; the FORMULA WINS and the Tester computes the cap from the measured Play top and bar bottom of the same run, the numbers here being only the expected values (tolerance +/- 1 as in V102). The box uses `max-height` of that value with `overflow-y: auto`; the header row (the title) stays pinned at the top, the rows scroll under it; thin scrollbar 6u; the focused row is always scrolled fully into view (keyboard and pad), and Esc/B still close the menu first.
 - **V102** For a game with 3 save states (and with 10): menu top >= bar bottom + 24u (-1) and menu bottom = Play top - 16u (+/- 1) at all four windows; menu height <= the cap above (+ 1), the cap being recomputed from the measured boxes (formula wins over the printed numbers).
 - **V102b** Every Home menu, also the right-click menu on a tile (no anchor): fully inside the safe area (V4), top >= bar bottom + 24u (-1), `overflow-y` auto when taller than the space, V103 rules for the header and the last row. Reason: the same content can overflow the same band; the cost is one rule. Checked at 1000x640 with a 3-slot game. A tile menu that already uses the window-based cap passes if it meets these numbers; otherwise it is a defect.
 - **V103** When the content is taller than the cap: `scrollHeight` > `clientHeight`, `overflow-y` is auto, the header row's top equals the menu's top + 8u (+/- 1) after scrolling the list to the end, and after Down presses to the last row that row is fully inside the menu box (+/- 1). When the content fits (the 0-slot game), the height is the natural height and there is no scrollbar.
 
 ### 15.3 DEF-W3C-03: the "Playing" banner and toasts at narrow windows (V67; new V104-V106)
-Facts at 1000x640: the open band (title block bottom to Play top) is 96.6 px; the banner sits 24u (20.4 px) above Play, so the room for it is 96.6 - 20.4 - 8u (6.8) = 69.4 px (81.6u); the panel starts at x = 474, so the banner must also stay left of it.
-Ruling: the banner is a fixed-height row of at most 80u: padding 12u 16u 12u 24u, a text block of two lines (title 24u/30u, ellipsis; stop keys 20u/26u) and the Stop button 48u high, vertically centred. Its width is `min(760u, panel left - 24u - safe x)` (403 px, about 474u, at 1000x640; 655 px at 1280x800 so 760u there is capped by the first term). The title truncates with an ellipsis; nothing wraps further. Rulings (r2): (a) the toast keeps one joined line, ellipsis; its full text is also in a `title` and in the live region, and a long error is accepted as cut on the narrowest slot. (b) The toast never takes focus and has `pointer-events: none`, so the Stop button under it stays clickable, and Tab, pad and the stop keys (Esc/B per the banner hint) work unchanged; only the ring and the button are covered for at most the toast's 4.2 s (accepted, V106). (c) The banner's second line may be cut at its end; its full text is in `title`/`aria-label`. Putting the stop keys first would change the approved wording, so it is not decided here (see the report). Toasts on Home use the same slot (left = safe x, bottom = Play top - 24u, same max-width, one line, ellipsis, at most 56u high): a toast is drawn over the banner for its few seconds, so the shelf, the title block, Play and the panel are never touched. (Reason: at 1000x640 the band cannot hold a banner and a toast stacked: 68 + 8 + 48 > 69.4.)
+Facts at 1000x640: the open band (title block bottom to Play top) is 203.6 px (rev 4, u 0.70; it was 96.6 at u 0.85); the banner sits 24u (16.8 px) above Play, so the room for it is 203.6 - 16.8 - 8u (5.6) = 181.2 px (258.9u); the panel starts at x = 558, so the banner must also stay left of it.
+Ruling: the banner is a fixed-height row of at most 80u: padding 12u 16u 12u 24u, a text block of two lines (title 24u/30u, ellipsis; stop keys 20u/26u) and the Stop button 48u high, vertically centred. Its width is `min(760u, panel left - 24u - safe x)` (491 px, about 702u, at 1000x640; 532 px = 760u at 1280x800, where the first term caps it). The title truncates with an ellipsis; nothing wraps further. Rulings (r2): (a) the toast keeps one joined line, ellipsis; its full text is also in a `title` and in the live region, and a long error is accepted as cut on the narrowest slot. (b) The toast never takes focus and has `pointer-events: none`, so the Stop button under it stays clickable, and Tab, pad and the stop keys (Esc/B per the banner hint) work unchanged; only the ring and the button are covered for at most the toast's 4.2 s (accepted, V106). (c) The banner's second line may be cut at its end; its full text is in `title`/`aria-label`. Putting the stop keys first would change the approved wording, so it is not decided here (see the report). Toasts on Home use the same slot (left = safe x, bottom = Play top - 24u, same max-width, one line, ellipsis, at most 56u high): a toast is drawn over the banner for its few seconds, so the shelf, the title block, Play and the panel are never touched. (Reason when ruled: at 1000x640 and u 0.85 the band could not hold a banner and a toast stacked, 68 + 8 + 48 > 69.4. At u 0.70 the band is 181.2 px and would hold them (56 + 6 + 34 = 96 px); the ruling is kept unchanged, it is a decided behaviour and not a numbers item; the PM may reopen it.)
 - **V104** With the banner shown, at all four windows: banner height <= 80u (+1); banner top >= info line bottom + 8u (-1); banner bottom = Play top - 24u (+/- 1); banner right <= panel left - 24u (+1); no intersection with the shelf, title block, Play, "..." or the panel.
 - **V105** A toast on Home (with and without the banner): left = safe x (+/- 1), bottom = Play top - 24u (+/- 1), right <= panel left - 24u, height <= 56u (+1); no intersection with the shelf, title block, caption, Play, "..." or the panel; the Tester checks it at 1000x640 first.
 - **V106** The banner text is never hidden by the toast longer than the toast's own duration, and the banner returns at its place (box equal to V104) when the toast leaves.
 
 ### 15.4 DEF-W3C-05: the progress panel is 198u, not 196u (V37)
-The spec number wins. Arithmetic: the thumbnail is 156u and the padding 20u + 20u, so the panel is 156 + 40 = 196u; the mockup draws the 1 px border as `box-shadow: inset 0 0 0 1px` (mockup.html line 120), which adds no height, and every table value (166.6 px at 0.85, 98 px at 0.5) comes from that. The build used a real `border`, which adds 2 px outside the content and gives 198. The 196u rule is also the one that keeps the panel bottom = Play bottom and the panel top at the table value (393.8 at 1000x640) that V41 and V74 rely on; the build's 2 px have no benefit. The Engineer draws the border as the same inset shadow (or subtracts 1 px from the padding on every side). V37's height now says: outer box 196u (+/- 1), 166.6 px at 0.85.
+The spec number wins. Arithmetic: the thumbnail is 156u and the padding 20u + 20u, so the panel is 156 + 40 = 196u; the mockup draws the 1 px border as `box-shadow: inset 0 0 0 1px` (mockup.html line 120), which adds no height, and every table value (137.2 px at 0.70, 98 px at 0.5; 166.6 at the old 0.85) comes from that. The build used a real `border`, which adds 2 px outside the content and gives 198. The 196u rule is also the one that keeps the panel bottom = Play bottom and the panel top at the table value (431.6 at 1000x640 at u 0.70) that V41 and V74 rely on; the build's 2 px have no benefit. The Engineer draws the border as the same inset shadow (or subtracts 1 px from the padding on every side). V37's height now says: outer box 196u (+/- 1), 137.2 px at 0.70.
 
 ### 15.5 DEF-W3C-06: info-line contrast over a very bright plausible picture (V45)
-Cause (my arithmetic): the scrims are fractions of the window height, but the title block's position is fixed in px of the layout. The info line sits at 62.9 % of the height at 1000x640 (402.6 / 640) and 59.5 % at 640x400 (238 / 400). There the top scrim is already 0 (0 at 62 %) and the bottom scrim is only partly on (solid below 74 %, 0 at 48 %): alpha about .52 at 1000x640 and .40 at 640x400. On a 1280x800 window the same line is at 51 % and gets the full help; on 1920x1080 it is at 45 %. So the small windows are the ones that lack scrim, while the band they cover has only 96.6 / 78 px of open hero to lose.
+Cause (my arithmetic): the scrims are fractions of the window height, but the title block's position is fixed in px of the layout. The info line sat at 62.9 % of the height at 1000x640 (402.6 / 640, old u 0.85) and 59.5 % at 640x400 (238 / 400). Since UI-39 it sits at 49.2 % (314.8 / 640) and 55.5 % (222 / 400), nearer the top scrim, so the contrast can only improve; the compact-window ruling below is kept unchanged and not re-measured (the Tester's V45b run is the proof). There the top scrim is already 0 (0 at 62 %) and the bottom scrim is only partly on (solid below 74 %, 0 at 48 %): alpha about .52 at 1000x640 and .40 at 640x400. On a 1280x800 window the same line is at 51 % and gets the full help; on 1920x1080 it is at 45 %. So the small windows are the ones that lack scrim, while the band they cover had only 96.6 / 78 px of open hero to lose (203.6 / 94 since UI-39).
 Ruling: strengthen, do not relax the limit. The 4.5 limit stays at all four windows for every real picture (a pure white hero cannot occur; the Tester's very bright plausible fixture is the real worst case, and the mockup keeps the pure white test). For compact windows (`max-height: 700px`, which is 1000x640 and 640x400 and nothing else of the four) the bottom scrim stays .90 solid from the bottom to 26 % but reaches 0 at 66 % of the height instead of 52 %. Resulting alpha at the info line: about .65 at 1000x640 and .58 at 640x400 (the light that gets through drops to about 0.7 of today's), enough for a contrast of about 6 against the readings of 4.34 and 4.16 (to be confirmed by measurement; if a reading is below 4.5, raise the solid part to .94, never lower the limit). The top zone, the dim (.32) and the brand-scene scrim (.28 / .50) are unchanged; windows of 1280x800 and above are byte-for-byte unchanged (V43).
 - **V43b** At innerHeight <= 700: the bottom scrim is .90 (+/- .03) solid from the bottom to 26 % and 0 at 66 % (+/- 1 %); above 700 it is V43 as written. (Amended, 15.8: the same compact rule holds over the brand scene with alpha .50, see V81.)
 - **V45b** With the Tester's very bright plausible fixture, blur on and off, at 1000x640 and 640x400: the info line (`--text-2`) and every other text reach at least 4.5, measured by the method of section 7 (40 x 20 px box, text pixels excluded). The report names the fixture and the measured minimum. (Amended, 15.8: V45b also holds at 1280x800 and 1920x1080 with blur off, and over a generated scene (the Tester's noise fixture: every hero rejected, system Super Nintendo and Game Boy Advance, plus Turbografx/PC Engine `#ffd24d`, the lightest tint) at 1000x640 and 640x400: title and info line at least 4.5. The scene is exempt from nothing; the limit is 4.5 everywhere.)
@@ -655,7 +657,7 @@ Retest: `home:contrast` adds (1) blur off at 1280x800 and 1920x1080, (2) a scene
 
 ## 16. UI-31: Home is the screen the app opens on (Designer, 2026-12-09; CD-007 Q1-Q4 = A)
 
-Scope: no new screen and no new layout. Home and its Welcome state are the approved ones; what is new is that they are now the FIRST thing seen, so the first second (before the data is there) has to look intentional. Requirements: `docs/01-business-analysis/spec/ui-09-home.md` R7, R8, R16, R80, R81, R82; open questions Q8-Q13 of its section 15. Sizes, `--u`, safe x and the tokens are those of section 7; `u` = design px, safe x = 0.05 x window width (96 / 64 / 50 / 32 px at 1920 / 1280 / 1000 / 640 wide), `--u` = 1 / 0.85 / 0.85 / 0.5. The app has one theme (dark); the numbers below are dark. The one light-versus-dark matter is the window's own colour before the first paint (V121), which depends on the OS appearance and is checked in both.
+Scope: no new screen and no new layout. Home and its Welcome state are the approved ones; what is new is that they are now the FIRST thing seen, so the first second (before the data is there) has to look intentional. Requirements: `docs/01-business-analysis/spec/ui-09-home.md` R7, R8, R16, R80, R81, R82; open questions Q8-Q13 of its section 15. Sizes, `--u`, safe x and the tokens are those of section 7; `u` = design px, safe x = 0.05 x window width (96 / 64 / 50 / 32 px at 1920 / 1280 / 1000 / 640 wide), `--u` = 1 / 0.7 / 0.7 / 0.5 (0.85 before UI-39). The app has one theme (dark); the numbers below are dark. The one light-versus-dark matter is the window's own colour before the first paint (V121), which depends on the OS appearance and is checked in both.
 
 ### 16.1 The frames (no new picture is needed)
 
@@ -676,10 +678,10 @@ Dark theme only. "Window" = the four sizes of section 7.
 
 - **V107** The first frame the user can see after the window is shown is Home (F0 or F1), never the Library. Method: start the real page with a MutationObserver installed at document start (the `ui-shots` harness) and with the overview call delayed 1500 ms; the Tester records frames every 16 ms (or 60 ms steps) from the window show. Expected: the Library root, the sidebar and the rail are never in the DOM before Home has mounted (count 0), and in no frame is a region of 240 px (sidebar) or 52 px (rail) at the left edge filled with `--surface` `#0f121a` (+/- 2 per channel). Tolerance: 0 frames.
 - **V108** Home root box: x 0, y 0, width = window width, height = window height (+/- 0); no sidebar or rail box with width > 0 exists on Home (this is also V1-V6 at cold start).
-- **V109** Focus at F1: `document.activeElement` is the first tile of the Games tab (data-index 0), no later than the frame in which the tiles are first painted. Its ring (when the input mode is not "mouse") passes V50 and V51; its scale is 1.12 (+/- 0.01); ring top = shelf viewport top (V73, +/- 1). Before any key press the initial input mode must not be "mouse" (the ring is visible; the real WKWebView / WebView2 behaviour of a script focus is not verified, see 16.7).
+- **V109** Focus at F1: `document.activeElement` is the first tile of the Games tab (data-index 0), no later than the frame in which the tiles are first painted. Its ring (when the input mode is not "mouse") passes V50 and V51; its scale is 1.12 (+/- 0.01); its box top = shelf viewport top + 8.96u (V73, +/- 1). Before any key press the initial input mode must not be "mouse" (the ring is visible; the real WKWebView / WebView2 behaviour of a script focus is not verified, see 16.7).
 - **V110** The hero shows that game: tile 0, the title block text and the hero source (V43-V49: cover, else slot picture, else brand scene tinted by its system) name the same game, the same one the Continue chip marks (R10); title text equals the game's title.
 - **V111** Play is ready: the Play / Resume button is enabled (no `disabled`, `aria-disabled` false) in the frame after the data is there, its label follows V35 ("Resume" with slots, else "Play Game"), box per V37-V40 (unchanged) and it is reachable by one Down key from the shelf, or by Enter or A on the focused tile (R33). If the first game is blocked (R11) Play is disabled with the lock and the reason (V-blocked rows of section 6), not hidden.
-- **V112** Layout equals the reference: at the four windows the boxes of the cold-start F1 frame equal the boxes of section 7 (V1-V74) with the same tolerances, in particular V73 (shelf top), V74 (open band 408 / 240.6 / 96.6 / 78 px) and V69 (no scrollbar). The cold start is not allowed its own measures.
+- **V112** Layout equals the reference: at the four windows the boxes of the cold-start F1 frame equal the boxes of section 7 (V1-V74) with the same tolerances, in particular V73 (shelf top), V74 (open band 440 / 347.6 / 203.6 / 94 px) and V69 (no scrollbar). The cold start is not allowed its own measures.
 - **V113** The way to the Library is visible at F1 without any input: the "‹ Library" pill is present, text "Library" (not an icon only), box left = safe x (+/- 1), height 56u (+/- 1), first in the tab order of the bar (V8 unchanged); its label colour `--text-2` over the scene or picture reaches 4.5:1 by the V45 method at the four windows (the 4.5:1 limit, not a new number).
 - **V114** Esc and B at F1 with nothing open: the Library shows within 250 ms with its sidebar (expanded or rail as the user left it; the sidebar state is the Library's own and is unchanged); a second trip Library to Home and back repeats with no limit (R81). With the "..." menu or the search open, the first Esc closes it only (V62, V65). Esc never leaves Home with no result and never closes the window.
 

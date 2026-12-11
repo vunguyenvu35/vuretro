@@ -10,6 +10,8 @@ Role: ta
 
 # UI-32 Drag the Home shelf: technical design
 
+> **Superseded in part by UI-39 (2026-12-11, CD-016 Q1 = D).** The geometry numbers below (pitch 244, rubber band 122u, buffer 15/16) are the values of 2026-12-09 and are kept as history; the built values are pitch 212, rubber band 106u (`RUBBER_LIMIT` 0.5 x pitch, unchanged as a ratio), mount buffer 20 (`SHELF_BUFFER`). The caption rule changed too: during a drag the title and the info line show the game in the fixed frame (`view ?? cur`); the hero, Play and the panel still read the start game and update on release. Details: `docs/03-design/UI-39/tech-design.md`.
+
 Nothing here was run. The code was read; no real Tauri window was started and no webview was tried (see section 12).
 
 ## 1. Summary of decisions
@@ -36,7 +38,7 @@ Nothing here was run. The code was read; no real Tauri window was started and no
 `homeLayout.js` (`shelfWindow`, `wheelSteps`, `PITCH`) is not changed.
 
 ## 3. The pure module: `homeDrag.js`
-Units: `x`, `dx`, `pitch`, `threshold` are CSS px. `pitch` is `244 * u` px and is passed in (no DOM read, no `getComputedStyle`). Vertical movement never enters: callers pass `clientX` only (DRG4).
+Units: `x`, `dx`, `pitch`, `threshold` are CSS px. `pitch` is `PITCH * u` px (`PITCH` = 212 since UI-39; it was 244 when this was written) and is passed in (no DOM read, no `getComputedStyle`). Vertical movement never enters: callers pass `clientX` only (DRG4).
 
 ```
 export const DRAG_THRESHOLD = 6          // CSS px, does not scale with --u (DRG1)
@@ -64,17 +66,17 @@ export function viewIndex(s)             // idle/pressed: s.start (or null when 
 ```
 There is no speed or time anywhere in the API (DRG8). The release uses the `x` of the `pointerup` event, not the last rAF value, so the last pixels are not lost.
 
-BA numeric examples that the tests must contain (u = 1, pitch 244, start 10, count 100): dx 0 gives 10; -121 gives 10; -122 gives 10 (tie, DRG7); -123 gives 11; -366 gives 11 (tie 1.5 goes to 1); +250 gives 9; -1000 gives 14. Ends: start 0 dx +500 gives 0; start 99 of 100 dx -500 gives 99; count 1 and 0 give start and no throw. Threshold: 5 px gives pressed, 6 px gives dragging, either direction; latch after return to 0. Cancel then release gives `none`. `trackOffset`: inside range equals dx; at the end plus 1000 px stays below 122 px (0.5 pitch) and is monotonic; `count` 1 gives 0.
+BA numeric examples that the tests must contain (written for u = 1, pitch 244, start 10, count 100; since UI-39 the pitch is 212, so the same cases scale: half a pitch is 106, 1.5 pitches 318; the tests in `homeDrag.test.js` carry the current numbers): dx 0 gives 10; -121 gives 10; -122 gives 10 (tie, DRG7); -123 gives 11; -366 gives 11 (tie 1.5 goes to 1); +250 gives 9; -1000 gives 14. Ends: start 0 dx +500 gives 0; start 99 of 100 dx -500 gives 99; count 1 and 0 give start and no throw. Threshold: 5 px gives pressed, 6 px gives dragging, either direction; latch after return to 0. Cancel then release gives `none`. `trackOffset`: inside range equals dx; at the end plus 1000 px stays below 0.5 pitch (106 px at u = 1 and the 212 pitch since UI-39; 122 px at the old 244 pitch) and is monotonic; `count` 1 gives 0.
 
 ## 4. Shelf.svelte: data flow
 Props added: `u` (number, Home already has it), `locked` (boolean, Home passes `overlay`), `dragging` and `view` as `$bindable`, `onrefocus()` (optional). Existing props unchanged.
 
 State: `st` (the `homeDrag` state, plain `let`, not reactive), `off` (`$state` px, the rubber-banded offset), `drag` (`$state` bool), `view` (`$bindable`, `null` when not dragging).
 
-1. `pointerdown` on `.shelf`: only if `e.button === 0`, `e.isPrimary`, `!locked`, no drag already running, and `window.PointerEvent` exists. `st = dragPress(e.clientX, { start: cur, count: list.length, pitch: 244 * u })`. Add window listeners (`pointermove`, `pointerup`, `pointercancel`, `blur`, capture `keydown`, `visibilitychange` on document) in one function `arm()`; `disarm()` removes them. Reset `acc = 0`. Do not call `preventDefault` and do not capture yet: a plain click must reach the tile unchanged (DRG12).
+1. `pointerdown` on `.shelf`: only if `e.button === 0`, `e.isPrimary`, `!locked`, no drag already running, and `window.PointerEvent` exists. `st = dragPress(e.clientX, { start: cur, count: list.length, pitch: PITCH * u })`. Add window listeners (`pointermove`, `pointerup`, `pointercancel`, `blur`, capture `keydown`, `visibilitychange` on document) in one function `arm()`; `disarm()` removes them. Reset `acc = 0`. Do not call `preventDefault` and do not capture yet: a plain click must reach the tile unchanged (DRG12).
 2. `pointermove` (window): store the latest `clientX`, `buttons`, `pointerId` in plain variables and schedule one `requestAnimationFrame` if none is pending. If `e.buttons === 0` (the release was lost) cancel (section 6). Ignore other `pointerId`.
 3. rAF: `st = dragMove(st, x)`. On the frame where `isDragging` first becomes true: `setPointerCapture`, set `drag = true`, `dragging = true`, set `document.documentElement.dataset.dragging = ''`. Every frame while dragging: `off = trackOffset(st)`; `const v = viewIndex(st); if (v !== view) view = v`.
-4. Template: `style="transform: translateX(calc({20 - cur * 244} * var(--u) + {off}px))"` and `class:dragging={drag}` on the track (`transition: none` then). `win = shelfWindow(view ?? cur, list.length)`.
+4. Template: `style="transform: translateX(calc({20 - cur * PITCH} * var(--u) + {off}px))"` and `class:dragging={drag}` on the track (`transition: none` then). `win = shelfWindow(view ?? cur, list.length)`.
 5. `pointerup` (window): cancel the pending rAF, `const { state, result } = dragRelease(st, e.clientX)`; `disarm()`; then in one synchronous block (Svelte batches it into one flush): `drag = false; off = 0; view = null; dragging = false;` remove `data-dragging`; if `result.kind === 'drag'`: set `swallowUntil = performance.now() + 250`; `result.changed ? onpick(result.index) : onrefocus?.()`. `kind: 'click'` does nothing; the tile's own `onclick` runs as today.
 6. Because `drag`, `off` and `cur` change in the same flush, the style is rewritten once with the transition re-enabled: the transition starts from the dragged value (the last computed one) to the new rest value, 0.22 s, which is DRG11. Under reduced motion or `.calm`, the existing `.home :global(*) { transition: none !important }` rules apply and the track jumps; no new JS check (the app has none, spec ui-09-home section 2).
 7. `onclickcapture` on `.shelf`: if `e.detail > 0 && performance.now() < swallowUntil` then `e.stopPropagation(); e.preventDefault()`. See section 10 for why both the capture and the time limit.
@@ -84,12 +86,12 @@ Why `onrefocus`: a press on a non-current tile moves DOM focus to that button (d
 Why `u` as a prop and not a DOM read: `getBoundingClientRect` or `getComputedStyle` in a pointer handler forces layout; the pitch is arithmetic (the same rule as the shelf, R14: "nothing is measured").
 
 ## 5. Q-11: window refill live vs limit (decision: refill live)
-Facts from the code: tile `i` is placed with `left: calc(i * 244 * var(--u))` and the track transform depends only on `cur`. Moving the window therefore moves no existing tile; a keyed `{#each}` mounts or removes only the ends. `shelfWindow` is pure and already clamps to 60.
+Facts from the code: tile `i` is placed with `left: calc(i * var(--pitch) * var(--u))` (`--pitch` = `PITCH` = 212 since UI-39; 244 when written) and the track transform depends only on `cur`. Moving the window therefore moves no existing tile; a keyed `{#each}` mounts or removes only the ends. `shelfWindow` is pure and already clamps to 60.
 
 | Option | What it costs | Verdict |
 |---|---|---|
 | A. Window around `view` (nearest tile to the anchor), `shelfWindow(view ?? cur, n)` | One `$derived` reads a number that changes only when the rounded index changes (Svelte does not re-run on an equal number). Per tile crossed: 1 mount, 1 unmount. At the ends of a fast flick, a stalled frame can cross several tiles at once. No change to `shelfWindow` or its tests. | Chosen. No blank area at any distance; DOM never above 60 (the existing cap, and 31 at the default buffer). |
-| B. Limit the drag to the 15-tile buffer (3660u) | Needs a clamp in `trackOffset` that is not the library end; a long library cannot be crossed in one drag (a user must drag several times). Rubber band at a place that is not an end contradicts DRG10. | Rejected. |
+| B. Limit the drag to the 15-tile buffer (3660u at the original 244 pitch; the buffer is 20 tiles, 4240u at 212, since UI-39) | Needs a clamp in `trackOffset` that is not the library end; a long library cannot be crossed in one drag (a user must drag several times). Rubber band at a place that is not an end contradicts DRG10. | Rejected. |
 
 Numbers. A tile mount is a button, a placeholder or an `<img>` plus a canvas backdrop (`tileBackdrop`, only when the cover is already in `covers`); estimate 0.3 to 1 ms each, to be measured (section 7). A hard flick of 4000 px/s at u = 1 crosses 16 tiles/s, 0.27 tile per frame at 60 Hz. A frame that stalls 100 ms crosses about 1.6 tiles. The worst plausible burst (a 10-tile jump in one frame after a hitch) is 10 mounts and 10 unmounts, about 10 to 20 ms once; accepted, not mitigated.
 
@@ -133,7 +135,7 @@ Hardware reference: the Tester's machine (Mac, WKWebView) is the one that matter
 | Press to first movement | Within one frame after the threshold | Scenario samples the transform after the first move past 6 px |
 | Release | One flush: `onpick` once; the hero change is the existing 150 ms rest timer | Scenario counts `data-current` changes (one) |
 
-Why Q1 A is cheap: the track is already `will-change: transform` and the tiles are `contain: layout paint style`; the mask on `.shelf` is composited. The write per frame changes the transform of one layer; no tile is repainted by the movement. Moving the window adds or removes at most a tile or two per frame. The hero, the panel and `slots` do not change during the drag (`cur` is untouched), so no backend call and no hero redraw happen; the blur, the heaviest part of Home, is not touched. The one extra cost is the `data-dragging` flip, which is a cursor rule only (section 9).
+Why Q1 A is cheap: the track is already `will-change: transform` and the tiles are `contain: layout paint style`; the mask on `.shelf` is composited. The write per frame changes the transform of one layer; no tile is repainted by the movement. Moving the window adds or removes at most a tile or two per frame. The hero, the panel and `slots` do not change during the drag (`cur` is untouched), so no backend call and no hero redraw happen (still true after UI-39: only the title and the info line follow `view`, as text, through `captionLine` in `homeInfo.js`; `Home.svelte` derives `capGame = view != null ? list[view] ?? game : game`); the blur, the heaviest part of Home, is not touched. The one extra cost is the `data-dragging` flip, which is a cursor rule only (section 9).
 
 `motionWindow()` (the slow-frame detector) is called by `go()` on release already. It need not be called during the drag.
 
@@ -194,9 +196,9 @@ Shelf behaviour:
 
 CDP scenario `home:drag` in `scripts/ui-shots.home.mjs` (real `Input.dispatchMouseEvent`, 1000-game fixture as `,many` but larger, 1280 x 800):
 1. Press on the shelf, move 3 px: the track transform is unchanged; the cursor (read from `getComputedStyle(shelf).cursor`) is `grab`; release: a click, as today.
-2. Press on a tile, move 10 px, then 400 px left in steps: the track transform moves with the pointer within 1 px; the cursor of the root is `grabbing` (computed on `:root[data-dragging] *`), also with the pointer moved below the shelf; `data-current` is still the start tile and the hero title is unchanged during the drag (DRG3).
+2. Press on a tile, move 10 px, then 400 px left in steps: the track transform moves with the pointer within 1 px; the cursor of the root is `grabbing` (computed on `:root[data-dragging] *`), also with the pointer moved below the shelf; `data-current` is still the start tile and the hero title is unchanged during the drag (DRG3; since UI-39 the caption title and info line follow the game in the frame, the hero does not).
 3. Release at 3 tiles: after the 250 ms slide, the current tile is the target tile of `targetIndex`; the hero title is the game of that tile (after the 150 ms rest timer); exactly one change of `data-current`; no game started (the "Playing" state absent); `data-dragging` is gone; cursor back to `grab`.
-4. Drag past the first tile: the strip is at most 122u beyond the first position; release: tile 0.
+4. Drag past the first tile: the strip is at most 106u (half a pitch, UI-39 rev 6; 122u at the old 244 pitch) beyond the first position; release: tile 0.
 5. Drag 40 tiles in one gesture from tile 0 in a 1000-game fixture: tiles in the DOM at most 60 at each sample; the tile under the anchor exists at each sample (no blank area).
 6. Esc during a drag: the start tile is current, the view is still Home (not the Library), the release does nothing, a second Esc afterwards goes back as before.
 7. Press, move past the threshold, then dispatch `window` `blur` (via `Emulation` or `dispatchEvent`): cancelled, `data-dragging` absent.
@@ -231,3 +233,4 @@ Changed paths will be `ui/src/**`, `package.json`, `scripts/*.mjs`, and a change
 2. `dragRelease` applying the release `x` before deciding (a quick move and release past 6 px is a drag), and the extra `crossed` flag of `dragCancel`: accepted, additive to the API of section 3.
 3. VD41 (press during the 220 ms slide): not built; a known difference. Without it the track jumps to the end of the running slide at the threshold (at most the remaining slide: one pitch for a single key step, more after a PageUp/PageDown or a big wheel turn within 220 ms). Building it costs one `getComputedStyle(track).transform` read at the threshold frame (one forced style recalc, not per frame) and a carry that decays over about 120 ms in the rAF loop (it must decay, or the visual position and `targetIndex` disagree). Build it only if the Designer makes VD41 a must.
 4. The cursor override in `Shelf.svelte` instead of `app.css`: accepted (global rule bundled with the component; the teardown removes `data-dragging`). Esc before the threshold goes to Home as before: accepted (DRG23 and Q-12 speak of Esc during a drag; no drag runs before the threshold).
+5. UI-39 update (2026-12-11, TA, after CD-016 Q1 = D): (a) the caption (title and info line) shows `view ?? cur` while dragging and `cur` at rest; this replaces the earlier rule that the whole block, title included, stays on the start game until release (the hero, Play label, panel, `slots` and the rest timer still read `cur`, so no picture flickers). (b) Window buffer is now 20 (`SHELF_BUFFER`), not 16, so ruling 1 above is history. (c) Pitch 212, rubber band 106u (half a pitch), as in the note at the top.
