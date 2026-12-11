@@ -15,8 +15,8 @@
   import { gameMenuItems } from '../lib/gameMenu.js';
   import { homeTabs, homeShelf, keepFocus, restoreFocus, rememberFocus } from '../lib/homeShelf.js';
   import { homeState, homeMove, firstFocus } from '../lib/homeFocus.js';
-  import { homeInfo, playAction } from '../lib/homeInfo.js';
-  import { homeScale, homeMenuCap, homeTileMenuLimits, homeSlotWidth, pointerMoved } from '../lib/homeLayout.js';
+  import { homeInfo, captionLine, playAction } from '../lib/homeInfo.js';
+  import { homeScale, TILE, PITCH, BAND, CAPTION_TOP, FOCUS_SCALE, homeMenuCap, homeTileMenuLimits, homeSlotWidth, pointerMoved } from '../lib/homeLayout.js';
   import { home, homeInput, homeStatus } from '../lib/homeState.svelte.js';
   import { motion, blurIsOn, fadeIsOn, startMotion, stopMotion, motionWindow } from '../lib/motion.svelte.js';
   import { slotPicture, slotKey, analyze } from '../lib/heroCanvas.js';
@@ -122,6 +122,9 @@
   const loaded = $derived(!!game && slots.path === game.path && slots.loaded);
   const slotList = $derived(loaded ? slots.list : []);
   const info = $derived(game ? homeInfo(game, slotList, loaded, { systemName: sysName(game.system) }) : null);
+  // UI-39: while the shelf is dragged the title and info line are those of the tile under the frame (`view`); everything else (hero, Play, panel) stays on the start game until release
+  const capGame = $derived(view != null ? (list[view] ?? game) : game);
+  const capLine = $derived(capGame ? captionLine(capGame, { systemName: sysName(capGame.system) }) : '');
   const action = $derived(game ? playAction(game, slotList, loaded, home.starting === game.path) : null);
 
   // the newest save state's picture for the panel, kept only when it is plausible (the hero rule, R22)
@@ -496,7 +499,7 @@
 
 <section
   bind:this={root} class="home" class:calm={!fade} aria-label="Home screen" inert={overlay}
-  style="--u: {u}px; --sx: 5vw; --sy: 5vh; --ring: max(3px, calc(4 * var(--u))); --gap: max(2px, calc(3 * var(--u)))"
+  style="--u: {u}px; --tile: {TILE}; --pitch: {PITCH}; --band: {BAND}; --cap: {CAPTION_TOP}; --focus-scale: {FOCUS_SCALE}; --sx: 5vw; --sy: 5vh; --ring: max(3px, calc(4 * var(--u))); --gap: max(2px, calc(3 * var(--u)))"
   data-state={dataState}
 >
   <Hero game={noGames || loading ? null : rest} cover={rest ? (covers[rest.path] ?? null) : null} slots={heroSlots} {blur} {fade} />
@@ -508,7 +511,7 @@
 
   {#if loading}
     <div class="skeleton" aria-hidden="true">
-      {#each Array(8) as _, i (i)}<i style="left: calc({i} * 244 * var(--u))"></i>{/each}
+      {#each Array(8) as _, i (i)}<i style="left: calc({i * PITCH} * var(--u))"></i>{/each}
     </div>
     <div class="bars" aria-hidden="true"><i></i><i></i></div>
   {:else if noGames}
@@ -525,7 +528,7 @@
       onstep={(n) => { go(Math.min(list.length - 1, Math.max(0, cur + n))); }}
     />
     {#if game && info && action}
-      <InfoBlock {game} {info} hasSlots={loaded && slotList.length > 0} {thumb} />
+      <InfoBlock {game} {info} title={capGame.title} line={capLine} hasSlots={loaded && slotList.length > 0} {thumb} />
       <Actions bind:play={playEl} bind:more={moreEl} {game} {action} open={ctx.open && ctx.home} onplay={() => startGame(game, action.slot)} onmore={openMore} />
     {/if}
   {/if}
@@ -546,9 +549,9 @@
   /* with reduced motion or after slow frames everything changes at once; the ring and the enlarged tile stay (V55) */
   .home.calm :global(*), .home.calm :global(*::before), .home.calm :global(*::after) { transition: none !important; animation: none !important; }
   @media (prefers-reduced-motion: reduce) { .home :global(*), .home :global(*::before), .home :global(*::after) { transition: none !important; animation: none !important; } }
-  .skeleton { position: absolute; left: var(--sx); right: var(--sx); top: calc(var(--sy) + 80 * var(--u)); height: calc(256 * var(--u)); overflow: hidden; z-index: 2; }
-  .skeleton i { position: absolute; top: calc(20 * var(--u)); width: calc(216 * var(--u)); height: calc(216 * var(--u)); border-radius: calc(16 * var(--u)); background: #131724; }
-  .bars { position: absolute; left: var(--sx); top: calc(var(--sy) + 352 * var(--u)); z-index: 3; display: flex; flex-direction: column; gap: calc(8 * var(--u)); }
+  .skeleton { position: absolute; left: var(--sx); right: var(--sx); top: calc(var(--sy) + 80 * var(--u)); height: calc(var(--band) * var(--u)); overflow: hidden; z-index: 2; }
+  .skeleton i { position: absolute; top: calc(20 * var(--u)); width: calc(var(--tile) * var(--u)); height: calc(var(--tile) * var(--u)); border-radius: calc(16 * var(--u)); background: #131724; }
+  .bars { position: absolute; left: var(--sx); top: calc(var(--sy) + var(--cap) * var(--u)); z-index: 3; display: flex; flex-direction: column; gap: calc(8 * var(--u)); }
   .bars i { display: block; border-radius: calc(8 * var(--u)); background: rgba(232, 234, 240, .14); }
   .bars i:first-child { width: calc(420 * var(--u)); height: calc(40 * var(--u)); }
   .bars i:last-child { width: calc(300 * var(--u)); height: calc(24 * var(--u)); }

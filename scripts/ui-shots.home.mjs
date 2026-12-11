@@ -11,6 +11,7 @@
 // Real key events and clicks over the DevTools protocol; the pure judgement is in ui-shots.lib.mjs.
 import { homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeSlotProblems, contrastBoxProblems, contrastRatio, parseRgb, homeDragProblems, layoutsSettled, moveLayouts } from './ui-shots.lib.mjs';
 import { press } from './ui-shots.menu.mjs';
+import { PITCH } from '../ui/src/lib/homeLayout.js';
 
 const contrastRatioOf = (x) => contrastRatio(parseRgb(x.color), x.bg);
 
@@ -272,19 +273,21 @@ export async function runHomeKeys(page, size, waitFor, base) {
   await key(page, 'ArrowRight'); await key(page, 'ArrowRight');
   await check('Right twice', { zone: 'shelf', tile: 2 });
   const title2 = last.title;
-  // V52 (DEF-W3C-04): after the keyboard the focused tile has its ring; a real mouse move takes it away and says "mouse"; the next key brings it back with no click
-  const ringNow = `(() => { const t = document.activeElement; return { ring: getComputedStyle(t).boxShadow !== 'none', input: document.documentElement.dataset.input ?? null, tile: t.dataset.tile ?? null }; })()`;
+  // UI-39 VF1, VF2 (this replaces V52: the ring is the one fixed frame, shown with the keyboard, the mouse and the pad alike; no tile has a ring of its own).
+  // data-input still follows the last input ("mouse" after a real mouse move, gone after the next key): the hints and the Play ring use it.
+  const ringNow = `(() => { const t = document.activeElement; return { frame: document.querySelectorAll('[data-frame]').length === 1 && getComputedStyle(document.querySelector('[data-frame]')).boxShadow !== 'none', tileRing: getComputedStyle(t).boxShadow !== 'none', input: document.documentElement.dataset.input ?? null, tile: t.dataset.tile ?? null }; })()`;
   let rg = await page.evaluate(ringNow);
-  if (!rg.ring) bad.push('after a key the focused tile shows no ring (V52)');
+  if (!rg.frame) bad.push('after a key there is no selection frame (VF1)');
+  if (rg.tileRing) bad.push('after a key the focused tile has a ring of its own, wanted only the frame (VF2)');
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 500, y: Math.round(size.h * 0.7) });
   await sleep(60);
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 530, y: Math.round(size.h * 0.7) + 12 });
   await sleep(80);
   rg = await page.evaluate(ringNow);
-  if (rg.ring || rg.input !== 'mouse') bad.push(`after a mouse move the tile ring is ${rg.ring ? 'still there' : 'gone'} and data-input is ${JSON.stringify(rg.input)}, wanted no ring and "mouse" (V52)`);
+  if (!rg.frame || rg.tileRing || rg.input !== 'mouse') bad.push(`after a mouse move the frame is ${rg.frame ? 'there' : 'gone'}, the tile ring ${rg.tileRing ? 'is there' : 'is gone'} and data-input is ${JSON.stringify(rg.input)}, wanted the frame, no tile ring and "mouse" (VF1, VF2)`);
   await key(page, 'ArrowLeft');
   rg = await page.evaluate(ringNow);
-  if (!rg.ring || rg.input === 'mouse' || rg.tile !== '1') bad.push(`the key after a mouse move left ring ${rg.ring}, data-input ${JSON.stringify(rg.input)}, tile ${rg.tile}; wanted the ring back on tile 1 with no click (V52)`);
+  if (!rg.frame || rg.tileRing || rg.input === 'mouse' || rg.tile !== '1') bad.push(`the key after a mouse move left frame ${rg.frame}, tile ring ${rg.tileRing}, data-input ${JSON.stringify(rg.input)}, tile ${rg.tile}; wanted the frame, no tile ring and focus on tile 1`);
   await key(page, 'ArrowRight');
   last = await page.evaluate(NOW);
   // down to Play, right to "...", up goes back to the tile last focused (R18)
@@ -671,7 +674,7 @@ export async function runHomeReduced(page, size, waitFor, base) {
       return { longest: Math.max(...all.map(dur)), anims: document.getAnimations().length, blurs: all.filter((e) => /blur/.test(getComputedStyle(e).filter)).length, blur: document.querySelector('.hero').dataset.blur,
         canvases: document.querySelectorAll('.hero canvas').length, stage: stage ? { opacity: +getComputedStyle(stage).opacity, w: stage.getBoundingClientRect().width, nat: stage.naturalWidth, win: innerWidth, pix: getComputedStyle(stage).imageRendering } : null,
         scale: getComputedStyle(cur).transform, info: document.querySelector('[data-caption] p')?.textContent, play: document.querySelector('[data-play]')?.textContent.trim(),
-        ring: getComputedStyle(cur).boxShadow !== 'none' }; })()`);
+        ring: document.querySelector('[data-frame]') ? getComputedStyle(document.querySelector('[data-frame]')).boxShadow !== 'none' : false }; })()`);
     if (m.longest > 0) bad.push(`a transition of ${m.longest} ms is left on Home (V55)`);
     if (m.anims) bad.push(`${m.anims} animations are running (V55)`);
     if (m.blurs) bad.push(`${m.blurs} elements still have a blur filter (V47)`);
@@ -735,6 +738,7 @@ export async function runHomeMany(page, size, waitFor, base) {
 const D_GEO = `(() => { const s = document.querySelector('[data-shelf]').getBoundingClientRect(); return { left: s.left, top: s.top, right: s.right, bottom: s.bottom, u: parseFloat(getComputedStyle(document.querySelector('section.home')).getPropertyValue('--u')) }; })()`;
 const D_TX = `new DOMMatrix(getComputedStyle(document.querySelector('[data-shelf] .track')).transform).m41`;
 const D_TITLE = `document.querySelector('[data-caption] h2')?.textContent ?? null`;
+const FRAME_BOX = `(() => { const r = document.querySelector('[data-frame]').getBoundingClientRect(); return { left: Math.round(r.left * 10) / 10, top: Math.round(r.top * 10) / 10, width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 }; })()`;
 const D_STARTED = `[...document.querySelectorAll('.toast')].filter((t) => t.textContent.includes('Started')).length`;
 const D_ATTR = `document.documentElement.hasAttribute('data-dragging')`;
 const mouse = (page, type, x, y, extra = {}) => page.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !extra.buttons ? 'none' : 'left', buttons: 0, clickCount: type === 'mouseMoved' ? 0 : 1, ...extra });
@@ -801,10 +805,10 @@ async function dragRun(page, size, waitFor, base) {
   let g = await fresh();
   const { u } = g;
   m.u = u;
-  const pitch = 244 * u;
+  const pitch = PITCH * u;
   const y = g.top + 128 * u;
   if ((await toTile(100)) !== 100) bad.push('PageDown x10 did not reach tile 100');
-  const restTiles = await page.evaluate(`document.querySelectorAll('[data-zone="shelf"]').length`); // mid-list: 16 on each side
+  const restTiles = await page.evaluate(`document.querySelectorAll('[data-zone="shelf"]').length`); // mid-list: 20 on each side
   await watch('page 1');
   dragAt.step = '1. a press on a tile';
   // 1. a press on a tile and 3 px: nothing moves, the hand is open, and the release is a click (the tile becomes current)
@@ -869,13 +873,13 @@ async function dragRun(page, size, waitFor, base) {
   // 2. a drag from tile 101: the strip follows 1:1, nothing that is current changes, the closed hand is everywhere
   rest = await page.evaluate(D_TX);
   const start = await curTile(page);
-  const startTitle = await page.evaluate(D_TITLE);
+  const frameRest = await page.evaluate(FRAME_BOX);
   await watch('drag');
   const x0 = g.right - 100;
   await mDown(page, x0, y);
   const total = -3.2 * pitch;
   let sampled = 0;
-  const wantSamples = [-10, -100, -400].map((v) => v * u / 0.85);
+  const wantSamples = [-10, -100, -400].map((v) => v * u / 0.7); // the old numbers were for u 0.85: scaled to the desktop floor 0.70 they still stay inside the 3.2 pitches of the drag
   await slide(page, x0, y, x0 + total, 10, async (x) => {
     const dx = x - x0;
     if (sampled < wantSamples.length && dx <= wantSamples[sampled]) {
@@ -883,10 +887,17 @@ async function dragRun(page, size, waitFor, base) {
       m.follow.push({ dx: Math.round(dx * 10) / 10, shown: Math.round(((await page.evaluate(D_TX)) - rest) * 10) / 10 });
       sampled++;
       if (sampled === wantSamples.length) {
-        // VD11, VD12: one enlarged tile (the start tile), no hover or pressed scale and no hover outline on any other
+        await sleep(260); // the 200 ms dimming and scale changes of the tile that just reached the frame are over
+        // UI-39 VF13, VF14, VD12: no enlarged tile (the start tile shrank back), no hover or pressed scale and no outline on any tile, and exactly one lit tile
+        // (the dimming overlay of a tile is transparent), the one whose centre is nearest the centre of the frame
         m.look = await page.evaluate(`(() => { const ts = [...document.querySelectorAll('[data-zone="shelf"]')]; const sc = (e) => new DOMMatrix(getComputedStyle(e).transform).a;
           const big = ts.filter((t) => Math.abs(sc(t) - 1.12) < 0.005); const other = ts.filter((t) => !big.includes(t) && (Math.abs(sc(t) - 1) > 0.005 || getComputedStyle(t).outlineStyle !== 'none'));
-          return { enlarged: big.length, enlargedIndex: big[0] ? +big[0].dataset.tile : null, others: other.length }; })()`);
+          const f = document.querySelector('[data-frame]').getBoundingClientRect(); const fc = (f.left + f.right) / 2;
+          const lit = ts.filter((t) => parseFloat(getComputedStyle(t, '::after').opacity) < 0.05).map((t) => +t.dataset.tile);
+          const dist = (t) => { const r = t.getBoundingClientRect(); return Math.abs((r.left + r.right) / 2 - fc); };
+          const nearest = ts.reduce((a, t) => (dist(t) < dist(a) ? t : a)); 
+          return { enlarged: big.length, others: other.length, lit, nearest: +nearest.dataset.tile }; })()`);
+        m.frameDuring = await page.evaluate(FRAME_BOX);
       }
     }
   });
@@ -894,6 +905,7 @@ async function dragRun(page, size, waitFor, base) {
     const { writeFileSync } = await import('node:fs');
     writeFileSync(process.env.UI_SHOTS_DRAG_SHOT, Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   }
+  m.frame = { rest: frameRest, during: m.frameDuring };
   m.select = await page.evaluate(`({ selection: getSelection().toString(), ghost: !!window.__ghost, scroll: Math.abs(document.scrollingElement.scrollTop) + Math.abs(document.scrollingElement.scrollLeft) + document.querySelector('[data-shelf]').scrollLeft + document.querySelector('[data-shelf]').scrollTop })`);
   const tabC = { x: (P.tab.left + P.tab.right) / 2, y: (P.tab.top + P.tab.bottom) / 2 };
   await mMove(page, tabC.x, tabC.y);
@@ -905,7 +917,7 @@ async function dragRun(page, size, waitFor, base) {
   await mMove(page, x0 + total, g.bottom + 200);
   await sleep(80);
   m.during = {
-    current: await curTile(page), start, title: await page.evaluate(D_TITLE), startTitle, changes: await changes(), attr: await page.evaluate(D_ATTR),
+    current: await curTile(page), start, title: await page.evaluate(D_TITLE), viewTitle: await page.evaluate(`document.querySelector('[data-tile="${start + 3}"]')?.getAttribute('aria-label') ?? null`), changes: await changes(), attr: await page.evaluate(D_ATTR),
     rootCursor: await page.evaluate(`getComputedStyle(document.documentElement).cursor`),
     belowCursor: await page.evaluate(`getComputedStyle(document.elementFromPoint(${x0 + total}, ${g.bottom + 200})).cursor`),
     played: (await page.evaluate(D_STARTED)) > 0,

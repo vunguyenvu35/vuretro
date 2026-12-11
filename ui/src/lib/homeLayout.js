@@ -2,18 +2,34 @@
 // pitch, the part of the shelf that exists in the DOM (R14), and how wheel and swipe step the focus (R49). Pure.
 
 /** Tile edge and the distance between neighbouring tiles, in design pixels at 1080p (V14, V15). */
-export const TILE = 216;
-export const PITCH = 244;
+export const TILE = 184;
+export const PITCH = 212;
+/** The shelf band (20 above and below the tile) and where the caption starts below the shelf top (80), in design pixels. */
+export const BAND = 20 + TILE + 20;
+export const CAPTION_TOP = 80 + BAND + 16;
+/** The enlarged look of the tile in the frame (V16). */
+export const FOCUS_SCALE = 1.12;
+/** Tiles mounted on each side of the focus: enough to fill 32:9 (5120x1440) up to the right fade (UI-39 VF19). */
+export const SHELF_BUFFER = 20;
 
 /**
- * `--u`: the size of one design pixel (V1). `clamp(floor, min(h / 1080, w / 1920), 2)` where the floor is 0.85 for a
+ * `--u`: the size of one design pixel (V1). `clamp(floor, min(h / 1080, w / 1920), 2)` where the floor is 0.70 for a
  * window of at least 1000 x 640 and 0.5 below it (the 200 % zoom case). A size that is not a number gives the floor.
  */
 export function homeScale(width, height) {
-  const floor = width >= 1000 && height >= 640 ? 0.85 : 0.5;
+  const floor = width >= 1000 && height >= 640 ? 0.70 : 0.5;
   const raw = Math.min(height / 1080, width / 1920);
   if (!Number.isFinite(raw)) return floor;
   return Math.min(2, Math.max(floor, raw));
+}
+
+/**
+ * The sizes in CSS px at one window size, for tests and for anything that must know them without a browser (VF7, VF17):
+ * `u`, the tile, the pitch, the shelf band, the shelf + caption block (404u) and the body (24u) and smallest (20u) text.
+ */
+export function homeGeometry(width, height) {
+  const u = homeScale(width, height);
+  return { u, tile: TILE * u, pitch: PITCH * u, band: BAND * u, block: 404 * u, bodyPx: 24 * u, smallPx: 20 * u };
 }
 
 /**

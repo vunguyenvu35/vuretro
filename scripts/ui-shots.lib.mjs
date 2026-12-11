@@ -1,7 +1,7 @@
 // Pure helpers of scripts/ui-shots.mjs: arguments, browser choice, scenario list, output paths.
 // Nothing here starts a process or opens a socket, so node:test can run it.
 import { extname } from 'node:path';
-import { homeScale } from '../ui/src/lib/homeLayout.js';
+import { homeScale, TILE, PITCH, CAPTION_TOP, FOCUS_SCALE } from '../ui/src/lib/homeLayout.js';
 
 export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover', 'rail-short', 'rail-short-bar15', 'expanded-short', 'rail-tip-hover', 'rail-tip-focus', 'rail-short-tip', 'rail-hover-column', 'rail-short-hover-column'];
 
@@ -585,17 +585,19 @@ export function homeOpenProblems(m) {
   if (!near(m.bar.top, sy)) bad.push(`top bar top is ${m.bar.top.toFixed(1)}, wanted ${sy}`);
   if (!near(m.bar.bottom - m.bar.top, 56 * u)) bad.push(`top bar is ${(m.bar.bottom - m.bar.top).toFixed(1)} high, wanted ${(56 * u).toFixed(1)}`);
   for (const t of m.tiles) {
-    if (!near(t.w, 216 * u) || !near(t.h, 216 * u)) bad.push(`a tile is ${t.w} x ${t.h}, wanted ${(216 * u).toFixed(1)} x ${(216 * u).toFixed(1)}`);
+    if (!near(t.w, TILE * u) || !near(t.h, TILE * u)) bad.push(`a tile is ${t.w} x ${t.h}, wanted ${(TILE * u).toFixed(1)} x ${(TILE * u).toFixed(1)}`);
   }
   const big = m.tiles.filter((t) => t.scale > 1.04);
   if (big.length !== 1) bad.push(`${big.length} tiles are enlarged, wanted exactly 1`);
-  else if (!near(big[0].scale, 1.12, 0.005)) bad.push(`the enlarged tile has scale ${big[0].scale}, wanted 1.12`);
-  for (const p of m.pitches) if (!near(p, 244 * u)) bad.push(`tile pitch ${p}, wanted ${(244 * u).toFixed(1)}`);
-  if (!near(m.current.left, sx + 7 * u)) bad.push(`current tile left is ${m.current.left.toFixed(1)}, wanted ${(sx + 7 * u).toFixed(1)}`);
+  else if (!near(big[0].scale, FOCUS_SCALE, 0.005)) bad.push(`the enlarged tile has scale ${big[0].scale}, wanted ${FOCUS_SCALE}`);
+  for (const p of m.pitches) if (!near(p, PITCH * u)) bad.push(`tile pitch ${p}, wanted ${(PITCH * u).toFixed(1)}`);
+  // the enlarged box starts (20 - (TILE x 1.12 - TILE) / 2)u = 8.96u inside the shelf corner (it was 7.04u, "7u", with the 216 tile; screen spec VF9 still says 7u)
+  const grown = 20 - (TILE * FOCUS_SCALE - TILE) / 2;
+  if (!near(m.current.left, sx + grown * u)) bad.push(`current tile left is ${m.current.left.toFixed(1)}, wanted ${(sx + grown * u).toFixed(1)}`);
   const shelfTop = m.bar.bottom + 24 * u;
-  if (!near(m.current.top, shelfTop + 7 * u)) bad.push(`current tile top is ${m.current.top.toFixed(1)}, wanted ${(shelfTop + 7 * u).toFixed(1)}`);
+  if (!near(m.current.top, shelfTop + grown * u)) bad.push(`current tile top is ${m.current.top.toFixed(1)}, wanted ${(shelfTop + grown * u).toFixed(1)}`);
   if (!near(m.caption.left, sx)) bad.push(`caption left is ${m.caption.left.toFixed(1)}, wanted ${sx}`);
-  if (!near(m.caption.top, sy + 352 * u)) bad.push(`caption top is ${m.caption.top.toFixed(1)}, wanted ${(sy + 352 * u).toFixed(1)}`);
+  if (!near(m.caption.top, sy + CAPTION_TOP * u)) bad.push(`caption top is ${m.caption.top.toFixed(1)}, wanted ${(sy + CAPTION_TOP * u).toFixed(1)}`);
   const p = m.play;
   if (!near(p.height, 72 * u)) bad.push(`Play is ${p.width.toFixed(1)} x ${p.height.toFixed(1)}, wanted ${(72 * u).toFixed(1)} high`);
   if (p.width < 280 * u - 1) bad.push(`Play is ${p.width.toFixed(1)} wide, wanted at least ${(280 * u).toFixed(1)}`);
@@ -808,7 +810,8 @@ export function homeDragProblems(m) {
   if (!m.follow?.length) bad.push('no follow sample was taken');
   const d = m.during;
   if (d.current !== d.start) bad.push(`during the drag the current tile is ${d.current}, wanted the start tile ${d.start} (DRG3)`);
-  if (d.title !== d.startTitle) bad.push(`during the drag the title is "${d.title}", wanted "${d.startTitle}"`);
+  // UI-39 VF14: the caption is the game of the tile under the frame (it was the start game before)
+  if (d.title !== d.viewTitle) bad.push(`during the drag the caption reads "${d.title}", wanted the title of the tile under the frame "${d.viewTitle}"`);
   if (d.changes !== 0) bad.push(`data-current changed ${d.changes} times during the drag, wanted 0`);
   if (!d.attr) bad.push('no data-dragging on the root while dragging');
   if (d.rootCursor !== 'grabbing') bad.push(`the cursor of the page while dragging is "${d.rootCursor}", wanted grabbing`);
@@ -827,8 +830,15 @@ export function homeDragProblems(m) {
   if (sel.scroll !== 0) bad.push(`the page or the shelf scrolled ${sel.scroll} px during a drag`);
   // VD11-VD13, VD15, VD36: the look while dragging
   const lk = m.look ?? {};
-  if (lk.enlarged !== 1) bad.push(`${lk.enlarged} enlarged tiles during the drag, wanted 1`);
-  if (lk.enlargedIndex !== d.start) bad.push(`the enlarged tile is ${lk.enlargedIndex}, wanted the start tile ${d.start}`);
+  // UI-39 VF13, VF14: every tile is at scale 1 while dragging, and exactly one is lit: the one nearest the frame
+  if (lk.enlarged !== 0) bad.push(`${lk.enlarged} enlarged tiles during the drag, wanted none (the start tile shrinks back)`);
+  if (!Array.isArray(lk.lit) || lk.lit.length !== 1 || lk.lit[0] !== lk.nearest) bad.push(`the lit tile is ${JSON.stringify(lk.lit)}, wanted only the tile nearest the frame, ${lk.nearest}`);
+  const f = m.frame;
+  if (!f?.rest || !f?.during) bad.push('the selection frame was not measured');
+  else {
+    if (!nearTo(f.during.left, f.rest.left, 0.5) || !nearTo(f.during.top, f.rest.top, 0.5)) bad.push(`the frame moved during the drag: ${f.rest.left},${f.rest.top} at rest, ${f.during.left},${f.during.top} during`);
+    if (!nearTo(f.during.width, TILE * FOCUS_SCALE * u, 1) || !nearTo(f.during.height, f.during.width, 0.5)) bad.push(`the frame is ${f.during.width} x ${f.during.height} wide, wanted 206u = ${(206 * u).toFixed(1)} square`);
+  }
   if (lk.others !== 0) bad.push(`${lk.others} tiles show a hover or pressed look during the drag (scale or outline), wanted none`);
   // V29: pressed is 0.97 of the look it had (a hovered tile is 1.04 already, so 1.0088 under the pointer)
   if (!nearTo(lk.pressed / (lk.hover || 1), 0.97, 0.01)) bad.push(`a pressed tile has scale ${lk.pressed} before the threshold, wanted 0.97 x its hover scale ${lk.hover}`);
@@ -863,12 +873,12 @@ export function homeDragProblems(m) {
   if (w.immediate !== r.expect) bad.push(`a click right after the drag selected tile ${w.immediate}, wanted it swallowed (still ${r.expect})`);
   if (w.late !== r.expect + 2) bad.push(`a click after 250 ms made tile ${w.late} current, wanted ${r.expect + 2}: the swallow must end`);
   if (w.key !== r.expect + 1) bad.push(`the Right key after the drag made tile ${w.key} current, wanted ${r.expect + 1} (the keys go on from the target)`);
-  // 4. past the first tile: rubber band, never 122u (VD26, VD27)
-  const M = 122 * u;
+  // 4. past the first tile: rubber band, never 106u (VD26, VD27)
+  const M = 106 * u;
   for (const b of m.band ?? []) {
     const want = (M * b.o) / (b.o + M);
     if (!nearTo(b.shown, want, 1.5)) bad.push(`the rubber band shows ${b.shown} px at ${b.o} px past the end, wanted ${want.toFixed(1)}`);
-    if (b.shown >= M) bad.push(`the strip went ${b.shown} px past the end, never more than 122u = ${M}`);
+    if (b.shown >= M) bad.push(`the strip went ${b.shown} px past the end, never more than 106u = ${M}`);
   }
   if (!m.band?.length) bad.push('no rubber band sample was taken');
   if (m.end?.current !== 0) bad.push(`after the release past the first tile, tile ${m.end?.current} is current, wanted the first tile`);
@@ -883,7 +893,7 @@ export function homeDragProblems(m) {
   const fr = [...(win.frames ?? [])].sort((a, b) => a - b);
   if (fr.length < 5) bad.push('too few frames were timed');
   else if (fr[Math.min(fr.length - 1, Math.ceil(fr.length * 0.95) - 1)] > 25) bad.push(`95th percentile of the frame time is ${fr[Math.ceil(fr.length * 0.95) - 1]} ms while dragging, wanted at most 25 (loose, headless)`);
-  if (win.restTiles !== 33) bad.push(`${win.restTiles} tiles at rest, wanted 33 (16 on each side of the current tile)`);
+  if (win.restTiles !== 41) bad.push(`${win.restTiles} tiles at rest, wanted 41 (20 on each side of the current tile)`);
   if (win.covered !== true) bad.push('the tiles a long drag shows had no cover after 300 ms: the cover effect must follow the view tile');
   if (!(win.layouts <= 2)) bad.push(`${win.layouts} layouts over a short drag, wanted at most 2 (the strip moves by transform only)`);
   // 6. Esc (DRG23, VD31)

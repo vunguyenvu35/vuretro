@@ -1,11 +1,11 @@
 // Dragging a row of tiles with the pointer (UI-32, DRG1-DRG10, DRG22). Pure: no DOM, no Svelte, no import, so another row can
-// reuse it. Units: `x`, `dx`, `pitch` and the threshold are CSS pixels; `pitch` (244 * --u) is passed in, nothing is measured.
+// reuse it. Units: `x`, `dx`, `pitch` and the threshold are CSS pixels; `pitch` (PITCH * --u = 212 * --u) is passed in, nothing is measured.
 // Only the horizontal position goes in (DRG4). There is no speed and no time anywhere (DRG8, no momentum).
 
 /** The pointer must move this far sideways from the press before it is a drag. CSS px: it does not scale with --u (DRG1). */
 export const DRAG_THRESHOLD = 6;
 
-/** How far, in pitches, the strip may be pulled past the first or the last tile (DRG10). */
+/** How far, in pitches, the strip may be pulled past the first or the last tile (DRG10): half a pitch, 106u at the 212u pitch (UI-39 rev 6). */
 export const RUBBER_LIMIT = 0.5;
 
 /** Is there anything to drag? One tile or none: no (DRG10). */

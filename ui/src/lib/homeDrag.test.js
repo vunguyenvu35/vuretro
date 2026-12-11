@@ -5,12 +5,13 @@ import {
   DRAG_THRESHOLD, RUBBER_LIMIT, canDrag, targetIndex, trackOffset, IDLE, dragPress, dragMove, dragRelease, dragCancel, isDragging, viewIndex,
 } from './homeDrag.js';
 
-const P = 244; // u = 1
+const P = 212; // u = 1 (homeLayout PITCH, UI-39); half a pitch (106u) snaps and is also the rubber band's limit (UI-39 rev 6)
 const t = (dx, over = {}) => targetIndex({ start: 10, dx, pitch: P, count: 100, ...over });
 
-test('constants: 6 CSS px, half a pitch of resistance', () => {
+test('constants: 6 CSS px, the rubber band limit is half a pitch', () => {
   assert.equal(DRAG_THRESHOLD, 6);
   assert.equal(RUBBER_LIMIT, 0.5);
+  assert.equal(RUBBER_LIMIT * 212, 106);
 });
 
 test('canDrag: nothing to drag with 0 or 1 tile (DRG10)', () => {
@@ -24,34 +25,34 @@ test('canDrag: nothing to drag with 0 or 1 tile (DRG10)', () => {
 
 test('targetIndex: the BA examples at u = 1, start 10, 100 tiles (DRG6)', () => {
   assert.equal(t(0), 10);
-  assert.equal(t(-121), 10);
-  assert.equal(t(-122), 10); // tie goes to the start tile (DRG7)
-  assert.equal(t(-123), 11);
-  assert.equal(t(-366), 11); // 1.5 tiles: tie, toward the start
-  assert.equal(t(-367), 12);
+  assert.equal(t(-105), 10);
+  assert.equal(t(-106), 10); // tie goes to the start tile (DRG7)
+  assert.equal(t(-107), 11);
+  assert.equal(t(-318), 11); // 1.5 tiles: tie, toward the start
+  assert.equal(t(-319), 12);
   assert.equal(t(250), 9);
-  assert.equal(t(-1000), 14);
-  assert.equal(t(2000), 2);
+  assert.equal(t(-1000), 15);
+  assert.equal(t(2000), 1);
 });
 
 test('targetIndex: the tie rule is symmetric (drag right too)', () => {
-  assert.equal(t(122), 10);
-  assert.equal(t(123), 9);
-  assert.equal(t(366), 9);
-  assert.equal(t(367), 8);
+  assert.equal(t(106), 10);
+  assert.equal(t(107), 9);
+  assert.equal(t(318), 9);
+  assert.equal(t(319), 8);
 });
 
-test('targetIndex: the Designer table at u = 0.85 and u = 0.5 (VD16)', () => {
-  const p85 = 244 * 0.85;
+test('targetIndex: the same at u = 0.70 (the desktop floor, pitch 148.4) and u = 0.5 (VD16, UI-39)', () => {
+  const p70 = 212 * 0.7;
   const at = (dx, pitch) => targetIndex({ start: 10, dx, pitch, count: 100 });
-  assert.equal(at(-103, p85), 10);
-  assert.equal(at(-104, p85), 11);
-  assert.equal(at(-311, p85), 11);
-  assert.equal(at(-312, p85), 12);
-  assert.equal(at(250, p85), 9);
-  assert.equal(at(-60, 122), 10);
-  assert.equal(at(-61, 122), 10); // the tie at u = 0.5
-  assert.equal(at(-62, 122), 11);
+  assert.equal(at(-74, p70), 10);
+  assert.equal(at(-75, p70), 11);
+  assert.equal(at(-222, p70), 11);
+  assert.equal(at(-223, p70), 12);
+  assert.equal(at(250, p70), 8);
+  assert.equal(at(-52, 106), 10);
+  assert.equal(at(-53, 106), 10); // the tie at u = 0.5
+  assert.equal(at(-54, 106), 11);
 });
 
 test('targetIndex: clamped to the ends, no wrap (DRG10)', () => {
@@ -89,24 +90,24 @@ test('trackOffset: the rubber band past the first tile (VD26 values at u = 1)', 
   const o = (x) => trackOffset({ start: 0, dx: x, pitch: P, count: 100 });
   const near = (a, b) => assert.ok(Math.abs(a - b) < 0.1, `${a} vs ${b}`);
   assert.equal(o(0), 0);
-  near(o(10), 9.2);
-  near(o(61), 40.7);
-  near(o(122), 61);
-  near(o(244), 81.3);
-  near(o(488), 97.6);
-  near(o(1220), 110.9);
+  near(o(10), 9.1);
+  near(o(53), 35.3);
+  near(o(106), 53.0);
+  near(o(212), 70.7);
+  near(o(424), 84.8);
+  near(o(1060), 96.4);
 });
 
 test('trackOffset: the same past the last tile, mirrored', () => {
   const o = (x) => trackOffset({ start: 99, dx: -x, pitch: P, count: 100 });
-  assert.ok(Math.abs(o(122) + 61) < 0.1);
-  assert.ok(Math.abs(o(1220) + 110.9) < 0.1);
+  assert.ok(Math.abs(o(106) + 53) < 0.1);
+  assert.ok(Math.abs(o(1060) + 96.4) < 0.1);
 });
 
 test('trackOffset: beyond an end of a start in the middle, the excess is what bends', () => {
-  // start 2: 2 pitches to the first tile; dx = 2 pitches + 122 is 122 px of excess
-  const v = trackOffset({ start: 2, dx: 2 * P + 122, pitch: P, count: 100 });
-  assert.ok(Math.abs(v - (2 * P + 61)) < 0.1);
+  // start 2: 2 pitches to the first tile; dx = 2 pitches + 106 is 106 px of excess
+  const v = trackOffset({ start: 2, dx: 2 * P + 106, pitch: P, count: 100 });
+  assert.ok(Math.abs(v - (2 * P + 53)) < 0.1);
 });
 
 test('trackOffset: bounded by half a pitch, monotonic, scales with the pitch', () => {
@@ -114,11 +115,11 @@ test('trackOffset: bounded by half a pitch, monotonic, scales with the pitch', (
   for (const x of [0, 1, 10, 100, 500, 1000, 5000, 1e6]) {
     const v = trackOffset({ start: 0, dx: x, pitch: P, count: 100 });
     assert.ok(v >= last, 'monotonic');
-    assert.ok(v < 122, `below 122 at ${x}`);
+    assert.ok(v < 106, `below the 106 limit at ${x}`);
     last = v;
   }
-  assert.ok(122 - trackOffset({ start: 0, dx: 5000, pitch: P, count: 100 }) < 3);
-  assert.ok(Math.abs(trackOffset({ start: 0, dx: 122 * 0.85, pitch: 244 * 0.85, count: 10 }) - 61 * 0.85) < 0.1);
+  assert.ok(106 - trackOffset({ start: 0, dx: 5000, pitch: P, count: 100 }) < 3);
+  assert.ok(Math.abs(trackOffset({ start: 0, dx: 106 * 0.7, pitch: 212 * 0.7, count: 10 }) - 53 * 0.7) < 0.1);
 });
 
 test('trackOffset: 0 for fewer than 2 tiles, and no NaN for bad input', () => {
@@ -184,17 +185,17 @@ test('dragRelease: without crossing it is a click (DRG12)', () => {
 test('dragRelease: the x of the release counts, a quick move and release is a drag', () => {
   const r = dragRelease(press(), 500 - 300);
   assert.equal(r.result.kind, 'drag');
-  assert.equal(r.result.index, 11); // 300 / 244 = 1.23
+  assert.equal(r.result.index, 11); // 300 / 212 = 1.42
   assert.equal(r.result.changed, true);
 });
 
 test('dragRelease: the BA numbers through the machine', () => {
   const via = (x1) => dragRelease(dragMove(press(1000), x1), x1).result;
-  assert.equal(via(1000 - 123).index, 11);
-  assert.equal(via(1000 - 122).index, 10);
-  assert.equal(via(1000 - 122).changed, false);
+  assert.equal(via(1000 - 107).index, 11);
+  assert.equal(via(1000 - 106).index, 10);
+  assert.equal(via(1000 - 106).changed, false);
   assert.equal(via(1000 + 250).index, 9);
-  assert.equal(via(1000 - 1000).index, 14);
+  assert.equal(via(1000 - 1000).index, 15);
 });
 
 test('dragRelease: idle gives none, and state is idle (DRG23: a release after a cancel does nothing)', () => {
