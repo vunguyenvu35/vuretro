@@ -9,7 +9,7 @@ links: UI-39 (docs/04-wbs/backlog.md)
 Role: engineer
 
 # Handoff: UI-39 fixed selection frame, dimmed neighbours, caption follows the drag, smaller global scale (r1)
-- Branch: `ui-39-pinned-frame-scale` (worktree `.claude/worktrees/eng-ui39`), 20 commits from main `4ba75b4`; each step is a red test commit then the code commit. Not pushed, not merged.
+- Branch: `ui-39-pinned-frame-scale` (worktree `.claude/worktrees/eng-ui39`), 17 commits from main `4ba75b4`; each step is a red test commit then the code commit. Not pushed, not merged.
 - Environment: macOS, Node (repo's), headless Google Chrome started by `scripts/ui-shots.mjs`. UI only: no Rust, no stored format, no IPC, no dependency.
 
 ## 1. Done (TA's six steps)
