@@ -536,7 +536,7 @@ fn with_d3dmetal(
 /// puts it on a virtual desktop of `size`, which has no title bar.
 fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) -> NativeSpec {
     // a game on the list of `game_desktops.json` never uses the cnc-ddraw of its folder: it is
-    // started on the virtual desktop, whatever it was set up with
+    // started without it, whatever it was set up with (KC Ultimate Masters: in its own window)
     let launch = &Launch {
         framed: launch.framed && !game_fixes::on_desktop(program),
         ..launch.clone()
@@ -550,8 +550,10 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
             "mscoree,mshtml=;ddraw=n,b".to_string(),
         )
     } else if zoom {
-        // a window of its own, which the app zooms
-        (vec![program.to_string()], "mscoree,mshtml=".to_string())
+        // a window of its own, which the app zooms (and the switches the game has for it)
+        let mut args = vec![program.to_string()];
+        args.extend(game_fixes::own_window_args(program));
+        (args, "mscoree,mshtml=".to_string())
     } else if launch.dxmt {
         // the engine that runs DXMT (CrossOver's Wine) takes the program as it is, spaces
         // included, and `cmd /c` loses it there: the game did not start
@@ -3412,15 +3414,16 @@ mod tests {
     }
 
     #[test]
-    fn a_game_that_needs_the_virtual_desktop_gets_it_even_if_it_was_set_up_framed() {
+    fn a_game_that_needs_its_own_window_gets_it_even_if_it_was_set_up_framed() {
         let root = Path::new("/data/pc/kc-utimate-masters");
         let wine = Path::new("/opt/wine/bin/wine");
         let kc = "C:\\Program Files (x86)\\KC Utimate Masters\\KC Utimate Masters.exe";
         // set up framed (cnc-ddraw), but the game loads Wine's own ddraw by its full path: it is
-        // started on the virtual desktop of its screen, with no cnc-ddraw override
+        // started directly (a window with a title bar, no virtual desktop and no `cmd` console
+        // that would be a second Dock icon), asked for its window mode, with no cnc-ddraw override
         let s = spec(wine, root, kc, "800x600", &launch(true, false));
-        assert_eq!(s.args[..3], ["explorer", "/desktop=Game,800x600", "cmd"]);
-        assert!(!s.zoom);
+        assert_eq!(s.args, [kc, "-win"]);
+        assert!(s.zoom);
         assert!(!s
             .env
             .iter()

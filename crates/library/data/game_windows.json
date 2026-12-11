@@ -3,5 +3,13 @@
     "game": "Guilty Gear -Strive-",
     "program": "GGST-Win64-Shipping.exe",
     "why": "on a virtual desktop it has no title bar and jumps to a corner; it is started in a window of its own, the person picks Windowed once in its options, and the app fits the window"
+  },
+  {
+    "game": "Yu-Gi-Oh! Kaiba Corp Ultimate Masters",
+    "program": "KC Utimate Masters.exe",
+    "args": [
+      "-win"
+    ],
+    "why": "it loads Wine's own ddraw by its full path (cnc-ddraw is never used) and asks for 800x600x16, which this Mac cannot give, so its full screen mode is a window of the whole display with the picture in a corner; with -win it opens in a framed 800x600 window that macOS centres, whatever the game saved"
   }
 ]
