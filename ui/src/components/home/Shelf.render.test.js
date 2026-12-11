@@ -120,3 +120,36 @@ test('Home: the cover effect and the pad follow the drag (design 5, 6)', () => {
   assert.match(home, /locked=\{overlay\}/);
   assert.match(home, /onrefocus=\{focusTile\}/);
 });
+
+// ---- UI-39: the fixed selection frame ------------------------------------------------------------------------------
+test('UI-39-VF1: exactly one frame, outside the moving track, aria-hidden, at rest and with a drag view', async () => {
+  const [rest, dragged, two] = await draw([{ list: games(30), cur: 5 }, { list: games(30), cur: 5, view: 9 }, { list: games(2), cur: 1 }]);
+  for (const html of [rest, dragged, two]) {
+    assert.equal([...html.matchAll(/data-frame/g)].length, 1);
+    const track = html.indexOf('class="track');
+    const frame = html.indexOf('data-frame');
+    assert.ok(frame > track, 'the frame comes after the track');
+    // the track div is closed before the frame starts: count open and close divs between the two
+    const between = html.slice(track, frame);
+    assert.ok((between.match(/<\/div>/g) ?? []).length > (between.match(/<div/g) ?? []).length - 1, 'the frame is not inside the track');
+    assert.match(html.slice(frame - 40, frame + 60), /aria-hidden="true"/);
+  }
+});
+
+test('UI-39-VF1-VF2-VF12-VF18: the frame is the only ring (tile has no focus ring), same ring maths and box as the tile, forced-colors outline', () => {
+  assert.doesNotMatch(tile, /:focus-visible|:focus\b[^{]*\{[^}]*box-shadow/);
+  assert.match(tile, /outline:\s*none/);
+  assert.match(shelf, /\.frame\s*\{[^}]*box-shadow:[^;]*var\(--gap\)[^;]*var\(--bg\)[^;]*var\(--ring\)[^;]*var\(--accent\)/);
+  assert.match(shelf, /\.frame\s*\{[^}]*width:\s*calc\(var\(--tile\) \* var\(--u\)\)/);
+  assert.match(shelf, /\.frame\s*\{[^}]*transform:\s*scale\(var\(--focus-scale\)\)/);
+  assert.match(shelf, /\.frame\s*\{[^}]*pointer-events:\s*none/);
+  assert.match(shelf, /@media \(forced-colors: active\)[\s\S]*\.frame[\s\S]*outline:\s*3px solid Highlight/);
+  assert.doesNotMatch(shelf, /\.frame[^{]*\{[^}]*transition/);
+  assert.doesNotMatch(shelf, /data-input[^}]*\.frame|\.frame[^{]*:focus-within/, 'the frame does not depend on the input mode');
+});
+
+test('UI-39: the current tile is aria-current', async () => {
+  const [html] = await draw([{ list: games(3), cur: 1 }]);
+  assert.equal([...html.matchAll(/aria-current="true"/g)].length, 1);
+  assert.match(html, /data-tile="1"[^>]*aria-current="true"|aria-current="true"[^>]*data-tile="1"/);
+});
