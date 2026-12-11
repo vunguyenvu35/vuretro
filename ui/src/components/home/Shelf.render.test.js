@@ -172,7 +172,7 @@ test('UI-39-VF3: the dimming is a black overlay whose opacity is switched: no fi
   assert.match(tile, /\.tile::after\s*\{[^}]*content:\s*''[^}]*background:\s*#000[^}]*opacity:\s*\.22[^}]*pointer-events:\s*none/);
   assert.match(tile, /\.tile::after\s*\{[^}]*z-index:\s*0/);
   assert.match(tile, /\.tile::after\s*\{[^}]*transition:\s*opacity \.2s/);
-  assert.match(tile, /\.tile\.lit::after\s*\{[^}]*opacity:\s*0/);
+  assert.match(tile, /\.tile\.lit::after[^{]*\{[^}]*opacity:\s*0/);
   assert.match(tile, /\.tile:not\(\.lit\):hover::after\s*\{[^}]*opacity:\s*0/);
   assert.doesNotMatch(tile, /brightness\(\.78\)|opacity:\s*\.78/);
   assert.match(tile, /\.chip\s*\{[^}]*z-index:\s*1/);

@@ -6,7 +6,7 @@
   import { tileBackdrop } from '../../lib/heroCanvas.js';
   import { PITCH, TILE } from '../../lib/homeLayout.js';
 
-  let { game, index, current = false, cover = null, marker = null, onclick, oncontextmenu } = $props();
+  let { game, index, current = false, grow = false, lit = false, cover = null, marker = null, onclick, oncontextmenu } = $props();
   let natural = $state(null);
   const pix = $derived(natural ? isPixelated(imageKind(natural.w, natural.h)) : false);
   // the picture box is as big as the picture inside the tile (one side 100 %), so it is never cut or stretched (V22)
@@ -16,7 +16,7 @@
 </script>
 
 <button
-  class="tile" class:current data-zone="shelf" data-tile={index} data-current={current ? '' : undefined} aria-current={current ? 'true' : undefined} tabindex={current ? 0 : -1}
+  class="tile" class:current class:grow class:lit data-zone="shelf" data-tile={index} data-current={current ? '' : undefined} aria-current={current ? 'true' : undefined} tabindex={current ? 0 : -1}
   aria-label={name} style="left: calc({index * PITCH} * var(--u)); --c: {colorOf(game.system)}" {onclick} {oncontextmenu}
 >
   {#if cover}
@@ -48,10 +48,16 @@
     border-radius: calc(16 * var(--u)); overflow: hidden; background: #131724; color: var(--text); display: grid; place-items: center;
     transform: scale(var(--s)); transform-origin: center; transition: transform .2s cubic-bezier(.2, .8, .2, 1); contain: layout paint style;
   }
-  .tile.current { --s: var(--focus-scale, 1.12); z-index: 2; }
+  /* UI-39: `current` is the tab stop (and sits above its neighbours); `grow` is the enlarged look (not while dragging); `lit` is the tile in the frame (full brightness) */
+  .tile.current { z-index: 2; }
+  .tile.grow { --s: var(--focus-scale, 1.12); }
   .tile:not(.current):hover { --s: 1.04; outline: 2px solid rgba(232, 234, 240, .72); }
   .tile:active { transform: scale(calc(var(--s) * .97)); filter: brightness(.85); }
   /* UI-32: while a drag is on the strip moves under a pointer that stays down: no hover, no pressed look, and no tile takes the pointer (VD12, VD13) */
+  /* UI-39: dimming is a black overlay (22 % alpha = 0.78 of every colour), only its opacity changes: no filter pass per tile; the chip (z-index 1) stays above it */
+  .tile::after { content: ''; position: absolute; inset: 0; z-index: 0; background: #000; opacity: .22; pointer-events: none; transition: opacity .2s; }
+  .tile.lit::after, .tile:not(.lit):hover::after { opacity: 0; }
+  :global(:root[data-dragging]) .tile:not(.lit):hover::after { opacity: .22; }
   :global(:root[data-dragging]) .tile { pointer-events: none; }
   :global(:root[data-dragging]) .tile:not(.current):hover { --s: 1; outline: none; }
   :global(:root[data-dragging]) .tile:active { transform: scale(var(--s)); filter: none; }

@@ -198,7 +198,7 @@
   <div class="track" class:dragging={drag} style="transform: translateX(calc({20 - cur * PITCH} * var(--u) + {off}px))">
     {#each tiles as t (t.game.path)}
       <Tile
-        game={t.game} index={t.index} current={t.index === cur} cover={covers[t.game.path] ?? null}
+        game={t.game} index={t.index} current={t.index === cur} grow={t.index === cur && !drag} lit={t.index === (view ?? cur)} cover={covers[t.game.path] ?? null}
         marker={markerFor(t.game, tab === 'games' && t.index === 0, now)}
         onclick={() => (t.index === cur ? onplay() : onpick(t.index))} oncontextmenu={(e) => oncontext(e, t.index)}
       />
