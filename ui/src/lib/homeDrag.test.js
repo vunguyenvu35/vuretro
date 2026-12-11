@@ -5,12 +5,13 @@ import {
   DRAG_THRESHOLD, RUBBER_LIMIT, canDrag, targetIndex, trackOffset, IDLE, dragPress, dragMove, dragRelease, dragCancel, isDragging, viewIndex,
 } from './homeDrag.js';
 
-const P = 212; // u = 1 (homeLayout PITCH, UI-39); half a pitch 106 snaps, the rubber band's limit stays 122 (UI-39 section 6)
+const P = 212; // u = 1 (homeLayout PITCH, UI-39); half a pitch (106u) snaps and is also the rubber band's limit (UI-39 rev 6)
 const t = (dx, over = {}) => targetIndex({ start: 10, dx, pitch: P, count: 100, ...over });
 
-test('constants: 6 CSS px, the rubber band keeps its 122u limit when the pitch is 212u', () => {
+test('constants: 6 CSS px, the rubber band's limit is half a pitch', () => {
   assert.equal(DRAG_THRESHOLD, 6);
-  assert.ok(Math.abs(RUBBER_LIMIT * 212 - 122) < 1e-9);
+  assert.equal(RUBBER_LIMIT, 0.5);
+  assert.equal(RUBBER_LIMIT * 212, 106);
 });
 
 test('canDrag: nothing to drag with 0 or 1 tile (DRG10)', () => {
@@ -89,24 +90,24 @@ test('trackOffset: the rubber band past the first tile (VD26 values at u = 1)', 
   const o = (x) => trackOffset({ start: 0, dx: x, pitch: P, count: 100 });
   const near = (a, b) => assert.ok(Math.abs(a - b) < 0.1, `${a} vs ${b}`);
   assert.equal(o(0), 0);
-  near(o(10), 9.2);
-  near(o(61), 40.7);
-  near(o(122), 61);
-  near(o(244), 81.3);
-  near(o(488), 97.6);
-  near(o(1220), 110.9);
+  near(o(10), 9.1);
+  near(o(53), 35.3);
+  near(o(106), 53.0);
+  near(o(212), 70.7);
+  near(o(424), 84.8);
+  near(o(1060), 96.4);
 });
 
 test('trackOffset: the same past the last tile, mirrored', () => {
   const o = (x) => trackOffset({ start: 99, dx: -x, pitch: P, count: 100 });
-  assert.ok(Math.abs(o(122) + 61) < 0.1);
-  assert.ok(Math.abs(o(1220) + 110.9) < 0.1);
+  assert.ok(Math.abs(o(106) + 53) < 0.1);
+  assert.ok(Math.abs(o(1060) + 96.4) < 0.1);
 });
 
 test('trackOffset: beyond an end of a start in the middle, the excess is what bends', () => {
-  // start 2: 2 pitches to the first tile; dx = 2 pitches + 122 is 122 px of excess
-  const v = trackOffset({ start: 2, dx: 2 * P + 122, pitch: P, count: 100 });
-  assert.ok(Math.abs(v - (2 * P + 61)) < 0.1);
+  // start 2: 2 pitches to the first tile; dx = 2 pitches + 106 is 106 px of excess
+  const v = trackOffset({ start: 2, dx: 2 * P + 106, pitch: P, count: 100 });
+  assert.ok(Math.abs(v - (2 * P + 53)) < 0.1);
 });
 
 test('trackOffset: bounded by half a pitch, monotonic, scales with the pitch', () => {
@@ -114,11 +115,11 @@ test('trackOffset: bounded by half a pitch, monotonic, scales with the pitch', (
   for (const x of [0, 1, 10, 100, 500, 1000, 5000, 1e6]) {
     const v = trackOffset({ start: 0, dx: x, pitch: P, count: 100 });
     assert.ok(v >= last, 'monotonic');
-    assert.ok(v < 122, `below the 122 limit at ${x}`);
+    assert.ok(v < 106, `below the 106 limit at ${x}`);
     last = v;
   }
-  assert.ok(122 - trackOffset({ start: 0, dx: 5000, pitch: P, count: 100 }) < 3);
-  assert.ok(Math.abs(trackOffset({ start: 0, dx: 122 * 0.7, pitch: 212 * 0.7, count: 10 }) - 61 * 0.7) < 0.1);
+  assert.ok(106 - trackOffset({ start: 0, dx: 5000, pitch: P, count: 100 }) < 3);
+  assert.ok(Math.abs(trackOffset({ start: 0, dx: 106 * 0.7, pitch: 212 * 0.7, count: 10 }) - 53 * 0.7) < 0.1);
 });
 
 test('trackOffset: 0 for fewer than 2 tiles, and no NaN for bad input', () => {

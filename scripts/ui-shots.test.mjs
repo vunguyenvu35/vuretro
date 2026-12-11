@@ -817,7 +817,7 @@ const DRAG = {
   during: { current: 101, start: 101, title: 'Game 104', viewTitle: 'Game 104', changes: 0, attr: true, rootCursor: 'grabbing', belowCursor: 'grabbing', played: false },
   release: { current: 104, expect: 104, title: 'Game 104', tileTitle: 'Game 104', changes: 1, attr: false, cursor: 'grab', relLeft: 14, played: false },
   swallow: { immediate: 104, late: 106, key: 105 },
-  band: [{ o: 148.4, shown: 54.2 }, { o: 742, shown: 76.6 }],
+  band: [{ o: 148.4, shown: 49.5 }, { o: 742, shown: 67.5 }],
   end: { current: 0, off: 0.2 },
   window: { samples: [{ tiles: 39, anchor: true }, { tiles: 41, anchor: true }], frames: [16.7, 16.6, 16.8, 17, 16.5, 16.7, 20], layouts: 1, restTiles: 41, covered: true },
   frame: { rest: { left: 61.8, top: 93.8, width: 144.2, height: 144.2 }, during: { left: 61.8, top: 93.8, width: 144.2, height: 144.2 } },
@@ -880,9 +880,9 @@ test('homeDragProblems: the click after a drag is swallowed for 250 ms and not l
   assert.match(dragWith('swallow.key', 104).join(), /Right key/);
 });
 
-test('homeDragProblems: past the first tile the strip bends by 122u*o/(o+122u), never 122u (DRG10, VD26, VD27)', () => {
+test('homeDragProblems: past the first tile the strip bends by 106u*o/(o+106u), never 106u (DRG10, VD26, VD27)', () => {
   assert.match(dragWith('band', [{ o: 207.4, shown: 207.4 }]).join(), /rubber band/);
-  assert.match(dragWith('band', [{ o: 100000, shown: 104 }]).join(), /122u|never/);
+  assert.match(dragWith('band', [{ o: 100000, shown: 104 }]).join(), /106u|never/);
   assert.match(dragWith('end.current', 1).join(), /first tile/);
   assert.match(dragWith('end.off', 5).join(), /back/);
 });

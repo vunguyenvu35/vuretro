@@ -873,12 +873,12 @@ export function homeDragProblems(m) {
   if (w.immediate !== r.expect) bad.push(`a click right after the drag selected tile ${w.immediate}, wanted it swallowed (still ${r.expect})`);
   if (w.late !== r.expect + 2) bad.push(`a click after 250 ms made tile ${w.late} current, wanted ${r.expect + 2}: the swallow must end`);
   if (w.key !== r.expect + 1) bad.push(`the Right key after the drag made tile ${w.key} current, wanted ${r.expect + 1} (the keys go on from the target)`);
-  // 4. past the first tile: rubber band, never 122u (VD26, VD27)
-  const M = 122 * u;
+  // 4. past the first tile: rubber band, never 106u (VD26, VD27)
+  const M = 106 * u;
   for (const b of m.band ?? []) {
     const want = (M * b.o) / (b.o + M);
     if (!nearTo(b.shown, want, 1.5)) bad.push(`the rubber band shows ${b.shown} px at ${b.o} px past the end, wanted ${want.toFixed(1)}`);
-    if (b.shown >= M) bad.push(`the strip went ${b.shown} px past the end, never more than 122u = ${M}`);
+    if (b.shown >= M) bad.push(`the strip went ${b.shown} px past the end, never more than 106u = ${M}`);
   }
   if (!m.band?.length) bad.push('no rubber band sample was taken');
   if (m.end?.current !== 0) bad.push(`after the release past the first tile, tile ${m.end?.current} is current, wanted the first tile`);
