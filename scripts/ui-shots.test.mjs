@@ -522,7 +522,7 @@ const OPEN = {
   bar: { left: 64, top: 40, right: 1216, bottom: 79.2 },
   tiles: [{ w: 128.8, h: 128.8, scale: 1 }, { w: 128.8, h: 128.8, scale: 1.12 }, { w: 128.8, h: 128.8, scale: 1 }, { w: 128.8, h: 128.8, scale: 1 }],
   pitches: [148.4, 148.4],
-  current: { left: 68.9, top: 100.9, right: 213.2, bottom: 245.2 },
+  current: { left: 70.3, top: 102.3, right: 214.6, bottom: 246.6 },
   caption: { left: 64, top: 264 },
   play: { left: 64, top: 670.4, right: 260, bottom: 720.8, width: 196, height: 50.4 },
   more: { left: 271.2, top: 670.4, right: 321.6, bottom: 720.8, width: 50.4, height: 50.4 },

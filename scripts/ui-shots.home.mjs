@@ -273,19 +273,21 @@ export async function runHomeKeys(page, size, waitFor, base) {
   await key(page, 'ArrowRight'); await key(page, 'ArrowRight');
   await check('Right twice', { zone: 'shelf', tile: 2 });
   const title2 = last.title;
-  // V52 (DEF-W3C-04): after the keyboard the focused tile has its ring; a real mouse move takes it away and says "mouse"; the next key brings it back with no click
-  const ringNow = `(() => { const t = document.activeElement; return { ring: getComputedStyle(t).boxShadow !== 'none', input: document.documentElement.dataset.input ?? null, tile: t.dataset.tile ?? null }; })()`;
+  // UI-39 VF1, VF2 (this replaces V52: the ring is the one fixed frame, shown with the keyboard, the mouse and the pad alike; no tile has a ring of its own).
+  // data-input still follows the last input ("mouse" after a real mouse move, gone after the next key): the hints and the Play ring use it.
+  const ringNow = `(() => { const t = document.activeElement; return { frame: document.querySelectorAll('[data-frame]').length === 1 && getComputedStyle(document.querySelector('[data-frame]')).boxShadow !== 'none', tileRing: getComputedStyle(t).boxShadow !== 'none', input: document.documentElement.dataset.input ?? null, tile: t.dataset.tile ?? null }; })()`;
   let rg = await page.evaluate(ringNow);
-  if (!rg.ring) bad.push('after a key the focused tile shows no ring (V52)');
+  if (!rg.frame) bad.push('after a key there is no selection frame (VF1)');
+  if (rg.tileRing) bad.push('after a key the focused tile has a ring of its own, wanted only the frame (VF2)');
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 500, y: Math.round(size.h * 0.7) });
   await sleep(60);
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 530, y: Math.round(size.h * 0.7) + 12 });
   await sleep(80);
   rg = await page.evaluate(ringNow);
-  if (rg.ring || rg.input !== 'mouse') bad.push(`after a mouse move the tile ring is ${rg.ring ? 'still there' : 'gone'} and data-input is ${JSON.stringify(rg.input)}, wanted no ring and "mouse" (V52)`);
+  if (!rg.frame || rg.tileRing || rg.input !== 'mouse') bad.push(`after a mouse move the frame is ${rg.frame ? 'there' : 'gone'}, the tile ring ${rg.tileRing ? 'is there' : 'is gone'} and data-input is ${JSON.stringify(rg.input)}, wanted the frame, no tile ring and "mouse" (VF1, VF2)`);
   await key(page, 'ArrowLeft');
   rg = await page.evaluate(ringNow);
-  if (!rg.ring || rg.input === 'mouse' || rg.tile !== '1') bad.push(`the key after a mouse move left ring ${rg.ring}, data-input ${JSON.stringify(rg.input)}, tile ${rg.tile}; wanted the ring back on tile 1 with no click (V52)`);
+  if (!rg.frame || rg.tileRing || rg.input === 'mouse' || rg.tile !== '1') bad.push(`the key after a mouse move left frame ${rg.frame}, tile ring ${rg.tileRing}, data-input ${JSON.stringify(rg.input)}, tile ${rg.tile}; wanted the frame, no tile ring and focus on tile 1`);
   await key(page, 'ArrowRight');
   last = await page.evaluate(NOW);
   // down to Play, right to "...", up goes back to the tile last focused (R18)
@@ -672,7 +674,7 @@ export async function runHomeReduced(page, size, waitFor, base) {
       return { longest: Math.max(...all.map(dur)), anims: document.getAnimations().length, blurs: all.filter((e) => /blur/.test(getComputedStyle(e).filter)).length, blur: document.querySelector('.hero').dataset.blur,
         canvases: document.querySelectorAll('.hero canvas').length, stage: stage ? { opacity: +getComputedStyle(stage).opacity, w: stage.getBoundingClientRect().width, nat: stage.naturalWidth, win: innerWidth, pix: getComputedStyle(stage).imageRendering } : null,
         scale: getComputedStyle(cur).transform, info: document.querySelector('[data-caption] p')?.textContent, play: document.querySelector('[data-play]')?.textContent.trim(),
-        ring: getComputedStyle(cur).boxShadow !== 'none' }; })()`);
+        ring: document.querySelector('[data-frame]') ? getComputedStyle(document.querySelector('[data-frame]')).boxShadow !== 'none' : false }; })()`);
     if (m.longest > 0) bad.push(`a transition of ${m.longest} ms is left on Home (V55)`);
     if (m.anims) bad.push(`${m.anims} animations are running (V55)`);
     if (m.blurs) bad.push(`${m.blurs} elements still have a blur filter (V47)`);

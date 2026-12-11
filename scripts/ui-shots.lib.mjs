@@ -591,9 +591,11 @@ export function homeOpenProblems(m) {
   if (big.length !== 1) bad.push(`${big.length} tiles are enlarged, wanted exactly 1`);
   else if (!near(big[0].scale, FOCUS_SCALE, 0.005)) bad.push(`the enlarged tile has scale ${big[0].scale}, wanted ${FOCUS_SCALE}`);
   for (const p of m.pitches) if (!near(p, PITCH * u)) bad.push(`tile pitch ${p}, wanted ${(PITCH * u).toFixed(1)}`);
-  if (!near(m.current.left, sx + 7 * u)) bad.push(`current tile left is ${m.current.left.toFixed(1)}, wanted ${(sx + 7 * u).toFixed(1)}`);
+  // the enlarged box starts (20 - (TILE x 1.12 - TILE) / 2)u = 8.96u inside the shelf corner (it was 7.04u, "7u", with the 216 tile; screen spec VF9 still says 7u)
+  const grown = 20 - (TILE * FOCUS_SCALE - TILE) / 2;
+  if (!near(m.current.left, sx + grown * u)) bad.push(`current tile left is ${m.current.left.toFixed(1)}, wanted ${(sx + grown * u).toFixed(1)}`);
   const shelfTop = m.bar.bottom + 24 * u;
-  if (!near(m.current.top, shelfTop + 7 * u)) bad.push(`current tile top is ${m.current.top.toFixed(1)}, wanted ${(shelfTop + 7 * u).toFixed(1)}`);
+  if (!near(m.current.top, shelfTop + grown * u)) bad.push(`current tile top is ${m.current.top.toFixed(1)}, wanted ${(shelfTop + grown * u).toFixed(1)}`);
   if (!near(m.caption.left, sx)) bad.push(`caption left is ${m.caption.left.toFixed(1)}, wanted ${sx}`);
   if (!near(m.caption.top, sy + CAPTION_TOP * u)) bad.push(`caption top is ${m.caption.top.toFixed(1)}, wanted ${(sy + CAPTION_TOP * u).toFixed(1)}`);
   const p = m.play;
