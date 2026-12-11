@@ -622,8 +622,8 @@ test('homeBarProblems: a wrapped tab, a wrapped clock, a squeezed icon, and no r
   assert.match(bad({ bar: { ...ok.bar, scrollWidth: 966 } }), /the bar scrolls/);
   assert.match(bad({ strip: { scrollWidth: 560, clientWidth: 500 } }), /tab strip is scrolled or scrollable/);
   const tight = barFixture(1000, 640);
-  tight.search = { box: mkbox(tight.tabs[3].box.right + 5, 32, 47.6, 47.6) };
-  assert.match(homeBarProblems(tight).join('; '), /only 5\.0 px between the last tab and Search, wanted 13\.6/);
+  tight.search = { box: mkbox(tight.tabs[3].box.right + 5, 32, 39.2, 39.2) };
+  assert.match(homeBarProblems(tight).join('; '), /only 5\.0 px between the last tab and Search, wanted 11\.2/);
 });
 
 test('homeBarProblems: padding is 28u from 1280 css px wide and 16u below; the separator margin follows (V9, V10)', () => {
@@ -646,7 +646,7 @@ test('homeBarProblems: the selected tab underline is as wide as its label, +/- 1
 
 test('homeBarProblems: every item must sit on the bar centre (V12)', () => {
   const ok = barFixture(1280, 800);
-  const moved = { ...ok, settings: { box: mkbox(ok.settings.box.left, ok.settings.box.top + 4, 47.6, 47.6) } };
+  const moved = { ...ok, settings: { box: mkbox(ok.settings.box.left, ok.settings.box.top + 4, 39.2, 39.2) } };
   assert.match(homeBarProblems(moved).join('; '), /Settings is 4\.0 px off the bar centre/);
 });
 
@@ -763,20 +763,21 @@ test('homeTileMenuProblems: a right-click menu inside the safe area and below th
 test('homeTileMenuProblems: over the bar, past the bottom safe margin, taller than the room and not scrolling, header lost are named (V102b, DEF-W3C-07)', () => {
   const ok = tileMenuFixture([1000, 640]);
   const bad = (patch) => homeTileMenuProblems({ ...ok, ...patch }).join('; ');
-  // the r2 numbers: top 62.6 at 1000x640 (needs 100), 557.4 high, no scrolling
-  assert.match(bad({ menu: mkbox(ok.menu.left, 62.6, 408, 557.4), scrolls: false }), /menu top 62\.6 is above the bar bottom \+ 24u \(100\.0\)/);
-  assert.match(bad({ menu: mkbox(ok.menu.left, 62.6, 408, 557.4), scrolls: false }), /does not scroll/);
+  // the r2 numbers: top 62.6 at 1000x640 (needs 88 at u 0.70), 557.4 high, content 600 high (taller than the 520 of room), no scrolling
+  assert.match(bad({ menu: mkbox(ok.menu.left, 62.6, 408, 557.4), natural: 600, scrolls: false }), /menu top 62\.6 is above the bar bottom \+ 24u \(88\.0\)/);
+  assert.match(bad({ menu: mkbox(ok.menu.left, 62.6, 408, 557.4), natural: 600, scrolls: false }), /does not scroll/);
   assert.match(bad({ menu: mkbox(ok.menu.left, 300, 408, 330) }), /bottom safe margin/);
-  assert.match(bad({ headerTop: ok.menu.top + 30 }), /header row top/);
-  assert.match(bad({ lastRowInside: false }), /last row/);
+  // at u 0.70 a 3-slot menu (450 px) fits the room (520), so the scrolling checks need the taller content of a menu with many slots
+  assert.match(bad({ natural: 600, scrolls: true, overflowY: 'auto', headerTop: ok.menu.top + 30 }), /header row top/);
+  assert.match(bad({ natural: 600, scrolls: true, overflowY: 'auto', lastRowInside: false }), /last row/);
 });
 
 test('homeOpenProblems: the progress panel with a thumbnail is 196u high, its border inside (V37, DEF-W3C-05)', () => {
-  const panel = { left: 740, top: 545.8, right: 1216, bottom: 712.4, width: 476, height: 166.6, thumb: true };
+  const panel = { left: 824, top: 583.6, right: 1216, bottom: 720.8, width: 392, height: 137.2, thumb: true };
   assert.deepEqual(homeOpenProblems({ ...OPEN, panel }), []);
-  assert.match(homeOpenProblems({ ...OPEN, panel: { ...panel, height: 168.6, top: 543.8 } }).join(), /panel is 168\.6 high, wanted 166\.6/);
-  assert.match(homeOpenProblems({ ...OPEN, panel: { ...panel, bottom: 710, top: 543.4 } }).join(), /panel bottom/);
-  assert.deepEqual(homeOpenProblems({ ...OPEN, panel: { ...panel, height: 120, top: 592.4, thumb: false, width: 340, left: 876 } }), [], 'only the thumbnail panel has a fixed height');
+  assert.match(homeOpenProblems({ ...OPEN, panel: { ...panel, height: 139.2, top: 581.6 } }).join(), /panel is 139\.2 high, wanted 137\.2/);
+  assert.match(homeOpenProblems({ ...OPEN, panel: { ...panel, bottom: 718, top: 580.8 } }).join(), /panel bottom/);
+  assert.deepEqual(homeOpenProblems({ ...OPEN, panel: { ...panel, height: 100, top: 620.8, thumb: false, width: 280, left: 936 } }), [], 'only the thumbnail panel has a fixed height');
 });
 
 test('contrastBoxProblems: a 40 x 20 box of background next to a text must give 4.5:1 (V45b)', () => {
