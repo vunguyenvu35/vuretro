@@ -1,5 +1,5 @@
 // Dragging a row of tiles with the pointer (UI-32, DRG1-DRG10, DRG22). Pure: no DOM, no Svelte, no import, so another row can
-// reuse it. Units: `x`, `dx`, `pitch` and the threshold are CSS pixels; `pitch` (244 * --u) is passed in, nothing is measured.
+// reuse it. Units: `x`, `dx`, `pitch` and the threshold are CSS pixels; `pitch` (PITCH * --u = 212 * --u) is passed in, nothing is measured.
 // Only the horizontal position goes in (DRG4). There is no speed and no time anywhere (DRG8, no momentum).
 
 /** The pointer must move this far sideways from the press before it is a drag. CSS px: it does not scale with --u (DRG1). */

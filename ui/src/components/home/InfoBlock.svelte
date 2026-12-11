@@ -41,7 +41,7 @@
 </div>
 
 <style>
-  .caption { position: absolute; left: var(--sx); top: calc(var(--sy) + 352 * var(--u)); width: calc(100% - 2 * var(--sx) - 584 * var(--u)); z-index: 3; }
+  .caption { position: absolute; left: var(--sx); top: calc(var(--sy) + var(--cap) * var(--u)); width: calc(100% - 2 * var(--sx) - 584 * var(--u)); z-index: 3; }
   h2 { font-family: var(--font-head); font-size: calc(40 * var(--u)); line-height: calc(48 * var(--u)); font-weight: 700; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
   p { margin: calc(4 * var(--u)) 0 0; font-size: calc(24 * var(--u)); line-height: calc(32 * var(--u)); font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .panel {

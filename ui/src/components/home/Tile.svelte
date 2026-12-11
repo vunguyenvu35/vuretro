@@ -1,9 +1,10 @@
 <script>
-  /** One tile of the shelf (R9, R11-R13, R70, R79): 216 x 216 design pixels, the picture contained over a backdrop made from it. */
+  /** One tile of the shelf (R9, R11-R13, R70, R79): TILE x TILE design pixels (184, homeLayout.js), the picture contained over a backdrop made from it. */
   import Icon from '../Icon.svelte';
   import { colorOf } from '../../lib/systems.js';
   import { imageKind, isPixelated } from '../../lib/imageKind.js';
   import { tileBackdrop } from '../../lib/heroCanvas.js';
+  import { PITCH, TILE } from '../../lib/homeLayout.js';
 
   let { game, index, current = false, cover = null, marker = null, onclick, oncontextmenu } = $props();
   let natural = $state(null);
@@ -16,13 +17,13 @@
 
 <button
   class="tile" class:current data-zone="shelf" data-tile={index} data-current={current ? '' : undefined} tabindex={current ? 0 : -1}
-  aria-label={name} style="left: calc({index} * 244 * var(--u)); --c: {colorOf(game.system)}" {onclick} {oncontextmenu}
+  aria-label={name} style="left: calc({index * PITCH} * var(--u)); --c: {colorOf(game.system)}" {onclick} {oncontextmenu}
 >
   {#if cover}
     <canvas class="backdrop" use:tileBackdrop={cover} aria-hidden="true"></canvas>
     <img
       class="art" class:pix src={cover} alt="" aria-hidden="true" draggable="false"
-      style="width: calc({216 * side} * var(--u)); aspect-ratio: {aspect}" onload={(e) => (natural = { w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+      style="width: calc({TILE * side} * var(--u)); aspect-ratio: {aspect}" onload={(e) => (natural = { w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
     />
   {:else}
     <span class="ph">
@@ -43,7 +44,7 @@
 
 <style>
   .tile {
-    --s: 1; position: absolute; top: calc(20 * var(--u)); width: calc(216 * var(--u)); height: calc(216 * var(--u)); padding: 0; border: 0;
+    --s: 1; position: absolute; top: calc(20 * var(--u)); width: calc(var(--tile) * var(--u)); height: calc(var(--tile) * var(--u)); padding: 0; border: 0;
     border-radius: calc(16 * var(--u)); overflow: hidden; background: #131724; color: var(--text); display: grid; place-items: center;
     transform: scale(var(--s)); transform-origin: center; transition: transform .2s cubic-bezier(.2, .8, .2, 1); contain: layout paint style;
   }
