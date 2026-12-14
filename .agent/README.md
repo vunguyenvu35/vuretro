@@ -2,6 +2,8 @@
 
 vuretro is built by a team of agents with one role each, under the method "Agentic Software Delivery" (handbook v1.1.0; adopted in `docs/06-governance/process.md`, "Revisions"). This folder lets agents of other tools (Codex CLI, Gemini CLI, Cursor, and so on) follow the same process as Claude Code. It changes nothing for Claude Code, which keeps using `CLAUDE.md` and `.claude/agents/`. Not verified: no other tool has been tried with this folder; whether a tool picks it up by itself is unknown, so point your tool to this file by hand (for example from its own instruction file).
 
+The root file `AGENTS.md` is only a pointer to `AGENT.md` (CD-015); the rules live in `AGENT.md`.
+
 ## Reading order (read nothing else by default)
 1. `AGENT.md` (hard rules, decision rights, conventions)
 2. `docs/06-governance/process.md` (steps, levels, gates, which checks to run)
