@@ -84,3 +84,26 @@ test('"Starting" and nothing keep the card hidden (VW-LC-9)', async () => {
   assert.doesNotMatch(await draw({ preparing: 'Starting', downloading: null }), /Setting the game up/);
   assert.doesNotMatch(await draw({ preparing: null, downloading: null }), /Setting the game up/);
 });
+
+// Round 2 (Designer ruling): widths read from the CSS source, since a server-side render has no layout.
+// VW-LC-3 (350 at 1280, 260 at 300), VW-LC-3b (download card stays 350: 320 content + padding + border).
+import { readFileSync } from 'node:fs';
+const css = readFileSync(new URL('../components/DownloadBanner.svelte', import.meta.url), 'utf8');
+const rule = (sel) => css.match(new RegExp(`^\\s*${sel.replace(/[.]/g, '\\.')}\\s*\\{([^}]*)\\}`, 'm'))?.[1] ?? '';
+
+test('the setup card is min(350px, 100vw - 40px) and border-box, on .banner.prep only (VW-LC-3)', () => {
+  const prep = rule('.banner.prep');
+  assert.match(prep, /width:\s*min\(350px,\s*calc\(100vw - 40px\)\)/);
+  assert.match(prep, /box-sizing:\s*border-box/);
+  assert.doesNotMatch(css, /640px/);
+});
+
+test('the shared .banner keeps width 320px content-box so the download card stays 350 px outer (VW-LC-3b)', () => {
+  const banner = rule('.banner');
+  assert.match(banner, /width:\s*320px/);
+  assert.doesNotMatch(banner, /box-sizing/);
+});
+
+test('the raw line is rendered nowhere in the card source', () => {
+  assert.doesNotMatch(css, /\{app\.preparing\}/);
+});
