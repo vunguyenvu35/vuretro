@@ -173,3 +173,20 @@ test('REQ-UI40-22: while the system menu is open Escape belongs to it, on Home o
   assert.equal(overlayOpen({ ...none, view: 'library', homeSystem: true }), false);
   assert.equal(overlayOpen(none), false);
 });
+
+// Open question after UI-40: the menu's "All" count must equal the games on the All shelf, and a switched-off system is never offered.
+test('"All" count equals the All shelf and a disabled system never appears in the menu', () => {
+  const sys = (id, enabled, game_count) => ({ id, name: id.toUpperCase(), enabled, game_count });
+  const game = (system, n) => ({ path: `/${system}/${n}`, title: `${system}${n}`, system });
+  const overview = {
+    systems: [sys('nes', true, 2), sys('psx', false, 3), sys('snes', true, 1), sys('gba', true, 0)],
+    games: [game('nes', 1), game('nes', 2), game('psx', 1), game('psx', 2), game('psx', 3), game('snes', 1)],
+  };
+  const rows = systemMenuRows(overview);
+  assert.equal(rows[0].count, homeShelf(overview, 'games').length);
+  assert.equal(rows[0].count, 3);
+  assert.ok(!rows.some((r) => r.id === 'psx'));
+  assert.ok(!homeShelf(overview, 'games').some((g) => g.system === 'psx'));
+  assert.equal(validSystem(overview, 'psx'), null);
+  for (const r of rows.slice(1)) assert.equal(r.count, homeShelf(overview, 'games', '', 0, r.id).length, r.id);
+});
