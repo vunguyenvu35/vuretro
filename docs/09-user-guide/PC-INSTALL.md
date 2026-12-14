@@ -139,6 +139,8 @@ Alternative considered: list installed games from `native/pc/*/profile.json` wit
 
 ### Installers
 
+The wizard's file chooser offers `.exe`, `.msi` and `.iso` only. A game that comes as a `.zip`, `.7z` or `.rar` is not read by the wizard: add it with Add games in the library (or put it in the `pc` folder), and the Requirements step says so. Reading an archive in the wizard is a later feature (REQ-TOR-53).
+
 `run_installer` is split so it can start from a file that is **not** on a disc:
 
 1. **Find out what the installer is.** Read the start of the file for a signature, not run it: `Inno Setup`, `Nullsoft`, `InstallShield`/`ISScript`, `Setup Factory`, `WiX`/MSI, else `unknown`. Seen on 2026-11-30: Need for Speed came as Setup Factory 9 (`irsetup.exe`), Yu-Gi-Oh! as InstallShield with an MSI.
