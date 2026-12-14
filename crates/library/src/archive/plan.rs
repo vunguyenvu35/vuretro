@@ -1,0 +1,208 @@
+//! Pure rules about the size of an archive: how much room unpacking needs, whether the disk has
+//! it, and what the wait is called. No file, no disk, no clock: tested with plain numbers.
+//! A GB is 10^9 bytes, as everywhere else in the app.
+
+pub const MB: u64 = 1_000_000;
+pub const GB: u64 = 1_000_000_000;
+/// From this unpacked size the wait is called long (REQ-WIZA-20, 21; Q-09).
+pub const LONG_WAIT_BYTES: u64 = 2 * GB;
+/// The least margin kept free on top of the unpacked size (REQ-WIZA-30, Q-02).
+pub const MARGIN_FLOOR: u64 = 500 * MB;
+
+/// What the disk says to an unpack of `needed` bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpaceVerdict {
+    Enough,
+    /// `needed` includes the margin.
+    NotEnough {
+        needed: u64,
+        free: u64,
+    },
+    /// The free space could not be read: said, and not a reason to stop.
+    Unknown,
+}
+
+/// The unpacked size to plan for, and whether it is a guess (REQ-WIZA-32).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Needed {
+    pub bytes: u64,
+    pub assumed: bool,
+}
+
+/// The margin kept free beyond `sum`: the larger of 5 % and 500 MB.
+pub fn margin(_sum: u64) -> u64 {
+    todo!()
+}
+
+/// The size to plan for when the archive does not say: its own size times 3.
+pub fn assumed_size(_archive_len: u64) -> u64 {
+    todo!()
+}
+
+/// The sum of the sizes the list gave. When any is missing the sum is a guess: the larger of what
+/// is known and `assumed_size`.
+pub fn needed_size(_sizes: &[Option<u64>], _archive_len: u64) -> Needed {
+    todo!()
+}
+
+/// Is there room to unpack `sum` bytes (plus the margin) on a disk with `free` bytes?
+pub fn space_verdict(_sum: u64, _free: Option<u64>) -> SpaceVerdict {
+    todo!()
+}
+
+/// Bytes as GB with one decimal: `17.6`, `10.0`.
+pub fn gb_one_decimal(_bytes: u64) -> String {
+    todo!()
+}
+
+/// Is the wait long enough to say so?
+pub fn is_long_wait(_unpacked: u64) -> bool {
+    todo!()
+}
+
+/// The line that says the files are being unpacked (T72): no duration is promised; from 2 GB the
+/// size is named and the wait is called long.
+pub fn unpack_text(_unpacked: u64) -> String {
+    todo!()
+}
+
+/// REQ-WIZA-30: the stop when the disk is too small (the two figures are in GB, one decimal).
+pub fn not_enough_text(_needed: u64, _free: u64, _volume: &str) -> String {
+    todo!()
+}
+
+/// REQ-WIZA-32 (T15): the size was guessed.
+pub fn assumed_text(_bytes: u64) -> String {
+    todo!()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_margin_is_five_percent_but_never_below_500_mb() {
+        assert_eq!(margin(0), 500 * MB);
+        assert_eq!(margin(1 * GB), 500 * MB); // 5 % is 50 MB
+        assert_eq!(margin(10 * GB), 500 * MB); // 5 % is exactly 500 MB
+        assert_eq!(margin(20 * GB), GB); // 5 % wins
+        assert_eq!(margin(u64::MAX), u64::MAX / 20);
+    }
+
+    #[test]
+    fn too_little_room_is_refused_with_both_figures() {
+        // 17.6 GB of files and the margin, on 10 GB
+        let sum = 17_600_000_000;
+        let v = space_verdict(sum, Some(10 * GB));
+        let SpaceVerdict::NotEnough { needed, free } = v else {
+            panic!("{v:?}")
+        };
+        assert_eq!(needed, sum + margin(sum));
+        assert_eq!(free, 10 * GB);
+        let text = not_enough_text(needed, free, "Macintosh HD");
+        assert_eq!(
+            text,
+            "Not enough free space: about 18.5 GB are needed, 10.0 GB are free on Macintosh HD"
+        );
+        // the figures a person is told are those of the verdict: 17.6 is not hidden by the margin
+        assert!(gb_one_decimal(sum) == "17.6");
+    }
+
+    #[test]
+    fn exactly_the_needed_size_plus_the_margin_passes_and_one_byte_less_does_not() {
+        let sum = 4 * GB;
+        let need = sum + margin(sum);
+        assert_eq!(space_verdict(sum, Some(need)), SpaceVerdict::Enough);
+        assert_eq!(
+            space_verdict(sum, Some(need - 1)),
+            SpaceVerdict::NotEnough {
+                needed: need,
+                free: need - 1
+            }
+        );
+    }
+
+    #[test]
+    fn nothing_to_write_needs_no_room_and_an_unreadable_disk_is_said_and_not_a_stop() {
+        assert_eq!(space_verdict(0, Some(0)), SpaceVerdict::Enough);
+        assert_eq!(space_verdict(0, None), SpaceVerdict::Enough);
+        assert_eq!(space_verdict(5 * GB, None), SpaceVerdict::Unknown);
+    }
+
+    #[test]
+    fn a_missing_size_makes_the_figure_a_guess_of_three_times_the_archive() {
+        assert_eq!(assumed_size(2 * GB), 6 * GB);
+        assert_eq!(assumed_size(u64::MAX), u64::MAX);
+        assert_eq!(
+            needed_size(&[Some(10), Some(20)], 99),
+            Needed {
+                bytes: 30,
+                assumed: false
+            }
+        );
+        // an entry whose size is not known: the guess, but never below what is known
+        assert_eq!(
+            needed_size(&[Some(10), None], 1000),
+            Needed {
+                bytes: 3000,
+                assumed: true
+            }
+        );
+        assert_eq!(
+            needed_size(&[Some(5000), None], 1000),
+            Needed {
+                bytes: 5000,
+                assumed: true
+            }
+        );
+        // an empty list is not a space matter
+        assert_eq!(
+            needed_size(&[], 1000),
+            Needed {
+                bytes: 0,
+                assumed: false
+            }
+        );
+        assert_eq!(
+            assumed_text(6 * GB + 200 * MB),
+            "The size could not be read; about 6.2 GB is assumed"
+        );
+    }
+
+    #[test]
+    fn the_unpack_text_promises_no_time_and_names_the_size_from_two_gb() {
+        assert_eq!(unpack_text(500 * MB), "Unpacking the game's files");
+        assert_eq!(unpack_text(2 * GB - 1), "Unpacking the game's files");
+        assert_eq!(
+            unpack_text(2 * GB),
+            "Unpacking the game's files (about 2 GB). This can take a long time."
+        );
+        assert_eq!(
+            unpack_text(2_500_000_000),
+            "Unpacking the game's files (about 2.5 GB). This can take a long time."
+        );
+        assert_eq!(
+            unpack_text(17_600_000_000),
+            "Unpacking the game's files (about 18 GB). This can take a long time."
+        );
+        for bytes in [0, 500 * MB, 2 * GB, 17_600_000_000, u64::MAX] {
+            assert!(!unpack_text(bytes).contains("minute"), "{bytes}");
+        }
+        assert!(!is_long_wait(2 * GB - 1) && is_long_wait(2 * GB));
+    }
+
+    #[test]
+    fn no_text_in_the_code_promises_a_minute_or_two() {
+        let phrase = concat!("a minute", " or two");
+        for (name, src) in [
+            (
+                "wine_installer.rs",
+                include_str!("../adapters/wine_installer.rs"),
+            ),
+            ("unpack.rs", include_str!("../unpack.rs")),
+            ("plan.rs", include_str!("plan.rs")),
+        ] {
+            assert!(!src.contains(phrase), "{name} still says {phrase:?}");
+        }
+    }
+}

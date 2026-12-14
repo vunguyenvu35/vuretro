@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newWizard, stepsOf, nextStep, prevStep, canGoNext, canGoBack, nameValid,
-  profileFrom, applyProfile, mergeProfile, installerText, sizeValid, sizeOf, normalizeOptions,
+  profileFrom, applyProfile, mergeProfile, installerText, sizeValid, sizeOf, normalizeOptions, installWaitText,
 } from './pcwizard.js';
 
 test('the agreement is a step until the person has agreed once', () => {
@@ -202,4 +202,30 @@ test('the lists of choices are all there even when the backend sent only some of
     const o = normalizeOptions(bad);
     assert.ok(Object.values(o).every(Array.isArray), JSON.stringify(bad));
   }
+});
+
+// REQ-WIZA-21 (T70, T71): the Install step promises no minutes; a big game is called a long wait.
+test('the Install step text says a long time for a big game and promises no minutes', () => {
+  const short = installWaitText(false);
+  const long = installWaitText(true);
+  assert.equal(
+    short,
+    'This can take a while, and the window can look still for a while: the installer works in the background. Do not close the app.',
+  );
+  assert.equal(
+    long,
+    'This can take a long time for a big game. Do not close the app. You can cancel. The installer works in the background, so the window can look still.',
+  );
+  assert.equal(installWaitText(undefined), short);
+  assert.match(long, /long time/);
+  assert.match(long, /cancel/i);
+  assert.doesNotMatch(short, /long time/);
+  for (const t of [short, long]) assert.doesNotMatch(t, /minute/i);
+});
+
+test('the wizard component uses that text and not the old promise of a few minutes', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../components/PcWizard.svelte', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /This takes a few minutes/);
+  assert.match(src, /installWaitText\(/);
 });
