@@ -368,6 +368,35 @@ mod tests {
     }
 
     #[test]
+    fn a_process_started_beside_the_lock_does_not_make_it_look_taken() {
+        // between fork and exec a child holds a copy of every descriptor, so another thread
+        // starting a program (a game, an installer, another test) can hold a released lock for
+        // an instant: the lock must still be won
+        let dir = tempfile::tempdir().unwrap();
+        let pc = pc(dir.path());
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let spawner = {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                    let _ = std::process::Command::new("true").status();
+                }
+            })
+        };
+        for _ in 0..300 {
+            let first = take_lock(&pc).unwrap();
+            assert!(matches!(first, Locked::Held(_)));
+            drop(first);
+            assert!(
+                matches!(take_lock(&pc).unwrap(), Locked::Held(_)),
+                "a released lock looked taken"
+            );
+        }
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        spawner.join().unwrap();
+    }
+
+    #[test]
     fn a_lock_file_left_by_a_crash_does_not_block() {
         let dir = tempfile::tempdir().unwrap();
         let pc = pc(dir.path());
