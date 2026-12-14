@@ -138,10 +138,10 @@ pub struct RoadRashInstaller {
     jobs: std::sync::Mutex<std::collections::HashMap<String, crate::archive::job::Job>>,
 }
 
-/// Whether the wizard may offer archives yet: 5a (the page) switches it on.
-const ARCHIVE_FORMATS_VISIBLE: bool = false;
+/// Whether the wizard offers archives: on since the page (5a) and the unpack are in.
+const ARCHIVE_FORMATS_VISIBLE: bool = true;
 
-/// The archive formats to offer: none until the page can take them.
+/// The archive formats to offer (none when not visible).
 fn archive_formats(visible: bool) -> Vec<String> {
     if visible {
         crate::unpack::SUPPORTED
