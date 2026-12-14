@@ -123,6 +123,16 @@ Checks that need a window and a GPU: `vuretro-runner --window-selftest` (colours
 
 Try it: `make scan ROMS=~/Games/roms`.
 
+## Archives in the PC wizard (ADR-004)
+
+A Windows game that comes as a `.zip`, `.7z` or `.rar` is prepared by a **staged job**, so a multi-GB unpack can be cancelled and leaves nothing behind. Design: `docs/03-design/WIZ-ARCHIVE/tech-design.md`.
+
+- **Commands and event** (additive; `src-tauri/src/commands/pc.rs`, thin glue over `App`): `inspect_pc_archive` (short, reads the list only), `unpack_pc_archive` (long; emits `pc-archive-progress {job, phase, files_done, files_total, bytes_done, bytes_total}`, at most 4 per second), `resolve_pc_archive` (answers the one question), `discard_pc_archive`, `cancel_pc_archive`, `install_pc_archive`, `pc_archive_status`; `pc_options` gains `archive_formats`. The one question is asked by **returning** an outcome (`ask`), never by blocking a thread. The new commands fail with a structured `ArchiveIssue {kind, ...}` (the page maps `kind` to its texts); older commands keep string errors. `App` holds one job slot and the existing `Busy` claim.
+- **Staging**: `<data>/native/pc/.arc-<job>/{marker.json, content/}`, on the same volume as the games' folders so that placing a game is a rename (never a silent copy). A lock file `<data>/native/pc/.staging.lock` is held with `File::try_lock` for the life of the process; at start-up a background sweep removes leftovers (`.arc-*` with a valid marker or empty, `.iso-*`, `.del-*`) only as direct children of that folder and never follows a link. Cancel renames the staging folder to `.del-<job>` and deletes it on a thread. Marker format `v1` (an unknown version is left alone).
+- **`vuretro-library`**: `unpack::extract_with(&Control)` (cancel flag, progress callback, size limits; typed `ExtractError`) with `extract` kept as a wrapper; `archive/plan.rs` and `archive/decide.rs` hold the pure rules (space verdict, texts, game root, ranking, decision) with injected probes; `archive/staging.rs` holds staging, sweep and the `FreeSpace` and `Volumes` seams. The Cargo feature `rar` is the single switch for rar.
+- **Free space**: `FreeSpace` trait, implemented with the `disk` feature of the existing `sysinfo` dependency (no new crate); an unreadable value is reported and does not block.
+- **Types** (`vuretro-core::pcprofile`): `ArchivePlan`, `ArchiveOutcome`, `ArchiveIssue`, `ArchiveProgress`; plain data, no I/O. No stored format changes.
+
 ## Data directory
 
 Resolved with the `directories` crate (`ProjectDirs::from("dev", "vuvn", "vuretro")`):
@@ -139,6 +149,8 @@ Resolved with the `directories` crate (`ProjectDirs::from("dev", "vuvn", "vuretr
 ├─ config/   per-core option files (<core>.cfg)
 └─ saves/    <rom>.srm, <rom>.state1 … .state10
 ```
+
+Temporary, under `native/pc/` (see "Archives in the PC wizard"): `.arc-<job>/` (staging of an unpacking archive), `.del-<job>/`, `.iso-<id>/` and `.staging.lock`; all are removed after use or swept at the next start.
 
 ## License
 

@@ -34,6 +34,10 @@ Sidebar (Library: All / Recent / Favorites; Systems with game counts; ROM folder
 
 First launch, before any ROM folder is chosen, shows a welcome screen with **Choose ROM folder** and, when the runner is built, **Try the demo** (the fake test core, no ROM needed).
 
+### PC install wizard: archives (WIZ-ARCHIVE, design approved-for-build 2026-12-14, not built)
+
+The wizard (`PcWizard.svelte`) also takes `.zip`, `.7z` and `.rar` on its **Requirements** step: no new step. While an archive is read and unpacked the step shows one working card (spinner, clock, an 8 px bar and "X GB of N GB" only from real byte counts, never a percentage the app does not know), the footer Cancel reads "Cancel unpacking" (Esc and B do the same; at 2 GB or more it asks first), and a sentence "This can take a long time for a big game..." appears from 2 GB. Outcomes: a result card ("Installer found", "Installed game found", "Disc image found"), one inline radio list when the content is ambiguous (at most 5 rows, the likeliest pre-selected, "None of these" last), or a notice block (`--bad` border, a leading "⚠", a title line and one line saying what happens next and that nothing was changed). New wizard parts reuse `.card`, `.warn`, `.working`, `ConfirmDialog`; no new colour. Leftovers removed at the next start are silent (log only). Strings, 44 measurable checks (VW1-VW44) and the mockups: `docs/03-design/WIZ-ARCHIVE/screen-spec.md`. Known gap: the wizard's text is fixed px (14 / 12), below the reading rule above, and `--faint` hints are 4.45:1.
+
 ### Home (couch screen) — designed, not built yet (UI-09; scale and selection frame changed by UI-39, system filter UI-40)
 
 Status: the design is a draft that the user has not approved (design gate). Full spec (numbers recomputed for UI-39 on 2026-12-11), mockup PNGs (drawn before UI-39) and the 138 measurable checks (V107-V126: the first screen, UI-31; V127-V138: the update toast, CD-009 B and CD-011): `docs/03-design/UI-09/screen-spec.md`; requirements `docs/01-business-analysis/spec/ui-09-home.md`. When it is built, this section gets the real screenshot.

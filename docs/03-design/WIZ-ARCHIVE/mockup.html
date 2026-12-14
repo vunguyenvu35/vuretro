@@ -1,0 +1,84 @@
+<!doctype html><meta charset="utf-8"><title>WIZ-ARCHIVE wizard states</title>
+<!-- Hand-written mockup (not generated). Hash picks the sheet: #display = Requirements step states, #gameplay = other steps and dialogs.
+     Styles copy the wizard's own CSS (ui/src/components/PcWizard.svelte); only .bar, .notice, .opts are new. -->
+<style>
+:root{--bg:#090b10;--surface:#0f121a;--surface-2:#131724;--border:#1c2130;--text:#e8eaf0;--muted:#8b93a7;--faint:#737b94;--accent:#ffb347;--ok:#9be36b;--bad:#ff7a7a}
+*{box-sizing:border-box}
+body{margin:0;background:#05060a;color:var(--text);font:14px/1.5 Inter,system-ui,sans-serif;padding:16px;width:1000px}
+h1{font:600 12px system-ui;color:var(--muted);margin:14px 0 6px}
+.sheet{display:none}.sheet.on{display:block}
+.wizard{width:860px;height:589px;display:grid;grid-template-columns:210px minmax(0,1fr);background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden;position:relative;margin:0 0 10px}
+nav{padding:22px 18px;background:var(--surface-2);border-right:1px solid var(--border)}
+nav h2{font-size:15px;margin:0 0 18px}
+ol{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+li{display:flex;align-items:center;gap:10px;color:var(--faint);font-size:13px}li.now{color:var(--text);font-weight:600}li.done{color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--border)}li.now .dot{background:var(--accent)}li.done .dot{background:var(--ok)}
+.panel{display:flex;flex-direction:column;min-height:0;padding:22px 24px 18px;gap:14px}
+h3{font-size:17px;margin:0}
+.content{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:12px;padding-right:4px}
+p{margin:0}.muted{color:var(--muted)}.small{font-size:12px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+code,.file{font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all}
+.btn{height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:inherit;font-size:13px}
+.btn.primary{background:var(--accent);color:#17110a;border-color:transparent;font-weight:600}.btn[disabled]{opacity:.45}
+.row{display:flex;gap:8px;align-items:center}
+.card{border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:grid;gap:4px}
+.warn{border:1px solid var(--accent);border-radius:10px;padding:10px 12px;background:rgba(255,179,71,.08)}
+.working{display:flex;align-items:center;gap:12px}
+.spinner{flex:none;width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(255,179,71,.25);border-top-color:var(--accent)}
+.bar{height:8px;border-radius:4px;background:var(--bg);border:1px solid var(--border);overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
+.notice{border:1px solid var(--bad);border-radius:10px;padding:10px 12px;background:rgba(255,122,122,.07);display:grid;gap:2px}
+.notice.info{border-color:var(--border);background:var(--surface-2)}.notice b{color:var(--text)}.notice b.e::before{content:"\26A0\FE0E  ";color:var(--bad)}
+fieldset{border:1px solid var(--border);border-radius:10px;padding:8px 14px 14px;margin:0;display:grid;gap:6px}
+legend{font-size:12px;color:var(--muted);padding:0 6px}
+.opt{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 10px;border:1px solid transparent;border-radius:8px}
+.opt.sel{border-color:var(--accent);background:var(--surface-2)}.opt.foc{outline:2px solid var(--accent);outline-offset:2px}
+.opt .r{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--muted)}.opt.sel .r{border-color:var(--accent);background:radial-gradient(var(--accent) 40%,transparent 45%)}
+.opt .t{display:grid;min-width:0}
+.log{margin:0;flex:1;min-height:70px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px;font:11.5px ui-monospace,Menlo,monospace;color:var(--muted)}
+footer{display:flex;align-items:center;gap:8px;padding-top:4px;border-top:1px solid var(--border);padding-top:12px}.grow{flex:1}.why{color:var(--faint);font-size:12px}
+.scrim{position:absolute;inset:0;background:rgba(3,5,9,.66);display:grid;place-items:center}
+.dlg{width:400px;text-align:center;padding:30px 26px 24px;background:linear-gradient(180deg,#121623,var(--surface));border:1px solid var(--border);border-radius:22px}
+.dlg h2{font-size:20px;margin:0 0 8px}.dlg .msg{color:var(--muted);max-width:32ch;margin:0 auto}
+.dlg .ic{width:60px;height:60px;margin:0 auto 18px;border-radius:50%;background:rgba(255,179,71,.15);display:grid;place-items:center;color:var(--accent);font-size:26px}
+.dlg .bt{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:24px}.dlg .b{height:44px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:600 14px Inter,system-ui;display:grid;place-items:center}
+.dlg .b.go{background:var(--accent);color:#17110a;border-color:transparent}.dlg .b.foc{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+<body>
+<script>
+const steps=['Introduction','Advanced settings','Requirements','Destination','Install and configure','Summary'];
+function frame(label,cur,body,foot,over){
+  const i=steps.indexOf(cur);
+  return `<h1>${label}</h1><div class="wizard"><nav><h2>Add a Windows game</h2><ol>${steps.map((s,k)=>`<li class="${k==i?'now':k<i?'done':''}"><span class="dot"></span>${s}</li>`).join('')}</ol></nav>
+  <section class="panel"><h3>${cur}</h3><div class="content">${body}</div><footer>${foot}</footer></section>${over||''}</div>`}
+const idleP=`<p>Choose the game's installer (a <code>setup.exe</code> or a <code>.msi</code>, with the files that come beside it), its disc image (an <code>.iso</code>), or an archive (a <code>.zip</code>, <code>.7z</code> or <code>.rar</code>). vuretro unpacks an archive first and sets up what is inside. A big game needs free disk space of about its unpacked size.</p><div class="row"><button class="btn primary">Choose a file…</button></div>`;
+const f=(cancel,back,next,why,nl)=>`${why?`<span class="why">${why}</span>`:''}<span class="grow"></span><button class="btn">${cancel}</button><button class="btn" ${back?'':'disabled'}>Back</button><button class="btn primary" ${next?'':'disabled'}>${nl||'Next'}</button>`;
+const sheetA=[
+frame('A1 Requirements, nothing chosen','Requirements',idleP,f('Cancel',1,0,'Choose the installer of the game')),
+frame('A2 Reading the list, then unpacking a big archive (17.6 GB); footer Cancel says what it stops','Requirements',
+ `<p>${idleP.split('</p>')[0].slice(3)}</p><div class="card"><div class="working"><span class="spinner"></span><div style="min-width:0;flex:1"><div>Unpacking <strong>BlazBlue-Centralfiction-AnkerGames.zip</strong>… <span class="muted">12:41</span></div><div class="muted small">6.1 GB of 17.6 GB · 7,204 of 18,773 files</div></div></div><div class="bar"><i style="width:35%"></i></div><p class="muted small">This can take a long time for a big game. Do not close the app. You can cancel.</p></div>`,f('Cancel unpacking',0,0,'')),
+frame('A3 Result (b): installed game found (the BlazBlue case); nothing to answer','Requirements',
+ `<p class="muted">Archive chosen. Unpacked and looked at:</p><div class="card"><div><strong class="ok">Installed game found</strong></div><div class="file">BlazBlue Centralfiction/BBCF.exe</div><div class="muted">17.6 GB unpacked · vuretro adds this folder as a game. No installer is run.</div></div><div class="row"><button class="btn">Choose another file…</button></div>`,f('Cancel',1,1,'')),
+frame('A4 Ask once (ambiguous): inline list, the likeliest pre-selected, "None of these" last','Requirements',
+ `<fieldset><legend>vuretro found more than one thing it could use. Which one is the game?</legend>
+ <div class="opt sel foc"><span class="r"></span><span class="t"><span class="file">Game X/Game.exe</span><span class="muted small">Game program · 8.0 MB</span></span></div>
+ <div class="opt"><span class="r"></span><span class="t"><span class="file">Setup/setup.exe</span><span class="muted small">Installer · 4.2 MB</span></span></div>
+ <div class="opt"><span class="r"></span><span class="t"><span class="file">Tools/Editor.exe</span><span class="muted small">Game program · 31.0 MB</span></span></div>
+ <div class="opt"><span class="r"></span><span class="t">None of these</span></div></fieldset>`,f('Cancel',1,1,'')),
+frame('A5 Installer found, tight space warning (REQ-WIZA-35)','Requirements',
+ `<div class="card"><div><strong class="ok">Installer found</strong></div><div class="file">Setup/setup.exe</div><div class="muted">17.6 GB unpacked · Inno Setup. You will follow it in its own window.</div></div><div class="warn"><strong>Not much free space.</strong> The unpacked game takes 17.6 GB and 10.0 GB are free. The installer needs room for the installed copy too, so it may fail. You can go on or stop.</div>`,f('Cancel',1,1,'','Continue')),
+frame('A6 Not enough space (stops before writing anything)','Requirements',`<p>${idleP.split('</p>')[0].slice(3)}</p><div class="notice" role="alert"><b class="e">Not enough free space</b><span>About 17.6 GB are needed, 10.0 GB are free on Macintosh HD. Free up some space and choose the file again.</span></div><div class="row"><button class="btn primary">Choose a file…</button></div>`,f('Cancel',1,0,'Choose the installer of the game')),
+frame('A7 Protected archive (same layout for every "nothing usable" outcome)','Requirements',`<p>${idleP.split('</p>')[0].slice(3)}</p><div class="notice" role="alert"><b class="e">This zip archive is protected with a password</b><span>vuretro cannot unpack it yet. Nothing was changed.</span></div><div class="row"><button class="btn primary">Choose a file…</button></div>`,f('Cancel',1,0,'Choose the installer of the game')),
+frame('A8 Cancelled (neutral note, not an error)','Requirements',`<p>${idleP.split('</p>')[0].slice(3)}</p><div class="notice info" role="status"><span>Unpacking was cancelled. The partial files were deleted.</span></div><div class="row"><button class="btn primary">Choose a file…</button></div>`,f('Cancel',1,0,'Choose the installer of the game')),
+];
+const sheetB=[
+frame('B1 Install step after an archive installer, big game','Install and configure',`<div class="card"><div class="working"><span class="spinner"></span><div><div>Installing <strong>Game X</strong>… <span class="muted">3:05</span></div><div class="muted small">Running setup.exe</div></div></div></div><p class="muted small">This can take a long time for a big game. Do not close the app. You can cancel. The installer works in the background, so the window can look still.</p><pre class="log">Unpacking the game's files (about 18 GB). This can take a long time.\nRunning setup.exe</pre>`,f('Cancel',0,0,'')),
+frame('B2 Cancel asked for a big archive (ConfirmDialog, safe choice has the focus)','Requirements',`<div class="card"><div class="working"><span class="spinner"></span><div><div>Unpacking <strong>BlazBlue-Centralfiction-AnkerGames.zip</strong>… <span class="muted">12:41</span></div><div class="muted small">6.1 GB of 17.6 GB</div></div></div><div class="bar"><i style="width:35%"></i></div></div>`,f('Cancel unpacking',0,0,''),
+ `<div class="scrim"><div class="dlg"><div class="ic">!</div><h2>Stop unpacking?</h2><p class="msg">The files unpacked so far are deleted. Your library does not change and the archive stays where it is.</p><div class="bt"><span class="b foc">Keep unpacking</span><span class="b go">Stop and delete</span></div></div></div>`),
+frame('B3 Copy-branch failure (REQ-WIZA-70): Back is the way out, no Try again','Install and configure',`<div class="notice" role="alert"><b class="e">No game program (.exe) was found in this folder</b><span>There is nothing to add. Choose the folder that holds the game's own .exe, or the game's installer.</span></div><pre class="log">Checking the folder</pre>`,`<span class="grow"></span><button class="btn">Cancel</button><button class="btn primary">Back</button><button class="btn" disabled>Summary</button>`),
+frame('B4 Summary after an archive','Summary',`<p class="ok"><strong>BlazBlue Centralfiction</strong> is in your library.</p><p class="muted">Play starts: <code>C:\\Program Files (x86)\\BlazBlue Centralfiction\\BBCF.exe</code></p><p class="muted">The archive is still at <code>/Users/me/Downloads/BlazBlue-Centralfiction-AnkerGames.zip</code> (17.4 GB). You can delete it now to free the space.</p>`,`<span class="grow"></span><button class="btn">Done</button><button class="btn primary">Play</button>`),
+frame('B5 Nothing usable after unpacking (outcome d)','Requirements',`<p>${idleP.split('</p>')[0].slice(3)}</p><div class="notice" role="alert"><b class="e">The archive unpacked, but it holds no game program: only setup helpers</b><span>Nothing was added and the unpacked files were deleted.</span></div><div class="row"><button class="btn primary">Choose a file…</button></div>`,f('Cancel',1,0,'Choose the installer of the game')),
+frame('B6 Disc image inside the archive (REQ-WIZA-19)','Requirements',`<div class="card"><div><strong class="ok">Disc image found</strong></div><div class="file">Game/GAME.iso</div><div class="muted">4.4 GB unpacked · It is added like a disc image you choose yourself.</div></div>`,f('Cancel',1,1,'')),
+];
+document.body.insertAdjacentHTML('beforeend',`<div class="sheet" id="display">${sheetA.join('')}</div><div class="sheet" id="gameplay">${sheetB.join('')}</div>`);
+const h=(location.hash||'#display').slice(1);document.getElementById(h in {display:1,gameplay:1}?h:'display').classList.add('on');
+</script>
