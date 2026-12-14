@@ -15,6 +15,7 @@
   import { gameMenuItems } from '../lib/gameMenu.js';
   import { homeTabs, homeShelf, keepFocus, restoreFocus, rememberFocus } from '../lib/homeShelf.js';
   import { homeState, homeMove, firstFocus } from '../lib/homeFocus.js';
+  import { systemMenuRows, showSystemControl, validSystem, systemButton, homeEmptyMessage, indexAfterSystemChange } from '../lib/homeSystem.js';
   import { homeInfo, captionLine, playAction } from '../lib/homeInfo.js';
   import { homeScale, TILE, PITCH, BAND, CAPTION_TOP, FOCUS_SCALE, homeMenuCap, homeTileMenuLimits, homeSlotWidth, pointerMoved } from '../lib/homeLayout.js';
   import { home, homeInput, homeStatus } from '../lib/homeState.svelte.js';
@@ -27,6 +28,7 @@
   import Actions from './home/Actions.svelte';
   import HomeEmpty from './home/HomeEmpty.svelte';
   import RenameDialog from './home/RenameDialog.svelte';
+  import SystemMenu from './home/SystemMenu.svelte';
 
   const nowSecs = () => Date.now() / 1000;
   let root = $state();
@@ -40,20 +42,26 @@
   const loading = $derived(!app.loaded);
   const noGames = $derived(app.loaded && !ov?.games?.length);
   const tabs = $derived(homeTabs(ov));
-  const list = $derived(homeShelf(ov, home.tab, home.query, nowSecs()));
+  // UI-40: the chosen system, or null = All when it is no longer a valid choice (no games left, switched off, fewer than two systems): the list never goes blank for a stale choice
+  const system = $derived(validSystem(ov, home.system));
+  const list = $derived(homeShelf(ov, home.tab, home.query, nowSecs(), system));
+  $effect(() => {
+    if (app.loaded && home.system && !system) home.system = null; // forgotten for good, silently (REQ-UI40-14)
+  });
   const sysName = (id) => ov?.systems.find((s) => s.id === id)?.name ?? id;
 
   // Opening: the first time the first tile of Games, afterwards what R78 remembers (the neighbour if the game is gone).
   home.query = '';
   home.searchOpen = false;
   home.starting = null;
+  home.systemOpen = false;
   let cur = $state(0);
   let dragging = $state(false); // the shelf is being dragged with the pointer (UI-32)
   let view = $state(null); // and the tile nearest to the anchor meanwhile
   let seen = { list: [], path: null, at: 0 };
   {
     const lists = {};
-    for (const t of homeTabs(app.overview)) lists[t.id] = homeShelf(app.overview, t.id, '', nowSecs());
+    for (const t of homeTabs(app.overview)) lists[t.id] = homeShelf(app.overview, t.id, '', nowSecs(), validSystem(app.overview, home.system));
     const r = restoreFocus(home.memory, lists);
     home.tab = r.tab;
     cur = r.index;
@@ -216,8 +224,9 @@
   }
 
   // ---- overlays: while one is open Home does not act on the shelf behind it (R51) -----------------------------
-  const overlay = $derived(ctx.open || dlg.open || !!home.renaming || !!app.pcWizard || !!app.dialog);
+  const overlay = $derived(ctx.open || dlg.open || !!home.renaming || !!app.pcWizard || !!app.dialog || home.systemOpen);
   let opener = null;
+  let landOn = null; // set by the System menu's Tab: where to go instead of back to the button
   let wasOverlay = false;
   $effect(() => {
     const o = overlay;
@@ -226,6 +235,9 @@
         // R19: back to the control that opened it (the "..." button), else the current tile
         tick().then(() => {
           const el = opener?.isConnected && !opener.disabled ? opener : null;
+          const to = landOn;
+          landOn = null;
+          if (to) return to();
           (el ?? currentTile() ?? zoneEls('welcome')[0])?.focus({ preventScroll: true });
         });
       }
@@ -323,12 +335,57 @@
     home.query = '';
     home.searchOpen = false;
     // the first tab visit puts the focus on the first tile (R42); a tab seen before returns to its game (R78)
-    const lists = { [id]: homeShelf(ov, id, '', nowSecs()) };
+    const lists = { [id]: homeShelf(ov, id, '', nowSecs(), system) };
     const r = restoreFocus({ tab: id, at: home.memory.at }, lists);
     cur = r.index;
     seen = { list: [], path: lists[id][r.index]?.path ?? null, at: r.index };
     motionWindow();
     landOnShelf();
+  }
+
+  // ---- the System menu (UI-40) ------------------------------------------------------------------------------------
+  let sysMenu = $state();
+  let sysAnchor = $state({ right: 0, barBottom: 0 });
+  let still = $state(false); // the strip is replaced at once after a system change (screen-spec 5)
+  const sysButtonEl = () => root?.querySelector('[data-system]');
+  const sysShown = $derived(showSystemControl(ov) && !noGames && !loading);
+  const sysBtn = $derived(systemButton(ov, system));
+  const sysRows = $derived(systemMenuRows(ov));
+
+  function openSystem() {
+    const b = sysButtonEl();
+    if (!b || home.systemOpen) return;
+    const r = b.getBoundingClientRect();
+    sysAnchor = { right: r.right, barBottom: root.querySelector('[data-bar]').getBoundingClientRect().bottom };
+    opener = b;
+    home.systemOpen = true;
+  }
+  /** Close the menu with no change. `why` 'tab' moves the focus on to the next item of the bar, 'tab-back' to the previous. */
+  function closeSystem(why = 'esc') {
+    if (!home.systemOpen) return;
+    if (why === 'tab' || why === 'tab-back') {
+      landOn = () => {
+        const bar = zoneEls('topbar');
+        const i = bar.indexOf(sysButtonEl());
+        (bar[i + (why === 'tab' ? 1 : -1)] ?? bar[i])?.focus({ preventScroll: true });
+      };
+    }
+    home.systemOpen = false;
+  }
+  /** Choose a system (null = All): the tab and the search text stay; the current game stays when it is listed, else the first tile (REQ-UI40-21). */
+  function chooseSystem(id) {
+    const next = id ?? null;
+    closeSystem();
+    if (next === system) return;
+    const to = homeShelf(ov, home.tab, home.query, nowSecs(), next);
+    const at = indexAfterSystemChange(to, game?.path ?? null);
+    home.system = next;
+    home.memory = { ...home.memory, at: {} };
+    still = true;
+    cur = at;
+    seen = { list: to, path: to[at]?.path ?? null, at };
+    motionWindow();
+    tick().then(() => requestAnimationFrame(() => (still = false)));
   }
 
   async function openSearch() {
@@ -393,6 +450,11 @@
   // the pad: Home takes the directions and LB/RB in its own zones; A and B go on as everywhere (A clicks, B is Escape)
   function onCommand(cmd) {
     if (document.documentElement.dataset.input === 'mouse') document.documentElement.dataset.input = 'pad'; // V52: a pad press brings the ring back
+    if (home.systemOpen) {
+      // the System menu takes Up and Down itself; A clicks the focused row, B is Escape (both go on as everywhere)
+      if (cmd === 'up' || cmd === 'down') sysMenu?.step(cmd);
+      return cmd !== 'a' && cmd !== 'b';
+    }
     if (overlay) return false;
     if (cmd === 'a') {
       padClick = true;
@@ -480,15 +542,10 @@
     });
   });
 
-  const emptyMessage = $derived.by(() => {
-    const t = tabs.find((x) => x.id === home.tab)?.label ?? 'this tab';
-    if (home.query) return { title: 'No games match', line: `Nothing in ${t} has “${home.query.trim()}” in its name. Esc clears the search.` };
-    return {
-      favorites: { title: 'No favorites yet', line: 'Open the “…” menu on a game and choose Add to favorites.' },
-      recent: { title: 'Nothing played yet', line: 'Games you start show up here.' },
-      added: { title: 'Nothing new in the last 7 days', line: '' },
-    }[home.tab] ?? { title: 'No games to show', line: 'Check which systems are switched on in Settings.' };
-  });
+  const emptyMessage = $derived(homeEmptyMessage({
+    tab: home.tab, tabLabel: tabs.find((x) => x.id === home.tab)?.label ?? 'this tab', query: home.query,
+    systemName: system ? ov?.systems.find((x) => x.id === system)?.name ?? system : null,
+  }));
 
   const blur = $derived(blurIsOn());
   const fade = $derived(fadeIsOn());
@@ -506,6 +563,7 @@
 
   <TopBar
     bind:this={bartop} {tabs} tab={home.tab} empty={noGames || loading} searchOpen={home.searchOpen} bind:query={home.query}
+    system={{ ...sysBtn, shown: sysShown, chosen: !!system }} systemOpen={home.systemOpen} onsystem={openSystem}
     onback={leave} onsettings={() => openSettings()} onsearch={onSearchIcon} ontab={chooseTab} oninput={typed}
   />
 
@@ -523,7 +581,7 @@
     </div>
   {:else}
     <Shelf
-      {list} {cur} tab={home.tab} {covers} {u} locked={overlay} bind:dragging bind:view onrefocus={focusTile}
+      {list} {cur} tab={home.tab} {covers} {u} {still} locked={overlay} bind:dragging bind:view onrefocus={focusTile}
       onpick={(i) => { go(i); focusTile(); }} onplay={() => startGame(game, action?.slot ?? null)} oncontext={tileMenu}
       onstep={(n) => { go(Math.min(list.length - 1, Math.max(0, cur + n))); }}
     />
@@ -534,10 +592,14 @@
   {/if}
 
   <div class="hints" aria-hidden="true">
-    {#if noGames}<span><kbd>A</kbd> Select</span>{:else if action && !action.disabled}<span><kbd>A</kbd> {action.label === 'Resume' ? 'Resume' : 'Play'}</span>{/if}
+    {#if noGames || home.systemOpen}<span><kbd>A</kbd> Select</span>{:else if action && !action.disabled}<span><kbd>A</kbd> {action.label === 'Resume' ? 'Resume' : 'Play'}</span>{/if}
     <span><kbd>B</kbd> Back</span>
   </div>
 </section>
+
+{#if home.systemOpen}
+  <SystemMenu bind:this={sysMenu} rows={sysRows} value={system} anchor={sysAnchor} onchoose={chooseSystem} onclose={closeSystem} />
+{/if}
 
 {#if home.renaming}
   {@const g = list.find((x) => x.path === home.renaming)}

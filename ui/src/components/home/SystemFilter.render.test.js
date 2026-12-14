@@ -51,7 +51,7 @@ test('REQ-UI40-01, 25: the button text and accessible name; the prefix is droppe
   assert.match(all, /aria-label="System: All"/);
   assert.match(all, /aria-haspopup="menu"/);
   assert.match(all, /aria-expanded="false"/);
-  assert.match(all, />System:<\/span>[^<]*<b>All<\/b>/);
+  assert.match(all, />System:<\/span>\s*<b[^>]*>All<\/b>/);
   assert.match(pc, /aria-label="System: PC \(Windows\)"/);
   assert.match(pc, />PC \(Windows\)</);
   assert.doesNotMatch(pc, />System:</);
@@ -73,8 +73,8 @@ test('REQ-UI40-02, 04, 25: the menu has role menu, a radio row per entry with ar
   assert.ok(all.indexOf('role="separator"') > all.indexOf('>All<') && all.indexOf('role="separator"') < all.indexOf('Neo Geo'));
   assert.deepEqual([...all.matchAll(/aria-checked="(true|false)"/g)].map((m) => m[1]), ['true', 'false', 'false']);
   assert.deepEqual([...neo.matchAll(/aria-checked="(true|false)"/g)].map((m) => m[1]), ['false', 'true', 'false']);
-  for (const n of ['4', '2']) assert.match(all, new RegExp(`class="cnt"[^>]*>${n}<`));
-  assert.equal((neo.match(/class="tick"[^>]*>(?:<svg|✓)/g) ?? []).length, 1, 'one check mark: a non-colour cue');
+  for (const n of ['4', '2']) assert.match(all, new RegExp(`class="cnt[^"]*"[^>]*>${n}<`));
+  assert.equal((neo.match(/class="tick[^"]*"[^>]*>(?:<!--[^>]*-->)?<svg/g) ?? []).length, 1, 'one check mark: a non-colour cue');
 });
 
 test('REQ-UI40-13, 28, 26: the choice is in the Home state only: no storage, no api call, not the Library\'s app.system', () => {

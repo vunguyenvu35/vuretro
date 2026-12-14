@@ -130,7 +130,7 @@ export function escapeBack(e) {
     defaultPrevented: e.defaultPrevented,
     overlayOpen: overlayOpen({
       menu: ctx.open, confirm: dlg.open, dialog: !!app.dialog, wizard: !!app.pcWizard, capturing: app.capturing,
-      view: app.view, homeSearch: home.searchOpen, homeRename: !!home.renaming,
+      view: app.view, homeSearch: home.searchOpen, homeRename: !!home.renaming, homeSystem: home.systemOpen,
     }),
     inField: inField(t),
   });

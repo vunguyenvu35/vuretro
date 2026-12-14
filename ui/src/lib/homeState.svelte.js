@@ -6,6 +6,8 @@ export const home = $state({
   tab: 'games',
   query: '', // Home's own filter (R43); never the Library's `app.query`
   searchOpen: false, // the filter field replaces the tab strip
+  system: null, // UI-40: the chosen system id, null = All. Session only, stored nowhere; not the Library's `app.system`
+  systemOpen: false, // the System menu is open (the shell reads it so Escape is the menu's first)
   starting: null, // path of the game whose Play was pressed and whose window is not up yet (R75)
   renaming: null, // path of the game being renamed in the small dialog
   memory: emptyFocusMemory(), // { tab, at: { <tab>: { path, index } } }
