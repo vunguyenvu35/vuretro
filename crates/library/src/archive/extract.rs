@@ -2,13 +2,11 @@
 //! (WIZ-ARCHIVE step 3a): the one copy loop, the limits, the progress throttle, the write guard,
 //! the sweep of links, and the pure decisions of the rar reader. `unpack` drives the formats.
 
-#![allow(dead_code, unused_variables)] // red stubs: removed with the code
-
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use vuretro_core::archive_issue::ArchiveIssue;
+use vuretro_core::pcprofile::ArchiveIssue;
 
 /// The size of one piece of copying: the stop signal is looked at once per piece.
 pub const CHUNK: usize = 1 << 20;
@@ -37,14 +35,20 @@ pub struct ReportPolicy {
 
 impl Default for ReportPolicy {
     fn default() -> Self {
-        todo!()
+        ReportPolicy {
+            min_gap: Duration::from_millis(250),
+            force_bytes: 100_000_000,
+            force_after: Duration::from_secs(2),
+        }
     }
 }
 
 /// Pure: is it time to send a report? `since_last` is the time since the last one and
 /// `bytes_since` the bytes written since then.
 pub fn should_emit(policy: &ReportPolicy, since_last: Duration, bytes_since: u64) -> bool {
-    todo!()
+    bytes_since >= policy.force_bytes
+        || since_last >= policy.force_after
+        || (bytes_since > 0 && since_last >= policy.min_gap)
 }
 
 /// What the caller controls while an archive is unpacked.
@@ -61,7 +65,17 @@ pub struct Control<'a> {
 
 impl<'a> Control<'a> {
     pub fn new(cancel: &'a AtomicBool, progress: &'a (dyn Fn(&Progress) + Sync)) -> Self {
-        todo!()
+        Control {
+            cancel,
+            progress,
+            declared_total: None,
+            margin: 0,
+            report: ReportPolicy::default(),
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
     }
 }
 
@@ -94,7 +108,24 @@ pub enum ExtractError {
 
 impl std::fmt::Display for ExtractError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        todo!()
+        match self {
+            ExtractError::Cancelled => f.write_str("cancelled"),
+            ExtractError::LargerThanDeclared => f.write_str("the archive is larger than it says"),
+            ExtractError::DiskFull => f.write_str("the disk is full"),
+            ExtractError::UnsafeName(n) => write!(f, "unsafe file name in the archive: {n}"),
+            ExtractError::NameCollision(n) => write!(
+                f,
+                "the archive has two files that differ only in letter case: {n}"
+            ),
+            ExtractError::Protected(fmt) => write!(f, "the {fmt} archive is password protected"),
+            ExtractError::Split => f.write_str("the archive is in several parts"),
+            ExtractError::TooManyEntries(n) => write!(f, "the archive has too many files ({n})"),
+            ExtractError::UnsupportedFormat(fmt) => {
+                write!(f, "{fmt} archives are not supported in this build")
+            }
+            ExtractError::Corrupt(d) => write!(f, "cannot unpack it: {d}"),
+            ExtractError::Io(d) => write!(f, "cannot unpack it: {d}"),
+        }
     }
 }
 
@@ -103,7 +134,21 @@ impl std::error::Error for ExtractError {}
 impl ExtractError {
     /// The typed issue for the wizard.
     pub fn issue(&self) -> ArchiveIssue {
-        todo!()
+        match self {
+            ExtractError::Cancelled => ArchiveIssue::Cancelled,
+            ExtractError::LargerThanDeclared => ArchiveIssue::LargerThanDeclared,
+            ExtractError::DiskFull => ArchiveIssue::DiskFull,
+            ExtractError::UnsafeName(n) => ArchiveIssue::UnsafeName { name: n.clone() },
+            ExtractError::NameCollision(n) => ArchiveIssue::NameCollision { name: n.clone() },
+            ExtractError::Protected(f) => ArchiveIssue::Protected { format: f.clone() },
+            ExtractError::Split => ArchiveIssue::Split,
+            ExtractError::TooManyEntries(n) => ArchiveIssue::TooManyEntries { count: *n },
+            ExtractError::UnsupportedFormat(f) => {
+                ArchiveIssue::UnsupportedFormat { format: f.clone() }
+            }
+            ExtractError::Corrupt(d) => ArchiveIssue::Corrupt { detail: d.clone() },
+            ExtractError::Io(d) => ArchiveIssue::Io { detail: d.clone() },
+        }
     }
 }
 
@@ -113,14 +158,40 @@ impl From<ExtractError> for ArchiveIssue {
     }
 }
 
+/// Does the error say that the disk (or the quota) is full?
+fn is_disk_full(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{QuotaExceeded, StorageFull};
+    if matches!(e.kind(), StorageFull | QuotaExceeded) {
+        return true;
+    }
+    #[cfg(unix)]
+    if e.raw_os_error() == Some(28) {
+        return true; // ENOSPC
+    }
+    #[cfg(windows)]
+    if matches!(e.raw_os_error(), Some(112) | Some(39)) {
+        return true; // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL
+    }
+    false
+}
+
 /// A write error that says the disk is full, or any other I/O error.
 pub fn classify_io(e: &std::io::Error) -> ExtractError {
-    todo!()
+    if is_disk_full(e) {
+        ExtractError::DiskFull
+    } else {
+        ExtractError::Io(e.to_string())
+    }
 }
 
 /// A read error: broken data is `Corrupt`, anything else as `classify_io`.
 pub fn classify_read(e: &std::io::Error) -> ExtractError {
-    todo!()
+    use std::io::ErrorKind::{InvalidData, UnexpectedEof};
+    if matches!(e.kind(), InvalidData | UnexpectedEof) {
+        ExtractError::Corrupt(e.to_string())
+    } else {
+        classify_io(e)
+    }
 }
 
 /// The counters and the one buffer of an unpack.
@@ -136,22 +207,55 @@ pub struct Counters {
 
 impl Counters {
     pub fn new(files_total: u64) -> Self {
-        todo!()
+        Counters {
+            files_done: 0,
+            files_total,
+            bytes_done: 0,
+            buf: Vec::new(),
+            last_emit: Instant::now(),
+            bytes_since: 0,
+            dirty: false,
+        }
+    }
+
+    fn report(&mut self, ctl: &Control) {
+        (ctl.progress)(&Progress {
+            files_done: self.files_done,
+            files_total: self.files_total,
+            bytes_done: self.bytes_done,
+            bytes_total: ctl.declared_total,
+        });
+        self.last_emit = Instant::now();
+        self.bytes_since = 0;
+        self.dirty = false;
+    }
+
+    fn maybe_report(&mut self, ctl: &Control) {
+        if should_emit(&ctl.report, self.last_emit.elapsed(), self.bytes_since) {
+            self.report(ctl);
+        }
     }
 
     /// One file is complete.
     pub fn file_done(&mut self, ctl: &Control) {
-        todo!()
+        self.files_done += 1;
+        self.dirty = true;
+        if ctl.report.min_gap.is_zero() {
+            self.report(ctl);
+        }
     }
 
     /// Bytes that a reader (rar) wrote by itself.
     pub fn add_bytes(&mut self, n: u64, ctl: &Control) {
-        todo!()
+        self.bytes_done = self.bytes_done.saturating_add(n);
+        self.bytes_since = self.bytes_since.saturating_add(n);
+        self.dirty = true;
+        self.maybe_report(ctl);
     }
 
     /// The last report of an unpack, always sent.
     pub fn finish(&mut self, ctl: &Control) {
-        todo!()
+        self.report(ctl);
     }
 }
 
@@ -165,12 +269,51 @@ pub fn copy_limited<R: Read + ?Sized, W: Write + ?Sized>(
     c: &mut Counters,
     ctl: &Control,
 ) -> Result<u64, ExtractError> {
-    todo!()
+    if c.buf.len() != CHUNK {
+        c.buf = vec![0u8; CHUNK];
+    }
+    let mut entry_bytes: u64 = 0;
+    loop {
+        if ctl.cancelled() {
+            return Err(ExtractError::Cancelled);
+        }
+        let n = match r.read(&mut c.buf) {
+            Ok(0) => break,
+            Ok(n) => n as u64,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(classify_read(&e)),
+        };
+        entry_bytes += n;
+        if entry_declared.is_some_and(|d| entry_bytes > d) {
+            return Err(ExtractError::LargerThanDeclared);
+        }
+        if let Some(total) = ctl.declared_total {
+            if c.bytes_done.saturating_add(n) > total.saturating_add(ctl.margin) {
+                return Err(ExtractError::LargerThanDeclared);
+            }
+        }
+        w.write_all(&c.buf[..n as usize])
+            .map_err(|e| classify_io(&e))?;
+        c.bytes_done += n;
+        c.bytes_since += n;
+        c.dirty = true;
+        c.maybe_report(ctl);
+    }
+    Ok(entry_bytes)
 }
 
 /// The check on the number of entries (REQ-WIZA-59).
 pub fn check_entry_count(n: u64) -> Result<(), ExtractError> {
-    todo!()
+    if n > MAX_ENTRIES {
+        Err(ExtractError::TooManyEntries(n))
+    } else {
+        Ok(())
+    }
+}
+
+/// The name of `rel` for a message: with `/`.
+fn shown(rel: &Path) -> String {
+    rel.to_string_lossy().replace('\\', "/")
 }
 
 /// The write guard: makes the folders of a file one by one under `root` and refuses a link or
@@ -182,53 +325,179 @@ pub struct Guard {
 
 impl Guard {
     pub fn new(root: &Path) -> Self {
-        todo!()
+        Guard {
+            root: root.to_path_buf(),
+            verified: None,
+        }
+    }
+
+    /// Check (and make) every folder from the root down to `dir` (relative to the root).
+    fn ensure_dir(&mut self, dir: &Path, whole: &Path) -> Result<(), ExtractError> {
+        if self.verified.as_deref() == Some(dir) {
+            return Ok(());
+        }
+        let mut cur = self.root.clone();
+        for comp in dir.components() {
+            let Component::Normal(part) = comp else {
+                return Err(ExtractError::UnsafeName(shown(whole)));
+            };
+            cur.push(part);
+            match std::fs::symlink_metadata(&cur) {
+                Ok(m) if m.file_type().is_symlink() => {
+                    return Err(ExtractError::UnsafeName(shown(whole)));
+                }
+                Ok(m) if m.is_dir() => {}
+                Ok(_) => return Err(ExtractError::NameCollision(shown(whole))),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    match std::fs::create_dir(&cur) {
+                        Ok(()) => {}
+                        // made in the meantime: look at what it is
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                            let m = std::fs::symlink_metadata(&cur).map_err(|e| classify_io(&e))?;
+                            if m.file_type().is_symlink() {
+                                return Err(ExtractError::UnsafeName(shown(whole)));
+                            }
+                            if !m.is_dir() {
+                                return Err(ExtractError::NameCollision(shown(whole)));
+                            }
+                        }
+                        Err(e) => return Err(classify_io(&e)),
+                    }
+                }
+                Err(e) => return Err(classify_io(&e)),
+            }
+        }
+        self.verified = Some(dir.to_path_buf());
+        Ok(())
     }
 
     /// The full path of the file `rel`, with its folders made. `rel` has normal parts only.
     pub fn file_path(&mut self, rel: &Path) -> Result<PathBuf, ExtractError> {
-        todo!()
+        let parent = rel.parent().unwrap_or(Path::new(""));
+        if rel.file_name().is_none() {
+            return Err(ExtractError::UnsafeName(shown(rel)));
+        }
+        self.ensure_dir(parent, rel)?;
+        Ok(self.root.join(rel))
     }
 
     /// Make the folder `rel` (and the ones above it), under the same rules.
     pub fn make_dir(&mut self, rel: &Path) -> Result<(), ExtractError> {
-        todo!()
+        self.ensure_dir(rel, rel)
     }
 }
 
 /// Open `path` for writing, only if nothing is there (a link included): a second file of the
 /// same name (on a case-insensitive disk also in other letters) is a `NameCollision`.
 pub fn open_new(path: &Path, name: &str) -> Result<std::fs::File, ExtractError> {
-    todo!()
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                ExtractError::NameCollision(name.to_string())
+            } else {
+                classify_io(&e)
+            }
+        })
 }
 
 /// Remove every link found under `dir` (not followed); how many.
 pub fn sweep_links(dir: &Path) -> u64 {
-    todo!()
+    let links: Vec<PathBuf> = walkdir::WalkDir::new(dir)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.path_is_symlink())
+        .map(|e| e.into_path())
+        .collect();
+    let mut removed = 0;
+    for l in links {
+        if std::fs::remove_file(&l)
+            .or_else(|_| std::fs::remove_dir(&l))
+            .is_ok()
+        {
+            removed += 1;
+        }
+    }
+    removed
 }
 
 /// Is the name one of a split archive (`a.part1.rar`, `a.7z.001`, `a.z01`, `a.r00`, `a.001`)?
 pub fn is_split_name(name: &str) -> bool {
-    todo!()
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let lower = file.to_ascii_lowercase();
+    let Some((stem, ext)) = lower.rsplit_once('.') else {
+        return false;
+    };
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    // `.001`, `.002` (a.7z.001, a.001)
+    if ext.len() >= 3 && digits(ext) {
+        return true;
+    }
+    // `.z01`, `.r00`
+    if ext.len() >= 3 && (ext.starts_with('z') || ext.starts_with('r')) && digits(&ext[1..]) {
+        return true;
+    }
+    // `a.part1.rar`
+    if ext == "rar" {
+        if let Some((_, part)) = stem.rsplit_once('.') {
+            if let Some(n) = part.strip_prefix("part") {
+                return digits(n);
+            }
+        }
+    }
+    false
 }
 
 /// 7z: does the attribute word say a link (the unix mode in the high half, or a Windows
 /// reparse point)?
 pub fn is_7z_link(attr: u32) -> bool {
-    todo!()
+    const UNIX_EXTENSION: u32 = 0x8000;
+    const REPARSE_POINT: u32 = 0x400;
+    const S_IFMT: u32 = 0o170000;
+    const S_IFLNK: u32 = 0o120000;
+    attr & REPARSE_POINT != 0 || (attr & UNIX_EXTENSION != 0 && (attr >> 16) & S_IFMT == S_IFLNK)
 }
 
 /// rar: does the attribute word say a unix symlink? (not verified on a real archive)
 pub fn is_rar_link(attr: u32) -> bool {
-    todo!()
+    attr & 0o170000 == 0o120000
+}
+
+/// Does the raw name of an entry start at a root (`/x`, `\x`, `C:\x`)? The reader would make
+/// such a name relative; an archive that has one is refused instead.
+pub fn is_rooted_name(name: &str) -> bool {
+    let b = name.as_bytes();
+    name.starts_with('/')
+        || name.starts_with('\\')
+        || (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
 }
 
 pub fn map_7z_error(e: &sevenz_rust2::Error) -> ExtractError {
-    todo!()
+    use sevenz_rust2::Error as E;
+    match e {
+        E::PasswordRequired | E::MaybeBadPassword(_) => ExtractError::Protected("7z".into()),
+        E::Io(io, _) | E::FileOpen(io, _) => classify_read(io),
+        E::Other(msg) if msg.contains("unsafe entry path") => {
+            let name = msg.rsplit(": ").next().unwrap_or(msg).to_string();
+            ExtractError::UnsafeName(name)
+        }
+        other => ExtractError::Corrupt(other.to_string()),
+    }
 }
 
 pub fn map_zip_error(e: &zip::result::ZipError) -> ExtractError {
-    todo!()
+    use zip::result::ZipError as Z;
+    match e {
+        Z::UnsupportedArchive(msg) if *msg == Z::PASSWORD_REQUIRED => {
+            ExtractError::Protected("zip".into())
+        }
+        Z::InvalidPassword => ExtractError::Protected("zip".into()),
+        Z::Io(io) => classify_read(io),
+        other => ExtractError::Corrupt(other.to_string()),
+    }
 }
 
 /// What the rar reader knows about the next entry before it unpacks it.
@@ -249,11 +518,43 @@ pub enum RarAction {
     SkipLink,
 }
 
+/// A name inside an archive that stays under the folder it is unpacked into.
+pub fn is_safe_name(name: &str) -> bool {
+    Path::new(name)
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+        && !name.contains('\\')
+        && !is_rooted_name(name)
+}
+
 /// The decision before a rar entry (the crate unpacks a whole entry in one call, so this is the
 /// only place where the stop signal is looked at): cancel, unsafe name, protected, split,
 /// links, and the byte limit are all decided here, from numbers.
 pub fn rar_before(ctl: &Control, bytes_done: u64, f: &RarFacts) -> Result<RarAction, ExtractError> {
-    todo!()
+    if ctl.cancelled() {
+        return Err(ExtractError::Cancelled);
+    }
+    if !is_safe_name(&f.name) {
+        return Err(ExtractError::UnsafeName(f.name.clone()));
+    }
+    if f.is_encrypted {
+        return Err(ExtractError::Protected("rar".into()));
+    }
+    if f.is_split {
+        return Err(ExtractError::Split);
+    }
+    if f.is_dir {
+        return Ok(RarAction::MakeDir);
+    }
+    if is_rar_link(f.file_attr) {
+        return Ok(RarAction::SkipLink);
+    }
+    if let Some(total) = ctl.declared_total {
+        if bytes_done.saturating_add(f.unpacked_size) > total.saturating_add(ctl.margin) {
+            return Err(ExtractError::LargerThanDeclared);
+        }
+    }
+    Ok(RarAction::Extract)
 }
 
 #[cfg(test)]

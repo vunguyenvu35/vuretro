@@ -4,6 +4,10 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::archive::extract::{
+    self as ex, classify_io, copy_limited, is_7z_link, is_safe_name, is_split_name, map_7z_error,
+    map_zip_error, open_new, sweep_links, Counters, Guard,
+};
 pub use crate::archive::extract::{Control, ExtractError, Extracted, Progress, ReportPolicy};
 
 /// The archive formats this build reads (`rar` is the Cargo feature of the same name, LIC-UNRAR).
@@ -36,16 +40,8 @@ pub fn is_archive(path: &Path) -> bool {
     )
 }
 
-/// A name inside an archive that stays under the folder it is unpacked into.
-fn is_safe(name: &str) -> bool {
-    use std::path::Component;
-    Path::new(name)
-        .components()
-        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
-        && !name.contains('\\')
-}
-
 /// The files of a `.rar` with their sizes, without unpacking anything.
+#[cfg(feature = "rar")]
 fn rar_list(archive: &Path) -> Result<Vec<ListEntry>, String> {
     let list = unrar::Archive::new(archive)
         .open_for_listing()
@@ -63,30 +59,9 @@ fn rar_list(archive: &Path) -> Result<Vec<ListEntry>, String> {
     Ok(out)
 }
 
-/// Unpack a `.rar` into `dest`, refusing names that would leave it.
-fn rar_extract(archive: &Path, dest: &Path) -> Result<(), String> {
-    let mut open = unrar::Archive::new(archive)
-        .open_for_processing()
-        .map_err(|e| format!("cannot read the rar: {e}"))?;
-    while let Some(header) = open
-        .read_header()
-        .map_err(|e| format!("cannot unpack it: {e}"))?
-    {
-        let name = header.entry().filename.to_string_lossy().into_owned();
-        if !is_safe(&name) {
-            return Err(format!("unsafe file name in the archive: {name}"));
-        }
-        open = if header.entry().is_file() {
-            header
-                .extract_with_base(dest)
-                .map_err(|e| format!("cannot unpack {name}: {e}"))?
-        } else {
-            header
-                .skip()
-                .map_err(|e| format!("cannot unpack it: {e}"))?
-        };
-    }
-    Ok(())
+#[cfg(not(feature = "rar"))]
+fn rar_list(_archive: &Path) -> Result<Vec<ListEntry>, String> {
+    Err("rar archives are not supported in this build".into())
 }
 
 /// One file of an archive as its list tells it. `size` is the unpacked size, `None` when the
@@ -154,46 +129,280 @@ pub fn holds_disc(names: &[String]) -> bool {
         .any(|n| DISC_EXTS.contains(&ext_of(n).as_str()))
 }
 
+/// What is looked at before anything is opened or made: a name that says "several parts", a
+/// format this build does not read.
+pub fn precheck(archive: &Path) -> Result<(), ExtractError> {
+    let name = archive
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if is_split_name(&name) {
+        return Err(ExtractError::Split);
+    }
+    if ext_of(&name) == "rar" && !cfg!(feature = "rar") {
+        return Err(ExtractError::UnsupportedFormat("rar".into()));
+    }
+    Ok(())
+}
+
 /// Unpack everything into `dest` with a stop flag, progress and limits (see `Control`), and the
 /// write guard of `archive::extract`: no link is written or created, no file is overwritten, no
 /// name leaves `dest`. The files of a stopped or failed unpack stay where they are: the caller
 /// removes the folder.
 pub fn extract_with(archive: &Path, dest: &Path, ctl: &Control) -> Result<Extracted, ExtractError> {
-    todo!()
+    precheck(archive)?;
+    std::fs::create_dir_all(dest).map_err(|e| classify_io(&e))?;
+    let mut done = match ext_of(&archive.to_string_lossy()).as_str() {
+        "rar" => rar_extract(archive, dest, ctl)?,
+        "7z" => seven_extract(archive, dest, ctl)?,
+        _ => zip_extract(archive, dest, ctl)?,
+    };
+    done.links_removed = sweep_links(dest);
+    Ok(done)
 }
 
-/// Unpack everything into `dest`. Names that would leave `dest` are refused.
-pub fn extract(archive: &Path, dest: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
-    if ext_of(&archive.to_string_lossy()) == "rar" {
-        return rar_extract(archive, dest);
-    }
-    if ext_of(&archive.to_string_lossy()) == "7z" {
-        return sevenz_rust2::decompress_file(archive, dest)
-            .map_err(|e| format!("cannot unpack it: {e}"));
-    }
-    let file = std::fs::File::open(archive).map_err(|e| format!("cannot open it: {e}"))?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("cannot read the zip: {e}"))?;
+fn open_archive(archive: &Path) -> Result<std::fs::File, ExtractError> {
+    std::fs::File::open(archive).map_err(|e| match classify_io(&e) {
+        ExtractError::Io(d) => ExtractError::Io(format!("cannot open it: {d}")),
+        other => other,
+    })
+}
+
+/// Is a zip entry a link (so that it is skipped)?
+fn zip_is_link<R: std::io::Read>(e: &zip::read::ZipFile<'_, R>) -> bool {
+    e.is_symlink() || e.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000)
+}
+
+fn zip_extract(archive: &Path, dest: &Path, ctl: &Control) -> Result<Extracted, ExtractError> {
+    let mut zip = zip::ZipArchive::new(open_archive(archive)?).map_err(|e| map_zip_error(&e))?;
+    ex::check_entry_count(zip.len() as u64)?;
+    // the list first: protected, unsafe names and the count of files, before anything is written
+    let mut files_total = 0u64;
     for i in 0..zip.len() {
-        let mut entry = zip
-            .by_index(i)
-            .map_err(|e| format!("cannot unpack it: {e}"))?;
-        let Some(rel) = entry.enclosed_name() else {
-            let name = entry.name().map(|n| n.into_owned()).unwrap_or_default();
-            return Err(format!("unsafe file name in the archive: {name}"));
-        };
-        let out = dest.join(rel);
+        let e = zip.by_index_raw(i).map_err(|e| map_zip_error(&e))?;
+        if e.encrypted() {
+            return Err(ExtractError::Protected("zip".into()));
+        }
+        let name = e.name().map_err(|e| map_zip_error(&e))?.into_owned();
+        if ex::is_rooted_name(&name) || e.enclosed_name().is_none() {
+            return Err(ExtractError::UnsafeName(name));
+        }
+        if !e.is_dir() && !zip_is_link(&e) {
+            files_total += 1;
+        }
+    }
+    let mut guard = Guard::new(dest);
+    let mut c = Counters::new(files_total);
+    let mut out = Extracted::default();
+    for i in 0..zip.len() {
+        if ctl.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(ExtractError::Cancelled);
+        }
+        let mut entry = zip.by_index(i).map_err(|e| map_zip_error(&e))?;
+        let name = entry.name().map(|n| n.into_owned()).unwrap_or_default();
+        let rel = entry
+            .enclosed_name()
+            .ok_or_else(|| ExtractError::UnsafeName(name.clone()))?;
         if entry.is_dir() {
-            std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            guard.make_dir(&rel)?;
             continue;
         }
-        if let Some(parent) = out.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        if zip_is_link(&entry) {
+            out.links_skipped += 1;
+            continue;
         }
-        let mut f = std::fs::File::create(&out).map_err(|e| format!("cannot write: {e}"))?;
-        std::io::copy(&mut entry, &mut f).map_err(|e| format!("cannot unpack it: {e}"))?;
+        let path = guard.file_path(&rel)?;
+        let mut file = open_new(&path, &rel.to_string_lossy().replace('\\', "/"))?;
+        let declared = entry.size();
+        copy_limited(&mut entry, &mut file, Some(declared), &mut c, ctl).map_err(|e| match e {
+            // the zip reader itself notices an entry that holds more than its header says
+            ExtractError::Corrupt(d) if d.contains("larger than its declared") => {
+                ExtractError::LargerThanDeclared
+            }
+            other => other,
+        })?;
+        c.file_done(ctl);
+        out.files += 1;
     }
-    Ok(())
+    c.finish(ctl);
+    out.bytes = c.bytes_done;
+    Ok(out)
+}
+
+fn seven_extract(archive: &Path, dest: &Path, ctl: &Control) -> Result<Extracted, ExtractError> {
+    let mut files_total = 0u64;
+    {
+        let reader = sevenz_rust2::ArchiveReader::new(
+            open_archive(archive)?,
+            sevenz_rust2::Password::empty(),
+        )
+        .map_err(|e| map_7z_error(&e))?;
+        let files = &reader.archive().files;
+        ex::check_entry_count(files.len() as u64)?;
+        for f in files {
+            let name = f.name().replace('\\', "/");
+            if !is_safe_name(&name) {
+                return Err(ExtractError::UnsafeName(f.name().to_string()));
+            }
+            if !f.is_directory()
+                && !(f.has_windows_attributes && is_7z_link(f.windows_attributes()))
+            {
+                files_total += 1;
+            }
+        }
+    }
+    let mut guard = Guard::new(dest);
+    let mut c = Counters::new(files_total);
+    let mut out = Extracted::default();
+    let mut failure: Option<ExtractError> = None;
+    let result =
+        sevenz_rust2::decompress_file_with_extract_fn(archive, dest, |entry, reader, path| {
+            let mut step = || -> Result<(), ExtractError> {
+                if ctl.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err(ExtractError::Cancelled);
+                }
+                let rel = path
+                    .strip_prefix(dest)
+                    .map_err(|_| ExtractError::UnsafeName(entry.name().to_string()))?;
+                if entry.is_directory() {
+                    return guard.make_dir(rel);
+                }
+                if entry.has_windows_attributes && is_7z_link(entry.windows_attributes()) {
+                    out.links_skipped += 1;
+                    return Ok(());
+                }
+                let file_path = guard.file_path(rel)?;
+                let mut file = open_new(&file_path, &rel.to_string_lossy().replace('\\', "/"))?;
+                copy_limited(reader, &mut file, Some(entry.size()), &mut c, ctl)?;
+                c.file_done(ctl);
+                out.files += 1;
+                Ok(())
+            };
+            match step() {
+                Ok(()) => Ok(true),
+                Err(e) => {
+                    failure = Some(e);
+                    Err(sevenz_rust2::Error::Other("stopped".into()))
+                }
+            }
+        });
+    if let Some(f) = failure {
+        return Err(f);
+    }
+    result.map_err(|e| map_7z_error(&e))?;
+    c.finish(ctl);
+    out.bytes = c.bytes_done;
+    Ok(out)
+}
+
+#[cfg(feature = "rar")]
+fn rar_error(e: &unrar::error::UnrarError) -> ExtractError {
+    use unrar::error::Code;
+    match e.code {
+        Code::MissingPassword | Code::BadPassword => ExtractError::Protected("rar".into()),
+        Code::BadData | Code::BadArchive | Code::UnknownFormat => {
+            ExtractError::Corrupt(e.to_string())
+        }
+        _ => ExtractError::Io(e.to_string()),
+    }
+}
+
+#[cfg(feature = "rar")]
+fn rar_facts(e: &unrar::FileHeader) -> ex::RarFacts {
+    ex::RarFacts {
+        name: e.filename.to_string_lossy().into_owned(),
+        is_dir: e.is_directory(),
+        is_encrypted: e.is_encrypted(),
+        is_split: e.is_split(),
+        unpacked_size: e.unpacked_size,
+        file_attr: e.file_attr,
+    }
+}
+
+/// rar: the crate unpacks one whole entry per call and has no stop callback, so the stop flag is
+/// looked at between entries only (REQ-WIZA-41, the accepted limit). Not run on a real rar: no
+/// rar file or writer exists in the project (only the pure `rar_before` is tested).
+#[cfg(feature = "rar")]
+fn rar_extract(archive: &Path, dest: &Path, ctl: &Control) -> Result<Extracted, ExtractError> {
+    use std::path::Path as P;
+    if unrar::Archive::new(archive).is_multipart() {
+        return Err(ExtractError::Split);
+    }
+    // the headers first: protected, split, unsafe names, the count and the files to unpack
+    let mut files_total = 0u64;
+    let mut count = 0u64;
+    let list = unrar::Archive::new(archive)
+        .open_for_listing()
+        .map_err(|e| rar_error(&e))?;
+    for entry in list {
+        let entry = entry.map_err(|e| rar_error(&e))?;
+        count += 1;
+        ex::check_entry_count(count)?;
+        let name = entry.filename.to_string_lossy().into_owned();
+        if !is_safe_name(&name) {
+            return Err(ExtractError::UnsafeName(name));
+        }
+        if entry.is_encrypted() {
+            return Err(ExtractError::Protected("rar".into()));
+        }
+        if entry.is_split() {
+            return Err(ExtractError::Split);
+        }
+        if !entry.is_directory() && !ex::is_rar_link(entry.file_attr) {
+            files_total += 1;
+        }
+    }
+    let mut guard = Guard::new(dest);
+    let mut c = Counters::new(files_total);
+    let mut out = Extracted::default();
+    let mut open = unrar::Archive::new(archive)
+        .open_for_processing()
+        .map_err(|e| rar_error(&e))?;
+    while let Some(header) = open.read_header().map_err(|e| rar_error(&e))? {
+        let facts = rar_facts(header.entry());
+        let rel = P::new(&facts.name);
+        open = match ex::rar_before(ctl, c.bytes_done, &facts)? {
+            ex::RarAction::MakeDir => {
+                guard.make_dir(rel)?;
+                header.skip().map_err(|e| rar_error(&e))?
+            }
+            ex::RarAction::SkipLink => {
+                out.links_skipped += 1;
+                header.skip().map_err(|e| rar_error(&e))?
+            }
+            ex::RarAction::Extract => {
+                // the crate writes the file itself: look first that nothing is there (a link
+                // included) and that no folder on the way is a link
+                let path = guard.file_path(rel)?;
+                if std::fs::symlink_metadata(&path).is_ok() {
+                    return Err(ExtractError::NameCollision(facts.name.clone()));
+                }
+                let next = header.extract_with_base(dest).map_err(|e| rar_error(&e))?;
+                c.add_bytes(facts.unpacked_size, ctl);
+                c.file_done(ctl);
+                out.files += 1;
+                next
+            }
+        };
+    }
+    c.finish(ctl);
+    out.bytes = c.bytes_done;
+    Ok(out)
+}
+
+#[cfg(not(feature = "rar"))]
+fn rar_extract(_archive: &Path, _dest: &Path, _ctl: &Control) -> Result<Extracted, ExtractError> {
+    Err(ExtractError::UnsupportedFormat("rar".into()))
+}
+
+/// Unpack everything into `dest`: no stop, no progress, no limits (the library import). Same
+/// text errors as before; names that would leave `dest` are refused.
+pub fn extract(archive: &Path, dest: &Path) -> Result<(), String> {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let ctl = Control::new(&cancel, &|_: &Progress| {});
+    extract_with(archive, dest, &ctl)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Every file under `dir`, in a stable order.
@@ -513,8 +722,12 @@ mod tests {
 
     #[test]
     fn names_that_leave_the_folder_are_unsafe() {
-        assert!(is_safe("game.cue") && is_safe("disc/game.cue"));
-        assert!(!is_safe("../evil.bin") && !is_safe("/etc/passwd") && !is_safe("a/../../b"));
+        assert!(is_safe_name("game.cue") && is_safe_name("disc/game.cue"));
+        assert!(
+            !is_safe_name("../evil.bin")
+                && !is_safe_name("/etc/passwd")
+                && !is_safe_name("a/../../b")
+        );
     }
 
     #[test]
@@ -892,19 +1105,30 @@ mod tests {
     #[test]
     fn the_same_name_twice_is_never_an_overwrite() {
         let dir = tempfile::tempdir().unwrap();
-        let z = dir.path().join("d.zip");
         let (a, b): (&[u8], &[u8]) = (b"one", b"two");
-        raw_zip(
-            &z,
-            &[("a.txt", 0, a.to_vec(), a), ("a.txt", 0, b.to_vec(), b)],
-        );
+        // 7z keeps both entries: the second is a collision, the first is not overwritten
+        let s = dir.path().join("d.7z");
+        seven_with(&s, &[("a.txt", a, None), ("a.txt", b, None)]);
         let out = dir.path().join("out");
-        let got = go(&z, &out);
+        let got = go(&s, &out);
         assert!(
             matches!(got, Err(ExtractError::NameCollision(_))),
             "{got:?}"
         );
         assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"one");
+        // the zip reader merges two entries of one name into one before we see them: whichever
+        // it keeps, the file is written once
+        let z = dir.path().join("d.zip");
+        raw_zip(
+            &z,
+            &[("a.txt", 0, a.to_vec(), a), ("a.txt", 0, b.to_vec(), b)],
+        );
+        let out = dir.path().join("out2");
+        match go(&z, &out) {
+            Ok(done) => assert_eq!(done.files, 1),
+            Err(e) => assert!(matches!(e, ExtractError::NameCollision(_)), "{e:?}"),
+        }
+        assert_eq!(tree(&out).len(), 1);
     }
 
     #[test]
