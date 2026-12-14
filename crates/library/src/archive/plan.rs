@@ -30,50 +30,99 @@ pub struct Needed {
 }
 
 /// The margin kept free beyond `sum`: the larger of 5 % and 500 MB.
-pub fn margin(_sum: u64) -> u64 {
-    todo!()
+pub fn margin(sum: u64) -> u64 {
+    (sum / 20).max(MARGIN_FLOOR)
 }
 
 /// The size to plan for when the archive does not say: its own size times 3.
-pub fn assumed_size(_archive_len: u64) -> u64 {
-    todo!()
+pub fn assumed_size(archive_len: u64) -> u64 {
+    archive_len.saturating_mul(3)
 }
 
 /// The sum of the sizes the list gave. When any is missing the sum is a guess: the larger of what
 /// is known and `assumed_size`.
-pub fn needed_size(_sizes: &[Option<u64>], _archive_len: u64) -> Needed {
-    todo!()
+pub fn needed_size(sizes: &[Option<u64>], archive_len: u64) -> Needed {
+    let known: u64 = sizes.iter().flatten().fold(0, |a, s| a.saturating_add(*s));
+    if sizes.iter().any(Option::is_none) {
+        Needed {
+            bytes: known.max(assumed_size(archive_len)),
+            assumed: true,
+        }
+    } else {
+        Needed {
+            bytes: known,
+            assumed: false,
+        }
+    }
 }
 
 /// Is there room to unpack `sum` bytes (plus the margin) on a disk with `free` bytes?
-pub fn space_verdict(_sum: u64, _free: Option<u64>) -> SpaceVerdict {
-    todo!()
+pub fn space_verdict(sum: u64, free: Option<u64>) -> SpaceVerdict {
+    if sum == 0 {
+        return SpaceVerdict::Enough;
+    }
+    let Some(free) = free else {
+        return SpaceVerdict::Unknown;
+    };
+    let needed = sum.saturating_add(margin(sum));
+    if free >= needed {
+        SpaceVerdict::Enough
+    } else {
+        SpaceVerdict::NotEnough { needed, free }
+    }
 }
 
 /// Bytes as GB with one decimal: `17.6`, `10.0`.
-pub fn gb_one_decimal(_bytes: u64) -> String {
-    todo!()
+pub fn gb_one_decimal(bytes: u64) -> String {
+    format!("{:.1}", bytes as f64 / GB as f64)
+}
+
+/// GB to the nearest whole one, and to one decimal below 10 GB with a whole number written
+/// without the `.0` (`2`, `2.5`, `18`).
+fn rounded_gb(bytes: u64) -> String {
+    if bytes >= 10 * GB {
+        return (bytes.saturating_add(GB / 2) / GB).to_string();
+    }
+    let tenths = bytes.saturating_add(GB / 20) / (GB / 10);
+    if tenths.is_multiple_of(10) {
+        (tenths / 10).to_string()
+    } else {
+        format!("{}.{}", tenths / 10, tenths % 10)
+    }
 }
 
 /// Is the wait long enough to say so?
-pub fn is_long_wait(_unpacked: u64) -> bool {
-    todo!()
+pub fn is_long_wait(unpacked: u64) -> bool {
+    unpacked >= LONG_WAIT_BYTES
 }
 
 /// The line that says the files are being unpacked (T72): no duration is promised; from 2 GB the
 /// size is named and the wait is called long.
-pub fn unpack_text(_unpacked: u64) -> String {
-    todo!()
+pub fn unpack_text(unpacked: u64) -> String {
+    if !is_long_wait(unpacked) {
+        return "Unpacking the game's files".into();
+    }
+    format!(
+        "Unpacking the game's files (about {} GB). This can take a long time.",
+        rounded_gb(unpacked)
+    )
 }
 
 /// REQ-WIZA-30: the stop when the disk is too small (the two figures are in GB, one decimal).
-pub fn not_enough_text(_needed: u64, _free: u64, _volume: &str) -> String {
-    todo!()
+pub fn not_enough_text(needed: u64, free: u64, volume: &str) -> String {
+    format!(
+        "Not enough free space: about {} GB are needed, {} GB are free on {volume}",
+        gb_one_decimal(needed),
+        gb_one_decimal(free)
+    )
 }
 
 /// REQ-WIZA-32 (T15): the size was guessed.
-pub fn assumed_text(_bytes: u64) -> String {
-    todo!()
+pub fn assumed_text(bytes: u64) -> String {
+    format!(
+        "The size could not be read; about {} GB is assumed",
+        gb_one_decimal(bytes)
+    )
 }
 
 #[cfg(test)]
@@ -83,7 +132,7 @@ mod tests {
     #[test]
     fn the_margin_is_five_percent_but_never_below_500_mb() {
         assert_eq!(margin(0), 500 * MB);
-        assert_eq!(margin(1 * GB), 500 * MB); // 5 % is 50 MB
+        assert_eq!(margin(GB), 500 * MB); // 5 % is 50 MB
         assert_eq!(margin(10 * GB), 500 * MB); // 5 % is exactly 500 MB
         assert_eq!(margin(20 * GB), GB); // 5 % wins
         assert_eq!(margin(u64::MAX), u64::MAX / 20);

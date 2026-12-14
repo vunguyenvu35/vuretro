@@ -212,5 +212,7 @@ export function installerText(info) {
  *  spec). `longWait` comes from the backend (the unpacked size is 2 GB or more): the page repeats no
  *  number. */
 export function installWaitText(longWait) {
-  return '';
+  return longWait === true
+    ? 'This can take a long time for a big game. Do not close the app. You can cancel. The installer works in the background, so the window can look still.'
+    : 'This can take a while, and the window can look still for a while: the installer works in the background. Do not close the app.';
 }

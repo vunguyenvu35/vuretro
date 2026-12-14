@@ -1222,35 +1222,68 @@ pub(super) fn unpack_into_game(
 }
 
 /// `unpack_into_game`, with the reading of the free space given (the tests use a fake one).
+///
+/// Before anything is written the sizes of the list are added up and the disk is asked whether
+/// they fit (REQ-WIZA-30, 31); a disk that cannot be asked is said and not a reason to stop.
+/// Whatever goes wrong afterwards, neither `game.unpacking` nor `game` is left behind.
 pub(super) fn unpack_into_game_with(
     archive: &Path,
     root: &Path,
     log: &dyn Fn(&str),
-    _free: &dyn crate::archive::staging::FreeSpace,
+    free: &dyn crate::archive::staging::FreeSpace,
 ) -> Result<PathBuf, String> {
+    use crate::archive::plan;
     let game = root.join("game");
     let marker = root.join("unpacked");
     if marker.is_file() && game.is_dir() {
         return Ok(game);
     }
+    let listed = crate::unpack::list(archive)?;
+    let sizes: Vec<Option<u64>> = listed.iter().map(|e| e.size).collect();
+    let archive_len = std::fs::metadata(archive).map(|m| m.len()).unwrap_or(0);
+    let needed = plan::needed_size(&sizes, archive_len);
+    if needed.assumed {
+        log(&plan::assumed_text(needed.bytes));
+    }
+    let room = free.free_on(root);
+    match plan::space_verdict(needed.bytes, room.as_ref().map(|r| r.0)) {
+        plan::SpaceVerdict::Enough => {}
+        plan::SpaceVerdict::Unknown => {
+            log("The free space of the disk could not be read, so it was not checked");
+        }
+        plan::SpaceVerdict::NotEnough { needed, free } => {
+            let volume = room.map(|r| r.1).unwrap_or_default();
+            return Err(plan::not_enough_text(needed, free, &volume));
+        }
+    }
     std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
-    log("Unpacking the game's files (a minute or two)");
+    log(&plan::unpack_text(needed.bytes));
     let part = root.join("game.unpacking");
     let _ = std::fs::remove_dir_all(&part);
     let _ = std::fs::remove_dir_all(&game);
-    crate::unpack::extract(archive, &part)?;
-    let entries: Vec<_> = std::fs::read_dir(&part)
+    let done = unpack_and_place(archive, &part, &game)
+        .and_then(|()| std::fs::write(&marker, "").map_err(|e| e.to_string()));
+    // the working folder is gone whatever happened; a half-made game goes with a failure
+    let _ = std::fs::remove_dir_all(&part);
+    if done.is_err() {
+        let _ = std::fs::remove_dir_all(&game);
+        let _ = std::fs::remove_file(&marker);
+    }
+    done.map(|()| game)
+}
+
+/// Unpack into `part`, and make the game's folder of it: the one folder it holds, or all of it.
+fn unpack_and_place(archive: &Path, part: &Path, game: &Path) -> Result<(), String> {
+    crate::unpack::extract(archive, part)?;
+    let entries: Vec<_> = std::fs::read_dir(part)
         .map_err(|e| e.to_string())?
         .flatten()
         .collect();
     let inner = match entries.as_slice() {
         [one] if one.path().is_dir() => one.path(),
-        _ => part.clone(),
+        _ => part.to_path_buf(),
     };
-    std::fs::rename(&inner, &game).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_dir_all(&part);
-    std::fs::write(&marker, "").map_err(|e| e.to_string())?;
-    Ok(game)
+    std::fs::rename(&inner, game).map_err(|e| e.to_string())
 }
 
 /// The Windows of a game and its files: Wine's environment, the files of the disc, and the CD
@@ -1614,7 +1647,7 @@ fn apply_recipe(
 }
 
 /// Make the game on `disc` ready to start under Wine, and say how to start it. The first time
-/// this builds an environment and copies the game's files (a minute or two); later it only
+/// this builds an environment and copies the game's files (how long that takes depends on the size of the game); later it only
 /// finds them again. The app itself goes through [`prepare_with`]; this one is for the tests.
 #[cfg(test)]
 pub fn prepare(

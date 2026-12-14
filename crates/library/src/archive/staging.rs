@@ -13,16 +13,58 @@ pub trait FreeSpace {
 pub type Mount = (PathBuf, String, u64);
 
 /// The volume that holds `path`: the one with the longest mount point that is a parent of it.
-pub fn volume_of(_path: &Path, _mounts: &[Mount]) -> Option<(u64, String)> {
-    todo!()
+pub fn volume_of(path: &Path, mounts: &[Mount]) -> Option<(u64, String)> {
+    mounts
+        .iter()
+        .filter(|(mount, _, _)| path.starts_with(mount))
+        .max_by_key(|(mount, _, _)| mount.as_os_str().len())
+        .map(|(_, name, free)| (*free, name.clone()))
+}
+
+/// `path`, or the nearest parent of it that exists.
+fn nearest_existing(path: &Path) -> Option<&Path> {
+    path.ancestors().find(|p| p.exists())
+}
+
+/// Windows gives a real path as `\\?\C:\x`; the list of volumes says `C:\`.
+fn without_verbatim(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy();
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            if !rest.starts_with("UNC\\") {
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    path
 }
 
 /// The free space as the operating system says it (the `disk` feature of `sysinfo`).
 pub struct SysinfoFreeSpace;
 
 impl FreeSpace for SysinfoFreeSpace {
-    fn free_on(&self, _path: &Path) -> Option<(u64, String)> {
-        todo!()
+    fn free_on(&self, path: &Path) -> Option<(u64, String)> {
+        // the folder may not be made yet: the nearest one that exists is on the same volume
+        let real = std::fs::canonicalize(nearest_existing(path)?).ok()?;
+        let real = without_verbatim(real);
+        let disks = sysinfo::Disks::new_with_refreshed_list_specifics(
+            sysinfo::DiskRefreshKind::nothing().with_storage(),
+        );
+        let mounts: Vec<Mount> = disks
+            .list()
+            .iter()
+            .map(|d| {
+                let name = d.name().to_string_lossy().into_owned();
+                let name = if name.is_empty() {
+                    d.mount_point().display().to_string()
+                } else {
+                    name
+                };
+                (d.mount_point().to_path_buf(), name, d.available_space())
+            })
+            .collect();
+        volume_of(&real, &mounts)
     }
 }
 
