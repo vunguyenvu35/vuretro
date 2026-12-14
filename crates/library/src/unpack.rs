@@ -248,10 +248,7 @@ mod tests {
         w.finish().unwrap();
     }
 
-    /// A one-file zip whose entry is compressed with zstd (method 93), as a stored raw-block
-    /// zstd frame, written by hand: the `zip` writer cannot make one. Repackers of big PC games
-    /// (BlazBlue Centralfiction, 17 GB) mix zstd and stored entries in the same archive.
-    fn zstd_zip(path: &Path, name: &str, data: &[u8]) {
+    fn crc32(data: &[u8]) -> u32 {
         let mut crc = 0xFFFF_FFFFu32;
         for b in data {
             crc ^= *b as u32;
@@ -263,41 +260,59 @@ mod tests {
                 };
             }
         }
-        let crc = !crc;
+        !crc
+    }
+
+    /// A zstd frame holding `data` in one raw block (valid zstd, no compressor needed).
+    fn zstd_frame(data: &[u8]) -> Vec<u8> {
         let mut frame = vec![0x28, 0xB5, 0x2F, 0xFD, 0x20, data.len() as u8];
         let block = ((data.len() as u32) << 3) | 1; // last block, raw
         frame.extend_from_slice(&block.to_le_bytes()[..3]);
         frame.extend_from_slice(data);
-        let (csize, usize_) = (frame.len() as u32, data.len() as u32);
-        let n = name.as_bytes();
+        frame
+    }
+
+    /// One entry written by hand: (name, zip method, bytes as stored, the file's real content).
+    type RawEntry<'a> = (&'a str, u16, Vec<u8>, &'a [u8]);
+
+    /// A zip written by hand, so that any method can be put in it: the `zip` writer cannot make
+    /// zstd entries. Repackers of big PC games (BlazBlue Centralfiction, 17 GB) mix zstd and
+    /// stored entries in one archive.
+    fn raw_zip(path: &Path, entries: &[RawEntry]) {
         let mut z = Vec::new();
-        let common = |z: &mut Vec<u8>| {
-            z.extend_from_slice(&20u16.to_le_bytes()); // version needed
-            z.extend_from_slice(&0u16.to_le_bytes()); // flags
-            z.extend_from_slice(&93u16.to_le_bytes()); // method: zstd
-            z.extend_from_slice(&[0, 0, 0x21, 0]); // time, date
-            z.extend_from_slice(&crc.to_le_bytes());
-            z.extend_from_slice(&csize.to_le_bytes());
-            z.extend_from_slice(&usize_.to_le_bytes());
-            z.extend_from_slice(&(n.len() as u16).to_le_bytes());
-            z.extend_from_slice(&0u16.to_le_bytes()); // extra
-        };
-        z.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
-        common(&mut z);
-        z.extend_from_slice(n);
-        z.extend_from_slice(&frame);
+        let mut central = Vec::new();
+        for (name, method, stored, content) in entries {
+            let n = name.as_bytes();
+            let mut common = Vec::new();
+            common.extend_from_slice(&20u16.to_le_bytes()); // version needed
+            common.extend_from_slice(&0u16.to_le_bytes()); // flags
+            common.extend_from_slice(&method.to_le_bytes());
+            common.extend_from_slice(&[0, 0, 0x21, 0]); // time, date
+            common.extend_from_slice(&crc32(content).to_le_bytes());
+            common.extend_from_slice(&(stored.len() as u32).to_le_bytes());
+            common.extend_from_slice(&(content.len() as u32).to_le_bytes());
+            common.extend_from_slice(&(n.len() as u16).to_le_bytes());
+            common.extend_from_slice(&0u16.to_le_bytes()); // extra
+            let offset = z.len() as u32;
+            z.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+            z.extend_from_slice(&common);
+            z.extend_from_slice(n);
+            z.extend_from_slice(stored);
+            central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+            central.extend_from_slice(&20u16.to_le_bytes()); // version made by
+            central.extend_from_slice(&common);
+            central.extend_from_slice(&[0; 6]); // comment, disk, internal attrs
+            central.extend_from_slice(&0u32.to_le_bytes()); // external attrs
+            central.extend_from_slice(&offset.to_le_bytes());
+            central.extend_from_slice(n);
+        }
         let cd = z.len() as u32;
-        z.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-        z.extend_from_slice(&20u16.to_le_bytes()); // version made by
-        common(&mut z);
-        z.extend_from_slice(&[0; 6]); // comment, disk, internal attrs
-        z.extend_from_slice(&0u32.to_le_bytes()); // external attrs
-        z.extend_from_slice(&0u32.to_le_bytes()); // local header offset
-        z.extend_from_slice(n);
-        let cd_len = z.len() as u32 - cd;
+        z.extend_from_slice(&central);
         z.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
-        z.extend_from_slice(&[0, 0, 0, 0, 1, 0, 1, 0]);
-        z.extend_from_slice(&cd_len.to_le_bytes());
+        z.extend_from_slice(&[0, 0, 0, 0]);
+        z.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        z.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        z.extend_from_slice(&(central.len() as u32).to_le_bytes());
         z.extend_from_slice(&cd.to_le_bytes());
         z.extend_from_slice(&0u16.to_le_bytes());
         std::fs::write(path, z).unwrap();
@@ -307,13 +322,77 @@ mod tests {
     fn a_zip_with_zstd_entries_unpacks() {
         let dir = tempfile::tempdir().unwrap();
         let z = dir.path().join("Game.zip");
-        zstd_zip(&z, "Game/data.pac", b"hello zstd");
+        let data: &[u8] = b"hello zstd";
+        raw_zip(&z, &[("Game/data.pac", 93, zstd_frame(data), data)]);
+        let out = dir.path().join("out");
+        extract(&z, &out).expect("a zstd entry (zip method 93) must unpack");
+        assert_eq!(std::fs::read(out.join("Game/data.pac")).unwrap(), data);
+    }
+
+    /// Fixed bytes of a zip with one zstd entry (`Game/data.pac` = "hello zstd"), 143 bytes.
+    /// Origin: written once by a small script (Python `struct` + `zlib.crc32`, not by the code
+    /// under test) as a zip with method 93 and a one-raw-block zstd frame. It proves the reader
+    /// and does not depend on which zstd backend is built.
+    const ZSTD_ZIP: [u8; 143] = [
+        0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x5d, 0x00, 0x00, 0x00, 0x21, 0x00, 0xb5,
+        0x66, 0xc6, 0x97, 0x13, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x00, 0x00, 0x00,
+        0x47, 0x61, 0x6d, 0x65, 0x2f, 0x64, 0x61, 0x74, 0x61, 0x2e, 0x70, 0x61, 0x63, 0x28, 0xb5,
+        0x2f, 0xfd, 0x20, 0x0a, 0x51, 0x00, 0x00, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x20, 0x7a, 0x73,
+        0x74, 0x64, 0x50, 0x4b, 0x01, 0x02, 0x14, 0x00, 0x14, 0x00, 0x00, 0x00, 0x5d, 0x00, 0x00,
+        0x00, 0x21, 0x00, 0xb5, 0x66, 0xc6, 0x97, 0x13, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x00, 0x00,
+        0x0d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x47, 0x61, 0x6d, 0x65, 0x2f, 0x64, 0x61, 0x74, 0x61, 0x2e, 0x70, 0x61,
+        0x63, 0x50, 0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x3b, 0x00,
+        0x00, 0x00, 0x3e, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+
+    #[test]
+    fn a_checked_in_zip_with_a_zstd_entry_unpacks() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("fixed.zip");
+        std::fs::write(&z, ZSTD_ZIP).unwrap();
         let out = dir.path().join("out");
         extract(&z, &out).expect("a zstd entry (zip method 93) must unpack");
         assert_eq!(
             std::fs::read(out.join("Game/data.pac")).unwrap(),
             b"hello zstd"
         );
+    }
+
+    #[test]
+    fn a_zip_mixing_stored_and_zstd_entries_unpacks_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("mixed.zip");
+        let (a, b): (&[u8], &[u8]) = (b"plain bytes", b"zstd bytes");
+        raw_zip(
+            &z,
+            &[
+                ("G/a.dat", 0, a.to_vec(), a),
+                ("G/b.pac", 93, zstd_frame(b), b),
+                ("G/c.dat", 0, a.to_vec(), a),
+            ],
+        );
+        let out = dir.path().join("out");
+        extract(&z, &out).expect("mixed methods must unpack");
+        assert_eq!(std::fs::read(out.join("G/a.dat")).unwrap(), a);
+        assert_eq!(std::fs::read(out.join("G/b.pac")).unwrap(), b);
+        assert_eq!(std::fs::read(out.join("G/c.dat")).unwrap(), a);
+    }
+
+    #[test]
+    fn a_corrupt_zstd_entry_is_a_text_error_not_a_panic() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("bad.zip");
+        let data: &[u8] = b"hello zstd";
+        let mut frame = zstd_frame(data);
+        frame[..4].copy_from_slice(&[0xDE, 0xAD, 0xBE, 0xEF]); // not a zstd frame any more
+        raw_zip(&z, &[("G/b.pac", 93, frame, data)]);
+        let err = extract(&z, &dir.path().join("out")).unwrap_err();
+        assert!(!err.is_empty(), "{err}");
+        let mut cut = zstd_frame(data);
+        cut.truncate(8); // a frame cut short
+        raw_zip(&z, &[("G/b.pac", 93, cut, data)]);
+        assert!(extract(&z, &dir.path().join("out2")).is_err());
     }
 
     #[test]
