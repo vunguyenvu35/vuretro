@@ -263,6 +263,53 @@ mod tests {
         assert!(store.read_cover(rom).is_none());
     }
 
+    /// REQ-PCART-26: no file is left for a game that is not in the library.
+    #[test]
+    fn forgetting_a_game_removes_its_preview_its_art_and_its_program_icon() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().join("data"));
+        let store = JsonStore::new(paths.clone());
+        let (a, b) = (
+            Path::new("/roms/pc/A.pcgame"),
+            Path::new("/roms/pc/B.pcgame"),
+        );
+        std::fs::create_dir_all(dir.path().join("data/covers")).unwrap();
+        for rom in [a, b] {
+            for f in [
+                paths.cover_file(rom),
+                paths.art_file(rom),
+                paths.icon_file(rom),
+            ] {
+                std::fs::write(f, b"x").unwrap();
+            }
+        }
+        store.remove_cover(a);
+        assert!(!paths.cover_file(a).exists());
+        assert!(!paths.art_file(a).exists());
+        assert!(!paths.icon_file(a).exists());
+        assert!(paths.icon_file(b).exists(), "another game's icon stays");
+        // the folder holds only what belongs to the other game
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("data/covers"))
+                .unwrap()
+                .count(),
+            3
+        );
+    }
+
+    #[test]
+    fn making_all_previews_again_keeps_the_program_icons() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().join("data"));
+        let store = JsonStore::new(paths.clone());
+        let rom = Path::new("/roms/pc/A.pcgame");
+        std::fs::create_dir_all(dir.path().join("data/covers")).unwrap();
+        std::fs::write(paths.cover_file(rom), b"x").unwrap();
+        std::fs::write(paths.icon_file(rom), b"x").unwrap();
+        assert_eq!(store.remove_all_previews(), 1);
+        assert!(paths.icon_file(rom).exists());
+    }
+
     #[test]
     fn settings_and_meta_round_trip_and_missing_files_give_defaults() {
         let dir = tempfile::tempdir().unwrap();

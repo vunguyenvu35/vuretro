@@ -15,7 +15,7 @@ use crate::pcprofile::{
 };
 use crate::ports::{
     Archive, ArtQuery, ArtSource, Catalog, CoreInstaller, CoverJob, GameProcess, LaunchSpec,
-    Launcher, Locator, Machine, NativeInstaller, NativeSpec, Store,
+    Launcher, Locator, Machine, NativeInstaller, NativeSpec, PcArt, Store,
 };
 use crate::protocol::Event;
 use crate::registry::{systems, System};
@@ -125,6 +125,13 @@ impl Running {
 #[derive(Default)]
 struct CoverQueue {
     pending: std::collections::VecDeque<CoverJob>,
+    running: bool,
+}
+
+/// Windows games whose tile icon is waiting to be read, and whether a worker is reading them.
+#[derive(Default)]
+struct IconQueue {
+    pending: std::collections::VecDeque<String>,
     running: bool,
 }
 
@@ -268,6 +275,10 @@ pub struct App {
     meta: Mutex<HashMap<String, GameMeta>>,
     /// A background run that makes preview images is going.
     covers: Mutex<CoverQueue>,
+    /// What reads the icons inside Windows programs for their tiles, if this build has it.
+    pc_art: Option<Box<dyn PcArt>>,
+    /// A background run that reads those icons is going.
+    pc_icons: Mutex<IconQueue>,
     /// Games a preview could not be made for (not retried until the app restarts).
     cover_failed: Mutex<HashSet<String>>,
     /// Games already looked up in the DAT files (cleared when a DAT is added).
@@ -305,10 +316,18 @@ impl App {
             settings,
             meta,
             covers: Mutex::new(CoverQueue::default()),
+            pc_art: None,
+            pc_icons: Mutex::new(IconQueue::default()),
             cover_failed: Mutex::new(HashSet::new()),
             identify_checked: Mutex::new(HashSet::new()),
             archive_cancel: Mutex::new(None),
         }
+    }
+
+    /// Let the app show the icon of a Windows game's program on its tile.
+    pub fn with_pc_art(mut self, art: Box<dyn PcArt>) -> Self {
+        self.pc_art = Some(art);
+        self
     }
 
     /// Let the app write backups and exports.
@@ -1425,6 +1444,37 @@ impl App {
         }
         q.running = true;
         true
+    }
+
+    // ---------- icons of Windows games ----------
+
+    /// What is kept of the tile icons of these games, without reading any program: a game that
+    /// is not in the map is not known yet; `None` is "no usable icon" (the tile is generated);
+    /// `Some(png)` is the icon. Only Windows games are looked at.
+    pub fn pc_icons(&self, _paths: Vec<String>) -> HashMap<String, Option<Vec<u8>>> {
+        todo!()
+    }
+
+    /// Ask for the icons of the Windows games on screen (other games are ignored). They are read
+    /// one at a time in the background, in the order given, and a game whose kept icon is still
+    /// valid costs one look at its program. **A new request replaces the one still waiting.**
+    /// Returns true when the caller must start a worker thread that calls
+    /// [`App::run_pc_icons`]; false when nothing is needed or a worker is running already.
+    pub fn request_pc_icons(&self, _games: Vec<String>) -> bool {
+        todo!()
+    }
+
+    /// The worker of [`App::request_pc_icons`] (slow: run it on a thread). `on_done` gets the
+    /// path of each game that was looked at and whether it has an icon.
+    pub fn run_pc_icons(&self, _on_done: impl Fn(&str, bool)) {
+        todo!()
+    }
+
+    /// Whether a path is a game of the library that runs through Wine.
+    fn is_pc_entry(&self, path: &str) -> bool {
+        let rom_dir = self.settings.lock().unwrap().rom_dir.clone();
+        detect::detect_system(Path::new(&rom_dir.unwrap_or_default()), Path::new(path))
+            .is_some_and(|s| s.runtime == "wine")
     }
 
     /// `games` are `(path, system id)` pairs.

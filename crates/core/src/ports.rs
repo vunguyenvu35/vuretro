@@ -55,6 +55,7 @@ pub trait Store: Send + Sync {
     /// Bytes of a game's preview image, if it has one.
     fn read_cover(&self, rom: &Path) -> Option<Vec<u8>>;
     fn cover_exists(&self, rom: &Path) -> bool;
+    /// Forget every picture kept for a game: its preview, its art and its program's icon.
     fn remove_cover(&self, rom: &Path);
     /// Delete the temporary files of a preview run.
     fn clear_cover_scratch(&self);
@@ -200,6 +201,16 @@ fn archive_unavailable() -> crate::pcprofile::ArchiveIssue {
     crate::pcprofile::ArchiveIssue::Io {
         detail: "this build cannot install Windows games".into(),
     }
+}
+
+/// The icon inside the program of a Windows game, kept for its tile (the program is only read).
+pub trait PcArt: Send + Sync {
+    /// What is kept for a game, without reading its program: `None` nothing is known yet,
+    /// `Some(None)` the game has no usable icon, `Some(Some(png))` its icon.
+    fn kept(&self, entry: &Path) -> Option<Option<Vec<u8>>>;
+    /// The icon of a game, read from its program when nothing valid is kept (slow: disk).
+    /// `None`: no usable icon.
+    fn make(&self, entry: &Path) -> Option<Vec<u8>>;
 }
 
 /// Sets up a native game on this computer from its source (the Road Rash port): the tools it

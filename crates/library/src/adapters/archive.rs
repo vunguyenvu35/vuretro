@@ -231,6 +231,22 @@ mod tests {
         );
     }
 
+    /// The tile icons of Windows games can be read again from the programs: not worth the room.
+    #[test]
+    fn a_backup_with_covers_leaves_out_the_program_icons() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("data");
+        data(&src);
+        for f in ["covers/Game.pcgame.icon", "covers/Game.pcgame.icon.tmp"] {
+            std::fs::write(src.join(f), b"png").unwrap();
+        }
+        let dest = dir.path().join("b.zip");
+        ZipBackup::new(Paths::new(&src))
+            .create_backup(&dest, &["covers"], "1", 1)
+            .unwrap();
+        assert_eq!(names(&dest), ["data/covers/zelda.png", "manifest.json"]);
+    }
+
     #[test]
     fn restoring_into_another_data_folder_brings_the_files_back() {
         let dir = tempfile::tempdir().unwrap();

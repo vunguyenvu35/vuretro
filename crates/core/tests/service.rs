@@ -3371,3 +3371,159 @@ fn the_plan_the_outcome_and_the_errors_cross_the_border_as_the_page_reads_them()
     assert_eq!(progress["bytes_total"], serde_json::Value::Null);
     assert_eq!(progress["phase"], "unpacking");
 }
+
+// ---------- UI-PCART step 4: the icons of Windows games on their tiles ----------
+
+#[derive(Clone, Default)]
+struct FakePcArt {
+    /// What is kept: a game that is not here is not known.
+    kept: Arc<Mutex<HashMap<PathBuf, Option<Vec<u8>>>>>,
+    /// What reading the program of a game gives.
+    programs: Arc<Mutex<HashMap<PathBuf, Option<Vec<u8>>>>>,
+    made: Arc<Mutex<Vec<PathBuf>>>,
+}
+
+impl PcArt for FakePcArt {
+    fn kept(&self, entry: &Path) -> Option<Option<Vec<u8>>> {
+        self.kept.lock().unwrap().get(entry).cloned()
+    }
+    fn make(&self, entry: &Path) -> Option<Vec<u8>> {
+        self.made.lock().unwrap().push(entry.to_path_buf());
+        let icon = self.programs.lock().unwrap().get(entry).cloned().flatten();
+        self.kept
+            .lock()
+            .unwrap()
+            .insert(entry.to_path_buf(), icon.clone());
+        icon
+    }
+}
+
+fn icon_world() -> (App, Fake, FakePcArt) {
+    let f = Fake::default();
+    let art = FakePcArt::default();
+    let app = App::new(
+        Paths::new("/data"),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+    )
+    .with_launch_grace(Duration::from_millis(1))
+    .with_pc_art(Box::new(art.clone()));
+    app.set_rom_dir(Some("/roms".into()));
+    (app, f, art)
+}
+
+#[test]
+fn the_kept_icons_tell_an_icon_from_no_icon_from_not_known_and_read_no_program() {
+    let (app, _f, art) = icon_world();
+    art.kept
+        .lock()
+        .unwrap()
+        .insert("/roms/pc/A.pcgame".into(), Some(vec![1, 2, 3]));
+    art.kept
+        .lock()
+        .unwrap()
+        .insert("/roms/pc/B.pcgame".into(), None);
+    let got = app.pc_icons(vec![
+        "/roms/pc/A.pcgame".into(),
+        "/roms/pc/B.pcgame".into(),
+        "/roms/pc/C.pcgame".into(),
+    ]);
+    assert_eq!(got.len(), 2);
+    assert_eq!(got["/roms/pc/A.pcgame"], Some(vec![1, 2, 3]));
+    assert_eq!(got["/roms/pc/B.pcgame"], None);
+    assert!(!got.contains_key("/roms/pc/C.pcgame"));
+    assert!(art.made.lock().unwrap().is_empty(), "never reads a program");
+}
+
+#[test]
+fn only_windows_games_get_an_icon() {
+    let (app, _f, art) = icon_world();
+    art.kept
+        .lock()
+        .unwrap()
+        .insert("/roms/snes/a.sfc".into(), Some(vec![9]));
+    assert!(app.pc_icons(vec!["/roms/snes/a.sfc".into()]).is_empty());
+    assert!(!app.request_pc_icons(vec!["/roms/snes/a.sfc".into()]));
+    assert!(art.made.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_build_without_the_reader_shows_no_icons_and_starts_no_worker() {
+    let f = ready_world();
+    let a = app(&f);
+    a.set_rom_dir(Some("/roms".into()));
+    assert!(a.pc_icons(vec!["/roms/pc/A.pcgame".into()]).is_empty());
+    assert!(!a.request_pc_icons(vec!["/roms/pc/A.pcgame".into()]));
+    a.run_pc_icons(|_, _| panic!("nothing to read"));
+}
+
+#[test]
+fn icons_are_read_one_at_a_time_in_order_and_each_is_announced_with_its_result() {
+    let (app, _f, art) = icon_world();
+    art.programs
+        .lock()
+        .unwrap()
+        .insert("/roms/pc/A.pcgame".into(), Some(vec![7]));
+    art.programs
+        .lock()
+        .unwrap()
+        .insert("/roms/pc/B.pcgame".into(), None);
+    let games = vec![
+        "/roms/pc/A.pcgame".to_string(),
+        "/roms/pc/B.pcgame".to_string(),
+    ];
+    assert!(app.request_pc_icons(games.clone()), "a worker must run");
+    assert!(!app.request_pc_icons(games), "a worker runs already");
+    let done = Mutex::new(Vec::new());
+    app.run_pc_icons(|k, has| done.lock().unwrap().push((k.to_string(), has)));
+    assert_eq!(
+        *done.lock().unwrap(),
+        vec![
+            ("/roms/pc/A.pcgame".to_string(), true),
+            ("/roms/pc/B.pcgame".to_string(), false)
+        ]
+    );
+    // the result is kept, so the next look at the screen needs no reading
+    let got = app.pc_icons(vec!["/roms/pc/A.pcgame".into(), "/roms/pc/B.pcgame".into()]);
+    assert_eq!(got["/roms/pc/A.pcgame"], Some(vec![7]));
+    assert_eq!(got["/roms/pc/B.pcgame"], None);
+    // and a game that was looked at is asked for again (its program may have changed)
+    assert!(app.request_pc_icons(vec!["/roms/pc/A.pcgame".into()]));
+}
+
+#[test]
+fn a_new_request_replaces_the_one_still_waiting() {
+    let (app, _f, art) = icon_world();
+    assert!(app.request_pc_icons(vec!["/roms/pc/A.pcgame".into(), "/roms/pc/B.pcgame".into()]));
+    // scrolled: only C is on screen now; the worker is not started twice
+    assert!(!app.request_pc_icons(vec!["/roms/pc/C.pcgame".into()]));
+    app.run_pc_icons(|_, _| {});
+    assert_eq!(
+        *art.made.lock().unwrap(),
+        vec![PathBuf::from("/roms/pc/C.pcgame")]
+    );
+    // an empty screen drops what waits and starts nothing
+    assert!(!app.request_pc_icons(vec![]));
+}
+
+/// REQ-PCART-26: the picture kept for a game goes when the game is removed (the store drops
+/// the preview, the art and the icon in one call).
+#[test]
+fn removing_a_windows_game_forgets_its_pictures_in_the_store() {
+    let (app, f, _art) = icon_world();
+    f.0.lock()
+        .unwrap()
+        .covers
+        .insert("/data/roms/pc/A.pcgame".into());
+    f.0.lock()
+        .unwrap()
+        .covers
+        .insert("/data/roms/pc/B.pcgame".into());
+    let out = app.remove_roms(vec!["/data/roms/pc/A.pcgame".into()]);
+    assert!(out[0].ok, "{}", out[0].message);
+    let w = f.0.lock().unwrap();
+    assert!(!w.covers.contains(Path::new("/data/roms/pc/A.pcgame")));
+    assert!(w.covers.contains(Path::new("/data/roms/pc/B.pcgame")));
+}
