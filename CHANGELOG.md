@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- **PC games, first launch:** the "Setting the game up…" card now shows a plain sentence instead of the raw winetricks output, no longer overflows its edge, and keeps its compact 350 px size. Tested headless with automated tests only: no screenshot was taken, the widths are derived from the CSS; not yet looked at on a real first launch.
+
 ### New
 - **PC install wizard:** it now accepts .zip, .7z and .rar archives: it unpacks them, checks the free space first, shows progress and has a Cancel button. Checked with automated tests on synthetic archives, on macOS only; not yet tried on a real game archive (the real BlazBlue run is still to come). There is no clean-up at start-up and no guard when the app is closed yet, so after a crash a hidden folder `native/pc/.arc-<job>` may need to be deleted by hand. rar was not tested end to end. An archive of a kind that needs a choice ("ask") ends with a "not available in this build yet" message.
 - **PC game archives:** unpacking is now one safe, stoppable routine for zip, 7z and rar: it can be cancelled, reports progress, refuses archives that are too big or have links or unsafe names, never overwrites a file, and works in a staging folder. Not yet visible in the wizard (a later step). Checked with automated tests on synthetic archives, on macOS only; rar was not tested end to end; not tried on the real 17 GB archive.
