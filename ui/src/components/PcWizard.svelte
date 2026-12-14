@@ -464,6 +464,7 @@
             <div class="notice error" role="alert">
               <strong>⚠ {failure.title}</strong>
               {#if failure.body}<span>{failure.body}</span>{/if}
+              {#if failure.hint}<span>{failure.hint}</span>{/if}
             </div>
           {:else if arc.phase === 'cancelled'}
             <div class="notice info" role="status">Unpacking was cancelled. The partial files were deleted.</div>
@@ -533,6 +534,7 @@
             <div class="notice error" role="alert">
               <strong>⚠ {w.archiveError.title}</strong>
               {#if w.archiveError.body}<span>{w.archiveError.body}</span>{/if}
+              {#if w.archiveError.hint}<span>{w.archiveError.hint}</span>{/if}
             </div>
           {:else if w.error}<p class="bad">{w.error}</p>{/if}
           {#if w.result && !w.running}<p class="ok">Installed.</p>{/if}

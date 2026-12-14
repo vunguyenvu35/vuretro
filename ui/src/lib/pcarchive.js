@@ -177,6 +177,10 @@ const discFormat = (ext) => {
   if (e in DISC_FORMATS) return DISC_FORMATS[e];
   return /^[a-z0-9]+$/i.test(e) ? `.${e}` : e;
 };
+// RULE-WIZA-22 / T86 line 3: the names cannot tell a PC disc from a console disc, except for
+// .mdf and .mds, which are PC only. A fixed function of the token (tech-design 11d, 3).
+const CONSOLE_POSSIBLE = ['bin+cue', '.bin and .cue', 'cue', '.cue', 'chd', '.chd'];
+const discHint = (ext) => (CONSOLE_POSSIBLE.includes(String(ext ?? '')) ? 'If it is a console game, add it with Add games in the library.' : null);
 
 const GENERIC = 'This archive could not be added';
 const GENERIC_BODY = 'Nothing was added. Choose the file again, or try another one.';
@@ -214,8 +218,11 @@ export function issueText(issue, ctx = {}) {
       return out(`${fmt} archives are not supported in this version of vuretro`, `The file itself is fine. Unpack it with another program and choose the game\u2019s installer. ${nothing}`);
     case 'no_game_program':
       return out(issue.only_helpers ? 'The archive unpacked, but it holds no game program: only setup helpers' : 'The archive unpacked, but it holds no game program', 'Nothing was added and the unpacked files were deleted.');
-    case 'unsupported_disc':
-      return out(`This archive holds a ${discFormat(issue.ext)} disc image`, `Only .iso disc images can be added for now. Convert it to an .iso and choose that file. ${nothing}`);
+    case 'unsupported_disc': {
+      const t = out(`This archive holds a disc image (${discFormat(issue.ext)})`, `Only .iso disc images can be added for now. Convert it to an .iso and choose that file. ${nothing}`);
+      const hint = discHint(issue.ext);
+      return hint ? { ...t, hint } : t;
+    }
     case 'larger_than_declared':
       return out('The archive is larger than it says', 'It holds more data than its list shows, so unpacking was stopped and the partial files were deleted.');
     case 'disk_full':

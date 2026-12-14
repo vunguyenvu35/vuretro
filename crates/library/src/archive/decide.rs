@@ -64,6 +64,19 @@ pub fn is_scene_folder(name: &str) -> bool {
         || n.starts_with("installshield")
 }
 
+/// How many different folders the archive has at its top level.
+fn top_dirs(files: &[File]) -> usize {
+    let mut seen: Vec<&str> = Vec::new();
+    for f in files {
+        if let Some((d, _)) = f.rel.split_once('/') {
+            if !seen.contains(&d) {
+                seen.push(d);
+            }
+        }
+    }
+    seen.len()
+}
+
 /// Scene names that mean a crack or a release group, not "update" or "patch", which a game's
 /// own folder can carry.
 fn is_crack_folder(name: &str) -> bool {
@@ -298,9 +311,13 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
     let found = game_root(files);
     // the never-folder test looks only below the game's own folder: its own name does not count
     // (TA ruling 6(c); a game in `Bonus/` or `Update/` is a game)
-    // Exception: a folder named for a release group or a crack (`Crack`, `Fix`, `Codex`...) holds
-    // a crack whatever else is in it; an archive of only that is not a game (listed for the TA).
-    let root_is_crack = found.rel.rsplit('/').next().is_some_and(is_crack_folder);
+    // Exception (TA 11d): a root named for a crack or release group, alone at the top, flat (no
+    // subfolder) and with no installed marker, is a crack and not a game.
+    let root_is_crack = found.rel.rsplit('/').next().is_some_and(is_crack_folder)
+        && top_dirs(files) == 1
+        && !files.iter().any(|f| {
+            below(&f.rel, &found.rel).is_some_and(|i| i.contains('/') || is_marker(base(i)))
+        });
     let never = |rel: &str| {
         let inside = if found.rel.is_empty() || root_is_crack {
             Some(rel)
