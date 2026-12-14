@@ -57,6 +57,29 @@ test('idle, then listing, then unpacking, then a placed result', () => {
   assert.equal(s3.outcome.kind, 'game');
 });
 
+test('a progress report of the phase checking is ignored: no full bar flashes before the result', () => {
+  let s = archiveReducer(working(PLAN_BIG), { type: 'progress', p: PROGRESS_HALF });
+  const before = s.progress;
+  s = archiveReducer(s, { type: 'progress', p: { ...PROGRESS_HALF, phase: 'checking', job: 'j1', files_done: 18773, bytes_done: 17.6e9 } });
+  assert.equal(s.progress, before, 'the unpacking figures stay');
+  assert.equal(barFraction(s.progress) < 1, true);
+  // with nothing shown yet it still shows nothing
+  const fresh = archiveReducer(working(PLAN_BIG), { type: 'progress', p: { ...PROGRESS_HALF, phase: 'checking', job: 'j1', bytes_done: 17.6e9 } });
+  assert.equal(fresh.progress, null);
+});
+
+test('unsupported_disc names the format with its dot, in the words of T86 (DEF-WIZA4A-02)', () => {
+  const body = 'Only .iso disc images can be added for now. Convert it to an .iso and choose that file. Nothing was changed.';
+  for (const [ext, shown] of [['mdf', '.mdf'], ['mds', '.mds'], ['bin+cue', '.bin and .cue'], ['cue', '.cue'], ['chd', '.chd']]) {
+    const t = issueText({ kind: 'unsupported_disc', ext });
+    assert.equal(t.title, `This archive holds a ${shown} disc image`, ext);
+    assert.equal(t.body, body, ext);
+  }
+  // an already written form is kept as it is
+  assert.equal(issueText({ kind: 'unsupported_disc', ext: '.bin and .cue' }).title, 'This archive holds a .bin and .cue disc image');
+  assert.doesNotMatch(issueText({ kind: 'unsupported_disc', ext: 'mdf' }).title, /a mdf|\+/);
+});
+
 test('progress is kept only while unpacking and never goes backwards in bytes', () => {
   let s = working();
   s = archiveReducer(s, { type: 'progress', p: PROGRESS_HALF });

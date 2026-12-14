@@ -942,6 +942,51 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_that_arrives_as_the_unpack_ends_is_still_a_stop_and_leaves_nothing() {
+        // DEF-WIZA4A-03: the flag flips on the last progress report, after the last entry
+        let rig = Rig::new(Some(100 * GB));
+        let file = rig.archive("g.zip", BLAZBLUE);
+        let cancel = AtomicBool::new(false);
+        let seen_end = AtomicBool::new(false);
+        let sink = |p: &ArchiveProgress| {
+            if p.phase == "unpacking" && p.files_done >= p.files_total {
+                seen_end.store(true, Ordering::Relaxed);
+                cancel.store(true, Ordering::Relaxed);
+            }
+        };
+        let err = unpack(
+            &rig.env(),
+            &file,
+            "G",
+            &cancel,
+            &sink,
+            &never_probe,
+            &info_of,
+        )
+        .unwrap_err();
+        assert!(seen_end.load(Ordering::Relaxed), "the late flag was raised");
+        assert_eq!(err, I::Cancelled);
+        // the retired folder is deleted in the background: wait for it, then nothing is left
+        let left = || -> Vec<String> {
+            std::fs::read_dir(&rig.pc_dir)
+                .map(|d| {
+                    d.flatten()
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .filter(|n| n.starts_with(".arc-") || n.starts_with(".del-"))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        for _ in 0..100 {
+            if left().is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(left(), Vec::<String>::new());
+    }
+
+    #[test]
     fn progress_is_reported_while_unpacking_and_once_more_for_the_check_with_the_job() {
         let rig = Rig::new(Some(100 * GB));
         let file = rig.archive("g.zip", BLAZBLUE);

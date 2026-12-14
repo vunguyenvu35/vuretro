@@ -459,4 +459,45 @@ mod tests {
             Err(I::UnsupportedDisc { ext: "mdf".into() })
         );
     }
+
+    #[test]
+    fn a_cue_or_a_chd_is_a_disc_not_supported_yet_at_the_plan_too() {
+        // RULE-WIZA-22 (Q-16 = A): the same words as `decide` gives after unpacking
+        use vuretro_core::pcprofile::ArchiveIssue as I;
+        for (list, ext) in [
+            (&["game.mdf", "game.mds"][..], "mdf"),
+            (&["a/game.mds"], "mds"),
+            (&["Game.cue", "Game.bin"], "bin+cue"),
+            (&["Game.CUE", "track01.BIN"], "bin+cue"),
+            (&["Game.cue"], "cue"),
+            (&["Game.chd"], "chd"),
+        ] {
+            assert_eq!(
+                first_guess(&names(list)),
+                Err(I::UnsupportedDisc { ext: ext.into() }),
+                "{list:?}"
+            );
+        }
+        // a program or an .iso still wins
+        assert_eq!(
+            first_guess(&names(&["Game.exe", "Game.cue", "Game.bin"])),
+            Ok(())
+        );
+        assert_eq!(first_guess(&names(&["g.iso", "g.cue"])), Ok(()));
+        // a ROM alone keeps the console hint; a lone .bin has none
+        assert_eq!(
+            first_guess(&names(&["game.sfc"])),
+            Err(I::NoWindowsProgram { console_hint: true })
+        );
+        assert_eq!(
+            first_guess(&names(&["game.pbp"])),
+            Err(I::NoWindowsProgram { console_hint: true })
+        );
+        assert_eq!(
+            first_guess(&names(&["data.bin"])),
+            Err(I::NoWindowsProgram {
+                console_hint: false
+            })
+        );
+    }
 }

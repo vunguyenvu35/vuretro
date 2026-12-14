@@ -990,6 +990,35 @@ mod tests {
     }
 
     #[test]
+    fn a_game_whose_own_folder_is_named_like_a_never_folder_is_a_game() {
+        // DEF-WIZA4A-01, TA ruling 6(c): the root's own name is not tested; names below it are
+        for r in ["Bonus", "VC", "Crash", "Update", "Redist", "Soundtrack"] {
+            let play = format!("{r}/Play.exe");
+            let a = format!("{r}/a.pak");
+            let b = format!("{r}/b.pak");
+            assert_eq!(
+                decided(&[&play, &a, &b], r, &[]),
+                game(r, &play),
+                "root {r}"
+            );
+        }
+        // an installed-game marker inside such a root is not discarded either
+        assert_eq!(
+            decided(&["Update/steam_api.dll", "Update/Play.exe"], "Update", &[]),
+            game("Update", "Update/Play.exe")
+        );
+        // below the root the folder names still count, as whole components
+        assert_eq!(
+            decided(
+                &["G/Play.exe", "G/a.pak", "G/b.pak", "G/Crash/c.exe"],
+                "G",
+                &[]
+            ),
+            game("G", "G/Play.exe")
+        );
+    }
+
+    #[test]
     fn a_disc_the_disc_flow_cannot_read_is_named() {
         for (items, ext) in [
             (&["game.mdf", "game.mds"][..], "mdf"),
