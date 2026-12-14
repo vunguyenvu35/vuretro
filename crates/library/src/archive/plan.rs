@@ -315,4 +315,109 @@ mod tests {
             assert!(!src.contains(phrase), "{name} still says {phrase:?}");
         }
     }
+
+    fn names(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn the_warning_is_for_less_room_after_unpacking_than_was_unpacked() {
+        // REQ-WIZA-35: 17.6 GB unpacked and 10 GB left: warns; 20 GB left: does not
+        assert!(warn_after_unpack(17_600_000_000, 10 * GB));
+        assert!(!warn_after_unpack(17_600_000_000, 20 * GB));
+        // equal is enough; nothing unpacked never warns
+        assert!(!warn_after_unpack(5 * GB, 5 * GB));
+        assert!(warn_after_unpack(5 * GB, 5 * GB - 1));
+        assert!(!warn_after_unpack(0, 0));
+    }
+
+    #[test]
+    fn the_plan_carries_the_two_figures_of_the_warning_or_nothing() {
+        let t = tight(17_600_000_000, Some(27_600_000_000)).unwrap();
+        assert_eq!((t.unpacked, t.free_after), (17_600_000_000, 10 * GB));
+        assert_eq!(tight(17_600_000_000, Some(37_600_000_000)), None);
+        // a disk that was not asked says nothing
+        assert_eq!(tight(17_600_000_000, None), None);
+        // less free than unpacked cannot happen after the space check, but is not a panic
+        let t = tight(5 * GB, Some(GB)).unwrap();
+        assert_eq!(t.free_after, 0);
+    }
+
+    #[test]
+    fn a_program_or_a_pc_disc_in_the_list_is_something_to_install() {
+        for list in [
+            &["a/Game.exe"][..],
+            &["SETUP.MSI", "readme.txt"],
+            &["game.iso", "game.nfo"],
+            &["game.mdf", "game.mds"],
+        ] {
+            assert!(has_windows_program(&names(list)), "{list:?}");
+        }
+        for list in [
+            &["readme.txt", "data.bin"][..],
+            &["game.sfc"],
+            &["a.cue"],
+            &[],
+        ] {
+            assert!(!has_windows_program(&names(list)), "{list:?}");
+        }
+    }
+
+    #[test]
+    fn an_archive_of_archives_is_nested_and_a_game_with_a_side_archive_is_not() {
+        assert!(is_nested_only(&names(&["inner.zip"])));
+        assert!(is_nested_only(&names(&["a/b.7z", "x.txt", "c.RAR"])));
+        assert!(!is_nested_only(&names(&["Game.exe", "extras.zip"])));
+        assert!(!is_nested_only(&names(&["x.txt"])));
+        assert!(!is_nested_only(&[]));
+        // an installable disc image is not nothing
+        assert!(!is_nested_only(&names(&["game.iso", "extra.zip"])));
+    }
+
+    #[test]
+    fn a_rom_or_a_console_disc_adds_the_hint_to_add_games() {
+        for n in [
+            "game.sfc",
+            "Game (Japan).nes",
+            "a/b.GBA",
+            "x.cue",
+            "x.chd",
+            "a.z64",
+        ] {
+            assert!(console_hint(&names(&[n])), "{n}");
+        }
+        for n in ["readme.txt", "game.iso", "Game.exe", "data.bin"] {
+            assert!(!console_hint(&names(&[n])), "{n}");
+        }
+    }
+
+    #[test]
+    fn the_first_guess_names_what_is_wrong_before_anything_is_unpacked() {
+        use vuretro_core::pcprofile::ArchiveIssue as I;
+        assert_eq!(first_guess(&names(&["g/Game.exe", "g/d.pak"])), Ok(()));
+        assert_eq!(first_guess(&names(&["game.iso", "game.nfo"])), Ok(()));
+        assert_eq!(
+            first_guess(&names(&["game.sfc"])),
+            Err(I::NoWindowsProgram { console_hint: true })
+        );
+        assert_eq!(
+            first_guess(&names(&["readme.txt", "data.bin"])),
+            Err(I::NoWindowsProgram {
+                console_hint: false
+            })
+        );
+        assert_eq!(first_guess(&names(&["inner.zip"])), Err(I::Nested));
+        // an empty archive has no program
+        assert_eq!(
+            first_guess(&[]),
+            Err(I::NoWindowsProgram {
+                console_hint: false
+            })
+        );
+        // a disc the disc flow cannot read is named at once, not after 17 GB of unpacking
+        assert_eq!(
+            first_guess(&names(&["game.mdf", "game.mds"])),
+            Err(I::UnsupportedDisc { ext: "mdf".into() })
+        );
+    }
 }
