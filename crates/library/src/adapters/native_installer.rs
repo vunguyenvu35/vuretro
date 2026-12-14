@@ -312,6 +312,8 @@ impl NativeInstaller for RoadRashInstaller {
         entry_dir: &Path,
         log: &dyn Fn(&str),
     ) -> Result<vuretro_core::pcprofile::PcInstalled, String> {
+        // the start-up sweep removes `.iso-*`: never run an install beside it
+        self.sweep_gate.wait();
         super::wine_installer::install_game(&self.paths, file, profile, entry_dir, log)
     }
 
@@ -430,6 +432,8 @@ impl NativeInstaller for RoadRashInstaller {
         entry_dir: &Path,
         log: &dyn Fn(&str),
     ) -> Result<vuretro_core::pcprofile::PcInstalled, vuretro_core::pcprofile::PcInstallError> {
+        // installer and disc outcomes also unpack a disc beside the games (`.iso-*`)
+        self.sweep_gate.wait();
         let Some(job) = self.take_job(job) else {
             return Err(
                 "this unpacked archive is not there any more: choose the file again".into(),
@@ -911,6 +915,38 @@ mod tests {
         drop(hold);
         t.join().unwrap();
         assert!(started.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn an_archive_install_waits_for_the_start_up_sweep_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let r = std::sync::Arc::new(RoadRashInstaller::new(Paths::new(data.to_str().unwrap())));
+        let finished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let hold = r.sweep_gate.hold();
+        let t = {
+            let (r, finished) = (r.clone(), finished.clone());
+            std::thread::spawn(move || {
+                // no such job: it ends in an error, but only after the wait
+                let _ = r.install_pc_archive(
+                    "no-such-job",
+                    "",
+                    &vuretro_core::pcprofile::PcProfile::default(),
+                    &data.join("roms/pc"),
+                    &|_| {},
+                );
+                finished.store(true, std::sync::atomic::Ordering::SeqCst);
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(
+            !finished.load(std::sync::atomic::Ordering::SeqCst),
+            "it did not wait"
+        );
+        drop(hold);
+        t.join().unwrap();
+        assert!(finished.load(std::sync::atomic::Ordering::SeqCst));
     }
 
     #[test]
