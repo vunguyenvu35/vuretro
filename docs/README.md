@@ -5,7 +5,7 @@ The folders are numbered by the life of the work, from the idea to the user. The
 | Folder | What it holds | Reports of |
 |---|---|---|
 | [00-overview/](00-overview/) | [context](00-overview/context.md) (one page for agents) · [CHARTER](00-overview/CHARTER.md) (vision, scope) · [PLAN](00-overview/PLAN.md) (roadmap, milestones) | |
-| [01-business-analysis/](01-business-analysis/) | the plain-language specs (requirements, domain rules) in a `spec` subfolder · `templates/` (change request) | ba, domain-expert |
+| [01-business-analysis/](01-business-analysis/) | [GLOSSARY](01-business-analysis/GLOSSARY.md) (terms and domain model) · the plain-language specs (requirements, domain rules) in a `spec` subfolder · `templates/` (change request) | ba, domain-expert |
 | [02-architecture/](02-architecture/) | [ARCHITECTURE](02-architecture/ARCHITECTURE.md) (the SAD) · `adr/` (architecture decisions) | ta |
 | [03-design/](03-design/) | [UI](03-design/UI.md) (screens) · one folder per item (screen spec, mockups, real-page shots, the TA's tech-design) · `templates/` (screen spec) | designer |
 | [04-wbs/](04-wbs/) | [backlog](04-wbs/backlog.md) | |
