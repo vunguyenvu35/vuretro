@@ -1272,18 +1272,60 @@ pub(super) fn unpack_into_game_with(
     done.map(|()| game)
 }
 
-/// Unpack into `part`, and make the game's folder of it: the one folder it holds, or all of it.
+/// Unpack into `part`, and make the game's folder of it: the folder `game_root` finds (the one
+/// folder that holds the game, with loose notes beside it dropped), or all of it with the loose
+/// notes and scene folders removed. The removed ones are never opened.
 fn unpack_and_place(archive: &Path, part: &Path, game: &Path) -> Result<(), String> {
     crate::unpack::extract(archive, part)?;
-    let entries: Vec<_> = std::fs::read_dir(part)
-        .map_err(|e| e.to_string())?
-        .flatten()
-        .collect();
-    let inner = match entries.as_slice() {
-        [one] if one.path().is_dir() => one.path(),
-        _ => part.to_path_buf(),
+    let mut files = Vec::new();
+    list_files(part, "", &mut files)?;
+    let found = crate::archive::decide::game_root(&files);
+    for name in &found.prune {
+        let path = part.join(name);
+        let is_dir = std::fs::symlink_metadata(&path)
+            .map(|m| m.is_dir())
+            .map_err(|e| e.to_string())?;
+        if is_dir {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        }
+        .map_err(|e| e.to_string())?;
+    }
+    let inner = if found.rel.is_empty() {
+        part.to_path_buf()
+    } else {
+        part.join(&found.rel)
     };
     std::fs::rename(&inner, game).map_err(|e| e.to_string())
+}
+
+/// The files under `dir` as names from the top with `/` (links count as files and are not
+/// followed).
+fn list_files(
+    dir: &Path,
+    prefix: &str,
+    out: &mut Vec<crate::archive::decide::File>,
+) -> Result<(), String> {
+    for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let rel = if prefix.is_empty() {
+            name
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let meta = entry.metadata().map_err(|e| e.to_string())?;
+        let kind = entry.file_type().map_err(|e| e.to_string())?;
+        if kind.is_dir() {
+            list_files(&entry.path(), &rel, out)?;
+        } else {
+            out.push(crate::archive::decide::File {
+                rel,
+                size: meta.len(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// The Windows of a game and its files: Wine's environment, the files of the disc, and the CD
@@ -5422,6 +5464,110 @@ exit 0
         make_zip(&ok, &[("a.exe", "a"), ("b.dat", "b")]);
         let game = unpack_into_game_with(&ok, &root, &|_| {}, &disk).unwrap();
         assert!(!game.join("old.txt").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_blazblue_shaped_archive_lands_as_the_game_with_the_loose_files_dropped() {
+        let dir = temp("zip-blazblue");
+        let zip = dir.join("BlazBlue-AnkerGames.zip");
+        let bbcf = "BlazBlue Centralfiction";
+        make_zip(
+            &zip,
+            &[
+                ("AnkerGames - Free Pre-installed PC Games.url", "u"),
+                ("Read Me.txt", "r"),
+                ("Run Me!.bat", "b"),
+                (&format!("{bbcf}/BBCF.exe"), "exe"),
+                (&format!("{bbcf}/data/a.bin"), "d"),
+                (&format!("{bbcf}/Digital Extras/x.jpg"), "j"),
+                (&format!("{bbcf}/steam_api.dll"), "s"),
+                (&format!("{bbcf}/steam_api.rne"), "s"),
+                (&format!("{bbcf}/steam_emu.ini"), "s"),
+            ],
+        );
+        let root = dir.join("pc/bb");
+        let game = unpack_into_game(&zip, &root, &|_| {}).unwrap();
+        assert_eq!(game, root.join("game"));
+        assert_eq!(std::fs::read(game.join("BBCF.exe")).unwrap(), b"exe");
+        assert!(game.join("data/a.bin").is_file());
+        assert!(game.join("Digital Extras/x.jpg").is_file());
+        assert!(!game.join(bbcf).exists(), "one level too deep");
+        assert!(!game.join("Run Me!.bat").exists() && !game.join("Read Me.txt").exists());
+        // the game is then seen as already installed, the loose files do not count as siblings
+        assert!(is_preinstalled(&game.join("BBCF.exe")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn loose_notes_and_scene_folders_at_the_top_are_removed_and_the_rest_kept() {
+        let dir = temp("zip-prune");
+        let zip = dir.join("g.zip");
+        make_zip(
+            &zip,
+            &[
+                ("GAME.EXE", "a"),
+                ("data/x.bin", "b"),
+                ("Read Me.txt", "r"),
+                ("site.url", "u"),
+                ("Crack/c.exe", "c"),
+                ("Redist/v.exe", "v"),
+            ],
+        );
+        let game = unpack_into_game(&zip, &dir.join("a"), &|_| {}).unwrap();
+        assert!(game.join("GAME.EXE").is_file() && game.join("data/x.bin").is_file());
+        for gone in ["Read Me.txt", "site.url", "Crack", "Redist"] {
+            assert!(
+                !game.join(gone).exists(),
+                "{gone} was carried into the game"
+            );
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_game_inside_a_scene_named_folder_and_two_real_folders_are_kept_whole() {
+        let dir = temp("zip-roots");
+        let zip = dir.join("fix.zip");
+        make_zip(
+            &zip,
+            &[("Fix/a.exe", "a"), ("Fix/b.dat", "b"), ("n.txt", "n")],
+        );
+        let game = unpack_into_game(&zip, &dir.join("a"), &|_| {}).unwrap();
+        assert!(game.join("a.exe").is_file() && game.join("b.dat").is_file());
+        let zip = dir.join("two.zip");
+        make_zip(
+            &zip,
+            &[("one/a.exe", "a"), ("two/b.dat", "b"), ("n.txt", "n")],
+        );
+        let game = unpack_into_game(&zip, &dir.join("b"), &|_| {}).unwrap();
+        assert!(game.join("one/a.exe").is_file() && game.join("two/b.dat").is_file());
+        assert!(!game.join("n.txt").exists());
+        // nested single folders are followed
+        let zip = dir.join("nested.zip");
+        make_zip(
+            &zip,
+            &[("a/b/g.exe", "a"), ("a/b/d.dat", "b"), ("a/n.nfo", "n")],
+        );
+        let game = unpack_into_game(&zip, &dir.join("c"), &|_| {}).unwrap();
+        assert!(game.join("g.exe").is_file() && game.join("d.dat").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failure_after_the_unpack_removes_the_game_and_leaves_no_marker() {
+        let dir = temp("zip-late-failure");
+        let zip = dir.join("ok.zip");
+        make_zip(&zip, &[("G/a.exe", "a"), ("G/b.dat", "b")]);
+        let root = dir.join("pc/late");
+        // the marker cannot be written (a folder has its name): the failure comes after the game
+        // was placed, so the game has to go
+        std::fs::create_dir_all(root.join("unpacked")).unwrap();
+        let disk = FakeDisk::new(Some(u64::MAX), &root);
+        assert!(unpack_into_game_with(&zip, &root, &|_| {}, &disk).is_err());
+        assert!(!root.join("game").exists(), "a half-made game is left");
+        assert!(!root.join("game.unpacking").exists());
+        assert!(!root.join("unpacked").is_file());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
