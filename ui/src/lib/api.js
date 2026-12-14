@@ -4,7 +4,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { mock, DEFAULT_GAME } from './mock.js';
+import { mock, DEFAULT_GAME, mockArchiveListen } from './mock.js';
+import { pickerOptions } from './pcarchive.js';
 
 export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -106,9 +107,17 @@ export const api = {
   inspectPcInstaller: (file) => call('inspect_pc_installer', { file }),
   installPcGame: (file, profile) => call('install_pc_game', { file, profile }),
   cancelPcInstall: (name) => call('cancel_pc_install', { name }),
-  async pickInstaller() {
-    if (!inTauri) return '/Downloads/setup.exe';
-    return (await open({ multiple: false, title: 'Choose the installer or the disc image of the game', filters: [{ name: 'Installer or disc image', extensions: ['exe', 'msi', 'iso'] }] })) || null;
+  // WIZ-ARCHIVE: an archive is looked into, unpacked into a staging folder, and installed from there
+  inspectPcArchive: (file) => call('inspect_pc_archive', { file }),
+  unpackPcArchive: (file, name) => call('unpack_pc_archive', { file, name }),
+  cancelPcArchive: () => call('cancel_pc_archive'),
+  discardPcArchive: (job) => call('discard_pc_archive', { job }),
+  installPcArchive: (job, pick, profile) => call('install_pc_archive', { job, pick, profile }),
+  /** `formats`: the `archive_formats` of `pc_options`; none, and the chooser is the old one. */
+  async pickInstaller(formats = []) {
+    if (!inTauri) return mock.pick_installer_file();
+    const o = pickerOptions(formats);
+    return (await open({ multiple: false, title: o.title, filters: [{ name: o.filterName, extensions: o.extensions }] })) || null;
   },
   saveSlots: (path) => call('get_save_slots', { path }),
   slotThumbnail: (path, slot) => call('get_slot_thumbnail', { path, slot }),
@@ -185,6 +194,8 @@ export const api = {
   onPcPreparing: (fn) => on('pc-preparing', fn),
   onPcPrepared: (fn) => on('pc-prepared', fn),
   onPcInstallLog: (fn) => on('pc-install-log', fn),
+  /** {job, phase, files_done, files_total, bytes_done, bytes_total|null}, at most four a second */
+  onPcArchiveProgress: (fn) => (inTauri ? on('pc-archive-progress', fn) : Promise.resolve(mockArchiveListen(fn))),
   // what the running game reports: {event: 'state', action: 'saved'|'loaded', slot},
   // {event: 'screenshot', path}, {event: 'progress', played_secs}, ...
   onGameEvent: (fn) => on('game-event', fn),

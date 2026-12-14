@@ -49,13 +49,14 @@ test('the picker keeps exe, msi and iso without archive_formats, and the Require
   const { pickerOptions } = await import('./pcarchive.js');
   assert.deepEqual(pickerOptions([]).extensions, ['exe', 'msi', 'iso']);
   const wizard = await readFile(new URL('../components/PcWizard.svelte', import.meta.url), 'utf8');
-  const step = text(wizard.match(/step === 'requirements'[\s\S]*?<\/fieldset>\s*\{\/if\}\s*\{\/if\}/)[0]);
+  const step = text(wizard.match(/step === 'requirements'[\s\S]*?step === 'destination'/)[0]);
   assert.match(step, /\.zip\s*, \.7z\s*or \.rar/);
   assert.match(step, /unpacks an archive first/);
   assert.match(step, /Choose a file/);
   assert.match(step, /Add games/, 'the old sentence stays for a build with archives switched off');
   assert.match(wizard, /archive_formats|archiveFormats/);
-  const t03 = text(wizard.match(/\{#if archives\}\s*<p>[\s\S]*?<\/p>/)[0]);
+  const t03 = text(wizard.match(/<p>Choose the game's installer[\s\S]*?<\/p>/)[0]);
+  assert.match(t03, /Choose the game's installer .*an archive/);
   assert.match(t03, /A big game needs free disk space of about its unpacked size/);
   assert.doesNotMatch(t03, /Add games in the library|minute/);
 });

@@ -2,15 +2,19 @@
   // The wizard that installs a Windows game from its installer (the steps of docs/09-user-guide/PC-INSTALL.md),
   // and, in `settings` mode, the one screen that changes the choices of a game already in the
   // library. The rules of the steps are in lib/pcwizard.js.
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { app, refresh, play, closePcWizard } from '../lib/store.svelte.js';
-  import { toast } from '../lib/ui.svelte.js';
+  import { toast, confirmDialog } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';
   import Select from './Select.svelte';
   import {
     newWizard, stepsOf, STEP_TITLES, nextStep, prevStep, canGoNext, canGoBack,
     profileFrom, applyProfile, mergeProfile, installerText, installWaitText, sizeValid, SIZE_MIN, SIZE_MAX, normalizeOptions,
   } from '../lib/pcwizard.js';
+  import {
+    newArchive, archiveReducer, isBusy, cancelAction, workingView, resultView, tightView, nextLabel, issueText,
+    archiveInstall, summaryLine, routeFor,
+  } from '../lib/pcarchive.js';
 
   const cfg = app.pcWizard;
   const first = newWizard({ agreed: !!app.overview?.pc_install_agreed });
@@ -23,6 +27,19 @@
   let kept = $state(null); // what was kept for the game, in settings mode
   let saving = $state(false);
   let unlisten = null;
+  let unlistenArchive = null;
+  // the archive path (WIZ-ARCHIVE): the state of the unpack, one reducer (lib/pcarchive.js)
+  let arc = $state(newArchive());
+  const dispatch = (ev) => (arc = archiveReducer(arc, ev));
+  const archives = $derived(options.archive_formats.length > 0);
+  const busy = $derived(isBusy(arc));
+  const card = $derived(workingView(arc));
+  const found = $derived(resultView(arc));
+  const tight = $derived(tightView(arc));
+  const failure = $derived(arc.phase === 'failed' ? issueText(arc.issue, { format: arc.format }) : null);
+  let cancelBtn = $state();
+  let nextBtn = $state();
+  let fileBtn = $state();
   let logEl = $state();
   let startedAt = $state(0);
   let now = $state(0);
@@ -32,7 +49,7 @@
 
   // a clock while the installer runs: the person sees that it is going on
   $effect(() => {
-    if (!w.running) return;
+    if (!w.running && !busy) return;
     startedAt = now = Date.now();
     const t = setInterval(() => (now = Date.now()), 1000);
     return () => clearInterval(t);
@@ -41,6 +58,17 @@
   $effect(() => {
     w.log.length;
     logEl?.scrollTo({ top: logEl.scrollHeight });
+  });
+
+  // where the focus goes when the archive stage changes (screen-spec 5)
+  $effect(() => {
+    const phase = arc.phase;
+    if (w.step !== 'requirements') return;
+    tick().then(() => {
+      if (phase === 'listing' || phase === 'unpacking') cancelBtn?.focus();
+      else if (phase === 'placed') nextBtn?.focus();
+      else if (phase === 'failed' || phase === 'cancelled') fileBtn?.focus();
+    });
   });
 
   const steps = $derived(stepsOf(w));
@@ -57,7 +85,11 @@
       }
     })().catch((e) => toast(String(e), 'error'));
     api.onPcInstallLog((line) => (w.log = [...w.log.slice(-200), line])).then((u) => (unlisten = u));
-    return () => unlisten?.();
+    api.onPcArchiveProgress((p) => dispatch({ type: 'progress', p })).then((u) => (unlistenArchive = u));
+    return () => {
+      unlisten?.();
+      unlistenArchive?.();
+    };
   });
 
   const windowsOptions = $derived([{ value: '', label: 'Automatic (Wine’s own)' }, ...options.windows.map(([v, l]) => ({ value: v, label: l }))]);
@@ -105,14 +137,69 @@
 
   async function chooseInstaller() {
     try {
-      const file = await api.pickInstaller();
+      const file = await api.pickInstaller(options.archive_formats);
       if (!file) return;
+      await releaseArchive();
+      if (routeFor(file, options.archive_formats) === 'archive') return takeArchive(file);
       w.installer = await api.inspectPcInstaller(file);
       w.preinstalled = !!w.installer.preinstalled; // the guess of the app; the person can change it
       if (!w.name.trim()) w.name = w.installer.name;
     } catch (e) {
       toast(String(e), 'error');
     }
+  }
+
+  /** Look inside the archive, unpack it, and keep what it holds (REQ-WIZA-10..13). Every reply is
+   *  checked against the pick it answers: a file chosen since, or a cancel, makes it stale. */
+  async function takeArchive(file) {
+    w.installer = null;
+    w.archive = null;
+    dispatch({ type: 'pick', file });
+    const seq = arc.seq;
+    try {
+      const plan = await api.inspectPcArchive(file);
+      dispatch({ type: 'planned', plan, seq });
+      if (arc.seq !== seq || arc.phase !== 'unpacking') return;
+      const outcome = await api.unpackPcArchive(file, plan.name);
+      dispatch({ type: 'outcome', outcome, seq });
+      if (arc.orphan) api.discardPcArchive(arc.orphan).catch(() => {});
+      const a = archiveInstall(arc);
+      if (a) {
+        w.installer = a.installer;
+        w.archive = { job: a.job, pick: a.pick, plan: arc.plan };
+        w.preinstalled = !!a.installer.preinstalled;
+        w.longWait = a.longWait;
+        if (!w.name.trim()) w.name = a.name;
+      }
+    } catch (e) {
+      dispatch({ type: 'failed', issue: e, seq });
+    }
+  }
+
+  /** Remove the staging of an unpacked archive that will not be installed (idempotent). */
+  async function releaseArchive() {
+    const job = w.archive?.job;
+    w.archive = null;
+    w.installer = job ? null : w.installer;
+    dispatch({ type: 'reset' });
+    if (job) await api.discardPcArchive(job).catch(() => {});
+  }
+
+  async function cancelUnpack() {
+    const action = cancelAction(arc);
+    if (action === 'none') return;
+    if (action === 'confirm') {
+      const stop = await confirmDialog({
+        title: 'Stop unpacking?',
+        message: 'The files unpacked so far are deleted. Your library does not change and the archive stays where it is.',
+        cancelLabel: 'Keep unpacking',
+        confirmLabel: 'Stop and delete',
+      });
+      if (!stop || arc.phase !== 'unpacking') return;
+    }
+    const wasUnpacking = arc.phase === 'unpacking';
+    dispatch({ type: 'cancel' });
+    if (wasUnpacking) api.cancelPcArchive().catch(() => {});
   }
 
   async function addEngine() {
@@ -170,10 +257,20 @@
     w.error = '';
     w.log = [];
     try {
-      w.result = await api.installPcGame(w.installer.file, profileFrom(w));
+      w.result = w.archive
+        ? await api.installPcArchive(w.archive.job, w.archive.pick, profileFrom(w))
+        : await api.installPcGame(w.installer.file, profileFrom(w));
       await refresh();
     } catch (e) {
-      w.error = String(e);
+      // an archive failure is an object ({kind}): read it with issueText, never String(e)
+      const t = typeof e === 'string' ? null : issueText(e, { format: arc.format });
+      w.error = t ? [t.title, t.reason, t.body].filter(Boolean).join(' \u00b7 ') : String(e);
+      // the unpacked files are removed when an install ends, so the archive must be chosen again
+      if (w.archive) {
+        w.archive = null;
+        w.installer = null;
+        dispatch({ type: 'reset' });
+      }
     } finally {
       w.running = false;
     }
@@ -197,7 +294,9 @@
   }
 
   async function cancel() {
+    if (busy) return cancelUnpack();
     if (w.running) await api.cancelPcInstall(w.name);
+    else await releaseArchive();
     closePcWizard();
   }
 
@@ -232,12 +331,14 @@
   }
 
   function onkeydown(e) {
-    if (e.key === 'Escape' && !w.running) {
+    if (e.key === 'Escape' && !e.defaultPrevented && !w.running) {
       e.preventDefault();
-      cancel();
+      cancel(); // while an archive is worked on this asks first from 2 GB (cancelUnpack)
     }
   }
 
+  
+  const archiveSummary = $derived(w.archive ? summaryLine({ plan: w.archive.plan, file: '' }, null) : null);
   const size = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : (n / 1e6).toFixed(0) + ' MB');
 </script>
 
@@ -345,19 +446,69 @@
             {/if}
           </div>
         {:else if w.step === 'requirements'}
-          <p>You need the installer of the game (a <code>setup.exe</code> or a <code>.msi</code>, with the files that come beside it) or its disc image (an <code>.iso</code>). A game that comes as a <code>.zip</code>, <code>.7z</code> or <code>.rar</code> is added with Add games in the library instead.</p>
-          <div class="row"><button class="btn primary" type="button" onclick={chooseInstaller}>Choose the installer…</button></div>
-          {#if w.installer}
-            <div class="card">
-              <div class="file">{w.installer.file}</div>
-              <div class="muted">{size(w.installer.size)} · {installerText(w.installer)}</div>
+          {#if archives}
+            {#if arc.phase === 'placed' && found}
+              <p>Archive chosen. Unpacked and looked at:</p>
+            {:else}
+              <p>Choose the game's installer (a <code>setup.exe</code> or a <code>.msi</code>, with the files that come beside it), its disc image (an <code>.iso</code>), or an archive (a <code>.zip</code>, <code>.7z</code> or <code>.rar</code>). vuretro unpacks an archive first and sets up what is inside. A big game needs free disk space of about its unpacked size.</p>
+            {/if}
+          {:else}
+            <p>You need the installer of the game (a <code>setup.exe</code> or a <code>.msi</code>, with the files that come beside it) or its disc image (an <code>.iso</code>). A game that comes as a <code>.zip</code>, <code>.7z</code> or <code>.rar</code> is added with Add games in the library instead.</p>
+          {/if}
+          {#if failure}
+            <div class="notice error" role="alert">
+              <strong>⚠ {failure.title}</strong>
+              {#if failure.reason}<span class="reason" title={arc.issue?.detail}>{failure.reason}</span>{/if}
+              {#if failure.body}<span>{failure.body}</span>{/if}
             </div>
-            {#if !/\.iso$/i.test(w.installer.file)}
-              <fieldset class="kind">
-                <legend>What is this file?</legend>
-                <label class="check"><input type="radio" name="filekind" checked={!w.preinstalled} onchange={() => (w.preinstalled = false)} /><span>An installer: run it to install the game</span></label>
-                <label class="check"><input type="radio" name="filekind" checked={w.preinstalled} onchange={() => (w.preinstalled = true)} /><span>A game that is installed already: copy its folder with its data</span></label>
-              </fieldset>
+          {:else if arc.phase === 'cancelled'}
+            <div class="notice info" role="status">Unpacking was cancelled. The partial files were deleted.</div>
+          {/if}
+          {#if card}
+            <div class="card working-card" role="status" aria-live="polite">
+              <div class="wrow">
+                <span class="spinner" aria-hidden="true"></span>
+                <div class="wtext">
+                  <div class="wline1">
+                    {#if card.stopping}<span>{card.title}</span>{:else if card.listing}<span class="wname">{card.title}</span>{:else}<span class="wlead">Unpacking <strong class="wname" title={card.file}>{card.file}</strong>…</span>{/if}
+                    <span class="muted">{clock}</span>
+                  </div>
+                  {#if card.bytes}<div class="muted small">{card.bytes}</div>{/if}
+                </div>
+              </div>
+              {#if card.fraction !== null}
+                <div class="bar" aria-hidden="true"><div class="fill" style:width="{card.fraction * 100}%"></div></div>
+              {/if}
+              {#if card.assumed}<div class="muted small">{card.assumed}</div>{/if}
+              {#if card.moved}<div class="muted small">{card.moved}</div>{/if}
+              {#if card.longWait}<div class="muted small">{card.longWait}</div>{/if}
+            </div>
+          {:else}
+            {#if !found}
+              <div class="row"><button class="btn primary" type="button" bind:this={fileBtn} disabled={busy} onclick={chooseInstaller}>{archives ? 'Choose a file…' : 'Choose the installer…'}</button></div>
+            {/if}
+            {#if found}
+              <div class="card result">
+                <div class="lead ok">{found.lead}</div>
+                <div class="file" title={found.path}>{found.path}</div>
+                <div class="muted">{found.line3}</div>
+              </div>
+              {#if tight}
+                <div class="warn" role="note"><strong>{tight.lead}</strong> {tight.body}</div>
+              {/if}
+              <div class="row"><button class="btn" type="button" bind:this={fileBtn} onclick={chooseInstaller}>Choose another file…</button></div>
+            {:else if w.installer}
+              <div class="card">
+                <div class="file">{w.installer.file}</div>
+                <div class="muted">{size(w.installer.size)} · {installerText(w.installer)}</div>
+              </div>
+              {#if !/\.iso$/i.test(w.installer.file)}
+                <fieldset class="kind">
+                  <legend>What is this file?</legend>
+                  <label class="check"><input type="radio" name="filekind" checked={!w.preinstalled} onchange={() => (w.preinstalled = false)} /><span>An installer: run it to install the game</span></label>
+                  <label class="check"><input type="radio" name="filekind" checked={w.preinstalled} onchange={() => (w.preinstalled = true)} /><span>A game that is installed already: copy its folder with its data</span></label>
+                </fieldset>
+              {/if}
             {/if}
           {/if}
         {:else if w.step === 'destination'}
@@ -390,25 +541,29 @@
               <strong>This game checks for its original disc</strong> ({w.result.protection.join(', ')}). A disc image or a folder cannot give it what it looks for, so it may refuse to start. vuretro does not work around that.
             </div>
           {/if}
+          {#if w.result.runtimes_failed}
+            <div class="warn">The Windows runtimes could not be added. The game is added anyway; you can try again from the game’s settings.</div>
+          {/if}
           {#each w.result.notes as n}<p class="muted">{n}</p>{/each}
+          {#if archiveSummary}<p class="muted small">{archiveSummary}</p>{/if}
         {/if}
       </div>
 
       <footer>
-        {#if !gate.ok && w.step !== 'install'}<span class="why">{gate.why}</span>{/if}
+        {#if !gate.ok && w.step !== 'install' && !busy}<span class="why">{gate.why}</span>{/if}
         <span class="grow"></span>
-        {#if w.step !== 'summary'}<button class="btn" type="button" onclick={cancel}>Cancel</button>{/if}
+        {#if w.step !== 'summary'}<button class="btn" type="button" bind:this={cancelBtn} disabled={busy && arc.phase === 'stopping'} onclick={cancel}>{busy ? card?.cancelLabel : 'Cancel'}</button>{/if}
         {#if cfg.mode === 'settings'}
           <button class="btn primary" type="button" disabled={saving || !sizeOk} onclick={saveSettings}>Save</button>
         {:else if w.step === 'summary'}
           <button class="btn" type="button" onclick={closePcWizard}>Done</button>
           <button class="btn primary" type="button" onclick={playNow}>Play</button>
         {:else}
-          <button class="btn" type="button" disabled={!canGoBack(w)} onclick={back}>Back</button>
-          {#if w.step === 'install' && w.error}
+          <button class="btn" type="button" disabled={busy || !canGoBack(w)} onclick={back}>Back</button>
+          {#if w.step === 'install' && w.error && w.installer}
             <button class="btn primary" type="button" onclick={install}>Try again</button>
           {:else}
-            <button class="btn primary" type="button" disabled={!gate.ok} onclick={go}>{w.step === 'install' ? 'Summary' : 'Next'}</button>
+            <button class="btn primary" type="button" bind:this={nextBtn} disabled={busy || !gate.ok} onclick={go}>{w.step === 'install' ? 'Summary' : w.step === 'requirements' ? nextLabel(arc) : 'Next'}</button>
           {/if}
         {/if}
       </footer>
@@ -471,5 +626,21 @@
   footer { display: flex; align-items: center; gap: 8px; flex: none; padding-top: 4px; border-top: 1px solid var(--border); }
   @media (max-width: 720px) { .wizard { grid-template-columns: 1fr; } nav { display: none; } .two, .deps { grid-template-columns: 1fr; } }
   .grow { flex: 1; }
+  .notice { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); }
+  .notice.error { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 7%, var(--surface)); }
+  .notice.info { background: var(--surface-2); }
+  .notice .reason { font-family: var(--font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .working-card { gap: 8px; }
+  .wrow { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .wtext { min-width: 0; flex: 1; display: grid; gap: 2px; }
+  .wline1 { display: flex; gap: 6px; min-width: 0; align-items: baseline; }
+  .wlead { display: flex; gap: 4px; min-width: 0; flex: 0 1 auto; white-space: nowrap; }
+  .wname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .bar { height: 8px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; box-sizing: border-box; }
+  .fill { height: 100%; background: var(--accent); }
+  .result { gap: 4px; }
+  .result .lead { font-weight: 700; }
+  .result .file { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .why { color: var(--faint); font-size: 12px; }
 </style>

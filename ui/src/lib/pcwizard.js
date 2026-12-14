@@ -26,6 +26,8 @@ export function normalizeOptions(o) {
     dependencies: list(o?.dependencies),
     sizes: list(o?.sizes),
     scalings: list(o?.scalings),
+    // WIZ-ARCHIVE: the archive formats the build can unpack (empty: the wizard takes no archive)
+    archive_formats: list(o?.archive_formats),
   };
 }
 
@@ -53,6 +55,8 @@ export function newWizard({ agreed = false } = {}) {
     program: '', // the program Play starts (settings mode); '' leaves it as it is
     running: false,
     log: [],
+    archive: null, // the job of an archive that was unpacked: { job, pick, plan }; null for a plain installer
+    longWait: false, // the unpacked game is 2 GB or more (the Install step says the wait is long)
     result: null, // what was installed
     error: '',
   };
