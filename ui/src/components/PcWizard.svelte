@@ -485,7 +485,7 @@
             </div>
           {:else}
             {#if !found}
-              <div class="row"><button class="btn primary" type="button" bind:this={fileBtn} disabled={busy} onclick={chooseInstaller}>{archives ? 'Choose a file…' : 'Choose the installer…'}</button></div>
+              <div class="row"><button class="btn primary" type="button" class:ring={archives} bind:this={fileBtn} disabled={busy} onclick={chooseInstaller}>{archives ? 'Choose a file…' : 'Choose the installer…'}</button></div>
             {/if}
             {#if found}
               <div class="card result">
@@ -496,7 +496,7 @@
               {#if tight}
                 <div class="warn" role="note"><strong>{tight.lead}</strong> {tight.body}</div>
               {/if}
-              <div class="row"><button class="btn" type="button" bind:this={fileBtn} onclick={chooseInstaller}>Choose another file…</button></div>
+              <div class="row"><button class="btn" type="button" class:ring={archives} bind:this={fileBtn} onclick={chooseInstaller}>Choose another file…</button></div>
             {:else if w.installer}
               <div class="card">
                 <div class="file">{w.installer.file}</div>
@@ -542,7 +542,7 @@
             </div>
           {/if}
           {#if w.result.runtimes_failed}
-            <div class="warn">The Windows runtimes could not be added. The game is added anyway; you can try again from the game’s settings.</div>
+            <div class="warn">The Windows runtimes could not be added. The game is added anyway; you can try again from the game's settings.</div>
           {/if}
           {#each w.result.notes as n}<p class="muted">{n}</p>{/each}
           {#if archiveSummary}<p class="muted small">{archiveSummary}</p>{/if}
@@ -552,7 +552,7 @@
       <footer>
         {#if !gate.ok && w.step !== 'install' && !busy}<span class="why">{gate.why}</span>{/if}
         <span class="grow"></span>
-        {#if w.step !== 'summary'}<button class="btn" type="button" bind:this={cancelBtn} disabled={busy && arc.phase === 'stopping'} onclick={cancel}>{busy ? card?.cancelLabel : 'Cancel'}</button>{/if}
+        {#if w.step !== 'summary'}<button class="btn" type="button" class:ring={archives} bind:this={cancelBtn} disabled={busy && arc.phase === 'stopping'} onclick={cancel}>{busy ? card?.cancelLabel : 'Cancel'}</button>{/if}
         {#if cfg.mode === 'settings'}
           <button class="btn primary" type="button" disabled={saving || !sizeOk} onclick={saveSettings}>Save</button>
         {:else if w.step === 'summary'}
@@ -563,7 +563,7 @@
           {#if w.step === 'install' && w.error && w.installer}
             <button class="btn primary" type="button" onclick={install}>Try again</button>
           {:else}
-            <button class="btn primary" type="button" bind:this={nextBtn} disabled={busy || !gate.ok} onclick={go}>{w.step === 'install' ? 'Summary' : w.step === 'requirements' ? nextLabel(arc) : 'Next'}</button>
+            <button class="btn primary" type="button" class:ring={archives} bind:this={nextBtn} disabled={busy || !gate.ok} onclick={go}>{w.step === 'install' ? 'Summary' : w.step === 'requirements' ? nextLabel(arc) : 'Next'}</button>
           {/if}
         {/if}
       </footer>
@@ -641,6 +641,7 @@
   .result { gap: 4px; }
   .result .lead { font-weight: 700; }
   .result .file { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* only the buttons of the archive path (screen-spec 5); the old wizard keeps the look it had */
+  .btn.ring:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .why { color: var(--faint); font-size: 12px; }
 </style>

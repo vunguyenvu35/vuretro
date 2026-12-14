@@ -101,7 +101,7 @@ test('every failure ends in failed with the issue; cancelled is not an error', (
 test('a string failure (an older install error) is kept as text', () => {
   const s = archiveReducer(working(), { type: 'failed', issue: 'Something old', seq: 1 });
   assert.equal(s.phase, 'failed');
-  assert.deepEqual(issueText(s.issue), { title: 'Something old', body: '', reason: null });
+  assert.deepEqual(issueText(s.issue), { title: 'This archive could not be added', body: 'Something old' }, 'R4: an old plain string is the body under the T91 title');
 });
 
 test('reset goes back to idle and keeps the counter', () => {
@@ -252,20 +252,13 @@ test('titles never use the word failed or error (screen spec, notes)', () => {
   for (const [issue] of ISSUES) assert.doesNotMatch(issueText(issue, { format: 'zip' }).title, /failed|error/i);
 });
 
-test('io shows the reason on its own line, one line of at most 120 characters (T89)', () => {
-  const t = issueText({ kind: 'io', detail: 'No space left on device (os error 28)' });
-  assert.equal(t.reason, 'No space left on device (os error 28)');
-  const long = issueText({ kind: 'io', detail: 'x'.repeat(300) });
-  assert.equal(long.reason.length, 120);
-  assert.ok(long.reason.endsWith('\u2026'));
-  assert.equal(issueText({ kind: 'io', detail: 'a\nb' }).reason, 'a b');
-  assert.equal(issueText({ kind: 'busy' }).reason, null);
-});
-
-test('the temporary io of the 4a build reads as T89 with the detail as the reason', () => {
-  const t = issueText({ kind: 'io', detail: 'not available in this build yet' });
-  assert.equal(t.title, 'A disk problem stopped the work');
-  assert.equal(t.reason, 'not available in this build yet');
+test('io shows no system text at all (T89, R3): no reason line, the detail is for the log', () => {
+  const t = issueText({ kind: 'io', detail: 'No space left on device (os error 28) /Users/x/secret' });
+  assert.deepEqual(Object.keys(t).sort(), ['body', 'title']);
+  assert.doesNotMatch(JSON.stringify(t), /os error|secret|No space left/);
+  const temp = issueText({ kind: 'io', detail: 'not available in this build yet' });
+  assert.equal(temp.title, 'A disk problem stopped the work');
+  assert.doesNotMatch(JSON.stringify(temp), /not available/);
 });
 
 test('corrupt uses the format of the file that was chosen (T50)', () => {
@@ -279,9 +272,12 @@ test('cancelled has no error text', () => {
 test('an unknown kind or a bare object never shows [object Object]', () => {
   const t = issueText({ kind: 'from_the_future' });
   assert.doesNotMatch(`${t.title} ${t.body}`, /\[object Object\]/);
-  assert.ok(t.title.length > 0);
+  assert.equal(t.title, 'This archive could not be added');
+  assert.equal(t.body, 'Nothing was added. Choose the file again, or try another one.');
   const e = issueText(new Error('boom'));
   assert.doesNotMatch(`${e.title} ${e.body}`, /\[object Object\]/);
+  assert.equal(e.title, 'This archive could not be added');
+  assert.deepEqual(issueText({}), { title: 'This archive could not be added', body: 'Nothing was added. Choose the file again, or try another one.' });
 });
 
 test('the space figures round to one decimal and a missing volume does not print undefined (T21)', () => {
@@ -314,47 +310,50 @@ test('the wizard gets the installer info: the staged file for an installer, a ma
   assert.equal(archiveInstall(placed(OUT_GAME, PLAN_SMALL)).longWait, false);
 });
 
-test('the summary line names the archive and says it is untouched (T82, REQ-WIZA-46)', () => {
+test('the summary line names the archive, has no size, and says it is untouched (T82, R8, REQ-WIZA-46)', () => {
   assert.equal(
-    summaryLine(placed(OUT_GAME), 1.2e9),
-    'The archive is still at /Downloads/BlazBlue Centralfiction.zip (1.2 GB). You can delete it now to free the space.',
+    summaryLine(placed(OUT_GAME)),
+    'The archive is still at /Downloads/BlazBlue Centralfiction.zip. You can delete it now to free the space.',
   );
-  assert.equal(summaryLine(placed(OUT_GAME), null), 'The archive is still at /Downloads/BlazBlue Centralfiction.zip. You can delete it now to free the space.');
-  assert.equal(summaryLine(newArchive(), null), null);
+  assert.equal(summaryLine(newArchive()), null);
 });
 
 // ---- round 2: DEF-WIZA5A-01 (the characters of the spec table), DEF-WIZA5A-02 (stale replies) ------------
 
-// Literal strings of docs/03-design/WIZ-ARCHIVE/screen-spec.md section 6: straight apostrophes and straight
-// double quotes. The table is the authority; if the Designer changes the characters, change them here.
-test('T56, T58, T60, T87 use the characters of the spec table (straight quotes)', () => {
+// Literal strings of docs/03-design/WIZ-ARCHIVE/screen-spec.md section 6 (rulings R1..R5 of 8b): typographic
+// apostrophes and double quotes. The table is the authority; if the Designer changes it, change them here.
+test('T56, T58, T60, T87 use the characters of the spec table (curly quotes, R1)', () => {
   assert.equal(
     issueText({ kind: 'unsafe_name', name: 'x' }).body,
-    "Some files would be written outside the game's folder, so nothing was unpacked. First one: x. Use it only if you trust where it came from.",
+    'Some files would be written outside the game\u2019s folder, so nothing was unpacked. First one: \u201cx\u201d. Use it only if you trust where it came from.',
   );
-  assert.equal(issueText({ kind: 'name_in_use', name: 'Foo' }).title, 'A game named "Foo" is there already');
+  const n = issueText({ kind: 'name_in_use', name: 'Foo' });
+  assert.equal(n.title, 'A game named \u201cFoo\u201d is there already');
+  assert.equal(n.body, 'Nothing was changed. Rename or remove that game in the library, then choose the file again.');
   assert.equal(
     workingView(working(PLAN_MOVED)).moved,
-    "The game's folder cannot be moved to the library from here, so vuretro unpacks beside the library instead.",
+    'The game\u2019s folder cannot be moved to the library from here, so vuretro unpacks beside the library instead.',
   );
   assert.equal(
     issueText({ kind: 'unsupported_format', format: 'rar' }).body,
-    "The file itself is fine. Unpack it with another program and choose the game's installer. Nothing was changed.",
+    'The file itself is fine. Unpack it with another program and choose the game\u2019s installer. Nothing was changed.',
   );
 });
 
-test('no new string of the archive path has a curly quote or apostrophe (the spec table has none)', async () => {
+test('no string of the archive path has a straight apostrophe or a straight double quote (R1)', async () => {
   const { readFile } = await import('node:fs/promises');
   const strings = [];
   for (const [issue] of ISSUES) {
     const t = issueText(issue, { format: 'zip' });
     strings.push(t.title, t.body);
   }
-  strings.push(issueText({ kind: 'name_in_use', name: 'Foo' }).title, workingView(working(PLAN_MOVED)).moved, workingView(working(PLAN_ASSUMED)).assumed);
-  for (const s of strings) assert.doesNotMatch(s, /[‘’“”]/, s);
+  strings.push(workingView(working(PLAN_MOVED)).moved, workingView(working(PLAN_ASSUMED)).assumed, workingView(working(PLAN_BIG)).longWait);
+  for (const s of strings) assert.doesNotMatch(s, /['"]/, s);
   const wizard = await readFile(new URL('../components/PcWizard.svelte', import.meta.url), 'utf8');
   const t62 = wizard.match(/The Windows runtimes could not be added[^<]*/)[0];
-  assert.equal(t62, "The Windows runtimes could not be added. The game is added anyway; you can try again from the game's settings.");
+  assert.equal(t62, 'The Windows runtimes could not be added. The game is added anyway; you can try again from the game\u2019s settings.');
+  const t03 = wizard.match(/<p>Choose the game.s installer[^<]*(?:<code>[^<]*<\/code>[^<]*)*<\/p>/)[0];
+  assert.match(t03, /Choose the game\u2019s installer/);
 });
 
 test('a stale outcome or a stale failure (the reply of an older pick) leaves the new job alone', () => {

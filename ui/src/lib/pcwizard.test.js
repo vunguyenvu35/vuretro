@@ -235,3 +235,7 @@ test('archive_formats is kept by normalizeOptions, and is empty when the backend
   assert.deepEqual(normalizeOptions(null).archive_formats, []);
   assert.deepEqual(normalizeOptions({ archive_formats: 'zip' }).archive_formats, []);
 });
+
+test('a new wizard has no archive error (the notice block of an archive install failure, R6)', () => {
+  assert.equal(newWizard().archiveError, null);
+});

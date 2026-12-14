@@ -134,7 +134,7 @@ export function workingView(s) {
     fraction: listing ? null : barFraction(s.progress),
     longWait: s.plan?.long_wait ? 'This can take a long time for a big game. Do not close the app. You can cancel.' : null,
     assumed: s.plan?.size_assumed ? `The size could not be read; about ${gbText(s.plan.unpacked_bytes)} GB is assumed` : null,
-    moved: s.plan?.moved_staging ? 'The game’s folder cannot be moved to the library from here, so vuretro unpacks beside the library instead.' : null,
+    moved: s.plan?.moved_staging ? "The game's folder cannot be moved to the library from here, so vuretro unpacks beside the library instead." : null,
     cancelLabel: 'Cancel unpacking',
   };
 }
@@ -194,13 +194,13 @@ export function issueText(issue, ctx = {}) {
     case 'no_windows_program':
       return out('No Windows program was found inside this archive', issue.console_hint ? 'It looks like a console game: add it with Add games in the library.' : 'There is no .exe or .msi in it, so there is nothing to add.');
     case 'name_in_use':
-      return out(`A game named “${issue.name}” is there already`, '');
+      return out(`A game named "${issue.name}" is there already`, '');
     case 'not_enough_space':
       return out('Not enough free space', `About ${gbText(issue.needed)} GB are needed, ${gbText(issue.free)} GB are free on ${issue.volume || 'this disk'}. Free up some space and choose the file again.`);
     case 'too_many_entries':
       return out('This archive holds too many files', `It has more than 500,000 files, which vuretro does not unpack. ${nothing}`);
     case 'unsupported_format':
-      return out(`${fmt} archives are not supported in this version of vuretro`, `The file itself is fine. Unpack it with another program and choose the game’s installer. ${nothing}`);
+      return out(`${fmt} archives are not supported in this version of vuretro`, `The file itself is fine. Unpack it with another program and choose the game's installer. ${nothing}`);
     case 'no_game_program':
       return out(issue.only_helpers ? 'The archive unpacked, but it holds no game program: only setup helpers' : 'The archive unpacked, but it holds no game program', 'Nothing was added and the unpacked files were deleted.');
     case 'unsupported_disc':
@@ -210,7 +210,7 @@ export function issueText(issue, ctx = {}) {
     case 'disk_full':
       return out('The disk is full', 'Unpacking stopped and the partial files were deleted. Free up some space and choose the file again.');
     case 'unsafe_name':
-      return out('This archive has file names that are not safe', `Some files would be written outside the game’s folder, so nothing was unpacked. First one: ${issue.name}. Use it only if you trust where it came from.`);
+      return out('This archive has file names that are not safe', `Some files would be written outside the game's folder, so nothing was unpacked. First one: ${issue.name}. Use it only if you trust where it came from.`);
     case 'name_collision':
       return out('The archive has two files that differ only in letter case', 'This disk cannot keep both, so nothing was added.');
     case 'cannot_move':

@@ -55,8 +55,23 @@ test('the picker keeps exe, msi and iso without archive_formats, and the Require
   assert.match(step, /Choose a file/);
   assert.match(step, /Add games/, 'the old sentence stays for a build with archives switched off');
   assert.match(wizard, /archive_formats|archiveFormats/);
-  const t03 = text(wizard.match(/<p>Choose the game's installer[\s\S]*?<\/p>/)[0]);
-  assert.match(t03, /Choose the game's installer .*an archive/);
+  const t03 = text(wizard.match(/<p>Choose the game\u2019s installer[\s\S]*?<\/p>/)[0]);
+  assert.match(t03, /Choose the game\u2019s installer .*an archive/);
   assert.match(t03, /A big game needs free disk space of about its unpacked size/);
   assert.doesNotMatch(t03, /Add games in the library|minute/);
+});
+
+// WIZ-ARCHIVE 5a round 2: rulings R6, R7, R9 and DEF-WIZA5A-03, read from the source of the component
+// (the real page is not drawn at these steps by the server-side test).
+test('round 2: no "Archive chosen" line, an install failure of the archive path is a notice block, focus rules, scoped ring', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const wizard = await readFile(new URL('../components/PcWizard.svelte', import.meta.url), 'utf8');
+  assert.doesNotMatch(wizard, /Archive chosen\. Unpacked and looked at/);
+  assert.match(wizard, /archiveError/);
+  assert.match(wizard, /class="notice error" role="alert"[\s\S]{0,200}archiveError/);
+  assert.match(wizard, /class="notice info" role="status"/);
+  assert.match(wizard, /class="card working-card"[^>]*tabindex="-1"/);
+  assert.doesNotMatch(wizard, /(^|\n)\s*button:focus-visible/);
+  assert.match(wizard, /\.btn\.ring:focus-visible/);
+  assert.doesNotMatch(wizard, /reason/, 'R3: no system reason line anywhere in the page');
 });
