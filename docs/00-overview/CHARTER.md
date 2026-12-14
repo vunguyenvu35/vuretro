@@ -1,14 +1,14 @@
 ---
 id: CHARTER
-status: draft
+status: approved
 date: 2026-12-15
 author-role: pm
 sources: AGENT.md, docs/00-overview/PLAN.md, docs/00-overview/context.md, docs/06-governance/risks.md, docs/01-business-analysis/spec/
 links: docs/00-overview/PLAN.md, docs/06-governance/risks.md, docs/04-wbs/backlog.md, docs/06-governance/decisions/CD-020.md
 ---
-# vuretro charter and scope (draft, tailored-light)
+# vuretro charter and scope (approved, tailored-light)
 
-Draft for the stakeholder's approval. Everything below is taken from existing repository documents; what they do not say is listed under "Open questions". The PM decides no scope.
+Approved by the stakeholder on 2026-12-15. Everything below is taken from existing repository documents; the five points the documents did not settle are decided in section 10. The PM decided no scope: the stakeholder accepted the PM's recommendations.
 
 ## 1. Purpose and vision
 A cross-platform retro gaming app (Rust workspace + Tauri + Svelte). It plays consoles through libretro cores and runs Windows games through Wine on macOS (renderers DXVK, DXMT, D3DMetal; engines and per-game fixes). Goal in PLAN.md: "a retro gaming app with a real UI, running on macOS, Windows and Linux". Principle: the user configures nothing by hand; the app detects the machine and the game; manual choices are only an override.
@@ -83,9 +83,11 @@ flowchart LR
 
 Network is not needed to play; it is used for the in-app core installer (HTTPS download) and opt-in cover art (libretro-thumbnails, ScreenScraper). The Wine and torrent-download paths may use other network access; not checked here.
 
-## 10. Open questions for the stakeholder
-1. Vision and target users: PLAN.md states a goal but no target user; who is vuretro for (you only, retro fans, PC-on-Mac players)?
-2. Is "Windows games through Wine" supported on macOS only, or also Linux, and is Windows native play in scope?
-3. Is M5 (RetroAchievements, hardware-render cores, netplay) in scope, or a wish list?
-4. Are commercial distribution, public release and publishing in scope, or is this a personal tool?
-5. Success criteria: do you want measurable targets (supported systems, games verified on real hardware, platforms) beyond PLAN "Verified by"?
+## 10. Decided questions (2026-12-15)
+The stakeholder answered all five questions: "theo khuyến nghị của PM cho cả 5 câu" (take the PM's recommendation on all five), 2026-12-15. Each answer below is "PM recommendation accepted by the stakeholder". No question is open.
+
+1. **Target users.** Decided: vuretro is first a personal tool for the stakeholder; it is designed so that other retro fans and PC-on-Mac players could use it without configuring anything. Evidence: AGENT.md ("one person's project"; "users should not have to configure anything by hand"). That the audience may widen is an opinion, no evidence of other users.
+2. **Wine and platforms.** Decided: Windows games through Wine are supported on macOS only. Windows plays Windows games natively and Linux Wine support is out of scope until the stakeholder adds it. Consoles through libretro stay on macOS, Windows and Linux. Evidence: AGENT.md and PLAN.md describe Wine "on macOS"; CI covers three platforms; R-02 (Wine verified on one machine). Treating native Windows play of PC games as outside the Wine feature is the PM's reading of these documents, not a stated rule.
+3. **M5.** Decided: M5 (RetroAchievements, hardware-render cores, netplay) is a planned roadmap, not a commitment: no M5 item starts until it is Selected in the backlog. Evidence: PLAN.md lists M5 as planned, not started. Ordering is an opinion.
+4. **Distribution.** Decided: a personal tool for now; no commercial distribution. Packages from M1 are built for use, and a public release or publishing happens only when the stakeholder asks. Evidence: AGENT.md (release and publishing are the user's decision); no commercial plan appears in any document. Opinion, no evidence of a wish to sell.
+5. **Success criteria.** Decided: keep the PLAN "Verified by" criteria and the rule "spec, tests and Tester PASS before merge"; no extra numeric targets now. The stakeholder may add targets at a milestone review. Evidence: the project has one verification machine for Wine (R-02), so numeric targets could not be checked honestly. Opinion on timing.
