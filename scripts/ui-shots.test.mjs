@@ -1,7 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems, homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeMenuProblems, homeSlotProblems, homeTileMenuProblems, contrastBoxProblems, bootUrl, homeDragProblems, layoutsSettled, moveLayouts } from './ui-shots.lib.mjs';
+import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems, homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeMenuProblems, homeSlotProblems, homeTileMenuProblems, contrastBoxProblems, bootUrl, homeDragProblems, layoutsSettled, moveLayouts, homeSystemBarProblems, homeSystemMenuProblems } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
   assert.deepEqual(parseSize('1280x800'), { w: 1280, h: 800 });
@@ -1003,4 +1003,118 @@ test('moveLayouts: only the layouts of frames where nothing arrived count (a til
   assert.equal(moveLayouts([f(1), f(1), f(1)]), 3, 'three layouts with nothing arriving is the strip laying out');
   assert.equal(moveLayouts([f(2, true), f(0)]), 0);
   assert.equal(moveLayouts([]), 0);
+});
+
+// ---- UI-40: the home:system scenario's judges (VS1-VS9, VS14) ----
+const sb = (left, top, w, h) => ({ left, top, right: left + w, bottom: top + h, width: w, height: h });
+/** A bar with the System button at a window: `text` is the visible value, `textWidth` its width in design px times u. */
+function sysBarFixture(W, H, { text = 'System: All', value = 'All', textWidth = 127.4, avail = null } = {}) {
+  const u = Math.max(0.7, Math.min(W / 1920, H / 1080));
+  const sx = W * 0.05, sy = H * 0.05, h = 56 * u;
+  const search = sb(W - sx - 16 * u - 120 * u - 8 * u - 112 * u - 8 * u - 56 * u + 56 * u, sy, 56 * u, h);
+  const sysW = Math.min(340 * u, 64 * u + textWidth * u, avail ?? Infinity);
+  const system = sb(search.left - 8 * u - sysW, sy, sysW, h);
+  const cut = 64 * u + textWidth * u > sysW + 0.5;
+  return {
+    win: { width: W, height: H }, u, bar: sb(sx, sy, W - 2 * sx, h),
+    back: sb(sx, sy, 150 * u, h), tabs: [sb(sx + 200 * u, sy, 100 * u, h), sb(sx + 308 * u, sy, 100 * u, h)],
+    system: { box: system, text, label: `System: ${value}`, aria: `System: ${value}`, textWidth: textWidth * u, valScroll: cut ? (textWidth + 20) * u : textWidth * u, valClient: cut ? textWidth * u : textWidth * u, title: cut ? value : null, radius: 28 * u },
+    search: { box: search }, settings: { box: sb(search.right + 8 * u, sy, 56 * u, h) }, clock: { box: sb(search.right + 8 * u + 56 * u + 16 * u, sy, 100 * u, h) },
+  };
+}
+
+test('homeSystemBarProblems: All and a short name are right at the three windows (VS1 VS2 VS3 VS5)', () => {
+  for (const [W, H] of [[1920, 1080], [1280, 800], [1000, 640]]) {
+    assert.deepEqual(homeSystemBarProblems(sysBarFixture(W, H)), [], `All ${W}x${H}`);
+    assert.deepEqual(homeSystemBarProblems(sysBarFixture(W, H, { text: 'Neo Geo', value: 'Neo Geo', textWidth: 71 })), [], `Neo Geo ${W}x${H}`);
+  }
+});
+
+test('homeSystemBarProblems: a cut value has an ellipsis and a title; an uncut one has no title; the limits are 96u and 340u', () => {
+  const tight = sysBarFixture(1000, 640, { text: 'PC (Windows)', value: 'PC (Windows)', textWidth: 135, avail: 150 });
+  assert.deepEqual(homeSystemBarProblems(tight), []);
+  const noTitle = structuredClone(tight);
+  noTitle.system.title = null;
+  assert.match(homeSystemBarProblems(noTitle).join(';'), /title/);
+  const spurious = sysBarFixture(1280, 800);
+  spurious.system.title = 'All';
+  assert.match(homeSystemBarProblems(spurious).join(';'), /title/);
+  const wide = sysBarFixture(1280, 800);
+  wide.system.box = sb(wide.system.box.right - 260, wide.system.box.top, 260, wide.system.box.height);
+  assert.match(homeSystemBarProblems(wide).join(';'), /340u|wide/);
+});
+
+test('homeSystemBarProblems: wrong order, collision, a visible prefix on a system, a wrong accessible name are each named', () => {
+  const swap = sysBarFixture(1280, 800);
+  swap.system.box = sb(swap.search.box.right + 10, swap.system.box.top, swap.system.box.width, swap.system.box.height);
+  assert.match(homeSystemBarProblems(swap).join(';'), /order|before Search/);
+  const hit = sysBarFixture(1280, 800);
+  hit.tabs[1] = sb(hit.system.box.left - 20, hit.tabs[1].top, 100, hit.tabs[1].height);
+  assert.match(homeSystemBarProblems(hit).join(';'), /tab/);
+  const prefix = sysBarFixture(1280, 800, { text: 'System: Neo Geo', value: 'Neo Geo', textWidth: 120 });
+  assert.match(homeSystemBarProblems(prefix).join(';'), /prefix|text/);
+  const name = sysBarFixture(1280, 800);
+  name.system.aria = 'All';
+  assert.match(homeSystemBarProblems(name).join(';'), /accessible name/);
+  const gap = sysBarFixture(1280, 800);
+  gap.system.box = sb(gap.system.box.left - 12, gap.system.box.top, gap.system.box.width, gap.system.box.height);
+  assert.match(homeSystemBarProblems(gap).join(';'), /Search/);
+});
+
+function sysMenuFixture(W, H, rows = [['All', 12], ['Neo Geo', 3], ['PlayStation', 2]], value = null) {
+  const u = Math.max(0.7, Math.min(W / 1920, H / 1080));
+  const sx = W * 0.05, sy = H * 0.05;
+  const barBottom = sy + 56 * u;
+  const right = W - sx - 400 * u;
+  const top = barBottom + 8 * u;
+  const rowBoxes = [];
+  let y = top + 8 * u;
+  rows.forEach(([name, count], i) => {
+    rowBoxes.push({ name, count: String(count), checked: (value ?? 'All') === name, box: sb(right - 400 * u + 8 * u, y, 384 * u, 56 * u), cntRight: right - 8 * u - 16 * u - 24 * u - 12 * u, tickLeft: right - 8 * u - 16 * u - 24 * u });
+    y += 56 * u + (i === 0 ? 13 * u : 0);
+  });
+  return {
+    win: { width: W, height: H }, u, sx, sy, bar: { bottom: barBottom }, button: { right }, value: value ?? 'All',
+    menu: { box: sb(right - 400 * u, top, 400 * u, y - top + 8 * u), radius: 20 * u, padding: 8 * u }, rows: rowBoxes, seps: [{ height: 1, marginTop: 6 * u, marginBottom: 6 * u }],
+    veil: sb(0, barBottom, W, H - barBottom), expected: rows.map(([name, count]) => ({ name, count: String(count) })), role: 'menu', focusName: value ?? 'All',
+  };
+}
+
+test('homeSystemMenuProblems: a right menu at the three windows has no problem (VS6 VS7 VS8 VS9)', () => {
+  for (const [W, H] of [[1920, 1080], [1280, 800], [1000, 640]]) {
+    assert.deepEqual(homeSystemMenuProblems(sysMenuFixture(W, H)), [], `${W}x${H}`);
+    assert.deepEqual(homeSystemMenuProblems(sysMenuFixture(W, H, undefined, 'Neo Geo')), [], `chosen ${W}x${H}`);
+  }
+});
+
+test('homeSystemMenuProblems: wrong rows, a missing check, two checks, a misplaced box, a veil over the bar, the wrong focus are each named', () => {
+  const rows = sysMenuFixture(1280, 800);
+  rows.rows[1].name = 'Genesis';
+  assert.match(homeSystemMenuProblems(rows).join(';'), /Genesis|rows/);
+  const none = sysMenuFixture(1280, 800);
+  none.rows[0].checked = false;
+  assert.match(homeSystemMenuProblems(none).join(';'), /checked/);
+  const two = sysMenuFixture(1280, 800);
+  two.rows[1].checked = true;
+  assert.match(homeSystemMenuProblems(two).join(';'), /checked/);
+  const place = sysMenuFixture(1280, 800);
+  place.menu.box = sb(place.menu.box.left + 30, place.menu.box.top, place.menu.box.width, place.menu.box.height);
+  assert.match(homeSystemMenuProblems(place).join(';'), /right edge/);
+  const veil = sysMenuFixture(1280, 800);
+  veil.veil = sb(0, 0, 1280, 800);
+  assert.match(homeSystemMenuProblems(veil).join(';'), /veil/);
+  const focus = sysMenuFixture(1280, 800);
+  focus.focusName = 'PlayStation';
+  assert.match(homeSystemMenuProblems(focus).join(';'), /focus/);
+  const count = sysMenuFixture(1280, 800);
+  count.rows[2].count = '9';
+  assert.match(homeSystemMenuProblems(count).join(';'), /count|rows/);
+  const col = sysMenuFixture(1280, 800);
+  col.rows[2].cntRight += 5;
+  assert.match(homeSystemMenuProblems(col).join(';'), /column|aligned/);
+});
+
+test('UI-40: home:system is a scenario, with the id home-system', () => {
+  assert.ok(listScenarios().includes('home:system'));
+  assert.equal(expandScenarios(['home:system']).list[0].id, 'home-system');
 });
