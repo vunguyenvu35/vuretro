@@ -52,3 +52,10 @@ Commands: `cd .claude/worktrees/eng-wizarchive-3b` then each check with the PRO-
 
 ## 5. Out of scope, for the PM
 - `.iso-*` race with the sweep (D6). No other defects found.
+
+## Round 2 (fix-up after TA section 11e; new commits on top of 6a13e6c, history not rewritten)
+Role: engineer
+- **D6 fixed**: `RoadRashInstaller::install_pc_game` and `install_pc_archive` (adapter, `native_installer.rs`) wait on the same `sweep_gate` before installing, so the start-up sweep cannot remove a live `.iso-*`. Done in the adapter (one place for the command and the core path), not in `commands/pc.rs`. Tests first (commit "Tests first: an installer run waits..." was red): gate closed, the install does not start until it opens; gate open, it proceeds at once.
+- **D2 and D3 tests already exist** (`sweep.rs`: `a_pointer_may_name_the_retired_folder`, `a_pointer_whose_target_is_gone_is_removed` (parent exists), `a_pointer_into_a_volume_that_is_not_mounted_is_kept_for_when_it_is`); no change needed.
+- Checks: workspace fmt run (clean); clippy -D warnings core, library, runner run (clean); tests library (436 passed, 12 ignored) and core (all passed) run; runner tests skipped (not touched; clippy run); src-tauri fmt, clippy -D warnings, test, `cargo check` run (results in the report message). `ui/` untouched: npm skipped.
+- Not verified: the wait on a real app start with a real sweep; `install_pc_archive` wait has no own test (same line of code as `install_pc_game`'s, covered by reading only).
