@@ -37,6 +37,7 @@
   const found = $derived(resultView(arc));
   const tight = $derived(tightView(arc));
   const failure = $derived(arc.phase === 'failed' ? issueText(arc.issue, { format: arc.format }) : null);
+  let cardEl = $state();
   let cancelBtn = $state();
   let nextBtn = $state();
   let fileBtn = $state();
@@ -66,6 +67,7 @@
     if (w.step !== 'requirements') return;
     tick().then(() => {
       if (phase === 'listing' || phase === 'unpacking') cancelBtn?.focus();
+      else if (phase === 'stopping') cardEl?.focus(); // the footer is off while the stop runs (R9)
       else if (phase === 'placed') nextBtn?.focus();
       else if (phase === 'failed' || phase === 'cancelled') fileBtn?.focus();
     });
@@ -255,6 +257,7 @@
   async function install() {
     w.running = true;
     w.error = '';
+    w.archiveError = null;
     w.log = [];
     try {
       w.result = w.archive
@@ -263,8 +266,13 @@
       await refresh();
     } catch (e) {
       // an archive failure is an object ({kind}): read it with issueText, never String(e)
-      const t = typeof e === 'string' ? null : issueText(e, { format: arc.format });
-      w.error = t ? [t.title, t.reason, t.body].filter(Boolean).join(' \u00b7 ') : String(e);
+      if (w.archive) {
+        // R6: an archive failure is the notice block of every failure of this feature
+        w.archiveError = issueText(e, { format: arc.format });
+        w.error = w.archiveError.title;
+      } else {
+        w.error = String(e);
+      }
       // the unpacked files are removed when an install ends, so the archive must be chosen again
       if (w.archive) {
         w.archive = null;
@@ -286,10 +294,11 @@
   }
 
   function back() {
-    const to = prevStep(w);
+    const to = w.archiveError ? 'requirements' : prevStep(w); // after an archive install failure: the idle Requirements step
     if (to && canGoBack(w)) {
       w.step = to;
       w.error = '';
+      w.archiveError = null;
     }
   }
 
@@ -338,7 +347,7 @@
   }
 
   
-  const archiveSummary = $derived(w.archive ? summaryLine({ plan: w.archive.plan, file: '' }, null) : null);
+  const archiveSummary = $derived(w.archive ? summaryLine({ plan: w.archive.plan, file: '' }) : null);
   const size = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : (n / 1e6).toFixed(0) + ' MB');
 </script>
 
@@ -447,25 +456,20 @@
           </div>
         {:else if w.step === 'requirements'}
           {#if archives}
-            {#if arc.phase === 'placed' && found}
-              <p>Archive chosen. Unpacked and looked at:</p>
-            {:else}
-              <p>Choose the game's installer (a <code>setup.exe</code> or a <code>.msi</code>, with the files that come beside it), its disc image (an <code>.iso</code>), or an archive (a <code>.zip</code>, <code>.7z</code> or <code>.rar</code>). vuretro unpacks an archive first and sets up what is inside. A big game needs free disk space of about its unpacked size.</p>
-            {/if}
+            <p>Choose the game’s installer (a <code>setup.exe</code> or a <code>.msi</code>, with the files that come beside it), its disc image (an <code>.iso</code>), or an archive (a <code>.zip</code>, <code>.7z</code> or <code>.rar</code>). vuretro unpacks an archive first and sets up what is inside. A big game needs free disk space of about its unpacked size.</p>
           {:else}
             <p>You need the installer of the game (a <code>setup.exe</code> or a <code>.msi</code>, with the files that come beside it) or its disc image (an <code>.iso</code>). A game that comes as a <code>.zip</code>, <code>.7z</code> or <code>.rar</code> is added with Add games in the library instead.</p>
           {/if}
           {#if failure}
             <div class="notice error" role="alert">
               <strong>⚠ {failure.title}</strong>
-              {#if failure.reason}<span class="reason" title={arc.issue?.detail}>{failure.reason}</span>{/if}
               {#if failure.body}<span>{failure.body}</span>{/if}
             </div>
           {:else if arc.phase === 'cancelled'}
             <div class="notice info" role="status">Unpacking was cancelled. The partial files were deleted.</div>
           {/if}
           {#if card}
-            <div class="card working-card" role="status" aria-live="polite">
+            <div class="card working-card" role="status" aria-live="polite" tabindex="-1" bind:this={cardEl}>
               <div class="wrow">
                 <span class="spinner" aria-hidden="true"></span>
                 <div class="wtext">
@@ -525,7 +529,12 @@
             </div>
             <p class="muted small">{installWaitText(w.longWait)}</p>
           {/if}
-          {#if w.error}<p class="bad">{w.error}</p>{/if}
+          {#if w.archiveError}
+            <div class="notice error" role="alert">
+              <strong>⚠ {w.archiveError.title}</strong>
+              {#if w.archiveError.body}<span>{w.archiveError.body}</span>{/if}
+            </div>
+          {:else if w.error}<p class="bad">{w.error}</p>{/if}
           {#if w.result && !w.running}<p class="ok">Installed.</p>{/if}
           <pre class="log" bind:this={logEl}>{w.log.join('\n')}</pre>
         {:else if w.step === 'summary'}
@@ -542,7 +551,7 @@
             </div>
           {/if}
           {#if w.result.runtimes_failed}
-            <div class="warn">The Windows runtimes could not be added. The game is added anyway; you can try again from the game's settings.</div>
+            <div class="warn">The Windows runtimes could not be added. The game is added anyway; you can try again from the game’s settings.</div>
           {/if}
           {#each w.result.notes as n}<p class="muted">{n}</p>{/each}
           {#if archiveSummary}<p class="muted small">{archiveSummary}</p>{/if}
@@ -559,11 +568,11 @@
           <button class="btn" type="button" onclick={closePcWizard}>Done</button>
           <button class="btn primary" type="button" onclick={playNow}>Play</button>
         {:else}
-          <button class="btn" type="button" disabled={busy || !canGoBack(w)} onclick={back}>Back</button>
+          <button class="btn" class:primary={!!w.archiveError} type="button" disabled={busy || !canGoBack(w)} onclick={back}>Back</button>
           {#if w.step === 'install' && w.error && w.installer}
             <button class="btn primary" type="button" onclick={install}>Try again</button>
           {:else}
-            <button class="btn primary" type="button" class:ring={archives} bind:this={nextBtn} disabled={busy || !gate.ok} onclick={go}>{w.step === 'install' ? 'Summary' : w.step === 'requirements' ? nextLabel(arc) : 'Next'}</button>
+            <button class="btn" class:primary={!w.archiveError} type="button" class:ring={archives} bind:this={nextBtn} disabled={busy || !gate.ok} onclick={go}>{w.step === 'install' ? 'Summary' : w.step === 'requirements' ? nextLabel(arc) : 'Next'}</button>
           {/if}
         {/if}
       </footer>
@@ -629,7 +638,7 @@
   .notice { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); }
   .notice.error { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 7%, var(--surface)); }
   .notice.info { background: var(--surface-2); }
-  .notice .reason { font-family: var(--font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .working-card:focus { outline: none; }
   .working-card { gap: 8px; }
   .wrow { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .wtext { min-width: 0; flex: 1; display: grid; gap: 2px; }

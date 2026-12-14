@@ -57,3 +57,14 @@ Not run against the real 4a backend or in Tauri; no real screenshots; none of th
 
 ## Out-of-scope notes for the PM
 `scripts/ui-shots.lib.mjs` needs a wizard/archive scenario for VW checks (Tester/PM).
+
+## Round 2 (Tester FAIL: DEF-WIZA5A-01/02/03, and the Designer's rulings R1..R9 of screen-spec 8b)
+This is not a PASS confirmation. The earlier "Spec gaps" section above is superseded by the rulings.
+- R1 / DEF-01: every visible string uses typographic ’ and “ ” (T03, T56, T58, T60, T62, T87). The fixtures were re-derived from the table. Tests compare rendered strings with literals of the table (the updated spec is uncommitted in the main checkout and is not on this branch, so the tests hold literals, not a parse of the file; if the Designer changes a character, change it in `pcarchive.test.js`), and a test fails on any straight ' or " in the page strings.
+- R2: T58 title with “{name}” and the new body. R3: T89 has no reason line; `issueText` returns only `{title, body}` and the system text is not in the output (tested) nor anywhere in the component source (tested). R4: T91 fallback for an unknown kind, an object without a kind, and null; a plain string is the body under the T91 title. R5: T56 name inside “ ”, plain text.
+- R6: an install failure on the archive path is the S9 notice block (`role="alert"`, ⚠ title) in the Install step; Try again stays hidden; Back is primary and returns to an idle Requirements step (archive reset); Summary is disabled and not primary. The plain installer path keeps its `.bad` line.
+- R7: "Archive chosen..." removed. R8: `summaryLine(state)` has no size (T82 text as in the table). R9: while a stop runs the footer buttons are off and focus goes to the card (`tabindex="-1"`); on the S10 note focus goes to "Choose a file…"; the note has `role="status"`.
+- DEF-02: added tests for a stale `outcome`, a stale `failed` and a stale `cancelled` after another pick. Both survived mutants (guard removed in `outcome`, in `failed`) now fail the tests (checked by hand).
+- DEF-03: the focus ring rule is `.btn.ring:focus-visible`, and `ring` is set only when `archive_formats` is not empty, so the old wizard keeps its look.
+- Checks: run: `node --test` of pcarchive, pcwizard, pcwizard.render (60 pass, 0 fail); `npm test` (564 pass, 0 fail); `npm run build` (ok). Skipped: cargo (no Rust); screenshots (no wizard scenario in ui-shots).
+- Not verified (new): the notice block, the Back-to-Requirements path, the focus moves and the ring are checked by source tests and compile only, not seen in a browser. The old test expectations for T60 and T87 changed because the spec table changed (R1), not to make the code pass.

@@ -58,6 +58,7 @@ export function newWizard({ agreed = false } = {}) {
     archive: null, // the job of an archive that was unpacked: { job, pick, plan }; null for a plain installer
     longWait: false, // the unpacked game is 2 GB or more (the Install step says the wait is long)
     result: null, // what was installed
+    archiveError: null, // { title, body } of an install that failed on the archive path (shown as a notice block)
     error: '',
   };
 }

@@ -134,7 +134,7 @@ export function workingView(s) {
     fraction: listing ? null : barFraction(s.progress),
     longWait: s.plan?.long_wait ? 'This can take a long time for a big game. Do not close the app. You can cancel.' : null,
     assumed: s.plan?.size_assumed ? `The size could not be read; about ${gbText(s.plan.unpacked_bytes)} GB is assumed` : null,
-    moved: s.plan?.moved_staging ? "The game's folder cannot be moved to the library from here, so vuretro unpacks beside the library instead." : null,
+    moved: s.plan?.moved_staging ? "The game\u2019s folder cannot be moved to the library from here, so vuretro unpacks beside the library instead." : null,
     cancelLabel: 'Cancel unpacking',
   };
 }
@@ -169,13 +169,14 @@ export const nextLabel = (s) => (tightView(s) ? 'Continue' : 'Next');
 // ---- failures (S9, S10: T20..T24, T50..T59, T85..T90) ------------------------------------------------------
 
 const GENERIC = 'This archive could not be added';
+const GENERIC_BODY = 'Nothing was added. Choose the file again, or try another one.';
 
-/** The words for an issue: `{ title, body, reason }`, or null for `cancelled` (not an error). `ctx.format` is the
- *  format of the chosen file, for the kinds that do not carry one. A string (an older install failure) is the title. */
+/** The words for an issue: `{ title, body }`, or null for `cancelled` (not an error). `ctx.format` is the
+ *  format of the chosen file, for the kinds that do not carry one. A string (an older install failure) is the body under the T91 title. */
 export function issueText(issue, ctx = {}) {
-  if (issue == null) return { title: GENERIC, body: '', reason: null };
-  if (typeof issue === 'string') return { title: issue, body: '', reason: null };
-  const out = (title, body, reason = null) => ({ title, body, reason });
+  if (issue == null) return { title: GENERIC, body: GENERIC_BODY };
+  if (typeof issue === 'string') return { title: GENERIC, body: issue }; // R4: an old plain text is the body
+  const out = (title, body) => ({ title, body });
   const fmt = issue.format || ctx.format || 'archive';
   const nothing = 'Nothing was changed.';
   const deleted = 'Nothing was added and the partial files were deleted.';
@@ -194,13 +195,13 @@ export function issueText(issue, ctx = {}) {
     case 'no_windows_program':
       return out('No Windows program was found inside this archive', issue.console_hint ? 'It looks like a console game: add it with Add games in the library.' : 'There is no .exe or .msi in it, so there is nothing to add.');
     case 'name_in_use':
-      return out(`A game named "${issue.name}" is there already`, '');
+      return out(`A game named \u201c${issue.name}\u201d is there already`, `${nothing} Rename or remove that game in the library, then choose the file again.`);
     case 'not_enough_space':
       return out('Not enough free space', `About ${gbText(issue.needed)} GB are needed, ${gbText(issue.free)} GB are free on ${issue.volume || 'this disk'}. Free up some space and choose the file again.`);
     case 'too_many_entries':
       return out('This archive holds too many files', `It has more than 500,000 files, which vuretro does not unpack. ${nothing}`);
     case 'unsupported_format':
-      return out(`${fmt} archives are not supported in this version of vuretro`, `The file itself is fine. Unpack it with another program and choose the game's installer. ${nothing}`);
+      return out(`${fmt} archives are not supported in this version of vuretro`, `The file itself is fine. Unpack it with another program and choose the game\u2019s installer. ${nothing}`);
     case 'no_game_program':
       return out(issue.only_helpers ? 'The archive unpacked, but it holds no game program: only setup helpers' : 'The archive unpacked, but it holds no game program', 'Nothing was added and the unpacked files were deleted.');
     case 'unsupported_disc':
@@ -210,20 +211,18 @@ export function issueText(issue, ctx = {}) {
     case 'disk_full':
       return out('The disk is full', 'Unpacking stopped and the partial files were deleted. Free up some space and choose the file again.');
     case 'unsafe_name':
-      return out('This archive has file names that are not safe', `Some files would be written outside the game's folder, so nothing was unpacked. First one: ${issue.name}. Use it only if you trust where it came from.`);
+      return out('This archive has file names that are not safe', `Some files would be written outside the game\u2019s folder, so nothing was unpacked. First one: \u201c${issue.name}\u201d. Use it only if you trust where it came from.`);
     case 'name_collision':
       return out('The archive has two files that differ only in letter case', 'This disk cannot keep both, so nothing was added.');
     case 'cannot_move':
       return out('The unpacked files could not be moved into the library', 'Nothing was added and the unpacked files were deleted. Free up some space or check the disk, then choose the file again.');
-    case 'io': {
-      const flat = String(issue.detail ?? '').replace(/\s+/g, ' ').trim();
-      const reason = flat ? (flat.length > 120 ? flat.slice(0, 119) + ELLIPSIS : flat) : null;
-      return out('A disk problem stopped the work', deleted, reason);
-    }
+    case 'io':
+      // T89: the system text is for the log only (R3); the page never shows it
+      return out('A disk problem stopped the work', 'Nothing was added and the partial files were deleted. Check the disk, then choose the file again.');
     case 'busy':
       return out('Another install is still running', 'Wait for it to finish, then choose the file again.');
     default:
-      return out(typeof issue.message === 'string' && issue.message ? issue.message : GENERIC, '');
+      return out(GENERIC, GENERIC_BODY);
   }
 }
 
@@ -246,10 +245,9 @@ export function archiveInstall(s) {
   };
 }
 
-/** T82: the line of the Summary after an archive; the archive is never touched. `archiveBytes` is null when not known. */
-export function summaryLine(s, archiveBytes) {
+/** T82: the line of the Summary after an archive; the archive is never touched (no size, R8). */
+export function summaryLine(s) {
   const file = s.plan?.file ?? s.file;
   if (!file) return null;
-  const size = typeof archiveBytes === 'number' ? ` (${sizeText(archiveBytes)})` : '';
-  return `The archive is still at ${file}${size}. You can delete it now to free the space.`;
+  return `The archive is still at ${file}. You can delete it now to free the space.`;
 }
