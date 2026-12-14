@@ -1146,8 +1146,22 @@ pub fn game_root(paths: &Paths, disc: &Path) -> PathBuf {
 
 /// The program that Play starts for the game of a library entry, when it is set up. `None`
 /// when it is not (or the program is not there).
-pub(super) fn game_exe(_paths: &Paths, _entry: &Path) -> Option<PathBuf> {
-    None
+pub(super) fn game_exe(paths: &Paths, entry: &Path) -> Option<PathBuf> {
+    let root = game_root(paths, entry);
+    let ready = Ready::read(&root.join("ready"))?;
+    let program = ready.program.as_str();
+    let exe = if program
+        .get(..2)
+        .is_some_and(|d| d.eq_ignore_ascii_case("C:"))
+    {
+        pc_recipes::find_ci(&root.join("prefix").join("drive_c"), &program[2..])
+    } else {
+        let recipe = ready
+            .recipe()
+            .unwrap_or_else(|| pc_recipes::by_id("generic"));
+        recipe.program_in_game(&root.join("game"), program)
+    };
+    exe.filter(|p| p.is_file())
 }
 
 /// A folder name for a disc image: its file name without the extension, in safe letters.
@@ -1675,6 +1689,8 @@ fn apply_recipe(
         None => find_program(game)?,
     };
     if let Some(exe) = recipe.program_in_game(game, &program) {
+        // the picture of the game's tile is its own icon, which the patch is about to replace
+        super::pc_art::cache_icon(paths, disc, &exe, log);
         patch_program(&exe, recipe, icon, true, log);
     }
     if !recipe.registry.is_empty() {
@@ -2494,6 +2510,7 @@ pub fn run_installer(
         // the window frame is the library that sits beside the program
         add_window_frame(paths, folder, "800x600", log);
     }
+    super::pc_art::cache_icon(paths, disc, &installed, log);
     patch_program(&installed, recipe, icon, true, log);
     let mut ready = Ready {
         program,

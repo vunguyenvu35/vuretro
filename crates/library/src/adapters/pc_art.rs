@@ -14,18 +14,159 @@ pub enum ExeSource {
     Host { id: String, exe: PathBuf },
 }
 
+impl ExeSource {
+    /// The name that the icon is kept under (the file name of the entry is what `Paths` uses).
+    fn key(&self) -> PathBuf {
+        match self {
+            ExeSource::Entry(entry) => entry.clone(),
+            ExeSource::Host { id, .. } => PathBuf::from(format!("native:{id}")),
+        }
+    }
+
+    fn exe(&self, paths: &Paths) -> Option<PathBuf> {
+        match self {
+            ExeSource::Entry(entry) => super::wine_installer::game_exe(paths, entry),
+            ExeSource::Host { exe, .. } => Some(exe.clone()),
+        }
+    }
+}
+
+/// What is kept for a game: nothing usable (`None`), "no icon" (`Some(None)`), or the PNG.
+fn read_kept(file: &Path) -> Option<Option<Vec<u8>>> {
+    let bytes = std::fs::read(file).ok()?;
+    if bytes.is_empty() {
+        return Some(None);
+    }
+    // the signature and the closing chunk: a file that was cut short has no end
+    const END: &[u8] = &[0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82];
+    (bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.ends_with(END)).then_some(Some(bytes))
+}
+
+/// Write the kept file whole or not at all (`None`: the program has no icon: a file of no bytes).
+fn keep(file: &Path, png: Option<&[u8]>) -> Result<(), String> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let mut part = file.as_os_str().to_owned();
+    part.push(".tmp");
+    let part = PathBuf::from(part);
+    std::fs::write(&part, png.unwrap_or_default()).map_err(|e| e.to_string())?;
+    std::fs::rename(&part, file).map_err(|e| {
+        let _ = std::fs::remove_file(&part);
+        e.to_string()
+    })
+}
+
+/// The picture as a PNG at its own size.
+fn encode(img: &crate::pe_icon::Image) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, img.w as u32, img.h as u32);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .and_then(|mut w| w.write_image_data(&img.rgba))
+        .map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// The program as bytes for `pe_icon`: the whole file, or for one over the cap only its headers
+/// and resources.
+fn read_exe(exe: &Path) -> Result<Vec<u8>, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    const WHOLE: u64 = 96 << 20;
+    let mut file = std::fs::File::open(exe).map_err(|e| e.to_string())?;
+    let len = file.metadata().map_err(|e| e.to_string())?.len();
+    let mut bytes = Vec::new();
+    if len <= WHOLE {
+        file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        return Ok(bytes);
+    }
+    (&mut file)
+        .take(64 << 10)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    let (at, size) = crate::pe_icon::resource_window(&bytes)?;
+    let mut rsrc = Vec::new();
+    file.seek(SeekFrom::Start(at)).map_err(|e| e.to_string())?;
+    (&mut file)
+        .take(size as u64)
+        .read_to_end(&mut rsrc)
+        .map_err(|e| e.to_string())?;
+    crate::pe_icon::compact_resources(&bytes, &rsrc)
+}
+
 /// The icon of a game that is kept, if there is one. Never reads a program.
-pub fn cached_icon(_paths: &Paths, _key: &Path) -> Option<Vec<u8>> {
-    None
+pub fn cached_icon(paths: &Paths, key: &Path) -> Option<Vec<u8>> {
+    read_kept(&paths.icon_file(key)).flatten()
 }
 
 /// The icon of a game, made when the kept one is missing or older than the program. `None`: no icon.
-pub fn icon_for(_paths: &Paths, _source: &ExeSource) -> Option<Vec<u8>> {
-    None
+///
+/// The kept icon is valid when it is not older than the program. A program that cannot be seen
+/// (moved away, a drive that is not there) leaves the kept icon as it is. A program that the app
+/// itself gave its icon (the Dock edit) is never read: what was kept before is the icon, and when
+/// nothing was kept, there is none.
+pub fn icon_for(paths: &Paths, source: &ExeSource) -> Option<Vec<u8>> {
+    let file = paths.icon_file(&source.key());
+    let kept = read_kept(&file);
+    let kept_icon = || kept.clone().flatten();
+    let Some(exe) = source.exe(paths) else {
+        return kept_icon();
+    };
+    let Ok(meta) = std::fs::metadata(&exe) else {
+        return kept_icon();
+    };
+    let exe_time = meta.modified().ok();
+    let kept_time = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    if let (Some(k), Some(kt)) = (&kept, kept_time) {
+        if exe_time.is_none_or(|et| kt >= et) {
+            return k.clone();
+        }
+    }
+    // the kept one is missing, damaged or older than the program: look at the program
+    let bytes = match read_exe(&exe) {
+        Ok(b) => b,
+        Err(_) => return kept_icon(), // cannot be read now: nothing is changed
+    };
+    if crate::pe_icon::is_app_patched(&bytes) {
+        // the picture in it is the app's: trust what was kept, and do not look again until the
+        // program changes
+        if kept.is_none() {
+            let _ = keep(&file, None);
+        } else if let (Some(et), Ok(f)) =
+            (exe_time, std::fs::File::options().write(true).open(&file))
+        {
+            let _ = f.set_modified(et.max(std::time::SystemTime::now()));
+        }
+        return kept_icon();
+    }
+    let png = crate::pe_icon::extract_icon(&bytes)
+        .and_then(|img| encode(&img))
+        .ok();
+    let _ = keep(&file, png.as_deref());
+    png
 }
 
-/// Keep the icon of `exe` for the game `entry`, before the app changes it. Best effort.
-pub fn cache_icon(_paths: &Paths, _entry: &Path, _exe: &Path, _log: &dyn Fn(&str)) {}
+/// Keep the icon of `exe` for the game `entry`, before the app changes it. Best effort: a
+/// failure is logged and nothing else happens. The program is only read.
+pub fn cache_icon(paths: &Paths, entry: &Path, exe: &Path, log: &dyn Fn(&str)) {
+    let bytes = match read_exe(exe) {
+        Ok(b) => b,
+        Err(e) => return log(&format!("The tile keeps no icon: {e}")),
+    };
+    if crate::pe_icon::is_app_patched(&bytes) {
+        return; // the icon in it is the app's: what was kept is better
+    }
+    let file = paths.icon_file(entry);
+    let png = crate::pe_icon::extract_icon(&bytes).and_then(|img| encode(&img));
+    if let Err(e) = &png {
+        log(&format!("The tile keeps no icon: {e}"));
+    }
+    if let Err(e) = keep(&file, png.as_deref().ok()) {
+        log(&format!("The tile keeps no icon: {e}"));
+    }
+}
 
 #[cfg(test)]
 mod tests {

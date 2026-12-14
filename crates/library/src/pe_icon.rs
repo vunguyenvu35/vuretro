@@ -41,6 +41,7 @@ fn align(n: usize, to: usize) -> usize {
 }
 
 struct Section {
+    name: [u8; 8],
     va: usize,
     vsize: usize,
     raw_size: usize,
@@ -86,6 +87,10 @@ impl Pe {
         for i in 0..count {
             let o = table_at + 40 * i;
             sections.push(Section {
+                name: d
+                    .get(o..o + 8)
+                    .and_then(|n| n.try_into().ok())
+                    .ok_or("the file ends too early")?,
                 vsize: u32_at(d, o + 8)? as usize,
                 va: u32_at(d, o + 12)? as usize,
                 raw_size: u32_at(d, o + 16)? as usize,
@@ -171,26 +176,219 @@ pub struct Image {
     pub rgba: Vec<u8>,
 }
 
-/// Reading an icon of a program: the stubs of the red step (nothing works yet).
-pub fn extract_icon(_exe: &[u8]) -> Result<Image, String> {
-    Err("todo".into())
+/// The most of a program that is read as a whole (the same as `pe_info`).
+const MAX_READ: usize = 96 << 20;
+/// The most of the resources that are read from a program that is too big to read whole.
+const MAX_RESOURCES: usize = 64 << 20;
+/// How many groups of icons, and how many icons of a group, are looked at.
+const MAX_GROUPS: usize = 8;
+const MAX_ENTRIES: usize = 16;
+/// The biggest side of an icon that is decoded.
+const MAX_SIDE: usize = 512;
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+/// The leaves of the groups of icons (resource type 14), in directory order, first language of
+/// each. At most `MAX_GROUPS`.
+fn groups(d: &[u8], pe: &Pe) -> Result<Vec<Leaf>, String> {
+    let root = pe.offset(pe.resource_rva)?;
+    let Some((_, kind_dir)) = entries(d, root)?.into_iter().find(|(n, _)| *n == 14) else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for (_, dir) in entries(d, root + (kind_dir & 0x7fff_ffff) as usize)? {
+        if out.len() == MAX_GROUPS {
+            break;
+        }
+        if dir & 0x8000_0000 == 0 {
+            continue;
+        }
+        let langs = entries(d, root + (dir & 0x7fff_ffff) as usize)?;
+        if let Some((_, leaf)) = langs.first() {
+            out.push(Leaf {
+                entry_at: root + *leaf as usize,
+            });
+        }
+    }
+    Ok(out)
 }
 
-/// Whether the icon of the program is the one this app wrote (see `replace_icon`).
-pub fn is_app_patched(_exe: &[u8]) -> bool {
-    false
+/// One icon of a group as its list says it: the size, the depth, the id of its resource.
+struct Listed {
+    side: usize,
+    bits: usize,
+    id: u32,
 }
 
-/// Where the resources are in a program of which only the start is at hand: the place in the
-/// file and the length.
-pub fn resource_window(_head: &[u8]) -> Result<(u64, usize), String> {
-    Err("todo".into())
+/// The icons that a group lists, the best first: the biggest, and of the same size the deepest.
+/// The list is trusted for the order only; what an icon is comes from its own bytes.
+fn listed(group: &[u8]) -> Vec<Listed> {
+    let count = u16_at(group, 4).unwrap_or(0) as usize;
+    let mut out: Vec<Listed> = (0..count.min(64))
+        .map_while(|i| {
+            let e = 6 + 14 * i;
+            let side = |o: usize| match group.get(e + o) {
+                Some(0) => Some(256),
+                Some(n) => Some(*n as usize),
+                None => None,
+            };
+            Some(Listed {
+                side: side(0)?.max(side(1)?),
+                bits: u16_at(group, e + 6).ok()? as usize,
+                id: u16_at(group, e + 12).ok()? as u32,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| b.side.cmp(&a.side).then(b.bits.cmp(&a.bits)));
+    out.truncate(MAX_ENTRIES);
+    out
 }
 
-/// A program made of its headers and the resources only, to read the icon of a program that is
-/// too big to be read as a whole.
-pub fn compact_resources(_head: &[u8], _rsrc: &[u8]) -> Result<Vec<u8>, String> {
-    Err("todo".into())
+/// An icon that is stored as a PNG file (the form of the big icons since Vista).
+fn decode_png(data: &[u8]) -> Result<Image, String> {
+    let mut decoder = png::Decoder::new(data);
+    decoder.set_limits(png::Limits { bytes: 4 << 20 });
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let (w, h) = (reader.info().width as usize, reader.info().height as usize);
+    if !(1..=MAX_SIDE).contains(&w) || !(1..=MAX_SIDE).contains(&h) {
+        return Err("an icon of a size that is not handled".into());
+    }
+    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let frame = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
+    let px = &buf[..frame.buffer_size()];
+    let rgba: Vec<u8> = match frame.color_type {
+        png::ColorType::Rgba => px.to_vec(),
+        png::ColorType::Rgb => px
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        png::ColorType::GrayscaleAlpha => px
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[0], p[0], p[1]])
+            .collect(),
+        png::ColorType::Grayscale => px.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+        png::ColorType::Indexed => return Err("an icon in a format that is not handled".into()),
+    };
+    if rgba.len() != w * h * 4 {
+        return Err("an icon that is cut short".into());
+    }
+    Ok(Image { w, h, rgba })
+}
+
+/// The picture that the program shows as its icon: the first group that has an icon that can be
+/// read, and in it the biggest such icon (of the same size, the deepest). An icon that does not
+/// decode, or that shows nothing at all, is passed over for the next.
+fn extract_image(d: &[u8]) -> Result<Image, String> {
+    let pe = Pe::parse(d)?;
+    let groups = groups(d, &pe)?;
+    if groups.is_empty() {
+        return Err("the program has no icon".into());
+    }
+    let mut last = "the program has no icon that can be read".to_string();
+    for group in &groups {
+        let Ok(list) = leaf_data(d, &pe, group) else {
+            continue;
+        };
+        for icon in listed(list) {
+            let one = find(d, &pe, 3, Some(icon.id))
+                .and_then(|f| f.ok_or_else(|| "an icon is missing".to_string()))
+                .and_then(|(_, leaf)| leaf_data(d, &pe, &leaf))
+                .and_then(|data| {
+                    if data.starts_with(PNG_SIGNATURE) {
+                        decode_png(data)
+                    } else {
+                        decode_icon(data)
+                    }
+                });
+            match one {
+                Ok(img) if img.rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0) => return Ok(img),
+                Ok(_) => last = "the icon of the program shows nothing".into(),
+                Err(e) => last = e,
+            }
+        }
+    }
+    Err(last)
+}
+
+/// The icon of the program in `exe` as a picture of its own size, read only (nothing is run or
+/// written). Programs over 96 MB are refused: see [`resource_window`] for those. Never panics on
+/// a file that is damaged or made to hurt: the answer is an error.
+pub fn extract_icon(exe: &[u8]) -> Result<Image, String> {
+    if exe.len() > MAX_READ {
+        return Err("the program is too big to be read as a whole".into());
+    }
+    extract_image(exe)
+}
+
+/// Whether the icon of the program is the one that this app wrote (see `replace_icon`): a section
+/// of its own called `.icon`, and a first group that holds that one 256 by 256 icon of 32 bits.
+pub fn is_app_patched(exe: &[u8]) -> bool {
+    let Ok(pe) = Pe::parse(exe) else {
+        return false;
+    };
+    if !pe.sections.iter().any(|s| s.name == *b".icon\0\0\0") {
+        return false;
+    }
+    let Ok(groups) = groups(exe, &pe) else {
+        return false;
+    };
+    groups
+        .first()
+        .and_then(|g| leaf_data(exe, &pe, g).ok())
+        .is_some_and(|g| {
+            u16_at(g, 4) == Ok(1) && g.get(6..8) == Some(&[0, 0]) && u16_at(g, 12) == Ok(32)
+        })
+}
+
+/// Where the resources are in a program of which only the start (`head`, the headers) is at
+/// hand: the place in the file and the length to read.
+pub fn resource_window(head: &[u8]) -> Result<(u64, usize), String> {
+    let pe = Pe::parse(head)?;
+    let s = pe
+        .sections
+        .iter()
+        .find(|s| pe.resource_rva >= s.va && pe.resource_rva < s.va + s.vsize.max(s.raw_size))
+        .ok_or("the program has no resources")?;
+    Ok((s.raw_ptr as u64, s.raw_size.min(MAX_RESOURCES)))
+}
+
+/// A small program made of the headers `head` and the resources `rsrc` (read from the place that
+/// [`resource_window`] gave) and nothing else: [`extract_icon`] reads the icon of it, which is
+/// the icon of a program that is too big to be read as a whole.
+pub fn compact_resources(head: &[u8], rsrc: &[u8]) -> Result<Vec<u8>, String> {
+    let pe = Pe::parse(head)?;
+    let (at, _) = resource_window(head)?;
+    let which = pe
+        .sections
+        .iter()
+        .position(|s| s.raw_ptr as u64 == at)
+        .ok_or("the program has no resources")?;
+    let keep = align(
+        (pe.table_at + 40 * pe.sections.len()).max(pe.headers_size),
+        0x200,
+    )
+    .min(head.len());
+    let keep = align(keep, 0x200);
+    let mut out = head[..keep.min(head.len())].to_vec();
+    out.resize(keep, 0);
+    for i in 0..pe.sections.len() {
+        let o = pe.table_at + 40 * i;
+        if i == which {
+            put_u32(&mut out, o + 16, rsrc.len() as u32)?;
+            put_u32(&mut out, o + 20, keep as u32)?;
+        } else {
+            // nothing else is there: no address leads into it
+            put_u32(&mut out, o + 8, 0)?;
+            put_u32(&mut out, o + 16, 0)?;
+            put_u32(&mut out, o + 20, 0)?;
+        }
+    }
+    out.extend_from_slice(rsrc);
+    Ok(out)
 }
 
 /// An icon as stored in a program: a bitmap with no file header, twice as high as the picture
@@ -201,7 +399,11 @@ fn decode_icon(data: &[u8]) -> Result<Image, String> {
     let h2 = u32_at(data, 8)? as usize;
     let bits = u16_at(data, 14)? as usize;
     let used = u32_at(data, 32)? as usize;
-    if head < 40 || !(1..=512).contains(&w) || !(2..=1024).contains(&h2) || u32_at(data, 16)? != 0 {
+    if head < 40
+        || !(1..=MAX_SIDE).contains(&w)
+        || !(2..=2 * MAX_SIDE).contains(&h2)
+        || u32_at(data, 16)? != 0
+    {
         return Err("an icon in a format that is not handled".into());
     }
     let h = h2 / 2;
@@ -224,7 +426,11 @@ fn decode_icon(data: &[u8]) -> Result<Image, String> {
             .copied()
             .ok_or_else(|| "an icon ends too early".to_string())
     };
+    let hole = |x: usize, y: usize| -> Result<bool, String> {
+        Ok(at(mask_at + mask_stride * (h - 1 - y) + x / 8)? & (0x80 >> (x % 8)) != 0)
+    };
     let mut rgba = vec![0u8; w * h * 4];
+    let mut any_alpha = false;
     for y in 0..h {
         let row = pixels + stride * (h - 1 - y);
         for x in 0..w {
@@ -250,16 +456,18 @@ fn decode_icon(data: &[u8]) -> Result<Image, String> {
                 ),
                 _ => return Err("an icon in a format that is not handled".into()),
             };
-            let hole = at(mask_at + mask_stride * (h - 1 - y) + x / 8)? & (0x80 >> (x % 8)) != 0;
-            let alpha = if bits == 32 && a != 0 {
-                a
-            } else if hole {
-                0
-            } else {
-                255
-            };
+            any_alpha |= bits == 32 && a != 0;
             let o = (y * w + x) * 4;
-            rgba[o..o + 4].copy_from_slice(&[r, g, b, alpha]);
+            rgba[o..o + 4].copy_from_slice(&[r, g, b, a]);
+        }
+    }
+    // as Windows does: the alpha of a 32 bit icon says what is see-through, unless it is zero
+    // everywhere (an old icon in 32 bits), then the mask does
+    if !(bits == 32 && any_alpha) {
+        for y in 0..h {
+            for x in 0..w {
+                rgba[(y * w + x) * 4 + 3] = if hole(x, y)? { 0 } else { 255 };
+            }
         }
     }
     Ok(Image { w, h, rgba })
@@ -491,24 +699,9 @@ fn replace_icon(
     if count == 0 {
         return Err("the program has no icon".into());
     }
-    // the biggest of its icons, and the id of the first (the one that is replaced)
-    let mut best: Option<(usize, u32)> = None;
-    for i in 0..count {
-        let e = at + 6 + 14 * i;
-        let w = match exe.get(e) {
-            Some(0) => 256,
-            Some(w) => *w as usize,
-            None => return Err("the icon list ends too early".into()),
-        };
-        let id = u16_at(exe, e + 12)? as u32;
-        if best.is_none_or(|(bw, _)| w > bw) {
-            best = Some((w, id));
-        }
-    }
+    // the id of the first icon (the one that is replaced); the picture comes from the best icon
     let first_id = u16_at(exe, at + 6 + 12)? as u32;
-    let (_, biggest_id) = best.unwrap();
-    let (_, biggest) = find(exe, &pe, 3, Some(biggest_id))?.ok_or("an icon is missing")?;
-    let source = decode_icon(leaf_data(exe, &pe, &biggest)?)?;
+    let source = extract_image(exe)?;
     let (_, target) = find(exe, &pe, 3, Some(first_id))?.ok_or("an icon is missing")?;
     let bitmap = icon_bitmap(&draw(&source)?);
 
@@ -1133,7 +1326,7 @@ mod extract_tests {
 
     #[test]
     fn at_the_same_size_the_deeper_icon_wins_and_a_clear_one_is_passed_over() {
-        let clear = dib_true(32, 32, 32, |_, _| [5, 5, 5, 0], |_, _| false);
+        let clear = dib_true(32, 32, 32, |_, _| [5, 5, 5, 0], |_, _| true);
         let exe = exe_with(&[vec![
             entry(32, 32, 32, clear),
             entry(32, 32, 24, solid24(32, [7, 7, 7])),
@@ -1167,7 +1360,7 @@ mod extract_tests {
         assert!(extract_icon(&exe_with(&[])).is_err());
         assert!(extract_icon(b"hello").is_err());
         assert!(extract_icon(&[]).is_err());
-        assert!(extract_icon(&[b'M', b'Z']).is_err());
+        assert!(extract_icon(b"MZ").is_err());
     }
 
     #[test]
