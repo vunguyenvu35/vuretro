@@ -25,8 +25,8 @@
 {/if}
 
 <style>
-  .banner { position: fixed; left: 20px; bottom: 20px; z-index: 40; width: 320px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; box-shadow: 0 8px 28px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
-  .banner.prep { width: min(640px, calc(100vw - 40px)); }
+  .banner { position: fixed; left: 20px; bottom: 20px; z-index: 40; width: 320px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; box-shadow: 0 8px 28px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 8px; }
+  .banner.prep { width: min(350px, calc(100vw - 40px)); box-sizing: border-box; }
   .banner :is(strong, small, span, div) { min-width: 0; overflow-wrap: anywhere; word-break: normal; }
   .line { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
   .line span { color: var(--muted); font-variant-numeric: tabular-nums; }

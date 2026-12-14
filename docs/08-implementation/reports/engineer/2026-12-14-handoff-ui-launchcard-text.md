@@ -22,3 +22,11 @@ The raw line is NOT in any log view. `launch.rs` only emits it on `pc-preparing`
 
 ## Not verified
 No real window and no screenshots; VW-LC-1..4, 12..16 (layout, contrast, animation, positions) not measured, only written in CSS. The 3-line cap of section 6 is not implemented (guard for a future string; overflow-wrap handles wrapping). `node_modules` is a symlink to the main checkout's (ignored by git). Spec file itself is untracked in main and was not copied into the branch.
+
+## Round 2 (Designer ruling; supersedes round 1 where they differ)
+- Setup card width is now `min(350px, calc(100vw - 40px))` with `box-sizing: border-box` on `.banner.prep` only. The 640 px of round 1 is gone.
+- `box-sizing` removed from the shared `.banner`: the download-a-core card is 350 px outer again (320 content + 28 padding + 2 border).
+- Raw line: shown nowhere in the UI (the "card renders only the mapped string" test checks it). The round 1 remark that it stays "in the log view" was wrong: no such log exists for these lines; unchanged, logged for the PM.
+- No 3-line cap (ruled out).
+- Tests (added, red first in commit "Tests first: the setup card is 350 px wide..."): CSS-source reads for VW-LC-3 (width formula, border-box, no 640) and VW-LC-3b (shared rule keeps 320 px, no box-sizing); the raw-line test. A server-side render has no layout, so the actual 350/260 px results and VW-LC-4 at 300 px are NOT measured, only derived from the CSS.
+- Checks run from the repo root: `npm test` 577 pass, 0 fail; `npm run build` built. Skipped: cargo, `npm run check`, ui-shots.
