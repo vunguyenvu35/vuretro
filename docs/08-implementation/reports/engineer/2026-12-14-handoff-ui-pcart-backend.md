@@ -26,7 +26,7 @@ Branch `ui-pcart-backend`, worktree `.claude/worktrees/eng-pcart-backend`, 2 com
 | `cargo fmt --check` in src-tauri | run: clean |
 | `cargo clippy --offline -p vuretro-core -p vuretro-library -p vuretro-runner --all-targets -- -D warnings` | run: clean |
 | `cargo clippy --offline -- -D warnings` in src-tauri | run: clean |
-| `cargo test --offline -p vuretro-core -p vuretro-library -p vuretro-runner` | run: all pass (library 432 passed, 13 ignored; core 64+98+...; runner 72) |
+| `cargo test --offline -p vuretro-core -p vuretro-library -p vuretro-runner` | run: all pass (library 432 passed, 13 ignored; core 64 + 4 + 98 across its test targets; runner 72) |
 | `cargo check --offline` in src-tauri | run: ok |
 | src-tauri tests, ui tests, `npm run build` | skipped: no UI or src-tauri source changed |
 | `#[ignore]` real exes: `cargo test --offline -p vuretro-library --lib the_real_programs -- --ignored --nocapture` | run (files only read by `std::fs::read`, never run, changed or copied): BBCF.exe 128x128, NFS13.exe 256x256 (the PNG entry), neither patched. GGST-Win64-Shipping.exe not found on this machine: skipped |
@@ -41,7 +41,7 @@ Commands to repeat (from the worktree): `export CARGO_TARGET_DIR=/Users/vunguyen
 2. `apply_recipe` got a `disc` parameter (hook needs the key). `game_exe` and `ExeSource` are additions beyond "two one-line hooks".
 3. The exe rule is mtime only, as the TA designed. REQ-PCART-24 also names path and size as triggers: a replaced exe with an older mtime (copy with preserved time) would not refresh. For TA/BA decision.
 4. The group rule is "first group that has a readable icon" (Explorer's rule). The TA addendum's tie-break (prefer the group with the largest icon) is not implemented. BBCF's first group yields 128 px.
-5. Not implemented (not in steps 1-3): the usability thresholds of REQ-PCART-13 (near-transparent, flat colour; only a fully transparent entry is skipped), the "below 32 px counts as no icon" idea, trimming of transparent borders (REQ-15), the 28 size limit check (a cached PNG is at most 512x512 RGBA, in practice 256 px, 10-60 KB estimated).
+5. Not implemented (not in steps 1-3): the usability thresholds of REQ-PCART-13 (near-transparent, flat colour; only a fully transparent entry is skipped), the "below 32 px counts as no icon" idea, trimming of transparent borders (REQ-15), the size limit of REQ-PCART-28 (a cached PNG is at most 512x512 RGBA, in practice 256 px, 10-60 KB estimated).
 6. Windows without Wine: `game_exe` reads the Wine layout (`ready` under `native/pc`); the `windows_pc` layout is not covered, so those games give no icon (generated art). Unverified.
 7. A shared cargo target dir gave a stale `vuretro-core` once (error "no method icon_file"); `touch crates/core/src/*.rs` fixed it. Not a code problem.
 
