@@ -190,15 +190,30 @@ pub fn console_hint(names: &[String]) -> bool {
 }
 
 /// The first guess from the names: `Ok` is "usable"; the issues are the ones the person is told.
-/// A disc image the disc flow cannot read (`.mdf`) is named here, before 17 GB are unpacked.
+/// A disc image the disc flow cannot read (`.mdf`, `.mds`, `.cue`, `.chd`) is named here, before 17 GB are unpacked.
 pub fn first_guess(names: &[String]) -> Result<(), ArchiveIssue> {
     if any_ext(names, &["exe", "msi", "iso"]) {
         return Ok(());
     }
-    for ext in ["mdf", "mds"] {
-        if any_ext(names, &[ext]) {
-            return Err(ArchiveIssue::UnsupportedDisc { ext: ext.into() });
-        }
+    // RULE-WIZA-22: the names cannot tell a PC disc from a console disc, so the same sentence
+    // as `decide` gives after unpacking; the order is the same too
+    let disc = if any_ext(names, &["mdf"]) {
+        Some("mdf")
+    } else if any_ext(names, &["mds"]) {
+        Some("mds")
+    } else if any_ext(names, &["cue"]) {
+        Some(if any_ext(names, &["bin"]) {
+            "bin+cue"
+        } else {
+            "cue"
+        })
+    } else if any_ext(names, &["chd"]) {
+        Some("chd")
+    } else {
+        None
+    };
+    if let Some(ext) = disc {
+        return Err(ArchiveIssue::UnsupportedDisc { ext: ext.into() });
     }
     if is_nested_only(names) {
         return Err(ArchiveIssue::Nested);
@@ -457,6 +472,47 @@ mod tests {
         assert_eq!(
             first_guess(&names(&["game.mdf", "game.mds"])),
             Err(I::UnsupportedDisc { ext: "mdf".into() })
+        );
+    }
+
+    #[test]
+    fn a_cue_or_a_chd_is_a_disc_not_supported_yet_at_the_plan_too() {
+        // RULE-WIZA-22 (Q-16 = A): the same words as `decide` gives after unpacking
+        use vuretro_core::pcprofile::ArchiveIssue as I;
+        for (list, ext) in [
+            (&["game.mdf", "game.mds"][..], "mdf"),
+            (&["a/game.mds"], "mds"),
+            (&["Game.cue", "Game.bin"], "bin+cue"),
+            (&["Game.CUE", "track01.BIN"], "bin+cue"),
+            (&["Game.cue"], "cue"),
+            (&["Game.chd"], "chd"),
+        ] {
+            assert_eq!(
+                first_guess(&names(list)),
+                Err(I::UnsupportedDisc { ext: ext.into() }),
+                "{list:?}"
+            );
+        }
+        // a program or an .iso still wins
+        assert_eq!(
+            first_guess(&names(&["Game.exe", "Game.cue", "Game.bin"])),
+            Ok(())
+        );
+        assert_eq!(first_guess(&names(&["g.iso", "g.cue"])), Ok(()));
+        // a ROM alone keeps the console hint; a lone .bin has none
+        assert_eq!(
+            first_guess(&names(&["game.sfc"])),
+            Err(I::NoWindowsProgram { console_hint: true })
+        );
+        assert_eq!(
+            first_guess(&names(&["game.pbp"])),
+            Err(I::NoWindowsProgram { console_hint: true })
+        );
+        assert_eq!(
+            first_guess(&names(&["data.bin"])),
+            Err(I::NoWindowsProgram {
+                console_hint: false
+            })
         );
     }
 }
