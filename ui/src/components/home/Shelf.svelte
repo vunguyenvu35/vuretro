@@ -13,7 +13,7 @@
   import Tile from './Tile.svelte';
 
   let {
-    list = [], cur = 0, tab = 'games', covers = {}, u = 1, locked = false, dragging = $bindable(false), view = $bindable(null),
+    list = [], cur = 0, tab = 'games', covers = {}, u = 1, locked = false, still = false, dragging = $bindable(false), view = $bindable(null),
     onpick, onplay, oncontext, onstep, onrefocus,
   } = $props();
 
@@ -195,7 +195,7 @@
   bind:this={shelfEl} class="shelf" class:grab role="presentation" onwheel={wheel} {onpointerdown} onclickcapture={swallow}
   onlostpointercapture={() => captured && cancel()} ondragstart={(e) => e.preventDefault()} data-shelf
 >
-  <div class="track" class:dragging={drag} style="transform: translateX(calc({20 - cur * PITCH} * var(--u) + {off}px))">
+  <div class="track" class:dragging={drag} class:still style="transform: translateX(calc({20 - cur * PITCH} * var(--u) + {off}px))">
     {#each tiles as t (t.game.path)}
       <Tile
         game={t.game} index={t.index} current={t.index === cur} grow={t.index === cur && !drag} lit={t.index === (view ?? cur)} cover={covers[t.game.path] ?? null}
@@ -225,6 +225,6 @@
     box-shadow: 0 0 0 calc(var(--gap) / var(--focus-scale)) var(--bg), 0 0 0 calc((var(--gap) + var(--ring)) / var(--focus-scale)) var(--accent);
   }
   @media (forced-colors: active) { .frame { box-shadow: none; outline: 3px solid Highlight; outline-offset: 3px; } }
-  .track.dragging { transition: none; }
+  .track.dragging, .track.still { transition: none; } /* UI-40: a new list after a system change replaces the strip at once, no slide */
   .track { position: absolute; left: 0; top: 0; width: 0; height: 100%; will-change: transform; transition: transform .22s cubic-bezier(.2, .8, .2, 1); }
 </style>

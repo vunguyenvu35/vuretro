@@ -24,11 +24,12 @@ export function homeTabs(overview) {
  * The ordered games of a tab (R10). `now` is unix seconds, like `last_played`. Games: last
  * started first, then never played A-Z; Recent: only those started; Favorites: the Games order;
  * Recently added: added in the last 7 days, newest added first. Ties by title. `query` is the
- * Library's case-insensitive "contains" on the title (R43). An unknown tab is Games.
+ * Library's case-insensitive "contains" on the title (R43). An unknown tab is Games. `system` (UI-40) is a system id or
+ * null = all: the tab, the query and the system are three narrowings applied together, and the order is the tab's own.
  */
-export function homeShelf(overview, tab, query = '', now = Date.now() / 1000) {
+export function homeShelf(overview, tab, query = '', now = Date.now() / 1000, system = null) {
   const filter = tab === 'recent' || tab === 'favorites' ? tab : 'all';
-  const list = visibleGames(overview, { filter, query });
+  const list = visibleGames(overview, { filter, query, system: system || null });
   if (tab !== 'added') return list;
   return list
     .filter((g) => g.added_at && now - g.added_at <= NEW_DAYS * DAY)

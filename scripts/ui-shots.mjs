@@ -22,6 +22,7 @@ import { runHoverColumnChecks } from './ui-shots.hover.mjs';
 import { runLibraryMenu, runHomeMenuBottom } from './ui-shots.menu.mjs';
 import { runHomeCold, runHomeUpdateToast } from './ui-shots.cold.mjs';
 import { runHomeShell, runHomeOpen, runHomeKeys, runHomeSettings, runHomeStates, runHomePad, runHomeReduced, runHomeMany, runHomeDrag, runHomeContrast } from './ui-shots.home.mjs';
+import { runHomeSystem } from './ui-shots.system.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'ui', 'dist');
@@ -207,6 +208,7 @@ async function runScenario(page, sc, base, size) {
     else if (sc.kind === 'home' && sc.tab === 'many') note = await runHomeMany(page, size, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'drag') note = await runHomeDrag(page, size, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'contrast') note = await runHomeContrast(page, size, waitFor, base);
+    else if (sc.kind === 'home' && sc.tab === 'system') note = await runHomeSystem(page, size, waitFor, base);
     else if (sc.kind === 'home') note = await runHomeMenuBottom(page, size, waitFor, base);
     else if (sc.kind === 'library') {
       // Select a Windows game of the mock library and press Remove, like a person

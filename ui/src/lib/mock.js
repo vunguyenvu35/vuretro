@@ -24,6 +24,8 @@ const brightCovers = typeof location !== "undefined" && location.hash.includes("
 // "#home,noise" gives every cover and thumbnail static the app rejects as a picture, so every hero is the generated scene of its system (the worst
 // case for the text over the light scenes, V45b amended in 15.8); it adds one PC Engine game, the lightest tint
 const noiseCovers = typeof location !== "undefined" && location.hash.includes("noise");
+// "#home,onesys" leaves the library with Neo Geo games only (UI-40)
+const oneSystem = typeof location !== "undefined" && location.hash.includes("onesys");
 const noSystems = typeof location !== "undefined" && location.hash.includes("nosys");
 const mockOverview = () => {
   if (emptyMock) return { ...fullMock(), rom_dir: null, games: [], systems: fullMock().systems.map((s) => ({ ...s, game_count: 0 })) };
@@ -38,6 +40,10 @@ const mockOverview = () => {
     };
   }
   if (homeMock && noSystems) o = { ...o, systems: o.systems.map((s) => ({ ...s, enabled: false })) };
+  // "#home,onesys" keeps only the Neo Geo games: a library with a single system (UI-40: no System button)
+  if (homeMock && oneSystem) o = { ...o, games: o.games.filter((g) => g.system === 'neogeo') };
+  // on Home every system's count is what its games say (the sidebar shows the same number)
+  if (homeMock) o = { ...o, systems: o.systems.map((s) => ({ ...s, game_count: o.games.filter((g) => g.system === s.id).length })) };
   return o;
 };
 // made-up filler games for the "many" case: numbered so the last one can be named
