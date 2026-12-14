@@ -13,6 +13,7 @@ mod menu;
 mod platform;
 mod state;
 
+use closeguard::{CloseGuard, Verdict};
 use state::Shell;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -78,6 +79,40 @@ fn build_app() -> App {
     }
 }
 
+/// REQ-WIZA-44: a request to close the window or to quit. While an archive is being unpacked it
+/// is stopped and the person is asked once (the Designer's S14 strings); `true` means stopped.
+/// Until the page shows this as its own dialog (step 5b) the question is the system's, with the
+/// same words.
+fn hold_for_unpack<R: tauri::Runtime>(app: &tauri::AppHandle<R>, guard: &Arc<CloseGuard>) -> bool {
+    use tauri::Manager;
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    let running = app.state::<Shell>().app.archive_job_running();
+    match guard.request(running) {
+        Verdict::Allow => false,
+        Verdict::Hold => true,
+        Verdict::Ask => {
+            let (handle, guard) = (app.clone(), guard.clone());
+            app.dialog()
+                .message(closeguard::MESSAGE)
+                .title(closeguard::TITLE)
+                .buttons(MessageDialogButtons::OkCancelCustom(
+                    closeguard::QUIT_LABEL.into(),
+                    closeguard::KEEP_LABEL.into(),
+                ))
+                .show(move |quit| {
+                    if quit {
+                        // the partial files are removed by the sweep at the next start
+                        guard.quit_chosen();
+                        handle.exit(0);
+                    } else {
+                        guard.keep_chosen();
+                    }
+                });
+            true
+        }
+    }
+}
+
 fn main() {
     let pad_names_file = app_paths().config_dir().join("pad_names.json");
     let shell = Shell {
@@ -89,6 +124,8 @@ fn main() {
         ))),
         pad_names_file,
     };
+    let core = shell.app.clone();
+    let guard = Arc::new(CloseGuard::new());
     let pads = shell.pads.clone();
     let pad_names = shell.pad_names.clone();
     let dongle_waiting = shell.dongle_waiting.clone();
@@ -113,7 +150,20 @@ fn main() {
         .manage(shell)
         .menu(menu::build)
         .on_menu_event(|app, event| menu::handle(app, event.id().as_ref()))
+        .on_window_event({
+            let guard = guard.clone();
+            move |window, event| {
+                use tauri::Manager;
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    if hold_for_unpack(window.app_handle(), &guard) {
+                        api.prevent_close();
+                    }
+                }
+            }
+        })
         .setup(move |app| {
+            // the staging lock and the sweep of what a dead app left (REQ-WIZA-43); returns at once
+            core.start_up();
             gamepad::spawn(
                 app.handle().clone(),
                 pads.clone(),
@@ -227,8 +277,16 @@ fn main() {
             generate_covers,
             set_game_settings,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running vuretro");
+        .build(tauri::generate_context!())
+        .expect("error while building vuretro")
+        .run(move |app, event| {
+            // Cmd+Q and the menu's Quit do not pass through a window close
+            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                if hold_for_unpack(app, &guard) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }
 
 #[cfg(test)]

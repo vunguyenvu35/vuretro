@@ -32,24 +32,28 @@ impl CloseGuard {
     }
 
     /// A window close or a quit was requested; `running` says whether an unpack runs now.
-    pub fn request(&self, _running: bool) -> Verdict {
-        todo!("step 3b")
+    pub fn request(&self, running: bool) -> Verdict {
+        if !running || self.confirmed.load(Ordering::SeqCst) {
+            return Verdict::Allow;
+        }
+        if self.asking.swap(true, Ordering::SeqCst) {
+            Verdict::Hold
+        } else {
+            Verdict::Ask
+        }
     }
 
     /// The person chose "Quit": later requests are allowed (the partial files go at the next
     /// start).
     pub fn quit_chosen(&self) {
-        todo!("step 3b")
+        self.confirmed.store(true, Ordering::SeqCst);
     }
 
     /// The person chose "Keep working".
     pub fn keep_chosen(&self) {
-        todo!("step 3b")
+        self.asking.store(false, Ordering::SeqCst);
     }
 }
-
-#[allow(dead_code)]
-fn _used(_: Ordering) {}
 
 #[cfg(test)]
 mod tests {

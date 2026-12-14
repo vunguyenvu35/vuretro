@@ -8,9 +8,7 @@
 use crate::archive::decide::{self, Decision, File, Nothing};
 use crate::archive::extract::{check_entry_count, Control, Progress};
 use crate::archive::plan;
-use crate::archive::staging::{
-    delete_in_background, run_unpack, staging_parent, FreeSpace, Staging, Volumes,
-};
+use crate::archive::staging::{run_unpack_with, staging_parent, FreeSpace, Staging, Volumes};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use vuretro_core::pcprofile::{
@@ -227,9 +225,11 @@ pub fn unpack(
         });
     }
     room(env, name, &look.needed)?;
+    // the id is known when the staging is made, before the first byte (11c point 1)
+    let job_id = std::sync::OnceLock::<String>::new();
     let forward = |p: &Progress| {
         progress(&ArchiveProgress {
-            job: None,
+            job: job_id.get().cloned(),
             phase: "unpacking".into(),
             files_done: p.files_done,
             files_total: p.files_total,
@@ -243,13 +243,23 @@ pub fn unpack(
         ctl.margin = plan::margin(look.needed.bytes);
     }
     let destination = env.names.destination(name);
-    let staged = run_unpack(env.pc_dir, &destination, file, &ctl, env.vols, env.app)?;
+    let staged = run_unpack_with(
+        env.pc_dir,
+        &destination,
+        file,
+        &ctl,
+        env.vols,
+        env.app,
+        &|st| {
+            let _ = job_id.set(st.job().to_string());
+        },
+    )?;
     let staging = staged.staging;
     // a stop that came as the unpack ended is still a stop
     if cancel.load(Ordering::Relaxed) {
         match staging.retire() {
             Ok(retired) => {
-                delete_in_background(retired);
+                staging.delete_retired(retired);
             }
             Err(_) => remove_logged(&staging),
         }

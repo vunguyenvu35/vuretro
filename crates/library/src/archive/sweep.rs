@@ -25,8 +25,19 @@ pub enum Locked {
 
 /// Open (make if needed) `<pc_dir>/.staging.lock` and try to take it. A lock file left by a
 /// crash is not a lock: only a live holder blocks.
-pub fn take_lock(_pc_dir: &Path) -> std::io::Result<Locked> {
-    todo!("step 3b")
+pub fn take_lock(pc_dir: &Path) -> std::io::Result<Locked> {
+    std::fs::create_dir_all(pc_dir)?;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(pc_dir.join(LOCK_FILE))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Locked::Held(StagingLock { _file: file })),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(Locked::Contended),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    }
 }
 
 /// What a sweep did.
@@ -41,14 +52,211 @@ pub struct Swept {
 }
 
 /// The one log line of a sweep that removed something.
-pub fn removed_line(_bytes: u64) -> String {
-    todo!("step 3b")
+pub fn removed_line(bytes: u64) -> String {
+    format!(
+        "Removed {:.1} GB of half-unpacked files",
+        bytes as f64 / 1e9
+    )
+}
+
+fn is_job(text: &str) -> bool {
+    text.len() == 16 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// What a direct child of `native/pc` is, by its name alone.
+enum Kind<'a> {
+    Arc(&'a str),
+    Del,
+    Iso,
+    Ptr(&'a str),
+    Other,
+}
+
+fn kind_of(name: &str) -> Kind<'_> {
+    if let Some(rest) = name.strip_prefix(".arc-") {
+        if is_job(rest) {
+            return Kind::Arc(rest);
+        }
+        if let Some(job) = rest.strip_suffix(".ptr") {
+            if is_job(job) {
+                return Kind::Ptr(job);
+            }
+        }
+    } else if let Some(rest) = name.strip_prefix(".del-") {
+        if is_job(rest) {
+            return Kind::Del;
+        }
+    } else if let Some(rest) = name.strip_prefix(".iso-") {
+        if !rest.is_empty() {
+            return Kind::Iso;
+        }
+    }
+    Kind::Other
+}
+
+/// The marker of the folder parses, is version 1 and names `job`.
+fn marker_is(dir: &Path, job: &str) -> bool {
+    let path = dir.join("marker.json");
+    let Ok(meta) = std::fs::symlink_metadata(&path) else {
+        return false;
+    };
+    if !meta.file_type().is_file() || meta.len() > 64 * 1024 {
+        return false;
+    }
+    std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<crate::archive::staging::Marker>(&b).ok())
+        .is_some_and(|m| m.v == 1 && m.job == job)
+}
+
+fn is_empty_dir(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|mut it| it.next().is_none())
+}
+
+/// Sum of the lengths of the files below `dir`; links are neither followed nor counted.
+fn size_of(dir: &Path) -> u64 {
+    walkdir::WalkDir::new(dir)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_type().is_file())
+        .filter_map(|e| e.metadata().ok())
+        .map(|m| m.len())
+        .sum()
+}
+
+/// Remove a folder that was validated; the freed size is the answer.
+fn remove(dir: &Path) -> Option<u64> {
+    let bytes = size_of(dir);
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => Some(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(bytes),
+        Err(e) => {
+            log::warn!("cannot remove {}: {e}", dir.display());
+            None
+        }
+    }
+}
+
+enum Pointed {
+    /// The folder was removed (the pointer goes next).
+    Removed(u64),
+    /// Nothing to remove (the target is gone): the pointer goes.
+    Gone,
+    /// Does not validate: everything stays.
+    Left(String),
+}
+
+/// Rule 6: the target of `.arc-<job>.ptr`.
+fn follow_ptr(ptr: &Path, job: &str) -> Pointed {
+    let Ok(meta) = std::fs::symlink_metadata(ptr) else {
+        return Pointed::Gone;
+    };
+    if !meta.file_type().is_file() || meta.len() > 4096 {
+        return Pointed::Left("not a small file".into());
+    }
+    let Ok(text) = std::fs::read_to_string(ptr) else {
+        return Pointed::Left("not text".into());
+    };
+    let text = text.trim_end_matches(['\n', '\r']);
+    let target = Path::new(text);
+    if text.is_empty() || !target.is_absolute() {
+        return Pointed::Left("not an absolute path".into());
+    }
+    match std::fs::symlink_metadata(target) {
+        Ok(m) if m.file_type().is_dir() => {}
+        Ok(_) => return Pointed::Left("the target is not a real folder".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // a volume that is not mounted is not a folder that is gone
+            return match target.parent() {
+                Some(parent) if parent.is_dir() => Pointed::Gone,
+                _ => Pointed::Left("its volume is not there".into()),
+            };
+        }
+        Err(e) => return Pointed::Left(format!("cannot read the target: {e}")),
+    }
+    let name = target.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if name != format!(".arc-{job}") && name != format!(".del-{job}") {
+        return Pointed::Left("the target has another name".into());
+    }
+    if !(marker_is(target, job) || is_empty_dir(target)) {
+        return Pointed::Left("the target has no marker of this job".into());
+    }
+    match remove(target) {
+        Some(bytes) => Pointed::Removed(bytes),
+        None => Pointed::Left("cannot remove the target".into()),
+    }
 }
 
 /// Remove what a dead app left under `pc_dir` (rules 1 to 6 of the design). The lock is a
 /// parameter: it proves that no live app owns what is removed.
-pub fn sweep(_pc_dir: &Path, _lock: &StagingLock) -> Swept {
-    todo!("step 3b")
+pub fn sweep(pc_dir: &Path, _lock: &StagingLock) -> Swept {
+    let mut out = Swept::default();
+    let Ok(entries) = std::fs::read_dir(pc_dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        let path = entry.path();
+        let kind = kind_of(&name);
+        if matches!(kind, Kind::Other) {
+            continue;
+        }
+        // rule 1: nothing is followed; a link with our name is ignored
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let ft = meta.file_type();
+        if ft.is_symlink() {
+            out.left.push(format!("{name}: a link"));
+            continue;
+        }
+        let is_ptr = matches!(kind, Kind::Ptr(_));
+        if is_ptr != ft.is_file() || (!is_ptr && !ft.is_dir()) {
+            out.left
+                .push(format!("{name}: not the kind of entry it should be"));
+            continue;
+        }
+        let removed = match kind {
+            Kind::Arc(job) => {
+                if marker_is(&path, job) || is_empty_dir(&path) {
+                    remove(&path)
+                } else {
+                    out.left.push(format!("{name}: no marker of its own"));
+                    None
+                }
+            }
+            Kind::Del | Kind::Iso => remove(&path),
+            Kind::Ptr(job) => match follow_ptr(&path, job) {
+                Pointed::Removed(bytes) => {
+                    let _ = std::fs::remove_file(&path);
+                    Some(bytes)
+                }
+                Pointed::Gone => {
+                    let _ = std::fs::remove_file(&path);
+                    None
+                }
+                Pointed::Left(why) => {
+                    out.left.push(format!("{name}: {why}"));
+                    None
+                }
+            },
+            Kind::Other => None,
+        };
+        if let Some(bytes) = removed {
+            out.removed += 1;
+            out.bytes += bytes;
+        }
+    }
+    if out.removed > 0 {
+        log::info!("{}", removed_line(out.bytes));
+    }
+    for line in &out.left {
+        log::warn!("start-up cleanup left {line}");
+    }
+    out
 }
 
 /// Held while the sweep runs; an unpack waits for it, so the sweep never meets a staging that
@@ -60,7 +268,15 @@ pub struct Gate {
 
 /// Dropping it opens the gate.
 pub struct Hold {
-    _gate: Gate,
+    gate: Gate,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let (closed, cv) = &*self.gate.inner;
+        *closed.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        cv.notify_all();
+    }
 }
 
 impl Gate {
@@ -70,12 +286,17 @@ impl Gate {
 
     /// Close the gate until the returned value is dropped.
     pub fn hold(&self) -> Hold {
-        todo!("step 3b")
+        *self.inner.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        Hold { gate: self.clone() }
     }
 
     /// Return when the gate is open.
     pub fn wait(&self) {
-        todo!("step 3b")
+        let (closed, cv) = &*self.inner;
+        let mut guard = closed.lock().unwrap_or_else(|e| e.into_inner());
+        while *guard {
+            guard = cv.wait(guard).unwrap_or_else(|e| e.into_inner());
+        }
     }
 }
 
@@ -430,11 +651,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let pc = pc(dir.path());
         let lock = lock(&pc);
+        std::fs::create_dir_all(dir.path().join("mounted")).unwrap();
         let gone = dir.path().join("mounted").join(format!(".arc-{JOB}"));
         let p = ptr(&pc, JOB, &gone.to_string_lossy());
         let swept = sweep(&pc, &lock);
         assert_eq!(swept.removed, 0);
         assert!(!p.exists());
+    }
+
+    #[test]
+    fn a_pointer_into_a_volume_that_is_not_mounted_is_kept_for_when_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let pc = pc(dir.path());
+        let lock = lock(&pc);
+        let away = dir.path().join("not-mounted").join(format!(".arc-{JOB}"));
+        let p = ptr(&pc, JOB, &away.to_string_lossy());
+        let swept = sweep(&pc, &lock);
+        assert_eq!(swept.removed, 0);
+        assert_eq!(swept.left.len(), 1);
+        assert!(p.exists());
     }
 
     #[test]

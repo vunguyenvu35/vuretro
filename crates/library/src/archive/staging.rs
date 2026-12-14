@@ -155,6 +155,8 @@ fn io_issue(e: &std::io::Error) -> ArchiveIssue {
 pub struct Staging {
     root: PathBuf,
     job: String,
+    /// `<pc_dir>/.arc-<job>.ptr`, when the staging is beside another volume (11b R1).
+    ptr: Option<PathBuf>,
 }
 
 impl Staging {
@@ -182,7 +184,11 @@ impl Staging {
                         .and_then(|json| std::fs::write(root.join("marker.json"), json))
                         .and_then(|()| std::fs::create_dir(root.join("content")));
                     return match made {
-                        Ok(()) => Ok(Staging { root, job }),
+                        Ok(()) => Ok(Staging {
+                            root,
+                            job,
+                            ptr: None,
+                        }),
                         Err(e) => {
                             let _ = std::fs::remove_dir_all(&root);
                             Err(io_issue(&e))
@@ -204,12 +210,45 @@ impl Staging {
 
     /// The pointer file `<pc_dir>/.arc-<job>.ptr`, when the staging is beside another volume.
     pub fn ptr(&self) -> Option<&Path> {
-        None
+        self.ptr.as_deref()
+    }
+
+    /// Write `<pc_dir>/.arc-<job>.ptr` (one line: where the staging is) so that the start-up
+    /// sweep, which reads only `pc_dir`, can find a staging that is beside another volume.
+    pub fn attach_ptr(&mut self, pc_dir: &Path) -> std::io::Result<()> {
+        let path = pc_dir.join(format!(".arc-{}.ptr", self.job));
+        let root = std::path::absolute(&self.root)?;
+        std::fs::write(&path, format!("{}\n", root.display()))?;
+        self.ptr = Some(path);
+        Ok(())
+    }
+
+    fn drop_ptr(&self) {
+        if let Some(ptr) = &self.ptr {
+            if let Err(e) = std::fs::remove_file(ptr) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    log::warn!("cannot remove {}: {e}", ptr.display());
+                }
+            }
+        }
     }
 
     /// Delete a folder this staging `retire`d, on a thread; the pointer goes with it.
     pub fn delete_retired(&self, retired: PathBuf) -> std::thread::JoinHandle<()> {
-        delete_in_background(retired)
+        let ptr = self.ptr.clone();
+        std::thread::spawn(move || match std::fs::remove_dir_all(&retired) {
+            Ok(()) => {
+                if let Some(ptr) = ptr {
+                    let _ = std::fs::remove_file(ptr);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if let Some(ptr) = ptr {
+                    let _ = std::fs::remove_file(ptr);
+                }
+            }
+            Err(e) => log::warn!("cannot delete {}: {e}", retired.display()),
+        })
     }
 
     /// `.arc-<job>`.
@@ -226,16 +265,27 @@ impl Staging {
     /// followed.
     pub fn remove_now(&self) -> std::io::Result<()> {
         match std::fs::remove_dir_all(&self.root) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            other => other,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+            Ok(()) => {}
         }
+        // the pointer goes last: while the folder is there, it is the way to find it
+        self.drop_ptr();
+        Ok(())
     }
 
     /// Fast cancel: one rename to `.del-<job>`, so that no `.arc-*` path is left at once.
-    /// The caller deletes the returned path with `delete_in_background`.
+    /// The caller deletes the returned path with `delete_retired`.
     pub fn retire(&self) -> std::io::Result<PathBuf> {
         let to = self.root.with_file_name(format!(".del-{}", self.job));
         std::fs::rename(&self.root, &to)?;
+        // the pointer follows the folder to its new name, until `delete_retired` is done
+        if let Some(ptr) = &self.ptr {
+            let abs = std::path::absolute(&to).unwrap_or_else(|_| to.clone());
+            if let Err(e) = std::fs::write(ptr, format!("{}\n", abs.display())) {
+                log::warn!("cannot update {}: {e}", ptr.display());
+            }
+        }
         Ok(to)
     }
 }
@@ -298,12 +348,19 @@ pub fn run_unpack_with(
     ctl: &Control,
     vols: &dyn Volumes,
     app: &str,
-    _on_staged: &dyn Fn(&Staging),
+    on_staged: &dyn Fn(&Staging),
 ) -> Result<Staged, ArchiveIssue> {
     crate::unpack::precheck(archive).map_err(|e| e.issue())?;
     let (parent, moved_staging) = staging_parent(vols, pc_dir, destination);
     std::fs::create_dir_all(&parent).map_err(|e| io_issue(&e))?;
-    let staging = Staging::create(&parent, archive, app)?;
+    let mut staging = Staging::create(&parent, archive, app)?;
+    if moved_staging {
+        if let Err(e) = staging.attach_ptr(pc_dir) {
+            remove_logged(&staging);
+            return Err(io_issue(&e));
+        }
+    }
+    on_staged(&staging);
     match crate::unpack::extract_with(archive, &staging.content(), ctl) {
         Ok(extracted) => Ok(Staged {
             staging,
@@ -313,7 +370,7 @@ pub fn run_unpack_with(
         Err(ExtractError::Cancelled) => {
             match staging.retire() {
                 Ok(retired) => {
-                    delete_in_background(retired);
+                    staging.delete_retired(retired);
                 }
                 Err(_) => remove_logged(&staging),
             }
@@ -771,7 +828,8 @@ mod tests {
         let staged = run_unpack(&pc, &elsewhere.join("game"), &archive, &ctl, &v, "1").unwrap();
         assert!(staged.moved_staging);
         assert_eq!(staged.staging.root().parent(), Some(elsewhere.as_path()));
-        assert!(arcs(&pc, ".arc-").is_empty());
+        // no staging folder in pc_dir; only the pointer file (11b R1) names it
+        assert!(arcs(&pc, ".arc-").iter().all(|n| n.ends_with(".ptr")));
     }
 
     #[test]

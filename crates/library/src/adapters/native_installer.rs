@@ -136,6 +136,22 @@ pub struct RoadRashInstaller {
     raw_gamepads: std::sync::atomic::AtomicBool,
     /// Archives that were unpacked and wait to be installed or discarded (WIZ-ARCHIVE), by job.
     jobs: std::sync::Mutex<std::collections::HashMap<String, crate::archive::job::Job>>,
+    /// The staging lock of this app instance (WIZ-ARCHIVE 3b), taken by `start_up`.
+    staging_lock: std::sync::Mutex<StagingLockState>,
+    /// Closed while the start-up sweep runs; an unpack waits for it.
+    sweep_gate: crate::archive::sweep::Gate,
+}
+
+/// Who holds the staging lock.
+enum StagingLockState {
+    /// `start_up` did not run (tools and tests): nothing is blocked.
+    NotTaken,
+    /// Kept for the life of the installer: the lock is given back when it is dropped.
+    Held(#[allow(dead_code)] std::sync::Arc<crate::archive::sweep::StagingLock>),
+    /// Another app instance holds it: this one does not sweep and does not stage.
+    Contended,
+    /// The lock file cannot be opened: no sweep; staging is left to fail on its own.
+    Unavailable,
 }
 
 /// Whether the wizard offers archives: on since the page (5a) and the unpack are in.
@@ -176,12 +192,14 @@ impl RoadRashInstaller {
             pc_icon: None,
             raw_gamepads: std::sync::atomic::AtomicBool::new(false),
             jobs: std::sync::Mutex::new(std::collections::HashMap::new()),
+            staging_lock: std::sync::Mutex::new(StagingLockState::NotTaken),
+            sweep_gate: crate::archive::sweep::Gate::new(),
         }
     }
 
     /// Return when the start-up sweep is over (tests and the unpack wait for it).
     pub fn wait_for_sweep(&self) {
-        todo!("step 3b")
+        self.sweep_gate.wait();
     }
 
     /// Take an unpacked archive that waits, away from the table.
@@ -320,6 +338,36 @@ impl NativeInstaller for RoadRashInstaller {
         crate::archive::job::inspect(&env, file)
     }
 
+    fn start_up(&self) {
+        use crate::archive::sweep::{sweep, take_lock, Locked};
+        let mut state = self.staging_lock.lock().unwrap_or_else(|e| e.into_inner());
+        if matches!(*state, StagingLockState::Held(_)) {
+            return;
+        }
+        let pc_dir = self.paths.native_dir().join("pc");
+        match take_lock(&pc_dir) {
+            Ok(Locked::Held(lock)) => {
+                let lock = std::sync::Arc::new(lock);
+                *state = StagingLockState::Held(lock.clone());
+                // closed here, not in the thread: no unpack can slip in before the sweep starts
+                let hold = self.sweep_gate.hold();
+                std::thread::spawn(move || {
+                    sweep(&pc_dir, &lock);
+                    drop(lock);
+                    drop(hold);
+                });
+            }
+            Ok(Locked::Contended) => {
+                log::info!("another vuretro holds the staging lock: no cleanup, no unpacking here");
+                *state = StagingLockState::Contended;
+            }
+            Err(e) => {
+                log::warn!("cannot open the staging lock: {e}");
+                *state = StagingLockState::Unavailable;
+            }
+        }
+    }
+
     fn unpack_pc_archive(
         &self,
         file: &Path,
@@ -328,6 +376,13 @@ impl NativeInstaller for RoadRashInstaller {
         progress: &(dyn Fn(&vuretro_core::pcprofile::ArchiveProgress) + Sync),
     ) -> Result<vuretro_core::pcprofile::ArchiveOutcome, vuretro_core::pcprofile::ArchiveIssue>
     {
+        if matches!(
+            *self.staging_lock.lock().unwrap_or_else(|e| e.into_inner()),
+            StagingLockState::Contended
+        ) {
+            return Err(vuretro_core::pcprofile::ArchiveIssue::Busy);
+        }
+        self.sweep_gate.wait();
         // a job that was never installed or discarded is not coming back: one at a time
         let stale: Vec<_> = self.jobs.lock().unwrap().drain().map(|(_, j)| j).collect();
         for job in stale {
