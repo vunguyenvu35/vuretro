@@ -710,6 +710,10 @@ mod tests {
             let started = std::time::Instant::now();
             let got = run_unpack(&pc, &pc.join("game"), a, &ctl, &RealVolumes, "1");
             assert_eq!(got.unwrap_err(), ArchiveIssue::Cancelled, "{a:?}");
+            eprintln!(
+                "{a:?}: cancel after 100 of 2000 files returned in {:?}",
+                started.elapsed()
+            );
             assert!(
                 started.elapsed() < std::time::Duration::from_secs(5),
                 "{:?}",

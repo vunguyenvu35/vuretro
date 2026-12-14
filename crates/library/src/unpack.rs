@@ -1273,4 +1273,38 @@ mod tests {
         );
         assert!(extract(&f, &dir.path().join("out")).is_err());
     }
+
+    /// A measurement, not a check (run with `--ignored --nocapture`): the speed of the copy loop
+    /// on this machine's temp disk, and the largest memory added is one 1 MiB buffer.
+    #[test]
+    #[ignore = "a measurement of speed, takes a few seconds"]
+    fn measure_the_speed_of_a_big_stored_zip() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("big.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&z).unwrap());
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .large_file(true);
+        w.start_file("G/big.dat", opts).unwrap();
+        let block: Vec<u8> = (0..1 << 20).map(|i| (i * 7 % 251) as u8).collect();
+        for _ in 0..1024 {
+            w.write_all(&block).unwrap();
+        }
+        w.finish().unwrap();
+        let cancel = AtomicBool::new(false);
+        let reports = std::sync::atomic::AtomicU64::new(0);
+        let rec = |_: &Progress| {
+            reports.fetch_add(1, Ordering::Relaxed);
+        };
+        let ctl = Control::new(&cancel, &rec);
+        let started = std::time::Instant::now();
+        let got = extract_with(&z, &dir.path().join("out"), &ctl).unwrap();
+        let took = started.elapsed();
+        eprintln!(
+            "unpacked {} MiB in {took:?}: {:.0} MB/s, {} reports",
+            got.bytes >> 20,
+            got.bytes as f64 / 1e6 / took.as_secs_f64(),
+            reports.load(Ordering::Relaxed)
+        );
+    }
 }
