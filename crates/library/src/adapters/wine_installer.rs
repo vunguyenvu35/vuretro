@@ -1243,7 +1243,7 @@ pub(super) fn unpack_into_game_with(
     let archive_len = std::fs::metadata(archive).map(|m| m.len()).unwrap_or(0);
     let needed = plan::needed_size(&sizes, archive_len);
     if needed.assumed {
-        log(&plan::assumed_text(needed.bytes));
+        log(&plan::assumed_text(plan::with_margin(needed.bytes)));
     }
     let room = free.free_on(root);
     match plan::space_verdict(needed.bytes, room.as_ref().map(|r| r.0)) {

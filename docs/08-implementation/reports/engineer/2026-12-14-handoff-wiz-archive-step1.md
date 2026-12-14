@@ -39,6 +39,9 @@ Branch `wiz-archive-step1`, worktree `.claude/worktrees/eng-wizarchive`. Commits
 5. **GB is 10^9** (the app's convention).
 6. The REQ-WIZA-21 "17.6 GB fixture size finds long time" criterion is met by the pure function with a flag, not by a rendered 17.6 GB fixture: no size reaches the page until step 4.
 
+## r1a: after the BA clarification (2026-12-14)
+Checked against the final REQ-WIZA-20, 21, 30, 32. Already matching: needed figure with margin; space message always one decimal ("10.0") by its own formatter, separate from the unpack text ("2", "2.5", "18"); GB = 10^9; zero sum needs no margin. Fixed (tests first, red commit then code): (a) one unknown size makes the whole figure `archive x 3`, no partial sum (before: max of the two); (b) the guess carries the margin: new `plan::with_margin`, the "size could not be read" line shows the figure with the margin and the verdict adds it to the x3 figure. Test numbers now the BA's: 17.6 GB -> 18.48 -> "18.5" vs "10.0", and not "17.6"; 2 GB -> 2.5 GB. Same checks re-run: fmt, clippy -D warnings, library 222 and runner 72 tests, src-tauri check, pcwizard node tests 19, npm run build: all ok.
+
 ## Self-check (not a PASS confirmation). All in the worktree, `CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"`
 - run, ok: `cargo fmt --all --check`
 - run, ok: `cargo clippy -p vuretro-library -p vuretro-runner --all-targets --offline -- -D warnings`

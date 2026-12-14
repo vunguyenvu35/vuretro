@@ -39,13 +39,13 @@ pub fn assumed_size(archive_len: u64) -> u64 {
     archive_len.saturating_mul(3)
 }
 
-/// The sum of the sizes the list gave. When any is missing the sum is a guess: the larger of what
-/// is known and `assumed_size`.
+/// The sum of the sizes the list gave. When any is missing the whole figure is the guess
+/// (`assumed_size`); a partial sum is never mixed with it (REQ-WIZA-32).
 pub fn needed_size(sizes: &[Option<u64>], archive_len: u64) -> Needed {
     let known: u64 = sizes.iter().flatten().fold(0, |a, s| a.saturating_add(*s));
     if sizes.iter().any(Option::is_none) {
         Needed {
-            bytes: known.max(assumed_size(archive_len)),
+            bytes: assumed_size(archive_len),
             assumed: true,
         }
     } else {
@@ -58,7 +58,11 @@ pub fn needed_size(sizes: &[Option<u64>], archive_len: u64) -> Needed {
 
 /// `sum` plus its margin: what the person has to free (0 stays 0: nothing to write).
 pub fn with_margin(sum: u64) -> u64 {
-    todo!()
+    if sum == 0 {
+        0
+    } else {
+        sum.saturating_add(margin(sum))
+    }
 }
 
 /// Is there room to unpack `sum` bytes (plus the margin) on a disk with `free` bytes?
@@ -69,7 +73,7 @@ pub fn space_verdict(sum: u64, free: Option<u64>) -> SpaceVerdict {
     let Some(free) = free else {
         return SpaceVerdict::Unknown;
     };
-    let needed = sum.saturating_add(margin(sum));
+    let needed = with_margin(sum);
     if free >= needed {
         SpaceVerdict::Enough
     } else {
