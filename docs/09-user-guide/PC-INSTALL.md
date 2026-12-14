@@ -139,7 +139,37 @@ Alternative considered: list installed games from `native/pc/*/profile.json` wit
 
 ### Installers
 
-The wizard's file chooser offers `.exe`, `.msi` and `.iso` only. A game that comes as a `.zip`, `.7z` or `.rar` is not read by the wizard: add it with Add games in the library (or put it in the `pc` folder), and the Requirements step says so. Reading an archive in the wizard is a later feature (REQ-TOR-53).
+### Archives (`.zip`, `.7z`, `.rar`) in the wizard
+
+Spec: `docs/01-business-analysis/spec/wiz-archive.md` (SPEC-WIZA); screen texts: `docs/03-design/WIZ-ARCHIVE/screen-spec.md`.
+
+**What you can choose.** The "Choose a file…" button takes an installer (`setup.exe` or `.msi`, with the files beside it), a disc image (`.iso`), or an archive (`.zip`, `.7z`, `.rar`). The Requirements step says: "vuretro unpacks an archive first and sets up what is inside." A console game in an archive still goes through Add games in the library.
+
+**Disk space.** A big game needs free space of about the archive's unpacked size plus a margin (the larger of 5 % and 500 MB). If the size cannot be read, vuretro assumes about three times the archive's size and says so. If there is not enough, the wizard stops before unpacking: "Not enough free space. About N GB are needed, M GB are free on the volume. Free up some space and choose the file again." If the archive turns out bigger than its list says, or the disk fills up, unpacking stops and the partial files are deleted.
+
+**The wait.** The wizard first reads the list of files, then unpacks, with a clock and a bar (bytes and files when known). From 2 GB up it shows: "This can take a long time for a big game. Do not close the app. You can cancel." The installer step can also look still while it works.
+
+**Cancel.** The footer button reads "Cancel unpacking". It stops and deletes the partial files. For a `.zip` or `.7z` this takes a few seconds; for a `.rar` it can only stop between files, so a very large single file can take a moment ("Stopping… a rar archive can take a moment to stop."). From 2 GB up, Cancel asks first (hypothesis: the exact dialog is the Designer's S4 box; not checked in a build).
+
+**What it finds.** After unpacking, the wizard shows one of these: an installer (it is run as for any installer), an installed game folder (added as a game, no installer is run), a disc image (added like an `.iso` you choose yourself), or, when it is not clear which, a short list to pick from ("None of these" removes the unpacked files). The archive itself is kept; the Summary tells you where it is and that you can delete it. vuretro never deletes it.
+
+**When something is wrong.** Nothing is changed and a message says why:
+- the file cannot be read, "may be damaged or not finished downloading";
+- it holds no Windows program (a console game is pointed to Add games);
+- it is password protected, in several parts, or holds another archive: not supported yet;
+- it has unsafe file names, or more than 500,000 files;
+- it holds a disc image other than `.iso` (`.bin`/`.cue`, `.chd`, `.mdf`): convert it to `.iso` first;
+- a game with the same name is already in the library: rename or remove it, then choose the file again;
+- it unpacked but holds only setup helpers: nothing is added and the files are deleted.
+
+**Known limits for now** (accepted by the stakeholder, 2026-12-14; spec section 9b):
+- A crash or force-quit during unpacking can leave a hidden folder `native/pc/.arc-<job>` (up to about 17.6 GB for a big game). Delete it by hand until the clean-up step ships. Closing the app normally is not guarded yet either.
+- Do not run two unpacks at once.
+- The first game added also downloads the Windows runtimes with winetricks, so it needs the network.
+- When the wizard would have to ask you which program is the game ("ask"), this build ends with a "not available in this build yet" message.
+- A `.rar` can be cancelled only between files.
+- Only tried on macOS; the Windows and Ubuntu builds were not tried.
+- The "not much free space" warning for installers (the installer needs room for the installed copy too) is not built yet.
 
 `run_installer` is split so it can start from a file that is **not** on a disc:
 
