@@ -56,6 +56,11 @@ pub fn needed_size(sizes: &[Option<u64>], archive_len: u64) -> Needed {
     }
 }
 
+/// `sum` plus its margin: what the person has to free (0 stays 0: nothing to write).
+pub fn with_margin(sum: u64) -> u64 {
+    todo!()
+}
+
 /// Is there room to unpack `sum` bytes (plus the margin) on a disk with `free` bytes?
 pub fn space_verdict(sum: u64, free: Option<u64>) -> SpaceVerdict {
     if sum == 0 {
@@ -140,8 +145,10 @@ mod tests {
 
     #[test]
     fn too_little_room_is_refused_with_both_figures() {
-        // 17.6 GB of files and the margin, on 10 GB
+        // BlazBlue: entries total 17.6 GB (archive 17.4 GB); 18.48 GB with the margin; 10 GB free
         let sum = 17_600_000_000;
+        assert_eq!(with_margin(sum), 18_480_000_000);
+        assert_eq!(with_margin(2 * GB), 2_500_000_000);
         let v = space_verdict(sum, Some(10 * GB));
         let SpaceVerdict::NotEnough { needed, free } = v else {
             panic!("{v:?}")
@@ -153,8 +160,14 @@ mod tests {
             text,
             "Not enough free space: about 18.5 GB are needed, 10.0 GB are free on Macintosh HD"
         );
-        // the figures a person is told are those of the verdict: 17.6 is not hidden by the margin
-        assert!(gb_one_decimal(sum) == "17.6");
+        // the bare file total is never what the person is told
+        assert!(!text.contains("17.6"));
+        // always one decimal, trailing zero kept (unlike the unpack text: "2", "2.5", "18")
+        assert_eq!(gb_one_decimal(10 * GB), "10.0");
+        assert_eq!(
+            unpack_text(10 * GB),
+            "Unpacking the game's files (about 10 GB). This can take a long time."
+        );
     }
 
     #[test]
@@ -189,7 +202,7 @@ mod tests {
                 assumed: false
             }
         );
-        // an entry whose size is not known: the guess, but never below what is known
+        // one entry whose size is not known makes the whole figure the guess: no partial sum
         assert_eq!(
             needed_size(&[Some(10), None], 1000),
             Needed {
@@ -200,7 +213,7 @@ mod tests {
         assert_eq!(
             needed_size(&[Some(5000), None], 1000),
             Needed {
-                bytes: 5000,
+                bytes: 3000,
                 assumed: true
             }
         );
@@ -212,10 +225,19 @@ mod tests {
                 assumed: false
             }
         );
+        // the guess carries the margin like any other figure (REQ-WIZA-32): 2 GB archive, 6 GB
+        // guessed, 5 % is 0.3 GB so the 500 MB floor is added; shown with the margin, one decimal
+        let guess = assumed_size(2 * GB);
+        assert_eq!(with_margin(guess), 6_500_000_000);
         assert_eq!(
-            assumed_text(6 * GB + 200 * MB),
-            "The size could not be read; about 6.2 GB is assumed"
+            assumed_text(with_margin(guess)),
+            "The size could not be read; about 6.5 GB is assumed"
         );
+        assert_eq!(
+            assumed_text(10 * GB),
+            "The size could not be read; about 10.0 GB is assumed"
+        );
+        assert_eq!(with_margin(0), 0);
     }
 
     #[test]
