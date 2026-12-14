@@ -2555,6 +2555,7 @@ impl NativeInstaller for FakeNative {
             profile: profile.clone(),
             protection: vec![],
             notes: vec![],
+            runtimes_failed: false,
         })
     }
 

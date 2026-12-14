@@ -3,10 +3,19 @@
 
 use super::blocking;
 use crate::state::Shell;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 use vuretro_core::pcprofile::{
-    PcEngine, PcInstalled, PcInstallerInfo, PcOptions, PcProfile, PcProgram,
+    ArchiveIssue, ArchiveOutcome, ArchivePlan, PcEngine, PcInstallError, PcInstalled,
+    PcInstallerInfo, PcOptions, PcProfile, PcProgram,
 };
+use vuretro_library::archive::emit::{ProgressEmitter, SystemClock};
+
+/// The join error of a blocking task, as the issue the page can show.
+fn join_issue(e: String) -> ArchiveIssue {
+    ArchiveIssue::Io { detail: e }
+}
 
 /// The lists the choices of a game are made from (Windows versions, dependencies...).
 #[tauri::command]
@@ -125,6 +134,85 @@ pub async fn install_pc_game(
 #[tauri::command]
 pub fn cancel_pc_install(shell: State<'_, Shell>, name: String) {
     shell.app.cancel_pc_install(&name);
+}
+
+/// WIZ-ARCHIVE: read the list of an archive and say what unpacking takes (nothing is written).
+#[tauri::command]
+pub async fn inspect_pc_archive(
+    shell: State<'_, Shell>,
+    file: String,
+) -> Result<ArchivePlan, ArchiveIssue> {
+    let core = shell.app.clone();
+    blocking(move || core.inspect_pc_archive(&file))
+        .await
+        .map_err(join_issue)?
+}
+
+/// WIZ-ARCHIVE: unpack an archive and decide what it holds. Reports go to the page as
+/// `pc-archive-progress`, at most four a second (the emitter keeps the latest and a timer sends
+/// what is pending). The question of 4b is the `ask` outcome, returned, never waited for.
+#[tauri::command]
+pub async fn unpack_pc_archive(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    file: String,
+    name: String,
+) -> Result<ArchiveOutcome, ArchiveIssue> {
+    let core = shell.app.clone();
+    let emitter = Arc::new(ProgressEmitter::new(SystemClock::new(), move |p| {
+        let _ = app.emit("pc-archive-progress", p);
+    }));
+    let over = Arc::new(AtomicBool::new(false));
+    let ticker = {
+        let (emitter, over) = (emitter.clone(), over.clone());
+        std::thread::spawn(move || {
+            while !over.load(Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                emitter.tick();
+            }
+        })
+    };
+    let done = blocking(move || {
+        let outcome = core.unpack_pc_archive(&file, &name, &|p| emitter.report(p));
+        emitter.flush();
+        outcome
+    })
+    .await;
+    over.store(true, Ordering::Relaxed);
+    let _ = ticker.join();
+    done.map_err(join_issue)?
+}
+
+/// WIZ-ARCHIVE: stop the unpack that runs (no argument: one job at a time).
+#[tauri::command]
+pub fn cancel_pc_archive(shell: State<'_, Shell>) {
+    shell.app.cancel_pc_archive();
+}
+
+/// WIZ-ARCHIVE: remove the unpacked files of a job that will not be installed (idempotent).
+#[tauri::command]
+pub fn discard_pc_archive(shell: State<'_, Shell>, job: String) {
+    shell.app.discard_pc_archive(&job);
+}
+
+/// WIZ-ARCHIVE: install what the unpacked archive holds; the lines of progress go to the page
+/// as `pc-install-log`, like `install_pc_game`. The unpacked files are removed at the end.
+#[tauri::command]
+pub async fn install_pc_archive(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    job: String,
+    pick: String,
+    profile: PcProfile,
+) -> Result<PcInstalled, PcInstallError> {
+    let core = shell.app.clone();
+    blocking(move || {
+        core.install_pc_archive(&job, &pick, profile, |line| {
+            let _ = app.emit("pc-install-log", line.trim());
+        })
+    })
+    .await
+    .map_err(PcInstallError::Text)?
 }
 
 /// What the app keeps on the disk, with the biggest first.

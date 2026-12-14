@@ -3017,6 +3017,42 @@ pub fn install_game(
     result
 }
 
+/// Is there a game of this name in the library (its entry, or the folder it keeps)?
+pub(super) fn name_taken(paths: &Paths, entry_dir: &Path, name: &str) -> bool {
+    let entry = entry_dir.join(format!("{}.pcgame", entry_name(name)));
+    entry.exists() || game_root(paths, &entry).exists()
+}
+
+/// Where the game of this name would keep its folder.
+pub(super) fn game_folder(paths: &Paths, entry_dir: &Path, name: &str) -> PathBuf {
+    game_root(
+        paths,
+        &entry_dir.join(format!("{}.pcgame", entry_name(name))),
+    )
+}
+
+/// Whether a staged file has the signature of an installer (what `inspect_installer` would call
+/// a kind); the file is read, never run.
+pub(super) fn looks_like_installer(file: &Path) -> bool {
+    installer_kind::detect(file).is_ok_and(|k| k != Kind::Unknown)
+}
+
+/// WIZ-ARCHIVE: install what the unpacked archive of `job` holds (the outcome the person was
+/// shown; `pick` is its `rel`): the installer or the disc image through `install_game`, a game
+/// that came installed by moving its folder in. The staging is removed when this ends, whatever
+/// the result.
+pub(crate) fn install_from_job(
+    _paths: &Paths,
+    _job: &crate::archive::job::Job,
+    _pick: &str,
+    _profile: &PcProfile,
+    _entry_dir: &Path,
+    _vols: &dyn crate::archive::staging::Volumes,
+    _log: &dyn Fn(&str),
+) -> Result<PcInstalled, vuretro_core::pcprofile::PcInstallError> {
+    todo!("4a")
+}
+
 #[allow(clippy::too_many_arguments)]
 fn install_into(
     paths: &Paths,
@@ -3204,6 +3240,7 @@ fn install_into(
         profile: chosen,
         protection,
         notes,
+        runtimes_failed: false,
     })
 }
 

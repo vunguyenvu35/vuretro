@@ -134,6 +134,41 @@ pub fn assumed_text(bytes: u64) -> String {
     )
 }
 
+// --- step 4a: the first guess from the names alone (REQ-WIZA-10, 11, 35, 52) -----------------------
+
+/// REQ-WIZA-35: is there less room left after unpacking than was unpacked? (Both in bytes.)
+pub fn warn_after_unpack(_unpacked: u64, _free_after: u64) -> bool {
+    todo!("4a")
+}
+
+/// REQ-WIZA-35 as the plan carries it: `free` minus the unpacked size is the room left; `None`
+/// when the disk could not be asked or the room is enough.
+pub fn tight(_unpacked: u64, _free: Option<u64>) -> Option<vuretro_core::pcprofile::ArchiveTight> {
+    todo!("4a")
+}
+
+/// Does the list hold something that can be installed or played under Windows: an `.exe`, an
+/// `.msi`, or a disc image (`.iso`, `.mdf`, a `.cue` with its `.bin`)? REQ-WIZA-11, RULE-WIZA-01.
+pub fn has_windows_program(_names: &[String]) -> bool {
+    todo!("4a")
+}
+
+/// REQ-WIZA-52: nothing to install, and at least one archive inside.
+pub fn is_nested_only(_names: &[String]) -> bool {
+    todo!("4a")
+}
+
+/// REQ-WIZA-11: a ROM or a disc of a console is in the list, so the person is pointed to
+/// "Add games".
+pub fn console_hint(_names: &[String]) -> bool {
+    todo!("4a")
+}
+
+/// The first guess from the names: `Ok` is "usable"; the issues are the ones the person is told.
+pub fn first_guess(_names: &[String]) -> Result<(), vuretro_core::pcprofile::ArchiveIssue> {
+    todo!("4a")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

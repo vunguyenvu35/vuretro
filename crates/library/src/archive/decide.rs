@@ -133,6 +133,68 @@ pub fn game_root(files: &[File]) -> GameRoot {
     unreachable!("the loop returns at its last level")
 }
 
+// --- step 4a: what the unpacked archive holds (REQ-WIZA-13 to 16, 19, 55) ------------------------
+
+/// What the person is asked to pick between (4b): the kind of a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    Installer,
+    Program,
+    Disc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub rel: String,
+    pub what: Pick,
+    pub preselected: bool,
+}
+
+/// Why nothing usable was found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Nothing {
+    /// No `.exe` or `.msi` at all.
+    NoProgram,
+    /// Programs exist but none is a game (helpers, scene or redistributable folders, or alone).
+    OnlyHelpers,
+    /// A disc image the disc flow cannot read (`bin+cue`, `mdf`, `chd`...).
+    UnsupportedDisc(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    /// An installed game: its folder (empty: the top), the program (from the top), and the
+    /// names to remove from the top before the move.
+    Game {
+        root: String,
+        program: String,
+        prune: Vec<String>,
+    },
+    Installer {
+        rel: String,
+    },
+    Disc {
+        rel: String,
+    },
+    /// At most 5, the likeliest first, one preselected.
+    Ask(Vec<Choice>),
+    Nothing(Nothing),
+}
+
+/// Decide what an unpacked archive holds, in the order of the design (4.2): disc, installed
+/// markers, installer, game, ask, nothing. `probe(rel)` says whether the file has an installer's
+/// signature; it is only given `.exe` names that look like installers, never a name that is
+/// never read (`.bat`, `.url`...).
+pub fn decide(_files: &[File], _game_name: &str, _probe: &dyn Fn(&str) -> bool) -> Decision {
+    todo!("4a")
+}
+
+/// The proposed name of the game (RULE-WIZA-08): the game's folder when it says something, else
+/// the archive's name with the release tags taken off; never empty.
+pub fn propose_name(_top_folder: Option<&str>, _archive_stem: &str) -> String {
+    todo!("4a")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

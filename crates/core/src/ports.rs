@@ -196,6 +196,12 @@ pub trait Launcher: Send + Sync {
     ) -> Result<Vec<CoreOptionDef>, String>;
 }
 
+fn archive_unavailable() -> crate::pcprofile::ArchiveIssue {
+    crate::pcprofile::ArchiveIssue::Io {
+        detail: "this build cannot install Windows games".into(),
+    }
+}
+
 /// Sets up a native game on this computer from its source (the Road Rash port): the tools it
 /// needs, and the build. Everything slow reports what it is doing through `log`.
 pub trait NativeInstaller: Send + Sync {
@@ -268,6 +274,45 @@ pub trait NativeInstaller: Send + Sync {
     }
     /// End the installer that runs for the game named `name` (what the wizard was given).
     fn cancel_pc_install(&self, _name: &str) {}
+    /// WIZ-ARCHIVE: read the list of an archive (nothing is unpacked or written) and say what
+    /// unpacking it would take.
+    fn inspect_pc_archive(
+        &self,
+        _file: &Path,
+    ) -> Result<crate::pcprofile::ArchivePlan, crate::pcprofile::ArchiveIssue> {
+        Err(archive_unavailable())
+    }
+    /// WIZ-ARCHIVE: unpack an archive into a staging folder and decide what it holds. Long.
+    /// `cancel` is looked at while it works; `progress` gets the reports (the caller limits
+    /// how often they go on). The staging stays until `install_pc_archive` or
+    /// `discard_pc_archive`.
+    fn unpack_pc_archive(
+        &self,
+        _file: &Path,
+        _name: &str,
+        _cancel: &std::sync::atomic::AtomicBool,
+        _progress: &(dyn Fn(&crate::pcprofile::ArchiveProgress) + Sync),
+    ) -> Result<crate::pcprofile::ArchiveOutcome, crate::pcprofile::ArchiveIssue> {
+        Err(archive_unavailable())
+    }
+    /// WIZ-ARCHIVE: remove the staging of a job that will not be installed (idempotent).
+    fn discard_pc_archive(&self, _job: &str) {}
+    /// WIZ-ARCHIVE: install from the staging of `job` (`pick` is the `rel` of the outcome) like
+    /// `install_pc_game`; the staging is removed when this ends, whatever the result.
+    fn install_pc_archive(
+        &self,
+        _job: &str,
+        _pick: &str,
+        _profile: &crate::pcprofile::PcProfile,
+        _entry_dir: &Path,
+        _log: &dyn Fn(&str),
+    ) -> Result<crate::pcprofile::PcInstalled, crate::pcprofile::PcInstallError> {
+        Err(archive_unavailable().into())
+    }
+    /// The archive formats the wizard may offer (empty: none yet).
+    fn pc_archive_formats(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// Delete what a Windows game keeps (its Windows and its files, however it was added); the file of the
     /// library is the caller's.
     fn remove_pc_game(&self, _entry: &Path) -> Result<(), String> {
