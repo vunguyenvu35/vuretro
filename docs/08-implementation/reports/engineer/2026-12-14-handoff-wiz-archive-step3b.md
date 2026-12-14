@@ -59,3 +59,9 @@ Role: engineer
 - **D2 and D3 tests already exist** (`sweep.rs`: `a_pointer_may_name_the_retired_folder`, `a_pointer_whose_target_is_gone_is_removed` (parent exists), `a_pointer_into_a_volume_that_is_not_mounted_is_kept_for_when_it_is`); no change needed.
 - Checks: workspace fmt run (clean); clippy -D warnings core, library, runner run (clean); tests library (436 passed, 12 ignored) and core (all passed) run; runner tests skipped (not touched; clippy run); src-tauri fmt, clippy -D warnings, test, `cargo check` run (results in the report message). `ui/` untouched: npm skipped.
 - Not verified: the wait on a real app start with a real sweep; `install_pc_archive` wait has no own test (same line of code as `install_pc_game`'s, covered by reading only).
+
+## Round 3 (fix of DEF-WIZA3B-01 and -02)
+- DEF-WIZA3B-01: the two `sweep_gate.wait()` lines are now committed (a151a83) with a new test `an_archive_install_waits_for_the_start_up_sweep_too` (red without the wait in `install_pc_archive`, green with it).
+- DEF-WIZA3B-02, real cause: std opens the lock file close-on-exec, so a started program never keeps the lock; but between fork and exec a child of another thread's spawn holds a copy for an instant, and a just-released lock looks taken. New test `a_process_started_beside_the_lock_does_not_make_it_look_taken` was red (3/3), then `take_lock` looks again (20 x 10 ms) before answering Contended. Product fix, not a test change.
+- Run: fmt --check OK; clippy -D warnings core/library/runner and src-tauri OK; tests core 63+4, runner 100, library lib 438, src-tauri 10 OK; cargo check src-tauri OK; library lib suite 20 plain runs 0 failures, 3 runs under 12 busy loops 0 failures.
+- Not run: npm, other crates, other OS. Note: the shared cargo target served a stale vuretro-core build once; touching `crates/core/src/lib.rs` fixed it (not a code issue).
