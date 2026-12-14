@@ -322,3 +322,56 @@ test('the summary line names the archive and says it is untouched (T82, REQ-WIZA
   assert.equal(summaryLine(placed(OUT_GAME), null), 'The archive is still at /Downloads/BlazBlue Centralfiction.zip. You can delete it now to free the space.');
   assert.equal(summaryLine(newArchive(), null), null);
 });
+
+// ---- round 2: DEF-WIZA5A-01 (the characters of the spec table), DEF-WIZA5A-02 (stale replies) ------------
+
+// Literal strings of docs/03-design/WIZ-ARCHIVE/screen-spec.md section 6: straight apostrophes and straight
+// double quotes. The table is the authority; if the Designer changes the characters, change them here.
+test('T56, T58, T60, T87 use the characters of the spec table (straight quotes)', () => {
+  assert.equal(
+    issueText({ kind: 'unsafe_name', name: 'x' }).body,
+    "Some files would be written outside the game's folder, so nothing was unpacked. First one: x. Use it only if you trust where it came from.",
+  );
+  assert.equal(issueText({ kind: 'name_in_use', name: 'Foo' }).title, 'A game named "Foo" is there already');
+  assert.equal(
+    workingView(working(PLAN_MOVED)).moved,
+    "The game's folder cannot be moved to the library from here, so vuretro unpacks beside the library instead.",
+  );
+  assert.equal(
+    issueText({ kind: 'unsupported_format', format: 'rar' }).body,
+    "The file itself is fine. Unpack it with another program and choose the game's installer. Nothing was changed.",
+  );
+});
+
+test('no new string of the archive path has a curly quote or apostrophe (the spec table has none)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const strings = [];
+  for (const [issue] of ISSUES) {
+    const t = issueText(issue, { format: 'zip' });
+    strings.push(t.title, t.body);
+  }
+  strings.push(issueText({ kind: 'name_in_use', name: 'Foo' }).title, workingView(working(PLAN_MOVED)).moved, workingView(working(PLAN_ASSUMED)).assumed);
+  for (const s of strings) assert.doesNotMatch(s, /[‘’“”]/, s);
+  const wizard = await readFile(new URL('../components/PcWizard.svelte', import.meta.url), 'utf8');
+  const t62 = wizard.match(/The Windows runtimes could not be added[^<]*/)[0];
+  assert.equal(t62, "The Windows runtimes could not be added. The game is added anyway; you can try again from the game's settings.");
+});
+
+test('a stale outcome or a stale failure (the reply of an older pick) leaves the new job alone', () => {
+  const one = run({ type: 'pick', file: '/a/one.zip' });
+  const two = [{ type: 'cancel' }, { type: 'pick', file: '/a/two.zip' }, { type: 'planned', plan: PLAN_SMALL, seq: 2 }].reduce(archiveReducer, one);
+  assert.equal(two.phase, 'unpacking');
+  const lateOutcome = archiveReducer(two, { type: 'outcome', outcome: OUT_GAME, seq: one.seq });
+  assert.equal(lateOutcome.phase, 'unpacking');
+  assert.equal(lateOutcome.outcome, null);
+  assert.equal(lateOutcome.plan, PLAN_SMALL);
+  const lateFail = archiveReducer(two, { type: 'failed', issue: { kind: 'disk_full' }, seq: one.seq });
+  assert.equal(lateFail.phase, 'unpacking');
+  assert.equal(lateFail.issue, null);
+  const lateCancelled = archiveReducer(two, { type: 'failed', issue: { kind: 'cancelled' }, seq: one.seq });
+  assert.equal(lateCancelled.phase, 'unpacking');
+  // and a reply when no job is running changes nothing
+  assert.equal(archiveReducer(newArchive(), { type: 'failed', issue: { kind: 'disk_full' }, seq: 0 }).phase, 'idle');
+  const placedNow = placed(OUT_GAME);
+  assert.equal(archiveReducer(placedNow, { type: 'failed', issue: { kind: 'disk_full' }, seq: 1 }).phase, 'placed');
+});
