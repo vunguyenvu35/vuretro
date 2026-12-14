@@ -4,6 +4,15 @@
 
 use std::path::{Path, PathBuf};
 
+pub use crate::archive::extract::{Control, ExtractError, Extracted, Progress, ReportPolicy};
+
+/// The archive formats this build reads (`rar` is the Cargo feature of the same name, LIC-UNRAR).
+pub const SUPPORTED: &[&str] = if cfg!(feature = "rar") {
+    &["zip", "7z", "rar"]
+} else {
+    &["zip", "7z"]
+};
+
 /// Extensions of disc images (and the lists that go with them).
 const DISC_EXTS: [&str; 9] = [
     "cue", "chd", "pbp", "iso", "img", "m3u", "ccd", "mds", "gdi",
@@ -145,6 +154,14 @@ pub fn holds_disc(names: &[String]) -> bool {
         .any(|n| DISC_EXTS.contains(&ext_of(n).as_str()))
 }
 
+/// Unpack everything into `dest` with a stop flag, progress and limits (see `Control`), and the
+/// write guard of `archive::extract`: no link is written or created, no file is overwritten, no
+/// name leaves `dest`. The files of a stopped or failed unpack stay where they are: the caller
+/// removes the folder.
+pub fn extract_with(archive: &Path, dest: &Path, ctl: &Control) -> Result<Extracted, ExtractError> {
+    todo!()
+}
+
 /// Unpack everything into `dest`. Names that would leave `dest` are refused.
 pub fn extract(archive: &Path, dest: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
@@ -272,87 +289,10 @@ pub fn entry_points(dir: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::archive::fixtures::*;
     use std::io::Write;
-
-    fn zip_with(path: &Path, files: &[(&str, &str)]) {
-        let mut w = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
-        for (name, data) in files {
-            w.start_file(*name, zip::write::SimpleFileOptions::default())
-                .unwrap();
-            w.write_all(data.as_bytes()).unwrap();
-        }
-        w.finish().unwrap();
-    }
-
-    fn crc32(data: &[u8]) -> u32 {
-        let mut crc = 0xFFFF_FFFFu32;
-        for b in data {
-            crc ^= *b as u32;
-            for _ in 0..8 {
-                crc = if crc & 1 != 0 {
-                    (crc >> 1) ^ 0xEDB8_8320
-                } else {
-                    crc >> 1
-                };
-            }
-        }
-        !crc
-    }
-
-    /// A zstd frame holding `data` in one raw block (valid zstd, no compressor needed).
-    fn zstd_frame(data: &[u8]) -> Vec<u8> {
-        let mut frame = vec![0x28, 0xB5, 0x2F, 0xFD, 0x20, data.len() as u8];
-        let block = ((data.len() as u32) << 3) | 1; // last block, raw
-        frame.extend_from_slice(&block.to_le_bytes()[..3]);
-        frame.extend_from_slice(data);
-        frame
-    }
-
-    /// One entry written by hand: (name, zip method, bytes as stored, the file's real content).
-    type RawEntry<'a> = (&'a str, u16, Vec<u8>, &'a [u8]);
-
-    /// A zip written by hand, so that any method can be put in it: the `zip` writer cannot make
-    /// zstd entries. Repackers of big PC games (BlazBlue Centralfiction, 17 GB) mix zstd and
-    /// stored entries in one archive.
-    fn raw_zip(path: &Path, entries: &[RawEntry]) {
-        let mut z = Vec::new();
-        let mut central = Vec::new();
-        for (name, method, stored, content) in entries {
-            let n = name.as_bytes();
-            let mut common = Vec::new();
-            common.extend_from_slice(&20u16.to_le_bytes()); // version needed
-            common.extend_from_slice(&0u16.to_le_bytes()); // flags
-            common.extend_from_slice(&method.to_le_bytes());
-            common.extend_from_slice(&[0, 0, 0x21, 0]); // time, date
-            common.extend_from_slice(&crc32(content).to_le_bytes());
-            common.extend_from_slice(&(stored.len() as u32).to_le_bytes());
-            common.extend_from_slice(&(content.len() as u32).to_le_bytes());
-            common.extend_from_slice(&(n.len() as u16).to_le_bytes());
-            common.extend_from_slice(&0u16.to_le_bytes()); // extra
-            let offset = z.len() as u32;
-            z.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
-            z.extend_from_slice(&common);
-            z.extend_from_slice(n);
-            z.extend_from_slice(stored);
-            central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-            central.extend_from_slice(&20u16.to_le_bytes()); // version made by
-            central.extend_from_slice(&common);
-            central.extend_from_slice(&[0; 6]); // comment, disk, internal attrs
-            central.extend_from_slice(&0u32.to_le_bytes()); // external attrs
-            central.extend_from_slice(&offset.to_le_bytes());
-            central.extend_from_slice(n);
-        }
-        let cd = z.len() as u32;
-        z.extend_from_slice(&central);
-        z.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
-        z.extend_from_slice(&[0, 0, 0, 0]);
-        z.extend_from_slice(&(entries.len() as u16).to_le_bytes());
-        z.extend_from_slice(&(entries.len() as u16).to_le_bytes());
-        z.extend_from_slice(&(central.len() as u32).to_le_bytes());
-        z.extend_from_slice(&cd.to_le_bytes());
-        z.extend_from_slice(&0u16.to_le_bytes());
-        std::fs::write(path, z).unwrap();
-    }
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
 
     #[test]
     fn a_zip_with_zstd_entries_unpacks() {
@@ -630,5 +570,483 @@ mod tests {
         let bad_rar = dir.path().join("bad.rar");
         std::fs::write(&bad_rar, "not a rar").unwrap();
         assert!(list(&bad_rar).is_err());
+    }
+
+    // --- extract_with (step 3a) -----------------------------------------------------------------
+
+    fn go(archive: &Path, out: &Path) -> Result<Extracted, ExtractError> {
+        let cancel = AtomicBool::new(false);
+        extract_with(archive, out, &Control::new(&cancel, &|_: &Progress| {}))
+    }
+
+    fn bytes(s: &str) -> Vec<u8> {
+        s.as_bytes().to_vec()
+    }
+
+    fn expect(files: &[(&str, &str)]) -> std::collections::BTreeMap<String, Vec<u8>> {
+        files
+            .iter()
+            .map(|(k, v)| (k.to_string(), bytes(v)))
+            .collect()
+    }
+
+    #[test]
+    fn a_zip_of_stored_deflated_and_zstd_entries_gives_the_same_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        // stored and deflated through the writer
+        let z = dir.path().join("a.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&z).unwrap());
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        let deflated = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        w.start_file("G/stored.dat", stored).unwrap();
+        w.write_all(b"stored bytes").unwrap();
+        w.start_file("G/sub/deflated.dat", deflated).unwrap();
+        w.write_all(&b"abc".repeat(1000)).unwrap();
+        w.add_directory("G/empty/", stored).unwrap();
+        w.finish().unwrap();
+        let out = dir.path().join("out");
+        let got = go(&z, &out).unwrap();
+        assert_eq!(got.files, 2);
+        let mut want = expect(&[("G/stored.dat", "stored bytes")]);
+        want.insert("G/sub/deflated.dat".into(), b"abc".repeat(1000));
+        assert_eq!(tree(&out), want);
+        assert!(out.join("G/empty").is_dir(), "an empty folder is kept");
+        // stored and zstd together (the BlazBlue mix)
+        let m = dir.path().join("mix.zip");
+        let (a, b): (&[u8], &[u8]) = (b"plain bytes", b"zstd bytes");
+        raw_zip(
+            &m,
+            &[
+                ("G/a.dat", 0, a.to_vec(), a),
+                ("G/b.pac", 93, zstd_frame(b), b),
+            ],
+        );
+        let out = dir.path().join("out2");
+        go(&m, &out).unwrap();
+        assert_eq!(
+            tree(&out),
+            expect(&[("G/a.dat", "plain bytes"), ("G/b.pac", "zstd bytes")])
+        );
+    }
+
+    #[test]
+    fn a_7z_gives_the_same_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("a.7z");
+        seven_with(
+            &z,
+            &[
+                ("G/a.dat", b"first", None),
+                ("G/sub/b.dat", b"second", None),
+            ],
+        );
+        let out = dir.path().join("out");
+        let got = go(&z, &out).unwrap();
+        assert_eq!(got.files, 2);
+        assert_eq!(
+            tree(&out),
+            expect(&[("G/a.dat", "first"), ("G/sub/b.dat", "second")])
+        );
+    }
+
+    #[test]
+    fn the_reports_of_a_zip_and_a_7z_end_at_the_totals() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("a.zip");
+        zip_with(&z, &[("G/a", "12345"), ("G/b", "123")]);
+        let s = dir.path().join("a.7z");
+        seven_with(&s, &[("G/a", b"12345", None), ("G/b", b"123", None)]);
+        for (i, archive) in [z, s].iter().enumerate() {
+            let cancel = AtomicBool::new(false);
+            let seen = Mutex::new(Vec::new());
+            let rec = |p: &Progress| seen.lock().unwrap().push(p.clone());
+            let mut ctl = Control::new(&cancel, &rec);
+            ctl.declared_total = Some(8);
+            extract_with(archive, &dir.path().join(format!("out{i}")), &ctl).unwrap();
+            let seen = seen.lock().unwrap();
+            let last = seen.last().expect("at least the last report");
+            assert_eq!(
+                (
+                    last.files_done,
+                    last.files_total,
+                    last.bytes_done,
+                    last.bytes_total
+                ),
+                (2, 2, 8, Some(8)),
+                "{archive:?}"
+            );
+            assert!(seen.windows(2).all(|w| w[0].bytes_done <= w[1].bytes_done));
+        }
+    }
+
+    #[test]
+    fn a_zip_that_holds_more_than_its_headers_say_is_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("lie.zip");
+        lying_zip(&z, "G/big.dat", 10 << 20, 1024); // says 1 KB, holds 10 MB
+        let out = dir.path().join("out");
+        let cancel = AtomicBool::new(false);
+        let mut ctl = Control::new(&cancel, &|_: &Progress| {});
+        ctl.declared_total = Some(1024);
+        ctl.margin = 1_000_000 - 1024; // total + margin = 1 MB
+        let err = extract_with(&z, &out, &ctl).unwrap_err();
+        assert_eq!(err, ExtractError::LargerThanDeclared);
+        let written: u64 = tree(&out).values().map(|v| v.len() as u64).sum();
+        assert!(written <= 1_000_000, "{written}");
+    }
+
+    #[test]
+    fn an_honest_zip_is_stopped_when_the_total_passes_the_list_plus_the_margin() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("a.zip");
+        let big = vec![7u8; 3 << 20];
+        let name = "G/big.dat";
+        raw_zip(&z, &[(name, 0, big.clone(), &big)]);
+        let cancel = AtomicBool::new(false);
+        let mut ctl = Control::new(&cancel, &|_: &Progress| {});
+        ctl.declared_total = Some(1000); // the list said 1000 bytes in all
+        ctl.margin = 1_000_000;
+        assert_eq!(
+            go_with(&z, &dir.path().join("out"), &ctl),
+            Err(ExtractError::LargerThanDeclared)
+        );
+        // with the true total the same archive unpacks
+        ctl.declared_total = Some(3 << 20);
+        go_with(&z, &dir.path().join("out2"), &ctl).unwrap();
+    }
+
+    fn go_with(archive: &Path, out: &Path, ctl: &Control) -> Result<Extracted, ExtractError> {
+        extract_with(archive, out, ctl)
+    }
+
+    #[test]
+    fn an_encrypted_zip_is_protected_and_nothing_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("p.zip");
+        let data: &[u8] = b"secret";
+        raw_zip_flags(&z, &[("G/a.dat", 0, data.to_vec(), data)], 1);
+        let out = dir.path().join("out");
+        assert_eq!(go(&z, &out), Err(ExtractError::Protected("zip".into())));
+        assert!(
+            !out.exists() || listing(&out).len() <= 1,
+            "{:?}",
+            listing(&out)
+        );
+        assert!(tree(&out).is_empty());
+    }
+
+    #[test]
+    fn names_that_leave_the_folder_are_refused_before_anything_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let data: &[u8] = b"x";
+        for bad in [
+            "../evil.exe",
+            "/abs/evil.exe",
+            "..\\evil.exe",
+            "a/../../evil.exe",
+        ] {
+            let z = dir.path().join("evil.zip");
+            raw_zip(
+                &z,
+                &[
+                    ("G/good.txt", 0, data.to_vec(), data),
+                    (bad, 0, data.to_vec(), data),
+                ],
+            );
+            let out = dir.path().join("inner").join("out");
+            let _ = std::fs::remove_dir_all(dir.path().join("inner"));
+            let err = go(&z, &out).unwrap_err();
+            assert!(matches!(err, ExtractError::UnsafeName(_)), "{bad}: {err:?}");
+            assert!(
+                tree(&out).is_empty(),
+                "{bad}: nothing is written, not even the good file"
+            );
+            assert!(!dir.path().join("evil.exe").exists(), "{bad}");
+            assert!(!dir.path().join("inner/evil.exe").exists(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_7z_name_that_leaves_the_folder_is_refused_before_anything_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("evil.7z");
+        seven_with(
+            &z,
+            &[("G/good.txt", b"x", None), ("../evil.txt", b"x", None)],
+        );
+        let out = dir.path().join("inner").join("out");
+        let err = go(&z, &out).unwrap_err();
+        assert!(matches!(err, ExtractError::UnsafeName(_)), "{err:?}");
+        assert!(tree(&out).is_empty());
+        assert!(!dir.path().join("inner/evil.txt").exists());
+        assert!(!dir.path().join("evil.txt").exists());
+    }
+
+    #[test]
+    fn a_link_entry_in_a_zip_is_skipped_and_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("l.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&z).unwrap());
+        w.start_file("G/real.txt", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        w.write_all(b"real").unwrap();
+        w.add_symlink("G/link", "/etc", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        w.add_symlink("G/up", "../..", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        w.finish().unwrap();
+        let out = dir.path().join("out");
+        let got = go(&z, &out).unwrap();
+        assert_eq!(got.links_skipped, 2);
+        assert_eq!(got.files, 1);
+        assert!(std::fs::symlink_metadata(out.join("G/link")).is_err());
+        assert!(std::fs::symlink_metadata(out.join("G/up")).is_err());
+        assert_eq!(tree(&out), expect(&[("G/real.txt", "real")]));
+    }
+
+    #[test]
+    fn a_link_entry_in_a_7z_is_skipped_by_its_attribute_word() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("l.7z");
+        let link_attr = 0x8000 | (0o120777u32 << 16);
+        let file_attr = 0x8000 | (0o100644u32 << 16);
+        seven_with(
+            &z,
+            &[
+                ("G/real.txt", b"real", Some(file_attr)),
+                ("G/link", b"/etc", Some(link_attr)),
+            ],
+        );
+        let out = dir.path().join("out");
+        let got = go(&z, &out).unwrap();
+        assert_eq!(got.links_skipped, 1);
+        assert!(std::fs::symlink_metadata(out.join("G/link")).is_err());
+        assert_eq!(tree(&out), expect(&[("G/real.txt", "real")]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_is_written_through_a_link_that_is_already_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        let z = dir.path().join("a.zip");
+        zip_with(&z, &[("evil/x.txt", "pwned")]);
+        let s = dir.path().join("a.7z");
+        seven_with(&s, &[("evil/x.txt", b"pwned", None)]);
+        for archive in [&z, &s] {
+            let out = dir.path().join("out");
+            let _ = std::fs::remove_dir_all(&out);
+            std::fs::create_dir_all(&out).unwrap();
+            std::os::unix::fs::symlink(&outside, out.join("evil")).unwrap();
+            let err = go(archive, &out).unwrap_err();
+            assert!(
+                matches!(err, ExtractError::UnsafeName(_)),
+                "{archive:?}: {err:?}"
+            );
+            assert_eq!(
+                std::fs::read_dir(&outside).unwrap().count(),
+                0,
+                "{archive:?}"
+            );
+        }
+        // a file that is a link: not written through either
+        let target = dir.path().join("target.txt");
+        std::fs::write(&target, "mine").unwrap();
+        let out = dir.path().join("out2");
+        std::fs::create_dir_all(&out).unwrap();
+        std::os::unix::fs::symlink(&target, out.join("x.txt")).unwrap();
+        let z2 = dir.path().join("b.zip");
+        zip_with(&z2, &[("x.txt", "pwned")]);
+        assert!(go(&z2, &out).is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"mine");
+    }
+
+    #[test]
+    fn two_files_that_differ_only_in_case_are_an_error_on_a_case_insensitive_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("c.zip");
+        zip_with(&z, &[("Data/x.txt", "upper"), ("data/x.txt", "lower")]);
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let insensitive = case_insensitive(dir.path());
+        let got = go(&z, &out);
+        if insensitive {
+            assert!(
+                matches!(&got, Err(ExtractError::NameCollision(n)) if n.eq_ignore_ascii_case("data/x.txt")),
+                "{got:?}"
+            );
+            // the first file was not overwritten
+            assert_eq!(std::fs::read(out.join("Data/x.txt")).unwrap(), b"upper");
+        } else {
+            // a case-sensitive disk keeps both (REQ-WIZA-56)
+            got.unwrap();
+            assert_eq!(std::fs::read(out.join("Data/x.txt")).unwrap(), b"upper");
+            assert_eq!(std::fs::read(out.join("data/x.txt")).unwrap(), b"lower");
+        }
+        eprintln!("case-insensitive volume: {insensitive}");
+    }
+
+    #[test]
+    fn the_same_name_twice_is_never_an_overwrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("d.zip");
+        let (a, b): (&[u8], &[u8]) = (b"one", b"two");
+        raw_zip(
+            &z,
+            &[("a.txt", 0, a.to_vec(), a), ("a.txt", 0, b.to_vec(), b)],
+        );
+        let out = dir.path().join("out");
+        let got = go(&z, &out);
+        assert!(
+            matches!(got, Err(ExtractError::NameCollision(_))),
+            "{got:?}"
+        );
+        assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"one");
+    }
+
+    #[test]
+    fn an_archive_inside_the_archive_stays_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let inner = dir.path().join("inner.zip");
+        zip_with(&inner, &[("deep/secret.txt", "inside")]);
+        let z = dir.path().join("outer.zip");
+        let inner_bytes = std::fs::read(&inner).unwrap();
+        raw_zip(&z, &[("inner.zip", 0, inner_bytes.clone(), &inner_bytes)]);
+        let out = dir.path().join("out");
+        go(&z, &out).unwrap();
+        assert_eq!(std::fs::read(out.join("inner.zip")).unwrap(), inner_bytes);
+        assert!(!out.join("deep").exists() && !out.join("inner").exists());
+    }
+
+    #[test]
+    fn a_split_archive_is_named_before_anything_is_opened_or_made() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.part1.rar", "a.7z.001", "a.z01"] {
+            let f = dir.path().join(name);
+            std::fs::write(&f, "a few bytes").unwrap();
+            let out = dir.path().join(format!("out-{name}"));
+            assert_eq!(go(&f, &out), Err(ExtractError::Split), "{name}");
+            assert!(!out.exists(), "{name}: no folder was made");
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_not_an_archive_is_corrupt_and_makes_no_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("x.zip");
+        std::fs::write(&f, "this is not a zip at all").unwrap();
+        let out = dir.path().join("out");
+        assert!(matches!(go(&f, &out), Err(ExtractError::Corrupt(_))));
+        assert!(tree(&out).is_empty());
+        let s = dir.path().join("x.7z");
+        std::fs::write(&s, "this is not a 7z at all").unwrap();
+        assert!(matches!(go(&s, &out), Err(ExtractError::Corrupt(_))));
+    }
+
+    #[test]
+    fn a_zip_and_a_7z_of_2000_entries_stop_within_five_seconds_of_the_press() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("many.zip");
+        many_zip(&z, 2000);
+        let s = dir.path().join("many.7z");
+        many_seven(&s, 2000);
+        for archive in [&z, &s] {
+            let out = dir.path().join("out");
+            let _ = std::fs::remove_dir_all(&out);
+            let cancel = AtomicBool::new(false);
+            // the person presses Cancel once 100 files are written
+            let press = |p: &Progress| {
+                if p.files_done >= 100 {
+                    cancel.store(true, Ordering::SeqCst);
+                }
+            };
+            let mut ctl = Control::new(&cancel, &press);
+            ctl.report.min_gap = std::time::Duration::ZERO; // a report for every file
+            let pressed = std::time::Instant::now();
+            let got = extract_with(archive, &out, &ctl);
+            assert_eq!(got, Err(ExtractError::Cancelled), "{archive:?}");
+            assert!(
+                pressed.elapsed() < std::time::Duration::from_secs(5),
+                "{archive:?}: {:?}",
+                pressed.elapsed()
+            );
+            let written = tree(&out).len();
+            assert!((100..2000).contains(&written), "{archive:?}: {written}");
+        }
+    }
+
+    #[test]
+    fn the_archive_itself_is_never_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok = dir.path().join("ok.zip");
+        zip_with(&ok, &[("G/a", "1")]);
+        let many = dir.path().join("many.zip");
+        many_zip(&many, 300);
+        let lie = dir.path().join("lie.zip");
+        lying_zip(&lie, "G/big.dat", 4 << 20, 100);
+        let bad = dir.path().join("bad.zip");
+        std::fs::write(&bad, "nope").unwrap();
+        let before: Vec<_> = [&ok, &many, &lie, &bad]
+            .iter()
+            .map(|p| size_and_mtime(p))
+            .collect();
+        go(&ok, &dir.path().join("o1")).unwrap();
+        let cancel = AtomicBool::new(true);
+        assert_eq!(
+            extract_with(
+                &many,
+                &dir.path().join("o2"),
+                &Control::new(&cancel, &|_: &Progress| {})
+            ),
+            Err(ExtractError::Cancelled)
+        );
+        let cancel = AtomicBool::new(false);
+        let mut ctl = Control::new(&cancel, &|_: &Progress| {});
+        ctl.declared_total = Some(100);
+        ctl.margin = 0;
+        assert!(extract_with(&lie, &dir.path().join("o3"), &ctl).is_err());
+        assert!(go(&bad, &dir.path().join("o4")).is_err());
+        let after: Vec<_> = [&ok, &many, &lie, &bad]
+            .iter()
+            .map(|p| size_and_mtime(p))
+            .collect();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn the_wrapper_keeps_the_old_signature_and_texts() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("a.zip");
+        zip_with(&z, &[("a.bin", "x")]);
+        let out = dir.path().join("out");
+        let r: Result<(), String> = extract(&z, &out);
+        r.unwrap();
+        assert_eq!(std::fs::read(out.join("a.bin")).unwrap(), b"x");
+        let bad = dir.path().join("bad.zip");
+        std::fs::write(&bad, "x").unwrap();
+        let e: String = extract(&bad, &dir.path().join("o2")).unwrap_err();
+        assert!(!e.is_empty());
+    }
+
+    #[test]
+    fn the_formats_of_this_build_are_listed() {
+        assert!(SUPPORTED.contains(&"zip") && SUPPORTED.contains(&"7z"));
+        assert_eq!(SUPPORTED.contains(&"rar"), cfg!(feature = "rar"));
+    }
+
+    #[cfg(not(feature = "rar"))]
+    #[test]
+    fn without_the_rar_feature_a_rar_is_an_unsupported_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("a.rar");
+        std::fs::write(&f, "x").unwrap();
+        assert_eq!(
+            go(&f, &dir.path().join("out")),
+            Err(ExtractError::UnsupportedFormat("rar".into()))
+        );
+        assert!(extract(&f, &dir.path().join("out")).is_err());
     }
 }
