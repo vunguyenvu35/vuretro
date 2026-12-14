@@ -248,6 +248,74 @@ mod tests {
         w.finish().unwrap();
     }
 
+    /// A one-file zip whose entry is compressed with zstd (method 93), as a stored raw-block
+    /// zstd frame, written by hand: the `zip` writer cannot make one. Repackers of big PC games
+    /// (BlazBlue Centralfiction, 17 GB) mix zstd and stored entries in the same archive.
+    fn zstd_zip(path: &Path, name: &str, data: &[u8]) {
+        let mut crc = 0xFFFF_FFFFu32;
+        for b in data {
+            crc ^= *b as u32;
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        let crc = !crc;
+        let mut frame = vec![0x28, 0xB5, 0x2F, 0xFD, 0x20, data.len() as u8];
+        let block = ((data.len() as u32) << 3) | 1; // last block, raw
+        frame.extend_from_slice(&block.to_le_bytes()[..3]);
+        frame.extend_from_slice(data);
+        let (csize, usize_) = (frame.len() as u32, data.len() as u32);
+        let n = name.as_bytes();
+        let mut z = Vec::new();
+        let common = |z: &mut Vec<u8>| {
+            z.extend_from_slice(&20u16.to_le_bytes()); // version needed
+            z.extend_from_slice(&0u16.to_le_bytes()); // flags
+            z.extend_from_slice(&93u16.to_le_bytes()); // method: zstd
+            z.extend_from_slice(&[0, 0, 0x21, 0]); // time, date
+            z.extend_from_slice(&crc.to_le_bytes());
+            z.extend_from_slice(&csize.to_le_bytes());
+            z.extend_from_slice(&usize_.to_le_bytes());
+            z.extend_from_slice(&(n.len() as u16).to_le_bytes());
+            z.extend_from_slice(&0u16.to_le_bytes()); // extra
+        };
+        z.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        common(&mut z);
+        z.extend_from_slice(n);
+        z.extend_from_slice(&frame);
+        let cd = z.len() as u32;
+        z.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        z.extend_from_slice(&20u16.to_le_bytes()); // version made by
+        common(&mut z);
+        z.extend_from_slice(&[0; 6]); // comment, disk, internal attrs
+        z.extend_from_slice(&0u32.to_le_bytes()); // external attrs
+        z.extend_from_slice(&0u32.to_le_bytes()); // local header offset
+        z.extend_from_slice(n);
+        let cd_len = z.len() as u32 - cd;
+        z.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+        z.extend_from_slice(&[0, 0, 0, 0, 1, 0, 1, 0]);
+        z.extend_from_slice(&cd_len.to_le_bytes());
+        z.extend_from_slice(&cd.to_le_bytes());
+        z.extend_from_slice(&0u16.to_le_bytes());
+        std::fs::write(path, z).unwrap();
+    }
+
+    #[test]
+    fn a_zip_with_zstd_entries_unpacks() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("Game.zip");
+        zstd_zip(&z, "Game/data.pac", b"hello zstd");
+        let out = dir.path().join("out");
+        extract(&z, &out).expect("a zstd entry (zip method 93) must unpack");
+        assert_eq!(
+            std::fs::read(out.join("Game/data.pac")).unwrap(),
+            b"hello zstd"
+        );
+    }
+
     #[test]
     fn an_archive_with_a_disc_is_told_from_one_with_a_rom_set() {
         let dir = tempfile::tempdir().unwrap();
