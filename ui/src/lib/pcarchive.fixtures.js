@@ -43,7 +43,7 @@ export const ISSUES = [
   [{ kind: 'unsupported_format', format: 'rar' }, 'rar archives are not supported in this version of vuretro', 'The file itself is fine. Unpack it with another program and choose the game\u2019s installer. Nothing was changed.'],
   [{ kind: 'no_game_program', only_helpers: true }, 'The archive unpacked, but it holds no game program: only setup helpers', 'Nothing was added and the unpacked files were deleted.'],
   [{ kind: 'no_game_program', only_helpers: false }, 'The archive unpacked, but it holds no game program', 'Nothing was added and the unpacked files were deleted.'],
-  [{ kind: 'unsupported_disc', ext: '.bin and .cue' }, 'This archive holds a .bin and .cue disc image', 'Only .iso disc images can be added for now. Convert it to an .iso and choose that file. Nothing was changed.'],
+  [{ kind: 'unsupported_disc', ext: '.bin and .cue' }, 'This archive holds a disc image (.bin and .cue)', 'Only .iso disc images can be added for now. Convert it to an .iso and choose that file. Nothing was changed.'],
   [{ kind: 'larger_than_declared' }, 'The archive is larger than it says', 'It holds more data than its list shows, so unpacking was stopped and the partial files were deleted.'],
   [{ kind: 'disk_full' }, 'The disk is full', 'Unpacking stopped and the partial files were deleted. Free up some space and choose the file again.'],
   [{ kind: 'unsafe_name', name: '../evil.exe' }, 'This archive has file names that are not safe', 'Some files would be written outside the game\u2019s folder, so nothing was unpacked. First one: \u201c../evil.exe\u201d. Use it only if you trust where it came from.'],

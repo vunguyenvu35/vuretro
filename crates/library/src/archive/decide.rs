@@ -1046,6 +1046,46 @@ mod tests {
     }
 
     #[test]
+    fn a_crack_named_root_is_a_crack_only_when_it_is_flat_alone_and_unmarked() {
+        // TA 11d: `Reloaded/` with a subfolder is a game
+        assert_eq!(
+            decided(
+                &["Reloaded/Game.exe", "Reloaded/a.dll", "Reloaded/data/x.pak"],
+                "Game",
+                &[]
+            ),
+            game("Reloaded", "Reloaded/Game.exe")
+        );
+        // `Crack/` with only a program and dlls stays helpers
+        assert_eq!(
+            decided(
+                &["Crack/Game.exe", "Crack/a.dll", "Crack/b.dll"],
+                "Game",
+                &[]
+            ),
+            Decision::Nothing(Nothing::OnlyHelpers)
+        );
+        // `Fix/` beside a real `Game/` is unchanged
+        assert_eq!(
+            decided(
+                &["Fix/Game.exe", "Game/Game.exe", "Game/x.dat", "Game/y.dat"],
+                "Game",
+                &[]
+            ),
+            game("Game", "Game/Game.exe")
+        );
+        // a marker wins over the name
+        assert_eq!(
+            decided(
+                &["Crack/Game.exe", "Crack/steam_appid.txt", "Crack/a.dll"],
+                "Game",
+                &[]
+            ),
+            game("Crack", "Crack/Game.exe")
+        );
+    }
+
+    #[test]
     fn a_disc_the_disc_flow_cannot_read_is_named() {
         for (items, ext) in [
             (&["game.mdf", "game.mds"][..], "mdf"),

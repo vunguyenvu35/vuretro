@@ -68,16 +68,24 @@ test('a progress report of the phase checking is ignored: no full bar flashes be
   assert.equal(fresh.progress, null);
 });
 
-test('unsupported_disc names the format with its dot, in the words of T86 (DEF-WIZA4A-02)', () => {
+test('unsupported_disc is T86: the format in the title, two lines, and a third only for a console-possible disc (R10, VW47, VW49)', () => {
   const body = 'Only .iso disc images can be added for now. Convert it to an .iso and choose that file. Nothing was changed.';
-  for (const [ext, shown] of [['mdf', '.mdf'], ['mds', '.mds'], ['bin+cue', '.bin and .cue'], ['cue', '.cue'], ['chd', '.chd']]) {
+  const hint = 'If it is a console game, add it with Add games in the library.';
+  for (const [ext, shown, withHint] of [['mdf', '.mdf', false], ['mds', '.mds', false], ['bin+cue', '.bin and .cue', true], ['cue', '.cue', true], ['chd', '.chd', true]]) {
     const t = issueText({ kind: 'unsupported_disc', ext });
-    assert.equal(t.title, `This archive holds a ${shown} disc image`, ext);
+    assert.equal(t.title, `This archive holds a disc image (${shown})`, ext);
     assert.equal(t.body, body, ext);
+    assert.equal(t.hint ?? null, withHint ? hint : null, ext);
+    const all = JSON.stringify(t);
+    assert.equal(all.includes('Add games'), withHint, ext + ' Add games');
+    assert.doesNotMatch(all, /\+|\[object|undefined| a (mdf|mds|cue|chd)/, ext);
   }
-  // an already written form is kept as it is
-  assert.equal(issueText({ kind: 'unsupported_disc', ext: '.bin and .cue' }).title, 'This archive holds a .bin and .cue disc image');
-  assert.doesNotMatch(issueText({ kind: 'unsupported_disc', ext: 'mdf' }).title, /a mdf|\+/);
+  // a text already written that way is kept, and keeps its hint rule
+  const w = issueText({ kind: 'unsupported_disc', ext: '.bin and .cue' });
+  assert.equal(w.title, 'This archive holds a disc image (.bin and .cue)');
+  assert.equal(w.hint, hint);
+  // other kinds carry no third line
+  assert.equal('hint' in issueText({ kind: 'busy' }), false);
 });
 
 test('progress is kept only while unpacking and never goes backwards in bytes', () => {
