@@ -1,6 +1,8 @@
 // Mock backend for developing the UI in a plain browser (`npm run dev` without Tauri).
 // `api.js` falls back to these handlers, which mirror the Tauri commands one to one.
 
+import * as F from './pcarchive.fixtures.js';
+
 const mockBios = (system, file, required, note, state = 'missing') => ({ system, file, required, note, state });
 const emptyMock = typeof location !== "undefined" && location.hash.includes("empty");
 // "#collections" in the address gives the preview one collection, so the rail's collection row can be measured (UI-06)
@@ -161,6 +163,43 @@ const homeSlots = (path) => {
 const homeThumb = (path, slot) => (path === '/roms/snes/adventure.sfc' ? art(256, 224, 1, 'black') : art(256, 192, 11 * slot, 'scene'));
 
 let mockNative = [];
+// "#archive=<name>" in the address gives the wizard an archive to take (WIZ-ARCHIVE step 5a); "#archive" alone is
+// "blazblue". Names: blazblue (a 17.6 GB installed game), small (100 MB, 7z), rar (17.6 GB rar), installer,
+// disc, tight (an installer with little room left), assumed (size unknown), moved (staging beside the library),
+// nobytes (no byte counts), fail-<kind> (an issue of the table of screen-spec 6, e.g. fail-disk_full), and the
+// extra word "hold" (stays at a third until Cancel) or "rtfail" (the runtimes could not be added).
+const MOCK_INSPECT_KINDS = ['not_readable', 'protected', 'split', 'nested', 'no_windows_program', 'name_in_use', 'not_enough_space', 'too_many_entries', 'unsupported_format', 'unsupported_disc', 'busy'];
+function pickArchiveScenario(hash) {
+  const m = /archive(?:=([\w-]+))?/.exec(hash);
+  if (!m) return null;
+  const name = m[1] ?? 'blazblue';
+  const hold = /hold/.test(hash);
+  const base = { hold, runtimesFailed: /rtfail/.test(hash), file: '/Downloads/' + F.PLAN_BIG.file.split('/').pop() };
+  const sc = {
+    blazblue: { plan: F.PLAN_BIG, outcome: F.OUT_GAME },
+    small: { plan: F.PLAN_SMALL, outcome: { ...F.OUT_GAME, name: 'Small Game', program_rel: 'game.exe' } },
+    rar: { plan: F.PLAN_RAR, outcome: F.OUT_GAME },
+    installer: { plan: F.PLAN_BIG, outcome: F.OUT_INSTALLER },
+    disc: { plan: F.PLAN_BIG, outcome: F.OUT_DISC },
+    tight: { plan: F.PLAN_TIGHT, outcome: F.OUT_INSTALLER },
+    assumed: { plan: F.PLAN_ASSUMED, outcome: F.OUT_GAME },
+    moved: { plan: F.PLAN_MOVED, outcome: F.OUT_GAME },
+    nobytes: { plan: F.PLAN_BIG, outcome: F.OUT_GAME, noBytes: true },
+  }[name];
+  if (sc) return { ...base, ...sc, file: sc.plan.file };
+  const kind = name.startsWith('fail-') ? name.slice(5) : null;
+  const issue = F.ISSUES.map(([i]) => i).find((i) => i.kind === kind);
+  return issue ? { ...base, plan: F.PLAN_BIG, outcome: F.OUT_GAME, issue } : { ...base, plan: F.PLAN_BIG, outcome: F.OUT_GAME };
+}
+const archiveScenario = typeof location !== 'undefined' ? pickArchiveScenario(location.hash) : null;
+let mockArchiveCancel = false;
+const archiveListeners = new Set();
+/** The progress events of the mock unpack: returns the function that unsubscribes. */
+export function mockArchiveListen(fn) {
+  archiveListeners.add(fn);
+  return () => archiveListeners.delete(fn);
+}
+
 const mock = {
   list_native_games: async () => mockNative.map((g) => ({ last_played: 0, play_secs: 0, ...g })),
   found_native_games: async () => [],
@@ -221,6 +260,7 @@ const mock = {
   open_pc_folder: async () => {},
   pc_drives: async () => ['r'],
   pc_options: async () => ({
+    archive_formats: archiveScenario ? ['zip', '7z', 'rar'] : [],
     windows: [['win11', 'Windows 11'], ['win10', 'Windows 10'], ['win7', 'Windows 7'], ['winxp', 'Windows XP'], ['win98', 'Windows 98']],
     window_modes: ['frame', 'desktop', 'zoom'],
     renderers: ['wined3d', 'dxvk'],
@@ -270,6 +310,42 @@ const mock = {
     };
   },
   cancel_pc_install: async () => {},
+  // WIZ-ARCHIVE (step 5a): the scenario comes from the address, "#archive=blazblue" and so on (see archiveScenario)
+  pick_installer_file: async () => (archiveScenario ? archiveScenario.file : '/Downloads/setup.exe'),
+  inspect_pc_archive: async ({ file }) => {
+    const sc = archiveScenario;
+    await new Promise((r) => setTimeout(r, 400));
+    if (sc?.issue && MOCK_INSPECT_KINDS.includes(sc.issue.kind)) throw sc.issue;
+    return { ...(sc?.plan ?? F.PLAN_BIG), file };
+  },
+  unpack_pc_archive: async () => {
+    const sc = archiveScenario ?? { plan: F.PLAN_BIG, outcome: F.OUT_GAME };
+    mockArchiveCancel = false;
+    const total = sc.plan.unpacked_bytes;
+    const files = sc.plan.entries;
+    const steps = 24;
+    for (let i = 1; i <= steps; i++) {
+      if (sc.issue && i === 8) throw sc.issue;
+      await new Promise((r) => setTimeout(r, 250));
+      if (mockArchiveCancel) throw { kind: 'cancelled' };
+      const f = sc.hold ? 0.35 : i / steps;
+      const p = { job: null, phase: 'unpacking', files_done: Math.round(files * f), files_total: files, bytes_done: Math.round(total * f), bytes_total: sc.noBytes ? null : total };
+      for (const fn of archiveListeners) fn(p);
+      if (sc.hold) {
+        // "hold" stays at a third until Cancel, so the working card can be looked at
+        while (!mockArchiveCancel) await new Promise((r) => setTimeout(r, 100));
+        throw { kind: 'cancelled' };
+      }
+    }
+    return sc.outcome;
+  },
+  cancel_pc_archive: async () => { mockArchiveCancel = true; },
+  discard_pc_archive: async () => {},
+  install_pc_archive: async ({ pick, profile }) => {
+    await new Promise((r) => setTimeout(r, 1200));
+    const program = 'C:\\Program Files\\' + (profile.name || 'Game') + '\\' + pick.split('/').pop();
+    return { entry: '/roms/pc/' + (profile.name || 'Game') + '.pcgame', program, programs: [program], profile, protection: [], notes: [], runtimes_failed: archiveScenario?.runtimesFailed === true };
+  },
   launch_demo: async () => {},
 };
 

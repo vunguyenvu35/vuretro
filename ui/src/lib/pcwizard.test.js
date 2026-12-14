@@ -229,3 +229,13 @@ test('the wizard component uses that text and not the old promise of a few minut
   assert.doesNotMatch(src, /This takes a few minutes/);
   assert.match(src, /installWaitText\(/);
 });
+
+test('archive_formats is kept by normalizeOptions, and is empty when the backend sends none', () => {
+  assert.deepEqual(normalizeOptions({ archive_formats: ['zip', '7z'] }).archive_formats, ['zip', '7z']);
+  assert.deepEqual(normalizeOptions(null).archive_formats, []);
+  assert.deepEqual(normalizeOptions({ archive_formats: 'zip' }).archive_formats, []);
+});
+
+test('a new wizard has no archive error (the notice block of an archive install failure, R6)', () => {
+  assert.equal(newWizard().archiveError, null);
+});
