@@ -138,10 +138,10 @@ pub struct RoadRashInstaller {
     jobs: std::sync::Mutex<std::collections::HashMap<String, crate::archive::job::Job>>,
 }
 
-/// Whether the wizard may offer archives yet: 5a (the page) switches it on.
-const ARCHIVE_FORMATS_VISIBLE: bool = false;
+/// Whether the wizard offers archives: on since the page (5a) and the unpack are in.
+const ARCHIVE_FORMATS_VISIBLE: bool = true;
 
-/// The archive formats to offer: none until the page can take them.
+/// The archive formats to offer (none when not visible).
 fn archive_formats(visible: bool) -> Vec<String> {
     if visible {
         crate::unpack::SUPPORTED
@@ -621,18 +621,18 @@ mod tests {
     }
 
     #[test]
-    fn the_wizard_is_offered_no_archive_format_until_its_page_can_take_them() {
-        // 5a flips `ARCHIVE_FORMATS_VISIBLE` together with the page; until then nothing shows
-        const { assert!(!ARCHIVE_FORMATS_VISIBLE) };
-        assert!(RoadRashInstaller::new(Paths::new("/nowhere"))
-            .pc_archive_formats()
-            .is_empty());
+    fn the_wizard_is_offered_the_archive_formats_of_the_unpacker() {
+        const { assert!(ARCHIVE_FORMATS_VISIBLE) };
+        let offered = RoadRashInstaller::new(Paths::new("/nowhere")).pc_archive_formats();
+        let want: Vec<String> = crate::unpack::SUPPORTED
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(offered, want);
+        for f in ["zip", "7z", "rar"] {
+            assert!(offered.iter().any(|o| o == f), "{f} missing: {offered:?}");
+        }
         assert!(archive_formats(false).is_empty());
-        let on = archive_formats(true);
-        assert!(
-            on.iter().any(|f| f == "zip") && on.iter().any(|f| f == "7z"),
-            "{on:?}"
-        );
     }
 
     #[test]
