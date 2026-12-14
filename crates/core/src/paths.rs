@@ -153,6 +153,14 @@ impl Paths {
         PathBuf::from(p)
     }
 
+    /// The picture of a Windows game's own exe icon (a PNG at the icon's size; empty when the exe
+    /// has none). The extension is not `.png`: "make all previews again" deletes those.
+    pub fn icon_file(&self, rom: &Path) -> PathBuf {
+        let mut p = self.cover_file(rom).into_os_string();
+        p.push(".icon");
+        PathBuf::from(p)
+    }
+
     /// Preview image of a game (a screenshot taken from the game itself).
     pub fn cover_file(&self, rom: &Path) -> PathBuf {
         let name: String = rom
@@ -183,6 +191,15 @@ mod tests {
             p.cover_file(Path::new("/x/Metal Slug (U).zip")),
             PathBuf::from("/d/covers/Metal_Slug__U_.zip.png")
         );
+    }
+
+    #[test]
+    fn the_icon_of_a_game_sits_beside_its_covers_and_is_not_a_png() {
+        let p = Paths::new("/d");
+        let icon = p.icon_file(Path::new("/x/My Game.pcgame"));
+        assert_eq!(icon, PathBuf::from("/d/covers/My_Game.pcgame.png.icon"));
+        assert_ne!(icon.extension().unwrap(), "png");
+        assert_ne!(icon, p.art_file(Path::new("/x/My Game.pcgame")));
     }
 
     #[test]

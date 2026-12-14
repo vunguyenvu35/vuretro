@@ -41,6 +41,7 @@ sysinfo = { version = "0.33", default-features = false, features = ["system", "d
 zip = { version = "9", default-features = false, features = ["deflate", "zstd"] }
 sevenz-rust2 = { version = "0.25.0", default-features = false, features = ["util"] }
 unrar = { version = "0.5.8", optional = true }
+png = "0.17"
 
 [dev-dependencies]
 sevenz-rust2 = { version = "0.25.0", default-features = false, features = ["util", "compress"] }
