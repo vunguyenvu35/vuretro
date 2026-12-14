@@ -52,7 +52,7 @@
 <div class="layer" role="presentation" onmousedown={(e) => e.preventDefault()} onclick={() => onclose('outside')} oncontextmenu={(e) => { e.preventDefault(); onclose('outside'); }}>
   <div class="veil" style="top: {anchor.barBottom}px"></div>
 </div>
-<div class="menu" role="menu" aria-label="System" bind:this={list} style="top: calc({anchor.barBottom}px + 8 * var(--u)); right: calc(100vw - {anchor.right}px)">
+<div class="menu" role="menu" aria-label="System" bind:this={list} style="top: calc({anchor.barBottom}px + 8 * var(--u)); right: calc(100vw - {anchor.right}px); max-height: calc(100vh - 5vh - {anchor.barBottom}px - 8 * var(--u))">
   {#each rows as r, i (r.id ?? 'all')}
     <button class="row" class:on={(value ?? null) === r.id} role="menuitemradio" aria-checked={(value ?? null) === r.id} tabindex="-1" data-system-row={r.id ?? 'all'} onclick={() => onchoose(r.id)}>
       <span class="ico" style="color: {r.id ? colorOf(r.id) : 'var(--text-2)'}"><Icon name={r.id ?? 'all'} size={24} /></span>
@@ -70,7 +70,7 @@
   .menu {
     --u: var(--home-u, 1px);
     position: fixed; z-index: 91; width: calc(400 * var(--u)); max-width: calc(100vw - 10vw); box-sizing: border-box;
-    max-height: calc(100vh - 5vh - 8 * var(--u) - 56px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
     padding: calc(8 * var(--u)); border-radius: calc(20 * var(--u)); background: var(--surface-2); border: 1px solid var(--border);
     box-shadow: 0 calc(16 * var(--u)) calc(48 * var(--u)) rgba(0, 0, 0, .6); animation: sysmenu .16s ease-out; color: var(--text);
   }

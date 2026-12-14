@@ -147,7 +147,7 @@ export async function runHomeShell(page, sc, size, waitFor, base) {
 // ---- the real Home (step 5) -----------------------------------------------------------------------------------------
 
 /** What is focused and which tile is current. `zone` is where the focus is: topbar, shelf, actions or welcome. */
-const NOW = `(() => { const a = document.activeElement; const cur = document.querySelector('[data-zone="shelf"][data-current]'); const z = a?.closest?.('[data-zone]');
+export const NOW = `(() => { const a = document.activeElement; const cur = document.querySelector('[data-zone="shelf"][data-current]'); const z = a?.closest?.('[data-zone]');
   return { zone: z?.dataset.zone ?? null, tile: cur ? +cur.dataset.tile : null, name: a?.getAttribute?.('aria-label') ?? a?.textContent?.trim() ?? null,
     tab: a?.dataset?.tab ?? null, selected: document.querySelector('[role=tab][aria-selected=true]')?.dataset.tab ?? null,
     title: document.querySelector('[data-caption] h2')?.textContent ?? null, view: document.querySelector('section.home') ? 'home' : document.querySelector('.card') ? 'library' : 'other',
@@ -155,7 +155,7 @@ const NOW = `(() => { const a = document.activeElement; const cur = document.que
     menu: !!document.querySelector('.menu'), searchOpen: !!document.querySelector('section.home .field'), query: document.querySelector('section.home .field input')?.value ?? null }; })()`;
 
 /** A fresh page on the development hash of Home; `extra` adds mock switches (empty, nofavs, slow). */
-async function openHome(page, base, waitFor, extra = '') {
+export async function openHome(page, base, waitFor, extra = '') {
   await page.send('Page.navigate', { url: 'about:blank' });
   await waitFor(page, `location.href === 'about:blank'`, 'a blank page');
   await page.send('Page.navigate', { url: `${base}/#home${extra}` });
@@ -167,10 +167,10 @@ async function openHome(page, base, waitFor, extra = '') {
 }
 
 const box = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const b = e.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height }; })()`;
-const key = async (page, k) => { await press(page, k); await sleep(60); };
-const WINDOWS = [{ w: 1920, h: 1080 }, { w: 1280, h: 800 }, { w: 1000, h: 640 }, { w: 640, h: 400 }];
+export const key = async (page, k) => { await press(page, k); await sleep(60); };
+export const WINDOWS = [{ w: 1920, h: 1080 }, { w: 1280, h: 800 }, { w: 1000, h: 640 }, { w: 640, h: 400 }];
 /** Resize the emulated window (the page follows with its own resize handler). */
-const setWindow = async (page, w, h) => {
+export const setWindow = async (page, w, h) => {
   await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
   await sleep(450);
 };
@@ -222,7 +222,8 @@ export async function runHomeOpen(page, size, waitFor, base) {
   if (m.label !== 'More actions for Sample Shooter') bad.push(`the "..." is named "${m.label}"`);
   if (m.tabs.join() !== 'Games*,Recent,Favorites,Recently added') bad.push(`tabs ${m.tabs.join()}, wanted Games*,Recent,Favorites,Recently added (the mock has dates added)`);
   if (m.hintsVisible !== 'hidden') bad.push('the pad hints show although no pad was used (R52)');
-  if (m.barItems.join() !== 'Back to the Library,Search,Settings,TIME') bad.push(`the bar holds ${m.barItems.join()}, wanted Back to the Library,Search,Settings,TIME (R41)`);
+  // UI-40 amended R41: the mock library has several systems, so the System button is the first item of the right group
+  if (m.barItems.join() !== 'Back to the Library,System: All,Search,Settings,TIME') bad.push(`the bar holds ${m.barItems.join()}, wanted Back to the Library,System: All,Search,Settings,TIME (R41 as amended by UI-40)`);
 
   // a pad press shows the hints, a mouse move hides them (V42)
   await page.evaluate(`document.documentElement.dataset.input = 'pad'`);
@@ -563,10 +564,10 @@ export async function runHomeStates(page, size, waitFor, base) {
 }
 
 /** A pad that the page cannot tell from a real one: `window.__pad.b[i]` are the standard-mapping buttons, `ax` the stick. */
-const FAKE_PAD = `window.__pad = { b: Array(17).fill(false), ax: [0, 0] };
+export const FAKE_PAD = `window.__pad = { b: Array(17).fill(false), ax: [0, 0] };
 navigator.getGamepads = () => [{ id: 'fake pad', index: 0, connected: true, mapping: 'standard', axes: window.__pad.ax, buttons: window.__pad.b.map((p) => ({ pressed: p, touched: p, value: p ? 1 : 0 })) }, null, null, null];`;
-const BTN = { a: 0, b: 1, lb: 4, rb: 5, up: 12, down: 13, left: 14, right: 15 };
-const hold = async (page, name, ms) => {
+export const BTN = { a: 0, b: 1, lb: 4, rb: 5, up: 12, down: 13, left: 14, right: 15 };
+export const hold = async (page, name, ms) => {
   await page.evaluate(`window.__pad.b[${BTN[name]}] = true`);
   await sleep(ms);
   await page.evaluate(`window.__pad.b[${BTN[name]}] = false`);

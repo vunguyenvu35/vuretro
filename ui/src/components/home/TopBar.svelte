@@ -65,13 +65,13 @@
   {#if !empty}
     <i class="sep" aria-hidden="true"></i>
     {#if searchOpen}
-      <label class="field">
+      <label class="field" class:before-sys={showSystem}>
         <Icon name="search" size={28} />
         <input bind:this={field} bind:value={query} data-zone="topbar" placeholder="Search games" aria-label="Search games" autocomplete="off" spellcheck="false" {oninput} />
         <kbd>Esc</kbd>
       </label>
     {:else}
-      <div class="tabs" role="tablist" aria-label="Shelf" bind:this={strip}>
+      <div class="tabs" class:before-sys={showSystem} role="tablist" aria-label="Shelf" bind:this={strip}>
         {#each tabs as t (t.id)}
           <button class="pill tab" role="tab" data-zone="topbar" data-tab={t.id} aria-selected={tab === t.id} tabindex={tab === t.id ? 0 : -1} onclick={() => ontab(t.id)}>{t.label}</button>
         {/each}
@@ -109,6 +109,7 @@
   /* the only flexible item of the bar (15.1): it can shrink and scroll sideways without a scrollbar, never wrap */
   .tabs { display: flex; gap: calc(8 * var(--u)); min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
+  .before-sys { margin-right: calc(8 * var(--u)); } /* UI-40: never closer than 8u to the System button, even when the button is at its minimum width */
   .tab { --tab-pad: calc(28 * var(--u)); padding: 0 var(--tab-pad); }
   .tab[aria-selected='true'] { font-weight: 700; color: var(--text); background: rgba(232, 234, 240, .14); }
   /* the underline is as wide as the label: its inset is the tab's own padding (V10) */
