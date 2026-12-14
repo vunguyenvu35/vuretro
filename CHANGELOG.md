@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- **PC game archives:** an archive that holds the game folder beside loose notes or scene folders (readme, Crack, DirectX and the like) now unpacks as the game, with the notes and scene folders left out. Checked with automated tests on synthetic archives only; not tried on a real archive.
 - **PC game archives:** before a big .zip is unpacked, the app now checks that the disk has room for it and says how much is needed and how much is free; the wizard no longer promises "a minute or two" and shows the size of a big archive and says it can take a long time. Checked with automated tests only; not tried with the real 17 GB archive or on a full disk.
 - **PC game archives:** a .zip that uses zstd compression (for example BlazBlue Centralfiction from AnkerGames) can now be unpacked, like a normal zip. Checked with automated tests on macOS only; the real 17 GB archive and Windows and Ubuntu builds are not tried.
 - **PC install wizard:** it now says that a .zip, .7z or .rar game is added with Add games in the library (the installer picker still lists only exe, msi and iso). Checked with automated tests only, not yet on a real screen.
