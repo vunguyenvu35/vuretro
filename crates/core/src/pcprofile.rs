@@ -307,6 +307,9 @@ pub struct PcInstalled {
     pub protection: Vec<String>,
     /// Things the person should know (what was suggested, what failed and was left).
     pub notes: Vec<String>,
+    /// The Windows runtimes a game that came installed needs (REQ-WIZA-58) could not all be
+    /// added: the game is added anyway, and the settings of the game can try again (T62).
+    pub runtimes_failed: bool,
 }
 
 /// A program that can be started for a game.
@@ -340,6 +343,9 @@ pub struct PcOptions {
     pub dependencies: Vec<(String, String)>,
     pub sizes: Vec<String>,
     pub scalings: Vec<String>,
+    /// The archive formats the wizard takes besides installers and disc images (`zip`, `7z`,
+    /// `rar`). Empty while the wizard cannot show them (WIZ-ARCHIVE 4a; 5a switches it on).
+    pub archive_formats: Vec<String>,
 }
 
 impl PcOptions {
@@ -357,6 +363,7 @@ impl PcOptions {
                 .collect(),
             sizes: WINDOW_SIZES.iter().map(|s| s.to_string()).collect(),
             scalings: SCALINGS.iter().map(|s| s.to_string()).collect(),
+            archive_formats: Vec::new(),
         }
     }
 }
@@ -497,6 +504,143 @@ fn gb(bytes: u64) -> String {
 }
 
 impl std::error::Error for ArchiveIssue {}
+
+// --- WIZ-ARCHIVE step 4a: the plan, the outcome, the progress ------------------------------------
+
+/// REQ-WIZA-35: what is left after unpacking is less than what was unpacked.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ArchiveTight {
+    pub unpacked: u64,
+    pub free_after: u64,
+}
+
+/// What the disk says to an unpack (the figures of REQ-WIZA-30 and 35).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ArchiveSpace {
+    /// The unpacked size with its margin.
+    pub needed: u64,
+    /// `None` when the disk could not be asked (said, and not a reason to stop).
+    pub free: Option<u64>,
+    pub volume: Option<String>,
+    /// Set when `free` minus the unpacked size is below the unpacked size: for the installer
+    /// and disc outcomes the page shows T22 (the plan cannot tell the outcome yet).
+    pub warn_after_unpack: Option<ArchiveTight>,
+}
+
+/// What `inspect_pc_archive` learns from the list of an archive, before anything is written.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ArchivePlan {
+    pub file: String,
+    /// `zip`, `7z` or `rar`.
+    pub format: String,
+    /// The proposed name of the game (RULE-WIZA-08); free (no game has it).
+    pub name: String,
+    pub entries: u64,
+    /// The sum of the sizes of the list, or the guess when `size_assumed`.
+    pub unpacked_bytes: u64,
+    /// REQ-WIZA-32: the list gave no size; `unpacked_bytes` is three times the archive.
+    pub size_assumed: bool,
+    /// From 2 GB: the page says the wait is long (T13, T70).
+    pub long_wait: bool,
+    /// REQ-WIZA-57: the unpack is put beside the library, not in it (T60).
+    pub moved_staging: bool,
+    pub space: ArchiveSpace,
+    /// `usable` (only that is returned as Ok: the other guesses are `ArchiveIssue`s).
+    pub first_guess: String,
+}
+
+/// One row of the question of REQ-WIZA-15 (4b).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ArchiveChoice {
+    /// A path inside the unpacked archive, with `/`.
+    pub rel: String,
+    /// `installer`, `program` or `disc`.
+    pub what: String,
+    pub preselected: bool,
+}
+
+/// What `unpack_pc_archive` found in the unpacked archive.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ArchiveOutcome {
+    /// An installer: the wizard goes on as for a chosen installer, from this file.
+    Installer {
+        job: String,
+        rel: String,
+        info: PcInstallerInfo,
+    },
+    /// A game that is installed already: its folder is added as a game, no installer is run.
+    Game {
+        job: String,
+        /// The game's folder inside the unpacked archive (empty: the top).
+        root_rel: String,
+        /// The program that Play starts, from the top of the archive.
+        program_rel: String,
+        name: String,
+    },
+    /// A disc image: it goes to the disc flow as if the person had chosen it.
+    Disc {
+        job: String,
+        rel: String,
+        info: PcInstallerInfo,
+    },
+    /// 4b: the choice the app cannot make (not returned by 4a).
+    Ask {
+        job: String,
+        choices: Vec<ArchiveChoice>,
+    },
+}
+
+/// The event `pc-archive-progress`. `job` is known once the unpack has returned; the events of
+/// the unpack itself leave it empty (the page has one job at a time).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ArchiveProgress {
+    pub job: Option<String>,
+    /// `unpacking` or `checking`.
+    pub phase: String,
+    pub files_done: u64,
+    pub files_total: u64,
+    pub bytes_done: u64,
+    pub bytes_total: Option<u64>,
+}
+
+/// The `Err` of `install_pc_archive`: an issue of the archive, or the text of every older
+/// failure of an install (`untagged`: the page gets an object with `kind` or a string).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum PcInstallError {
+    Issue(ArchiveIssue),
+    Text(String),
+}
+
+impl From<String> for PcInstallError {
+    fn from(s: String) -> Self {
+        PcInstallError::Text(s)
+    }
+}
+
+impl From<&str> for PcInstallError {
+    fn from(s: &str) -> Self {
+        PcInstallError::Text(s.to_string())
+    }
+}
+
+impl From<ArchiveIssue> for PcInstallError {
+    fn from(i: ArchiveIssue) -> Self {
+        PcInstallError::Issue(i)
+    }
+}
+
+impl std::fmt::Display for PcInstallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PcInstallError::Issue(i) => i.fmt(f),
+            PcInstallError::Text(t) => f.write_str(t),
+        }
+    }
+}
+
+impl std::error::Error for PcInstallError {}
 
 #[cfg(test)]
 mod archive_issue_tests {

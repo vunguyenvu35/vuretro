@@ -3,8 +3,11 @@
 //! the safe, stoppable extraction (`extract`, used by `unpack`) and the staging folder.
 
 pub mod decide;
+pub mod emit;
 pub mod extract;
 #[cfg(test)]
 pub(crate) mod fixtures;
+pub mod job;
 pub mod plan;
+pub mod rank;
 pub mod staging;

@@ -9,7 +9,10 @@ use crate::model::{
 };
 use crate::model::{game_views, CompiledMove, GameMeta, Outcome, Overview, Settings, SystemView};
 use crate::paths::Paths;
-use crate::pcprofile::{PcEngine, PcInstalled, PcInstallerInfo, PcOptions, PcProfile, PcProgram};
+use crate::pcprofile::{
+    ArchiveIssue, ArchiveOutcome, ArchivePlan, ArchiveProgress, PcEngine, PcInstallError,
+    PcInstalled, PcInstallerInfo, PcOptions, PcProfile, PcProgram,
+};
 use crate::ports::{
     Archive, ArtQuery, ArtSource, Catalog, CoreInstaller, CoverJob, GameProcess, LaunchSpec,
     Launcher, Locator, Machine, NativeInstaller, NativeSpec, Store,
@@ -19,7 +22,7 @@ use crate::registry::{systems, System};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use vuretro_controls::{macros::MacroConfig, ControlsConfig};
 use vuretro_settings::core_options::is_storable;
@@ -54,6 +57,12 @@ fn now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+fn archive_unavailable() -> ArchiveIssue {
+    ArchiveIssue::Io {
+        detail: "this build cannot install Windows games".into(),
+    }
 }
 
 /// What setting a game up says when it is being set up already (by an earlier press of Play).
@@ -263,6 +272,8 @@ pub struct App {
     cover_failed: Mutex<HashSet<String>>,
     /// Games already looked up in the DAT files (cleared when a DAT is added).
     identify_checked: Mutex<HashSet<String>>,
+    /// The stop flag of the archive unpack that is running (WIZ-ARCHIVE), if one is.
+    archive_cancel: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl App {
@@ -296,6 +307,7 @@ impl App {
             covers: Mutex::new(CoverQueue::default()),
             cover_failed: Mutex::new(HashSet::new()),
             identify_checked: Mutex::new(HashSet::new()),
+            archive_cancel: Mutex::new(None),
         }
     }
 
@@ -1669,7 +1681,11 @@ impl App {
 
     /// The lists the choices of a Windows game are made from.
     pub fn pc_options(&self) -> PcOptions {
-        PcOptions::current()
+        let mut options = PcOptions::current();
+        if let Some(installer) = &self.native_installer {
+            options.archive_formats = installer.pc_archive_formats();
+        }
+        options
     }
 
     /// The Wine builds that can run a game.
@@ -1762,6 +1778,91 @@ impl App {
         }
         let entry_dir = self.paths.roms_dir().join("pc");
         let installed = installer.install_pc_game(Path::new(file), &profile, &entry_dir, &log)?;
+        self.stamp_added(Path::new(&installed.entry));
+        Ok(installed)
+    }
+
+    /// Read the list of an archive and say what unpacking it takes (nothing is written).
+    pub fn inspect_pc_archive(&self, file: &str) -> Result<ArchivePlan, ArchiveIssue> {
+        self.native_installer
+            .as_ref()
+            .ok_or_else(archive_unavailable)?
+            .inspect_pc_archive(Path::new(file))
+    }
+
+    /// Unpack an archive into a staging folder and decide what it holds. Slow: run it on a
+    /// thread. One job at a time (`Busy`); `cancel_pc_archive` stops it.
+    pub fn unpack_pc_archive(
+        &self,
+        file: &str,
+        name: &str,
+        progress: &(dyn Fn(&ArchiveProgress) + Sync),
+    ) -> Result<ArchiveOutcome, ArchiveIssue> {
+        let installer = self
+            .native_installer
+            .as_ref()
+            .ok_or_else(archive_unavailable)?;
+        let Some(_busy) = Busy::claim(&self.installing, "pc-install") else {
+            return Err(ArchiveIssue::Busy);
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        *self.archive_cancel.lock().unwrap() = Some(cancel.clone());
+        let done = installer.unpack_pc_archive(Path::new(file), name, &cancel, progress);
+        *self.archive_cancel.lock().unwrap() = None;
+        done
+    }
+
+    /// Stop the archive unpack that runs (no argument: one job at a time).
+    pub fn cancel_pc_archive(&self) {
+        if let Some(flag) = self.archive_cancel.lock().unwrap().as_ref() {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether an archive is being unpacked (the close guard of 3b asks).
+    pub fn archive_job_running(&self) -> bool {
+        self.archive_cancel.lock().unwrap().is_some()
+    }
+
+    /// Remove the staging of a job that will not be installed.
+    pub fn discard_pc_archive(&self, job: &str) {
+        if let Some(installer) = &self.native_installer {
+            installer.discard_pc_archive(job);
+        }
+    }
+
+    /// Install what the unpacked archive of `job` holds (`pick` is the `rel` of its outcome),
+    /// as the profile says, and add it to the library. Slow, like `install_pc_game`.
+    pub fn install_pc_archive(
+        &self,
+        job: &str,
+        pick: &str,
+        profile: PcProfile,
+        log: impl Fn(&str),
+    ) -> Result<PcInstalled, PcInstallError> {
+        let installer = self
+            .native_installer
+            .as_ref()
+            .ok_or_else(archive_unavailable)?;
+        if let Err(e) = profile.validate() {
+            installer.discard_pc_archive(job);
+            return Err(e.into());
+        }
+        if !self.settings.lock().unwrap().pc_install_agreed {
+            installer.discard_pc_archive(job);
+            return Err("Agree to the risk of running an installer first".into());
+        }
+        let Some(_busy) = Busy::claim(&self.installing, "pc-install") else {
+            return Err(PC_BUSY.into());
+        };
+        if !installer.pc_ready() {
+            if let Err(e) = installer.install_pc_runtime(&|line: &str| log(line)) {
+                installer.discard_pc_archive(job);
+                return Err(e.into());
+            }
+        }
+        let entry_dir = self.paths.roms_dir().join("pc");
+        let installed = installer.install_pc_archive(job, pick, &profile, &entry_dir, &log)?;
         self.stamp_added(Path::new(&installed.entry));
         Ok(installed)
     }

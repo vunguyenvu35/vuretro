@@ -2,6 +2,8 @@
 //! the folder that is the game when an archive has loose notes and a folder (RULE-WIZA-07,
 //! REQ-WIZA-18). Nothing here opens, reads or runs a file: it works on names only (REQ-WIZA-55).
 
+use crate::archive::rank;
+
 /// One file of an unpacked archive: its path from the archive's top, with `/`, and its size.
 /// Folders are implied by the paths.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,6 +133,500 @@ pub fn game_root(files: &[File]) -> GameRoot {
         return GameRoot { rel, prune };
     }
     unreachable!("the loop returns at its last level")
+}
+
+// --- step 4a: what the unpacked archive holds (REQ-WIZA-13 to 16, 19, 55) ------------------------
+
+/// What the person is asked to pick between (4b): the kind of a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    Installer,
+    Program,
+    Disc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub rel: String,
+    pub what: Pick,
+    pub preselected: bool,
+}
+
+/// Why nothing usable was found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Nothing {
+    /// No `.exe` or `.msi` at all.
+    NoProgram,
+    /// Programs exist but none is a game (helpers, scene or redistributable folders, or alone).
+    OnlyHelpers,
+    /// A disc image the disc flow cannot read (`bin+cue`, `mdf`, `chd`...).
+    UnsupportedDisc(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    /// An installed game: its folder (empty: the top), the program (from the top), and the
+    /// names to remove from the top before the move.
+    Game {
+        root: String,
+        program: String,
+        prune: Vec<String>,
+    },
+    Installer {
+        rel: String,
+    },
+    Disc {
+        rel: String,
+    },
+    /// At most 5, the likeliest first, one preselected.
+    Ask(Vec<Choice>),
+    Nothing(Nothing),
+}
+
+/// How many installer candidates are probed at most (each probe reads up to 16 MB).
+const MAX_PROBED: usize = 8;
+/// The question never has more rows than this.
+const MAX_CHOICES: usize = 5;
+
+fn base(rel: &str) -> &str {
+    rel.rsplit('/').next().unwrap_or(rel)
+}
+
+fn parent(rel: &str) -> &str {
+    rel.rsplit_once('/').map(|(p, _)| p).unwrap_or("")
+}
+
+fn depth(rel: &str) -> usize {
+    rel.matches('/').count()
+}
+
+fn ext(rel: &str) -> String {
+    let b = base(rel);
+    match b.rsplit_once('.') {
+        Some((stem, e)) if !stem.is_empty() => e.to_ascii_lowercase(),
+        _ => String::new(),
+    }
+}
+
+fn is_marker(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.starts_with("unins000.")
+        || (n.starts_with("goggame-") && n.ends_with(".info"))
+        || n == "goglog.ini"
+        || n == "steam_emu.ini"
+        || n == "steam_appid.txt"
+        || n.ends_with(".rne")
+}
+
+/// The path of `rel` below `root` (`root` is empty or a folder of the archive), if it is below.
+fn below<'a>(rel: &'a str, root: &str) -> Option<&'a str> {
+    if root.is_empty() {
+        Some(rel)
+    } else {
+        rel.strip_prefix(root).and_then(|r| r.strip_prefix('/'))
+    }
+}
+
+/// The names beside (and including) `dir`'s direct children that are not loose notes.
+fn items_in(files: &[File], dir: &str) -> usize {
+    let mut seen: Vec<&str> = Vec::new();
+    for f in files {
+        let Some(inside) = below(&f.rel, dir) else {
+            continue;
+        };
+        let (first, is_dir) = match inside.split_once('/') {
+            Some((d, _)) => (d, true),
+            None => (inside, false),
+        };
+        if first.is_empty() || (!is_dir && is_ignored_file(first)) || seen.contains(&first) {
+            continue;
+        }
+        seen.push(first);
+    }
+    seen.len()
+}
+
+fn row(rel: &str, what: Pick, preselected: bool) -> Choice {
+    Choice {
+        rel: rel.to_string(),
+        what,
+        preselected,
+    }
+}
+
+/// An installer candidate: an `.exe` whose name says setup or install, that sits at the top or one
+/// folder down beside `.bin` or `.dat` payload files, or that is the only program at the top. The
+/// probe has the last word; this only says which files are worth reading (REQ-WIZA-55 never
+/// reads a script).
+fn looks_like_installer(files: &[File], rel: &str, exes_at_top: usize) -> bool {
+    let stem = rank::stem_of(rel);
+    if rank::is_redistributable(&stem) {
+        return false;
+    }
+    if stem.contains("setup") || stem.contains("install") {
+        return true;
+    }
+    if depth(rel) <= 1 {
+        let dir = parent(rel);
+        let payload = files
+            .iter()
+            .any(|f| parent(&f.rel) == dir && matches!(ext(&f.rel).as_str(), "bin" | "dat"));
+        if payload {
+            return true;
+        }
+    }
+    depth(rel) == 0 && exes_at_top == 1
+}
+
+/// Decide what an unpacked archive holds, in the order of the design (4.2): disc, installed
+/// markers, installer, game, ask, nothing. `probe(rel)` says whether the file has an installer's
+/// signature; it is only given `.exe` names that look like installers, never a name that is
+/// never read (`.bat`, `.url`...).
+pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> Decision {
+    let is_exe = |f: &&File| ext(&f.rel) == "exe";
+    let is_msi = |f: &&File| ext(&f.rel) == "msi";
+    // programs and installers outside the scene and redistributable folders
+    let outside: Vec<&File> = files
+        .iter()
+        .filter(|f| matches!(ext(&f.rel).as_str(), "exe" | "msi") && !rank::in_never_folder(&f.rel))
+        .collect();
+    let real: Vec<&File> = outside
+        .iter()
+        .copied()
+        .filter(|f| !rank::is_helper(&f.rel))
+        .collect();
+
+    // 1. a disc image, when no real program is there
+    if real.is_empty() {
+        let mut isos: Vec<&str> = files
+            .iter()
+            .filter(|f| ext(&f.rel) == "iso" && depth(&f.rel) <= 2)
+            .map(|f| f.rel.as_str())
+            .collect();
+        isos.sort_by_key(|r| (depth(r), r.to_string()));
+        if let Some(rel) = isos.first() {
+            return Decision::Disc {
+                rel: rel.to_string(),
+            };
+        }
+        let has = |e: &str| files.iter().any(|f| ext(&f.rel) == e);
+        let unsupported = if has("mdf") {
+            Some("mdf")
+        } else if has("mds") {
+            Some("mds")
+        } else if has("cue") && has("bin") {
+            Some("bin+cue")
+        } else if has("cue") {
+            Some("cue")
+        } else if has("chd") {
+            Some("chd")
+        } else {
+            None
+        };
+        if let Some(e) = unsupported {
+            return Decision::Nothing(Nothing::UnsupportedDisc(e.into()));
+        }
+    }
+
+    // 2. an installed-game marker: that folder is the game and no installer is looked for
+    let mut marker_dirs: Vec<&str> = files
+        .iter()
+        .filter(|f| is_marker(base(&f.rel)) && !rank::in_never_folder(&f.rel))
+        .map(|f| parent(&f.rel))
+        .collect();
+    marker_dirs.sort_by_key(|d| {
+        (
+            d.matches('/').count() + usize::from(!d.is_empty()),
+            d.to_string(),
+        )
+    });
+    let marker_root = marker_dirs.first().copied();
+
+    // 3. an installer
+    let mut installers: Vec<&str> = Vec::new();
+    if marker_root.is_none() {
+        let exes_at_top = outside
+            .iter()
+            .filter(|f| is_exe(f) && depth(&f.rel) == 0)
+            .count();
+        let mut candidates: Vec<&str> = outside
+            .iter()
+            .filter(|f| is_exe(f) && looks_like_installer(files, &f.rel, exes_at_top))
+            .map(|f| f.rel.as_str())
+            .collect();
+        candidates.sort_by_key(|r| (depth(r), r.to_string()));
+        installers.extend(
+            candidates
+                .iter()
+                .take(MAX_PROBED)
+                .filter(|r| probe(r))
+                .copied(),
+        );
+        installers.extend(
+            outside
+                .iter()
+                .filter(|f| is_msi(f) && !rank::is_redistributable(&rank::stem_of(&f.rel)))
+                .map(|f| f.rel.as_str()),
+        );
+        installers.sort_by_key(|r| (depth(r), r.to_string()));
+    }
+
+    // 4. an installed game: the folder, then the programs in it
+    let found = game_root(files);
+    let root: String = marker_root.map(str::to_string).unwrap_or(found.rel.clone());
+    let prune = if root.is_empty() && found.rel.is_empty() {
+        found.prune.clone()
+    } else {
+        Vec::new()
+    };
+    let mut valid: Vec<rank::Program> = Vec::new();
+    for f in real.iter().filter(|f| is_exe(f)) {
+        let Some(inside) = below(&f.rel, &root) else {
+            continue;
+        };
+        if installers.contains(&f.rel.as_str()) || rank::in_never_folder(inside) {
+            continue;
+        }
+        // at least two other items beside it, in its own folder or in the game's folder
+        let beside = |dir: &str| items_in(files, dir).saturating_sub(1);
+        // a marker proves the folder was installed; without one the folder must look like a game
+        if marker_root.is_some() || beside(parent(&f.rel)) >= 2 || beside(&root) >= 2 {
+            valid.push(rank::Program {
+                rel: f.rel.clone(),
+                size: f.size,
+            });
+        }
+    }
+    let ranked = rank::rank_programs(
+        &valid
+            .iter()
+            .map(|p| rank::Program {
+                rel: below(&p.rel, &root).unwrap_or(&p.rel).to_string(),
+                size: p.size,
+            })
+            .collect::<Vec<_>>(),
+        game_name,
+    );
+    let full = |r: &rank::Ranked| -> String {
+        if root.is_empty() {
+            r.rel.clone()
+        } else {
+            format!("{root}/{}", r.rel)
+        }
+    };
+    // candidates: near the top, and not demoted unless nothing else is
+    let top = rank::shallowest(
+        &ranked
+            .iter()
+            .map(|r| rank::Program {
+                rel: r.rel.clone(),
+                size: r.size,
+            })
+            .collect::<Vec<_>>(),
+    );
+    let near: Vec<&rank::Ranked> = ranked
+        .iter()
+        .filter(|r| rank::is_near(&r.rel, top))
+        .collect();
+    let pool: Vec<&rank::Ranked> = if near.is_empty() {
+        ranked.iter().collect()
+    } else {
+        near
+    };
+    let plain: Vec<&rank::Ranked> = pool
+        .iter()
+        .copied()
+        .filter(|r| r.group <= rank::Group::Other)
+        .collect();
+    let candidates = if plain.is_empty() { pool } else { plain };
+    let name_like = candidates
+        .iter()
+        .filter(|r| r.group == rank::Group::NameLike)
+        .count();
+    let game_choice = match (candidates.len(), name_like) {
+        (0, _) => None,
+        (1, _) => Some(Ok(candidates[0])),
+        (_, 1) => Some(Ok(*candidates
+            .iter()
+            .find(|r| r.group == rank::Group::NameLike)
+            .expect("one name-like"))),
+        _ => Some(Err(())),
+    };
+
+    // 5. ask, when a guess would be a coin toss
+    let mut rows: Vec<Choice> = Vec::new();
+    let ambiguous = match (&game_choice, installers.len()) {
+        (_, n) if n >= 2 => true,
+        (Some(_), 1) => true,
+        (Some(Err(())), _) => true,
+        _ => false,
+    };
+    if ambiguous {
+        for i in &installers {
+            rows.push(row(i, Pick::Installer, false));
+        }
+        for r in &candidates {
+            rows.push(row(&full(r), Pick::Program, false));
+        }
+        rows.truncate(MAX_CHOICES);
+        if let Some(first) = rows.first_mut() {
+            first.preselected = true;
+        }
+        return Decision::Ask(rows);
+    }
+    if let Some(i) = installers.first() {
+        return Decision::Installer { rel: i.to_string() };
+    }
+    if let Some(Ok(r)) = game_choice {
+        let program = full(r);
+        return Decision::Game {
+            root: root.clone(),
+            program,
+            prune,
+        };
+    }
+
+    // 6. nothing usable: helpers (or programs in scene folders) are a different thing to say
+    // than "no program at all"; a lone game program that failed the test is neither
+    let all_programs = files
+        .iter()
+        .filter(|f| matches!(ext(&f.rel).as_str(), "exe" | "msi"))
+        .count();
+    let helpers_only = outside.len() < all_programs || real.len() < outside.len();
+    Decision::Nothing(if helpers_only {
+        Nothing::OnlyHelpers
+    } else {
+        Nothing::NoProgram
+    })
+}
+
+/// Names of a folder that say nothing about the game (compared whole, any case).
+const UNHELPFUL: [&str; 11] = [
+    "game",
+    "games",
+    "files",
+    "setup",
+    "install",
+    "installer",
+    "data",
+    "app",
+    "release",
+    "bin",
+    "program files",
+];
+
+/// Release groups, sites and kinds of release that end an archive's name after a `-`.
+const TAGS: [&str; 14] = [
+    "gog",
+    "fitgirl",
+    "repack",
+    "elamigos",
+    "portable",
+    "ankergames",
+    "unpackgames",
+    "unpackgames.com",
+    "rip",
+    "codex",
+    "skidrow",
+    "plaza",
+    "reloaded",
+    "hi2u",
+];
+
+fn is_tag(seg: &str) -> bool {
+    let l = seg.trim().to_ascii_lowercase();
+    TAGS.contains(&l.as_str())
+        || l.starts_with("www.")
+        || [".com", ".net", ".org", ".to", ".io", ".cc", ".info"]
+            .iter()
+            .any(|t| l.contains('.') && l.ends_with(t))
+}
+
+/// `v1.2.3` at the end (after a space, dot or dash): taken off.
+fn strip_version(s: &str) -> String {
+    let b = s.as_bytes();
+    for i in (0..b.len()).rev() {
+        if (b[i] == b'v' || b[i] == b'V')
+            && (i == 0 || matches!(b[i - 1], b' ' | b'.' | b'-'))
+            && i + 1 < b.len()
+            && b[i + 1..].iter().all(|c| c.is_ascii_digit() || *c == b'.')
+            && b[i + 1].is_ascii_digit()
+        {
+            return s[..i].to_string();
+        }
+    }
+    s.to_string()
+}
+
+/// `Build 12345` at the end: taken off.
+fn strip_build(s: &str) -> String {
+    let l = s.to_ascii_lowercase();
+    if let Some(i) = l.rfind("build") {
+        let rest = &l[i + 5..];
+        let digits = rest.trim_start_matches([' ', '.', '-']);
+        let boundary = i == 0 || matches!(l.as_bytes()[i - 1], b' ' | b'.' | b'-');
+        if boundary
+            && !digits.is_empty()
+            && digits.len() < rest.len()
+            && digits.bytes().all(|c| c.is_ascii_digit())
+        {
+            return s[..i].to_string();
+        }
+    }
+    s.to_string()
+}
+
+fn clean_stem(stem: &str) -> String {
+    let mut s = stem.replace('_', " ");
+    // `[FitGirl Repack]`: any bracketed tag
+    while let (Some(a), Some(b)) = (s.find('['), s.find(']')) {
+        if a < b {
+            s.replace_range(a..=b, "");
+        } else {
+            break;
+        }
+    }
+    loop {
+        let before = s.trim_matches([' ', '-', '.']).to_string();
+        let mut t = before.clone();
+        match t.rfind('-') {
+            Some(i) if is_tag(&t[i + 1..]) => t.truncate(i),
+            None if is_tag(&t) => t.clear(),
+            _ => {}
+        }
+        t = strip_build(&strip_version(&t));
+        if t.trim_matches([' ', '-', '.']) == before {
+            s = before;
+            break;
+        }
+        s = t;
+    }
+    s.replace(['.', '-'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The proposed name of the game (RULE-WIZA-08): the game's folder when it says something, else
+/// the archive's name with the release tags taken off; never empty.
+pub fn propose_name(top_folder: Option<&str>, archive_stem: &str) -> String {
+    if let Some(f) = top_folder {
+        let f = f.trim_matches([' ', '.']);
+        let lower = f.to_ascii_lowercase();
+        if !f.is_empty()
+            && !UNHELPFUL.contains(&lower.as_str())
+            && !is_tag(&lower)
+            && !is_scene_folder(f)
+        {
+            return f.to_string();
+        }
+    }
+    let name = clean_stem(archive_stem);
+    if name.is_empty() {
+        "Game".into()
+    } else {
+        name
+    }
 }
 
 #[cfg(test)]
@@ -323,5 +819,536 @@ mod tests {
     #[test]
     fn an_empty_archive_is_the_top() {
         assert_eq!(root(&[]), ("".into(), vec![]));
+    }
+
+    // --- step 4a ------------------------------------------------------------------------------
+
+    fn files(items: &[&str]) -> Vec<File> {
+        items
+            .iter()
+            .map(|p| File {
+                rel: p.to_string(),
+                size: 100,
+            })
+            .collect()
+    }
+
+    /// A probe that says "installer" for the given names and panics for a name that must never
+    /// be read (REQ-WIZA-55: `.bat`, `.cmd`, `.url`, `.lnk`, `.vbs`, `.ps1`).
+    fn probe_for<'a>(yes: &'a [&'a str]) -> impl Fn(&str) -> bool + 'a {
+        move |rel: &str| {
+            let l = rel.to_ascii_lowercase();
+            for bad in [".bat", ".cmd", ".url", ".lnk", ".vbs", ".ps1"] {
+                assert!(!l.ends_with(bad), "the probe was given {rel}");
+            }
+            yes.contains(&rel)
+        }
+    }
+
+    fn decided(items: &[&str], name: &str, yes: &[&str]) -> Decision {
+        decide(&files(items), name, &probe_for(yes))
+    }
+
+    fn game(root: &str, program: &str) -> Decision {
+        Decision::Game {
+            root: root.into(),
+            program: program.into(),
+            prune: vec![],
+        }
+    }
+
+    #[test]
+    fn the_blazblue_shaped_archive_is_an_installed_game_with_bbcf_and_nothing_is_probed() {
+        let d = decided(
+            &[
+                "AnkerGames - Free Pre-installed PC Games.url",
+                "Read Me.txt",
+                "Run Me!.bat",
+                "BlazBlue Centralfiction/BBCF.exe",
+                "BlazBlue Centralfiction/data/a.bin",
+                "BlazBlue Centralfiction/Digital Extras/x.jpg",
+                "BlazBlue Centralfiction/steam_api.dll",
+                "BlazBlue Centralfiction/steam_api.rne",
+                "BlazBlue Centralfiction/steam_emu.ini",
+            ],
+            "BlazBlue Centralfiction",
+            // the probe would say yes to the exe, but an installed game is never probed
+            &["BlazBlue Centralfiction/BBCF.exe"],
+        );
+        assert_eq!(
+            d,
+            game(
+                "BlazBlue Centralfiction",
+                "BlazBlue Centralfiction/BBCF.exe"
+            )
+        );
+    }
+
+    #[test]
+    fn an_installer_with_its_data_beside_it_is_an_installer() {
+        assert_eq!(
+            decided(
+                &["setup.exe", "data1.cab", "data1.hdr", "readme.txt"],
+                "G",
+                &["setup.exe"]
+            ),
+            Decision::Installer {
+                rel: "setup.exe".into()
+            }
+        );
+        // a name that does not say setup, beside `.bin` payload at the top
+        assert_eq!(
+            decided(&["Foo.exe", "foo-1.bin", "foo-2.bin"], "G", &["Foo.exe"]),
+            Decision::Installer {
+                rel: "Foo.exe".into()
+            }
+        );
+    }
+
+    #[test]
+    fn an_msi_is_an_installer_without_being_probed() {
+        let d = decide(&files(&["game.msi", "readme.txt"]), "G", &|_| {
+            panic!("an msi is not probed")
+        });
+        assert_eq!(
+            d,
+            Decision::Installer {
+                rel: "game.msi".into()
+            }
+        );
+    }
+
+    #[test]
+    fn a_program_whose_probe_says_unknown_is_not_an_installer_even_if_it_says_setup() {
+        // a game that embeds an installer string: the probe says no
+        let d = decided(
+            &[
+                "Game/setup_helper.exe",
+                "Game/game.exe",
+                "Game/a.dat",
+                "Game/b.dat",
+            ],
+            "Game",
+            &[],
+        );
+        assert_eq!(d, game("Game", "Game/game.exe"));
+    }
+
+    #[test]
+    fn an_installer_is_never_a_helper_of_the_installed_kind() {
+        // uninstallers, redistributables and the like are not installers of the game
+        let d = decided(
+            &[
+                "unins000.exe",
+                "vcredist_x64.exe",
+                "dxsetup.exe",
+                "readme.txt",
+            ],
+            "G",
+            &["unins000.exe", "vcredist_x64.exe", "dxsetup.exe"],
+        );
+        assert_eq!(d, Decision::Nothing(Nothing::OnlyHelpers));
+    }
+
+    #[test]
+    fn a_disc_image_goes_to_the_disc_flow_and_notes_beside_it_are_ignored() {
+        assert_eq!(
+            decided(&["game.iso", "game.nfo", "file_id.diz"], "G", &[]),
+            Decision::Disc {
+                rel: "game.iso".into()
+            }
+        );
+        // two levels down is still in reach
+        assert_eq!(
+            decided(&["a/b/game.ISO"], "G", &[]),
+            Decision::Disc {
+                rel: "a/b/game.ISO".into()
+            }
+        );
+        // a program that is only in a crack folder does not stop it
+        assert_eq!(
+            decided(&["game.iso", "Crack/game.exe"], "G", &[]),
+            Decision::Disc {
+                rel: "game.iso".into()
+            }
+        );
+    }
+
+    #[test]
+    fn an_iso_beside_a_real_game_program_is_the_game() {
+        let d = decided(
+            &[
+                "Game/game.exe",
+                "Game/data.pak",
+                "Game/x.dll",
+                "Game/disc.iso",
+            ],
+            "Game",
+            &[],
+        );
+        assert_eq!(d, game("Game", "Game/game.exe"));
+    }
+
+    #[test]
+    fn a_disc_the_disc_flow_cannot_read_is_named() {
+        for (items, ext) in [
+            (&["game.mdf", "game.mds"][..], "mdf"),
+            (&["a/game.mds"], "mds"),
+            (&["Game.cue", "Game.bin"], "bin+cue"),
+            (&["Game.cue"], "cue"),
+            (&["Game.chd"], "chd"),
+        ] {
+            assert_eq!(
+                decided(items, "G", &[]),
+                Decision::Nothing(Nothing::UnsupportedDisc(ext.into())),
+                "{items:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_archive_with_no_program_and_no_disc_has_nothing_usable() {
+        assert_eq!(
+            decided(&["readme.txt", "data.bin"], "G", &[]),
+            Decision::Nothing(Nothing::NoProgram)
+        );
+        assert_eq!(
+            decided(&[], "G", &[]),
+            Decision::Nothing(Nothing::NoProgram)
+        );
+    }
+
+    #[test]
+    fn programs_that_are_all_helpers_say_so() {
+        assert_eq!(
+            decided(
+                &["Redist/vcredist_x64.exe", "unins000.exe", "notes.txt"],
+                "G",
+                &[]
+            ),
+            Decision::Nothing(Nothing::OnlyHelpers)
+        );
+    }
+
+    #[test]
+    fn a_lone_program_is_not_an_installed_game_and_is_not_blamed_on_helpers() {
+        // no two items beside it: the test of `is_preinstalled`
+        assert_eq!(
+            decided(&["Game.exe"], "Game", &[]),
+            Decision::Nothing(Nothing::NoProgram)
+        );
+        // loose notes do not count as items beside it (REQ-WIZA-18)
+        assert_eq!(
+            decided(&["Game.exe", "x.url", "Read Me.txt"], "Game", &[]),
+            Decision::Nothing(Nothing::NoProgram)
+        );
+        assert_eq!(
+            decided(&["Game.exe", "data.pak", "x.dll"], "Game", &[]),
+            game("", "Game.exe")
+        );
+    }
+
+    #[test]
+    fn installed_markers_make_the_folder_a_game_and_win_over_an_installer_beside_it() {
+        for marker in [
+            "unins000.dat",
+            "goggame-123456.info",
+            "goglog.ini",
+            "steam_emu.ini",
+            "steam_appid.txt",
+            "x.rne",
+        ] {
+            let m = format!("Game/{marker}");
+            let d = decided(
+                &["setup.exe", "Game/game.exe", &m, "Game/data.pak"],
+                "Game",
+                &["setup.exe"],
+            );
+            assert_eq!(d, game("Game", "Game/game.exe"), "{marker}");
+        }
+    }
+
+    #[test]
+    fn a_scene_folder_program_is_never_the_game_nor_offered() {
+        let d = decided(
+            &[
+                "Crack/Game.exe",
+                "Game/Game.exe",
+                "Game/x.dat",
+                "Game/y.dat",
+            ],
+            "Game",
+            &[],
+        );
+        assert_eq!(d, game("Game", "Game/Game.exe"));
+        // nothing but the crack: nothing usable, and the crack is not run
+        assert_eq!(
+            decided(
+                &["Crack/Game.exe", "Crack/a.dll", "Crack/b.dll"],
+                "Game",
+                &[]
+            ),
+            Decision::Nothing(Nothing::OnlyHelpers)
+        );
+        // in the question it is never a row
+        let d = decided(
+            &[
+                "Crack/Game.exe",
+                "A/a.exe",
+                "A/x.dat",
+                "A/y.dat",
+                "B/b.exe",
+                "B/x.dat",
+                "B/y.dat",
+            ],
+            "Pack",
+            &[],
+        );
+        let Decision::Ask(rows) = d else {
+            panic!("{d:?}")
+        };
+        assert!(rows.iter().all(|r| !r.rel.starts_with("Crack")), "{rows:?}");
+    }
+
+    #[test]
+    fn a_launcher_beside_the_game_does_not_make_it_ambiguous() {
+        let items = [
+            "Game/Launcher.exe",
+            "Game/Foo.exe",
+            "Game/a.dat",
+            "Game/b.dat",
+        ];
+        assert_eq!(decided(&items, "Foo", &[]), game("Game", "Game/Foo.exe"));
+        // no name match, but the launcher is not a candidate: the one other program is the game
+        assert_eq!(decided(&items, "Zed", &[]), game("Game", "Game/Foo.exe"));
+        // the launcher alone is the game
+        assert_eq!(
+            decided(
+                &["Game/Launcher.exe", "Game/a.dat", "Game/b.dat"],
+                "Zed",
+                &[]
+            ),
+            game("Game", "Game/Launcher.exe")
+        );
+    }
+
+    #[test]
+    fn a_program_far_down_is_not_a_second_candidate() {
+        let d = decided(
+            &["g/Foo.exe", "g/a.dat", "g/b.dat", "g/a/b/c/d/Other.exe"],
+            "Zed",
+            &[],
+        );
+        assert_eq!(d, game("g", "g/Foo.exe"));
+    }
+
+    #[test]
+    fn two_programs_and_a_name_that_picks_one_is_not_a_question() {
+        let items = [
+            "A/alpha.exe",
+            "A/x.dat",
+            "A/y.dat",
+            "B/beta.exe",
+            "B/x.dat",
+            "B/y.dat",
+        ];
+        assert_eq!(decided(&items, "Alpha", &[]), game("", "A/alpha.exe"));
+    }
+
+    #[test]
+    fn two_programs_and_no_name_to_tell_them_is_a_question_with_one_preselected() {
+        let items = [
+            "A/alpha.exe",
+            "A/x.dat",
+            "A/y.dat",
+            "B/beta.exe",
+            "B/x.dat",
+            "B/y.dat",
+        ];
+        let Decision::Ask(rows) = decided(&items, "Pack", &[]) else {
+            panic!()
+        };
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.iter().filter(|r| r.preselected).count(), 1);
+        assert!(
+            rows[0].preselected,
+            "the likeliest is first and preselected"
+        );
+        assert!(rows.iter().all(|r| r.what == Pick::Program));
+    }
+
+    #[test]
+    fn an_installer_and_a_game_together_are_a_question_installer_first() {
+        let Decision::Ask(rows) = decided(
+            &["setup.exe", "Game/game.exe", "Game/a.dat", "Game/b.dat"],
+            "Game",
+            &["setup.exe"],
+        ) else {
+            panic!()
+        };
+        assert_eq!(rows[0].rel, "setup.exe");
+        assert_eq!(rows[0].what, Pick::Installer);
+        assert!(rows[0].preselected);
+        assert_eq!(rows[1].rel, "Game/game.exe");
+        assert_eq!(rows[1].what, Pick::Program);
+        assert!(!rows[1].preselected);
+    }
+
+    #[test]
+    fn two_installers_are_a_question() {
+        let Decision::Ask(rows) = decided(
+            &["a/setup.exe", "b/setup.exe"],
+            "G",
+            &["a/setup.exe", "b/setup.exe"],
+        ) else {
+            panic!()
+        };
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r.what == Pick::Installer));
+    }
+
+    #[test]
+    fn the_question_never_has_more_than_five_rows() {
+        let mut items: Vec<String> = Vec::new();
+        for i in 0..8 {
+            items.push(format!("g{i}/p{i}.exe"));
+            items.push(format!("g{i}/x.dat"));
+            items.push(format!("g{i}/y.dat"));
+        }
+        let refs: Vec<&str> = items.iter().map(String::as_str).collect();
+        let Decision::Ask(rows) = decided(&refs, "Pack", &[]) else {
+            panic!()
+        };
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows.iter().filter(|r| r.preselected).count(), 1);
+    }
+
+    #[test]
+    fn at_most_eight_files_are_probed_and_only_exes_that_look_like_installers() {
+        use std::cell::RefCell;
+        let calls = RefCell::new(Vec::<String>::new());
+        let mut items: Vec<String> = (0..12).map(|i| format!("s{i}/setup.exe")).collect();
+        items.push("Game/game.exe".into());
+        items.push("Run Me!.bat".into());
+        let fs: Vec<File> = items
+            .iter()
+            .map(|p| File {
+                rel: p.clone(),
+                size: 1,
+            })
+            .collect();
+        let probe = |rel: &str| {
+            assert!(!rel.ends_with(".bat"));
+            calls.borrow_mut().push(rel.to_string());
+            false
+        };
+        let _ = decide(&fs, "G", &probe);
+        let calls = calls.borrow();
+        assert!(calls.len() <= 8, "{calls:?}");
+        assert!(calls.iter().all(|c| c.ends_with("setup.exe")), "{calls:?}");
+    }
+
+    #[test]
+    fn a_bat_a_url_and_the_like_are_never_read_in_the_whole_decision() {
+        // BlazBlue also has one: the panicking probe would have failed any call with it
+        for ext in ["bat", "cmd", "url", "lnk", "vbs", "ps1"] {
+            let name = format!("Run Me!.{ext}");
+            let d = decided(&["Setup.exe", &name, "data1.cab"], "G", &["Setup.exe"]);
+            assert_eq!(
+                d,
+                Decision::Installer {
+                    rel: "Setup.exe".into()
+                },
+                "{ext}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_top_loose_notes_are_pruned_from_a_game_at_the_top() {
+        let d = decided(
+            &[
+                "Game.exe",
+                "data/a.pak",
+                "data/b.pak",
+                "Read Me.txt",
+                "x.url",
+                "Crack/c.exe",
+            ],
+            "Game",
+            &[],
+        );
+        let Decision::Game {
+            root,
+            program,
+            mut prune,
+        } = d
+        else {
+            panic!("{d:?}")
+        };
+        prune.sort();
+        assert_eq!((root.as_str(), program.as_str()), ("", "Game.exe"));
+        assert_eq!(prune, ["Crack", "Read Me.txt", "x.url"]);
+    }
+
+    #[test]
+    fn the_name_is_the_game_folder_when_it_says_something() {
+        assert_eq!(
+            propose_name(
+                Some("BlazBlue Centralfiction"),
+                "BlazBlue-Centralfiction-AnkerGames"
+            ),
+            "BlazBlue Centralfiction"
+        );
+        assert_eq!(propose_name(Some("Game X. "), "zzz"), "Game X");
+    }
+
+    #[test]
+    fn an_unhelpful_folder_falls_back_to_the_archive_name_without_its_tails() {
+        for folder in [
+            None,
+            Some("Game"),
+            Some("game"),
+            Some("Files"),
+            Some("Setup"),
+            Some("INSTALL"),
+            Some("CODEX"),
+            Some("SKIDROW"),
+            Some("PLAZA"),
+        ] {
+            assert_eq!(
+                propose_name(folder, "BlazBlue-Centralfiction-AnkerGames"),
+                "BlazBlue Centralfiction",
+                "{folder:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_release_tags_come_off_the_archive_name() {
+        for (stem, want) in [
+            ("Cool_Game-FitGirl", "Cool Game"),
+            ("Cool Game [FitGirl Repack]", "Cool Game"),
+            ("Some.Game.v1.2.3-GOG", "Some Game"),
+            ("Some.Game-GOG-Rip", "Some Game"),
+            ("Game_Name_Build_12345", "Game Name"),
+            ("Big-Game-unpackgames", "Big Game"),
+            ("Big-Game-unpackgames.com", "Big Game"),
+            ("Big Game-Repack", "Big Game"),
+            ("Big_Game-ElAmigos", "Big Game"),
+            ("Big_Game-Portable", "Big Game"),
+            ("Big.Game-www.site.com", "Big Game"),
+            ("Big Game.", "Big Game"),
+        ] {
+            assert_eq!(propose_name(None, stem), want, "{stem}");
+        }
+    }
+
+    #[test]
+    fn the_name_is_never_empty() {
+        assert_eq!(propose_name(None, ""), "Game");
+        assert_eq!(propose_name(None, "-GOG"), "Game");
+        assert_eq!(propose_name(Some("."), ""), "Game");
+        assert_eq!(propose_name(Some("Game"), "Game"), "Game");
     }
 }

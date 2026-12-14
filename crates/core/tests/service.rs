@@ -8,7 +8,9 @@ use vuretro_controls::{macros::MacroConfig, ControlsConfig};
 use vuretro_core::backup::BackupOptions;
 use vuretro_core::model::*;
 use vuretro_core::paths::Paths;
-use vuretro_core::pcprofile::{PcInstalled, PcProfile};
+use vuretro_core::pcprofile::{
+    ArchiveIssue, ArchiveOutcome, ArchiveProgress, PcInstallError, PcInstalled, PcProfile,
+};
 use vuretro_core::ports::*;
 use vuretro_core::protocol::Event;
 use vuretro_core::registry::{self, System};
@@ -2555,7 +2557,75 @@ impl NativeInstaller for FakeNative {
             profile: profile.clone(),
             protection: vec![],
             notes: vec![],
+            runtimes_failed: false,
         })
+    }
+
+    fn unpack_pc_archive(
+        &self,
+        file: &Path,
+        _name: &str,
+        cancel: &std::sync::atomic::AtomicBool,
+        progress: &(dyn Fn(&ArchiveProgress) + Sync),
+    ) -> Result<ArchiveOutcome, ArchiveIssue> {
+        self.runs
+            .lock()
+            .unwrap()
+            .push(format!("unpack {}", file.display()));
+        // a file named `wait` runs until it is cancelled
+        if file.to_string_lossy().contains("wait") {
+            for _ in 0..500 {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err(ArchiveIssue::Cancelled);
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            return Err(ArchiveIssue::Io {
+                detail: "never cancelled".into(),
+            });
+        }
+        progress(&ArchiveProgress {
+            job: None,
+            phase: "unpacking".into(),
+            files_done: 1,
+            files_total: 1,
+            bytes_done: 5,
+            bytes_total: Some(5),
+        });
+        Ok(ArchiveOutcome::Game {
+            job: "j1".into(),
+            root_rel: "G".into(),
+            program_rel: "G/g.exe".into(),
+            name: "G".into(),
+        })
+    }
+    fn discard_pc_archive(&self, job: &str) {
+        self.runs.lock().unwrap().push(format!("discard {job}"));
+    }
+    fn install_pc_archive(
+        &self,
+        job: &str,
+        pick: &str,
+        profile: &PcProfile,
+        entry_dir: &Path,
+        _log: &dyn Fn(&str),
+    ) -> Result<PcInstalled, PcInstallError> {
+        self.runs
+            .lock()
+            .unwrap()
+            .push(format!("install-archive {job} {pick}"));
+        Ok(PcInstalled {
+            entry: entry_dir.join("g.pcgame").to_string_lossy().into_owned(),
+            program: "C:\\GAME.EXE".into(),
+            programs: vec![],
+            profile: profile.clone(),
+            protection: vec![],
+            notes: vec![],
+            runtimes_failed: false,
+        })
+    }
+    fn pc_archive_formats(&self) -> Vec<String> {
+        vec!["zip".into(), "7z".into()]
     }
 
     fn install_road_rash(&self, disc: &Path, log: &dyn Fn(&str)) -> Result<(), String> {
@@ -3140,4 +3210,164 @@ fn the_native_view_serialises_flat_with_the_new_fields_added() {
     }
     assert_eq!(g["last_played"], 0);
     assert_eq!(g["play_secs"], 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_archive_unpack_hands_its_reports_on_and_one_runs_at_a_time() {
+    let (app, root, runs) = native_world("archive-busy", vec![], false);
+    let app = Arc::new(app);
+    let seen = Mutex::new(Vec::new());
+    let outcome = app
+        .unpack_pc_archive("/dl/g.zip", "G", &|p| {
+            seen.lock().unwrap().push(p.bytes_done)
+        })
+        .unwrap();
+    assert!(matches!(outcome, ArchiveOutcome::Game { .. }));
+    assert_eq!(seen.lock().unwrap().as_slice(), [5]);
+    assert!(!app.archive_job_running());
+
+    // a second unpack while one runs is Busy, and the first one is the one that is stopped
+    let a2 = app.clone();
+    let first = std::thread::spawn(move || a2.unpack_pc_archive("/dl/wait.zip", "W", &|_| {}));
+    let started = std::time::Instant::now();
+    while !app.archive_job_running() {
+        assert!(started.elapsed() < Duration::from_secs(5), "never started");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        app.unpack_pc_archive("/dl/g.zip", "G", &|_| {})
+            .unwrap_err(),
+        ArchiveIssue::Busy
+    );
+    app.cancel_pc_archive();
+    assert_eq!(first.join().unwrap().unwrap_err(), ArchiveIssue::Cancelled);
+    assert!(!app.archive_job_running());
+    // and after it, the next one starts with a clean flag
+    assert!(app.unpack_pc_archive("/dl/g.zip", "G", &|_| {}).is_ok());
+    assert_eq!(
+        runs.lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.starts_with("unpack"))
+            .count(),
+        3,
+        "the Busy one never reached the installer"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cancel_with_nothing_running_does_nothing_and_a_discard_goes_to_the_port() {
+    let (app, root, runs) = native_world("archive-discard", vec![], false);
+    app.cancel_pc_archive();
+    app.discard_pc_archive("j9");
+    assert_eq!(runs.lock().unwrap().as_slice(), ["discard j9"]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn installing_from_an_archive_needs_the_agreement_gets_wine_and_adds_the_game() {
+    let (app, root, runs) = native_world("archive-install", vec![], false);
+    // not agreed: refused, and the unpacked files are discarded
+    let err = app
+        .install_pc_archive("j1", "G/g.exe", PcProfile::default(), |_| {})
+        .unwrap_err();
+    assert!(err.to_string().contains("Agree"), "{err}");
+    assert_eq!(runs.lock().unwrap().as_slice(), ["discard j1"]);
+    app.set_pc_install_agreed(true);
+    let done = app
+        .install_pc_archive("j2", "G/g.exe", PcProfile::default(), |_| {})
+        .unwrap();
+    assert!(done.entry.ends_with("g.pcgame"));
+    let runs = runs.lock().unwrap();
+    assert_eq!(&runs[1..], ["runtime", "install-archive j2 G/g.exe"]);
+    drop(runs);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_runtime_discards_the_unpacked_archive() {
+    let (app, root, runs) = native_world("archive-runtime-fail", vec![], true);
+    app.set_pc_install_agreed(true);
+    let err = app
+        .install_pc_archive("j3", "G/g.exe", PcProfile::default(), |_| {})
+        .unwrap_err();
+    assert_eq!(err.to_string(), "no wine");
+    assert!(runs.lock().unwrap().iter().any(|r| r == "discard j3"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn the_archive_formats_come_from_the_installer_and_are_empty_without_one() {
+    let (app, root, _) = native_world("archive-formats", vec![], false);
+    assert_eq!(app.pc_options().archive_formats, ["zip", "7z"]);
+    std::fs::remove_dir_all(root).unwrap();
+    let f = Fake::default();
+    let bare = App::new(
+        Paths::new("/nowhere"),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+    );
+    assert!(bare.pc_options().archive_formats.is_empty());
+    assert_eq!(
+        bare.inspect_pc_archive("/x.zip").unwrap_err().to_string(),
+        "Something went wrong while unpacking. Nothing was changed."
+    );
+}
+
+#[test]
+fn the_plan_the_outcome_and_the_errors_cross_the_border_as_the_page_reads_them() {
+    use vuretro_core::pcprofile::{ArchivePlan, ArchiveSpace};
+    let plan = ArchivePlan {
+        file: "/dl/a.zip".into(),
+        format: "zip".into(),
+        name: "A".into(),
+        entries: 3,
+        unpacked_bytes: 9,
+        size_assumed: false,
+        long_wait: false,
+        moved_staging: false,
+        space: ArchiveSpace {
+            needed: 500_000_009,
+            free: Some(1),
+            volume: Some("HD".into()),
+            warn_after_unpack: None,
+        },
+        first_guess: "usable".into(),
+    };
+    let j = serde_json::to_value(&plan).unwrap();
+    assert_eq!(j["space"]["warn_after_unpack"], serde_json::Value::Null);
+    assert_eq!(j["long_wait"], false);
+    let outcome = ArchiveOutcome::Game {
+        job: "j".into(),
+        root_rel: "G".into(),
+        program_rel: "G/g.exe".into(),
+        name: "G".into(),
+    };
+    let j = serde_json::to_value(&outcome).unwrap();
+    assert_eq!(j["kind"], "game");
+    assert_eq!(j["program_rel"], "G/g.exe");
+    // the error of an install is either an object with `kind` or the old string
+    let issue = serde_json::to_value(PcInstallError::from(ArchiveIssue::CannotMove)).unwrap();
+    assert_eq!(issue["kind"], "cannot_move");
+    let text = serde_json::to_value(PcInstallError::from("no wine")).unwrap();
+    assert_eq!(text, "no wine");
+    let progress = serde_json::to_value(ArchiveProgress {
+        job: None,
+        phase: "unpacking".into(),
+        files_done: 1,
+        files_total: 2,
+        bytes_done: 3,
+        bytes_total: None,
+    })
+    .unwrap();
+    assert_eq!(progress["bytes_total"], serde_json::Value::Null);
+    assert_eq!(progress["phase"], "unpacking");
 }

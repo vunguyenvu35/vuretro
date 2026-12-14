@@ -134,6 +134,39 @@ pub struct RoadRashInstaller {
     pc_icon: Option<Vec<u8>>,
     /// Gamepads of Windows games are raw HID devices, not SDL ones (see the setting).
     raw_gamepads: std::sync::atomic::AtomicBool,
+    /// Archives that were unpacked and wait to be installed or discarded (WIZ-ARCHIVE), by job.
+    jobs: std::sync::Mutex<std::collections::HashMap<String, crate::archive::job::Job>>,
+}
+
+/// Whether the wizard may offer archives yet: 5a (the page) switches it on.
+const ARCHIVE_FORMATS_VISIBLE: bool = false;
+
+/// The archive formats to offer: none until the page can take them.
+fn archive_formats(visible: bool) -> Vec<String> {
+    if visible {
+        crate::unpack::SUPPORTED
+            .iter()
+            .map(|s| s.to_string())
+            .collect()
+    } else {
+        Vec::new()
+    }
+}
+
+/// The names of the games of the library, as the installer's own rule has them.
+struct LibraryNames<'a> {
+    paths: &'a Paths,
+    entry_dir: PathBuf,
+}
+
+impl crate::archive::job::Names for LibraryNames<'_> {
+    fn taken(&self, name: &str) -> bool {
+        super::wine_installer::name_taken(self.paths, &self.entry_dir, name)
+    }
+
+    fn destination(&self, name: &str) -> PathBuf {
+        super::wine_installer::game_folder(self.paths, &self.entry_dir, name)
+    }
 }
 
 impl RoadRashInstaller {
@@ -142,7 +175,13 @@ impl RoadRashInstaller {
             paths,
             pc_icon: None,
             raw_gamepads: std::sync::atomic::AtomicBool::new(false),
+            jobs: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
+    }
+
+    /// Take an unpacked archive that waits, away from the table.
+    fn take_job(&self, job: &str) -> Option<crate::archive::job::Job> {
+        self.jobs.lock().unwrap().remove(job)
     }
 
     /// The icon that Windows games get in the Dock (256x256 pixels of red, green, blue and alpha
@@ -255,6 +294,100 @@ impl NativeInstaller for RoadRashInstaller {
 
     fn cancel_pc_install(&self, name: &str) {
         super::wine_installer::cancel_install(&self.paths, name);
+    }
+
+    fn inspect_pc_archive(
+        &self,
+        file: &Path,
+    ) -> Result<vuretro_core::pcprofile::ArchivePlan, vuretro_core::pcprofile::ArchiveIssue> {
+        let names = LibraryNames {
+            paths: &self.paths,
+            entry_dir: self.paths.roms_dir().join("pc"),
+        };
+        let pc_dir = self.paths.native_dir().join("pc");
+        let env = crate::archive::job::Env {
+            pc_dir: &pc_dir,
+            free: &crate::archive::staging::SysinfoFreeSpace,
+            vols: &crate::archive::staging::RealVolumes,
+            names: &names,
+            app: env!("CARGO_PKG_VERSION"),
+        };
+        crate::archive::job::inspect(&env, file)
+    }
+
+    fn unpack_pc_archive(
+        &self,
+        file: &Path,
+        name: &str,
+        cancel: &std::sync::atomic::AtomicBool,
+        progress: &(dyn Fn(&vuretro_core::pcprofile::ArchiveProgress) + Sync),
+    ) -> Result<vuretro_core::pcprofile::ArchiveOutcome, vuretro_core::pcprofile::ArchiveIssue>
+    {
+        // a job that was never installed or discarded is not coming back: one at a time
+        let stale: Vec<_> = self.jobs.lock().unwrap().drain().map(|(_, j)| j).collect();
+        for job in stale {
+            job.discard();
+        }
+        let names = LibraryNames {
+            paths: &self.paths,
+            entry_dir: self.paths.roms_dir().join("pc"),
+        };
+        let pc_dir = self.paths.native_dir().join("pc");
+        let env = crate::archive::job::Env {
+            pc_dir: &pc_dir,
+            free: &crate::archive::staging::SysinfoFreeSpace,
+            vols: &crate::archive::staging::RealVolumes,
+            names: &names,
+            app: env!("CARGO_PKG_VERSION"),
+        };
+        let (outcome, job) = crate::archive::job::unpack(
+            &env,
+            file,
+            name,
+            cancel,
+            progress,
+            &super::wine_installer::looks_like_installer,
+            &super::wine_installer::inspect_installer,
+        )?;
+        self.jobs
+            .lock()
+            .unwrap()
+            .insert(job.staging.job().to_string(), job);
+        Ok(outcome)
+    }
+
+    fn discard_pc_archive(&self, job: &str) {
+        if let Some(job) = self.take_job(job) {
+            job.discard();
+        }
+    }
+
+    fn install_pc_archive(
+        &self,
+        job: &str,
+        pick: &str,
+        profile: &vuretro_core::pcprofile::PcProfile,
+        entry_dir: &Path,
+        log: &dyn Fn(&str),
+    ) -> Result<vuretro_core::pcprofile::PcInstalled, vuretro_core::pcprofile::PcInstallError> {
+        let Some(job) = self.take_job(job) else {
+            return Err(
+                "this unpacked archive is not there any more: choose the file again".into(),
+            );
+        };
+        super::wine_installer::install_from_job(
+            &self.paths,
+            &job,
+            pick,
+            profile,
+            entry_dir,
+            &crate::archive::staging::RealVolumes,
+            log,
+        )
+    }
+
+    fn pc_archive_formats(&self) -> Vec<String> {
+        archive_formats(ARCHIVE_FORMATS_VISIBLE)
     }
 
     fn remove_pc_game(&self, entry: &Path) -> Result<(), String> {
@@ -485,5 +618,95 @@ mod tests {
             .install_road_rash(Path::new("/nowhere.iso"), &|_| {})
             .unwrap_err()
             .contains("missing"));
+    }
+
+    #[test]
+    fn the_wizard_is_offered_no_archive_format_until_its_page_can_take_them() {
+        // 5a flips `ARCHIVE_FORMATS_VISIBLE` together with the page; until then nothing shows
+        const { assert!(!ARCHIVE_FORMATS_VISIBLE) };
+        assert!(RoadRashInstaller::new(Paths::new("/nowhere"))
+            .pc_archive_formats()
+            .is_empty());
+        assert!(archive_formats(false).is_empty());
+        let on = archive_formats(true);
+        assert!(
+            on.iter().any(|f| f == "zip") && on.iter().any(|f| f == "7z"),
+            "{on:?}"
+        );
+    }
+
+    #[test]
+    fn an_archive_command_on_a_missing_job_says_so_and_discard_is_idempotent() {
+        let r = RoadRashInstaller::new(Paths::new("/nowhere"));
+        r.discard_pc_archive("nope");
+        let err = r
+            .install_pc_archive(
+                "nope",
+                "x.exe",
+                &vuretro_core::pcprofile::PcProfile::default(),
+                Path::new("/nowhere/roms/pc"),
+                &|_| {},
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("not there any more"), "{err}");
+    }
+
+    #[test]
+    fn the_adapter_looks_unpacks_keeps_the_job_and_discards_it() {
+        use vuretro_core::pcprofile::ArchiveOutcome;
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let file = dir.path().join("Cool-Game-FitGirl.zip");
+        crate::archive::fixtures::zip_with(
+            &file,
+            &[
+                ("Cool Game/cool.exe", "MZ"),
+                ("Cool Game/a.pak", "a"),
+                ("Cool Game/steam_emu.ini", "i"),
+            ],
+        );
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        let plan = r.inspect_pc_archive(&file).unwrap();
+        assert_eq!((plan.name.as_str(), plan.entries), ("Cool Game", 3));
+        assert!(!data.join("native").exists(), "inspecting writes nothing");
+        let seen = std::sync::Mutex::new(0);
+        let outcome = r
+            .unpack_pc_archive(
+                &file,
+                &plan.name,
+                &std::sync::atomic::AtomicBool::new(false),
+                &|_| *seen.lock().unwrap() += 1,
+            )
+            .unwrap();
+        let ArchiveOutcome::Game {
+            job, program_rel, ..
+        } = outcome
+        else {
+            panic!("{outcome:?}")
+        };
+        assert_eq!(program_rel, "Cool Game/cool.exe");
+        assert!(*seen.lock().unwrap() >= 1);
+        let staging = data.join("native/pc").join(format!(".arc-{job}"));
+        assert!(staging.join("content/Cool Game/cool.exe").is_file());
+        // a second unpack drops the one that waited: one at a time
+        let again = r
+            .unpack_pc_archive(
+                &file,
+                &plan.name,
+                &std::sync::atomic::AtomicBool::new(false),
+                &|_| {},
+            )
+            .unwrap();
+        assert!(!staging.exists(), "the stale one is gone");
+        let ArchiveOutcome::Game { job: second, .. } = again else {
+            panic!()
+        };
+        r.discard_pc_archive(&second);
+        r.discard_pc_archive(&second);
+        assert!(!data
+            .join("native/pc")
+            .join(format!(".arc-{second}"))
+            .exists());
     }
 }
