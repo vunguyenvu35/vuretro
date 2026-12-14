@@ -33,7 +33,7 @@ Mockups: `mockup/requirements-states.png` (A1..A8, frames A1 to A8 top to bottom
 | S9 blocked | A6, A7, B5 | any failure before or after unpacking | Notice block, step stays on Requirements, nothing written |
 | S10 cancelled | A8 | after a cancel | Neutral note |
 | S11 install, big | B1 | Install step, archive installer or unpack for 2 GB or bigger | Long-wait text |
-| S12 copy failure | B3 | REQ-WIZA-70/71 | Notice block in the Install step, Back is primary |
+| S12 copy failure | B3 | REQ-WIZA-70/71 | Notice block (the S9 block, title and body) in the Install step on the archive path, Back is primary, "Try again" not shown (R6) |
 | S13 summary | B4 | success | One extra muted line about the archive |
 | S14 close while unpacking | not drawn (ConfirmDialog, text in section 5) | window closed during unpack | ConfirmDialog |
 | S15 runtimes | not drawn (a log line and a `.warn` block) | installed game (case b): base runtimes added automatically (REQ-WIZA-58) | Install step progress line; on failure one `.warn` block on the Summary |
@@ -59,7 +59,7 @@ Only existing variables. `--ok` for the result lead, `--bad` for error notices, 
 
 ## 5. Keyboard, focus, pointer, gamepad
 - **Focus ring**: the wizard's controls use the browser/`.btn` focus; for the new radio rows and for the dialog buttons use `outline: 2px solid var(--accent); outline-offset: 2px` (the ConfirmDialog ring), at least 3:1 against the surrounding fill (10:1 measured).
-- **Order on Requirements**: explanation (not focusable) > "Choose a file…" > (S8: the radio list, one tab stop, arrows move inside it) > footer Cancel > Back > Next. When the working card appears, focus moves to the footer's "Cancel unpacking" (the only live control); when the result or the list appears, focus moves to the pre-selected row (S8) or to Next (S5..S7); after a failure, focus returns to "Choose a file…".
+- **Order on Requirements**: explanation (not focusable) > "Choose a file…" > (S8: the radio list, one tab stop, arrows move inside it) > footer Cancel > Back > Next. When the working card appears, focus moves to the footer's "Cancel unpacking" (the only live control); when the result or the list appears, focus moves to the pre-selected row (S8) or to Next (S5..S7); after a failure, and after a stop or cancel is accepted and the S10 note shows (R9), focus returns to "Choose a file…" (the footer buttons are disabled during the stop, so focus is held on the card until it ends, then moved).
 - **Ask once**: Up/Down/Left/Right move the selection (native radio group), Space selects, Enter anywhere in the list presses Next. The likeliest row is pre-selected, so one press of Next accepts the default. "None of these" + Next: nothing is added, the unpacked files are deleted, the step shows the S10-style note "Nothing was added. The unpacked files were deleted." and returns to idle.
 - **Gamepad** (as the wizard already works through `gamepadNav`: D-pad and stick move focus to the nearest control, A presses, B goes back): every row is a full-width focus target of 44 px so the geometric move lands on one row per press; A selects a row; D-pad down to the footer; A on Next continues. B = Escape = "up one level".
 - **Esc / B while the archive stage runs**: asks the S4 box for 2 GB or more; below 2 GB it cancels without asking (cheap to redo). Esc during the existing installer run stays ignored (as today: a stray key must not kill a running installer); that run has the footer "Cancel".
@@ -75,7 +75,7 @@ Voice: plain, "vuretro" as subject, no blame, no jargon (no "entries", "Zip64", 
 |---|---|---|
 | T01 | picker title | Choose an installer, disc image or archive |
 | T02 | picker filter name | Installer, disc image or archive (extensions exe, msi, iso, zip, 7z, rar) |
-| T03 | Requirements sentence (replaces the WIZ-PICKER-TEXT one; contains "zip", "7z", "rar", "unpack") | Choose the game's installer (a `setup.exe` or a `.msi`, with the files that come beside it), its disc image (an `.iso`), or an archive (a `.zip`, `.7z` or `.rar`). vuretro unpacks an archive first and sets up what is inside. A big game needs free disk space of about its unpacked size. |
+| T03 | Requirements sentence (replaces the WIZ-PICKER-TEXT one; contains "zip", "7z", "rar", "unpack") | Choose the game’s installer (a `setup.exe` or a `.msi`, with the files that come beside it), its disc image (an `.iso`), or an archive (a `.zip`, `.7z` or `.rar`). vuretro unpacks an archive first and sets up what is inside. A big game needs free disk space of about its unpacked size. |
 | T04 | button | Choose a file… (was "Choose the installer…") |
 | T05 | footer hint, nothing chosen | Choose the installer of the game (unchanged; the hint is kept: it is still true for an archive) |
 | T10 | working, reading | Looking inside {file}… |
@@ -109,28 +109,31 @@ Voice: plain, "vuretro" as subject, no blame, no jargon (no "entries", "Zip64", 
 | T53 | protected (REQ-WIZA-51) | This {fmt} archive is protected with a password / vuretro cannot unpack it yet. Nothing was changed. |
 | T54 | nested (REQ-WIZA-52) | This archive holds another archive / Unpack the inner one first (not supported yet). Nothing was changed. |
 | T55 | several parts (REQ-WIZA-53) | This archive is in several parts / Join them first (not supported yet). Nothing was changed. |
-| T56 | unsafe names (REQ-WIZA-54) | This archive has file names that are not safe / Some files would be written outside the game's folder, so nothing was unpacked. First one: `{name}`. Use it only if you trust where it came from. |
+| T56 | unsafe names (REQ-WIZA-54) | This archive has file names that are not safe / Some files would be written outside the game’s folder, so nothing was unpacked. First one: “{name}”. Use it only if you trust where it came from. |
 | T57 | nothing usable after unpacking (REQ-WIZA-16) | The archive unpacked, but it holds no game program: only setup helpers / Nothing was added and the unpacked files were deleted. (If it held no program at all: "...but it holds no game program" without "only setup helpers".) |
-| T58 | name already used (REQ-WIZA-17) | A game named "{name}" is there already: the existing text, kept unchanged, in a notice before any unpacking. See 10, O-2. |
+| T58 | name already used (REQ-WIZA-17) | A game named “{name}” is there already / Nothing was changed. Rename or remove that game in the library, then choose the file again. (Notice before any unpacking. See 10, O-2.) |
 | T59 | two files differ only in letter case, case-insensitive disk (REQ-WIZA-56) | The archive has two files that differ only in letter case / This disk cannot keep both, so nothing was added. |
-| T60 | different disks (REQ-WIZA-57), muted line in the working card, shown before unpacking starts | The game's folder cannot be moved to the library from here, so vuretro unpacks beside the library instead. |
+| T60 | different disks (REQ-WIZA-57), muted line in the working card, shown before unpacking starts | The game’s folder cannot be moved to the library from here, so vuretro unpacks beside the library instead. |
 | T61 | runtimes, progress line and log line (REQ-WIZA-58, exact) | Adding the Windows runtimes the game needs |
-| T62 | runtimes failed, `.warn` block on the Summary, one line | The Windows runtimes could not be added. The game is added anyway; you can try again from the game's settings. |
+| T62 | runtimes failed, `.warn` block on the Summary, one line | The Windows runtimes could not be added. The game is added anyway; you can try again from the game’s settings. |
 | T70 | Install step, size 2 GB or more (REQ-WIZA-21) | This can take a long time for a big game. Do not close the app. You can cancel. The installer works in the background, so the window can look still. |
 | T71 | Install step, below 2 GB (replaces "This takes a few minutes") | This can take a while, and the window can look still for a while: the installer works in the background. Do not close the app. |
-| T72 | log line below 2 GB / at 2 GB or more (REQ-WIZA-20, exact) | Unpacking the game's files / Unpacking the game's files (about {N} GB). This can take a long time. |
-| T73 | log line, installed game | Moving the game's files into place |
+| T72 | log line below 2 GB / at 2 GB or more (REQ-WIZA-20, exact) | Unpacking the game’s files / Unpacking the game’s files (about {N} GB). This can take a long time. |
+| T73 | log line, installed game | Moving the game’s files into place |
 | T80 | copy branch, nothing to copy (REQ-WIZA-70) | No game program (.exe) was found in this folder / There is nothing to add. Choose the folder that holds the game's own .exe, or the game's installer. |
 | T81 | copy branch, nothing after copy (REQ-WIZA-71) | The folder was copied, but no game program was found in it / Nothing was added. |
-| T82 | summary line after an archive (REQ-WIZA-46) | The archive is still at `{path}` ({size}). You can delete it now to free the space. |
+| T82 | summary line after an archive (REQ-WIZA-46) | The archive is still at `{path}`. You can delete it now to free the space. (No size, R8.) |
 | T83 | close while unpacking | see section 5 (S14) |
 | T84 | stopping a rar (REQ-WIZA-41 amended; stakeholder accepted 2026-12-14), replaces T17 in the working card for rar only, same place (line 1 of the card, spinner and clock keep running) | Stopping… a rar archive can take a moment to stop. The partial files are then deleted. |
 | T85 | too many entries (REQ-WIZA-59), notice block, shown at the list step before anything is written | This archive holds too many files / It has more than 500,000 files, which vuretro does not unpack. Nothing was changed. |
 | T86 | `unsupported_disc{ext}` (REQ-WIZA-19), `{ext}` = ".bin and .cue" or ".mdf" | This archive holds a {ext} disc image / Only .iso disc images can be added for now. Convert it to an .iso and choose that file. Nothing was changed. |
-| T87 | `unsupported_format{format}`: the build has no support for this format (rar switched off); the file is fine | {fmt} archives are not supported in this version of vuretro / The file itself is fine. Unpack it with another program and choose the game's installer. Nothing was changed. |
+| T87 | `unsupported_format{format}`: the build has no support for this format (rar switched off); the file is fine | {fmt} archives are not supported in this version of vuretro / The file itself is fine. Unpack it with another program and choose the game’s installer. Nothing was changed. |
 | T88 | `cannot_move` (staging to the library failed, no copy is made) | The unpacked files could not be moved into the library / Nothing was added and the unpacked files were deleted. Free up some space or check the disk, then choose the file again. |
-| T89 | `io{reason}` (any other disk error), three lines: title, a second line with the system reason in the mono 12 px style (one line, ellipsis, full text in `title`, at most 120 characters), then the body | A disk problem stopped the work / {reason} / Nothing was added and the partial files were deleted. |
+| T89 | `io{reason}` (any other disk error), two lines: title, body. The system reason is **not shown** (log only, see R3) | A disk problem stopped the work / Nothing was added and the partial files were deleted. Check the disk, then choose the file again. |
 | T90 | `busy` (another job holds the slot; a backstop, see note) | Another install is still running / Wait for it to finish, then choose the file again. |
+| T91 | fallback: any `kind` not in this table, or an error object without a `kind` (R4) | This archive could not be added / Nothing was added. Choose the file again, or try another one. |
+
+**Quotes and apostrophes (R1):** every string shown to the person uses typographic characters: ’ (U+2019) for the apostrophe and “ ” (U+201C, U+201D) for double quotes, as the rest of the app does (`Wine’s own`, `the disc’s installer`, `a game’s own Windows`). Code (`setup.exe`), file names and paths are shown as they are. The table above is written in this form; a string with a straight ' or " in it is a defect. Backend log lines (T61, T72, T73) follow the same rule because the install log shows them.
 
 Notes: title and body are two lines of one block; where the BA's sentence is one piece it is split at its first full stop, nothing else changed. The BA's wording was kept, except two additions (the next action in T21, T23, and "Nothing was changed" in T50, T53..T55) that the BA's sentences lacked. The T80 text is the BA's, kept as is: it already speaks in the app's voice. Errors never use the word "failed" or "error" in the title.
 
@@ -180,13 +183,13 @@ Method: render the real page with the mock backend through `scripts/ui-shots.mjs
 | VW27 | S8 | keyboard | ArrowDown moves the selection to the next row, ArrowUp to the previous, wraps at the ends; Enter = Next | exact | n/a |
 | VW28 | S8 | gamepad | with the mock pad: D-pad down moves focus one row per press; A selects; B closes as Escape | exact | n/a |
 | VW29 | S9 | notice | border 1 px `--bad`, radius 10, padding 10 / 12, role `alert`; title starts with "⚠"; title bold | exact | 1 |
-| VW30 | S9 | notice text | for each of T20..T24, T50..T57, T59: title and body equal the strings table | exact | n/a |
+| VW30 | S9 | notice text | for each of T20..T24, T50..T59 and T91: title and body equal the strings table character by character, including ’ and “ ” (R1); T58 shows the name inside “ ”; T56 shows the name as plain text inside “ ” | exact | n/a |
 | VW31 | S9 | text contrast | title and body over the notice fill | at least 4.5:1 (13:1 expected) | n/a |
 | VW32 | S9 | no folder created | the data folder listing before and after equal (the Tester's file check, not a pixel) | equal | n/a |
 | VW33 | S10 | info note | role `status`, border `--border`, no ⚠ | exact | n/a |
 | VW34 | S11 | install text | equals T70 for a 17.6 GB archive and T71 for 100 MB; neither contains "minute" | exact | n/a |
-| VW35 | S12 | footer | "Try again" not shown; Back enabled and primary; Summary disabled | exact | n/a |
-| VW36 | S13 | archive line | contains the archive's path and size (T82); no button or handler that deletes | exact | n/a |
+| VW35 | S12 | install failure on the archive path | shown as the S9 notice block (border 1 px `--bad`, role `alert`, title starts with ⚠; not the plain red `.bad` line); footer "Try again" not shown; Back enabled and primary; Summary disabled; Back returns to Requirements idle (archive reset, S1) | exact | n/a |
+| VW36 | S13 | archive line | equals T82: contains the archive's path, no size; no button or handler that deletes | exact | n/a |
 | VW37 | all | footer | height and top border position do not change between states | 0 | 1 |
 | VW38 | all | content column | at 1000 x 640 no horizontal scroll; at 720 x 600 `scrollWidth` equals `clientWidth` | exact | 0 |
 | VW39 | all | every text in the new blocks | computed size at least 12 px; body (not small) 14 px | exact | 0 |
@@ -196,11 +199,28 @@ Method: render the real page with the mock backend through `scripts/ui-shots.mjs
 | VW44 | S6 | primary button label is "Continue" while the warning shows, "Next" otherwise | exact | n/a |
 | VW45 | S3 | after Cancel unpacking on a rar archive, the card line shows T84 (not T17) within 1 s of the press, footer buttons disabled, the clock keeps advancing; the text is not removed until the stop ends. zip and 7z show T17 and return to S10 within 5 s (VW15); rar has no time limit in the check, only that T84 stays visible while it works | exact | 1 s |
 | VW46 | S9 | for an archive with more than 500,000 entries the notice equals T85, no staging folder exists, the step stays on Requirements | exact | n/a |
-| VW47 | S9 | for each of T86..T90 the title and body equal the table; T89 shows the reason line between title and body, one line, mono 12 px, ellipsis when long, `title` holds the full text; none of the five shows "[object Object]" (the page reads the issue with `issueText`) | exact | n/a |
+| VW47 | S9 | for each of T86..T90 the title and body equal the table; T89 has no reason line and the system text appears nowhere in the DOM (log only); an unknown kind and an object without `kind` show T91; none shows "[object Object]" (the page reads the issue with `issueText`) | exact | n/a |
 | VW48 | S2, S9 | while an archive job runs (S2, S3, install) the button "Choose a file…" is not shown or is disabled, so `busy` cannot come from this wizard | exact | n/a |
 | VW42 | S14 | dialog | strings equal section 5; "Keep working" has the focus | exact | n/a |
 
 Not measurable without the app: "feels long" and the 5 s cancel on the real 17 GB file (hand check by the Tester on a real Mac, REQ-WIZA-41).
+
+## 8b. Rulings from the step 5a review (2026-12-14)
+Designer rulings on the open points of the Engineer's handoff and the Tester's report. All are inside the approved layouts and the BA spec; none changes scope or what is shown by default beyond removing one line (R3), so none goes to the stakeholder. The strings are in section 6; the criteria in section 8 are updated to match.
+
+| Ref | Point | Ruling |
+|---|---|---|
+| R1 | Apostrophes and quotes (DEF-WIZA5A-01) | One rule: typographic ’ and “ ” in every visible string, because the app already does so (`PcWizard.svelte`: `Wine’s own`, `game’s own`; `Library.svelte`: `disc’s installer`). The table is now written that way, T03 included (the Engineer's T03 straight apostrophe becomes ’). The Engineer's fixture must be re-derived from the table; add a test that reads literals from the table (Tester's DEF-01 point 4). |
+| R2 | T58 `name_in_use` | Title: A game named “{name}” is there already. Body: Nothing was changed. Rename or remove that game in the library, then choose the file again. (The name is edited on Destination; the body therefore points at the library, see O-2.) |
+| R3 | T89 `io` reason line | Not shown. A system sentence is untranslated, may hold a path, and the person cannot act on it; this agrees with tech-design 3.10 (detail in the log only). T89 is two lines, body now adds "Check the disk, then choose the file again." No TA decision needed: the spec moves to the TA's rule. VW47 updated. |
+| R4 | Unknown error kind | T91: title "This archive could not be added", body "Nothing was added. Choose the file again, or try another one." Used for any `kind` not in the table and for an object without `kind`. A plain string error from the old installer path keeps its text as the body under the same title. The Engineer's fallback title is accepted as it was. |
+| R5 | T56 name; T61, T72, T73 | T56 name: plain text in “ ”, no code style (the notice body is one text line; the quotes mark the edges). T61, T72, T73 are backend log lines shown in the install log, not page strings; the page adds none, and VW30 does not test them (the Tester checks them in the backend log). They follow R1. |
+| R6 | S12 / VW35 | The archive path shows an install failure as the S9 notice block (same look as every other failure of this feature), not the red `.bad` line; the plain-installer path keeps its `.bad` line (outside this item). "Try again" hidden is accepted: the staging folder is gone after any install, so a retry cannot work; Back (primary) returns to Requirements idle with the archive reset. If the notice block is not built in 5a it must be in 5b; until then the `.bad` line with the title and body text is tolerated and logged as a gap, not a pass of VW35. |
+| R7 | "Archive chosen. Unpacked and looked at:" | Removed. It repeats what the result card's lead (T30/T32/T34) says and adds a line of noise. Nothing is added to the T table; the card is the first thing under the paragraph. |
+| R8 | T82 size | The size is dropped. The person sees the size in Finder, and the sentence's action (delete it to free the space) does not need it. `ArchivePlan` needs no new field. T82 and VW36 updated. |
+| R9 | Focus after an accepted stop | To "Choose a file…" when the S10 note (T18/T84/T43) shows, the same as after a failure. While the stop runs (S3) all footer buttons are disabled; focus stays on the card (`tabindex="-1"`) and moves to "Choose a file…" when the note appears. The note has `role="status"`, so it is read out. |
+
+Not ruled here: DEF-WIZA5A-03 (the focus-ring rule changing every wizard button also with the switch off) and DEF-02 (a test gap) belong to the Engineer and the PM.
 
 ## 9. Open points and mockup shortcuts (not stakeholder questions)
 - O-1 (existing, out of scope, to log in the backlog by the PM): the wizard's text is 14 px body and 12 px small in fixed px, not on the `--u` scale, so it is below the UI.md reading rule (16 px body in a window under 1080p; 14 px smallest). The new blocks follow the wizard's sizes for consistency. The existing hint `.why` uses `--faint` at 12 px (4.45:1, below 4.5).
