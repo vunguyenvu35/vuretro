@@ -190,15 +190,30 @@ pub fn console_hint(names: &[String]) -> bool {
 }
 
 /// The first guess from the names: `Ok` is "usable"; the issues are the ones the person is told.
-/// A disc image the disc flow cannot read (`.mdf`) is named here, before 17 GB are unpacked.
+/// A disc image the disc flow cannot read (`.mdf`, `.mds`, `.cue`, `.chd`) is named here, before 17 GB are unpacked.
 pub fn first_guess(names: &[String]) -> Result<(), ArchiveIssue> {
     if any_ext(names, &["exe", "msi", "iso"]) {
         return Ok(());
     }
-    for ext in ["mdf", "mds"] {
-        if any_ext(names, &[ext]) {
-            return Err(ArchiveIssue::UnsupportedDisc { ext: ext.into() });
-        }
+    // RULE-WIZA-22: the names cannot tell a PC disc from a console disc, so the same sentence
+    // as `decide` gives after unpacking; the order is the same too
+    let disc = if any_ext(names, &["mdf"]) {
+        Some("mdf")
+    } else if any_ext(names, &["mds"]) {
+        Some("mds")
+    } else if any_ext(names, &["cue"]) {
+        Some(if any_ext(names, &["bin"]) {
+            "bin+cue"
+        } else {
+            "cue"
+        })
+    } else if any_ext(names, &["chd"]) {
+        Some("chd")
+    } else {
+        None
+    };
+    if let Some(ext) = disc {
+        return Err(ArchiveIssue::UnsupportedDisc { ext: ext.into() });
     }
     if is_nested_only(names) {
         return Err(ArchiveIssue::Nested);

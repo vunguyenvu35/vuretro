@@ -64,6 +64,16 @@ pub fn is_scene_folder(name: &str) -> bool {
         || n.starts_with("installshield")
 }
 
+/// Scene names that mean a crack or a release group, not "update" or "patch", which a game's
+/// own folder can carry.
+fn is_crack_folder(name: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    matches!(
+        n.as_str(),
+        "crack" | "fix" | "codex" | "skidrow" | "plaza" | "reloaded" | "hi2u" | "onlinefix"
+    )
+}
+
 /// How deep `game_root` follows single folders.
 const MAX_DESCENT: usize = 3;
 
@@ -285,10 +295,24 @@ fn looks_like_installer(files: &[File], rel: &str, exes_at_top: usize) -> bool {
 pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> Decision {
     let is_exe = |f: &&File| ext(&f.rel) == "exe";
     let is_msi = |f: &&File| ext(&f.rel) == "msi";
+    let found = game_root(files);
+    // the never-folder test looks only below the game's own folder: its own name does not count
+    // (TA ruling 6(c); a game in `Bonus/` or `Update/` is a game)
+    // Exception: a folder named for a release group or a crack (`Crack`, `Fix`, `Codex`...) holds
+    // a crack whatever else is in it; an archive of only that is not a game (listed for the TA).
+    let root_is_crack = found.rel.rsplit('/').next().is_some_and(is_crack_folder);
+    let never = |rel: &str| {
+        let inside = if found.rel.is_empty() || root_is_crack {
+            Some(rel)
+        } else {
+            below(rel, &found.rel)
+        };
+        rank::in_never_folder(inside.unwrap_or(rel))
+    };
     // programs and installers outside the scene and redistributable folders
     let outside: Vec<&File> = files
         .iter()
-        .filter(|f| matches!(ext(&f.rel).as_str(), "exe" | "msi") && !rank::in_never_folder(&f.rel))
+        .filter(|f| matches!(ext(&f.rel).as_str(), "exe" | "msi") && !never(&f.rel))
         .collect();
     let real: Vec<&File> = outside
         .iter()
@@ -331,7 +355,7 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
     // 2. an installed-game marker: that folder is the game and no installer is looked for
     let mut marker_dirs: Vec<&str> = files
         .iter()
-        .filter(|f| is_marker(base(&f.rel)) && !rank::in_never_folder(&f.rel))
+        .filter(|f| is_marker(base(&f.rel)) && !never(&f.rel))
         .map(|f| parent(&f.rel))
         .collect();
     marker_dirs.sort_by_key(|d| {
@@ -372,7 +396,6 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
     }
 
     // 4. an installed game: the folder, then the programs in it
-    let found = game_root(files);
     let root: String = marker_root.map(str::to_string).unwrap_or(found.rel.clone());
     let prune = if root.is_empty() && found.rel.is_empty() {
         found.prune.clone()
@@ -1004,7 +1027,11 @@ mod tests {
         }
         // an installed-game marker inside such a root is not discarded either
         assert_eq!(
-            decided(&["Update/steam_api.dll", "Update/Play.exe"], "Update", &[]),
+            decided(
+                &["Update/steam_appid.txt", "Update/Play.exe"],
+                "Update",
+                &[]
+            ),
             game("Update", "Update/Play.exe")
         );
         // below the root the folder names still count, as whole components
