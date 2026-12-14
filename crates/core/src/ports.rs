@@ -295,6 +295,9 @@ pub trait NativeInstaller: Send + Sync {
     ) -> Result<crate::pcprofile::ArchiveOutcome, crate::pcprofile::ArchiveIssue> {
         Err(archive_unavailable())
     }
+    /// WIZ-ARCHIVE: once at start-up, in the background: take the staging lock and remove what a
+    /// dead app left (REQ-WIZA-43). Never shows anything.
+    fn start_up(&self) {}
     /// WIZ-ARCHIVE: remove the staging of a job that will not be installed (idempotent).
     fn discard_pc_archive(&self, _job: &str) {}
     /// WIZ-ARCHIVE: install from the staging of `job` (`pick` is the `rel` of the outcome) like

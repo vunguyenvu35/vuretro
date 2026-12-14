@@ -1007,7 +1007,10 @@ mod tests {
         assert!(!unpacking.is_empty());
         let last = unpacking.last().unwrap();
         assert_eq!(Some(last.bytes_done), last.bytes_total, "ends at the total");
-        assert!(unpacking.iter().all(|p| p.job.is_none()));
+        // 11c point 1: the id is known before the first byte, so every report carries it
+        assert!(unpacking
+            .iter()
+            .all(|p| p.job.as_deref() == Some(job.staging.job())));
         assert!(unpacking
             .windows(2)
             .all(|w| w[0].bytes_done <= w[1].bytes_done));

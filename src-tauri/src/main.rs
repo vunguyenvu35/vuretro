@@ -5,6 +5,7 @@
 //! the use cases of `vuretro-core`, and those are handed to Tauri.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod closeguard;
 mod commands;
 mod front;
 mod gamepad;

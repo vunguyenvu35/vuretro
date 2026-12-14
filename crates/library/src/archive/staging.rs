@@ -202,6 +202,16 @@ impl Staging {
         &self.job
     }
 
+    /// The pointer file `<pc_dir>/.arc-<job>.ptr`, when the staging is beside another volume.
+    pub fn ptr(&self) -> Option<&Path> {
+        None
+    }
+
+    /// Delete a folder this staging `retire`d, on a thread; the pointer goes with it.
+    pub fn delete_retired(&self, retired: PathBuf) -> std::thread::JoinHandle<()> {
+        delete_in_background(retired)
+    }
+
     /// `.arc-<job>`.
     pub fn root(&self) -> &Path {
         &self.root
@@ -274,6 +284,21 @@ pub fn run_unpack(
     ctl: &Control,
     vols: &dyn Volumes,
     app: &str,
+) -> Result<Staged, ArchiveIssue> {
+    run_unpack_with(pc_dir, destination, archive, ctl, vols, app, &|_| {})
+}
+
+/// `run_unpack`, and `on_staged` is called once with the staging, after the folder (and its
+/// `.ptr`, when it is beside another volume) is made and before the first byte is unpacked: the
+/// first moment the job id is known (11c point 1).
+pub fn run_unpack_with(
+    pc_dir: &Path,
+    destination: &Path,
+    archive: &Path,
+    ctl: &Control,
+    vols: &dyn Volumes,
+    app: &str,
+    _on_staged: &dyn Fn(&Staging),
 ) -> Result<Staged, ArchiveIssue> {
     crate::unpack::precheck(archive).map_err(|e| e.issue())?;
     let (parent, moved_staging) = staging_parent(vols, pc_dir, destination);
@@ -756,5 +781,224 @@ mod tests {
         let err = Staging::create(&missing, Path::new("a.zip"), "1").unwrap_err();
         assert!(matches!(err, ArchiveIssue::Io { .. }), "{err:?}");
         let _: HashMap<(), ()> = HashMap::new();
+    }
+
+    // --- step 3b: the pointer file and the on_staged hook ------------------------------------------
+
+    fn ptr_files(pc: &Path) -> Vec<PathBuf> {
+        std::fs::read_dir(pc)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "ptr"))
+            .collect()
+    }
+
+    /// `pc`, a folder on "another volume" and the fake devices that say so.
+    fn beside_another_volume(dir: &Path) -> (PathBuf, PathBuf, FakeVolumes) {
+        let pc = pc_dir(dir);
+        let elsewhere = dir.join("mounted");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let v = FakeVolumes(vec![(dir.to_path_buf(), 1), (elsewhere.clone(), 2)]);
+        (pc, elsewhere, v)
+    }
+
+    #[test]
+    fn on_staged_is_called_once_before_the_first_byte_with_the_job_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let pc = pc_dir(dir.path());
+        let archive = dir.path().join("a.zip");
+        zip_with(&archive, &[("G/a", "x"), ("G/b", "y")]);
+        let order = std::sync::Mutex::new(Vec::<String>::new());
+        let cancel = AtomicBool::new(false);
+        let report = |p: &Progress| {
+            order
+                .lock()
+                .unwrap()
+                .push(format!("progress {}", p.files_done))
+        };
+        let mut ctl = Control::new(&cancel, &report);
+        ctl.report.min_gap = std::time::Duration::ZERO;
+        let hook = |st: &Staging| {
+            let content: Vec<_> = std::fs::read_dir(st.content()).unwrap().collect();
+            assert!(content.is_empty(), "nothing is unpacked yet");
+            assert!(st.root().join("marker.json").is_file());
+            order.lock().unwrap().push(format!("staged {}", st.job()));
+        };
+        let staged = run_unpack_with(
+            &pc,
+            &pc.join("game"),
+            &archive,
+            &ctl,
+            &RealVolumes,
+            "1",
+            &hook,
+        )
+        .unwrap();
+        let order = order.lock().unwrap();
+        assert_eq!(order[0], format!("staged {}", staged.staging.job()));
+        assert_eq!(order.iter().filter(|l| l.starts_with("staged")).count(), 1);
+        assert!(order.len() > 1, "{order:?}");
+    }
+
+    #[test]
+    fn on_staged_is_not_called_when_there_is_no_staging() {
+        let dir = tempfile::tempdir().unwrap();
+        let pc = pc_dir(dir.path());
+        let bad = dir.path().join("bad.zip");
+        std::fs::write(&bad, "not an archive at all").unwrap();
+        let split = dir.path().join("a.part1.rar");
+        std::fs::write(&split, "x").unwrap();
+        let cancel = AtomicBool::new(false);
+        let ctl = Control::new(&cancel, &quiet);
+        let called = std::sync::atomic::AtomicU32::new(0);
+        let hook = |_: &Staging| {
+            called.fetch_add(1, Ordering::SeqCst);
+        };
+        let got = run_unpack_with(&pc, &pc.join("g"), &split, &ctl, &RealVolumes, "1", &hook);
+        assert!(got.is_err());
+        assert_eq!(called.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_staging_in_pc_dir_has_no_pointer() {
+        let dir = tempfile::tempdir().unwrap();
+        let pc = pc_dir(dir.path());
+        let archive = dir.path().join("a.zip");
+        zip_with(&archive, &[("G/a", "x")]);
+        let cancel = AtomicBool::new(false);
+        let ctl = Control::new(&cancel, &quiet);
+        let staged = run_unpack(&pc, &pc.join("game"), &archive, &ctl, &RealVolumes, "1").unwrap();
+        assert!(staged.staging.ptr().is_none());
+        assert!(ptr_files(&pc).is_empty());
+    }
+
+    #[test]
+    fn a_staging_beside_another_volume_gets_a_pointer_before_extraction_and_loses_it_at_the_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let (pc, elsewhere, v) = beside_another_volume(dir.path());
+        let archive = dir.path().join("a.zip");
+        zip_with(&archive, &[("G/a", "x")]);
+        let cancel = AtomicBool::new(false);
+        let ctl = Control::new(&cancel, &quiet);
+        let seen = std::sync::Mutex::new(None);
+        let hook = |st: &Staging| {
+            let p = st
+                .ptr()
+                .expect("the pointer is made before the hook")
+                .to_path_buf();
+            let text = std::fs::read_to_string(&p).unwrap();
+            *seen.lock().unwrap() = Some((p, text.trim_end().to_string(), st.root().to_path_buf()));
+        };
+        let staged =
+            run_unpack_with(&pc, &elsewhere.join("game"), &archive, &ctl, &v, "1", &hook).unwrap();
+        assert!(staged.moved_staging);
+        let (p, text, root) = seen.lock().unwrap().take().unwrap();
+        assert_eq!(p, pc.join(format!(".arc-{}.ptr", staged.staging.job())));
+        assert_eq!(text, root.to_string_lossy());
+        assert_eq!(staged.staging.ptr(), Some(p.as_path()));
+        assert!(p.is_file());
+        // the normal end of the job: the staging is removed (install moved the game, or discard)
+        staged.staging.remove_now().unwrap();
+        assert!(!root.exists());
+        assert!(
+            ptr_files(&pc).is_empty(),
+            "the pointer goes with the folder"
+        );
+    }
+
+    #[test]
+    fn a_failure_beside_another_volume_leaves_no_staging_and_no_pointer() {
+        let dir = tempfile::tempdir().unwrap();
+        let (pc, elsewhere, v) = beside_another_volume(dir.path());
+        let enc = dir.path().join("enc.zip");
+        raw_zip_flags(&enc, &[("G/a", 0, b"x".to_vec(), b"x")], 1);
+        let cancel = AtomicBool::new(false);
+        let ctl = Control::new(&cancel, &quiet);
+        let got = run_unpack(&pc, &elsewhere.join("game"), &enc, &ctl, &v, "1");
+        assert!(got.is_err());
+        assert!(ptr_files(&pc).is_empty());
+        assert!(arcs(&elsewhere, ".arc-").is_empty());
+        assert!(arcs(&pc, ".arc-").is_empty());
+    }
+
+    #[test]
+    fn a_cancel_beside_another_volume_leaves_nothing_after_the_background_delete() {
+        let dir = tempfile::tempdir().unwrap();
+        let (pc, elsewhere, v) = beside_another_volume(dir.path());
+        let archive = dir.path().join("many.zip");
+        many_zip(&archive, 500);
+        let cancel = AtomicBool::new(false);
+        let press = |p: &Progress| {
+            if p.files_done >= 20 {
+                cancel.store(true, Ordering::SeqCst);
+            }
+        };
+        let mut ctl = Control::new(&cancel, &press);
+        ctl.report.min_gap = std::time::Duration::ZERO;
+        let got = run_unpack(&pc, &elsewhere.join("game"), &archive, &ctl, &v, "1");
+        assert_eq!(got.unwrap_err(), ArchiveIssue::Cancelled);
+        let t = std::time::Instant::now();
+        while (!ptr_files(&pc).is_empty()
+            || !arcs(&elsewhere, ".arc-").is_empty()
+            || !arcs(&elsewhere, ".del-").is_empty())
+            && t.elapsed() < std::time::Duration::from_secs(10)
+        {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(ptr_files(&pc).is_empty(), "{:?}", ptr_files(&pc));
+        assert!(arcs(&elsewhere, ".arc-").is_empty());
+        assert!(arcs(&elsewhere, ".del-").is_empty());
+    }
+
+    #[test]
+    fn a_retired_staging_beside_another_volume_is_pointed_at_by_its_new_name_until_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (pc, elsewhere, v) = beside_another_volume(dir.path());
+        let archive = dir.path().join("a.zip");
+        zip_with(&archive, &[("G/a", "x")]);
+        let cancel = AtomicBool::new(false);
+        let ctl = Control::new(&cancel, &quiet);
+        let staged = run_unpack(&pc, &elsewhere.join("game"), &archive, &ctl, &v, "1").unwrap();
+        let p = staged.staging.ptr().unwrap().to_path_buf();
+        let retired = staged.staging.retire().unwrap();
+        // if the app died now, the sweep must still find the folder through the pointer
+        assert_eq!(
+            std::fs::read_to_string(&p).unwrap().trim_end(),
+            retired.to_string_lossy()
+        );
+        staged
+            .staging
+            .delete_retired(retired.clone())
+            .join()
+            .unwrap();
+        assert!(!retired.exists());
+        assert!(!p.exists());
+    }
+
+    #[test]
+    fn a_pointer_that_cannot_be_written_stops_the_unpack_and_leaves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (pc, elsewhere, v) = beside_another_volume(dir.path());
+        let archive = dir.path().join("a.zip");
+        zip_with(&archive, &[("G/a", "x")]);
+        let cancel = AtomicBool::new(false);
+        let ctl = Control::new(&cancel, &quiet);
+        // the pointer goes into `pc`: make it read-only
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&pc, std::fs::Permissions::from_mode(0o555)).unwrap();
+            let got = run_unpack(&pc, &elsewhere.join("game"), &archive, &ctl, &v, "1");
+            std::fs::set_permissions(&pc, std::fs::Permissions::from_mode(0o755)).unwrap();
+            if std::fs::write(pc.join("probe"), "x").is_ok() {
+                return; // running as a user that ignores permissions
+            }
+            assert!(matches!(got, Err(ArchiveIssue::Io { .. })), "{got:?}");
+            assert!(
+                arcs(&elsewhere, ".arc-").is_empty(),
+                "the staging is removed"
+            );
+        }
     }
 }

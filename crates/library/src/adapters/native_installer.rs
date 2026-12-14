@@ -179,6 +179,11 @@ impl RoadRashInstaller {
         }
     }
 
+    /// Return when the start-up sweep is over (tests and the unpack wait for it).
+    pub fn wait_for_sweep(&self) {
+        todo!("step 3b")
+    }
+
     /// Take an unpacked archive that waits, away from the table.
     fn take_job(&self, job: &str) -> Option<crate::archive::job::Job> {
         self.jobs.lock().unwrap().remove(job)
@@ -708,5 +713,116 @@ mod tests {
             .join("native/pc")
             .join(format!(".arc-{second}"))
             .exists());
+    }
+
+    // --- step 3b: lock and sweep ----------------------------------------------------------------
+
+    fn leftover(pc: &Path, job: &str) -> PathBuf {
+        let d = pc.join(format!(".arc-{job}"));
+        std::fs::create_dir_all(d.join("content")).unwrap();
+        let m = crate::archive::staging::Marker {
+            v: 1,
+            job: job.into(),
+            started: 1,
+            archive: "/nowhere/a.zip".into(),
+            app: "1".into(),
+        };
+        std::fs::write(d.join("marker.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+        std::fs::write(d.join("content/big.bin"), vec![0u8; 4096]).unwrap();
+        d
+    }
+
+    fn game_zip(dir: &Path) -> PathBuf {
+        let file = dir.join("Cool-Game.zip");
+        crate::archive::fixtures::zip_with(
+            &file,
+            &[
+                ("Cool Game/cool.exe", "MZ"),
+                ("Cool Game/a.pak", "a"),
+                ("Cool Game/steam_emu.ini", "i"),
+            ],
+        );
+        file
+    }
+
+    fn quiet_cancel() -> std::sync::atomic::AtomicBool {
+        std::sync::atomic::AtomicBool::new(false)
+    }
+
+    #[test]
+    fn start_up_removes_what_a_dead_app_left_and_keeps_the_games() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let pc = data.join("native/pc");
+        std::fs::create_dir_all(pc.join("mygame")).unwrap();
+        std::fs::write(pc.join("mygame/g.exe"), "x").unwrap();
+        let old = leftover(&pc, "0123456789abcdef");
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        r.start_up();
+        r.wait_for_sweep();
+        assert!(!old.exists());
+        assert!(pc.join("mygame/g.exe").is_file());
+    }
+
+    #[test]
+    fn a_second_app_instance_does_not_sweep_and_does_not_stage() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let pc = data.join("native/pc");
+        std::fs::create_dir_all(&pc).unwrap();
+        let file = game_zip(dir.path());
+        let first = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        let second = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        first.start_up();
+        first.wait_for_sweep();
+        // a staging of the live first instance, made after its sweep
+        let live = leftover(&pc, "aaaaaaaaaaaaaaaa");
+        second.start_up();
+        second.wait_for_sweep();
+        assert!(live.exists(), "the second instance must not sweep");
+        let got = second.unpack_pc_archive(&file, "Cool Game", &quiet_cancel(), &|_| {});
+        assert_eq!(
+            got.unwrap_err(),
+            vuretro_core::pcprofile::ArchiveIssue::Busy
+        );
+        assert!(live.exists());
+        // the first one can still unpack
+        assert!(first
+            .unpack_pc_archive(&file, "Cool Game", &quiet_cancel(), &|_| {})
+            .is_ok());
+    }
+
+    #[test]
+    fn when_the_first_instance_is_gone_the_next_one_takes_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let pc = data.join("native/pc");
+        std::fs::create_dir_all(&pc).unwrap();
+        let file = game_zip(dir.path());
+        let first = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        first.start_up();
+        first.wait_for_sweep();
+        drop(first);
+        let old = leftover(&pc, "0123456789abcdef");
+        let second = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        second.start_up();
+        second.wait_for_sweep();
+        assert!(!old.exists());
+        assert!(second
+            .unpack_pc_archive(&file, "Cool Game", &quiet_cancel(), &|_| {})
+            .is_ok());
+    }
+
+    #[test]
+    fn without_start_up_an_unpack_still_works() {
+        // tests and tools that never call start_up
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let file = game_zip(dir.path());
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        assert!(r
+            .unpack_pc_archive(&file, "Cool Game", &quiet_cancel(), &|_| {})
+            .is_ok());
     }
 }

@@ -1819,6 +1819,13 @@ impl App {
         }
     }
 
+    /// Start-up work of the archive wizard (lock and sweep of leftovers); returns at once.
+    pub fn start_up(&self) {
+        if let Some(installer) = &self.native_installer {
+            installer.start_up();
+        }
+    }
+
     /// Whether an archive is being unpacked (the close guard of 3b asks).
     pub fn archive_job_running(&self) -> bool {
         self.archive_cancel.lock().unwrap().is_some()
