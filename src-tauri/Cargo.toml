@@ -2,7 +2,7 @@
 name = "vuretro-app"
 version = "0.1.7"
 edition = "2021"
-license = "GPL-3.0-or-later"
+license = "MIT"
 description = "vuretro desktop app (Tauri): library, cores & BIOS, controls"
 publish = false
 
