@@ -19,3 +19,6 @@ node_modules/
 /src-tauri/target
 /src-tauri/gen
 /src-tauri/binaries
+
+# Shared cargo target for agents (PRO-32)
+/.claude/cargo-target/
