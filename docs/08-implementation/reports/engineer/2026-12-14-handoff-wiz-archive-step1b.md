@@ -27,7 +27,7 @@ cargo check --manifest-path src-tauri/Cargo.toml
 ```
 
 ## 3. Self-check (not a PASS confirmation)
-- fmt --check: run, clean. clippy -D warnings (library, runner): run, clean. Tests library 240 passed, runner 72 passed. src-tauri check: see the final report (it was still running when this was written).
+- fmt --check: run, clean. clippy -D warnings (library, runner): run, clean. Tests library 240 passed, runner 72 passed. src-tauri check: run, finished clean.
 - Red commit: 17 tests failed as expected; the G-1 test passed on the red commit (the behaviour already existed; it is the missing coverage). Not done: mutation check that G-1 fails without the cleanup block (not run).
 
 ## 4. Interpretations of the design (please confirm with TA/BA)
