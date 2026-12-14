@@ -1272,18 +1272,60 @@ pub(super) fn unpack_into_game_with(
     done.map(|()| game)
 }
 
-/// Unpack into `part`, and make the game's folder of it: the one folder it holds, or all of it.
+/// Unpack into `part`, and make the game's folder of it: the folder `game_root` finds (the one
+/// folder that holds the game, with loose notes beside it dropped), or all of it with the loose
+/// notes and scene folders removed. The removed ones are never opened.
 fn unpack_and_place(archive: &Path, part: &Path, game: &Path) -> Result<(), String> {
     crate::unpack::extract(archive, part)?;
-    let entries: Vec<_> = std::fs::read_dir(part)
-        .map_err(|e| e.to_string())?
-        .flatten()
-        .collect();
-    let inner = match entries.as_slice() {
-        [one] if one.path().is_dir() => one.path(),
-        _ => part.to_path_buf(),
+    let mut files = Vec::new();
+    list_files(part, "", &mut files)?;
+    let found = crate::archive::decide::game_root(&files);
+    for name in &found.prune {
+        let path = part.join(name);
+        let is_dir = std::fs::symlink_metadata(&path)
+            .map(|m| m.is_dir())
+            .map_err(|e| e.to_string())?;
+        if is_dir {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        }
+        .map_err(|e| e.to_string())?;
+    }
+    let inner = if found.rel.is_empty() {
+        part.to_path_buf()
+    } else {
+        part.join(&found.rel)
     };
     std::fs::rename(&inner, game).map_err(|e| e.to_string())
+}
+
+/// The files under `dir` as names from the top with `/` (links count as files and are not
+/// followed).
+fn list_files(
+    dir: &Path,
+    prefix: &str,
+    out: &mut Vec<crate::archive::decide::File>,
+) -> Result<(), String> {
+    for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let rel = if prefix.is_empty() {
+            name
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let meta = entry.metadata().map_err(|e| e.to_string())?;
+        let kind = entry.file_type().map_err(|e| e.to_string())?;
+        if kind.is_dir() {
+            list_files(&entry.path(), &rel, out)?;
+        } else {
+            out.push(crate::archive::decide::File {
+                rel,
+                size: meta.len(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// The Windows of a game and its files: Wine's environment, the files of the disc, and the CD

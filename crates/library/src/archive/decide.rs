@@ -28,17 +28,109 @@ pub const IGNORED: [&str; 14] = [
 
 /// Whether a loose file is one of the ignored kinds (by its extension, case-insensitive).
 pub fn is_ignored_file(name: &str) -> bool {
-    todo!("{name}")
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => {
+            IGNORED.contains(&ext.to_ascii_lowercase().as_str())
+        }
+        _ => false,
+    }
 }
 
-/// Whether a folder name is a scene or redistributable folder (case-insensitive).
+/// Folder names (lower case, the whole name) of scene releases' cracks, fixes and updates.
+const SCENE_FOLDERS: [&str; 10] = [
+    "crack",
+    "fix",
+    "update",
+    "patch",
+    "codex",
+    "skidrow",
+    "plaza",
+    "reloaded",
+    "hi2u",
+    "onlinefix",
+];
+
+/// Whether a folder name is a scene or redistributable folder (case-insensitive). The scene names
+/// match the whole name; the redistributable and installer families match by what they start
+/// with or hold, so `Support` or `Update Game` are not taken for one.
 pub fn is_scene_folder(name: &str) -> bool {
-    todo!("{name}")
+    let n = name.trim().to_ascii_lowercase();
+    SCENE_FOLDERS.contains(&n.as_str())
+        || n.contains("redist")
+        || n == "common files"
+        || n == "installer"
+        || n.starts_with("installshield")
 }
 
-/// The folder of an unpacked archive that is the game.
+/// How deep `game_root` follows single folders.
+const MAX_DESCENT: usize = 3;
+
+/// The folder of an unpacked archive that is the game: loose notes and scene folders are set
+/// aside, and while exactly one real folder remains and no program sits at that level, that
+/// folder is the game (at most three levels). Otherwise the top is the game, and the names to
+/// remove from it are given. A scene-named folder is only set aside when something real is
+/// beside it: a game that lives in one is kept.
 pub fn game_root(files: &[File]) -> GameRoot {
-    todo!("{files:?}")
+    let mut rel = String::new();
+    for depth in 0..=MAX_DESCENT {
+        let mut loose: Vec<&str> = Vec::new();
+        let mut dirs: Vec<&str> = Vec::new();
+        for f in files {
+            let inside = if rel.is_empty() {
+                Some(f.rel.as_str())
+            } else {
+                f.rel
+                    .strip_prefix(rel.as_str())
+                    .and_then(|r| r.strip_prefix('/'))
+            };
+            let Some(inside) = inside.filter(|i| !i.is_empty()) else {
+                continue;
+            };
+            match inside.split_once('/') {
+                Some((dir, _)) => {
+                    if !dirs.contains(&dir) {
+                        dirs.push(dir);
+                    }
+                }
+                None => loose.push(inside),
+            }
+        }
+        let real_files: Vec<&str> = loose
+            .iter()
+            .copied()
+            .filter(|n| !is_ignored_file(n))
+            .collect();
+        let (scene, real): (Vec<&str>, Vec<&str>) =
+            dirs.iter().copied().partition(|d| is_scene_folder(d));
+        let nothing_real = real.is_empty() && real_files.is_empty();
+        // a scene-named folder with nothing real beside it is the candidate itself
+        let candidates: &[&str] = if nothing_real { &scene } else { &real };
+        let has_program = real_files
+            .iter()
+            .any(|n| n.to_ascii_lowercase().ends_with(".exe"));
+        if let ([one], false, true) = (candidates, has_program, depth < MAX_DESCENT) {
+            rel = if rel.is_empty() {
+                one.to_string()
+            } else {
+                format!("{rel}/{one}")
+            };
+            continue;
+        }
+        let mut prune = Vec::new();
+        if rel.is_empty() {
+            prune.extend(
+                loose
+                    .iter()
+                    .filter(|n| is_ignored_file(n))
+                    .map(|n| n.to_string()),
+            );
+            if !nothing_real {
+                prune.extend(scene.iter().map(|d| d.to_string()));
+            }
+        }
+        return GameRoot { rel, prune };
+    }
+    unreachable!("the loop returns at its last level")
 }
 
 #[cfg(test)]
