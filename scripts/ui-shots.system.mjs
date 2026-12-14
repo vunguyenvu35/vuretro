@@ -140,6 +140,17 @@ export async function runHomeSystem(page, size, waitFor, base) {
   // the tight case (VS5): four tabs and "PC (Windows)" at every window, and at 640x400 where the room is least. The value is cut (ellipsis, full name as the title) only
   // when it does not fit, and the button never touches the tabs or Search (the judge). The Designer's arithmetic expected a cut at 1000x640; the real page measures below.
   const tight = [];
+  {
+    // "System: All" at the narrowest window, for the numbers of the report (first the choice is All)
+    await ev(`document.querySelector('[data-system]').focus()`);
+    await chooseByKeys(0);
+    await setWindow(page, 640, 400);
+    const nb = await ev(`(() => { const s = document.querySelector('[data-system]'); const t = document.querySelector('.tabs'); return { btn: s.getBoundingClientRect().width, val: s.querySelector('.val').clientWidth + '/' + s.querySelector('.val').scrollWidth, strip: t.clientWidth + '/' + t.scrollWidth, u: parseFloat(getComputedStyle(document.querySelector('section.home')).getPropertyValue('--u')) }; })()`);
+    tight.push(`640x400 All: button ${nb.btn.toFixed(1)} (value ${nb.val}), tab strip ${nb.strip}, u ${nb.u}`);
+    await setWindow(page, size.w, size.h);
+    await ev(`document.querySelector('[data-system]').focus()`);
+    await chooseByKeys(5);
+  }
   for (const win of [...WINDOWS, { w: 640, h: 400 }]) {
     await setWindow(page, win.w, win.h);
     const tb = await ev(SYS_BAR);

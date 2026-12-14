@@ -117,8 +117,8 @@
   .right { flex: none; margin-left: auto; display: flex; align-items: center; gap: calc(8 * var(--u)); }
   .right.after-sys { margin-left: 0; }
   .icon { width: calc(56 * var(--u)); color: var(--text); }
-  /* UI-40 (screen-spec 3): a pill with a 2 px outline so it reads as a button and not as a tab; chosen adds a fill; only this item shrinks (weight 1000), never below 96u */
-  .sys { flex: 0 1000 auto; min-width: calc(96 * var(--u)); max-width: calc(340 * var(--u)); margin-left: auto; margin-right: calc(8 * var(--u)); padding: 0 calc(12 * var(--u)) 0 calc(20 * var(--u)); gap: calc(8 * var(--u)); justify-content: flex-start; font-size: calc(24 * var(--u)); }
+  /* UI-40 (screen-spec 3): a pill with a 2 px outline so it reads as a button and not as a tab; chosen adds a fill; only this item shrinks (weight 100000 against the tab strip's 1: the strip is the last resort), never below 96u */
+  .sys { flex: 0 100000 auto; min-width: calc(96 * var(--u)); max-width: calc(340 * var(--u)); margin-left: auto; margin-right: calc(8 * var(--u)); padding: 0 calc(12 * var(--u)) 0 calc(20 * var(--u)); gap: calc(8 * var(--u)); justify-content: flex-start; font-size: calc(24 * var(--u)); }
   .sys::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 max(2px, calc(2 * var(--u))) rgba(232, 234, 240, .46); }
   .sys .val { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 700; }
   .sys .pre { font-weight: 500; color: var(--text-2); }

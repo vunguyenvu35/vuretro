@@ -684,7 +684,8 @@ export function homeBarProblems(m) {
   // V10: the underline of the selected tab is as wide as its label (its inset is the tab padding)
   if (m.underline && !near(m.underline.width, m.tabs[m.underline.tab].textWidth, 1)) bad.push(`the selected tab underline is ${px(m.underline.width)} wide, wanted the label width ${px(m.tabs[m.underline.tab].textWidth)} +/- 1 (inset = the ${narrow ? 16 : 28}u padding, V10)`);
   if (m.bar.scrollWidth !== m.bar.clientWidth) bad.push(`the bar scrolls (scrollWidth ${m.bar.scrollWidth}, clientWidth ${m.bar.clientWidth})`);
-  if (m.strip.scrollWidth !== m.strip.clientWidth) bad.push(`the tab strip is scrolled or scrollable (scrollWidth ${m.strip.scrollWidth}, clientWidth ${m.strip.clientWidth})`);
+  // scrollWidth and clientWidth are rounded separately: a strip at a fractional position (298.6 px wide, as the System button shrinks by a fraction, UI-40) can read 299 and 298 without being scrollable
+  if (Math.abs(m.strip.scrollWidth - m.strip.clientWidth) > 1) bad.push(`the tab strip is scrolled or scrollable (scrollWidth ${m.strip.scrollWidth}, clientWidth ${m.strip.clientWidth})`);
   return bad;
 }
 
