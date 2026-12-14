@@ -17,6 +17,11 @@ path = "src/bin/bios_check.rs"
 name = "vuretro-install-road-rash"
 path = "src/bin/install_road_rash.rs"
 
+[features]
+# rar is read through the `unrar` crate (LIC-UNRAR): one switch turns it off everywhere
+default = ["rar"]
+rar = ["dep:unrar"]
+
 [dependencies]
 vuretro-core = { path = "../core" }
 log.workspace = true
@@ -35,7 +40,7 @@ crc32fast = "1"
 sysinfo = { version = "0.33", default-features = false, features = ["system", "disk"] }
 zip = { version = "9", default-features = false, features = ["deflate", "zstd"] }
 sevenz-rust2 = { version = "0.25.0", default-features = false, features = ["util"] }
-unrar = "0.5.8"
+unrar = { version = "0.5.8", optional = true }
 
 [dev-dependencies]
 sevenz-rust2 = { version = "0.25.0", default-features = false, features = ["util", "compress"] }

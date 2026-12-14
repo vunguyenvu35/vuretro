@@ -550,4 +550,53 @@ mod tests {
         assert!(!pc.join("megaman-x8").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// E0d (WIZ-ARCHIVE step 3a): what the storage report shows of the hidden folders that an
+    /// archive unpack makes under `native/pc`. This pins what is true TODAY, to be seen by the TA
+    /// and the Designer (WIZ-ARCHIVE-STORAGE): `.arc-<job>`, `.del-<job>` and `.iso-<id>` are
+    /// listed as rows of the group "games" under their folder name, with their real size, and
+    /// with no `clean` name (they cannot be cleaned from the screen). They are not "left
+    /// behind" rows: that needs a game id (`a-z`, digits, `-`) and these start with a dot.
+    #[test]
+    fn the_report_lists_the_hidden_unpack_folders_as_game_rows_that_cannot_be_cleaned() {
+        let dir = temp("hidden-staging");
+        let paths = Paths::new(dir.to_str().unwrap());
+        let pc = paths.native_dir().join("pc");
+        for name in [
+            ".arc-0123456789abcdef",
+            ".del-0123456789abcdef",
+            ".iso-some-disc",
+        ] {
+            std::fs::create_dir_all(pc.join(name).join("content")).unwrap();
+            std::fs::write(pc.join(name).join("content/f.dat"), vec![1u8; 100_000]).unwrap();
+        }
+        // with the library known (a "leftover" row is possible) and without
+        for library in [Some(Vec::new()), None] {
+            let r = report(&paths, library.as_deref());
+            for name in [
+                ".arc-0123456789abcdef",
+                ".del-0123456789abcdef",
+                ".iso-some-disc",
+            ] {
+                let row = r
+                    .items
+                    .iter()
+                    .find(|i| i.label == name)
+                    .unwrap_or_else(|| panic!("{name} is listed: {:?}", r.items));
+                assert_eq!(row.group, "games", "{name}");
+                assert!(row.bytes >= 100_000, "{name}: {}", row.bytes);
+                assert_eq!(row.clean, None, "{name}");
+            }
+            assert!(r.items.iter().all(|i| i.group != "leftover"));
+        }
+        // and none of them can be cleaned by name
+        for bad in [
+            "leftover:.arc-0123456789abcdef",
+            "leftover:.del-0123456789abcdef",
+        ] {
+            assert!(clean(&paths, bad, Some(&[])).is_err(), "{bad}");
+        }
+        assert!(pc.join(".arc-0123456789abcdef").is_dir());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
