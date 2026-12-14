@@ -302,7 +302,7 @@ New, additive; no existing command changes its arguments or reply.
 | `pc_archive_status` | | `Option<ArchiveStatus>` | Should |
 | (extended) `pc_options` | | adds `archive_formats: [..]` | normalised in `normalizeOptions` |
 
-Event `pc-archive-progress`, payload `{ job, phase: "unpacking"|"checking"|"moving", files_done, files_total, bytes_done, bytes_total|null }`, at most 4 per second, the last one at the end of a phase. `moving` is sent once (the rename is instant). Close guard: `main.rs` handles `CloseRequested`; if `App::archive_job_running()` it calls `prevent_close`, emits `pc-archive-close-asked`, and the page shows the question of REQ-44; "Quit" calls `cancel_pc_archive` and then closes (the sweep does the rest if the app ends before the background delete).
+Event `pc-archive-progress`, payload `{ job, phase: "unpacking"|"checking" (rev 11c: no "moving"; `job` is null during "unpacking", see 11c-1), files_done, files_total, bytes_done, bytes_total|null }`, at most 4 per second, the last one at the end of a phase. Close guard: `main.rs` handles `CloseRequested`; if `App::archive_job_running()` it calls `prevent_close`, emits `pc-archive-close-asked`, and the page shows the question of REQ-44; "Quit" calls `cancel_pc_archive` and then closes (the sweep does the rest if the app ends before the background delete).
 
 Types (`core/pcprofile.rs`, serde, snake_case):
 ```text
@@ -527,6 +527,28 @@ Use, do not rewrite:
 10. Tests: reuse `archive/fixtures.rs` (`lying_zip`, `seven_with`, `many_zip`, `many_seven`, `raw_zip_flags` and the earlier builders); a fake `Volumes` and a fake `FreeSpace` for the other-volume and tight-space cases; the emitter throttle with a fake clock.
 
 Not verified in 11b: I read `staging.rs`, the handoff and the names in main by grep only; I did not run any test or read the 3a code line by line.
+
+## 11c. Rulings after step 4a (TA, 2026-12-14)
+
+Read from the 4a handoff only; I did not read the 4a code or run anything. Numbers are the handoff section 4.
+
+1. **`ArchiveProgress.job` is Option: accepted for 4a.** Not needed before the flag is flipped, on two conditions the Tester checks: (a) the emitter's timer thread is stopped and joined (pending snapshot flushed) before `unpack_pc_archive` returns, so no event of job A is sent after its outcome; (b) the page (5a) applies `unpacking` events only while its phase is `unpacking`, and takes the job id from the outcome. The `on_staged` hook goes into 3b: 3b already edits `run_unpack` (lock, `.ptr`), where the job id is first known, so it costs a few lines there. Until then one wizard job at a time (shared `pc-install` key) bounds the risk.
+2. **No `moving` event: accepted.** The move is a same-volume rename (cross-volume is refused, REQ-57), so it has no duration to show. Section 6 is corrected: `moving` is dropped. `pc-install-log` carries T73. No sink for `install_pc_archive`.
+3. **`cannot_move` at install time as text: accepted.** `Display` of `ArchiveIssue` holds the screen-spec sentence, so the person reads the same words; only the `kind` is lost, and nothing branches on it in 5a. Do not change the return type of `install_game` for this. Revisit only if the Designer gives `cannot_move` a different action (for example "choose another place"); then map it in `install_from_job`, not in `install_game`.
+5. **Items-beside test: right.** REQ-WIZA-13 (b) says "the same test as `is_preinstalled`", which counted every entry, so scene folders count; REQ-WIZA-18 says loose root files are ignored, so loose notes do not. An installed marker (RULE-WIZA-07 evidence) waiving the test is consistent with its purpose. A lone game exe is not "only setup helpers": REQ-WIZA-16 says to say what was found, and the true sentence is "no game program found that looks installed". `no_game_program{only_helpers:false}` is the honest kind; the BA should confirm that the Designer's string for it does not mention helpers. Known cost: a portable single-exe game in a zip is refused until the `ask` outcome (4b) can offer it.
+6. **`rank_programs` shared, new `is_helper` names: acceptable, with a watch list.** One rule for both paths is what the design asked (section 4.2); two rankings would drift. Risk is moderate and local: it changes which program is registered after an installer ran, and the person can still override it in the game settings. For the Tester: (a) every existing installer-path test stays green without edits (if one had to be edited, report it); (b) an installed game whose only program is a launcher (still chosen, only demoted); (c) a game installed under a folder whose name is on a list (`Update`, `Bonus`, `VC`, `Crash`): component matching must be on whole path components, not substrings, and only below the game root, never the root's own name; (d) a program named like a helper word inside a longer word (`Setupia.exe`, `Patchwork.exe`) is a hypothesis to see in a real archive; (e) depth is measured from the shallowest program, so one `Tools/x.exe` at depth 1 does not push the real game at depth 3. The names stay hypotheses (RULE-WIZA-05) until a real archive shows them.
+7. **Engineer's additions: accepted.** A stem of 1 to 2 letters cannot be a meaningful name match, and a demotion word that is in the game's own name (`Crash Bandicoot`) must not demote its own program; both only reduce false demotions. They refine REQ-WIZA-14 (1), so the BA should record them in the spec; no stakeholder impact (a launcher that is the only program is still chosen).
+9. **Protected zip found during extraction: accepted for 4a, with a follow-up.** REQ-WIZA-51 wants it at the list step "where the reader can tell"; for zip the encryption flag is in the central directory, so it can be told at plan time (not verified that the reader exposes it). The gap hurts only a protected archive whose first entries are unencrypted: it fails after some writing, with staging removed, which is the REQ-42 outcome. It is not a risk for the BlazBlue file. Log in the backlog: plan-time check for zip, in 3b or 5a; 7z and rar remain by hand (spec section 8).
+
+### What the stakeholder must know before trying the real BlazBlue zip (flag on)
+No design blocker for the try. The Tester's PASS is for the steps, not for this file (never run on the real 17 GB zip, a real Wine or a real winetricks).
+- Peak disk is about 17.6 GB in staging plus the 500 MB margin (stage then rename: one copy, not two). The free-space check runs first and says how much is missing.
+- Until 3b: a leftover `native/pc/.arc-<job>` (force quit, crash, power loss, or closing the window mid-unpack, which has no question yet) is not cleaned at the next start. It shows in the storage report as a raw row (R5 not done) and has to be deleted by hand. A cancel and a normal failure clean up by themselves.
+- No lock yet: do not start two unpacks or run two app windows.
+- The first add now also downloads and runs winetricks (REQ-58), so it needs the network and is slower; if it fails the game is still added and the failure is reported (`runtimes_failed`).
+- Cancel stops a zip within about 5 s; the unpack of 17.6 GB takes a long time; a laptop that sleeps pauses it.
+- Programs are chosen by hypotheses (`BBCF.exe` is the only exe, so the clear case). Any archive that is ambiguous ends with "not available in this build yet" and staging removed (4b).
+- Not tried: Windows and Ubuntu, rar, memory use on 18 773 entries with the real app, the event rate in a real window.
 
 ## 12. Risks, deviations to raise, and items for the PM
 
