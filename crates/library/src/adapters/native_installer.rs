@@ -880,4 +880,52 @@ mod tests {
             .unpack_pc_archive(&file, "Cool Game", &quiet_cancel(), &|_| {})
             .is_ok());
     }
+
+    #[test]
+    fn an_install_waits_for_the_start_up_sweep_and_goes_on_when_it_is_over() {
+        // D6: the sweep removes `.iso-*`, so an installer run must not start while it runs
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let r = std::sync::Arc::new(RoadRashInstaller::new(Paths::new(data.to_str().unwrap())));
+        let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let hold = r.sweep_gate.hold();
+        let t = {
+            let (r, started) = (r.clone(), started.clone());
+            std::thread::spawn(move || {
+                // the file does not exist: the install ends in an error, after the wait
+                let _ = r.install_pc_game(
+                    Path::new("/nowhere/setup.exe"),
+                    &vuretro_core::pcprofile::PcProfile::default(),
+                    &data.join("roms/pc"),
+                    &|_| started.store(true, std::sync::atomic::Ordering::SeqCst),
+                );
+                started.store(true, std::sync::atomic::Ordering::SeqCst);
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(
+            !started.load(std::sync::atomic::Ordering::SeqCst),
+            "it did not wait"
+        );
+        drop(hold);
+        t.join().unwrap();
+        assert!(started.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn an_install_with_the_gate_open_goes_on_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        let started = std::time::Instant::now();
+        let _ = r.install_pc_game(
+            Path::new("/nowhere/setup.exe"),
+            &vuretro_core::pcprofile::PcProfile::default(),
+            &data.join("roms/pc"),
+            &|_| {},
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
 }
