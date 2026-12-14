@@ -33,11 +33,11 @@ export function shortcutLabel(mac) {
 
 /**
  * Is something open that must take Escape before the screen does (R4)? A menu, a confirm box, About or Support, the
- * PC wizard, a key being recorded on Controls; on Home also its open search and its rename box. The Home flags only
+ * PC wizard, a key being recorded on Controls; on Home also its open search, its rename box and its system menu. The Home flags only
  * count on Home, so a stale one can never block Escape on another screen.
  */
-export function overlayOpen({ menu, confirm, dialog, wizard, capturing, view, homeSearch, homeRename }) {
-  return !!(menu || confirm || dialog || wizard || capturing || (view === 'home' && (homeSearch || homeRename)));
+export function overlayOpen({ menu, confirm, dialog, wizard, capturing, view, homeSearch, homeRename, homeSystem }) {
+  return !!(menu || confirm || dialog || wizard || capturing || (view === 'home' && (homeSearch || homeRename || homeSystem)));
 }
 
 /** The kinds of element that keep Escape for themselves (a text field, a select, an open list). */
