@@ -2168,6 +2168,10 @@ const BASE_VERBS: [&str; 2] = ["corefonts", "vcrun2015"];
 
 /// The `winetricks` of this computer, or the one fetched into the folder of Wine.
 fn winetricks_tool(paths: &Paths, log: &dyn Fn(&str)) -> Result<PathBuf, String> {
+    #[cfg(test)]
+    if let Some(fake) = FAKE_WINETRICKS.with(|f| f.borrow().clone()) {
+        return fake;
+    }
     if let Some(tool) = find_tool("winetricks") {
         return Ok(tool);
     }
@@ -2257,6 +2261,9 @@ fn apply_winetricks(
             log,
         )?;
         marks.extend(verbs.iter().map(|v| format!("winetricks:{v}")));
+    }
+    if !base.is_empty() {
+        log("Adding the Windows runtimes the game needs");
     }
     for verb in base {
         log(&format!("Installing {verb} (winetricks)"));
@@ -2385,21 +2392,7 @@ fn in_installer_engine(path: &Path) -> bool {
 /// setup, a redistributable, or the engine of the installer itself (which it puts in `Common
 /// Files`, where games do not live).
 fn is_helper(path: &Path) -> bool {
-    const HELPERS: [&str; 15] = [
-        "unins", "uninst", "setup", "install", "update", "patch", "config", "readme", "dxsetup",
-        "vcredist", "redist", "idriver", "isbew", "ikernel", "msiexec",
-    ];
-    let name = path
-        .file_stem()
-        .map(|n| n.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-    // where installers keep their own things: their engine, and the icons of Windows Installer
-    // (`Microsoft\Installer\{GUID}\NewShortcut1.exe`)
-    let in_common = path.components().any(|c| {
-        let c = c.as_os_str().to_string_lossy().to_ascii_lowercase();
-        c == "common files" || c == "installer" || c.starts_with("installshield")
-    });
-    in_common || name.starts_with("newshortcut") || HELPERS.iter().any(|h| name.contains(h))
+    crate::archive::rank::is_helper(&path.to_string_lossy())
 }
 
 /// Every program the installer left, the likeliest game first: those whose names are like the
@@ -2410,48 +2403,23 @@ fn rank_installed(
     after: &std::collections::BTreeMap<PathBuf, u64>,
     game: &str,
 ) -> Result<Vec<PathBuf>, String> {
-    let new: Vec<(&PathBuf, u64)> = after
+    use crate::archive::rank::{rank_programs, Program};
+    let new: Vec<Program> = after
         .iter()
         .filter(|(p, _)| !before.contains_key(*p) && !in_installer_engine(p))
-        .map(|(p, n)| (p, *n))
+        .map(|(p, n)| Program {
+            rel: p.to_string_lossy().into_owned(),
+            size: *n,
+        })
         .collect();
     if new.is_empty() {
         return Err("the installer did not leave any program: was it finished?".into());
     }
-    let name = |p: &PathBuf| {
-        p.file_stem()
-            .map(|n| n.to_string_lossy().to_ascii_lowercase())
-            .unwrap_or_default()
-    };
-    let flat = |s: &str| {
-        s.chars()
-            .filter(char::is_ascii_alphanumeric)
-            .collect::<String>()
-            .to_ascii_lowercase()
-    };
-    let game = flat(game);
-    let group = |(p, _): &(&PathBuf, u64)| {
-        let n = name(p);
-        if is_helper(p) {
-            2
-        } else {
-            let n = flat(&n);
-            if !n.is_empty() && !game.is_empty() && (game.contains(&n) || n.contains(&game)) {
-                0
-            } else {
-                1
-            }
-        }
-    };
-    let mut ranked = new;
-    // the biggest first; of equal sizes the one that comes last by name (what `max_by_key` took)
-    ranked.sort_by(|a, b| {
-        group(a)
-            .cmp(&group(b))
-            .then(b.1.cmp(&a.1))
-            .then(b.0.cmp(a.0))
-    });
-    Ok(ranked.into_iter().map(|(p, _)| p.clone()).collect())
+    // one rule for what an installer left and what an archive held (`archive::rank`)
+    Ok(rank_programs(&new, game)
+        .into_iter()
+        .map(|r| PathBuf::from(r.rel))
+        .collect())
 }
 
 /// The Windows path (`C:\...`) of a file in the `C:` drive of a game.
@@ -2951,11 +2919,44 @@ pub fn install_game(
     entry_dir: &Path,
     log: &dyn Fn(&str),
 ) -> Result<PcInstalled, String> {
+    install_game_with(paths, Start::File(file), profile, entry_dir, log)
+}
+
+/// Where an install starts from: a file the person chose, or a game folder out of an unpacked
+/// archive that is moved in.
+enum Start<'a> {
+    File(&'a Path),
+    Archived {
+        root: &'a Path,
+        program: &'a Path,
+        /// What the profile remembers as the installer: the archive.
+        shown: &'a Path,
+        vols: &'a dyn crate::archive::staging::Volumes,
+    },
+}
+
+fn install_game_with(
+    paths: &Paths,
+    start: Start,
+    profile: &PcProfile,
+    entry_dir: &Path,
+    log: &dyn Fn(&str),
+) -> Result<PcInstalled, String> {
     if cfg!(windows) {
         return Err("On Windows run the installer yourself".into());
     }
     profile.validate()?;
-    let info = inspect_installer(file)?;
+    let info = match &start {
+        Start::File(file) => inspect_installer(file)?,
+        Start::Archived { program, shown, .. } => PcInstallerInfo {
+            file: shown.to_string_lossy().into_owned(),
+            name: profile.name.clone(),
+            kind: Kind::Unknown.id().into(),
+            silent: false,
+            size: std::fs::metadata(program).map(|m| m.len()).unwrap_or(0),
+            preinstalled: true,
+        },
+    };
     let name = entry_name(if profile.name.trim().is_empty() {
         &info.name
     } else {
@@ -2979,32 +2980,53 @@ pub fn install_game(
     // stays what the profile remembers
     let staging = root.with_file_name(format!(".iso-{id}"));
     let result = (|| {
-        let installer = if is_iso(file) {
-            let iso = Iso::open(file)?;
-            let inner = installer_in_iso(&iso).ok_or("there is no installer in this disc image")?;
-            log("Unpacking the disc image");
-            let _ = std::fs::remove_dir_all(&staging);
-            copy_root(file, "", &staging, log)?;
-            super::pc_recipes::find_ci(&staging, &inner)
-                .ok_or("the installer is not in the unpacked disc")?
-        } else {
-            file.to_path_buf()
+        let (source, shown): (PlaceSource, &Path) = match &start {
+            Start::File(file) => {
+                let installer = if is_iso(file) {
+                    let iso = Iso::open(file)?;
+                    let inner =
+                        installer_in_iso(&iso).ok_or("there is no installer in this disc image")?;
+                    log("Unpacking the disc image");
+                    let _ = std::fs::remove_dir_all(&staging);
+                    copy_root(file, "", &staging, log)?;
+                    super::pc_recipes::find_ci(&staging, &inner)
+                        .ok_or("the installer is not in the unpacked disc")?
+                } else {
+                    file.to_path_buf()
+                };
+                // the person's word, else the guess of the app (a disc image holds an installer)
+                let preinstalled =
+                    !is_iso(file) && profile.preinstalled.unwrap_or(info.preinstalled);
+                let source = if preinstalled {
+                    PlaceSource::Folder {
+                        root: installer
+                            .parent()
+                            .ok_or("the installer has no folder")?
+                            .to_path_buf(),
+                        program: installer,
+                        mode: Place::Copy,
+                    }
+                } else {
+                    PlaceSource::Installer { file: installer }
+                };
+                (source, *file)
+            }
+            Start::Archived {
+                root,
+                program,
+                shown,
+                vols,
+            } => (
+                PlaceSource::Folder {
+                    root: root.to_path_buf(),
+                    program: program.to_path_buf(),
+                    mode: Place::Move(*vols),
+                },
+                *shown,
+            ),
         };
-        // the person's word, else the guess of the app (a disc image holds an installer)
-        let preinstalled = !is_iso(file) && profile.preinstalled.unwrap_or(info.preinstalled);
         install_into(
-            paths,
-            &installer,
-            file,
-            preinstalled,
-            &info,
-            &name,
-            &entry,
-            &id,
-            &root,
-            &wine,
-            profile,
-            log,
+            paths, &source, shown, &info, &name, &entry, &id, &root, &wine, profile, log,
         )
     })();
     let _ = std::fs::remove_dir_all(&staging);
@@ -3040,8 +3062,11 @@ pub(crate) enum PlaceSource<'a> {
 /// The marks a new game starts with (REQ-WIZA-58): `nobase` only for a game that an installer
 /// installed, because the installer brought its own libraries; a game that came installed gets
 /// the base runtimes.
-fn base_marks(_source: &PlaceSource) -> Vec<String> {
-    todo!("4a")
+fn base_marks(source: &PlaceSource) -> Vec<String> {
+    match source {
+        PlaceSource::Installer { .. } => vec!["installed".into(), "nobase".into()],
+        PlaceSource::Folder { .. } => vec!["installed".into()],
+    }
 }
 
 #[cfg(test)]
@@ -3076,23 +3101,85 @@ pub(super) fn looks_like_installer(file: &Path) -> bool {
 /// that came installed by moving its folder in. The staging is removed when this ends, whatever
 /// the result.
 pub(crate) fn install_from_job(
-    _paths: &Paths,
-    _job: &crate::archive::job::Job,
-    _pick: &str,
-    _profile: &PcProfile,
-    _entry_dir: &Path,
-    _vols: &dyn crate::archive::staging::Volumes,
-    _log: &dyn Fn(&str),
+    paths: &Paths,
+    job: &crate::archive::job::Job,
+    pick: &str,
+    profile: &PcProfile,
+    entry_dir: &Path,
+    vols: &dyn crate::archive::staging::Volumes,
+    log: &dyn Fn(&str),
 ) -> Result<PcInstalled, vuretro_core::pcprofile::PcInstallError> {
-    todo!("4a")
+    let result = install_job_files(paths, job, pick, profile, entry_dir, vols, log);
+    job.discard();
+    result
+}
+
+fn install_job_files(
+    paths: &Paths,
+    job: &crate::archive::job::Job,
+    pick: &str,
+    profile: &PcProfile,
+    entry_dir: &Path,
+    vols: &dyn crate::archive::staging::Volumes,
+    log: &dyn Fn(&str),
+) -> Result<PcInstalled, vuretro_core::pcprofile::PcInstallError> {
+    use crate::archive::job::Found;
+    let mut profile = profile.clone();
+    if profile.name.trim().is_empty() {
+        profile.name = job.name.clone();
+    }
+    // `pick` is compared with what was found, never used as a path
+    let not_found = || "this is not what was found in the archive: choose the file again";
+    let content = job.content();
+    match &job.found {
+        Found::Installer { rel } | Found::Disc { rel } => {
+            if pick != rel {
+                return Err(not_found().into());
+            }
+            Ok(install_game(
+                paths,
+                &content.join(rel),
+                &profile,
+                entry_dir,
+                log,
+            )?)
+        }
+        Found::Game {
+            root_rel,
+            program_rel,
+            prune,
+        } => {
+            if pick != program_rel {
+                return Err(not_found().into());
+            }
+            crate::archive::job::prune_ignored(&content, prune).map_err(|e| e.to_string())?;
+            let root = if root_rel.is_empty() {
+                content.clone()
+            } else {
+                content.join(root_rel)
+            };
+            let program = content.join(program_rel);
+            Ok(install_game_with(
+                paths,
+                Start::Archived {
+                    root: &root,
+                    program: &program,
+                    shown: &job.archive,
+                    vols,
+                },
+                &profile,
+                entry_dir,
+                log,
+            )?)
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn install_into(
     paths: &Paths,
-    file: &Path,
+    source: &PlaceSource,
     shown: &Path,
-    preinstalled: bool,
     info: &PcInstallerInfo,
     name: &str,
     entry: &Path,
@@ -3114,14 +3201,34 @@ fn install_into(
         sandbox_prefix(&prefix)?;
     }
     // the version of Windows is told before the installer runs: an old installer looks at it
-    let mut marks: Vec<String> = vec!["installed".into(), "nobase".into()];
+    let mut marks: Vec<String> = base_marks(source);
     apply_windows_version(&env, profile.windows.as_deref(), &mut marks, log);
     let _quiet_regsvr = QuietRegsvr::new(&drive_c);
     // the folder of the installer is a drive of its own: the installer finds its files beside it
-    let source = file.parent().ok_or("the installer has no folder")?;
+    // (a folder that is moved in has none: its files are about to leave where they are)
+    let source_dir: Option<&Path> = match source {
+        PlaceSource::Installer { file } => {
+            Some(file.parent().ok_or("the installer has no folder")?)
+        }
+        PlaceSource::Folder {
+            root,
+            mode: Place::Copy,
+            ..
+        } => Some(root.as_path()),
+        PlaceSource::Folder {
+            mode: Place::Move(_),
+            ..
+        } => None,
+    };
     let dosdevices = prefix.join("dosdevices");
-    std::fs::create_dir_all(&dosdevices).map_err(|e| e.to_string())?;
-    engines::link_dir(source, &dosdevices.join("i:"))?;
+    if let Some(dir) = source_dir {
+        std::fs::create_dir_all(&dosdevices).map_err(|e| e.to_string())?;
+        engines::link_dir(dir, &dosdevices.join("i:"))?;
+    }
+    let file: &Path = match source {
+        PlaceSource::Installer { file } => file,
+        PlaceSource::Folder { program, .. } => program,
+    };
     let on_i = format!(
         "I:\\{}",
         file.file_name()
@@ -3139,18 +3246,42 @@ fn install_into(
 
     let before = programs_under(&drive_c);
     let mut after = before.clone();
-    // a game that is there already (no installer): its folder is copied into the game's Windows
-    if preinstalled {
-        log("This game needs no installer: copying its folder");
+    let preinstalled = matches!(source, PlaceSource::Folder { .. });
+    // the program of an unpacked archive that was already decided: it plays first
+    let mut decided: Option<PathBuf> = None;
+    // a game that is there already (no installer): its folder is put into the game's Windows
+    if let PlaceSource::Folder {
+        root: from,
+        program,
+        mode,
+    } = source
+    {
         let folder: String = name
             .chars()
             .map(|c| if "/\\:*?\"<>|".contains(c) { '-' } else { c })
             .collect();
         let dest = drive_c.join("Program Files (x86)").join(folder.trim());
-        let mut count = 0;
-        copy_tree(source, &dest, &mut count, log)?;
+        match mode {
+            Place::Copy => {
+                log("This game needs no installer: copying its folder");
+                let mut count = 0;
+                copy_tree(from, &dest, &mut count, log)?;
+            }
+            Place::Move(vols) => {
+                log("Moving the game's files into place");
+                if let Some(parent) = dest.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                // a rename and nothing else: another disk is an error, never a silent copy
+                crate::archive::staging::move_dir(*vols, from, &dest).map_err(|e| e.to_string())?;
+                if let Ok(rel) = program.strip_prefix(from) {
+                    decided = Some(dest.join(rel));
+                }
+            }
+        }
         after = programs_under(&drive_c);
     } else if let Some(flags) = kind.silent_args() {
+        let source = source_dir.ok_or("the installer has no folder")?;
         log(&format!(
             "Running the installer without questions ({})",
             kind.id()
@@ -3171,6 +3302,7 @@ fn install_into(
         after = programs_under(&drive_c);
     }
     if !preinstalled && !has_game(&before, &after) {
+        let source = source_dir.ok_or("the installer has no folder")?;
         // it left nothing (or cannot be run without questions): the person follows it
         log("Running the installer: follow it in the window that opens");
         let args: Vec<String> = if kind == Kind::Msi {
@@ -3198,7 +3330,11 @@ fn install_into(
         after = programs_under(&drive_c);
     }
 
-    let ranked = rank_installed(&before, &after, name)?;
+    let mut ranked = rank_installed(&before, &after, name)?;
+    if let Some(i) = decided.and_then(|d| ranked.iter().position(|p| *p == d)) {
+        let first = ranked.remove(i);
+        ranked.insert(0, first);
+    }
     let installed = ranked[0].clone();
     let program = windows_path(&drive_c, &installed)?;
     let programs = ranked
@@ -3260,6 +3396,8 @@ fn install_into(
         marks,
     };
     apply_profile(paths, &env, &chosen, &effective, &folder, &mut ready, log);
+    // REQ-WIZA-58: a game that came installed is added even when a runtime could not be, and says so
+    let runtimes_failed = !pending_base_verbs(&effective, &ready.marks).is_empty();
     ready.write(&root.join("ready"))?;
     pc_profile::write(root, &chosen)?;
     std::fs::create_dir_all(entry.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
@@ -3274,7 +3412,7 @@ fn install_into(
         profile: chosen,
         protection,
         notes,
-        runtimes_failed: false,
+        runtimes_failed,
     })
 }
 

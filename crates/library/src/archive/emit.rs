@@ -57,19 +57,47 @@ impl<C: Clock, F: Fn(&ArchiveProgress) + Send + Sync> ProgressEmitter<C, F> {
         }
     }
 
-    /// A report from the unpack: sent now or kept as the latest.
-    pub fn report(&self, _p: &ArchiveProgress) {
-        todo!("4a")
+    /// A report from the unpack: sent now (the first, the last, or when the gap has passed) or
+    /// kept as the latest.
+    pub fn report(&self, p: &ArchiveProgress) {
+        let now = self.clock.now_ms();
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let last = matches!(p.bytes_total, Some(total) if p.bytes_done == total);
+        let due = st
+            .last_sent_at
+            .is_none_or(|t| now.saturating_sub(t) >= MIN_GAP_MS);
+        if due || last {
+            st.last_sent_at = Some(now);
+            st.pending = None;
+            (self.send)(p);
+        } else {
+            st.pending = Some(p.clone());
+        }
     }
 
     /// The timer: send what is pending when the gap has passed.
     pub fn tick(&self) {
-        todo!("4a")
+        let now = self.clock.now_ms();
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let due = st
+            .last_sent_at
+            .is_none_or(|t| now.saturating_sub(t) >= MIN_GAP_MS);
+        if due {
+            if let Some(p) = st.pending.take() {
+                st.last_sent_at = Some(now);
+                (self.send)(&p);
+            }
+        }
     }
 
     /// The end of a phase: send what is pending now, whatever the gap.
     pub fn flush(&self) {
-        todo!("4a")
+        let now = self.clock.now_ms();
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = st.pending.take() {
+            st.last_sent_at = Some(now);
+            (self.send)(&p);
+        }
     }
 }
 

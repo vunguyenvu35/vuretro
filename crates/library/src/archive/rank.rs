@@ -28,33 +28,227 @@ pub struct Ranked {
     pub size: u64,
 }
 
+/// Folder names (lower case, the whole name) that never hold the game, besides the scene and
+/// redistributable folders of `decide::is_scene_folder`: RULE-WIZA-05. `Support` is not here.
+const NEVER_FOLDERS: [&str; 15] = [
+    "_commonredist",
+    "commonredist",
+    "_redist",
+    "__installer",
+    "dotnet",
+    "vc",
+    "physx",
+    "easyanticheat",
+    "battleye",
+    "crash",
+    "crashreporter",
+    "digital extras",
+    "bonus",
+    "soundtrack",
+    "redist",
+];
+
 /// Is the folder name one that never holds the game (scene extras, redistributables, anti-cheat,
 /// bonus content)? Whole name, any case.
-pub fn is_never_program_folder(_name: &str) -> bool {
-    todo!("4a")
+pub fn is_never_program_folder(name: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    NEVER_FOLDERS.contains(&n.as_str()) || crate::archive::decide::is_scene_folder(name)
+}
+
+fn parts(rel: &str) -> impl Iterator<Item = &str> {
+    rel.split(['/', '\\']).filter(|p| !p.is_empty())
 }
 
 /// Is any folder of `rel` (all but the file name) a never-program folder?
-pub fn in_never_folder(_rel: &str) -> bool {
-    todo!("4a")
+pub fn in_never_folder(rel: &str) -> bool {
+    let all: Vec<&str> = parts(rel).collect();
+    all.split_last()
+        .map(|(_, dirs)| dirs.iter().any(|d| is_never_program_folder(d)))
+        .unwrap_or(false)
 }
+
+/// The stem of the file name of `rel`, lower case.
+pub fn stem_of(rel: &str) -> String {
+    let file = parts(rel).last().unwrap_or("").to_ascii_lowercase();
+    match file.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem.to_string(),
+        _ => file,
+    }
+}
+
+/// Words that make a program a helper wherever they are in its name.
+const HELPER_WORDS: [&str; 28] = [
+    "unins",
+    "uninst",
+    "setup",
+    "install",
+    "update",
+    "patch",
+    "config",
+    "readme",
+    "dxsetup",
+    "vcredist",
+    "redist",
+    "idriver",
+    "isbew",
+    "ikernel",
+    "msiexec",
+    "crashpad",
+    "crashhandler",
+    "crashreport",
+    "crashsender",
+    "bssndrpt",
+    "dxwebsetup",
+    "oalinst",
+    "vc_redist",
+    "notification_helper",
+    "unarc",
+    "beservice",
+    "beclient",
+    "easyanticheat",
+];
+
+/// Names that make a program a helper when they start it (a short word in the middle of a
+/// real name does not).
+const HELPER_STARTS: [&str; 5] = ["dotnetfx", "ndp", "physx", "xnafx", "7z"];
 
 /// A helper, not the game: an uninstaller, a setup, a redistributable, a crash reporter, or the
 /// engine of an installer (`Common Files`...). By the file name and the folders of `rel`.
-pub fn is_helper(_rel: &str) -> bool {
-    todo!("4a")
+pub fn is_helper(rel: &str) -> bool {
+    let all: Vec<&str> = parts(rel).collect();
+    let in_engine = all.split_last().is_some_and(|(_, dirs)| {
+        dirs.iter().any(|d| {
+            let d = d.to_ascii_lowercase();
+            d == "common files" || d == "installer" || d.starts_with("installshield")
+        })
+    });
+    let name = stem_of(rel);
+    in_engine
+        || name.starts_with("newshortcut")
+        || HELPER_WORDS.iter().any(|h| name.contains(h))
+        || HELPER_STARTS.iter().any(|h| name.starts_with(h))
 }
 
+/// A redistributable, an uninstaller or the like: never an installer of the game, though its
+/// name may say setup.
+pub fn is_redistributable(stem: &str) -> bool {
+    const WORDS: [&str; 13] = [
+        "unins",
+        "uninst",
+        "vcredist",
+        "vc_redist",
+        "redist",
+        "dxsetup",
+        "dxwebsetup",
+        "oalinst",
+        "isbew",
+        "ikernel",
+        "idriver",
+        "msiexec",
+        "easyanticheat",
+    ];
+    let s = stem.to_ascii_lowercase();
+    WORDS.iter().any(|w| s.contains(w))
+        || ["dotnet", "ndp", "physx", "xnafx"]
+            .iter()
+            .any(|w| s.starts_with(w))
+}
+
+const DEMOTE_WORDS: [&str; 11] = [
+    "launcher",
+    "launch",
+    "bootstrap",
+    "updater",
+    "patcher",
+    "autorun",
+    "config",
+    "settings",
+    "options",
+    "crash",
+    "report",
+];
+
 /// A launcher, bootstrapper, updater, configuration tool or crash reporter by its stem.
-pub fn is_demoted(_stem: &str) -> bool {
-    todo!("4a")
+pub fn is_demoted(stem: &str) -> bool {
+    demoted_for(stem, "")
+}
+
+/// As `is_demoted`, except for a word that is in the game's own name (`Crash Bandicoot`).
+fn demoted_for(stem: &str, game_flat: &str) -> bool {
+    let s = stem.to_ascii_lowercase();
+    DEMOTE_WORDS
+        .iter()
+        .any(|w| s.contains(w) && !game_flat.contains(w))
+}
+
+fn flat(s: &str) -> String {
+    s.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+fn depth(rel: &str) -> usize {
+    parts(rel).count().saturating_sub(1)
+}
+
+/// How many folders a program may sit below the shallowest one and still count as near the top.
+pub const NEAR: usize = 2;
+
+/// Is the program near the top of the others (REQ-WIZA-14 item 2)?
+pub fn is_near(rel: &str, shallowest: usize) -> bool {
+    depth(rel) - shallowest.min(depth(rel)) <= NEAR
+}
+
+/// The depth of the shallowest of the programs.
+pub fn shallowest(programs: &[Program]) -> usize {
+    programs.iter().map(|p| depth(&p.rel)).min().unwrap_or(0)
 }
 
 /// Every program, the likeliest game first: group (name like the game's, other, demoted,
-/// helper), then depth 0 to 2 from the shallowest before deeper ones, then the biggest, then the
-/// name (the last one first, as the installer path always did).
-pub fn rank_programs(_programs: &[Program], _game: &str) -> Vec<Ranked> {
-    todo!("4a")
+/// helper), then near the top before deep ones (depth counted from the shallowest program), then
+/// the biggest, then the name (the last one first, as the installer path always did).
+pub fn rank_programs(programs: &[Program], game: &str) -> Vec<Ranked> {
+    let game_flat = flat(game);
+    let top = shallowest(programs);
+    let mut out: Vec<(Ranked, bool)> = programs
+        .iter()
+        .map(|p| {
+            let stem = stem_of(&p.rel);
+            let group = if is_helper(&p.rel) {
+                Group::Helper
+            } else if demoted_for(&stem, &game_flat) {
+                Group::Demoted
+            } else {
+                let n = flat(&stem);
+                // a stem of one or two letters is in too many names to say anything
+                if n.len() >= 3
+                    && !game_flat.is_empty()
+                    && (game_flat.contains(&n) || n.contains(&game_flat))
+                {
+                    Group::NameLike
+                } else {
+                    Group::Other
+                }
+            };
+            (
+                Ranked {
+                    rel: p.rel.clone(),
+                    group,
+                    size: p.size,
+                },
+                is_near(&p.rel, top),
+            )
+        })
+        .collect();
+    out.sort_by(|(a, na), (b, nb)| {
+        a.group
+            .cmp(&b.group)
+            .then(nb.cmp(na))
+            .then(b.size.cmp(&a.size))
+            .then(b.rel.cmp(&a.rel))
+    });
+    out.into_iter().map(|(r, _)| r).collect()
 }
 
 #[cfg(test)]
@@ -240,6 +434,12 @@ mod tests {
         assert_eq!(o, ["G/Game.exe", "G/Launcher.exe", "G/unins000.exe"]);
         // the only program is a launcher: it is still there
         assert_eq!(order(&[("L.exe", 1)], "Zed"), ["L.exe"]);
+    }
+
+    #[test]
+    fn a_stem_of_one_or_two_letters_is_not_a_name_match() {
+        let r = rank_programs(&progs(&[("a.exe", 5), ("zz.exe", 9)]), "Pack");
+        assert!(r.iter().all(|x| x.group == Group::Other), "{r:?}");
     }
 
     #[test]

@@ -136,37 +136,76 @@ pub fn assumed_text(bytes: u64) -> String {
 
 // --- step 4a: the first guess from the names alone (REQ-WIZA-10, 11, 35, 52) -----------------------
 
+use vuretro_core::pcprofile::{ArchiveIssue, ArchiveTight};
+
 /// REQ-WIZA-35: is there less room left after unpacking than was unpacked? (Both in bytes.)
-pub fn warn_after_unpack(_unpacked: u64, _free_after: u64) -> bool {
-    todo!("4a")
+pub fn warn_after_unpack(unpacked: u64, free_after: u64) -> bool {
+    free_after < unpacked
 }
 
 /// REQ-WIZA-35 as the plan carries it: `free` minus the unpacked size is the room left; `None`
 /// when the disk could not be asked or the room is enough.
-pub fn tight(_unpacked: u64, _free: Option<u64>) -> Option<vuretro_core::pcprofile::ArchiveTight> {
-    todo!("4a")
+pub fn tight(unpacked: u64, free: Option<u64>) -> Option<ArchiveTight> {
+    let free_after = free?.saturating_sub(unpacked);
+    warn_after_unpack(unpacked, free_after).then_some(ArchiveTight {
+        unpacked,
+        free_after,
+    })
 }
 
+fn ext_of(name: &str) -> String {
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    match file.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => ext.to_ascii_lowercase(),
+        _ => String::new(),
+    }
+}
+
+fn any_ext(names: &[String], exts: &[&str]) -> bool {
+    names.iter().any(|n| exts.contains(&ext_of(n).as_str()))
+}
+
+/// Extensions of the ROMs and console discs the library import reads (REQ-WIZA-11).
+const CONSOLE_EXTS: [&str; 35] = [
+    "sfc", "smc", "fig", "nes", "fds", "gb", "gbc", "gba", "nds", "3ds", "md", "gen", "smd", "sms",
+    "gg", "32x", "pce", "n64", "z64", "v64", "a26", "a78", "lnx", "ngp", "ngc", "ws", "wsc", "vb",
+    "min", "cue", "chd", "pbp", "gdi", "ccd", "m3u",
+];
+
 /// Does the list hold something that can be installed or played under Windows: an `.exe`, an
-/// `.msi`, or a disc image (`.iso`, `.mdf`, a `.cue` with its `.bin`)? REQ-WIZA-11, RULE-WIZA-01.
-pub fn has_windows_program(_names: &[String]) -> bool {
-    todo!("4a")
+/// `.msi`, or a PC disc image (`.iso`, `.mdf`, `.mds`)? REQ-WIZA-11, RULE-WIZA-01.
+pub fn has_windows_program(names: &[String]) -> bool {
+    any_ext(names, &["exe", "msi", "iso", "mdf", "mds"])
 }
 
 /// REQ-WIZA-52: nothing to install, and at least one archive inside.
-pub fn is_nested_only(_names: &[String]) -> bool {
-    todo!("4a")
+pub fn is_nested_only(names: &[String]) -> bool {
+    !has_windows_program(names) && any_ext(names, &["zip", "7z", "rar"])
 }
 
 /// REQ-WIZA-11: a ROM or a disc of a console is in the list, so the person is pointed to
 /// "Add games".
-pub fn console_hint(_names: &[String]) -> bool {
-    todo!("4a")
+pub fn console_hint(names: &[String]) -> bool {
+    any_ext(names, &CONSOLE_EXTS)
 }
 
 /// The first guess from the names: `Ok` is "usable"; the issues are the ones the person is told.
-pub fn first_guess(_names: &[String]) -> Result<(), vuretro_core::pcprofile::ArchiveIssue> {
-    todo!("4a")
+/// A disc image the disc flow cannot read (`.mdf`) is named here, before 17 GB are unpacked.
+pub fn first_guess(names: &[String]) -> Result<(), ArchiveIssue> {
+    if any_ext(names, &["exe", "msi", "iso"]) {
+        return Ok(());
+    }
+    for ext in ["mdf", "mds"] {
+        if any_ext(names, &[ext]) {
+            return Err(ArchiveIssue::UnsupportedDisc { ext: ext.into() });
+        }
+    }
+    if is_nested_only(names) {
+        return Err(ArchiveIssue::Nested);
+    }
+    Err(ArchiveIssue::NoWindowsProgram {
+        console_hint: console_hint(names),
+    })
 }
 
 #[cfg(test)]

@@ -5,11 +5,16 @@
 //! an installer, the free space, the volumes and the names of the library are all injected, so
 //! this is tested with synthetic archives and fakes.
 
-use crate::archive::staging::{FreeSpace, Staging, Volumes};
+use crate::archive::decide::{self, Decision, File, Nothing};
+use crate::archive::extract::{check_entry_count, Control, Progress};
+use crate::archive::plan;
+use crate::archive::staging::{
+    delete_in_background, run_unpack, staging_parent, FreeSpace, Staging, Volumes,
+};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use vuretro_core::pcprofile::{
-    ArchiveIssue, ArchiveOutcome, ArchivePlan, ArchiveProgress, PcInstallerInfo,
+    ArchiveIssue, ArchiveOutcome, ArchivePlan, ArchiveProgress, ArchiveSpace, PcInstallerInfo,
 };
 
 /// What the library says about the names of games.
@@ -65,32 +70,314 @@ impl Job {
 
     /// Remove the staging now (every end of the job does).
     pub fn discard(&self) {
-        todo!("4a")
+        remove_logged(&self.staging);
+    }
+}
+
+fn remove_logged(staging: &Staging) {
+    if let Err(e) = staging.remove_now() {
+        log::warn!("cannot remove {}: {e}", staging.root().display());
+    }
+}
+
+/// What the list of an archive says, after the checks that need no disk.
+struct Look {
+    format: String,
+    /// The files of the list, as `decide` sees them.
+    files: Vec<File>,
+    needed: plan::Needed,
+    /// The name to propose.
+    proposed: String,
+}
+
+fn format_of(file: &Path) -> String {
+    file.extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+/// Read the list and make the checks that need only names: split, readable, too many entries,
+/// the first guess (REQ-WIZA-10, 11, 52, 53, 59).
+fn look(file: &Path) -> Result<Look, ArchiveIssue> {
+    crate::unpack::precheck(file).map_err(|e| e.issue())?;
+    let format = format_of(file);
+    let listed = crate::unpack::list(file).map_err(|_| ArchiveIssue::NotReadable {
+        format: format.clone(),
+    })?;
+    check_entry_count(listed.len() as u64).map_err(|e| e.issue())?;
+    let names: Vec<String> = listed.iter().map(|e| e.name.replace('\\', "/")).collect();
+    plan::first_guess(&names)?;
+    let archive_len = std::fs::metadata(file).map(|m| m.len()).unwrap_or(0);
+    let sizes: Vec<Option<u64>> = listed.iter().map(|e| e.size).collect();
+    let needed = plan::needed_size(&sizes, archive_len);
+    let files: Vec<File> = names
+        .iter()
+        .zip(&sizes)
+        .map(|(rel, size)| File {
+            rel: rel.clone(),
+            size: size.unwrap_or(0),
+        })
+        .collect();
+    let found = decide::game_root(&files);
+    let top = found.rel.rsplit('/').next().filter(|t| !t.is_empty());
+    let stem = file
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Ok(Look {
+        format,
+        files,
+        needed,
+        proposed: decide::propose_name(top, &stem),
+    })
+}
+
+/// The room check (REQ-WIZA-30): where the staging goes, how much is free there, and the verdict.
+/// The answer is `(parent, moved, room)`.
+fn room(
+    env: &Env,
+    name: &str,
+    needed: &plan::Needed,
+) -> Result<(bool, Option<(u64, String)>), ArchiveIssue> {
+    let dest = env.names.destination(name);
+    let (parent, moved) = staging_parent(env.vols, env.pc_dir, &dest);
+    let room = env.free.free_on(&parent);
+    match plan::space_verdict(needed.bytes, room.as_ref().map(|r| r.0)) {
+        plan::SpaceVerdict::NotEnough { needed, free } => Err(ArchiveIssue::NotEnoughSpace {
+            needed,
+            free,
+            volume: room.map(|r| r.1).unwrap_or_default(),
+        }),
+        _ => Ok((moved, room)),
     }
 }
 
 /// Read the list of `file` and say what unpacking takes. Writes nothing.
-pub fn inspect(_env: &Env, _file: &Path) -> Result<ArchivePlan, ArchiveIssue> {
-    todo!("4a")
+pub fn inspect(env: &Env, file: &Path) -> Result<ArchivePlan, ArchiveIssue> {
+    let look = look(file)?;
+    // REQ-WIZA-17: a name that is taken is said before the disk is asked
+    if env.names.taken(&look.proposed) {
+        return Err(ArchiveIssue::NameInUse {
+            name: look.proposed,
+        });
+    }
+    let (moved_staging, room) = room(env, &look.proposed, &look.needed)?;
+    let unpacked = look.needed.bytes;
+    Ok(ArchivePlan {
+        file: file.to_string_lossy().into_owned(),
+        format: look.format,
+        name: look.proposed,
+        entries: look.files.len() as u64,
+        unpacked_bytes: unpacked,
+        size_assumed: look.needed.assumed,
+        long_wait: plan::is_long_wait(unpacked),
+        moved_staging,
+        space: ArchiveSpace {
+            needed: plan::with_margin(unpacked),
+            free: room.as_ref().map(|r| r.0),
+            volume: room.as_ref().map(|r| r.1.clone()),
+            warn_after_unpack: plan::tight(unpacked, room.as_ref().map(|r| r.0)),
+        },
+        first_guess: "usable".into(),
+    })
+}
+
+/// The files of the unpacked tree as `decide` sees them (links are not followed; the unpack
+/// removed them).
+fn staged_files(content: &Path) -> std::io::Result<Vec<File>> {
+    let mut out = Vec::new();
+    for entry in walkdir::WalkDir::new(content).follow_links(false) {
+        let entry = entry.map_err(std::io::Error::other)?;
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let rel = entry
+            .path()
+            .strip_prefix(content)
+            .map_err(std::io::Error::other)?
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        out.push(File {
+            rel,
+            size: entry.metadata().map(|m| m.len()).unwrap_or(0),
+        });
+    }
+    Ok(out)
 }
 
 /// Unpack `file` into a staging folder and decide what it holds. `probe` says whether a staged
-/// file has an installer's signature; `info` reads a staged installer or disc.
+/// file has an installer's signature; `info` reads a staged installer or disc. A failure
+/// removes the staging before it returns; a cancel retires it and deletes it on a thread.
 pub fn unpack(
-    _env: &Env,
-    _file: &Path,
-    _name: &str,
-    _cancel: &AtomicBool,
-    _progress: &(dyn Fn(&ArchiveProgress) + Sync),
-    _probe: &dyn Fn(&Path) -> bool,
-    _info: &dyn Fn(&Path) -> Result<PcInstallerInfo, String>,
+    env: &Env,
+    file: &Path,
+    name: &str,
+    cancel: &AtomicBool,
+    progress: &(dyn Fn(&ArchiveProgress) + Sync),
+    probe: &dyn Fn(&Path) -> bool,
+    info: &dyn Fn(&Path) -> Result<PcInstallerInfo, String>,
 ) -> Result<(ArchiveOutcome, Job), ArchiveIssue> {
-    todo!("4a")
+    let look = look(file)?;
+    if env.names.taken(name) {
+        return Err(ArchiveIssue::NameInUse {
+            name: name.to_string(),
+        });
+    }
+    room(env, name, &look.needed)?;
+    let forward = |p: &Progress| {
+        progress(&ArchiveProgress {
+            job: None,
+            phase: "unpacking".into(),
+            files_done: p.files_done,
+            files_total: p.files_total,
+            bytes_done: p.bytes_done,
+            bytes_total: p.bytes_total,
+        })
+    };
+    let mut ctl = Control::new(cancel, &forward);
+    if !look.needed.assumed {
+        ctl.declared_total = Some(look.needed.bytes);
+        ctl.margin = plan::margin(look.needed.bytes);
+    }
+    let destination = env.names.destination(name);
+    let staged = run_unpack(env.pc_dir, &destination, file, &ctl, env.vols, env.app)?;
+    let staging = staged.staging;
+    // a stop that came as the unpack ended is still a stop
+    if cancel.load(Ordering::Relaxed) {
+        match staging.retire() {
+            Ok(retired) => {
+                delete_in_background(retired);
+            }
+            Err(_) => remove_logged(&staging),
+        }
+        return Err(ArchiveIssue::Cancelled);
+    }
+    let fail = |staging: &Staging, issue: ArchiveIssue| {
+        remove_logged(staging);
+        issue
+    };
+    progress(&ArchiveProgress {
+        job: Some(staging.job().to_string()),
+        phase: "checking".into(),
+        files_done: staged.extracted.files,
+        files_total: staged.extracted.files,
+        bytes_done: staged.extracted.bytes,
+        bytes_total: Some(staged.extracted.bytes),
+    });
+    let content = staging.content();
+    let files = match staged_files(&content) {
+        Ok(f) => f,
+        Err(e) => {
+            return Err(fail(
+                &staging,
+                ArchiveIssue::Io {
+                    detail: e.to_string(),
+                },
+            ))
+        }
+    };
+    let decision = decide::decide(&files, name, &|rel| probe(&content.join(rel)));
+    let job = staging.job().to_string();
+    let read = |rel: &str| -> Result<PcInstallerInfo, ArchiveIssue> {
+        let mut i = info(&content.join(rel)).map_err(|detail| ArchiveIssue::Io { detail })?;
+        i.name = name.to_string();
+        Ok(i)
+    };
+    let (outcome, found) = match decision {
+        Decision::Game {
+            root,
+            program,
+            prune,
+        } => (
+            ArchiveOutcome::Game {
+                job,
+                root_rel: root.clone(),
+                program_rel: program.clone(),
+                name: name.to_string(),
+            },
+            Found::Game {
+                root_rel: root,
+                program_rel: program,
+                prune,
+            },
+        ),
+        Decision::Installer { rel } => match read(&rel) {
+            Ok(i) => (
+                ArchiveOutcome::Installer {
+                    job,
+                    rel: rel.clone(),
+                    info: i,
+                },
+                Found::Installer { rel },
+            ),
+            Err(e) => return Err(fail(&staging, e)),
+        },
+        Decision::Disc { rel } => match read(&rel) {
+            Ok(i) => (
+                ArchiveOutcome::Disc {
+                    job,
+                    rel: rel.clone(),
+                    info: i,
+                },
+                Found::Disc { rel },
+            ),
+            Err(e) => return Err(fail(&staging, e)),
+        },
+        // 4b: the question and `resolve_pc_archive` are not built yet
+        Decision::Ask(_) => {
+            return Err(fail(
+                &staging,
+                ArchiveIssue::Io {
+                    detail: "not available in this build yet".into(),
+                },
+            ))
+        }
+        Decision::Nothing(n) => {
+            let issue = match n {
+                Nothing::NoProgram => ArchiveIssue::NoGameProgram {
+                    only_helpers: false,
+                },
+                Nothing::OnlyHelpers => ArchiveIssue::NoGameProgram { only_helpers: true },
+                Nothing::UnsupportedDisc(ext) => ArchiveIssue::UnsupportedDisc { ext },
+            };
+            return Err(fail(&staging, issue));
+        }
+    };
+    Ok((
+        outcome,
+        Job {
+            staging,
+            archive: file.to_path_buf(),
+            name: name.to_string(),
+            found,
+        },
+    ))
 }
 
-/// REQ-WIZA-18: take the names a game root left aside out of the staging (never opened).
-pub fn prune_ignored(_content: &Path, _names: &[String]) -> std::io::Result<()> {
-    todo!("4a")
+/// REQ-WIZA-18: take the names a game root left aside out of the staging (never opened). A link
+/// is removed, never followed.
+pub fn prune_ignored(content: &Path, names: &[String]) -> std::io::Result<()> {
+    for name in names {
+        // a name from the top of the tree: one component, nothing that leaves the folder
+        if name.is_empty() || name.contains(['/', '\\']) || name == ".." || name == "." {
+            continue;
+        }
+        let path = content.join(name);
+        let kind = match std::fs::symlink_metadata(&path) {
+            Ok(m) => m.file_type(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        if kind.is_dir() {
+            std::fs::remove_dir_all(&path)?;
+        } else {
+            std::fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -102,6 +389,9 @@ mod tests {
     use vuretro_core::pcprofile::ArchiveIssue as I;
 
     const GB: u64 = 1_000_000_000;
+
+    /// An archive name, its files, and the issue it ends with.
+    type Case<'a> = (&'a str, Vec<(&'a str, &'a str)>, I);
 
     struct FakeFree {
         free: Option<(u64, String)>,
@@ -347,7 +637,7 @@ mod tests {
     fn what_is_not_a_game_archive_is_said_from_the_names_alone() {
         let rig = Rig::new(Some(100 * GB));
         let before = listing(&rig.data());
-        let cases: Vec<(&str, Vec<(&str, &str)>, I)> = vec![
+        let cases: Vec<Case> = vec![
             (
                 "rom.zip",
                 vec![("game.sfc", "x")],
@@ -513,7 +803,7 @@ mod tests {
 
     #[test]
     fn every_failure_after_the_list_leaves_the_library_as_it_was() {
-        let cases: Vec<(&str, Vec<(&str, &str)>, I)> = vec![
+        let cases: Vec<Case> = vec![
             (
                 "helpers.zip",
                 vec![("vcredist_x64.exe", "x"), ("unins000.exe", "y")],
@@ -735,5 +1025,39 @@ mod tests {
         job.discard();
         assert!(!job.staging.root().exists());
         job.discard();
+    }
+
+    #[test]
+    fn a_list_of_twenty_thousand_entries_is_inspected_and_decided_within_two_seconds() {
+        use std::io::Write;
+        let rig = Rig::new(Some(100 * GB));
+        let file = rig.dir.path().join("dl/Big-Game-FitGirl.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        w.start_file("Big Game/Big.exe", opts).unwrap();
+        w.write_all(b"MZ").unwrap();
+        for i in 0..20_000 {
+            w.start_file(format!("Big Game/d{}/f{i}.dat", i % 40), opts)
+                .unwrap();
+            w.write_all(b"x").unwrap();
+        }
+        w.finish().unwrap();
+        let t = std::time::Instant::now();
+        let plan = inspect(&rig.env(), &file).unwrap();
+        assert_eq!((plan.name.as_str(), plan.entries), ("Big Game", 20_001));
+        let files: Vec<File> = (0..20_000)
+            .map(|i| File {
+                rel: format!("Big Game/d{}/f{i}.dat", i % 40),
+                size: 1,
+            })
+            .chain(std::iter::once(File {
+                rel: "Big Game/Big.exe".into(),
+                size: 2,
+            }))
+            .collect();
+        let d = decide::decide(&files, "Big Game", &|_| false);
+        assert!(matches!(d, Decision::Game { .. }), "{d:?}");
+        assert!(t.elapsed().as_secs_f32() < 2.0, "{:?}", t.elapsed());
     }
 }
