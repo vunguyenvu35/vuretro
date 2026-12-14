@@ -1213,29 +1213,77 @@ pub(super) fn unpack_into_game(
     root: &Path,
     log: &dyn Fn(&str),
 ) -> Result<PathBuf, String> {
+    unpack_into_game_with(
+        archive,
+        root,
+        log,
+        &crate::archive::staging::SysinfoFreeSpace,
+    )
+}
+
+/// `unpack_into_game`, with the reading of the free space given (the tests use a fake one).
+///
+/// Before anything is written the sizes of the list are added up and the disk is asked whether
+/// they fit (REQ-WIZA-30, 31); a disk that cannot be asked is said and not a reason to stop.
+/// Whatever goes wrong afterwards, neither `game.unpacking` nor `game` is left behind.
+pub(super) fn unpack_into_game_with(
+    archive: &Path,
+    root: &Path,
+    log: &dyn Fn(&str),
+    free: &dyn crate::archive::staging::FreeSpace,
+) -> Result<PathBuf, String> {
+    use crate::archive::plan;
     let game = root.join("game");
     let marker = root.join("unpacked");
     if marker.is_file() && game.is_dir() {
         return Ok(game);
     }
+    let listed = crate::unpack::list(archive)?;
+    let sizes: Vec<Option<u64>> = listed.iter().map(|e| e.size).collect();
+    let archive_len = std::fs::metadata(archive).map(|m| m.len()).unwrap_or(0);
+    let needed = plan::needed_size(&sizes, archive_len);
+    if needed.assumed {
+        log(&plan::assumed_text(plan::with_margin(needed.bytes)));
+    }
+    let room = free.free_on(root);
+    match plan::space_verdict(needed.bytes, room.as_ref().map(|r| r.0)) {
+        plan::SpaceVerdict::Enough => {}
+        plan::SpaceVerdict::Unknown => {
+            log("The free space of the disk could not be read, so it was not checked");
+        }
+        plan::SpaceVerdict::NotEnough { needed, free } => {
+            let volume = room.map(|r| r.1).unwrap_or_default();
+            return Err(plan::not_enough_text(needed, free, &volume));
+        }
+    }
     std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
-    log("Unpacking the game's files (a minute or two)");
+    log(&plan::unpack_text(needed.bytes));
     let part = root.join("game.unpacking");
     let _ = std::fs::remove_dir_all(&part);
     let _ = std::fs::remove_dir_all(&game);
-    crate::unpack::extract(archive, &part)?;
-    let entries: Vec<_> = std::fs::read_dir(&part)
+    let done = unpack_and_place(archive, &part, &game)
+        .and_then(|()| std::fs::write(&marker, "").map_err(|e| e.to_string()));
+    // the working folder is gone whatever happened; a half-made game goes with a failure
+    let _ = std::fs::remove_dir_all(&part);
+    if done.is_err() {
+        let _ = std::fs::remove_dir_all(&game);
+        let _ = std::fs::remove_file(&marker);
+    }
+    done.map(|()| game)
+}
+
+/// Unpack into `part`, and make the game's folder of it: the one folder it holds, or all of it.
+fn unpack_and_place(archive: &Path, part: &Path, game: &Path) -> Result<(), String> {
+    crate::unpack::extract(archive, part)?;
+    let entries: Vec<_> = std::fs::read_dir(part)
         .map_err(|e| e.to_string())?
         .flatten()
         .collect();
     let inner = match entries.as_slice() {
         [one] if one.path().is_dir() => one.path(),
-        _ => part.clone(),
+        _ => part.to_path_buf(),
     };
-    std::fs::rename(&inner, &game).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_dir_all(&part);
-    std::fs::write(&marker, "").map_err(|e| e.to_string())?;
-    Ok(game)
+    std::fs::rename(&inner, game).map_err(|e| e.to_string())
 }
 
 /// The Windows of a game and its files: Wine's environment, the files of the disc, and the CD
@@ -1599,7 +1647,7 @@ fn apply_recipe(
 }
 
 /// Make the game on `disc` ready to start under Wine, and say how to start it. The first time
-/// this builds an environment and copies the game's files (a minute or two); later it only
+/// this builds an environment and copies the game's files (how long that takes depends on the size of the game); later it only
 /// finds them again. The app itself goes through [`prepare_with`]; this one is for the tests.
 #[cfg(test)]
 pub fn prepare(
@@ -5230,6 +5278,150 @@ exit 0
         make_zip(&evil, &[("../evil.txt", "x")]);
         assert!(unpack_into_game(&evil, &dir.join("c"), &|_| {}).is_err());
         assert!(!dir.join("evil.txt").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A disk that says what the test wants, and notes what it was asked and what existed then.
+    struct FakeDisk {
+        free: Option<u64>,
+        asked: std::cell::RefCell<Vec<PathBuf>>,
+        part_existed: std::cell::Cell<bool>,
+        root: PathBuf,
+    }
+
+    impl FakeDisk {
+        fn new(free: Option<u64>, root: &Path) -> Self {
+            FakeDisk {
+                free,
+                asked: Default::default(),
+                part_existed: Default::default(),
+                root: root.to_path_buf(),
+            }
+        }
+    }
+
+    impl crate::archive::staging::FreeSpace for FakeDisk {
+        fn free_on(&self, path: &Path) -> Option<(u64, String)> {
+            self.asked.borrow_mut().push(path.to_path_buf());
+            self.part_existed
+                .set(self.root.join("game.unpacking").exists() || self.root.join("game").exists());
+            self.free.map(|f| (f, "Fake Disk".to_string()))
+        }
+    }
+
+    #[test]
+    fn a_game_archive_that_does_not_fit_stops_before_anything_is_written() {
+        let dir = temp("zip-space");
+        let zip = dir.join("Big.zip");
+        make_zip(&zip, &[("G/a.exe", "aaaa"), ("G/b.dat", "bbbbbb")]);
+        let root = dir.join("pc/big");
+        // 10 bytes of files, the 500 MB margin, 200 MB free
+        let disk = FakeDisk::new(Some(200_000_000), &root);
+        let err = unpack_into_game_with(&zip, &root, &|_| {}, &disk).unwrap_err();
+        assert_eq!(
+            err,
+            "Not enough free space: about 0.5 GB are needed, 0.2 GB are free on Fake Disk"
+        );
+        // nothing was made: not the game's folder, not the folder of its files
+        assert!(!root.exists(), "no folder is created before the check");
+        assert!(!dir.join("pc").exists());
+        // the disk was asked once, about a folder that exists (the check runs before the folder)
+        let asked = disk.asked.borrow();
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].starts_with(&dir), "{asked:?}");
+        assert!(!disk.part_existed.get());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn room_exactly_for_the_files_and_the_margin_unpacks() {
+        let dir = temp("zip-fits");
+        let zip = dir.join("Small.zip");
+        make_zip(&zip, &[("G/a.exe", "aaaa"), ("G/b.dat", "bbbbbb")]);
+        let root = dir.join("pc/small");
+        let disk = FakeDisk::new(Some(500_000_010), &root);
+        let game = unpack_into_game_with(&zip, &root, &|_| {}, &disk).unwrap();
+        assert!(game.join("a.exe").is_file() && game.join("b.dat").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_disk_that_cannot_be_read_is_said_and_does_not_stop_the_unpack() {
+        let dir = temp("zip-unknown-space");
+        let zip = dir.join("Small.zip");
+        make_zip(&zip, &[("G/a.exe", "a"), ("G/b.dat", "b")]);
+        let root = dir.join("pc/small");
+        let disk = FakeDisk::new(None, &root);
+        let lines = std::cell::RefCell::new(Vec::<String>::new());
+        let game = unpack_into_game_with(
+            &zip,
+            &root,
+            &|l| lines.borrow_mut().push(l.to_string()),
+            &disk,
+        )
+        .unwrap();
+        assert!(game.join("a.exe").is_file());
+        let lines = lines.borrow();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("free space") && l.contains("could not be read")),
+            "{lines:?}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_unpack_line_promises_no_time() {
+        let dir = temp("zip-text");
+        let zip = dir.join("Small.zip");
+        make_zip(&zip, &[("G/a.exe", "a"), ("G/b.dat", "b")]);
+        let root = dir.join("pc/small");
+        let disk = FakeDisk::new(Some(u64::MAX), &root);
+        let lines = std::cell::RefCell::new(Vec::<String>::new());
+        unpack_into_game_with(
+            &zip,
+            &root,
+            &|l| lines.borrow_mut().push(l.to_string()),
+            &disk,
+        )
+        .unwrap();
+        let lines = lines.borrow();
+        assert!(
+            lines.iter().any(|l| l == "Unpacking the game's files"),
+            "{lines:?}"
+        );
+        assert!(!lines.iter().any(|l| l.contains("minute")), "{lines:?}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failure_while_unpacking_leaves_neither_game_unpacking_nor_game_nor_the_marker() {
+        let dir = temp("zip-cleanup");
+        // the first file is written, the second would leave the folder
+        let zip = dir.join("evil.zip");
+        make_zip(&zip, &[("G/ok.txt", "fine"), ("../evil.txt", "x")]);
+        let root = dir.join("pc/evil");
+        let disk = FakeDisk::new(Some(u64::MAX), &root);
+        assert!(unpack_into_game_with(&zip, &root, &|_| {}, &disk).is_err());
+        for left in ["game.unpacking", "game", "unpacked"] {
+            assert!(!root.join(left).exists(), "{left} is left behind");
+        }
+        // a broken archive (the list cannot be read) leaves nothing either
+        let bad = dir.join("bad.zip");
+        std::fs::write(&bad, "not a zip").unwrap();
+        let root = dir.join("pc/bad");
+        assert!(unpack_into_game_with(&bad, &root, &|_| {}, &disk).is_err());
+        for left in ["game.unpacking", "game", "unpacked"] {
+            assert!(!root.join(left).exists(), "{left} is left behind");
+        }
+        // and a half-unpacked folder of an earlier run is cleared, not built upon
+        std::fs::create_dir_all(root.join("game.unpacking")).unwrap();
+        std::fs::write(root.join("game.unpacking/old.txt"), "old").unwrap();
+        let ok = dir.join("ok.zip");
+        make_zip(&ok, &[("a.exe", "a"), ("b.dat", "b")]);
+        let game = unpack_into_game_with(&ok, &root, &|_| {}, &disk).unwrap();
+        assert!(!game.join("old.txt").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

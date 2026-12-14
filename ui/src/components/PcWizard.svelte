@@ -9,7 +9,7 @@
   import Select from './Select.svelte';
   import {
     newWizard, stepsOf, STEP_TITLES, nextStep, prevStep, canGoNext, canGoBack,
-    profileFrom, applyProfile, mergeProfile, installerText, sizeValid, SIZE_MIN, SIZE_MAX, normalizeOptions,
+    profileFrom, applyProfile, mergeProfile, installerText, installWaitText, sizeValid, SIZE_MIN, SIZE_MAX, normalizeOptions,
   } from '../lib/pcwizard.js';
 
   const cfg = app.pcWizard;
@@ -372,7 +372,7 @@
                 <div class="muted small">{lastLine || 'Starting'}</div>
               </div>
             </div>
-            <p class="muted small">This takes a few minutes, and the window can look still for a while: the installer works in the background. Do not close the app.</p>
+            <p class="muted small">{installWaitText(w.longWait)}</p>
           {/if}
           {#if w.error}<p class="bad">{w.error}</p>{/if}
           {#if w.result && !w.running}<p class="ok">Installed.</p>{/if}

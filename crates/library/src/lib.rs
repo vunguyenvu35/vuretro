@@ -2,6 +2,7 @@
 //! machine (disk, processes), plus the file-level helpers they use.
 
 pub mod adapters;
+pub mod archive;
 pub mod bios;
 pub mod dat;
 pub mod iso;

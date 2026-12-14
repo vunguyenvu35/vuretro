@@ -36,8 +36,8 @@ fn is_safe(name: &str) -> bool {
         && !name.contains('\\')
 }
 
-/// The names of the files in a `.rar`, without unpacking anything.
-fn rar_names(archive: &Path) -> Result<Vec<String>, String> {
+/// The files of a `.rar` with their sizes, without unpacking anything.
+fn rar_list(archive: &Path) -> Result<Vec<ListEntry>, String> {
     let list = unrar::Archive::new(archive)
         .open_for_listing()
         .map_err(|e| format!("cannot read the rar: {e}"))?;
@@ -45,7 +45,10 @@ fn rar_names(archive: &Path) -> Result<Vec<String>, String> {
     for entry in list {
         let entry = entry.map_err(|e| format!("cannot read the rar: {e}"))?;
         if !entry.is_directory() {
-            out.push(entry.filename.to_string_lossy().into_owned());
+            out.push(ListEntry {
+                name: entry.filename.to_string_lossy().into_owned(),
+                size: Some(entry.unpacked_size),
+            });
         }
     }
     Ok(out)
@@ -77,10 +80,19 @@ fn rar_extract(archive: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The names of the files in a `.zip`, `.7z` or `.rar`, without unpacking anything.
-pub fn names(archive: &Path) -> Result<Vec<String>, String> {
+/// One file of an archive as its list tells it. `size` is the unpacked size, `None` when the
+/// reader cannot tell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListEntry {
+    pub name: String,
+    pub size: Option<u64>,
+}
+
+/// The files of an archive with their unpacked sizes, read from its list: nothing is unpacked and
+/// nothing is written. Directories are not listed.
+pub fn list(archive: &Path) -> Result<Vec<ListEntry>, String> {
     if ext_of(&archive.to_string_lossy()) == "rar" {
-        return rar_names(archive);
+        return rar_list(archive);
     }
     let file = std::fs::File::open(archive).map_err(|e| format!("cannot open it: {e}"))?;
     if ext_of(&archive.to_string_lossy()) == "7z" {
@@ -91,15 +103,39 @@ pub fn names(archive: &Path) -> Result<Vec<String>, String> {
             .files
             .iter()
             .filter(|f| !f.is_directory())
-            .map(|f| f.name().to_string())
+            .map(|f| ListEntry {
+                name: f.name().to_string(),
+                size: Some(f.size()),
+            })
             .collect())
     } else {
-        let zip = zip::ZipArchive::new(file).map_err(|e| format!("cannot read the zip: {e}"))?;
-        zip.file_names()
-            .map(|n| n.map(|n| n.into_owned()))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("cannot read the zip: {e}"))
+        let mut zip =
+            zip::ZipArchive::new(file).map_err(|e| format!("cannot read the zip: {e}"))?;
+        let mut out = Vec::with_capacity(zip.len());
+        for i in 0..zip.len() {
+            // the raw entry: its header only, so a protected entry is listed too
+            let entry = zip
+                .by_index_raw(i)
+                .map_err(|e| format!("cannot read the zip: {e}"))?;
+            if entry.is_dir() {
+                continue;
+            }
+            let name = entry
+                .name()
+                .map_err(|e| format!("cannot read the zip: {e}"))?
+                .into_owned();
+            out.push(ListEntry {
+                name,
+                size: Some(entry.size()),
+            });
+        }
+        Ok(out)
     }
+}
+
+/// The names of the files in a `.zip`, `.7z` or `.rar`, without unpacking anything.
+pub fn names(archive: &Path) -> Result<Vec<String>, String> {
+    Ok(list(archive)?.into_iter().map(|e| e.name).collect())
 }
 
 /// Does the archive hold a disc image (and so has to be unpacked to be played)?
@@ -539,5 +575,60 @@ mod tests {
     fn names_that_leave_the_folder_are_unsafe() {
         assert!(is_safe("game.cue") && is_safe("disc/game.cue"));
         assert!(!is_safe("../evil.bin") && !is_safe("/etc/passwd") && !is_safe("a/../../b"));
+    }
+
+    #[test]
+    fn the_list_of_a_zip_and_a_7z_gives_every_file_with_its_unpacked_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("g.zip");
+        zip_with(&z, &[("G/a.bin", "12345"), ("G/sub/b.txt", "xy")]);
+        let mut got = list(&z).unwrap();
+        got.sort_by(|a, b| a.name.cmp(&b.name));
+        assert_eq!(
+            got,
+            [
+                ListEntry {
+                    name: "G/a.bin".into(),
+                    size: Some(5)
+                },
+                ListEntry {
+                    name: "G/sub/b.txt".into(),
+                    size: Some(2)
+                }
+            ]
+        );
+        let src = dir.path().join("src");
+        std::fs::create_dir_all(src.join("d")).unwrap();
+        std::fs::write(src.join("d/x.dat"), "abcdefg").unwrap();
+        let seven = dir.path().join("g.7z");
+        sevenz_rust2::compress_to_path(&src, &seven).unwrap();
+        let got = list(&seven).unwrap();
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(got[0].name.ends_with("x.dat"));
+        assert_eq!(got[0].size, Some(7));
+        // names() is the same list without the sizes
+        assert_eq!(
+            names(&seven).unwrap(),
+            got.iter().map(|e| e.name.clone()).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn listing_does_not_write_anything_and_a_broken_archive_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let z = dir.path().join("g.zip");
+        zip_with(&z, &[("a", "1")]);
+        let before: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().collect();
+        list(&z).unwrap();
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().flatten().count(),
+            before.len()
+        );
+        let bad = dir.path().join("bad.zip");
+        std::fs::write(&bad, "not a zip").unwrap();
+        assert!(list(&bad).is_err());
+        let bad_rar = dir.path().join("bad.rar");
+        std::fs::write(&bad_rar, "not a rar").unwrap();
+        assert!(list(&bad_rar).is_err());
     }
 }
