@@ -48,6 +48,6 @@ test('the installer picker keeps exe, msi and iso, and the Requirements step poi
   assert.match(pick, /extensions: \['exe', 'msi', 'iso'\]/);
   const wizard = await readFile(new URL('../components/PcWizard.svelte', import.meta.url), 'utf8');
   const step = text(wizard.match(/step === 'requirements'[\s\S]*?<div class="row">/)[0]);
-  assert.match(step, /\.zip, \.7z or \.rar/);
+  assert.match(step, /\.zip\s*, \.7z\s*or \.rar/);
   assert.match(step, /Add games/);
 });
