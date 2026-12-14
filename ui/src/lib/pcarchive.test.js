@@ -305,6 +305,7 @@ test('the wizard gets the installer info: the staged file for an installer, a ma
   const inst = archiveInstall(placed(OUT_INSTALLER));
   assert.equal(inst.installer.name, 'Installer Pack');
   assert.equal(inst.installer.kind, 'inno');
+  assert.equal(inst.name, 'BlazBlue Centralfiction', 'the proposed name comes from the archive, not from Setup.exe');
   const game = archiveInstall(placed(OUT_GAME));
   assert.equal(game.installer.name, 'BlazBlue Centralfiction');
   assert.equal(game.installer.file, PLAN_BIG.file);
