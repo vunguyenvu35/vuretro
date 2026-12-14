@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- **PC install wizard:** it now says that a .zip, .7z or .rar game is added with Add games in the library (the installer picker still lists only exe, msi and iso). Checked with automated tests only, not yet on a real screen.
 - **Home:** a System button in the top bar ("System: All") narrows the shelf, the search and Continue to one system, such as PC (Windows) or Neo Geo; it works with mouse, keyboard and gamepad, lists only systems that have games, and is forgotten when the app closes. Checked with automated tests only, not yet on a real screen or with a real gamepad.
 - **Home:** the selected game now sits in a fixed frame at the left of the shelf, also while you drag, and the whole Home is smaller to suit a desktop screen (text stays at least 14 px; 24 px body only at 1920x1080 and up). Checked with automated tests only, not yet on a real screen.
 - **KC Ultimate Masters** (Windows, on a Mac) now opens directly in a titled 800x600 window (started with `-win`), centred by macOS, with one Dock icon instead of two and no virtual desktop. Its full screen mode cannot fill the display: the Mac has no 800x600 mode. The game still crashes now and then a few seconds after it starts (not fixed). Not yet checked in the app.
