@@ -37,3 +37,17 @@ test('the wizard and the settings of a game draw before anything has been loaded
   assert.match(t, /Window size/);
   assert.match(t, /Keep the proportions/);
 });
+
+// The installer picker offers exe, msi and iso only: the wizard cannot read an archive. A game that
+// comes as a .zip/.7z/.rar goes in through the library, and the Requirements step says so (a
+// zip that is greyed out in the chooser must not be a mystery).
+test('the installer picker keeps exe, msi and iso, and the Requirements step points archives to Add games', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const api = await readFile(new URL('./api.js', import.meta.url), 'utf8');
+  const pick = api.match(/async pickInstaller\(\)[\s\S]*?\n  \},/)[0];
+  assert.match(pick, /extensions: \['exe', 'msi', 'iso'\]/);
+  const wizard = await readFile(new URL('../components/PcWizard.svelte', import.meta.url), 'utf8');
+  const step = text(wizard.match(/step === 'requirements'[\s\S]*?<div class="row">/)[0]);
+  assert.match(step, /\.zip\s*, \.7z\s*or \.rar/);
+  assert.match(step, /Add games/);
+});
