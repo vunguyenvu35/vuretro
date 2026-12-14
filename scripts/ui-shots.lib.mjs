@@ -112,6 +112,7 @@ export function listScenarios() {
     'home:many',
     'home:drag',
     'home:contrast',
+    'home:system',
     'home:shell',
     'home:shell:rail',
     'home:cold',
@@ -941,4 +942,79 @@ export function moveLayouts(frames) {
     after = !!f.dirty;
   }
   return n;
+}
+
+/**
+ * UI-40 VS1-VS3, VS5: the System button in the top bar at one window. `m`: `win`, `u`, `bar` (box), `back` (box), `tabs` (boxes; empty while the
+ * search field is open), `field` (box, optional), `search` { box }, `settings` { box }, `clock` { box }, and `system` { box, text (the visible
+ * text), label (the accessible name the case expects), aria (the one the page has), textWidth, valScroll, valClient, title, radius }.
+ */
+export function homeSystemBarProblems(m) {
+  const bad = [];
+  const { u, system: s } = m;
+  const b = s.box;
+  const value = s.label.replace(/^System: /, '');
+  const before = m.tabs.length ? m.tabs[m.tabs.length - 1] : (m.field ?? m.back);
+  if (!(m.back.right <= (m.tabs[0] ?? m.field ?? b).left + 1 && before.right <= b.left + 1 && b.right <= m.search.box.left + 1 && m.search.box.right <= m.settings.box.left + 1 && m.settings.box.right <= m.clock.box.left + 1)) {
+    bad.push('the bar order is not Back, tabs (or the field), System, Search, Settings, clock (VS1): the System button must come before Search and after the tabs');
+  }
+  const gap = m.search.box.left - b.right;
+  if (!near(gap, 8 * u)) bad.push(`${px(gap)} px between the System button and Search, wanted ${px(8 * u)} (8u, VS1)`);
+  m.tabs.forEach((t, i) => {
+    if (t.right > b.left - 8 * u + 1) bad.push(`tab ${i + 1} ends ${px(t.right)}, only ${px(b.left - t.right)} px from the System button, wanted at least ${px(8 * u)} (8u, VS5)`);
+  });
+  if (!near(b.height, 56 * u)) bad.push(`the System button is ${px(b.height)} high, wanted ${px(56 * u)} (56u, VS2)`);
+  if (Math.abs(cx(b) - cx(m.bar)) > 1) bad.push(`the System button is ${px(Math.abs(cx(b) - cx(m.bar)))} px off the bar centre (VS2)`);
+  if (b.width < 96 * u - 1) bad.push(`the System button is ${px(b.width)} wide, narrower than 96u (${px(96 * u)}, VS2)`);
+  if (b.width > 340 * u + 1) bad.push(`the System button is ${px(b.width)} wide, wider than 340u (${px(340 * u)}, VS2)`);
+  if (s.radius !== undefined && !near(s.radius, 28 * u, 1)) bad.push(`the System button radius is ${px(s.radius)}, wanted ${px(28 * u)} (28u, VS2)`);
+  const all = value === 'All';
+  if (s.text !== (all ? 'System: All' : value)) bad.push(`the visible text is "${s.text}", wanted "${all ? 'System: All' : value}" (the prefix is dropped once a system is chosen, VS3)`);
+  if (s.aria !== s.label) bad.push(`the accessible name is "${s.aria}", wanted "${s.label}" (always with the prefix, VS3)`);
+  const cut = s.valScroll > s.valClient + 1;
+  if (cut && all) bad.push('the "System: All" label is cut, the prefix must never be (11.2)');
+  if (cut && s.title !== value) bad.push(`the value is cut but the title is ${JSON.stringify(s.title)}, wanted the full name "${value}" (11.2)`);
+  if (!cut && s.title) bad.push(`the value is not cut but there is a title ${JSON.stringify(s.title)}, wanted none (11.2)`);
+  if (!cut && !near(b.width, 64 * u + s.textWidth, 3)) bad.push(`the System button is ${px(b.width)} wide, wanted ${px(64 * u + s.textWidth)} = 64u padding, gap and chevron + the text ${px(s.textWidth)} (VS2)`);
+  return bad;
+}
+
+/**
+ * UI-40 VS6-VS10: the open System menu at one window. `m`: `win`, `u`, `sx`, `sy`, `bar` { bottom }, `button` { right }, `value` (the chosen name or
+ * "All"), `menu` { box, radius, padding }, `rows` [{ name, count, checked, box, cntRight, tickLeft }], `seps` [{ height, marginTop, marginBottom }],
+ * `veil` (box), `expected` [{ name, count }] (All first), `role`, `focusName` and optional `expectFocus`.
+ */
+export function homeSystemMenuProblems(m) {
+  const bad = [];
+  const { u, win, menu } = m;
+  if (m.role !== 'menu') bad.push(`the menu has role "${m.role}", wanted "menu" (VS9)`);
+  if (!near(menu.box.width, 400 * u)) bad.push(`the menu is ${px(menu.box.width)} wide, wanted ${px(400 * u)} (400u, VS7)`);
+  if (!near(menu.box.right, m.button.right)) bad.push(`the menu right edge is at ${px(menu.box.right)}, wanted the button's ${px(m.button.right)} (VS7)`);
+  if (!near(menu.box.top, m.bar.bottom + 8 * u)) bad.push(`the menu top is ${px(menu.box.top)}, wanted the bar bottom + 8u = ${px(m.bar.bottom + 8 * u)} (VS7)`);
+  if (menu.box.bottom > win.height - m.sy + 1) bad.push(`the menu bottom is ${px(menu.box.bottom)}, below the safe margin ${px(win.height - m.sy)} (VS6)`);
+  if (menu.box.left < m.sx - 1 || menu.box.right > win.width - m.sx + 1) bad.push(`the menu leaves the safe margins (left ${px(menu.box.left)}, right ${px(menu.box.right)}, VS6)`);
+  if (!near(menu.radius, 20 * u, 1)) bad.push(`the menu radius is ${px(menu.radius)}, wanted ${px(20 * u)} (20u, VS7)`);
+  if (!near(menu.padding, 8 * u, 1)) bad.push(`the menu padding is ${px(menu.padding)}, wanted ${px(8 * u)} (8u, VS7)`);
+  const got = m.rows.map((r) => `${r.name}:${r.count}`).join(',');
+  const want = m.expected.map((r) => `${r.name}:${r.count}`).join(',');
+  if (got !== want) bad.push(`the rows are ${got}, wanted ${want} (the systems that have games, in the sidebar's order, with their counts; VS9)`);
+  m.rows.forEach((r) => {
+    if (!near(r.box.height, 56 * u)) bad.push(`row "${r.name}" is ${px(r.box.height)} high, wanted ${px(56 * u)} (56u, VS8)`);
+  });
+  for (let i = 2; i < m.rows.length; i++) {
+    const pitch = m.rows[i].box.top - m.rows[i - 1].box.top;
+    if (!near(pitch, 56 * u)) bad.push(`the pitch before row "${m.rows[i].name}" is ${px(pitch)}, wanted ${px(56 * u)} (VS8)`);
+  }
+  const sep = m.seps[0];
+  if (m.seps.length !== 1 || !sep || sep.height !== 1 || !near(sep.marginTop, 6 * u, 1) || !near(sep.marginBottom, 6 * u, 1)) bad.push(`the separator is ${JSON.stringify(m.seps)}, wanted one of 1 px with 6u above and below (VS8)`);
+  const spread = (key) => Math.max(...m.rows.map((r) => r[key])) - Math.min(...m.rows.map((r) => r[key]));
+  if (spread('cntRight') > 1) bad.push(`the counts are not right aligned in one column (spread ${px(spread('cntRight'))}, VS8)`);
+  if (spread('tickLeft') > 1) bad.push(`the check marks are not in one column (spread ${px(spread('tickLeft'))}, VS8)`);
+  const checked = m.rows.filter((r) => r.checked);
+  if (checked.length !== 1 || checked[0].name !== m.value) bad.push(`checked rows: ${checked.map((r) => r.name).join(', ') || 'none'}, wanted exactly "${m.value}" (VS9)`);
+  const v = m.veil;
+  if (!v || v.left > 1 || v.right < win.width - 1 || !near(v.top, m.bar.bottom) || v.bottom < win.height - 1) bad.push(`the veil is ${JSON.stringify(v)}, wanted the window from the bar bottom ${px(m.bar.bottom)} down (the bar is not veiled, VS7)`);
+  const wantFocus = m.expectFocus ?? m.value;
+  if (m.focusName !== wantFocus) bad.push(`the focus is on "${m.focusName}", wanted "${wantFocus}" (VS10)`);
+  return bad;
 }

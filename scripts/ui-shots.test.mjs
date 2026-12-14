@@ -1031,7 +1031,7 @@ test('homeSystemBarProblems: All and a short name are right at the three windows
 });
 
 test('homeSystemBarProblems: a cut value has an ellipsis and a title; an uncut one has no title; the limits are 96u and 340u', () => {
-  const tight = sysBarFixture(1000, 640, { text: 'PC (Windows)', value: 'PC (Windows)', textWidth: 135, avail: 150 });
+  const tight = sysBarFixture(1000, 640, { text: 'PC (Windows)', value: 'PC (Windows)', textWidth: 163, avail: 150 });
   assert.deepEqual(homeSystemBarProblems(tight), []);
   const noTitle = structuredClone(tight);
   noTitle.system.title = null;
