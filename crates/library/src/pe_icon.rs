@@ -41,6 +41,7 @@ fn align(n: usize, to: usize) -> usize {
 }
 
 struct Section {
+    name: [u8; 8],
     va: usize,
     vsize: usize,
     raw_size: usize,
@@ -86,6 +87,10 @@ impl Pe {
         for i in 0..count {
             let o = table_at + 40 * i;
             sections.push(Section {
+                name: d
+                    .get(o..o + 8)
+                    .and_then(|n| n.try_into().ok())
+                    .ok_or("the file ends too early")?,
                 vsize: u32_at(d, o + 8)? as usize,
                 va: u32_at(d, o + 12)? as usize,
                 raw_size: u32_at(d, o + 16)? as usize,
@@ -164,10 +169,226 @@ fn leaf_data<'a>(d: &'a [u8], pe: &Pe, leaf: &Leaf) -> Result<&'a [u8], String> 
 }
 
 /// A picture of red, green, blue and alpha bytes, top row first.
-struct Image {
-    w: usize,
-    h: usize,
-    rgba: Vec<u8>,
+#[derive(Debug, Clone, PartialEq)]
+pub struct Image {
+    pub w: usize,
+    pub h: usize,
+    pub rgba: Vec<u8>,
+}
+
+/// The most of a program that is read as a whole (the same as `pe_info`).
+const MAX_READ: usize = 96 << 20;
+/// The most of the resources that are read from a program that is too big to read whole.
+const MAX_RESOURCES: usize = 64 << 20;
+/// How many groups of icons, and how many icons of a group, are looked at.
+const MAX_GROUPS: usize = 8;
+const MAX_ENTRIES: usize = 16;
+/// The biggest side of an icon that is decoded.
+const MAX_SIDE: usize = 512;
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+/// The leaves of the groups of icons (resource type 14), in directory order, first language of
+/// each. At most `MAX_GROUPS`.
+fn groups(d: &[u8], pe: &Pe) -> Result<Vec<Leaf>, String> {
+    let root = pe.offset(pe.resource_rva)?;
+    let Some((_, kind_dir)) = entries(d, root)?.into_iter().find(|(n, _)| *n == 14) else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for (_, dir) in entries(d, root + (kind_dir & 0x7fff_ffff) as usize)? {
+        if out.len() == MAX_GROUPS {
+            break;
+        }
+        if dir & 0x8000_0000 == 0 {
+            continue;
+        }
+        let langs = entries(d, root + (dir & 0x7fff_ffff) as usize)?;
+        if let Some((_, leaf)) = langs.first() {
+            out.push(Leaf {
+                entry_at: root + *leaf as usize,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// One icon of a group as its list says it: the size, the depth, the id of its resource.
+struct Listed {
+    side: usize,
+    bits: usize,
+    id: u32,
+}
+
+/// The icons that a group lists, the best first: the biggest, and of the same size the deepest.
+/// The list is trusted for the order only; what an icon is comes from its own bytes.
+fn listed(group: &[u8]) -> Vec<Listed> {
+    let count = u16_at(group, 4).unwrap_or(0) as usize;
+    let mut out: Vec<Listed> = (0..count.min(64))
+        .map_while(|i| {
+            let e = 6 + 14 * i;
+            let side = |o: usize| match group.get(e + o) {
+                Some(0) => Some(256),
+                Some(n) => Some(*n as usize),
+                None => None,
+            };
+            Some(Listed {
+                side: side(0)?.max(side(1)?),
+                bits: u16_at(group, e + 6).ok()? as usize,
+                id: u16_at(group, e + 12).ok()? as u32,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| b.side.cmp(&a.side).then(b.bits.cmp(&a.bits)));
+    out.truncate(MAX_ENTRIES);
+    out
+}
+
+/// An icon that is stored as a PNG file (the form of the big icons since Vista).
+fn decode_png(data: &[u8]) -> Result<Image, String> {
+    let mut decoder = png::Decoder::new(data);
+    decoder.set_limits(png::Limits { bytes: 4 << 20 });
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let (w, h) = (reader.info().width as usize, reader.info().height as usize);
+    if !(1..=MAX_SIDE).contains(&w) || !(1..=MAX_SIDE).contains(&h) {
+        return Err("an icon of a size that is not handled".into());
+    }
+    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let frame = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
+    let px = &buf[..frame.buffer_size()];
+    let rgba: Vec<u8> = match frame.color_type {
+        png::ColorType::Rgba => px.to_vec(),
+        png::ColorType::Rgb => px
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        png::ColorType::GrayscaleAlpha => px
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[0], p[0], p[1]])
+            .collect(),
+        png::ColorType::Grayscale => px.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+        png::ColorType::Indexed => return Err("an icon in a format that is not handled".into()),
+    };
+    if rgba.len() != w * h * 4 {
+        return Err("an icon that is cut short".into());
+    }
+    Ok(Image { w, h, rgba })
+}
+
+/// The picture that the program shows as its icon: the first group that has an icon that can be
+/// read, and in it the biggest such icon (of the same size, the deepest). An icon that does not
+/// decode, or that shows nothing at all, is passed over for the next.
+fn extract_image(d: &[u8]) -> Result<Image, String> {
+    let pe = Pe::parse(d)?;
+    let groups = groups(d, &pe)?;
+    if groups.is_empty() {
+        return Err("the program has no icon".into());
+    }
+    let mut last = "the program has no icon that can be read".to_string();
+    for group in &groups {
+        let Ok(list) = leaf_data(d, &pe, group) else {
+            continue;
+        };
+        for icon in listed(list) {
+            let one = find(d, &pe, 3, Some(icon.id))
+                .and_then(|f| f.ok_or_else(|| "an icon is missing".to_string()))
+                .and_then(|(_, leaf)| leaf_data(d, &pe, &leaf))
+                .and_then(|data| {
+                    if data.starts_with(PNG_SIGNATURE) {
+                        decode_png(data)
+                    } else {
+                        decode_icon(data)
+                    }
+                });
+            match one {
+                Ok(img) if img.rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0) => return Ok(img),
+                Ok(_) => last = "the icon of the program shows nothing".into(),
+                Err(e) => last = e,
+            }
+        }
+    }
+    Err(last)
+}
+
+/// The icon of the program in `exe` as a picture of its own size, read only (nothing is run or
+/// written). Programs over 96 MB are refused: see [`resource_window`] for those. Never panics on
+/// a file that is damaged or made to hurt: the answer is an error.
+pub fn extract_icon(exe: &[u8]) -> Result<Image, String> {
+    if exe.len() > MAX_READ {
+        return Err("the program is too big to be read as a whole".into());
+    }
+    extract_image(exe)
+}
+
+/// Whether the icon of the program is the one that this app wrote (see `replace_icon`): a section
+/// of its own called `.icon`, and a first group that holds that one 256 by 256 icon of 32 bits.
+pub fn is_app_patched(exe: &[u8]) -> bool {
+    let Ok(pe) = Pe::parse(exe) else {
+        return false;
+    };
+    if !pe.sections.iter().any(|s| s.name == *b".icon\0\0\0") {
+        return false;
+    }
+    let Ok(groups) = groups(exe, &pe) else {
+        return false;
+    };
+    groups
+        .first()
+        .and_then(|g| leaf_data(exe, &pe, g).ok())
+        .is_some_and(|g| {
+            u16_at(g, 4) == Ok(1) && g.get(6..8) == Some(&[0, 0]) && u16_at(g, 12) == Ok(32)
+        })
+}
+
+/// Where the resources are in a program of which only the start (`head`, the headers) is at
+/// hand: the place in the file and the length to read.
+pub fn resource_window(head: &[u8]) -> Result<(u64, usize), String> {
+    let pe = Pe::parse(head)?;
+    let s = pe
+        .sections
+        .iter()
+        .find(|s| pe.resource_rva >= s.va && pe.resource_rva < s.va + s.vsize.max(s.raw_size))
+        .ok_or("the program has no resources")?;
+    Ok((s.raw_ptr as u64, s.raw_size.min(MAX_RESOURCES)))
+}
+
+/// A small program made of the headers `head` and the resources `rsrc` (read from the place that
+/// [`resource_window`] gave) and nothing else: [`extract_icon`] reads the icon of it, which is
+/// the icon of a program that is too big to be read as a whole.
+pub fn compact_resources(head: &[u8], rsrc: &[u8]) -> Result<Vec<u8>, String> {
+    let pe = Pe::parse(head)?;
+    let (at, _) = resource_window(head)?;
+    let which = pe
+        .sections
+        .iter()
+        .position(|s| s.raw_ptr as u64 == at)
+        .ok_or("the program has no resources")?;
+    let keep = align(
+        (pe.table_at + 40 * pe.sections.len()).max(pe.headers_size),
+        0x200,
+    )
+    .min(head.len());
+    let keep = align(keep, 0x200);
+    let mut out = head[..keep.min(head.len())].to_vec();
+    out.resize(keep, 0);
+    for i in 0..pe.sections.len() {
+        let o = pe.table_at + 40 * i;
+        if i == which {
+            put_u32(&mut out, o + 16, rsrc.len() as u32)?;
+            put_u32(&mut out, o + 20, keep as u32)?;
+        } else {
+            // nothing else is there: no address leads into it
+            put_u32(&mut out, o + 8, 0)?;
+            put_u32(&mut out, o + 16, 0)?;
+            put_u32(&mut out, o + 20, 0)?;
+        }
+    }
+    out.extend_from_slice(rsrc);
+    Ok(out)
 }
 
 /// An icon as stored in a program: a bitmap with no file header, twice as high as the picture
@@ -178,7 +399,11 @@ fn decode_icon(data: &[u8]) -> Result<Image, String> {
     let h2 = u32_at(data, 8)? as usize;
     let bits = u16_at(data, 14)? as usize;
     let used = u32_at(data, 32)? as usize;
-    if head < 40 || !(1..=512).contains(&w) || !(2..=1024).contains(&h2) || u32_at(data, 16)? != 0 {
+    if head < 40
+        || !(1..=MAX_SIDE).contains(&w)
+        || !(2..=2 * MAX_SIDE).contains(&h2)
+        || u32_at(data, 16)? != 0
+    {
         return Err("an icon in a format that is not handled".into());
     }
     let h = h2 / 2;
@@ -201,7 +426,11 @@ fn decode_icon(data: &[u8]) -> Result<Image, String> {
             .copied()
             .ok_or_else(|| "an icon ends too early".to_string())
     };
+    let hole = |x: usize, y: usize| -> Result<bool, String> {
+        Ok(at(mask_at + mask_stride * (h - 1 - y) + x / 8)? & (0x80 >> (x % 8)) != 0)
+    };
     let mut rgba = vec![0u8; w * h * 4];
+    let mut any_alpha = false;
     for y in 0..h {
         let row = pixels + stride * (h - 1 - y);
         for x in 0..w {
@@ -227,16 +456,18 @@ fn decode_icon(data: &[u8]) -> Result<Image, String> {
                 ),
                 _ => return Err("an icon in a format that is not handled".into()),
             };
-            let hole = at(mask_at + mask_stride * (h - 1 - y) + x / 8)? & (0x80 >> (x % 8)) != 0;
-            let alpha = if bits == 32 && a != 0 {
-                a
-            } else if hole {
-                0
-            } else {
-                255
-            };
+            any_alpha |= bits == 32 && a != 0;
             let o = (y * w + x) * 4;
-            rgba[o..o + 4].copy_from_slice(&[r, g, b, alpha]);
+            rgba[o..o + 4].copy_from_slice(&[r, g, b, a]);
+        }
+    }
+    // as Windows does: the alpha of a 32 bit icon says what is see-through, unless it is zero
+    // everywhere (an old icon in 32 bits), then the mask does
+    if !(bits == 32 && any_alpha) {
+        for y in 0..h {
+            for x in 0..w {
+                rgba[(y * w + x) * 4 + 3] = if hole(x, y)? { 0 } else { 255 };
+            }
         }
     }
     Ok(Image { w, h, rgba })
@@ -468,24 +699,9 @@ fn replace_icon(
     if count == 0 {
         return Err("the program has no icon".into());
     }
-    // the biggest of its icons, and the id of the first (the one that is replaced)
-    let mut best: Option<(usize, u32)> = None;
-    for i in 0..count {
-        let e = at + 6 + 14 * i;
-        let w = match exe.get(e) {
-            Some(0) => 256,
-            Some(w) => *w as usize,
-            None => return Err("the icon list ends too early".into()),
-        };
-        let id = u16_at(exe, e + 12)? as u32;
-        if best.is_none_or(|(bw, _)| w > bw) {
-            best = Some((w, id));
-        }
-    }
+    // the id of the first icon (the one that is replaced); the picture comes from the best icon
     let first_id = u16_at(exe, at + 6 + 12)? as u32;
-    let (_, biggest_id) = best.unwrap();
-    let (_, biggest) = find(exe, &pe, 3, Some(biggest_id))?.ok_or("an icon is missing")?;
-    let source = decode_icon(leaf_data(exe, &pe, &biggest)?)?;
+    let source = extract_image(exe)?;
     let (_, target) = find(exe, &pe, 3, Some(first_id))?.ok_or("an icon is missing")?;
     let bitmap = icon_bitmap(&draw(&source)?);
 
@@ -737,5 +953,552 @@ pub(crate) mod tests {
         let mut exe = std::fs::read(std::env::var("VURETRO_ROADRASH_EXE").unwrap()).unwrap();
         mac_style_icon(&mut exe).unwrap();
         std::fs::write(std::env::var("VURETRO_ICON_OUT").unwrap(), exe).unwrap();
+    }
+}
+
+/// Programs made for the tests: any set of icon groups in a program of one resource section.
+#[cfg(test)]
+pub(crate) mod fixtures {
+    use super::*;
+
+    /// One icon of a group: what its list says (width and height bytes, 0 is 256, and the depth)
+    /// and the bytes of its resource.
+    pub(crate) struct Entry {
+        pub w: u8,
+        pub h: u8,
+        pub bits: u16,
+        pub data: Vec<u8>,
+    }
+
+    pub(crate) fn entry(w: usize, h: usize, bits: u16, data: Vec<u8>) -> Entry {
+        Entry {
+            w: (w % 256) as u8,
+            h: (h % 256) as u8,
+            bits,
+            data,
+        }
+    }
+
+    fn dib_head(w: usize, h: usize, bits: u16, colors: usize) -> Vec<u8> {
+        let mut b = Vec::new();
+        for v in [40u32, w as u32, (h * 2) as u32] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&bits.to_le_bytes());
+        b.extend_from_slice(&[0; 4]); // no compression
+        b.extend_from_slice(&[0; 12]);
+        b.extend_from_slice(&(colors as u32).to_le_bytes());
+        b.extend_from_slice(&[0; 4]);
+        b
+    }
+
+    fn dib_mask(w: usize, h: usize, hole: &dyn Fn(usize, usize) -> bool) -> Vec<u8> {
+        let stride = align(w, 32) / 8;
+        let mut m = Vec::new();
+        for y in (0..h).rev() {
+            let mut row = vec![0u8; stride];
+            for x in 0..w {
+                if hole(x, y) {
+                    row[x / 8] |= 0x80 >> (x % 8);
+                }
+            }
+            m.extend(row);
+        }
+        m
+    }
+
+    /// An icon with a palette (4 or 8 bits): `idx` says the colour of each pixel.
+    pub(crate) fn dib_pal(
+        w: usize,
+        h: usize,
+        bits: u16,
+        palette: &[[u8; 3]],
+        idx: impl Fn(usize, usize) -> usize,
+        hole: impl Fn(usize, usize) -> bool,
+    ) -> Vec<u8> {
+        let mut b = dib_head(w, h, bits, palette.len());
+        for [r, g, bl] in palette {
+            b.extend_from_slice(&[*bl, *g, *r, 0]);
+        }
+        let stride = align(w * bits as usize, 32) / 8;
+        for y in (0..h).rev() {
+            let mut row = vec![0u8; stride];
+            for x in 0..w {
+                let bit = x * bits as usize;
+                row[bit / 8] |= (idx(x, y) as u8) << (8 - bits as usize - bit % 8);
+            }
+            b.extend(row);
+        }
+        b.extend(dib_mask(w, h, &hole));
+        b
+    }
+
+    /// An icon of 24 or 32 bits: `px` gives red, green, blue and alpha (alpha is only stored in
+    /// 32 bits).
+    pub(crate) fn dib_true(
+        w: usize,
+        h: usize,
+        bits: u16,
+        px: impl Fn(usize, usize) -> [u8; 4],
+        hole: impl Fn(usize, usize) -> bool,
+    ) -> Vec<u8> {
+        let mut b = dib_head(w, h, bits, 0);
+        let stride = align(w * bits as usize, 32) / 8;
+        for y in (0..h).rev() {
+            let mut row = Vec::new();
+            for x in 0..w {
+                let [r, g, bl, a] = px(x, y);
+                row.extend_from_slice(&[bl, g, r]);
+                if bits == 32 {
+                    row.push(a);
+                }
+            }
+            row.resize(stride, 0);
+            b.extend(row);
+        }
+        b.extend(dib_mask(w, h, &hole));
+        b
+    }
+
+    /// A PNG file of an RGBA picture (an icon that is stored compressed).
+    pub(crate) fn png_icon(w: usize, h: usize, rgba: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(rgba).unwrap();
+        out
+    }
+
+    /// A program with these groups of icons (each a list of entries), in the resources.
+    pub(crate) fn exe_with(groups: &[Vec<Entry>]) -> Vec<u8> {
+        let icons: Vec<&Entry> = groups.iter().flatten().collect();
+        let (n, g) = (icons.len(), groups.len());
+        let types = if n + g == 0 { 0 } else { 2 };
+        let icon_dir = 16 + 8 * types;
+        let group_dir = icon_dir + 16 + 8 * n;
+        let langs = group_dir + 16 + 8 * g;
+        let datas = langs + 24 * (n + g);
+        let blobs = align(datas + 16 * (n + g), 8);
+        let mut blob_list: Vec<Vec<u8>> = icons.iter().map(|e| e.data.clone()).collect();
+        let mut id = 0u16;
+        for list in groups {
+            let mut b = vec![0, 0, 1, 0];
+            b.extend_from_slice(&(list.len() as u16).to_le_bytes());
+            for e in list {
+                id += 1;
+                b.extend_from_slice(&[e.w, e.h, 0, 0, 1, 0]);
+                b.extend_from_slice(&e.bits.to_le_bytes());
+                b.extend_from_slice(&(e.data.len() as u32).to_le_bytes());
+                b.extend_from_slice(&id.to_le_bytes());
+            }
+            blob_list.push(b);
+        }
+        let mut offsets = Vec::new();
+        let mut at = blobs;
+        for b in &blob_list {
+            offsets.push(at);
+            at = align(at + b.len(), 8);
+        }
+        let mut r = vec![0u8; at];
+        let sub = 0x8000_0000u32;
+        let dir = |r: &mut Vec<u8>, at: usize, items: &[(u32, u32)]| {
+            r[at + 14..at + 16].copy_from_slice(&(items.len() as u16).to_le_bytes());
+            for (i, (a, b)) in items.iter().enumerate() {
+                r[at + 16 + 8 * i..at + 20 + 8 * i].copy_from_slice(&a.to_le_bytes());
+                r[at + 20 + 8 * i..at + 24 + 8 * i].copy_from_slice(&b.to_le_bytes());
+            }
+        };
+        if types > 0 {
+            dir(
+                &mut r,
+                0,
+                &[(3, sub | icon_dir as u32), (14, sub | group_dir as u32)],
+            );
+            let ids: Vec<(u32, u32)> = (0..n)
+                .map(|i| (i as u32 + 1, sub | (langs + 24 * i) as u32))
+                .collect();
+            dir(&mut r, icon_dir, &ids);
+            let gids: Vec<(u32, u32)> = (0..g)
+                .map(|i| (i as u32 + 1, sub | (langs + 24 * (n + i)) as u32))
+                .collect();
+            dir(&mut r, group_dir, &gids);
+        }
+        for i in 0..n + g {
+            dir(&mut r, langs + 24 * i, &[(1033, (datas + 16 * i) as u32)]);
+            let e = datas + 16 * i;
+            r[e..e + 4].copy_from_slice(&(0x1000 + offsets[i] as u32).to_le_bytes());
+            r[e + 4..e + 8].copy_from_slice(&(blob_list[i].len() as u32).to_le_bytes());
+            r[offsets[i]..offsets[i] + blob_list[i].len()].copy_from_slice(&blob_list[i]);
+        }
+        let raw = align(r.len(), 0x200);
+        r.resize(raw, 0);
+
+        let mut d = vec![0u8; 0x400];
+        d[0..2].copy_from_slice(b"MZ");
+        d[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        d[0x40..0x44].copy_from_slice(b"PE\0\0");
+        d[0x46..0x48].copy_from_slice(&1u16.to_le_bytes());
+        d[0x54..0x56].copy_from_slice(&0xE0u16.to_le_bytes());
+        let opt = 0x58;
+        d[opt..opt + 2].copy_from_slice(&0x10Bu16.to_le_bytes());
+        d[opt + 32..opt + 36].copy_from_slice(&0x1000u32.to_le_bytes());
+        d[opt + 36..opt + 40].copy_from_slice(&0x200u32.to_le_bytes());
+        let image = align(0x1000 + raw, 0x1000) as u32;
+        d[opt + 56..opt + 60].copy_from_slice(&image.to_le_bytes());
+        d[opt + 60..opt + 64].copy_from_slice(&0x200u32.to_le_bytes());
+        d[opt + 96 + 16..opt + 96 + 20].copy_from_slice(&0x1000u32.to_le_bytes());
+        d[opt + 96 + 20..opt + 96 + 24].copy_from_slice(&(raw as u32).to_le_bytes());
+        let table = opt + 0xE0;
+        d[table..table + 5].copy_from_slice(b".rsrc");
+        for (o, v) in [(8, raw as u32), (12, 0x1000), (16, raw as u32), (20, 0x400)] {
+            d[table + o..table + o + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        d.extend_from_slice(&r);
+        d
+    }
+
+    /// The picture of a flat colour with a given alpha, `w` by `h`.
+    pub(crate) fn flat(w: usize, h: usize, c: [u8; 4]) -> Vec<u8> {
+        c.repeat(w * h)
+    }
+}
+
+#[cfg(test)]
+mod extract_tests {
+    use super::fixtures::*;
+    use super::*;
+
+    /// A 32 bit icon with alpha: a red disc on a see-through ground (corners clear).
+    fn badge(n: usize) -> Vec<u8> {
+        dib_true(
+            n,
+            n,
+            32,
+            |x, y| {
+                let (dx, dy) = (
+                    x as f32 + 0.5 - n as f32 / 2.0,
+                    y as f32 + 0.5 - n as f32 / 2.0,
+                );
+                if dx * dx + dy * dy < (n as f32 / 2.0).powi(2) {
+                    [200, 10, 20, 255]
+                } else {
+                    [0, 0, 0, 0]
+                }
+            },
+            |_, _| false,
+        )
+    }
+
+    fn solid24(n: usize, c: [u8; 3]) -> Vec<u8> {
+        dib_true(n, n, 24, |_, _| [c[0], c[1], c[2], 255], |_, _| false)
+    }
+
+    /// A picture with some shape: the left half one colour, the right half another.
+    fn halves(n: usize) -> Vec<u8> {
+        dib_true(
+            n,
+            n,
+            24,
+            |x, _| {
+                if x < n / 2 {
+                    [250, 0, 0, 255]
+                } else {
+                    [0, 0, 250, 255]
+                }
+            },
+            |_, _| false,
+        )
+    }
+
+    fn at(img: &Image, x: usize, y: usize) -> [u8; 4] {
+        img.rgba[(y * img.w + x) * 4..(y * img.w + x) * 4 + 4]
+            .try_into()
+            .unwrap()
+    }
+
+    #[test]
+    fn the_icon_of_the_small_program_is_read_without_changing_it() {
+        let exe = tests::program();
+        let before = exe.clone();
+        let img = extract_icon(&exe).unwrap();
+        assert_eq!((img.w, img.h), (2, 2));
+        assert_eq!(at(&img, 0, 1), [255, 0, 0, 255]);
+        assert_eq!(at(&img, 0, 0)[3], 0, "the mask hides the pixel");
+        assert_eq!(exe, before);
+    }
+
+    #[test]
+    fn the_biggest_icon_of_the_group_is_taken() {
+        let exe = exe_with(&[vec![
+            entry(16, 16, 24, solid24(16, [1, 2, 3])),
+            entry(48, 48, 24, halves(48)),
+            entry(32, 32, 24, solid24(32, [4, 5, 6])),
+        ]]);
+        let img = extract_icon(&exe).unwrap();
+        assert_eq!((img.w, img.h), (48, 48));
+        assert_eq!(at(&img, 2, 2), [250, 0, 0, 255]);
+        assert_eq!(at(&img, 40, 2), [0, 0, 250, 255]);
+    }
+
+    #[test]
+    fn only_small_icons_give_the_biggest_of_them() {
+        let exe = exe_with(&[vec![
+            entry(16, 16, 24, halves(16)),
+            entry(32, 32, 24, halves(32)),
+        ]]);
+        assert_eq!(extract_icon(&exe).unwrap().w, 32);
+    }
+
+    #[test]
+    fn a_32_bit_icon_keeps_its_alpha_and_a_128_icon_is_the_normal_best() {
+        // like BBCF: the biggest is 128 px, 32 bits, a round badge with clear corners
+        let exe = exe_with(&[vec![
+            entry(128, 128, 32, badge(128)),
+            entry(48, 48, 32, badge(48)),
+        ]]);
+        let img = extract_icon(&exe).unwrap();
+        assert_eq!((img.w, img.h), (128, 128));
+        assert_eq!(at(&img, 0, 0)[3], 0, "the corner is clear");
+        assert_eq!(at(&img, 64, 64), [200, 10, 20, 255]);
+    }
+
+    #[test]
+    fn a_24_bit_icon_has_no_alpha_so_its_mask_says_what_is_clear() {
+        // like GGST: 24 bits in every size, the corner hidden by the AND mask only
+        let data = dib_true(32, 32, 24, |_, _| [9, 9, 9, 255], |x, y| x < 4 && y < 4);
+        let exe = exe_with(&[vec![entry(32, 32, 24, data)]]);
+        let img = extract_icon(&exe).unwrap();
+        assert_eq!(at(&img, 1, 1)[3], 0);
+        assert_eq!(at(&img, 10, 10), [9, 9, 9, 255]);
+    }
+
+    #[test]
+    fn icons_with_a_palette_of_4_and_8_bits_are_read() {
+        let pal = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [9, 9, 9]];
+        let four = dib_pal(16, 16, 4, &pal, |x, _| x % 4, |_, _| false);
+        let eight = dib_pal(32, 32, 8, &pal, |_, y| y % 4, |_, _| false);
+        let exe = exe_with(&[vec![entry(16, 16, 4, four.clone())]]);
+        let img = extract_icon(&exe).unwrap();
+        assert_eq!(at(&img, 1, 0), [0, 255, 0, 255]);
+        assert_eq!(at(&img, 2, 5), [0, 0, 255, 255]);
+        let exe = exe_with(&[vec![entry(32, 32, 8, eight), entry(16, 16, 4, four)]]);
+        let img = extract_icon(&exe).unwrap();
+        assert_eq!((img.w, at(&img, 3, 2)), (32, [0, 0, 255, 255]));
+    }
+
+    #[test]
+    fn a_png_entry_is_read_and_preferred_when_it_is_the_biggest() {
+        // like NFS13: 256 px PNG with alpha, then 48, 32 and 16 px bitmaps
+        let mut rgba = flat(256, 256, [10, 20, 30, 255]);
+        rgba[..4].copy_from_slice(&[1, 2, 3, 0]);
+        let exe = exe_with(&[vec![
+            entry(256, 256, 32, png_icon(256, 256, &rgba)),
+            entry(48, 48, 32, badge(48)),
+            entry(32, 32, 32, badge(32)),
+            entry(16, 16, 32, badge(16)),
+        ]]);
+        let img = extract_icon(&exe).unwrap();
+        assert_eq!((img.w, img.h), (256, 256));
+        assert_eq!(at(&img, 0, 0), [1, 2, 3, 0]);
+        assert_eq!(at(&img, 100, 100), [10, 20, 30, 255]);
+    }
+
+    #[test]
+    fn a_png_entry_that_is_corrupt_falls_back_to_the_next_best() {
+        let mut bad = png_icon(256, 256, &flat(256, 256, [1, 1, 1, 255]));
+        bad.truncate(bad.len() / 2);
+        let exe = exe_with(&[vec![
+            entry(256, 256, 32, bad),
+            entry(48, 48, 24, halves(48)),
+        ]]);
+        assert_eq!(extract_icon(&exe).unwrap().w, 48);
+    }
+
+    #[test]
+    fn a_bitmap_entry_that_is_cut_short_falls_back_to_the_next_best() {
+        let mut cut = halves(64);
+        cut.truncate(100);
+        let exe = exe_with(&[vec![entry(64, 64, 24, cut), entry(32, 32, 24, halves(32))]]);
+        assert_eq!(extract_icon(&exe).unwrap().w, 32);
+    }
+
+    #[test]
+    fn at_the_same_size_the_deeper_icon_wins_and_a_clear_one_is_passed_over() {
+        let clear = dib_true(32, 32, 32, |_, _| [5, 5, 5, 0], |_, _| true);
+        let exe = exe_with(&[vec![
+            entry(32, 32, 32, clear),
+            entry(32, 32, 24, solid24(32, [7, 7, 7])),
+        ]]);
+        // the 32-bit one has nothing to show: the 24-bit one is taken
+        assert_eq!(at(&extract_icon(&exe).unwrap(), 5, 5), [7, 7, 7, 255]);
+    }
+
+    #[test]
+    fn the_first_group_wins_and_a_later_group_is_the_way_out_when_it_has_nothing_usable() {
+        let both = exe_with(&[
+            vec![entry(32, 32, 24, solid24(32, [1, 1, 1]))],
+            vec![entry(128, 128, 32, badge(128))],
+        ]);
+        assert_eq!(
+            extract_icon(&both).unwrap().w,
+            32,
+            "the first group, as Explorer"
+        );
+        let mut cut = halves(64);
+        cut.truncate(60);
+        let second = exe_with(&[
+            vec![entry(64, 64, 24, cut)],
+            vec![entry(48, 48, 32, badge(48))],
+        ]);
+        assert_eq!(extract_icon(&second).unwrap().w, 48);
+    }
+
+    #[test]
+    fn no_icon_or_not_a_program_is_an_error_not_a_panic() {
+        assert!(extract_icon(&exe_with(&[])).is_err());
+        assert!(extract_icon(b"hello").is_err());
+        assert!(extract_icon(&[]).is_err());
+        assert!(extract_icon(b"MZ").is_err());
+    }
+
+    #[test]
+    fn a_program_cut_at_any_length_never_panics() {
+        let exe = exe_with(&[
+            vec![entry(48, 48, 24, halves(48)), entry(16, 16, 32, badge(16))],
+            vec![entry(
+                32,
+                32,
+                32,
+                png_icon(32, 32, &flat(32, 32, [5, 6, 7, 255])),
+            )],
+        ]);
+        for n in (0..exe.len()).step_by(7).chain(0x380..0x480) {
+            let _ = extract_icon(&exe[..n.min(exe.len())]);
+        }
+    }
+
+    #[test]
+    fn hostile_numbers_in_the_program_are_refused_quickly() {
+        let big = |w: u32, h: u32| {
+            let mut d = halves(8);
+            d[4..8].copy_from_slice(&w.to_le_bytes());
+            d[8..12].copy_from_slice(&h.to_le_bytes());
+            d
+        };
+        for (w, h) in [
+            (60000, 16),
+            (8, 4_000_000_000),
+            (0, 0),
+            (u32::MAX, u32::MAX),
+        ] {
+            let exe = exe_with(&[vec![entry(8, 8, 24, big(w, h))]]);
+            assert!(extract_icon(&exe).is_err());
+        }
+        // a PNG that says it is 60000 x 60000: refused before anything is allocated
+        let mut p = png_icon(4, 4, &flat(4, 4, [1, 2, 3, 255]));
+        p[16..20].copy_from_slice(&60000u32.to_be_bytes());
+        p[20..24].copy_from_slice(&60000u32.to_be_bytes());
+        let exe = exe_with(&[vec![entry(0, 0, 32, p)]]);
+        assert!(extract_icon(&exe).is_err());
+        // a group that claims 65535 icons while it holds three
+        let mut exe = exe_with(&[vec![
+            entry(32, 32, 24, halves(32)),
+            entry(16, 16, 24, halves(16)),
+        ]]);
+        let list = exe
+            .windows(6)
+            .position(|w| w == [0, 0, 1, 0, 2, 0])
+            .unwrap();
+        exe[list + 4..list + 6].copy_from_slice(&u16::MAX.to_le_bytes());
+        let _ = extract_icon(&exe); // an answer, not a panic or a stall
+    }
+
+    #[test]
+    fn a_resource_directory_that_loops_or_points_outside_is_refused() {
+        let mut exe = exe_with(&[vec![entry(32, 32, 24, halves(32))]]);
+        // the root's second entry (the groups) points back at the root
+        exe[0x400 + 16 + 8 + 4..0x400 + 16 + 8 + 8].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+        assert!(extract_icon(&exe).is_err());
+        let mut far = exe_with(&[vec![entry(32, 32, 24, halves(32))]]);
+        far[0x400 + 16 + 8 + 4..0x400 + 16 + 8 + 8].copy_from_slice(&0x8fff_ffffu32.to_le_bytes());
+        assert!(extract_icon(&far).is_err());
+    }
+
+    #[test]
+    fn a_file_over_the_read_cap_is_refused() {
+        let big = vec![0u8; (96 << 20) + 1];
+        assert!(extract_icon(&big).is_err());
+    }
+
+    #[test]
+    fn the_program_that_the_app_patched_is_known_and_others_are_not() {
+        let plain = tests::program();
+        assert!(!is_app_patched(&plain));
+        let mut patched = plain.clone();
+        mac_style_icon(&mut patched).unwrap();
+        assert!(is_app_patched(&patched));
+        let png = exe_with(&[vec![entry(
+            256,
+            256,
+            32,
+            png_icon(256, 256, &flat(256, 256, [1, 2, 3, 255])),
+        )]]);
+        assert!(!is_app_patched(&png), "a 256 px icon alone is not the mark");
+        assert!(!is_app_patched(b"nope"));
+    }
+
+    #[test]
+    fn the_app_can_still_draw_an_icon_for_a_program_whose_best_icon_is_a_png() {
+        let mut exe = exe_with(&[vec![
+            entry(
+                256,
+                256,
+                32,
+                png_icon(256, 256, &flat(256, 256, [90, 80, 70, 255])),
+            ),
+            entry(48, 48, 24, halves(48)),
+        ]]);
+        mac_style_icon(&mut exe).unwrap();
+        assert!(is_app_patched(&exe));
+        assert_eq!(extract_icon(&exe).unwrap().w, SIDE);
+    }
+
+    #[test]
+    fn a_program_too_big_to_read_is_read_through_its_headers_and_resources() {
+        let exe = exe_with(&[vec![
+            entry(48, 48, 24, halves(48)),
+            entry(16, 16, 24, halves(16)),
+        ]]);
+        let (at, len) = resource_window(&exe[..0x400]).unwrap();
+        assert_eq!(at, 0x400);
+        let small = compact_resources(&exe[..0x400], &exe[at as usize..at as usize + len]).unwrap();
+        assert!(small.len() <= exe.len());
+        assert_eq!(extract_icon(&small).unwrap(), extract_icon(&exe).unwrap());
+        assert!(resource_window(b"junk").is_err());
+    }
+
+    /// With the real programs of this machine, read only:
+    /// `cargo test -p vuretro-library the_real_programs -- --ignored --nocapture`.
+    /// The files are only read (never run, changed or copied); a missing one is skipped.
+    #[test]
+    #[ignore]
+    fn the_real_programs_give_an_icon() {
+        let home = std::env::var("HOME").unwrap();
+        let base = format!("{home}/Library/Application Support/dev.vuvn.vuretro/native/pc");
+        for rel in [
+            "blazblue-centralfiction/prefix/drive_c/Program Files (x86)/BlazBlue Centralfiction/BBCF.exe",
+            "nfs13/prefix/drive_c/Program Files (x86)/NFS13/NFS13.exe",
+        ] {
+            let path = std::path::Path::new(&base).join(rel);
+            let Ok(bytes) = std::fs::read(&path) else {
+                eprintln!("skipped, not readable: {}", path.display());
+                continue;
+            };
+            let img = extract_icon(&bytes).unwrap();
+            eprintln!("{rel}: {}x{} (patched: {})", img.w, img.h, is_app_patched(&bytes));
+            assert!(img.w >= 16);
+        }
     }
 }

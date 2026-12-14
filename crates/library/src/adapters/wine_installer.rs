@@ -1144,6 +1144,26 @@ pub fn game_root(paths: &Paths, disc: &Path) -> PathBuf {
     paths.native_dir().join("pc").join(game_id(disc))
 }
 
+/// The program that Play starts for the game of a library entry, when it is set up. `None`
+/// when it is not (or the program is not there).
+pub(super) fn game_exe(paths: &Paths, entry: &Path) -> Option<PathBuf> {
+    let root = game_root(paths, entry);
+    let ready = Ready::read(&root.join("ready"))?;
+    let program = ready.program.as_str();
+    let exe = if program
+        .get(..2)
+        .is_some_and(|d| d.eq_ignore_ascii_case("C:"))
+    {
+        pc_recipes::find_ci(&root.join("prefix").join("drive_c"), &program[2..])
+    } else {
+        let recipe = ready
+            .recipe()
+            .unwrap_or_else(|| pc_recipes::by_id("generic"));
+        recipe.program_in_game(&root.join("game"), program)
+    };
+    exe.filter(|p| p.is_file())
+}
+
 /// A folder name for a disc image: its file name without the extension, in safe letters.
 pub(super) fn game_id(disc: &Path) -> String {
     let stem = disc
@@ -1649,6 +1669,7 @@ fn apply_recipe(
     paths: &Paths,
     env: &WineEnv,
     recipe: &Recipe,
+    disc: &Path,
     game: &Path,
     icon: Option<&[u8]>,
     log: &dyn Fn(&str),
@@ -1668,6 +1689,8 @@ fn apply_recipe(
         None => find_program(game)?,
     };
     if let Some(exe) = recipe.program_in_game(game, &program) {
+        // the picture of the game's tile is its own icon, which the patch is about to replace
+        super::pc_art::cache_icon(paths, disc, &exe, log);
         patch_program(&exe, recipe, icon, true, log);
     }
     if !recipe.registry.is_empty() {
@@ -1842,7 +1865,7 @@ pub fn prepare_with(
     let recipe: &Recipe = chosen.as_ref().unwrap_or(recipe);
 
     build_environment(paths, &env, recipe, disc, &root, log)?;
-    let program = apply_recipe(paths, &env, recipe, &game, icon, log)?;
+    let program = apply_recipe(paths, &env, recipe, disc, &game, icon, log)?;
     let mut marks = Vec::new();
     apply_setup_programs(&env, recipe, &game, &mut marks, log)?;
     apply_winetricks(paths, &env, recipe, &mut marks, log)?;
@@ -2487,6 +2510,7 @@ pub fn run_installer(
         // the window frame is the library that sits beside the program
         add_window_frame(paths, folder, "800x600", log);
     }
+    super::pc_art::cache_icon(paths, disc, &installed, log);
     patch_program(&installed, recipe, icon, true, log);
     let mut ready = Ready {
         program,
@@ -3579,7 +3603,7 @@ fn refresh(
         let bytes = fresh_file(disc, &pc_recipes::root_on(disc, recipe)?, &rel)?;
         std::fs::write(&exe, bytes).map_err(|e| e.to_string())?;
     }
-    apply_recipe(paths, env, recipe, game, icon, log)?;
+    apply_recipe(paths, env, recipe, disc, game, icon, log)?;
     apply_setup_programs(env, recipe, game, &mut ready.marks, log)?;
     apply_winetricks(paths, env, recipe, &mut ready.marks, log)
 }
@@ -4891,6 +4915,98 @@ exit 0
         );
         assert_eq!(lines.borrow().len(), 1);
         std::fs::remove_dir_all(game).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_icon_is_kept_before_the_recipe_patch_and_still_given_after_it() {
+        let dir = temp("icon-before-patch");
+        let paths = Paths::new(dir.join("data"));
+        let (env, _calls) = fake_wine(&dir, 0);
+        let game = dir.join("game");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join("Play.EXE"), crate::pe_icon::tests::program()).unwrap();
+        let mut recipe = Recipe::generic();
+        recipe.program = Some("D:\\Play.EXE".into());
+        let disc = dir.join("roms/Some Game.pcgame");
+        let log = |_: &str| {};
+        apply_recipe(&paths, &env, &recipe, &disc, &game, None, &log).unwrap();
+        // the program now carries the app's icon...
+        let patched = std::fs::read(game.join("Play.EXE")).unwrap();
+        assert!(crate::pe_icon::is_app_patched(&patched));
+        // ...and the icon of the game was kept first, under the name of its entry
+        let kept = std::fs::read(paths.icon_file(&disc)).unwrap();
+        assert!(!kept.is_empty(), "the original icon, kept before the patch");
+        assert_eq!(
+            crate::adapters::pc_art::cached_icon(&paths, &disc),
+            Some(kept.clone())
+        );
+        // asking again for the icon of the patched program gives the same bytes
+        let exe = game.join("Play.EXE");
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(&exe)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        let source = crate::adapters::pc_art::ExeSource::Host {
+            id: "g".into(),
+            exe: exe.clone(),
+        };
+        std::fs::create_dir_all(paths.icon_file(Path::new("native:g")).parent().unwrap()).unwrap();
+        std::fs::copy(
+            paths.icon_file(&disc),
+            paths.icon_file(Path::new("native:g")),
+        )
+        .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(paths.icon_file(Path::new("native:g")))
+            .unwrap()
+            .set_modified(later - std::time::Duration::from_secs(30))
+            .unwrap();
+        assert_eq!(
+            crate::adapters::pc_art::icon_for(&paths, &source),
+            Some(kept)
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_patched_program_with_nothing_kept_gives_no_icon_and_the_original_is_not_guessed() {
+        let dir = temp("icon-after-patch");
+        let paths = Paths::new(dir.join("data"));
+        let exe = dir.join("Play.EXE");
+        std::fs::write(&exe, crate::pe_icon::tests::program()).unwrap();
+        patch_program(&exe, &Recipe::generic(), None, true, &|_| {});
+        let source = crate::adapters::pc_art::ExeSource::Host {
+            id: "g".into(),
+            exe,
+        };
+        assert_eq!(crate::adapters::pc_art::icon_for(&paths, &source), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_program_of_a_set_up_game_is_found_from_its_entry() {
+        let dir = temp("game-exe");
+        let paths = Paths::new(dir.join("data"));
+        let entry = dir.join("roms/Win Game.pcgame");
+        let root = game_root(&paths, &entry);
+        let bin = root.join("prefix/drive_c/Games/Win");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("Win.exe"), b"x").unwrap();
+        assert_eq!(game_exe(&paths, &entry), None, "not set up yet");
+        std::fs::write(
+            root.join("ready"),
+            "C:\\games\\win\\WIN.EXE\n800x600\nframed\n",
+        )
+        .unwrap();
+        assert_eq!(game_exe(&paths, &entry), Some(bin.join("Win.exe")));
+        std::fs::write(root.join("ready"), "C:\\gone.exe\n800x600\nframed\n").unwrap();
+        assert_eq!(game_exe(&paths, &entry), None, "the program is not there");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
