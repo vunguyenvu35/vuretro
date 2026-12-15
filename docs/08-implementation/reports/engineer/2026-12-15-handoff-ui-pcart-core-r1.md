@@ -41,3 +41,9 @@ fmt --check: ok. clippy -D warnings core/library/runner: ok. Tests: core 64+4+10
 - Windows without Wine: `game_exe` for the `windows_pc` layout is still the separate item; the pre-patch hook only needs the exe it is given, and is tested on macOS only (test is OS-neutral).
 - Real BBCF/NFS13 test reads the exes under `~/Library/Application Support/dev.vuvn.vuretro` (read only), is skipped elsewhere; it asserts usable, square, 32 px <= size <= original, not exact sizes. Not run on Windows/Linux. No real app run, no real UI.
 - Out of scope, noticed: none new. `cargo clippy` of another session's job ran in the same target dir at times (stale `PcArt` errors cleared by `touch crates/core/src/*.rs`).
+
+## 7. Fix round (Tester round 1: DEF-PCART4-01, DEF-PCART4-02)
+- DEF-PCART4-01: the store test now gives games A and B each an `.icon` and an `.icon.tmp` and asserts only A's go. Mutation (the `.icon.tmp` removal deleted) made the test fail at store.rs:300; restored, it passes.
+- DEF-PCART4-02: `cargo fmt` run in src-tauri; fmt --check ok on both roots.
+- Tester's risk: `run_pc_icons` now holds a drop guard that clears `running` if the reader panics (disarmed on normal exit, so it cannot cancel a newer worker); test `a_reader_that_panics_does_not_stop_later_icon_requests`. No design change.
+- PRO-34: `git status --porcelain` empty at head 8c4051c. Run on a clean `git archive` extract of 8c4051c (fresh scratch dir, lib.rs of core and library touched first): fmt --check both roots ok; clippy -D warnings core/library/runner and src-tauri ok; tests core 64+4+105, library 453 (13 ignored), runner 72, src-tauri 5 ok; cargo check src-tauri ok. Not run: UI, other OS.
