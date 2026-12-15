@@ -1,0 +1,116 @@
+---
+id: TROUBLESHOOTING
+status: draft (not checked by the Tester)
+date: 2026-12-15
+author-role: engineer
+sources: docs/02-architecture/DATA-DICTIONARY.md, docs/09-user-guide/USAGE.md, docs/09-user-guide/PC-INSTALL.md, docs/08-implementation/DEVELOPMENT.md, crates/core/src/paths.rs, crates/library/src/adapters/launcher.rs, ui/src/components/DownloadBanner.svelte
+links: docs/04-wbs/backlog.md (DOC-16.10)
+---
+
+# Troubleshooting and operations
+
+For people who play and for people who develop. Each claim names the file it comes from. What is not known is in "Open questions" at the end. This page is a draft (DOC-16.10): the Tester has not checked it.
+
+## 1. Where things are
+
+The data folder (`<data>`), from [DATA-DICTIONARY](../02-architecture/DATA-DICTIONARY.md) section 1 (`crates/library/src/adapters/dirs.rs`):
+
+| OS | `<data>` |
+|---|---|
+| macOS | `~/Library/Application Support/dev.vuvn.vuretro` |
+| Windows | `%APPDATA%\vuvn\vuretro\data` (derived from the `directories` convention, not run; Q-1 of the data dictionary) |
+| Linux | `~/.local/share/vuretro`, or `$XDG_DATA_HOME/vuretro` (same status) |
+
+In the app, **File ▸ Show Data Folder** and **Show BIOS Folder** open them ([USAGE](USAGE.md), section 9). Inside:
+
+| Path | What |
+|---|---|
+| `settings.json`, `library.json` | app settings; per-game bookkeeping |
+| `config/` | controls, macros, game settings, per-core options |
+| `saves/` | battery saves and save states (`<game>.state1` to `.state10`) |
+| `roms/`, `system/` | imported games; BIOS files |
+| `native/pc/<id>/` | one Windows game with its own Windows and its saves |
+| `logs/runner.log`, `logs/native.log` | logs (below) |
+
+## 2. Logs and how to read them
+
+- `logs/runner.log`: the output of the last console game (the runner). The file is created again at every launch, so it only holds the last game (`launcher.rs`, `spawn`). When a game fails to start, the app shows the end of it ([USAGE](USAGE.md) section 10).
+- `logs/native.log`: the same for the last Windows game started as a native program (`launcher.rs`, `spawn_native`; `Paths::native_log`).
+- Read them with any text editor; the last lines say why the game stopped.
+- More detail for developers: start from a terminal with `RUST_LOG=debug` (or `RUST_LOG=trace` for environment calls a core makes that are not supported) ([DEVELOPMENT](../08-implementation/DEVELOPMENT.md), "Debugging"). `RUST_LOG=debug make demo` runs only the runner with the fake test core and a dummy ROM, so it cannot show a problem with your own game. For a real game, start the app from a terminal with the variable set, for example `RUST_LOG=debug make dev` (the app starts the runner without clearing its environment, so it inherits the variable; the debug lines then go to `logs/runner.log`; not verified by running it).
+- Slow games: while a game runs the window title shows "(slow: about N fps)" if the computer cannot keep up ([USAGE](USAGE.md), "3D systems").
+
+## 3. Common problems
+
+| What you see | Cause | What to do | Source |
+|---|---|---|---|
+| "Setting the game up…" with a bar, a long time on the first Play of a Windows game | The first Play fetches Wine (about 230 MB) and sets the game up from the disc; the banner says "The first time takes a few minutes; after that it starts at once." | Wait; keep the network on. Later launches start at once | `DownloadBanner.svelte`; USAGE section on PC games |
+| "<game> is already open. Close it before you open another game." | Only one game runs at a time | Close the running game, then start the other | `crates/core/src/service.rs` |
+| "BIOS missing: add it in Cores & BIOS" | The system needs a BIOS file you have not added | Add the file in **Cores & BIOS** or import it with your games (vuretro recognises BIOS files by content); `make check-bios DIR=<folder>` says what each file is. Some systems (PlayStation, GBA) work without one | USAGE section 10; DEVELOPMENT "Debugging" |
+| "Core … not installed (install it in Cores & BIOS)" | The libretro core of that system is not there | **Install** on the system card, or `make cores` | USAGE section 10 |
+| "… is switched off" | The system is turned off | Turn it on in **Cores & BIOS** | USAGE section 10 |
+| "Game runner not found" | Development checkout without a built runner | `make build`, then restart the app | USAGE section 10 |
+| A `.zip` is not added ("cannot tell which system") | The system cannot be guessed from the file | Select the system in the sidebar and import again, or put the file in a folder named after the system | USAGE section 10 |
+| Game does not start, no message | Most often a missing BIOS or a damaged file | Read the end of `logs/runner.log` | USAGE section 10 |
+| Gamepad not detected or wrong player | Another pad is Player 1/2, or the device is set to a different one | **Controls ▸ Connected gamepads**: press a button, its row lights up; set the device of each player or **Swap player 1 and 2**. Gamepads (Xbox, DualSense, Switch Pro and others) are detected automatically. Vibration does not work on macOS yet | USAGE "Gamepads" and "Controls" |
+| Save states: where is my slot? | There are 10 slots, `F6` (or D-pad right/left on a pad) changes the slot, `F5` saves, `F7` loads | Back up `saves/` to keep progress | USAGE, shortcuts |
+| Crackling sound or stutter | Frame pacing | Try **Smooth motion** in Settings; run with `RUST_LOG=debug` | USAGE section 10 |
+| A Windows game window is too big, or has no title bar | Games that ask for the whole display are zoomed by the app, which needs **Accessibility** for Vuretro (System Settings ▸ Privacy & Security); until given, the window stays as the game made it | Allow Accessibility when macOS asks | USAGE (PC games) |
+| Windows game is very slow (Need for Speed: Most Wanted 2012 reported about 5 fps in vuretro on the owner's work Mac) | Not explained. DXMT loads and the game starts, but its speed was "not measured" in the repo | No fix known; report it (section 5) with the log. See Open questions | PC-INSTALL ("DXMT"); backlog GFX-09 (window only) |
+| A Direct3D 10/11 game does not start on a Mac with an AMD or Intel GPU | DXVK cannot make its Vulkan device there (MoltenVK answers `VK_ERROR_FEATURE_NOT_PRESENT`); `dxvk9` failed on the one AMD Mac tried | The app chooses `wined3d` for such Macs automatically; the renderer can be changed in the game's details (override) | PC-INSTALL, renderer table |
+
+### Archive install in the Windows-game wizard (`.zip`, `.7z`, `.rar`)
+
+From [PC-INSTALL](PC-INSTALL.md), "Archives in the wizard". Nothing is changed when one of these appears:
+
+| Message or situation | What to do |
+|---|---|
+| "Not enough free space. About N GB are needed, M GB are free on the volume. Free up some space and choose the file again." | Free space (the need is the unpacked size plus the larger of 5 % and 500 MB; three times the archive size when the size cannot be read) |
+| The file "may be damaged or not finished downloading" | Download it again |
+| Password protected, in several parts, or holds another archive | Not supported yet: unpack it yourself and choose the installer or `.iso` |
+| Unsafe file names, or more than 500,000 files | Not supported |
+| Holds a disc image other than `.iso` (`.bin`/`.cue`, `.chd`, `.mdf`) | Convert it to `.iso` first |
+| A game with the same name is already in the library | Rename or remove it, then choose the file again |
+| Holds only setup helpers | Nothing is added; the unpacked files are deleted |
+| Holds no Windows program | A console game: use Add games in the library instead |
+| "Stopping… a rar archive can take a moment to stop." | A `.rar` can be cancelled only between files; wait |
+| A hidden folder `native/pc/.arc-<job>` remains after a crash or force-quit | Known limit, accepted 2026-12-14; the clean-up step is not built. Close the app, then **move the folder out of `native/pc/`** (it can be up to about 17.6 GB); delete it only when you are sure you do not need it |
+| Ends with "not available in this build yet" when asked which program is the game | Known limit of this build |
+
+Do not run two unpackings at once (PC-INSTALL, known limits).
+
+## 4. Reset safely
+
+Your saves, games and BIOS live in `<data>`. **Do not delete the data folder**: it holds `saves/` and, for Windows games, each game's Windows with its saves (removing a Windows game deletes its saves; the box that asks says so and cannot be undone).
+
+1. Quit vuretro.
+2. Back up first: copy `<data>/saves/` somewhere else.
+3. To reset one thing, **move it aside** (rename it, for example `settings.json` to `settings.json.old`) instead of deleting it:
+   - `settings.json`: an unreadable or missing file gives the defaults, and the next save writes a new one (DATA-DICTIONARY section 2).
+   - `config/controls.json`: general key bindings (section 6 of the data dictionary).
+   - `config/overrides.json`, `config/game.json`: per-game and general game settings.
+4. Start vuretro again. If all is well, you can delete the `.old` copy later; if not, put it back.
+
+Easier, with no files: **Settings ▸ Reset <tab> to defaults** on the three tabs that have it (it leaves the other tabs alone; USAGE section 8). Generated files can be removed and the app makes them again (`runner/Vuretro.app`, `logs/*.log`, `demo.test`; DATA-DICTIONARY section 9), but the app also makes them from nothing, so there is rarely a reason to touch them.
+
+## 5. How to report a bug
+
+Use **Help ▸ Report an Issue…** in the app ([USAGE](USAGE.md) section 10). For a security problem use [SECURITY.md](../../SECURITY.md), not a public issue. Attach:
+
+- what you did, what you expected and what happened (the exact message text);
+- vuretro version, operating system and its version, Mac chip (Apple Silicon or Intel) or the GPU;
+- the game, its system, and for a Windows game how you added it (disc image, installer, archive);
+- the end of `logs/runner.log` (console game) or `logs/native.log` (Windows game), taken right after the failure, because the next launch replaces them;
+- for developers, for a game problem: `logs/runner.log` after starting the app with `RUST_LOG=debug make dev` (not verified by running it); `RUST_LOG=debug make demo` uses the fake core and does not show problems with your game.
+
+Do not attach ROMs, BIOS files or anything with a password or token. Look through a log before sending it: paths contain your user name.
+
+## Open questions
+
+1. Windows and Linux data paths are taken from conventions, not from a run (DATA-DICTIONARY Q-1). The Windows data folder may differ from `%APPDATA%\dev.vuvn.vuretro` (used for one marker file only).
+2. Whether `native.log` is written for every Windows game or only for native programs (as `spawn_native` suggests); Wine games may log elsewhere. Not checked.
+3. The exact source line of the "already open" message was read from `crates/core/src/service.rs`, not from a running app.
+4. The NFS slowness (about 5 fps) comes from the project's notes of the owner's work Mac; no measurement or fix is recorded in the repo. A future performance item should replace the row in section 3.
+5. Whether the safe "move aside" reset of `settings.json` loses the ROM folder setting (it does hold it, per DEVELOPMENT) and how the app behaves after that on first start: not run.
+6. The version number location for bug reports (About dialog) was not checked.
+7. Diagrams that would help: a "where logs and data live per OS" diagram and a "game fails to start" decision flow (for the Designer).

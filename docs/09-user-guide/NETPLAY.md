@@ -43,28 +43,9 @@ Two machines on the same LAN play the same game, each player with their own pad 
 
 Each machine runs two processes: the Vuretro app (the UI) and `vuretro-runner`, which runs the game. Three paths cross the network, each with one job.
 
-```mermaid
-flowchart LR
-  classDef host fill:#e3f0ff,stroke:#3b78c4,color:#111
-  classDef guest fill:#e4f6ea,stroke:#2e8b57,color:#111
-  HP["Keyboard, pad<br/>player 1"]:::host
-  HA["Host app (Tauri)<br/>opens the room, shows IP and PIN"]:::host
-  HR["Host runner<br/>Session, NetSession (ggrs), libretro core"]:::host
-  HO["Window, speakers"]:::host
-  GP["Keyboard, pad<br/>player 2"]:::guest
-  GA["Guest app (Tauri)<br/>finds rooms, enters PIN"]:::guest
-  GR["Guest runner<br/>Session, NetSession (ggrs), libretro core<br/>same build, same ROM"]:::guest
-  GO["Window, speakers"]:::guest
-  HP --> HR
-  HA -->|"spawn --netplay-host"| HR
-  HR --> HO
-  GP --> GR
-  GA -->|"spawn --netplay-join"| GR
-  GR --> GO
-  HR <-->|"TCP 7845: handshake, initial state"| GR
-  HR <-.->|"UDP 7846: buttons every frame"| GR
-  HR -.->|"UDP 7847: room broadcast"| GA
-```
+![Each machine runs the Vuretro app and a vuretro-runner. On the host, the app spawns the runner with netplay-host; on the guest, the app spawns the runner with netplay-join. Keyboard and pad feed the runner and the runner drives window and speakers. The two runners talk over TCP 7845 for the handshake and initial state, and over UDP 7846 for the buttons every frame. The host runner broadcasts the room on UDP 7847 to the guest app.](../assets/diagrams/netplay-big-picture.svg)
+
+*Source: `docs/assets/diagrams/netplay-big-picture.mjs`; style: [DIAGRAM-STYLE](../03-design/DIAGRAM-STYLE.md).*
 
 Each machine runs its own copy of the game. Only button presses cross the network. Video and audio never leave the machine.
 
@@ -72,65 +53,15 @@ Each machine runs its own copy of the game. Only button presses cross the networ
 
 This follows the project's existing rules: rules and use cases live in `vuretro-core` behind ports, adapters live in `vuretro-library`, and networking and rollback live in a new crate so they can be tested on their own. `vuretro-core` does **not** depend on `ggrs` or on sockets (the existing architecture test stays as it is).
 
-```mermaid
-flowchart TB
-  classDef new fill:#e4f6ea,stroke:#2e8b57,color:#111
-  classDef chg fill:#fff3d6,stroke:#b86e00,color:#111
-  classDef old fill:#fff,stroke:#8f9bb4,stroke-dasharray:4 3,color:#111
+![In the app process (Tauri), the UI screen PlayOverLan and the Library and Help menu call the app shell commands lan_addresses, lan_find_rooms, lan_host and lan_join. The shell calls the core use cases host_room, find_rooms and join_room, which use the NetplayRoom model, the NetRole and the LanDiscovery port, and the changed LaunchSpec.net. The adapters UdpLanDiscovery and ProcessLauncher implement them; they reach the shared netplay crate and the runner process, shown in the next picture.](../assets/diagrams/netplay-layers-app.svg)
 
-  subgraph APP["App process (Tauri)"]
-    direction TB
-    subgraph UI["UI (Svelte)"]
-      direction LR
-      U1["PlayOverLan.svelte"]:::new
-      U2["Library, Help menu"]:::chg
-    end
-    subgraph SH["App shell (src-tauri)"]
-      direction LR
-      S1["lan_addresses, lan_find_rooms<br/>lan_host, lan_join"]:::new
-    end
-    subgraph CO["Core (vuretro-core, pure)"]
-      direction LR
-      C1["NetplayRoom, NetRole<br/>LanDiscovery port"]:::new
-      C2["host_room, find_rooms<br/>join_room"]:::new
-      C3["LaunchSpec.net"]:::chg
-    end
-    subgraph AD["Adapters (vuretro-library)"]
-      direction LR
-      A1["UdpLanDiscovery<br/>IP listing"]:::new
-      A2["ProcessLauncher<br/>--netplay-* flags"]:::chg
-    end
-    U1 --> S1
-    U2 --> S1
-    S1 --> C2
-    C2 --> C1
-    C2 --> C3
-    C1 --> A1
-    C3 --> A2
-  end
+*Picture 1 of 2. Source: `docs/assets/diagrams/netplay-layers-app.mjs`; style: [DIAGRAM-STYLE](../03-design/DIAGRAM-STYLE.md).*
 
-  subgraph RUNNER["Runner process"]
-    direction LR
-    R1["net.rs"]:::new
-    R2["session.rs, frontend.rs<br/>input.rs"]:::chg
-    R3["libretro core"]:::old
-    R2 --> R1
-    R2 --> R3
-  end
+![The app process spawns the runner. In the runner, session.rs, frontend.rs and input.rs call the new net.rs and the existing libretro core. The new net.rs and the app adapter UdpLanDiscovery both use the shared vuretro-netplay crate (proto, compat, input, driver, discovery), which wraps ggrs 0.13.](../assets/diagrams/netplay-layers-runner.svg)
 
-  subgraph SHARED["Shared crate"]
-    direction LR
-    N1["vuretro-netplay<br/>proto, compat, input<br/>driver, discovery"]:::new
-    N2["ggrs 0.13"]:::old
-    N1 --> N2
-  end
+*Picture 2 of 2. Source: `docs/assets/diagrams/netplay-layers-runner.mjs`; style: [DIAGRAM-STYLE](../03-design/DIAGRAM-STYLE.md).*
 
-  A1 --> N1
-  R1 --> N1
-  A2 -.->|"spawns"| R2
-```
-
-Legend: green is new code, orange is changed code, dashed is external. Arrows show who calls whom: the app process only reaches the runner by spawning it, and both processes share the `vuretro-netplay` crate.
+Legend: dark is new code, light purple is changed code, dashed is existing or external code. Arrows show who calls whom: the app process only reaches the runner by spawning it, and both processes share the `vuretro-netplay` crate.
 
 ### Files to add or change
 
@@ -153,70 +84,17 @@ Legend: green is new code, orange is changed code, dashed is external. Arrows sh
 
 TCP carries everything that must be reliable (handshake, initial state). UDP carries the per-frame data.
 
-```mermaid
-sequenceDiagram
-  autonumber
-  participant HA as Host app
-  participant HR as Host runner
-  participant GR as Guest runner
-  participant GA as Guest app
+![Seven phases. A: the host app starts its runner, which opens TCP 7845 and UDP 7846. B: the host runner broadcasts the room over UDP, the guest app picks it and starts the guest runner. C: the guest connects over TCP, both send Hello and check that core, ROM, BIOS, options and PIN match, otherwise the host rejects. D: the host sends its saved state in 64 KB chunks and the guest acknowledges it. E: Ready and Start with a 3 second countdown, then ggrs synchronises over UDP. F: play with rollback. G: Bye, 5 seconds of silence or a checksum mismatch stops both sides.](../assets/diagrams/seq-netplay-connection.svg)
 
-  Note over HA,GA: A. Open the room
-  HA->>HR: spawn --netplay-host --pin 4821
-  Note over HR: open TCP 7845 and UDP 7846, wait
-
-  Note over HA,GA: B. Find and join
-  HR-->>GA: UDP broadcast every second (game, port, PIN needed)
-  Note over GA: user picks the room and enters the PIN
-  GA->>GR: spawn --netplay-join IP:7845 --pin
-
-  Note over HA,GA: C. Handshake and checks
-  GR->>HR: TCP connect, Hello (core, ROM crc, BIOS, options, PIN)
-  HR->>GR: Host Hello
-  Note over HR,GR: compat check: do all items match?
-  HR--xGR: on mismatch: Reject (code, reason)
-
-  Note over HA,GA: D. Sync the initial state
-  Note over HR: run 1 frame, save_state (about 415 KB)
-  HR->>GR: StateOffer, then StateChunk x N (64 KB)
-  GR->>HR: StateAck (crc matches), then load_state
-
-  Note over HA,GA: E. Start
-  HR->>GR: Ready, then Start (3 second countdown)
-  HR<<->>GR: UDP ggrs sync until Synchronized
-
-  Note over HA,GA: F. Play
-  Note over HR,GR: buttons, acks and checksums every frame, rollback on a wrong guess, checksum compare every 60 frames
-
-  Note over HA,GA: G. End or error
-  Note over HR,GR: Bye, 5 seconds of silence, or a checksum mismatch stops both sides
-```
+*Figure 4.1, connection flow (a plan; no code yet). Source: `docs/assets/diagrams/seq-netplay-connection.mjs`.*
 
 The app only has to find rooms and launch the runner. The runner handles everything else on the network, so a network error never crashes the UI.
 
 ## 5. Session state machine
 
-```mermaid
-stateDiagram-v2
-  [*] --> Idle
-  Idle --> Listening: Host opens a room
-  Idle --> Dialing: Guest connects
-  Listening --> Handshake: a connection arrives
-  Dialing --> Handshake: connected
-  Handshake --> StateSync: Hello matches
-  Handshake --> Rejected: game or PIN differs
-  StateSync --> Countdown: state crc is correct
-  Countdown --> Running: Start, ggrs synchronized
-  Running --> Stalled: waiting for the other player's buttons for over 2 frames
-  Stalled --> Running: buttons arrive
-  Running --> Desynced: checksums differ
-  Running --> Disconnected: Bye or no contact for 5 seconds
-  Running --> Ended: normal exit
-  Rejected --> Ended
-  Desynced --> Ended
-  Disconnected --> Ended
-  Ended --> [*]
-```
+![A session starts in Idle. The host opens a room (Listening) or the guest connects (Dialing). Both reach Handshake. If Hello matches it goes to StateSync, then Countdown, then Running; if the game or PIN differs it goes to Rejected. Running can stall while waiting for the other player's buttons and return, or end as Desynced when checksums differ, Disconnected on Bye or 5 seconds without contact, or Ended on a normal exit. Rejected, Desynced and Disconnected all go to Ended.](../assets/diagrams/state-netplay-session.svg)
+
+*Figure 5.1, session state machine (a plan; no code yet; Ended is the final state, drawn with a double outline). Source: `docs/assets/diagrams/state-netplay-session.mjs`.*
 
 - **Rejected** only happens before the game runs, so nobody loses any data.
 - **Stalled** is not an error: ggrs makes the faster machine wait for the slower one, the picture pauses for a beat and then continues.
@@ -227,23 +105,9 @@ stateDiagram-v2
 
 This runs 60 times a second on each machine. Steps ① to ⑨ are the order of execution.
 
-```mermaid
-flowchart TD
-  A["① Read keyboard and pad"] --> B["② Macros and auto-coin<br/>local mask (u16)"]
-  B --> C["③ add_local_input<br/>frame N + input delay"]
-  C --> D["⑤ advance_frame()<br/>returns a list of requests"]
-  C <-->|"④ UDP: my buttons out,<br/>the other player's buttons in"| N(("Network"))
-  D --> E{"next request"}
-  E -->|"SaveGameState"| F["⑥ save_state() + checksum"]
-  E -->|"LoadGameState"| G["⑥ load_state(), set resim"]
-  E -->|"AdvanceFrame"| H["⑥ write masks to fe.buttons<br/>core.run()"]
-  F --> E
-  G --> E
-  H --> I["⑦ video and audio callbacks<br/>re-run frames: dropped (resim)<br/>last frame: kept"]
-  I --> J["⑧ Show the last frame<br/>Scale2x, CRT, LCD, audio queue"]
-  J --> K["⑨ Pacing<br/>stretch the next frame if far ahead"]
-  K -.->|"next frame"| A
-```
+![Each frame: read keyboard and pad, apply macros and auto-coin to get the local mask, add the local input for frame N plus the input delay, exchange buttons with the other player over UDP, then advance the frame, which returns a list of requests. For each request: save the state with a checksum, load a state and set resim, or write the masks to the core buttons and run the core. Video and audio callbacks drop re-run frames and keep the last one; the last frame is shown; pacing stretches the next frame if far ahead; then the loop returns to reading input.](../assets/diagrams/netplay-frame-loop.svg)
+
+*Double-ended arrows: the request is handled, then control returns to "next request". Source: `docs/assets/diagrams/netplay-frame-loop.mjs`; style: [DIAGRAM-STYLE](../03-design/DIAGRAM-STYLE.md).*
 
 Without a rollback there is one `AdvanceFrame` per frame. With a rollback there is one `LoadGameState` followed by several `AdvanceFrame` calls in a row, and the player only sees the final frame.
 
@@ -280,15 +144,9 @@ pace(frames_ahead_adjusted_frame_time());      // ⑨
 
 Example: the Guest presses a button on frame 101, but the packet reaches the Host a few frames late.
 
-```mermaid
-flowchart LR
-  classDef real fill:#e4f6ea,stroke:#2e8b57,color:#111
-  classDef guess fill:#fff3d6,stroke:#b86e00,color:#111
-  classDef ev fill:#fde4ef,stroke:#c0246a,color:#111
-  F100["100<br/>real"]:::real --> F101["101<br/>guessed"]:::guess --> F102["102<br/>guessed"]:::guess --> F103["103<br/>guessed"]:::guess
-  F103 --> EV{{"Real buttons for 101 arrive<br/>and differ from the guess<br/>LoadGameState(101)"}}:::ev
-  EV --> R101["101<br/>re-run, real"]:::real --> R102["102<br/>re-run, real"]:::real --> R103["103<br/>re-run, real"]:::real --> R104["104<br/>normal"]:::real
-```
+![Frame 100 is real, frames 101 to 103 are guessed. Then the real buttons for frame 101 arrive and differ from the guess, so the game loads the saved state for frame 101. Frames 101 to 103 are re-run with the real buttons, and frame 104 runs normally.](../assets/diagrams/netplay-rollback.svg)
+
+*Source: `docs/assets/diagrams/netplay-rollback.mjs`; style: [DIAGRAM-STYLE](../03-design/DIAGRAM-STYLE.md).*
 
 - Three re-run frames fit inside one 16.7 ms beat and cost about 3 × 0.9 ms.
 - Frames 101 to 103 were already shown using the guess and are not redrawn. The difference (the character did not jump right away) is corrected from frame 104.
@@ -380,17 +238,9 @@ Auto-coin counts polls, one per frame, and polling happens only once per real fr
 
 Six phases, each with something you can check and a completion criterion. Do them in order. The numbers of days are estimates for one developer.
 
-```mermaid
-flowchart TB
-  classDef ph fill:#e3f0ff,stroke:#3b78c4,color:#111
-  classDef ms fill:#e4f6ea,stroke:#2e8b57,color:#111
-  P0["<b>P0</b> Measure determinism<br/>1.5 days"]:::ph --> M1(["M1: determinism report"]):::ms
-  M1 --> P1["<b>P1</b> vuretro-netplay crate<br/>3 days"]:::ph
-  P1 --> P2["<b>P2</b> Runner without a window<br/>3 days"]:::ph --> M2(["M2: two processes in sync"]):::ms
-  M2 --> P3["<b>P3</b> Run with a window<br/>3 days"]:::ph --> M3(["M3: first play test"]):::ms
-  M3 --> P4["<b>P4</b> App and UI<br/>4 days"]:::ph --> M4(["M4: UI done"]):::ms
-  M4 --> P5["<b>P5</b> Polish and release<br/>2 days"]:::ph --> M5(["M5: release"]):::ms
-```
+![The plan runs in order: P0 measure determinism (1.5 days) gives M1, the determinism report; P1 the vuretro-netplay crate (3 days); P2 the runner without a window (3 days) gives M2, two processes in sync; P3 run with a window (3 days) gives M3, the first play test; P4 app and UI (4 days) gives M4, UI done; P5 polish and release (2 days) gives M5, release.](../assets/diagrams/netplay-phases.svg)
+
+*Source: `docs/assets/diagrams/netplay-phases.mjs`; style: [DIAGRAM-STYLE](../03-design/DIAGRAM-STYLE.md).*
 
 ### P0. Measure determinism (1.5 days)
 
@@ -498,15 +348,9 @@ Bugs that must have a test guarding against them:
 
 A **room** is the unit the user sees: the Host opens a room for one game and chooses the number of seats, others join, and then everyone starts at the same time.
 
-```mermaid
-flowchart TB
-  S1["Seat 1<br/>Host"] <--> S2["Seat 2"]
-  S3["Seat 3<br/>(4-seat room)"] <--> S4["Seat 4<br/>(4-seat room)"]
-  S1 <--> S3
-  S2 <--> S4
-  S1 <--> S4
-  S2 <--> S3
-```
+![Four seats, where seat 1 is the host and seats 3 and 4 exist only in a four-seat room. Every pair of seats is connected directly in both directions: six links in total.](../assets/diagrams/netplay-seats.svg)
+
+*Source: `docs/assets/diagrams/netplay-seats.mjs`; style: [DIAGRAM-STYLE](../03-design/DIAGRAM-STYLE.md).*
 
 Every pair of machines connects directly (a full mesh): 2 machines have 1 link, 4 machines have 6 links. ggrs supports multiple players in this model, with each player controlling one port of the core.
 
@@ -544,16 +388,9 @@ This list is general knowledge and has not been verified core by core in Vuretro
 
 So that a LAN and the Internet share the same rollback code, split the design into three layers, each replaceable independently:
 
-```mermaid
-flowchart TB
-  classDef l1 fill:#e3f0ff,stroke:#3b78c4,color:#111
-  classDef l2 fill:#fff3d6,stroke:#b86e00,color:#111
-  classDef l3 fill:#e4f6ea,stroke:#2e8b57,color:#111
-  L1["<b>Layer 1: find and join a room</b><br/>LAN: UDP broadcast 7847<br/>Internet, option A: Steam Lobby (friends, invites)<br/>Internet, option B: a self-run signaling server"]:::l1
-  L2["<b>Layer 2: game transport</b><br/>LAN: direct UDP<br/>Steam Networking Sockets (NAT traversal, Valve relay)<br/>WebRTC data channel (NAT traversal, TURN fallback)"]:::l2
-  L3["<b>Layer 3: rollback (shared)</b><br/>ggrs + NetSession: guess, save, load, re-run, checksum"]:::l3
-  L1 --> L2 --> L3
-```
+![Layer 1 finds and joins a room: on a LAN by UDP broadcast on port 7847; on the Internet by a Steam Lobby (option A) or a self-run signaling server (option B). Layer 2 is the game transport: direct UDP on a LAN, Steam Networking Sockets, or a WebRTC data channel. Layer 3 is the shared rollback: ggrs and NetSession guess, save, load, re-run and checksum.](../assets/diagrams/netplay-transport-layers.svg)
+
+*Source: `docs/assets/diagrams/netplay-transport-layers.mjs`; style: [DIAGRAM-STYLE](../03-design/DIAGRAM-STYLE.md).*
 
 - Layer 3 knows nothing about the transport. It only sends and receives packets through a `Transport` interface (with ggrs this is the `NonBlockingSocket` trait).
 - Layer 1 returns the room list and the information needed to connect (address, room code).
