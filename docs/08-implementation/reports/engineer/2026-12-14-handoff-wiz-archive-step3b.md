@@ -70,3 +70,20 @@ Role: engineer
 - The `take_lock` retry in `sweep.rs` was missing from 5d764fd (I staged only `docs`); it is now committed in dc3e57b. `git status --porcelain` is empty after the commit.
 - Clean-extract proof of dc3e57b: `git archive dc3e57b` into a fresh scratch directory, touch of `crates/core/src/lib.rs` and `crates/library/src/lib.rs`, library lib suite run 6 times: 438 passed, 0 failed each time; `a_process_started_beside_the_lock_does_not_make_it_look_taken` passes there.
 - The other checks of round 3 were run on the worktree files, which equal dc3e57b for code; not re-run on the extract (only the library lib suite was).
+
+## Round 5: DEF-WIZA3B-04 (sh killed by SIGILL), investigation, no code change
+
+Role: engineer
+
+Head stays de1f677 for code (this commit adds only this section). Self-check, not a PASS confirmation.
+
+Evidence so far (macOS arm64, machine load average 9 to 13 from other agents):
+- Reproduced on head: test binary built from a clean `git archive de1f677` extract, full library lib suite, 2 failures in the runs before I stopped the loop (runs 17 and 21), same message `sh failed (signal: 4 (SIGILL))` at native_installer.rs:657.
+- The cargo toolchain is `stable-x86_64-apple-darwin`, so the test binary is x86_64 and runs under Rosetta on this arm64 host; the `sh` child is the x86_64 slice of /bin/sh. This is a fact about the environment, not proven to be the cause.
+- Plain spawn stress, no test process: 6 x 1500 `arch -x86_64 /bin/sh -c ...` and 6 x 1500 `arch -arm64 ...` in parallel: 0 signal deaths in 18000 spawns. So spawning an x86_64 sh under load alone does not give SIGILL.
+- Test pair `the_lines_a_command` + `a_process_started_beside` (the new spawner test): 0 of 1000 failed. The new fork test alone does not trigger it with this test.
+- The branch diff has no signal, set_var, set_current_dir or chmod on a system path; the new spawns are `true` in that one test.
+
+Not verified: which commit between 3a16227 and de1f677 introduces it (binaries for all commits are built, but 60+ full runs per commit did not fit; a full run takes about 7 s and the machine is saturated); the base failure rate under the same load; any other test pairing. No cause is proven and I make no claim that it is environmental.
+
+Next step to propose: full-suite loops of at least 100 runs on 3a16227, faa9b16 and de1f677 on a quieter machine, or an arm64 toolchain run (needs the PM, no tool installs by me).
