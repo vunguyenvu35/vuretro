@@ -292,6 +292,22 @@ pub struct PcInstallerInfo {
     pub preinstalled: bool,
 }
 
+/// One base Windows component (a `winetricks` verb) that was tried and failed, and why. `cause`
+/// is a code: `tool-download`, `tool-refused`, `verb` or `timeout` (the page maps it to words).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct BaseFailure {
+    pub verb: String,
+    pub cause: String,
+}
+
+/// What a game remembers about its base Windows components (BASE-RETRY): the failed ones, and
+/// whether a log of the tries is kept.
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+pub struct PcBaseStatus {
+    pub failed: Vec<BaseFailure>,
+    pub log: bool,
+}
+
 /// The result of installing a game.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct PcInstalled {

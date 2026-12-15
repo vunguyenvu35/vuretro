@@ -1745,13 +1745,7 @@ pub fn prepare_with(
             "Took away the engine copy {gone} (nothing used it)"
         ));
     }
-    let renderer = profile.as_ref().and_then(|p| p.renderer.as_deref());
-    let engine_id =
-        engines::engine_for(profile.as_ref().and_then(|p| p.engine.as_deref()), renderer);
-    let mut wine = engines::locate_or_fetch(paths, engine_id.as_deref(), log)?;
-    if renderer == Some("dxmt") {
-        wine = dxmt_engine(paths, &wine, log)?;
-    }
+    let (engine_id, wine) = resolve_wine(paths, profile.as_ref(), log)?;
     let engine_env = engines::env_for(paths, &wine);
     let (game, prefix, cdroot) = (root.join("game"), root.join("prefix"), root.join("cdroot"));
     let done = root.join("ready");
@@ -2064,11 +2058,13 @@ fn apply_profile(
     if apply_display(profile, folder, ready) {
         changed = true;
     }
-    let before = ready.marks.len();
+    // the marks themselves are compared, not their number: a failure that is written again
+    // (a retry that failed again) keeps the number
+    let before = ready.marks.clone();
     if let Err(e) = apply_winetricks(paths, env, recipe, &mut ready.marks, log) {
         log(&format!("Some libraries were not installed: {e}"));
     }
-    changed || ready.marks.len() != before
+    changed || ready.marks != before
 }
 
 /// Run the programs of a recipe's `setup` that were not run yet (`marks` says which were:
@@ -2228,8 +2224,107 @@ fn winetricks_tool(paths: &Paths, log: &dyn Fn(&str)) -> Result<PathBuf, String>
     Ok(file)
 }
 
-/// The verbs of the base set that were not run yet and that the recipe does not list itself.
-fn pending_base_verbs<'a>(recipe: &Recipe, marks: &[String]) -> Vec<&'a str> {
+/// Fixed lines of the base step on the log of a preparation. The page and `commands/launch.rs`
+/// look for them (to know a base step was tried, and to show the "again" footnote): do not reword.
+pub const LINE_BASE_STEP: &str = "Adding the Windows runtimes the game needs";
+pub const LINE_BASE_AGAIN: &str = "Trying the Windows components again";
+/// The start of "Not adding <verb>: <reason>", said when a verb is not run because its tool is missing.
+pub const LINE_BASE_SKIPPED: &str = "Not adding ";
+
+/// Why a base verb is marked as failed (the code is in the mark and goes to the page).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FailCause {
+    ToolDownload,
+    ToolRefused,
+    Verb,
+    Timeout,
+}
+
+impl FailCause {
+    fn code(self) -> &'static str {
+        match self {
+            FailCause::ToolDownload => "tool-download",
+            FailCause::ToolRefused => "tool-refused",
+            FailCause::Verb => "verb",
+            FailCause::Timeout => "timeout",
+        }
+    }
+
+    fn parse(code: &str) -> Option<FailCause> {
+        [
+            FailCause::ToolDownload,
+            FailCause::ToolRefused,
+            FailCause::Verb,
+            FailCause::Timeout,
+        ]
+        .into_iter()
+        .find(|c| c.code() == code)
+    }
+}
+
+const FAILED_PREFIX: &str = "winetricks-failed:";
+
+/// A failure mark of `ready`: `winetricks-failed:<verb>:<cause>:<engine-key>:<app-version>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FailedMark {
+    verb: String,
+    cause: FailCause,
+    /// Empty when the line is damaged: it then never triggers the automatic try.
+    key: String,
+}
+
+/// Read a failure mark; tolerant: too few parts or an unknown cause is a failure with no engine
+/// key, extra parts are ignored. The app version (the last part) is never read back.
+fn parse_failed(mark: &str) -> Option<FailedMark> {
+    let rest = mark.strip_prefix(FAILED_PREFIX)?;
+    let mut parts = rest.splitn(4, ':');
+    let verb = parts.next().filter(|v| !v.is_empty())?;
+    let cause = parts.next().and_then(FailCause::parse);
+    let key = parts.next();
+    let whole = cause.is_some() && key.is_some() && parts.next().is_some();
+    Some(FailedMark {
+        verb: verb.to_string(),
+        cause: cause.unwrap_or(FailCause::Verb),
+        key: if whole {
+            key.unwrap_or_default().to_string()
+        } else {
+            String::new()
+        },
+    })
+}
+
+fn failed_mark(verb: &str, cause: FailCause, key: &str) -> String {
+    format!(
+        "{FAILED_PREFIX}{verb}:{}:{key}:{}",
+        cause.code(),
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
+/// The first 12 hex characters of SHA-256 over the Wine binary's path and modification time:
+/// what says "this is the same engine". (The engine's id is part of its path, so it is not hashed
+/// separately.) Not `DefaultHasher`: its output may change with a Rust version, and a changed key
+/// is a retry. Only ever compared, never shown.
+fn engine_key(wine: &Path) -> String {
+    let mtime = std::fs::metadata(wine)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    let digest = Sha256::digest(format!("{}\n{mtime}", wine.display()).as_bytes());
+    digest.iter().take(6).map(|b| format!("{b:02x}")).collect()
+}
+
+fn has_failed_mark(marks: &[String], verb: &str) -> bool {
+    marks
+        .iter()
+        .any(|m| parse_failed(m).is_some_and(|f| f.verb == verb))
+}
+
+/// The verbs of the base set that are to be run: not run yet and not listed by the recipe, and
+/// either never tried or failed with another engine than the current one (the automatic try,
+/// once per engine change). A failure of the same engine, or a damaged one, is not run again.
+fn pending_base_verbs<'a>(recipe: &Recipe, marks: &[String], key: &str) -> Vec<&'a str> {
     // a game that was installed brought what it needs: the person adds more as dependencies
     if marks.iter().any(|m| m == "nobase") {
         return Vec::new();
@@ -2243,28 +2338,363 @@ fn pending_base_verbs<'a>(recipe: &Recipe, marks: &[String]) -> Vec<&'a str> {
                 .iter()
                 .any(|m| m.strip_prefix("winetricks:") == Some(*v))
         })
+        .filter(|v| {
+            !marks
+                .iter()
+                .filter_map(|m| parse_failed(m))
+                .any(|f| f.verb == *v && (f.key.is_empty() || f.key == key))
+        })
         .collect()
 }
 
+/// Whether a base verb is not done (no success mark), whether it failed or was never tried.
+fn base_not_done(recipe: &Recipe, marks: &[String]) -> bool {
+    if marks.iter().any(|m| m == "nobase") {
+        return false;
+    }
+    BASE_VERBS.iter().any(|v| {
+        !recipe.winetricks.iter().any(|r| r == v)
+            && !marks
+                .iter()
+                .any(|m| m.strip_prefix("winetricks:") == Some(*v))
+    })
+}
+
+/// What one pass of the `winetricks` step did.
+#[derive(Debug, Default)]
+struct BaseOutcome {
+    /// The base verbs that failed in this pass.
+    failed: Vec<(String, FailCause)>,
+    /// Whether the marks are not what they were (a repeated failure is also a change).
+    changed: bool,
+}
+
+/// How long one verb of `winetricks` may take, the download included.
+const WINETRICKS_LIMIT: std::time::Duration = std::time::Duration::from_secs(900);
+/// The file of the log of a game's `winetricks` runs, and its limits.
+const LOG_CAP: usize = 256 << 10;
+const LOG_RUN_CAP: usize = 128 << 10;
+const LOG_RUN_HEAD: usize = 16 << 10;
+
+fn winetricks_log(env: &WineEnv) -> PathBuf {
+    env.prefix.with_file_name("winetricks.out")
+}
+
+/// The folder `winetricks` keeps what it downloaded in: the app's own, so that the retry knows
+/// what to clear and nothing is written outside the app's folders.
+fn winetricks_cache(paths: &Paths) -> PathBuf {
+    paths.native_dir().join("wine").join("winetricks-cache")
+}
+
+/// `winetricks_command` as the app runs it: the folder of the pinned tools first on the PATH of
+/// the child only (then Wine's, then the computer's), and the cache in the app's folder.
+fn winetricks_run_command(paths: &Paths, tool: &Path, env: &WineEnv, verbs: &[&str]) -> Command {
+    let mut command = winetricks_command(tool, &env.wine, &env.prefix, verbs);
+    let existing = command
+        .get_envs()
+        .find(|(k, _)| *k == "PATH")
+        .and_then(|(_, v)| v.map(|v| v.to_os_string()))
+        .unwrap_or_default();
+    let mut dirs = vec![super::cabextract::tools_bin(paths)];
+    dirs.extend(std::env::split_paths(&existing));
+    command
+        .env("PATH", std::env::join_paths(dirs).unwrap_or(existing))
+        .env("W_CACHE", winetricks_cache(paths));
+    with_env(command, &env.extra)
+}
+
+/// Replaces the home folder and the app's data folder in what goes to the log and the page.
+struct Redact {
+    data: String,
+    home: String,
+}
+
+impl Redact {
+    fn new(paths: &Paths) -> Redact {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(|h| h.to_string_lossy().into_owned())
+            .filter(|h| h.len() > 1)
+            .unwrap_or_default();
+        let data = paths
+            .native_dir()
+            .parent()
+            .map(|d| d.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Redact { data, home }
+    }
+
+    fn apply(&self, text: &str) -> String {
+        let mut out = text.to_string();
+        if self.data.len() > 1 {
+            out = out.replace(&self.data, "<data>");
+        }
+        if !self.home.is_empty() {
+            out = out.replace(&self.home, "~");
+        }
+        out
+    }
+}
+
+/// `YYYY-MM-DDTHH:MM:SSZ` of now (UTC), without a date crate.
+fn utc_now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let (days, rem) = ((secs / 86_400) as i64, secs % 86_400);
+    // days since 1970-01-01 to a calendar date (Howard Hinnant's algorithm)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+/// A run's output as it is kept: all of it up to 128 KiB, else its first 16 KiB and its last
+/// 112 KiB with a line between that says how much is left out.
+fn cap_run(body: &str) -> String {
+    if body.len() <= LOG_RUN_CAP {
+        return body.to_string();
+    }
+    let bytes = body.as_bytes();
+    let tail = LOG_RUN_CAP - LOG_RUN_HEAD;
+    let left = bytes.len() - LOG_RUN_HEAD - tail;
+    format!(
+        "{}\n... {left} bytes left out ...\n{}",
+        String::from_utf8_lossy(&bytes[..LOG_RUN_HEAD]),
+        String::from_utf8_lossy(&bytes[bytes.len() - tail..])
+    )
+}
+
+/// A line that opens a run in the log (a footer is `=== ended: ...`).
+fn is_run_header(line: &str) -> bool {
+    line.starts_with("=== ") && !line.starts_with("=== ended:")
+}
+
+/// Append one run (header, output, footer) to the log of a game. The file never passes 256 KiB:
+/// whole old runs are dropped from the top first, so the newest is always there. Output lines that
+/// look like a header are indented, so a run is always found whole.
+fn append_run_log(file: &Path, header: &str, body: &str, footer: &str) {
+    let mut run = format!("=== {header} ===\n");
+    for line in cap_run(body).lines() {
+        if line.starts_with("=== ") {
+            run.push(' ');
+        }
+        run.push_str(line);
+        run.push('\n');
+    }
+    run.push_str(&format!("=== ended: {footer} ===\n"));
+    let mut old = std::fs::read_to_string(file).unwrap_or_default();
+    while old.len() + run.len() > LOG_CAP {
+        // the start of the second run, or nothing left
+        let mut offset = 0;
+        let mut starts = Vec::new();
+        for line in old.split_inclusive('\n') {
+            if is_run_header(line) {
+                starts.push(offset);
+            }
+            offset += line.len();
+        }
+        match starts.get(1) {
+            Some(&second) => old = old[second..].to_string(),
+            None => {
+                old.clear();
+            }
+        }
+    }
+    old.push_str(&run);
+    if std::fs::write(file, old).is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+}
+
+/// End the server of Wine of this prefix and no other (never by name).
+fn stop_prefix_server(env: &WineEnv) {
+    if let Some(server) = env.wine.parent().map(|bin| bin.join("wineserver")) {
+        let _ = Command::new(server)
+            .arg("-k")
+            .env("WINEPREFIX", &env.prefix)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+/// How a run of `winetricks` ended.
+#[derive(Debug)]
+enum RunEnd {
+    Ok,
+    /// It ran and said no (what it ended with, and the last lines it printed).
+    Failed(String),
+    /// It ran over its limit and was ended.
+    Timeout,
+}
+
+/// Run `winetricks` for `verbs`, bounded and logged: its output goes to a file (not a pipe: the
+/// server of Wine it starts would keep a pipe open), new lines go to `log` as they come, and at
+/// the end the whole output is appended to the game's `winetricks.out`. On the limit the child is
+/// ended and so is the server of this prefix (no process group: the children of the script end by
+/// themselves).
+fn run_winetricks(
+    paths: &Paths,
+    env: &WineEnv,
+    tool: &Path,
+    verbs: &[&str],
+    limit: std::time::Duration,
+    key: &str,
+    log: &dyn Fn(&str),
+) -> RunEnd {
+    let redact = Redact::new(paths);
+    let header = format!(
+        "{} {} engine {key} app {}",
+        utc_now(),
+        verbs.join(","),
+        env!("CARGO_PKG_VERSION")
+    );
+    let file = winetricks_log(env);
+    let tmp = env.prefix.with_file_name("winetricks.run");
+    let _ = std::fs::create_dir_all(winetricks_cache(paths));
+    let spawned = std::fs::File::create(&tmp)
+        .map_err(|e| e.to_string())
+        .and_then(|out| {
+            let err = out.try_clone().map_err(|e| e.to_string())?;
+            winetricks_run_command(paths, tool, env, verbs)
+                .stdin(Stdio::null())
+                .stdout(out)
+                .stderr(err)
+                .spawn()
+                .map_err(|e| format!("cannot start {}: {e}", tool.display()))
+        });
+    let mut child = match spawned {
+        Ok(c) => c,
+        Err(e) => {
+            let e = redact.apply(&e);
+            append_run_log(&file, &header, &e, "failed (not started)");
+            let _ = std::fs::remove_file(&tmp);
+            return RunEnd::Failed(e);
+        }
+    };
+    let mut sent = 0usize;
+    // pass on the lines that are complete (all of them at the end)
+    let mut forward = |last: bool| {
+        let Ok(bytes) = std::fs::read(&tmp) else {
+            return;
+        };
+        let new = &bytes[sent.min(bytes.len())..];
+        let end = if last {
+            new.len()
+        } else {
+            new.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1)
+        };
+        for line in String::from_utf8_lossy(&new[..end]).lines() {
+            let line = redact.apply(line.trim_end());
+            if !line.is_empty() {
+                log(&line);
+            }
+        }
+        sent += end;
+    };
+    let started = std::time::Instant::now();
+    let (end, footer) = loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => break (RunEnd::Ok, "ok".to_string()),
+            Ok(Some(status)) => {
+                break (
+                    RunEnd::Failed(status.to_string()),
+                    match status.code() {
+                        Some(c) => format!("failed (exit {c})"),
+                        None => "failed (ended by a signal)".into(),
+                    },
+                )
+            }
+            Err(e) => break (RunEnd::Failed(e.to_string()), "failed (lost)".into()),
+            Ok(None) if started.elapsed() > limit => {
+                let _ = child.kill();
+                let _ = child.wait();
+                stop_prefix_server(env);
+                break (RunEnd::Timeout, "timeout".into());
+            }
+            Ok(None) => {
+                forward(false);
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+    };
+    forward(true);
+    let body = redact.apply(&String::from_utf8_lossy(
+        &std::fs::read(&tmp).unwrap_or_default(),
+    ));
+    append_run_log(&file, &header, &body, &footer);
+    let _ = std::fs::remove_file(&tmp);
+    match end {
+        RunEnd::Failed(status) => {
+            let tail: Vec<&str> = body.lines().rev().take(6).collect();
+            let tail: Vec<&str> = tail.into_iter().rev().collect();
+            RunEnd::Failed(format!("{status}: {}", tail.join(" / ")))
+        }
+        other => other,
+    }
+}
+
+/// The tool step of the base verbs: does the computer have the cabextract that `winetricks` asks
+/// for (see `cabextract.rs`).
+fn cabextract_step(paths: &Paths) -> Result<(), super::cabextract::ToolFailure> {
+    #[cfg(test)]
+    if let Some(fake) = FAKE_CABEXTRACT.with(|f| f.borrow().clone()) {
+        return fake;
+    }
+    super::cabextract::ensure(paths)
+}
+
 /// Run the verbs of `winetricks` that were not run yet: those of the recipe (an error when they
-/// fail) and the base set (a warning). Each is marked when done, so that it is not run twice.
+/// fail) and the base set (recorded: a mark per verb, success or failure, so a failure is not run
+/// again at every start). Each is marked when done.
 fn apply_winetricks(
     paths: &Paths,
     env: &WineEnv,
     recipe: &Recipe,
     marks: &mut Vec<String>,
     log: &dyn Fn(&str),
-) -> Result<(), String> {
+) -> Result<BaseOutcome, String> {
+    apply_winetricks_within(WINETRICKS_LIMIT, paths, env, recipe, marks, log)
+}
+
+fn apply_winetricks_within(
+    limit: std::time::Duration,
+    paths: &Paths,
+    env: &WineEnv,
+    recipe: &Recipe,
+    marks: &mut Vec<String>,
+    log: &dyn Fn(&str),
+) -> Result<BaseOutcome, String> {
+    let key = engine_key(&env.wine);
+    let before = marks.clone();
     let verbs = pending_verbs(recipe, marks);
-    let base = pending_base_verbs(recipe, marks);
+    let base = pending_base_verbs(recipe, marks, &key);
+    let mut outcome = BaseOutcome::default();
     if verbs.is_empty() && base.is_empty() {
-        return Ok(());
+        return Ok(outcome);
     }
     let tool = match winetricks_tool(paths, log) {
         Ok(t) => t,
         Err(e) if verbs.is_empty() => {
             log(&format!("winetricks could not be fetched, going on without it: {e}"));
-            return Ok(());
+            return Ok(outcome);
         }
         Err(e) => {
             return Err(format!(
@@ -2274,36 +2704,172 @@ fn apply_winetricks(
             ))
         }
     };
+    // the tool that `winetricks` unpacks with, once for all the verbs of this pass
+    let cabextract = cabextract_step(paths);
     if !verbs.is_empty() {
         log(&format!("Installing {} (winetricks)", verbs.join(", ")));
-        run(
-            &mut with_env(
-                winetricks_command(&tool, &env.wine, &env.prefix, &verbs),
-                &env.extra,
-            ),
-            log,
-        )?;
-        marks.extend(verbs.iter().map(|v| format!("winetricks:{v}")));
-    }
-    if !base.is_empty() {
-        log("Adding the Windows runtimes the game needs");
-    }
-    for verb in base {
-        log(&format!("Installing {verb} (winetricks)"));
-        match run(
-            &mut with_env(
-                winetricks_command(&tool, &env.wine, &env.prefix, &[verb]),
-                &env.extra,
-            ),
-            log,
-        ) {
-            Ok(_) => marks.push(format!("winetricks:{verb}")),
-            Err(e) => log(&format!(
-                "{verb} was not installed, going on without it: {e}"
-            )),
+        match run_winetricks(paths, env, &tool, &verbs, limit, &key, log) {
+            RunEnd::Ok => marks.extend(verbs.iter().map(|v| format!("winetricks:{v}"))),
+            RunEnd::Failed(e) => return Err(format!("winetricks failed ({e})")),
+            RunEnd::Timeout => {
+                return Err(format!(
+                    "winetricks took more than {} seconds and was ended",
+                    limit.as_secs()
+                ))
+            }
         }
     }
-    Ok(())
+    if !base.is_empty() {
+        if base.iter().any(|v| has_failed_mark(marks, v)) {
+            log(LINE_BASE_AGAIN);
+        }
+        log(LINE_BASE_STEP);
+    }
+    for verb in base {
+        marks.retain(|m| parse_failed(m).is_none_or(|f| f.verb != verb));
+        let refused = match &cabextract {
+            Err(super::cabextract::ToolFailure::Download(e)) => Some((
+                FailCause::ToolDownload,
+                e.as_str(),
+                "the helper tool could not be downloaded",
+            )),
+            Err(super::cabextract::ToolFailure::Refused(e)) => Some((
+                FailCause::ToolRefused,
+                e.as_str(),
+                "the helper tool failed its safety check",
+            )),
+            _ => None,
+        };
+        if let Some((cause, detail, words)) = refused {
+            log(&format!("{LINE_BASE_SKIPPED}{verb}: {words}"));
+            let redact = Redact::new(paths);
+            append_run_log(
+                &winetricks_log(env),
+                &format!(
+                    "{} {verb} engine {key} app {}",
+                    utc_now(),
+                    env!("CARGO_PKG_VERSION")
+                ),
+                &redact.apply(detail),
+                &format!("not run ({})", cause.code()),
+            );
+            marks.push(failed_mark(verb, cause, &key));
+            outcome.failed.push((verb.to_string(), cause));
+            continue;
+        }
+        log(&format!("Installing {verb} (winetricks)"));
+        let cause = match run_winetricks(paths, env, &tool, &[verb], limit, &key, log) {
+            RunEnd::Ok => {
+                marks.push(format!("winetricks:{verb}"));
+                continue;
+            }
+            RunEnd::Failed(e) => {
+                log(&format!(
+                    "{verb} was not installed, going on without it: {e}"
+                ));
+                FailCause::Verb
+            }
+            RunEnd::Timeout => {
+                log(&format!(
+                    "{verb} took more than {} seconds and was ended, going on without it",
+                    limit.as_secs()
+                ));
+                FailCause::Timeout
+            }
+        };
+        marks.push(failed_mark(verb, cause, &key));
+        outcome.failed.push((verb.to_string(), cause));
+    }
+    outcome.changed = *marks != before;
+    Ok(outcome)
+}
+
+/// The Wine of a game, as `prepare_with` finds it: the engine the person chose or the one the
+/// renderer needs, fetched when it is not here. Gives the engine's id too.
+fn resolve_wine(
+    paths: &Paths,
+    profile: Option<&PcProfile>,
+    log: &dyn Fn(&str),
+) -> Result<(Option<String>, PathBuf), String> {
+    let renderer = profile.and_then(|p| p.renderer.as_deref());
+    let engine_id = engines::engine_for(profile.and_then(|p| p.engine.as_deref()), renderer);
+    let mut wine = engines::locate_or_fetch(paths, engine_id.as_deref(), log)?;
+    if renderer == Some("dxmt") {
+        wine = dxmt_engine(paths, &wine, log)?;
+    }
+    Ok((engine_id, wine))
+}
+
+/// Try the base verbs of a game that failed again (BASE-RETRY): stop this game's own Wine server,
+/// clear the downloaded files of those verbs only, remove their failure marks and run them now.
+/// What the game keeps (its files, its saves, the verbs that worked) is not touched. `Ok(false)`
+/// when nothing had failed.
+pub fn retry_base(paths: &Paths, disc: &Path, log: &dyn Fn(&str)) -> Result<bool, String> {
+    if cfg!(windows) {
+        return Ok(false);
+    }
+    let root = paths.native_dir().join("pc").join(game_id(disc));
+    let done = root.join("ready");
+    let mut ready = Ready::read(&done).ok_or("this game was not set up yet: press Play first")?;
+    // only verbs of the base set: nothing else is ever turned into a path
+    let failed: Vec<&'static str> = BASE_VERBS
+        .iter()
+        .copied()
+        .filter(|v| has_failed_mark(&ready.marks, v))
+        .collect();
+    if failed.is_empty() {
+        return Ok(false);
+    }
+    log(LINE_BASE_AGAIN);
+    let profile = pc_profile::read(&root);
+    let (_, wine) = resolve_wine(paths, profile.as_ref(), log)?;
+    let env = WineEnv {
+        wine: wine.clone(),
+        prefix: root.join("prefix"),
+        extra: engines::env_for(paths, &wine),
+    };
+    stop_prefix_server(&env);
+    for verb in &failed {
+        let _ = std::fs::remove_dir_all(winetricks_cache(paths).join(verb));
+    }
+    ready
+        .marks
+        .retain(|m| parse_failed(m).is_none_or(|f| !failed.contains(&f.verb.as_str())));
+    let recipe = ready.recipe().or_else(|| {
+        pc_recipes::for_disc(disc)
+            .ok()
+            .filter(|r| r.id != "generic")
+    });
+    let chosen = with_profile(recipe, profile.as_ref());
+    let recipe = chosen
+        .as_ref()
+        .or(recipe)
+        .unwrap_or_else(|| pc_recipes::by_id("generic"));
+    apply_winetricks(paths, &env, recipe, &mut ready.marks, log)?;
+    ready.write(&done)?;
+    Ok(true)
+}
+
+/// The base verbs of a game that failed and why, from what the game remembers.
+pub fn base_status(paths: &Paths, disc: &Path) -> vuretro_core::pcprofile::PcBaseStatus {
+    use vuretro_core::pcprofile::{BaseFailure, PcBaseStatus};
+    let root = paths.native_dir().join("pc").join(game_id(disc));
+    let Some(ready) = Ready::read(&root.join("ready")) else {
+        return PcBaseStatus::default();
+    };
+    let mut failed: Vec<BaseFailure> = Vec::new();
+    for f in ready.marks.iter().filter_map(|m| parse_failed(m)) {
+        if !failed.iter().any(|b| b.verb == f.verb) {
+            failed.push(BaseFailure {
+                verb: f.verb,
+                cause: f.cause.code().into(),
+            });
+        }
+    }
+    PcBaseStatus {
+        log: !failed.is_empty() && root.join("winetricks.out").is_file(),
+        failed,
+    }
 }
 
 /// The names under which the installer of a disc is looked for, in this order.
@@ -3095,6 +3661,9 @@ fn base_marks(source: &PlaceSource) -> Vec<String> {
 
 #[cfg(test)]
 thread_local! {
+    /// What the tests give as the tool step of cabextract (`None`: the real one).
+    static FAKE_CABEXTRACT: std::cell::RefCell<Option<Result<(), super::cabextract::ToolFailure>>> =
+        const { std::cell::RefCell::new(None) };
     /// What the tests give as the `winetricks` of this computer (`Err`: it cannot be had).
     static FAKE_WINETRICKS: std::cell::RefCell<Option<Result<PathBuf, String>>> =
         const { std::cell::RefCell::new(None) };
@@ -3421,7 +3990,7 @@ fn install_into(
     };
     apply_profile(paths, &env, &chosen, &effective, &folder, &mut ready, log);
     // REQ-WIZA-58: a game that came installed is added even when a runtime could not be, and says so
-    let runtimes_failed = !pending_base_verbs(&effective, &ready.marks).is_empty();
+    let runtimes_failed = base_not_done(&effective, &ready.marks);
     ready.write(&root.join("ready"))?;
     pc_profile::write(root, &chosen)?;
     std::fs::create_dir_all(entry.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
@@ -3605,7 +4174,7 @@ fn refresh(
     }
     apply_recipe(paths, env, recipe, disc, game, icon, log)?;
     apply_setup_programs(env, recipe, game, &mut ready.marks, log)?;
-    apply_winetricks(paths, env, recipe, &mut ready.marks, log)
+    apply_winetricks(paths, env, recipe, &mut ready.marks, log).map(|_| ())
 }
 
 #[cfg(test)]
@@ -6055,12 +6624,12 @@ exit 0
             // and the one mark that controls it reads so
             let recipe = pc_recipes::by_id("generic");
             assert_eq!(
-                pending_base_verbs(recipe, &marks),
+                pending_base_verbs(recipe, &marks, "k"),
                 ["corefonts", "vcrun2015"]
             );
         }
         let recipe = pc_recipes::by_id("generic");
-        assert!(pending_base_verbs(recipe, &base_marks(&installer)).is_empty());
+        assert!(pending_base_verbs(recipe, &base_marks(&installer), "k").is_empty());
     }
 
     #[cfg(unix)]
@@ -6543,9 +7112,15 @@ exit 0
     // The spelling of the new mark is isolated in `failed_mark` and `without_failed`: if the
     // TA's format differs, only these two change.
 
-    /// The mark that says a base verb was tried and failed (provisional spelling).
+    /// The key of the engine that `game_env` builds (its fake Wine file).
+    const KEY: &str = "0123456789ab";
+
+    /// The mark that says a base verb was tried and failed, as the TA's design spells it.
     fn failed_mark(verb: &str) -> String {
-        format!("winetricks-failed:{verb}")
+        format!(
+            "winetricks-failed:{verb}:verb:{KEY}:{}",
+            env!("CARGO_PKG_VERSION")
+        )
     }
 
     /// What the explicit retry does to the marks of a game: the record of the failures goes.
@@ -6555,6 +7130,13 @@ exit 0
             .filter(|m| !m.starts_with("winetricks-failed:"))
             .cloned()
             .collect()
+    }
+
+    /// Whether the marks say that this base verb failed (whatever engine key and version).
+    fn failed_in(marks: &[String], verb: &str) -> bool {
+        marks
+            .iter()
+            .any(|m| parse_failed(m).is_some_and(|f| f.verb == verb))
     }
 
     fn done_mark(verb: &str) -> String {
@@ -6575,7 +7157,7 @@ exit 0
             &tool,
             format!(
                 "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/winetricks.log\"\n\
-                 i=0; while [ $i -lt 30 ]; do echo \"out-$1-$i\"; i=$((i+1)); done\n{cases}exit 0\n"
+                 i=0; while [ $i -lt 30 ]; do echo \"out-$2-$i\"; i=$((i+1)); done\n{cases}exit 0\n"
             ),
         )
         .unwrap();
@@ -6630,11 +7212,17 @@ exit 0
     fn a_base_verb_that_failed_is_not_pending_and_the_other_is_judged_alone() {
         let recipe = pc_recipes::by_id("generic");
         let only_vcrun_failed = vec![done_mark("corefonts"), failed_mark("vcrun2015")];
-        assert!(pending_base_verbs(recipe, &only_vcrun_failed).is_empty());
+        assert!(pending_base_verbs(recipe, &only_vcrun_failed, KEY).is_empty());
         let corefonts_failed = vec![failed_mark("corefonts")];
-        assert_eq!(pending_base_verbs(recipe, &corefonts_failed), ["vcrun2015"]);
+        assert_eq!(
+            pending_base_verbs(recipe, &corefonts_failed, KEY),
+            ["vcrun2015"]
+        );
         let vcrun_failed = vec![failed_mark("vcrun2015")];
-        assert_eq!(pending_base_verbs(recipe, &vcrun_failed), ["corefonts"]);
+        assert_eq!(
+            pending_base_verbs(recipe, &vcrun_failed, KEY),
+            ["corefonts"]
+        );
     }
 
     // REQ-BASE-05 (guards, green before and after)
@@ -6649,7 +7237,7 @@ exit 0
         .unwrap();
         let ready = Ready::read(&file).unwrap();
         let recipe = pc_recipes::by_id("generic");
-        assert!(pending_base_verbs(recipe, &ready.marks).is_empty());
+        assert!(pending_base_verbs(recipe, &ready.marks, KEY).is_empty());
         assert!(ready.marks.iter().all(|m| !m.contains("failed")));
         // one that failed before this change has no record: both verbs are pending once more
         std::fs::write(
@@ -6658,7 +7246,7 @@ exit 0
         )
         .unwrap();
         let ready = Ready::read(&file).unwrap();
-        assert_eq!(pending_base_verbs(recipe, &ready.marks), ["vcrun2015"]);
+        assert_eq!(pending_base_verbs(recipe, &ready.marks, KEY), ["vcrun2015"]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -6667,7 +7255,7 @@ exit 0
     fn nobase_wins_over_any_failed_mark() {
         let recipe = pc_recipes::by_id("generic");
         let marks = vec!["nobase".to_string(), failed_mark("vcrun2015")];
-        assert!(pending_base_verbs(recipe, &marks).is_empty());
+        assert!(pending_base_verbs(recipe, &marks, KEY).is_empty());
     }
 
     // REQ-BASE-01: the failure is recorded, and the next start runs no winetricks for it
@@ -6681,7 +7269,7 @@ exit 0
         let mut marks = vec!["installed".to_string()];
         apply_winetricks(&paths, &env, recipe, &mut marks, &|_| {}).unwrap();
         assert!(marks.contains(&done_mark("corefonts")), "{marks:?}");
-        assert!(marks.contains(&failed_mark("vcrun2015")), "{marks:?}");
+        assert!(failed_in(&marks, "vcrun2015"), "{marks:?}");
         assert!(!marks.contains(&done_mark("vcrun2015")), "{marks:?}");
         assert_eq!(calls_of(&tool, "vcrun2015"), 1);
         // the next start, from the marks as they were written and read back
@@ -6717,10 +7305,10 @@ exit 0
         let recipe = pc_recipes::by_id("generic");
         let mut marks = Vec::new();
         apply_winetricks(&paths, &env, recipe, &mut marks, &|_| {}).unwrap();
-        assert!(marks.contains(&failed_mark("corefonts")), "{marks:?}");
+        assert!(failed_in(&marks, "corefonts"), "{marks:?}");
         assert!(marks.contains(&done_mark("vcrun2015")), "{marks:?}");
         assert!(!marks.contains(&done_mark("corefonts")));
-        assert!(!marks.contains(&failed_mark("vcrun2015")));
+        assert!(!failed_in(&marks, "vcrun2015"));
         assert_eq!(calls_of(&tool, "vcrun2015"), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -6767,7 +7355,7 @@ exit 0
             1,
             "a verb that succeeded is not run"
         );
-        assert!(marks.contains(&failed_mark("vcrun2015")), "{marks:?}");
+        assert!(failed_in(&marks, "vcrun2015"), "{marks:?}");
         // the retry that works
         let tool = noisy_winetricks(&dir, &[]);
         let mut marks = without_failed(&marks);
@@ -6821,5 +7409,603 @@ exit 0
         assert!(marks.iter().all(|m| !m.contains("failed")), "{marks:?}");
         assert!(!marks.contains(&done_mark("dotnet40")));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // --- BASE-RETRY, the TA's design: engine key, record, lines, log, tool, retry ---------------
+
+    fn a_mark_of(verb: &str, key: &str, version: &str) -> String {
+        format!("winetricks-failed:{verb}:verb:{key}:{version}")
+    }
+
+    #[test]
+    fn a_failure_of_the_same_engine_is_not_tried_again_whatever_the_app_version() {
+        let recipe = pc_recipes::by_id("generic");
+        let same = vec![a_mark_of("vcrun2015", "aaaaaaaaaaaa", "0.0.1")];
+        assert_eq!(
+            pending_base_verbs(recipe, &same, "aaaaaaaaaaaa"),
+            ["corefonts"],
+            "an app update alone is no retry"
+        );
+        // another engine: the automatic try, once
+        assert_eq!(
+            pending_base_verbs(recipe, &same, "bbbbbbbbbbbb"),
+            ["corefonts", "vcrun2015"]
+        );
+        // a success mark still wins over an old failure
+        let both = vec![
+            done_mark("vcrun2015"),
+            a_mark_of("vcrun2015", "aaaaaaaaaaaa", "1"),
+            done_mark("corefonts"),
+        ];
+        assert!(pending_base_verbs(recipe, &both, "zzzzzzzzzzzz").is_empty());
+    }
+
+    #[test]
+    fn a_damaged_failure_mark_is_a_failure_that_never_causes_a_retry() {
+        let recipe = pc_recipes::by_id("generic");
+        for damaged in [
+            "winetricks-failed:vcrun2015",
+            "winetricks-failed:vcrun2015:verb",
+            "winetricks-failed:vcrun2015:verb:abc",
+            "winetricks-failed:vcrun2015:mystery:aaaaaaaaaaaa:1.0",
+        ] {
+            let marks = vec![done_mark("corefonts"), damaged.to_string()];
+            assert!(
+                pending_base_verbs(recipe, &marks, "bbbbbbbbbbbb").is_empty(),
+                "{damaged}"
+            );
+            assert!(parse_failed(damaged).unwrap().key.is_empty(), "{damaged}");
+        }
+        // an extra field is ignored; the line is read as it is
+        let extra =
+            parse_failed("winetricks-failed:vcrun2015:timeout:aaaaaaaaaaaa:1.0:more").unwrap();
+        assert_eq!(extra.cause, FailCause::Timeout);
+        assert_eq!(extra.key, "aaaaaaaaaaaa");
+        // and a line that is not a failure mark is none
+        assert!(parse_failed("winetricks:vcrun2015").is_none());
+        assert!(parse_failed("winetricks-failed:").is_none());
+    }
+
+    #[test]
+    fn the_engine_key_is_twelve_hex_and_changes_with_the_file() {
+        let dir = temp("engine-key");
+        let wine = dir.join("wine");
+        std::fs::write(&wine, "a").unwrap();
+        let first = engine_key(&wine);
+        assert_eq!(first.len(), 12);
+        assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(first, engine_key(&wine), "stable");
+        assert_ne!(first, engine_key(&dir.join("other-wine")));
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(120);
+        std::fs::File::options()
+            .write(true)
+            .open(&wine)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        assert_ne!(first, engine_key(&wine), "fetched again: another engine");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_failed_mark_is_the_tas_format_with_the_engine_of_the_run() {
+        let dir = temp("base-format");
+        let (paths, env, _) = game_env(&dir);
+        noisy_winetricks(&dir, &["vcrun2015"]);
+        let recipe = pc_recipes::by_id("generic");
+        let mut marks = Vec::new();
+        apply_winetricks(&paths, &env, recipe, &mut marks, &|_| {}).unwrap();
+        let mark = marks.iter().find(|m| m.contains("failed")).unwrap();
+        assert_eq!(
+            *mark,
+            format!(
+                "winetricks-failed:vcrun2015:verb:{}:{}",
+                engine_key(&env.wine),
+                env!("CARGO_PKG_VERSION")
+            )
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // REQ-BASE-03: another engine gives one automatic try, then it is recorded with the new key,
+    // and there is no third try; a repeated failure is a change of the marks although the number
+    // of marks stays
+    #[cfg(unix)]
+    #[test]
+    fn an_engine_change_gives_one_try_and_a_repeated_failure_is_a_change() {
+        let dir = temp("base-engine-change");
+        let (paths, env, _) = game_env(&dir);
+        let tool = noisy_winetricks(&dir, &["vcrun2015"]);
+        let recipe = pc_recipes::by_id("generic");
+        let mut marks = vec![
+            done_mark("corefonts"),
+            a_mark_of("vcrun2015", "oldoldoldold", "0.0.1"),
+        ];
+        let n = marks.len();
+        let out = apply_winetricks(&paths, &env, recipe, &mut marks, &|_| {}).unwrap();
+        assert_eq!(calls_of(&tool, "vcrun2015"), 1, "the automatic try");
+        assert_eq!(marks.len(), n, "the number of marks did not change");
+        assert!(out.changed, "but the marks did");
+        assert_eq!(out.failed, [("vcrun2015".to_string(), FailCause::Verb)]);
+        assert!(marks.iter().any(|m| m.contains(&engine_key(&env.wine))));
+        assert!(!marks.iter().any(|m| m.contains("oldoldoldold")));
+        let out = apply_winetricks(&paths, &env, recipe, &mut marks, &|_| {}).unwrap();
+        assert_eq!(calls_of(&tool, "vcrun2015"), 1, "no third try");
+        assert!(!out.changed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // IPC line: "again" only when an earlier failure is being run again; never on a first run
+    #[cfg(unix)]
+    #[test]
+    fn the_again_line_is_said_once_for_an_older_failure_and_never_on_a_first_run() {
+        let dir = temp("base-again-line");
+        let (paths, env, _) = game_env(&dir);
+        noisy_winetricks(&dir, &[]);
+        let recipe = pc_recipes::by_id("generic");
+        let record = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let r = record.clone();
+        let log = move |l: &str| r.borrow_mut().push(l.to_string());
+        // a first run, also of a game that failed before this change (no mark at all)
+        let mut marks = vec!["installed".to_string()];
+        apply_winetricks(&paths, &env, recipe, &mut marks, &log).unwrap();
+        assert!(record.borrow().iter().any(|l| l == LINE_BASE_STEP));
+        assert!(!record.borrow().iter().any(|l| l == LINE_BASE_AGAIN));
+        // nothing pending: no base line at all (the page is told no base step ran)
+        record.borrow_mut().clear();
+        apply_winetricks(&paths, &env, recipe, &mut marks, &log).unwrap();
+        assert!(record.borrow().is_empty(), "{:?}", record.borrow());
+        // an earlier try of another engine: once
+        let mut marks = vec![
+            done_mark("corefonts"),
+            a_mark_of("vcrun2015", "oldoldoldold", "1"),
+        ];
+        apply_winetricks(&paths, &env, recipe, &mut marks, &log).unwrap();
+        let again = record
+            .borrow()
+            .iter()
+            .filter(|l| *l == LINE_BASE_AGAIN)
+            .count();
+        assert_eq!(again, 1);
+        let at = |t: &str| record.borrow().iter().position(|l| l == t).unwrap();
+        assert!(at(LINE_BASE_AGAIN) < at("Installing vcrun2015 (winetricks)"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // REQ-BASE-02: the log is in the game's folder, capped, and shows no home folder
+    #[cfg(unix)]
+    #[test]
+    fn the_log_has_header_output_and_footer_and_each_run_appends() {
+        let dir = temp("base-log-shape");
+        let (paths, env, root) = game_env(&dir);
+        noisy_winetricks(&dir, &["vcrun2015"]);
+        let recipe = pc_recipes::by_id("generic");
+        apply_winetricks(&paths, &env, recipe, &mut Vec::new(), &|_| {}).unwrap();
+        let text = std::fs::read_to_string(root.join("winetricks.out")).unwrap();
+        assert_eq!(text.matches("=== 20").count(), 2, "{text}");
+        assert!(text.contains("engine "), "{text}");
+        assert!(text.contains("=== ended: ok ==="), "{text}");
+        assert!(text.contains("=== ended: failed (exit 1) ==="), "{text}");
+        assert!(
+            !root.join("winetricks.run").exists(),
+            "no temporary file is left"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(root.join("winetricks.out"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_log_never_passes_its_cap_and_drops_whole_old_runs_first() {
+        let dir = temp("base-log-cap");
+        let file = dir.join("winetricks.out");
+        let big = "x".repeat(100 << 10);
+        for i in 0..6 {
+            append_run_log(
+                &file,
+                &format!("2026-01-0{i}T00:00:00Z v engine k app a"),
+                &format!("{big}run{i}\n"),
+                "ok",
+            );
+            assert!(std::fs::metadata(&file).unwrap().len() as usize <= LOG_CAP);
+        }
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("run5"), "the newest is always there");
+        assert!(!text.contains("run0"), "the oldest went first");
+        // whole runs: it starts with a header and every header has its footer
+        assert!(text.starts_with("=== 2026"));
+        assert_eq!(
+            text.lines().filter(|l| is_run_header(l)).count(),
+            text.matches("=== ended:").count()
+        );
+        // a run over its own cap keeps its start and its end
+        let huge = format!("FIRST\n{}\nLAST\n", "y".repeat(400 << 10));
+        let one = dir.join("one.out");
+        append_run_log(&one, "2026-02-01T00:00:00Z v engine k app a", &huge, "ok");
+        let text = std::fs::read_to_string(&one).unwrap();
+        assert!(text.contains("FIRST") && text.contains("LAST"));
+        assert!(text.contains("bytes left out"));
+        assert!(text.len() < LOG_CAP);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_home_and_data_folders_are_not_in_the_log_nor_in_the_lines() {
+        let dir = temp("base-redact");
+        let (paths, env, root) = game_env(&dir);
+        let tool = dir.join("chatty-winetricks");
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(
+                &tool,
+                format!(
+                    "#!/bin/sh\necho \"cache $HOME/Library/Caches/winetricks\"\necho \"in {}/native/wine\"\nexit 0\n",
+                    dir.join("data").display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        FAKE_WINETRICKS.with(|f| *f.borrow_mut() = Some(Ok(tool)));
+        let record = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let r = record.clone();
+        let log = move |l: &str| r.borrow_mut().push(l.to_string());
+        apply_winetricks(
+            &paths,
+            &env,
+            pc_recipes::by_id("generic"),
+            &mut Vec::new(),
+            &log,
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(root.join("winetricks.out")).unwrap();
+        let home = std::env::var("HOME").unwrap();
+        assert!(!text.contains(&home), "{text}");
+        assert!(text.contains("~/Library/Caches/winetricks"), "{text}");
+        assert!(text.contains("in <data>/native/wine"), "{text}");
+        assert!(record.borrow().iter().all(|l| !l.contains(&home)));
+        assert!(record.borrow().iter().any(|l| l.contains("~/Library")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A `winetricks` that keeps what the child sees, and a `wineserver` that keeps its prefix.
+    #[cfg(unix)]
+    fn spying_tools(dir: &Path, sleep: Option<u32>) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let tool = dir.join("spy-winetricks");
+        let nap = sleep.map(|s| format!("sleep {s}\n")).unwrap_or_default();
+        std::fs::write(
+            &tool,
+            format!(
+                "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/winetricks.log\"\n\
+                 echo \"$PATH\" > \"$(dirname \"$0\")/seen-path\"\n\
+                 echo \"$W_CACHE\" > \"$(dirname \"$0\")/seen-cache\"\n{nap}exit 0\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let server = dir.join("wineserver");
+        std::fs::write(
+            &server,
+            "#!/bin/sh\necho \"$WINEPREFIX $*\" >> \"$(dirname \"$0\")/server.log\"\nexit 0\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+        FAKE_WINETRICKS.with(|f| *f.borrow_mut() = Some(Ok(tool.clone())));
+        tool
+    }
+
+    // REQ-BASE-10: the pinned tools folder is first on the PATH of winetricks, then Wine's own,
+    // then the computer's; the cache is the app's
+    #[cfg(unix)]
+    #[test]
+    fn the_tools_folder_is_first_on_the_path_and_the_cache_is_the_apps() {
+        let dir = temp("base-path");
+        let (paths, env, _) = game_env(&dir);
+        spying_tools(&dir, None);
+        apply_winetricks(
+            &paths,
+            &env,
+            pc_recipes::by_id("generic"),
+            &mut Vec::new(),
+            &|_| {},
+        )
+        .unwrap();
+        let path = std::fs::read_to_string(dir.join("seen-path")).unwrap();
+        let dirs: Vec<PathBuf> = std::env::split_paths(path.trim()).collect();
+        assert_eq!(dirs[0], crate::adapters::cabextract::tools_bin(&paths));
+        assert_eq!(dirs[1], dir, "Wine's own folder (the fake wine is in it)");
+        assert!(dirs.len() > 2, "then the computer's: {path}");
+        let cache = std::fs::read_to_string(dir.join("seen-cache")).unwrap();
+        assert_eq!(
+            Path::new(cache.trim()),
+            paths.native_dir().join("wine").join("winetricks-cache")
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // a verb that runs over its limit is ended, the server of that prefix is stopped, cause timeout
+    #[cfg(unix)]
+    #[test]
+    fn a_verb_over_its_limit_is_ended_and_recorded_as_a_timeout() {
+        let dir = temp("base-timeout");
+        let (paths, env, root) = game_env(&dir);
+        let tool = spying_tools(&dir, Some(30));
+        let started = std::time::Instant::now();
+        let mut marks = Vec::new();
+        let out = apply_winetricks_within(
+            std::time::Duration::from_secs(1),
+            &paths,
+            &env,
+            pc_recipes::by_id("generic"),
+            &mut marks,
+            &|_| {},
+        )
+        .unwrap();
+        assert!(
+            started.elapsed().as_secs() < 20,
+            "it did not wait for the sleep"
+        );
+        assert_eq!(out.failed.len(), 2);
+        assert!(marks.iter().all(|m| m.contains(":timeout:")), "{marks:?}");
+        let server = std::fs::read_to_string(dir.join("server.log")).unwrap();
+        assert!(
+            server.contains(&format!("{} -k", root.join("prefix").display())),
+            "{server}"
+        );
+        assert!(std::fs::read_to_string(root.join("winetricks.out"))
+            .unwrap()
+            .contains("ended: timeout"));
+        let _ = tool;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // REQ-BASE-08, 09: a tool that cannot be had: the verb is not run, the cause is told apart,
+    // the game goes on
+    #[cfg(unix)]
+    #[test]
+    fn a_missing_tool_skips_the_verbs_and_records_why_and_the_game_goes_on() {
+        use crate::adapters::cabextract::ToolFailure;
+        for (failure, code) in [
+            (ToolFailure::Download("no network".into()), "tool-download"),
+            (ToolFailure::Refused("not the file".into()), "tool-refused"),
+        ] {
+            let dir = temp(&format!("base-tool-{code}"));
+            let (paths, env, root) = game_env(&dir);
+            let tool = noisy_winetricks(&dir, &[]);
+            FAKE_CABEXTRACT.with(|f| *f.borrow_mut() = Some(Err(failure)));
+            let record = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+            let r = record.clone();
+            let log = move |l: &str| r.borrow_mut().push(l.to_string());
+            let mut marks = Vec::new();
+            let out =
+                apply_winetricks(&paths, &env, pc_recipes::by_id("generic"), &mut marks, &log)
+                    .unwrap();
+            FAKE_CABEXTRACT.with(|f| *f.borrow_mut() = None);
+            assert_eq!(winetricks_calls(&tool), "", "no verb was run");
+            assert_eq!(out.failed.len(), 2);
+            for verb in BASE_VERBS {
+                assert!(
+                    marks
+                        .iter()
+                        .any(|m| m.starts_with(&format!("winetricks-failed:{verb}:{code}:"))),
+                    "{marks:?}"
+                );
+            }
+            assert!(record
+                .borrow()
+                .iter()
+                .any(|l| l.starts_with(LINE_BASE_SKIPPED)));
+            let text = std::fs::read_to_string(root.join("winetricks.out")).unwrap();
+            assert!(text.contains(&format!("not run ({code})")), "{text}");
+            // the second start runs nothing either
+            apply_winetricks(
+                &paths,
+                &env,
+                pc_recipes::by_id("generic"),
+                &mut marks,
+                &|_| {},
+            )
+            .unwrap();
+            assert_eq!(winetricks_calls(&tool), "");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    // while no cabextract is pinned the step is "unsupported" and the verbs run as they did
+    #[cfg(unix)]
+    #[test]
+    fn with_no_pinned_tool_the_verbs_run_as_before() {
+        let dir = temp("base-tool-unsupported");
+        let (paths, env, _) = game_env(&dir);
+        let tool = noisy_winetricks(&dir, &[]);
+        FAKE_CABEXTRACT.with(|f| *f.borrow_mut() = None);
+        let mut marks = Vec::new();
+        apply_winetricks(
+            &paths,
+            &env,
+            pc_recipes::by_id("generic"),
+            &mut marks,
+            &|_| {},
+        )
+        .unwrap();
+        assert_eq!(winetricks_calls(&tool).lines().count(), 2);
+        assert!(
+            !dir.join("data/native/wine/tools").exists(),
+            "nothing was fetched"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A game that is set up with two failed verbs, and an engine that is only fakes.
+    #[cfg(unix)]
+    fn failed_game(dir: &Path, marks: &[&str]) -> (Paths, PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let bin = paths.native_dir().join("engines/teng/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("wine"), "").unwrap();
+        let server = bin.join("wineserver");
+        std::fs::write(
+            &server,
+            "#!/bin/sh\necho \"$WINEPREFIX $*\" >> \"$(dirname \"$0\")/server.log\"\nexit 0\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let root = paths.native_dir().join("pc").join("g");
+        std::fs::create_dir_all(root.join("prefix")).unwrap();
+        pc_profile::write(
+            &root,
+            &PcProfile {
+                engine: Some("teng".into()),
+                ..PcProfile::default()
+            },
+        )
+        .unwrap();
+        Ready {
+            program: "C:\\g.exe".into(),
+            size: "800x600".into(),
+            mode: "desktop".into(),
+            marks: marks.iter().map(|m| m.to_string()).collect(),
+        }
+        .write(&root.join("ready"))
+        .unwrap();
+        (paths, PathBuf::from("/somewhere/g.iso"), bin)
+    }
+
+    // REQ-BASE-03: the retry stops this game's server, clears the cache of the failed verb only,
+    // runs that verb only, and a second failure is recorded again
+    #[cfg(unix)]
+    #[test]
+    fn the_retry_clears_one_verb_and_stops_only_this_games_server() {
+        let dir = temp("base-retry-op");
+        let bad_vcrun = a_mark_of("vcrun2015", "oldoldoldold", "1");
+        let (paths, disc, bin) =
+            failed_game(&dir, &["installed", &done_mark("corefonts"), &bad_vcrun]);
+        let cache = winetricks_cache(&paths);
+        for v in ["corefonts", "vcrun2015"] {
+            std::fs::create_dir_all(cache.join(v)).unwrap();
+            std::fs::write(cache.join(v).join("file"), "x").unwrap();
+        }
+        let tool = noisy_winetricks(&dir, &["vcrun2015"]);
+        let record = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let r = record.clone();
+        let log = move |l: &str| r.borrow_mut().push(l.to_string());
+        assert!(retry_base(&paths, &disc, &log).unwrap());
+        assert_eq!(calls_of(&tool, "vcrun2015"), 1);
+        assert_eq!(
+            calls_of(&tool, "corefonts"),
+            0,
+            "a verb that worked is not run"
+        );
+        assert!(!cache.join("vcrun2015").exists());
+        assert!(
+            cache.join("corefonts/file").exists(),
+            "the other verb's cache stays"
+        );
+        let server = std::fs::read_to_string(bin.join("server.log")).unwrap();
+        let prefix = paths.native_dir().join("pc/g/prefix");
+        assert_eq!(server.trim(), format!("{} -k", prefix.display()));
+        assert_eq!(
+            record.borrow()[0],
+            LINE_BASE_AGAIN,
+            "said once, at the start"
+        );
+        assert_eq!(
+            record
+                .borrow()
+                .iter()
+                .filter(|l| *l == LINE_BASE_AGAIN)
+                .count(),
+            1
+        );
+        // it failed again: the mark is written again (with this engine), the log grew
+        let ready = Ready::read(&paths.native_dir().join("pc/g/ready")).unwrap();
+        assert!(!ready.marks.contains(&bad_vcrun));
+        assert!(failed_in(&ready.marks, "vcrun2015"), "{:?}", ready.marks);
+        assert!(ready.marks.contains(&done_mark("corefonts")));
+        let status = base_status(&paths, &disc);
+        assert_eq!(status.failed.len(), 1);
+        assert_eq!(
+            (
+                status.failed[0].verb.as_str(),
+                status.failed[0].cause.as_str()
+            ),
+            ("vcrun2015", "verb")
+        );
+        assert!(status.log);
+        // the retry that works
+        let tool = noisy_winetricks(&dir, &[]);
+        assert!(retry_base(&paths, &disc, &|_| {}).unwrap());
+        // (the tool keeps one list of calls: the failed try is the first)
+        assert_eq!(calls_of(&tool, "vcrun2015"), 2);
+        assert!(base_status(&paths, &disc).failed.is_empty());
+        // nothing failed any more: nothing is done
+        assert!(!retry_base(&paths, &disc, &|_| {}).unwrap());
+        assert_eq!(calls_of(&tool, "vcrun2015"), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // a mark of a verb outside the base set is never turned into a path
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_mark_of_a_name_outside_the_base_set_is_not_retried_nor_made_a_path() {
+        let dir = temp("base-retry-name");
+        let evil = a_mark_of("../../outside", "oldoldoldold", "1");
+        let (paths, disc, _) = failed_game(&dir, &["installed", &evil]);
+        let outside = paths.native_dir().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        let tool = noisy_winetricks(&dir, &[]);
+        assert!(!retry_base(&paths, &disc, &|_| {}).unwrap());
+        assert!(outside.exists());
+        assert_eq!(winetricks_calls(&tool), "");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // REQ-BASE-05: an old `ready` file has nothing to retry and no status
+    #[cfg(unix)]
+    #[test]
+    fn a_game_with_no_failure_has_nothing_to_retry() {
+        let dir = temp("base-retry-none");
+        let (paths, disc, _) = failed_game(
+            &dir,
+            &[
+                "installed",
+                &done_mark("corefonts"),
+                &done_mark("vcrun2015"),
+            ],
+        );
+        assert!(!retry_base(&paths, &disc, &|_| {}).unwrap());
+        let status = base_status(&paths, &disc);
+        assert!(status.failed.is_empty() && !status.log);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // REQ-WIZA-58 with the new rule: a base verb that failed still says the runtimes failed
+    #[test]
+    fn runtimes_failed_means_a_base_verb_is_not_done_whether_it_failed_or_was_not_tried() {
+        let recipe = pc_recipes::by_id("generic");
+        assert!(base_not_done(
+            recipe,
+            &[failed_mark("vcrun2015"), done_mark("corefonts")]
+        ));
+        assert!(base_not_done(recipe, &[]));
+        assert!(!base_not_done(
+            recipe,
+            &[done_mark("corefonts"), done_mark("vcrun2015")]
+        ));
+        assert!(!base_not_done(
+            recipe,
+            &["nobase".to_string(), failed_mark("vcrun2015")]
+        ));
     }
 }

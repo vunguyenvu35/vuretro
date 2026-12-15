@@ -231,6 +231,16 @@ pub trait NativeInstaller: Send + Sync {
     /// Make a Windows game from a disc image ready to start (the first time: an environment
     /// for it and its files from the disc; later: nothing to do) and say how to start it.
     fn prepare_pc_game(&self, disc: &Path, log: &dyn Fn(&str)) -> Result<NativeSpec, String>;
+    /// Try the base Windows components of a game again, now: the ones that failed, only those.
+    /// `Ok(true)` when something was retried (also when it failed again: that is recorded),
+    /// `Ok(false)` when nothing had failed. Slow: run it on a thread.
+    fn retry_pc_base(&self, _disc: &Path, _log: &dyn Fn(&str)) -> Result<bool, String> {
+        Err("this build cannot retry the Windows components".into())
+    }
+    /// The base Windows components of a game that failed (read from what the game remembers).
+    fn pc_base_status(&self, _disc: &Path) -> crate::pcprofile::PcBaseStatus {
+        crate::pcprofile::PcBaseStatus::default()
+    }
     /// Whether Windows games see gamepads as raw HID devices (Wine's own way) instead of through
     /// SDL as Xbox-style pads; used by the next `prepare_pc_game`.
     fn set_pc_raw_gamepads(&self, _raw: bool) {}
