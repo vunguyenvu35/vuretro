@@ -87,3 +87,14 @@ Evidence so far (macOS arm64, machine load average 9 to 13 from other agents):
 Not verified: which commit between 3a16227 and de1f677 introduces it (binaries for all commits are built, but 60+ full runs per commit did not fit; a full run takes about 7 s and the machine is saturated); the base failure rate under the same load; any other test pairing. No cause is proven and I make no claim that it is environmental.
 
 Next step to propose: full-suite loops of at least 100 runs on 3a16227, faa9b16 and de1f677 on a quieter machine, or an arm64 toolchain run (needs the PM, no tool installs by me).
+
+## DEF-WIZA3B-04 bisect (2026-12-15, 30-minute box, no code change)
+Machine load average about 8.6 during the runs. Binaries prebuilt per commit; plain full lib runs, same time, run in parallel.
+- Base 3a16227: 0 of 60 full runs. a151a83: 5 of 60: 1 the `sh` SIGILL test, 4 `when_the_first_instance_is_gone_the_next_one_takes_over` (native_installer.rs:869). The 4 are the old lock-contention race (a child between fork and exec holds a copy of the lock descriptor); the retry fix is in dc3e57b/de1f677, so they are expected to be gone at head and are not the defect.
+- Only `native_installer::tests` (15 tests): base 0/150; a151a83 2/150 and 1/150 (the 1 seen was the takeover test).
+- `the_lines_a_command...` plus each one new `install_pc_game`/start_up test (7 filters, 100 runs each, a151a83): 0/700. At dc3e57b with each of the two spawning lock tests: 0/400; with `archive::sweep` + `native_installer::tests`: 0/100; `archive::` + the sh test: 0/100.
+- dc3e57b full runs by thread count: `--test-threads=2` 0/25, `=16` 0/60 (the `=4` loop was still running at the box end; no result).
+- Outside the code: 3000 forced-x86_64 `sh -c` spawns in 6 parallel loops: 0 died by signal.
+Result: the sh SIGILL is seen only in full runs of the head family (1 of 60 here; 6 of about 260 in all, base 0 of about 360), never in any filtered subset. No pairing found; not proven environmental either (the base shows 0, so the difference is not ruled out). No code changed, so nothing new was committed except this note.
+Not verified: the cause; whether the x86_64-under-Rosetta toolchain matters (not tried natively on arm64: nothing may be installed); the `=4` thread loop; PRO-34 extract run (no code change, head code stays de1f677).
+Commands: `S=/private/tmp/claude-501/s/470997086627/scratchpad; cd $S/head/crates/library; zsh $S/loop.sh $S/bins/dc3e57b 60`
