@@ -961,6 +961,28 @@ pub(crate) mod tests {
 pub(crate) mod fixtures {
     use super::*;
 
+    /// A program with one 48 px icon of four colours: an icon that a tile can show (the 2 px
+    /// icon of `tests::program` is under the 32 px minimum).
+    pub(crate) fn usable_program() -> Vec<u8> {
+        exe_with(&[vec![entry(
+            48,
+            48,
+            24,
+            dib_true(
+                48,
+                48,
+                24,
+                |x, y| match (x < 24, y < 24) {
+                    (true, true) => [250, 0, 0, 255],
+                    (false, true) => [0, 0, 250, 255],
+                    (true, false) => [0, 250, 0, 255],
+                    (false, false) => [240, 240, 0, 255],
+                },
+                |_, _| false,
+            ),
+        )]])
+    }
+
     /// One icon of a group: what its list says (width and height bytes, 0 is 256, and the depth)
     /// and the bytes of its resource.
     pub(crate) struct Entry {

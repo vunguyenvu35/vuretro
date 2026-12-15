@@ -70,6 +70,15 @@ fn encode(img: &crate::pe_icon::Image) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// The icon of a program as the tile shows it: read, judged (too small, flat or empty icons are
+/// no icon) and trimmed, then encoded. `Ok(None)`: the program has no icon worth showing.
+fn picture(exe: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    let img = crate::pe_icon::extract_icon(exe)?;
+    crate::tile_icon::judge(img)
+        .map(|img| encode(&img))
+        .transpose()
+}
+
 /// The program as bytes for `pe_icon`: the whole file, or for one over the cap only its headers
 /// and resources.
 fn read_exe(exe: &Path) -> Result<Vec<u8>, String> {
@@ -167,9 +176,7 @@ pub fn icon_for(paths: &Paths, source: &ExeSource) -> Option<Vec<u8>> {
         }
         return kept_icon();
     }
-    let png = crate::pe_icon::extract_icon(&bytes)
-        .and_then(|img| encode(&img))
-        .ok();
+    let png = picture(&bytes).ok().flatten();
     let _ = keep(&file, png.as_deref());
     png
 }
@@ -185,11 +192,11 @@ pub fn cache_icon(paths: &Paths, entry: &Path, exe: &Path, log: &dyn Fn(&str)) {
         return; // the icon in it is the app's: what was kept is better
     }
     let file = paths.icon_file(entry);
-    let png = crate::pe_icon::extract_icon(&bytes).and_then(|img| encode(&img));
+    let png = picture(&bytes);
     if let Err(e) = &png {
         log(&format!("The tile keeps no icon: {e}"));
     }
-    if let Err(e) = keep(&file, png.as_deref().ok()) {
+    if let Err(e) = keep(&file, png.as_ref().ok().and_then(|p| p.as_deref())) {
         log(&format!("The tile keeps no icon: {e}"));
     }
 }
@@ -547,7 +554,7 @@ mod tests {
 
     #[test]
     fn an_exe_the_app_patched_is_not_read_for_its_icon_and_the_kept_one_stays() {
-        let s = setup("patched", &crate::pe_icon::tests::program());
+        let s = setup("patched", &crate::pe_icon::fixtures::usable_program());
         let key = Path::new("native:g");
         cache_icon(&s.paths, key, &s.exe, &|_| {});
         let kept = std::fs::read(cache_of(&s)).unwrap();

@@ -1451,8 +1451,18 @@ impl App {
     /// What is kept of the tile icons of these games, without reading any program: a game that
     /// is not in the map is not known yet; `None` is "no usable icon" (the tile is generated);
     /// `Some(png)` is the icon. Only Windows games are looked at.
-    pub fn pc_icons(&self, _paths: Vec<String>) -> HashMap<String, Option<Vec<u8>>> {
-        todo!()
+    pub fn pc_icons(&self, paths: Vec<String>) -> HashMap<String, Option<Vec<u8>>> {
+        let Some(art) = &self.pc_art else {
+            return HashMap::new();
+        };
+        paths
+            .into_iter()
+            .filter(|p| self.is_pc_entry(p))
+            .filter_map(|p| {
+                let kept = art.kept(Path::new(&p))?;
+                Some((p, kept))
+            })
+            .collect()
     }
 
     /// Ask for the icons of the Windows games on screen (other games are ignored). They are read
@@ -1460,14 +1470,40 @@ impl App {
     /// valid costs one look at its program. **A new request replaces the one still waiting.**
     /// Returns true when the caller must start a worker thread that calls
     /// [`App::run_pc_icons`]; false when nothing is needed or a worker is running already.
-    pub fn request_pc_icons(&self, _games: Vec<String>) -> bool {
-        todo!()
+    pub fn request_pc_icons(&self, games: Vec<String>) -> bool {
+        if self.pc_art.is_none() {
+            return false;
+        }
+        let wanted: Vec<String> = games.into_iter().filter(|p| self.is_pc_entry(p)).collect();
+        let mut q = self.pc_icons.lock().unwrap();
+        q.pending = wanted.into();
+        if q.pending.is_empty() || q.running {
+            return false;
+        }
+        q.running = true;
+        true
     }
 
     /// The worker of [`App::request_pc_icons`] (slow: run it on a thread). `on_done` gets the
     /// path of each game that was looked at and whether it has an icon.
-    pub fn run_pc_icons(&self, _on_done: impl Fn(&str, bool)) {
-        todo!()
+    pub fn run_pc_icons(&self, on_done: impl Fn(&str, bool)) {
+        let Some(art) = &self.pc_art else {
+            return;
+        };
+        loop {
+            let game = {
+                let mut q = self.pc_icons.lock().unwrap();
+                match q.pending.pop_front() {
+                    Some(g) => g,
+                    None => {
+                        q.running = false;
+                        break;
+                    }
+                }
+            };
+            let icon = art.make(Path::new(&game));
+            on_done(&game, icon.is_some());
+        }
     }
 
     /// Whether a path is a game of the library that runs through Wine.

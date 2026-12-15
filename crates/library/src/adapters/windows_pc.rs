@@ -222,15 +222,17 @@ pub fn prepare(
     })
 }
 
-/// Give the program of a game the app's icon (the Dock edit).
+/// Give the program of a game the app's icon (the Dock edit), after keeping the icon it has for
+/// the game's tile.
 fn patch_game_program(
-    _paths: &Paths,
-    _disc: &Path,
+    paths: &Paths,
+    disc: &Path,
     exe: &Path,
     recipe: &Recipe,
     icon: Option<&[u8]>,
     log: &dyn Fn(&str),
 ) {
+    super::pc_art::cache_icon(paths, disc, exe, log);
     patch_program(exe, recipe, icon, false, log);
 }
 
@@ -246,7 +248,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let paths = Paths::new(dir.join("data"));
         let exe = dir.join("Play.EXE");
-        std::fs::write(&exe, crate::pe_icon::tests::program()).unwrap();
+        std::fs::write(&exe, crate::pe_icon::fixtures::usable_program()).unwrap();
         let disc = dir.join("roms/Some Game.pcgame");
         patch_game_program(&paths, &disc, &exe, &Recipe::generic(), None, &|_| {});
         assert!(crate::pe_icon::is_app_patched(

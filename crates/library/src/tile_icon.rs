@@ -6,10 +6,103 @@ use crate::pe_icon::Image;
 /// An icon whose longer side is below this is too small to be a tile picture.
 pub const MIN_SIDE: usize = 32;
 
+/// A pixel with at least this alpha counts as part of the picture.
+const OPAQUE: u8 = 32;
+
 /// The icon as the tile shows it: `None` when it is unusable (generated art then), else the
 /// picture without its transparent border, made square again.
-pub fn judge(_img: Image) -> Option<Image> {
-    todo!()
+///
+/// Unusable: the longer side is under [`MIN_SIDE`]; or, over the pixels that count as part of
+/// the picture, fewer than 5 % of all pixels, a spread under 8 in each of red, green and blue
+/// (flat colour), or fewer than 4 colours at 4 bits per channel. An icon whose alpha is zero
+/// everywhere but which has colour is taken as opaque (old icons store it so).
+pub fn judge(mut img: Image) -> Option<Image> {
+    let (w, h) = (img.w, img.h);
+    if w.max(h) < MIN_SIDE || img.rgba.len() != w * h * 4 || w == 0 || h == 0 {
+        return None;
+    }
+    if img.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
+        if img
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| p[..3] == [0, 0, 0])
+        {
+            return None; // nothing to see
+        }
+        for p in img.rgba.as_chunks_mut::<4>().0 {
+            p[3] = 255;
+        }
+    }
+    let solid: Vec<&[u8; 4]> = img
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[3] >= OPAQUE)
+        .collect();
+    if solid.len() * 20 < w * h {
+        return None;
+    }
+    let n = solid.len() as f64;
+    let flat = (0..3).all(|c| {
+        let mean = solid.iter().map(|p| p[c] as f64).sum::<f64>() / n;
+        let var = solid
+            .iter()
+            .map(|p| (p[c] as f64 - mean).powi(2))
+            .sum::<f64>()
+            / n;
+        var.sqrt() < 8.0
+    });
+    if flat {
+        return None;
+    }
+    let mut colours = std::collections::HashSet::new();
+    for p in &solid {
+        colours.insert((p[0] >> 4, p[1] >> 4, p[2] >> 4));
+        if colours.len() >= 4 {
+            break;
+        }
+    }
+    if colours.len() < 4 {
+        return None;
+    }
+    Some(trim(img))
+}
+
+/// Cut the transparent border and centre the picture in a square (never smaller than
+/// [`MIN_SIDE`]: a trim that would leave less is not made).
+fn trim(img: Image) -> Image {
+    let (w, h) = (img.w, img.h);
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    for y in 0..h {
+        for x in 0..w {
+            if img.rgba[(y * w + x) * 4 + 3] >= OPAQUE {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x + 1);
+                y1 = y1.max(y + 1);
+            }
+        }
+    }
+    let (pw, ph) = (x1 - x0, y1 - y0);
+    let side = pw.max(ph);
+    if side < MIN_SIDE || (w == h && side >= w) {
+        return img;
+    }
+    let mut rgba = vec![0u8; side * side * 4];
+    let (ox, oy) = ((side - pw) / 2, (side - ph) / 2);
+    for y in 0..ph {
+        let from = ((y0 + y) * w + x0) * 4;
+        let to = ((oy + y) * side + ox) * 4;
+        rgba[to..to + pw * 4].copy_from_slice(&img.rgba[from..from + pw * 4]);
+    }
+    Image {
+        w: side,
+        h: side,
+        rgba,
+    }
 }
 
 #[cfg(test)]

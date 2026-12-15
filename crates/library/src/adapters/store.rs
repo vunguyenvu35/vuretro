@@ -109,6 +109,12 @@ impl Store for JsonStore {
     fn remove_cover(&self, rom: &Path) {
         let _ = std::fs::remove_file(self.paths.cover_file(rom));
         let _ = std::fs::remove_file(self.paths.art_file(rom));
+        // the icon of its program, and a part that a crash left beside it
+        let icon = self.paths.icon_file(rom);
+        let _ = std::fs::remove_file(&icon);
+        let mut part = icon.into_os_string();
+        part.push(".tmp");
+        let _ = std::fs::remove_file(part);
     }
     fn save_art(&self, rom: &Path, png: &[u8]) -> Result<(), String> {
         let path = self.paths.art_file(rom);

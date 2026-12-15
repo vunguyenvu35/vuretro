@@ -64,6 +64,11 @@ impl Archive for ZipBackup {
                     .into_iter()
                     .filter_map(Result::ok)
                     .filter(|e| e.file_type().is_file())
+                    // the icons of programs are read again from the programs when missing
+                    .filter(|e| {
+                        let n = e.file_name().to_string_lossy();
+                        !(n.ends_with(".icon") || n.ends_with(".icon.tmp"))
+                    })
                 {
                     let path = entry.path();
                     if path == dest {
