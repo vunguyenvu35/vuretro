@@ -33,12 +33,25 @@ pub fn take_lock(pc_dir: &Path) -> std::io::Result<Locked> {
         .create(true)
         .truncate(false)
         .open(pc_dir.join(LOCK_FILE))?;
-    match file.try_lock() {
-        Ok(()) => Ok(Locked::Held(StagingLock { _file: file })),
-        Err(std::fs::TryLockError::WouldBlock) => Ok(Locked::Contended),
-        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    // The descriptor is close-on-exec (std opens every file so), so a started program never keeps
+    // the lock. But between fork and exec a child holds a copy for an instant, so another thread
+    // starting a game or an installer can make a free lock look taken: look again for a short
+    // while before saying that a live app holds it.
+    for attempt in 0..=LOCK_RETRIES {
+        match file.try_lock() {
+            Ok(()) => return Ok(Locked::Held(StagingLock { _file: file })),
+            Err(std::fs::TryLockError::WouldBlock) if attempt < LOCK_RETRIES => {
+                std::thread::sleep(LOCK_RETRY_WAIT)
+            }
+            Err(std::fs::TryLockError::WouldBlock) => return Ok(Locked::Contended),
+            Err(std::fs::TryLockError::Error(e)) => return Err(e),
+        }
     }
+    Ok(Locked::Contended)
 }
+
+const LOCK_RETRIES: u32 = 20;
+const LOCK_RETRY_WAIT: std::time::Duration = std::time::Duration::from_millis(10);
 
 /// What a sweep did.
 #[derive(Debug, Default, PartialEq, Eq)]
