@@ -65,3 +65,8 @@ Role: engineer
 - DEF-WIZA3B-02, real cause: std opens the lock file close-on-exec, so a started program never keeps the lock; but between fork and exec a child of another thread's spawn holds a copy for an instant, and a just-released lock looks taken. New test `a_process_started_beside_the_lock_does_not_make_it_look_taken` was red (3/3), then `take_lock` looks again (20 x 10 ms) before answering Contended. Product fix, not a test change.
 - Run: fmt --check OK; clippy -D warnings core/library/runner and src-tauri OK; tests core 63+4, runner 100, library lib 438, src-tauri 10 OK; cargo check src-tauri OK; library lib suite 20 plain runs 0 failures, 3 runs under 12 busy loops 0 failures.
 - Not run: npm, other crates, other OS. Note: the shared cargo target served a stale vuretro-core build once; touching `crates/core/src/lib.rs` fixed it (not a code issue).
+
+## Round 4 (DEF-WIZA3B-03)
+- The `take_lock` retry in `sweep.rs` was missing from 5d764fd (I staged only `docs`); it is now committed in dc3e57b. `git status --porcelain` is empty after the commit.
+- Clean-extract proof of dc3e57b: `git archive dc3e57b` into a fresh scratch directory, touch of `crates/core/src/lib.rs` and `crates/library/src/lib.rs`, library lib suite run 6 times: 438 passed, 0 failed each time; `a_process_started_beside_the_lock_does_not_make_it_look_taken` passes there.
+- The other checks of round 3 were run on the worktree files, which equal dc3e57b for code; not re-run on the extract (only the library lib suite was).
