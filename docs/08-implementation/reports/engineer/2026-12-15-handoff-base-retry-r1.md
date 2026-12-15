@@ -81,3 +81,11 @@ Not covered by any test here (needs a real machine, the user or the Tester):
 
 ## 6. Fix round: defects fixed and how to re-check them
 First handoff of this item; no fix round.
+
+## r2 note (added after 35e6019; new commit only, no history changed)
+Role: engineer
+- What changed since 35e6019: `CABEXTRACT_PIN` in `crates/library/src/adapters/cabextract.rs` is now the published release on macOS: URL `https://github.com/vunguyenvu35/vuretro/releases/download/tools-cabextract-1.12/cabextract-1.12-macos-universal`, SHA-256 `6eae609f414527523dd9f151df9ae01e45013ee245eb4c78eee08af6fa94093c`, size cap 512 KiB (the file is 220,384 bytes; the hash decides, the cap only stops a runaway download; the hard cap stays 4 MiB). On Linux and Windows the pin stays `None`: the step answers "unsupported", as designed.
+- Tests: the one that assumed "no pin" now pins the URL, hash and size bounds (macOS) or `None` (elsewhere); a new one checks that with no pin the step is "unsupported" and fetches nothing. In library tests the tool step without a fake is "unsupported" by construction (`cabextract_step` has a test-only body), so no test can reach the network; a test proves it. The fake-fetch tests are unchanged. The real binary was not downloaded or run.
+- Commit with the code: `ab2c4c00ac66588dd3fd7f8bd353a08698ed9fd8`; the commit that adds this note is docs only and is the final head. `git status --porcelain` empty after it.
+- PRO-34, clean `git archive` extract of ab2c4c0 (touched scope): `cargo fmt --all --check` clean; clippy `-D warnings --all-targets` of vuretro-library clean (also without `--all-targets`); `cargo test -p vuretro-library` 490 passed, 13 ignored; `npm run build` then `cargo check` of the src-tauri manifest clean. Not rerun: core, runner, src-tauri tests and `npm test` (untouched; see the r1 results).
+- Still not verified: a real fetch of the published file, that it starts, the checksum of what the server really serves (checked by the coordinator anonymously, not by me), Gatekeeper, both CPU slices, winetricks finding it, the THIRD-PARTY-NOTICES row (PM).
