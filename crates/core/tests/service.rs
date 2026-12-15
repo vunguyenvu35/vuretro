@@ -3527,3 +3527,33 @@ fn removing_a_windows_game_forgets_its_pictures_in_the_store() {
     assert!(!w.covers.contains(Path::new("/data/roms/pc/A.pcgame")));
     assert!(w.covers.contains(Path::new("/data/roms/pc/B.pcgame")));
 }
+
+#[test]
+fn a_reader_that_panics_does_not_stop_later_icon_requests() {
+    struct Boom;
+    impl PcArt for Boom {
+        fn kept(&self, _: &Path) -> Option<Option<Vec<u8>>> {
+            None
+        }
+        fn make(&self, _: &Path) -> Option<Vec<u8>> {
+            panic!("the reader failed");
+        }
+    }
+    let f = Fake::default();
+    let app = App::new(
+        Paths::new("/data"),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+    )
+    .with_pc_art(Box::new(Boom));
+    app.set_rom_dir(Some("/roms".into()));
+    assert!(app.request_pc_icons(vec!["/roms/pc/A.pcgame".into()]));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.run_pc_icons(|_, _| {})));
+    assert!(r.is_err());
+    assert!(
+        app.request_pc_icons(vec!["/roms/pc/B.pcgame".into()]),
+        "a new worker may start"
+    );
+}

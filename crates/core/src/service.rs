@@ -1490,6 +1490,18 @@ impl App {
         let Some(art) = &self.pc_art else {
             return;
         };
+        // a reader that panics must not leave the queue marked as running for ever
+        struct Running<'a>(&'a Mutex<IconQueue>, bool);
+        impl Drop for Running<'_> {
+            fn drop(&mut self) {
+                if self.1 {
+                    if let Ok(mut q) = self.0.lock() {
+                        q.running = false;
+                    }
+                }
+            }
+        }
+        let mut guard = Running(&self.pc_icons, true);
         loop {
             let game = {
                 let mut q = self.pc_icons.lock().unwrap();
@@ -1497,6 +1509,7 @@ impl App {
                     Some(g) => g,
                     None => {
                         q.running = false;
+                        guard.1 = false;
                         break;
                     }
                 }

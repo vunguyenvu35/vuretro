@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex};
 use vuretro_core::paths::Paths;
 use vuretro_core::service::App;
 use vuretro_library::adapters::{
-    BuildbotInstaller, DevLogin, FsCatalog, FsLocator, JsonStore, PcArtFiles,
-    ProcessLauncher, RoadRashInstaller, ScreenScraperArt, SysMachine, ThumbnailsArt, ZipBackup,
+    BuildbotInstaller, DevLogin, FsCatalog, FsLocator, JsonStore, PcArtFiles, ProcessLauncher,
+    RoadRashInstaller, ScreenScraperArt, SysMachine, ThumbnailsArt, ZipBackup,
 };
 
 fn app_paths() -> Paths {

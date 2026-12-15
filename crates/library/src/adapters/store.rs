@@ -269,6 +269,12 @@ mod tests {
         assert!(store.read_cover(rom).is_none());
     }
 
+    fn tmp_of(icon: &Path) -> PathBuf {
+        let mut p = icon.as_os_str().to_owned();
+        p.push(".tmp");
+        PathBuf::from(p)
+    }
+
     /// REQ-PCART-26: no file is left for a game that is not in the library.
     #[test]
     fn forgetting_a_game_removes_its_preview_its_art_and_its_program_icon() {
@@ -285,11 +291,17 @@ mod tests {
                 paths.cover_file(rom),
                 paths.art_file(rom),
                 paths.icon_file(rom),
+                tmp_of(&paths.icon_file(rom)),
             ] {
                 std::fs::write(f, b"x").unwrap();
             }
         }
         store.remove_cover(a);
+        assert!(
+            !tmp_of(&paths.icon_file(a)).exists(),
+            "the part left by a crash goes too"
+        );
+        assert!(tmp_of(&paths.icon_file(b)).exists());
         assert!(!paths.cover_file(a).exists());
         assert!(!paths.art_file(a).exists());
         assert!(!paths.icon_file(a).exists());
@@ -299,7 +311,7 @@ mod tests {
             std::fs::read_dir(dir.path().join("data/covers"))
                 .unwrap()
                 .count(),
-            3
+            4
         );
     }
 
