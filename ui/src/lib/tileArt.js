@@ -15,8 +15,11 @@ export function fnv1a32(s) {
 /** What is hashed: NFC, trimmed, whitespace collapsed to one space, lower case. The system and the file do not enter. */
 export const normalizeTitle = (t) => String(t ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 
+/** Designer's salt (screen-spec 4.1): put before the normalised title so the five example titles are 15+ degrees apart in hue. */
+export const HUE_SALT = '5:';
+
 /** The first hue of a title, 0..359. */
-export const hueOf = (title) => fnv1a32(normalizeTitle(title)) % 360;
+export const hueOf = (title) => fnv1a32(HUE_SALT + normalizeTitle(title)) % 360;
 
 /** The gradient of the generated plate. */
 export function plateGradient(title) {

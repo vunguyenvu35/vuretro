@@ -1,7 +1,7 @@
 // UI-PCART: the pure rules of the tile art (screen-spec VW-PCART-8..11, 13, 14, 16, 17, 18; section 4 and 3.2). No DOM.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fnv1a32, normalizeTitle, hueOf, plateGradient, monogramContrast, initials, pngSize, iconRender } from './tileArt.js';
+import { fnv1a32, normalizeTitle, hueOf, HUE_SALT, plateGradient, monogramContrast, initials, pngSize, iconRender } from './tileArt.js';
 import { pngDataUrl } from './tileArt.fixtures.js';
 import { ART_SLOT, ART_SLOT_TOP, ART_SLOT_RADIUS, ART_TITLE_TOP, ART_TITLE_H, ART_TITLE_SIDE, ICON_MIN, ICON_SMOOTH_MIN, ART_FADE_MS } from './homeLayout.js';
 
@@ -19,7 +19,7 @@ test('the title is normalised before hashing: NFC, trim, one space, lowercase (s
 
 test('VW-PCART-17: the hue is the hash mod 360, deterministic, and a rename changes it', () => {
   const t = 'BlazBlue Centralfiction';
-  assert.equal(hueOf(t), fnv1a32(normalizeTitle(t)) % 360);
+  assert.equal(hueOf(t), fnv1a32(HUE_SALT + normalizeTitle(t)) % 360);
   assert.equal(hueOf(t), hueOf(t));
   assert.notEqual(hueOf('Strive'), hueOf('Strive 2'));
   for (const s of ['', 'x', t]) assert.ok(hueOf(s) >= 0 && hueOf(s) < 360);
@@ -37,10 +37,9 @@ test('VW-PCART-14: white on the lighter end has contrast >= 4.5 for every hue 0.
   assert.ok(Math.abs(monogramContrast(60) - 5.3) < 0.2, 'yellow-green is about 5.3');
 });
 
-// OPEN, for the Designer (spec 4.1): BlazBlue Centralfiction (271) and YUGI POC YUGI (281) are 10 degrees apart, so this fails with the spec's
-// hash. An additive salt cannot help (it shifts every hue the same); a salt in the hashed text can: "5:" before the title gives 34 degrees.
-// The expected value is the spec's; the test is a todo only until the Designer records the salt.
-test('VW-PCART-18: the five example titles are at least 15 degrees apart in hue', { todo: 'Designer: hue salt (see the handoff)' }, () => {
+// Designer's ruling (spec 4.1): the hash is of HUE_SALT ('5:') + the normalised title.
+test('VW-PCART-18: the five example titles are at least 15 degrees apart in hue', () => {
+  assert.deepEqual(['BlazBlue Centralfiction', 'KC Ultimate Masters', 'YUGI POC YUGI', 'GUILTY GEAR STRIVE', 'NFS13'].map(hueOf), [150, 28, 64, 98, 215]);
   const five = ['BlazBlue Centralfiction', 'KC Ultimate Masters', 'YUGI POC YUGI', 'GUILTY GEAR STRIVE', 'NFS13'];
   const hs = five.map(hueOf);
   for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) {
