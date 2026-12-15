@@ -17,7 +17,7 @@ While a Windows game is prepared the first time, the card tells the player, in p
 | Title | `Setting the game up…` (unchanged) | bold, 1 line, wraps if narrow |
 | Bar | indeterminate bar | see section 5 |
 | Status line | one human string from the table in 4 | `aria-live="polite"`; replaced, never appended |
-| Footnote | `The first time takes a few minutes; after that it starts at once.` | static, no period joined to the status line (today `{app.preparing}. The first…` is one sentence; split into two elements) |
+| Footnote | SUPERSEDED by BASE-RETRY (docs/03-design/BASE-RETRY/screen-spec.md section 4, draft): `The first time can take a few minutes.` Old text: `The first time takes a few minutes; after that it starts at once.` | static, no period joined to the status line (today `{app.preparing}. The first…` is one sentence; split into two elements) |
 
 Nothing else: no percentage, no counter, no version, no path, no raw line.
 
