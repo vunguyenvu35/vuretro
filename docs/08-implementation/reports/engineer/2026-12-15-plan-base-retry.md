@@ -36,5 +36,10 @@ Red tests of commit 0af1648 (mark helpers moved to the TA's format; `failed_in` 
 ## 5. Risks and open points
 See the report. In short: a game with no profile never reaches the base step after its first set-up (so the automatic try only reaches games with a profile or an older recipe revision); real pins; the 900 s limit and the cache place on a real Mac.
 
+## 5b. UI part and the TA's ruling (section 14)
+- `LINE_BASE_SKIPPED` = `Skipping the Windows components` (fixed, once per pass; verb and reason only in `winetricks.out`). The card maps it to row 7 "Getting things ready" (tested).
+- A recipe verb whose cabextract step failed is still run; the reason is written to the log file.
+- UI: `lib/baseRetry.js` (reason mapping and priority, when the status is read, texts), `stepText` rows, the menu item (`gameMenu.js` `retryItem` / `insertRetryItem`, hidden without a recorded failure, disabled while a setup or a game runs), the notice as a variant of `.banner.prep` in `DownloadBanner.svelte`, store flags (`cardShown`, `retrying`, `baseNotice`, `baseFailed`, `preparingPath`), api entries. Tests: `ui/src/lib/baseRetry.test.js`; `launchcard.test.js` footnote line updated for the removed sentence.
+
 ## 6. Handoff conditions
 Clean worktree, scoped tests (`vuretro-library`, `vuretro-core`, src-tauri check) on a `git archive` extract of the head, fmt and clippy `-D warnings` clean; the report states head hash and results.

@@ -313,9 +313,7 @@ mod tests {
     fn only_the_lines_of_a_base_step_set_base_step() {
         assert!(is_base_step_line("Adding the Windows runtimes the game needs"));
         assert!(is_base_step_line("Trying the Windows components again"));
-        assert!(is_base_step_line(
-            "Not adding corefonts: the helper tool could not be downloaded"
-        ));
+        assert!(is_base_step_line("Skipping the Windows components"));
         for other in [
             "Starting",
             "Installing corefonts (winetricks)",

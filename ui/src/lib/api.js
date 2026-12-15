@@ -81,6 +81,10 @@ export const api = {
   launchGame: (path, slot = null) => call('launch_game', { path, slot }),
   stopGame: () => call('stop_game'),
   runPcInstaller: (path) => call('run_pc_installer', { path }),
+  /** try the failed Windows components of a game again now (same pc-preparing / pc-prepared events as a launch) */
+  retryPcBase: (path) => call('retry_pc_base', { path }),
+  /** {failed: [{verb, cause}], log: bool} */
+  pcBaseStatus: (path) => call('pc_base_status', { path }),
   runPcTool: (path, tool) => call('run_pc_tool', { path, tool }),
   pcDrives: (path) => call('pc_drives', { path }),
   openPcFolder: (path, which) => call('open_pc_folder', { path, which }),

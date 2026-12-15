@@ -2228,8 +2228,10 @@ fn winetricks_tool(paths: &Paths, log: &dyn Fn(&str)) -> Result<PathBuf, String>
 /// look for them (to know a base step was tried, and to show the "again" footnote): do not reword.
 pub const LINE_BASE_STEP: &str = "Adding the Windows runtimes the game needs";
 pub const LINE_BASE_AGAIN: &str = "Trying the Windows components again";
-/// The start of "Not adding <verb>: <reason>", said when a verb is not run because its tool is missing.
-pub const LINE_BASE_SKIPPED: &str = "Not adding ";
+/// Said (once per pass) when base verbs are not run because their tool is missing. Fixed text:
+/// no verb and no reason (those go to the log file only), and no keyword of the launch card's
+/// rows, so the page shows "Getting things ready".
+pub const LINE_BASE_SKIPPED: &str = "Skipping the Windows components";
 
 /// Why a base verb is marked as failed (the code is in the mark and goes to the page).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2707,6 +2709,24 @@ fn apply_winetricks_within(
     // the tool that `winetricks` unpacks with, once for all the verbs of this pass
     let cabextract = cabextract_step(paths);
     if !verbs.is_empty() {
+        // a recipe verb is run anyway (it fails by itself with an error); the reason is in the log
+        if let Err(
+            super::cabextract::ToolFailure::Download(e)
+            | super::cabextract::ToolFailure::Refused(e),
+        ) = &cabextract
+        {
+            append_run_log(
+                &winetricks_log(env),
+                &format!(
+                    "{} {} engine {key} app {}",
+                    utc_now(),
+                    verbs.join(","),
+                    env!("CARGO_PKG_VERSION")
+                ),
+                &Redact::new(paths).apply(&format!("the helper tool (cabextract) is missing: {e}")),
+                "note (the verbs are run anyway)",
+            );
+        }
         log(&format!("Installing {} (winetricks)", verbs.join(", ")));
         match run_winetricks(paths, env, &tool, &verbs, limit, &key, log) {
             RunEnd::Ok => marks.extend(verbs.iter().map(|v| format!("winetricks:{v}"))),
@@ -2725,6 +2745,7 @@ fn apply_winetricks_within(
         }
         log(LINE_BASE_STEP);
     }
+    let mut skipped_said = false;
     for verb in base {
         marks.retain(|m| parse_failed(m).is_none_or(|f| f.verb != verb));
         let refused = match &cabextract {
@@ -2741,7 +2762,10 @@ fn apply_winetricks_within(
             _ => None,
         };
         if let Some((cause, detail, words)) = refused {
-            log(&format!("{LINE_BASE_SKIPPED}{verb}: {words}"));
+            if !skipped_said {
+                skipped_said = true;
+                log(LINE_BASE_SKIPPED);
+            }
             let redact = Redact::new(paths);
             append_run_log(
                 &winetricks_log(env),
@@ -2750,7 +2774,7 @@ fn apply_winetricks_within(
                     utc_now(),
                     env!("CARGO_PKG_VERSION")
                 ),
-                &redact.apply(detail),
+                &redact.apply(&format!("{words}: {detail}")),
                 &format!("not run ({})", cause.code()),
             );
             marks.push(failed_mark(verb, cause, &key));
@@ -8007,5 +8031,72 @@ exit 0
             recipe,
             &["nobase".to_string(), failed_mark("vcrun2015")]
         ));
+    }
+
+    #[test]
+    fn the_skip_line_is_fixed_text_with_no_verb_reason_or_card_keyword() {
+        assert_eq!(LINE_BASE_SKIPPED, "Skipping the Windows components");
+        let l = LINE_BASE_SKIPPED.to_lowercase();
+        for key in [
+            "corefonts",
+            "fonts",
+            "runtimes",
+            "vcrun",
+            "winetricks",
+            "renderer",
+            "getting the",
+            "running",
+            "starting",
+            "helper tool",
+            "cabextract",
+            "download",
+        ] {
+            assert!(!l.contains(key), "{key}");
+        }
+    }
+
+    // the command the app runs: tools folder, then Wine's bin, then the computer's, seen by the child
+    #[cfg(unix)]
+    #[test]
+    fn winetricks_run_command_puts_tools_then_wine_then_the_search_path() {
+        let dir = temp("base-run-command");
+        let (paths, env, _) = game_env(&dir);
+        let tool = spying_tools(&dir, None);
+        let status = winetricks_run_command(&paths, &tool, &env, &["corefonts"])
+            .stdin(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let path = std::fs::read_to_string(dir.join("seen-path")).unwrap();
+        let dirs: Vec<PathBuf> = std::env::split_paths(path.trim()).collect();
+        assert_eq!(dirs[0], crate::adapters::cabextract::tools_bin(&paths));
+        assert_eq!(dirs[1], dir);
+        let rest: Vec<PathBuf> = std::env::split_paths(&search_path()).collect();
+        assert_eq!(&dirs[2..], &rest[..], "then the search path, in its order");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // a recipe verb is run although the tool is missing, and the reason is readable in the log
+    #[cfg(unix)]
+    #[test]
+    fn a_recipe_verb_runs_without_the_tool_and_the_log_says_why() {
+        use crate::adapters::cabextract::ToolFailure;
+        let dir = temp("base-recipe-tool");
+        let (paths, env, root) = game_env(&dir);
+        let tool = noisy_winetricks(&dir, &[]);
+        FAKE_CABEXTRACT
+            .with(|f| *f.borrow_mut() = Some(Err(ToolFailure::Download("no network".into()))));
+        let mut recipe = pc_recipes::by_id("generic").clone();
+        recipe.winetricks = vec!["dotnet40".into()];
+        let mut marks = vec!["nobase".to_string()];
+        apply_winetricks(&paths, &env, &recipe, &mut marks, &|_| {}).unwrap();
+        FAKE_CABEXTRACT.with(|f| *f.borrow_mut() = None);
+        assert_eq!(calls_of(&tool, "dotnet40"), 1, "run anyway");
+        let text = std::fs::read_to_string(root.join("winetricks.out")).unwrap();
+        assert!(
+            text.contains("cabextract") && text.contains("no network"),
+            "{text}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
