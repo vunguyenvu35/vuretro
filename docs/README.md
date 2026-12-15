@@ -10,7 +10,7 @@ The folders are numbered by the life of the work, from the idea to the user. The
 | [03-design/](03-design/) | [UI](03-design/UI.md) (screens) · [SCREEN-INVENTORY](03-design/SCREEN-INVENTORY.md) (every screen, dialog and overlay, flow maps) · one folder per item (screen spec, mockups, real-page shots, the TA's tech-design) · `templates/` (screen spec) | designer |
 | [04-wbs/](04-wbs/) | [backlog](04-wbs/backlog.md) | |
 | [05-quality/](05-quality/) | [TEST-PLAN](05-quality/TEST-PLAN.md) (draft: levels, scoped checks, environments, coverage, NFR gaps) · `templates/` (test report, defect report) | tester |
-| [06-governance/](06-governance/) | [process](06-governance/process.md) · `decisions/` (questions for the owner, CD-NNN) · [risks](06-governance/risks.md) · `templates/` | pm, main (the coordinating session) |
+| [06-governance/](06-governance/) | [process](06-governance/process.md) · [PENDING-DECISIONS](06-governance/PENDING-DECISIONS.md) (what awaits the stakeholder; review 2026-12-21) · `decisions/` (questions for the owner, CD-NNN) · [risks](06-governance/risks.md) · `templates/` | pm, main (the coordinating session) |
 | [08-implementation/](08-implementation/) | [DEVELOPMENT](08-implementation/DEVELOPMENT.md) (setup, commands) · [RELEASE](08-implementation/RELEASE.md) (release process, checklist, history) · `templates/` (implementation plan, handoff report) | engineer |
 | [09-user-guide/](09-user-guide/) | [USAGE](09-user-guide/USAGE.md) · [PC-INSTALL](09-user-guide/PC-INSTALL.md) (Windows games) · [MACROS](09-user-guide/MACROS.md) · [NETPLAY](09-user-guide/NETPLAY.md) · [TROUBLESHOOTING](09-user-guide/TROUBLESHOOTING.md) | |
 | [assets/](assets/) | `brand/` (logo, icons) · `images/` (screenshots, diagrams) | |

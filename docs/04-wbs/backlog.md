@@ -8,6 +8,8 @@ links: docs/06-governance/process.md
 ---
 # Backlog
 
+Awaiting the stakeholder (decides 2026-12-21): [PENDING-DECISIONS](../06-governance/PENDING-DECISIONS.md).
+
 States: New → Triaged → Ready → Selected → In progress → Awaiting test → Done (side states: Blocked, Cancelled). Only items in **Selected** are worked on; the user sets the priority and may reorder.
 
 | ID | Description | Type | Level | Acceptance criteria | State |
