@@ -57,7 +57,20 @@ The user plays game A, goes back to the app, picks game B and presses Play. The 
 - REQ-LOCK-09 (hypothesis, Q-05; source: observation): The lock state survives what the page can lose: if the page is reloaded while a game runs, it must still know a game is open (otherwise the lock is gone while the backend still refuses). Criterion if confirmed: Given A is open, When the page is reloaded, Then the lock is shown again without waiting for a press. This may need a backend query, which would raise the item to level 2 (PM's escalation condition); I do not know whether a reload can happen in the shipped app.
 - REQ-LOCK-10 (decision; source: user rule "no manual configuration"): The person does nothing to turn the lock on or off; it follows the state of the games by itself, and there is no setting.
 
+- REQ-LOCK-11 (decision; source: stakeholder, screenshot of the Home hero, 2026-12-15: "when a game is running this button must show a Playing state"): The primary play button shows its state.
+  - Observation: today `playAction()` (`homeInfo.js:69`) gives "Starting…" (disabled) only for the game this Home pressed (`home.starting === game.path`) and only until `launchGame` answers; after that it reads "Play Game" or "Resume" again while the game runs, and for a different game, a native game or the demo it never changes. The same button (label "Play Game", "Resume") also exists as the Library side-panel Play and Resume buttons (`Library.svelte:290, 478`); the Home and Library ones are the "same button" I found. The Designer must confirm any other place.
+  - Given a game is open or starting (REQ-LOCK-01 "busy"), When the person sees the primary play button of Home (hero) or of the Library (side panel Play, Resume on the Continue card), Then it reads a state instead of "Play Game" or "Resume": "Playing" when a game is open, a setup or starting word when it is starting or being prepared (wording: Designer; this replaces the old "Starting…" and covers the whole time until the game is open, with no gap back to "Play Game").
+  - The state is visible (text, not colour only) and accessible: a screen reader gets the same text (the accessible name or the status is the state, and the button is exposed as disabled or unavailable, not as a working Play).
+  - Pressing it does nothing in the locked cases (see Q-06 for the one case that may differ), with no toast of kind error.
+  - Given the game exits, crashes, is stopped, or the launch fails, Then the button reads "Play Game" (or "Resume" when it has a save) again at once, with no reload; the rule of "Resume" versus "Play Game" is unchanged.
+  - The state follows the truth of the whole app, not only the press made on this screen (a game started from the Library, the menu bar, a native game or the demo also changes it).
+
 ## Scenarios (Given/When/Then)
+15. (a) The game shown on Home hero (A) is the one running: the button reads Playing and does nothing (or what Q-06 says); when A is closed, crashes or is stopped, it reads "Play Game" or "Resume" at once.
+16. (b) The hero shows B and A is running: the button reads Playing (or the locked state with the reason that A is open, wording: Designer), does nothing, and B is still selectable and browsable; when A ends, it reads "Play Game" for B.
+17. Launch of A is in progress (setup card): the hero button of A and of any other game reads the setup or starting state; if the launch fails, it returns to "Play Game" and the failure shows as today.
+18. The same game is shown in the Library side panel while it runs: its Play button reads the same state as Home.
+19. A Resume button (game with saves) while another game runs: reads the state, not "Resume".
 1. Library grid, A open: When B is double clicked, or Enter, or the side Play button is pressed, Then B does not start, the reason is shown, no toast of kind error.
 2. Library list, A open: double click on a row, and the row play icon, do nothing but show the reason.
 3. Home shelf, A open: Play button, click on the current tile, and gamepad confirm do nothing but show the reason (today silent; now the reason is visible, REQ-LOCK-01).
@@ -82,6 +95,8 @@ The backend already holds the single rule (one game at a time) and the events th
 - Q-03: Should running a Windows setup that does not start a game (Retry Windows components, the installer, the wizard install) also lock the Play of other games? Recommendation: no; they keep their own busy answer, and the user's report is about a game that is open.
 - Q-04: Can the person cancel a game that is only "starting" (setup card, minutes)? I found no cancel. Recommendation: not in this item; keep the lock until the start ends or fails, and log "cancel a start" as a separate backlog item if the user wants it.
 - Q-05: Can the page lose "a game is open" (reload, a second window)? Recommendation: the TA answers from the code; if yes, ask whether the user accepts a small backend query (level 2) or accepts the backend refusal plus the plain line as enough.
+
+- Q-06: When the button shows Playing for the very game that is running (scenario 15), should pressing it do anything: bring the game window forward, offer Stop, or stay inert? Recommendation: stay inert in this item (the Stop button and the stop keys already exist in the Playing banner; bringing a Wine window forward needs window control that macOS may ask permission for, and the user asked for a state, not an action); log "bring the running game forward" as a separate backlog item if wanted. In case (b) (a different game runs) it is inert in every option.
 
 ## Domain expert
 No Wine, macOS or game rule is needed to state these requirements: the rule "one game at a time" is already in the backend with its reasons (sound, pad, saves). I did not ask the domain expert; if a question arises about a Wine game that has no window of its own (the stop keys are the only way to end it), the PM can route it.
