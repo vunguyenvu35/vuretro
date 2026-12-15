@@ -61,25 +61,9 @@ Register: [risks.md](../06-governance/risks.md). Currently R-01 (CI off, platfor
 ## 9. Context diagram
 Sources: AGENT.md, PLAN.md and the core installer and cover-art notes in PLAN.md; to be checked against the code by the TA in DOC-16.5.
 
-```mermaid
-flowchart LR
-  U([User / player])
-  subgraph APP[vuretro]
-    UI[Tauri + Svelte UI]
-    RUN[vuretro-runner]
-  end
-  CORES[libretro cores]
-  WINE[Wine + DXVK / DXMT / D3DMetal]
-  FILES[(Local files: ROMs, BIOS, saves, config, library.json)]
-  NET[(Internet, optional: core buildbot, cover art sources)]
-  U --> UI
-  UI --> RUN
-  RUN --> CORES
-  RUN --> WINE
-  UI <--> FILES
-  RUN <--> FILES
-  UI -.core install, cover art, opt-in.-> NET
-```
+![The player uses the vuretro app. The app starts the runner process, which loads libretro cores, and starts Wine directly. The app and the runner both read and write local files. The app optionally reaches the internet for the core installer and cover art.](../assets/diagrams/charter-context.svg)
+
+*The app starts Wine itself (spawn_native), not through the runner. Source: `docs/assets/diagrams/charter-context.mjs`; style: [DIAGRAM-STYLE](../03-design/DIAGRAM-STYLE.md).*
 
 Network is not needed to play; it is used for the in-app core installer (HTTPS download) and opt-in cover art (libretro-thumbnails, ScreenScraper). The Wine and torrent-download paths may use other network access; not checked here.
 
