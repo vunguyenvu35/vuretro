@@ -39,3 +39,10 @@ test('the plate is hidden from assistive tools (VW-PCART-23)', async () => {
   const [html] = await draw([{ title: 'T' }]);
   assert.match(html, /aria-hidden="true"/);
 });
+
+test('VW-PCART-25: a 64 px icon in a 28.6 px plate is drawn smooth, with no fixed pixel size (CSS contains it, aspect kept)', async () => {
+  const [html] = await draw([{ title: 'T', icon: pngDataUrl(64, 40), side: 28.6, dpr: 1 }]);
+  assert.match(html, /data-render="smooth"/);
+  assert.doesNotMatch(html, /width: \d/);
+  assert.doesNotMatch(html, /class="pixel/);
+});

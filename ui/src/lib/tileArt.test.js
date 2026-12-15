@@ -128,3 +128,13 @@ test('DEF-PCARTUI-01: a plate smaller than a 32-95 px icon draws it smooth and c
     if (r.mode === 'pixel') assert.ok(r.width <= side + 1e-9 && r.height <= side + 1e-9, `${n} in ${side}`);
   }
 });
+
+test('VW-PCART-25: boundaries around P == n (P = plate side in device px): P < n smooth, P == n pixel k 1, P > n pixel k floor(P / n)', () => {
+  assert.equal(iconRender(48, 48, { side: 47.9, dpr: 1 }).mode, 'smooth');
+  assert.deepEqual(iconRender(48, 48, { side: 48, dpr: 1 }), { mode: 'pixel', k: 1, width: 48, height: 48 });
+  assert.equal(iconRender(48, 48, { side: 95.9, dpr: 1 }).k, 1);
+  assert.equal(iconRender(48, 48, { side: 96, dpr: 1 }).k, 2);
+  // device pixels, not CSS pixels: 24 css px at 2x is P = 48
+  assert.equal(iconRender(48, 48, { side: 24, dpr: 2 }).mode, 'pixel');
+  assert.equal(iconRender(48, 48, { side: 23.9, dpr: 2 }).mode, 'smooth');
+});
