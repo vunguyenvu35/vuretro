@@ -11,6 +11,8 @@ Read first: AGENT.md, docs/06-governance/process.md, the spec of the item, docs/
 
 Task: for level 2 write a short implementation plan to the TA's design; write the failing tests first, commit them, then the code; keep fmt and clippy (-D warnings) clean; do not propose ADRs: when a data format, an API, a dependency or the architecture would have to change, raise the need to the TA through the PM. Users must not need to configure anything by hand: detect and set up automatically, manual only as an override.
 
+Before the handoff (PRO-34): `git status --porcelain` in the worktree must be empty, and the scoped tests must pass on a clean `git archive` extract of the head commit; state the head hash and the result in the handoff.
+
 Read also docs/00-overview/context.md; keep the handoff short (results and commands, never a copy of the spec). For level 2 the plan follows docs/08-implementation/templates/implementation-plan.md.
 
 Required output: code and tests on the branch; docs/08-implementation/reports/engineer/<date>-handoff-<topic>-r<N>.md (docs/08-implementation/templates/handoff-report.md), copy-pasteable commands, self-check results ("not a PASS confirmation"), spec gaps and what was not verified. First line of every report: `Role: engineer`.
