@@ -109,6 +109,12 @@ impl Store for JsonStore {
     fn remove_cover(&self, rom: &Path) {
         let _ = std::fs::remove_file(self.paths.cover_file(rom));
         let _ = std::fs::remove_file(self.paths.art_file(rom));
+        // the icon of its program, and a part that a crash left beside it
+        let icon = self.paths.icon_file(rom);
+        let _ = std::fs::remove_file(&icon);
+        let mut part = icon.into_os_string();
+        part.push(".tmp");
+        let _ = std::fs::remove_file(part);
     }
     fn save_art(&self, rom: &Path, png: &[u8]) -> Result<(), String> {
         let path = self.paths.art_file(rom);
@@ -261,6 +267,65 @@ mod tests {
         assert_eq!(store.read_cover(rom).unwrap()[..3], [0xFF, 0xD8, 0xFF]);
         store.remove_art(rom);
         assert!(store.read_cover(rom).is_none());
+    }
+
+    fn tmp_of(icon: &Path) -> PathBuf {
+        let mut p = icon.as_os_str().to_owned();
+        p.push(".tmp");
+        PathBuf::from(p)
+    }
+
+    /// REQ-PCART-26: no file is left for a game that is not in the library.
+    #[test]
+    fn forgetting_a_game_removes_its_preview_its_art_and_its_program_icon() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().join("data"));
+        let store = JsonStore::new(paths.clone());
+        let (a, b) = (
+            Path::new("/roms/pc/A.pcgame"),
+            Path::new("/roms/pc/B.pcgame"),
+        );
+        std::fs::create_dir_all(dir.path().join("data/covers")).unwrap();
+        for rom in [a, b] {
+            for f in [
+                paths.cover_file(rom),
+                paths.art_file(rom),
+                paths.icon_file(rom),
+                tmp_of(&paths.icon_file(rom)),
+            ] {
+                std::fs::write(f, b"x").unwrap();
+            }
+        }
+        store.remove_cover(a);
+        assert!(
+            !tmp_of(&paths.icon_file(a)).exists(),
+            "the part left by a crash goes too"
+        );
+        assert!(tmp_of(&paths.icon_file(b)).exists());
+        assert!(!paths.cover_file(a).exists());
+        assert!(!paths.art_file(a).exists());
+        assert!(!paths.icon_file(a).exists());
+        assert!(paths.icon_file(b).exists(), "another game's icon stays");
+        // the folder holds only what belongs to the other game
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("data/covers"))
+                .unwrap()
+                .count(),
+            4
+        );
+    }
+
+    #[test]
+    fn making_all_previews_again_keeps_the_program_icons() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().join("data"));
+        let store = JsonStore::new(paths.clone());
+        let rom = Path::new("/roms/pc/A.pcgame");
+        std::fs::create_dir_all(dir.path().join("data/covers")).unwrap();
+        std::fs::write(paths.cover_file(rom), b"x").unwrap();
+        std::fs::write(paths.icon_file(rom), b"x").unwrap();
+        assert_eq!(store.remove_all_previews(), 1);
+        assert!(paths.icon_file(rom).exists());
     }
 
     #[test]

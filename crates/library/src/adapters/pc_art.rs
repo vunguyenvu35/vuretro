@@ -70,6 +70,15 @@ fn encode(img: &crate::pe_icon::Image) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// The icon of a program as the tile shows it: read, judged (too small, flat or empty icons are
+/// no icon) and trimmed, then encoded. `Ok(None)`: the program has no icon worth showing.
+fn picture(exe: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    let img = crate::pe_icon::extract_icon(exe)?;
+    crate::tile_icon::judge(img)
+        .map(|img| encode(&img))
+        .transpose()
+}
+
 /// The program as bytes for `pe_icon`: the whole file, or for one over the cap only its headers
 /// and resources.
 fn read_exe(exe: &Path) -> Result<Vec<u8>, String> {
@@ -99,6 +108,32 @@ fn read_exe(exe: &Path) -> Result<Vec<u8>, String> {
 /// The icon of a game that is kept, if there is one. Never reads a program.
 pub fn cached_icon(paths: &Paths, key: &Path) -> Option<Vec<u8>> {
     read_kept(&paths.icon_file(key)).flatten()
+}
+
+/// What is kept for a game, without reading any program: `None` nothing yet, `Some(None)` "no
+/// icon", `Some(Some(png))` the icon.
+pub fn kept_icon(paths: &Paths, key: &Path) -> Option<Option<Vec<u8>>> {
+    read_kept(&paths.icon_file(key))
+}
+
+/// The tile icons of the games of the library (the `PcArt` port of the core).
+pub struct PcArtFiles {
+    paths: Paths,
+}
+
+impl PcArtFiles {
+    pub fn new(paths: Paths) -> Self {
+        PcArtFiles { paths }
+    }
+}
+
+impl vuretro_core::ports::PcArt for PcArtFiles {
+    fn kept(&self, entry: &Path) -> Option<Option<Vec<u8>>> {
+        kept_icon(&self.paths, entry)
+    }
+    fn make(&self, entry: &Path) -> Option<Vec<u8>> {
+        icon_for(&self.paths, &ExeSource::Entry(entry.to_path_buf()))
+    }
 }
 
 /// The icon of a game, made when the kept one is missing or older than the program. `None`: no icon.
@@ -141,9 +176,7 @@ pub fn icon_for(paths: &Paths, source: &ExeSource) -> Option<Vec<u8>> {
         }
         return kept_icon();
     }
-    let png = crate::pe_icon::extract_icon(&bytes)
-        .and_then(|img| encode(&img))
-        .ok();
+    let png = picture(&bytes).ok().flatten();
     let _ = keep(&file, png.as_deref());
     png
 }
@@ -159,11 +192,11 @@ pub fn cache_icon(paths: &Paths, entry: &Path, exe: &Path, log: &dyn Fn(&str)) {
         return; // the icon in it is the app's: what was kept is better
     }
     let file = paths.icon_file(entry);
-    let png = crate::pe_icon::extract_icon(&bytes).and_then(|img| encode(&img));
+    let png = picture(&bytes);
     if let Err(e) = &png {
         log(&format!("The tile keeps no icon: {e}"));
     }
-    if let Err(e) = keep(&file, png.as_deref().ok()) {
+    if let Err(e) = keep(&file, png.as_ref().ok().and_then(|p| p.as_deref())) {
         log(&format!("The tile keeps no icon: {e}"));
     }
 }
@@ -199,12 +232,11 @@ mod tests {
             n,
             n,
             24,
-            |x, _| {
-                if x < n / 2 {
-                    [250, 0, 0, 255]
-                } else {
-                    [0, 0, 250, 255]
-                }
+            |x, y| match (x < n / 2, y < n / 2) {
+                (true, true) => [250, 0, 0, 255],
+                (false, true) => [0, 0, 250, 255],
+                (true, false) => [0, 250, 0, 255],
+                (false, false) => [240, 240, 0, 255],
             },
             |_, _| false,
         )
@@ -260,6 +292,96 @@ mod tests {
         assert_eq!(std::fs::read(cache_of(&s)).unwrap(), bytes);
         assert_eq!(cached_icon(&s.paths, Path::new("native:g")), Some(bytes));
         std::fs::remove_dir_all(s.dir).unwrap();
+    }
+
+    /// A 32-bit icon of `n` px with a picture of `inner` px in the middle, the rest transparent.
+    fn padded(n: usize, inner: usize) -> Vec<u8> {
+        let from = (n - inner) / 2;
+        let q = inner / 2;
+        exe_with(&[vec![entry(
+            n,
+            n,
+            32,
+            dib_true(
+                n,
+                n,
+                32,
+                |x, y| {
+                    if x < from || y < from || x >= from + inner || y >= from + inner {
+                        return [0, 0, 0, 0];
+                    }
+                    match (x - from < q, y - from < q) {
+                        (true, true) => [250, 0, 0, 255],
+                        (false, true) => [0, 0, 250, 255],
+                        (true, false) => [0, 250, 0, 255],
+                        (false, false) => [240, 240, 0, 255],
+                    }
+                },
+                |_, _| false,
+            ),
+        )]])
+    }
+
+    #[test]
+    fn an_icon_that_is_unusable_is_kept_as_no_icon() {
+        // a 16 px icon (too small) and a flat 48 px one: both "no icon", a file of no bytes
+        for (name, exe) in [
+            ("small", with_icon(16)),
+            (
+                "flat",
+                exe_with(&[vec![entry(
+                    48,
+                    48,
+                    24,
+                    dib_true(48, 48, 24, |_, _| [90, 90, 90, 255], |_, _| false),
+                )]]),
+            ),
+        ] {
+            let s = setup(name, &exe);
+            assert_eq!(icon_for(&s.paths, &s.source), None, "{name}");
+            assert_eq!(std::fs::metadata(cache_of(&s)).unwrap().len(), 0, "{name}");
+            assert_eq!(kept_icon(&s.paths, Path::new("native:g")), Some(None));
+            std::fs::remove_dir_all(s.dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_border_of_an_icon_is_trimmed_before_it_is_kept() {
+        let s = setup("trim", &padded(64, 40));
+        let bytes = icon_for(&s.paths, &s.source).expect("an icon");
+        let (w, h, px) = decode(&bytes);
+        assert_eq!((w, h), (40, 40));
+        assert_eq!(&px[..4], [250, 0, 0, 255]);
+        std::fs::remove_dir_all(s.dir).unwrap();
+    }
+
+    #[test]
+    fn the_icon_kept_before_the_patch_is_judged_the_same_way() {
+        let s = setup("pre-judged", &padded(64, 40));
+        cache_icon(&s.paths, Path::new("native:g"), &s.exe, &|_| {});
+        assert_eq!(decode(&std::fs::read(cache_of(&s)).unwrap()).0, 40);
+        let flat = setup("pre-flat", &with_icon(16));
+        cache_icon(&flat.paths, Path::new("native:g"), &flat.exe, &|_| {});
+        assert_eq!(std::fs::metadata(cache_of(&flat)).unwrap().len(), 0);
+        std::fs::remove_dir_all(s.dir).unwrap();
+        std::fs::remove_dir_all(flat.dir).unwrap();
+    }
+
+    #[test]
+    fn the_port_of_the_core_tells_kept_from_unknown_and_makes_the_icon_of_an_entry() {
+        use vuretro_core::ports::PcArt;
+        let dir = temp("port");
+        let paths = Paths::new(dir.join("data"));
+        let art = PcArtFiles::new(paths.clone());
+        let entry = dir.join("roms/G.pcgame");
+        assert_eq!(art.kept(&entry), None, "not known yet");
+        let root = paths.native_dir().join("pc/g");
+        std::fs::create_dir_all(root.join("game")).unwrap();
+        std::fs::write(root.join("game/Run.exe"), with_icon(48)).unwrap();
+        std::fs::write(root.join("ready"), "D:\\RUN.EXE\n640x480\ndesktop\n").unwrap();
+        let made = art.make(&entry).expect("an icon");
+        assert_eq!(art.kept(&entry), Some(Some(made)));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -432,7 +554,7 @@ mod tests {
 
     #[test]
     fn an_exe_the_app_patched_is_not_read_for_its_icon_and_the_kept_one_stays() {
-        let s = setup("patched", &crate::pe_icon::tests::program());
+        let s = setup("patched", &crate::pe_icon::fixtures::usable_program());
         let key = Path::new("native:g");
         cache_icon(&s.paths, key, &s.exe, &|_| {});
         let kept = std::fs::read(cache_of(&s)).unwrap();

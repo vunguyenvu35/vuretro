@@ -8,7 +8,7 @@
 //! reading of what they say) is tested; the rest has not been run.
 
 use super::native_installer::run;
-use super::pc_recipes;
+use super::pc_recipes::{self, Recipe};
 use super::wine_installer::{
     add_window_frame, copy_root, find_program, game_id, is_archive, patch_program,
     unpack_into_game, write_stubs,
@@ -141,7 +141,7 @@ pub fn prepare(
                 None => find_program(&game)?,
             };
             if let Some(exe) = recipe.program_in_game(&game, &program) {
-                patch_program(&exe, recipe, icon, false, log);
+                patch_game_program(paths, disc, &exe, recipe, icon, log);
             }
             add_window_frame(paths, &game, &recipe.screen, log);
             log("Writing the settings of the game");
@@ -222,9 +222,42 @@ pub fn prepare(
     })
 }
 
+/// Give the program of a game the app's icon (the Dock edit), after keeping the icon it has for
+/// the game's tile.
+fn patch_game_program(
+    paths: &Paths,
+    disc: &Path,
+    exe: &Path,
+    recipe: &Recipe,
+    icon: Option<&[u8]>,
+    log: &dyn Fn(&str),
+) {
+    super::pc_art::cache_icon(paths, disc, exe, log);
+    patch_program(exe, recipe, icon, false, log);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// UI-PCART: on Windows too the picture of the game is kept before the program is changed.
+    #[test]
+    fn the_icon_of_a_game_is_kept_before_its_program_gets_the_app_icon() {
+        let dir = std::env::temp_dir().join(format!("vuretro-winpc-icon-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = Paths::new(dir.join("data"));
+        let exe = dir.join("Play.EXE");
+        std::fs::write(&exe, crate::pe_icon::fixtures::usable_program()).unwrap();
+        let disc = dir.join("roms/Some Game.pcgame");
+        patch_game_program(&paths, &disc, &exe, &Recipe::generic(), None, &|_| {});
+        assert!(crate::pe_icon::is_app_patched(
+            &std::fs::read(&exe).unwrap()
+        ));
+        let kept = std::fs::read(paths.icon_file(&disc)).expect("kept before the patch");
+        assert!(!kept.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn the_disc_is_mounted_by_a_script_that_says_its_drive_letter() {

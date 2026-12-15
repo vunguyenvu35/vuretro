@@ -64,6 +64,11 @@ impl Archive for ZipBackup {
                     .into_iter()
                     .filter_map(Result::ok)
                     .filter(|e| e.file_type().is_file())
+                    // the icons of programs are read again from the programs when missing
+                    .filter(|e| {
+                        let n = e.file_name().to_string_lossy();
+                        !(n.ends_with(".icon") || n.ends_with(".icon.tmp"))
+                    })
                 {
                     let path = entry.path();
                     if path == dest {
@@ -229,6 +234,22 @@ mod tests {
             (m.format, m.app_version.as_str(), m.created),
             (FORMAT, "9.9", 123)
         );
+    }
+
+    /// The tile icons of Windows games can be read again from the programs: not worth the room.
+    #[test]
+    fn a_backup_with_covers_leaves_out_the_program_icons() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("data");
+        data(&src);
+        for f in ["covers/Game.pcgame.icon", "covers/Game.pcgame.icon.tmp"] {
+            std::fs::write(src.join(f), b"png").unwrap();
+        }
+        let dest = dir.path().join("b.zip");
+        ZipBackup::new(Paths::new(&src))
+            .create_backup(&dest, &["covers"], "1", 1)
+            .unwrap();
+        assert_eq!(names(&dest), ["data/covers/zelda.png", "manifest.json"]);
     }
 
     #[test]

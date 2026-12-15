@@ -9,6 +9,7 @@ pub mod iso;
 pub mod pe_icon;
 pub mod roms;
 pub mod scan;
+pub mod tile_icon;
 pub mod unpack;
 
 #[cfg(test)]

@@ -4925,7 +4925,11 @@ exit 0
         let (env, _calls) = fake_wine(&dir, 0);
         let game = dir.join("game");
         std::fs::create_dir_all(&game).unwrap();
-        std::fs::write(game.join("Play.EXE"), crate::pe_icon::tests::program()).unwrap();
+        std::fs::write(
+            game.join("Play.EXE"),
+            crate::pe_icon::fixtures::usable_program(),
+        )
+        .unwrap();
         let mut recipe = Recipe::generic();
         recipe.program = Some("D:\\Play.EXE".into());
         let disc = dir.join("roms/Some Game.pcgame");

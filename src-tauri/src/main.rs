@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use vuretro_core::paths::Paths;
 use vuretro_core::service::App;
 use vuretro_library::adapters::{
-    BuildbotInstaller, DevLogin, FsCatalog, FsLocator, JsonStore, ProcessLauncher,
+    BuildbotInstaller, DevLogin, FsCatalog, FsLocator, JsonStore, PcArtFiles, ProcessLauncher,
     RoadRashInstaller, ScreenScraperArt, SysMachine, ThumbnailsArt, ZipBackup,
 };
 
@@ -67,7 +67,8 @@ fn build_app() -> App {
     )
     .with_installer(Box::new(BuildbotInstaller::new(paths.clone())))
     .with_native_installer(Box::new(pc_installer(paths.clone())))
-    .with_archive(Box::new(ZipBackup::new(paths)))
+    .with_archive(Box::new(ZipBackup::new(paths.clone())))
+    .with_pc_art(Box::new(PcArtFiles::new(paths)))
     .with_machine(Box::new(SysMachine))
     .with_art_source(Box::new(ThumbnailsArt::new()));
     // ScreenScraper needs developer credentials issued to the project; without them it is off.
@@ -224,6 +225,8 @@ fn main() {
             set_macros,
             get_covers,
             generate_covers,
+            get_pc_icons,
+            generate_pc_icons,
             set_game_settings,
         ])
         .run(tauri::generate_context!())

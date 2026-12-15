@@ -33,6 +33,6 @@ pub use launcher::ProcessLauncher;
 pub use locator::FsLocator;
 pub use machine::{graphics, Graphics, SysMachine};
 pub use native_installer::RoadRashInstaller;
-pub use pc_art::{cache_icon, cached_icon, icon_for, ExeSource};
+pub use pc_art::{cache_icon, cached_icon, icon_for, kept_icon, ExeSource, PcArtFiles};
 pub use screenscraper::{DevLogin, ScreenScraperArt};
 pub use store::JsonStore;

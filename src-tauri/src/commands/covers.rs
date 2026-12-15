@@ -19,6 +19,48 @@ pub fn get_covers(shell: State<'_, Shell>, paths: Vec<String>) -> HashMap<String
         .collect()
 }
 
+/// A PNG as a `data:` URL the page can show directly.
+fn png_data_url(bytes: &[u8]) -> String {
+    use base64::Engine;
+    format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
+}
+
+/// The icons of Windows games that are kept, as `data:` URLs; never reads a program. A game that
+/// is in the map with `null` has no usable icon (its tile is generated); a game that is not in the
+/// map is not known yet (ask `generate_pc_icons`).
+#[tauri::command]
+pub fn get_pc_icons(
+    shell: State<'_, Shell>,
+    paths: Vec<String>,
+) -> HashMap<String, Option<String>> {
+    shell
+        .app
+        .pc_icons(paths)
+        .into_iter()
+        .map(|(path, png)| (path, png.map(|b| png_data_url(&b))))
+        .collect()
+}
+
+/// Read the icons of the Windows games on screen in the background (a new request replaces the
+/// one still waiting). Emits `icons-updated` with the game's path after each one (the page then
+/// asks `get_pc_icons`) and `icons-done` at the end.
+#[tauri::command]
+pub fn generate_pc_icons(app: AppHandle, shell: State<'_, Shell>, games: Vec<String>) {
+    if !shell.app.request_pc_icons(games) {
+        return;
+    }
+    let core = shell.app.clone();
+    std::thread::spawn(move || {
+        core.run_pc_icons(|key, _has_icon| {
+            let _ = app.emit("icons-updated", key);
+        });
+        let _ = app.emit("icons-done", ());
+    });
+}
+
 #[derive(Deserialize)]
 pub struct CoverRequest {
     path: String,
@@ -83,4 +125,14 @@ pub fn set_screenscraper(shell: State<'_, Shell>, user: String, password: String
 #[tauri::command]
 pub fn regenerate_previews(shell: State<'_, Shell>) -> usize {
     shell.app.regenerate_previews()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_icon_is_given_to_the_page_as_a_png_data_url() {
+        assert_eq!(png_data_url(b"abc"), "data:image/png;base64,YWJj");
+    }
 }
