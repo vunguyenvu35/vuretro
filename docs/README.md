@@ -11,7 +11,7 @@ The folders are numbered by the life of the work, from the idea to the user. The
 | [04-wbs/](04-wbs/) | [backlog](04-wbs/backlog.md) | |
 | [05-quality/](05-quality/) | `templates/` (test report, defect report) | tester |
 | [06-governance/](06-governance/) | [process](06-governance/process.md) · `decisions/` (questions for the owner, CD-NNN) · [risks](06-governance/risks.md) · `templates/` | pm, main (the coordinating session) |
-| [08-implementation/](08-implementation/) | [DEVELOPMENT](08-implementation/DEVELOPMENT.md) (setup, commands) · `templates/` (implementation plan, handoff report) | engineer |
+| [08-implementation/](08-implementation/) | [DEVELOPMENT](08-implementation/DEVELOPMENT.md) (setup, commands) · [RELEASE](08-implementation/RELEASE.md) (release process, checklist, history) · `templates/` (implementation plan, handoff report) | engineer |
 | [09-user-guide/](09-user-guide/) | [USAGE](09-user-guide/USAGE.md) · [PC-INSTALL](09-user-guide/PC-INSTALL.md) (Windows games) · [MACROS](09-user-guide/MACROS.md) · [NETPLAY](09-user-guide/NETPLAY.md) | |
 | [assets/](assets/) | `brand/` (logo, icons) · `images/` (screenshots, diagrams) | |
 | [features/](features/) | one folder per shipped feature (user-facing notes with links to its spec, design and tests); empty so far | |
