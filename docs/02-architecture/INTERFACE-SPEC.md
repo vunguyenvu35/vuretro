@@ -1,0 +1,479 @@
+---
+id: INTERFACE-SPEC
+status: draft
+date: 2026-12-15
+author-role: ta
+sources: src-tauri/src/main.rs, commands/*.rs, gamepad.rs, menu.rs, state.rs; crates/core/src/ports.rs, protocol.rs, service.rs, pcprofile.rs, model.rs; crates/play/src/ports.rs; crates/runner/src/main.rs, frontend.rs, core.rs, events.rs; crates/library/src/adapters/launcher.rs, installer.rs, art.rs, screenscraper.rs, native_installer.rs; crates/library/src/archive/*.rs; ui/src/lib/api.js, pcarchive.js; src-tauri/tauri.conf.json, capabilities/default.json
+links: docs/02-architecture/ARCHITECTURE.md, docs/02-architecture/DATA-DICTIONARY.md, docs/02-architecture/SECURITY-PRIVACY.md, docs/03-design/WIZ-ARCHIVE/tech-design.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md, docs/06-governance/decisions/CD-020.md, docs/04-wbs/backlog.md (DOC-16.7)
+---
+Role: ta
+
+# Interface specification
+
+Every interface of vuretro that a second component depends on: the Tauri commands and events between the page and the Rust shell, the JSON-lines protocol and command line of the game runner, the Rust port traits between the core and its adapters, the libretro C API as the runner uses it, and the network and file interfaces. Method (CD-020): tailored-light ISO/IEC/IEEE 29148 (interface requirements) and 42010 (viewpoints); the structure is in [ARCHITECTURE](ARCHITECTURE.md), the stored formats are in [DATA-DICTIONARY](DATA-DICTIONARY.md), the network table and threat model are in [SECURITY-PRIVACY](SECURITY-PRIVACY.md).
+
+How this was made: derived from the code of `main` by reading it; the facts are as of commit `61526d7` (2026-12-15, after the UI-PCART step 6 merge `e34f434`; the merge changed only `ui/`, so the Rust facts are unchanged from before it) (no program was run for this document). Counts were taken by grep and cross-checked (105 `#[tauri::command]` functions, 105 names in `generate_handler!`; 18 distinct `emit` names). Where a statement cannot be derived from the code it is listed in section 10, "Not verified".
+
+Status words. "As built" is on `main`. **Designed, in test, not merged** is code that exists only in an unmerged branch (WIZ-ARCHIVE step 3b), as in the SAD; nothing in this document describes it as available.
+
+## 1. Interfaces at a glance
+
+![The Svelte UI invokes 105 Tauri commands and listens to 17 of the 18 events. The command layer calls core::App, which uses 11 ports implemented by the vuretro-library adapters. The adapters read and write local files, call external servers over HTTPS and spawn vuretro-runner with the events flag. The runner answers with JSON lines on its standard output and calls the libretro core. A gamepad thread and the menu send events to the UI directly.](../assets/diagrams/interface-command-event-map.svg)
+
+*Figure 1, the interfaces between the page, the shell, the core and the runner. Source: `docs/assets/diagrams/interface-command-event-map.mjs`.*
+
+| Id | Interface | Between | Style | Contract in |
+|---|---|---|---|---|
+| I-1 | Tauri commands | Svelte UI to `src-tauri` | request and reply, JSON over the Tauri IPC, 105 commands | section 2 |
+| I-2 | Tauri events | `src-tauri` to the UI | one-way push, 18 event names | section 2.4 |
+| I-3 | Runner command line | `ProcessLauncher` to `vuretro-runner` | process arguments | section 3.1 |
+| I-4 | Runner event lines | `vuretro-runner` to `ProcessLauncher` | JSON lines on stdout, `vuretro` version 1, 6 event kinds | section 3.2 |
+| I-5 | Core ports | `vuretro-core` to adapters | Rust traits, 11 | section 4.1 |
+| I-6 | Play ports | `vuretro-play` to the runner | Rust traits, 7 | section 4.2 |
+| I-7 | libretro C API | `vuretro-runner` to a core library | C ABI, `RETRO_API_VERSION` 1 | section 6.1 |
+| I-8 | Files | all components | JSON and other files | section 5 |
+| I-9 | Network | adapters and the updater to servers | HTTPS | section 6.2 |
+| I-10 | Menu and shortcut | operating system to the shell | native menu item ids, one global shortcut | section 2.7 |
+
+## 2. Commands and events between the page and the shell
+
+### 2.1 Conventions (as built)
+
+- **Transport.** `invoke(name, args)` of `@tauri-apps/api`, wrapped once by `call()` in `ui/src/lib/api.js`; outside Tauri (browser dev, tests) `call()` uses `ui/src/lib/mock.js` instead. Events are subscribed with `listen` through `on()` in the same file. Every command is registered in one list, `generate_handler!` in `src-tauri/src/main.rs`.
+- **Argument names.** The Rust parameter `include_off` is `includeOff` in JavaScript (Tauri's default camelCase conversion; confirmed by `api.js`). The tables give the Rust names.
+- **Serialisation.** Arguments are `serde::Deserialize`, replies `serde::Serialize`; reply structs are `snake_case` fields unless noted. `Option<T>` is `null`. Images are passed as `data:` URLs (base64 text), never as file paths the page opens.
+- **Success and error.** A command returns `T` (cannot fail) or `Result<T, E>`. On `Err` the page's promise rejects with the serialised `E`. Of the 105 commands, 57 return `Result<_, String>` (an English sentence meant to be shown), 45 cannot fail (they return a value or nothing), and 3 use structured errors for the archive wizard (section 7): `inspect_pc_archive` and `unpack_pc_archive` (`ArchiveIssue`), `install_pc_archive` (`PcInstallError`).
+- **Threads.** 27 commands are `async fn`; most run their work through `commands::blocking()` (`spawn_blocking`) so the UI thread is not held. 78 are plain `fn`. `generate_covers`, `fetch_art` and `generate_pc_icons` are plain `fn` that start a detached `std::thread` and return at once; their progress is events. Tauri documents plain commands as running on the main thread; I did not re-verify that in the Tauri source (section 10).
+- **Where the logic lives.** Command bodies unwrap arguments, call `App` (`vuretro_core::service::App`, in `crates/core/src/service.rs`) and shape the reply. The exceptions are listed in section 9 (observations).
+- **Permissions.** `src-tauri/capabilities/default.json` grants the `main` window only `core:default` and `dialog:default`. The app's own commands carry no per-command permission in the repository (no `build.rs` app manifest: `build.rs` only calls `tauri_build::build()`), so any code running in the webview can call all 105. See SECURITY-PRIVACY section 4.
+- **One game at a time, one job at a time.** `App` holds the playing slot (`playing`) and a busy set (`installing`). A second `launch_*` fails with a String; a second PC prepare, installer or archive job fails with `PC_BUSY` (String) or `ArchiveIssue::Busy`.
+
+In the tables: "App::x" is a method of `vuretro_core::service::App`; "(Port)" names the port that does the I/O (section 4); "shell" means the logic is in the command file itself; "async" means `async fn`. DD = DATA-DICTIONARY.
+
+### 2.2 Commands as built (105)
+
+#### Library (`commands/library.rs`, 23)
+
+| Command | Arguments | Returns (error) | Implemented by | Notes and side effects |
+|---|---|---|---|---|
+| `get_overview` | none | `Overview` (join error `String`) | App::overview (Store, Catalog, Machine) | async. The one call that fills the Home screen: systems, games, settings flags, machine. `Overview` fields in `model.rs` |
+| `import_roms` | `paths: Vec<String>`, `system: Option<String>` | `Vec<Outcome>` (join error) | App::import_roms (Catalog) | async. Copies ROMs into the library, installs BIOS files found; `Outcome {source, ok, message}` per item |
+| `apply_patch` | `rom`, `patch: String` | `Outcome` (join error) | App::apply_patch (Catalog) | async. Writes a patched copy (IPS, UPS, BPS); the original is never changed |
+| `import_bios` | `paths: Vec<String>` | `Vec<Outcome>` | App::import_bios (Catalog) | copies into `system/` |
+| `remove_rom` | `path` | `()` (`String`) | App::remove_rom (Catalog) | deletes a ROM from the library only, never outside it |
+| `remove_roms` | `paths: Vec<String>` | `Vec<Outcome>` | App::remove_roms | bulk form |
+| `set_rom_dir` | `path: Option<String>` | `()` | App::set_rom_dir | saves `settings.json` (DD section 2) |
+| `set_system_enabled` | `id: String`, `enabled: bool` | `()` | App::set_system_enabled | saves settings |
+| `set_system_core` | `id`, `core: String` | `()` (`String`) | App::set_system_core | saves settings |
+| `toggle_favorite` | `path` | `bool` (new state) | App::toggle_favorite | saves `library.json` |
+| `reveal_path` | `path` | `()` | shell: `platform::reveal` | spawns `open -R`, `explorer /select,` or `xdg-open` on the parent; errors ignored |
+| `get_save_slots` | `path` | `Vec<SlotInfo>` | App::save_slots (Store) | `SlotInfo {slot, saved_at, has_thumb}` |
+| `get_slot_thumbnail` | `path`, `slot: u8` | `Option<String>` (data URL) | App::slot_thumbnail (Store) | PNG as base64 |
+| `import_dats` | `paths: Vec<String>` | `Vec<Outcome>` | App::import_dats (Catalog) | adds DAT files |
+| `identify_games` | none | `usize` (join error) | App::identify_games (Catalog) | async; names games from the DATs; returns how many were named |
+| `rename_game` | `path`, `name: Option<String>` | `Option<String>` (`String`) | App::rename_game | `None` or empty: original name again |
+| `clear_recent` | none | `usize` | App::clear_recent | returns how many were on the list |
+| `set_tags` | `path`, `tags: Vec<String>` | `Vec<String>` | App::set_tags | returns the cleaned list |
+| `set_game_core` | `path`, `core: Option<String>` | `()` (`String`) | App::set_game_core | `None`: the system's core |
+| `reset_mame_inputs` | `path` | `usize` (`String`) | shell (uses `core::mamecfg::without_input`) | reads and rewrites `saves/<core>/cfg/<stem>.cfg`, copies the old file to `.bak-before-reset`; returns how many files changed |
+| `get_cheats` | `path` | `String` | App::cheats (Store) | cheat text |
+| `set_cheats` | `path`, `text: String` | `()` (`String`) | App::set_cheats (Store) | |
+| `open_url` | `url: String` | `()` (`String`) | shell: `core::links::url_allowed`, `platform::open_external` | refuses anything not on the project's allow-list with `"this link is not allowed"` |
+
+#### Launch, native games and Windows games' run side (`commands/launch.rs`, 17)
+
+| Command | Arguments | Returns (error) | Implemented by | Notes and side effects |
+|---|---|---|---|---|
+| `launch_game` | `path: String`, `slot: Option<u8>` | `()` (`String`) | App::core_to_install, install_core, prepare_pc, launch_game (Locator, Launcher, CoreInstaller, NativeInstaller) | async, long. May download a core, may set up a Windows game (minutes). Emits `core-downloading`, `core-progress`, `pc-preparing`, `pc-prepared`, then via the watcher thread `game-event` and `game-exited` (figure 2). Registers the global shortcut `CommandOrControl+Alt+Q` while the game is open. On macOS raises the Wine game's window and may ask for the accessibility permission once |
+| `launch_demo` | none | `()` (`String`) | App::launch_demo (Store, Launcher) | async. Runs the fake core on a generated demo ROM; same watcher |
+| `launch_native` | `id: String` | `()` (`String`) | App::launch_native (Launcher.spawn_native) | async. Starts a native program with no protocol; same watcher |
+| `stop_game` | none | `bool` | App::stop_game | `false` when no game is open; the watcher thread does the stop within about 100 ms |
+| `run_pc_installer` | `path: String` | `String` (name of the program the installer left; `String` error) | App::run_pc_installer (NativeInstaller) | async, as long as the installer. Emits `pc-preparing` lines then `pc-prepared`. One at a time per game (`PC_BUSY`) |
+| `run_pc_tool` | `path`, `tool: String` | `()` (`String`) | App::run_pc_tool (NativeInstaller) | opens a Wine tool (`registry`, `config`, `console`, `tasks`) in its own window |
+| `pc_drives` | `path` | `Vec<String>` | App::pc_drives | lower-case drive letters besides `C:` |
+| `open_pc_folder` | `path`, `which: String` | `()` (`String`) | shell + App::pc_folder, `platform::open_external` | `which`: `c-drive`, `game`, `data`; error text when the folder is not there |
+| `list_native_games` | none | `Vec<NativeGameView>` | App::native_games_view | `NativeGame` plus `last_played`, `play_secs` |
+| `add_native_game` | `name`, `exe: String`, `args: Vec<String>`, `cover: Option<String>` | `NativeGame` (`String`) | App::add_native_game_with | |
+| `remove_native_game` | `id` | `()` | App::remove_native_game | |
+| `found_native_games` | none | `Vec<NativeGame>` | App::found_native_games | |
+| `programs_in_folder` | `dir` | `Vec<NativeGame>` (`String`) | App::programs_in_folder | |
+| `native_tools_missing` | none | `Vec<String>` (`String`) | App::native_tools_missing (NativeInstaller) | |
+| `install_native_tools` | none | `()` (`String`) | App::install_native_tools | async, long. Emits `native-install-log` per line |
+| `install_road_rash` | `disc: String` | `NativeGame` (`String`) | App::install_road_rash | async, long; git, cmake and brew run. Emits `native-install-log` |
+| `native_covers` | none | `HashMap<String, String>` (id to data URL) | App::native_games, native_cover | reads every native cover on each call |
+
+#### Windows-game wizard and settings of a game (`commands/pc.rs`, 22)
+
+| Command | Arguments | Returns (error) | Implemented by | Notes and side effects |
+|---|---|---|---|---|
+| `pc_options` | none | `PcOptions` | App::pc_options | lists the wizard offers; `archive_formats` is filled by `App::pc_options` from `Installer::pc_archive_formats` (`native_installer.rs`, switch `ARCHIVE_FORMATS_VISIBLE = true` since WIZ-ARCHIVE 5a); `PcWizard.svelte` reads it to offer archives |
+| `get_pc_profile` | `path` | `Option<PcProfile>` | App::pc_profile (NativeInstaller) | `PcProfile`: DD section 12.5 |
+| `set_pc_profile` | `path`, `profile: PcProfile` | `()` (`String`) | App::set_pc_profile | validated; applied at the next start |
+| `pc_programs` | `path` | `Vec<PcProgram>` | App::pc_programs | likeliest first |
+| `pc_program_from_file` | `path`, `file: String` | `String` (`String`) | App::pc_program_from_file | Windows path of a picked file |
+| `pc_folder_path` | `path`, `which: String` | `Option<String>` | App::pc_folder | for a file dialog to start in |
+| `pc_engines` | none | `Vec<PcEngine>` | App::pc_engines | |
+| `add_pc_engine` | `folder: String` | `PcEngine` (`String`) | App::add_pc_engine | |
+| `import_gptk` | `source: String` | `String` (`String`) | App::import_gptk | async; mounts a `.dmg` and copies; the person's own Game Porting Toolkit only |
+| `auto_import_gptk` | none | `Option<String>` (`String`) | App::auto_import_gptk | async; looks in the usual places; `None`: nothing to do |
+| `remove_pc_engine` | `id` | `()` (`String`) | App::remove_pc_engine | the folder stays |
+| `set_pc_install_agreed` | `agreed: bool` | `()` | App::set_pc_install_agreed | saves settings; install commands refuse without it |
+| `inspect_pc_installer` | `file` | `PcInstallerInfo` (`String`) | App::inspect_pc_installer | reads, never runs |
+| `install_pc_game` | `file: String`, `profile: PcProfile` | `PcInstalled` (`String`) | App::install_pc_game (NativeInstaller) | async, long. Emits `pc-install-log`. Needs the agreement flag, else `"Agree to the risk of running an installer first"`; one at a time (`PC_BUSY`); fetches Wine first when missing |
+| `cancel_pc_install` | `name: String` | `()` | App::cancel_pc_install | ends the installer of the game named `name` |
+| `inspect_pc_archive` | `file: String` | `ArchivePlan` (`ArchiveIssue`) | App::inspect_pc_archive (NativeInstaller, library::archive) | async, short; reads only the file list, no events |
+| `unpack_pc_archive` | `file`, `name: String` | `ArchiveOutcome` (`ArchiveIssue`) | App::unpack_pc_archive (library::archive::staging, unpack) | async, long (minutes). Claims the one job slot (`ArchiveIssue::Busy` if taken). Emits `pc-archive-progress`, at most 4 per second. The question of 4b would be the returned outcome `ask`, never a wait |
+| `cancel_pc_archive` | none | `()` | App::cancel_pc_archive | sets the cancel flag of the running job (no argument: one job) |
+| `discard_pc_archive` | `job: String` | `()` | App::discard_pc_archive | deletes the job's staging; idempotent |
+| `install_pc_archive` | `job`, `pick: String`, `profile: PcProfile` | `PcInstalled` (`PcInstallError`) | App::install_pc_archive | async, long. Emits `pc-install-log`; always removes the staging at the end (also on a refused agreement or invalid profile; not when the claim fails with `PC_BUSY`) |
+| `storage_report` | none | `StorageReport` (join error) | App::storage_report | async; `{total, items:[{group, label, bytes, clean}]}` |
+| `clean_storage` | `name: String` | `u64` (`String`) | App::clean_storage | async; bytes given back |
+
+#### Controls, macros and settings (`commands/config.rs`, 20)
+
+| Command | Arguments | Returns (error) | Implemented by | Notes |
+|---|---|---|---|---|
+| `get_controls` | none | `ControlsView {config, pads}` | App::controls + shell pad list | pads carry the user's names |
+| `set_controls` | `config: ControlsConfig` | `ControlsConfig` (`String`) | App::set_controls (Store) | DD section 6 |
+| `default_controls` | none | `ControlsConfig` | App::default_controls | |
+| `compile_move` | `notation: String`, `mirror: bool` | `CompiledMove {steps, total_ms}` (`String`: what is wrong with the notation) | App::compile_move | pure |
+| `set_macro_profile` | `game: String`, `profile: Option<String>` | `MacroConfig` (`String`) | App::set_active_macro_profile | DD section 7 |
+| `get_macros` | none | `MacroConfig` | App::macros | |
+| `set_macros` | `config: MacroConfig` | `MacroConfig` (`String`) | App::set_macros | |
+| `get_game_settings` | none | `GameSettings` | App::game_settings | DD section 4 |
+| `set_game_settings` | `settings: GameSettings` | `GameSettings` (`String`) | App::set_game_settings | the runner reads the same file |
+| `get_controls_for` | `system: Option<String>` | `ScopedControlsView` (`String`) | App::controls_for | empty or `None`: general bindings |
+| `set_controls_for` | `system: String`, `config: ControlsConfig` | `ScopedControlsView` (`String`) | App::set_controls_for | |
+| `reset_controls_for` | `system: String` | `ScopedControlsView` (`String`) | App::reset_controls_for | |
+| `get_scoped_settings` | `system: Option<String>` | `ScopedSettings` (`String`) | App::scoped_settings | `{effective, recommended, inherited, overridden}` |
+| `set_system_override` | `system: String`, `overrides: Override` | `ScopedSettings` (`String`) | App::set_system_override | DD section 5 |
+| `get_game_override` | `path` | `ScopedSettings` | App::game_override | |
+| `set_game_override` | `path`, `overrides: Override` | `ScopedSettings` (`String`) | App::set_game_override | |
+| `get_controls_for_game` | `path` | `ScopedControlsView` | App::controls_for_game | own, else system's, else general |
+| `set_controls_for_game` | `path`, `config` | `ScopedControlsView` (`String`) | App::set_controls_for_game | |
+| `reset_controls_for_game` | `path` | `ScopedControlsView` (`String`) | App::reset_controls_for_game | |
+| `rename_pad` | `id`, `name: String` | `Vec<PadInfo>` (`String`) | shell: `controls::padnames` | writes `config/pad_names.json`; emits `pads-changed` |
+
+`ScopedControlsView = {config, custom, pads, dongle_waiting}`; `PadInfo = {id, name}`.
+
+#### Cores (`commands/cores.rs`, 7)
+
+| Command | Arguments | Returns (error) | Implemented by | Notes and side effects |
+|---|---|---|---|---|
+| `install_core` | `core: String` | `()` (`String`) | App::install_core (CoreInstaller) | async, long. Downloads from the libretro buildbot; emits `core-progress {core, percent}` (percent 0 to 100) |
+| `set_auto_install_cores` | `enabled: bool` | `()` | App::set_auto_install_cores | default off |
+| `set_pc_raw_gamepads` | `raw: bool` | `()` | App::set_pc_raw_gamepads | next Windows game start |
+| `missing_cores` | `include_off: bool` | `Vec<String>` | App::missing_cores | `wine` stands for the Windows runtime |
+| `core_updates` | none | `Vec<String>` (`String`) | App::core_updates (CoreInstaller.update_available) | async; asks the server (HEAD requests); the error is "could not ask" |
+| `get_core_options` | `core: String` | `Vec<CoreOptionView>` (`String`) | App::core_options (Launcher.list_core_options) | async; starts `vuretro-runner --options-json` |
+| `set_core_options` | `core: String`, `overrides: BTreeMap<String,String>` | `()` (`String`) | App::set_core_options (Store) | `key = value` file shared with the runner |
+
+#### Covers and art (`commands/covers.rs`, 10)
+
+| Command | Arguments | Returns (error) | Implemented by | Notes and side effects |
+|---|---|---|---|---|
+| `get_covers` | `paths: Vec<String>` | `HashMap<path, data URL>` | App::covers (Store) | only those that exist |
+| `generate_covers` | `games: Vec<{path, system}>` | `()` | App::request_covers, run_covers (Launcher.capture_cover) | starts a thread; a new request replaces the one waiting; runs the runner headless for 1500 frames per game. Emits `covers-updated` per image and `covers-done` |
+| `set_fetch_art` | `enabled: bool` | `()` | App::set_fetch_art | default off (sends game names) |
+| `fetch_art` | none | `()` | App::fetch_art (ArtSource) | starts a thread; emits `covers-updated` per game |
+| `set_custom_art` | `path`, `image: String` | `()` (`String`) | App::set_custom_art (Store.import_art) | image validated as PNG or JPEG |
+| `clear_art` | `path` | `()` | App::clear_art | |
+| `set_screenscraper` | `user`, `password: String` | `()` | App::set_screenscraper | empty user forgets the login |
+| `regenerate_previews` | none | `usize` | App::regenerate_previews | deletes screenshot previews; returns how many |
+| `get_pc_icons` | `paths: Vec<String>` | `HashMap<path, Option<data URL>>` | App::pc_icons (PcArt.kept) | never reads a program; `null` value: no usable icon; key absent: not known yet; called from `store.svelte.js:178` |
+| `generate_pc_icons` | `games: Vec<String>` | `()` | App::request_pc_icons, run_pc_icons (PcArt.make) | starts a thread; emits `icons-updated` (path) per game and `icons-done`. UI-PCART; the page calls it from `store.svelte.js:253` (the games not yet known, after `get_pc_icons`) |
+
+#### Backup (`commands/backup.rs`, 4) and update (`commands/update.rs`, 2)
+
+| Command | Arguments | Returns (error) | Implemented by | Notes and side effects |
+|---|---|---|---|---|
+| `create_backup` | `dest: String`, `saves: bool`, `covers: bool` | `BackupSummary {path, files, bytes}` (`String`) | App::create_backup (Archive) | async; zip, format DD section 14 |
+| `inspect_backup` | `src: String` | `BackupManifest {format, app_version, created, includes}` (`String`) | App::inspect_backup | async; restores nothing |
+| `restore_backup` | `src: String` | `BackupSummary` (`String`) | App::restore_backup | async; writes only safe, allowed entries into the data folder |
+| `export_library` | `dest: String` | `usize` (`String`) | App::export_library | async; CSV; returns the rows written |
+| `check_update` | none | `Option<UpdateInfo {version, current, notes}>` (`String`) | shell: `tauri_plugin_updater` | async; HTTPS to the GitHub release `latest.json`; `None`: up to date |
+| `install_update` | none | `()` (`String`) | shell: `tauri_plugin_updater` | async, long; checks again, downloads, verifies the package signature against the public key in `tauri.conf.json`, installs, restarts the app. Emits `update-progress {done, total}` |
+
+Totals: library 23, pc 22, config 20, launch 17, covers 10, cores 7, backup 4, update 2 = 105.
+
+### 2.3 Commands designed, in test, not merged (WIZ-ARCHIVE step 3b)
+
+Not on `main`; the contract is from `docs/03-design/WIZ-ARCHIVE/tech-design.md` section 6 and may change before merge.
+
+| Command | Arguments | Returns | Purpose |
+|---|---|---|---|
+| `resolve_pc_archive` | `job: String`, `choice: String` (a `rel` of the `ask` outcome's choices) | `ArchiveOutcome` (never `ask`), error `ArchiveIssue` | answers the one question; short; `choice` is checked against the stored choices, never used as a path |
+| `pc_archive_status` | none | `Option<ArchiveStatus>` | lets a reloaded page re-attach to a running job (Should) |
+| event `pc-archive-close-asked` | none | n/a | the close guard asks the page to confirm quitting during an unpack |
+
+Also in that step: a lock file and a start-up sweep of leftover staging folders (a process-level behaviour, no IPC), see DD section 13.2. On `main` the type `ArchiveOutcome::Ask` exists but no code produces it, and `archive_job_running()` exists in `App` but nothing calls it yet.
+
+### 2.4 Events (18 as built)
+
+All are emitted with `AppHandle::emit` (broadcast to every window; there is one). Payload types are serialised as JSON. The page subscribes in `api.js` (`on(...)`), except where noted.
+
+| Event | Payload | Emitted by (when) | Throttling and ordering | Page listener |
+|---|---|---|---|---|
+| `core-downloading` | `string`: core stem | `launch_game`, before downloading a missing core | once per launch | yes |
+| `core-progress` | `{core: string, percent: u8}` | `install_core`; `launch_game` during its download | whenever the installer reports (about 0, 50, a few steps up to 95, 100); not rate limited | yes |
+| `pc-preparing` | `string`: a line of progress, trimmed; first line is `"Starting"` | `launch_game` and `run_pc_installer`, around `prepare_pc` and the installer | one per log line; sent for **every** `launch_game`, also console games (`prepare_pc` then returns at once) | yes |
+| `pc-prepared` | `()` (null) | the same two commands, when the work ended | once per command; not sent when the result is `PC_BUSY` (an earlier press is still setting the game up) | yes |
+| `game-event` | a runner `Event` object (section 3.2) without the `vuretro` field, e.g. `{"event":"state","action":"saved","slot":1}` | the watcher thread of `launch_game`, `launch_demo`, `launch_native` | forwards every runner event in order; first the ones seen during the 1.5 s start-up watch (`pending`), then every 100 ms poll. Native programs send none | yes |
+| `game-exited` | `()` | the watcher thread, after the process ended and play time was stored | once per game | yes |
+| `native-install-log` | `string`: one line of the installer or build | `install_native_tools`, `install_road_rash` | per line, unthrottled | yes |
+| `pc-install-log` | `string`: one trimmed line | `install_pc_game`, `install_pc_archive` | per line, unthrottled | yes |
+| `pc-archive-progress` | `ArchiveProgress {job: string or null, phase: "unpacking" or "checking", files_done, files_total, bytes_done, bytes_total: number or null}` | `unpack_pc_archive` | at most 4 per second: the emitter keeps the latest snapshot, a 250 ms ticker sends pending ones, the first and the last report always go out. `job` is `null` while unpacking (known only when the unpack returns) | yes |
+| `covers-updated` | `string`: the game's path | `generate_covers`, `fetch_art`, once per image made or downloaded | unthrottled | yes |
+| `covers-done` | `()` | `generate_covers`, at the end of the batch | once per request that was started | yes |
+| `icons-updated` | `string`: the game's path | `generate_pc_icons`, after each icon | unthrottled | yes (`App.svelte:47`, reloads that one icon) |
+| `icons-done` | `()` | `generate_pc_icons`, at the end | once | **no**: `api.onIconsDone` exists in `api.js` but nothing subscribes to it |
+| `update-progress` | `{done: u64, total: u64 or null}` | `install_update`, per downloaded chunk | per chunk | yes |
+| `pads-changed` | `Vec<PadInfo>` (`{id, name}`) with the user's names applied | gamepad thread when a pad connects or disconnects; `rename_pad` | on change | yes |
+| `pad-button` | `{id, name, button}` where `button` is the `gilrs` button name (`"South"`, `"DPadUp"`...) | gamepad thread, for each new press | loop of 8 ms; presses only, no repeats | yes |
+| `dongle-waiting` | `bool` | gamepad thread, when a 2.4 GHz receiver with no awake pad appears or goes | on change | yes |
+| `menu` | `string`: the menu item id | the shell for every menu item not handled natively | per click; ids in section 2.7 | yes |
+
+Designed, in test, not merged: `pc-archive-close-asked` (section 2.3).
+
+### 2.5 The launch event flow
+
+![The Svelte UI invokes launch_game. The command first asks App whether a core must be downloaded and, if so, emits core-downloading and core-progress. It then always emits pc-preparing and pc-prepared around prepare_pc, which does nothing for a console game. App takes the playing slot and ProcessLauncher spawns vuretro-runner with the events flag; the runner reports ready. The command returns, then a watcher thread forwards every runner event as game-event and finally emits game-exited.](../assets/diagrams/seq-interface-launch-events.svg)
+
+*Figure 2, events of `launch_game`. Source: `docs/assets/diagrams/seq-interface-launch-events.mjs`.*
+
+Contract points the page relies on:
+
+1. `launch_game` resolves only after the runner said `ready` or after the grace period (1.5 s for a runner, 0.6 s for a native program) passed with nothing said; a process that ends inside that time makes it reject with the runner's reported `error` message or the tail of the log.
+2. After it resolves, `game-event` and `game-exited` come from a different thread; the page must not assume they arrive before the promise settles. `game-exited` is sent exactly once per started game.
+3. When another game is open the command rejects with `"<name> is already open. Close it before you open another game."`; the page does not parse it.
+4. The stop shortcut and `stop_game` both set a flag that the watcher reads every 100 ms.
+
+### 2.6 Payload types in one place
+
+`Outcome {source, ok, message}`, `SlotInfo`, `NativeGame {id, name, exe, args, cover}`, `CoreOptionView {key, description, values, default, value}` and the other reply types are defined in `crates/core/src/model.rs`; the archive types (`ArchivePlan`, `ArchiveOutcome`, `ArchiveProgress`, `ArchiveIssue`, `PcInstalled`, `PcInstallerInfo`, `PcProfile`, `PcOptions`, `PcEngine`, `PcProgram`) in `crates/core/src/pcprofile.rs`. Stored forms: DATA-DICTIONARY (settings section 2, library 3, game settings 4, overrides 5, controls 6, macros 7, profile 12.5). The archive types are quoted in `docs/03-design/WIZ-ARCHIVE/tech-design.md` section 6 and are not repeated here.
+
+`ArchiveOutcome` is tagged: `{"kind": "installer"|"game"|"disc"|"ask", "job": ..., ...}`. `PcInstallError` is untagged: the page receives either an object with `kind` (an `ArchiveIssue`) or a plain string.
+
+### 2.7 Menu and shortcut
+
+The native menu is built in `menu.rs`. Ids handled in the shell (not sent to the page): `open-data`, `open-bios`, `help-docs`, `help-issue`. Every other id is sent as the `menu` event: `view-settings`, `import-roms`, `import-folder`, `import-bios`, `link-folder`, `unlink-folder`, `run-demo`, `find`, `view-home`, `view-library`, `view-recent`, `view-favorites`, `view-cores`, `view-controls`, `refresh`, `help-about`, `help-support`. The Edit and Window submenus are the platform's own. A unit test (`menu.rs`) checks that no two accelerators collide and that Home is not `Cmd+H`.
+
+The global shortcut `CommandOrControl+Alt+Q` (`STOP_KEYS` in `launch.rs`) is registered while a game is open and calls `App::stop_game`; if another program holds the keys the registration fails silently and the Stop button remains.
+
+## 3. The game runner
+
+### 3.1 Command line (`crates/runner/src/main.rs`)
+
+`vuretro-runner` is a separate process (a crashing core never takes the UI down). The app finds it through `Locator::runner()`; the environment variable `VURETRO_RUNNER` overrides the search. Arguments (clap): 16 flags in 14 rows (`--settings`, `--controls` and `--options` share one row):
+
+| Flag | Type | Meaning | Passed by the app |
+|---|---|---|---|
+| `--core` | path, required | the libretro library | always |
+| `--rom` | path | the game; required unless `--options-json` | always (play), with `--options-json` only when a sample ROM is given |
+| `--system-dir` | path | BIOS folder (default `<data>/system`) | always |
+| `--save-dir` | path | SRAM and states (default `<data>/saves`) | cover runs (a scratch folder) |
+| `--system` | id | picks the system's overrides and key bindings | play |
+| `--load-slot` | 1 to 10 | load this slot after start | play, when a slot was chosen |
+| `--events` | flag | write JSON lines on stdout (section 3.2) | play |
+| `--headless-frames` | N | run N frames with no window or audio, then exit | cover runs, N = 1500 |
+| `--cover` | file | save the best frame as a PNG | cover runs |
+| `--options-json` | flag | print the core's options as JSON and exit | `get_core_options` |
+| `--scale` | 1 to 8 | window scale | never (settings file decides) |
+| `--settings`, `--controls`, `--options` | file | override the settings, controls and core-options files | never (defaults from `Paths`) |
+| `--screenshot` | file | with `--headless-frames`, write the last frame as `.ppm` | tests and CI |
+| `--list-options` | flag | print a config template for the core and exit | by hand |
+
+Two first-argument modes exist for diagnostics only: `--window-selftest` and `--hw-selftest <core> <rom>`.
+
+Environment read: `VURETRO_RUNNER`, `VURETRO_CORES_DIR`, `VURETRO_CORES_OFFLINE` (app side), `VURETRO_WINDOW=minifb` (forces the fallback window), `RUST_LOG` (log filter, default `info`). Standard error goes to `<data>/logs/runner.log` (native programs: `native.log`); standard input is closed.
+
+Exit: code 0 for a normal end; a failure returns an error, prints an `error` event first (when `--events`) and exits non-zero. `Runner::poll` turns that into `Exit {success, detail}` where `detail` is the reported `error` message, else the last four lines of the log, else `"runner exited with <status>"`.
+
+### 3.2 Event lines on stdout (`crates/core/src/protocol.rs`)
+
+One JSON object per line, preceded by a line break so that a core's unfinished output cannot spoil it. A reader takes only lines that start with `{`, parse, and have `"vuretro":1`; everything else (core output, blank lines, a newer version, an unknown event, a known event missing a field) is skipped, never an error. Extra fields on a known event are ignored. The version `VERSION = 1` is shared code, so writer and reader cannot drift; a change that a reader of version 1 cannot read must raise it.
+
+| `event` | Fields | When | Notes |
+|---|---|---|---|
+| `ready` | `core`, `core_version`, `width`, `height`, `fps` (f64), `window` (`opengl` or `basic`), `hardware_render` (bool) | the game is loaded and its window is open | from here on the game counts as started |
+| `progress` | `played_secs` (u64) | every 30 seconds of unpaused play | the game's own clock; the app adds it to play time even after a crash |
+| `state` | `action` (`saved` or `loaded`), `slot` (u8) | a save slot was written or read | |
+| `screenshot` | `path` | a screenshot was saved | |
+| `error` | `message` | the runner cannot go on | text for the player; sent before a non-zero exit |
+| `exit` | `played_secs` | normal end | |
+
+Example: `{"vuretro":1,"event":"state","action":"saved","slot":1}`. The app reads them on a thread of its own so the runner never waits for the app; if the app is gone, write errors are ignored.
+
+### 3.3 Other output
+
+`--options-json` prints one line, a JSON array of `{key, description, values: [string], frontend_default?: string}`; the first value is the core's default, `frontend_default` is what the runner sets unless the user chose otherwise. The app takes the last output line that starts with `[`, so a core's own prints do not matter. `--list-options` prints a template; `--screenshot` writes a `.ppm`; `--cover` writes a PNG.
+
+### 3.4 Native programs and Wine games
+
+A Windows or native game is not started through the runner: `Launcher::spawn_native(NativeSpec {exe, args, cwd, env, stop, zoom})` starts the program directly. It speaks no protocol (the reader channel is empty); its stdout and stderr go to `native.log`. `NativeSpec.stop`, when set, is a command run with the same environment after the program ends or is stopped, to end Wine's server and anything else it left. `zoom` asks the shell to enlarge the game window afterwards (`front.rs`, macOS accessibility permission, asked once).
+
+## 4. Ports (Rust traits)
+
+All ports are synchronous, return `String` errors (except the archive ones) and are `Send + Sync` (except `GameProcess: Send`). Methods with a default body are optional; a build or adapter that omits them gives "this build cannot ...". Fakes of every core port are in `crates/core/tests/service.rs`.
+
+### 4.1 Core ports (`crates/core/src/ports.rs`, 11 traits, 99 methods)
+
+| Port | Methods | Real implementation (in `vuretro-library`) | Purpose |
+|---|---|---|---|
+| `Store` | 34 | `JsonStore` (`adapters/store.rs`) | settings, library meta, controls, macros, overrides, game settings, save slots, cover and art files, cheats, core options, demo ROM |
+| `Catalog` | 12 | `FsCatalog` (`adapters/catalog.rs`) | scan, BIOS status and import, ROM import and removal, patching, DAT identify |
+| `Locator` | 3 | `FsLocator` (`adapters/locator.rs`) | where the runner, a core and the test core are (`VURETRO_RUNNER`, `VURETRO_CORES_DIR`) |
+| `GameProcess` | 4 (`poll`, `wait`, `stop`, `events`) | `Runner` (private, `adapters/launcher.rs`) | a running game or program |
+| `Launcher` | 4 (`spawn`, `spawn_native`, `capture_cover`, `list_core_options`) | `ProcessLauncher` | starts runner processes and native programs |
+| `PcArt` | 2 (`kept`, `make`) | `PcArtFiles` (`adapters/pc_art.rs`) | the icon of a Windows game's program |
+| `NativeInstaller` | 31 | `RoadRashInstaller` (`adapters/native_installer.rs`, which delegates to `wine_installer.rs`, `engines.rs`, `gptk.rs`, `pc_profile.rs` and the archive module) | Road Rash build, Wine runtime, Windows game prepare, install, profile, engines, archive wizard, storage |
+| `Machine` | 1 (`info`) | `SysMachine` | measures the computer |
+| `ArtSource` | 2 (`id`, `boxart`) | `ThumbnailsArt`, `ScreenScraperArt` | box art download |
+| `CoreInstaller` | 2 (`install`, `update_available`) | `BuildbotInstaller` (`adapters/installer.rs`) | core download and update check |
+| `Archive` | 4 | `ZipBackup` (`adapters/archive.rs`) | backup zip, manifest, restore, CSV text |
+
+Wiring: `build_app()` in `src-tauri/src/main.rs` boxes each adapter into `App` with `with_*` builders; `ScreenScraperArt` is added only when `VURETRO_SS_DEVID` and `VURETRO_SS_DEVPASSWORD` are set at run time (the developer credentials issued to the project), otherwise only `ThumbnailsArt` is there. Method lists are in `ports.rs`; they are not repeated here because that file is the contract and is documented method by method.
+
+Contracts worth stating once:
+
+- `Store::save_*` of a file shared with the runner (`game.json`, controls, core options) must leave a file the runner can read at its next start; a missing or broken file loads as the default (never an error).
+- `Launcher::spawn` returns once the process started; "started" is decided by `App` from the first `ready` event or the grace period.
+- `NativeInstaller::unpack_pc_archive` takes a `&AtomicBool` cancel flag and a `&(dyn Fn(&ArchiveProgress) + Sync)`; the caller rate-limits (`ProgressEmitter`), the port does not.
+- `NativeInstaller::install_pc_archive` removes the staging when it ends, whatever the result.
+
+### 4.2 Play ports (`crates/play/src/ports.rs`, 7 traits)
+
+The game loop (`session.rs`) is free of window, audio, pad and FFI; the runner implements these.
+
+| Port | Implementations in `vuretro-runner` | Purpose |
+|---|---|---|
+| `Keyboard` | `input::Keys` (test), `MiniFbScreen`, `GlScreen` | key state |
+| `Screen` (extends `Keyboard`) | `GlScreen` (`gl_screen.rs`, OpenGL), `MiniFbScreen` (`screen.rs`, fallback) | window, menu, picture presentation, reopen, GPU look |
+| `Emulator` | `core::Core` (`real.rs`) | run, reset, save and load state, SRAM, next disc |
+| `Controller` | `input::Input` | keyboard and gamepad to the game's buttons; gamepad hotkeys |
+| `FrameSource` | `CoreFrames` (`real.rs`) | the latest video frame |
+| `Events` | `RunnerEvents` (`events.rs`); `NoEvents` in `play` | the protocol of section 3.2 |
+| `Files` | `DiskFiles` (`files.rs`) | save states, PNG pictures |
+
+### 4.3 Library seams (`crates/library/src/archive/`)
+
+Small traits that make the archive logic testable without a disk: `Clock` (`SystemClock`), `Names` (`LibraryNames` in `native_installer.rs`), `FreeSpace` (`SysinfoFreeSpace`), `Volumes` (`RealVolumes`). They are internal to `vuretro-library`; none crosses a crate boundary.
+
+## 5. File formats exchanged between components
+
+Not repeated here; see [DATA-DICTIONARY](DATA-DICTIONARY.md). The files that two components both touch are the interface that matters:
+
+| File | Writer | Reader | DD section |
+|---|---|---|---|
+| `config/game.json`, `overrides.json`, `controls*.json`, `macros.json`, `<core>.cfg` | the shell (`App` through `Store`) | `vuretro-runner` at its start | 4, 5, 6, 7, 8 |
+| `library.json`, `settings.json` | `App` | `App` | 2, 3 |
+| `saves/`, states, SRAM, screenshots | `vuretro-runner` | the runner; `App` lists slots | 11 |
+| covers, `.icon` files | `App` (runs the runner headless; adapters) | the page via `get_covers`, `get_pc_icons` | 10 |
+| `native/pc/<id>/`, `.pcgame`, `profile.json`, `ready` | `NativeInstaller` | `NativeInstaller`, `App` | 12 |
+| `native/pc/.arc-<job>/marker.json` (staging) | `library::archive::staging` | the same; the sweep is designed, not merged | 13 |
+| backup zip | `ZipBackup` | `ZipBackup` | 14 |
+| `systems.json`, `pc_games.json`, `game_fixes.json`, `game_windows.json`, `game_desktops.json` | shipped in the app | `App`, adapters | 15 to 17 |
+| runner stdout (not a file) | runner | `ProcessLauncher` | section 3.2 of this document |
+
+The IPC payloads carry no version number; they change together with the UI in one release. The runner line format has `vuretro: 1`. Stored files follow the compatibility rules in DATA-DICTIONARY (`serde` defaults for added fields, a file that fails to parse loads as the default).
+
+## 6. External interfaces
+
+### 6.1 libretro API (`crates/runner/src/core.rs`, `frontend.rs`, `crates/libretro-sys`)
+
+The runner loads a core with `dlopen`/`LoadLibrary` and requires `retro_api_version() == RETRO_API_VERSION` (1); otherwise it fails with `unsupported libretro API version`.
+
+Functions looked up in the core (all required unless noted): `retro_api_version`, `retro_set_environment`, `retro_set_video_refresh`, `retro_set_audio_sample`, `retro_set_audio_sample_batch`, `retro_set_input_poll`, `retro_set_input_state`, `retro_get_system_info`, `retro_init`, `retro_deinit`, `retro_run`, `retro_reset`, `retro_load_game`, `retro_unload_game`, `retro_get_system_av_info`, `retro_serialize_size`, `retro_serialize`, `retro_unserialize`, `retro_set_controller_port_device`, `retro_get_memory_data`, `retro_get_memory_size`; optional: `retro_cheat_reset`, `retro_cheat_set`. Not used: `retro_load_game_special`, `retro_get_region`.
+
+Callbacks given to the core: `environment_cb`, `video_cb` (pixel formats `0RGB1555` default, `XRGB8888`, `RGB565`; converted to 0RGB `u32`; rotation applied), `audio_sample_cb`, `audio_batch_cb`, `input_poll_cb`, `input_state_cb` (joypad device only, up to `PLAYERS` = 4 ports), a log callback and a rumble callback (through the environment).
+
+Environment commands (the `match` in `environment_cb`):
+
+| Answer | Commands |
+|---|---|
+| Handled, returns true (26) | `GET_CAN_DUPE` (true), `SET_PIXEL_FORMAT` (only formats up to RGB565), `GET_SYSTEM_DIRECTORY`, `GET_CORE_ASSETS_DIRECTORY` (both the system folder), `GET_SAVE_DIRECTORY`, `GET_VARIABLE` (false when the user has no value: the core uses its default), `SET_VARIABLES` (records definitions; the first value becomes the default so cores like MAME 2003-Plus get a sound rate), `SET_VARIABLE` (an existing key only), `GET_VARIABLE_UPDATE` (always false), `GET_LOG_INTERFACE`, `GET_RUMBLE_INTERFACE`, `SET_DISK_CONTROL_INTERFACE`, `SET_INPUT_DESCRIPTORS` (logged), `SET_PERFORMANCE_LEVEL`, `SET_ROTATION` (0 to 3, else false), `GET_OVERSCAN` (true: show everything), `SHUTDOWN`, `SET_MESSAGE`, `SET_MESSAGE_EXT`, `GET_MESSAGE_INTERFACE_VERSION` (1), `GET_LANGUAGE` (English), `GET_USERNAME` (`vuretro`), `GET_INPUT_DEVICE_CAPABILITIES` (joypad), `GET_INPUT_MAX_USERS` (4), `GET_AUDIO_VIDEO_ENABLE` (both), `GET_PREFERRED_HW_RENDER` (OpenGL core) |
+| Acknowledged, ignored (6) | `SET_GEOMETRY`, `SET_SUPPORT_NO_GAME`, `SET_CONTROLLER_INFO`, `SET_SUBSYSTEM_INFO`, `SET_MEMORY_MAPS`, `SET_SERIALIZATION_QUIRKS` |
+| Conditional | `SET_HW_RENDER`: true only for an OpenGL request when the run has a window that may use the GPU (`hw_allowed`); Vulkan, other APIs and headless runs get false |
+| Refused (false) | `SET_HW_SHARED_CONTEXT`, `SET_SYSTEM_AV_INFO` (a core changing its timing is logged; the old timing is kept), and every command not listed (they reach the default branch and log at trace level) |
+
+Consequences: cores that need only the legacy `SET_VARIABLES` options, joypad input, XRGB/RGB565 video and the log interface work; cores that require the newer core-options commands, the VFS interface, a Vulkan or D3D renderer, or a changed AV timing at run time do not get them. 3D systems are currently held off by `HARDWARE_RENDERER = false` in `service.rs` ("3D not supported yet" in the UI). The command names above are the code's; what a given number means in the libretro header is not re-read here.
+
+### 6.2 Network interfaces
+
+Hosts, integrity checks and when each runs are in [SECURITY-PRIVACY](SECURITY-PRIVACY.md) section 5 (the table is verified against the constants listed there). The interface view, by port:
+
+| Caller | Port or plugin | Request | Response handling |
+|---|---|---|---|
+| core download | `CoreInstaller` / `BuildbotInstaller` | GET `https://buildbot.libretro.com/nightly/...` (a zip per core, plus `assets/system` data zips for cores that need them); HEAD for the update check | accepts only a zip with the expected native library; size cap 800 MB (cores), 300 MB (support data); no hash exists on the server |
+| box art | `ArtSource` / `ThumbnailsArt` | GET `https://thumbnails.libretro.com/<system folder>/Named_Boxarts/<name>.png` | PNG or JPEG bytes; `Ok(None)` when absent |
+| box art | `ArtSource` / `ScreenScraperArt` | GET `https://api.screenscraper.fr/api2/jeuInfos.php` with the project's developer id and password (environment) and the user's own login | 8 MB cap per image; active only when the developer credentials are present |
+| app update | Tauri updater plugin through `check_update`, `install_update` | GET `https://github.com/vunguyenvu35/vuretro/releases/latest/download/latest.json`, then the package | signature checked against the public key in `tauri.conf.json` |
+| Windows runtime | `NativeInstaller` / `wine_installer.rs`, `engines.rs` | GitHub releases (Wine, DXVK, DXMT, cnc-ddraw, engines), winetricks script | SHA-256 pinned, size caps |
+| Road Rash | `NativeInstaller` / `native_installer.rs` | `git` clone from GitHub, `cmake`, `brew` | no pin |
+
+Cover-art downloads and the update check are the two requests the user can see as settings; the page controls them with `set_fetch_art` (default off) and the update setting (SECURITY-PRIVACY section 5). A torrent interface does not exist (ADR-003 is Proposed). Nothing in play needs the network.
+
+## 7. Error model
+
+1. **Plain text.** The default. A command returns `Err(String)`, one English sentence; the page shows it (a toast or a line in the screen). The page does not branch on the text. Where the backend compares text it is a private constant: `PC_BUSY` (`"this game is already being set up: wait for it to finish"`) is compared in `launch.rs` to decide whether to send `pc-prepared`. A command that cannot fail returns its value only.
+2. **Outcome lists.** Bulk commands return one `Outcome {source, ok, message}` per item instead of failing as a whole (`import_roms`, `import_bios`, `import_dats`, `remove_roms`, `apply_patch`).
+3. **Structured, for the archive wizard.** `inspect_pc_archive` and `unpack_pc_archive` reject with an `ArchiveIssue`; `install_pc_archive` rejects with a `PcInstallError` (an `ArchiveIssue` or the plain text of an older install failure, `untagged`). `ArchiveIssue` is `{"kind": "<snake_case>", ...fields}`; the page maps `kind` to its words in `ui/src/lib/pcarchive.js` (`issueText`), and a plain string becomes the body of a generic notice. A task that fails to join (a panic) reaches the page as `{"kind":"io","detail":...}`.
+
+| `kind` | Extra fields | Raised when (summary) | UI reading |
+|---|---|---|---|
+| `not_readable` | `format` | the file cannot be read as an archive | notice |
+| `corrupt` | `detail` (log only) | unpacking failed on damaged data | same words as `not_readable` |
+| `protected` | `format` | password-protected | notice |
+| `split` | none | several-part archive | notice |
+| `nested` | none | an archive inside an archive | notice |
+| `no_windows_program` | `console_hint` | no `.exe` or `.msi` in it | notice, hint for console games |
+| `name_in_use` | `name` | a game of that name exists | notice |
+| `not_enough_space` | `needed`, `free`, `volume` | the disk check failed | notice with figures |
+| `too_many_entries` | `count` | over 500,000 entries | notice |
+| `unsupported_format` | `format` | the build cannot read it (rar without the `rar` feature) | notice |
+| `no_game_program` | `only_helpers` | unpacked, but no game program | notice |
+| `unsupported_disc` | `ext` | a disc image other than `.iso` | notice with a hint |
+| `larger_than_declared` | none | the archive lies about its size | notice |
+| `disk_full` | none | write failed, storage full | notice |
+| `unsafe_name` | `name` | a path that would leave the folder | notice |
+| `name_collision` | `name` | two files differ only by letter case | notice |
+| `cannot_move` | none | staging cannot be renamed into the library's disk | notice |
+| `busy` | none | another job holds the slot | notice |
+| `cancelled` | none | the person pressed Cancel | not shown as an error (`issueText` returns `null`) |
+| `io` | `detail` (log only) | any other disk or task failure | generic disk-problem notice |
+
+Twenty kinds; the page handles all of them (`not_readable` and `corrupt` share text). Adding a kind is additive for the page only when `issueText` has a default branch, which it has (`GENERIC`); the Display strings in `pcprofile.rs` are for logs and for callers that still want a string.
+
+4. **Runner and process errors.** A game that fails to start rejects `launch_game` with the runner's `error` event message, else the log tail (section 3.1). A game that ends later does not reject anything: the page gets `game-event` then `game-exited`.
+5. **Not an error.** `stop_game` returns `false` when nothing is open; `Option` replies mean "none yet" (`get_pc_icons` uses `null` for "known, no icon" and an absent key for "not known").
+
+## 8. Compatibility and change rules
+
+- The runner line format is versioned (`vuretro: 1`); a reader ignores what it does not know. Add an event or a field freely; change the meaning of an existing one only with a new version.
+- The IPC is not versioned: the page and the shell ship together. A change to a command's arguments or reply, or to an event payload, needs the UI and its mock (`ui/src/lib/mock.js`) updated in the same change, and an ADR when it changes a contract between modules (process.md).
+- A port change is a compile-time break for every adapter and fake; give new methods a default body when an adapter should be allowed to lack them (as `NativeInstaller` does).
+- The three diagrams and this file are documentation of `main`; a new command, event, port method or `ArchiveIssue` kind updates the counts in section 1 and section 2.
+
+## 9. Observations from the reading (for the PM; not decisions)
+
+| # | Observation | Why it matters | Suggested owner |
+|---|---|---|---|
+| O-1 | `pc-preparing "Starting"` and `pc-prepared` are emitted on every `launch_game`, also for console games, where `prepare_pc` returns `Ok(false)` at once | the page gets two events per launch that mean nothing for a console game; a listener must not assume a Windows game | Engineer (low); document only if kept |
+| O-2 | The event `icons-done` has no subscriber in `ui/src` (`api.onIconsDone` is defined, never called); `get_pc_icons`, `generate_pc_icons` and `icons-updated` are used since UI-PCART step 6 | the page needs no end signal: it reloads each icon on `icons-updated`; harmless | none |
+| O-3 | `reset_mame_inputs` does file I/O in the command file (one of several commands with logic in the command file, see the `shell` rows); `native_covers`, `get_covers` and `get_pc_icons` read and base64-encode images in plain `fn` commands | breaks "no rules in `commands/`" (`commands/mod.rs` header) and may run on the main thread | Engineer, backlog candidate |
+| O-4 | 78 commands are plain `fn`; Tauri runs them on the main thread, and some do disk work (`set_*` writes, `remove_roms`, `get_covers`) | a slow disk can stall the UI thread; not measured | TA to measure if a freeze is reported |
+| O-5 | `ArchiveOutcome::Ask` and `archive_job_running()` exist but nothing on `main` produces `Ask` or calls `archive_job_running()` outside tests (`PcOptions::archive_formats` is live since 5a: filled by the adapter, read by the wizard) | they belong to steps 4b and 3b; no harm, but a reader of the types would think they are live | none |
+| O-6 | No per-command permission: all 105 commands are callable by any script in the webview (`"csp": null`) | consistent with SECURITY-PRIVACY Q3 and Q5; the page loads only bundled files | TA, with SECURITY-PRIVACY Q3 |
+| O-7 | The menu event is an untyped string id with no list shared between `menu.rs` and the page | a renamed id is silently ignored by the page | Engineer (low) |
+
+## 10. Not verified
+
+- No program was run: no command was invoked, no event observed, no runner started. Everything is from reading the source of `main`; the tables can be wrong where the code has a branch that was not followed to its end (for example which message `App` returns for a given failure).
+- Per-command "Notes and side effects" follow the doc comments and the `App` method names; adapter internals (what exactly `import_roms` copies, what `get_overview` scans) were not traced method by method.
+- Payload fields of `Overview`, `GameView`, `SystemView`, `PcInstalled`, `StorageReport` were taken from a sample of the type definitions; the authoritative list is the `serde` types themselves.
+- That Tauri runs a plain `fn` command on the main thread is from the Tauri documentation as I know it, not read in the Tauri source in this repository.
+- The meaning of libretro environment command numbers and the existence of commands not listed (VFS, core options v2) are from my knowledge of the libretro header; the table lists only what `environment_cb` names.
+- The designed, not merged commands (`resolve_pc_archive`, `pc_archive_status`, `pc-archive-close-asked`) are taken from the tech-design, not from the 3b branch in `.claude/worktrees/`; their final shape may differ.
+- `handleMenu` is in `ui/src/lib/store.svelte.js` (App.svelte only registers it with `api.onMenu`); it acts on every id the shell sends as the `menu` event (section 2.7).
+- The count of port methods (99) was made by counting `fn` declarations at the trait's indentation; it includes default-bodied methods.
+- Windows and Linux behaviour of the interfaces (the menu, `reveal`, the shortcut, the runner window) was not examined beyond the `cfg` branches visible in `platform.rs`.

@@ -14,6 +14,8 @@ Method (CD-020): tailored-light ISO/IEC/IEEE 42010 (stakeholders, concerns, view
 
 Section map: 1 stakeholders and concerns, 2 context (C4 L1), 3 containers (C4 L2), 4 components (C4 L3), 5 runtime views, 6 deployment, 7 crosscutting concepts, 8 quality attributes, 9 decisions, 10 risks and technical debt, 11 diagram status, 12 design detail (the older notes: runner protocol, libretro, archives, data directory, licence).
 
+Interfaces (Tauri commands and events, runner protocol, ports, libretro and network use) are specified in [INTERFACE-SPEC](INTERFACE-SPEC.md); stored files in [DATA-DICTIONARY](DATA-DICTIONARY.md).
+
 ## 1. Stakeholders and concerns
 
 | Stakeholder | Concerns | Where addressed |
