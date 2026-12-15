@@ -40,7 +40,7 @@ Network use, verified in the code (all by `ureq` over HTTPS in `vuretro-library`
 | Core download | `buildbot.libretro.com` (nightly, assets/system) | `adapters/installer.rs` | the user installs a core |
 | Cover art | `thumbnails.libretro.com`, `api.screenscraper.fr` | `adapters/art.rs`, `screenscraper.rs` | the user asks for covers (opt-in) |
 | App update | `github.com/.../releases/latest/download/latest.json`, signed packages | `src-tauri/src/commands/update.rs`, `tauri-plugin-updater` | checks about 4 s after start when "Check for updates when Vuretro starts" (About dialog) is on, which is the default (`checkAtStart`, `ui/src/lib/update.svelte.js`, called from `App.svelte`), and on request from the UI; installing is on request. Whether it should stay on by default is not decided by the stakeholder (backlog SEC-AUDIT-1.4) |
-| Wine, renderers, helpers (macOS) | GitHub releases (Gcenx Wine and DXVK builds, 3Shain DXMT, cnc-ddraw, Sikarugir and Wineskin engines), a winetricks script pinned by version from raw.githubusercontent.com | `adapters/wine_installer.rs`, `engines.rs` | the user presses Play on a Windows game and Wine is not set up; Wine, DXVK, DXMT and the engines are checked against pinned SHA-256 values |
+| Wine, renderers, helpers (macOS) | GitHub releases (Gcenx Wine and DXVK builds, 3Shain DXMT, cnc-ddraw, Sikarugir and Wineskin engines), a winetricks script pinned by version from raw.githubusercontent.com; merged in fb41290 (BASE-RETRY, Tester PASS; not yet tried on a real Mac): `cabextract` from the project's own release `tools-cabextract-1.12` (ADR-006) | `adapters/wine_installer.rs`, `engines.rs` | the user presses Play on a Windows game and Wine is not set up; Wine, DXVK, DXMT and the engines are checked against pinned SHA-256 values |
 | A native port's source (Road Rash) | `github.com/arkits/road-rash` through `git`, then `cmake`, `brew` | `adapters/native_installer.rs` | the user installs that game |
 
 No torrent code exists: ADR-003 (librqbit) is still Proposed and no torrent dependency is in any `Cargo.toml`. The app never needs the network to play an installed game.
@@ -169,7 +169,7 @@ Packages are signed for the updater with the project key (public key in `tauri.c
 
 ## 9. Decisions
 
-The register with proposals, reasons and conditions is [adr/README.md](adr/README.md): ADR-001 date added field (Accepted), ADR-002 native games on Home (Accepted), ADR-003 torrent engine (Proposed, not implemented), ADR-004 archive job and staging (Accepted 2026-12-14). Section 12 holds the design they changed.
+The register with proposals, reasons and conditions is [adr/README.md](adr/README.md): ADR-001 date added field (Accepted), ADR-002 native games on Home (Accepted), ADR-003 torrent engine (Proposed, not implemented), ADR-004 archive job and staging (Accepted 2026-12-14), ADR-005 failed base verbs recorded and retryable (Accepted), ADR-006 cabextract provisioning (source choice accepted; licence reading and source-offer wording open). Section 12 holds the design they changed.
 
 ## 10. Risks and technical debt
 
@@ -179,7 +179,7 @@ Project risks: [risks.md](../06-governance/risks.md): R-01 (CI off, so Ubuntu an
 |---|---|
 | Wine path macOS only; the Windows direct path was never run on Windows | a promise in the Windows package that nobody has checked |
 | `tauri.conf.json` has `"csp": null` | the webview loads only local files today, but a policy would limit the damage if remote content ever appears |
-| Downloads of Wine, DXVK, DXMT and engines come from third-party GitHub releases; every one is pinned by SHA-256 in code (Wine, DXVK, DXMT, cnc-ddraw, the winetricks script, Sikarugir, frameworks; constants read 2026-12-15, no download run) | a changed upstream file is refused, but a pin that is never re-checked goes stale and the pinned files are third-party code that runs as the user |
+| Downloads of Wine, DXVK, DXMT and engines come from third-party GitHub releases; every one is pinned by SHA-256 in code (Wine, DXVK, DXMT, cnc-ddraw, the winetricks script, Sikarugir, frameworks; constants read 2026-12-15, no download run). Also pinned and hash-checked once the BASE-RETRY code is merged (not merged yet, no constant in the code today): `cabextract` 1.12, universal macOS binary built by the project, SHA-256 `6eae609f414527523dd9f151df9ae01e45013ee245eb4c78eee08af6fa94093c`, 220,384 bytes, run as a separate GPL program (ADR-006, THIRD-PARTY-NOTICES section 4) | a changed upstream file is refused, but a pin that is never re-checked goes stale and the pinned files are third-party code that runs as the user |
 | Licence text: resolved. CD-022 decided MIT everywhere; `src-tauri/Cargo.toml` says `MIT` since commit 80401de, the workspace and section 12 (License) say MIT | none left; a licence-note item for the rar feature (LIC-UNRAR) is tracked in the backlog |
 | `service.rs` is one very large file (about 2,350 lines, all use cases) | slow to review; splitting by use case would not change behaviour |
 | Hardware-render 3D systems are registered but off (`HARDWARE_RENDERER = false`) | the OpenGL path exists but is not proven on a real core on every OS |

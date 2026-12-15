@@ -30,6 +30,7 @@ In the app, **File ▸ Show Data Folder** and **Show BIOS Folder** open them ([U
 | `saves/` | battery saves and save states (`<game>.state1` to `.state10`) |
 | `roms/`, `system/` | imported games; BIOS files |
 | `native/pc/<id>/` | one Windows game with its own Windows and its saves |
+| `native/pc/<id>/winetricks.out` | log of the last Windows-component runs of that game (section 3) |
 | `logs/runner.log`, `logs/native.log` | logs (below) |
 
 ## 2. Logs and how to read them
@@ -44,7 +45,8 @@ In the app, **File ▸ Show Data Folder** and **Show BIOS Folder** open them ([U
 
 | What you see | Cause | What to do | Source |
 |---|---|---|---|
-| "Setting the game up…" with a bar, a long time on the first Play of a Windows game | The first Play fetches Wine (about 230 MB) and sets the game up from the disc; the banner says "The first time takes a few minutes; after that it starts at once." | Wait; keep the network on. Later launches start at once | `DownloadBanner.svelte`; USAGE section on PC games |
+| "Setting the game up…" with a bar, a long time on the first Play of a Windows game | The first Play fetches Wine (about 230 MB) and sets the game up from the disc, including its Windows components (fonts and runtimes). This takes a few minutes | Wait; keep the network on. When every step worked, later launches do not repeat it. When a Windows component could not be added, the next steps in this guide apply | `DownloadBanner.svelte`; USAGE section on PC games; BASE-RETRY spec REQ-BASE-04 |
+| A card "Some Windows components were not added" on a Windows game (Mac) | A Windows component (fonts or runtimes) failed. The reason is on the card: "A helper tool could not be downloaded. Check your connection." (no connection); "The helper tool we downloaded failed its safety check, so it was not used."; "A Windows component took too long and was stopped."; or "A Windows component could not be added." (the component itself failed; on Linux this is the only reason). The app fetches its helper tool by itself, so there is nothing to install: no manual install, no Homebrew | The game starts without those components. The usual cause on a first launch is no connection: connect, then use **Retry Windows components**. To try again, open the game's menu and choose **Retry Windows components**. It shows only while a failure is recorded, and is greyed while the game is being set up or runs. The card says "Trying the Windows components again. This can take a few minutes." and the game is not started afterwards. The card goes away by itself after about 12 seconds or with its X, and does not come back at the next launch; the menu item stays until a run succeeds. The log of the last runs is `<data>/native/pc/<game>/winetricks.out` (section 1): a plain text file, at most 256 KiB. Your home folder is shown as `~` and the app's data folder as `<data>`, and the app does not write its environment variables into it. It does hold the tool's own output (file names, download addresses), so look through it before you attach it to a public bug report (section 5) | `docs/03-design/BASE-RETRY/screen-spec.md` (S1, S4, S6 to S12); ADR-005; REQ-BASE-04 (not run on a real Mac) |
 | "<game> is already open. Close it before you open another game." | Only one game runs at a time | Close the running game, then start the other | `crates/core/src/service.rs` |
 | "BIOS missing: add it in Cores & BIOS" | The system needs a BIOS file you have not added | Add the file in **Cores & BIOS** or import it with your games (vuretro recognises BIOS files by content); `make check-bios DIR=<folder>` says what each file is. Some systems (PlayStation, GBA) work without one | USAGE section 10; DEVELOPMENT "Debugging" |
 | "Core … not installed (install it in Cores & BIOS)" | The libretro core of that system is not there | **Install** on the system card, or `make cores` | USAGE section 10 |
@@ -101,6 +103,7 @@ Use **Help ▸ Report an Issue…** in the app ([USAGE](USAGE.md) section 10). F
 - vuretro version, operating system and its version, Mac chip (Apple Silicon or Intel) or the GPU;
 - the game, its system, and for a Windows game how you added it (disc image, installer, archive);
 - the end of `logs/runner.log` (console game) or `logs/native.log` (Windows game), taken right after the failure, because the next launch replaces them;
+- for a "Some Windows components were not added" card, the game's `native/pc/<game>/winetricks.out`;
 - for developers, for a game problem: `logs/runner.log` after starting the app with `RUST_LOG=debug make dev` (not verified by running it); `RUST_LOG=debug make demo` uses the fake core and does not show problems with your game.
 
 Do not attach ROMs, BIOS files or anything with a password or token. Look through a log before sending it: paths contain your user name.
@@ -114,3 +117,4 @@ Do not attach ROMs, BIOS files or anything with a password or token. Look throug
 5. Whether the safe "move aside" reset of `settings.json` loses the ROM folder setting (it does hold it, per DEVELOPMENT) and how the app behaves after that on first start: not run.
 6. The version number location for bug reports (About dialog) was not checked.
 7. Diagrams that would help: a "where logs and data live per OS" diagram and a "game fails to start" decision flow (for the Designer).
+8. Resolved 2026-12-15 (BASE-RETRY, REQ-BASE-04): the false first-launch promise is removed from section 3, and a row now covers the failure card, its reasons, `Retry Windows components` and `winetricks.out`. The words follow `docs/03-design/BASE-RETRY/screen-spec.md`. Still not checked: the text against a real Mac and the merged build (the Tester's PASS is pending); that `winetricks.out` replaces the home folder and data folder and omits the environment was taken from the tech design (D3), not from a run.

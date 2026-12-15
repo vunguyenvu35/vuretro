@@ -1,6 +1,6 @@
 ---
 id: TD-BASE-RETRY
-status: draft
+status: implemented (merged fb41290, Tester PASS r2; not tried on a real Mac)
 date: 2026-12-15
 author-role: ta
 sources: docs/01-business-analysis/spec/base-runtimes-retry.md (REQ-BASE-01..11, Q-07..Q-09); docs/06-governance/decisions/CD-024.md; docs/04-wbs/backlog.md (BASE-RETRY, BASE-CABEXTRACT); crates/library/src/adapters/wine_installer.rs; crates/library/src/adapters/native_installer.rs (`run`, `search_path`); src-tauri/src/commands/launch.rs; docs/02-architecture/ARCHITECTURE.md (lines 43, 182); THIRD-PARTY-NOTICES.md section 4; the pinned winetricks 20240105 script (fetched today into a scratch folder, read only, SHA-256 matches the pin); formulae.brew.sh and api.anaconda.org metadata and the upstream cabextract site (metadata and two source tarballs, read only, nothing run)
