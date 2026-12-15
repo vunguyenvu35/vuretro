@@ -9,6 +9,19 @@ export const BAND = 20 + TILE + 20;
 export const CAPTION_TOP = 80 + BAND + 16;
 /** The enlarged look of the tile in the frame (V16). */
 export const FOCUS_SCALE = 1.12;
+/** UI-PCART (screen-spec 8): the art of a Windows game's tile, in design pixels; the plate is 96 square at 44 from the left and the top. */
+export const ART_SLOT = 96;
+export const ART_SLOT_TOP = 44;
+export const ART_SLOT_RADIUS = 22;
+export const ART_TITLE_TOP = 146;
+export const ART_TITLE_H = 28;
+export const ART_TITLE_SIDE = 12;
+/** An icon whose longer side is under ICON_MIN is no icon; from ICON_SMOOTH_MIN up it is drawn smooth, in between pixelated at a whole factor. */
+export const ICON_MIN = 32;
+export const ICON_SMOOTH_MIN = 96;
+/** The crossfade from the generated plate to the icon, in ms (opacity only). */
+export const ART_FADE_MS = 150;
+
 /** Tiles mounted on each side of the focus: enough to fill 32:9 (5120x1440) up to the right fade (UI-39 VF19). */
 export const SHELF_BUFFER = 20;
 

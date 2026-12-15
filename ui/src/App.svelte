@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { app, refresh, covers, loadCovers, scheduleCovers, handleMenu, installLine, escapeBack } from './lib/store.svelte.js';
+  import { app, refresh, covers, loadCovers, loadIcons, scheduleCovers, handleMenu, installLine, escapeBack } from './lib/store.svelte.js';
   import { api } from './lib/api.js';
   import { toast } from './lib/ui.svelte.js';
   import { checkAtStart } from './lib/update.svelte.js';
@@ -44,6 +44,7 @@
     api.onPcPreparing((line) => (app.preparing = line)).then((f) => off.push(f));
     api.onPcPrepared(() => (app.preparing = null)).then((f) => off.push(f));
     api.onCoversUpdated((path) => loadCovers([path])).then((f) => off.push(f));
+    api.onIconsUpdated((path) => loadIcons([path])).then((f) => off.push(f));
     api.onMenu(handleMenu).then((f) => off.push(f));
     // Play fetches the core a game needs: show how far it is
     api.onCoreDownloading((core) => (app.downloading = { core, percent: 0 })).then((f) => off.push(f));

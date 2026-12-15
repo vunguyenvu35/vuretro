@@ -4,9 +4,13 @@
   import { colorOf } from '../../lib/systems.js';
   import { imageKind, isPixelated } from '../../lib/imageKind.js';
   import { tileBackdrop } from '../../lib/heroCanvas.js';
-  import { PITCH, TILE } from '../../lib/homeLayout.js';
+  import ArtPlate from '../ArtPlate.svelte';
+  import { PITCH, TILE, ART_SLOT, ART_SLOT_TOP, ART_TITLE_TOP, ART_TITLE_H, ART_TITLE_SIDE } from '../../lib/homeLayout.js';
 
-  let { game, index, current = false, grow = false, lit = false, cover = null, marker = null, onclick, oncontextmenu } = $props();
+  // UI-PCART: `icon` is the game's exe icon (a data URL; null = none, undefined = not known yet), `u` the size of a design pixel in CSS px
+  let { game, index, current = false, grow = false, lit = false, cover = null, icon = null, u = 1, marker = null, onclick, oncontextmenu } = $props();
+  // a Windows game with no cover of its own gets the icon plate, or the generated one; every other tile is as it was
+  const art = $derived(game.system === 'windows' && !cover);
   let natural = $state(null);
   const pix = $derived(natural ? isPixelated(imageKind(natural.w, natural.h)) : false);
   // the picture box is as big as the picture inside the tile (one side 100 %), so it is never cut or stretched (V22)
@@ -25,6 +29,13 @@
       class="art" class:pix src={cover} alt="" aria-hidden="true" draggable="false"
       style="width: calc({TILE * side} * var(--u)); aspect-ratio: {aspect}" onload={(e) => (natural = { w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
     />
+  {:else if art}
+    <span class="artbg">
+      <span class="slot" style="left: calc({(TILE - ART_SLOT) / 2} * var(--u)); top: calc({ART_SLOT_TOP} * var(--u)); width: calc({ART_SLOT} * var(--u)); height: calc({ART_SLOT} * var(--u))">
+        <ArtPlate title={game.title} {icon} side={ART_SLOT * u} />
+      </span>
+      <span class="title" style="left: calc({ART_TITLE_SIDE} * var(--u)); right: calc({ART_TITLE_SIDE} * var(--u)); top: calc({ART_TITLE_TOP} * var(--u)); height: calc({ART_TITLE_H} * var(--u))">{game.title}</span>
+    </span>
   {:else}
     <span class="ph">
       <svg class="mark" viewBox="0 0 1024 1024" aria-hidden="true" focusable="false">
@@ -36,7 +47,7 @@
     </span>
   {/if}
   {#if game.blocked}
-    <span class="chip off"><Icon name="lock" size={20} />Unavailable</span>
+    <span class="chip off" class:artchip={art}><Icon name="lock" size={20} />Unavailable</span>
   {:else if marker}
     <span class="chip {marker === 'New' ? 'new' : 'go'}">{marker}</span>
   {/if}
@@ -70,6 +81,16 @@
     position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(10 * var(--u)); padding: calc(16 * var(--u));
     background: linear-gradient(150deg, color-mix(in srgb, var(--c) 34%, #0f121a), color-mix(in srgb, var(--c) 8%, #090b10)); overflow: hidden;
   }
+  /* UI-PCART: the same backdrop as .ph (the system colour), the plate and one title line over it */
+  .artbg {
+    position: absolute; inset: 0; overflow: hidden;
+    background: linear-gradient(150deg, color-mix(in srgb, var(--c) 34%, #0f121a), color-mix(in srgb, var(--c) 8%, #090b10));
+  }
+  .slot { position: absolute; display: block; }
+  .title {
+    position: absolute; display: block; font-weight: 600; font-size: calc(22 * var(--u)); line-height: calc(28 * var(--u)); text-align: center; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
   .mark { position: absolute; width: calc(170 * var(--u)); height: calc(170 * var(--u)); right: calc(-34 * var(--u)); bottom: calc(-40 * var(--u)); color: var(--c); opacity: .09; }
   .ico { position: relative; color: var(--c); display: grid; }
   .ico :global(svg) { width: calc(60 * var(--u)); height: calc(60 * var(--u)); stroke-width: 1.4; }
@@ -85,5 +106,7 @@
   .chip.go { background: #ffb347; }
   .chip.new { background: #ff4f8b; }
   .chip.off { left: calc(12 * var(--u)); bottom: calc(12 * var(--u)); background: var(--bg); color: var(--text); outline: 1.5px solid var(--text-2); }
+  /* on an art tile the bottom-left corner is the title line: the chip goes to the top-left, where Continue and New go (they never show together) */
+  .chip.off.artchip { top: calc(12 * var(--u)); bottom: auto; max-width: calc(156 * var(--u)); white-space: nowrap; overflow: hidden; }
   .chip.off :global(svg) { width: calc(20 * var(--u)); height: calc(20 * var(--u)); }
 </style>
