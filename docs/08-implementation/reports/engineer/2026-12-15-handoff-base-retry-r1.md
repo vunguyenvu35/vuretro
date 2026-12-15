@@ -3,7 +3,7 @@ id: HANDOFF-BASE-RETRY-r1
 status: draft
 date: 2026-12-15
 author-role: engineer
-sources: docs/01-business-analysis/spec/base-runtimes-retry.md; docs/03-design/BASE-RETRY/tech-design.md (sections 3-14); docs/03-design/BASE-RETRY/screen-spec.md; ADR-005, ADR-006 (both Proposed); docs/08-implementation/reports/engineer/2026-12-15-plan-base-retry.md
+sources: docs/01-business-analysis/spec/base-runtimes-retry.md; docs/03-design/BASE-RETRY/tech-design.md (sections 3-14); docs/03-design/BASE-RETRY/screen-spec.md; ADR-005 (Accepted), ADR-006 (Proposed); docs/08-implementation/reports/engineer/2026-12-15-plan-base-retry.md
 links: BASE-RETRY, BASE-CABEXTRACT (backlog)
 ---
 Role: engineer
@@ -11,7 +11,7 @@ Role: engineer
 # Handoff — BASE-RETRY r1
 - Branch: defect/BASE-RETRY-failed-base-verb   Commit tested (all code committed): `8c236e1cb69845fdb18089aa28b1f9f4ebfd50d9`; the commit that adds this report changes docs only.   Environment run on: macOS (arm64), Rust per rust-toolchain.toml, PRO-32 prefix.
 - Clean handoff (PRO-34): `git status --porcelain` empty: yes (before and after this report's commit); scoped checks run on a clean `git archive` extract of 8c236e1 (new empty folder under the scratchpad): all green, section 3.
-- ADR-005 and ADR-006 are **Proposed**, waiting for the stakeholder; ADR-006 also waits for the choice of where the cabextract binary comes from (Q-07). Code is written to them; merge waits for approval.
+- ADR-005 is Accepted (since 2026-12-15); ADR-006 is **Proposed**, waiting for the stakeholder, and also waits for the choice of where the cabextract binary comes from (Q-07). Code is written to them; merge waits for approval.
 
 ## 1. Done (by requirement/task)
 | REQ | What | Test (name or file) |
@@ -71,7 +71,7 @@ Windows and Linux builds: not run (CI is off; the new shell-script tests are `cf
 ## 5. Not done, known limitations, not verified (what was not run, on which OS), risks
 Not covered by any test here (needs a real machine, the user or the Tester):
 - Real Wine, winetricks and cabextract: no verb was run for real; BlazBlue Centralfiction twice on a Mac without cabextract (arm64) is the user's check.
-- The real cabextract pin: `CABEXTRACT_PIN` is `None` (no URL or hash invented), so the step reports "unsupported" and the verbs run as before. The pin, the build and release of the binary, and Q-07 wait for the stakeholder (ADR-006 Proposed). Hence the first-fetch path, offline first launch and winetricks really finding our cabextract through `command -v` are proved only with a fake.
+- (Superseded by the r2 note: the pin is set on macOS.) The real cabextract pin: `CABEXTRACT_PIN` was `None` (no URL or hash invented), so the step reports "unsupported" and the verbs run as before. The pin, the build and release of the binary, and Q-07 wait for the stakeholder (ADR-006 Proposed). Hence the first-fetch path, offline first launch and winetricks really finding our cabextract through `command -v` are proved only with a fake.
 - The 900 s per-verb limit against a slow real network; the cache place on a real Mac; winetricks's own config folder (clean-Mac footprint).
 - Gatekeeper and "starts without a prompt"; the arm64 and x86_64 slices.
 - UI in a real window: the card measurements and states VW-BR-10..19 and 24..26 (position, width, spacing, contrast, no-jump from setup to notice, reduced motion, overlap with Home's Play button); the 12 s timer with hover and focus pause, Esc, the menu item appearing after the status read, gamepad use. Only server-side renders and pure logic are tested; no `ui-shots` screenshots were made.

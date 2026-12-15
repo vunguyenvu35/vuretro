@@ -8117,4 +8117,55 @@ exit 0
         assert!(!dir.join("data").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    // DEF-BASERETRY-01: `apply_profile` says "changed" by the marks, not by their number: a failure
+    // that is written again over an older one keeps the number and must still be written
+    #[cfg(unix)]
+    #[test]
+    fn a_repeated_failure_with_the_same_number_of_marks_still_makes_ready_changed() {
+        let dir = temp("base-profile-changed");
+        let (paths, env, _) = game_env(&dir);
+        noisy_winetricks(&dir, &["vcrun2015"]);
+        // no window frame to add: nothing but the marks of the base step can make "changed" true
+        let mut own = pc_recipes::by_id("generic").clone();
+        own.window = "desktop".into();
+        let recipe = &own;
+        let mut ready = Ready {
+            program: "C:\\g.exe".into(),
+            size: recipe.screen.clone(),
+            mode: "desktop".into(),
+            marks: vec![
+                done_mark("corefonts"),
+                a_mark_of("vcrun2015", "oldoldoldold", "0.0.1"),
+            ],
+        };
+        let n = ready.marks.len();
+        let changed = apply_profile(
+            &paths,
+            &env,
+            &PcProfile::default(),
+            recipe,
+            &dir,
+            &mut ready,
+            &|_| {},
+        );
+        assert_eq!(ready.marks.len(), n, "the same number of marks");
+        assert!(ready
+            .marks
+            .iter()
+            .any(|m| m.contains(&engine_key(&env.wine))));
+        assert!(changed, "the new failure mark must be written");
+        // and when nothing changes, it says so
+        let again = apply_profile(
+            &paths,
+            &env,
+            &PcProfile::default(),
+            recipe,
+            &dir,
+            &mut ready,
+            &|_| {},
+        );
+        assert!(!again);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

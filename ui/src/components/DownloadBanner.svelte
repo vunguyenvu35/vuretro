@@ -38,6 +38,8 @@
 {/if}
 
 {#if notice}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <!-- a status card, not a control: the listeners only pause the 12 s timer and let Esc close it from inside; the button is the X -->
   <div
     class="banner prep notice"
     role="status"
