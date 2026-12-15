@@ -17,11 +17,19 @@ pub struct Pin {
     pub max_bytes: u64,
 }
 
-/// The pin of the universal macOS executable. `None` until the binary is built and published and
-/// its URL and SHA-256 are known (ADR-006, question Q-07): while it is `None` the tool step
-/// answers `Unsupported` and the verbs run as they did before. Not invented: set it only to the
-/// values of a real, checked release.
-/// (Linux uses the system tool and Windows has no Wine step: there it stays `None` for good.)
+/// The pin of the universal macOS executable, built from the upstream 1.12 source and published
+/// by the project as an asset of its own release (ADR-006, option A; GPL: the source and the
+/// licence are in the same release). The size cap has a margin over the 220,384 bytes of the
+/// file: the SHA-256 is what decides, the cap only stops a runaway download.
+#[cfg(target_os = "macos")]
+pub const CABEXTRACT_PIN: Option<Pin> = Some(Pin {
+    url: "https://github.com/vunguyenvu35/vuretro/releases/download/tools-cabextract-1.12/cabextract-1.12-macos-universal",
+    sha256: "6eae609f414527523dd9f151df9ae01e45013ee245eb4c78eee08af6fa94093c",
+    max_bytes: 512 << 10,
+});
+/// Linux uses the system tool and Windows has no Wine step: nothing is pinned, the step answers
+/// `Unsupported` and the verbs run as they do without it.
+#[cfg(not(target_os = "macos"))]
 pub const CABEXTRACT_PIN: Option<Pin> = None;
 
 /// The most a cabextract may weigh whatever the pin says (tech design 6.1).
@@ -54,6 +62,7 @@ fn hex(bytes: &[u8]) -> String {
 pub type Fetch<'a> = &'a dyn Fn(&str, u64) -> Result<Vec<u8>, String>;
 
 /// The real fetch: one anonymous request, the size cap enforced while reading.
+#[cfg_attr(test, allow(dead_code))] // tests use a fake fetch, never the network
 pub fn http_fetch(url: &str, max: u64) -> Result<Vec<u8>, String> {
     let mut resp = ureq::get(url)
         .call()
@@ -124,6 +133,7 @@ fn write_executable(dir: &Path, file: &Path, bytes: &[u8]) -> Result<(), String>
 }
 
 /// `ensure_with` for this computer: the real pin, the real fetch, the real search path.
+#[cfg_attr(test, allow(dead_code))]
 pub fn ensure(paths: &Paths) -> Result<(), ToolFailure> {
     ensure_with(paths, CABEXTRACT_PIN.as_ref(), &http_fetch, &|| {
         super::native_installer::find_tool("cabextract").is_some()
@@ -156,8 +166,29 @@ mod tests {
     }
 
     #[test]
-    fn the_real_pin_is_not_set_until_the_binary_exists_so_the_step_is_unsupported() {
+    fn the_pin_is_the_published_release_on_macos_and_nothing_elsewhere() {
+        #[cfg(target_os = "macos")]
+        {
+            let pin = CABEXTRACT_PIN.as_ref().expect("pinned on macOS");
+            assert_eq!(
+                pin.url,
+                "https://github.com/vunguyenvu35/vuretro/releases/download/tools-cabextract-1.12/cabextract-1.12-macos-universal"
+            );
+            assert_eq!(
+                pin.sha256,
+                "6eae609f414527523dd9f151df9ae01e45013ee245eb4c78eee08af6fa94093c"
+            );
+            assert_eq!(pin.sha256.len(), 64);
+            assert!(pin.url.starts_with("https://"));
+            // the published file is 220,384 bytes: it fits the cap, with room, under the hard cap
+            assert!(pin.max_bytes > 220_384 && pin.max_bytes <= MAX_BYTES);
+        }
+        #[cfg(not(target_os = "macos"))]
         assert!(CABEXTRACT_PIN.is_none());
+    }
+
+    #[test]
+    fn with_no_pin_the_step_is_unsupported_and_fetches_nothing() {
         let (d, paths) = temp("unsupported");
         let calls = Cell::new(0);
         let fetch = |_: &str, _: u64| {
@@ -165,7 +196,7 @@ mod tests {
             Ok(BODY.to_vec())
         };
         assert_eq!(
-            ensure_with(&paths, CABEXTRACT_PIN.as_ref(), &fetch, &|| false),
+            ensure_with(&paths, None, &fetch, &|| false),
             Err(ToolFailure::Unsupported)
         );
         assert_eq!(calls.get(), 0);

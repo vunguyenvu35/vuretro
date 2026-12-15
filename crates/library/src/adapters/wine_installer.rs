@@ -2655,12 +2655,17 @@ fn run_winetricks(
 
 /// The tool step of the base verbs: does the computer have the cabextract that `winetricks` asks
 /// for (see `cabextract.rs`).
+#[cfg(not(test))]
 fn cabextract_step(paths: &Paths) -> Result<(), super::cabextract::ToolFailure> {
-    #[cfg(test)]
-    if let Some(fake) = FAKE_CABEXTRACT.with(|f| f.borrow().clone()) {
-        return fake;
-    }
     super::cabextract::ensure(paths)
+}
+
+/// In tests the step never reaches the network: without a fake it is "unsupported".
+#[cfg(test)]
+fn cabextract_step(_paths: &Paths) -> Result<(), super::cabextract::ToolFailure> {
+    FAKE_CABEXTRACT
+        .with(|f| f.borrow().clone())
+        .unwrap_or(Err(super::cabextract::ToolFailure::Unsupported))
 }
 
 /// Run the verbs of `winetricks` that were not run yet: those of the recipe (an error when they
@@ -8097,6 +8102,19 @@ exit 0
             text.contains("cabextract") && text.contains("no network"),
             "{text}"
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn in_tests_the_tool_step_without_a_fake_is_unsupported_and_touches_no_network() {
+        FAKE_CABEXTRACT.with(|f| *f.borrow_mut() = None);
+        let dir = temp("base-no-network");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        assert_eq!(
+            cabextract_step(&paths),
+            Err(crate::adapters::cabextract::ToolFailure::Unsupported)
+        );
+        assert!(!dir.join("data").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
