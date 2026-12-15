@@ -173,6 +173,9 @@ export const api = {
   // preview images
   covers: (paths) => call('get_covers', { paths }),
   generateCovers: (games) => call('generate_covers', { games }),
+  // UI-PCART: icons of Windows games: {path: data URL | null (no usable icon)}; a path that is not in the answer is not known yet
+  pcIcons: (paths) => call('get_pc_icons', { paths }),
+  generatePcIcons: (games) => call('generate_pc_icons', { games }),
 
   // file dialogs
   async pickFolder(title = 'Choose a folder') {
@@ -208,6 +211,8 @@ export const api = {
   onPadButton: (fn) => on('pad-button', fn),
   onCoversUpdated: (fn) => on('covers-updated', fn),
   onCoversDone: (fn) => on('covers-done', fn),
+  onIconsUpdated: (fn) => on('icons-updated', fn),
+  onIconsDone: (fn) => on('icons-done', fn),
   onMenu: (fn) => on('menu', fn),
   onDragDrop: (fn) => (inTauri ? getCurrentWebview().onDragDropEvent((e) => fn(e.payload)) : Promise.resolve(() => {})),
 };

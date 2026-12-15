@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { iconWanted } from './pcIcons.js';
 import { missingCovers, nextSorts, summarizeBios, summarizeImport, summarizeRemoval } from './library.js';
 import { toast, confirmDialog, ctx, dlg } from './ui.svelte.js';
 import { clampSidebar, parseSidebar } from './layout.js';
@@ -165,6 +166,21 @@ export async function loadCovers(paths) {
   }
 }
 
+/**
+ * UI-PCART: the exe icons of Windows games by path: a data URL, `null` (no usable icon, final) or no entry (not known yet). A cover
+ * you chose always wins over an icon (the tile decides), and removing it brings the icon back.
+ */
+export const icons = $state({});
+
+export async function loadIcons(paths) {
+  if (!paths.length) return;
+  try {
+    Object.assign(icons, await api.pcIcons(paths));
+  } catch {
+    /* icons are optional */
+  }
+}
+
 let identifying = false;
 /** Look games up in the DAT files in the background; names show up on the next refresh. */
 async function identifyLater() {
@@ -230,6 +246,11 @@ async function requestCovers() {
   await loadCovers(games.filter((g) => !(g.path in covers)).map((g) => g.path));
   // an empty list is a request too: it drops what was still waiting
   api.generateCovers(missingCovers(games, covers).map((g) => ({ path: g.path, system: g.system }))).catch(() => {});
+  // the Windows games that are not known yet: read what is kept, then ask the backend for the rest (it answers with `icons-updated`)
+  const win = iconWanted(games, icons);
+  if (!win.length) return;
+  await loadIcons(win.map((g) => g.path));
+  api.generatePcIcons(iconWanted(win, icons).map((g) => g.path)).catch(() => {});
 }
 
 const coreName = (core) => core.replace(/_libretro$/, '');
@@ -638,6 +659,7 @@ export async function resetCover(game) {
   await api.clearArt(game.path);
   delete covers[game.path];
   await loadCovers([game.path]);
+  await loadIcons([game.path]);
   scheduleCovers();
 }
 

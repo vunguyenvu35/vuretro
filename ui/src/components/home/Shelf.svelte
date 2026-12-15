@@ -13,7 +13,7 @@
   import Tile from './Tile.svelte';
 
   let {
-    list = [], cur = 0, tab = 'games', covers = {}, u = 1, locked = false, still = false, dragging = $bindable(false), view = $bindable(null),
+    list = [], cur = 0, tab = 'games', covers = {}, icons = {}, u = 1, locked = false, still = false, dragging = $bindable(false), view = $bindable(null),
     onpick, onplay, oncontext, onstep, onrefocus,
   } = $props();
 
@@ -198,7 +198,7 @@
   <div class="track" class:dragging={drag} class:still style="transform: translateX(calc({20 - cur * PITCH} * var(--u) + {off}px))">
     {#each tiles as t (t.game.path)}
       <Tile
-        game={t.game} index={t.index} current={t.index === cur} grow={t.index === cur && !drag} lit={t.index === (view ?? cur)} cover={covers[t.game.path] ?? null}
+        game={t.game} index={t.index} current={t.index === cur} grow={t.index === cur && !drag} lit={t.index === (view ?? cur)} cover={covers[t.game.path] ?? null} icon={icons[t.game.path]} {u}
         marker={markerFor(t.game, tab === 'games' && t.index === 0, now)}
         onclick={() => (t.index === cur ? onplay() : onpick(t.index))} oncontextmenu={(e) => oncontext(e, t.index)}
       />

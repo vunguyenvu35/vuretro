@@ -396,6 +396,32 @@ mock.set_game_settings = async ({ settings }) => ((mockGame = { ...settings }), 
 // ---- preview images, macros, reveal ----
 mock.get_covers = async ({ paths }) => (homeMock ? homeCovers(paths) : {});
 mock.generate_covers = async () => {};
+// UI-PCART: the three answers of the backend: an icon (a data URL), null (no usable icon) and no entry (not known yet; the real backend
+// then reads the exe and says so with `icons-updated`, which a plain browser has no way to send)
+const PIXEL_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+function mockIcon() {
+  if (typeof document === 'undefined') return PIXEL_PNG;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 64, 64);
+  grad.addColorStop(0, '#f6c744');
+  grad.addColorStop(1, '#d9480f');
+  g.fillStyle = grad;
+  g.fillRect(4, 4, 56, 56);
+  g.fillStyle = '#1b1b1b';
+  g.fillRect(20, 20, 24, 24);
+  return c.toDataURL('image/png');
+}
+mock.get_pc_icons = async ({ paths }) => {
+  const out = {};
+  for (const p of paths) {
+    if (p === '/roms/pc/Mega Man X8.zip') out[p] = mockIcon();
+    else if (p === '/roms/pc/Sample Tycoon.zip') out[p] = null;
+  }
+  return out;
+};
+mock.generate_pc_icons = async () => {};
 let mockMacros = { global: [], systems: {}, games: {}, profiles: {}, active: {} };
 mock.get_macros = async () => mockMacros;
 mock.set_macro_profile = async ({ game, profile }) => {

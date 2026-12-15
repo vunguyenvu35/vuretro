@@ -7,7 +7,7 @@
    */
   import { onMount, tick, untrack } from 'svelte';
   import {
-    app, covers, pinCovers, play, toggleFavorite, renameGame, applyPatch, removeRom, chooseCover, openPcSettings, pcTool, openPcFolder, openSettings,
+    app, covers, icons, pinCovers, play, toggleFavorite, renameGame, applyPatch, removeRom, chooseCover, openPcSettings, pcTool, openPcFolder, openSettings,
   } from '../lib/store.svelte.js';
   import { ctx, dlg, openMenu, openMenuAt, confirmDialog, toast } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';
@@ -581,7 +581,7 @@
     </div>
   {:else}
     <Shelf
-      {list} {cur} tab={home.tab} {covers} {u} {still} locked={overlay} bind:dragging bind:view onrefocus={focusTile}
+      {list} {cur} tab={home.tab} {covers} {icons} {u} {still} locked={overlay} bind:dragging bind:view onrefocus={focusTile}
       onpick={(i) => { go(i); focusTile(); }} onplay={() => startGame(game, action?.slot ?? null)} oncontext={tileMenu}
       onstep={(n) => { go(Math.min(list.length - 1, Math.max(0, cur + n))); }}
     />

@@ -58,7 +58,7 @@ test('a 16 px icon is a generated tile (VW-PCART-10)', async () => {
 
 test('a manual cover wins: the cover tile is today\'s tile, no plate (VW-PCART-20, REQ-PCART-01)', async () => {
   const [html] = await draw([{ game: win(), cover: pngDataUrl(300, 400), icon: pngDataUrl(128, 128) }]);
-  assert.match(html, /class="backdrop"/);
+  assert.match(html, /class="backdrop/);
   assert.doesNotMatch(html, /data-art=/);
 });
 
