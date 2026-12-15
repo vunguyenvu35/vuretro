@@ -111,3 +111,20 @@ test('an unknown slot size (not measured yet) draws a smooth contained icon, nev
 test('the numbers of screen-spec section 8 are named constants in homeLayout.js', () => {
   assert.deepEqual([ART_SLOT, ART_SLOT_TOP, ART_SLOT_RADIUS, ART_TITLE_TOP, ART_TITLE_H, ART_TITLE_SIDE, ICON_MIN, ICON_SMOOTH_MIN, ART_FADE_MS], [96, 44, 22, 146, 28, 12, 32, 96, 150]);
 });
+
+test('DEF-PCARTUI-01: a plate smaller than a 32-95 px icon draws it smooth and contained (never pixelated, never larger than the plate)', () => {
+  // Library list thumb: plate 28.6 css px, 64 px icon
+  assert.deepEqual(iconRender(64, 64, { side: 28.6, dpr: 1 }), { mode: 'smooth', k: null, width: null, height: null });
+  // Home at a small window (67 px plate) and the detail plate (77 px) with 80-95 px icons
+  for (const n of [80, 95]) for (const side of [67.2, 77]) assert.equal(iconRender(n, n, { side, dpr: 1 }).mode, 'smooth', `${n} in ${side}`);
+  // a 2x display: 64 px icon in a 28.6 px plate is 57.2 device px
+  assert.equal(iconRender(64, 64, { side: 28.6, dpr: 2 }).mode, 'smooth');
+  // exactly fitting stays pixelated; a non-square icon whose long side does not fit is smooth too
+  assert.equal(iconRender(64, 64, { side: 64, dpr: 1 }).mode, 'pixel');
+  assert.equal(iconRender(64, 40, { side: 50, dpr: 1 }).mode, 'smooth');
+  // whenever it is pixelated it fits the plate on both sides
+  for (const n of [32, 48, 64, 80, 95]) for (const side of [20, 28.6, 40, 67.2, 77, 96, 150]) {
+    const r = iconRender(n, n, { side, dpr: 1 });
+    if (r.mode === 'pixel') assert.ok(r.width <= side + 1e-9 && r.height <= side + 1e-9, `${n} in ${side}`);
+  }
+});
