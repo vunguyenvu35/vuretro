@@ -89,13 +89,15 @@ export function pngSize(url) {
 
 /**
  * How an icon of `w` x `h` pixels is drawn in a plate `side` CSS px wide on a screen with `dpr` device pixels per CSS px (spec 3.2):
- * `none` under 32 px, `smooth` (contained) from 96 px, else `pixel` at k = max(1, floor(side * dpr / n)) device pixels per icon pixel,
+ * `none` under 32 px, `smooth` (contained) from 96 px or when the plate is smaller than the icon, else `pixel` at k = max(1, floor(side * dpr / n)) device pixels per icon pixel,
  * with the CSS size to draw it at. An unmeasured plate (side 0) draws smooth.
  */
 export function iconRender(w, h, { side, dpr = 1 }) {
   const n = Math.max(w, h);
   if (!Number.isFinite(n) || !(Math.min(w, h) > 0) || n < ICON_MIN) return { mode: 'none', k: null, width: null, height: null };
   if (n >= ICON_SMOOTH_MIN || !(side > 0)) return { mode: 'smooth', k: null, width: null, height: null };
-  const k = Math.max(1, Math.floor((side * dpr) / n));
+  // a plate smaller than the icon cannot show it at a whole factor of 1 or more: it is scaled down to fit, smooth (DEF-PCARTUI-01)
+  if (side * dpr < n) return { mode: 'smooth', k: null, width: null, height: null };
+  const k = Math.floor((side * dpr) / n);
   return { mode: 'pixel', k, width: (w * k) / dpr, height: (h * k) / dpr };
 }
