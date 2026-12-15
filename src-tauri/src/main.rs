@@ -189,6 +189,8 @@ fn main() {
             launch_game,
             stop_game,
             run_pc_installer,
+            retry_pc_base,
+            pc_base_status,
             run_pc_tool,
             open_pc_folder,
             pc_drives,

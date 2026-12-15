@@ -3,6 +3,8 @@
 // "Installing corefonts (winetricks)" holds "winetricks" but must read "Installing fonts".
 const GENERIC = 'Getting things ready';
 const STEPS = [
+  [['cabextract', 'helper tool'], 'Getting a helper tool for Windows components'],
+  [['trying the windows components again'], 'Installing Windows runtimes'],
   [['corefonts', 'fonts'], 'Installing fonts'],
   [['runtimes', 'vcrun', 'dotnet', 'd3dcompiler', 'xact', 'physx', 'directx'], 'Installing Windows runtimes'],
   [['winetricks'], 'Setting up Windows components for this game'],

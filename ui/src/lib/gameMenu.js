@@ -5,10 +5,23 @@ import { formatAgo } from './systems.js';
 const SEP = { separator: true };
 
 /** Tools to look into the Windows of a game that runs under Wine (it must have been played once). */
-function wineTools(g, a) {
+/** "Retry Windows components": only for a game whose base step has a recorded failure; off while it is set up or a game runs. */
+export function retryItem(g, a, busy = false) {
+  return { label: 'Retry Windows components', disabled: !!busy, action: () => a.pcRetryBase(g) };
+}
+
+/** Put the retry item into a menu that is already open (the status is read after it opened), if it is not there. */
+export function insertRetryItem(items, g, a, busy = false) {
+  if (items.some((i) => i.label === 'Retry Windows components')) return;
+  const at = items.findIndex((i) => i.label === 'Program and Windows settings…');
+  if (at >= 0) items.splice(at + 1, 0, retryItem(g, a, busy));
+}
+
+function wineTools(g, a, { baseFailed = false, busy = false } = {}) {
   return [
     SEP,
     { label: 'Program and Windows settings…', action: () => a.pcSettings(g) },
+    ...(baseFailed ? [retryItem(g, a, busy)] : []),
     {
       label: 'Wine tools',
       children: [
@@ -33,7 +46,7 @@ function wineTools(g, a) {
 /**
  * The entries for game `g`. `actions` holds the callbacks: play(g, slot?), favorite(g), rename(g),
  * reveal(g), patch(g), select(g), remove(g), chooseCover(g), pcSettings(g), pcTool(g, tool),
- * pcFolder(g, where). Without options this is the Library's menu exactly as it was: Play, favorite,
+ * pcFolder(g, where), pcRetryBase(g). Without options this is the Library's menu exactly as it was: Play, favorite,
  * Rename…, Show in folder, Apply patch…, Select…, the Wine tools of a Windows game, Remove, with the
  * keyboard hints of the Library.
  *
@@ -42,7 +55,7 @@ function wineTools(g, a) {
  * already does it), then `cover` (default true: "Set a cover…" for any game), favorite, Rename…,
  * Show in folder, Apply patch…, the Wine tools, Remove. No Play entry, no Select…, no hints.
  */
-export function gameMenuItems(g, actions, { home = false, slots = [], cover = true } = {}) {
+export function gameMenuItems(g, actions, { home = false, slots = [], cover = true, baseFailed = false, busy = false } = {}) {
   const a = actions;
   const blocked = !!g.blocked;
   const fav = { label: g.favorite ? 'Remove from favorites' : 'Add to favorites', action: () => a.favorite(g) };
@@ -60,7 +73,7 @@ export function gameMenuItems(g, actions, { home = false, slots = [], cover = tr
       reveal,
       patch,
       { label: 'Select…', disabled: !g.imported, action: () => a.select(g) },
-      ...(windows ? wineTools(g, a) : []),
+      ...(windows ? wineTools(g, a, { baseFailed, busy }) : []),
       SEP,
       { label: 'Remove from library…', danger: true, disabled: !g.imported, hint: g.imported ? '⌫' : '', action: () => a.remove(g) },
     ];
@@ -76,7 +89,7 @@ export function gameMenuItems(g, actions, { home = false, slots = [], cover = tr
   }
   if (cover) items.push({ label: 'Set a cover…', action: () => a.chooseCover(g) });
   items.push(fav, rename, SEP, reveal, patch);
-  if (windows) items.push(...wineTools(g, a));
+  if (windows) items.push(...wineTools(g, a, { baseFailed, busy }));
   items.push(SEP, { label: 'Remove from library…', danger: true, disabled: !g.imported, action: () => a.remove(g) });
   return items;
 }

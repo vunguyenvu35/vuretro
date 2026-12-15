@@ -1,8 +1,8 @@
 <script>
-  import { chooseCover, resetCover, regenerateCovers, runInstaller, pcTool, openPcFolder, openPcWizard, openPcSettings } from '../lib/store.svelte.js';
+  import { chooseCover, resetCover, regenerateCovers, runInstaller, pcTool, openPcFolder, openPcWizard, openPcSettings, retryBase, baseFailedOf } from '../lib/store.svelte.js';
 import { gameScope } from '../lib/scope.js';
 import { lazyCover } from '../lib/lazyCovers.js';
-import { gameMenuItems } from '../lib/gameMenu.js';
+import { gameMenuItems, insertRetryItem } from '../lib/gameMenu.js';
 import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, applyPatch, covers, icons, setLayout, pinCovers, pickRomFiles, pickRomFolder, clearRecent, setSort } from '../lib/store.svelte.js';
   import { ctx, openMenu, confirmDialog, toast } from '../lib/ui.svelte.js';
   import { visibleGames, heroFor, headingFor, pickRange, formatSize, sortDirection, STATUSES } from '../lib/library.js';
@@ -210,6 +210,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
     select: (g) => pick(g),
     remove: (g) => remove(g),
     pcSettings: (g) => openPcSettings(g),
+    pcRetryBase: (g) => retryBase(g),
     pcTool: (g, tool) => pcTool(g, tool),
     pcFolder: (g, where) => openPcFolder(g, where),
   };
@@ -226,11 +227,17 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
       ], `${pickedGames.length} selected`);
     }
     if (!app.selecting) app.selected = g.path;
-    openMenu(e, gameMenuItems(g, menuActions), g.title);
-    if (g.system === 'windows') addDriveEntries(g);
+    openMenu(e, gameMenuItems(g, menuActions, { baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing }), g.title);
+    if (g.system === 'windows') addDriveEntries(g), addRetryEntry(g);
   }
 
   /** Add "Open X: drive" for each drive besides C: (its CD drive...) to the menu that is open. */
+  /** "Retry Windows components" when a failure of the base step is recorded: read after the menu opened, added to it. */
+  async function addRetryEntry(g) {
+    if (!(await baseFailedOf(g)) || !ctx.open) return;
+    insertRetryItem(ctx.items, g, menuActions, !!app.preparing || !!app.playing);
+  }
+
   async function addDriveEntries(g) {
     let letters = [];
     try {

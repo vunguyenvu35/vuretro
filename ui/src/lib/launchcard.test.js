@@ -69,7 +69,7 @@ test('the card shows the mapped text only, never the raw banner (VW-LC-5, 10, 11
   assert.match(html, /aria-label="Setting the game up"/);
   assert.doesNotMatch(html, /aria-value(now|min|max)/);
   assert.match(html, /<[^>]*class="[^"]*status[^"]*"[^>]*>Setting up Windows components for this game</);
-  assert.match(html, /<[^>]*class="[^"]*note[^"]*"[^>]*>The first time takes a few minutes; after that it starts at once\.</);
+  assert.match(html, /<[^>]*class="[^"]*note[^"]*"[^>]*>The first time can take a few minutes\.</);
   assert.doesNotMatch(html, /sha256|WINEARCH|8f28985b/);
   assert.match(text(html), /Setting the game up…/);
 });

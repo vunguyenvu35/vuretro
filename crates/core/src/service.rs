@@ -1687,6 +1687,29 @@ impl App {
             .map(|_| true)
     }
 
+    /// Try the base Windows components of a game again at once (BASE-RETRY): only those that
+    /// failed. Refused with [`PC_BUSY`], and no `log` line, while a game runs or this game is being
+    /// set up. `Ok(true)` when something was retried. Slow: run it on a thread.
+    pub fn retry_pc_base(&self, path: &str, log: impl Fn(&str)) -> Result<bool, String> {
+        let installer = self
+            .pc_installer_of(path)
+            .ok_or("this is not a Windows game")?;
+        if self.playing.lock().unwrap().is_some() {
+            return Err(PC_BUSY.into());
+        }
+        let Some(_busy) = Busy::claim(&self.installing, &format!("pc:{path}")) else {
+            return Err(PC_BUSY.into());
+        };
+        installer.retry_pc_base(Path::new(path), &log)
+    }
+
+    /// The base Windows components of a game that failed, for the notice and the menu item.
+    pub fn pc_base_status(&self, path: &str) -> crate::pcprofile::PcBaseStatus {
+        self.pc_installer_of(path)
+            .map(|i| i.pc_base_status(Path::new(path)))
+            .unwrap_or_default()
+    }
+
     /// Run the installer of the disc of a Windows game, which the user follows in its window, and
     /// make the program that it leaves the one that Play starts. Gives the name of that program.
     /// Slow (as long as the installer): run it on a thread. One at a time for a game.

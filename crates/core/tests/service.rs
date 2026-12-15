@@ -2488,6 +2488,14 @@ impl NativeInstaller for FakeNative {
         self.runs.lock().unwrap().push("runtime".into());
         Ok(())
     }
+    fn retry_pc_base(&self, disc: &Path, log: &dyn Fn(&str)) -> Result<bool, String> {
+        log("Trying the Windows components again");
+        self.runs
+            .lock()
+            .unwrap()
+            .push(format!("retry {}", disc.display()));
+        Ok(true)
+    }
     fn storage_report(&self, library_pc: Option<&[PathBuf]>) -> StorageReport {
         self.runs
             .lock()
@@ -2524,6 +2532,16 @@ impl NativeInstaller for FakeNative {
         Ok("GAME.EXE".into())
     }
     fn prepare_pc_game(&self, disc: &Path, log: &dyn Fn(&str)) -> Result<NativeSpec, String> {
+        if disc.to_string_lossy().contains("hold") {
+            // a set-up that stays in progress until the test says "release"
+            self.runs.lock().unwrap().push("holding".into());
+            for _ in 0..500 {
+                if self.runs.lock().unwrap().iter().any(|r| r == "release") {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
         log("copying the game");
         self.runs
             .lock()
@@ -2917,6 +2935,92 @@ fn a_windows_game_is_prepared_ahead_of_play_with_what_it_does_told_and_other_gam
         .any(|r| r.starts_with("prepare ")));
     // a game of another system is left alone
     assert!(!app.prepare_pc("/roms/psx/a.cue", |_| {}).unwrap());
+}
+
+// BASE-RETRY: the retry is refused with PC_BUSY, and says nothing, while a game runs or this game
+// is being set up; only Windows games have one
+#[test]
+fn the_retry_of_the_windows_components_is_refused_while_a_game_runs_and_only_for_windows_games() {
+    use vuretro_core::service::PC_BUSY;
+    let (app, _, runs) = pc_world(false);
+    let app = Arc::new(app);
+    let rom = "/roms/pc/roadrash.iso";
+    assert!(app.retry_pc_base("/roms/psx/a.cue", |_| {}).is_err());
+    app.install_core("wine", |_| {}).unwrap();
+    let told = Mutex::new(Vec::new());
+    // a game runs: refused, no line, nothing run
+    let running = app.launch_game(rom.into(), None).unwrap().expect("it runs");
+    assert_eq!(
+        app.retry_pc_base(rom, |l| told.lock().unwrap().push(l.to_string()))
+            .unwrap_err(),
+        PC_BUSY
+    );
+    assert!(told.lock().unwrap().is_empty());
+    assert!(!runs.lock().unwrap().iter().any(|r| r.starts_with("retry ")));
+    let (done, ended) = std::sync::mpsc::channel();
+    let watcher = app.clone();
+    std::thread::spawn(move || {
+        watcher.watch(running, |_| {});
+        done.send(()).unwrap();
+    });
+    assert!(app.stop_game());
+    ended.recv_timeout(Duration::from_secs(5)).unwrap();
+    // nothing runs: it goes through and the lines come
+    assert!(app
+        .retry_pc_base(rom, |l| told.lock().unwrap().push(l.to_string()))
+        .unwrap());
+    assert_eq!(
+        *told.lock().unwrap(),
+        vec!["Trying the Windows components again"]
+    );
+    assert!(runs
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|r| r == &format!("retry {rom}")));
+}
+
+// BASE-RETRY (DEF-BASERETRY-02): while this game is being set up the retry is refused with PC_BUSY,
+// says nothing, runs nothing; when the set-up ends the claim is free and the retry goes through
+#[test]
+fn the_retry_is_refused_while_this_game_is_being_set_up_and_goes_through_after() {
+    use vuretro_core::service::PC_BUSY;
+    let (app, _, runs) = pc_world(false);
+    let app = Arc::new(app);
+    app.install_core("wine", |_| {}).unwrap();
+    let rom = "/roms/pc/hold.iso";
+    let preparing = {
+        let app = app.clone();
+        std::thread::spawn(move || app.prepare_pc(rom, |_| {}))
+    };
+    let waited = std::time::Instant::now();
+    while !runs.lock().unwrap().iter().any(|r| r == "holding") {
+        assert!(
+            waited.elapsed() < Duration::from_secs(5),
+            "the set-up never started"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let told = Mutex::new(Vec::new());
+    assert_eq!(
+        app.retry_pc_base(rom, |l| told.lock().unwrap().push(l.to_string()))
+            .unwrap_err(),
+        PC_BUSY
+    );
+    assert!(
+        told.lock().unwrap().is_empty(),
+        "no event while it is refused"
+    );
+    assert!(!runs.lock().unwrap().iter().any(|r| r.starts_with("retry ")));
+    runs.lock().unwrap().push("release".into());
+    assert!(preparing.join().unwrap().unwrap());
+    // the claim is free again
+    assert!(app.retry_pc_base(rom, |_| {}).unwrap());
+    assert!(runs
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|r| r == &format!("retry {rom}")));
 }
 
 #[test]

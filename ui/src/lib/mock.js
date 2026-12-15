@@ -259,6 +259,8 @@ const mock = {
   run_pc_tool: async () => {},
   open_pc_folder: async () => {},
   pc_drives: async () => ['r'],
+  pc_base_status: async () => ({ failed: [], log: false }),
+  retry_pc_base: async () => {},
   pc_options: async () => ({
     archive_formats: archiveScenario ? ['zip', '7z', 'rar'] : [],
     windows: [['win11', 'Windows 11'], ['win10', 'Windows 10'], ['win7', 'Windows 7'], ['winxp', 'Windows XP'], ['win98', 'Windows 98']],

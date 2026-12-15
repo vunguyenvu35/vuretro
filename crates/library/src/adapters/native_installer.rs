@@ -459,6 +459,14 @@ impl NativeInstaller for RoadRashInstaller {
         )
     }
 
+    fn retry_pc_base(&self, disc: &Path, log: &dyn Fn(&str)) -> Result<bool, String> {
+        super::wine_installer::retry_base(&self.paths, disc, log)
+    }
+
+    fn pc_base_status(&self, disc: &Path) -> vuretro_core::pcprofile::PcBaseStatus {
+        super::wine_installer::base_status(&self.paths, disc)
+    }
+
     fn set_pc_raw_gamepads(&self, raw: bool) {
         self.raw_gamepads
             .store(raw, std::sync::atomic::Ordering::Relaxed);

@@ -3,7 +3,22 @@ use crate::platform;
 use crate::state::Shell;
 use tauri::{AppHandle, Emitter, Manager, State};
 use vuretro_core::model::{NativeGame, NativeGameView};
+use vuretro_core::pcprofile::PcBaseStatus;
 use vuretro_core::service::Running;
+use vuretro_library::adapters::{LINE_BASE_AGAIN, LINE_BASE_SKIPPED, LINE_BASE_STEP};
+
+/// The payload of `pc-prepared`: whether a base step (the Windows runtimes) was tried in this run.
+/// The page shows the failure notice only when it is `true`; a listener may ignore the payload.
+#[derive(Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Prepared {
+    pub base_step: bool,
+}
+
+/// Whether a line of a preparation says a base verb was run or skipped for a missing tool.
+pub fn is_base_step_line(line: &str) -> bool {
+    line == LINE_BASE_STEP || line == LINE_BASE_AGAIN || line.starts_with(LINE_BASE_SKIPPED)
+}
 
 /// Watch the game on its own thread, passing on what it reports, then tell the page it ended.
 /// The keys that stop the open game from anywhere (a Windows game has no window to close, and
@@ -59,12 +74,19 @@ pub async fn launch_game(
         // A Windows game is set up from its disc the first time (minutes): the page is told
         // what is going on, and Play below finds it ready.
         let _ = events.emit("pc-preparing", "Starting");
+        let base_step = std::cell::Cell::new(false);
         let prepared = core.prepare_pc(&path, |line| {
+            base_step.set(base_step.get() || is_base_step_line(line.trim()));
             let _ = events.emit("pc-preparing", line.trim());
         });
         // an earlier press of Play is setting this game up: its banner stays
         if !matches!(&prepared, Err(e) if e == vuretro_core::service::PC_BUSY) {
-            let _ = events.emit("pc-prepared", ());
+            let _ = events.emit(
+                "pc-prepared",
+                Prepared {
+                    base_step: base_step.get(),
+                },
+            );
         }
         prepared?;
         core.launch_game(path, slot)
@@ -106,11 +128,46 @@ pub async fn run_pc_installer(
             let _ = events.emit("pc-preparing", line.trim());
         });
         if !matches!(&done, Err(e) if e == vuretro_core::service::PC_BUSY) {
-            let _ = events.emit("pc-prepared", ());
+            let _ = events.emit("pc-prepared", Prepared { base_step: false });
         }
         done
     })
     .await?
+}
+
+/// Try the Windows components of a game again at once (the ones that failed). The page sees the
+/// same `pc-preparing` lines and `pc-prepared` as at a launch; the game is not started. Refused
+/// with the busy answer, and no event, while a game runs or this game is being set up.
+#[tauri::command]
+pub async fn retry_pc_base(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    path: String,
+) -> Result<(), String> {
+    let core = shell.app.clone();
+    let events = app.clone();
+    blocking(move || {
+        let done = core.retry_pc_base(&path, |line| {
+            let _ = events.emit("pc-preparing", line.trim());
+        });
+        if !matches!(&done, Err(e) if e == vuretro_core::service::PC_BUSY) {
+            let _ = events.emit(
+                "pc-prepared",
+                Prepared {
+                    base_step: matches!(done, Ok(true)),
+                },
+            );
+        }
+        done.map(|_| ())
+    })
+    .await?
+}
+
+/// The Windows components of a game that failed, and whether a log of the tries is kept (read
+/// only, from what the game remembers).
+#[tauri::command]
+pub fn pc_base_status(shell: State<'_, Shell>, path: String) -> PcBaseStatus {
+    shell.app.pc_base_status(&path)
 }
 
 /// Open a tool of Wine (`registry`, `config`, `console`, `tasks`) in the Windows of a game, to look
@@ -246,4 +303,30 @@ pub fn native_covers(shell: State<'_, Shell>) -> std::collections::HashMap<Strin
             Some((g.id, format!("data:{mime};base64,{b64}")))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_lines_of_a_base_step_set_base_step() {
+        assert!(is_base_step_line("Adding the Windows runtimes the game needs"));
+        assert!(is_base_step_line("Trying the Windows components again"));
+        assert!(is_base_step_line("Skipping the Windows components"));
+        for other in [
+            "Starting",
+            "Installing corefonts (winetricks)",
+            "Copying the game",
+            "",
+        ] {
+            assert!(!is_base_step_line(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn the_prepared_payload_is_camel_case() {
+        let text = serde_json::to_string(&Prepared { base_step: true }).unwrap();
+        assert_eq!(text, r#"{"baseStep":true}"#);
+    }
 }

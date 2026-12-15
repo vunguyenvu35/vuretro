@@ -1,5 +1,6 @@
 import { api } from './api.js';
 import { iconWanted } from './pcIcons.js';
+import { isAgainLine, noticeAfterSetup, retryRefusedText } from './baseRetry.js';
 import { missingCovers, nextSorts, summarizeBios, summarizeImport, summarizeRemoval } from './library.js';
 import { toast, confirmDialog, ctx, dlg } from './ui.svelte.js';
 import { clampSidebar, parseSidebar } from './layout.js';
@@ -77,6 +78,11 @@ export const app = $state({
   nativeCovers: {}, // pictures of the native games by id (data: URLs)
   nativeTools: [], // the tools Road Rash's build needs and this computer lacks
   preparing: null, // what a Windows game is doing before it starts the first time
+  preparingPath: null, // the game that is being set up (the events carry no path)
+  cardShown: false, // the setup card was shown in this run (the failure notice is read only then)
+  retrying: false, // the setup is a retry of the Windows components (footnote, S4)
+  baseNotice: null, // { reason } after a setup that could not add the Windows components
+  baseFailed: {}, // path -> true while a failure of the base step is recorded (the menu item)
   playing: null,
   playingNote: '', // what runs it, when it is not a core of the app ("wine") // the title of the game that is open, so it can be stopped from the app
   nativeInstall: { running: false, step: '', log: [] }, // setting Road Rash up from the disc
@@ -457,8 +463,58 @@ async function warnIfNoPad(game) {
   toast('No gamepad is connected. A Windows game only looks for one when it opens: connect your gamepad first, then start the game again.', 'info', 9000);
 }
 
+/** A line of `pc-preparing`: the card shows, a new setup removes the notice, the "again" line sets the footnote. */
+export function onPreparing(line) {
+  app.preparing = line;
+  if (line && line !== 'Starting') {
+    app.cardShown = true;
+    app.baseNotice = null;
+    if (isAgainLine(line)) app.retrying = true;
+  }
+}
+
+/** `pc-prepared`: the card goes; the notice is read once if this run showed the card and ran a base step. */
+export async function onPrepared(payload) {
+  const [cardShown, path] = [app.cardShown, app.preparingPath];
+  app.preparing = null;
+  app.retrying = false;
+  app.cardShown = false;
+  const got = await noticeAfterSetup({ payload, cardShown, path, readStatus: api.pcBaseStatus });
+  if (!got) return;
+  app.baseFailed[path] = got.failed;
+  app.baseNotice = got.failed ? { reason: got.reason } : null;
+}
+
+/** Whether a failure of the base step is recorded for this game (and the menu item shows). */
+export async function baseFailedOf(game) {
+  try {
+    const status = await api.pcBaseStatus(game.path);
+    app.baseFailed[game.path] = status.failed.length > 0;
+  } catch {
+    // no answer: the item stays as it was
+  }
+  return !!app.baseFailed[game.path];
+}
+
+/** "Retry Windows components": at once, with the setup card; the game is not started. */
+export async function retryBase(game) {
+  app.baseNotice = null;
+  app.preparingPath = game.path;
+  app.cardShown = false;
+  app.retrying = true;
+  try {
+    await api.retryPcBase(game.path);
+  } catch (e) {
+    toast(retryRefusedText(e), 'error');
+  } finally {
+    app.retrying = false;
+  }
+}
+
 export async function play(game, slot = null) {
   if (game.blocked) return toast(game.blocked, 'error');
+  app.baseNotice = null;
+  app.preparingPath = game.path;
   warnIfNoPad(game);
   try {
     await api.launchGame(game.path, slot);
