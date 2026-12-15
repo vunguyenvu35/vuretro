@@ -166,3 +166,4 @@ Other ways to help: [report a bug](https://github.com/vunguyenvu35/vuretro/issue
 
 vuretro source: [MIT](LICENSE). Security reports: see [SECURITY.md](SECURITY.md).
 Cores are separate programs loaded at run time and have their own licenses (FBNeo and snes9x: non-commercial, PCSX ReARMed: GPLv2, mGBA: MPL-2.0), see [docs/02-architecture/ARCHITECTURE.md](docs/02-architecture/ARCHITECTURE.md#license).
+The app downloads one separately licensed GPL tool, cabextract (used by winetricks); its source and licence texts are at the [tools-cabextract-1.12 release](https://github.com/vunguyenvu35/vuretro/releases/tag/tools-cabextract-1.12), and it is not covered by the MIT licence.
