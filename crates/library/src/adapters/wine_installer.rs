@@ -7286,6 +7286,103 @@ exit 0
         );
     }
 
+    /// A fake engine for the template step: `wineboot` leaves its registry pending, and only a
+    /// `wineserver` that was given `NEEDS_LIB` (as the engine's env) can save it, as the server of
+    /// Sikarugir needs `DYLD_FALLBACK_LIBRARY_PATH` to start.
+    #[cfg(unix)]
+    fn picky_engine(dir: &Path, saves_late: bool) -> (Paths, WineEnv) {
+        use std::os::unix::fs::PermissionsExt;
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let bin = dir.join("engine/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let wine = bin.join("wine");
+        std::fs::write(
+            &wine,
+            "#!/bin/sh\necho 'wine: starting' >&2\ntouch \"$WINEPREFIX/.pending\"\nexit 0\n",
+        )
+        .unwrap();
+        let late = if saves_late { "sleep 1\n" } else { "" };
+        let server = bin.join("wineserver");
+        std::fs::write(
+            &server,
+            format!(
+                "#!/bin/sh\n[ -n \"$NEEDS_LIB\" ] || {{ echo 'dyld: Library not loaded' >&2; exit 1; }}\n\
+                 echo \"$*\" >> \"$(dirname \"$0\")/server.log\"\n\
+                 if [ \"$1\" = -w ]; then {late}for f in system user userdef; do touch \"$WINEPREFIX/$f.reg\"; done; fi\nexit 0\n"
+            ),
+        )
+        .unwrap();
+        for f in [&wine, &server] {
+            std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let env = WineEnv {
+            wine,
+            prefix: dir.join("data/native/pc/g/prefix"),
+            extra: vec![("NEEDS_LIB".into(), "1".into())],
+        };
+        (paths, env)
+    }
+
+    // the standalone `wineserver -k/-w` must get the engine's own environment, or an engine that
+    // brings its libraries (Sikarugir) cannot start it and its registry is never saved
+    #[cfg(unix)]
+    #[test]
+    fn the_template_step_stops_the_server_with_the_engines_environment() {
+        let dir = temp("template-env");
+        let (paths, env) = picky_engine(&dir, false);
+        make_prefix(&paths, &env, &|_| {}).unwrap();
+        assert!(env.prefix.join("system.reg").is_file());
+        let calls = std::fs::read_to_string(dir.join("engine/bin/server.log")).unwrap();
+        assert!(calls.contains("-k") && calls.contains("-w"), "{calls}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // a registry that lands a moment after the server was stopped is waited for, not failed on
+    #[cfg(unix)]
+    #[test]
+    fn a_registry_written_a_moment_late_is_waited_for() {
+        let dir = temp("template-late");
+        let (paths, env) = picky_engine(&dir, true);
+        // the wait of `-w` is not the one that writes: write after it returned
+        let server = dir.join("engine/bin/wineserver");
+        let text = std::fs::read_to_string(&server).unwrap().replace(
+            "if [ \"$1\" = -w ]; then sleep 1\nfor f in system user userdef; do touch \"$WINEPREFIX/$f.reg\"; done; fi",
+            "if [ \"$1\" = -w ]; then ( sleep 1; for f in system user userdef; do touch \"$WINEPREFIX/$f.reg\"; done ) >/dev/null 2>&1 </dev/null & fi",
+        );
+        std::fs::write(&server, text).unwrap();
+        make_prefix(&paths, &env, &|_| {}).unwrap();
+        assert!(env.prefix.join("system.reg").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // the real Wine output of a failed template step is in the saved install log
+    #[test]
+    fn the_log_of_a_failed_install_has_the_output_of_the_template_step() {
+        let dir = temp("fail-log-template");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let root = dir.join("data/native/pc/abc");
+        std::fs::create_dir_all(&root).unwrap();
+        let templates = paths.native_dir().join("templates");
+        std::fs::create_dir_all(&templates).unwrap();
+        std::fs::write(
+            templates.join("wine-command.log"),
+            "wineserver: could not save registry branch to system.reg\n",
+        )
+        .unwrap();
+        let kept = save_failure_log(
+            &paths,
+            "abc",
+            "G",
+            &root,
+            &[],
+            "Wine did not make a Windows",
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(kept).unwrap();
+        assert!(text.contains("could not save registry branch"), "{text}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn the_log_of_a_failed_install_is_kept_before_the_game_folder_goes() {
         let dir = temp("fail-log");
