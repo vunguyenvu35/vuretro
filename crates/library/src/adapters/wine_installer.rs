@@ -1592,6 +1592,19 @@ fn run_bounded(
     limit: std::time::Duration,
     log_file: &Path,
 ) -> Result<(), String> {
+    run_bounded_watching(command, limit, limit, log_file, &|| 0)
+}
+
+/// Like `run_bounded`, for a program that may work for hours (an installer that unpacks tens of
+/// GB): it is ended when `watch` has shown no change for `stall`, or after `hard` whatever it
+/// does. `watch` gives a number that changes while the program makes progress.
+fn run_bounded_watching(
+    command: &mut Command,
+    stall: std::time::Duration,
+    hard: std::time::Duration,
+    log_file: &Path,
+    watch: &dyn Fn() -> u64,
+) -> Result<(), String> {
     let out = std::fs::File::create(log_file).map_err(|e| e.to_string())?;
     let mut child = command
         .stdin(std::process::Stdio::null())
@@ -1600,6 +1613,9 @@ fn run_bounded(
         .spawn()
         .map_err(|e| format!("cannot start {:?}: {e}", command.get_program()))?;
     let started = std::time::Instant::now();
+    let mut last_value = watch();
+    let mut last_change = started;
+    let mut last_look = started;
     let tail = || {
         let text = std::fs::read_to_string(log_file).unwrap_or_default();
         let lines: Vec<&str> = text.lines().rev().take(4).collect();
@@ -1609,19 +1625,41 @@ fn run_bounded(
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(status) if status.success() => return Ok(()),
             Some(status) => return Err(format!("{status}: {}", tail())),
-            None if started.elapsed() > limit => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!(
-                    "it took more than {} seconds and was ended: {}",
-                    limit.as_secs(),
-                    tail()
-                ));
-            }
-            None => std::thread::sleep(std::time::Duration::from_millis(100)),
+            None => {}
         }
+        // looking at the progress costs a walk of the folder: not on every turn
+        if last_look.elapsed() >= std::time::Duration::from_millis(200) {
+            last_look = std::time::Instant::now();
+            let now = watch();
+            if now != last_value {
+                last_value = now;
+                last_change = std::time::Instant::now();
+            }
+        }
+        if started.elapsed() > hard {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "it took more than {} seconds and was ended: {}",
+                hard.as_secs(),
+                tail()
+            ));
+        }
+        if last_change.elapsed() > stall {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "it made no progress for {} seconds and was ended: {}",
+                stall.as_secs(),
+                tail()
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
+
+/// The most an installer may run in all, however much it writes.
+const INSTALLER_HARD_LIMIT: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
 
 impl WineEnv {
     fn run(&self, args: &[String]) -> Result<(), String> {
@@ -1630,21 +1668,48 @@ impl WineEnv {
 
     /// Run a command of Wine, from a folder when one is given.
     fn run_in(&self, args: &[String], cwd: Option<&Path>) -> Result<(), String> {
+        self.run_in_with(args, cwd, false)
+    }
+
+    /// Run an installer: it may work for hours, so it is ended when nothing is written to the
+    /// game's Windows for `WINE_COMMAND_LIMIT` (not after a fixed time), and Wine's errors are
+    /// kept in the log.
+    fn run_installer(&self, args: &[String], cwd: Option<&Path>) -> Result<(), String> {
+        self.run_in_with(args, cwd, true)
+    }
+
+    fn run_in_with(
+        &self,
+        args: &[String],
+        cwd: Option<&Path>,
+        installer: bool,
+    ) -> Result<(), String> {
         let log = self.prefix.with_file_name("wine-command.log");
         let mut command = Command::new(&self.wine);
         if let Some(dir) = cwd {
             command.current_dir(dir);
         }
-        let result = run_bounded(
-            command
-                .envs(self.extra.iter().map(|(k, v)| (k, v)))
-                .args(args)
-                .env("WINEPREFIX", &self.prefix)
-                .env("WINEDLLOVERRIDES", "mscoree,mshtml=")
-                .env("WINEDEBUG", "-all"),
-            WINE_COMMAND_LIMIT,
-            &log,
-        );
+        command
+            .envs(self.extra.iter().map(|(k, v)| (k, v)))
+            .args(args)
+            .env("WINEPREFIX", &self.prefix)
+            .env("WINEDLLOVERRIDES", "mscoree,mshtml=")
+            .env("WINEDEBUG", if installer { "err+all" } else { "-all" });
+        let drive_c = self.prefix.join("drive_c");
+        let result = if installer {
+            run_bounded_watching(
+                &mut command,
+                WINE_COMMAND_LIMIT,
+                INSTALLER_HARD_LIMIT,
+                &log,
+                &|| {
+                    let (files, bytes) = activity(&drive_c);
+                    files.wrapping_mul(1_000_003).wrapping_add(bytes)
+                },
+            )
+        } else {
+            run_bounded(&mut command, WINE_COMMAND_LIMIT, &log)
+        };
         if result.is_err() {
             // a command that hung leaves the server of Wine hung: end it, so the next starts clean
             if let Some(server) = self.wine.parent().map(|bin| bin.join("wineserver")) {
@@ -3561,6 +3626,23 @@ fn install_game_with(
     entry_dir: &Path,
     log: &dyn Fn(&str),
 ) -> Result<PcInstalled, String> {
+    // what the person was told is kept for the log of a failure
+    let lines = std::cell::RefCell::new(Vec::<String>::new());
+    let tee = |m: &str| {
+        lines.borrow_mut().push(m.to_string());
+        log(m);
+    };
+    install_game_logged(paths, start, profile, entry_dir, &tee, &lines)
+}
+
+fn install_game_logged(
+    paths: &Paths,
+    start: Start,
+    profile: &PcProfile,
+    entry_dir: &Path,
+    log: &dyn Fn(&str),
+    lines: &std::cell::RefCell<Vec<String>>,
+) -> Result<PcInstalled, String> {
     if cfg!(windows) {
         return Err("On Windows run the installer yourself".into());
     }
@@ -3650,12 +3732,54 @@ fn install_game_with(
     })();
     let _ = std::fs::remove_dir_all(&staging);
     let _ = std::fs::remove_file(root.join(INSTALLING));
-    if result.is_err() {
+    if let Err(e) = &result {
+        // what the installer and Wine said is kept before the folder that holds it goes
+        let kept = save_failure_log(paths, &id, &name, &root, &lines.borrow(), e);
         // nothing is left of a game that did not install
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_file(&entry);
+        // the error is returned as it is (other code knows its words): the log is told apart
+        if let Some(kept) = kept {
+            log(&format!("The log of this failure is in {}", kept.display()));
+        }
     }
     result
+}
+
+/// The end of a log file, at most this many bytes.
+const LOG_TAIL_BYTES: usize = 200_000;
+
+fn tail_of(file: &Path) -> String {
+    let bytes = std::fs::read(file).unwrap_or_default();
+    let from = bytes.len().saturating_sub(LOG_TAIL_BYTES);
+    String::from_utf8_lossy(&bytes[from..]).into_owned()
+}
+
+/// Write the log of an install that failed to `logs/install-<id>-<time>.log`: the error, what
+/// the person was told, and what Wine and the installer said. `None` when it cannot be written.
+fn save_failure_log(
+    paths: &Paths,
+    id: &str,
+    name: &str,
+    root: &Path,
+    lines: &[String],
+    error: &str,
+) -> Option<PathBuf> {
+    let dir = paths.logs_dir();
+    std::fs::create_dir_all(&dir).ok()?;
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let file = dir.join(format!("install-{id}-{secs}.log"));
+    let text = format!(
+        "Install of \"{name}\" failed\n\nError: {error}\n\n== Progress ==\n{}\n\n== wine-command.log ==\n{}\n\n== wine-installer.log ==\n{}\n",
+        lines.join("\n"),
+        tail_of(&root.join("wine-command.log")),
+        tail_of(&root.join("wine-installer.log")),
+    );
+    std::fs::write(&file, text).ok()?;
+    Some(file)
 }
 
 /// How a folder of files is put into the Windows of a game.
@@ -3914,7 +4038,7 @@ fn install_into(
             vec![on_i.clone()]
         };
         args.extend(flags.iter().map(|f| f.to_string()));
-        match env.run_in(&args, Some(source)) {
+        match env.run_installer(&args, Some(source)) {
             Ok(()) => {
                 log("The installer's first program ended: its work may go on in the background")
             }
@@ -3942,7 +4066,17 @@ fn install_into(
             .current_dir(source)
             .env("WINEPREFIX", &prefix)
             .env("WINEDLLOVERRIDES", "mscoree,mshtml=")
-            .env("WINEDEBUG", "-all")
+            .env("WINEDEBUG", "err+all")
+            .stdout(
+                std::fs::File::create(root.join("wine-installer.log"))
+                    .map(Stdio::from)
+                    .unwrap_or_else(|_| Stdio::null()),
+            )
+            .stderr(
+                std::fs::File::create(root.join("wine-installer.log"))
+                    .map(Stdio::from)
+                    .unwrap_or_else(|_| Stdio::null()),
+            )
             .status()
             .map_err(|e| format!("cannot start Wine: {e}"))?;
         log(&format!(
@@ -4056,7 +4190,7 @@ struct Settle {
 const SETTLE: Settle = Settle {
     quiet_with_game: std::time::Duration::from_secs(15),
     quiet_without_game: std::time::Duration::from_secs(240),
-    limit: std::time::Duration::from_secs(1200),
+    limit: std::time::Duration::from_secs(6 * 3600),
     report_every: std::time::Duration::from_secs(10),
 };
 
@@ -7005,6 +7139,150 @@ exit 0
         // an installer brings its own runtimes
         assert!(winetricks_calls(&tool).is_empty());
         assert!(!done.runtimes_failed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_keeps_making_progress_is_not_ended_by_the_stall_limit() {
+        let dir = temp("progress-ok");
+        let work = dir.join("f");
+        let mut cmd = Command::new("sh");
+        cmd.arg("-c")
+            .arg("for i in 1 2 3 4 5 6 7 8; do echo xxxx >> \"$0\"; sleep 0.3; done")
+            .arg(&work);
+        let watch = || std::fs::metadata(&work).map(|m| m.len()).unwrap_or(0);
+        let r = run_bounded_watching(
+            &mut cmd,
+            std::time::Duration::from_millis(900),
+            std::time::Duration::from_secs(30),
+            &dir.join("out.log"),
+            &watch,
+        );
+        assert!(r.is_ok(), "{r:?}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_makes_no_progress_is_ended_by_the_stall_limit() {
+        let dir = temp("progress-stall");
+        let mut cmd = Command::new("sleep");
+        cmd.arg("30");
+        let t = std::time::Instant::now();
+        let r = run_bounded_watching(
+            &mut cmd,
+            std::time::Duration::from_millis(600),
+            std::time::Duration::from_secs(30),
+            &dir.join("out.log"),
+            &|| 0,
+        );
+        let err = r.unwrap_err();
+        assert!(err.contains("no progress"), "{err}");
+        assert!(t.elapsed() < std::time::Duration::from_secs(10));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_never_ends_is_ended_by_the_hard_limit_even_with_progress() {
+        let dir = temp("progress-hard");
+        let counter = std::cell::Cell::new(0u64);
+        let watch = || {
+            counter.set(counter.get() + 1);
+            counter.get()
+        };
+        let mut cmd = Command::new("sleep");
+        cmd.arg("30");
+        let r = run_bounded_watching(
+            &mut cmd,
+            std::time::Duration::from_secs(20),
+            std::time::Duration::from_millis(600),
+            &dir.join("out.log"),
+            &watch,
+        );
+        assert!(r.unwrap_err().contains("took more than"), "hard limit");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_log_of_a_failed_install_is_kept_before_the_game_folder_goes() {
+        let dir = temp("fail-log");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let root = dir.join("data/native/pc/abc");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("wine-command.log"), "wine said: boom\n").unwrap();
+        std::fs::write(root.join("wine-installer.log"), "err:unarc.dll missing\n").unwrap();
+        let lines = vec!["Unpacking".to_string(), "Still installing".to_string()];
+        let kept = save_failure_log(&paths, "abc", "My Game", &root, &lines, "it broke").unwrap();
+        assert!(kept.starts_with(paths.logs_dir()));
+        let name = kept.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            name.starts_with("install-abc-") && name.ends_with(".log"),
+            "{name}"
+        );
+        let text = std::fs::read_to_string(&kept).unwrap();
+        for needle in [
+            "My Game",
+            "it broke",
+            "Still installing",
+            "wine said: boom",
+            "unarc.dll missing",
+        ] {
+            assert!(text.contains(needle), "{needle} missing in {text}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_install_keeps_its_log_and_tells_where_without_changing_the_error() {
+        let dir = temp("arc-installer-fail-log");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let wine = installing_wine(&paths, 0);
+        let script = std::fs::read_to_string(&wine)
+            .unwrap()
+            .replace(
+                "mkdir -p \"$WINEPREFIX/drive_c/Program Files/My Game\"",
+                "true",
+            )
+            .replace("printf 'MZ' >", "true #");
+        std::fs::write(&wine, script).unwrap();
+        fake_winetricks(&dir, None);
+        let job = staged(
+            &dir,
+            &[("setup.exe", "MZ unknown installer")],
+            Found::Installer {
+                rel: "setup.exe".into(),
+            },
+            "Empty",
+        );
+        let entries = dir.join("roms/pc");
+        let said = std::cell::RefCell::new(Vec::<String>::new());
+        let err = install_from_job(
+            &paths,
+            &job,
+            "setup.exe",
+            &fake_profile("Empty"),
+            &entries,
+            &Devices(vec![]),
+            &|m| said.borrow_mut().push(m.to_string()),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(!err.contains("install-"), "{err}");
+        assert!(said
+            .borrow()
+            .iter()
+            .any(|m| m.contains("The log of this failure is in")));
+        let logs: Vec<_> = std::fs::read_dir(paths.logs_dir())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("install-"))
+            .collect();
+        assert_eq!(logs.len(), 1);
+        let text = std::fs::read_to_string(logs[0].path()).unwrap();
+        assert!(text.contains("did not leave any program"), "{text}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
