@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- **PC games:** a failed game install now keeps a log (`install-*.log` in the logs folder) to show what went wrong, and a long installer is no longer cut off after 10 or 20 minutes: it is ended only when it stops making progress. Checked with automated tests only; no real Wine install was run, and the cause of the DRAGON BALL Sparking ZERO failure is not yet known.
 - **PC games (Mac):** a Windows game that cannot get its components (fonts or runtimes) no longer retries them on every launch; the card now says why, the game starts without them, and **Retry Windows components** in the game's menu tries again; the helper tool they need is fetched automatically, with nothing to install. Checked with automated tests only; not yet tried on a real BlazBlue launch (the first launch fetches the tool; the macOS quarantine check of the downloaded tool and both CPU types are untested).
 - **PC games, first launch:** the "Setting the game up…" card now shows a plain sentence instead of the raw winetricks output, no longer overflows its edge, and keeps its compact 350 px size. Tested headless with automated tests only: no screenshot was taken, the widths are derived from the CSS; not yet looked at on a real first launch.
 
