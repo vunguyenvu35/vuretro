@@ -7206,6 +7206,40 @@ exit 0
     }
 
     #[test]
+    fn wine_debug_channels_come_from_the_variable_or_the_default() {
+        assert_eq!(wine_debug_from(None, "err+all"), "err+all");
+        assert_eq!(wine_debug_from(Some(""), "err+all"), "err+all");
+        assert_eq!(wine_debug_from(Some("a b"), "-all"), "-all");
+        assert_eq!(
+            wine_debug_from(Some("err+all,+loaddll,+module"), "err+all"),
+            "err+all,+loaddll,+module"
+        );
+    }
+
+    #[test]
+    fn a_crash_line_in_the_wine_log_is_found() {
+        let log = "0024:fixme:x:y z\n014c:err:virtual:virtual_setup_exception stack overflow 512 bytes addr 0x0\n";
+        assert!(crash_line(log).unwrap().contains("virtual_setup_exception"));
+        assert!(crash_line("wine: Unhandled page fault on read access").is_some());
+        assert!(crash_line("0024:err:ole:something minor\n").is_none());
+        assert!(crash_line("").is_none());
+    }
+
+    #[test]
+    fn the_end_of_an_installer_window_says_when_it_crashed() {
+        let crashed = installer_window_end("exit status: 0", "014c:err:seh:foo stack overflow\n");
+        assert!(
+            crashed.contains("crashed") && crashed.contains("stack overflow"),
+            "{crashed}"
+        );
+        let fine = installer_window_end("exit status: 0", "0024:fixme:x\n");
+        assert!(
+            fine.contains("closed") && !fine.contains("crashed"),
+            "{fine}"
+        );
+    }
+
+    #[test]
     fn the_log_of_a_failed_install_is_kept_before_the_game_folder_goes() {
         let dir = temp("fail-log");
         let paths = Paths::new(dir.join("data").to_str().unwrap());
