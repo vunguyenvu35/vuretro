@@ -326,6 +326,44 @@ pub(super) fn copy_root(
     Ok(count)
 }
 
+/// The channels for `WINEDEBUG`: `value` (what `VURETRO_WINEDEBUG` holds) when it is a usable
+/// one, else `default`.
+fn wine_debug_from(value: Option<&str>, default: &str) -> String {
+    value
+        .filter(|d| !d.is_empty() && !d.contains(char::is_whitespace))
+        .unwrap_or(default)
+        .to_string()
+}
+
+/// `WINEDEBUG` of a run: `VURETRO_WINEDEBUG` (for example `err+all,+loaddll,+module`, for one
+/// diagnostic run of an installer) or `default`.
+fn wine_debug(default: &str) -> String {
+    wine_debug_from(std::env::var("VURETRO_WINEDEBUG").ok().as_deref(), default)
+}
+
+/// The line of a Wine log that tells the program crashed, if there is one.
+fn crash_line(log: &str) -> Option<&str> {
+    log.lines().find(|l| {
+        l.contains("virtual_setup_exception")
+            || l.contains("Unhandled exception")
+            || l.contains("Unhandled page fault")
+            || l.contains("err:seh:")
+            || l.contains("stack overflow")
+    })
+}
+
+/// What the person is told when the window of an installer closed: it says so when Wine's log
+/// shows the installer crashed (a crash can still end with exit status 0).
+fn installer_window_end(status: &str, wine_log: &str) -> String {
+    match crash_line(wine_log) {
+        Some(line) => format!(
+            "The installer crashed ({status}): {}",
+            line.trim().chars().take(300).collect::<String>()
+        ),
+        None => format!("The installer's window closed ({status}): waiting for its work to finish"),
+    }
+}
+
 /// A Wine on this computer, if there is one: asked for in `VURETRO_WINE`, the one this app
 /// fetched earlier, one on the search path, or CrossOver's.
 pub(super) fn locate_wine(paths: &Paths) -> Option<PathBuf> {
@@ -594,10 +632,7 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
     }
     // `VURETRO_WINEDEBUG=+loaddll,+timestamp` (what `WINEDEBUG` takes) makes Wine tell what it does
     // into the log of the game; nothing by default
-    let debug = std::env::var("VURETRO_WINEDEBUG")
-        .ok()
-        .filter(|d| !d.is_empty() && !d.contains(char::is_whitespace))
-        .unwrap_or_else(|| "-all".into());
+    let debug = wine_debug("-all");
     let mut env = vec![
         (
             "WINEPREFIX".to_string(),
@@ -1694,7 +1729,14 @@ impl WineEnv {
             .args(args)
             .env("WINEPREFIX", &self.prefix)
             .env("WINEDLLOVERRIDES", "mscoree,mshtml=")
-            .env("WINEDEBUG", if installer { "err+all" } else { "-all" });
+            .env(
+                "WINEDEBUG",
+                if installer {
+                    wine_debug("err+all")
+                } else {
+                    "-all".into()
+                },
+            );
         let drive_c = self.prefix.join("drive_c");
         let result = if installer {
             run_bounded_watching(
@@ -3156,7 +3198,7 @@ pub fn run_installer(
         .current_dir(&game)
         .env("WINEPREFIX", &prefix)
         .env("WINEDLLOVERRIDES", "mscoree,mshtml=")
-        .env("WINEDEBUG", "-all")
+        .env("WINEDEBUG", wine_debug("-all"))
         .status()
         .map_err(|e| format!("cannot start Wine: {e}"))?;
     log(&format!("The installer ended ({status})"));
@@ -4060,27 +4102,32 @@ fn install_into(
                 on_i.clone(),
             ]
         };
-        let status = Command::new(wine)
+        let mut command = Command::new(wine);
+        command
             .envs(env.extra.iter().map(|(k, v)| (k, v)))
             .args(&args)
             .current_dir(source)
             .env("WINEPREFIX", &prefix)
             .env("WINEDLLOVERRIDES", "mscoree,mshtml=")
-            .env("WINEDEBUG", "err+all")
-            .stdout(
-                std::fs::File::create(root.join("wine-installer.log"))
-                    .map(Stdio::from)
-                    .unwrap_or_else(|_| Stdio::null()),
-            )
-            .stderr(
-                std::fs::File::create(root.join("wine-installer.log"))
-                    .map(Stdio::from)
-                    .unwrap_or_else(|_| Stdio::null()),
-            )
+            .env("WINEDEBUG", wine_debug("err+all"));
+        // one file for both streams (two handles would write over each other)
+        match std::fs::File::create(root.join("wine-installer.log")) {
+            Ok(f) => {
+                if let Ok(g) = f.try_clone() {
+                    command.stderr(g);
+                }
+                command.stdout(f);
+            }
+            Err(_) => {
+                command.stdout(Stdio::null()).stderr(Stdio::null());
+            }
+        }
+        let status = command
             .status()
             .map_err(|e| format!("cannot start Wine: {e}"))?;
-        log(&format!(
-            "The installer's window closed ({status}): waiting for its work to finish"
+        log(&installer_window_end(
+            &status.to_string(),
+            &tail_of(&root.join("wine-installer.log")),
         ));
         wait_for_wine(&env, &before, log);
         after = programs_under(&drive_c);
