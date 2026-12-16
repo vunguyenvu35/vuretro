@@ -117,6 +117,10 @@ impl Paths {
     pub fn runner_app(&self) -> PathBuf {
         self.data_dir.join("runner").join("Vuretro.app")
     }
+    /// Logs, among them one for each PC install that failed (`install-<id>-<time>.log`).
+    pub fn logs_dir(&self) -> PathBuf {
+        self.data_dir.join("logs")
+    }
     pub fn runner_log(&self) -> PathBuf {
         self.data_dir.join("logs/runner.log")
     }
