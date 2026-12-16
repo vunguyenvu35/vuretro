@@ -7010,6 +7010,145 @@ exit 0
 
     #[cfg(unix)]
     #[test]
+    fn a_command_that_keeps_making_progress_is_not_ended_by_the_stall_limit() {
+        let dir = temp("progress-ok");
+        let work = dir.join("f");
+        let mut cmd = Command::new("sh");
+        cmd.arg("-c")
+            .arg("for i in 1 2 3 4 5 6 7 8; do echo xxxx >> \"$0\"; sleep 0.3; done")
+            .arg(&work);
+        let watch = || std::fs::metadata(&work).map(|m| m.len()).unwrap_or(0);
+        let r = run_bounded_watching(
+            &mut cmd,
+            std::time::Duration::from_millis(900),
+            std::time::Duration::from_secs(30),
+            &dir.join("out.log"),
+            &watch,
+        );
+        assert!(r.is_ok(), "{r:?}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_makes_no_progress_is_ended_by_the_stall_limit() {
+        let dir = temp("progress-stall");
+        let mut cmd = Command::new("sleep");
+        cmd.arg("30");
+        let t = std::time::Instant::now();
+        let r = run_bounded_watching(
+            &mut cmd,
+            std::time::Duration::from_millis(600),
+            std::time::Duration::from_secs(30),
+            &dir.join("out.log"),
+            &|| 0,
+        );
+        let err = r.unwrap_err();
+        assert!(err.contains("no progress"), "{err}");
+        assert!(t.elapsed() < std::time::Duration::from_secs(10));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_never_ends_is_ended_by_the_hard_limit_even_with_progress() {
+        let dir = temp("progress-hard");
+        let counter = std::cell::Cell::new(0u64);
+        let watch = || {
+            counter.set(counter.get() + 1);
+            counter.get()
+        };
+        let mut cmd = Command::new("sleep");
+        cmd.arg("30");
+        let r = run_bounded_watching(
+            &mut cmd,
+            std::time::Duration::from_secs(20),
+            std::time::Duration::from_millis(600),
+            &dir.join("out.log"),
+            &watch,
+        );
+        assert!(r.unwrap_err().contains("took more than"), "hard limit");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_log_of_a_failed_install_is_kept_before_the_game_folder_goes() {
+        let dir = temp("fail-log");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let root = dir.join("data/native/pc/abc");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("wine-command.log"), "wine said: boom\n").unwrap();
+        std::fs::write(root.join("wine-installer.log"), "err:unarc.dll missing\n").unwrap();
+        let lines = vec!["Unpacking".to_string(), "Still installing".to_string()];
+        let kept = save_failure_log(&paths, "abc", "My Game", &root, &lines, "it broke").unwrap();
+        assert!(kept.starts_with(paths.logs_dir()));
+        let name = kept.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            name.starts_with("install-abc-") && name.ends_with(".log"),
+            "{name}"
+        );
+        let text = std::fs::read_to_string(&kept).unwrap();
+        for needle in [
+            "My Game",
+            "it broke",
+            "Still installing",
+            "wine said: boom",
+            "unarc.dll missing",
+        ] {
+            assert!(text.contains(needle), "{needle} missing in {text}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_install_names_its_log_in_the_error_and_the_log_is_there() {
+        let dir = temp("arc-installer-fail-log");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let wine = installing_wine(&paths, 0);
+        let script = std::fs::read_to_string(&wine)
+            .unwrap()
+            .replace(
+                "mkdir -p \"$WINEPREFIX/drive_c/Program Files/My Game\"",
+                "true",
+            )
+            .replace("printf 'MZ' >", "true #");
+        std::fs::write(&wine, script).unwrap();
+        fake_winetricks(&dir, None);
+        let job = staged(
+            &dir,
+            &[("setup.exe", "MZ unknown installer")],
+            Found::Installer {
+                rel: "setup.exe".into(),
+            },
+            "Empty",
+        );
+        let entries = dir.join("roms/pc");
+        let err = install_from_job(
+            &paths,
+            &job,
+            "setup.exe",
+            &fake_profile("Empty"),
+            &entries,
+            &Devices(vec![]),
+            &|_| {},
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("install-"), "{err}");
+        let logs: Vec<_> = std::fs::read_dir(paths.logs_dir())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("install-"))
+            .collect();
+        assert_eq!(logs.len(), 1);
+        let text = std::fs::read_to_string(logs[0].path()).unwrap();
+        assert!(text.contains("did not leave any program"), "{text}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn an_installer_that_fails_takes_the_staging_and_the_game_with_it() {
         let dir = temp("arc-installer-fail");
         let paths = Paths::new(dir.join("data").to_str().unwrap());
