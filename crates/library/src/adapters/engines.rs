@@ -146,8 +146,12 @@ pub fn engine_for(engine: Option<&str>, renderer: Option<&str>) -> Option<String
 }
 
 /// The line of progress that tells which engine an install uses.
-pub fn describe(_engine: Option<&str>) -> String {
-    String::new()
+pub fn describe(engine: Option<&str>) -> String {
+    match engine.filter(|e| *e != DEFAULT) {
+        None => "Wine engine: the default (the Wine the app fetches)".to_string(),
+        Some(SIKARUGIR) => format!("Wine engine: {SIKARUGIR_NAME}"),
+        Some(id) => format!("Wine engine: {id}"),
+    }
 }
 
 /// Like `locate`, and the engine that the app knows (`SIKARUGIR`) is fetched first when it is not

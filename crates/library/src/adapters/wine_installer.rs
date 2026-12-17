@@ -3741,6 +3741,8 @@ fn install_game_logged(
             "A game named \"{name}\" is there already: choose another name"
         ));
     }
+    // said first, so that the person and the log of a failure know which engine was asked for
+    log(&engines::describe(profile.engine.as_deref()));
     let wine = engines::locate_or_fetch(paths, profile.engine.as_deref(), log)?;
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let _ = std::fs::write(root.join(INSTALLING), wine.to_string_lossy().as_bytes());
