@@ -554,6 +554,59 @@ fn machine_env(
     env
 }
 
+/// The environment of every Wine and wineserver of one prefix: the engine's own variables, then
+/// the machine's (`machine`, see `machine_env`). The server of a prefix is shared and the one that
+/// starts first decides msync for all later clients, so the game and everything that touches its
+/// prefix (template, installers, `wineserver -k/-w`) must get exactly the same.
+fn wine_env_with(
+    wine: PathBuf,
+    prefix: PathBuf,
+    mut extra: Vec<(String, String)>,
+    machine: &[(String, String)],
+) -> WineEnv {
+    extra.extend(machine.iter().cloned());
+    WineEnv {
+        wine,
+        prefix,
+        extra,
+    }
+}
+
+/// `wine_env_with` for this machine and `engine` (`None` is the default Wine).
+fn wine_env_for(paths: &Paths, wine: &Path, prefix: &Path, engine: Option<&str>) -> WineEnv {
+    wine_env_with(
+        wine.to_path_buf(),
+        prefix.to_path_buf(),
+        engines::env_for(paths, wine),
+        &machine_env(
+            super::machine::graphics().apple_silicon,
+            super::machine::translated(),
+            engine.filter(|e| *e != engines::DEFAULT),
+        ),
+    )
+}
+
+/// The line of the install log that tells which engine and which variables of the machine started
+/// the work (the engine's own library paths are not repeated).
+fn engine_line(engine: Option<&str>, env: &WineEnv) -> String {
+    let vars: Vec<String> = env
+        .extra
+        .iter()
+        .filter(|(k, _)| k == "WINEMSYNC" || k == "ROSETTA_ADVERTISE_AVX")
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect();
+    format!(
+        "Wine engine {} ({}), variables: {}",
+        engine.unwrap_or(engines::DEFAULT),
+        env.wine.display(),
+        if vars.is_empty() {
+            "none".to_string()
+        } else {
+            vars.join(", ")
+        }
+    )
+}
+
 /// A game that draws with D3DMetal: it is started with the libraries of the imported Game Porting
 /// Toolkit, or the reason it cannot be is the answer.
 fn with_d3dmetal(
@@ -1445,15 +1498,24 @@ fn wineserver_command(wine: &Path, prefix: &Path, extra: &[(String, String)]) ->
 /// End the programs of a Windows and let Wine write its registry: what Wine has not saved yet
 /// would be missing from a copy.
 fn stop_wine(env: &WineEnv) {
+    stop_wine_within(env, std::time::Duration::from_secs(30));
+}
+
+/// `stop_wine`, with `limit` for each of the two calls: a server that does not end is given up on,
+/// never waited for for ever. Only the server of this prefix is asked.
+fn stop_wine_within(env: &WineEnv, limit: std::time::Duration) {
     let Some(mut kill) = wineserver_command(&env.wine, &env.prefix, &env.extra) else {
         return;
     };
-    let _ = kill
+    if let Ok(mut killing) = kill
         .arg("-k")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status();
+        .spawn()
+    {
+        wait_or_kill(&mut killing, limit);
+    }
     let Some(mut wait) = wineserver_command(&env.wine, &env.prefix, &env.extra) else {
         return;
     };
@@ -1466,15 +1528,20 @@ fn stop_wine(env: &WineEnv) {
     else {
         return;
     };
+    wait_or_kill(&mut waiting, limit);
+}
+
+/// Wait for `child` for at most `limit`, then end it.
+fn wait_or_kill(child: &mut std::process::Child, limit: std::time::Duration) {
     let started = std::time::Instant::now();
-    while started.elapsed() < std::time::Duration::from_secs(30) {
-        if !matches!(waiting.try_wait(), Ok(None)) {
+    while started.elapsed() < limit {
+        if !matches!(child.try_wait(), Ok(None)) {
             return;
         }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    let _ = waiting.kill();
-    let _ = waiting.wait();
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// How long the registry of a new Windows is waited for after its server was stopped.
@@ -1886,11 +1953,8 @@ pub fn prepare_with(
     let engine_env = engines::env_for(paths, &wine);
     let (game, prefix, cdroot) = (root.join("game"), root.join("prefix"), root.join("cdroot"));
     let done = root.join("ready");
-    let env = WineEnv {
-        wine: wine.clone(),
-        prefix: prefix.clone(),
-        extra: engine_env.clone(),
-    };
+    let env = wine_env_for(paths, &wine, &prefix, engine_id.as_deref());
+    log(&engine_line(engine_id.as_deref(), &env));
 
     if let Some(mut ready) = Ready::read(&done) {
         if ready.mode.is_empty() {
@@ -1973,6 +2037,7 @@ pub fn prepare_with(
         ) {
             let _ = ready.write(&done);
         }
+        end_install_server(&env, log);
         return Ok(spec(&wine, &root, &ready.program, &ready.size, &launch));
     }
 
@@ -2024,7 +2089,21 @@ pub fn prepare_with(
     .with_machine_env(engine_id.as_deref())
     .with_engine_env(engine_env);
     let launch = with_d3dmetal(paths, Some(recipe), launch)?;
+    end_install_server(&env, log);
     Ok(spec(&wine, &root, &ready.program, &ready.size, &launch))
+}
+
+/// How long the server of a prefix is given to end before the game starts.
+const SERVER_END_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// A server of this prefix that is still alive from the install (started without what the game
+/// is started with, so that the game could not use its msync) is ended, and waited for, before
+/// the game starts: the game's own start makes a new one. Bounded; this prefix only.
+fn end_install_server(env: &WineEnv, log: &dyn Fn(&str)) {
+    if env.prefix.join("system.reg").is_file() {
+        log("Making sure no server of Wine is left from the setup");
+        stop_wine_within(env, SERVER_END_LIMIT);
+    }
 }
 
 /// The recipe with the choices of the person on top, when they made any.
@@ -2987,12 +3066,8 @@ pub fn retry_base(paths: &Paths, disc: &Path, log: &dyn Fn(&str)) -> Result<bool
     }
     log(LINE_BASE_AGAIN);
     let profile = pc_profile::read(&root);
-    let (_, wine) = resolve_wine(paths, profile.as_ref(), log)?;
-    let env = WineEnv {
-        wine: wine.clone(),
-        prefix: root.join("prefix"),
-        extra: engines::env_for(paths, &wine),
-    };
+    let (engine_id, wine) = resolve_wine(paths, profile.as_ref(), log)?;
+    let env = wine_env_for(paths, &wine, &root.join("prefix"), engine_id.as_deref());
     stop_prefix_server(&env);
     for verb in &failed {
         let _ = std::fs::remove_dir_all(winetricks_cache(paths).join(verb));
@@ -3207,11 +3282,7 @@ pub fn run_installer(
         pc_recipes::for_disc(disc)?
     };
     let (game, prefix) = (root.join("game"), root.join("prefix"));
-    let env = WineEnv {
-        wine: wine.clone(),
-        prefix: prefix.clone(),
-        extra: engines::env_for(paths, &wine),
-    };
+    let env = wine_env_for(paths, &wine, &prefix, None);
     build_environment(paths, &env, recipe, disc, &root, log)?;
     let installer = find_installer(&game, recipe).ok_or("this disc has no installer to run")?;
     let drive_c = prefix.join("drive_c");
@@ -3219,6 +3290,7 @@ pub fn run_installer(
 
     log("Running the installer of the disc: follow it in the window that opens");
     let status = Command::new(&wine)
+        .envs(env.extra.iter().map(|(k, v)| (k, v)))
         .args([
             "explorer".to_string(),
             "/desktop=Installer,800x600".to_string(),
@@ -3283,12 +3355,15 @@ pub fn run_tool(paths: &Paths, disc: &Path, tool: &str) -> Result<(), String> {
     let root = paths.native_dir().join("pc").join(game_id(disc));
     let profile = pc_profile::read(&root);
     let wine = engines::locate(paths, profile.as_ref().and_then(|p| p.engine.as_deref()))?;
+    let engine_id = profile
+        .as_ref()
+        .and_then(|p| engines::engine_for(p.engine.as_deref(), p.renderer.as_deref()));
     let prefix = root.join("prefix");
     if !prefix.join("system.reg").is_file() {
         return Err("This game has no Windows of its own yet: press Play once".into());
     }
     let mut child = Command::new(&wine)
-        .envs(engines::env_for(paths, &wine))
+        .envs(wine_env_for(paths, &wine, &prefix, engine_id.as_deref()).extra)
         .args(args)
         .current_dir(&prefix)
         .env("WINEPREFIX", &prefix)
@@ -3642,7 +3717,13 @@ pub fn cancel_install(paths: &Paths, name: &str) {
         return;
     };
     let wine = Path::new(wine.trim());
-    let extra = engines::env_for(paths, wine);
+    // the engine that runs an install is one of the engines folder (`locate_or_fetch`)
+    let engine = wine
+        .strip_prefix(engines::engines_dir(paths))
+        .ok()
+        .and_then(|rel| rel.components().next())
+        .map(|c| c.as_os_str().to_string_lossy().into_owned());
+    let extra = wine_env_for(paths, wine, &root.join("prefix"), engine.as_deref()).extra;
     if let Some(mut server) = wineserver_command(wine, &root.join("prefix"), &extra) {
         let _ = server.arg("-k").status();
     }
@@ -4010,11 +4091,8 @@ fn install_into(
 ) -> Result<PcInstalled, String> {
     let prefix = root.join("prefix");
     let drive_c = prefix.join("drive_c");
-    let env = WineEnv {
-        wine: wine.to_path_buf(),
-        prefix: prefix.clone(),
-        extra: engines::env_for(paths, wine),
-    };
+    let env = wine_env_for(paths, wine, &prefix, profile.engine.as_deref());
+    log(&engine_line(profile.engine.as_deref(), &env));
     make_prefix(paths, &env, log)?;
     if !profile.host_access {
         sandbox_prefix(&prefix)?;
