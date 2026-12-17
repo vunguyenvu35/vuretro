@@ -145,6 +145,15 @@ pub fn engine_for(engine: Option<&str>, renderer: Option<&str>) -> Option<String
     }
 }
 
+/// The line of progress that tells which engine an install uses.
+pub fn describe(engine: Option<&str>) -> String {
+    match engine.filter(|e| *e != DEFAULT) {
+        None => "Wine engine: the default (the Wine the app fetches)".to_string(),
+        Some(SIKARUGIR) => format!("Wine engine: {SIKARUGIR_NAME}"),
+        Some(id) => format!("Wine engine: {id}"),
+    }
+}
+
 /// Like `locate`, and the engine that the app knows (`SIKARUGIR`) is fetched first when it is not
 /// on this computer yet.
 pub fn locate_or_fetch(
@@ -408,6 +417,23 @@ pub fn env_for(paths: &Paths, wine: &Path) -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_engine_an_install_uses_is_named() {
+        assert_eq!(
+            describe(None),
+            "Wine engine: the default (the Wine the app fetches)"
+        );
+        assert_eq!(
+            describe(Some("default")),
+            "Wine engine: the default (the Wine the app fetches)"
+        );
+        assert_eq!(
+            describe(Some(SIKARUGIR)),
+            format!("Wine engine: {SIKARUGIR_NAME}")
+        );
+        assert_eq!(describe(Some("my-wine")), "Wine engine: my-wine");
+    }
+
     use super::*;
 
     #[test]

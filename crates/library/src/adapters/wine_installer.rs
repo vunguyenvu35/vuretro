@@ -3741,6 +3741,8 @@ fn install_game_logged(
             "A game named \"{name}\" is there already: choose another name"
         ));
     }
+    // said first, so that the person and the log of a failure know which engine was asked for
+    log(&engines::describe(profile.engine.as_deref()));
     let wine = engines::locate_or_fetch(paths, profile.engine.as_deref(), log)?;
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let _ = std::fs::write(root.join(INSTALLING), wine.to_string_lossy().as_bytes());
@@ -5110,6 +5112,33 @@ exit 0
         let root = game_root(&paths, &entries.join("Empty.pcgame"));
         assert!(!root.exists(), "the folder of the game is gone");
         assert!(!entries.join("Empty.pcgame").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_install_says_first_which_engine_it_uses_even_when_the_engine_is_missing() {
+        let dir = temp("engine-line");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let src = dir.join("dl");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("setup.exe"), "MZ unknown installer").unwrap();
+        let profile = PcProfile {
+            name: "G".into(),
+            engine: Some("not-here".into()),
+            ..PcProfile::default()
+        };
+        let said = std::cell::RefCell::new(Vec::new());
+        let log = |l: &str| said.borrow_mut().push(l.to_string());
+        let err = install_game(
+            &paths,
+            &src.join("setup.exe"),
+            &profile,
+            &dir.join("roms/pc"),
+            &log,
+        )
+        .unwrap_err();
+        assert!(err.contains("not-here"), "{err}");
+        assert_eq!(said.borrow()[0], "Wine engine: not-here");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
