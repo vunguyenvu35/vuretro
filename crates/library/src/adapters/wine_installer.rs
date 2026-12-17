@@ -1429,22 +1429,36 @@ fn copy_prefix(from: &Path, to: &Path) -> Result<(), String> {
     Err("could not copy the Windows of the engine".into())
 }
 
+/// The `wineserver` of an engine, for the Windows at `prefix`, with the engine's own environment
+/// (`extra`, see `engines::env_for`): the server of a wrapper engine cannot even start without
+/// the paths of its libraries. Every call of `wineserver` goes through here. `None` when the
+/// engine has no folder.
+fn wineserver_command(wine: &Path, prefix: &Path, extra: &[(String, String)]) -> Option<Command> {
+    let server = wine.parent().map(|bin| bin.join("wineserver"))?;
+    let mut command = Command::new(server);
+    command
+        .envs(extra.iter().map(|(k, v)| (k, v)))
+        .env("WINEPREFIX", prefix);
+    Some(command)
+}
+
 /// End the programs of a Windows and let Wine write its registry: what Wine has not saved yet
 /// would be missing from a copy.
 fn stop_wine(env: &WineEnv) {
-    let Some(server) = env.wine.parent().map(|bin| bin.join("wineserver")) else {
+    let Some(mut kill) = wineserver_command(&env.wine, &env.prefix, &env.extra) else {
         return;
     };
-    let _ = Command::new(&server)
+    let _ = kill
         .arg("-k")
-        .env("WINEPREFIX", &env.prefix)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
-    let Ok(mut waiting) = Command::new(&server)
+    let Some(mut wait) = wineserver_command(&env.wine, &env.prefix, &env.extra) else {
+        return;
+    };
+    let Ok(mut waiting) = wait
         .arg("-w")
-        .env("WINEPREFIX", &env.prefix)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -1463,6 +1477,23 @@ fn stop_wine(env: &WineEnv) {
     let _ = waiting.wait();
 }
 
+/// How long the registry of a new Windows is waited for after its server was stopped.
+const REGISTRY_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Wait for `file` to exist, at most `limit`.
+fn wait_for_file(file: &Path, limit: std::time::Duration) -> bool {
+    let started = std::time::Instant::now();
+    loop {
+        if file.is_file() {
+            return true;
+        }
+        if started.elapsed() >= limit {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 /// Make the Windows (the prefix) of a game. Wine's own first start of a new Windows takes half a
 /// minute and opens a window ("The Wine configuration is being updated"), so it is done once for
 /// an engine, into a template; each game gets a copy of that, which is quick and silent.
@@ -1475,6 +1506,8 @@ fn make_prefix(paths: &Paths, env: &WineEnv, log: &dyn Fn(&str)) -> Result<(), S
         log("Making a Windows to copy for every game: this is done once, and takes about a minute");
         let _ = std::fs::remove_dir_all(&template);
         std::fs::create_dir_all(&template).map_err(|e| e.to_string())?;
+        // the log of this step (kept in the install log when it fails) is not an older one
+        let _ = std::fs::remove_file(template.with_file_name("wine-command.log"));
         let made = WineEnv {
             wine: env.wine.clone(),
             prefix: template.clone(),
@@ -1486,7 +1519,7 @@ fn make_prefix(paths: &Paths, env: &WineEnv, log: &dyn Fn(&str)) -> Result<(), S
             let _ = std::fs::remove_dir_all(&template);
             return Err(e);
         }
-        if !template.join("system.reg").is_file() {
+        if !wait_for_file(&template.join("system.reg"), REGISTRY_WAIT) {
             let _ = std::fs::remove_dir_all(&template);
             return Err("Wine did not make a Windows".into());
         }
@@ -1754,11 +1787,8 @@ impl WineEnv {
         };
         if result.is_err() {
             // a command that hung leaves the server of Wine hung: end it, so the next starts clean
-            if let Some(server) = self.wine.parent().map(|bin| bin.join("wineserver")) {
-                let _ = Command::new(server)
-                    .arg("-k")
-                    .env("WINEPREFIX", &self.prefix)
-                    .status();
+            if let Some(mut server) = wineserver_command(&self.wine, &self.prefix, &self.extra) {
+                let _ = server.arg("-k").status();
             }
         }
         result.map_err(|e| {
@@ -2633,10 +2663,9 @@ fn append_run_log(file: &Path, header: &str, body: &str, footer: &str) {
 
 /// End the server of Wine of this prefix and no other (never by name).
 fn stop_prefix_server(env: &WineEnv) {
-    if let Some(server) = env.wine.parent().map(|bin| bin.join("wineserver")) {
-        let _ = Command::new(server)
+    if let Some(mut server) = wineserver_command(&env.wine, &env.prefix, &env.extra) {
+        let _ = server
             .arg("-k")
-            .env("WINEPREFIX", &env.prefix)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -3612,14 +3641,10 @@ pub fn cancel_install(paths: &Paths, name: &str) {
     let Ok(wine) = std::fs::read_to_string(root.join(INSTALLING)) else {
         return;
     };
-    if let Some(server) = Path::new(wine.trim())
-        .parent()
-        .map(|bin| bin.join("wineserver"))
-    {
-        let _ = Command::new(server)
-            .arg("-k")
-            .env("WINEPREFIX", root.join("prefix"))
-            .status();
+    let wine = Path::new(wine.trim());
+    let extra = engines::env_for(paths, wine);
+    if let Some(mut server) = wineserver_command(wine, &root.join("prefix"), &extra) {
+        let _ = server.arg("-k").status();
     }
 }
 
@@ -3814,10 +3839,16 @@ fn save_failure_log(
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let file = dir.join(format!("install-{id}-{secs}.log"));
+    // the step that makes the Windows to copy (once per engine) logs beside the templates
+    let template_log = paths
+        .native_dir()
+        .join("templates")
+        .join("wine-command.log");
     let text = format!(
-        "Install of \"{name}\" failed\n\nError: {error}\n\n== Progress ==\n{}\n\n== wine-command.log ==\n{}\n\n== wine-installer.log ==\n{}\n",
+        "Install of \"{name}\" failed\n\nError: {error}\n\n== Progress ==\n{}\n\n== wine-command.log ==\n{}\n\n== templates/wine-command.log (the Windows made for the engine) ==\n{}\n\n== wine-installer.log ==\n{}\n",
         lines.join("\n"),
         tail_of(&root.join("wine-command.log")),
+        tail_of(&template_log),
         tail_of(&root.join("wine-installer.log")),
     );
     std::fs::write(&file, text).ok()?;
@@ -4292,12 +4323,11 @@ fn wait_for_wine_for(
     settle: Settle,
     log: &dyn Fn(&str),
 ) {
-    let Some(server) = env.wine.parent().map(|bin| bin.join("wineserver")) else {
+    let Some(mut server) = wineserver_command(&env.wine, &env.prefix, &env.extra) else {
         return;
     };
-    let Ok(mut waiting) = Command::new(&server)
+    let Ok(mut waiting) = server
         .arg("-w")
-        .env("WINEPREFIX", &env.prefix)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -4349,10 +4379,7 @@ fn wait_for_wine_for(
     log("What is left running is the installer's servers: ending them");
     let _ = waiting.kill();
     let _ = waiting.wait();
-    let _ = Command::new(&server)
-        .arg("-k")
-        .env("WINEPREFIX", &env.prefix)
-        .status();
+    stop_prefix_server(env);
 }
 
 /// Bring a game set up with an older revision of its recipe up to date: the stand-ins, the program
@@ -7284,6 +7311,103 @@ exit 0
             fine.contains("closed") && !fine.contains("crashed"),
             "{fine}"
         );
+    }
+
+    /// A fake engine for the template step: `wineboot` leaves its registry pending, and only a
+    /// `wineserver` that was given `NEEDS_LIB` (as the engine's env) can save it, as the server of
+    /// Sikarugir needs `DYLD_FALLBACK_LIBRARY_PATH` to start.
+    #[cfg(unix)]
+    fn picky_engine(dir: &Path, saves_late: bool) -> (Paths, WineEnv) {
+        use std::os::unix::fs::PermissionsExt;
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let bin = dir.join("engine/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let wine = bin.join("wine");
+        std::fs::write(
+            &wine,
+            "#!/bin/sh\necho 'wine: starting' >&2\ntouch \"$WINEPREFIX/.pending\"\nexit 0\n",
+        )
+        .unwrap();
+        let late = if saves_late { "sleep 1\n" } else { "" };
+        let server = bin.join("wineserver");
+        std::fs::write(
+            &server,
+            format!(
+                "#!/bin/sh\n[ -n \"$NEEDS_LIB\" ] || {{ echo 'dyld: Library not loaded' >&2; exit 1; }}\n\
+                 echo \"$*\" >> \"$(dirname \"$0\")/server.log\"\n\
+                 if [ \"$1\" = -w ]; then {late}for f in system user userdef; do touch \"$WINEPREFIX/$f.reg\"; done; fi\nexit 0\n"
+            ),
+        )
+        .unwrap();
+        for f in [&wine, &server] {
+            std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let env = WineEnv {
+            wine,
+            prefix: dir.join("data/native/pc/g/prefix"),
+            extra: vec![("NEEDS_LIB".into(), "1".into())],
+        };
+        (paths, env)
+    }
+
+    // the standalone `wineserver -k/-w` must get the engine's own environment, or an engine that
+    // brings its libraries (Sikarugir) cannot start it and its registry is never saved
+    #[cfg(unix)]
+    #[test]
+    fn the_template_step_stops_the_server_with_the_engines_environment() {
+        let dir = temp("template-env");
+        let (paths, env) = picky_engine(&dir, false);
+        make_prefix(&paths, &env, &|_| {}).unwrap();
+        assert!(env.prefix.join("system.reg").is_file());
+        let calls = std::fs::read_to_string(dir.join("engine/bin/server.log")).unwrap();
+        assert!(calls.contains("-k") && calls.contains("-w"), "{calls}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // a registry that lands a moment after the server was stopped is waited for, not failed on
+    #[cfg(unix)]
+    #[test]
+    fn a_registry_written_a_moment_late_is_waited_for() {
+        let dir = temp("template-late");
+        let (paths, env) = picky_engine(&dir, true);
+        // the wait of `-w` is not the one that writes: write after it returned
+        let server = dir.join("engine/bin/wineserver");
+        let text = std::fs::read_to_string(&server).unwrap().replace(
+            "if [ \"$1\" = -w ]; then sleep 1\nfor f in system user userdef; do touch \"$WINEPREFIX/$f.reg\"; done; fi",
+            "if [ \"$1\" = -w ]; then ( sleep 1; for f in system user userdef; do touch \"$WINEPREFIX/$f.reg\"; done ) >/dev/null 2>&1 </dev/null & fi",
+        );
+        std::fs::write(&server, text).unwrap();
+        make_prefix(&paths, &env, &|_| {}).unwrap();
+        assert!(env.prefix.join("system.reg").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // the real Wine output of a failed template step is in the saved install log
+    #[test]
+    fn the_log_of_a_failed_install_has_the_output_of_the_template_step() {
+        let dir = temp("fail-log-template");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let root = dir.join("data/native/pc/abc");
+        std::fs::create_dir_all(&root).unwrap();
+        let templates = paths.native_dir().join("templates");
+        std::fs::create_dir_all(&templates).unwrap();
+        std::fs::write(
+            templates.join("wine-command.log"),
+            "wineserver: could not save registry branch to system.reg\n",
+        )
+        .unwrap();
+        let kept = save_failure_log(
+            &paths,
+            "abc",
+            "G",
+            &root,
+            &[],
+            "Wine did not make a Windows",
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(kept).unwrap();
+        assert!(text.contains("could not save registry branch"), "{text}");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
