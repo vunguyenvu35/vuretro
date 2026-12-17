@@ -11,5 +11,21 @@
       "-win"
     ],
     "why": "it loads Wine's own ddraw by its full path (cnc-ddraw is never used) and asks for 800x600x16, which this Mac cannot give, so its full screen mode is a window of the whole display with the picture in a corner; with -win it opens in a framed 800x600 window that macOS centres, whatever the game saved"
+  },
+  {
+    "game": "DRAGON BALL Sparking ZERO",
+    "program": "SparkingZERO.exe",
+    "args": [
+      "-dx11"
+    ],
+    "why": "EXPERIMENTAL, not run yet: Unreal Engine 5 title that picked its D3D12 RHI and died on Wine's vkd3d/MoltenVK (vkQueueSubmit assertion); -dx11 asks for its D3D11 RHI so DXMT (D3D10/11 only, set as the renderer in the game's settings) can draw it. The launcher stub forwards its command line to the Shipping exe (not verified); not framed, since cnc-ddraw means nothing to a 64-bit title"
+  },
+  {
+    "game": "DRAGON BALL Sparking ZERO",
+    "program": "SparkingZERO-Win64-Shipping.exe",
+    "args": [
+      "-dx11"
+    ],
+    "why": "EXPERIMENTAL, not run yet: Unreal Engine 5 title that picked its D3D12 RHI and died on Wine's vkd3d/MoltenVK (vkQueueSubmit assertion); -dx11 asks for its D3D11 RHI so DXMT (D3D10/11 only, set as the renderer in the game's settings) can draw it. The launcher stub forwards its command line to the Shipping exe (not verified); not framed, since cnc-ddraw means nothing to a 64-bit title"
   }
 ]

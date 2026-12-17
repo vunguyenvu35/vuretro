@@ -661,6 +661,38 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
     }
 }
 
+/// `spec`, and one line in the log of what the game is started with.
+fn start(
+    wine: &Path,
+    root: &Path,
+    ready: &Ready,
+    launch: &Launch,
+    log: &dyn Fn(&str),
+) -> NativeSpec {
+    let s = spec(wine, root, &ready.program, &ready.size, launch);
+    log(&launch_line(&s, launch));
+    s
+}
+
+/// The renderer and the arguments a game is started with, for the log.
+fn launch_line(spec: &NativeSpec, launch: &Launch) -> String {
+    let renderer = if launch.dxmt {
+        "DXMT"
+    } else if launch.dxvk {
+        "DXVK"
+    } else if launch.dxvk9 {
+        "DXVK (Direct3D 9)"
+    } else if launch.overrides.iter().any(|o| o == gptk::OVERRIDES) {
+        "D3DMetal"
+    } else {
+        "Wine's own"
+    };
+    format!(
+        "Starting the game with the renderer: {renderer}; Wine arguments: {}",
+        spec.args.join(" ")
+    )
+}
+
 /// The SHA-256 of some bytes, in hex.
 fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -1973,7 +2005,7 @@ pub fn prepare_with(
         ) {
             let _ = ready.write(&done);
         }
-        return Ok(spec(&wine, &root, &ready.program, &ready.size, &launch));
+        return Ok(start(&wine, &root, &ready, &launch, log));
     }
 
     if disc
@@ -2024,7 +2056,7 @@ pub fn prepare_with(
     .with_machine_env(engine_id.as_deref())
     .with_engine_env(engine_env);
     let launch = with_d3dmetal(paths, Some(recipe), launch)?;
-    Ok(spec(&wine, &root, &ready.program, &ready.size, &launch))
+    Ok(start(&wine, &root, &ready, &launch, log))
 }
 
 /// The recipe with the choices of the person on top, when they made any.
@@ -4566,6 +4598,54 @@ mod tests {
             .env
             .iter()
             .any(|(k, v)| k == "WINEDLLOVERRIDES" && v.contains("ddraw=n,b")));
+    }
+
+    #[test]
+    fn the_launch_line_tells_the_renderer_and_the_arguments() {
+        let wine = Path::new("/opt/wine/bin/wine");
+        let root = Path::new("/data/pc/sparking");
+        let stub = "C:\\Program Files (x86)\\DRAGON BALL Sparking ZERO\\SparkingZERO.exe";
+        let l = Launch {
+            dxmt: true,
+            ..launch(true, false)
+        };
+        let s = spec(wine, root, stub, "800x600", &l);
+        let line = launch_line(&s, &l);
+        assert!(line.contains("DXMT"), "{line}");
+        assert!(line.contains("SparkingZERO.exe -dx11"), "{line}");
+        let plain = launch_line(
+            &spec(wine, root, "D:\\GAME.EXE", "800x600", &launch(false, false)),
+            &launch(false, false),
+        );
+        assert!(plain.contains("Wine's own"), "{plain}");
+        let dxvk = launch(false, true);
+        assert!(
+            launch_line(&spec(wine, root, "D:\\A.EXE", "800x600", &dxvk), &dxvk).contains("DXVK")
+        );
+    }
+
+    #[test]
+    fn sparking_zero_is_started_with_dx11_in_a_window_of_its_own_even_if_set_up_framed() {
+        let wine = Path::new("/opt/wine/bin/wine");
+        let root = Path::new("/data/pc/sparking");
+        let dir = "C:\\Program Files (x86)\\DRAGON BALL Sparking ZERO\\";
+        let stub = format!("{dir}SparkingZERO.exe");
+        let shipping =
+            format!("{dir}SparkingZERO\\Binaries\\Win64\\SparkingZERO-Win64-Shipping.exe");
+        for program in [stub, shipping] {
+            let l = Launch {
+                dxmt: true,
+                ..launch(true, false)
+            };
+            let s = spec(wine, root, &program, "800x600", &l);
+            assert_eq!(s.args, [program.as_str(), "-dx11"]);
+            assert!(s.zoom);
+            // cnc-ddraw of the game folder is not used, DXMT's libraries are
+            let overrides = s.env.iter().find(|(k, _)| k == "WINEDLLOVERRIDES").unwrap();
+            assert!(
+                !overrides.1.contains("ddraw") && overrides.1.contains("d3d11,d3d10core,dxgi=n,b")
+            );
+        }
     }
 
     #[test]

@@ -3,5 +3,15 @@
     "game": "Yu-Gi-Oh! Kaiba Corp Ultimate Masters",
     "program": "KC Utimate Masters.exe",
     "why": "it loads Wine's own ddraw by its full path, so cnc-ddraw is never used: it must not be started framed (it is in game_windows.json, with -win)"
+  },
+  {
+    "game": "DRAGON BALL Sparking ZERO",
+    "program": "SparkingZERO.exe",
+    "why": "the Igruha repack ships cnc-ddraw next to a 64-bit UE5 title, which never uses it: it must not be started framed (it is in game_windows.json, with -dx11)"
+  },
+  {
+    "game": "DRAGON BALL Sparking ZERO",
+    "program": "SparkingZERO-Win64-Shipping.exe",
+    "why": "the Igruha repack ships cnc-ddraw next to a 64-bit UE5 title, which never uses it: it must not be started framed (it is in game_windows.json, with -dx11)"
   }
 ]
