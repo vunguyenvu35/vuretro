@@ -5114,6 +5114,33 @@ exit 0
     }
 
     #[test]
+    fn an_install_says_first_which_engine_it_uses_even_when_the_engine_is_missing() {
+        let dir = temp("engine-line");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let src = dir.join("dl");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("setup.exe"), "MZ unknown installer").unwrap();
+        let profile = PcProfile {
+            name: "G".into(),
+            engine: Some("not-here".into()),
+            ..PcProfile::default()
+        };
+        let said = std::cell::RefCell::new(Vec::new());
+        let log = |l: &str| said.borrow_mut().push(l.to_string());
+        let err = install_game(
+            &paths,
+            &src.join("setup.exe"),
+            &profile,
+            &dir.join("roms/pc"),
+            &log,
+        )
+        .unwrap_err();
+        assert!(err.contains("not-here"), "{err}");
+        assert_eq!(said.borrow()[0], "Wine engine: not-here");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn the_programs_of_a_game_are_listed_with_the_likeliest_first_and_picked_files_are_mapped() {
         let dir = temp("programs");
         let paths = Paths::new(dir.join("data").to_str().unwrap());
