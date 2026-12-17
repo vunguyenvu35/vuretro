@@ -661,6 +661,38 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
     }
 }
 
+/// `spec`, and one line in the log of what the game is started with.
+fn start(
+    wine: &Path,
+    root: &Path,
+    ready: &Ready,
+    launch: &Launch,
+    log: &dyn Fn(&str),
+) -> NativeSpec {
+    let s = spec(wine, root, &ready.program, &ready.size, launch);
+    log(&launch_line(&s, launch));
+    s
+}
+
+/// The renderer and the arguments a game is started with, for the log.
+fn launch_line(spec: &NativeSpec, launch: &Launch) -> String {
+    let renderer = if launch.dxmt {
+        "DXMT"
+    } else if launch.dxvk {
+        "DXVK"
+    } else if launch.dxvk9 {
+        "DXVK (Direct3D 9)"
+    } else if launch.overrides.iter().any(|o| o == gptk::OVERRIDES) {
+        "D3DMetal"
+    } else {
+        "Wine's own"
+    };
+    format!(
+        "Starting the game with the renderer: {renderer}; Wine arguments: {}",
+        spec.args.join(" ")
+    )
+}
+
 /// The SHA-256 of some bytes, in hex.
 fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -1973,7 +2005,7 @@ pub fn prepare_with(
         ) {
             let _ = ready.write(&done);
         }
-        return Ok(spec(&wine, &root, &ready.program, &ready.size, &launch));
+        return Ok(start(&wine, &root, &ready, &launch, log));
     }
 
     if disc
@@ -2024,7 +2056,7 @@ pub fn prepare_with(
     .with_machine_env(engine_id.as_deref())
     .with_engine_env(engine_env);
     let launch = with_d3dmetal(paths, Some(recipe), launch)?;
-    Ok(spec(&wine, &root, &ready.program, &ready.size, &launch))
+    Ok(start(&wine, &root, &ready, &launch, log))
 }
 
 /// The recipe with the choices of the person on top, when they made any.
