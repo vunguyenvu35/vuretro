@@ -8651,4 +8651,210 @@ exit 0
         assert!(!again);
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    /// A fake engine whose `wine` and `wineserver` write what they were asked and the variables
+    /// they got (`WINEMSYNC`, `WINEPREFIX`) to `REC`, one line each. The server keeps a `running`
+    /// file while it "runs": `-k` removes it after a moment, `-w` waits for it to be gone.
+    #[cfg(unix)]
+    fn recording_engine(dir: &Path, hang_on_wait: bool) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = dir.join("engine/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let rec = dir.join("rec.log");
+        let line =
+            "echo \"$(basename \"$0\") $* msync=[$WINEMSYNC] prefix=[$WINEPREFIX]\" >> \"$REC\"";
+        std::fs::write(
+            bin.join("wine"),
+            format!("#!/bin/sh\n{line}\ntouch \"$WINEPREFIX/.pending\"\nexit 0\n"),
+        )
+        .unwrap();
+        let wait = if hang_on_wait {
+            "sleep 30"
+        } else {
+            "while [ -e \"$RUNNING\" ]; do sleep 0.05; done; for f in system user userdef; do touch \"$WINEPREFIX/$f.reg\"; done"
+        };
+        std::fs::write(
+            bin.join("wineserver"),
+            format!(
+                "#!/bin/sh\n{line}\ncase \"$1\" in -k) ( sleep 0.3; rm -f \"$RUNNING\" ) >/dev/null 2>&1 </dev/null &;; -w) {wait};; esac\nexit 0\n"
+            ),
+        )
+        .unwrap();
+        for f in ["wine", "wineserver"] {
+            std::fs::set_permissions(bin.join(f), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        (bin.join("wine"), rec)
+    }
+
+    fn sikarugir_machine() -> Vec<(String, String)> {
+        machine_env(true, false, Some(engines::SIKARUGIR))
+    }
+
+    // every Wine and wineserver of one prefix gets the same machine variables as the game
+    #[cfg(unix)]
+    #[test]
+    fn every_process_of_one_prefix_carries_the_same_wine_environment_as_the_game() {
+        let dir = temp("same-env");
+        let (wine, rec) = recording_engine(&dir, false);
+        let prefix = dir.join("data/native/pc/g/prefix");
+        let running = dir.join("running");
+        std::fs::write(&running, "").unwrap();
+        let base = vec![
+            ("REC".to_string(), rec.to_string_lossy().into_owned()),
+            (
+                "RUNNING".to_string(),
+                running.to_string_lossy().into_owned(),
+            ),
+        ];
+        let machine = sikarugir_machine();
+        let env = wine_env_with(wine.clone(), prefix.clone(), base.clone(), &machine);
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+
+        make_prefix(&paths, &env, &|_| {}).unwrap(); // template wineboot + server -k/-w
+        env.run(&["reg".into(), "query".into()]).unwrap();
+        env.run_installer(&["setup.exe".into()], None).unwrap();
+        stop_prefix_server(&env);
+        let before: std::collections::BTreeMap<PathBuf, u64> = Default::default();
+        wait_for_wine_for(
+            &env,
+            &before,
+            Settle {
+                quiet_without_game: std::time::Duration::from_millis(200),
+                quiet_with_game: std::time::Duration::from_millis(200),
+                limit: std::time::Duration::from_secs(5),
+                report_every: std::time::Duration::from_secs(60),
+            },
+            &|_| {},
+        );
+        // the game: its spec carries the machine variables, and so does its stop command's env
+        let launch = Launch {
+            machine_env: machine.clone(),
+            ..Launch::of(None, false)
+        };
+        let s = spec(&wine, &dir, "D:\\A.EXE", "800x600", &launch);
+        assert!(s.env.iter().any(|(k, v)| k == "WINEMSYNC" && v == "1"));
+
+        let text = std::fs::read_to_string(&rec).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        for what in [
+            "wine wineboot",
+            "wine reg",
+            "wine setup.exe",
+            "wineserver -k",
+            "wineserver -w",
+        ] {
+            assert!(
+                lines.iter().any(|l| l.starts_with(what)),
+                "{what} was not run: {text}"
+            );
+        }
+        assert!(
+            lines.iter().all(|l| l.contains("msync=[1]")),
+            "a process of the prefix had a different WINEMSYNC: {text}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // the default Wine gets nothing more than before where the machine adds nothing for it
+    #[test]
+    fn the_default_engine_environment_is_unchanged() {
+        let env = wine_env_with(
+            "/w/wine".into(),
+            "/p".into(),
+            vec![("A".into(), "1".into())],
+            &machine_env(true, false, None),
+        );
+        assert_eq!(env.extra, vec![("A".to_string(), "1".to_string())]);
+        let env = wine_env_with(
+            "/w/wine".into(),
+            "/p".into(),
+            Vec::new(),
+            &machine_env(false, false, Some(engines::SIKARUGIR)),
+        );
+        assert!(env.extra.is_empty());
+        let env = wine_env_with(
+            "/w/wine".into(),
+            "/p".into(),
+            Vec::new(),
+            &sikarugir_machine(),
+        );
+        assert_eq!(env.extra, vec![("WINEMSYNC".to_string(), "1".to_string())]);
+    }
+
+    // the server left from the install is stopped with the engine's env, and waited for
+    #[cfg(unix)]
+    #[test]
+    fn a_server_left_from_the_install_is_stopped_and_waited_for_before_play() {
+        let dir = temp("leftover");
+        let (wine, rec) = recording_engine(&dir, false);
+        let running = dir.join("running");
+        std::fs::write(&running, "").unwrap();
+        let prefix = dir.join("prefix");
+        std::fs::create_dir_all(&prefix).unwrap();
+        let base = vec![
+            ("REC".to_string(), rec.to_string_lossy().into_owned()),
+            (
+                "RUNNING".to_string(),
+                running.to_string_lossy().into_owned(),
+            ),
+        ];
+        let env = wine_env_with(wine, prefix.clone(), base, &sikarugir_machine());
+        stop_wine_within(&env, std::time::Duration::from_secs(10));
+        assert!(
+            !running.exists(),
+            "the server must be gone when this returns"
+        );
+        let text = std::fs::read_to_string(&rec).unwrap();
+        assert!(text.contains("wineserver -k msync=[1]"), "{text}");
+        // only this prefix's server is asked
+        let own = format!("prefix=[{}]", prefix.display());
+        assert!(text.lines().all(|l| l.contains(&own)), "{text}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // a server that never ends must not hang Play
+    #[cfg(unix)]
+    #[test]
+    fn waiting_for_a_server_is_bounded() {
+        let dir = temp("leftover-hang");
+        let (wine, rec) = recording_engine(&dir, true);
+        let base = vec![
+            ("REC".to_string(), rec.to_string_lossy().into_owned()),
+            (
+                "RUNNING".to_string(),
+                dir.join("none").to_string_lossy().into_owned(),
+            ),
+        ];
+        let env = wine_env_with(wine, dir.join("prefix"), base, &sikarugir_machine());
+        let t = std::time::Instant::now();
+        stop_wine_within(&env, std::time::Duration::from_millis(800));
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            t.elapsed()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // the install log says which engine and which variables started the work
+    #[test]
+    fn the_install_log_names_the_engine_and_its_variables() {
+        let env = wine_env_with(
+            "/e/bin/wine".into(),
+            "/p".into(),
+            vec![("DYLD_FALLBACK_LIBRARY_PATH".into(), "/secret".into())],
+            &sikarugir_machine(),
+        );
+        let line = engine_line(Some(engines::SIKARUGIR), &env);
+        assert!(
+            line.contains(engines::SIKARUGIR) && line.contains("WINEMSYNC=1"),
+            "{line}"
+        );
+        assert!(line.contains("/e/bin/wine"), "{line}");
+        let line = engine_line(
+            None,
+            &wine_env_with("/w/wine".into(), "/p".into(), Vec::new(), &[]),
+        );
+        assert!(line.contains("default"), "{line}");
+    }
 }
