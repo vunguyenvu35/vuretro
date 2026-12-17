@@ -4567,6 +4567,54 @@ mod tests {
     }
 
     #[test]
+    fn the_launch_line_tells_the_renderer_and_the_arguments() {
+        let wine = Path::new("/opt/wine/bin/wine");
+        let root = Path::new("/data/pc/sparking");
+        let stub = "C:\\Program Files (x86)\\DRAGON BALL Sparking ZERO\\SparkingZERO.exe";
+        let l = Launch {
+            dxmt: true,
+            ..launch(true, false)
+        };
+        let s = spec(wine, root, stub, "800x600", &l);
+        let line = launch_line(&s, &l);
+        assert!(line.contains("DXMT"), "{line}");
+        assert!(line.contains("SparkingZERO.exe -dx11"), "{line}");
+        let plain = launch_line(
+            &spec(wine, root, "D:\\GAME.EXE", "800x600", &launch(false, false)),
+            &launch(false, false),
+        );
+        assert!(plain.contains("Wine's own"), "{plain}");
+        let dxvk = launch(false, true);
+        assert!(
+            launch_line(&spec(wine, root, "D:\\A.EXE", "800x600", &dxvk), &dxvk).contains("DXVK")
+        );
+    }
+
+    #[test]
+    fn sparking_zero_is_started_with_dx11_in_a_window_of_its_own_even_if_set_up_framed() {
+        let wine = Path::new("/opt/wine/bin/wine");
+        let root = Path::new("/data/pc/sparking");
+        let dir = "C:\\Program Files (x86)\\DRAGON BALL Sparking ZERO\\";
+        let stub = format!("{dir}SparkingZERO.exe");
+        let shipping =
+            format!("{dir}SparkingZERO\\Binaries\\Win64\\SparkingZERO-Win64-Shipping.exe");
+        for program in [stub, shipping] {
+            let l = Launch {
+                dxmt: true,
+                ..launch(true, false)
+            };
+            let s = spec(wine, root, &program, "800x600", &l);
+            assert_eq!(s.args, [program.as_str(), "-dx11"]);
+            assert!(s.zoom);
+            // cnc-ddraw of the game folder is not used, DXMT's libraries are
+            let overrides = s.env.iter().find(|(k, _)| k == "WINEDLLOVERRIDES").unwrap();
+            assert!(
+                !overrides.1.contains("ddraw") && overrides.1.contains("d3d11,d3d10core,dxgi=n,b")
+            );
+        }
+    }
+
+    #[test]
     fn the_window_of_a_game_is_one_and_a_half_times_its_screen() {
         let ini = ddraw_ini("640x480");
         assert!(ini.contains("width=960") && ini.contains("height=720"));
