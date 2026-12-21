@@ -81,3 +81,16 @@ Round 2 self-check (not a PASS confirmation), worktree and clean `git archive` e
 - Rust: no Rust file changed; cargo fmt/clippy/tests not run (CD-006).
 - Not run: the rest of `npm test` and of ui-shots (scoped). `home:update-toast` (not in scope, ran it once to look at Home toasts) FAILs "timed out waiting for the toast on library" identically on the r1 head `70639ca`, so it is not caused by r2; to be logged by the PM.
 - Not verified: VQ-13 with two or more toasts (only one toast raised; the stack grows upward from the same bottom by construction), a card taller than the window minus the toast (toasts would leave the top), a real Tauri window, Home with a toast and a card on the real page (VQ-25 only by the unchanged class rule and test).
+
+### Round 2, continued (DEF-QEXIT-02 after the Designer's ruling (a))
+- Commits: `4e3968c` tests first (red: VQ-42 and the Tab-order test fail on the old DOM; the new ui-shots X-box check passes on the old DOM, 33/33, as the regression baseline), `6ba1a4c` fix (the code head), then one commit that adds only this section (its hash is in the hand-back).
+- DEF-QEXIT-02 (fixed): in `QuickExitCard.svelte` the X button is now after the path in the DOM and `.x` has `grid-row: 1; grid-column: 3;`; `aria-label="Dismiss"` and the ✕ glyph unchanged (VQ-35). `QuickExitCard.render.test.js`: the 4 VQ-42 expected strings set exactly to the ruling (✕ last; the untitled case adds `/ ✕$/`); the `todo` Tab-order test is now a real test. `scripts/ui-shots.quickexit.mjs` measures the X box against the card's top-right corner (off Home 24 x 24 at right 13, top 16; Home 40u at right 16u, top 14u; +/- 0.5 px) and prints it in each note.
+- X box, before (old DOM) and after (new DOM): identical in all 33 notes (whole notes identical). 1280x800 library 24 x 24 at 1223.0, 580.0 (toast variant 476.0, generic/steam 618.0); 1000x640 library 943.0, 420.0; 720x800 library 663.0, 580.0; Home 1280x800 (--u 0.7) 28 x 28 at 556.8, 468.9; 1000x640 (--u 0.7) 28 x 28 at 502.0, 316.9; 720x800 (--u 0.5) 20 x 20 at 364.0, 552.0.
+- Screenshots (not committed; same as round 1): against the committed `docs/03-design/PC-QUICKEXIT-1/real/` 23/33 byte-identical; the 10 others differ only outside the card (Home clock and shelf glow at the top, a 2 x 2 px spot on the Playing banner or the toast edge), checked with ImageMagick difference boxes.
+
+Round 2 continued, self-check (not a PASS confirmation):
+- `node --test ui/src/lib/quickExit.test.js ui/src/components/QuickExitCard.render.test.js scripts/ui-shots.test.mjs`: run, 129 tests, 129 pass, 0 fail, 0 todo.
+- `npm run build`: run, built, no warnings.
+- ui-shots, 11 PC-QUICKEXIT scenarios x 3 sizes (commands above): run, 33/33 ok, X box checked.
+- Rust: no Rust file changed; cargo fmt/clippy/tests not run (CD-006).
+- Not verified: real screen-reader announcement order (VoiceOver not run), real Tab presses on the real page (the order is asserted from the DOM order, the ui-shots do not press Tab), a real Tauri window.
