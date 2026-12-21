@@ -326,6 +326,132 @@ mod tests {
         }
     }
 
+    // ---- PC-QUICKEXIT-1 (ADR-007, tech design 4 and 10 rows 9-10) ----
+
+    use std::path::{Path, PathBuf};
+    use vuretro_core::quickexit::{self, Cause, QuickExit};
+    use vuretro_core::service::Ended;
+
+    const DATA: &str = "/Users/me/Library/Application Support/dev.vuvn.vuretro/logs/native.log";
+
+    fn bbtag() -> Ended {
+        Ended {
+            quick_exit: Some(QuickExit {
+                game: "/Users/me/Games/roms/pc/BBTAG.iso".into(),
+                run_secs: 4,
+                cause: Cause::OnlineFix(vec!["OnlineFix.dll".into(), "OnlineFix.ini".into()]),
+                log: PathBuf::from(DATA),
+            }),
+        }
+    }
+
+    #[test]
+    fn a_game_that_was_not_a_quick_exit_sends_quick_exit_null() {
+        let text = serde_json::to_string(&Exited::new(&Ended { quick_exit: None }, None)).unwrap();
+        assert_eq!(text, r#"{"quickExit":null}"#);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn the_quick_exit_payload_is_the_one_of_the_contract() {
+        let value =
+            serde_json::to_value(Exited::new(&bbtag(), Some(Path::new("/Users/me")))).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "quickExit": {
+                    "game": "/Users/me/Games/roms/pc/BBTAG.iso",
+                    "runSecs": 4,
+                    "cause": "onlineFix",
+                    "files": ["OnlineFix.dll", "OnlineFix.ini"],
+                    "log": DATA,
+                    "logShown": "~/Library/Application Support/dev.vuvn.vuretro/logs/native.log"
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn the_other_causes_have_their_names_and_no_files() {
+        for (cause, name) in [
+            (Cause::SteamClient, "steamClient"),
+            (Cause::Unknown, "unknown"),
+        ] {
+            let mut ended = bbtag();
+            ended.quick_exit.as_mut().unwrap().cause = cause;
+            let value = serde_json::to_value(Exited::new(&ended, None)).unwrap();
+            assert_eq!(value["quickExit"]["cause"], name);
+            assert_eq!(value["quickExit"]["files"], serde_json::json!([]));
+        }
+    }
+
+    #[test]
+    fn the_shown_log_path_puts_the_home_folder_as_a_tilde_only_when_it_is_under_it() {
+        let log = Path::new(DATA);
+        if cfg!(windows) {
+            assert_eq!(shown_path(log, Some(Path::new("/Users/me"))), DATA);
+        } else {
+            assert_eq!(
+                shown_path(log, Some(Path::new("/Users/me"))),
+                "~/Library/Application Support/dev.vuvn.vuretro/logs/native.log"
+            );
+            assert_eq!(
+                shown_path(log, Some(Path::new("/Users/me/"))),
+                "~/Library/Application Support/dev.vuvn.vuretro/logs/native.log"
+            );
+        }
+        // not under home, a home that only shares the start of a name, or no home: as it is
+        assert_eq!(shown_path(log, Some(Path::new("/Users/other"))), DATA);
+        assert_eq!(shown_path(log, Some(Path::new("/Users/m"))), DATA);
+        assert_eq!(shown_path(log, None), DATA);
+    }
+
+    // REQ-QEXIT-10: the page is never given a line of the log
+    #[test]
+    fn no_raw_line_of_the_log_reaches_the_page() {
+        let dir = std::env::temp_dir().join(format!("vuretro-qx-raw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("game")).unwrap();
+        let raw = [
+            "[mvk-info] MoltenVK version 1.2.9, supporting Vulkan version 1.2.290.",
+            "0024:warn:seh:dispatch_exception \"[S_API FAIL] SteamAPI_Init() failed; no appID found.\"",
+            "0024:err:seh:NtRaiseException Unhandled exception code c0000409 flags 1 addr 0x14012a3f0",
+            "[S_API FAIL] SteamAPI_Init() failed; SteamAPI_IsSteamRunning() failed.",
+        ];
+        let log = dir.join("native.log");
+        std::fs::write(&log, raw.join("\n")).unwrap();
+        for files in [&[][..], &["OnlineFix.dll"][..]] {
+            for f in files {
+                std::fs::write(dir.join("game").join(f), b"").unwrap();
+            }
+            let cause = quickexit::inspect(&dir.join("game"), &log);
+            let run = std::time::Duration::from_secs(4);
+            quickexit::append_line(&log, &quickexit::log_line(run, Some(9), &cause)).unwrap();
+            let ended = Ended {
+                quick_exit: Some(QuickExit {
+                    game: "/roms/pc/BBTAG.iso".into(),
+                    run_secs: 4,
+                    cause,
+                    log: log.clone(),
+                }),
+            };
+            let text = serde_json::to_string(&Exited::new(&ended, None)).unwrap();
+            for bad in [
+                "[mvk-info]",
+                "warn:seh",
+                "err:seh",
+                "c0000409",
+                "[S_API FAIL]",
+                "SteamAPI_Init",
+                "[vuretro]",
+                "exit status",
+            ] {
+                assert!(!text.contains(bad), "{bad} in {text}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn the_prepared_payload_is_camel_case() {
         let text = serde_json::to_string(&Prepared { base_step: true }).unwrap();
