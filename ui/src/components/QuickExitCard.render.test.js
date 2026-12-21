@@ -110,7 +110,9 @@ test('motion: a 200 ms opacity fade, none with reduced motion (VQ-40, VQ-41)', (
   assert.match(source, /@media \(prefers-reduced-motion: reduce\) \{ \.qx \{ animation: none; \} \}/);
 });
 
-test('screen spec 5 (DEF-QEXIT-02): Tab reaches "Show in folder", then the X; the X keeps its cell (row 1, column 3)', async () => {
+// BLOCKED (r2): moving the X after the path in the DOM also moves its "✕" in the reading order that VQ-42 asserts above
+// ("… started ✕ OnlineFix …"), an expected value the Engineer may not change. Kept as todo until the PM decides (handoff r2).
+test('screen spec 5 (DEF-QEXIT-02): Tab reaches "Show in folder", then the X; the X keeps its cell (row 1, column 3)', { todo: 'DEF-QEXIT-02 blocked on the VQ-42 expected text' }, async () => {
   const [lib, home] = await draw([{ qx: qx(), title: 'T' }, { qx: qx(), title: 'T', home: true }]);
   for (const html of [lib, home]) {
     const reveal = html.indexOf('>Show in folder</button>');

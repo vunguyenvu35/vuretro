@@ -9,6 +9,18 @@
   const uid = $props.id();
   const t = $derived(qx ? cardText(qx, title) : null);
 
+  // 2.3: off Home the toast stack (Toasts.svelte) sits above the card, its lowest toast 10 px over the card's top (the stack's
+  // own gap). The card publishes its border-box height + 10 as --qx-lift; on Home, or with no card, the lift is taken back.
+  let box = $state(null);
+  $effect(() => {
+    const h = box?.[0]?.blockSize ?? 0;
+    const lift = t && !home ? h + 10 : 0;
+    const s = document.documentElement.style;
+    if (lift) s.setProperty('--qx-lift', `${lift}px`);
+    else s.removeProperty('--qx-lift');
+    return () => s.removeProperty('--qx-lift');
+  });
+
   function onkeydown(e) {
     if (e.key === 'Escape' && !e.defaultPrevented) {
       e.preventDefault();
@@ -20,7 +32,7 @@
 {#if t}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <!-- a status card, not a control: the listener only lets Esc close it from inside; the buttons are Show in folder and the X -->
-  <div class={['qx', home && 'qh', covered && 'covered']} role="status" aria-live="polite" aria-labelledby="{uid}-t" {onkeydown}>
+  <div class={['qx', home && 'qh', covered && 'covered']} role="status" aria-live="polite" aria-labelledby="{uid}-t" bind:borderBoxSize={box} {onkeydown}>
     <span class="chip" aria-hidden="true">
       <svg viewBox="0 0 20 20"><path d="M10 3.2l7.2 12.6H2.8L10 3.2zM10 8.4v3.4m0 2.2v.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
     </span>
