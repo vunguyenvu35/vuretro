@@ -48,41 +48,112 @@ pub struct QuickExit {
 }
 
 /// Whether a run of `run` that the person did (`stopped`) or did not end was a quick exit.
-pub fn is_quick(_run: Duration, _stopped: bool, _threshold: Duration) -> bool {
-    todo!()
+pub fn is_quick(run: Duration, stopped: bool, threshold: Duration) -> bool {
+    !stopped && run < threshold
 }
 
 /// The names of the files in `dir` (not in its sub-folders); directories and names that are not
 /// UTF-8 are left out. A folder that cannot be read has none.
-pub fn list_names(_dir: &Path) -> Vec<String> {
-    todo!()
+pub fn list_names(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .take(MAX_ENTRIES)
+        .flatten()
+        .filter(|e| !e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect()
 }
 
 /// Whether the last [`MARKER_TAIL`] bytes of `log` hold [`STEAM_MARKER`]. A missing log has not.
-pub fn tail_has_marker(_log: &Path) -> bool {
-    todo!()
+pub fn tail_has_marker(log: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(log) else {
+        return false;
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    if file
+        .seek(SeekFrom::Start(len.saturating_sub(MARKER_TAIL)))
+        .is_err()
+    {
+        return false;
+    }
+    let mut tail = Vec::new();
+    if file.take(MARKER_TAIL).read_to_end(&mut tail).is_err() {
+        return false;
+    }
+    // std's substring search (fast in every build); bytes that are not UTF-8 cannot be part of the marker
+    let marker = std::str::from_utf8(STEAM_MARKER).unwrap_or_default();
+    String::from_utf8_lossy(&tail).contains(marker)
 }
 
 /// The one cause for the names found next to the game and the marker of the log.
-pub fn cause(_names: &[String], _marker: bool) -> Cause {
-    todo!()
+pub fn cause(names: &[String], marker: bool) -> Cause {
+    let mut files: Vec<String> = names
+        .iter()
+        .filter(|n| ONLINEFIX_NAMES.iter().any(|k| n.eq_ignore_ascii_case(k)))
+        .cloned()
+        .collect();
+    files.sort();
+    files.truncate(MAX_FILES);
+    if !files.is_empty() {
+        Cause::OnlineFix(files)
+    } else if marker {
+        Cause::SteamClient
+    } else {
+        Cause::Unknown
+    }
 }
 
 /// Look at the program folder and the log of the launch: [`list_names`], [`tail_has_marker`],
 /// [`cause`].
-pub fn inspect(_program_dir: &Path, _log: &Path) -> Cause {
-    todo!()
+pub fn inspect(program_dir: &Path, log: &Path) -> Cause {
+    cause(&list_names(program_dir), tail_has_marker(log))
 }
 
 /// The line the app adds at the end of the log after a quick exit (REQ-QEXIT-09).
-pub fn log_line(_run: Duration, _code: Option<i32>, _cause: &Cause) -> String {
-    todo!()
+pub fn log_line(run: Duration, code: Option<i32>, cause: &Cause) -> String {
+    // in modes B and C it is explorer's status, not the game's: the line says whose it is
+    let whose = if cfg!(windows) {
+        "exit status"
+    } else {
+        "wine exit status"
+    };
+    let status = code.map_or_else(|| "not known".to_string(), |c| c.to_string());
+    let why = match cause {
+        Cause::OnlineFix(files) => format!(
+            "Likely cause: an OnlineFix release ({} next to the game), which needs the Windows Steam client running.",
+            files.join(", ")
+        ),
+        Cause::SteamClient => {
+            "Likely cause: the game could not reach the Steam client ([S_API FAIL] in this log)."
+                .to_string()
+        }
+        Cause::Unknown => "No known cause.".to_string(),
+    };
+    format!(
+        "[vuretro] The game closed by itself {} s after it started ({whose} {status}). {why}",
+        run.as_secs()
+    )
 }
 
 /// Add [`log_line`] and a line break at the end of `log` (made when it is missing; the folder is
-/// not made).
-pub fn append_line(_log: &Path, _line: &str) -> std::io::Result<()> {
-    todo!()
+/// not made). The line starts on a line of its own even when the output before it did not end one.
+pub fn append_line(log: &Path, line: &str) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .create(true)
+        .append(true)
+        .open(log)?;
+    let mut last = *b"\n";
+    if file.metadata()?.len() > 0 {
+        file.seek(SeekFrom::End(-1))?;
+        file.read_exact(&mut last)?;
+    }
+    let lead = if last[0] == b'\n' { "" } else { "\n" };
+    file.write_all(format!("{lead}{line}\n").as_bytes())
 }
 
 #[cfg(test)]
@@ -344,6 +415,13 @@ mod tests {
         append_line(&log, "[vuretro] only").unwrap();
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "[vuretro] only\n");
         assert!(append_line(&dir.join("no/native.log"), "x").is_err());
+        // output that did not end its last line: the app's line still starts a line
+        std::fs::write(&log, "[mvk-info] cut").unwrap();
+        append_line(&log, "[vuretro] own").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            "[mvk-info] cut\n[vuretro] own\n"
+        );
         assert!(!dir.join("no").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }

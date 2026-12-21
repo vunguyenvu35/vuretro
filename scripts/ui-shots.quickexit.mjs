@@ -1,0 +1,71 @@
+// PC-QUICKEXIT-1: the quick-exit card on the real page (screen spec docs/03-design/PC-QUICKEXIT-1/screen-spec.md 8).
+// The page boots with `#quickexit=<kind>`; the mock then sends one `game-exited` with a quick exit (ui/src/lib/mock.js).
+// The card is measured and judged (quickExitProblems); the variants esc, x and play press a key or a button like a person
+// and check that the card goes (VQ-36, VQ-38), so their picture shows the page after it.
+import { quickExitProblems } from './ui-shots.lib.mjs';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const MEASURE = `(() => {
+  const b = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+  const q = (s) => document.querySelector(s);
+  const card = q('.qx');
+  const root = getComputedStyle(document.documentElement);
+  return {
+    win: { width: innerWidth, height: innerHeight },
+    card: b(card),
+    role: card.getAttribute('role'), ariaLive: card.getAttribute('aria-live'), dismiss: q('.qx .x')?.getAttribute('aria-label'),
+    focusKept: !card.contains(document.activeElement),
+    overflowX: ['.title', '.body', '.loglabel', '.path'].map((s) => { const e = q('.qx ' + s); return e ? e.scrollWidth - e.clientWidth : 0; }),
+    u: parseFloat(root.getPropertyValue('--home-u')) || 1, slot: parseFloat(root.getPropertyValue('--home-slot')) || 0,
+    play: b(q('[data-play]')), more: b(q('[data-more]')), panel: b(q('.panel')), frame: b(q('[data-frame]')), bar: b(q('[data-bar]')),
+    playEnabled: !!q('[data-play]') && !q('[data-play]').disabled,
+    text: card.innerText.replace(/\\s+/g, ' ').trim(),
+    view: q('section.home') ? 'home' : 'library',
+  };
+})()`;
+
+export async function runQuickExit(page, sc, size, waitFor) {
+  const home = sc.kind === 'home';
+  await waitFor(page, home ? `!!document.querySelector('section.home [data-play]')` : `[...document.querySelectorAll('.card')].some((c) => c.textContent.includes('Mega Man X8'))`, 'the page to load');
+  await waitFor(page, `!!document.querySelector('.qx')`, 'the quick-exit card');
+  await page.evaluate(`document.fonts.ready.then(() => true)`);
+  await sleep(300); // the 200 ms fade
+  const m = await page.evaluate(MEASURE);
+  const bad = quickExitProblems({ ...m, home });
+  if (home && !m.playEnabled) bad.push('Play is not enabled while the card is shown (VQ-46)');
+  if (/\[mvk-info\]|warn:seh|err:seh|c0000409|\[S_API FAIL\]|SteamAPI_Init|:\/\//.test(m.text)) bad.push('the card shows raw tool output (VQ-43)');
+  if (bad.length) throw new Error(bad.join('; '));
+  let note = ` (${size.w}x${size.h}${home ? `, --u ${m.u}` : ''}: card ${m.card.width.toFixed(1)} x ${m.card.height.toFixed(1)} at ${m.card.left.toFixed(1)}, ${m.card.top.toFixed(1)}; place, width, role, focus and wrapping checked)`;
+
+  const gone = () => waitFor(page, `!document.querySelector('.qx')`, 'the card to go', 3000);
+  if (sc.variant === 'esc') {
+    // VQ-38: the first Escape closes the card and nothing else; on Home the next one goes to the Library (D-5 = A)
+    const esc = () => page.evaluate(`(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()`);
+    await esc();
+    await gone();
+    const view = await page.evaluate(`document.querySelector('section.home') ? 'home' : 'library'`);
+    if (view !== m.view) throw new Error(`Escape closed the card and also left ${m.view} for ${view}`);
+    if (home) {
+      await esc();
+      await waitFor(page, `!document.querySelector('section.home')`, 'the second Escape to go to the Library');
+    }
+    note += home ? ' (Escape: the card went, still Home; Escape again: the Library)' : ' (Escape: the card went, still the Library)';
+  } else if (sc.variant === 'x') {
+    await page.evaluate(`(() => { document.querySelector('.qx .x').click(); return true; })()`);
+    await gone();
+    note += ' (X pressed: the card went)';
+  } else if (sc.variant === 'play') {
+    // VQ-36: the card goes when a launch is asked for, before the Playing banner is drawn
+    await page.evaluate(`(() => { window.__qxOrder = []; new MutationObserver(() => { const c = !!document.querySelector('.qx'), b = !!document.querySelector('.banner'); window.__qxOrder.push(c + ':' + b); }).observe(document.body, { childList: true, subtree: true }); return true; })()`);
+    await page.evaluate(`[...document.querySelectorAll('.card')].find((c) => c.textContent.includes('Mega Man X8')).click()`);
+    await waitFor(page, `[...document.querySelectorAll('button.btn.primary')].some((b) => /Play/.test(b.textContent))`, 'the Play button of the details');
+    await page.evaluate(`[...document.querySelectorAll('button.btn.primary')].find((b) => /Play/.test(b.textContent)).click()`);
+    await gone();
+    await waitFor(page, `!!document.querySelector('.banner')`, 'the Playing banner');
+    const order = await page.evaluate('window.__qxOrder');
+    if (order.includes('true:true')) throw new Error('the card and the Playing banner were on the page together');
+    note += ' (Play pressed: the card went before the Playing banner came)';
+  }
+  return note;
+}

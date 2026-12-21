@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { mock, DEFAULT_GAME, mockArchiveListen } from './mock.js';
+import { mock, DEFAULT_GAME, mockArchiveListen, mockGameExitedListen } from './mock.js';
 import { pickerOptions } from './pcarchive.js';
 
 export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -197,7 +197,12 @@ export const api = {
   },
 
   // events (each returns a promise of an unsubscribe function)
-  onGameExited: (fn) => on('game-exited', fn),
+  /**
+   * Once per started game, after it ended (ADR-007): `{quickExit: null}` for every game, except a Windows game that closed by
+   * itself right after it started: `{quickExit: {game, runSecs, cause: 'onlineFix' | 'steamClient' | 'unknown', files, log,
+   * logShown}}`. Treat `null`, a missing payload and `{quickExit: null}` alike. Outside Tauri the mock sends it (`#quickexit=`).
+   */
+  onGameExited: (fn) => (inTauri ? on('game-exited', fn) : Promise.resolve(mockGameExitedListen(fn))),
   onPcPreparing: (fn) => on('pc-preparing', fn),
   onPcPrepared: (fn) => on('pc-prepared', fn),
   onPcInstallLog: (fn) => on('pc-install-log', fn),

@@ -8,6 +8,7 @@ import { parseTab } from './settingsTabs.js';
 import { settingsOriginFor } from './homeNav.js';
 import { viewFromHash, escapeTarget, overlayOpen, inField, START_VIEW } from './shellNav.js';
 import { home, homeInput } from './homeState.svelte.js';
+import { launchStarts, escapeClosesCard } from './quickExit.js';
 
 function readLayout() {
   try {
@@ -83,6 +84,7 @@ export const app = $state({
   retrying: false, // the setup is a retry of the Windows components (footnote, S4)
   baseNotice: null, // { reason } after a setup that could not add the Windows components
   baseFailed: {}, // path -> true while a failure of the base step is recorded (the menu item)
+  quickExit: null, // the `quickExit` of the last game-exited while its card is shown (PC-QUICKEXIT-1, see quickExit.js)
   playing: null,
   playingNote: '', // what runs it, when it is not a core of the app ("wine") // the title of the game that is open, so it can be stopped from the app
   nativeInstall: { running: false, step: '', log: [] }, // setting Road Rash up from the disc
@@ -130,15 +132,22 @@ export function openHome() {
  */
 export function escapeBack(e) {
   const t = e.target;
+  const overlay = overlayOpen({
+    menu: ctx.open, confirm: dlg.open, dialog: !!app.dialog, wizard: !!app.pcWizard, capturing: app.capturing,
+    view: app.view, homeSearch: home.searchOpen, homeRename: !!home.renaming, homeSystem: home.systemOpen,
+  });
+  // the quick-exit card is a layer: the first Escape (or B) closes it and does nothing else (PC-QUICKEXIT-1, D-5 = A)
+  if (escapeClosesCard({ key: e.key, defaultPrevented: e.defaultPrevented, overlayOpen: overlay, inField: inField(t), shown: !!app.quickExit })) {
+    e.preventDefault();
+    app.quickExit = null;
+    return;
+  }
   const to = escapeTarget({
     view: app.view,
     origin: app.settingsOrigin,
     key: e.key,
     defaultPrevented: e.defaultPrevented,
-    overlayOpen: overlayOpen({
-      menu: ctx.open, confirm: dlg.open, dialog: !!app.dialog, wizard: !!app.pcWizard, capturing: app.capturing,
-      view: app.view, homeSearch: home.searchOpen, homeRename: !!home.renaming, homeSystem: home.systemOpen,
-    }),
+    overlayOpen: overlay,
     inField: inField(t),
   });
   if (!to) return;
@@ -513,6 +522,7 @@ export async function retryBase(game) {
 
 export async function play(game, slot = null) {
   if (game.blocked) return toast(game.blocked, 'error');
+  launchStarts(app);
   app.baseNotice = null;
   app.preparingPath = game.path;
   warnIfNoPad(game);
@@ -641,6 +651,7 @@ export async function removeNative(game) {
 }
 
 export async function playNative(game) {
+  launchStarts(app);
   try {
     await api.launchNative(game.id);
     toast(`Started ${game.name}`);
@@ -650,6 +661,7 @@ export async function playNative(game) {
 }
 
 export async function runDemo() {
+  launchStarts(app);
   try {
     await api.launchDemo();
     toast('Demo started: arrow keys move the square, Esc quits');

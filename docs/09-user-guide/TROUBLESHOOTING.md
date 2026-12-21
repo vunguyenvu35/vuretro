@@ -36,7 +36,7 @@ In the app, **File ▸ Show Data Folder** and **Show BIOS Folder** open them ([U
 ## 2. Logs and how to read them
 
 - `logs/runner.log`: the output of the last console game (the runner). The file is created again at every launch, so it only holds the last game (`launcher.rs`, `spawn`). When a game fails to start, the app shows the end of it ([USAGE](USAGE.md) section 10).
-- `logs/native.log`: the same for the last Windows game started as a native program (`launcher.rs`, `spawn_native`; `Paths::native_log`).
+- `logs/native.log`: the same for the last Windows game started as a native program (`launcher.rs`, `spawn_native`; `Paths::native_log`). After a Windows game closed by itself right after it started, its last line starts with `[vuretro]` and says why (section 3, "A Windows game closes right after it starts").
 - Read them with any text editor; the last lines say why the game stopped.
 - More detail for developers: start from a terminal with `RUST_LOG=debug` (or `RUST_LOG=trace` for environment calls a core makes that are not supported) ([DEVELOPMENT](../08-implementation/DEVELOPMENT.md), "Debugging"). `RUST_LOG=debug make demo` runs only the runner with the fake test core and a dummy ROM, so it cannot show a problem with your own game. For a real game, start the app from a terminal with the variable set, for example `RUST_LOG=debug make dev` (the app starts the runner without clearing its environment, so it inherits the variable; the debug lines then go to `logs/runner.log`; not verified by running it).
 - Slow games: while a game runs the window title shows "(slow: about N fps)" if the computer cannot keep up ([USAGE](USAGE.md), "3D systems").
@@ -60,6 +60,20 @@ In the app, **File ▸ Show Data Folder** and **Show BIOS Folder** open them ([U
 | A Windows game window is too big, or has no title bar | Games that ask for the whole display are zoomed by the app, which needs **Accessibility** for Vuretro (System Settings ▸ Privacy & Security); until given, the window stays as the game made it | Allow Accessibility when macOS asks | USAGE (PC games) |
 | Windows game is very slow (Need for Speed: Most Wanted 2012 reported about 5 fps in vuretro on the owner's work Mac) | Not explained. DXMT loads and the game starts, but its speed was "not measured" in the repo | No fix known; report it (section 5) with the log. See Open questions | PC-INSTALL ("DXMT"); backlog GFX-09 (window only) |
 | A Direct3D 10/11 game does not start on a Mac with an AMD or Intel GPU | DXVK cannot make its Vulkan device there (MoltenVK answers `VK_ERROR_FEATURE_NOT_PRESENT`); `dxvk9` failed on the one AMD Mac tried | The app chooses `wined3d` for such Macs automatically; the renderer can be changed in the game's details (override) | PC-INSTALL, renderer table |
+
+### A Windows game closes right after it starts
+
+From the PC-QUICKEXIT-1 spec (`docs/01-business-analysis/spec/pc-quickexit.md`) and its screen spec; not tried with a real game yet.
+
+When a Windows game you started with Play ends by itself within 15 seconds, the app shows a card "<game> closed right after it started" (bottom right, or above Play on Home). It is information only: Play works at once, and the card goes with its X, Esc (or B on a pad), or when you start any game. It is not shown when you stopped the game yourself.
+
+| What the card says | What it means | What to do |
+|---|---|---|
+| "OnlineFix files were found next to the game …" | The game's folder holds `OnlineFix.dll` or `OnlineFix.ini`. Such a copy needs the Windows Steam client running, which vuretro does not provide | Use a release with a built-in Steam emulator, which runs without the Steam client |
+| "It could not reach the Steam client." | The log of that launch holds the Steam API's failure line | This copy needs the Windows Steam client running |
+| "It ran for N seconds. No known cause was found …" | The app found nothing it knows | Read the log (below) |
+
+The card gives the log of that launch, `<data>/logs/native.log`, with **Show in folder**. The next launch of any Windows game replaces that file, so copy it first if you want to keep it. Its last line, starting with `[vuretro]`, says how long the game ran, the exit status the app saw and the likely cause. By default Wine writes almost nothing to this log; for more detail start the app from a terminal with `VURETRO_WINEDEBUG` set (for example `VURETRO_WINEDEBUG=err+all,+seh`), which also lets the app see the Steam failure line. Sources: `crates/core/src/quickexit.rs`, `ui/src/lib/quickExit.js`, `crates/library/src/adapters/wine_installer.rs` (`VURETRO_WINEDEBUG`).
 
 ### Archive install in the Windows-game wizard (`.zip`, `.7z`, `.rar`)
 

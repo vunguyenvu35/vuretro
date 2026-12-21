@@ -4,7 +4,8 @@ use crate::state::Shell;
 use tauri::{AppHandle, Emitter, Manager, State};
 use vuretro_core::model::{NativeGame, NativeGameView};
 use vuretro_core::pcprofile::PcBaseStatus;
-use vuretro_core::service::Running;
+use vuretro_core::quickexit::Cause;
+use vuretro_core::service::{Ended, Running};
 use vuretro_library::adapters::{LINE_BASE_AGAIN, LINE_BASE_SKIPPED, LINE_BASE_STEP};
 
 /// The payload of `pc-prepared`: whether a base step (the Windows runtimes) was tried in this run.
@@ -13,6 +14,72 @@ use vuretro_library::adapters::{LINE_BASE_AGAIN, LINE_BASE_SKIPPED, LINE_BASE_ST
 #[serde(rename_all = "camelCase")]
 pub struct Prepared {
     pub base_step: bool,
+}
+
+/// The payload of `game-exited` (ADR-007): `{"quickExit": null}` for every game, except a Windows
+/// game that closed by itself right after it started, which says how long it ran, why it likely
+/// closed and where its log is. No exit code and no line of the log is ever in it (REQ-QEXIT-10).
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Exited {
+    pub quick_exit: Option<QuickExitPayload>,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExitPayload {
+    /// The path the page launched (the library key of the game).
+    pub game: String,
+    pub run_secs: u64,
+    pub cause: CauseName,
+    /// The OnlineFix files found, as on disk; empty for the other causes.
+    pub files: Vec<String>,
+    /// The log of that launch, for "Show in folder".
+    pub log: String,
+    /// The same path with the home folder as `~`, to show.
+    pub log_shown: String,
+}
+
+#[derive(Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CauseName {
+    OnlineFix,
+    SteamClient,
+    Unknown,
+}
+
+impl Exited {
+    pub fn new(ended: &Ended, home: Option<&std::path::Path>) -> Self {
+        let quick_exit = ended.quick_exit.as_ref().map(|q| {
+            let (cause, files) = match &q.cause {
+                Cause::OnlineFix(files) => (CauseName::OnlineFix, files.clone()),
+                Cause::SteamClient => (CauseName::SteamClient, Vec::new()),
+                Cause::Unknown => (CauseName::Unknown, Vec::new()),
+            };
+            QuickExitPayload {
+                game: q.game.clone(),
+                run_secs: q.run_secs,
+                cause,
+                files,
+                log: q.log.to_string_lossy().into_owned(),
+                log_shown: shown_path(&q.log, home),
+            }
+        });
+        Exited { quick_exit }
+    }
+}
+
+/// `path` with the home folder written `~` (macOS and Linux); as it is on Windows, or when it is
+/// not under the home folder.
+pub fn shown_path(path: &std::path::Path, home: Option<&std::path::Path>) -> String {
+    let full = path.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        return full;
+    }
+    match home.and_then(|h| path.strip_prefix(h).ok()) {
+        Some(rest) if !rest.as_os_str().is_empty() => format!("~/{}", rest.to_string_lossy()),
+        _ => full,
+    }
 }
 
 /// Whether a line of a preparation says a base verb was run or skipped for a missing tool.
@@ -35,14 +102,15 @@ fn watch(app: &AppHandle, shell: &Shell, running: Option<Running>) {
     std::thread::spawn(move || {
         // what the game reports while it plays (save slots used, screenshots, play time) goes
         // to the page as it happens
-        core.watch(running, |event| {
+        let ended = core.watch(running, |event| {
             let _ = app.emit("game-event", event);
         });
         if shortcut {
             let _ = tauri_plugin_global_shortcut::GlobalShortcutExt::global_shortcut(&app)
                 .unregister(STOP_KEYS);
         }
-        let _ = app.emit("game-exited", ());
+        let home = app.path().home_dir().ok();
+        let _ = app.emit("game-exited", Exited::new(&ended, home.as_deref()));
     });
 }
 

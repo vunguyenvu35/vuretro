@@ -117,6 +117,16 @@ export function listScenarios() {
     'home:shell:rail',
     'home:cold',
     'home:update-toast',
+    'library:quick-exit',
+    'library:quick-exit:generic',
+    'library:quick-exit:steam',
+    'library:quick-exit:long',
+    'library:quick-exit:esc',
+    'library:quick-exit:x',
+    'library:quick-exit:play',
+    'home:quick-exit',
+    'home:quick-exit:long',
+    'home:quick-exit:esc',
     ...SIDEBAR_STATES.map((s) => `sidebar:${s}`),
   ];
 }
@@ -127,7 +137,49 @@ export function listScenarios() {
  * that open Home themselves navigate again, so for them it is only the first page.
  */
 export function bootUrl(base, sc) {
+  const qx = quickExitHash(sc);
+  if (qx) return `${base}/#${sc.kind === 'home' ? 'home' : 'library'},${qx}`;
   return `${base}/#library${sc.kind === 'sidebar' && sc.hoverColumn ? ',collections' : ''}`;
+}
+
+// ---- PC-QUICKEXIT-1: the quick-exit card (screen spec docs/03-design/PC-QUICKEXIT-1/screen-spec.md 8) ----
+
+/** The mock's `#quickexit=` value a quick-exit scenario boots with (see ui/src/lib/mock.js), or null for any other scenario. */
+export function quickExitHash(sc) {
+  if (sc?.tab !== 'quick-exit') return null;
+  return `quickexit=${{ generic: 'unknown', steam: 'steam', long: 'long' }[sc.variant] ?? 'onlinefix'}`;
+}
+
+/**
+ * Problems of the shown card from page measurements; [] when it is fine. Boxes are {left, top, right, bottom, width, height}.
+ * Off Home: { home: false, win, card } (VQ-1, VQ-2, VQ-3). On Home also { u, play, more, panel, frame, bar, slot } (VQ-15,
+ * VQ-16, VQ-18, VQ-19). Both: { role, ariaLive, dismiss, focusKept, overflowX } (VQ-26, VQ-34, VQ-35).
+ */
+export function quickExitProblems(m) {
+  const bad = [];
+  const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
+  const c = m.card;
+  if (!m.home) {
+    if (!near(m.win.width - c.right, 20)) bad.push(`the card's right edge is ${(m.win.width - c.right).toFixed(1)} px from the window (wanted 20)`);
+    if (!near(m.win.height - c.bottom, 20)) bad.push(`the card's bottom is ${(m.win.height - c.bottom).toFixed(1)} px from the window (wanted 20)`);
+    const w = Math.min(380, m.win.width - 40);
+    if (!near(c.width, w)) bad.push(`the card width is ${c.width.toFixed(1)} px (wanted ${w})`);
+  } else {
+    const u = m.u;
+    if (!near(c.left, 0.05 * m.win.width)) bad.push(`the card's left is ${c.left.toFixed(1)} (wanted the safe x ${(0.05 * m.win.width).toFixed(1)})`);
+    if (!near(c.bottom, m.play.top - 24 * u)) bad.push(`the card's bottom is ${c.bottom.toFixed(1)} (wanted Play top - 24u = ${(m.play.top - 24 * u).toFixed(1)})`);
+    if (!near(c.width, m.slot)) bad.push(`the card width is ${c.width.toFixed(1)} px (wanted --home-slot ${m.slot})`);
+    for (const [what, b] of [['Play', m.play], ['the "…" button', m.more], ['the panel', m.panel], ['the selection frame', m.frame], ['the top bar', m.bar]]) {
+      if (b && boxesOverlap(c, b)) bad.push(`the card covers ${what}`);
+    }
+    if (m.frame && c.top < m.frame.bottom + 16 * u - 1) bad.push(`the card's top ${c.top.toFixed(1)} is above the selection frame's bottom + 16u (${(m.frame.bottom + 16 * u).toFixed(1)})`);
+  }
+  if (m.role !== 'status') bad.push(`the card's role is ${m.role} (wanted status)`);
+  if (m.ariaLive !== 'polite') bad.push(`the card's aria-live is ${m.ariaLive} (wanted polite)`);
+  if (m.dismiss !== 'Dismiss') bad.push(`the X is named ${m.dismiss} (wanted Dismiss)`);
+  if (!m.focusKept) bad.push('the card took the focus when it appeared');
+  if ((m.overflowX ?? []).some((x) => x > 0)) bad.push('a text of the card scrolls sideways');
+  return bad;
 }
 
 /**

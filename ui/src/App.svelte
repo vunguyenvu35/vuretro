@@ -2,7 +2,8 @@
   import { onMount } from 'svelte';
   import { app, refresh, covers, loadCovers, loadIcons, scheduleCovers, handleMenu, installLine, escapeBack } from './lib/store.svelte.js';
   import { api } from './lib/api.js';
-  import { toast } from './lib/ui.svelte.js';
+  import { toast, toasts } from './lib/ui.svelte.js';
+  import { showQuickExit, titleFor } from './lib/quickExit.js';
   import { checkAtStart } from './lib/update.svelte.js';
   import { startUpdateNotice } from './lib/updateNotice.svelte.js';
   import Sidebar from './components/Sidebar.svelte';
@@ -18,6 +19,7 @@
   import Toasts from './components/Toasts.svelte';
   import DownloadBanner from './components/DownloadBanner.svelte';
   import PlayingBanner from './components/PlayingBanner.svelte';
+  import QuickExitCard from './components/QuickExitCard.svelte';
   import AboutDialog from './components/AboutDialog.svelte';
   import SupportDialog from './components/SupportDialog.svelte';
   import PcWizard from './components/PcWizard.svelte';
@@ -35,11 +37,13 @@
     checkAtStart();
     const stopNotice = startUpdateNotice();
     let off = [];
-    // closing a game no longer replaces its picture: it keeps the one it had
-    api.onGameExited(() => {
+    // closing a game no longer replaces its picture: it keeps the one it had; a Windows game that closed by itself right
+    // after it started is explained (PC-QUICKEXIT-1)
+    api.onGameExited((payload) => {
       app.playing = null;
       app.playingNote = '';
       refresh();
+      showQuickExit(app, payload);
     }).then((f) => off.push(f));
     api.onPcPreparing(onPreparing).then((f) => off.push(f));
     api.onPcPrepared(onPrepared).then((f) => off.push(f));
@@ -112,6 +116,11 @@
   <Toasts />
   <DownloadBanner />
   <PlayingBanner />
+  <QuickExitCard qx={app.quickExit}
+    title={app.quickExit ? titleFor(app.quickExit, app.overview?.games) : null}
+    home={app.view === 'home'} covered={app.view === 'home' && toasts.length > 0}
+    ondismiss={() => (app.quickExit = null)} onreveal={() => api.reveal(app.quickExit.log)}
+  />
 </div>
 
 <style>

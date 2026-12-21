@@ -69,6 +69,7 @@ impl GameProcess for Runner {
         };
         Ok(Some(Exit {
             success: status.success(),
+            code: status.code(),
             detail,
         }))
     }
