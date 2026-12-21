@@ -109,3 +109,27 @@ test('motion: a 200 ms opacity fade, none with reduced motion (VQ-40, VQ-41)', (
   assert.match(source, /@keyframes qx-in \{ from \{ opacity: 0; \} \}/);
   assert.match(source, /@media \(prefers-reduced-motion: reduce\) \{ \.qx \{ animation: none; \} \}/);
 });
+
+test('screen spec 5 (DEF-QEXIT-02): Tab reaches "Show in folder", then the X; the X keeps its cell (row 1, column 3)', async () => {
+  const [lib, home] = await draw([{ qx: qx(), title: 'T' }, { qx: qx(), title: 'T', home: true }]);
+  for (const html of [lib, home]) {
+    const reveal = html.indexOf('>Show in folder</button>');
+    const x = html.indexOf('aria-label="Dismiss"');
+    assert.ok(reveal > 0 && x > 0, 'both buttons are drawn');
+    assert.ok(reveal < x, '"Show in folder" comes before the X in document order');
+  }
+  const source = readFileSync(fileURLToPath(new URL('./QuickExitCard.svelte', import.meta.url)), 'utf8');
+  assert.match(source, /\.x \{[^}]*grid-row: 1; grid-column: 3;/, 'the X is placed in row 1, column 3 whatever its DOM place');
+});
+
+test('screen spec 2.3 (DEF-QEXIT-01): off Home the toast stack is lifted to 10 px above the card; on Home it is not', () => {
+  const card = readFileSync(fileURLToPath(new URL('./QuickExitCard.svelte', import.meta.url)), 'utf8');
+  const toasts = readFileSync(fileURLToPath(new URL('./Toasts.svelte', import.meta.url)), 'utf8');
+  // the card publishes its height + the stack's 10 px gap as --qx-lift, only off Home, and takes it back when it goes
+  assert.match(card, /t && !home \? [^;]*\+ 10/);
+  assert.match(card, /setProperty\('--qx-lift'/);
+  assert.match(card, /removeProperty\('--qx-lift'\)/);
+  // the stack's own bottom (20 px) plus the lift; the Home rule keeps its own bottom (V105, VQ-25)
+  assert.match(toasts, /\.stack \{[^}]*bottom: calc\(20px \+ var\(--qx-lift, 0px\)\);/);
+  assert.match(toasts, /\.stack\.onhome \{[^}]*bottom: calc\(5vh \+ 152 \* var\(--u\)\);/);
+});

@@ -124,6 +124,7 @@ export function listScenarios() {
     'library:quick-exit:esc',
     'library:quick-exit:x',
     'library:quick-exit:play',
+    'library:quick-exit:toast',
     'home:quick-exit',
     'home:quick-exit:long',
     'home:quick-exit:esc',
@@ -179,6 +180,22 @@ export function quickExitProblems(m) {
   if (m.dismiss !== 'Dismiss') bad.push(`the X is named ${m.dismiss} (wanted Dismiss)`);
   if (!m.focusKept) bad.push('the card took the focus when it appeared');
   if ((m.overflowX ?? []).some((x) => x > 0)) bad.push('a text of the card scrolls sideways');
+  return bad;
+}
+
+/**
+ * Problems of a toast shown off Home over the corner card (screen spec 2.3): the lowest toast's bottom is 10 px above the
+ * card's top (VQ-13) and both share the 380 px column's left and right edges (VQ-14), each +/- 1 px; [] when it is fine.
+ */
+export function quickExitToastProblems({ card, toast }) {
+  if (!toast) return ['no toast was shown over the card'];
+  const bad = [];
+  const near = (a, b) => Math.abs(a - b) <= 1;
+  const gap = card.top - toast.bottom;
+  if (!near(gap, 10)) bad.push(`the lowest toast's bottom is ${gap.toFixed(1)} px above the card's top (wanted 10, VQ-13)`);
+  if (!near(toast.left, card.left) || !near(toast.right, card.right)) {
+    bad.push(`the toast spans ${toast.left.toFixed(1)}..${toast.right.toFixed(1)}, the card ${card.left.toFixed(1)}..${card.right.toFixed(1)} (wanted the same edges, VQ-14)`);
+  }
   return bad;
 }
 

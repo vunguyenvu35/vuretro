@@ -1,8 +1,9 @@
 // PC-QUICKEXIT-1: the quick-exit card on the real page (screen spec docs/03-design/PC-QUICKEXIT-1/screen-spec.md 8).
 // The page boots with `#quickexit=<kind>`; the mock then sends one `game-exited` with a quick exit (ui/src/lib/mock.js).
 // The card is measured and judged (quickExitProblems); the variants esc, x and play press a key or a button like a person
-// and check that the card goes (VQ-36, VQ-38), so their picture shows the page after it.
-import { quickExitProblems } from './ui-shots.lib.mjs';
+// and check that the card goes (VQ-36, VQ-38), so their picture shows the page after it. The variant toast opens Cores & BIOS
+// (the card stays: it is not Home), raises the mock's "All cores are up to date" toast and measures it over the card (VQ-13, VQ-14).
+import { quickExitProblems, quickExitToastProblems } from './ui-shots.lib.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -66,6 +67,21 @@ export async function runQuickExit(page, sc, size, waitFor) {
     const order = await page.evaluate('window.__qxOrder');
     if (order.includes('true:true')) throw new Error('the card and the Playing banner were on the page together');
     note += ' (Play pressed: the card went before the Playing banner came)';
+  } else if (sc.variant === 'toast') {
+    // VQ-13, VQ-14 (DEF-QEXIT-01): off Home a toast stacks 10 px above the card, in the same 380 px column
+    await page.evaluate(`[...document.querySelectorAll('button.tile')].find((b) => b.textContent.trim() === 'Cores').click()`);
+    await waitFor(page, `[...document.querySelectorAll('button.btn')].some((b) => b.textContent.trim() === 'Check for updates')`, 'Cores & BIOS');
+    await page.evaluate(`[...document.querySelectorAll('button.btn')].find((b) => b.textContent.trim() === 'Check for updates').click()`);
+    await waitFor(page, `!!document.querySelector('.toast')`, 'the toast');
+    await sleep(400); // the 240 ms slide-in of the toast
+    const t = await page.evaluate(`(() => { const b = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+      const all = [...document.querySelectorAll('.toast')].map(b); const low = all.sort((x, y) => y.bottom - x.bottom)[0] ?? null;
+      return { card: b(document.querySelector('.qx')), toast: low, view: document.querySelector('section.home') ? 'home' : 'other' }; })()`);
+    if (!t.card) throw new Error('the card went when Cores & BIOS opened');
+    if (t.view === 'home') throw new Error('the page is Home, wanted Cores & BIOS');
+    const tb = quickExitToastProblems(t);
+    if (tb.length) throw new Error(tb.join('; '));
+    note += ` (toast ${t.toast.left.toFixed(1)}..${t.toast.right.toFixed(1)}, bottom ${t.toast.bottom.toFixed(1)}; card top ${t.card.top.toFixed(1)}: gap ${(t.card.top - t.toast.bottom).toFixed(1)} px, same edges)`;
   }
   return note;
 }

@@ -1160,3 +1160,25 @@ test('PC-QUICKEXIT-1: the judge of the Home card (VQ-15, VQ-16, VQ-18, VQ-19)', 
   const high = quickExitProblems({ ...ok, card: qxBox(64, 200, 532, 625.6 - 16.8 - 200) });
   assert.ok(high.some((p) => /frame/.test(p)), 'over the selection frame');
 });
+
+// ---- PC-QUICKEXIT-1 r2 (DEF-QEXIT-01): a toast over the corner card (screen spec 2.3, VQ-13, VQ-14) ----
+import { quickExitToastProblems } from './ui-shots.lib.mjs';
+
+test('PC-QUICKEXIT-1: library:quick-exit:toast is a scenario, with its id, booting on the OnlineFix payload', () => {
+  assert.ok(listScenarios().includes('library:quick-exit:toast'));
+  const [sc] = expandScenarios(['library:quick-exit:toast']).list;
+  assert.equal(sc.id, 'library-quick-exit-toast');
+  assert.equal(bootUrl('http://x', sc), 'http://x/#library,quickexit=onlinefix');
+});
+
+test('PC-QUICKEXIT-1: the judge of a toast over the corner card (VQ-13, VQ-14)', () => {
+  const card = qxBox(880, 564, 380, 216);
+  assert.deepEqual(quickExitToastProblems({ card, toast: qxBox(880, 564 - 10 - 60, 380, 60) }), []);
+  assert.deepEqual(quickExitToastProblems({ card, toast: qxBox(880.5, 564 - 10.8 - 60, 379.5, 60) }), []);
+  // DEF-QEXIT-01 as found: the toast lies on the card's last 60 px
+  const found = quickExitToastProblems({ card, toast: qxBox(880, 720, 380, 60) });
+  assert.ok(found.some((p) => /VQ-13/.test(p)), found.join('; '));
+  const shifted = quickExitToastProblems({ card, toast: qxBox(870, 494, 380, 60) });
+  assert.ok(shifted.some((p) => /VQ-14/.test(p)), shifted.join('; '));
+  assert.ok(quickExitToastProblems({ card, toast: null }).some((p) => /no toast/.test(p)));
+});
