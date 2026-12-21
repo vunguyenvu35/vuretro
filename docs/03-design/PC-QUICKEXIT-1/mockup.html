@@ -1,0 +1,164 @@
+<!doctype html><meta charset="utf-8"><title>PC-QUICKEXIT-1 quick-exit message</title>
+<!-- Hand-written mockup (not generated). The PNGs in mockup/ are screenshots of this page made by
+     docs/03-design/PC-QUICKEXIT-1/render-mockup.sh (Chrome headless, one window size per sheet, the URL hash picks the sheet).
+     Backgrounds are real screenshots of the current UI (before/, made by `node scripts/ui-shots.mjs`, mock data);
+     only the message card is drawn here. Dark theme only (the app has no light theme: app.css color-scheme: dark).
+     Colours are the tokens of ui/src/app.css; sizes are the numbers of screen-spec.md section 3. -->
+<style>
+:root{--bg:#090b10;--surface:#0f121a;--surface-2:#131724;--border:#1c2130;--text:#e8eaf0;--muted:#8b93a7;--text-2:#c4cad8;--faint:#737b94;--accent:#ffb347;--ok:#9be36b;
+  --font-body:Inter,system-ui,sans-serif;--font-mono:'JetBrains Mono',ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;width:100vw;height:100vh;overflow:hidden;background:var(--bg);color:var(--text);font:13px/1.45 var(--font-body)}
+.sheet{display:none;position:absolute;inset:0;background-size:100% 100%;background-repeat:no-repeat}
+.sheet:target{display:block}
+.lib{background-image:url(before/sidebar-expanded.png)}
+.lib-narrow{background-image:url(before/720x800/sidebar-expanded.png)}
+.home{background-image:url(before/home-open.png)}
+.home-compact{background-image:url(before/1000x640/home-open.png)}
+
+/* ---------- Library and every non-Home view: bottom right, the corner of the Playing banner and the toasts ---------- */
+.qx{position:absolute;right:20px;bottom:20px;width:min(380px,calc(100vw - 40px));max-height:calc(100vh - 40px);
+  background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 12px 14px 14px;box-shadow:0 8px 28px rgba(0,0,0,.35);
+  display:grid;grid-template-columns:30px minmax(0,1fr) 24px;column-gap:12px;row-gap:6px;align-items:start}
+.qx .ico{grid-column:1;grid-row:1;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,transparent)}
+.qx .ico svg{width:18px;height:18px}
+.qx .t{grid-column:2;grid-row:1;font-weight:600;font-size:13px;line-height:19px;padding-top:5px;color:var(--text);overflow-wrap:anywhere;min-width:0}
+.qx .x{grid-column:3;grid-row:1;width:24px;height:24px;margin-top:3px;border:0;border-radius:7px;background:none;color:var(--muted);font-size:11px;display:grid;place-items:center;padding:0}
+.qx .x.hover{color:var(--text);background:color-mix(in srgb,var(--text) 8%,transparent)}
+.qx .x.focus{outline:2px solid var(--accent);outline-offset:1px}
+.qx .b{grid-column:2/4;font-size:13px;line-height:19px;color:var(--text-2);overflow-wrap:anywhere;min-width:0}
+.qx .log{grid-column:2/4;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;min-width:0}
+.qx .lbl{font-size:12px;line-height:17px;color:var(--muted);min-width:0;overflow-wrap:anywhere}
+.qx .btn{flex:none;height:28px;padding:0 12px;border-radius:8px;border:1px solid var(--border);background:color-mix(in srgb,var(--text) 8%,transparent);color:var(--text);font:500 12px var(--font-body);display:inline-flex;align-items:center}
+.qx .btn.hover{background:color-mix(in srgb,var(--text) 16%,transparent)}
+.qx .btn.focus{outline:2px solid var(--accent);outline-offset:2px}
+.qx .p{grid-column:2/4;font:12px/17px var(--font-mono);color:var(--text);overflow-wrap:anywhere;min-width:0;margin-top:-2px}
+
+/* a toast stacked above the card (existing Toasts look, simplified) */
+.toast{position:absolute;right:20px;width:380px;display:flex;gap:12px;align-items:flex-start;padding:13px 12px 15px 14px;border-radius:14px;
+  background:var(--surface-2);border:1px solid var(--border);box-shadow:0 16px 44px rgba(0,0,0,.55)}
+.toast .ti{flex:none;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.toast .tb{flex:1;padding-top:5px;font-weight:500}
+.toast .tx{flex:none;color:var(--faint);font-size:11px;width:24px;height:24px;display:grid;place-items:center;margin-top:3px}
+
+/* ---------- Home: the slot of the Playing banner (left = safe x, bottom = Play top - 24u), grows upward ---------- */
+.qh{--u:.7px;position:absolute;left:5vw;bottom:calc(5vh + 152 * var(--u));width:var(--slot);
+  background:var(--surface);border-radius:calc(20 * var(--u));box-shadow:inset 0 0 0 1px var(--border),0 8px 28px rgba(0,0,0,.35);
+  padding:calc(16 * var(--u)) calc(16 * var(--u)) calc(20 * var(--u)) calc(24 * var(--u));
+  display:grid;grid-template-columns:calc(36 * var(--u)) minmax(0,1fr) calc(40 * var(--u));column-gap:calc(12 * var(--u));row-gap:calc(8 * var(--u));align-items:start}
+.qh .ico{grid-column:1;grid-row:1;width:calc(36 * var(--u));height:calc(36 * var(--u));border-radius:calc(10 * var(--u));display:grid;place-items:center;color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,transparent)}
+.qh .ico svg{width:calc(24 * var(--u));height:calc(24 * var(--u))}
+.qh .t{grid-column:2;grid-row:1;font-weight:600;font-size:calc(24 * var(--u));line-height:calc(30 * var(--u));padding-top:calc(3 * var(--u));overflow-wrap:anywhere;min-width:0}
+.qh .x{grid-column:3;grid-row:1;width:calc(40 * var(--u));height:calc(40 * var(--u));margin-top:calc(-2 * var(--u));border:0;border-radius:calc(10 * var(--u));background:none;color:var(--muted);font-size:calc(18 * var(--u));display:grid;place-items:center;padding:0}
+.qh .b{grid-column:2/4;font-size:calc(20 * var(--u));line-height:calc(28 * var(--u));color:var(--text-2);overflow-wrap:anywhere;min-width:0}
+.qh .log{grid-column:2/4;display:flex;align-items:center;justify-content:space-between;gap:calc(12 * var(--u));margin-top:calc(4 * var(--u));min-width:0}
+.qh .lbl{font-size:calc(20 * var(--u));line-height:calc(28 * var(--u));color:var(--muted);min-width:0;overflow-wrap:anywhere}
+.qh .btn{flex:none;height:calc(40 * var(--u));padding:0 calc(16 * var(--u));border-radius:calc(10 * var(--u));border:0;box-shadow:inset 0 0 0 1px var(--border);background:color-mix(in srgb,var(--text) 8%,transparent);color:var(--text);font:600 calc(20 * var(--u)) var(--font-body);display:inline-flex;align-items:center}
+.qh .btn.focus{box-shadow:0 0 0 max(2px,calc(3 * var(--u))) var(--bg),0 0 0 calc(max(2px,calc(3 * var(--u))) + max(3px,calc(4 * var(--u)))) var(--accent)}
+.qh .p{grid-column:2/4;font:calc(20 * var(--u))/calc(28 * var(--u)) var(--font-mono);color:var(--text);overflow-wrap:anywhere;min-width:0;margin-top:calc(-4 * var(--u))}
+#home .qh{--slot:532px}
+#home-compact .qh{--slot:491.2px}
+
+/* measurement guides (only on the sheets that show them) */
+.guide{position:absolute;border:1px dashed #ff4f8b;pointer-events:none}
+.gl{position:absolute;font:10px/12px var(--font-mono);color:#ff4f8b;background:rgba(9,11,16,.85);padding:1px 4px;border-radius:3px;white-space:nowrap}
+</style>
+
+<svg width="0" height="0" style="position:absolute"><defs><symbol id="tri" viewBox="0 0 20 20"><path d="M10 3.2l7.2 12.6H2.8L10 3.2zM10 8.4v3.4m0 2.2v.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol></defs></svg>
+
+<!-- 1. Library, OnlineFix cause (1280x800) -->
+<div class="sheet lib" id="library-onlinefix">
+  <div class="qx" role="status" aria-live="polite">
+    <span class="ico" aria-hidden="true"><svg><use href="#tri"/></svg></span>
+    <div class="t">BlazBlue Cross Tag Battle closed right after it started</div>
+    <button class="x" aria-label="Dismiss">✕</button>
+    <div class="b">OnlineFix files were found next to the game (OnlineFix.dll, OnlineFix.ini). This copy needs the Windows Steam client running. A release with a built-in Steam emulator runs without it.</div>
+    <div class="log"><span class="lbl">Log (the next launch replaces it)</span><button class="btn">Show in folder</button></div>
+    <div class="p">~/Library/Application Support/dev.vuvn.vuretro/logs/native.log</div>
+  </div>
+</div>
+
+<!-- 2. Library, no known cause (1280x800) -->
+<div class="sheet lib" id="library-generic">
+  <div class="qx" role="status" aria-live="polite">
+    <span class="ico" aria-hidden="true"><svg><use href="#tri"/></svg></span>
+    <div class="t">Mega Man X8 closed right after it started</div>
+    <button class="x" aria-label="Dismiss">✕</button>
+    <div class="b">It ran for 4 seconds. No known cause was found; the log below may say more.</div>
+    <div class="log"><span class="lbl">Log (the next launch replaces it)</span><button class="btn">Show in folder</button></div>
+    <div class="p">~/Library/Application Support/dev.vuvn.vuretro/logs/native.log</div>
+  </div>
+</div>
+
+<!-- 3. Library, Steam-client marker only (1280x800) -->
+<div class="sheet lib" id="library-steam">
+  <div class="qx" role="status" aria-live="polite">
+    <span class="ico" aria-hidden="true"><svg><use href="#tri"/></svg></span>
+    <div class="t">Mega Man X8 closed right after it started</div>
+    <button class="x" aria-label="Dismiss">✕</button>
+    <div class="b">It could not reach the Steam client. This copy needs the Windows Steam client running.</div>
+    <div class="log"><span class="lbl">Log (the next launch replaces it)</span><button class="btn">Show in folder</button></div>
+    <div class="p">~/Library/Application Support/dev.vuvn.vuretro/logs/native.log</div>
+  </div>
+</div>
+
+<!-- 4. Library: hover on "Show in folder", keyboard focus on X, one toast stacked above (1280x800) -->
+<div class="sheet lib" id="library-states">
+  <div class="toast" id="stacked"><span class="ti"><svg width="18" height="18" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6.8 10.3l2.2 2.2 4.2-4.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="tb">Sample Fighter runs on fbneo</span><span class="tx">✕</span></div>
+  <div class="qx" role="status" aria-live="polite">
+    <span class="ico" aria-hidden="true"><svg><use href="#tri"/></svg></span>
+    <div class="t">BlazBlue Cross Tag Battle closed right after it started</div>
+    <button class="x focus" aria-label="Dismiss">✕</button>
+    <div class="b">OnlineFix files were found next to the game (OnlineFix.dll, OnlineFix.ini). This copy needs the Windows Steam client running. A release with a built-in Steam emulator runs without it.</div>
+    <div class="log"><span class="lbl">Log (the next launch replaces it)</span><button class="btn hover">Show in folder</button></div>
+    <div class="p">~/Library/Application Support/dev.vuvn.vuretro/logs/native.log</div>
+  </div>
+  <div class="gl" style="right:410px;bottom:252px">gap toast to card: 10 px</div>
+  <div class="gl" style="right:410px;bottom:40px">X: focus ring 2 px accent · Show in folder: hover fill 16 %</div>
+</div>
+
+<!-- 5. Library, narrow window 720x800, long title, long path, three files -->
+<div class="sheet lib-narrow" id="library-narrow">
+  <div class="qx" role="status" aria-live="polite">
+    <span class="ico" aria-hidden="true"><svg><use href="#tri"/></svg></span>
+    <div class="t">The Extraordinarily Long Title of a Sample Windows Fighting Game: Definitive Anniversary Edition closed right after it started</div>
+    <button class="x" aria-label="Dismiss">✕</button>
+    <div class="b">OnlineFix files were found next to the game (OnlineFix.dll, OnlineFix.ini, OnlineFix64.dll). This copy needs the Windows Steam client running. A release with a built-in Steam emulator runs without it.</div>
+    <div class="log"><span class="lbl">Log (the next launch replaces it)</span><button class="btn">Show in folder</button></div>
+    <div class="p">/Volumes/External_Games_Drive_With_A_Very_Long_Name/vuretro-data/application-support/dev.vuvn.vuretro/logs/native.log</div>
+  </div>
+</div>
+
+<!-- 6. Home, OnlineFix cause (1280x800, u 0.70) -->
+<div class="sheet home" id="home">
+  <div class="qh" role="status" aria-live="polite">
+    <span class="ico" aria-hidden="true"><svg><use href="#tri"/></svg></span>
+    <div class="t">BlazBlue Cross Tag Battle closed right after it started</div>
+    <button class="x" aria-label="Dismiss">✕</button>
+    <div class="b">OnlineFix files were found next to the game (OnlineFix.dll, OnlineFix.ini). This copy needs the Windows Steam client running. A release with a built-in Steam emulator runs without it.</div>
+    <div class="log"><span class="lbl">Log (the next launch replaces it)</span><button class="btn">Show in folder</button></div>
+    <div class="p">~/Library/Application Support/dev.vuvn.vuretro/logs/native.log</div>
+  </div>
+</div>
+
+<!-- 7. Home compact (1000x640, u 0.70): long title, the card grows upward over the title block, never over the shelf; keyboard focus on "Show in folder" -->
+<div class="sheet home-compact" id="home-compact">
+  <div class="qh" role="status" aria-live="polite">
+    <span class="ico" aria-hidden="true"><svg><use href="#tri"/></svg></span>
+    <div class="t">The Extraordinarily Long Title of a Sample Windows Fighting Game closed right after it started</div>
+    <button class="x" aria-label="Dismiss">✕</button>
+    <div class="b">OnlineFix files were found next to the game (OnlineFix.dll, OnlineFix.ini). This copy needs the Windows Steam client running. A release with a built-in Steam emulator runs without it.</div>
+    <div class="log"><span class="lbl">Log (the next launch replaces it)</span><button class="btn focus">Show in folder</button></div>
+    <div class="p">~/Library/Application Support/dev.vuvn.vuretro/logs/native.log</div>
+  </div>
+  <div class="guide" style="left:0;right:0;top:261px;height:0"></div>
+  <div class="gl" style="right:12px;top:248px">top limit: shelf band bottom + 16u</div>
+  <div class="guide" style="left:0;right:0;top:501.2px;height:0"></div>
+  <div class="gl" style="left:560px;top:505px">card bottom = Play top - 24u (501.2)</div>
+</div>
+<script>
+// the toast sits 10 px above the card (section 3.1, VQ-9); placed from the card's real height
+const card = document.querySelector('#library-states .qx'), t = document.getElementById('stacked');
+const place = () => { t.style.bottom = (20 + card.getBoundingClientRect().height + 10) + 'px'; };
+addEventListener('hashchange', place); addEventListener('load', place); place();
+</script>

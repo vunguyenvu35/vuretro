@@ -1,7 +1,7 @@
 ---
 id: SAD
 status: draft
-date: 2026-12-15
+date: 2026-12-21
 author-role: ta
 sources: AGENT.md, docs/00-overview/CHARTER.md, docs/01-business-analysis/GLOSSARY.md, docs/02-architecture/adr/, docs/06-governance/risks.md, the code of crates/, src-tauri/, ui/ (read 2026-12-15)
 links: docs/02-architecture/adr/README.md, docs/06-governance/risks.md, docs/08-implementation/DEVELOPMENT.md, docs/06-governance/decisions/CD-020.md
@@ -114,6 +114,8 @@ Failure: the runner's `error` event is shown; the tail of `logs/runner.log` is t
 
 The Tauri command `launch_game` is the one entry point for both kinds of game: it downloads a missing core, runs `prepare_pc` (which sets Wine and the game up the first time and reports `pc-preparing` events), then calls `App::launch_game`, which hands a Windows system to the private `launch_pc`. The "Wine is not set up yet" error is therefore only a fallback. The runner is not involved: a Windows game has no event stream, so play time is the life of the process and a failure is explained from `native.log`. Under Windows the same path runs the game directly with no Wine (`windows_pc.rs`, written without a Windows machine and untested there).
 
+Quick exit (ADR-007, accepted 2026-12-21, not built yet; design `docs/03-design/PC-QUICKEXIT-1/tech-design.md`): when a Windows game ends by itself less than 15 s after its process was spawned and the person did not stop it, `App::watch` (in `core`, before the playing slot is freed) lists the names in the game's program folder (OnlineFix files) and reads the tail of `native.log` (the `[S_API FAIL]` marker, present only on a diagnostic run since the default stays `WINEDEBUG=-all`), appends one `[vuretro]` line to `native.log`, and returns the result; the shell sends it in the `game-exited` payload (`{quickExit: null | {...}}`, INTERFACE-SPEC 2.4) and the page shows a message. `ports::Exit` carries `code: Option<i32>` (from `ExitStatus::code()`), so a game's exit code 9 is never confused with the app's SIGKILL; the person's stop is known from a flag, never from the status. Nothing is stored and nothing runs while the game plays; console, native and demo games always send `{quickExit: null}`.
+
 ### 5.3 Archive install in the PC wizard (ADR-004)
 
 ![The Player chooses an archive in the wizard. The UI calls inspect_pc_archive, which reads only the file list and returns an ArchivePlan. The UI then calls unpack_pc_archive, App claims the job slot and library::archive unpacks into native/pc staging with a cancel flag and progress events, at most four a second. If a question is needed, the outcome ask is returned; answering it with resolve_pc_archive is designed and in test, not merged to main. The Player can cancel, which renames the staging folder to .del-job and deletes it on a thread, or install, which renames the staged content into the game folder without copying.](../assets/diagrams/seq-archive-install.svg)
@@ -169,7 +171,7 @@ Packages are signed for the updater with the project key (public key in `tauri.c
 
 ## 9. Decisions
 
-The register with proposals, reasons and conditions is [adr/README.md](adr/README.md): ADR-001 date added field (Accepted), ADR-002 native games on Home (Accepted), ADR-003 torrent engine (Proposed, not implemented), ADR-004 archive job and staging (Accepted 2026-12-14), ADR-005 failed base verbs recorded and retryable (Accepted), ADR-006 cabextract provisioning (source choice accepted; licence reading and source-offer wording open). Section 12 holds the design they changed.
+The register with proposals, reasons and conditions is [adr/README.md](adr/README.md): ADR-001 date added field (Accepted), ADR-002 native games on Home (Accepted), ADR-003 torrent engine (Proposed, not implemented), ADR-004 archive job and staging (Accepted 2026-12-14), ADR-005 failed base verbs recorded and retryable (Accepted), ADR-006 cabextract provisioning (Accepted in full 2026-12-15), ADR-007 quick-exit result in the `game-exited` payload (Accepted 2026-12-21, not built yet). Section 12 holds the design they changed.
 
 ## 10. Risks and technical debt
 

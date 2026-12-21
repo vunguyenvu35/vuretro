@@ -123,3 +123,23 @@ Not verified in this run:
 - BBTAG on wined3d past start-up: whether it renders and how fast.
 - Whether Steam for Windows in the prefix, or another release, makes it play.
 - The game's own start may have touched files it manages (`OnlineFix.ini` still shows mtime 19:16, so it was not rewritten in this run). I made no edits to the game folder, the ini or the prefix by hand.
+
+## Steam client experiment (2026-12-21)
+
+Authorised by the stakeholder on 2026-12-21 ("theo khuyến nghị, thử cài Steam vào bản sao"). **Not carried out: nothing was installed and Wine was not started.**
+
+What happened (20:01-20:10 +07):
+- The prefix to be copied, `native/pc/blazblue-cross-tag-battle/`, **no longer existed**. BBTAG had been removed from the library at about 20:00 (`roms/pc` has no BBTAG entry). At 20:01 the app began importing the same archive again: staging folder `native/pc/.arc-af4186b75148a798/`, `marker.json` archive = `~/Downloads/BlazBlue-Cross-Tag-Battle-AnkerGames.zip`, app 0.1.7. It reached 24 GB by 20:03 and had not grown by 20:09. No game folder, prefix or `ready` existed yet. I did not touch the staging folder.
+- The Mac was in active use by the stakeholder (screen shared). Starting Wine or Steam windows then would have put them on a shared screen, so I stopped before any launch.
+
+Done:
+- Downloaded the official installer `https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe` into its own empty scratch folder (outside the repo and the app's data folder). It was not run.
+  - Size 2,380,800 bytes; SHA-256 `7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb`; PE32 NSIS installer.
+  - Authenticode, checked with OpenSSL (no osslsigncode on this Mac): signer `CN=Valve Corp., O=Valve Corp., L=Bellevue, ST=Washington, C=US`, issued by DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, chained to the DigiCert roots in `/etc/ssl/cert.pem`. The PKCS#7 signature verifies. The signed file digest (SHA-256 `8e745d8b...05bb99`) equals the digest computed over the file. The signer certificate expired on 2024-10-09. The countersigned signing time is 2024-05-20, and the chain verifies at that time. The RFC 3161 timestamp token itself was not checked separately.
+
+Not verified (all of the experiment):
+- Whether Steam for Windows installs, updates itself or shows a login window under Wine Staging 11.21 on this Mac, with or without the CEF flags.
+- Whether BBTAG with OnlineFix starts while Steam runs in the prefix.
+- RULE-WINE-01 stays as it is (confirmed for BBTAG that `SteamAPI_Init` fails; the remedy "run Steam" is a hypothesis).
+
+To resume (the steps are unchanged): once the re-import has finished (`native/pc/blazblue-cross-tag-battle/ready` exists) and the screen is free, make an APFS clone of the new prefix outside the data folder and follow the authorised steps.

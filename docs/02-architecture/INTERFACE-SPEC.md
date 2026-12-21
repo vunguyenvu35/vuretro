@@ -1,10 +1,10 @@
 ---
 id: INTERFACE-SPEC
 status: draft
-date: 2026-12-15
+date: 2026-12-21
 author-role: ta
 sources: src-tauri/src/main.rs, commands/*.rs, gamepad.rs, menu.rs, state.rs; crates/core/src/ports.rs, protocol.rs, service.rs, pcprofile.rs, model.rs; crates/play/src/ports.rs; crates/runner/src/main.rs, frontend.rs, core.rs, events.rs; crates/library/src/adapters/launcher.rs, installer.rs, art.rs, screenscraper.rs, native_installer.rs; crates/library/src/archive/*.rs; ui/src/lib/api.js, pcarchive.js; src-tauri/tauri.conf.json, capabilities/default.json
-links: docs/02-architecture/ARCHITECTURE.md, docs/02-architecture/DATA-DICTIONARY.md, docs/02-architecture/SECURITY-PRIVACY.md, docs/03-design/WIZ-ARCHIVE/tech-design.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md, docs/06-governance/decisions/CD-020.md, docs/04-wbs/backlog.md (DOC-16.7)
+links: docs/02-architecture/ARCHITECTURE.md, docs/02-architecture/DATA-DICTIONARY.md, docs/02-architecture/SECURITY-PRIVACY.md, docs/03-design/WIZ-ARCHIVE/tech-design.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md, docs/02-architecture/adr/ADR-007-game-exited-quick-exit.md, docs/03-design/PC-QUICKEXIT-1/tech-design.md, docs/06-governance/decisions/CD-020.md, docs/04-wbs/backlog.md (DOC-16.7)
 ---
 Role: ta
 
@@ -219,7 +219,7 @@ All are emitted with `AppHandle::emit` (broadcast to every window; there is one)
 | `pc-preparing` | `string`: a line of progress, trimmed; first line is `"Starting"` | `launch_game` and `run_pc_installer`, around `prepare_pc` and the installer | one per log line; sent for **every** `launch_game`, also console games (`prepare_pc` then returns at once) | yes |
 | `pc-prepared` | `()` (null) | the same two commands, when the work ended | once per command; not sent when the result is `PC_BUSY` (an earlier press is still setting the game up) | yes |
 | `game-event` | a runner `Event` object (section 3.2) without the `vuretro` field, e.g. `{"event":"state","action":"saved","slot":1}` | the watcher thread of `launch_game`, `launch_demo`, `launch_native` | forwards every runner event in order; first the ones seen during the 1.5 s start-up watch (`pending`), then every 100 ms poll. Native programs send none | yes |
-| `game-exited` | `()` | the watcher thread, after the process ended and play time was stored | once per game | yes |
+| `game-exited` | as built: `()`. Accepted, not built yet (ADR-007, PC-QUICKEXIT-1): `{quickExit: null \| {game: string, runSecs: integer 0..14, cause: "onlineFix" \| "steamClient" \| "unknown", files: string[], log: string, logShown: string}}`; the key `quickExit` is always present, `null` for every libretro, native and demo game and for a Windows game that ran 15 s or more or was stopped by the person; no exit code and no log line is ever in it. Field meanings: PC-QUICKEXIT-1 tech design section 4 | the watcher thread, after the process ended and play time was stored (for a quick exit also after the `[vuretro]` line was appended to `native.log`) | once per game | yes (`App.svelte`; reads `payload?.quickExit`) |
 | `native-install-log` | `string`: one line of the installer or build | `install_native_tools`, `install_road_rash` | per line, unthrottled | yes |
 | `pc-install-log` | `string`: one trimmed line | `install_pc_game`, `install_pc_archive` | per line, unthrottled | yes |
 | `pc-archive-progress` | `ArchiveProgress {job: string or null, phase: "unpacking" or "checking", files_done, files_total, bytes_done, bytes_total: number or null}` | `unpack_pc_archive` | at most 4 per second: the emitter keeps the latest snapshot, a 250 ms ticker sends pending ones, the first and the last report always go out. `job` is `null` while unpacking (known only when the unpack returns) | yes |
@@ -244,7 +244,7 @@ Designed, in test, not merged: `pc-archive-close-asked` (section 2.3).
 Contract points the page relies on:
 
 1. `launch_game` resolves only after the runner said `ready` or after the grace period (1.5 s for a runner, 0.6 s for a native program) passed with nothing said; a process that ends inside that time makes it reject with the runner's reported `error` message or the tail of the log.
-2. After it resolves, `game-event` and `game-exited` come from a different thread; the page must not assume they arrive before the promise settles. `game-exited` is sent exactly once per started game.
+2. After it resolves, `game-event` and `game-exited` come from a different thread; the page must not assume they arrive before the promise settles. `game-exited` is sent exactly once per started game. Once ADR-007 is built, its payload says whether a Windows game closed by itself within 15 s (a quick exit) and why; a listener that ignores the payload keeps working, and the page must treat `null`, a missing payload and `{quickExit: null}` alike (no message).
 3. When another game is open the command rejects with `"<name> is already open. Close it before you open another game."`; the page does not parse it.
 4. The stop shortcut and `stop_game` both set a flag that the watcher reads every 100 ms.
 
