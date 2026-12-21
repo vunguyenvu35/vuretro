@@ -50,11 +50,12 @@ test('VQ-42: each cause draws QX1 + its body + QX5 + the path + QX7, in that ord
   ]);
   assert.equal(
     text(fix),
-    `BlazBlue Cross Tag Battle closed right after it started ✕ OnlineFix files were found next to the game (OnlineFix.dll, OnlineFix.ini). This copy needs the Windows Steam client running. A release with a built-in Steam emulator runs without it. Log (the next launch replaces it) Show in folder ${SHOWN}`,
+    `BlazBlue Cross Tag Battle closed right after it started OnlineFix files were found next to the game (OnlineFix.dll, OnlineFix.ini). This copy needs the Windows Steam client running. A release with a built-in Steam emulator runs without it. Log (the next launch replaces it) Show in folder ${SHOWN} ✕`,
   );
-  assert.equal(text(steam), `Sample Tycoon closed right after it started ✕ It could not reach the Steam client. This copy needs the Windows Steam client running. Log (the next launch replaces it) Show in folder ${SHOWN}`);
-  assert.equal(text(unknown), `Mega Man X8 closed right after it started ✕ It ran for 4 seconds. No known cause was found; the log below may say more. Log (the next launch replaces it) Show in folder ${SHOWN}`);
-  assert.match(text(untitled), /^The game closed right after it started ✕ It ran for less than a second\./);
+  assert.equal(text(steam), `Sample Tycoon closed right after it started It could not reach the Steam client. This copy needs the Windows Steam client running. Log (the next launch replaces it) Show in folder ${SHOWN} ✕`);
+  assert.equal(text(unknown), `Mega Man X8 closed right after it started It ran for 4 seconds. No known cause was found; the log below may say more. Log (the next launch replaces it) Show in folder ${SHOWN} ✕`);
+  assert.match(text(untitled), /^The game closed right after it started It ran for less than a second\./);
+  assert.match(text(untitled), / ✕$/);
 });
 
 test('VQ-35: a polite status labelled by its title; the X is "Dismiss"; the button is named by its text', async () => {
@@ -110,9 +111,8 @@ test('motion: a 200 ms opacity fade, none with reduced motion (VQ-40, VQ-41)', (
   assert.match(source, /@media \(prefers-reduced-motion: reduce\) \{ \.qx \{ animation: none; \} \}/);
 });
 
-// BLOCKED (r2): moving the X after the path in the DOM also moves its "✕" in the reading order that VQ-42 asserts above
-// ("… started ✕ OnlineFix …"), an expected value the Engineer may not change. Kept as todo until the PM decides (handoff r2).
-test('screen spec 5 (DEF-QEXIT-02): Tab reaches "Show in folder", then the X; the X keeps its cell (row 1, column 3)', { todo: 'DEF-QEXIT-02 blocked on the VQ-42 expected text' }, async () => {
+// DEF-QEXIT-02, Designer's round 2 ruling (a): the X is last in the DOM, drawn in row 1, column 3 (the ui-shots measure its box).
+test('screen spec 5 (DEF-QEXIT-02): Tab reaches "Show in folder", then the X; the X keeps its cell (row 1, column 3)', async () => {
   const [lib, home] = await draw([{ qx: qx(), title: 'T' }, { qx: qx(), title: 'T', home: true }]);
   for (const html of [lib, home]) {
     const reveal = html.indexOf('>Show in folder</button>');
