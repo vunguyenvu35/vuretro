@@ -41,7 +41,7 @@ Level 2, light flow (CD-025). **Approved for build (2026-12-21):** the stakehold
 | `crates/core/src/service.rs` | `Running.program_dir: Option<PathBuf>` (set by `launch_pc` from `NativeSpec::cwd`); `watch` keeps the run time, the stop flag and the exit code, runs the check before `finish`, returns `Ended`; `App::with_quick_exit_after(Duration)` builder for tests (like `with_launch_grace`) | The only place where all the facts meet |
 | `crates/library/src/adapters/launcher.rs` | `Runner::poll` fills `code: status.code()` | The adapter that owns the `ExitStatus` |
 | `src-tauri/src/commands/launch.rs` | `Exited` payload struct (like `Prepared`), built from `Ended`; `app.emit("game-exited", exited)`; the shown log path with the home folder as `~` | The shell owns the IPC shape and knows the home folder (`app.path().home_dir()`) |
-| `ui/src/lib/api.js` | Doc comment of `onGameExited` with the payload shape (code unchanged: `on` already passes `e.payload`) | |
+| `ui/src/lib/api.js` | Doc comment of `onGameExited` with the payload shape. Inside Tauri the call is unchanged (`on` already passes `e.payload`); as built (8cb013c) outside Tauri it calls `mockGameExitedListen` of `ui/src/lib/mock.js`, which sends one quick-exit payload for the page hash `#quickexit=onlinefix\|steam\|unknown\|long` (INTERFACE-SPEC section 8; precedent `onPcArchiveProgress`) | The mock route is what the UI tests and ui-shots drive without a Wine game |
 | `ui/src/App.svelte` | The existing listener reads `payload?.quickExit` and hands it to the message (Designer's component); everything it does today stays | The one listener of `game-exited` (read) |
 | UI message component and its store field | As the Designer's screen spec says | Designer |
 | `docs/02-architecture/INTERFACE-SPEC.md` 2.4, `ARCHITECTURE.md` | Updated by the TA after ADR-007 is accepted | |
@@ -156,7 +156,7 @@ Deviation from the brief, on purpose: the brief said "names containing `OnlineFi
 [vuretro] The game closed by itself 4 s after it started (wine exit status not known). No known cause.
 ```
 
-"wine exit status" names whose status it is: in modes B and C it is `explorer`'s, not the game's (section 6). On Windows (no Wine) the word is "exit status". An error while appending is logged with `log::warn!` and ignored: the message is still shown. No line is added for a run that is not a quick exit.
+"wine exit status" names whose status it is: in modes B and C it is `explorer`'s, not the game's (section 6). On Windows (no Wine) the word is "exit status". An error while appending is ignored (as built: `let _ = quickexit::append_line(...)`; `vuretro-core` has no logging dependency, so no `log::warn!`, and none is added for this): the message is still shown. No line is added for a run that is not a quick exit.
 
 ## 6. Exit status: the signal-9 trap and modes B/C
 

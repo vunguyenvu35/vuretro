@@ -247,4 +247,24 @@ Consequences for this spec: the threshold is T = 15 s (D-1, approved by the stak
 - Not verified: nothing of the real page was rendered with the card (no scenario exists yet); the mockup's fonts are the machine's fallbacks for Inter and JetBrains Mono where those are not installed, so line breaks in the real page may differ by a word; heights in section 3 are from the mockup. Contrast values are computed from the tokens, not measured on screen. No pad or screen reader was tried.
 
 ## 11. Known differences (mockup vs real page)
-To be filled after the Engineer's screenshots (`real/`). Before the build, the `before/` shots show today: no message at all after a quick exit (the Playing banner goes and nothing replaces it).
+Filled after the merge (2026-12-21, merge 8cb013c, Tester PASS r2 on 90dee83). Sources: the Designer's review `docs/03-design/reports/designer/2026-12-21-review-pc-quickexit-1.md` (real shots in `real/`, `real/1000x640/`, `real/720x800/`), the Tester's report `docs/05-quality/reports/tester/2026-12-21-test-pc-quickexit-1.md` (r1 and r2) and DEF-QEXIT-01 / DEF-QEXIT-02. Before the build, the `before/` shots show what the app did: no message at all after a quick exit (the Playing banner went and nothing replaced it).
+
+Accepted differences (the layout is the one specified; the reason is given for each):
+
+| # | Difference | Reason it is accepted |
+|---|---|---|
+| D-A | Corner card 216 px high at 1280x800 (OnlineFix), the mockup 229 | The fixture's title ("Mega Man X8") fits on one line; the mockup's BBTAG title takes two (title row = max(chip 30, 5 + 19 x lines), so +13). The measured parts add up to exactly 216. |
+| D-B | Fixture text differs from the mockups (title, third file `onlinefix.DLL`, a 109-character path under `~` instead of `/Volumes/...`) | Same geometry rules. At 720x800 the long card is 320 px vs the mockup's 303 because its path wraps on 4 lines and the body on 5. |
+| D-C | Glyph shapes and weights differ slightly (path looks lighter, button text a little narrower) | The real page uses the bundled Inter Variable and JetBrains Mono Variable; the mockup fell back to the machine's fonts (section 10). Sizes, line heights and weights match section 3. |
+| D-D | Home 1000x640, long case: the card reaches the limit line and scrolls; its last path line is cut at the card's bottom edge | The overflow behaviour 3.2 allows: top 11.8 px below the frame (>= 11.2), bottom at Play top - 24u. Scrollbar visibility not verified (headless Chrome hides scrollbars). Design note, not a defect: if real titles reach this, a bottom fade would be a new design decision. |
+| D-E | Home at 720x800 uses u 0.5 (text 10 px, below the 14 px reading floor of 3.2) | The app-wide Home rule below 1000x640 (UI.md "One scale number"); the card follows the page. Not one of this spec's Home states. |
+| D-F | A `runSecs` that is not a number gives the body without the run sentence ("No known cause was found; the log below may say more.") | Reading of section 6 "any other value also gives QX2": QX2 cannot be formed without a number, and inventing one would be false. The body is never empty, which was the rule's purpose; the backend never sends such a value. |
+
+Defects found and their outcome:
+
+- **DEF-QEXIT-01 (toasts over the card off Home; the review's D-1): fixed in r2.** When the card is shown off Home, the toast stack is lifted above it (`--qx-lift`), as 2.3 specifies. Measured by the Tester on 90dee83: the lowest toast's bottom is 10.0 px above the card's top at 1280x800, 1000x640 (long card), 720x800, 400 and 300 px wide, with one and with two toasts (the second 10 px above the first); toast and card share the 380 px column (VQ-13, VQ-14). When the card goes, the stack returns to bottom 20 px. On Home the rule of VQ-25 is unchanged (the toast takes the banner slot and the card is hidden with its box kept). New ui-shots scenario: `library:quick-exit:toast`.
+- **DEF-QEXIT-02 (Tab order): Designer ruling (a), fixed in r2.** Section 5 stands: Tab reaches "Show in folder", then the X. The X button is the card's last element in the DOM and is drawn in row 1, column 3 of the grid (explicit `grid-row` / `grid-column`), so a screen reader hears title, cause, log, action, then "Dismiss". VQ-42's drawn text therefore ends with "✕". The X's box is unchanged from r1 in all 24 measured cases (Library 24 x 24 at 13 px from the card's right; Home 28 x 28 at u 0.7, 20 x 20 at u 0.5).
+
+Minor, not listed as differences: the text column uses `minmax(0, 1fr)` instead of `1fr` (equivalent, stricter on horizontal overflow, VQ-26/27); `library-quick-exit-esc.png` and `-x.png` are the same image (both end states are the page without the card).
+
+Not yet seen: the card on a real quick exit of a real game in the app window (WKWebView fonts, overlay scrollbars), with a pad or with a screen reader; three or more toasts over a tall card at 1000x640 (generic stack behaviour, not a criterion).
