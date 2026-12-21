@@ -1,7 +1,7 @@
 ---
 id: UI-GUIDE
 status: current
-date: 2026-12-11
+date: 2026-12-21
 author-role: designer
 sources: ui/src/app.css (tokens), docs/03-design/*/screen-spec.md, scripts/ui-shots.mjs
 links: docs/03-design/UI-09/screen-spec.md, docs/assets/brand/README.md, docs/02-architecture/ARCHITECTURE.md
@@ -39,6 +39,12 @@ First launch, before any ROM folder is chosen, shows a welcome screen with **Cho
 ### PC install wizard: archives (WIZ-ARCHIVE, design approved-for-build 2026-12-14, not built)
 
 The wizard (`PcWizard.svelte`) also takes `.zip`, `.7z` and `.rar` on its **Requirements** step: no new step. While an archive is read and unpacked the step shows one working card (spinner, clock, an 8 px bar and "X GB of N GB" only from real byte counts, never a percentage the app does not know), the footer Cancel reads "Cancel unpacking" (Esc and B do the same; at 2 GB or more it asks first), and a sentence "This can take a long time for a big game..." appears from 2 GB. Outcomes: a result card ("Installer found", "Installed game found", "Disc image found"), one inline radio list when the content is ambiguous (at most 5 rows, the likeliest pre-selected, "None of these" last), or a notice block (`--bad` border, a leading "⚠", a title line and one line saying what happens next and that nothing was changed). New wizard parts reuse `.card`, `.warn`, `.working`, `ConfirmDialog`; no new colour. Leftovers removed at the next start are silent (log only). Strings, 44 measurable checks (VW1-VW44) and the mockups: `docs/03-design/WIZ-ARCHIVE/screen-spec.md`. Known gap: the wizard's text is fixed px (14 / 12), below the reading rule above, and `--faint` hints are 4.45:1.
+
+### Steam (STEAM-1, approved for build 2026-12-21, not built)
+
+macOS only. A person who never sets Steam up sees one thing: the row **Set up Steam…** in the sidebar's Add games "…" menu (after "Install a Windows game…"; a generic store glyph, never Valve's logo); after setup the same row reads **Open Steam**. It opens one dialog (480 px, `Modal` scrim, left-aligned): an intro with three facts (sign in only in Steam's window, with the password or the QR code in the Steam mobile app, "Vuretro never sees your password"; the space, in S1 a fixed "about 5 GB" with too little space reported right after the press; the time) and one action, then five plain steps (done ✓ / current spinner + detail / to do ○ / failed ✕; a percentage only when the backend sends one), a sign-in callout, "Steam is ready", or a failure notice with the log. Closing the dialog never stops the setup. Steam games are Windows games: same blue, same tiles (monogram plate in S1), marked by words, `PC (Windows) · Steam`, never a badge; a first download is not listed; a game Steam is updating is listed with the existing blocked look, reason "Updating in Steam". Their menu: Play, favorites, Rename…, Show in folder, Open Steam, **Uninstall in Steam…** (opens Steam's own uninstall); no patch, Select, Windows settings, Wine tools or Open folder. Play stays one press: a Steam wait card (the setup card's anatomy, 350 px bottom left; **on Home the banner slot**, never the bottom-left corner) shows "Starting Steam…", "Waiting for Steam sign-in…" or "Starting {title}…", with Open Steam and Stop waiting, and the game starts by itself after sign-in. Failures use the PC-QUICKEXIT-1 message card (plus an optional Open Steam row); a Steam game's quick exit never says to start the Steam client. Space and **Remove Steam…** are one group on Settings > Data > Disk space, present only when Steam is set up; the confirmation says every Steam game and the saves kept on this Mac go too. No credential field anywhere, no raw output, no URL. No quit warning while Steam downloads (not in S1). Approved by the stakeholder 2026-12-21 (entry point A, first downloads not listed A). Strings, 74 checks (VST-1..VST-72, 62b, 62c; VST-18 deferred) and mockups: `docs/03-design/STEAM-1/screen-spec.md`.
+
+Rules it sets for any later store client: one entry in the Add games menu and nowhere else until it is set up; the source is words after the system name; credentials only in the client's own window; a launch wait on Home uses the banner slot.
 
 ### Home (couch screen) — built (UI-09; scale and selection frame changed by UI-39, system filter UI-40)
 

@@ -1,0 +1,485 @@
+<!doctype html><meta charset="utf-8"><title>STEAM-1 Steam screens</title>
+<!-- Hand-written mockup (not generated). The PNGs in mockup/ are screenshots of this page made by
+     docs/03-design/STEAM-1/render-mockup.sh (Chrome headless, one window size per sheet, the URL hash picks the sheet).
+     Backgrounds are real screenshots of the current UI (before/, made by `node scripts/ui-shots.mjs`, mock data);
+     only the new parts are drawn here (plus small patches where a label of the real page changes, listed in screen-spec.md 11).
+     Dark theme only (the app has no light theme: app.css color-scheme: dark).
+     Colours are the tokens of ui/src/app.css; sizes are the numbers of screen-spec.md section 3. -->
+<style>
+:root{--bg:#090b10;--surface:#0f121a;--surface-2:#131724;--border:#1c2130;--text:#e8eaf0;--muted:#8b93a7;--text-2:#c4cad8;--faint:#737b94;--accent:#ffb347;--ok:#9be36b;--bad:#ff7a7a;
+  --font-body:Inter,system-ui,sans-serif;--font-head:'Space Grotesk',Inter,system-ui,sans-serif;--font-mono:'JetBrains Mono',ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;width:100vw;height:100vh;overflow:hidden;background:var(--bg);color:var(--text);font:13px/1.45 var(--font-body)}
+button{font:inherit;color:inherit;cursor:default}
+.sheet{display:none;position:absolute;inset:0;background-size:100% 100%;background-repeat:no-repeat}
+.sheet:target{display:block}
+.lib{background-image:url(before/sidebar-expanded.png)}
+.lib-narrow{background-image:url(before/720x800/sidebar-expanded.png)}
+.data{background-image:url(before/data.png)}
+.data-tall{background-image:url(before/1280x1000/data.png)}
+.home{background-image:url(before/home-open.png)}
+.home-compact{background-image:url(before/1000x640/home-open.png)}
+.plain{background:var(--bg)}
+
+/* ---------- 1. the Add games "..." menu of the sidebar (existing look, one new row) ---------- */
+.addmenu{position:absolute;left:12px;bottom:88px;width:199px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:6px;
+  box-shadow:0 12px 32px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:2px}
+.addmenu>button{display:flex;align-items:center;gap:10px;text-align:left;background:none;border:0;padding:9px 10px;border-radius:8px;color:var(--text);font-size:13px;line-height:19px}
+.addmenu>button svg{flex:none;width:16px;height:16px;opacity:.85}
+.addmenu>button.hover{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+.addmenu>button.new{position:relative}
+.addmenu .sep{height:1px;background:var(--border);margin:4px 2px}
+.morebtn{position:absolute;left:172px;top:720px;width:40px;height:40px;border-radius:10px;background:var(--surface-2);border:1px solid var(--faint);color:var(--text);display:grid;place-items:center}
+
+/* ---------- 2. the Steam dialog (scrim of Modal.svelte, a 480 px box) ---------- */
+.scrim{position:absolute;inset:0;background:rgba(5,7,12,.6);display:grid;place-items:center}
+.sd{width:min(480px,calc(100vw - 40px));max-height:86vh;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:24px}
+.sd .hd{display:flex;align-items:center;gap:12px}
+.chip{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,transparent)}
+.chip svg{width:20px;height:20px}
+.sd h2{margin:0;font:600 18px/24px var(--font-head);letter-spacing:-.01em}
+.sd .lead{margin:16px 0 0;font-size:14px;line-height:21px;color:var(--text-2)}
+.facts{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:10px}
+.facts li{display:grid;grid-template-columns:18px minmax(0,1fr);column-gap:10px;font-size:13px;line-height:19px;color:var(--text-2)}
+.facts li svg{width:18px;height:18px;color:var(--muted);margin-top:0.5px}
+.facts li.bad{color:var(--text)}
+.facts li.bad svg{color:var(--bad)}
+.facts li .bt{font-weight:600}
+.steps{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:4px}
+.steps li{display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:10px;align-items:start;padding:6px 0;font-size:13px;line-height:20px;color:var(--muted)}
+.steps .g{width:20px;height:20px;display:grid;place-items:center}
+.steps .g svg{width:16px;height:16px}
+.steps .done .g{color:var(--ok)}
+.steps .now{color:var(--text);font-weight:600}
+.steps .now .g i{width:16px;height:16px;border-radius:50%;border:2.5px solid color-mix(in srgb,var(--accent) 25%,transparent);border-top-color:var(--accent);display:block}
+.steps .todo .g i{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--muted);display:block}
+.steps .fail{color:var(--text);font-weight:600}
+.steps .fail .g{color:var(--bad)}
+.steps .det{grid-column:2;font-weight:400;font-size:12px;line-height:17px;color:var(--muted);margin-top:2px}
+.steps .bar{grid-column:2;height:6px;border-radius:99px;background:color-mix(in srgb,var(--text) 12%,transparent);overflow:hidden;margin-top:8px}
+.steps .bar span{display:block;height:100%;background:var(--accent);border-radius:99px}
+.steps .bar .busy{width:35%;margin-left:30%}
+.callout{margin-top:16px;padding:12px 14px;border-radius:10px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--border));background:color-mix(in srgb,var(--accent) 8%,var(--surface));font-size:13px;line-height:19px;color:var(--text)}
+.callout small{display:block;margin-top:6px;font-size:12px;line-height:17px;color:var(--text-2)}
+.notice{margin-top:16px;padding:12px 14px;border-radius:10px;border:1px solid var(--bad);background:color-mix(in srgb,var(--bad) 6%,var(--surface));display:grid;grid-template-columns:18px minmax(0,1fr);column-gap:10px;font-size:13px;line-height:19px}
+.notice .w{grid-column:1;grid-row:1/3;color:var(--bad);font-weight:700}
+.notice b{grid-column:2;grid-row:1;font-weight:600}
+.notice span:not(.w){grid-column:2;grid-row:2;color:var(--text-2)}
+.logrow{margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.logrow .lbl{font-size:12px;line-height:17px;color:var(--muted)}
+.path{margin-top:4px;font:12px/17px var(--font-mono);color:var(--text);overflow-wrap:anywhere}
+.foot{margin:16px 0 0;font-size:12px;line-height:17px;color:var(--muted)}
+.btns{display:flex;justify-content:flex-end;gap:10px;margin-top:24px}
+.btns .sp{flex:1}
+.b{height:36px;padding:0 16px;border-radius:10px;font:600 13px var(--font-body);border:1px solid var(--border);background:var(--surface-2);color:var(--text);display:inline-flex;align-items:center}
+.b.primary{background:var(--accent);border-color:var(--accent);color:#090b10}
+.b.primary[disabled]{background:color-mix(in srgb,var(--accent) 30%,var(--surface-2));border-color:transparent;color:var(--muted)}
+.b.quiet{background:none;border-color:transparent;color:var(--muted);padding:0 10px}
+.b.focus{outline:2px solid var(--accent);outline-offset:2px}
+.b.hover{background:color-mix(in srgb,var(--surface-2) 70%,var(--text) 6%)}
+
+/* small buttons of the floating cards (the Playing banner's Stop / the quick-exit card's "Show in folder") */
+.sb{flex:none;height:28px;padding:0 12px;border-radius:8px;border:1px solid var(--border);background:color-mix(in srgb,var(--text) 8%,transparent);color:var(--text);font:500 12px var(--font-body);display:inline-flex;align-items:center}
+.sb.hover{background:color-mix(in srgb,var(--text) 16%,transparent)}
+.sb.focus{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ---------- 3. the Steam wait card: the setup card (DownloadBanner .banner.prep), bottom left off Home ---------- */
+.wc{position:absolute;left:20px;bottom:20px;width:min(350px,calc(100vw - 40px));background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;
+  box-shadow:0 8px 28px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:8px}
+.wc strong{font-size:13px;line-height:19px;font-weight:600}
+.wc .track{height:6px;border-radius:99px;background:color-mix(in srgb,var(--text) 12%,transparent);overflow:hidden}
+.wc .track span{display:block;height:100%;width:35%;margin-left:30%;background:var(--accent);border-radius:99px}
+.wc .body{font-size:13px;line-height:19px;color:var(--text-2);overflow-wrap:anywhere}
+.wc small{font-size:12px;line-height:17px;color:var(--muted)}
+.wc .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}
+.spec .wc{position:absolute}
+
+/* ---------- 4. Home: the same card in the banner slot (left = safe x, bottom = Play top - 24u, width --home-slot) ---------- */
+.wh{--u:.7px;position:absolute;left:5vw;bottom:calc(5vh + 152 * var(--u));width:var(--slot);background:var(--surface);border-radius:calc(20 * var(--u));
+  box-shadow:inset 0 0 0 1px var(--border),0 8px 28px rgba(0,0,0,.35);padding:calc(16 * var(--u)) calc(16 * var(--u)) calc(20 * var(--u)) calc(24 * var(--u));
+  display:flex;flex-direction:column;gap:calc(12 * var(--u))}
+.wh strong{font-size:calc(24 * var(--u));line-height:calc(30 * var(--u));font-weight:600}
+.wh .track{height:calc(8 * var(--u));border-radius:99px;background:color-mix(in srgb,var(--text) 12%,transparent);overflow:hidden}
+.wh .track span{display:block;height:100%;width:35%;margin-left:30%;background:var(--accent);border-radius:99px}
+.wh .body{font-size:calc(20 * var(--u));line-height:calc(28 * var(--u));color:var(--text-2)}
+.wh .acts{display:flex;justify-content:flex-end;gap:calc(12 * var(--u))}
+.wh .sb{height:calc(40 * var(--u));padding:0 calc(16 * var(--u));border-radius:calc(10 * var(--u));border:0;box-shadow:inset 0 0 0 1px var(--border);font:600 calc(20 * var(--u)) var(--font-body)}
+#home-wait-signin .wh{--slot:532px}
+#home-compact-wait .wh{--slot:491.2px}
+/* Home patches: the caption of the Steam game, the Play button in its "Starting…" state */
+.cap{position:absolute;font-family:var(--font-head)}
+.cap h2{margin:0;font:600 28px/34px var(--font-head);color:var(--text)}
+.cap p{margin:2px 0 0;font:16.8px/22px var(--font-body);color:var(--text-2)}
+.capbg{position:absolute;background:linear-gradient(90deg,rgb(25,34,56),rgb(23,30,54) 70%,rgba(21,24,49,0));}
+.playp{position:absolute;height:50.4px;min-width:196px;padding:0 28px;border-radius:25.2px;background:color-mix(in srgb,var(--accent) 42%,#131724);color:var(--text);
+  font:700 19.6px/1 var(--font-body);display:inline-flex;align-items:center;justify-content:center}
+
+/* ---------- 5. the message card (QuickExitCard anatomy, bottom right off Home) ---------- */
+.qx{position:absolute;right:20px;bottom:20px;width:min(380px,calc(100vw - 40px));background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 12px 14px 14px;
+  box-shadow:0 8px 28px rgba(0,0,0,.35);display:grid;grid-template-columns:30px minmax(0,1fr) 24px;column-gap:12px;row-gap:6px;align-items:start}
+.qx .ico{grid-column:1;grid-row:1;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,transparent)}
+.qx .ico svg{width:18px;height:18px}
+.qx .t{grid-column:2;grid-row:1;font-weight:600;font-size:13px;line-height:19px;padding-top:5px;overflow-wrap:anywhere}
+.qx .x{grid-column:3;grid-row:1;width:24px;height:24px;margin-top:3px;border:0;border-radius:7px;background:none;color:var(--muted);font-size:11px;display:grid;place-items:center;padding:0}
+.qx .b2{grid-column:2/4;font-size:13px;line-height:19px;color:var(--text-2);overflow-wrap:anywhere}
+.qx .act{grid-column:2/4;margin-top:4px}
+.qx .log{grid-column:2/4;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px}
+.qx .lbl{font-size:12px;line-height:17px;color:var(--muted)}
+.qx .p{grid-column:2/4;font:12px/17px var(--font-mono);overflow-wrap:anywhere;margin-top:-2px}
+
+/* ---------- 6. the game's menu (ContextMenu.svelte look) ---------- */
+.cm{position:absolute;min-width:220px;max-width:320px;padding:6px;background:color-mix(in srgb,var(--surface-2) 96%,transparent);border:1px solid var(--border);border-radius:12px;
+  box-shadow:0 18px 50px rgba(0,0,0,.6),0 2px 0 rgba(255,255,255,.03) inset}
+.cm .mt{padding:6px 10px 8px;color:var(--faint);font-size:11px;text-transform:uppercase;letter-spacing:.07em}
+.cm button{width:100%;display:flex;align-items:center;justify-content:space-between;gap:18px;background:none;border:0;border-radius:8px;padding:7px 10px;color:var(--text);font-size:13px;line-height:19px;text-align:left}
+.cm button.hover{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.cm button.danger{color:var(--bad)}
+.cm kbd{font:600 11px var(--font-mono);color:var(--faint)}
+.cm .sep{height:1px;background:var(--border);margin:5px 4px}
+.patch{position:absolute;background:var(--bg);text-align:center;color:var(--muted);font-size:11px;line-height:16px}
+
+/* ---------- 7. Settings > Data > Disk space: the Steam group (Storage.svelte look) ---------- */
+.ds{position:absolute;left:323px;width:858px;top:724px;bottom:0;background:var(--surface);overflow:hidden}
+.ds .gh{display:flex;justify-content:space-between;padding:8px 18px;background:var(--surface-2);color:var(--muted);font:600 11px/17px var(--font-body);text-transform:uppercase;letter-spacing:.08em;border-bottom:1px solid var(--border)}
+.ds .gh .mono{font-family:var(--font-mono)}
+.ds .gd{padding:8px 18px;color:var(--muted);font-size:12px;line-height:17px;border-bottom:1px solid var(--border)}
+.ds .row{display:flex;align-items:center;gap:18px;padding:12px 18px;border-bottom:1px solid var(--border)}
+.ds .txt{flex:1;min-width:0}
+.ds .t{font-weight:500;font-size:13px;line-height:19px}
+.ds .bar{height:4px;border-radius:2px;background:var(--border);margin-top:6px;overflow:hidden}
+.ds .bar i{display:block;height:100%;background:var(--accent)}
+.ds .size{min-width:72px;text-align:right;font:12px var(--font-mono);color:var(--muted)}
+.ds .btn{height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:500 13px var(--font-body);display:inline-flex;align-items:center}
+.ds .btn.hover{border-color:var(--faint)}
+.totpatch{position:absolute;left:340px;top:618px;height:20px;padding-right:2px;background:var(--surface);font:600 14px/20px var(--font-body)}
+
+/* ---------- 8. the confirmation box (ConfirmDialog.svelte look, danger) ---------- */
+.cscrim{position:absolute;inset:0;display:grid;place-items:center;padding:24px;background:rgba(3,5,9,.66)}
+.cd{--tone:#ff5a5f;width:min(400px,100%);text-align:center;padding:30px 26px 24px;background:linear-gradient(180deg,color-mix(in srgb,var(--surface-2) 70%,var(--surface)),var(--surface));
+  border:1px solid var(--border);border-radius:22px;box-shadow:0 40px 90px rgba(0,0,0,.7)}
+.cd .icon{width:60px;height:60px;margin:0 auto 18px;border-radius:50%;display:grid;place-items:center;color:var(--tone);
+  background:radial-gradient(circle at 50% 35%,color-mix(in srgb,var(--tone) 26%,transparent),color-mix(in srgb,var(--tone) 10%,transparent));box-shadow:0 0 0 6px color-mix(in srgb,var(--tone) 8%,transparent)}
+.cd h2{font:600 20px/26px var(--font-head);margin:0 0 8px}
+.cd .msg{margin:0 auto;max-width:32ch;color:var(--muted);font-size:14px;line-height:1.5;white-space:pre-line}
+.cd .warn{display:flex;gap:10px;text-align:left;margin:18px 0 0;padding:11px 14px;background:color-mix(in srgb,var(--bad) 8%,var(--bg));border:1px solid color-mix(in srgb,var(--bad) 30%,var(--border));border-radius:12px;
+  color:color-mix(in srgb,var(--bad) 30%,var(--text));font-size:13px;line-height:1.45}
+.cd .warn i{flex:none;width:16px;height:16px;margin-top:1px;border-radius:50%;background:var(--bad);color:#17110a;font:700 11px/16px var(--font-body);text-align:center;font-style:normal}
+.cd .note{display:flex;gap:10px;text-align:left;margin:10px 0 0;padding:11px 14px;background:color-mix(in srgb,var(--ok) 7%,var(--bg));border:1px solid color-mix(in srgb,var(--ok) 22%,var(--border));border-radius:12px;
+  color:color-mix(in srgb,var(--ok) 35%,var(--text));font-size:13px;line-height:1.45}
+.cd .note svg{flex:none;margin-top:1px;color:var(--ok)}
+.cd .buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:24px}
+.cd .bb{height:44px;border-radius:12px;font:600 14px var(--font-body);border:1px solid transparent}
+.cd .cancel{background:var(--surface-2);border-color:var(--border);color:var(--text)}
+.cd .go{background:linear-gradient(180deg,#ff6b6f,#ef4146);color:#fff}
+
+/* measurement guides and labels (only on the sheets that show them) */
+.gl{position:absolute;font:10px/12px var(--font-mono);color:#ff4f8b;background:rgba(9,11,16,.85);padding:1px 4px;border-radius:3px;white-space:nowrap}
+.lab{position:absolute;font:600 11px/14px var(--font-mono);color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
+</style>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+  <symbol id="tri" viewBox="0 0 20 20"><path d="M10 3.2l7.2 12.6H2.8L10 3.2zM10 8.4v3.4m0 2.2v.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <!-- the new generic "store" glyph (a carrier bag): not Valve's logo -->
+  <symbol id="store" viewBox="0 0 16 16"><path d="M3.2 5.5h9.6l-.7 8H3.9l-.7-8z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M5.8 7V4.6a2.2 2.2 0 014.4 0V7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="file" viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4z M9 2v3h3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+  <symbol id="folder" viewBox="0 0 16 16"><path d="M2 4.5h4l1.5 1.5H14v7H2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+  <symbol id="win" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 13.5h4M8 11v2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="link" viewBox="0 0 16 16"><path d="M7 9a3 3 0 004.2 0l2-2a3 3 0 00-4.2-4.2L8 3.8M9 7a3 3 0 00-4.2 0l-2 2a3 3 0 004.2 4.2L8 12.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="data" viewBox="0 0 16 16"><ellipse cx="8" cy="4" rx="5" ry="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+  <symbol id="lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+  <symbol id="disk" viewBox="0 0 16 16"><rect x="2" y="4" width="12" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="11" cy="8" r=".9" fill="currentColor"/></symbol>
+  <symbol id="clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="check" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="cross" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="dots" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1.3" fill="currentColor"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/><circle cx="12.5" cy="8" r="1.3" fill="currentColor"/></symbol>
+</defs></svg>
+
+<!-- ============ 1. Add games menu, Steam not set up: "Set up Steam…" (hover) ============ -->
+<div class="sheet lib" id="menu-setup">
+  <div class="morebtn"><svg width="16" height="16"><use href="#dots"/></svg></div>
+  <div class="addmenu" role="menu" aria-label="Add games">
+    <button role="menuitem"><svg><use href="#file"/></svg><span>Import ROM files…</span></button>
+    <button role="menuitem"><svg><use href="#folder"/></svg><span>Import a folder…</span></button>
+    <button role="menuitem"><svg><use href="#win"/></svg><span>Install a Windows game…</span></button>
+    <button role="menuitem" class="new hover"><svg><use href="#store"/></svg><span>Set up Steam…</span></button>
+    <div class="sep"></div>
+    <button role="menuitem"><svg><use href="#link"/></svg><span>Link a folder…</span></button>
+    <div class="sep"></div>
+    <button role="menuitem"><svg><use href="#data"/></svg><span>Data and backup…</span></button>
+  </div>
+  <div class="gl" style="left:222px;top:543px">new row 4: right after "Install a Windows game…", same row anatomy (37 px)</div>
+</div>
+
+<!-- ============ 2. Add games menu, Steam set up: "Open Steam" ============ -->
+<div class="sheet lib" id="menu-open-steam">
+  <div class="morebtn"><svg width="16" height="16"><use href="#dots"/></svg></div>
+  <div class="addmenu" role="menu" aria-label="Add games">
+    <button role="menuitem"><svg><use href="#file"/></svg><span>Import ROM files…</span></button>
+    <button role="menuitem"><svg><use href="#folder"/></svg><span>Import a folder…</span></button>
+    <button role="menuitem"><svg><use href="#win"/></svg><span>Install a Windows game…</span></button>
+    <button role="menuitem" class="new"><svg><use href="#store"/></svg><span>Open Steam</span></button>
+    <div class="sep"></div>
+    <button role="menuitem"><svg><use href="#link"/></svg><span>Link a folder…</span></button>
+    <div class="sep"></div>
+    <button role="menuitem"><svg><use href="#data"/></svg><span>Data and backup…</span></button>
+  </div>
+  <div class="gl" style="left:222px;top:543px">same row, same place; label only (no ellipsis: no further question in vuretro)</div>
+</div>
+
+<!-- ============ 3. Setup dialog: intro ============ -->
+<div class="sheet lib" id="setup-intro">
+  <div class="scrim"><div class="sd" role="dialog" aria-modal="true" aria-labelledby="h3">
+    <div class="hd"><span class="chip"><svg><use href="#store"/></svg></span><h2 id="h3">Set up Steam</h2></div>
+    <p class="lead">Vuretro installs Steam for Windows from Valve and runs it on this Mac. You then sign in and install your games in Steam’s own window, and they appear in your library by themselves.</p>
+    <ul class="facts">
+      <li><svg><use href="#lock"/></svg><span>You sign in only in Steam’s window, with your password or with the QR code in the Steam mobile app. Vuretro never sees your password.</span></li>
+      <li><svg><use href="#disk"/></svg><span>Needs about 5 GB of free space, and more for games.</span></li>
+      <li><svg><use href="#clock"/></svg><span>Takes a few minutes. You can keep using Vuretro meanwhile.</span></li>
+    </ul>
+    <div class="btns"><button class="b">Cancel</button><button class="b primary focus">Set up Steam</button></div>
+  </div></div>
+</div>
+
+<!-- ============ 4. Setup dialog: not enough space (deferred: only if steam_status ever returns needed/free; not in S1) ============ -->
+<div class="sheet lib" id="setup-nospace">
+  <div class="scrim"><div class="sd" role="dialog" aria-modal="true">
+    <div class="hd"><span class="chip"><svg><use href="#store"/></svg></span><h2>Set up Steam</h2></div>
+    <p class="lead">Vuretro installs Steam for Windows from Valve and runs it on this Mac. You then sign in and install your games in Steam’s own window, and they appear in your library by themselves.</p>
+    <ul class="facts">
+      <li><svg><use href="#lock"/></svg><span>You sign in only in Steam’s window, with your password or with the QR code in the Steam mobile app. Vuretro never sees your password.</span></li>
+      <li class="bad"><svg><use href="#tri"/></svg><span><span class="bt">Not enough free space.</span> Steam needs about 5 GB and 1.2 GB is free. Free some space, then open this again.</span></li>
+      <li><svg><use href="#clock"/></svg><span>Takes a few minutes. You can keep using Vuretro meanwhile.</span></li>
+    </ul>
+    <div class="btns"><button class="b focus">Cancel</button><button class="b primary" disabled>Set up Steam</button></div>
+  </div></div>
+</div>
+
+<!-- ============ 5. Setup dialog: working (step 4 of 5) ============ -->
+<div class="sheet lib" id="setup-working">
+  <div class="scrim"><div class="sd" role="dialog" aria-modal="true">
+    <div class="hd"><span class="chip"><svg><use href="#store"/></svg></span><h2>Setting up Steam</h2></div>
+    <ol class="steps" aria-label="Steps">
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Preparing a Windows for Steam</span></li>
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Downloading Steam from Valve</span></li>
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Installing Steam</span></li>
+      <li class="now" aria-current="step"><span class="g"><i></i></span><span>Starting Steam for the first time</span>
+        <span class="det">Steam updates itself first. This can take a few minutes.</span><div class="bar"><span class="busy"></span></div></li>
+      <li class="todo"><span class="g"><i></i></span><span>Sign in in Steam’s window</span></li>
+    </ol>
+    <p class="foot">You can close this window. Setup keeps going, and Steam’s window opens when it is ready.</p>
+    <div class="btns"><button class="b quiet">Stop setup</button><span class="sp"></span><button class="b focus">Close</button></div>
+  </div></div>
+</div>
+
+<!-- ============ 6. Setup dialog: sign in ============ -->
+<div class="sheet lib" id="setup-signin">
+  <div class="scrim"><div class="sd" role="dialog" aria-modal="true">
+    <div class="hd"><span class="chip"><svg><use href="#store"/></svg></span><h2>Sign in to Steam</h2></div>
+    <ol class="steps" aria-label="Steps">
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Preparing a Windows for Steam</span></li>
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Downloading Steam from Valve</span></li>
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Installing Steam</span></li>
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Starting Steam for the first time</span></li>
+      <li class="now" aria-current="step"><span class="g"><i></i></span><span>Sign in in Steam’s window</span></li>
+    </ol>
+    <div class="callout">Steam’s window is open. Sign in there with your Steam account name and password, or scan the QR code with the Steam mobile app.<small>Vuretro never sees your password. If Steam asks for a code, it is in your email or in the Steam mobile app.</small></div>
+    <div class="btns"><button class="b">Open Steam</button><button class="b focus">Close</button></div>
+  </div></div>
+</div>
+
+<!-- ============ 7. Setup dialog: ready ============ -->
+<div class="sheet lib" id="setup-ready">
+  <div class="scrim"><div class="sd" role="dialog" aria-modal="true">
+    <div class="hd"><span class="chip"><svg><use href="#store"/></svg></span><h2>Steam is ready</h2></div>
+    <ol class="steps" aria-label="Steps">
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Preparing a Windows for Steam</span></li>
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Downloading Steam from Valve</span></li>
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Installing Steam</span></li>
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Starting Steam for the first time</span></li>
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Sign in in Steam’s window</span></li>
+    </ol>
+    <p class="lead">Install your games in Steam’s window. When Steam has finished installing a game, it appears in your library by itself, under PC (Windows).</p>
+    <div class="btns"><button class="b primary focus">Close</button></div>
+  </div></div>
+</div>
+
+<!-- ============ 8. Setup dialog: failed ============ -->
+<div class="sheet lib" id="setup-failed">
+  <div class="scrim"><div class="sd" role="dialog" aria-modal="true">
+    <div class="hd"><span class="chip"><svg><use href="#store"/></svg></span><h2>Setting up Steam</h2></div>
+    <ol class="steps" aria-label="Steps">
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Preparing a Windows for Steam</span></li>
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Downloading Steam from Valve</span></li>
+      <li class="done"><span class="g"><svg><use href="#check"/></svg></span><span>Installing Steam</span></li>
+      <li class="fail"><span class="g"><svg><use href="#cross"/></svg></span><span>Starting Steam for the first time</span></li>
+      <li class="todo"><span class="g"><i></i></span><span>Sign in in Steam’s window</span></li>
+    </ol>
+    <div class="notice" role="alert"><span class="w">⚠</span><b>Steam closed right after it started</b><span>Try again; setup picks up where it stopped. The log below may say more.</span></div>
+    <div class="logrow"><span class="lbl">Log</span><button class="sb">Show in folder</button></div>
+    <div class="path">~/Library/Application Support/dev.vuvn.vuretro/logs/steam-setup.log</div>
+    <div class="btns"><button class="b">Close</button><button class="b primary focus">Try again</button></div>
+  </div></div>
+</div>
+
+<!-- ============ 9. Setup dialog: narrow window, engine download with a real percentage ============ -->
+<div class="sheet lib-narrow" id="setup-narrow">
+  <div class="scrim"><div class="sd" role="dialog" aria-modal="true">
+    <div class="hd"><span class="chip"><svg><use href="#store"/></svg></span><h2>Setting up Steam</h2></div>
+    <ol class="steps" aria-label="Steps">
+      <li class="now" aria-current="step"><span class="g"><i></i></span><span>Preparing a Windows for Steam</span>
+        <span class="det">Getting the Windows engine: 40 %</span><div class="bar"><span style="width:40%"></span></div></li>
+      <li class="todo"><span class="g"><i></i></span><span>Downloading Steam from Valve</span></li>
+      <li class="todo"><span class="g"><i></i></span><span>Installing Steam</span></li>
+      <li class="todo"><span class="g"><i></i></span><span>Starting Steam for the first time</span></li>
+      <li class="todo"><span class="g"><i></i></span><span>Sign in in Steam’s window</span></li>
+    </ol>
+    <p class="foot">You can close this window. Setup keeps going, and Steam’s window opens when it is ready.</p>
+    <div class="btns"><button class="b quiet hover">Stop setup</button><span class="sp"></span><button class="b focus">Close</button></div>
+  </div></div>
+</div>
+
+<!-- ============ 10. Settings > Data > Disk space: the Steam group (1280x1000) ============ -->
+<div class="sheet data-tall" id="data-steam">
+  <div class="totpatch">23.4 GB <span style="color:var(--faint);font-weight:400">in</span></div>
+  <div class="ds">
+    <div class="gh"><span>Steam</span><span class="mono">14.2 GB</span></div>
+    <div class="gd">Steam for Windows and the games it installed. To remove one game, use “Uninstall in Steam…” in the game’s menu.</div>
+    <div class="row"><div class="txt"><div class="t">Steam and 3 games</div><div class="bar"><i style="width:60.7%"></i></div></div><span class="size">14.2 GB</span><button class="btn hover">Remove Steam…</button></div>
+    <div class="gh"><span>Windows games</span><span class="mono">6.6 GB</span></div>
+    <div class="row"><div class="txt"><div class="t">nfs13</div><div class="bar"><i style="width:28.2%"></i></div></div><span class="size">6.6 GB</span></div>
+    <div class="gh"><span>Left behind by a removed game</span><span class="mono">1.4 GB</span></div>
+  </div>
+  <div class="gl" style="left:960px;top:796px">hover: border --faint (the page's button hover)</div>
+</div>
+
+<!-- ============ 11. Remove Steam confirmation ============ -->
+<div class="sheet data" id="confirm-remove">
+  <div class="cscrim"><div class="cd" role="alertdialog" aria-modal="true">
+    <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <h2>Remove Steam?</h2>
+    <p class="msg">Steam for Windows and everything Vuretro set up for it will be deleted.
+• Gives back about 14.2 GB.
+• Steam is closed first.</p>
+    <div class="warn"><i>!</i><span>The 3 games Steam installed here are deleted too, with the saves they keep on this Mac. Saves in Steam Cloud stay online. This cannot be undone.</span></div>
+    <div class="note"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Your Steam account and the games you own are not touched. You can set up Steam again at any time.</span></div>
+    <div class="buttons"><button class="bb cancel">Cancel</button><button class="bb go">Remove Steam</button></div>
+  </div></div>
+</div>
+
+<!-- ============ 12. Library: a Steam game's tile line and its menu ============ -->
+<div class="sheet lib" id="library-steam-menu">
+  <div class="patch" style="left:796px;top:460px;width:160px;height:16px">PC (Windows) · Steam</div>
+  <div class="cm" role="menu" style="left:1004px;top:300px;width:236px">
+    <div class="mt">Mega Man X8</div>
+    <button class="hover">Play <kbd>⏎</kbd></button>
+    <button>Add to favorites <kbd>F</kbd></button>
+    <button>Rename…</button>
+    <div class="sep"></div>
+    <button>Show in folder</button>
+    <button>Open Steam</button>
+    <div class="sep"></div>
+    <button class="danger">Uninstall in Steam… <kbd>⌫</kbd></button>
+  </div>
+  <div class="gl" style="left:760px;top:736px">sub-line: system name + " · Steam" (text, never a colour or badge alone)</div>
+  <div class="gl" style="left:760px;top:752px">no Apply patch, Select, Windows settings, Wine tools, Open folder (section 2.6)</div>
+</div>
+
+<!-- ============ 13. Library: waiting for sign-in (the setup card, bottom left) ============ -->
+<div class="sheet lib" id="library-wait-signin">
+  <div class="wc" role="status" aria-live="polite">
+    <strong>Waiting for Steam sign-in…</strong>
+    <div class="track" role="progressbar" aria-label="Waiting for Steam sign-in"><span></span></div>
+    <div class="body">Steam’s window is open. Sign in there with your account name and password, or scan the QR code with the Steam mobile app. Mega Man X8 starts when you are signed in.</div>
+    <div class="acts"><button class="sb">Open Steam</button><button class="sb">Stop waiting</button></div>
+  </div>
+</div>
+
+<!-- ============ 14. The four wait-card states side by side (specimen on --bg) ============ -->
+<div class="sheet plain spec" id="wait-cards">
+  <div class="lab" style="left:20px;top:24px">W1 Steam not running</div>
+  <div class="wc" style="left:20px;top:44px;bottom:auto">
+    <strong>Starting Steam…</strong>
+    <div class="track"><span></span></div>
+    <small>Steam may update itself first. Mega Man X8 starts when Steam is ready.</small>
+    <div class="acts"><button class="sb">Stop waiting</button></div>
+  </div>
+  <div class="lab" style="left:400px;top:24px">W2 Steam asks for sign-in</div>
+  <div class="wc" style="left:400px;top:44px;bottom:auto">
+    <strong>Waiting for Steam sign-in…</strong>
+    <div class="track"><span></span></div>
+    <div class="body">Steam’s window is open. Sign in there with your account name and password, or scan the QR code with the Steam mobile app. Mega Man X8 starts when you are signed in.</div>
+    <div class="acts"><button class="sb">Open Steam</button><button class="sb">Stop waiting</button></div>
+  </div>
+  <div class="lab" style="left:20px;top:330px">W3 Steam ready, game not up yet</div>
+  <div class="wc" style="left:20px;top:350px;bottom:auto">
+    <strong>Starting Mega Man X8…</strong>
+    <div class="track"><span></span></div>
+    <small>Steam is starting the game. If it installs or updates something first, Steam shows it in its own window.</small>
+    <div class="acts"><button class="sb">Open Steam</button><button class="sb">Stop waiting</button></div>
+  </div>
+  <div class="lab" style="left:400px;top:330px">W2b sign-in state not known (fallback)</div>
+  <div class="wc" style="left:400px;top:350px;bottom:auto">
+    <strong>Waiting for Steam…</strong>
+    <div class="track"><span></span></div>
+    <div class="body">If Steam’s window asks you to sign in, sign in there with your account name and password, or scan the QR code with the Steam mobile app. Mega Man X8 starts when Steam is ready.</div>
+    <div class="acts"><button class="sb hover">Open Steam</button><button class="sb focus">Stop waiting</button></div>
+  </div>
+  <div class="gl" style="left:400px;top:560px">W2b: "Open Steam" hover fill 16 % · "Stop waiting" keyboard focus 2 px accent, offset 2</div>
+  <div class="lab" style="left:800px;top:24px">Rules</div>
+  <div style="position:absolute;left:800px;top:44px;width:440px;color:var(--text-2);font-size:12px;line-height:18px">
+    Width 350, left 20, bottom 20 (the setup card). Shown 1 s after Play when the wait is still on (no flash for a fast start).<br>
+    One card at a time; the state changes in place (title, body, buttons), the box keeps its left and bottom.<br>
+    The bar is the setup card’s indeterminate bar (still, centred, 60 % opacity under reduced motion).<br>
+    Buttons right-aligned, 8 apart, 28 high; "Stop waiting" is always last.
+  </div>
+</div>
+
+<!-- ============ 15. Home: waiting for sign-in in the banner slot ============ -->
+<div class="sheet home" id="home-wait-signin">
+  <div class="capbg" style="left:56px;top:262px;width:420px;height:64px"></div>
+  <div class="cap" style="left:64px;top:263px"><h2>Mega Man X8</h2><p>PC (Windows) · Steam · Not played yet</p></div>
+  <div class="playp" style="left:64px;top:670.4px">Starting…</div>
+  <div class="wh" role="status" aria-live="polite">
+    <strong>Waiting for Steam sign-in…</strong>
+    <div class="track"><span></span></div>
+    <div class="body">Steam’s window is open. Sign in there with your account name and password, or scan the QR code with the Steam mobile app. Mega Man X8 starts when you are signed in.</div>
+    <div class="acts"><button class="sb">Open Steam</button><button class="sb">Stop waiting</button></div>
+  </div>
+</div>
+
+<!-- ============ 16. Home compact 1000x640: the slot is 491.2 wide ============ -->
+<div class="sheet home-compact" id="home-compact-wait">
+  <div class="capbg" style="left:44px;top:255px;width:420px;height:62px;background:linear-gradient(90deg,rgb(22,29,48),rgb(21,28,48) 45%,rgb(17,17,40))"></div>
+  <div class="cap" style="left:50px;top:256px"><h2>Mega Man X8</h2><p>PC (Windows) · Steam · Not played yet</p></div>
+  <div class="playp" style="left:50px;top:518.4px">Starting…</div>
+  <div class="wh" role="status" aria-live="polite">
+    <strong>Starting Mega Man X8…</strong>
+    <div class="track"><span></span></div>
+    <div class="body">Steam is starting the game. If it installs or updates something first, Steam shows it in its own window.</div>
+    <div class="acts"><button class="sb">Open Steam</button><button class="sb">Stop waiting</button></div>
+  </div>
+</div>
+
+<!-- ============ 17. Library: sign-in timed out (the message card, bottom right) ============ -->
+<div class="sheet lib" id="library-failed-signin">
+  <div class="qx" role="status" aria-live="polite">
+    <span class="ico"><svg><use href="#tri"/></svg></span>
+    <div class="t">Steam was not signed in</div>
+    <button class="x" aria-label="Dismiss">✕</button>
+    <div class="b2">Mega Man X8 did not start. Sign in in Steam’s window, then press Play again.</div>
+    <div class="act"><button class="sb">Open Steam</button></div>
+  </div>
+</div>
+
+<!-- ============ 18. Library: a Steam game that closed right after it started (PC-QUICKEXIT-1 card, Steam wording) ============ -->
+<div class="sheet lib" id="library-quickexit-steam">
+  <div class="qx" role="status" aria-live="polite">
+    <span class="ico"><svg><use href="#tri"/></svg></span>
+    <div class="t">Mega Man X8 closed right after it started</div>
+    <button class="x" aria-label="Dismiss">✕</button>
+    <div class="b2">It ran for 4 seconds. Steam’s window may say why, for example an update to finish or an agreement to accept.</div>
+    <div class="act"><button class="sb">Open Steam</button></div>
+    <div class="log"><span class="lbl">Log (the next launch replaces it)</span><button class="sb">Show in folder</button></div>
+    <div class="p">~/Library/Application Support/dev.vuvn.vuretro/logs/native.log</div>
+  </div>
+</div>
