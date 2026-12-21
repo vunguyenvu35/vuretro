@@ -143,3 +143,83 @@ Not verified (all of the experiment):
 - RULE-WINE-01 stays as it is (confirmed for BBTAG that `SteamAPI_Init` fails; the remedy "run Steam" is a hypothesis).
 
 To resume (the steps are unchanged): once the re-import has finished (`native/pc/blazblue-cross-tag-battle/ready` exists) and the screen is free, make an APFS clone of the new prefix outside the data folder and follow the authorised steps.
+
+### Resumed run (2026-12-21, 20:32-20:46 +07)
+
+Authorised by the stakeholder ("BBTAG xong rồi hãy thử đi"). The re-imported game folder existed (`ready` 20:24, `profile.json` unchanged: `renderer: wined3d`, `engine: null`, program `C:\Program Files (x86)\BlazBlue Cross Tag Battle\BBTAG.exe`). No Wine process of the original prefix was running.
+
+Set-up (only the copy was touched):
+- Copy: `~/Library/Application Support/dev.vuvn.vuretro-steamtest/bbtag-prefix`, an APFS clone (`cp -c -R`) of the 25 GB prefix. 397 GB was free. Afterwards the original's `system32\d3d11.dll` SHA-1 (`897e8d84...`) still matched. The original prefix, game folder, profile, `ready` and `library.json` were not modified.
+- The SHA-256 of the installer was checked again just before running it: `7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb` (unchanged).
+- Engine: the app's Wine Staging 11.21 (`native/wine/Wine Staging.app/.../bin/wine`), with `WINEDLLOVERRIDES="mscoree,mshtml="`.
+
+What happened, in order:
+1. `SteamSetup.exe /S` given as a macOS path did nothing (exit 2, then `wine: failed to open "Z:\..."`, exit 53). **The app's prefixes have no `Z:` drive** (`dosdevices` = `c:` and `d:` only; `host_access: false`). The installer was copied into the copy's `C:\steamsetup\` and run from there. It installed in 3 s (exit 0). The only warnings were the usual "Failed to add firewall exception".
+2. First `steam.exe` run: the bootstrapper downloaded the client (242 MB from `cdn.steamstatic.com`), then restarted. `bootstrap_log.txt` says `Windows 6.1.7601.1 ... Service Pack 1`, so it switched to the **legacy** manifest `steam_client_legacy_win64` (version 1730853000, Nov 2024), installed it, and restarted again. The restarted process died: `err:seh:NtRaiseException Exception frame is not in stack limits => unable to dispatch exception`. No window appeared.
+   - Cause: the prefix reports **Windows 7**. `winetricks.out` shows that the app's `vcrun2015` step ends with `wine winecfg -v win7`, and the setting stays. Steam dropped Windows 7 on 2024-01-01.
+   - Fix applied **to the copy only**: `winecfg /v win10` (the registry now says `CurrentBuild 19045`).
+3. Second run (Windows 10): the current client installed (`steam_client_win64` version 1797451042, updater built 2026-12-16). `steam.exe`, `steamservice.exe` and the 64-bit `steamwebhelper.exe` (CEF/Chrome 126) all started. A window titled **"Sign in to Steam"** (700x440) appeared on screen. **Its content was entirely black.** Captures of that window only (`screencapture -l`) were taken 0 s and 15 s after it appeared, and they were byte-identical. A control capture of a Wine Notepad window in the same copy rendered correctly, and the terminal has screen-recording permission. So the black is what Steam shows, not a capture artefact.
+4. Workarounds, one per run, each about 30 s, then stopped (the window title and captures were the same each time):
+
+| Run | Flags / change | Result |
+|---|---|---|
+| 2 | none (Win10) | "Sign in to Steam" window, black. The GPU process crashed once (`exit_code=-1073741819`, i.e. c0000005). Steam then turned off GPU acceleration by itself (`Disabled/RuntimeDetect`) |
+| 3 | `-cef-disable-gpu` | black (SwiftShader, `--use-angle=swiftshader`); no GPU errors |
+| 4 | `-cef-disable-gpu -cef-disable-gpu-compositing` | black |
+| 5 | `-cef-disable-gpu -cef-in-process-gpu` | black |
+| 6 | `-cef-disable-gpu -no-cef-sandbox -cef-disable-sandbox` | black (`--no-sandbox` reached the web helper) |
+| 7 | `-cef-disable-gpu -cef-single-process` | black |
+| 8 | `-cef-disable-gpu -noreactlogin` | black (this flag is obsolete; no effect) |
+| 9 | `explorer /desktop=steamtest,1280x800 steam.exe -cef-disable-gpu` (virtual desktop) | the Steam **splash window painted correctly** (logo on artwork). The web helper then hit a Chromium CHECK 6 times (`Unhandled exception 0x80000003`, after `NtUserChangeDisplaySettings ... returned -2`), and Wine Debugger dialogs opened. Worse |
+| 10, 11 | the app's DXVK (`dxvk-full`, v1.10.3-async macOS) copied into the copy's system32/syswow64, `d3d11,dxgi,d3d10core=n` | `err: DxgiFactory::CreateSwapChainForComposition: Not implemented`. A window existed but could not be captured ("could not create image from window"). CEF: `Creation of StagingBuffer's SharedImage failed` (53x), the GPU process exited 12 times (`exit_code=34`). DXVK was removed from the copy afterwards |
+
+DXMT was not tried. It needs its `winemetal.so` inside the Wine engine's own folder, and the app's engine must not be changed.
+
+**Conclusion: Steam did not reach a usable login window.** It reached a "Sign in to Steam" window whose content is black, with every documented flag. Nothing was clicked, typed or entered. No credentials were used.
+
+### Errors found in Steam's own folder (copy, `C:\Program Files (x86)\Steam\`)
+
+There was no `dumps\` folder content and no `stderr.txt`. Steam logs (`logs\`), by file:
+
+| File | Line (short) | Meaning / cause | Tried / would try |
+|---|---|---|---|
+| `bootstrap_log.txt` | `Windows 6.1.7601.1 ... Service Pack 1` and then `Downloading manifest: .../steam_client_legacy_win64` | the prefix says Windows 7 (left by winetricks `vcrun2015`), so Steam fetches its dead Win7 build | fixed in the copy with `winecfg /v win10`, which is **confirmed** to switch it to `steam_client_win64` |
+| Wine output, run 1 | `Exception frame is not in stack limits => unable to dispatch exception` | the legacy client crashed on restart (same cause as above) | gone after the switch to Win10 |
+| `bootstrap_log.txt` | `BVerifyInstalledFiles: ... is N bytes, expected M` (513 lines) | a size check after switching between client builds; it re-downloaded and completed (`Update complete`) | none needed |
+| `bootstrap_log.txt` | `Failed to load cached hosts file ... using defaults` | first-run noise | none |
+| `cef_log.txt` | `eglCreateContext: Requested GLES version (3.0) is greater than max supported (2, 0)`; `Renderer11 ... Error querying driver version from DXGI Adapter`; `GPU process exited unexpectedly: exit_code=-1073741819` | CEF's ANGLE-on-D3D11 path on wined3d (OpenGL on macOS) cannot make a GLES3 context, so the GPU process crashes | `-cef-disable-gpu` (Steam also disables it by itself after the crash: `webhelper.txt` `Disabling GPU acceleration: Disabled/RuntimeDetect`) |
+| Wine output, run 2 | `GL_INVALID_FRAMEBUFFER_OPERATION (0x506) from glClear` (wined3d) and `fixme:dcomp:DCompositionCreateDevice3` (25x) | Steam's window composer (`CBrowserComposerSystem`) uses DirectComposition, which is a stub in Wine | none of the flags change this path; see the hypothesis below |
+| Wine output, runs 10-11 | `DxgiFactory::CreateSwapChainForComposition: Not implemented` | DXVK 1.10 does not implement swap chains for composition either | DXVK removed |
+| `cef_log.txt` (DXVK runs only) | `Creation of StagingBuffer's SharedImage failed` (53x), `CreateSharedImage: could not create backing`, `GPU process exited unexpectedly: exit_code=34` (12x) | Chromium cannot share GPU textures through DXVK's D3D11; the GPU process restarts in a loop | not usable |
+| `webhelper.txt` | `Browser requested transparent background, but it is not supported` | the login window wants a per-pixel transparent (layered) surface | a likely reason for the black content (hypothesis) |
+| `console_log.txt` | `STARTUP login window painted at +7.8-19.5 s` (every run) | Steam believes the page was drawn, so the HTML and JS side works | n/a |
+| `connection_log.txt` | `ConnectionCompleted() (155.133.230.69:27018, WebSocket) ... TLSv1.3` | the network and Steam's servers are fine. Earlier `PingWebSocketCM() ... failed (timeout/neterror)` lines are just its ping sweep | none needed |
+| `steamui_login.txt` | `[ WaitingForCredentials ] UI Request: connect`, twice `Received logon failure response` (20:44:15, 20:44:23) | the client waits for an account. The two failures came without any input from me (no saved account); their exact meaning was not checked | n/a |
+| `service_log.txt` | `Failed to load Steam Service (GLE 126)` (each run) | `ERROR_MOD_NOT_FOUND` when loading `steamservice` under Wine. It matters for anti-cheat and installs to protected folders, not for logging in | none |
+| `shader_log.txt` / Wine | `gldriverquery.exe ... exit code 3221225781` (`SDL2.dll ... not found`, c0000135) | a GPU probe helper is missing a DLL; harmless | none |
+| `webhelper_js.txt` | `CWebSocketConnection (steamUI|clientdll): failed to reach open state` | only at the moments Steam was being stopped (20:40-20:45 teardown); at start-up the log says `websocket open` / `connection ready` | none |
+| `configstore_log.txt` | `Failed to read store 'install' from ...config.vdf.tmp` | first-run noise | none |
+
+Reading (a **hypothesis**, not proven): Steam installs, updates, connects to its servers and renders its login page internally, but the composed pixels never reach the macOS window. With the GPU on, the composer uses DirectComposition and `CreateSwapChainForComposition`, which Wine Staging 11.21 and DXVK 1.10 stub out. With the GPU off, the window is a transparent, layered surface, and it also stays black under the macOS driver. The splash window, which is a plain window, paints fine (run 9). Ways not tried (each is a new step for the stakeholder to choose): a Wine build with Steam-specific patches (CrossOver, or the Sikarugir/Whisky-style engines the app can use), DXMT in an engine copy, or an older Steam client pinned with `-overridepackageurl`/no-update flags (fragile, and Valve rejects old clients at login).
+
+Commands for the stakeholder: **not given**, because no usable login window was reached. Logging in blind into a black window is not advised.
+
+Cleanup:
+- Every process started was stopped by PID, then `WINEPREFIX=<copy> wineserver -k` (copy only). No Wine or Steam process was left. No `pkill`/`killall` was used.
+- The copy is **kept** (25 GB clone, about 1 GB of its own data for Steam) so that other engines can be tried without reinstalling. To delete it when no longer wanted (stop Steam first if it is running):
+  `rm -rf "$HOME/Library/Application Support/dev.vuvn.vuretro-steamtest"`
+- Scratch evidence (outside the repo; may be cleared on reboot): Wine logs `steam-run*.log`, `steam-install*.log` and window captures `shots/` in the session scratchpad.
+
+Rules (for `spec/domain-wine.md`):
+- RULE-WINE-07 (new, **confirmed on this Mac 2026-12-21**): a prefix prepared by the app with winetricks `vcrun2015` reports Windows 7 (`winetricks.out`: `winecfg -v win7`). Anything that needs Windows 10 (current Steam client) sees Win7 and falls back or fails. Shown by `bootstrap_log.txt` `Windows 6.1.7601.1` -> `steam_client_legacy_win64`. Whether BBTAG itself cares about the version: not known.
+- RULE-WINE-08 (new, **confirmed**): app prefixes have no `Z:` drive. A Windows program outside the prefix must be copied into `drive_c` to run.
+- RULE-WINE-09 (new, **confirmed for Wine Staging 11.21 + this Mac, Steam build 1797451042**): the Windows Steam client installs, updates and connects, but its "Sign in to Steam" window is black. `-cef-disable-gpu`, `-cef-disable-gpu-compositing`, `-cef-in-process-gpu`, `-no-cef-sandbox`/`-cef-disable-sandbox`, `-cef-single-process` and `-noreactlogin` do not change this. A virtual desktop and DXVK 1.10 make it worse. The cause (DirectComposition / layered window under winemac) is a **hypothesis**.
+- RULE-WINE-01 unchanged: the remedy "run Steam in the prefix" for OnlineFix releases is still **not verified**, and on this engine it is **not reachable**.
+
+Data files: nothing to add (no fix was run that makes the game or Steam usable).
+
+Not verified:
+- Whether the black window would draw after it was focused or clicked (I did not interact).
+- Whether Steam works in another engine (CrossOver, Sikarugir/Whisky-style, Wine with DXMT) on this Mac.
+- Whether BBTAG + OnlineFix starts while Steam runs (Steam was never logged in).
+- The meaning of the two `Received logon failure response` lines.
