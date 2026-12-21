@@ -18,6 +18,7 @@ use crate::ports::{
     Launcher, Locator, Machine, NativeInstaller, NativeSpec, PcArt, Store,
 };
 use crate::protocol::Event;
+use crate::quickexit;
 use crate::registry::{systems, System};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -105,6 +106,16 @@ pub struct Running {
     pending: Vec<Event>,
     /// The window of the game is to be made as big as the screen allows (see `NativeSpec::zoom`).
     zoom: bool,
+    /// The folder a Windows game was started from (`None` for every other kind of game): where a
+    /// quick exit's cause is looked for (PC-QUICKEXIT-1).
+    program_dir: Option<PathBuf>,
+}
+
+/// How a watched game ended, for the page (`game-exited`, ADR-007).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    /// A Windows game that closed by itself right after it started, and why; `None` otherwise.
+    pub quick_exit: Option<quickexit::QuickExit>,
 }
 
 impl Running {
@@ -271,6 +282,8 @@ pub struct App {
     /// The user asked to stop the game that is open; its watcher ends it.
     stop_requested: AtomicBool,
     launch_grace: Duration,
+    /// A Windows game that ends by itself sooner than this was a quick exit.
+    quick_exit_after: Duration,
     settings: Mutex<Settings>,
     meta: Mutex<HashMap<String, GameMeta>>,
     /// A background run that makes preview images is going.
@@ -313,6 +326,7 @@ impl App {
             playing: Mutex::new(None),
             stop_requested: AtomicBool::new(false),
             launch_grace: LAUNCH_GRACE,
+            quick_exit_after: quickexit::QUICK_EXIT,
             settings,
             meta,
             covers: Mutex::new(CoverQueue::default()),
@@ -607,6 +621,13 @@ impl App {
     /// Change how long a new game is watched for an immediate failure (tests).
     pub fn with_launch_grace(mut self, grace: Duration) -> Self {
         self.launch_grace = grace;
+        self
+    }
+
+    /// Change the run time under which a Windows game that ends by itself is a quick exit
+    /// (tests; the app keeps [`quickexit::QUICK_EXIT`]).
+    pub fn with_quick_exit_after(mut self, after: Duration) -> Self {
+        self.quick_exit_after = after;
         self
     }
 
@@ -2011,13 +2032,20 @@ impl App {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.to_string());
         let zoom = std::cell::Cell::new(false);
+        let dir = std::cell::RefCell::new(None);
         let mut running = self.begin(title, Some(path.to_string()), false, || {
             let spec = installer.prepare_pc_game(Path::new(path), &|_| {})?;
             zoom.set(spec.zoom);
+            // the folder it is started in: the one asked for, else the program's own (as spawn_native)
+            *dir.borrow_mut() = spec
+                .cwd
+                .clone()
+                .or_else(|| spec.exe.parent().map(Path::to_path_buf));
             self.launcher.spawn_native(&spec)
         })?;
         if let Some(r) = running.as_mut() {
             r.zoom = zoom.get();
+            r.program_dir = dir.into_inner();
         }
         Ok(running)
     }
@@ -2365,6 +2393,7 @@ impl App {
             played_secs: None,
             pending: Vec::new(),
             zoom: false,
+            program_dir: None,
         };
         for event in &early {
             running.note(event);
@@ -2383,13 +2412,20 @@ impl App {
     }
 
     /// Like [`wait_for_exit`](App::wait_for_exit), but hands `on_event` everything the game
-    /// reports while it plays (save slots used, screenshots, play time), as it happens.
-    pub fn watch(&self, mut running: Running, mut on_event: impl FnMut(&Event)) {
+    /// reports while it plays (save slots used, screenshots, play time), as it happens. Says how it
+    /// ended: a Windows game that closed by itself right after it started is a quick exit, and its
+    /// log gets a line that says so (PC-QUICKEXIT-1).
+    pub fn watch(&self, mut running: Running, mut on_event: impl FnMut(&Event)) -> Ended {
         for event in std::mem::take(&mut running.pending) {
             on_event(&event);
         }
+        // the person asked it to stop (the Stop button or the stop keys): never a quick exit
+        let mut stopped = false;
+        // when it was seen to end by itself, and its exit code
+        let mut ended: Option<(Instant, Option<i32>)> = None;
         loop {
             if self.stop_requested.swap(false, Ordering::SeqCst) {
+                stopped = true;
                 running.process.stop();
             }
             for event in running.process.events() {
@@ -2398,8 +2434,12 @@ impl App {
             }
             match running.process.poll() {
                 Ok(None) => std::thread::sleep(WATCH_POLL),
-                // ended, or no longer possible to ask: either way it is over
-                Ok(Some(_)) | Err(_) => break,
+                Ok(Some(exit)) => {
+                    ended = Some((Instant::now(), exit.code));
+                    break;
+                }
+                // no longer possible to ask: it is over, but not known to have ended by itself
+                Err(_) => break,
             }
         }
         running.process.wait();
@@ -2407,7 +2447,39 @@ impl App {
             running.note(&event);
             on_event(&event);
         }
+        // Stop pressed just as it ended counts as a stop (and leaves no stale request behind)
+        stopped |= self.stop_requested.swap(false, Ordering::SeqCst);
+        // checked before the place is freed: no other launch can make a new log meanwhile
+        let quick_exit = self.quick_exit(&running, ended, stopped);
         self.finish(running);
+        Ended { quick_exit }
+    }
+
+    /// Whether a Windows game ended by itself right after it started, and why; the line that says
+    /// so is added to its log. Reads one folder's names and the end of the app's own log, nothing
+    /// else, and only after such an end.
+    fn quick_exit(
+        &self,
+        running: &Running,
+        ended: Option<(Instant, Option<i32>)>,
+        stopped: bool,
+    ) -> Option<quickexit::QuickExit> {
+        let dir = running.program_dir.as_ref()?;
+        let (at, code) = ended?;
+        let run = at.saturating_duration_since(running.started);
+        if !quickexit::is_quick(run, stopped, self.quick_exit_after) {
+            return None;
+        }
+        let log = self.paths.native_log();
+        let cause = quickexit::inspect(dir, &log);
+        // the message is shown even when the log cannot be written to
+        let _ = quickexit::append_line(&log, &quickexit::log_line(run, code, &cause));
+        Some(quickexit::QuickExit {
+            game: running.track.clone().unwrap_or_default(),
+            run_secs: run.as_secs(),
+            cause,
+            log,
+        })
     }
 
     /// Ask the open game to end (a Windows game has no window to close). `false` when no game

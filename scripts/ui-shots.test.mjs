@@ -1118,3 +1118,67 @@ test('UI-40: home:system is a scenario, with the id home-system', () => {
   assert.ok(listScenarios().includes('home:system'));
   assert.equal(expandScenarios(['home:system']).list[0].id, 'home-system');
 });
+
+// ---- PC-QUICKEXIT-1: the quick-exit card on the real page (screen spec 8) ----
+import { quickExitHash, quickExitProblems } from './ui-shots.lib.mjs';
+
+test('PC-QUICKEXIT-1: the quick-exit scenarios are registered with their ids and boot on the mock payload', () => {
+  const names = ['library:quick-exit', 'library:quick-exit:generic', 'library:quick-exit:steam', 'library:quick-exit:long', 'home:quick-exit', 'home:quick-exit:long'];
+  for (const n of names) assert.ok(listScenarios().includes(n), n);
+  const list = expandScenarios(names).list;
+  assert.deepEqual(list.map((s) => s.id), ['library-quick-exit', 'library-quick-exit-generic', 'library-quick-exit-steam', 'library-quick-exit-long', 'home-quick-exit', 'home-quick-exit-long']);
+  assert.deepEqual(list.map(quickExitHash), ['quickexit=onlinefix', 'quickexit=unknown', 'quickexit=steam', 'quickexit=long', 'quickexit=onlinefix', 'quickexit=long']);
+  assert.equal(bootUrl('http://x', list[0]), 'http://x/#library,quickexit=onlinefix');
+  assert.equal(bootUrl('http://x', list[4]), 'http://x/#home,quickexit=onlinefix');
+  // the other scenarios boot as before
+  assert.equal(quickExitHash({ kind: 'home', tab: 'open' }), null);
+  assert.equal(bootUrl('http://x', { kind: 'home', tab: 'open' }), 'http://x/#library');
+});
+
+const qxBox = (left, top, width, height) => ({ left, top, right: left + width, bottom: top + height, width, height });
+const a11y = { role: 'status', ariaLive: 'polite', dismiss: 'Dismiss', focusKept: true, overflowX: [0, 0, 0, 0] };
+
+test('PC-QUICKEXIT-1: the judge of the corner card (VQ-1, VQ-2, VQ-3, VQ-26, VQ-34, VQ-35)', () => {
+  const win = { width: 1280, height: 800 };
+  assert.deepEqual(quickExitProblems({ home: false, win, card: qxBox(880, 551, 380, 229), ...a11y }), []);
+  assert.deepEqual(quickExitProblems({ home: false, win: { width: 720, height: 800 }, card: qxBox(320, 551, 380, 229), ...a11y }), []);
+  assert.deepEqual(quickExitProblems({ home: false, win: { width: 400, height: 800 }, card: qxBox(20, 400, 360, 380), ...a11y }), []);
+  const bad = quickExitProblems({ home: false, win, card: qxBox(860, 540, 390, 229), role: 'alert', ariaLive: 'assertive', dismiss: 'Close', focusKept: false, overflowX: [0, 3, 0, 0] });
+  for (const re of [/right/, /bottom/, /width/, /role/, /aria-live/, /Dismiss/, /focus/, /scrolls sideways/]) assert.ok(bad.some((p) => re.test(p)), String(re));
+});
+
+test('PC-QUICKEXIT-1: the judge of the Home card (VQ-15, VQ-16, VQ-18, VQ-19)', () => {
+  const u = 0.7;
+  const win = { width: 1280, height: 800 };
+  const play = qxBox(64, 625.6, 200, 70);
+  const card = qxBox(64, 625.6 - 16.8 - 194.5, 532, 194.5);
+  const others = { more: qxBox(280, 625.6, 70, 70), panel: qxBox(820, 300, 400, 400), frame: qxBox(64, 104, 144, 143), bar: qxBox(0, 0, 1280, 60) };
+  const ok = { home: true, win, u, card, play, slot: 532, ...others, ...a11y };
+  assert.deepEqual(quickExitProblems(ok), []);
+  const moved = quickExitProblems({ ...ok, card: qxBox(100, 300, 600, 340) });
+  for (const re of [/left/, /bottom/, /width/, /Play/]) assert.ok(moved.some((p) => re.test(p)), String(re));
+  const high = quickExitProblems({ ...ok, card: qxBox(64, 200, 532, 625.6 - 16.8 - 200) });
+  assert.ok(high.some((p) => /frame/.test(p)), 'over the selection frame');
+});
+
+// ---- PC-QUICKEXIT-1 r2 (DEF-QEXIT-01): a toast over the corner card (screen spec 2.3, VQ-13, VQ-14) ----
+import { quickExitToastProblems } from './ui-shots.lib.mjs';
+
+test('PC-QUICKEXIT-1: library:quick-exit:toast is a scenario, with its id, booting on the OnlineFix payload', () => {
+  assert.ok(listScenarios().includes('library:quick-exit:toast'));
+  const [sc] = expandScenarios(['library:quick-exit:toast']).list;
+  assert.equal(sc.id, 'library-quick-exit-toast');
+  assert.equal(bootUrl('http://x', sc), 'http://x/#library,quickexit=onlinefix');
+});
+
+test('PC-QUICKEXIT-1: the judge of a toast over the corner card (VQ-13, VQ-14)', () => {
+  const card = qxBox(880, 564, 380, 216);
+  assert.deepEqual(quickExitToastProblems({ card, toast: qxBox(880, 564 - 10 - 60, 380, 60) }), []);
+  assert.deepEqual(quickExitToastProblems({ card, toast: qxBox(880.5, 564 - 10.8 - 60, 379.5, 60) }), []);
+  // DEF-QEXIT-01 as found: the toast lies on the card's last 60 px
+  const found = quickExitToastProblems({ card, toast: qxBox(880, 720, 380, 60) });
+  assert.ok(found.some((p) => /VQ-13/.test(p)), found.join('; '));
+  const shifted = quickExitToastProblems({ card, toast: qxBox(870, 494, 380, 60) });
+  assert.ok(shifted.some((p) => /VQ-14/.test(p)), shifted.join('; '));
+  assert.ok(quickExitToastProblems({ card, toast: null }).some((p) => /no toast/.test(p)));
+});

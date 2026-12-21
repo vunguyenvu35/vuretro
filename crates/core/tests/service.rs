@@ -36,6 +36,8 @@ struct World {
     runner_events: Vec<Event>,
     /// The runner ends (successfully) once it has been asked this many times whether it has.
     runner_ends_after_polls: Option<usize>,
+    /// The exit code it then ends with (`None`: not known).
+    runner_end_code: Option<i32>,
     removed: Vec<PathBuf>,
     spawned: Vec<LaunchSpec>,
     native_spawned: Vec<NativeSpec>,
@@ -351,6 +353,7 @@ struct FakeProcess {
     exit: Option<Exit>,
     events: Vec<Event>,
     ends_after_polls: Option<usize>,
+    end_code: Option<i32>,
     polls: usize,
 }
 impl GameProcess for FakeProcess {
@@ -363,6 +366,7 @@ impl GameProcess for FakeProcess {
             if self.polls > n {
                 return Ok(Some(Exit {
                     success: true,
+                    code: self.end_code,
                     detail: String::new(),
                 }));
             }
@@ -371,8 +375,10 @@ impl GameProcess for FakeProcess {
     }
     fn wait(&mut self) {}
     fn stop(&mut self) {
+        // as the real one: ended by a signal, so no exit code
         self.exit = Some(Exit {
-            success: true,
+            success: false,
+            code: None,
             detail: String::new(),
         });
     }
@@ -386,6 +392,7 @@ impl Launcher for Fake {
             exit: w.runner_exit.clone(),
             events: std::mem::take(&mut w.runner_events),
             ends_after_polls: w.runner_ends_after_polls,
+            end_code: w.runner_end_code,
             polls: 0,
         }))
     }
@@ -396,6 +403,7 @@ impl Launcher for Fake {
             exit: w.runner_exit.clone(),
             events: std::mem::take(&mut w.runner_events),
             ends_after_polls: w.runner_ends_after_polls,
+            end_code: w.runner_end_code,
             polls: 0,
         }))
     }
@@ -618,6 +626,7 @@ fn launch_reports_an_early_crash_with_the_log_tail() {
     let f = ready_world();
     f.0.lock().unwrap().runner_exit = Some(Exit {
         success: false,
+        code: Some(1),
         detail: "bad rom".into(),
     });
     let err = app(&f)
@@ -959,6 +968,7 @@ fn a_game_that_fails_to_start_does_not_keep_the_place() {
     let f = ready_world();
     f.0.lock().unwrap().runner_exit = Some(Exit {
         success: false,
+        code: Some(1),
         detail: "bad rom".into(),
     });
     let a = app(&f);
@@ -2118,6 +2128,7 @@ fn a_failed_start_shows_what_the_runner_said_not_a_log() {
     let f = ready_world();
     f.0.lock().unwrap().runner_exit = Some(Exit {
         success: false,
+        code: Some(1),
         detail: "neogeo.zip is missing".into(),
     });
     let err = app(&f)
@@ -3660,4 +3671,206 @@ fn a_reader_that_panics_does_not_stop_later_icon_requests() {
         app.request_pc_icons(vec!["/roms/pc/B.pcgame".into()]),
         "a new worker may start"
     );
+}
+
+// ---------- PC-QUICKEXIT-1: a Windows game that closes right after it starts ----------
+
+use vuretro_core::quickexit::Cause;
+
+/// A Windows game world on a temporary data folder: the program folder of the fake installer
+/// (`<root>/pc/g/game`) and `<root>/logs/native.log` exist, Wine is set up.
+fn quick_world(tag: &str) -> (Arc<App>, PathBuf, Fake) {
+    quick_world_with(tag, |a| a)
+}
+
+fn quick_world_with(tag: &str, tune: impl FnOnce(App) -> App) -> (Arc<App>, PathBuf, Fake) {
+    let root = std::env::temp_dir().join(format!("vuretro-qxs-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("pc/g/game")).unwrap();
+    std::fs::create_dir_all(root.join("logs")).unwrap();
+    std::fs::write(
+        root.join("logs/native.log"),
+        "[mvk-info] MoltenVK version 1.2.9\n",
+    )
+    .unwrap();
+    let f = Fake::default();
+    let app = App::new(
+        Paths::new(root.to_str().unwrap()),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+        Box::new(f.clone()),
+    )
+    .with_launch_grace(Duration::from_millis(1))
+    .with_native_installer(Box::new(FakeNative {
+        root: root.clone(),
+        missing: vec![],
+        fail: false,
+        runs: Arc::new(Mutex::new(Vec::new())),
+    }));
+    let app = tune(app);
+    app.set_rom_dir(Some("/roms".into()));
+    app.install_core("wine", |_| {}).unwrap();
+    (Arc::new(app), root, f)
+}
+
+const QX_ROM: &str = "/roms/pc/BBTAG.iso";
+
+fn native_log(root: &Path) -> String {
+    std::fs::read_to_string(root.join("logs/native.log")).unwrap()
+}
+
+/// The game ends by itself on the watcher's third look at it, with this exit code.
+fn ends_by_itself(f: &Fake, code: Option<i32>) {
+    let mut w = f.0.lock().unwrap();
+    w.runner_ends_after_polls = Some(5);
+    w.runner_end_code = code;
+}
+
+// tech design 10 row 6 (REQ-QEXIT-01, -04, -09, -15)
+#[test]
+fn a_windows_game_that_ends_by_itself_at_once_is_a_quick_exit_with_its_cause_and_log_line() {
+    let (app, root, f) = quick_world("onlinefix");
+    for name in ["OnlineFix.dll", "OnlineFix.ini", "game.exe", "winmm.dll"] {
+        std::fs::write(root.join("pc/g/game").join(name), b"").unwrap();
+    }
+    ends_by_itself(&f, Some(9));
+    let running = app
+        .launch_game(QX_ROM.into(), None)
+        .unwrap()
+        .expect("it runs");
+    let ended = app.watch(running, |_| {});
+    let quick = ended.quick_exit.expect("a quick exit");
+    assert_eq!(quick.game, QX_ROM);
+    assert!(quick.run_secs < 15, "{}", quick.run_secs);
+    assert_eq!(
+        quick.cause,
+        Cause::OnlineFix(vec!["OnlineFix.dll".into(), "OnlineFix.ini".into()])
+    );
+    assert_eq!(quick.log, root.join("logs/native.log"));
+    let log = native_log(&root);
+    let last = log.lines().last().unwrap();
+    assert!(log.starts_with("[mvk-info]"), "the launch's output is kept");
+    assert!(
+        last.starts_with("[vuretro] The game closed by itself "),
+        "{last}"
+    );
+    assert!(last.contains("exit status 9)"), "{last}");
+    assert!(last.contains("OnlineFix.dll, OnlineFix.ini"), "{last}");
+    // nothing else changes: the play time is counted, the place is free
+    assert!(f.0.lock().unwrap().meta.contains_key(QX_ROM));
+    assert!(!app.stop_game(), "the place is free again");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn with_no_threshold_the_same_run_is_not_a_quick_exit_and_the_log_is_unchanged() {
+    let (app, root, f) = quick_world_with("zero", |a| a.with_quick_exit_after(Duration::ZERO));
+    std::fs::write(root.join("pc/g/game/OnlineFix.dll"), b"").unwrap();
+    ends_by_itself(&f, Some(0));
+    let before = native_log(&root);
+    let running = app
+        .launch_game(QX_ROM.into(), None)
+        .unwrap()
+        .expect("it runs");
+    assert_eq!(app.watch(running, |_| {}).quick_exit, None);
+    assert_eq!(native_log(&root), before);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+// tech design 6: a game's own code 9 is a quick exit, whatever the status; the no-cause line says so
+#[test]
+fn a_game_that_ends_by_itself_with_no_cause_found_is_a_quick_exit_with_no_known_cause() {
+    let (app, root, f) = quick_world("unknown");
+    std::fs::write(root.join("pc/g/game/game.exe"), b"").unwrap();
+    ends_by_itself(&f, None);
+    let running = app
+        .launch_game(QX_ROM.into(), None)
+        .unwrap()
+        .expect("it runs");
+    let quick = app.watch(running, |_| {}).quick_exit.expect("a quick exit");
+    assert_eq!(quick.cause, Cause::Unknown);
+    let log = native_log(&root);
+    let last = log.lines().last().unwrap();
+    assert!(
+        last.ends_with("exit status not known). No known cause."),
+        "{last}"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+// tech design 10 row 7 (REQ-QEXIT-02, -15): the person's stop, a SIGKILL with no code, is never one
+#[test]
+fn a_game_the_person_stopped_is_not_a_quick_exit_and_nothing_else_changes() {
+    let (app, root, f) = quick_world("stop");
+    std::fs::write(root.join("pc/g/game/OnlineFix.dll"), b"").unwrap();
+    let before = native_log(&root);
+    let running = app
+        .launch_game(QX_ROM.into(), None)
+        .unwrap()
+        .expect("it keeps running");
+    let (done, ended) = std::sync::mpsc::channel();
+    let watcher = app.clone();
+    std::thread::spawn(move || {
+        done.send(watcher.watch(running, |_| {})).unwrap();
+    });
+    assert!(app.stop_game());
+    let ended = ended.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(ended.quick_exit, None);
+    assert_eq!(native_log(&root), before, "no line for a stopped run");
+    assert!(
+        f.0.lock().unwrap().meta.contains_key(QX_ROM),
+        "play time counted"
+    );
+    assert!(!app.stop_game(), "the place is free again");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+// tech design 10 row 8 (REQ-QEXIT-13): only Windows games
+#[test]
+fn a_console_game_that_ends_at_once_is_not_a_quick_exit() {
+    let f = ready_world();
+    f.0.lock().unwrap().runner_ends_after_polls = Some(5);
+    let a = app(&f);
+    let running = a
+        .launch_game("/data/roms/snes/a.sfc".into(), None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(a.watch(running, |_| {}).quick_exit, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_native_program_that_ends_at_once_is_not_a_quick_exit() {
+    let f = Fake::default();
+    f.0.lock().unwrap().runner_ends_after_polls = Some(5);
+    let a = app(&f);
+    a.add_native_game("Sh", "/bin/sh", vec![]).unwrap();
+    let running = a.launch_native("sh").unwrap().expect("it runs");
+    assert_eq!(a.watch(running, |_| {}).quick_exit, None);
+}
+
+// tech design 10 row 8 (REQ-QEXIT-14): an end inside the start-up grace keeps today's answer
+#[test]
+fn a_windows_game_that_fails_while_it_starts_keeps_its_error_and_gets_no_line() {
+    let (app, root, f) = quick_world("grace");
+    std::fs::write(root.join("pc/g/game/OnlineFix.dll"), b"").unwrap();
+    f.0.lock().unwrap().runner_exit = Some(Exit {
+        success: false,
+        code: Some(9),
+        detail: "wine: Unhandled page fault".into(),
+    });
+    let before = native_log(&root);
+    assert_eq!(
+        app.launch_game(QX_ROM.into(), None).err().unwrap(),
+        "wine: Unhandled page fault"
+    );
+    f.0.lock().unwrap().runner_exit = Some(Exit {
+        success: true,
+        code: Some(0),
+        detail: String::new(),
+    });
+    assert!(app.launch_game(QX_ROM.into(), None).unwrap().is_none());
+    assert_eq!(native_log(&root), before);
+    std::fs::remove_dir_all(root).unwrap();
 }

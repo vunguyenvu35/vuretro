@@ -4,7 +4,8 @@ use crate::state::Shell;
 use tauri::{AppHandle, Emitter, Manager, State};
 use vuretro_core::model::{NativeGame, NativeGameView};
 use vuretro_core::pcprofile::PcBaseStatus;
-use vuretro_core::service::Running;
+use vuretro_core::quickexit::Cause;
+use vuretro_core::service::{Ended, Running};
 use vuretro_library::adapters::{LINE_BASE_AGAIN, LINE_BASE_SKIPPED, LINE_BASE_STEP};
 
 /// The payload of `pc-prepared`: whether a base step (the Windows runtimes) was tried in this run.
@@ -13,6 +14,72 @@ use vuretro_library::adapters::{LINE_BASE_AGAIN, LINE_BASE_SKIPPED, LINE_BASE_ST
 #[serde(rename_all = "camelCase")]
 pub struct Prepared {
     pub base_step: bool,
+}
+
+/// The payload of `game-exited` (ADR-007): `{"quickExit": null}` for every game, except a Windows
+/// game that closed by itself right after it started, which says how long it ran, why it likely
+/// closed and where its log is. No exit code and no line of the log is ever in it (REQ-QEXIT-10).
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Exited {
+    pub quick_exit: Option<QuickExitPayload>,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExitPayload {
+    /// The path the page launched (the library key of the game).
+    pub game: String,
+    pub run_secs: u64,
+    pub cause: CauseName,
+    /// The OnlineFix files found, as on disk; empty for the other causes.
+    pub files: Vec<String>,
+    /// The log of that launch, for "Show in folder".
+    pub log: String,
+    /// The same path with the home folder as `~`, to show.
+    pub log_shown: String,
+}
+
+#[derive(Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CauseName {
+    OnlineFix,
+    SteamClient,
+    Unknown,
+}
+
+impl Exited {
+    pub fn new(ended: &Ended, home: Option<&std::path::Path>) -> Self {
+        let quick_exit = ended.quick_exit.as_ref().map(|q| {
+            let (cause, files) = match &q.cause {
+                Cause::OnlineFix(files) => (CauseName::OnlineFix, files.clone()),
+                Cause::SteamClient => (CauseName::SteamClient, Vec::new()),
+                Cause::Unknown => (CauseName::Unknown, Vec::new()),
+            };
+            QuickExitPayload {
+                game: q.game.clone(),
+                run_secs: q.run_secs,
+                cause,
+                files,
+                log: q.log.to_string_lossy().into_owned(),
+                log_shown: shown_path(&q.log, home),
+            }
+        });
+        Exited { quick_exit }
+    }
+}
+
+/// `path` with the home folder written `~` (macOS and Linux); as it is on Windows, or when it is
+/// not under the home folder.
+pub fn shown_path(path: &std::path::Path, home: Option<&std::path::Path>) -> String {
+    let full = path.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        return full;
+    }
+    match home.and_then(|h| path.strip_prefix(h).ok()) {
+        Some(rest) if !rest.as_os_str().is_empty() => format!("~/{}", rest.to_string_lossy()),
+        _ => full,
+    }
 }
 
 /// Whether a line of a preparation says a base verb was run or skipped for a missing tool.
@@ -35,14 +102,15 @@ fn watch(app: &AppHandle, shell: &Shell, running: Option<Running>) {
     std::thread::spawn(move || {
         // what the game reports while it plays (save slots used, screenshots, play time) goes
         // to the page as it happens
-        core.watch(running, |event| {
+        let ended = core.watch(running, |event| {
             let _ = app.emit("game-event", event);
         });
         if shortcut {
             let _ = tauri_plugin_global_shortcut::GlobalShortcutExt::global_shortcut(&app)
                 .unregister(STOP_KEYS);
         }
-        let _ = app.emit("game-exited", ());
+        let home = app.path().home_dir().ok();
+        let _ = app.emit("game-exited", Exited::new(&ended, home.as_deref()));
     });
 }
 
@@ -324,6 +392,132 @@ mod tests {
         ] {
             assert!(!is_base_step_line(other), "{other}");
         }
+    }
+
+    // ---- PC-QUICKEXIT-1 (ADR-007, tech design 4 and 10 rows 9-10) ----
+
+    use std::path::{Path, PathBuf};
+    use vuretro_core::quickexit::{self, Cause, QuickExit};
+    use vuretro_core::service::Ended;
+
+    const DATA: &str = "/Users/me/Library/Application Support/dev.vuvn.vuretro/logs/native.log";
+
+    fn bbtag() -> Ended {
+        Ended {
+            quick_exit: Some(QuickExit {
+                game: "/Users/me/Games/roms/pc/BBTAG.iso".into(),
+                run_secs: 4,
+                cause: Cause::OnlineFix(vec!["OnlineFix.dll".into(), "OnlineFix.ini".into()]),
+                log: PathBuf::from(DATA),
+            }),
+        }
+    }
+
+    #[test]
+    fn a_game_that_was_not_a_quick_exit_sends_quick_exit_null() {
+        let text = serde_json::to_string(&Exited::new(&Ended { quick_exit: None }, None)).unwrap();
+        assert_eq!(text, r#"{"quickExit":null}"#);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn the_quick_exit_payload_is_the_one_of_the_contract() {
+        let value =
+            serde_json::to_value(Exited::new(&bbtag(), Some(Path::new("/Users/me")))).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "quickExit": {
+                    "game": "/Users/me/Games/roms/pc/BBTAG.iso",
+                    "runSecs": 4,
+                    "cause": "onlineFix",
+                    "files": ["OnlineFix.dll", "OnlineFix.ini"],
+                    "log": DATA,
+                    "logShown": "~/Library/Application Support/dev.vuvn.vuretro/logs/native.log"
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn the_other_causes_have_their_names_and_no_files() {
+        for (cause, name) in [
+            (Cause::SteamClient, "steamClient"),
+            (Cause::Unknown, "unknown"),
+        ] {
+            let mut ended = bbtag();
+            ended.quick_exit.as_mut().unwrap().cause = cause;
+            let value = serde_json::to_value(Exited::new(&ended, None)).unwrap();
+            assert_eq!(value["quickExit"]["cause"], name);
+            assert_eq!(value["quickExit"]["files"], serde_json::json!([]));
+        }
+    }
+
+    #[test]
+    fn the_shown_log_path_puts_the_home_folder_as_a_tilde_only_when_it_is_under_it() {
+        let log = Path::new(DATA);
+        if cfg!(windows) {
+            assert_eq!(shown_path(log, Some(Path::new("/Users/me"))), DATA);
+        } else {
+            assert_eq!(
+                shown_path(log, Some(Path::new("/Users/me"))),
+                "~/Library/Application Support/dev.vuvn.vuretro/logs/native.log"
+            );
+            assert_eq!(
+                shown_path(log, Some(Path::new("/Users/me/"))),
+                "~/Library/Application Support/dev.vuvn.vuretro/logs/native.log"
+            );
+        }
+        // not under home, a home that only shares the start of a name, or no home: as it is
+        assert_eq!(shown_path(log, Some(Path::new("/Users/other"))), DATA);
+        assert_eq!(shown_path(log, Some(Path::new("/Users/m"))), DATA);
+        assert_eq!(shown_path(log, None), DATA);
+    }
+
+    // REQ-QEXIT-10: the page is never given a line of the log
+    #[test]
+    fn no_raw_line_of_the_log_reaches_the_page() {
+        let dir = std::env::temp_dir().join(format!("vuretro-qx-raw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("game")).unwrap();
+        let raw = [
+            "[mvk-info] MoltenVK version 1.2.9, supporting Vulkan version 1.2.290.",
+            "0024:warn:seh:dispatch_exception \"[S_API FAIL] SteamAPI_Init() failed; no appID found.\"",
+            "0024:err:seh:NtRaiseException Unhandled exception code c0000409 flags 1 addr 0x14012a3f0",
+            "[S_API FAIL] SteamAPI_Init() failed; SteamAPI_IsSteamRunning() failed.",
+        ];
+        let log = dir.join("native.log");
+        std::fs::write(&log, raw.join("\n")).unwrap();
+        for files in [&[][..], &["OnlineFix.dll"][..]] {
+            for f in files {
+                std::fs::write(dir.join("game").join(f), b"").unwrap();
+            }
+            let cause = quickexit::inspect(&dir.join("game"), &log);
+            let run = std::time::Duration::from_secs(4);
+            quickexit::append_line(&log, &quickexit::log_line(run, Some(9), &cause)).unwrap();
+            let ended = Ended {
+                quick_exit: Some(QuickExit {
+                    game: "/roms/pc/BBTAG.iso".into(),
+                    run_secs: 4,
+                    cause,
+                    log: log.clone(),
+                }),
+            };
+            let text = serde_json::to_string(&Exited::new(&ended, None)).unwrap();
+            for bad in [
+                "[mvk-info]",
+                "warn:seh",
+                "err:seh",
+                "c0000409",
+                "[S_API FAIL]",
+                "SteamAPI_Init",
+                "[vuretro]",
+                "exit status",
+            ] {
+                assert!(!text.contains(bad), "{bad} in {text}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

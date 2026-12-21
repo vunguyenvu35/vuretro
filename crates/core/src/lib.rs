@@ -15,6 +15,7 @@ pub mod paths;
 pub mod pcprofile;
 pub mod ports;
 pub mod protocol;
+pub mod quickexit;
 pub mod registry;
 pub mod service;
 pub mod storage;

@@ -29,6 +29,28 @@ const noiseCovers = typeof location !== "undefined" && location.hash.includes("n
 // "#home,onesys" leaves the library with Neo Geo games only (UI-40)
 const oneSystem = typeof location !== "undefined" && location.hash.includes("onesys");
 const noSystems = typeof location !== "undefined" && location.hash.includes("nosys");
+// PC-QUICKEXIT-1: "#quickexit=onlinefix" (or steam, unknown, long) sends one game-exited with a quick exit (ADR-007) once the
+// page listens, as the backend does after a Windows game closed by itself right after it started; "long" also gives the
+// Windows game a 95-character title. Without it the mock sends no game-exited at all.
+const quickExitKind = typeof location !== "undefined" ? /quickexit=(\w+)/.exec(location.hash)?.[1] ?? null : null;
+const QX_GAME = '/roms/pc/Mega Man X8.zip';
+const QX_LONG_TITLE = 'Mega Man X8 Legacy Collection Anniversary Edition: Every Stage, Every Boss and the Bonus Arcade';
+const QX_LOG = '/Users/me/Library/Application Support/dev.vuvn.vuretro/logs/native.log';
+const QX_LONG_LOG = '/Users/me/Library/Application Support/dev.vuvn.vuretro/a-folder-with-a-rather-long-name-for-this-test/logs/native.log';
+export const MOCK_QUICK_EXITS = {
+  onlinefix: { game: QX_GAME, runSecs: 4, cause: 'onlineFix', files: ['OnlineFix.dll', 'OnlineFix.ini'], log: QX_LOG },
+  steam: { game: QX_GAME, runSecs: 3, cause: 'steamClient', files: [], log: QX_LOG },
+  unknown: { game: QX_GAME, runSecs: 4, cause: 'unknown', files: [], log: QX_LOG },
+  long: { game: QX_GAME, runSecs: 4, cause: 'onlineFix', files: ['OnlineFix.dll', 'OnlineFix.ini', 'onlinefix.DLL'], log: QX_LONG_LOG },
+};
+/** The `game-exited` listener of the page: outside Tauri it gets the `#quickexit=` payload once, 600 ms after it subscribed. */
+export function mockGameExitedListen(fn) {
+  const q = quickExitKind ? MOCK_QUICK_EXITS[quickExitKind] : null;
+  if (!q) return () => {};
+  const t = setTimeout(() => fn({ quickExit: { ...q, logShown: q.log.replace(/^\/Users\/me\//, '~/') } }), 600);
+  return () => clearTimeout(t);
+}
+
 const mockOverview = () => {
   if (emptyMock) return { ...fullMock(), rom_dir: null, games: [], systems: fullMock().systems.map((s) => ({ ...s, game_count: 0 })) };
   let o = fullMock();
@@ -42,6 +64,7 @@ const mockOverview = () => {
     };
   }
   if (homeMock && noSystems) o = { ...o, systems: o.systems.map((s) => ({ ...s, enabled: false })) };
+  if (quickExitKind === 'long') o = { ...o, games: o.games.map((g) => (g.path === QX_GAME ? { ...g, title: QX_LONG_TITLE } : g)) };
   // "#home,onesys" keeps only the Neo Geo games: a library with a single system (UI-40: no System button)
   if (homeMock && oneSystem) o = { ...o, games: o.games.filter((g) => g.system === 'neogeo') };
   // on Home every system's count is what its games say (the sidebar shows the same number)

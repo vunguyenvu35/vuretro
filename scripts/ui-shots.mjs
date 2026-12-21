@@ -23,6 +23,7 @@ import { runLibraryMenu, runHomeMenuBottom } from './ui-shots.menu.mjs';
 import { runHomeCold, runHomeUpdateToast } from './ui-shots.cold.mjs';
 import { runHomeShell, runHomeOpen, runHomeKeys, runHomeSettings, runHomeStates, runHomePad, runHomeReduced, runHomeMany, runHomeDrag, runHomeContrast } from './ui-shots.home.mjs';
 import { runHomeSystem } from './ui-shots.system.mjs';
+import { runQuickExit } from './ui-shots.quickexit.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'ui', 'dist');
@@ -195,7 +196,8 @@ async function runScenario(page, sc, base, size) {
     await page.send('Page.navigate', { url: 'about:blank' });
     await waitFor(page, `location.href === 'about:blank'`, 'a blank page');
     await page.send('Page.navigate', { url: bootUrl(base, sc) });
-    if (sc.kind === 'library' && sc.tab === 'menu') note = await runLibraryMenu(page, sc, waitFor);
+    if (sc.tab === 'quick-exit') note = await runQuickExit(page, sc, size, waitFor);
+    else if (sc.kind === 'library' && sc.tab === 'menu') note = await runLibraryMenu(page, sc, waitFor);
     else if (sc.kind === 'home' && sc.tab === 'shell') note = await runHomeShell(page, sc, size, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'cold') note = await runHomeCold(page, size, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'update-toast') note = await runHomeUpdateToast(page, size, waitFor, base);

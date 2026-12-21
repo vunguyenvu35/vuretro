@@ -69,6 +69,7 @@ impl GameProcess for Runner {
         };
         Ok(Some(Exit {
             success: status.success(),
+            code: status.code(),
             detail,
         }))
     }
@@ -358,6 +359,24 @@ mod tests {
         let exit = finished(&mut r);
         assert!(!exit.success);
         assert!(exit.detail.contains("exited with"), "{}", exit.detail);
+    }
+
+    // PC-QUICKEXIT-1 (tech design 6): the exit code is the status's code, never its text, so a
+    // game's own code 9 is never read as the app's SIGKILL
+    #[cfg(unix)]
+    #[test]
+    fn the_exit_code_is_kept_and_a_killed_process_has_none() {
+        let mut r = process("exit 9");
+        let exit = finished(&mut r);
+        assert!(!exit.success);
+        assert_eq!(exit.code, Some(9));
+        let mut ok = process("exit 0");
+        assert_eq!(finished(&mut ok).code, Some(0));
+        let mut killed = process("sleep 5");
+        killed.child.kill().unwrap();
+        let exit = finished(&mut killed);
+        assert!(!exit.success);
+        assert_eq!(exit.code, None, "ended by a signal: no code");
     }
 
     #[cfg(unix)]

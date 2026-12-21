@@ -31,8 +31,9 @@
 </div>
 
 <style>
+  /* off Home, a shown quick-exit card lifts the stack above it (--qx-lift = card height + 10, QuickExitCard.svelte, screen spec 2.3) */
   .stack {
-    position: fixed; right: 20px; bottom: 20px; z-index: 120; display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+    position: fixed; right: 20px; bottom: calc(20px + var(--qx-lift, 0px)); z-index: 120; display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
     width: min(380px, calc(100vw - 40px)); pointer-events: none;
   }
   /* on Home a toast uses the slot of the "Playing" banner (screen-spec V105): left at the safe margin, its bottom 24u above Play, as wide as the

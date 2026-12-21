@@ -159,6 +159,10 @@ pub struct CoverJob {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Exit {
     pub success: bool,
+    /// The exit code, `None` when it ended by a signal (on Unix the app's own stop is a SIGKILL)
+    /// or is not known. Read from the status, never from its text: a game's own code 9 is not the
+    /// app's kill.
+    pub code: Option<i32>,
     /// What to tell the user when it failed (the tail of the runner's log).
     pub detail: String,
 }
