@@ -1,10 +1,10 @@
 ---
-id: HANDOFF-PC-QUICKEXIT-1-r1
+id: HANDOFF-PC-QUICKEXIT-1-r2
 status: draft
 date: 2026-12-21
 author-role: engineer
 sources: docs/01-business-analysis/spec/pc-quickexit.md (rev. 2); docs/03-design/PC-QUICKEXIT-1/tech-design.md; docs/02-architecture/adr/ADR-007-game-exited-quick-exit.md; docs/03-design/PC-QUICKEXIT-1/screen-spec.md; docs/08-implementation/reports/engineer/2026-12-21-plan-PC-QUICKEXIT-1.md
-links: PC-QUICKEXIT-1 (docs/04-wbs/backlog.md); CD-025; CD-026
+links: PC-QUICKEXIT-1 (docs/04-wbs/backlog.md); CD-025; CD-026; TEST-PC-QUICKEXIT-1-r1; DEF-QEXIT-01; DEF-QEXIT-02
 ---
 Role: engineer
 
@@ -62,4 +62,22 @@ Same results in the worktree and on the clean extract of `d628d3f`:
 - Out-of-scope findings for the PM: none new beyond PC-HANDOFF-1, QEXIT-GRACE-1, HOME-SLOT-NOTICE-1 (already logged).
 
 ## 6. Fix round: defects fixed and how to re-check them
-None (first round).
+### Round 2 (after TEST-PC-QUICKEXIT-1-r1 FAIL)
+- Commits: `c799555` tests first (red: 2 render tests; ui-shots `library:quick-exit:toast` FAIL "the lowest toast's bottom is -216.0 px above the card's top (wanted 10, VQ-13)"), `95632fd` fix (the code head), then one commit that adds only this section (its hash is in the hand-back).
+- DEF-QEXIT-01 (fixed): `QuickExitCard.svelte` binds its border-box height and, only off Home while shown, sets `--qx-lift` = height + 10 px on `<html>` (removed on Home, when the card goes and on unmount); `Toasts.svelte` `.stack` bottom is `calc(20px + var(--qx-lift, 0px))`; the `.stack.onhome` rule keeps its own bottom, so VQ-25 (card hidden under a Home toast) is unchanged. New ui-shots variant `library:quick-exit:toast` (opens Cores & BIOS, presses "Check for updates", judges VQ-13/VQ-14 with `quickExitToastProblems`): 1280x800 toast 880..1260, bottom 554.0, card top 564.0, gap 10.0 px; 1000x640 gap 10.0; 720x800 gap 10.0, same edges at all three. Screenshots: `docs/03-design/PC-QUICKEXIT-1/real/library-quick-exit-toast.png`, `real/1000x640/`, `real/720x800/`.
+- DEF-QEXIT-02 (NOT fixed, blocked): moving the X after the path in the DOM (grid cell kept with `grid-row: 1; grid-column: 3`) gives the spec's Tab order and the same pixels (tried: library and Home screenshots identical apart from the clock), but it moves the "✕" in the reading order that the existing test VQ-42 asserts as an expected value (`"… closed right after it started ✕ OnlineFix files …"` would become `"… native.log ✕"` at the end). Changing that expected text is not the Engineer's to do. The new order test is committed as `todo` (it reports, does not fail). Decision for the PM: (a) allow the VQ-42 expected strings to move the "✕" after the path (4 strings in `QuickExitCard.render.test.js`), then the Engineer applies the tried patch (one DOM move, one CSS line) and removes the `todo`; or (b) the Designer accepts X-first (screen spec 5 sentence), and the `todo` test is removed.
+- Wording (Tester residual note): TROUBLESHOOTING.md section 3 now says "The next Windows game or native macOS program you start replaces that file" (both go through `spawn_native`, which recreates `native.log`; console games use `runner.log`).
+- Nothing else changed; the r1 screenshots were not regenerated into the branch (re-run gives the same pictures apart from the clock).
+
+Round 2 commands (from the worktree or a clean extract with `node_modules` linked):
+```sh
+node --test ui/src/lib/quickExit.test.js ui/src/components/QuickExitCard.render.test.js scripts/ui-shots.test.mjs
+npm run build
+for s in 1280x800 1000x640 720x800; do o=docs/03-design/PC-QUICKEXIT-1/real; [ $s != 1280x800 ] && o=$o/$s; node scripts/ui-shots.mjs --item PC-QUICKEXIT-1 --size $s --out $o library:quick-exit library:quick-exit:generic library:quick-exit:steam library:quick-exit:long library:quick-exit:esc library:quick-exit:x library:quick-exit:play library:quick-exit:toast home:quick-exit home:quick-exit:long home:quick-exit:esc; done
+```
+Round 2 self-check (not a PASS confirmation), worktree and clean `git archive` extract of the code head: see the hand-back for the extract result.
+- UI tests (the 3 files reading touched code): run, 129 tests, 128 pass, 0 fail, 1 todo (DEF-QEXIT-02). `npm run build`: run, built, no warnings.
+- ui-shots, 11 PC-QUICKEXIT scenarios x 3 sizes: run, 33/33 ok.
+- Rust: no Rust file changed; cargo fmt/clippy/tests not run (CD-006).
+- Not run: the rest of `npm test` and of ui-shots (scoped). `home:update-toast` (not in scope, ran it once to look at Home toasts) FAILs "timed out waiting for the toast on library" identically on the r1 head `70639ca`, so it is not caused by r2; to be logged by the PM.
+- Not verified: VQ-13 with two or more toasts (only one toast raised; the stack grows upward from the same bottom by construction), a card taller than the window minus the toast (toasts would leave the top), a real Tauri window, Home with a toast and a card on the real page (VQ-25 only by the unchanged class rule and test).
