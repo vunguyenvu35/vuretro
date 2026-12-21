@@ -1,10 +1,10 @@
 ---
 id: DATA-DICTIONARY
 status: draft
-date: 2026-12-15
+date: 2026-12-21
 author-role: ta
 sources: crates/core/src/paths.rs, model.rs, pcprofile.rs, registry.rs, backup.rs; crates/settings/src/lib.rs, scoped.rs; crates/controls/src/lib.rs, macros.rs; crates/library/src/adapters/{store,dirs,pc_profile,pc_recipes,game_fixes,pc_art,wine_installer}.rs, scan.rs, archive/staging.rs; crates/runner/src/main.rs; crates/play/src/session.rs; crates/library/data/*.json; crates/core/data/systems.json
-links: docs/02-architecture/ARCHITECTURE.md, docs/03-design/WIZ-ARCHIVE/tech-design.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md, docs/04-wbs/backlog.md (DOC-16.6)
+links: docs/02-architecture/ARCHITECTURE.md, docs/03-design/WIZ-ARCHIVE/tech-design.md, docs/03-design/STEAM-1/tech-design.md, docs/02-architecture/adr/ADR-008-steam-shared-setup-and-supervisor.md, docs/02-architecture/adr/ADR-010-steam-games-library-and-play.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md, docs/04-wbs/backlog.md (DOC-16.6)
 ---
 Role: ta
 
@@ -55,12 +55,17 @@ Layout (builders in `Paths` unless noted):
     pc/.staging.lock       designed, not yet in the code (section 13)
     engines/ engine-copies/ wine/   Wine engines (section 12.4)
     road-rash/ road-rash-src/       native Road Rash build (not documented here, Q-7)
+    steam/                 shared Steam setup, macOS only (section 12.6; ADR-008, accepted 2026-12-21, not built)
+      state.json           setup marks, version 1
+      prefix/              Steam's Wine prefix (client, its saved login, Steam games, their saves)
+    .steam-del-<time>/     temporary, while Remove Steam deletes (12.6)
   runner/Vuretro.app       macOS bundle the runner starts from (generated, section 9)
   logs/runner.log logs/native.log
+  logs/steam.log logs/steam-setup.log   Steam client output and setup lines, capped (12.6; accepted 2026-12-21, not built)
   demo.test                demo ROM made on demand
 ```
 
-Read-only data embedded in the binary (`include_str!`, not in the data dir): `systems.json`, `pc_games.json`, `game_fixes.json`, `game_windows.json`, `game_desktops.json` (sections 15 to 17).
+Read-only data embedded in the binary (`include_str!`, not in the data dir): `systems.json`, `pc_games.json`, `game_fixes.json`, `game_windows.json`, `game_desktops.json` (sections 15 to 17). Accepted, not built (STEAM-1 slice 2): `steam_hidden.json`, a list of Steam app IDs that are not games (redistributables, SteamVR, runtimes), contents from the Domain expert's answer Q-21, to be confirmed on real manifests at G-1.
 
 ## 2. `settings.json`
 
@@ -109,7 +114,7 @@ Read-only data embedded in the binary (`include_str!`, not in the data dir): `sy
 | Location | `<data>/library.json` |
 | Format | one JSON object: key (string) to `GameMeta` |
 | Owner | `GameMeta` (`model.rs`); `JsonStore::load_meta` / `save_meta` |
-| Key | the game's path as a string (`path.to_string_lossy()`), or `native:<NativeGame.id>` for a native game. ROM entries are files; a Windows game's key is the path of its `.pcgame` entry |
+| Key | the game's path as a string (`path.to_string_lossy()`), or `native:<NativeGame.id>` for a native game, or (ADR-010, accepted 2026-12-21, not built) `steam:<appid>` for a game installed through Steam (app ID in decimal, `1..=u32::MAX`, no leading zero or space; the record stays when the game is removed in Steam or Steam is removed, so play time is kept). No migration: the key is a new meaning of the existing string key. ROM entries are files; a Windows game's key is the path of its `.pcgame` entry |
 | Versioning | none. Missing optional fields default; a test keeps files from before `custom_name` loading. The three base fields have no serde default (an entry without them fails the whole file, which then reads as empty: Q-4). Not atomic |
 | Who | the app writes (on play, favorite, rename, tag, import); read to build the library view. The library list itself (which games exist) is not stored: it is found by scanning the ROM folders (`scan.rs`), so this file is bookkeeping only |
 
@@ -217,7 +222,7 @@ Neither has a version. Field-level grammar is in `crates/settings/src/{core_opti
 
 ## 10. Covers cache and `.icon` files
 
-All under `<data>/covers/`, named from the ROM or entry file name with every character outside alphanumeric and `.-_` replaced by `_` (`Paths::cover_file`). A native game uses the pseudo path `native:<id>` as the key.
+All under `<data>/covers/`, named from the ROM or entry file name with every character outside alphanumeric and `.-_` replaced by `_` (`Paths::cover_file`). A native game uses the pseudo path `native:<id>` as the key; a Steam game (ADR-010, accepted 2026-12-21, not built) uses `steam:<appid>`, giving `covers/steam_<appid>.png` (`:` maps to `_`; `.art` and `.icon` follow; Steam games get no exe icon). A ROM literally named `steam_<digits>` would share the files.
 
 | File | Builder | Content | Written by / read by |
 |---|---|---|---|
@@ -331,6 +336,39 @@ rev-3
 ```
 
 (The other types in `pcprofile.rs`, `PcInstalled`, `ArchivePlan`, `ArchiveOutcome`, `ArchiveProgress`, are IPC shapes, not stored; `ArchiveIssue` derives `Deserialize` but is not persisted.)
+
+### 12.6 Steam setup `<data>/native/steam/` (macOS only; ADR-008, accepted 2026-12-21, not built)
+
+One shared setup per Mac user, outside `native/pc/` so no per-game rule, leftover sweep or storage "leftover" detection applies to it. The storage view lists it as one item, group `steam`, not cleanable (removal is `remove_steam`).
+
+| Item | Meaning |
+|---|---|
+| `state.json` | the setup marks (below); its presence marks the folder as vuretro's, and removal refuses a folder without it |
+| `prefix/` | Steam's Wine prefix on the Sikarugir 10.0 engine, Windows 10: `dosdevices/` with `c:` only (no `z:`), `drive_c/Program Files (x86)/Steam/` (the client, its config with Steam's saved login, logs, appcache), `.../Steam/steamapps/` (`libraryfolders.vdf`, `appmanifest_<appid>.acf`, `common/<installdir>/`: every Steam game), `drive_c/users/<user>/` (real folders: games' saves) |
+
+`state.json`:
+
+| | |
+|---|---|
+| Owner | `adapters/steam/setup.rs` (planned) |
+| Format | one JSON object, written to `.tmp` then renamed (atomic) |
+| Versioning | `version` (1). A missing or unreadable file reads as "not set up". A `version` other than 1 is never deleted or rewritten; the setup reports `incomplete`, so an older app does not destroy a newer app's setup. Unknown fields are ignored |
+
+| Field | Type | Req. | Default | Meaning |
+|---|---|---|---|---|
+| `version` | u32 | yes | | 1 |
+| `engine` | string | yes | | the engine the prefix was made with (`sikarugir-10.0`); a later pinned engine reuses the prefix (Wine updates it at start) |
+| `done` | string[] | yes | `[]` | setup steps completed, in order: `engine`, `prefix`, `windows10`, `installer`, `client`; also `winetricks:<verb>` only if G-1 shows a verb is needed (none planned) |
+| `installer_sha256` | string or null | opt | null | the pinned value the installer matched (ADR-009), lower-case hex |
+| `created` | u64 | opt | 0 | unix seconds when the setup started |
+
+```json
+{"version":1,"engine":"sikarugir-10.0","done":["engine","prefix","windows10","installer","client"],"installer_sha256":"7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb","created":1797800000}
+```
+
+Never stored by vuretro, here or anywhere: a Steam credential, account name, Steam ID or the `ActiveUser` value. Files of Steam that vuretro reads: `steamapps/libraryfolders.vdf`, `steamapps/appmanifest_*.acf` (fields `appid`, `name`, `installdir`, `StateFlags`, `SizeOnDisk`, `BytesToDownload`, `BytesDownloaded`; text KeyValues, at most 64 levels and 1 MiB per file, malformed files skipped; format from documentation, confirmed on real files at G-1 B0) and one line of `prefix/system.reg` at setup. Files it never opens: everything under `Steam/config/`, `Steam/userdata/`, `ssfn*`, Steam's `logs/`.
+
+Logs: `logs/steam.log` (truncated when Steam starts, capped at 1 MiB), `logs/steam-setup.log` (capped at 256 KiB, as `winetricks.out`). Removal: the folder is renamed to `native/.steam-del-<unix time>` and deleted on a thread; a leftover from a crash is deleted at the next removal or setup. `library.json` is not touched.
 
 ## 13. Archive staging (temporary)
 

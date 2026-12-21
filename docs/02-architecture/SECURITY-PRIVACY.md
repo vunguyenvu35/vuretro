@@ -1,10 +1,10 @@
 ---
 id: SECURITY-PRIVACY
 status: draft
-date: 2026-12-15
+date: 2026-12-21
 author-role: engineer
 sources: crates/library/src/{adapters/installer.rs,adapters/wine_installer.rs,adapters/engines.rs,adapters/native_installer.rs,adapters/screenscraper.rs,adapters/art.rs,adapters/gptk.rs,archive/extract.rs,archive/staging.rs,archive/plan.rs,unpack.rs}; crates/core/src/{model.rs,service.rs,backup.rs,links.rs}; crates/runner/src/core.rs; src-tauri/{tauri.conf.json,capabilities/default.json,src/commands/update.rs}; ui/src/lib/update.svelte.js; SECURITY.md
-links: SECURITY.md, THIRD-PARTY-NOTICES.md, docs/02-architecture/ARCHITECTURE.md, docs/02-architecture/DATA-DICTIONARY.md, docs/04-wbs/backlog.md (DOC-16.9)
+links: SECURITY.md, THIRD-PARTY-NOTICES.md, docs/02-architecture/adr/ADR-008-steam-shared-setup-and-supervisor.md, docs/02-architecture/adr/ADR-009-steam-installer-fetch.md, docs/03-design/STEAM-1/tech-design.md (Steam parts added by the TA on 2026-12-21, accepted, not built), docs/02-architecture/ARCHITECTURE.md, docs/02-architecture/DATA-DICTIONARY.md, docs/04-wbs/backlog.md (DOC-16.9)
 ---
 Role: engineer
 
@@ -25,6 +25,8 @@ vuretro is a local desktop app with no server of its own and no account. What ca
 
 Out of scope: vulnerabilities inside a libretro core, Wine or the OS (SECURITY.md, "Out of scope").
 
+Steam (STEAM-1, ADR-008/009/010, accepted 2026-12-21, not built; added by the TA): the Steam client is a fifth source. It is a third-party Windows program that vuretro installs (from a pinned installer) and starts inside Wine, that then updates itself from Valve with Valve's own checks, and that holds the person's Steam login in its own files. Defences: the installer is checked against a pinned SHA-256 list before it runs (sections 5, 8); the client runs only in its own prefix without a `z:` drive (section 2); vuretro never handles or reads a Steam credential (section 7).
+
 ## 2. Trust boundaries
 
 1. **Everything the user imports or downloads is data, not instructions.** Archives, ROMs, `.exe` files, download bodies and file names are validated before use (section 3).
@@ -34,7 +36,8 @@ Out of scope: vulnerabilities inside a libretro core, Wine or the OS (SECURITY.m
    - the `winetricks` shell script is downloaded (SHA-256 pinned) and executed natively on the host to prepare a game's Windows folder; the user's own `winetricks` is used first when one is on the PATH and is not pinned (`lib/adapters/wine_installer.rs:2196-2203`, `:2180-2185`);
    - the Road Rash native port is cloned from GitHub (shallow clone of the default branch, later `git pull --ff-only`, **no commit pin, no hash**) and **built and run natively** with git, cmake and a compiler (`lib/adapters/native_installer.rs:10`, `:484-499`). This is the weakest trust point in the app (open question Q1).
 5. **Opening links.** The UI can open only the project's GitHub and Ko-fi addresses and paths below them (`crates/core/src/links.rs:7-21`, used at `src-tauri/src/commands/library.rs:185-191`).
-6. **Environment overrides.** `VURETRO_RUNNER` and `VURETRO_CORES_DIR` choose which executable and cores start; treat them like `PATH` (SECURITY.md). `VURETRO_SS_DEVID` / `VURETRO_SS_DEVPASSWORD` supply ScreenScraper developer credentials at run time and are not stored (`lib/adapters/screenscraper.rs:24-35`).
+6. **Steam client (macOS; accepted 2026-12-21, not built).** Valve's `SteamSetup.exe` runs only inside Wine, in the Steam prefix `<data>/native/steam/prefix`, after its SHA-256 matched the pinned list (ADR-009). The client and its games run in that prefix, which has no `z:` drive (`sandbox_prefix`); Wine is still not a sandbox, so they keep the user's file access through Unix paths. Steam updates itself from Valve after installation; those updates are under Valve's checks, not vuretro's. vuretro starts Steam processes only through one command builder with the engine's absolute `bin/wine` and a closed set of arguments; it never sends keystrokes, clicks or Accessibility calls to Steam's window.
+7. **Environment overrides.** `VURETRO_RUNNER` and `VURETRO_CORES_DIR` choose which executable and cores start; treat them like `PATH` (SECURITY.md). `VURETRO_SS_DEVID` / `VURETRO_SS_DEVPASSWORD` supply ScreenScraper developer credentials at run time and are not stored (`lib/adapters/screenscraper.rs:24-35`).
 
 ## 3. Untrusted archives: path-safety, caps, staging
 
@@ -76,8 +79,9 @@ Copied from the TA's verified table in [ARCHITECTURE.md](ARCHITECTURE.md) (secti
 | winetricks | `raw.githubusercontent.com` at tag 20240105 | `wine_installer.rs:2184-2216` | a game is set up and no winetricks is on the machine | SHA-256 pinned, 2 MB cap; the libraries it then fetches (fonts, VC++ runtime) come from Microsoft hosts under winetricks' own checks, not vuretro's |
 | Engines (Sikarugir Wine, Wineskin libraries) | GitHub releases | `adapters/engines.rs:23-30`, `:213` | a game asks for that engine | SHA-256 pinned (`engines.rs:167-215`) |
 | Road Rash native port | `github.com/arkits/road-rash` via `git`, then `cmake`, `brew` | `adapters/native_installer.rs:10`, `:484-499`, `:239` | the user installs that game | **none** (no pin, no hash) |
+| Steam installer (macOS; ADR-009, accepted 2026-12-21, not built) | `cdn.cloudflare.steamstatic.com` (`/client/installer/SteamSetup.exe` only) | `adapters/steam/setup.rs` (planned) | the person chooses "Set up Steam" | SHA-256 against a pinned list in the code, 8 MiB cap; a mismatch is refused and nothing runs. After that the Steam client talks to Valve's servers itself, started by the person's use of Steam; that traffic is Steam's, not vuretro's |
 
-No other host appears in the Rust or UI sources (searched for `http(s)://` in `crates/`, `src-tauri/src/`, `ui/src/`; the only others are the project's own GitHub and Ko-fi links in `crates/core/src/links.rs:4-5`, opened in the browser on request). No torrent code exists (ARCHITECTURE.md section 2 "Context", last paragraph; ADR-003 is Proposed). Playing an installed game never needs the network.
+Apart from the planned Steam row above (not in the code yet), no other host appears in the Rust or UI sources (searched for `http(s)://` in `crates/`, `src-tauri/src/`, `ui/src/`; the only others are the project's own GitHub and Ko-fi links in `crates/core/src/links.rs:4-5`, opened in the browser on request). No torrent code exists (ARCHITECTURE.md section 2 "Context", last paragraph; ADR-003 is Proposed). Playing an installed game never needs the network.
 
 Correction to flag: `SECURITY.md` says "vuretro makes no network requests of its own; the app opens links only when you pick Help items". The table above is the code's real behaviour. SECURITY.md is not rewritten here (Q2).
 
@@ -92,12 +96,14 @@ All data is in the per-user data folder (macOS `~/Library/Application Support/de
 | the ScreenScraper user name and password | `settings.json`, plain text (section 7) |
 | backups | a zip the user asks for; includes `settings.json` and so the password (`crates/core/src/backup.rs:14-21`, `:45`) |
 | the update-check preference | browser `localStorage` key `vuretro.checkUpdates` (`ui/src/lib/update.svelte.js:6`) |
+| Steam setup (macOS; accepted 2026-12-21, not built) | `native/steam/state.json` holds only setup marks and the installer hash. Steam's own files in `native/steam/prefix` hold the person's saved Steam login, written by Steam, never read by vuretro; "Remove Steam" deletes them with the client, the Steam games and the saves kept in the prefix |
 
 What leaves the machine, and only through the table in section 5:
 
 - a request to a download host reveals the machine's IP address and the file asked for (any HTTPS download does);
 - cover art: **game names** to libretro-thumbnails and ScreenScraper (opt-in; `model.rs:16`), and the user's ScreenScraper name and password to `api.screenscraper.fr` as query parameters of an HTTPS request (`screenscraper.rs:102-103`);
 - update check: a request for `latest.json` (a standard GitHub request; the app sends no identifier of its own in the code I read, see Q4);
+- Steam (accepted 2026-12-21, not built): vuretro itself sends only the installer download above. The Steam client, once the person uses it, talks to Valve (login, store, downloads, cloud saves) as Steam does on any computer; vuretro adds nothing to that traffic and reads none of it;
 - nothing else. ROMs, BIOS files, saves, library contents and play history are never uploaded (no upload code was found: all network calls are `GET` by `ureq::get` or `git clone`).
 
 ## 7. Credentials
@@ -105,6 +111,7 @@ What leaves the machine, and only through the table in section 5:
 - The ScreenScraper user name and password are saved in `settings.json` **in plain text** (`crates/core/src/model.rs:30`, `:72-76`; saved at `crates/core/src/service.rs:436-440`). The user interface is only told the user name, never the password (`model.rs:510`). No file permission restriction is set on the file (no `0o600` or `set_permissions` on it was found). The same password is copied into any backup that includes settings (section 6). DATA-DICTIONARY Q-3 raises the same point; a decision on keychain storage is not made.
 - The ScreenScraper developer id and password for vuretro itself come from environment variables at run time, are not stored and are not in the repository (`screenscraper.rs:24-35`). A packaged build that wants covers from ScreenScraper must supply them somehow; how is not decided here.
 - No other credentials exist: no account, no API key, no token in the repository or the config files read.
+- Steam (ADR-008, accepted 2026-12-21, not built): **vuretro handles no Steam credential.** The person signs in in Steam's own window. No command line vuretro builds can carry `-login` (closed argument set, tested). vuretro never opens anything under `Steam/config/` (`loginusers.vdf`, `config.vdf`, `local.vdf`), `Steam/userdata/`, `ssfn*` or Steam's `logs/`; it reads only `steamapps/libraryfolders.vdf`, `steamapps/appmanifest_*.acf` and one line of `system.reg`. "Signed in" is read from `HKCU\Software\Valve\Steam\ActiveProcess\ActiveUser` through `wine reg query` only while a launch waits; the value (the account's ID) is compared with 0 in memory and never logged, stored or sent. A sentinel test checks that no credential string reaches `steam.log`, `steam-setup.log`, `library.json`, `settings.json` or `state.json`. Whether Steam writes an account name to its own standard output (which goes to `steam.log`) is checked at G-1; if it does, that output is discarded.
 - The updater's **public** key is in `tauri.conf.json:41`; the private signing key is not in the repository.
 
 ## 8. Integrity of downloads (SHA-256)
@@ -122,6 +129,8 @@ Verified in code, one by one:
 | libretro cores | **no** (the buildbot gives none); structural check only | `installer.rs:26-28`, `:189-203` |
 | libretro system data (blueMSX) | **no** | `installer.rs:223-262` |
 | Road Rash port source | **no** | `native_installer.rs:484-499` |
+| Valve `SteamSetup.exe` (ADR-009, accepted 2026-12-21, not built) | yes, against a list of pinned values (first: 2,380,800 bytes, `7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb`, Valve Corp. signature checked off-line by the Domain expert); a new value is pinned only after its signature is checked off-line | `adapters/steam/setup.rs` (planned) |
+| Steam client updates | **not vuretro's**: the client updates itself under Valve's checks | n/a |
 | App updates | not SHA-256: a minisign-style signature against the key in `tauri.conf.json` | `update.rs:1-5` |
 
 Offline copies made by the scripts in `cores/` are matched by SHA-256 (`wine_installer.rs:640-646`, `cores/fetch-downloads.sh:27-32`); `cores/SHA256SUMS` records the core zips fetched by the script, and only the script compares them (`cores/fetch-offline.sh:64-77`), not the app.

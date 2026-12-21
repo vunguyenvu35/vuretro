@@ -3,7 +3,7 @@ id: SAD
 status: draft
 date: 2026-12-21
 author-role: ta
-sources: AGENT.md, docs/00-overview/CHARTER.md, docs/01-business-analysis/GLOSSARY.md, docs/02-architecture/adr/, docs/06-governance/risks.md, the code of crates/, src-tauri/, ui/ (read 2026-12-15)
+sources: AGENT.md, docs/00-overview/CHARTER.md, docs/03-design/STEAM-1/tech-design.md (ADR-008..010, accepted 2026-12-21, not built), docs/01-business-analysis/GLOSSARY.md, docs/02-architecture/adr/, docs/06-governance/risks.md, the code of crates/, src-tauri/, ui/ (read 2026-12-15)
 links: docs/02-architecture/adr/README.md, docs/06-governance/risks.md, docs/08-implementation/DEVELOPMENT.md, docs/06-governance/decisions/CD-020.md
 ---
 Role: ta
@@ -41,6 +41,7 @@ Network use, verified in the code (all by `ureq` over HTTPS in `vuretro-library`
 | Cover art | `thumbnails.libretro.com`, `api.screenscraper.fr` | `adapters/art.rs`, `screenscraper.rs` | the user asks for covers (opt-in) |
 | App update | `github.com/.../releases/latest/download/latest.json`, signed packages | `src-tauri/src/commands/update.rs`, `tauri-plugin-updater` | checks about 4 s after start when "Check for updates when Vuretro starts" (About dialog) is on, which is the default (`checkAtStart`, `ui/src/lib/update.svelte.js`, called from `App.svelte`), and on request from the UI; installing is on request. Whether it should stay on by default is not decided by the stakeholder (backlog SEC-AUDIT-1.4) |
 | Wine, renderers, helpers (macOS) | GitHub releases (Gcenx Wine and DXVK builds, 3Shain DXMT, cnc-ddraw, Sikarugir and Wineskin engines), a winetricks script pinned by version from raw.githubusercontent.com; merged in fb41290 (BASE-RETRY, Tester PASS; not yet tried on a real Mac): `cabextract` from the project's own release `tools-cabextract-1.12` (ADR-006) | `adapters/wine_installer.rs`, `engines.rs` | the user presses Play on a Windows game and Wine is not set up; Wine, DXVK, DXMT and the engines are checked against pinned SHA-256 values |
+| Steam installer (macOS; STEAM-1, ADR-009, accepted 2026-12-21, not built) | `cdn.cloudflare.steamstatic.com` (`/client/installer/SteamSetup.exe` only) | `adapters/steam/setup.rs` (planned) | the person chooses "Set up Steam"; size cap 8 MiB, run only if its SHA-256 is on the pinned list in the code. After installation the Steam client talks to Valve's servers by itself; that traffic is Steam's, started by the person's own use of Steam, not by vuretro |
 | A native port's source (Road Rash) | `github.com/arkits/road-rash` through `git`, then `cmake`, `brew` | `adapters/native_installer.rs` | the user installs that game |
 
 No torrent code exists: ADR-003 (librqbit) is still Proposed and no torrent dependency is in any `Cargo.toml`. The app never needs the network to play an installed game.
@@ -59,6 +60,7 @@ No torrent code exists: ADR-003 (librqbit) is still Proposed and no torrent depe
 | `vuretro-runner` | Rust binary, a sidecar (`externalBin`) in packages | runs one console game: loads the core, draws (OpenGL window by default, minifb fallback), plays audio, reads pads, writes saves, reports on stdout |
 | libretro core | C library under its own licence, downloaded or imported, `dlopen`ed in the runner | the emulator; the only third-party native code in the runner's process |
 | Wine and renderer | downloaded into the data dir (macOS) | runs a Windows game; the app starts it as a plain child process (not through the runner) |
+| Steam client (macOS; ADR-008, accepted 2026-12-21, not built) | Valve's Windows client, installed by vuretro in one shared prefix `<data>/native/steam/prefix` on the pinned Sikarugir 10.0 engine | a long-lived third-party process tree (`steam.exe`, `steamwebhelper.exe`, its games) started only when needed (Open Steam, Play on a Steam game, end of setup), never at app start, closed when vuretro quits; vuretro follows it with a probe of the process list, never a child handle |
 | Data files | JSON, `crates/core/data`, `crates/library/data`, embedded in the binaries | the 32 systems (`systems.json`), recipes and fixes of PC games |
 | Local storage | files in the data dir (section 6) | everything the user owns or the app made |
 
@@ -76,6 +78,8 @@ Dependencies point inward only; `crates/core/tests/architecture.rs` fails the bu
 
 No I/O; depends only on `serde`, `serde_json`, `vuretro-controls`, `vuretro-settings`. `App` holds the state shared across commands behind mutexes: one `playing` slot (one game at a time), a `Busy` claim per install key, the archive job slot with its cancel flag. Tested in `crates/core/tests/service.rs` with in-memory fakes.
 
+Steam (ADR-008, ADR-010, accepted 2026-12-21, not built): a pure module `steam.rs` (the `steam:<appid>` key, `SteamState`, `SteamStatus`, `SteamIssue`, the setup plan, the follow rules, the time limits), a port `SteamHost` (every method with a default "this build has no Steam" body; `App::with_steam`), and an additive default method `GameProcess::ran_for()`. `App` gets the Steam use cases (status, setup, open, remove, space, uninstall a game, play, shutdown, tick); the lock, play time, quick-exit and library rules stay in `App`.
+
 ### 4.2 `vuretro-library` (adapters)
 
 ![The adapters in vuretro-library (JSON store, catalog and locator, process launcher, core installer, art sources, the Wine and PC adapters, machine detection, backup) implement the ports of vuretro-core. The Wine and PC adapters use the archive module, drawn in the next picture.](../assets/diagrams/c4-components-library.svg)
@@ -87,6 +91,8 @@ No I/O; depends only on `serde`, `serde_json`, `vuretro-controls`, `vuretro-sett
 *Figure 4.2b, vuretro-library archive/: the dotted node is designed, in test, not merged to main. Source: `docs/assets/diagrams/c4-components-library-archive.mjs`.*
 
 External crates used here: `ureq` (HTTPS), `sysinfo` (machine and free space), `unrar` (feature `rar`, licence record LIC-UNRAR), zip and 7z readers. Also holds the scan binary `vuretro-scan`.
+
+Steam adapter (ADR-008, ADR-009, ADR-010, accepted 2026-12-21, not built): `adapters/steam/` (`SteamAdapter: SteamHost`; macOS only except the pure KeyValues/VDF reader `manifest.rs`). One command builder starts every Steam process with the engine's absolute `bin/wine`, the engine environment (`DYLD_FALLBACK_LIBRARY_PATH`), `WINEPREFIX` of the Steam prefix and a closed set of arguments that cannot carry `-login`; the engine is always Sikarugir, independent of the default engine and of profiles. The probe uses `sysinfo` (already a dependency). No new crate.
 
 ### 4.3 `vuretro-runner` and `vuretro-play`
 
@@ -114,7 +120,7 @@ Failure: the runner's `error` event is shown; the tail of `logs/runner.log` is t
 
 The Tauri command `launch_game` is the one entry point for both kinds of game: it downloads a missing core, runs `prepare_pc` (which sets Wine and the game up the first time and reports `pc-preparing` events), then calls `App::launch_game`, which hands a Windows system to the private `launch_pc`. The "Wine is not set up yet" error is therefore only a fallback. The runner is not involved: a Windows game has no event stream, so play time is the life of the process and a failure is explained from `native.log`. Under Windows the same path runs the game directly with no Wine (`windows_pc.rs`, written without a Windows machine and untested there).
 
-Quick exit (ADR-007, accepted 2026-12-21, not built yet; design `docs/03-design/PC-QUICKEXIT-1/tech-design.md`): when a Windows game ends by itself less than 15 s after its process was spawned and the person did not stop it, `App::watch` (in `core`, before the playing slot is freed) lists the names in the game's program folder (OnlineFix files) and reads the tail of `native.log` (the `[S_API FAIL]` marker, present only on a diagnostic run since the default stays `WINEDEBUG=-all`), appends one `[vuretro]` line to `native.log`, and returns the result; the shell sends it in the `game-exited` payload (`{quickExit: null | {...}}`, INTERFACE-SPEC 2.4) and the page shows a message. `ports::Exit` carries `code: Option<i32>` (from `ExitStatus::code()`), so a game's exit code 9 is never confused with the app's SIGKILL; the person's stop is known from a flag, never from the status. Nothing is stored and nothing runs while the game plays; console, native and demo games always send `{quickExit: null}`.
+Quick exit (ADR-007, accepted 2026-12-21, built and merged 8cb013c, not yet seen on a real game; design `docs/03-design/PC-QUICKEXIT-1/tech-design.md`): when a Windows game ends by itself less than 15 s after its process was spawned and the person did not stop it, `App::watch` (in `core`, before the playing slot is freed) lists the names in the game's program folder (OnlineFix files) and reads the tail of `native.log` (the `[S_API FAIL]` marker, present only on a diagnostic run since the default stays `WINEDEBUG=-all`), appends one `[vuretro]` line to `native.log`, and returns the result; the shell sends it in the `game-exited` payload (`{quickExit: null | {...}}`, INTERFACE-SPEC 2.4) and the page shows a message. `ports::Exit` carries `code: Option<i32>` (from `ExitStatus::code()`), so a game's exit code 9 is never confused with the app's SIGKILL; the person's stop is known from a flag, never from the status. Nothing is stored and nothing runs while the game plays; console, native and demo games always send `{quickExit: null}`.
 
 ### 5.3 Archive install in the PC wizard (ADR-004)
 
@@ -123,6 +129,17 @@ Quick exit (ADR-007, accepted 2026-12-21, not built yet; design `docs/03-design/
 *Figure 5.3, archive install in the PC wizard (ADR-004); the dotted frame is designed, in test, not merged to main. Source: `docs/assets/diagrams/seq-archive-install.mjs`.*
 
 Designed, in test, not merged to main (WIZ-ARCHIVE step 3b): a start-up background sweep that removes leftover `.arc-*`, `.iso-*`, `.del-*` folders under a process-lifetime lock file, and the command `resolve_pc_archive` that answers the one question (the dotted parts of Figures 4.2b and 5.3; DATA-DICTIONARY Q-14). In `main` today the unpack, the `ask` outcome, cancel (rename to `.del-<job>`, delete on a thread) and install (rename) exist; a leftover folder from a crash is not yet swept.
+
+### 5.4 Steam: set up, play a Steam game, quit (macOS; ADR-008, ADR-009, ADR-010, accepted 2026-12-21, not built)
+
+No diagram yet (drawn when built). Design: `docs/03-design/STEAM-1/tech-design.md`.
+
+- **Set up.** `setup_steam` takes the `steam` claim and runs a resumable plan whose done steps are marks in `native/steam/state.json` (v1): free space, the Sikarugir engine (existing pinned download), the prefix (template copy, `sandbox_prefix`: no `z:` drive, real user folders), Windows 10 set last (`winecfg /v win10`), `SteamSetup.exe` downloaded and checked against the pinned SHA-256 list, installed with `/S`, then the first start until Steam's UI process (`steamwebhelper.exe`) is seen. Progress by `steam-setup-progress` (at most 4 per second). It ends with "sign in in Steam's window": the person signs in in Steam's own window; vuretro never sees a credential.
+- **Supervise.** A shell thread calls `App::steam_tick()` every 10 s while Steam or setup runs, every 60 s otherwise. State comes from a probe: processes whose environment holds the Steam `WINEPREFIX`, and, only while a launch waits, `wine reg query ...\ActiveProcess /v ActiveUser` (non-zero = signed in; the value is compared and dropped). Steam left running by a crashed vuretro is adopted. Whether Wine processes expose `WINEPREFIX` and the Windows program to `sysinfo`, and whether `ActiveUser` changes on sign-in, waits for G-1; fallbacks are in tech-design 4.2.
+- **Play.** `api.launchGame` routes a `steam:<appid>` key to `play_steam_game`. `App` takes the one playing slot at once, the adapter starts Steam (`-silent`) if needed, waits for Ready (reported with the existing `pc-preparing` lines), sends `steam.exe -applaunch <appid>`, then follows the game's own processes (program under the game's install folder) every 2 s, ended 5 s after the last is gone. Play time and the 15 s quick-exit rule use `ran_for()` (the game's own time). Stop ends only the game's PIDs; Steam keeps running and no `wineserver -k` runs, so PC-HANDOFF-1 does not apply to this path. `game-exited` is unchanged (ADR-007); its `game` is the `steam:` key. `-applaunch` and the follow rule wait for G-1 item 4.
+- **Library.** Every `overview()` reads `steamapps/libraryfolders.vdf` and `appmanifest_*.acf` (≤ 20 ms budget for 200) and lists installed games among the Windows games, keyed `steam:<appid>` in `library.json` (no migration); `steam-games-changed` tells the page when the manifests changed.
+- **Quit.** `main.rs` gets a `RunEvent::ExitRequested` handler: when the probe shows Steam processes it prevents the exit, hides the window, runs `steam.exe -shutdown`, waits for Steam, then `wineserver -k` for the Steam prefix only, bounded to 35 s in total, then exits. A vuretro killed by force leaves Steam running until the next start and quit.
+- **Remove.** `remove_steam` (refused while setup or a Steam game runs) shuts Steam down, checks the path (a real directory, exactly `native/steam`, holding `state.json`), renames it to `native/.steam-del-<time>` and deletes it on a thread. Play time of Steam games stays in `library.json`.
 
 ## 6. Deployment view
 
@@ -137,6 +154,7 @@ Designed, in test, not merged to main (WIZ-ARCHIVE step 3b): a start-up backgrou
 | Data dir (`directories`, `dev.vuvn.vuretro`) | `~/Library/Application Support/dev.vuvn.vuretro` | `%APPDATA%\vuvn\vuretro\data` | `~/.local/share/vuretro` |
 | Console games | yes | yes | yes |
 | Windows games | Wine, renderers (DXVK, DXMT, D3DMetal); Apple GPTK imported by the user, never shipped | no Wine; the game runs directly (`windows_pc.rs`, never run on Windows) | not supported |
+| Steam client (ADR-008, accepted 2026-12-21, not built) | Valve's Windows client in `<data>/native/steam/prefix` on Sikarugir 10.0, set up on request | not offered (`steam_status.available = false`) | not offered |
 | Runner details | tiny `Vuretro.app` made in the data dir so the Dock shows the right icon | none | none |
 | Seen in CI | CI is switched off (R-01); only macOS checked locally | not checked since CI is off | not checked |
 
@@ -149,10 +167,11 @@ Packages are signed for the updater with the project key (public key in `tauri.c
 - **Threading.** App: Tauri command threads (long commands such as install and unpack run off the UI thread and report by events), a pad-watcher thread (`gilrs`), one reader thread per running game that turns stdout lines into events so the runner never waits for the app. Runner: the main thread runs the game loop; an audio thread (`cpal`) takes samples from a lock-free single-writer queue (`rtrb`). libretro callbacks have no user pointer, so state is one `OnceLock<Mutex<Frontend>>` with a nested-lock guard (section 12).
 - **Cancellation.** Long jobs take a `Control` (an atomic flag plus a progress callback); only one archive job at a time (job slot) and one install per key (`Busy`). A closed game is asked to stop, and a Windows game's helper processes are ended by its stop command.
 - **Staging and atomic moves.** Anything written in several steps is written beside the target and renamed: cores (`<name>.part` then rename), archive unpacking (`.arc-<job>` on the same volume, install is a rename, never a silent copy), cancel (rename to `.del-<job>`, delete on a thread). Sweeping leftovers at start-up under a process-lifetime lock is designed, in test, not merged to main (WIZ-ARCHIVE step 3b).
-- **Untrusted input.** Downloads: pinned URLs and SHA-256 values for Wine, renderers and engines; updater packages are signature-checked. Archives: entry count, size and path limits in `extract`, and a link sweep of the unpacked files in `extract` (`sweep_links`). Paths in `links.rs` are checked against an allow-list before opening a browser.
+- **Untrusted input.** Downloads: pinned URLs and SHA-256 values for Wine, renderers and engines (and, accepted 2026-12-21, not built, Valve's `SteamSetup.exe` against a pinned list of accepted values, ADR-009); updater packages are signature-checked. Archives: entry count, size and path limits in `extract`, and a link sweep of the unpacked files in `extract` (`sweep_links`). Paths in `links.rs` are checked against an allow-list before opening a browser.
 - **Versioned formats.** The runner protocol carries `"vuretro":1` and skips unknown events and versions; the staging marker is `v1`; stored files are additive (new fields default). A change to a stored format, IPC or API needs an ADR.
 - **Testing.** Ports with fakes in `core` and `play`; `vuretro-test-core` is a fake core (cdylib) used by `make dev` and `make smoke`; windowed checks run on a real machine (`--window-selftest`, `--hw-selftest`). Scoped checks per change are in process.md.
 - **Security posture.** The Tauri CSP is `null` (see technical debt); no secrets in the repository; ROMs, BIOS and Apple GPTK are never shipped.
+- **Third-party credentials (Steam, accepted 2026-12-21, not built).** vuretro handles no Steam credential: no `-login` argument can be built, nothing under Steam's `config/`, `userdata/`, `ssfn*` or `logs/` is opened, and the `ActiveUser` value is compared with 0 in memory and never logged or stored (SECURITY-PRIVACY section 7). Steam keeps its own saved login inside its prefix.
 
 ## 8. Quality attributes
 
@@ -171,7 +190,7 @@ Packages are signed for the updater with the project key (public key in `tauri.c
 
 ## 9. Decisions
 
-The register with proposals, reasons and conditions is [adr/README.md](adr/README.md): ADR-001 date added field (Accepted), ADR-002 native games on Home (Accepted), ADR-003 torrent engine (Proposed, not implemented), ADR-004 archive job and staging (Accepted 2026-12-14), ADR-005 failed base verbs recorded and retryable (Accepted), ADR-006 cabextract provisioning (Accepted in full 2026-12-15), ADR-007 quick-exit result in the `game-exited` payload (Accepted 2026-12-21, not built yet). Section 12 holds the design they changed.
+The register with proposals, reasons and conditions is [adr/README.md](adr/README.md): ADR-001 date added field (Accepted), ADR-002 native games on Home (Accepted), ADR-003 torrent engine (Proposed, not implemented), ADR-004 archive job and staging (Accepted 2026-12-14), ADR-005 failed base verbs recorded and retryable (Accepted), ADR-006 cabextract provisioning (Accepted in full 2026-12-15), ADR-007 quick-exit result in the `game-exited` payload (Accepted 2026-12-21; built, merged 8cb013c), ADR-008 shared Steam setup and probe supervisor, ADR-009 Valve's installer checked against a pinned SHA-256 list, ADR-010 Steam games keyed `steam:<appid>` and played through `play_steam_game` (all three Accepted 2026-12-21, not built; points that depend on gate G-1 are marked in `docs/03-design/STEAM-1/tech-design.md` section 14). Section 12 holds the design they changed.
 
 ## 10. Risks and technical debt
 
@@ -186,6 +205,7 @@ Project risks: [risks.md](../06-governance/risks.md): R-01 (CI off, so Ubuntu an
 | `service.rs` is one very large file (about 2,350 lines, all use cases) | slow to review; splitting by use case would not change behaviour |
 | Hardware-render 3D systems are registered but off (`HARDWARE_RENDERER = false`) | the OpenGL path exists but is not proven on a real core on every OS |
 | No performance budgets are measured or recorded | the SAD can only state them as intent |
+| Steam (ADR-008, accepted 2026-12-21, not built): a long-lived third-party client tied to the app; a Steam update may stop drawing on the pinned engine (a black window cannot be detected); quitting can take up to 35 s in the background; a pinned `SteamSetup.exe` goes stale when Valve replaces it (new setups refused until a vuretro update) | Steam's behaviour is outside the project's control; the budgets (idle ≤ 0.1 % of a core, ≤ 1 % while a Steam game runs) are not measured |
 
 ## 11. Diagram status (the three SVGs, checked 2026-12-15)
 
@@ -351,6 +371,8 @@ Resolved with the `directories` crate (`ProjectDirs::from("dev", "vuvn", "vuretr
 ├─ config/   per-core option files (<core>.cfg)
 └─ saves/    <rom>.srm, <rom>.state1 … .state10
 ```
+
+Steam (ADR-008, accepted 2026-12-21, not built, macOS only): `native/steam/` holds `state.json` (v1, setup marks, never a credential) and `prefix/` (Steam's Wine prefix: the client, its saved login, every Steam game and the saves games keep in Documents or AppData); `logs/steam.log` and `logs/steam-setup.log` (capped); `native/.steam-del-<time>/` while a removal deletes. It is outside `native/pc/`, so no per-game rule or leftover sweep touches it (DATA-DICTIONARY 12.6).
 
 Temporary, under `native/pc/` (see "Archives in the PC wizard"): `.arc-<job>/` (staging of an unpacking archive), `.del-<job>/` and `.iso-<id>/`; they are removed after use. `.staging.lock` and the sweep of leftovers at the next start are designed, in test, not merged to main (step 3b).
 
