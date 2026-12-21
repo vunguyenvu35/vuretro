@@ -37,13 +37,14 @@
       <svg viewBox="0 0 20 20"><path d="M10 3.2l7.2 12.6H2.8L10 3.2zM10 8.4v3.4m0 2.2v.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
     </span>
     <strong class="title" id="{uid}-t">{t.title}</strong>
-    <button class="x" onclick={ondismiss} aria-label={QX_DISMISS}>✕</button>
     <p class="body">{t.body}</p>
     <div class="logrow">
       <span class="loglabel">{t.label}</span>
       <button class="reveal" onclick={onreveal}>{t.button}</button>
     </div>
     <span class="path">{t.path}</span>
+    <!-- screen spec 5: last in the DOM so Tab reaches "Show in folder" first; drawn in row 1, column 3 by its own grid place -->
+    <button class="x" onclick={ondismiss} aria-label={QX_DISMISS}>✕</button>
   </div>
 {/if}
 
@@ -62,7 +63,7 @@
   .chip { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
   .chip svg { width: 18px; height: 18px; }
   .title { font-size: 13px; line-height: 19px; font-weight: 600; color: var(--text); padding-top: 5px; }
-  .x { width: 24px; height: 24px; margin-top: 3px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 11px; cursor: pointer; }
+  .x { grid-row: 1; grid-column: 3; width: 24px; height: 24px; margin-top: 3px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 11px; cursor: pointer; }
   .x:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
   .x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .body, .logrow, .path { grid-column: 2 / 4; }
