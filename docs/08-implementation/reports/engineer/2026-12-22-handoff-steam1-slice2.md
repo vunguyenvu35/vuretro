@@ -1,5 +1,5 @@
 ---
-id: HANDOFF-STEAM-1-slice2-r2
+id: HANDOFF-STEAM-1-slice2-r3
 status: draft
 date: 2026-12-22
 author-role: engineer
@@ -8,8 +8,8 @@ links: STEAM-1; branch feature/STEAM-1-slice2-library; CD-029
 ---
 Role: engineer
 
-# Handoff — STEAM-1 slice 2 (Steam games in the library) r2
-- Branch: `feature/STEAM-1-slice2-library` (from `main` c0e7190), worktree `.claude/worktrees/eng-steam2`. Commits: r1 `7d30eab` (red) and `d82f873` (code), report `ba5c515`; r2 (section 6) red/green pairs `0e51423`/`a7f6754` (guard), `1d4c1b0`/`4b568f2` (Designer review), `d06ebf4`/`352b50b` (TA review), then this report (docs only). Environment run on: macOS 26 (Apple Silicon), one Mac.
+# Handoff — STEAM-1 slice 2 (Steam games in the library) r3
+- Branch: `feature/STEAM-1-slice2-library` (from `main` c0e7190), worktree `.claude/worktrees/eng-steam2`. Commits: r1 `7d30eab` (red) and `d82f873` (code), report `ba5c515`; r2 (section 6) red/green pairs `0e51423`/`a7f6754` (guard), `1d4c1b0`/`4b568f2` (Designer review), `d06ebf4`/`352b50b` (TA review), report `358ea8e`; r3 `d14baaa`/`5d47df4` (VST-62g), then this report (docs only). Environment run on: macOS 26 (Apple Silicon), one Mac.
 - Clean handoff (PRO-34): the head hash and the result of the scoped checks on a clean `git archive` extract are given in the Engineer's hand-back message (this report is part of that head).
 - Not to be merged before slice 1 and gate G-1 (stakeholder, 2026-12-22).
 
@@ -75,3 +75,10 @@ r2 (head of the hand-back):
   - `isOpen` compares keys (`playingPath`), test updated to the TA's rule.
   - M3 (Play on a Steam game before slice 3): not touched; stakeholder decision.
 - Merge note: the TA's reconciliation table (review section 7) replaces section 5's seam list where they differ (one port on `SteamHost`, not a supertrait; one `guard.rs` with the D5 rule).
+
+## 7. Round r3
+- Tester r1: FAIL only on DEF-STEAM2-01, resolved by the Designer restating VST-61b to the Library only; no code change.
+- VST-62g (screen spec 2.6 and 7, Designer's slice 3 review): `uninstallToast(issue, {game, settingUp})` answers `busy` with T5d ("Steam is being set up. Uninstall {title} when the setup has finished.") while the Steam state is `settingUp`, otherwise T5c; never T10. Test first (`d14baaa`), then code (`5d47df4`).
+- SEAM (slice 1): the store passes `settingUp: false` because this branch has no Steam status; at merge it becomes `steam.status?.state === 'settingUp'` (slice 1's `steam.svelte.js`). The backend of this branch never answers `busy` (slice 3 adds it), so T5d/T5c-for-busy are reached only after the merges.
+- F-4 (`notSetUp` -> T13) is still left for the slice 1 merge, as instructed.
+- Checks for r3: `npm test` 679 pass, `npm run build` ok. Rust is unchanged since `358ea8e`; the Rust results are in section 3. The PRO-34 run on the r3 head is reported in the hand-back.
