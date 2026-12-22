@@ -498,3 +498,75 @@ fn an_error_after_the_launch_ran_is_other_and_forgets_the_open_game() {
         .unwrap()
         .is_some());
 }
+
+// ---- Tester round 1 on 61e1e1b (DEF-STEAM3-04 and the Tester's extra cases, adapted) ----
+
+struct PanicSteam;
+impl SteamPlayHost for PanicSteam {
+    fn can_play(&self) -> Result<(), SteamIssue> {
+        Ok(())
+    }
+    fn game(&self, _app_id: u32) -> Option<PlayGame> {
+        Some(dota())
+    }
+    fn launch(
+        &self,
+        _game: &PlayGame,
+        _stop: &AtomicBool,
+        _log: &dyn Fn(&str),
+    ) -> Result<Box<dyn GameProcess>, SteamIssue> {
+        panic!("adapter bug while waiting for Steam")
+    }
+}
+
+#[test]
+fn a_panic_in_the_adapter_does_not_keep_the_lock_or_the_open_key() {
+    let f = ready_world();
+    let a = app(&f).with_steam_play(Box::new(PanicSteam));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| play(&a)));
+    assert!(r.is_err());
+    assert!(!a.stop_game(), "the slot is free");
+    assert!(!a.steam_game_open(KEY));
+    assert!(a
+        .launch_game("/data/roms/snes/a.sfc".into(), None)
+        .unwrap()
+        .is_some());
+}
+
+#[test]
+fn the_quick_exit_boundary_reads_the_games_own_time() {
+    for (ms, quick) in [
+        (14_999u64, true),
+        (15_000, false),
+        (13_000, true),
+        (17_000, false),
+    ] {
+        let (f, s) = steam_world();
+        s.0.lock().unwrap().ran_for = Duration::from_millis(ms);
+        let a = steam_app(&f, &s);
+        let running = play(&a).unwrap().expect("running");
+        let ended = a.watch(running, |_| {});
+        assert_eq!(ended.quick_exit.is_some(), quick, "{ms} ms");
+        if let Some(q) = ended.quick_exit {
+            assert_eq!(q.game, KEY);
+        }
+    }
+}
+
+#[test]
+fn bad_keys_never_reach_steam() {
+    let (f, s) = steam_world();
+    let a = steam_app(&f, &s);
+    for k in [
+        "steam:",
+        "steam:0",
+        "steam:01",
+        "steam:570 ",
+        "/roms/steam:570",
+        "STEAM:570",
+    ] {
+        let e = a.play_steam_game(k, &|_| {}).err();
+        assert_eq!(e.map(|e| e.kind), Some(IssueKind::Other), "{k}");
+    }
+    assert!(s.0.lock().unwrap().calls.is_empty());
+}

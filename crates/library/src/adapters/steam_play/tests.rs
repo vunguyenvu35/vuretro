@@ -305,6 +305,8 @@ struct FakeSys {
     probes: Mutex<usize>,
     /// What `start_steam` answers instead of starting.
     start_err: Option<String>,
+    /// The prefix's `dosdevices` links: letter and where each leads.
+    drives: Vec<(char, PathBuf)>,
 }
 
 impl FakeSys {
@@ -320,6 +322,7 @@ impl FakeSys {
             stubborn: Vec::new(),
             probes: Mutex::new(0),
             start_err: None,
+            drives: Vec::new(),
         }
     }
     fn t(&self) -> f64 {
@@ -343,12 +346,15 @@ impl PlaySys for FakeSys {
             None => Ok(()),
         }
     }
-    fn alive(&self, pids: &[u32]) -> Vec<u32> {
+    fn drive_links(&self, _prefix: &Path) -> Vec<(char, PathBuf)> {
+        self.drives.clone()
+    }
+    fn processes_of(&self, pids: &[u32]) -> Vec<ProcInfo> {
+        // a look at these PIDs only: not counted as a full look
         let gone = self.gone.lock().unwrap().clone();
-        let now: Vec<u32> = (self.procs)(self.t()).iter().map(|p| p.pid).collect();
-        pids.iter()
-            .copied()
-            .filter(|p| now.contains(p) && !gone.contains(p))
+        (self.procs)(self.t())
+            .into_iter()
+            .filter(|p| pids.contains(&p.pid) && !gone.contains(&p.pid))
             .collect()
     }
     fn applaunch(&self, app_id: u32) -> Result<(), String> {
@@ -773,4 +779,253 @@ fn the_active_user_query_is_read_in_memory_and_never_written_to_steams_log() {
     let at = std::time::Instant::now();
     assert_eq!(sys.active_user(), None);
     assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
+}
+
+// ---- Tester round 1 on 61e1e1b (DEF-STEAM3-01..03; the Tester's extra cases, adapted) ----
+
+fn signed_in_steam_sys(clock: Arc<FakeClock>, canon: CanonScript) -> Arc<FakeSys> {
+    let mut sys = FakeSys::new(clock, Box::new(|_| steam_procs()));
+    sys.canon = canon;
+    Arc::new(sys)
+}
+
+#[test]
+fn an_install_folder_above_or_linked_to_steam_never_makes_steam_the_game() {
+    // DEF-STEAM3-01 (and TA M2)
+    let cases: Vec<(String, CanonScript)> = vec![
+        (
+            format!("{PREFIX}/drive_c/Program Files (x86)"),
+            Box::new(|p: &Path| Some(p.to_path_buf())),
+        ),
+        (
+            format!("{PREFIX}/drive_c/Program Files (x86)/Steam"),
+            Box::new(|p: &Path| Some(p.to_path_buf())),
+        ),
+        (
+            format!("{PREFIX}/drive_c/Program Files (x86)/Steam/steamapps/common/linked"),
+            Box::new(|p: &Path| {
+                Some(if p.to_string_lossy().ends_with("linked") {
+                    PathBuf::from(format!("{PREFIX}/drive_c/Program Files (x86)/Steam"))
+                } else {
+                    p.to_path_buf()
+                })
+            }),
+        ),
+        // `steamapps/common` linked to Steam's folder and an installdir `bin`: Steam's UI
+        (
+            format!("{PREFIX}/drive_c/Program Files (x86)/Steam/steamapps/common/bin"),
+            Box::new(|p: &Path| {
+                Some(if p.to_string_lossy().ends_with("common/bin") {
+                    PathBuf::from(format!("{PREFIX}/drive_c/Program Files (x86)/Steam/bin"))
+                } else {
+                    p.to_path_buf()
+                })
+            }),
+        ),
+    ];
+    for (dir, canon) in cases {
+        let clock = Arc::new(FakeClock::default());
+        let sys = signed_in_steam_sys(clock.clone(), canon);
+        let a = adapter(sys.clone(), clock);
+        let stop = AtomicBool::new(false);
+        let game = PlayGame {
+            install_dir: PathBuf::from(&dir),
+            ..dota()
+        };
+        if let Ok(mut g) = a.launch(&game, &stop, &|_| {}) {
+            g.stop();
+            panic!("{dir}: accepted; calls {:?}", sys.calls.lock().unwrap());
+        }
+        assert!(
+            !sys.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.starts_with("SIG")),
+            "{dir}"
+        );
+    }
+}
+
+#[test]
+fn steam_and_its_ui_are_told_by_name_before_the_game_folder() {
+    // DEF-STEAM3-01, case B: whatever the folder, steam.exe is Steam and its UI is its UI
+    let dir = format!("{PREFIX}/drive_c/Program Files (x86)/Steam");
+    let k = classify(
+        &p(1, &[STEAM_WIN], Some(PREFIX)),
+        Path::new(PREFIX),
+        Some(Path::new(&dir)),
+    );
+    assert_eq!(k, Kind::Steam);
+    let k = classify(
+        &p(2, &[HELPER_WIN], Some(PREFIX)),
+        Path::new(PREFIX),
+        Some(Path::new(&dir)),
+    );
+    assert_eq!(k, Kind::Helper);
+}
+
+#[test]
+fn a_game_on_another_drive_letter_inside_the_prefix_is_seen() {
+    // DEF-STEAM3-02: every dosdevices drive that leads inside the prefix, as slice 2 lists them
+    let prefix = Path::new(PREFIX);
+    let drives = Drives::new(
+        prefix,
+        vec![
+            ('c', prefix.join("drive_c")),
+            ('d', prefix.join("drive_c/Games")),
+            ('e', prefix.join("libs")),
+        ],
+    );
+    let dir = prefix.join("drive_c/Games/steamapps/common/Hades");
+    let g = p(
+        300,
+        &[r"D:\Games\steamapps\common\Hades\Hades.exe"],
+        Some(PREFIX),
+    );
+    assert_eq!(classify_in(&g, prefix, &drives, Some(&dir)), Kind::Game);
+    let g = p(
+        301,
+        &[r"c:\Games\Games\steamapps\common\Hades\Hades.exe"],
+        Some(PREFIX),
+    );
+    assert_eq!(classify_in(&g, prefix, &drives, Some(&dir)), Kind::Other);
+    let dir_e = prefix.join("libs/SteamLibrary/steamapps/common/Hades");
+    let g = p(
+        302,
+        &[r"E:\SteamLibrary\steamapps\common\Hades\Hades.exe"],
+        Some(PREFIX),
+    );
+    assert_eq!(classify_in(&g, prefix, &drives, Some(&dir_e)), Kind::Game);
+    let g = p(
+        303,
+        &[&format!("{}/Hades.exe", dir_e.display())],
+        Some(PREFIX),
+    );
+    assert_eq!(classify_in(&g, prefix, &drives, Some(&dir_e)), Kind::Game);
+}
+
+#[test]
+fn play_follows_a_game_on_another_drive_and_ignores_drives_that_lead_out() {
+    let clock = Arc::new(FakeClock::default());
+    let mut sys = FakeSys::new(
+        clock.clone(),
+        Box::new(|t| {
+            let mut v = steam_procs();
+            if t >= 4.0 {
+                v.push(p(
+                    200,
+                    &[r"E:\SteamLibrary\steamapps\common\Hades\Hades.exe"],
+                    Some(PREFIX),
+                ));
+                // the same path on a drive that leads out of the prefix is not the game
+                v.push(p(
+                    201,
+                    &[r"Z:\SteamLibrary\steamapps\common\Hades\Hades.exe"],
+                    Some(PREFIX),
+                ));
+            }
+            v
+        }),
+    );
+    sys.drives = vec![
+        ('c', PathBuf::from(format!("{PREFIX}/drive_c"))),
+        ('e', PathBuf::from(format!("{PREFIX}/libs"))),
+        ('z', PathBuf::from("/")),
+    ];
+    sys.stubborn = vec![];
+    let sys = Arc::new(sys);
+    let a = adapter(sys.clone(), clock);
+    let game = PlayGame {
+        install_dir: PathBuf::from(format!("{PREFIX}/libs/SteamLibrary/steamapps/common/Hades")),
+        ..dota()
+    };
+    let stop = AtomicBool::new(false);
+    let mut g = a.launch(&game, &stop, &|_| {}).expect("seen on E:");
+    g.stop();
+    let sig: Vec<String> = sys
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.starts_with("SIG"))
+        .cloned()
+        .collect();
+    assert_eq!(sig, vec!["SIGTERM 200"]);
+}
+
+#[test]
+fn a_game_program_named_wine_something_is_the_game() {
+    // DEF-STEAM3-03
+    let exe = r"C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta\WineryTycoon.exe";
+    assert_eq!(kind_of(&[exe]), Kind::Game);
+}
+
+#[test]
+fn a_pid_that_is_no_longer_the_game_before_the_kill_is_not_killed() {
+    let clock = Arc::new(FakeClock::default());
+    let mut sys = FakeSys::new(
+        clock.clone(),
+        Box::new(|t| {
+            let mut v = steam_procs();
+            if t < 1.0 {
+                v.push(game_proc(200));
+            } else {
+                v.push(p(200, &[r"C:\windows\system32\notepad.exe"], Some(PREFIX)));
+            }
+            v
+        }),
+    );
+    sys.stubborn = vec![200];
+    let sys = Arc::new(sys);
+    let mut g = process(sys.clone(), clock.clone(), 0.0);
+    g.stop();
+    assert_eq!(*sys.calls.lock().unwrap(), vec!["SIGTERM 200"]);
+}
+
+#[test]
+fn the_probe_runs_at_most_every_two_seconds_and_the_debounce_edges_hold() {
+    let clock = Arc::new(FakeClock::default());
+    let sys = Arc::new(FakeSys::new(
+        clock.clone(),
+        Box::new(|_| {
+            let mut v = steam_procs();
+            v.push(game_proc(200));
+            v
+        }),
+    ));
+    let mut g = process(sys.clone(), clock.clone(), 0.0);
+    for _ in 0..200 {
+        advance(&clock, 0.1);
+        assert!(g.poll().unwrap().is_none());
+    }
+    let n = *sys.probes.lock().unwrap();
+    assert!(n <= 10, "{n} probes in 20 s");
+    for (gap, ends) in [(4.5f64, false), (12.0, true)] {
+        let clock = Arc::new(FakeClock::default());
+        let sys = Arc::new(FakeSys::new(
+            clock.clone(),
+            Box::new(move |t| {
+                let mut v = steam_procs();
+                if !(10.0..10.0 + gap).contains(&t) {
+                    v.push(game_proc(200));
+                }
+                v
+            }),
+        ));
+        let mut g = process(sys, clock.clone(), 0.0);
+        let mut ended = false;
+        while clock.now().as_secs_f64() <= 25.0 {
+            advance(&clock, 0.1);
+            if g.poll().unwrap().is_some() {
+                ended = true;
+                break;
+            }
+        }
+        assert_eq!(ended, ends, "gap {gap}");
+        if ended {
+            let r = g.ran_for().unwrap().as_secs_f64();
+            assert!((r - 10.0).abs() < 2.0, "ran_for {r}");
+        }
+    }
 }
