@@ -558,6 +558,69 @@ mod tests {
         assert!(games.iter().all(|g| g.install_dir.starts_with(&root)));
     }
 
+    /// A library folder `C:\\<win>` holding one manifest, added to `libraryfolders.vdf`.
+    #[cfg(unix)]
+    fn add_library(w: &World, win: &str, app_id: u32, name: &str, install_dir: &str) {
+        let unix = win.trim_start_matches("C:\\").replace('\\', "/");
+        let apps = w.prefix.join("drive_c").join(unix).join("steamapps");
+        fs::create_dir_all(&apps).unwrap();
+        put(&apps, app_id, &manifest(app_id, name, 4, install_dir));
+        let list = w.apps.join("libraryfolders.vdf");
+        let text = fs::read_to_string(&list).unwrap();
+        let entry = format!(
+            "\t\"{app_id}\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n}}\n",
+            win.replace('\\', "\\\\")
+        );
+        fs::write(
+            &list,
+            text.trim_end().trim_end_matches('}').to_string() + &entry,
+        )
+        .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_game_or_library_folder_named_config_or_logs_is_still_read() {
+        let w = world();
+        add_library(&w, "C:\\config\\SteamLibrary", 30, "In Config", "config");
+        add_library(&w, "C:\\logs", 40, "In Logs", "logs");
+        put(&w.apps, 50, &manifest(50, "Userdata Game", 4, "userdata"));
+        let ids: Vec<u32> = read_games(&w.prefix, hidden_ids())
+            .iter()
+            .map(|g| g.app_id)
+            .collect();
+        assert_eq!(ids, vec![30, 40, 50]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_under_the_steam_roots_config_userdata_or_logs_is_read() {
+        let w = world();
+        add_library(
+            &w,
+            "C:\\Program Files (x86)\\Steam\\config",
+            31,
+            "Hidden 1",
+            "h1",
+        );
+        add_library(
+            &w,
+            "C:\\Program Files (x86)\\Steam\\USERDATA\\123",
+            32,
+            "Hidden 2",
+            "h2",
+        );
+        add_library(
+            &w,
+            "C:\\Program Files (x86)\\Steam\\Logs",
+            33,
+            "Hidden 3",
+            "h3",
+        );
+        assert!(read_games(&w.prefix, hidden_ids()).is_empty());
+        assert_eq!(games_stamp(&w.prefix), Some((0, 0)), "not even counted");
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_game_folder_that_is_a_link_is_not_listed() {
