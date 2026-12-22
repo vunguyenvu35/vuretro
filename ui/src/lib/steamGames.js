@@ -64,3 +64,9 @@ export function showsFileRow(g) {
 export function showsCoresButton(g) {
   return !!g?.blocked && !isSteam(g);
 }
+
+/** The toast when "Uninstall in Steam…" is pressed on the game that is starting or open (screen spec 2.4 rule: a blocked press says why). */
+export function closeFirst(g) {
+  void g;
+  throw new Error('todo');
+}

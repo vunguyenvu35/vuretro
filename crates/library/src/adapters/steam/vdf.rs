@@ -187,7 +187,8 @@ impl Lexer<'_> {
 
 /// Read a file: only a regular file (not a link), at most [`MAX_BYTES`], text (invalid UTF-8 is
 /// replaced). `None` for anything else.
-pub fn read_file(path: &Path) -> Option<Block> {
+pub fn read_file(path: &Path, steam_root: &Path) -> Option<Block> {
+    let _ = steam_root;
     let meta = std::fs::symlink_metadata(path).ok()?;
     if !meta.file_type().is_file() || meta.len() > MAX_BYTES {
         return None;
@@ -285,32 +286,45 @@ mod tests {
     #[test]
     fn files_are_read_only_when_regular_and_small() {
         let dir = tempfile::tempdir().unwrap();
+        // the guard comes first: a credential file is never opened, however well formed
+        std::fs::create_dir_all(dir.path().join("Config")).unwrap();
+        let login = dir.path().join("Config/loginusers.vdf");
+        std::fs::write(&login, "\"users\" { }").unwrap();
+        assert!(read_file(&login, dir.path()).is_none());
+        std::fs::write(dir.path().join("Config/other.vdf"), "\"k\" \"v\"").unwrap();
+        assert!(read_file(&dir.path().join("Config/other.vdf"), dir.path()).is_none());
         let good = dir.path().join("a.vdf");
         std::fs::write(&good, "\"k\" \"v\"").unwrap();
-        assert_eq!(read_file(&good).unwrap().text("k"), Some("v"));
+        assert_eq!(read_file(&good, dir.path()).unwrap().text("k"), Some("v"));
 
         let big = dir.path().join("big.vdf");
         let mut s = String::from("\"k\" \"");
         s.push_str(&"x".repeat(MAX_BYTES as usize));
         s.push('"');
         std::fs::write(&big, s).unwrap();
-        assert!(read_file(&big).is_none(), "over the size cap");
+        assert!(read_file(&big, dir.path()).is_none(), "over the size cap");
 
         let bad = dir.path().join("bad.vdf");
         std::fs::write(&bad, "\"k\" {").unwrap();
-        assert!(read_file(&bad).is_none());
+        assert!(read_file(&bad, dir.path()).is_none());
 
         let latin = dir.path().join("latin.vdf");
         std::fs::write(&latin, b"\"k\" \"caf\xe9\"").unwrap();
-        assert_eq!(read_file(&latin).unwrap().text("k"), Some("caf\u{fffd}"));
+        assert_eq!(
+            read_file(&latin, dir.path()).unwrap().text("k"),
+            Some("caf\u{fffd}")
+        );
 
-        assert!(read_file(dir.path()).is_none(), "a folder");
-        assert!(read_file(&dir.path().join("missing.vdf")).is_none());
+        assert!(read_file(dir.path(), dir.path()).is_none(), "a folder");
+        assert!(read_file(&dir.path().join("missing.vdf"), dir.path()).is_none());
         #[cfg(unix)]
         {
             let link = dir.path().join("link.vdf");
             std::os::unix::fs::symlink(&good, &link).unwrap();
-            assert!(read_file(&link).is_none(), "a link is not followed");
+            assert!(
+                read_file(&link, dir.path()).is_none(),
+                "a link is not followed"
+            );
         }
     }
 }

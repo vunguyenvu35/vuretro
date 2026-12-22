@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { showsFileRow, showsCoresButton, isSteam, sourceWords, withSteamLocks, steamKeys, addedToast, isOpen, uninstallToast, UPDATING, T } from './steamGames.js';
+import { closeFirst, showsFileRow, showsCoresButton, isSteam, sourceWords, withSteamLocks, steamKeys, addedToast, isOpen, uninstallToast, UPDATING, T } from './steamGames.js';
 
 const steam = (id, extra = {}) => ({ path: `steam:${id}`, title: `Game ${id}`, system: 'windows', source: 'steam', steam: { app_id: id, playable: true }, blocked: null, imported: false, ...extra });
 const pc = { path: '/data/roms/windows/a.pcgame', title: 'A', system: 'windows', source: null, steam: null, blocked: null, imported: true };
@@ -37,10 +37,12 @@ test('new Steam games are told once: T3 for one, T3b for several, nothing on the
   assert.equal(addedToast(steamKeys([steam(1), steam(2)]), [steam(1)]), null, 'a game that left says nothing');
 });
 
-test('the open or starting game is this one only', () => {
+test('the open or starting game is this one only, told by its key (TA review: not by title)', () => {
   const g = steam(620, { title: 'Portal 2' });
-  assert.equal(isOpen({ playing: 'Portal 2' }, g), true);
-  assert.equal(isOpen({ playing: 'Other' }, g), false);
+  assert.equal(isOpen({ playing: 'Portal 2', playingPath: 'steam:620' }, g), true);
+  assert.equal(isOpen({ playing: 'Portal 2', playingPath: '/roms/pc/Portal 2.pcgame' }, g), false, 'another game with the same title');
+  assert.equal(isOpen({ playing: 'Other', playingPath: 'steam:1' }, g), false);
+  assert.equal(isOpen({ playing: null, playingPath: 'steam:620' }, g), false, 'a game that ended');
   assert.equal(isOpen({ preparing: 'Starting Steam', preparingPath: 'steam:620' }, g), true);
   assert.equal(isOpen({ preparing: null, preparingPath: 'steam:620' }, g), false, 'a finished preparation is not a start');
   assert.equal(isOpen({}, g), false);
@@ -62,4 +64,8 @@ test('VST-62d, VST-62e: the details panel hides the File row and Open Cores & BI
   assert.equal(showsCoresButton(steam(220, { blocked: 'PC (Windows) is switched off' })), false);
   assert.equal(showsCoresButton({ ...pc, blocked: 'BIOS missing' }), true, 'a blocked non-Steam game still shows it');
   assert.equal(showsCoresButton(pc), false);
+});
+
+test('S3: Uninstall in Steam pressed on the game that is open says so (never a silent key)', () => {
+  assert.equal(closeFirst(steam(620, { title: 'Portal 2' })), 'Close Portal 2 first, then uninstall it in Steam.');
 });

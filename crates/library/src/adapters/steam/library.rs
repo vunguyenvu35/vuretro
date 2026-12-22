@@ -22,6 +22,8 @@ use vuretro_core::steam_library::{
 pub const STEAM_DIR: &str = "drive_c/Program Files (x86)/Steam";
 /// At most this many manifests are looked at per library folder.
 pub const MAX_MANIFESTS: usize = 10_000;
+/// At most this many manifests are looked at in one scan, all folders together (TA review S1).
+pub const MAX_SCAN: usize = 2_000;
 
 /// The app IDs that are not games (`data/steam_hidden.json`; Domain expert Q-21, documentation,
 /// to be confirmed at G-1 B0).
@@ -170,7 +172,7 @@ fn read_guarded(path: &Path, steam_root: &Path) -> Option<vdf::Block> {
     if guard::is_credential(path, steam_root) {
         return None;
     }
-    vdf::read_file(path)
+    vdf::read_file(path, steam_root)
 }
 
 /// The app ID of a file named `appmanifest_<appid>.acf` (decimal, no leading zero).
@@ -652,6 +654,86 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn the_guard_holds_when_the_data_folder_is_reached_through_a_link() {
+        let real = tempfile::tempdir().unwrap();
+        let via = tempfile::tempdir().unwrap();
+        let link = via.path().join("data");
+        std::os::unix::fs::symlink(real.path(), &link).unwrap();
+        let prefix = link.join("steam").join("prefix");
+        let apps = steam_dir(&prefix).join("steamapps");
+        fs::create_dir_all(&apps).unwrap();
+        fs::create_dir_all(prefix.join("dosdevices")).unwrap();
+        std::os::unix::fs::symlink("../drive_c", prefix.join("dosdevices/c:")).unwrap();
+        fs::write(
+            apps.join("libraryfolders.vdf"),
+            r#""libraryfolders" { "0" { "path" "C:\\Program Files (x86)\\Steam\\config" } }"#,
+        )
+        .unwrap();
+        let hidden = steam_dir(&prefix).join("config/steamapps");
+        fs::create_dir_all(&hidden).unwrap();
+        put(&hidden, 31, &manifest(31, "Hidden", 4, "h"));
+        put(&apps, 620, PORTAL_2);
+        let ids: Vec<u32> = read_games(&prefix, hidden_ids())
+            .iter()
+            .map(|g| g.app_id)
+            .collect();
+        assert_eq!(ids, vec![620]);
+        assert_eq!(games_stamp(&prefix).map(|s| s.1), Some(1));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_steamapps_folder_linked_out_of_the_prefix_is_not_read() {
+        let w = world();
+        let outside = w.prefix.parent().unwrap().join("outside/steamapps");
+        fs::create_dir_all(&outside).unwrap();
+        put(&outside, 40, &manifest(40, "Outside", 4, "Outside"));
+        let lib = w.prefix.join("drive_c/Lib2");
+        fs::create_dir_all(&lib).unwrap();
+        std::os::unix::fs::symlink(&outside, lib.join("steamapps")).unwrap();
+        fs::write(
+            w.apps.join("libraryfolders.vdf"),
+            r#""libraryfolders" { "1" { "path" "C:\\Lib2" } }"#,
+        )
+        .unwrap();
+        assert!(read_games(&w.prefix, hidden_ids()).is_empty());
+        assert_eq!(games_stamp(&w.prefix), Some((0, 0)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_common_folder_linked_out_of_the_prefix_lists_no_game() {
+        let w = world();
+        put(&w.apps, 620, PORTAL_2);
+        let outside = w.prefix.parent().unwrap().join("outside/common");
+        fs::create_dir_all(outside.join("Portal 2")).unwrap();
+        std::os::unix::fs::symlink(&outside, w.apps.join("common")).unwrap();
+        assert!(read_games(&w.prefix, hidden_ids()).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn one_scan_reads_at_most_the_total_cap() {
+        let w = world();
+        for id in 1..=(MAX_SCAN as u32 / 2 + 10) {
+            put(
+                &w.apps,
+                id,
+                &manifest(id, &format!("A{id}"), 4, &format!("A{id}")),
+            );
+            let b = 100_000 + id;
+            put(
+                &w.second,
+                b,
+                &manifest(b, &format!("B{id}"), 4, &format!("B{id}")),
+            );
+        }
+        assert_eq!(read_games(&w.prefix, hidden_ids()).len(), MAX_SCAN);
+        assert_eq!(games_stamp(&w.prefix).unwrap().1, MAX_SCAN);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_game_folder_that_is_a_link_is_not_listed() {
         let w = world();
         put(&w.apps, 620, PORTAL_2);
@@ -710,15 +792,8 @@ mod tests {
             before,
             "vuretro deleted or changed nothing"
         );
-        assert_eq!(
-            a.uninstall(999).unwrap_err().kind,
-            UninstallKind::NotInstalled
-        );
-        assert_eq!(
-            *asked.lock().unwrap(),
-            vec![620],
-            "not asked for an unknown app"
-        );
+        // TA review S2: whether Steam lists the app is the use case's check (one read of the
+        // manifests), not the adapter's
     }
 
     #[test]
