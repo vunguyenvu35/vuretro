@@ -17,7 +17,10 @@ mod tests;
 mod tie_macos;
 
 pub use game::SteamGameProcess;
-pub use matching::{classify, is_candidate, program_of, Drives, Kind, ProcInfo, ServerDir, Tie};
+pub use matching::{
+    classify, is_candidate, program_of, Drives, Kind, ProcInfo, RegionStats, ServerDir, Tie,
+    WalkEnd, REGION_MAX_CALLS, REGION_MAX_TIME,
+};
 pub use real::RealPlaySys;
 pub use registry::parse_active_user;
 
@@ -51,6 +54,11 @@ pub trait PlaySys: Send + Sync {
     /// only: no file is opened, no content read.
     fn descriptor_paths(&self, _pid: u32) -> Option<Vec<PathBuf>> {
         None
+    }
+    /// Walk a process's file-backed memory regions until `hit` is true for one's path, within
+    /// `REGION_MAX_CALLS` calls and `REGION_MAX_TIME` (the region pass). Paths only.
+    fn region_walk(&self, _pid: u32, _hit: &dyn Fn(&Path) -> bool) -> WalkEnd {
+        WalkEnd::Failed
     }
     /// Now, in seconds since the epoch (the clock of process start times).
     fn now_secs(&self) -> u64 {
@@ -116,10 +124,11 @@ pub fn tied<'a>(
     full: bool,
 ) -> Vec<&'a ProcInfo> {
     let server = sys.server_dir(prefix);
-    tie.ours(
+    tie.ours_with_regions(
         procs,
         server.as_ref(),
         &|pid| sys.descriptor_paths(pid),
+        &|pid, hit| sys.region_walk(pid, hit),
         full,
         sys.now_secs(),
     )

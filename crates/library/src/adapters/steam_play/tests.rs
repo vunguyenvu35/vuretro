@@ -1345,22 +1345,31 @@ fn the_follow_writes_how_long_its_probes_took_without_paths_or_values() {
 #[test]
 #[ignore]
 fn real_probe_timing() {
-    let dir = tempfile::tempdir().unwrap();
-    let sys = RealPlaySys::new(Paths::new(dir.path()));
-    let prefix = Path::new(PREFIX);
+    // the G-1 prefix's server when it is there (read-only), so a running Steam is tied with the
+    // region pass; otherwise the fake prefix (nothing tied)
+    let home = std::env::var("HOME").unwrap();
+    let g1 = PathBuf::from(home)
+        .join("Library/Application Support/dev.vuvn.vuretro-steamtest/e1-sikarugir");
+    let sys = RealPlaySys::new(Paths::new(
+        std::env::temp_dir().join("vuretro-g1-read-only"),
+    ));
+    let prefix = if g1.is_dir() {
+        g1
+    } else {
+        PathBuf::from(PREFIX)
+    };
     let tie = Tie::default();
     for round in ["cold", "warm"] {
         let at = std::time::Instant::now();
         let procs = sys.processes();
-        let server = sys.server_dir(prefix);
-        let _ = tie.ours(
-            &procs,
-            server.as_ref(),
-            &|pid| sys.descriptor_paths(pid),
-            true,
-            sys.now_secs(),
+        let ours = tied(&sys, &tie, &prefix, &procs, true);
+        println!(
+            "{round}: {} processes, {} tied, {:?}; regions {:?}",
+            procs.len(),
+            ours.len(),
+            at.elapsed(),
+            tie.region_stats()
         );
-        println!("{round}: {} processes, {:?}", procs.len(), at.elapsed());
     }
 }
 

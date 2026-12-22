@@ -78,6 +78,11 @@ impl SteamGameProcess {
             self.probes,
             self.slowest.as_millis()
         ));
+        let r = self.tie.region_stats();
+        self.sys.note(&format!(
+            "Play: region pass on {} processes: {} tied, {} over the call bound, {} over the time bound, {} not tied",
+            r.walks, r.hits, r.call_bound, r.time_bound, r.failed
+        ));
     }
 
     /// The PIDs of the game's processes now.

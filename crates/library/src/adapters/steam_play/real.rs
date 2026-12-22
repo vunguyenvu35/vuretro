@@ -227,6 +227,21 @@ impl PlaySys for RealPlaySys {
         }
     }
 
+    fn region_walk(&self, pid: u32, hit: &dyn Fn(&std::path::Path) -> bool) -> super::WalkEnd {
+        #[cfg(target_os = "macos")]
+        return super::tie_macos::region_paths(
+            pid,
+            super::REGION_MAX_CALLS,
+            super::REGION_MAX_TIME,
+            hit,
+        );
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (pid, hit);
+            super::WalkEnd::Failed
+        }
+    }
+
     fn canonical(&self, path: &std::path::Path) -> Option<PathBuf> {
         std::fs::canonicalize(path).ok()
     }

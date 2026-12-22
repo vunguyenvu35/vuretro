@@ -107,6 +107,38 @@ impl ServerDir {
     }
 }
 
+/// The bounds of the mapped-region pass, per process (tech design G-1 B2 item 2).
+pub const REGION_MAX_CALLS: u32 = 4096;
+pub const REGION_MAX_TIME: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// How a walk over a process's file-backed memory regions ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WalkEnd {
+    /// A region's file lies in the server directory.
+    Hit,
+    /// Every region was looked at (the walk reached the end of the address space).
+    Ended,
+    /// Stopped after `REGION_MAX_CALLS` calls.
+    CallBound,
+    /// Stopped after `REGION_MAX_TIME`.
+    TimeBound,
+    /// A call failed (gone, not readable, or a broken answer).
+    Failed,
+}
+
+/// What the region pass did, for the `steam.log` line (numbers only).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RegionStats {
+    /// Processes walked.
+    pub walks: u32,
+    /// Tied by a mapping.
+    pub hits: u32,
+    pub call_bound: u32,
+    pub time_bound: u32,
+    /// Walks that failed, or reached the end without a hit.
+    pub failed: u32,
+}
+
 /// A "not ours" verdict is kept only for a process that has run this long: a Wine process may not
 /// hold its server's files in its first moments.
 const SETTLED_SECS: u64 = 5;
@@ -115,18 +147,42 @@ const SETTLED_SECS: u64 = 5;
 #[derive(Default)]
 pub struct Tie {
     verdicts: Mutex<HashMap<u32, (u64, String, bool)>>,
+    regions: Mutex<RegionStats>,
 }
 
+/// A region walk that never runs (descriptors only).
+fn no_regions(_pid: u32, _hit: &dyn Fn(&Path) -> bool) -> WalkEnd {
+    WalkEnd::Failed
+}
+
+/// Walks `pid`'s mapped regions; `hit` says whether a region's path ties it.
+pub type RegionWalk<'a> = dyn Fn(u32, &dyn Fn(&Path) -> bool) -> WalkEnd + 'a;
+
 impl Tie {
-    /// The candidates of `procs` that hold `server` open. `descriptors(pid)` gives the paths a
-    /// process holds open (`None`: they cannot be read, so it is not ours). No `server` (the
-    /// prefix cannot be read): nothing is ours. `full`: `procs` is the whole list, so verdicts of
-    /// PIDs not in it are dropped. `now`: seconds since the epoch.
+    /// The candidates of `procs` that hold `server` open, by their descriptors only.
     pub fn ours<'a>(
         &self,
         procs: &'a [ProcInfo],
         server: Option<&ServerDir>,
         descriptors: &dyn Fn(u32) -> Option<Vec<PathBuf>>,
+        full: bool,
+        now: u64,
+    ) -> Vec<&'a ProcInfo> {
+        self.ours_with_regions(procs, server, descriptors, &no_regions, full, now)
+    }
+
+    /// The candidates of `procs` that hold `server` open. `descriptors(pid)` gives the paths a
+    /// process holds open (`None`: they cannot be read). A candidate they do not tie, and that
+    /// has no verdict yet, is walked through its mapped regions (`regions`, bounded, stops at the
+    /// first hit; only a `Hit` ties it). No `server` (the prefix cannot be read): nothing is ours.
+    /// `full`: `procs` is the whole list, so verdicts of PIDs not in it are dropped. `now`: seconds
+    /// since the epoch.
+    pub fn ours_with_regions<'a>(
+        &self,
+        procs: &'a [ProcInfo],
+        server: Option<&ServerDir>,
+        descriptors: &dyn Fn(u32) -> Option<Vec<PathBuf>>,
+        regions: &RegionWalk<'_>,
         full: bool,
         now: u64,
     ) -> Vec<&'a ProcInfo> {
@@ -137,6 +193,7 @@ impl Tie {
         if full {
             verdicts.retain(|pid, _| procs.iter().any(|p| p.pid == *pid));
         }
+        let hit = |path: &Path| server.held_by(&[path.to_path_buf()]);
         procs
             .iter()
             .filter(|p| is_candidate(&p.cmd))
@@ -146,7 +203,10 @@ impl Tie {
                         return *ours;
                     }
                 }
-                let ours = descriptors(p.pid).is_some_and(|paths| server.held_by(&paths));
+                let mut ours = descriptors(p.pid).is_some_and(|paths| server.held_by(&paths));
+                if !ours {
+                    ours = self.walk(p.pid, regions, &hit);
+                }
                 if ours || now.saturating_sub(p.start_time) >= SETTLED_SECS {
                     verdicts.insert(p.pid, (p.start_time, server.server().to_string(), ours));
                 } else {
@@ -155,6 +215,25 @@ impl Tie {
                 ours
             })
             .collect()
+    }
+
+    /// One region walk, counted.
+    fn walk(&self, pid: u32, regions: &RegionWalk<'_>, hit: &dyn Fn(&Path) -> bool) -> bool {
+        let end = regions(pid, hit);
+        let mut stats = self.regions.lock().unwrap_or_else(|e| e.into_inner());
+        stats.walks += 1;
+        match end {
+            WalkEnd::Hit => stats.hits += 1,
+            WalkEnd::CallBound => stats.call_bound += 1,
+            WalkEnd::TimeBound => stats.time_bound += 1,
+            WalkEnd::Ended | WalkEnd::Failed => stats.failed += 1,
+        }
+        end == WalkEnd::Hit
+    }
+
+    /// What the region pass has done so far.
+    pub fn region_stats(&self) -> RegionStats {
+        *self.regions.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 

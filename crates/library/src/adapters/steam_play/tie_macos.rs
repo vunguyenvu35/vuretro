@@ -3,11 +3,15 @@
 //! descriptor, its path (`proc_pidfdinfo(PROC_PIDFDVNODEPATHINFO)`). Paths only: no file is
 //! opened and nothing is read from one. Every failure gives `None` (not ours, fail closed).
 //!
+//! A process that holds its server's files only as mappings (no descriptor) is found by the
+//! region pass, `region_paths`: `proc_pidinfo(PROC_PIDREGIONPATHINFO)` region by region (the SDK
+//! has no vnode-only flavour), bounded, stopping at the first hit.
+//!
 //! Sockets are not read: on the G-1 prefix (Sikarugir 10.0) `lsof` shows every Wine process's
 //! server directory as regular files (`tmpmap-*`, type REG), and its Unix sockets carry no path
 //! (`->0x...`). A process whose only tie is a socket would be "not ours".
 
-use super::ServerDir;
+use super::{ServerDir, WalkEnd};
 use std::ffi::CStr;
 use std::mem::size_of;
 use std::os::raw::{c_char, c_int, c_void};
@@ -66,6 +70,115 @@ struct VnodeFdInfoWithPath {
 }
 
 const _: () = assert!(size_of::<VnodeFdInfoWithPath>() == 1200);
+
+/// `PROC_PIDREGIONPATHINFO` of `<sys/proc_info.h>`.
+const PROC_PIDREGIONPATHINFO: c_int = 8;
+
+// The layout of `struct proc_regionwithpathinfo` (`<sys/proc_info.h>`), 1272 bytes.
+#[repr(C)]
+struct ProcRegionInfo {
+    pri_protection: u32,
+    pri_max_protection: u32,
+    pri_inheritance: u32,
+    pri_flags: u32,
+    pri_offset: u64,
+    pri_behavior: u32,
+    pri_user_wired_count: u32,
+    pri_user_tag: u32,
+    pri_pages_resident: u32,
+    pri_pages_shared_now_private: u32,
+    pri_pages_swapped_out: u32,
+    pri_pages_dirtied: u32,
+    pri_ref_count: u32,
+    pri_shadow_depth: u32,
+    pri_share_mode: u32,
+    pri_private_pages_resident: u32,
+    pri_shared_pages_resident: u32,
+    pri_obj_id: u32,
+    pri_depth: u32,
+    pri_address: u64,
+    pri_size: u64,
+}
+
+#[repr(C)]
+struct ProcRegionWithPathInfo {
+    prp_prinfo: ProcRegionInfo,
+    prp_vip: VnodeInfoPath,
+}
+
+const _: () = assert!(size_of::<ProcRegionInfo>() == 96);
+const _: () = assert!(size_of::<ProcRegionWithPathInfo>() == 1272);
+
+/// The path in a `vip_path` buffer, if it holds a NUL-terminated, non-empty UTF-8 path.
+fn path_of(raw: &[c_char; 1024]) -> Option<PathBuf> {
+    if !raw.contains(&0) {
+        return None;
+    }
+    // SAFETY: the array holds a NUL (checked above), so the C string ends inside it.
+    let text = unsafe { CStr::from_ptr(raw.as_ptr()) };
+    text.to_str()
+        .ok()
+        .filter(|t| !t.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Walk `pid`'s memory regions from the lowest address, until a file-backed region's path makes
+/// `hit` true, `max_calls` calls were made, `max_time` passed, or a call fails (also how the end
+/// of the address space shows). Paths only: no file is opened.
+pub(super) fn region_paths(
+    pid: u32,
+    max_calls: u32,
+    max_time: std::time::Duration,
+    hit: &dyn Fn(&Path) -> bool,
+) -> WalkEnd {
+    let Ok(pid) = c_int::try_from(pid) else {
+        return WalkEnd::Failed;
+    };
+    let from = std::time::Instant::now();
+    let size = size_of::<ProcRegionWithPathInfo>() as c_int;
+    let mut address: u64 = 0;
+    for calls in 0.. {
+        if calls >= max_calls {
+            return WalkEnd::CallBound;
+        }
+        if from.elapsed() >= max_time {
+            return WalkEnd::TimeBound;
+        }
+        // SAFETY: an all-zero struct of plain integers is valid.
+        let mut info: ProcRegionWithPathInfo = unsafe { std::mem::zeroed() };
+        // SAFETY: `info` is `size` bytes; the call writes at most that.
+        let n = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                PROC_PIDREGIONPATHINFO,
+                address,
+                &mut info as *mut ProcRegionWithPathInfo as *mut c_void,
+                size,
+            )
+        };
+        if n != size {
+            return if calls == 0 {
+                WalkEnd::Failed
+            } else {
+                WalkEnd::Ended
+            };
+        }
+        if let Some(path) = path_of(&info.prp_vip.vip_path) {
+            if hit(&path) {
+                return WalkEnd::Hit;
+            }
+        }
+        let next = info
+            .prp_prinfo
+            .pri_address
+            .saturating_add(info.prp_prinfo.pri_size);
+        if next <= address {
+            return WalkEnd::Failed;
+        }
+        address = next;
+    }
+    WalkEnd::Failed
+}
 
 /// The Wine server directory of `prefix`: `stat` of the folder and this user's ID.
 pub(super) fn server_dir(prefix: &Path) -> Option<ServerDir> {
@@ -126,16 +239,8 @@ pub(super) fn descriptor_paths(pid: u32) -> Option<Vec<PathBuf>> {
         if n != size {
             continue;
         }
-        let raw = &info.pvip.vip_path;
-        if !raw.contains(&0) {
-            continue;
-        }
-        // SAFETY: the array holds a NUL (checked above), so the C string ends inside it.
-        let text = unsafe { CStr::from_ptr(raw.as_ptr()) };
-        if let Ok(t) = text.to_str() {
-            if !t.is_empty() {
-                paths.push(PathBuf::from(t));
-            }
+        if let Some(path) = path_of(&info.pvip.vip_path) {
+            paths.push(path);
         }
     }
     Some(paths)
