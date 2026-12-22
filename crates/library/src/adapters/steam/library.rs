@@ -750,6 +750,63 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_manifest_hard_linked_to_a_login_file_is_not_read_and_leaks_nothing() {
+        use vuretro_core::model::{Settings, SystemView};
+        const SENTINEL: &str = "SENTINEL_ACCOUNT_d5b";
+        let w = world();
+        put(&w.apps, 620, PORTAL_2);
+        let config = steam_dir(&w.prefix).join("config");
+        fs::create_dir_all(&config).unwrap();
+        let login = config.join("loginusers.vdf");
+        fs::write(
+            &login,
+            format!("\"users\"\n{{\n\t\"76561190000000000\"\n\t{{\n\t\t\"AccountName\"\t\t\"{SENTINEL}\"\n\t}}\n}}\n"),
+        )
+        .unwrap();
+        let linked = w.apps.join("appmanifest_7.acf");
+        fs::hard_link(&login, &linked).unwrap();
+        let steam = steam_root(&w.prefix);
+        // the nlink hardening (TD 4.2 D5b): the hard-linked file is not read at all
+        assert!(vdf::read_file(&linked, &steam).is_none());
+        assert_eq!(read_manifest(&linked, &steam), None);
+        // a normal manifest (one link) still is
+        assert!(read_manifest(&w.apps.join("appmanifest_620.acf"), &steam).is_some());
+        let games = read_games(&w.prefix, hidden_ids());
+        assert_eq!(
+            games.iter().map(|g| g.app_id).collect::<Vec<_>>(),
+            vec![620]
+        );
+        // the sentinel is in no game, GameView, payload or issue (the reader writes no log)
+        let windows = vuretro_core::registry::by_id("windows").unwrap();
+        let systems = [SystemView::new(
+            windows,
+            &Settings::default(),
+            true,
+            vec![],
+            vec![],
+            0,
+        )];
+        let views = vuretro_core::steam_library::steam_views(&games, &systems, &Default::default());
+        let a = SteamLibraryAdapter::at(w.prefix.clone());
+        let issue = a.uninstall(7).unwrap_err();
+        let seen = format!(
+            "{games:?} {} {} {:?}",
+            serde_json::to_string(&views).unwrap(),
+            serde_json::to_string(&issue).unwrap(),
+            a.games_stamp()
+        );
+        assert!(!seen.contains(SENTINEL), "{seen}");
+        assert_eq!(
+            fs::read_to_string(&login)
+                .unwrap()
+                .matches(SENTINEL)
+                .count(),
+            1
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_game_folder_that_is_a_link_is_not_listed() {
         let w = world();
         put(&w.apps, 620, PORTAL_2);
