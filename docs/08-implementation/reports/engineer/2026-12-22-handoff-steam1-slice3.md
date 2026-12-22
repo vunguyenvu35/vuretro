@@ -1,12 +1,51 @@
 ---
-id: HANDOFF-STEAM-1-S3-r1
+id: HANDOFF-STEAM-1-S3-r2
 status: draft
 date: 2026-12-22
 author-role: engineer
 sources: docs/01-business-analysis/spec/steam.md (REQ-STEAM-15..20, -26); docs/03-design/STEAM-1/tech-design.md (6, 6.5, 7, revision 2026-12-22: D4, 4.4 sign-in watch, 4.2 guard); docs/03-design/STEAM-1/screen-spec.md (2.7-2.9, 4.3, 4.4, 7, 9.1); docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice2.md (seams 4, 5, install_dir); ADR-010, ADR-007
-links: plan docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice3.md; STEAM-1
+links: plan docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice3.md; STEAM-1; r2 inputs: docs/03-design/reports/designer/2026-12-22-review-steam1-slice3.md, docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice3.md, docs/05-quality/reports/tester/2026-12-22-DEF-STEAM3-01..04
 ---
 Role: engineer
+
+# Handoff — STEAM-1 slice 3 (Play through Steam) r2
+- Code commit checked: `64c26a2` (the head is that commit plus this report only). Commits since r1 (`61e1e1b`): `ca08c8b` red tests (design review, TA review), `2f8cdbe` red tests (Tester round 1), `be3bd32` backend, `1b537e6` page, `64c26a2` screenshots re-made.
+- Clean handoff (PRO-34): `git status --porcelain` empty: yes. Scoped checks on a clean `git archive 64c26a2` extract: all green (r2 section 3).
+
+## r2.1 What changed
+| Input | Change |
+|---|---|
+| Designer F-1, VST-47c/47d | `pressSteamPlay` (`ui/src/lib/steamPlay.js`): a press on the waited game does nothing (no call, no toast); the card has its press's `id`, only that press's answer ends it; another game's press never sets or clears it. `store.play` routes `steam:` keys to it |
+| VST-47b | `busyToast`: T14 (setup), T14u (`steam.playable` false; also the fallback, then the library reloads through the existing `refresh()`), T14b (`app.playing` or another press pending). All `info` |
+| VST-49b (F-3) | `.sw` fades in on opacity, 200 ms; `none` under reduced motion |
+| VST-52b | already `Log`; tests added for PF2, PF4, PF5 with and without a log |
+| TA M1 | `classify(p, prefix, Option<dir>)`: the Steam-alone probe has no game |
+| TA M2, DEF-STEAM3-01 | install folder must resolve to `.../steamapps/common/<name>` inside the prefix; `steam.exe` and `steamwebhelper.exe` are told by name before the game folder |
+| TA M3 | `ServerCommandLine` removed. `OurPrefix` (default) = `WINEPREFIX` exact, or a Unix-form program under `<prefix>/` by path components. Windows form alone is never ours. Unknown current user: no process kept (`keep_user`) |
+| TA M4 | `App::launch_game` refuses any `steam:` path before `detect_system` |
+| TA seam 8 | `steam_sign_in_tick(steam_running)` takes the supervisor's probe result; `steam_signed_in_seen()` (in memory, yes/no) set by `Ready` or a Play that passed the wait, cleared when Steam is not running |
+| TA seam 4 | `RealPlaySys::with_reg_query(wine)`: stdout piped to memory, stderr to `steam.log`, bounded 5 s and killed. Tested with a stub shell script (no Wine). Not wired in `main.rs` (slice 1's builder at merge) |
+| TA S1 | during Stop only the signalled PIDs are re-read (`processes_of`), and re-classified before SIGKILL; after Stop one look, then the 2 s cadence |
+| TA S2 | Steam never seen within 10 s, or unseen 10 s in a row after it was seen → `steamDidNotStart` |
+| TA S3, DEF-STEAM3-03 | loader names exact (`wine`, `wine64`, `wine-preloader`, `wine64-preloader`, `wineloader`) |
+| TA S4 | failed start or hand-off text noted in `steam.log` |
+| TA S5, DEF-STEAM3-04 | `begin` (shared) frees the slot with a drop guard on every exit, a panic included; `play_steam_game` forgets the open key the same way. Small and covered by two service tests |
+| TA S6 | an error after the launch ran is `other` (was `busy`) and forgets the open key |
+| DEF-STEAM3-02 | `Drives`: every `dosdevices/<x>:` that resolves strictly inside the prefix maps `X:\` to its folder; a drive that leads out is ignored. Install folders may be anywhere inside the prefix (not only `drive_c`) with the shape above |
+
+## r2.2 Commands
+As in section 2 below; ui-shots with the same six scenarios.
+
+## r2.3 Self-check results (not a PASS confirmation)
+Clean extract of `64c26a2`: fmt (root, src-tauri) ok; clippy -D warnings core/library/play/runner ok; tests core 103 (1 ignored) + architecture 4 + service 132, library 534 (13 ignored), play 107, runner 72 (1 ignored); src-tauri clippy ok, tests 14; `npm test` 691/691; `npm run build` ok. ui-shots, the six scenarios at 1280x800, in the worktree: all ok (PNGs re-made).
+
+## r2.4 Notes
+- Test expectations I changed, by ruling: `playFailure(busy)` with no context is now T14u + reload (screen spec 2.8 step 4, was T14); the store-source test now checks `pressSteamPlay`; `steam_sign_in_tick` takes the probe result (API, seam 8 b); the old `ServerCommandLine` test was replaced by the M3 test.
+- The Tester's extra cases were adapted, two with a changed fixture: `tx_a_game_on_another_drive_letter_is_seen` had `D:\Games\...` for a `d:` that leads to `drive_c/Games` (that would be `drive_c/Games/Games`); mine uses `D:\steamapps\...` and checks the wrong one is `Other`. `tx_debounce_edges` with a 4.5 s gap can end on the 2 s probe grid (seen as 6 s with exact 0.1 s steps), which the design allows (error under one probe); mine uses 2.5 s. The Tester may want to recheck both.
+- F-2 (Open Steam handler) waits for slice 1, as asked. `settingUp` on the page is a SEAM (`() => false`) until slice 1's `steam.svelte.js` is merged.
+- Not verified: everything against Wine/Steam (G-1 B0, B2, B3, B4), whether `sysinfo` reads `WINEPREFIX` or which path form Wine shows, `dosdevices` on a real prefix, the `reg query` against real Wine.
+
+---
 
 # Handoff — STEAM-1 slice 3 (Play through Steam) r1
 - Branch: `feature/STEAM-1-slice3-play` (from `c0e7190`; worktree `.claude/worktrees/eng-steam3`). Code commit checked: `6f8e497`; the head is that commit plus this report only (`git diff 6f8e497..HEAD --stat`: this file). Red tests: `e6034eb`. Environment: macOS (M-series), one machine.
