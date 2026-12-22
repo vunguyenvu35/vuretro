@@ -268,7 +268,7 @@ The global shortcut `CommandOrControl+Alt+Q` (`STOP_KEYS` in `launch.rs`) is reg
 
 Contract from `docs/03-design/STEAM-1/tech-design.md` section 7; the strings the page shows for each state and `SteamIssue.kind` are the Designer's (`docs/03-design/STEAM-1/screen-spec.md`). Not on `main`; not counted in section 1. Every command exists on every build and answers `available: false` / `notMac` off macOS. Points that depend on gate G-1 are marked **[G-1]**.
 
-Commands (8, new; `launch_game` is unchanged):
+Commands (8, new; `launch_game` keeps its signature and payload, and refuses a `steam:` path with a plain error before any detection, since a Steam game is played only through `play_steam_game`; TA-REVIEW-STEAM-1-S3, M4):
 
 | Command | Arguments | Returns | Notes |
 |---|---|---|---|

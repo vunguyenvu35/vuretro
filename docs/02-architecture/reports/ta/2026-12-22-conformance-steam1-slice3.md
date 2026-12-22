@@ -161,3 +161,63 @@ Before slice 3 merges, G-1 must still answer:
 - The probe cost (S1) and the Wine behaviours behind M1-M3, S2 (path forms, environment, self-update gap) are unmeasured; they are G-1 items.
 - Whether SIGTERM ends a Wine game cleanly, and how Steam reacts when its game is ended that way, was not tried; R-3 on a real Mac covers it.
 - I did not review the UI wording, the cards or the ui-shots against the screen spec; that is the Designer's and the Tester's work.
+
+## r2 re-check (head `e8f0199`, code `64c26a2`; `git diff 61e1e1b..64c26a2`)
+
+Read only; nothing built or run. Paths are relative to the worktree. This is not a PASS.
+
+### Findings
+
+| Finding | r2 change | Verdict |
+|---|---|---|
+| M1 empty install folder | `classify(p, prefix, Option<&Path>)`; `None` for the Steam-alone probe (`adapters/steam_play/mod.rs` `steam_running`/`signed_in` → `ops(None, …)`); `under` refuses an empty folder (`matching.rs:208-212`); test `steam_in_unix_form_with_no_game_is_steam` | **closed** |
+| M2 folder shape / Steam as the game | `inside_prefix` requires the canonical path inside the prefix and the last three components `steamapps`/`common`/`<normal>` (case-folded) and returns it under the prefix's own form; `steam.exe` and `steamwebhelper.exe` are told by name before the game test (`matching.rs:177-184`); tests `an_install_folder_above_or_linked_to_steam_never_makes_steam_the_game`, `steam_and_its_ui_are_told_by_name_before_the_game_folder` | **closed** |
+| M3 other prefixes | `ServerCommandLine` removed. `OurPrefix` (default) = `WINEPREFIX` exact or a Unix-form program under `<prefix>/` by whole components, case-folded (`matching.rs:43-102`); the Windows form alone never makes a process ours; `keep_user` fails closed (`real.rs:213-217`). Tests for another prefix's Steam and game in Windows form, a longer path ending in the prefix, and an unknown user | **closed**. Residual, accepted: a process of another prefix that runs a program from *our* prefix's folder in Unix form would count as ours; that needs someone to point another Wine at our files on purpose |
+| M4 `launch_game` | refuses any path starting with `steam:` before `detect_system` (`crates/core/src/service.rs:1616-1619`); test `launch_game_refuses_a_steam_key_before_anything_runs` | **closed** |
+| S1 probe cost | Stop re-reads only the signalled PIDs (`processes_of`, `real.rs:159-167`) and re-classifies them before SIGKILL; after Stop one look, then the 2 s cadence (`Follow::stop_look`, `steam_play.rs`) | **closed** for Stop. The steady probe still re-reads every process's whole environment (`real.rs:219-252`, `UpdateKind::Always`); that stays seam 5 (slice 1's persistent table, `WINEPREFIX` only) at merge. Unmeasured |
+| S2 `EARLY_END` | never seen within 10 s of the start, or unseen 10 s in a row after it was seen (`steam_play.rs` `wait_and_launch`, `last_seen`) | **accepted**: it is the rule I asked for. TD 4.3 and 6.5 now state it. A self-update gap over 10 s would still abort: G-1 B3 |
+| S3 loader names | exact list of five (`matching.rs:189-205`); test `a_game_program_named_wine_something_is_the_game` | **closed** |
+| S4 failure details | start and hand-off error texts noted in `steam.log` (`mod.rs` `LaunchOps` impl), never in the issue | **closed** |
+| S5 panic leaves the slot | drop guard `Slot` in the shared `begin` (`service.rs:2344-2355, 2412`), freeing on every exit unless handed over as `Running`; `Forget` guard in `play_steam_game` for the open key | **accepted** (choice to rule on). It changes no behaviour for other games: every former explicit `free` path is the same exit, now through `Drop`; the poisoned-lock case uses `into_inner`. Covered by `a_panic_in_the_wait_still_frees_the_playing_slot` and `a_panic_in_the_adapter_does_not_keep_the_lock_or_the_open_key`. The Tester should still run `vuretro-core`'s full service tests (it touches every launch) |
+| S6 error after launch | `spawned` flag: no spawn → `busy` (slot taken); spawned and the launch's own issue → that issue; spawned with no issue (failed after it ran) → `other`; the open key is forgotten on each | **accepted** (choice to rule on). `other` is right: the page shows the generic card with the log, and `busy` would have been false |
+| Seam 4 `reg query` | `RealPlaySys::with_reg_query(wine)`: standard output piped to memory and handed only to `parse_active_user`, errors to `steam.log`, bounded 5 s and killed; test with a stub script asserts `bc614e` is not in `steam.log` | **conform**, two conditions for the merge (S7 below) |
+| Seam 8 sign-in | `steam_sign_in_tick(steam_running)` takes the supervisor's probe result; `signed_in_seen` (in-memory yes/no) set on `Ready` or a Play past the wait, cleared when Steam is not running; `steam_signed_in_seen()` for slice 1's `derive_state`; test `a_seen_sign_in_sticks_until_steam_is_gone` | **conform**; the slice 1 side (passing it to `derive_state`) stays a merge row |
+
+### Choices ruled on
+
+- **Install folders anywhere inside the prefix (not only `drive_c`), any `dosdevices/<x>:` that resolves inside the prefix, shape `steamapps/common/<name>`: accepted.** It matches slice 2's rule for library folders (TD 5.1: "anything that does not resolve inside the prefix is skipped"), so a listed game is now always playable. The safety that mattered is kept: the canonical path is inside the prefix, its shape is a game folder, Steam is told by name first, and the Windows-form drive mapping is used only for processes already tied to our prefix by M3's rule. Drives that lead out (Wine's default `z:` → `/`) are dropped (`matching.rs:122-134`, `mod.rs` `drives()`). TD 6.3 now says so. `drive_links` lists `dosdevices` names only; it opens no file, so the D5 guard is not involved.
+- **S2 rule, S5 guard, S6 `other`:** accepted, as in the table.
+- Name-first classification means a game whose own program is named `steam.exe` would never be followed (`gameDidNotStart`). Accepted: it is rare, and the other way round (Steam taken for a game) is the dangerous one.
+
+### Should-fix (new)
+
+- **S7. `reg query` reader and environment.**
+  - (a) `reg_query` joins the reader thread without a bound (`real.rs:89-93, 109`). If a process started by the query, such as a `wineserver` it had to start, inherits the standard-output pipe, `read_to_string` waits until that process exits, and the 5 s bound does not hold. Today Steam is running whenever the query is asked, so its server already exists; the risk is low. Bound it: read through a channel with `recv_timeout` (the rest of the 5 s), or set the pipe non-inheritable for grandchildren.
+  - (b) The query runs with only `WINEPREFIX` set (`real.rs:82`): no `WINEDEBUG=-all` and none of the engine's library paths. At merge it must go through slice 1's command builder (seam 4 stands), keeping r2's stdout-in-memory handling.
+  - Both apply only once `with_reg_query` is wired; it is not wired in `main.rs`.
+
+### Still open for the merge (unchanged from section 3 and 7)
+
+- Seams 1, 2, 3, 5, 6, 7, 9 and 10 and the reconciliation table of section 7 stand.
+- `PendingSource` must not reach `main`.
+- `remove_steam` must answer `busy` while a Steam game holds the slot (seam 9).
+- G-1 B0, B2, B3 and B4 are still unanswered. In particular B2 decides between `WINEPREFIX` and the Unix-form rule. If neither is readable, stop and report.
+
+### Documents updated (main checkout, not committed)
+
+- `docs/03-design/STEAM-1/tech-design.md`:
+  - a revision row;
+  - 4.2: the fallback is withdrawn and processes are matched by positive evidence only, with Steam told by name first;
+  - 4.3 and 6.5: the exact `EARLY_END` rule;
+  - 6.3: the folder shape and other drive letters;
+  - 7.3: `launch(&SteamGame, …)` and `signed_in`, an internal port with no IPC change;
+  - section 11 risk row 3.
+- `docs/02-architecture/INTERFACE-SPEC.md` 2.8: `launch_game` refuses `steam:` paths with a plain error, with its signature and payload unchanged.
+- No ADR changes: these are behaviours inside ADR-010's accepted contracts, plus the guard my slice 2 review asked for.
+
+### Not verified (r2)
+
+- Nothing compiled or run.
+- The behaviour on a real Wine prefix is unknown: `dosdevices`, path forms, whether the environment can be read, and the `reg query` output.
+- The probe cost is unmeasured.
+- The UI changes (busy wording by cause, the wait card's press id, the fade-in) were not reviewed; they are the Designer's and the Tester's.
