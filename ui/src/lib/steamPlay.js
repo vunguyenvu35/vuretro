@@ -80,10 +80,25 @@ const card = (title, body, { openSteam = false, log = null, issue }) => ({
 });
 
 /**
- * What a failed Play through Steam shows (2.8): PF1-PF5 as the message card, T12-T14 as toasts, nothing for `cancelled`
- * (the person pressed Stop waiting). The log row only where the spec has one, and only with a log.
+ * `busy` on Play (2.8 "busy routing", revision 2026-12-22): the backend has one kind for three causes, so the page words
+ * it from its own state, in the backend's order of checks: setup running (T14), the game updating in Steam (T14u),
+ * another game open or starting (T14b); with none of these known, T14u and the library is reloaded (`reload`).
  */
-export function playFailure(issue, title) {
+export function busyToast({ settingUp = false, updating = false, otherOpen = false } = {}, title) {
+  const t = name(title);
+  if (settingUp) return { toast: `Steam is being set up. Play ${t} when the setup has finished.`, tone: 'info' };
+  const updatingText = `Steam is updating ${t}. Play it when the update has finished.`;
+  if (updating) return { toast: updatingText, tone: 'info' };
+  if (otherOpen) return { toast: `Another game is open or starting. Close it, then play ${t}.`, tone: 'info' };
+  return { toast: updatingText, tone: 'info', reload: true };
+}
+
+/**
+ * What a failed Play through Steam shows (2.8): PF1-PF5 as the message card, T12-T14b as toasts, nothing for `cancelled`
+ * (the person pressed Stop waiting). The log row only where the spec has one, and only with a log. `ctx` is the page
+ * state that words `busy` (busyToast).
+ */
+export function playFailure(issue, title, ctx = {}) {
   const t = name(title);
   const log = issue?.log ? issue : null;
   switch (issue?.kind) {
@@ -94,7 +109,7 @@ export function playFailure(issue, title) {
     case 'notSetUp':
       return { toast: 'Steam is not set up any more. Set it up from the Add games menu.', tone: 'info' };
     case 'busy':
-      return { toast: `Steam is being set up. Play ${t} when the setup has finished.`, tone: 'info' };
+      return busyToast(ctx, title);
     case 'notSignedIn':
       return card('Steam was not signed in', `${t} did not start. Sign in in Steam’s window, then press Play again.`, { openSteam: true, issue });
     case 'steamDidNotStart':
@@ -116,4 +131,34 @@ export function playFailure(issue, title) {
 export function steamQuickExitBody(n) {
   const ran = n === 0 ? 'It ran for less than a second.' : n === 1 ? 'It ran for 1 second.' : Number.isFinite(n) ? `It ran for ${n} seconds.` : '';
   return `${ran ? `${ran} ` : ''}Steam’s window may say why, for example an update to finish or an agreement to accept.`;
+}
+
+/** The Steam presses of one page: a number for each, and those still waiting for their answer. */
+export function createSteamPlays() {
+  return { seq: 0, pending: new Set() };
+}
+
+/**
+ * One Play press on a Steam game (2.7, 2.8; VST-47b-d). A press on the game whose wait is on does nothing (no call, no
+ * toast: `{ ignored: true }`). Otherwise the press makes the wait card when no other wait has it, and only its own
+ * answer ends that card; another press's answer never touches it. Gives `{ ok: true }`, or `{ ok: false, failure, raw }`:
+ * `failure` is what playFailure shows (null for `cancelled`), `raw` a plain error that is not a SteamIssue.
+ */
+export async function pressSteamPlay(game, { state, plays, launch, settingUp = () => false, now = Date.now }) {
+  if (state.steamWait && state.steamWait.path === game.path) return { ignored: true };
+  const id = ++plays.seq;
+  plays.pending.add(id);
+  if (!state.steamWait) state.steamWait = { id, path: game.path, title: game.title, since: now() };
+  try {
+    await launch();
+    return { ok: true };
+  } catch (e) {
+    const issue = issueOf(e);
+    if (!issue) return { ok: false, failure: null, raw: e };
+    const ctx = { settingUp: !!settingUp(), updating: game.steam?.playable === false, otherOpen: !!state.playing || plays.pending.size > 1 };
+    return { ok: false, failure: playFailure(issue, game.title, ctx), raw: null };
+  } finally {
+    plays.pending.delete(id);
+    if (state.steamWait && state.steamWait.id === id) state.steamWait = null;
+  }
 }

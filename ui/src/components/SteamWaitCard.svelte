@@ -44,8 +44,10 @@
   .sw {
     position: fixed; left: 20px; bottom: 20px; z-index: 40; box-sizing: border-box; width: min(350px, calc(100vw - 40px));
     display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border);
-    background: var(--surface); box-shadow: 0 8px 28px rgba(0, 0, 0, .35); color: var(--text);
+    background: var(--surface); box-shadow: 0 8px 28px rgba(0, 0, 0, .35); color: var(--text); animation: sw-in .2s ease-out;
   }
+  @keyframes sw-in { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .sw { animation: none; } }
   .sw :is(.title, .body, .note) { min-width: 0; overflow-wrap: anywhere; margin: 0; }
   .title { font-size: 13px; line-height: 19px; font-weight: 600; color: var(--text); }
   .track { height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--text) 12%, transparent); overflow: hidden; }
