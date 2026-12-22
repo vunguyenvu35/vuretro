@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { steam } from './steam.svelte.js';
 import { iconWanted } from './pcIcons.js';
 import { isAgainLine, noticeAfterSetup, retryRefusedText } from './baseRetry.js';
 import { missingCovers, nextSorts, summarizeBios, summarizeImport, summarizeRemoval } from './library.js';
@@ -10,6 +11,7 @@ import { viewFromHash, escapeTarget, overlayOpen, inField, START_VIEW } from './
 import { home, homeInput } from './homeState.svelte.js';
 import { launchStarts, escapeClosesCard } from './quickExit.js';
 import { isSteamKey, createSteamPlays, pressSteamPlay } from './steamPlay.js';
+import { steamKeys, addedToast, uninstallToast } from './steamGames.js';
 
 function readLayout() {
   try {
@@ -88,6 +90,7 @@ export const app = $state({
   quickExit: null, // the `quickExit` of the last game-exited while its card is shown (PC-QUICKEXIT-1, see quickExit.js)
   steamWait: null, // { id, path, title, since } while a Play press waits for Steam and the game it starts (STEAM-1, the wait card)
   playing: null,
+  playingPath: null, // the key of the game that is open (STEAM-1: an open game is told by its key, not its title)
   playingNote: '', // what runs it, when it is not a core of the app ("wine") // the title of the game that is open, so it can be stopped from the app
   nativeInstall: { running: false, step: '', log: [] }, // setting Road Rash up from the disc
   native: [], // games that are programs of their own: { id, name, exe, args }
@@ -135,7 +138,7 @@ export function openHome() {
 export function escapeBack(e) {
   const t = e.target;
   const overlay = overlayOpen({
-    menu: ctx.open, confirm: dlg.open, dialog: !!app.dialog, wizard: !!app.pcWizard, capturing: app.capturing,
+    menu: ctx.open, confirm: dlg.open, dialog: !!app.dialog || steam.open, wizard: !!app.pcWizard, capturing: app.capturing,
     view: app.view, homeSearch: home.searchOpen, homeRename: !!home.renaming, homeSystem: home.systemOpen,
   });
   // the quick-exit card is a layer: the first Escape (or B) closes it and does nothing else (PC-QUICKEXIT-1, D-5 = A)
@@ -532,6 +535,7 @@ export async function play(game, slot = null) {
   try {
     await api.launchGame(game.path, slot);
     app.playing = game.title;
+    app.playingPath = game.path;
     // a Windows game runs in Wine, which the Dock shows as "wine"
     app.playingNote = game.system === 'windows' ? 'wine' : '';
     toast(`Started ${game.title}`);
@@ -575,13 +579,27 @@ async function playSteam(game) {
   refresh();
 }
 
-/** Open Steam from a card (the wait card, a Play failure, a Steam game's quick exit). */
-export async function openSteamFromCard() {
+/** STEAM-1: Steam's manifests changed (`steam-games-changed`): reload, and say which games Steam added (T3, T3b). */
+export async function steamGamesChanged() {
+  const before = app.overview ? steamKeys(app.overview.games) : null;
+  await refresh();
+  const text = addedToast(before, app.overview?.games);
+  if (text) toast(text);
+}
+
+/** "Uninstall in Steam…" (STEAM-1 2.6): Steam asks the person in its window (T2); vuretro deletes nothing. */
+export async function uninstallSteam(game) {
+  let issue = null;
   try {
-    await api.openSteam();
-  } catch {
-    toast('Steam could not be started. Try again; if it keeps failing, remove Steam and set it up again.', 'error'); // T10
+    await api.steamUninstallGame(game.path);
+  } catch (e) {
+    issue = e && typeof e === 'object' ? e : { kind: 'other' };
   }
+  // VST-62g: the page's Steam state (slice 1), as the Add games row reads it
+  const said = uninstallToast(issue, { game, settingUp: steam.running || steam.status?.state === 'settingUp' });
+  if (said) toast(said.text, said.kind);
+  // Steam does not list it any more: the library catches up
+  if (issue?.kind === 'notInstalled') refresh();
 }
 
 /** Run the installer of the disc of a Windows game; Play then starts what it installed. */

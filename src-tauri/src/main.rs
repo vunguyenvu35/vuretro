@@ -14,6 +14,7 @@ mod state;
 
 use state::Shell;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use vuretro_core::paths::Paths;
 use vuretro_core::service::App;
@@ -87,6 +88,11 @@ fn build_app() -> App {
     .with_pc_art(Box::new(PcArtFiles::new(paths.clone())))
     .with_machine(Box::new(SysMachine))
     .with_art_source(Box::new(ThumbnailsArt::new()));
+    // STEAM-1: Steam runs on macOS only; elsewhere `App` answers `unavailable` / `notMac`
+    #[cfg(target_os = "macos")]
+    let app = app.with_steam(Box::new(vuretro_library::adapters::SteamAdapter::new(
+        app_paths(),
+    )));
     let app = with_steam_play(app, paths);
     // ScreenScraper needs developer credentials issued to the project; without them it is off.
     match DevLogin::from_env() {
@@ -111,8 +117,8 @@ fn main() {
     let dongle_waiting = shell.dongle_waiting.clone();
 
     use commands::{
-        backup::*, config::*, cores::*, covers::*, launch::*, library::*, pc::*, steam_play::*,
-        update::*,
+        backup::*, config::*, cores::*, covers::*, launch::*, library::*, pc::*, steam::*,
+        steam_library::*, steam_play::*, update::*,
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -132,6 +138,8 @@ fn main() {
         .menu(menu::build)
         .on_menu_event(|app, event| menu::handle(app, event.id().as_ref()))
         .setup(move |app| {
+            use tauri::Manager;
+            commands::steam::watch(app.handle().clone(), app.state::<Shell>().app.clone());
             gamepad::spawn(
                 app.handle().clone(),
                 pads.clone(),
@@ -204,6 +212,7 @@ fn main() {
             apply_patch,
             remove_rom,
             reveal_path,
+            steam_uninstall_game,
             remove_roms,
             launch_game,
             stop_game,
@@ -249,9 +258,50 @@ fn main() {
             get_pc_icons,
             generate_pc_icons,
             set_game_settings,
+            steam_status,
+            setup_steam,
+            cancel_steam_setup,
+            open_steam,
+            steam_space,
+            remove_steam,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running vuretro");
+        .build(tauri::generate_context!())
+        .expect("error while running vuretro")
+        .run(on_run_event);
+}
+
+/// Steam was closed for the quit (the next request to quit passes).
+static STEAM_CLOSED: AtomicBool = AtomicBool::new(false);
+/// Steam is being closed for the quit.
+static STEAM_CLOSING: AtomicBool = AtomicBool::new(false);
+
+/// STEAM-1 (REQ-STEAM-26): a quit while Steam or its setup runs closes Steam first, with the
+/// windows hidden, then quits; the wait is bounded by the adapter.
+fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
+    use commands::steam::{quit_step, QuitStep};
+    use tauri::Manager;
+    let tauri::RunEvent::ExitRequested { api, .. } = event else {
+        return;
+    };
+    if STEAM_CLOSING.load(Ordering::SeqCst) && !STEAM_CLOSED.load(Ordering::SeqCst) {
+        api.prevent_exit();
+        return;
+    }
+    let core = app.state::<Shell>().app.clone();
+    let closed = STEAM_CLOSED.load(Ordering::SeqCst);
+    if quit_step(closed, !closed && core.steam_needs_shutdown()) == QuitStep::CloseSteamFirst {
+        api.prevent_exit();
+        STEAM_CLOSING.store(true, Ordering::SeqCst);
+        for window in app.webview_windows().values() {
+            let _ = window.hide();
+        }
+        let app = app.clone();
+        std::thread::spawn(move || {
+            core.steam_shutdown();
+            STEAM_CLOSED.store(true, Ordering::SeqCst);
+            app.exit(0);
+        });
+    }
 }
 
 #[cfg(test)]

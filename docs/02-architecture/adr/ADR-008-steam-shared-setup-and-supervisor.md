@@ -9,7 +9,7 @@ links: STEAM-1; ADR-004 (staging, .del rename); ADR-005 (marks, capped logs); AD
 Role: ta
 
 # ADR-008: Steam lives in one shared setup under `native/steam/`, runs on Sikarugir only, and is supervised by a probe that follows "start when needed, close on quit"
-- Status: Accepted (2026-12-21); not built
+- Status: Accepted (2026-12-21); not built. **Superseded in part by [ADR-011](ADR-011-steam-process-tie-by-wine-server-dir.md) (2026-12-22):** probe P1's "processes carrying `WINEPREFIX`" is replaced by the Wine server-directory tie (G-1: Sikarugir shows no process environment); the `ActiveUser` half of P1, the setup and the lifecycle are unchanged
 - Date: 2026-12-21   Proposed by (role): ta   Decided by: the stakeholder (vuvn), 2026-12-21, in his own words "theo khuyến nghị, duyệt hết ADR" (relayed by the PM), accepting option A with probe P1 and the lifecycle as recommended   Links: tech-design STEAM-1 sections 2-4
 
 ## Context (problem, forces, constraints)

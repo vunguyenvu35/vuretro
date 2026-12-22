@@ -1,0 +1,414 @@
+//! Steam, the Windows client under Wine, in one shared setup at `<data>/native/steam/` (STEAM-1
+//! slice 1; ADR-008, ADR-009; tech design sections 2-4). This adapter does everything that
+//! touches the disk, Wine or the network for Steam; the rules are in `vuretro_core::steam`.
+//!
+//! Everything that touches the machine goes through `SteamSys`, so the rest is tested with fakes:
+//! no test starts Wine, Steam or the installer, or downloads anything.
+//!
+//! Steam's credential and token files are never opened (REQ-STEAM-08): every file read goes
+//! through `guard`, which refuses them by name and place.
+//!
+//! The games Steam installed (slice 2) are read from its manifests by `library`, with the
+//! KeyValues reader `vdf`: plain file reading, built on every platform with `guard`. The setup,
+//! client, probe, command builder and removal (slice 1) are macOS only.
+
+pub mod guard;
+pub mod library;
+pub mod vdf;
+
+#[cfg(target_os = "macos")]
+mod client;
+#[cfg(target_os = "macos")]
+pub mod command;
+#[cfg(target_os = "macos")]
+mod log;
+#[cfg(target_os = "macos")]
+mod probe;
+#[cfg(target_os = "macos")]
+mod real;
+#[cfg(target_os = "macos")]
+mod remove;
+#[cfg(target_os = "macos")]
+mod setup;
+#[cfg(all(test, target_os = "macos"))]
+mod tests;
+
+#[cfg(target_os = "macos")]
+use command::Built;
+#[cfg(target_os = "macos")]
+use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_os = "macos")]
+use std::time::Duration;
+#[cfg(target_os = "macos")]
+use vuretro_core::paths::Paths;
+#[cfg(target_os = "macos")]
+use vuretro_core::ports::SteamHost;
+#[cfg(target_os = "macos")]
+use vuretro_core::steam::{
+    derive_state, effective_done, limits, run_plan, setup_plan, IssueKind, SetupRecord, SetupStep,
+    SteamIssue, SteamStatus, STATE_VERSION, WINETRICKS_VERBS,
+};
+
+#[cfg(target_os = "macos")]
+/// Where Valve's installer is fetched from (ADR-009); the only Valve URL in the code.
+pub const INSTALLER_URL: &str =
+    "https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe";
+#[cfg(target_os = "macos")]
+/// The most the installer may weigh (ADR-009).
+pub const INSTALLER_MAX: u64 = 8 << 20;
+#[cfg(target_os = "macos")]
+/// The SHA-256 values of `SteamSetup.exe` that may run (ADR-009 "Pins"). A new value is added only
+/// after its Valve Corp. signature was checked off-line.
+pub const INSTALLER_PINS: &[&str] =
+    &["7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb"];
+
+#[cfg(target_os = "macos")]
+/// One process of the machine, as the probe needs it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProcInfo {
+    pub pid: u32,
+    /// Its command line, one argument each.
+    pub cmd: Vec<String>,
+    /// Its environment, `NAME=value` each (empty when it cannot be read).
+    pub environ: Vec<String>,
+}
+
+#[cfg(target_os = "macos")]
+/// What the adapter needs from the machine. The real one is `real::RealSys`.
+pub trait SteamSys: Send + Sync {
+    /// The processes of this user.
+    fn processes(&self) -> Vec<ProcInfo>;
+    /// The bytes free on the volume of `path`; `None` when it cannot be read.
+    fn free_space(&self, path: &Path) -> Option<u64>;
+    /// The Wine of the Sikarugir engine, when it is on the Mac (never fetches).
+    fn engine_wine(&self) -> Option<PathBuf>;
+    /// The Wine of the Sikarugir engine, fetched first when it is missing (the app's pinned
+    /// download). `log` gets its lines, `  40%` among them.
+    /// `cancel` is looked at after every chunk and while it unpacks: a stop ends with
+    /// `engines::CANCELLED`.
+    fn fetch_engine(&self, log: &dyn Fn(&str), cancel: &AtomicBool) -> Result<PathBuf, String>;
+    /// `(apple_silicon, translated)` of this Mac.
+    fn machine(&self) -> (bool, bool);
+    /// Make a Windows at `prefix` from the engine's template (the `make_prefix` way).
+    fn make_prefix(
+        &self,
+        wine: &Path,
+        prefix: &Path,
+        env: &[(String, String)],
+        log: &dyn Fn(&str),
+    ) -> Result<(), String>;
+    /// Fetch `url`, at most `max` bytes (more is an error).
+    /// `cancel` is looked at after every chunk: a stop ends with `engines::CANCELLED`.
+    fn fetch(&self, url: &str, max: u64, cancel: &AtomicBool) -> Result<Vec<u8>, String>;
+    /// Run a command and wait for it, at most `limit`; its output is added to `log`.
+    /// With `stop` = (flag, command): when the flag is set while it runs, the command (the
+    /// prefix's `wineserver -k`) is run, the child is waited for (2 s at most) and the answer is
+    /// `engines::CANCELLED`.
+    fn run(
+        &self,
+        cmd: &Built,
+        limit: Duration,
+        log: &Path,
+        stop: Option<(&AtomicBool, &Built)>,
+    ) -> Result<(), String>;
+    /// Start a command and do not wait (Steam itself); its output is added to `log`.
+    fn spawn(&self, cmd: &Built, log: &Path) -> Result<(), String>;
+}
+
+#[cfg(target_os = "macos")]
+/// The waits of the adapter (tech design 6.5); tests make them short.
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    pub first_start: Duration,
+    pub early_end: Duration,
+    /// How often a wait looks at the processes.
+    pub poll: Duration,
+    pub install: Duration,
+    pub windows10: Duration,
+    pub shutdown_handoff: Duration,
+    pub shutdown_steam: Duration,
+    /// `wineserver -k` at quit (it only signals).
+    pub shutdown_kill: Duration,
+    pub shutdown_server: Duration,
+    pub remove_server: Duration,
+}
+
+#[cfg(target_os = "macos")]
+impl Default for Timing {
+    fn default() -> Self {
+        Timing {
+            first_start: limits::FIRST_START,
+            early_end: limits::EARLY_END,
+            poll: Duration::from_secs(2),
+            install: limits::INSTALL,
+            windows10: limits::WINDOWS10,
+            shutdown_handoff: limits::SHUTDOWN_HANDOFF,
+            // what the 35 s of ADR-008 leave for Steam's own end (limits::QUIT)
+            shutdown_steam: limits::quit_steam_wait(),
+            shutdown_kill: limits::SHUTDOWN_KILL,
+            shutdown_server: limits::SHUTDOWN_SERVER,
+            remove_server: limits::REMOVE_SERVER,
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+/// The Steam of this Mac: one setup in the app's data folder.
+pub struct SteamAdapter {
+    paths: Paths,
+    sys: Box<dyn SteamSys>,
+    pins: Vec<String>,
+    timing: Timing,
+    /// A shutdown runs (the state is `stopping`).
+    stopping: AtomicBool,
+    /// Delete a removed setup before `remove` returns (tests), instead of on a thread.
+    delete_now: bool,
+}
+
+#[cfg(target_os = "macos")]
+impl SteamAdapter {
+    /// The real one.
+    pub fn new(paths: Paths) -> SteamAdapter {
+        let sys = Box::new(real::RealSys::new(paths.clone()));
+        SteamAdapter::with_sys(paths, sys)
+    }
+
+    /// With another machine (tests).
+    pub fn with_sys(paths: Paths, sys: Box<dyn SteamSys>) -> SteamAdapter {
+        SteamAdapter {
+            paths,
+            sys,
+            pins: INSTALLER_PINS.iter().map(|s| s.to_string()).collect(),
+            timing: Timing::default(),
+            stopping: AtomicBool::new(false),
+            delete_now: false,
+        }
+    }
+
+    /// Other accepted installer hashes (tests: a fake installer).
+    pub fn with_pins(mut self, pins: Vec<String>) -> SteamAdapter {
+        self.pins = pins;
+        self
+    }
+
+    pub fn with_timing(mut self, timing: Timing) -> SteamAdapter {
+        self.timing = timing;
+        self
+    }
+
+    /// Delete a removed setup at once (tests).
+    pub fn deleting_now(mut self) -> SteamAdapter {
+        self.delete_now = true;
+        self
+    }
+
+    /// `<data>/native/steam`.
+    pub fn dir(&self) -> PathBuf {
+        self.paths.native_dir().join("steam")
+    }
+
+    pub fn prefix(&self) -> PathBuf {
+        command::prefix_of(&self.paths)
+    }
+
+    pub fn state_file(&self) -> PathBuf {
+        self.dir().join("state.json")
+    }
+
+    pub fn setup_log(&self) -> PathBuf {
+        self.paths.logs_dir().join("steam-setup.log")
+    }
+
+    pub fn steam_log(&self) -> PathBuf {
+        self.paths.logs_dir().join("steam.log")
+    }
+
+    /// Steam's install root in the prefix: the guard's folder rule is relative to it.
+    pub(super) fn steam_root(&self) -> PathBuf {
+        command::steam_dir(&self.prefix())
+    }
+
+    /// What `state.json` is. Its `version` is read on its own first: a file of another version,
+    /// or one that cannot be read, is never rewritten (DATA-DICTIONARY 12.6).
+    fn stored(&self) -> Stored {
+        let file = self.state_file();
+        match guard::read_text(&file, &self.steam_root()) {
+            Some(text) => match SetupRecord::stored_version(&text) {
+                Some(STATE_VERSION) => SetupRecord::parse(&text)
+                    .map(Stored::Ours)
+                    .unwrap_or(Stored::NotOurs),
+                _ => Stored::NotOurs,
+            },
+            None if std::fs::symlink_metadata(&file).is_ok() => Stored::NotOurs,
+            None => Stored::Missing,
+        }
+    }
+
+    /// The record as the state rules take it: a file that is not this version's counts as a
+    /// setup that is not complete.
+    fn record(&self) -> Option<SetupRecord> {
+        match self.stored() {
+            Stored::Missing => None,
+            Stored::Ours(r) => Some(r),
+            Stored::NotOurs => {
+                let mut r = SetupRecord::new(0);
+                r.version = 0;
+                Some(r)
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+/// What `native/steam/state.json` is.
+enum Stored {
+    Missing,
+    Ours(SetupRecord),
+    /// Another version, or not readable as a record: left as it is.
+    NotOurs,
+}
+
+#[cfg(target_os = "macos")]
+impl SteamAdapter {
+    /// Write `state.json` (to `.tmp`, then renamed: the app's usual atomic write).
+    pub(super) fn write_record(&self, record: &SetupRecord) -> Result<(), String> {
+        std::fs::create_dir_all(self.dir()).map_err(|e| e.to_string())?;
+        let tmp = self.dir().join("state.json.tmp");
+        std::fs::write(&tmp, record.to_text()).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, self.state_file()).map_err(|e| e.to_string())
+    }
+
+    fn now() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl SteamHost for SteamAdapter {
+    fn status(&self) -> SteamStatus {
+        log::cap(&self.steam_log(), log::STEAM_CAP);
+        let record = self.record();
+        let probe = self.probe();
+        let stopping = self.stopping.load(Ordering::SeqCst);
+        SteamStatus {
+            available: true,
+            state: derive_state(record.as_ref(), &probe, stopping, None),
+            // the use case counts the games it lists (`App::steam_status`, TD 7.1)
+            games: 0,
+        }
+    }
+
+    fn setup(
+        &self,
+        cancel: &AtomicBool,
+        progress: &(dyn Fn(SetupStep, Option<u8>) + Sync),
+    ) -> Result<SteamStatus, SteamIssue> {
+        let setup_log = self.setup_log();
+        log::cap(&setup_log, log::SETUP_CAP);
+        remove::sweep(&self.paths.native_dir(), self.delete_now);
+        let refuse = |why: &str| {
+            log::line(&setup_log, why);
+            Err(SteamIssue::new(IssueKind::Other).with_log(setup_log.to_string_lossy()))
+        };
+        let mut record = match self.stored() {
+            // a newer app's setup, or a file that cannot be read: never rewritten by this one
+            Stored::NotOurs => {
+                return refuse("state.json is of another version or cannot be read: left as it is")
+            }
+            Stored::Ours(r) => r,
+            Stored::Missing => {
+                let dir = self.dir();
+                let real_dir = std::fs::symlink_metadata(&dir)
+                    .map(|m| m.is_dir() && !m.file_type().is_symlink());
+                let foreign = match real_dir {
+                    Err(_) => false,
+                    Ok(false) => true,
+                    Ok(true) => remove::folder_kind(&dir) == remove::Folder::Foreign,
+                };
+                if foreign {
+                    return refuse(
+                        "a Steam folder that this app did not make is in the way: left as it is",
+                    );
+                }
+                SetupRecord::new(Self::now())
+            }
+        };
+        record.done = effective_done(&record.done, setup::has_registry(&self.prefix()));
+        let plan = setup_plan(&record.done, WINETRICKS_VERBS);
+        log::line(
+            &setup_log,
+            &format!("setting Steam up: {} steps", plan.len()),
+        );
+        let mut work = setup::Setup {
+            a: self,
+            record,
+            cancel,
+            wine: None,
+        };
+        match run_plan(&plan, &mut work, cancel, progress) {
+            Ok(()) => {
+                log::line(&setup_log, "Steam is set up");
+                Ok(self.status())
+            }
+            Err(e) => {
+                log::line(&setup_log, &format!("stopped: {:?}", e.kind));
+                Err(e)
+            }
+        }
+    }
+
+    fn open(&self) -> Result<(), SteamIssue> {
+        self.open_steam()
+    }
+
+    fn space(&self) -> u64 {
+        super::storage::size_of(&self.dir())
+    }
+
+    fn remove(&self) -> Result<u64, SteamIssue> {
+        let native = self.paths.native_dir();
+        let dir = self.dir();
+        let refuse = |e: String| {
+            log::line(
+                &self.steam_log(),
+                &format!("Steam could not be removed: {e}"),
+            );
+            SteamIssue::new(IssueKind::Other)
+        };
+        remove::check_removable(&native, &dir).map_err(refuse)?;
+        self.shut_down(self.timing.remove_server);
+        remove::check_removable(&native, &dir).map_err(refuse)?;
+        let freed = self.space();
+        let aside = remove::set_aside(&native, &dir, Self::now()).map_err(refuse)?;
+        log::line(&self.steam_log(), "Steam was removed");
+        remove::delete(aside, self.delete_now);
+        remove::sweep(&native, self.delete_now);
+        Ok(freed)
+    }
+
+    fn shutdown(&self) {
+        self.shut_down(self.timing.shutdown_server);
+    }
+
+    fn has_processes(&self) -> bool {
+        self.probe().any
+    }
+
+    fn games(&self) -> Vec<vuretro_core::steam_library::SteamGame> {
+        library::read_games(&self.prefix(), library::hidden_ids())
+    }
+
+    fn games_stamp(&self) -> Option<(u64, usize)> {
+        library::games_stamp(&self.prefix())
+    }
+
+    fn uninstall(&self, app_id: u32) -> Result<(), SteamIssue> {
+        // whether Steam lists the app is the use case's check (TA review S2): one read
+        self.uninstall_game(app_id)
+    }
+}

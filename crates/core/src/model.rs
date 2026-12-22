@@ -486,6 +486,11 @@ pub struct GameView {
     pub core: Option<String>,
     /// When the game was added to the library (unix seconds); 0 = unknown (see [`GameMeta`]).
     pub added_at: u64,
+    /// Where the game comes from when it is not a file of the library: `"steam"`; `None`
+    /// otherwise (STEAM-1, ADR-010).
+    pub source: Option<&'static str>,
+    /// For a Steam game: its app ID and whether Steam has finished installing it.
+    pub steam: Option<crate::steam_library::SteamEntry>,
 }
 
 #[derive(Debug, Serialize)]
@@ -547,6 +552,8 @@ pub fn game_views(
                 tags: m.tags,
                 core: m.core,
                 added_at: m.added_at,
+                source: None,
+                steam: None,
             })
         })
         .collect();

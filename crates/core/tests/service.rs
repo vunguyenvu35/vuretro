@@ -589,6 +589,258 @@ fn removing_a_rom_forgets_its_meta_and_cover() {
     assert!(w.meta.is_empty() && w.covers.is_empty());
 }
 
+// ---------- Steam games in the library (STEAM-1 slice 2) ----------
+
+// one Steam port (TA ruling 1): the games are read through `SteamHost`, failures are `SteamIssue`
+use vuretro_core::steam_library::{SteamEntry, SteamGame};
+
+#[derive(Default)]
+struct SteamLibWorld {
+    games: Vec<SteamGame>,
+    stamp: Option<(u64, usize)>,
+    /// App IDs Steam was asked to uninstall, in order.
+    uninstalls: Vec<u32>,
+    uninstall_fails: Option<vuretro_core::steam::IssueKind>,
+}
+
+#[derive(Clone, Default)]
+struct FakeSteamLib(Arc<Mutex<SteamLibWorld>>);
+
+impl SteamHost for FakeSteamLib {
+    fn games(&self) -> Vec<SteamGame> {
+        self.0.lock().unwrap().games.clone()
+    }
+    fn games_stamp(&self) -> Option<(u64, usize)> {
+        self.0.lock().unwrap().stamp
+    }
+    fn uninstall(&self, app_id: u32) -> Result<(), vuretro_core::steam::SteamIssue> {
+        let mut w = self.0.lock().unwrap();
+        if let Some(kind) = w.uninstall_fails {
+            return Err(vuretro_core::steam::SteamIssue::new(kind));
+        }
+        w.uninstalls.push(app_id);
+        Ok(())
+    }
+}
+
+fn steam_game(app_id: u32, name: &str, installed: bool) -> SteamGame {
+    SteamGame {
+        app_id,
+        name: name.into(),
+        install_dir: PathBuf::from(format!(
+            "/data/native/steam/prefix/drive_c/Program Files (x86)/Steam/steamapps/common/{name}"
+        )),
+        size: 5_000,
+        installed,
+    }
+}
+
+fn steam_world() -> (Fake, FakeSteamLib) {
+    let f = ready_world();
+    {
+        let mut w = f.0.lock().unwrap();
+        w.scans.insert(
+            "/data/roms".into(),
+            vec![entry("windows", "/data/roms/windows/a.pcgame")],
+        );
+    }
+    let s = FakeSteamLib::default();
+    {
+        let mut w = s.0.lock().unwrap();
+        w.games = vec![
+            steam_game(620, "Portal 2", true),
+            steam_game(1_145_360, "Hades", false),
+        ];
+        w.stamp = Some((100, 2));
+    }
+    (f, s)
+}
+
+#[test]
+fn steam_games_are_listed_among_the_windows_games_with_their_keys() {
+    let (f, s) = steam_world();
+    let o = app(&f).with_steam(Box::new(s)).overview();
+    let p = o.games.iter().find(|g| g.path == "steam:620").unwrap();
+    assert_eq!(
+        (p.system.as_str(), p.title.as_str()),
+        ("windows", "Portal 2")
+    );
+    assert_eq!(p.source, Some("steam"));
+    assert_eq!(
+        p.steam,
+        Some(SteamEntry {
+            app_id: 620,
+            playable: true
+        })
+    );
+    assert!(!p.imported);
+    let h = o.games.iter().find(|g| g.path == "steam:1145360").unwrap();
+    assert!(!h.steam.unwrap().playable);
+    let pc = o
+        .games
+        .iter()
+        .find(|g| g.path.ends_with("a.pcgame"))
+        .unwrap();
+    assert_eq!((pc.source, pc.steam), (None, None));
+    let windows = o.systems.iter().find(|s| s.id == "windows").unwrap();
+    assert_eq!(windows.game_count, 3, "the sidebar counts the Steam games");
+}
+
+#[test]
+fn without_steam_the_library_is_as_before() {
+    let (f, _) = steam_world();
+    let o = app(&f).overview();
+    assert_eq!(o.games.len(), 1);
+    assert!(o
+        .games
+        .iter()
+        .all(|g| g.source.is_none() && g.steam.is_none()));
+}
+
+#[test]
+fn a_game_gone_from_steam_leaves_the_library_and_keeps_its_play_time() {
+    let (f, s) = steam_world();
+    f.0.lock().unwrap().meta.insert(
+        "steam:620".into(),
+        GameMeta {
+            play_secs: 3_600,
+            favorite: true,
+            tags: vec!["Puzzle".into()],
+            ..Default::default()
+        },
+    );
+    let a = app(&f).with_steam(Box::new(s.clone()));
+    let o = a.overview();
+    let p = o.games.iter().find(|g| g.path == "steam:620").unwrap();
+    assert_eq!(p.play_secs, 3_600);
+    assert!(o.collections.contains(&"Puzzle".to_string()));
+    s.0.lock().unwrap().games.retain(|g| g.app_id != 620);
+    let o = a.overview();
+    assert!(o.games.iter().all(|g| g.path != "steam:620"));
+    assert_eq!(f.0.lock().unwrap().meta["steam:620"].play_secs, 3_600);
+}
+
+#[test]
+fn a_steam_key_is_never_removed_as_a_file() {
+    let (f, s) = steam_world();
+    f.0.lock()
+        .unwrap()
+        .meta
+        .insert("steam:620".into(), GameMeta::default());
+    let a = app(&f).with_steam(Box::new(s));
+    assert!(a.remove_rom("steam:620").is_err());
+    let out = a.remove_roms(vec!["steam:620".into()]);
+    assert!(!out[0].ok);
+    let w = f.0.lock().unwrap();
+    assert!(w.removed.is_empty(), "nothing was deleted");
+    assert!(w.meta.contains_key("steam:620"), "its record stays");
+}
+
+#[test]
+fn uninstall_in_steam_asks_steam_and_deletes_nothing() {
+    let (f, s) = steam_world();
+    let a = app(&f).with_steam(Box::new(s.clone()));
+    a.steam_uninstall_game("steam:620").unwrap();
+    assert_eq!(s.0.lock().unwrap().uninstalls, vec![620]);
+    let w = f.0.lock().unwrap();
+    assert!(w.removed.is_empty() && w.covers.is_empty());
+}
+
+#[test]
+fn uninstall_refuses_what_steam_does_not_list_and_tells_steams_failures() {
+    let (f, s) = steam_world();
+    let a = app(&f).with_steam(Box::new(s.clone()));
+    assert_eq!(
+        a.steam_uninstall_game("steam:999").unwrap_err().kind,
+        vuretro_core::steam::IssueKind::NotInstalled
+    );
+    assert_eq!(
+        a.steam_uninstall_game("/data/roms/windows/a.pcgame")
+            .unwrap_err()
+            .kind,
+        vuretro_core::steam::IssueKind::NotInstalled
+    );
+    s.0.lock().unwrap().uninstall_fails = Some(vuretro_core::steam::IssueKind::SteamDidNotStart);
+    assert_eq!(
+        a.steam_uninstall_game("steam:620").unwrap_err().kind,
+        vuretro_core::steam::IssueKind::SteamDidNotStart
+    );
+    assert!(s.0.lock().unwrap().uninstalls.is_empty());
+    let none = app(&f);
+    assert_eq!(
+        none.steam_uninstall_game("steam:620").unwrap_err().kind,
+        vuretro_core::steam::IssueKind::NotMac
+    );
+}
+
+#[test]
+fn the_manifests_changing_is_noticed_once_and_new_games_get_their_date() {
+    let (f, s) = steam_world();
+    let a = app(&f).with_steam(Box::new(s.clone()));
+    assert!(!a.steam_games_tick(), "the first look only learns");
+    assert!(!a.steam_games_tick(), "nothing changed");
+    assert!(
+        f.0.lock()
+            .unwrap()
+            .meta
+            .get("steam:620")
+            .is_none_or(|m| m.added_at == 0),
+        "games already there are not new"
+    );
+    {
+        let mut w = s.0.lock().unwrap();
+        w.games.push(steam_game(400, "Portal", true));
+        w.stamp = Some((150, 3));
+    }
+    assert!(a.steam_games_tick());
+    assert!(!a.steam_games_tick());
+    assert!(f.0.lock().unwrap().meta["steam:400"].added_at > 0);
+    // an update rewrites a manifest: same count, newer time
+    s.0.lock().unwrap().stamp = Some((160, 3));
+    assert!(a.steam_games_tick());
+    // Steam removed: no manifests left
+    s.0.lock().unwrap().stamp = None;
+    assert!(a.steam_games_tick());
+    assert!(!app(&f).steam_games_tick(), "no Steam, nothing to tell");
+}
+
+#[test]
+fn steams_status_counts_the_games_the_library_lists() {
+    let (f, s) = steam_world();
+    let a = app(&f).with_steam(Box::new(s.clone()));
+    // TD 7.1: `SteamStatus.games` is the count of the Steam games listed (each app once)
+    assert_eq!(a.steam_status().games, 2);
+    s.0.lock()
+        .unwrap()
+        .games
+        .push(steam_game(620, "Portal 2", true));
+    assert_eq!(a.steam_status().games, 2, "an app found twice counts once");
+    s.0.lock().unwrap().games.clear();
+    assert_eq!(a.steam_status().games, 0);
+    assert_eq!(app(&f).steam_status().games, 0, "no Steam");
+}
+
+#[test]
+fn show_in_folder_of_a_steam_game_is_its_install_folder() {
+    let (f, s) = steam_world();
+    let a = app(&f).with_steam(Box::new(s));
+    assert!(a
+        .steam_game_dir("steam:620")
+        .unwrap()
+        .ends_with("steamapps/common/Portal 2"));
+    assert_eq!(a.steam_game_dir("steam:999"), None);
+    assert_eq!(a.steam_game_dir("/data/roms/windows/a.pcgame"), None);
+}
+
+#[test]
+fn a_steam_games_cover_is_named_from_its_key() {
+    let p = Paths::new("/data");
+    assert_eq!(
+        p.cover_file(Path::new("steam:1234560")),
+        PathBuf::from("/data/covers/steam_1234560.png")
+    );
+}
+
 #[test]
 fn launch_rejects_missing_bios_and_core_before_spawning() {
     let f = ready_world();
@@ -3877,4 +4129,330 @@ fn a_windows_game_that_fails_while_it_starts_keeps_its_error_and_gets_no_line() 
     assert!(app.launch_game(QX_ROM.into(), None).unwrap().is_none());
     assert_eq!(native_log(&root), before);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+// ---- STEAM-1 slice 1: the Steam use cases with a fake host (no Wine, no Steam, no network) ----
+
+use vuretro_core::steam::{IssueKind, SetupStep, SteamIssue, SteamState, SteamStatus};
+
+#[derive(Default)]
+struct SteamWorld {
+    state: Option<SteamState>,
+    /// What `setup` answers (default: signed out).
+    setup_result: Option<Result<SteamStatus, SteamIssue>>,
+    /// `setup` waits until this is false (to see what happens meanwhile).
+    hold: bool,
+    setup_calls: usize,
+    /// The cancel flag `setup` was given was set when it ended.
+    saw_cancel: bool,
+    opened: usize,
+    removed: usize,
+    shutdowns: usize,
+    processes: bool,
+    /// A setup is inside `setup` now; `shutdown` notes whether it saw one.
+    setup_running: bool,
+    shutdown_saw_setup: bool,
+    /// `setup` takes this long to let go once it saw the stop (a Wine step ending).
+    let_go_ms: u64,
+    status_calls: usize,
+}
+
+#[derive(Clone, Default)]
+struct FakeSteam(Arc<Mutex<SteamWorld>>);
+
+fn status_of(state: SteamState) -> SteamStatus {
+    SteamStatus {
+        available: true,
+        state,
+        games: 0,
+    }
+}
+
+impl SteamHost for FakeSteam {
+    fn status(&self) -> SteamStatus {
+        let mut w = self.0.lock().unwrap();
+        w.status_calls += 1;
+        status_of(w.state.unwrap_or(SteamState::NotSetUp))
+    }
+    fn setup(
+        &self,
+        cancel: &std::sync::atomic::AtomicBool,
+        progress: &(dyn Fn(SetupStep, Option<u8>) + Sync),
+    ) -> Result<SteamStatus, SteamIssue> {
+        {
+            let mut w = self.0.lock().unwrap();
+            w.setup_calls += 1;
+            w.setup_running = true;
+        }
+        let result = self.setup_inner(cancel, progress);
+        let let_go = self.0.lock().unwrap().let_go_ms;
+        std::thread::sleep(Duration::from_millis(let_go));
+        self.0.lock().unwrap().setup_running = false;
+        result
+    }
+    fn open(&self) -> Result<(), SteamIssue> {
+        self.0.lock().unwrap().opened += 1;
+        Ok(())
+    }
+    fn space(&self) -> u64 {
+        2_200_000_000
+    }
+    fn remove(&self) -> Result<u64, SteamIssue> {
+        self.0.lock().unwrap().removed += 1;
+        Ok(2_200_000_000)
+    }
+    fn shutdown(&self) {
+        let mut w = self.0.lock().unwrap();
+        w.shutdowns += 1;
+        w.shutdown_saw_setup = w.setup_running;
+    }
+    fn has_processes(&self) -> bool {
+        self.0.lock().unwrap().processes
+    }
+}
+
+impl FakeSteam {
+    fn setup_inner(
+        &self,
+        cancel: &std::sync::atomic::AtomicBool,
+        progress: &(dyn Fn(SetupStep, Option<u8>) + Sync),
+    ) -> Result<SteamStatus, SteamIssue> {
+        progress(SetupStep::Space, None);
+        progress(SetupStep::Engine, Some(40));
+        while self.0.lock().unwrap().hold {
+            if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut w = self.0.lock().unwrap();
+        w.saw_cancel = cancel.load(std::sync::atomic::Ordering::SeqCst);
+        if w.saw_cancel {
+            return Err(SteamIssue::new(IssueKind::Cancelled));
+        }
+        w.setup_result
+            .clone()
+            .unwrap_or(Ok(status_of(SteamState::SignedOut)))
+    }
+}
+
+fn steam_app(steam: &FakeSteam) -> App {
+    app(&ready_world()).with_steam(Box::new(steam.clone()))
+}
+
+// REQ-STEAM-01: a build without Steam answers "unavailable" and "notMac", and starts nothing
+#[test]
+fn a_build_without_steam_says_so_and_refuses_every_steam_action() {
+    let a = app(&ready_world());
+    assert_eq!(a.steam_status(), SteamStatus::unavailable());
+    assert_eq!(
+        a.setup_steam(&|_, _| {}).unwrap_err().kind,
+        IssueKind::NotMac
+    );
+    assert_eq!(a.open_steam().unwrap_err().kind, IssueKind::NotMac);
+    assert_eq!(a.remove_steam().unwrap_err().kind, IssueKind::NotMac);
+    assert_eq!(a.steam_space(), 0);
+    assert!(!a.steam_needs_shutdown());
+    a.steam_shutdown();
+    a.cancel_steam_setup();
+    assert_eq!(a.steam_tick(), None, "nothing to report, ever");
+}
+
+// REQ-STEAM-06: one setup at a time; while it runs the state is settingUp and Remove is refused
+#[test]
+fn one_steam_setup_at_a_time_and_nothing_else_changes_the_setup_meanwhile() {
+    let steam = FakeSteam::default();
+    steam.0.lock().unwrap().hold = true;
+    let a = Arc::new(steam_app(&steam));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let runner = {
+        let (a, seen) = (a.clone(), seen.clone());
+        std::thread::spawn(move || a.setup_steam(&move |s, p| seen.lock().unwrap().push((s, p))))
+    };
+    while steam.0.lock().unwrap().setup_calls == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(a.steam_status().state, SteamState::SettingUp);
+    assert_eq!(a.setup_steam(&|_, _| {}).unwrap_err().kind, IssueKind::Busy);
+    assert_eq!(a.remove_steam().unwrap_err().kind, IssueKind::Busy);
+    assert_eq!(a.open_steam().unwrap_err().kind, IssueKind::Busy);
+    steam.0.lock().unwrap().hold = false;
+    let done = runner.join().unwrap().unwrap();
+    assert_eq!(done.state, SteamState::SignedOut);
+    assert_eq!(steam.0.lock().unwrap().setup_calls, 1);
+    assert_eq!(steam.0.lock().unwrap().removed, 0);
+    assert_eq!(
+        seen.lock().unwrap()[..2],
+        [(SetupStep::Space, None), (SetupStep::Engine, Some(40))]
+    );
+    // the claim is given back
+    steam.0.lock().unwrap().state = Some(SteamState::Stopped);
+    assert_eq!(a.steam_status().state, SteamState::Stopped);
+    assert_eq!(a.remove_steam().unwrap(), 2_200_000_000);
+}
+
+#[test]
+fn stop_setup_reaches_the_running_setup_and_a_later_setup_starts_fresh() {
+    let steam = FakeSteam::default();
+    steam.0.lock().unwrap().hold = true;
+    let a = Arc::new(steam_app(&steam));
+    let runner = {
+        let a = a.clone();
+        std::thread::spawn(move || a.setup_steam(&|_, _| {}))
+    };
+    while steam.0.lock().unwrap().setup_calls == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    a.cancel_steam_setup();
+    assert_eq!(
+        runner.join().unwrap().unwrap_err().kind,
+        IssueKind::Cancelled
+    );
+    assert!(steam.0.lock().unwrap().saw_cancel);
+    // the next setup gets a flag of its own, not the old one
+    steam.0.lock().unwrap().hold = false;
+    assert!(a.setup_steam(&|_, _| {}).is_ok());
+    assert!(!steam.0.lock().unwrap().saw_cancel);
+}
+
+// REQ-STEAM-07: a failed setup gives its issue and leaves the claim free for a retry
+#[test]
+fn a_failed_setup_gives_its_issue_and_can_be_tried_again() {
+    let steam = FakeSteam::default();
+    steam.0.lock().unwrap().setup_result = Some(Err(SteamIssue::new(
+        IssueKind::InstallerUnverified,
+    )
+    .with_log("/data/logs/steam-setup.log")));
+    let a = steam_app(&steam);
+    let e = a.setup_steam(&|_, _| {}).unwrap_err();
+    assert_eq!(e.kind, IssueKind::InstallerUnverified);
+    assert_eq!(e.log.as_deref(), Some("/data/logs/steam-setup.log"));
+    steam.0.lock().unwrap().setup_result = None;
+    assert_eq!(
+        a.setup_steam(&|_, _| {}).unwrap().state,
+        SteamState::SignedOut
+    );
+    assert_eq!(steam.0.lock().unwrap().setup_calls, 2);
+}
+
+// REQ-STEAM-14: Open Steam needs a whole setup
+#[test]
+fn open_steam_needs_a_setup_and_then_asks_the_host() {
+    let steam = FakeSteam::default();
+    let a = steam_app(&steam);
+    for state in [SteamState::NotSetUp, SteamState::Incomplete] {
+        steam.0.lock().unwrap().state = Some(state);
+        assert_eq!(a.open_steam().unwrap_err().kind, IssueKind::NotSetUp);
+    }
+    assert_eq!(steam.0.lock().unwrap().opened, 0);
+    for state in [SteamState::Stopped, SteamState::SignedOut] {
+        steam.0.lock().unwrap().state = Some(state);
+        a.open_steam().unwrap();
+    }
+    assert_eq!(steam.0.lock().unwrap().opened, 2);
+    assert_eq!(a.steam_space(), 2_200_000_000);
+}
+
+// REQ-STEAM-26: quitting closes Steam only when a process of its prefix runs, and stops a setup
+#[test]
+fn quitting_closes_steam_and_stops_a_running_setup() {
+    let steam = FakeSteam::default();
+    let a = Arc::new(steam_app(&steam));
+    assert!(!a.steam_needs_shutdown());
+    steam.0.lock().unwrap().processes = true;
+    assert!(a.steam_needs_shutdown());
+    steam.0.lock().unwrap().hold = true;
+    let runner = {
+        let a = a.clone();
+        std::thread::spawn(move || a.setup_steam(&|_, _| {}))
+    };
+    while steam.0.lock().unwrap().setup_calls == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    a.steam_shutdown();
+    assert_eq!(
+        runner.join().unwrap().unwrap_err().kind,
+        IssueKind::Cancelled
+    );
+    assert_eq!(steam.0.lock().unwrap().shutdowns, 1);
+}
+
+// the supervisor (tech design 4.4): an event only when the state changed
+#[test]
+fn the_supervisor_reports_a_state_only_when_it_changed() {
+    let steam = FakeSteam::default();
+    let a = steam_app(&steam);
+    steam.0.lock().unwrap().state = Some(SteamState::Stopped);
+    assert_eq!(a.steam_tick(), Some(status_of(SteamState::Stopped)));
+    assert_eq!(a.steam_tick(), None);
+    steam.0.lock().unwrap().state = Some(SteamState::SignedOut);
+    assert_eq!(a.steam_tick(), Some(status_of(SteamState::SignedOut)));
+    assert_eq!(a.steam_tick(), None);
+}
+
+// Steam alone holds no lock (REQ-STEAM-17): a setup does not take the playing slot
+#[test]
+fn a_steam_setup_does_not_take_the_one_playing_slot() {
+    let steam = FakeSteam::default();
+    steam.0.lock().unwrap().hold = true;
+    let f = ready_world();
+    let a = Arc::new(app(&f).with_steam(Box::new(steam.clone())));
+    let runner = {
+        let a = a.clone();
+        std::thread::spawn(move || a.setup_steam(&|_, _| {}))
+    };
+    while steam.0.lock().unwrap().setup_calls == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    a.add_native_game("Sh", "/bin/sh", vec![]).unwrap();
+    // the fake game ends by itself, so the watch below returns
+    f.0.lock().unwrap().runner_ends_after_polls = Some(1);
+    let running = a.launch_native("sh");
+    steam.0.lock().unwrap().hold = false;
+    assert!(running.is_ok(), "another game starts while Steam is set up");
+    if let Ok(Some(r)) = running {
+        a.watch(r, |_| {});
+    }
+    runner.join().unwrap().unwrap();
+}
+
+// TA conformance should-fix 3: quitting lets a running setup let go before Steam is closed
+#[test]
+fn quitting_waits_for_a_running_setup_to_let_go_before_closing_steam() {
+    let steam = FakeSteam::default();
+    {
+        let mut w = steam.0.lock().unwrap();
+        w.hold = true;
+        w.let_go_ms = 150;
+    }
+    let a = Arc::new(steam_app(&steam));
+    let runner = {
+        let a = a.clone();
+        std::thread::spawn(move || a.setup_steam(&|_, _| {}))
+    };
+    while steam.0.lock().unwrap().setup_calls == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    a.steam_shutdown();
+    let w = steam.0.lock().unwrap();
+    assert_eq!(w.shutdowns, 1);
+    assert!(
+        !w.shutdown_saw_setup,
+        "Steam was closed while the setup still ran"
+    );
+    drop(w);
+    assert_eq!(
+        runner.join().unwrap().unwrap_err().kind,
+        IssueKind::Cancelled
+    );
+}
+
+// TA conformance should-fix 1: whether the app has a Steam is known without a process probe
+#[test]
+fn whether_there_is_a_steam_is_known_without_looking_at_processes() {
+    assert!(!app(&ready_world()).has_steam());
+    let steam = FakeSteam::default();
+    let a = steam_app(&steam);
+    assert!(a.has_steam());
+    assert_eq!(steam.0.lock().unwrap().status_calls, 0);
 }

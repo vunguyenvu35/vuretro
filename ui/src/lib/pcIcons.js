@@ -10,5 +10,6 @@ export function iconPaths(games) {
  * (not looked at yet). Only the absent ones are asked for, so a game without an icon is never asked again.
  */
 export function iconWanted(games, have) {
-  return games.filter((g) => g.system === 'windows' && !(g.path in have));
+  // a Steam game (`steam:<appid>`) has no .pcgame entry to read an icon from (STEAM-1, tech design 5.2)
+  return games.filter((g) => g.system === 'windows' && !String(g.path).startsWith('steam:') && !(g.path in have));
 }

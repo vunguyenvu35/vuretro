@@ -1,0 +1,43 @@
+"AppState"
+{
+	"appid"		"228980"
+	"Universe"		"1"
+	"LauncherPath"		"C:\\Program Files (x86)\\Steam\\steam.exe"
+	"name"		"Steamworks Common Redistributables"
+	"StateFlags"		"4"
+	"installdir"		"Steamworks Shared"
+	"LastUpdated"		"1797946623"
+	"LastPlayed"		"0"
+	"SizeOnDisk"		"83944258"
+	"StagingSize"		"0"
+	"buildid"		"27272748"
+	"LastOwner"		"0"
+	"DownloadType"		"1"
+	"UpdateResult"		"7"
+	"BytesToDownload"		"0"
+	"BytesDownloaded"		"0"
+	"BytesToStage"		"0"
+	"BytesStaged"		"0"
+	"TargetBuildID"		"27272748"
+	"AutoUpdateBehavior"		"0"
+	"AllowOtherDownloadsWhileRunning"		"0"
+	"ScheduledAutoUpdate"		"1797946613"
+	"InstalledDepots"
+	{
+		"229006"
+		{
+			"manifest"		"1784011429307107530"
+			"size"		"83944258"
+		}
+	}
+	"InstallScripts"
+	{
+		"229006"		"_CommonRedist\\DotNet\\4.7\\installscript.vdf"
+	}
+	"UserConfig"
+	{
+	}
+	"MountedConfig"
+	{
+	}
+}

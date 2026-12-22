@@ -9,7 +9,7 @@ links: STEAM-1; ADR-007; ADR-008; PC-HANDOFF-1; INTERFACE-SPEC 2.2, 2.4, 4.1; DA
 Role: ta
 
 # ADR-010: Steam games are library entries keyed `steam:<appid>`, started with `-applaunch` through a new `play_steam_game` command, and followed by their own processes, not by the launcher
-- Status: Accepted (2026-12-21); not built
+- Status: Accepted (2026-12-21); not built. **Superseded in part by [ADR-011](ADR-011-steam-process-tie-by-wine-server-dir.md) (2026-12-22):** which processes count as "of the Steam prefix" in F1 is now the Wine server-directory tie, then the Windows program path (case-insensitive, program path only); the rest of F1 (install folder, 5 s debounce, Stop by PID), K1 and I1 are unchanged. The "then F2" in the conditions below was not taken (ADR-011, option T3)
 - Date: 2026-12-21   Proposed by (role): ta   Decided by: the stakeholder (vuvn), 2026-12-21, in his own words "theo khuyến nghị, duyệt hết ADR" (relayed by the PM), accepting K1 + F1 + I1 as recommended   Links: tech-design STEAM-1 sections 5-7
 
 ## Context (problem, forces, constraints)

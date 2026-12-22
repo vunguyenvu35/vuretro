@@ -160,3 +160,15 @@ test('UI-39-VF14: captionLine is the info line of homeInfo for every kind of gam
   assert.equal(captionLine(game(), opts), 'Super Nintendo · Not played yet');
   assert.equal(captionLine(game({ play_secs: 90 }), {}), 'snes');
 });
+
+test('VST-57: a Steam game says where it comes from after its system (SL1)', () => {
+  const g = { system: 'windows', path: 'steam:620', source: 'steam', steam: { app_id: 620, playable: true }, last_played: 0, play_secs: 0 };
+  const opts = { systemName: 'PC (Windows)' };
+  assert.equal(captionLine(g, opts), 'PC (Windows) · Steam · Not played yet');
+  assert.ok(homeInfo(g, [], true, opts).infoLine.startsWith('PC (Windows) · Steam'));
+  const pc = { ...g, path: '/data/roms/windows/a.pcgame', source: null, steam: null };
+  assert.equal(captionLine(pc, opts), 'PC (Windows) · Not played yet');
+  const blocked = homeInfo({ ...g, blocked: 'Updating in Steam' }, [], true, opts);
+  assert.equal(blocked.unavailable, 'Updating in Steam');
+  assert.equal(playAction({ ...g, blocked: 'Updating in Steam' }, [], true).disabled, true);
+});

@@ -97,6 +97,13 @@ pub fn report(paths: &Paths, library_pc: Option<&[PathBuf]>) -> StorageReport {
         size_of(&native.join("wine")),
         None,
     ));
+    // the one Steam setup with its games (STEAM-1): removed only by "Remove Steam…"
+    found.push((
+        "steam",
+        "Steam (with its games)".into(),
+        size_of(&native.join("steam")),
+        None,
+    ));
     for (name, path) in cleanable(paths) {
         let label = match name {
             "engine-copies" => "Engine copies (made again when a game needs them)",
@@ -280,6 +287,37 @@ mod tests {
         ] {
             assert!(clean(&paths, bad, None).is_err(), "{bad}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // STEAM-1 (REQ-STEAM-23): the Steam setup is one item of its own, not cleanable, and not
+    // counted again under "other"
+    #[test]
+    fn the_steam_setup_is_one_item_that_cannot_be_cleaned() {
+        let dir = temp("steam");
+        let paths = Paths::new(dir.to_str().unwrap());
+        let steam = paths.native_dir().join("steam/prefix/drive_c");
+        std::fs::create_dir_all(&steam).unwrap();
+        std::fs::write(steam.join("big"), vec![1u8; 200_000]).unwrap();
+        let r = report(&paths, Some(&[]));
+        let item = r
+            .items
+            .iter()
+            .find(|i| i.group == "steam")
+            .expect("a steam item");
+        assert_eq!(item.label, "Steam (with its games)");
+        assert_eq!(item.clean, None);
+        assert!(item.bytes >= 200_000);
+        let other = r
+            .items
+            .iter()
+            .find(|i| i.group == "other")
+            .map(|i| i.bytes)
+            .unwrap_or(0);
+        assert!(other < 200_000, "counted once: other is {other}");
+        assert!(r.items.iter().all(|i| i.group != "leftover"));
+        assert!(clean(&paths, "steam", Some(&[])).is_err());
+        assert!(steam.join("big").is_file());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

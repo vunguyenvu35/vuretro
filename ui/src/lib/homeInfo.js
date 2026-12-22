@@ -2,6 +2,7 @@
 // clock (R44, R45). Pure: every text is decided here so the empty states cannot drift from the
 // spec (DR-1..DR-8). Copy is the screen spec's table.
 import { formatAgo, formatPlaytime, formatPlaytimeApprox } from './systems.js';
+import { sourceWords } from './steamGames.js';
 
 /** Windows games and native programs: wall-clock time (approximate), no save states of vuretro's. */
 const ownsItsSaves = (g) => g.system === 'windows' || g.system === 'native' || String(g.path ?? '').startsWith('native:');
@@ -18,7 +19,8 @@ function lastPlayedText(game) {
  */
 export function captionLine(game, opts = {}) {
   const lastPlayed = lastPlayedText(game);
-  const system = opts.systemName ?? game.system;
+  // SL1: a Steam game says where it comes from after its system (STEAM-1 screen spec 2.5)
+  const system = (opts.systemName ?? game.system) + sourceWords(game);
   return lastPlayed ? `${system} · ${lastPlayed}` : system;
 }
 

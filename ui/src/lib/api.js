@@ -4,9 +4,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { mock, DEFAULT_GAME, mockArchiveListen, mockGameExitedListen, mockPreparingListen, mockPreparedListen } from './mock.js';
+import { mock, DEFAULT_GAME, mockArchiveListen, mockGameExitedListen, mockSteamProgressListen, mockSteamStateListen, mockPreparingListen, mockPreparedListen } from './mock.js';
 import { launchCall } from './steamPlay.js';
 import { pickerOptions } from './pcarchive.js';
+import { withSteamLocks } from './steamGames.js';
 
 export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -16,7 +17,8 @@ const on = (event, fn) => (inTauri ? listen(event, (e) => fn(e.payload)) : Promi
 
 export const api = {
   // library
-  overview: () => call('get_overview'),
+  // a game Steam is updating is locked with its reason (STEAM-1 U1), so every Play path already refuses it
+  overview: () => call('get_overview').then(withSteamLocks),
   setRomDir: (path) => call('set_rom_dir', { path }),
   setSystemEnabled: (id, enabled) => call('set_system_enabled', { id, enabled }),
   setSystemCore: (id, core) => call('set_system_core', { id, core }),
@@ -77,12 +79,15 @@ export const api = {
   removeRom: (path) => call('remove_rom', { path }),
   removeRoms: (paths) => call('remove_roms', { paths }),
   reveal: (path) => call('reveal_path', { path }),
+  // STEAM-1 slice 2: Steam games in the library
+  /** Hand "Uninstall in Steam…" to Steam; rejects with a SteamIssue `{kind, log, logShown}`. */
+  steamUninstallGame: (key) => call('steam_uninstall_game', { key }),
+  /** Steam's manifests changed: the page reloads the overview. */
+  onSteamGamesChanged: (fn) => on('steam-games-changed', fn),
 
   // running games
   /** a Steam game (`steam:<appid>`) is played through Steam (`play_steam_game`, STEAM-1); every other game by `launch_game` */
   launchGame: (path, slot = null) => { const c = launchCall(path, slot); return call(c.cmd, c.args); },
-  /** start Steam with its window, or bring the running one forward (STEAM-1; the command is slice 1's) */
-  openSteam: () => call('open_steam'),
   stopGame: () => call('stop_game'),
   runPcInstaller: (path) => call('run_pc_installer', { path }),
   /** try the failed Windows components of a game again now (same pc-preparing / pc-prepared events as a launch) */
@@ -110,6 +115,15 @@ export const api = {
   importGptk: (source) => call('import_gptk', { source }),
   removePcEngine: (id) => call('remove_pc_engine', { id }),
   storageReport: () => call('storage_report'),
+  // STEAM-1 (INTERFACE-SPEC 2.8): `SteamStatus` = {available, state, games}; errors are `SteamIssue` = {kind, needed?, free?, log, logShown}
+  steamStatus: () => call('steam_status'),
+  setupSteam: () => call('setup_steam'),
+  cancelSteamSetup: () => call('cancel_steam_setup'),
+  openSteam: () => call('open_steam'),
+  /** {bytes} */
+  steamSpace: () => call('steam_space'),
+  /** {freed} */
+  removeSteam: () => call('remove_steam'),
   cleanStorage: (name) => call('clean_storage', { name }),
   setPcInstallAgreed: (agreed) => call('set_pc_install_agreed', { agreed }),
   inspectPcInstaller: (file) => call('inspect_pc_installer', { file }),
@@ -209,6 +223,10 @@ export const api = {
   onGameExited: (fn) => (inTauri ? on('game-exited', fn) : Promise.resolve(mockGameExitedListen(fn))),
   // outside Tauri the mock sends the lines of a Play through Steam (`#steamplay=`, STEAM-1)
   onPcPreparing: (fn) => (inTauri ? on('pc-preparing', fn) : Promise.resolve(mockPreparingListen(fn))),
+  /** {step: 'space'|'engine'|'prefix'|'windows10'|'download'|'install'|'firstStart', percent: number|null}, at most four a second */
+  onSteamSetupProgress: (fn) => (inTauri ? on('steam-setup-progress', fn) : Promise.resolve(mockSteamProgressListen(fn))),
+  /** `SteamStatus`, when the state changed */
+  onSteamState: (fn) => (inTauri ? on('steam-state', fn) : Promise.resolve(mockSteamStateListen(fn))),
   onPcPrepared: (fn) => (inTauri ? on('pc-prepared', fn) : Promise.resolve(mockPreparedListen(fn))),
   onPcInstallLog: (fn) => on('pc-install-log', fn),
   /** {job, phase, files_done, files_total, bytes_done, bytes_total|null}, at most four a second */
