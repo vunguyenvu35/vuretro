@@ -29,6 +29,7 @@ use vuretro_controls::{macros::MacroConfig, ControlsConfig};
 use vuretro_settings::core_options::is_storable;
 use vuretro_settings::GameSettings;
 
+mod steam;
 mod steam_library;
 
 /// How long a freshly started game is watched for an immediate failure.
@@ -304,6 +305,12 @@ pub struct App {
     steam_library: Option<Box<dyn crate::ports::SteamLibrary>>,
     /// What the last look at Steam's manifests saw (`steam_games_tick`).
     steam_seen: Mutex<steam_library::Seen>,
+    /// Steam, the Windows client (STEAM-1), when this build has it.
+    steam: Option<Box<dyn crate::ports::SteamHost>>,
+    /// The stop flag of the Steam setup that runs, if one does.
+    steam_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    /// The Steam status the supervisor last reported (`steam_tick`).
+    steam_last: Mutex<Option<crate::steam::SteamStatus>>,
 }
 
 impl App {
@@ -343,6 +350,9 @@ impl App {
             archive_cancel: Mutex::new(None),
             steam_library: None,
             steam_seen: Mutex::new(steam_library::Seen::default()),
+            steam: None,
+            steam_cancel: Mutex::new(None),
+            steam_last: Mutex::new(None),
         }
     }
 

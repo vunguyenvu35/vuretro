@@ -463,3 +463,44 @@ pub trait Archive: Send + Sync {
     fn restore_backup(&self, src: &Path) -> Result<crate::backup::BackupSummary, String>;
     fn write_text(&self, dest: &Path, text: &str) -> Result<(), String>;
 }
+
+fn no_steam() -> crate::steam::SteamIssue {
+    crate::steam::SteamIssue::new(crate::steam::IssueKind::NotMac)
+}
+
+/// Steam, the Windows client under Wine, in one shared setup (STEAM-1, ADR-008). Every method has
+/// a body that says "this build has no Steam", so a build without it (not macOS) plugs nothing in.
+/// State comes from a look at the processes of the Steam prefix, never from a credential file.
+pub trait SteamHost: Send + Sync {
+    /// One look at the setup and its processes; no Wine process is started.
+    fn status(&self) -> crate::steam::SteamStatus {
+        crate::steam::SteamStatus::unavailable()
+    }
+    /// Set Steam up, or finish a setup that stopped (long). `cancel` is looked at between steps;
+    /// `progress` gets each step as it starts and the downloads' percentages.
+    fn setup(
+        &self,
+        _cancel: &std::sync::atomic::AtomicBool,
+        _progress: &(dyn Fn(crate::steam::SetupStep, Option<u8>) + Sync),
+    ) -> Result<crate::steam::SteamStatus, crate::steam::SteamIssue> {
+        Err(no_steam())
+    }
+    /// Start Steam with its window, or ask the running one to show it.
+    fn open(&self) -> Result<(), crate::steam::SteamIssue> {
+        Err(no_steam())
+    }
+    /// The bytes the setup takes, games included (slow: walks the folder).
+    fn space(&self) -> u64 {
+        0
+    }
+    /// Close Steam and delete the whole setup; the bytes given back.
+    fn remove(&self) -> Result<u64, crate::steam::SteamIssue> {
+        Err(no_steam())
+    }
+    /// Close Steam cleanly (its own shutdown first, then the prefix's server), bounded.
+    fn shutdown(&self) {}
+    /// Whether any process of the Steam prefix runs (the quit hook then shuts it down).
+    fn has_processes(&self) -> bool {
+        false
+    }
+}

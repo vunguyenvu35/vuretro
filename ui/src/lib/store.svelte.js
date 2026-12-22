@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { steam } from './steam.svelte.js';
 import { iconWanted } from './pcIcons.js';
 import { isAgainLine, noticeAfterSetup, retryRefusedText } from './baseRetry.js';
 import { missingCovers, nextSorts, summarizeBios, summarizeImport, summarizeRemoval } from './library.js';
@@ -135,7 +136,7 @@ export function openHome() {
 export function escapeBack(e) {
   const t = e.target;
   const overlay = overlayOpen({
-    menu: ctx.open, confirm: dlg.open, dialog: !!app.dialog, wizard: !!app.pcWizard, capturing: app.capturing,
+    menu: ctx.open, confirm: dlg.open, dialog: !!app.dialog || steam.open, wizard: !!app.pcWizard, capturing: app.capturing,
     view: app.view, homeSearch: home.searchOpen, homeRename: !!home.renaming, homeSystem: home.systemOpen,
   });
   // the quick-exit card is a layer: the first Escape (or B) closes it and does nothing else (PC-QUICKEXIT-1, D-5 = A)

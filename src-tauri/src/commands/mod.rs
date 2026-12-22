@@ -8,6 +8,7 @@ pub mod covers;
 pub mod launch;
 pub mod library;
 pub mod pc;
+pub mod steam;
 pub mod steam_library;
 pub mod update;
 

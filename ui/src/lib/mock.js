@@ -58,6 +58,39 @@ export const MOCK_STEAM_GAMES = [
   { system: 'windows', title: 'Portal 2', original_title: 'Portal 2', path: 'steam:620', size: 12_800_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: false, identified: false, renamed: false, duplicate: false, tags: [], core: null, added_at: 0, source: 'steam', steam: { app_id: 620, playable: true } },
   { system: 'windows', title: 'Half-Life 2', original_title: 'Half-Life 2', path: 'steam:220', size: 6_500_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: false, identified: false, renamed: false, duplicate: false, tags: [], core: null, added_at: 0, source: 'steam', steam: { app_id: 220, playable: false } },
 ];
+// STEAM-1: `#steam=<route>` picks what the Steam of the mock does (ui-shots steam:* scenarios):
+//   notSetUp (the default) / signedOut / ready / failed-<kind>: not set up; "Set up Steam" then resolves `signedOut` /
+//     `ready` / rejects with `<kind>` (with a log); incomplete: a setup stopped before the end; stopped: set up, not running;
+//   working / engine40: a setup runs (the page gets step firstStart / engine at 40 %); nonmac: no Steam on this build.
+const steamRoute = typeof location !== 'undefined' ? /steam=([\w-]+)/.exec(location.hash)?.[1] ?? 'notSetUp' : 'notSetUp';
+const STEAM_LOG = '/Users/me/Library/Application Support/dev.vuvn.vuretro/logs/steam.log';
+const steamProgressFns = new Set();
+const steamStateFns = new Set();
+const steamNow = {
+  state: { notSetUp: 'notSetUp', incomplete: 'incomplete', stopped: 'stopped', working: 'settingUp', engine40: 'settingUp', nonmac: 'unavailable' }[steamRoute] ?? 'notSetUp',
+};
+const steamStatusNow = () => ({ available: steamNow.state !== 'unavailable', state: steamNow.state, games: 0 });
+const steamProgress = (p) => steamProgressFns.forEach((fn) => fn(p));
+/** The `steam-setup-progress` listener of the page: a running setup of the mock reports its step once. */
+export function mockSteamProgressListen(fn) {
+  steamProgressFns.add(fn);
+  const now = { working: { step: 'firstStart', percent: null }, engine40: { step: 'engine', percent: 40 } }[steamRoute];
+  const t = now ? setTimeout(() => fn(now), 50) : null;
+  return () => {
+    clearTimeout(t);
+    steamProgressFns.delete(fn);
+  };
+}
+/** The `steam-state` listener of the page. */
+export function mockSteamStateListen(fn) {
+  steamStateFns.add(fn);
+  return () => steamStateFns.delete(fn);
+}
+const steamSet = (state) => {
+  steamNow.state = state;
+  steamStateFns.forEach((fn) => fn(steamStatusNow()));
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const mockOverview = () => {
   if (emptyMock) return { ...fullMock(), rom_dir: null, games: [], systems: fullMock().systems.map((s) => ({ ...s, game_count: 0 })) };
@@ -324,6 +357,7 @@ const mock = {
   storage_report: async () => ({
     total: 9_200_000_000,
     items: [
+      ...(['stopped', 'starting', 'signedOut', 'ready'].includes(steamNow.state) ? [{ group: 'steam', label: 'Steam (with its games)', bytes: 2_300_000_000, clean: null }] : []),
       { group: 'games', label: 'nfs13', bytes: 6_600_000_000, clean: null },
       // folders of Windows games that were removed from the library (STO-18)
       { group: 'leftover', label: 'megaman-x8', bytes: 1_100_000_000, clean: 'leftover:megaman-x8' },
@@ -478,7 +512,39 @@ mock.set_macros = async ({ config }) => ((mockMacros = config), config);
 mock.reveal_path = async () => {};
 // STEAM-1 slice 2: Steam takes the uninstall request and asks the person in its own window
 mock.steam_uninstall_game = async () => null;
-mock.open_steam = mock.open_steam ?? (async () => null);
+
+// STEAM-1 (see `#steam=` above)
+mock.steam_status = async () => steamStatusNow();
+mock.setup_steam = async () => {
+  if (steamNow.state === 'settingUp') throw { kind: 'busy', log: null, logShown: null };
+  steamSet('settingUp');
+  const steps = ['space', 'engine', 'prefix', 'windows10', 'download', 'install', 'firstStart'];
+  for (const step of steps) {
+    steamProgress({ step, percent: step === 'engine' || step === 'download' ? 0 : null });
+    await wait(60);
+    if (steamNow.state !== 'settingUp') {
+      throw { kind: 'cancelled', log: null, logShown: null };
+    }
+  }
+  if (steamRoute.startsWith('failed-')) {
+    steamSet('incomplete');
+    throw { kind: steamRoute.slice(7), log: STEAM_LOG, logShown: STEAM_LOG.replace(/^\/Users\/me\//, '~/') };
+  }
+  steamSet(steamRoute === 'ready' ? 'ready' : 'signedOut');
+  return steamStatusNow();
+};
+mock.cancel_steam_setup = async () => {
+  if (steamNow.state === 'settingUp') steamSet('incomplete');
+};
+mock.open_steam = async () => {
+  if (steamNow.state === 'stopped') steamSet('starting');
+};
+mock.steam_space = async () => ({ bytes: 2_300_000_000 });
+mock.remove_steam = async () => {
+  if (steamNow.state === 'settingUp') throw { kind: 'busy', log: null, logShown: null };
+  steamSet('notSetUp');
+  return { freed: 2_300_000_000 };
+};
 
 // per-system overrides and key bindings, kept in memory for browser development
 const mockOverrides = {};

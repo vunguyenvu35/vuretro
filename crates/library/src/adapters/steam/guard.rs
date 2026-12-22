@@ -1,11 +1,23 @@
-//! The credential guard (tech design 4.2 "The guard", revision 2026-12-22, D5): every file the
-//! Steam adapter opens is checked here first, and a refused file is never opened.
+//! The only place the Steam adapter checks a path before it opens a file (REQ-STEAM-08; tech
+//! design 4.2 "The guard", revision 2026-12-22 D5). Steam's credential and token files are
+//! refused, whatever asks:
+//! 1. paths are compared case-folded, component by component;
+//! 2. a path with `..` or that is not absolute is refused, and the readers do not follow a link
+//!    in the last component;
+//! 3. the names `loginusers.vdf`, `config.vdf`, `local.vdf`, `localconfig.vdf` and `ssfn*` are
+//!    refused anywhere;
+//! 4. under the Steam install root (passed in), the folders `config`, `userdata` and `logs` are
+//!    refused; elsewhere no folder name is.
 //!
-//! SEAM (slice 1): slice 1 owns this module and implements the same signature
-//! `is_credential(path, steam_root)`; on merge keep slice 1's file and drop this one. This copy
-//! follows the TA's rule exactly so slice 2's reads are guarded until then.
+//! `read_text` and `read_bytes` read the setup's files (slice 1); `vdf::read_file` reads Steam's
+//! manifests (slice 2) with its own size cap and the hard-link refusal (D5b). Both check here
+//! first. Builds on every platform (plain path rules and file reads).
 
+use std::io::Read;
 use std::path::{Component, Path};
+
+/// The most a file read here may weigh (`system.reg` is a few MB).
+const MAX_READ: u64 = 16 << 20;
 
 /// File names that hold Steam's login data, refused wherever they are (compared case-folded).
 const NAMES: [&str; 4] = [
@@ -52,6 +64,55 @@ pub fn is_credential(path: &Path, steam_root: &Path) -> bool {
         }
         _ => false,
     }
+}
+
+/// The text of a file the adapter may read; `None` when it is refused, missing or too big.
+pub fn read_text(path: &Path, steam_root: &Path) -> Option<String> {
+    read_bytes(path, steam_root).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// The bytes of a file the adapter may read (a saved copy of the installer); `None` as for
+/// `read_text`. A link in the last component is not followed.
+pub fn read_bytes(path: &Path, steam_root: &Path) -> Option<Vec<u8>> {
+    if is_credential(path, steam_root) {
+        return None;
+    }
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_READ {
+        return None;
+    }
+    let file = std::fs::File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_READ).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
+/// The bytes of one of Steam's manifests (`vdf::read_file`): refused by the guard, a symbolic
+/// link, not a regular file, more than `max` bytes, or (on Unix) a file with more than one hard
+/// link give `None` (D5b: a hard link could share the bytes of a refused file; Steam does not
+/// write its manifests so). The link count and size are read from the opened file, so the check
+/// covers the file actually read; the read stops after `max` bytes.
+pub fn read_single_link(path: &Path, steam_root: &Path, max: u64) -> Option<Vec<u8>> {
+    if is_credential(path, steam_root) {
+        return None;
+    }
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_file() || meta.len() > max {
+        return None;
+    }
+    let file = std::fs::File::open(path).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let opened = file.metadata().ok()?;
+        if !opened.is_file() || opened.nlink() > 1 || opened.len() > max {
+            return None;
+        }
+    }
+    let mut bytes = Vec::new();
+    // the file may grow between the look and the read: never more than the cap
+    file.take(max + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= max).then_some(bytes)
 }
 
 #[cfg(test)]

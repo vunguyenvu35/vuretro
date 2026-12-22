@@ -4,6 +4,8 @@
   import { shortcutLabel, HOME_ROW_LABEL } from '../lib/shellNav.js';
   import logo from '../lib/logo-mark.svg';
   import Icon from './Icon.svelte';
+  import { steam, steamRow } from '../lib/steam.svelte.js';
+  import { rowLabel, rowTitle } from '../lib/steam.js';
   import { tick, untrack, onDestroy } from 'svelte';
   import { slide, fade } from 'svelte/transition';
   import { flip } from 'svelte/animate';
@@ -148,6 +150,9 @@
 
   // the "more ways to add games" menu
   let menu = $state(false);
+  let moreBtn = $state(null);
+  // STEAM-1: the Steam row, only on a build that has Steam (2.1)
+  const steamLabel = $derived(rowLabel(steam.status));
   function run(action) {
     menu = false;
     action();
@@ -334,7 +339,7 @@
           Add games
         {/if}
       </button>
-      <button class="more" aria-label="More ways to add games" aria-haspopup="menu" aria-expanded={menu} disabled={app.busy} onclick={(e) => { e.stopPropagation(); menu = !menu; }}>
+      <button class="more" bind:this={moreBtn} aria-label="More ways to add games" aria-haspopup="menu" aria-expanded={menu} disabled={app.busy} onclick={(e) => { e.stopPropagation(); menu = !menu; }}>
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3" fill="currentColor" /><circle cx="8" cy="8" r="1.3" fill="currentColor" /><circle cx="12.5" cy="8" r="1.3" fill="currentColor" /></svg>
       </button>
 
@@ -349,6 +354,11 @@
           <button role="menuitem" onclick={() => run(openPcWizard)} title="Install a Windows game from its setup.exe, with a wizard">
             <Icon name="windows" size={16} /><span>Install a Windows game…</span>
           </button>
+          {#if steamLabel}
+            <button role="menuitem" onclick={() => run(() => steamRow(moreBtn))} title={rowTitle(steam.status)}>
+              <Icon name="store" size={16} /><span>{steamLabel}</span>
+            </button>
+          {/if}
           <div class="sep" role="separator"></div>
           {#if app.overview?.rom_dir}
             <div class="linked">

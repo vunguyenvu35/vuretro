@@ -1,6 +1,6 @@
 //! The games Steam installed in vuretro's Steam setup (STEAM-1 slice 2, tech design 5.1, 5.3):
 //! read from `steamapps/libraryfolders.vdf` and `steamapps/appmanifest_<appid>.acf` in each
-//! library folder, never from anything under Steam's `config/`, `userdata/` or `logs/`.
+//! library folder, never from anything in the folders the guard refuses (D5).
 //!
 //! Every path a file names is checked: a library folder must resolve inside the Steam prefix
 //! (through `dosdevices/<letter>:`), and `installdir` must be one plain folder name. Malformed,
@@ -111,7 +111,7 @@ pub fn library_dirs(prefix: &Path) -> Vec<PathBuf> {
             vdf::Value::Text(t) => Some(t.as_str()),
         };
         if let Some(dir) = win.and_then(|w| windows_to_unix(prefix, w)) {
-            // a folder of Steam's own config, userdata or logs is never a library (D5)
+            // a folder the guard refuses (Steam's own config, user data or logs) is never a library (D5)
             if !guard::is_credential(&dir, &steam) && !dirs.contains(&dir) {
                 dirs.push(dir);
             }
