@@ -896,6 +896,12 @@ mod tests {
         let games = read_games(&w.prefix, hidden_ids());
         let took = t.elapsed();
         assert_eq!(games.len(), 200);
-        assert!(took < std::time::Duration::from_millis(20), "{took:?}");
+        // tech design 9 (2026-12-22): the budget is the release build's; a debug build gets 3x
+        let budget = if cfg!(debug_assertions) { 60 } else { 20 };
+        println!("200 manifests read in {took:?} (budget {budget} ms)");
+        assert!(
+            took <= std::time::Duration::from_millis(budget),
+            "{took:?} > {budget} ms"
+        );
     }
 }

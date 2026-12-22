@@ -96,16 +96,26 @@ pub fn read_single_link(path: &Path, steam_root: &Path, max: u64) -> Option<Vec<
     if is_credential(path, steam_root) {
         return None;
     }
-    let meta = std::fs::symlink_metadata(path).ok()?;
-    if !meta.file_type().is_file() || meta.len() > max {
+    let look = std::fs::symlink_metadata(path).ok()?;
+    if !look.file_type().is_file() || look.len() > max {
         return None;
     }
+    read_after_look(path, &look, max)
+}
+
+/// Open `path` and read it, only when the opened file is the one `look` saw (TA re-check S5): a
+/// link or another file swapped in between the look and the open is refused (same device and
+/// inode on Unix).
+fn read_after_look(path: &Path, look: &std::fs::Metadata, max: u64) -> Option<Vec<u8>> {
     let file = std::fs::File::open(path).ok()?;
+    let opened = file.metadata().ok()?;
+    if !opened.is_file() || opened.len() > max || !same_file(look, &opened) {
+        return None;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        let opened = file.metadata().ok()?;
-        if !opened.is_file() || opened.nlink() > 1 || opened.len() > max {
+        if opened.nlink() > 1 {
             return None;
         }
     }
@@ -113,6 +123,21 @@ pub fn read_single_link(path: &Path, steam_root: &Path, max: u64) -> Option<Vec<
     // the file may grow between the look and the read: never more than the cap
     file.take(max + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() as u64 <= max).then_some(bytes)
+}
+
+/// Whether two looks are at the same file (device and inode; elsewhere than Unix, the swap check
+/// is not available and only the other checks hold).
+fn same_file(look: &std::fs::Metadata, opened: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        look.dev() == opened.dev() && look.ino() == opened.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (look, opened);
+        true
+    }
 }
 
 #[cfg(test)]
@@ -150,5 +175,40 @@ mod tests {
         ] {
             assert!(!refused(&p), "{p}");
         }
+    }
+
+    // S5 (TA re-check): a link or another file swapped in between the look and the open is
+    // refused: the opened file must be the one looked at (same device and inode)
+    #[cfg(unix)]
+    #[test]
+    fn a_file_swapped_in_after_the_look_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        std::fs::create_dir_all(root.join("steamapps")).unwrap();
+        let login = root.join("config/loginusers.vdf");
+        std::fs::write(
+            &login,
+            "\"users\" { \"1\" { \"AccountName\" \"SENTINEL-S5\" } }",
+        )
+        .unwrap();
+        let manifest = root.join("steamapps/appmanifest_10.acf");
+        std::fs::write(&manifest, "\"AppState\" { \"appid\" \"10\" }").unwrap();
+        // no swap: read
+        let look = std::fs::symlink_metadata(&manifest).unwrap();
+        assert!(read_after_look(&manifest, &look, 1024).is_some());
+        // the manifest swapped for a link to the login file after the look
+        std::fs::remove_file(&manifest).unwrap();
+        std::os::unix::fs::symlink(&login, &manifest).unwrap();
+        assert_eq!(read_after_look(&manifest, &look, 1024), None);
+        // ... or for another regular file
+        std::fs::remove_file(&manifest).unwrap();
+        std::fs::write(&manifest, "\"AppState\" { \"appid\" \"10\" }").unwrap();
+        let other = std::fs::symlink_metadata(&login).unwrap();
+        assert_eq!(read_after_look(&manifest, &other, 1024), None);
+        // the whole reader still reads a plain manifest
+        let fresh = std::fs::symlink_metadata(&manifest).unwrap();
+        assert!(read_after_look(&manifest, &fresh, 1024).is_some());
+        assert!(read_single_link(&manifest, &root, 1024).is_some());
     }
 }
