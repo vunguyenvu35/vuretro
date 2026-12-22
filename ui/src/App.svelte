@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { app, refresh, covers, loadCovers, loadIcons, scheduleCovers, handleMenu, installLine, escapeBack } from './lib/store.svelte.js';
+  import { app, refresh, covers, loadCovers, loadIcons, scheduleCovers, handleMenu, installLine, escapeBack, onPreparing, onPrepared } from './lib/store.svelte.js';
   import { api } from './lib/api.js';
   import { toast, toasts } from './lib/ui.svelte.js';
   import { showQuickExit, titleFor } from './lib/quickExit.js';

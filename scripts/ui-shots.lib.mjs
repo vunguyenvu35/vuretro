@@ -1088,3 +1088,13 @@ export function homeSystemMenuProblems(m) {
   if (m.focusName !== wantFocus) bad.push(`the focus is on "${m.focusName}", wanted "${wantFocus}" (VS10)`);
   return bad;
 }
+
+/** APP-IMPORTS-1: one line per uncaught page error (the params of DevTools `Runtime.exceptionThrown`); empty when none. */
+export function pageErrorProblems(events) {
+  return (events ?? []).map((e) => {
+    const d = e?.exceptionDetails ?? {};
+    const what = (d.exception?.description ?? d.text ?? 'unknown error').split('\n');
+    const at = what.slice(1).map((l) => l.trim()).find((l) => l.startsWith('at ')) ?? (d.url ? `at ${d.url}:${(d.lineNumber ?? 0) + 1}:${(d.columnNumber ?? 0) + 1}` : '');
+    return `uncaught page error: ${what[0].trim()}${at ? ` (${at})` : ''}`;
+  });
+}
