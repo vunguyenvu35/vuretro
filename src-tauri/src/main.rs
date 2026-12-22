@@ -68,9 +68,16 @@ fn build_app() -> App {
     .with_installer(Box::new(BuildbotInstaller::new(paths.clone())))
     .with_native_installer(Box::new(pc_installer(paths.clone())))
     .with_archive(Box::new(ZipBackup::new(paths.clone())))
-    .with_pc_art(Box::new(PcArtFiles::new(paths)))
+    .with_pc_art(Box::new(PcArtFiles::new(paths.clone())))
     .with_machine(Box::new(SysMachine))
     .with_art_source(Box::new(ThumbnailsArt::new()));
+    // Steam games in the library (STEAM-1): the Steam setup exists only on macOS
+    #[cfg(target_os = "macos")]
+    let app = app.with_steam_library(Box::new(
+        vuretro_library::adapters::SteamLibraryAdapter::new(&paths),
+    ));
+    #[cfg(not(target_os = "macos"))]
+    let _ = paths;
     // ScreenScraper needs developer credentials issued to the project; without them it is off.
     match DevLogin::from_env() {
         Some(dev) => app.with_art_source(Box::new(ScreenScraperArt::new(dev))),
@@ -92,9 +99,11 @@ fn main() {
     let pads = shell.pads.clone();
     let pad_names = shell.pad_names.clone();
     let dongle_waiting = shell.dongle_waiting.clone();
+    let steam_app = shell.app.clone();
 
     use commands::{
-        backup::*, config::*, cores::*, covers::*, launch::*, library::*, pc::*, update::*,
+        backup::*, config::*, cores::*, covers::*, launch::*, library::*, pc::*, steam_library::*,
+        update::*,
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -120,6 +129,9 @@ fn main() {
                 pad_names.clone(),
                 dongle_waiting.clone(),
             );
+            if cfg!(target_os = "macos") {
+                spawn_games_watch(app.handle().clone(), steam_app.clone());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -185,6 +197,7 @@ fn main() {
             apply_patch,
             remove_rom,
             reveal_path,
+            steam_uninstall_game,
             remove_roms,
             launch_game,
             stop_game,

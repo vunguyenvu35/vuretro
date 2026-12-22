@@ -32,6 +32,10 @@ const EXPECT = {
   windows: { title: 'Mega Man X8', first: 'Play', rows: ['Play', 'Add to favorites', 'Rename…', 'Show in folder', 'Apply patch…', 'Select…', 'Program and Windows settings…', 'Wine tools', 'Open folder', 'Remove from library…'] },
 };
 EXPECT.wine = EXPECT.windows;
+// STEAM-1 slice 2 (screen spec 2.6, VST-58, VST-62b): a Steam game's menu, playable and while Steam updates it
+EXPECT['steam-game'] = { title: 'Portal 2', first: 'Play', rows: ['Play', 'Add to favorites', 'Rename…', 'Show in folder', 'Open Steam', 'Uninstall in Steam…'] };
+EXPECT['steam-updating'] = { title: 'Half-Life 2', first: 'Play (unavailable)', rows: ['Play (unavailable)', 'Add to favorites', 'Rename…', 'Show in folder', 'Open Steam', 'Uninstall in Steam…'] };
+const LOCKED = ['blocked', 'steam-updating'];
 
 async function openGameMenu(page, title, waitFor) {
   await waitFor(page, `[...document.querySelectorAll('.card')].some((c) => c.textContent.includes(${JSON.stringify(title)}))`, `the card of ${title}`);
@@ -51,13 +55,25 @@ export async function runLibraryMenu(page, sc, waitFor) {
   if (m.title !== want.title) bad.push(`menu title "${m.title}", wanted "${want.title}"`);
   const got = m.rows.map((r) => r.label);
   if (JSON.stringify(got) !== JSON.stringify(want.rows)) bad.push(`entries ${JSON.stringify(got)}, wanted ${JSON.stringify(want.rows)}`);
-  if (m.focus !== (state === 'blocked' ? 'Add to favorites' : want.first)) bad.push(`first focus is "${m.focus}"`);
-  if (state === 'blocked' && !m.rows[0].disabled) bad.push('Play (unavailable) is not disabled');
+  if (m.focus !== (LOCKED.includes(state) ? 'Add to favorites' : want.first)) bad.push(`first focus is "${m.focus}"`);
+  if (LOCKED.includes(state) && !m.rows[0].disabled) bad.push('Play (unavailable) is not disabled');
+  if (state.startsWith('steam-')) {
+    // VST-55, VST-56, VST-58, VST-62b: the sub-line words, no badge but star and lock, the hints, Open Steam enabled
+    const tile = await page.evaluate(`(() => { const c = [...document.querySelectorAll('.card')].find((c) => c.querySelector('.title')?.textContent === ${JSON.stringify(want.title)});
+      return { sub: c.querySelector('.sub').textContent, badges: [...c.querySelectorAll('.cover > b, .cover > i:not(.pw), .cover > span.tick')].map((b) => ['star', 'lock'].find((k) => b.classList.contains(k)) ?? b.className), lock: c.querySelector('.cover .lock')?.title ?? null }; })()`);
+    if (tile.sub !== 'PC (Windows) · Steam') bad.push(`the tile sub-line is "${tile.sub}" (wanted "PC (Windows) · Steam", VST-55)`);
+    if (tile.badges.some((c) => c !== 'lock' && c !== 'star')) bad.push(`a badge other than star and lock: ${JSON.stringify(tile.badges)} (VST-56)`);
+    if (state === 'steam-updating' && tile.lock !== 'Updating in Steam') bad.push(`the lock says "${tile.lock}" (wanted "Updating in Steam", VST-62b)`);
+    const hints = Object.fromEntries(m.rows.map((r) => [r.label, r.hint]));
+    if (hints['Uninstall in Steam…'] !== '⌫') bad.push(`Uninstall in Steam… hint "${hints['Uninstall in Steam…']}"`);
+    if (m.rows.find((r) => r.label === 'Open Steam')?.disabled) bad.push('Open Steam is disabled');
+    if (m.seps !== 2) bad.push(`${m.seps} separators (wanted 2, VST-58)`);
+  }
   if (state === 'normal') {
     const hints = Object.fromEntries(m.rows.map((r) => [r.label, r.hint]));
     if (hints.Play !== '⏎' || hints['Add to favorites'] !== 'F' || hints['Remove from library…'] !== '⌫') bad.push(`hints ${JSON.stringify(hints)}`);
   }
-  let note = ` (${want.rows.length} entries${state === 'blocked' ? ', Play disabled' : ''})`;
+  let note = ` (${want.rows.length} entries${LOCKED.includes(state) ? ', Play disabled' : ''})`;
 
   if (state === 'normal') {
     // The Library keyboard path, on a real key press each. The Library has no context-menu key (no Shift+F10 handler):

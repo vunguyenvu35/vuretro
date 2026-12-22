@@ -13,42 +13,44 @@ export const T = {
 
 /** Whether a library game is one Steam installed. */
 export function isSteam(g) {
-  void g;
-  throw new Error('todo');
+  return !!g && (g.source === 'steam' || String(g.path ?? '').startsWith('steam:'));
 }
 
 /** ' · Steam' for a Steam game, '' for any other. */
 export function sourceWords(g) {
-  void g;
-  throw new Error('todo');
+  return isSteam(g) ? SOURCE_WORDS : '';
 }
 
 /** The overview with every Steam game that Steam is updating locked with U1 (the existing blocked look). */
 export function withSteamLocks(overview) {
-  void overview;
-  throw new Error('todo');
+  if (!overview?.games) return overview;
+  const games = overview.games.map((g) => (isSteam(g) && g.steam?.playable === false && !g.blocked ? { ...g, blocked: UPDATING } : g));
+  return { ...overview, games };
 }
 
 /** The keys of the Steam games of a list. */
 export function steamKeys(games) {
-  void games;
-  throw new Error('todo');
+  return new Set((games ?? []).filter(isSteam).map((g) => g.path));
 }
 
 /** T3 / T3b for the Steam games in `games` that were not in `before` (a Set of keys); null when none, or when `before` is null (the first load). */
 export function addedToast(before, games) {
-  void before, games;
-  throw new Error('todo');
+  if (!before) return null;
+  const added = (games ?? []).filter((g) => isSteam(g) && !before.has(g.path));
+  if (added.length === 0) return null;
+  return added.length === 1 ? `${added[0].title} from Steam is in your library now.` : `${added.length} games from Steam are in your library now.`;
 }
 
 /** Whether game `g` is the one starting or open now (`state` holds the store's `playing`, `preparing`, `preparingPath`). */
 export function isOpen(state, g) {
-  void state, g;
-  throw new Error('todo');
+  if (!state || !g) return false;
+  if (state.playing && state.playing === g.title) return true;
+  return !!state.preparing && state.preparingPath === g.path;
 }
 
 /** The toast after "Uninstall in Steam…": `{text, kind}`; null when nothing is to be said (the game left already, or the person stopped). */
 export function uninstallToast(issue) {
-  void issue;
-  throw new Error('todo');
+  if (!issue) return { text: T.uninstallAsked, kind: 'info' };
+  if (issue.kind === 'notInstalled' || issue.kind === 'cancelled') return null;
+  return { text: T.notStarted, kind: 'error' };
 }

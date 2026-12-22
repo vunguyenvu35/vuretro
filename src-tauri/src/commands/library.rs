@@ -66,9 +66,16 @@ pub fn toggle_favorite(shell: State<'_, Shell>, path: String) -> bool {
     shell.app.toggle_favorite(path)
 }
 
-/// Show a file in Finder / Explorer / the file manager.
+/// Show a file in Finder / Explorer / the file manager. A Steam game (`steam:<appid>`) shows its
+/// install folder; one Steam no longer lists shows nothing.
 #[tauri::command]
-pub fn reveal_path(path: String) {
+pub fn reveal_path(shell: State<'_, Shell>, path: String) {
+    if vuretro_core::steam_library::is_key(&path) {
+        if let Some(dir) = shell.app.steam_game_dir(&path) {
+            platform::reveal(&dir.to_string_lossy());
+        }
+        return;
+    }
     platform::reveal(&path);
 }
 

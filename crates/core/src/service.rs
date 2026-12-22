@@ -703,6 +703,7 @@ impl App {
         let roms_dir = self.paths.roms_dir();
 
         let scanned = self.scan_all(&settings);
+        let steam = self.steam_games();
 
         let systems: Vec<SystemView> = systems()
             .iter()
@@ -719,7 +720,12 @@ impl App {
                         })
                         .collect(),
                     self.catalog.bios_status(s),
-                    scanned.iter().filter(|g| g.system == s.id).count(),
+                    scanned.iter().filter(|g| g.system == s.id).count()
+                        + if s.id == crate::steam_library::SYSTEM {
+                            steam.len()
+                        } else {
+                            0
+                        },
                 );
                 if s.hardware {
                     view.renderer_ready = HARDWARE_RENDERER;
@@ -731,11 +737,17 @@ impl App {
         let mut collections: Vec<String> = scanned
             .iter()
             .filter_map(|g| meta.get(g.path.to_string_lossy().as_ref()))
+            .chain(
+                steam
+                    .iter()
+                    .filter_map(|g| meta.get(&crate::steam_library::key(g.app_id))),
+            )
             .flat_map(|m| m.tags.iter().cloned())
             .collect();
         collections.sort();
         collections.dedup();
-        let games = game_views(scanned, &systems, &meta, &roms_dir);
+        let mut games = game_views(scanned, &systems, &meta, &roms_dir);
+        games.extend(crate::steam_library::steam_views(&steam, &systems, &meta));
 
         Overview {
             data_dir: self.paths.data_dir().to_string_lossy().into_owned(),
@@ -1411,6 +1423,10 @@ impl App {
 
     /// Delete an imported ROM together with its bookkeeping and preview.
     fn remove_one(&self, path: &str) -> Result<(), String> {
+        // a Steam game is no file of the library: Steam uninstalls it (REQ-STEAM-13)
+        if crate::steam_library::is_key(path) {
+            return Err("a Steam game is uninstalled in Steam".into());
+        }
         let rom_dir = self.settings.lock().unwrap().rom_dir.clone();
         let is_pc = detect::detect_system(Path::new(&rom_dir.unwrap_or_default()), Path::new(path))
             .is_some_and(|s| s.runtime == "wine");

@@ -8,7 +8,9 @@
   import { onMount, tick, untrack } from 'svelte';
   import {
     app, covers, icons, pinCovers, play, toggleFavorite, renameGame, applyPatch, removeRom, chooseCover, openPcSettings, retryBase, baseFailedOf, pcTool, openPcFolder, openSettings,
+    openSteam, uninstallSteam,
   } from '../lib/store.svelte.js';
+  import { isSteam, isOpen } from '../lib/steamGames.js';
   import { ctx, dlg, openMenu, openMenuAt, confirmDialog, toast } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';
   import { removeCopy } from '../lib/removal.js';
@@ -273,8 +275,10 @@
     pcRetryBase: (g) => retryBase(g),
     pcTool: (g, tool) => pcTool(g, tool),
     pcFolder: (g, where) => openPcFolder(g, where),
+    openSteam: () => openSteam(),
+    uninstallSteam: (g) => uninstallSteam(g),
   };
-  const itemsFor = (g) => gameMenuItems(g, menuActions, { home: true, baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing, slots: slots.path === g.path && slots.loaded ? slots.list : [] });
+  const itemsFor = (g) => gameMenuItems(g, menuActions, { home: true, baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing, open: isOpen(app, g), slots: slots.path === g.path && slots.loaded ? slots.list : [] });
 
   /** "Open X: drive" for each drive besides C: of a Windows game, added to the menu that is open (as the Library does). */
   /** "Retry Windows components" when a failure of the base step is recorded: read after the menu opened, added to it. */
@@ -306,7 +310,7 @@
     // the menu's top never rises above the bar's bottom + 24u: taller than that it scrolls (V102)
     const cap = homeMenuCap({ playTop: p.top, barBottom: root.querySelector('[data-bar]').getBoundingClientRect().bottom, u });
     openMenuAt({ left: p.left, right: m.right, top: p.top - 16 * u + 4, bottom: p.bottom }, itemsFor(game), game.title, { home: true, cap });
-    if (game.system === 'windows') addDriveEntries(game), addRetryEntry(game);
+    if (game.system === 'windows' && !isSteam(game)) addDriveEntries(game), addRetryEntry(game);
   }
 
   function tileMenu(e, i) {
@@ -317,7 +321,7 @@
     // V102b: the same room as the "..." menu, measured from the bar: below the bar + 24u, inside the safe margin, scrolling when taller
     const limits = homeTileMenuLimits({ barBottom: root.querySelector('[data-bar]').getBoundingClientRect().bottom, winHeight: window.innerHeight, u });
     openMenu(e, itemsFor(g), g.title, { home: true, limits });
-    if (g.system === 'windows') addDriveEntries(g), addRetryEntry(g);
+    if (g.system === 'windows' && !isSteam(g)) addDriveEntries(g), addRetryEntry(g);
   }
 
   async function saveName(name) {

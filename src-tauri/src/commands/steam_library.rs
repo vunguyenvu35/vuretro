@@ -18,8 +18,11 @@ pub const LOOK_EVERY: Duration = Duration::from_secs(10);
 
 /// The issue as the page gets it: `logShown` is the log with the home folder written `~`.
 /// SEAM (slice 1): slice 1's `commands::steam::for_page` does this for `SteamIssue`.
-pub fn for_page(issue: UninstallIssue, home: Option<&std::path::Path>) -> UninstallIssue {
-    let _ = home;
+pub fn for_page(mut issue: UninstallIssue, home: Option<&std::path::Path>) -> UninstallIssue {
+    issue.log_shown = issue
+        .log
+        .as_deref()
+        .map(|log| super::launch::shown_path(std::path::Path::new(log), home));
     issue
 }
 

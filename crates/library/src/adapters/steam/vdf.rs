@@ -27,20 +27,26 @@ pub struct Block(pub Vec<(String, Value)>);
 impl Block {
     /// The first value under `key`, whatever its case (Steam writes `appid` and `StateFlags`).
     pub fn get(&self, key: &str) -> Option<&Value> {
-        let _ = key;
-        todo!()
+        self.0
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(key))
+            .map(|(_, v)| v)
     }
 
     /// The first text under `key`.
     pub fn text(&self, key: &str) -> Option<&str> {
-        let _ = key;
-        todo!()
+        match self.get(key)? {
+            Value::Text(t) => Some(t),
+            Value::Block(_) => None,
+        }
     }
 
     /// The first block under `key`.
     pub fn block(&self, key: &str) -> Option<&Block> {
-        let _ = key;
-        todo!()
+        match self.get(key)? {
+            Value::Block(b) => Some(b),
+            Value::Text(_) => None,
+        }
     }
 }
 
@@ -55,15 +61,148 @@ pub enum VdfError {
 
 /// Read the pairs of a whole file's text.
 pub fn parse(text: &str) -> Result<Block, VdfError> {
-    let _ = text;
-    todo!()
+    let mut lexer = Lexer {
+        chars: text
+            .strip_prefix('\u{feff}')
+            .unwrap_or(text)
+            .chars()
+            .peekable(),
+    };
+    // An explicit stack instead of recursion: the depth cap is checked before anything grows.
+    let mut stack: Vec<(String, Block)> = Vec::new();
+    let mut current = Block::default();
+    loop {
+        match lexer.next()? {
+            None if stack.is_empty() => return Ok(current),
+            None => return Err(VdfError::Malformed),
+            Some(Token::Close) => {
+                let (key, mut parent) = stack.pop().ok_or(VdfError::Malformed)?;
+                parent.0.push((key, Value::Block(current)));
+                current = parent;
+            }
+            Some(Token::Open) => return Err(VdfError::Malformed),
+            Some(Token::Word(key)) => match lexer.next()? {
+                Some(Token::Word(value)) => current.0.push((key, Value::Text(value))),
+                Some(Token::Open) => {
+                    if stack.len() >= MAX_DEPTH {
+                        return Err(VdfError::TooDeep);
+                    }
+                    stack.push((key, std::mem::take(&mut current)));
+                }
+                _ => return Err(VdfError::Malformed),
+            },
+        }
+    }
+}
+
+enum Token {
+    Word(String),
+    Open,
+    Close,
+}
+
+struct Lexer<'a> {
+    chars: std::iter::Peekable<std::str::Chars<'a>>,
+}
+
+impl Lexer<'_> {
+    /// The next token; `Ok(None)` at the end. Comments and `[$CONDITION]` marks are skipped.
+    fn next(&mut self) -> Result<Option<Token>, VdfError> {
+        loop {
+            let Some(&c) = self.chars.peek() else {
+                return Ok(None);
+            };
+            match c {
+                c if c.is_whitespace() => {
+                    self.chars.next();
+                }
+                '/' => {
+                    self.chars.next();
+                    if self.chars.peek() == Some(&'/') {
+                        for c in self.chars.by_ref() {
+                            if c == '\n' {
+                                break;
+                            }
+                        }
+                    } else {
+                        return Ok(Some(Token::Word(self.bare(String::from("/")))));
+                    }
+                }
+                '[' => {
+                    // a platform condition after a key or value ("[$WIN32]"): not a token
+                    for c in self.chars.by_ref() {
+                        if c == ']' {
+                            break;
+                        }
+                    }
+                }
+                '{' => {
+                    self.chars.next();
+                    return Ok(Some(Token::Open));
+                }
+                '}' => {
+                    self.chars.next();
+                    return Ok(Some(Token::Close));
+                }
+                '"' => {
+                    self.chars.next();
+                    return self.quoted().map(|w| Some(Token::Word(w)));
+                }
+                _ => return Ok(Some(Token::Word(self.bare(String::new())))),
+            }
+        }
+    }
+
+    fn quoted(&mut self) -> Result<String, VdfError> {
+        let mut out = String::new();
+        loop {
+            match self.chars.next().ok_or(VdfError::Malformed)? {
+                '"' => return Ok(out),
+                '\\' => match self.chars.next().ok_or(VdfError::Malformed)? {
+                    '\\' => out.push('\\'),
+                    '"' => out.push('"'),
+                    'n' => out.push('\n'),
+                    't' => out.push('\t'),
+                    other => {
+                        out.push('\\');
+                        out.push(other);
+                    }
+                },
+                c => out.push(c),
+            }
+        }
+    }
+
+    fn bare(&mut self, mut out: String) -> String {
+        while let Some(&c) = self.chars.peek() {
+            if c.is_whitespace() || matches!(c, '{' | '}' | '"') {
+                break;
+            }
+            out.push(c);
+            self.chars.next();
+        }
+        out
+    }
 }
 
 /// Read a file: only a regular file (not a link), at most [`MAX_BYTES`], text (invalid UTF-8 is
 /// replaced). `None` for anything else.
 pub fn read_file(path: &Path) -> Option<Block> {
-    let _ = (path, std::io::empty().bytes());
-    todo!()
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_file() || meta.len() > MAX_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    // the file may grow between the look and the read: never more than the cap
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return None;
+    }
+    parse(&String::from_utf8_lossy(&bytes)).ok()
 }
 
 #[cfg(test)]

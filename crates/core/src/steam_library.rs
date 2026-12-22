@@ -27,14 +27,16 @@ pub const UPDATE_BITS: u32 = 2 | 256 | 512 | 1024 | 1_048_576 | 2_097_152 | 4_19
 
 /// The key of a Steam game.
 pub fn key(app_id: u32) -> String {
-    let _ = app_id;
-    todo!()
+    format!("{KEY_PREFIX}{app_id}")
 }
 
 /// The app ID of a Steam key: decimal, `1..=u32::MAX`, no sign, space or leading zero.
 pub fn parse_key(key: &str) -> Option<u32> {
-    let _ = key;
-    todo!()
+    let digits = key.strip_prefix(KEY_PREFIX)?;
+    if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
 }
 
 /// Whether a library path is a Steam key (not a file).
@@ -55,16 +57,28 @@ pub enum Listing {
 
 /// The listing of a manifest from its `StateFlags`.
 pub fn listing(state_flags: u32) -> Listing {
-    let _ = state_flags;
-    todo!()
+    if state_flags & FULLY_INSTALLED == 0 {
+        Listing::Hidden
+    } else if state_flags & UPDATE_BITS != 0 {
+        Listing::Updating
+    } else {
+        Listing::Playable
+    }
 }
 
 /// Whether an app Steam installed is not a game (redistributables, SteamVR, runtimes, tools,
 /// servers): its ID is in `hidden_ids` (`steam_hidden.json`), or its name says
 /// "Redistributable", "Dedicated Server" or the word "SDK" (any case).
 pub fn is_not_a_game(app_id: u32, name: &str, hidden_ids: &[u32]) -> bool {
-    let _ = (app_id, name, hidden_ids);
-    todo!()
+    if hidden_ids.contains(&app_id) {
+        return true;
+    }
+    let lower = name.to_lowercase();
+    lower.contains("redistributable")
+        || lower.contains("dedicated server")
+        || lower
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word == "sdk")
 }
 
 /// A game Steam has installed, as the adapter read it from its manifest.
@@ -96,8 +110,42 @@ pub fn steam_views(
     systems: &[SystemView],
     meta: &HashMap<String, GameMeta>,
 ) -> Vec<GameView> {
-    let _ = (games, systems, meta, HashSet::<u32>::new());
-    todo!()
+    let Some(sys) = systems.iter().find(|s| s.id == SYSTEM) else {
+        return Vec::new();
+    };
+    let mut seen = HashSet::new();
+    games
+        .iter()
+        .filter(|g| seen.insert(g.app_id))
+        .map(|g| {
+            let path = key(g.app_id);
+            let m = meta.get(&path).cloned().unwrap_or_default();
+            let custom = m.custom_name.clone().filter(|n| *n != g.name);
+            GameView {
+                system: SYSTEM.to_string(),
+                renamed: custom.is_some(),
+                title: custom.unwrap_or_else(|| g.name.clone()),
+                original_title: g.name.clone(),
+                path,
+                size: g.size,
+                last_played: m.last_played,
+                play_secs: m.play_secs,
+                favorite: m.favorite,
+                blocked: sys.blocked_reason(),
+                imported: false,
+                identified: false,
+                duplicate: false,
+                tags: m.tags,
+                core: None,
+                added_at: m.added_at,
+                source: Some(SOURCE),
+                steam: Some(SteamEntry {
+                    app_id: g.app_id,
+                    playable: g.installed,
+                }),
+            }
+        })
+        .collect()
 }
 
 /// SEAM (slice 1): the closed kinds `steam_uninstall_game` can fail with. They have the names

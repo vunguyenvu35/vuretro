@@ -7,10 +7,16 @@
 //! oversized, linked or mismatched files are skipped, never fatal.
 
 use super::vdf;
-use std::path::{Path, PathBuf};
+use serde::Deserialize;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::UNIX_EPOCH;
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::SteamLibrary;
-use vuretro_core::steam_library::{SteamGame, UninstallIssue, UninstallKind};
+use vuretro_core::steam_library::{
+    is_not_a_game, listing, Listing, SteamGame, UninstallIssue, UninstallKind,
+};
 
 /// The Steam client inside the prefix.
 pub const STEAM_DIR: &str = "drive_c/Program Files (x86)/Steam";
@@ -20,7 +26,24 @@ pub const MAX_MANIFESTS: usize = 10_000;
 /// The app IDs that are not games (`data/steam_hidden.json`; Domain expert Q-21, documentation,
 /// to be confirmed at G-1 B0).
 pub fn hidden_ids() -> &'static [u32] {
-    todo!()
+    static IDS: OnceLock<Vec<u32>> = OnceLock::new();
+    IDS.get_or_init(|| parse_hidden(include_str!("../../../data/steam_hidden.json")))
+}
+
+#[derive(Deserialize)]
+struct HiddenFile {
+    apps: Vec<HiddenApp>,
+}
+
+#[derive(Deserialize)]
+struct HiddenApp {
+    id: u32,
+}
+
+fn parse_hidden(text: &str) -> Vec<u32> {
+    serde_json::from_str::<HiddenFile>(text)
+        .map(|f| f.apps.into_iter().map(|a| a.id).collect())
+        .unwrap_or_default()
 }
 
 /// The Steam client's folder in a prefix.
@@ -31,21 +54,71 @@ pub fn steam_dir(prefix: &Path) -> PathBuf {
 /// A Windows path of the prefix (`C:\Games\Lib`) as the folder it is on this Mac, only when it
 /// exists and resolves inside the prefix (no `..`, no drive that leads out, no link out).
 pub fn windows_to_unix(prefix: &Path, win: &str) -> Option<PathBuf> {
-    let _ = (prefix, win);
-    todo!()
+    let root = fs::canonicalize(prefix).ok()?;
+    let mut chars = win.chars();
+    let letter = chars.next().filter(char::is_ascii_alphabetic)?;
+    if chars.next() != Some(':') {
+        return None;
+    }
+    let drive = fs::canonicalize(
+        prefix
+            .join("dosdevices")
+            .join(format!("{}:", letter.to_ascii_lowercase())),
+    )
+    .ok()?;
+    let mut path = drive;
+    for part in chars.as_str().split(['\\', '/']) {
+        match part {
+            "" | "." => {}
+            ".." => return None,
+            p if p.contains('\0') => return None,
+            p => path.push(p),
+        }
+    }
+    let path = fs::canonicalize(path).ok()?;
+    (path.starts_with(&root) && path.is_dir()).then_some(path)
 }
 
 /// The library folders: the Steam folder itself, then each one `libraryfolders.vdf` names that
 /// resolves inside the prefix; each once, resolved.
 pub fn library_dirs(prefix: &Path) -> Vec<PathBuf> {
-    let _ = prefix;
-    todo!()
+    let Ok(root) = fs::canonicalize(prefix) else {
+        return Vec::new();
+    };
+    let Some(steam) = fs::canonicalize(steam_dir(prefix))
+        .ok()
+        .filter(|s| s.starts_with(&root) && s.is_dir())
+    else {
+        return Vec::new();
+    };
+    let mut dirs = vec![steam.clone()];
+    let listed = vdf::read_file(&steam.join("steamapps").join("libraryfolders.vdf"));
+    let Some(folders) = listed.as_ref().and_then(|b| b.block("libraryfolders")) else {
+        return dirs;
+    };
+    for (_, value) in &folders.0 {
+        // newer clients: a block per folder with its "path"; older ones: "1" "D:\\Lib"
+        let win = match value {
+            vdf::Value::Block(b) => b.text("path"),
+            vdf::Value::Text(t) => Some(t.as_str()),
+        };
+        if let Some(dir) = win.and_then(|w| windows_to_unix(prefix, w)) {
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+    }
+    dirs
 }
 
 /// Whether `installdir` is one plain folder name (no separator, no `..`, no drive).
 pub fn valid_install_dir(name: &str) -> bool {
-    let _ = name;
-    todo!()
+    !name.trim().is_empty()
+        && !name.contains(['/', '\\', ':', '\0'])
+        && matches!(
+            Path::new(name).components().collect::<Vec<_>>()[..],
+            [Component::Normal(_)]
+        )
 }
 
 /// One manifest, as far as the library needs it.
@@ -61,22 +134,113 @@ pub struct Manifest {
 /// Read `appmanifest_<appid>.acf`: `None` when the file is not one, is malformed, names another
 /// app than its file name, or has no usable name, `installdir` or `StateFlags`.
 pub fn read_manifest(path: &Path) -> Option<Manifest> {
-    let _ = path;
-    todo!()
+    let named = manifest_app_id(path.file_name()?.to_str()?)?;
+    let file = vdf::read_file(path)?;
+    let app = file.block("AppState")?;
+    let app_id: u32 = app.text("appid")?.trim().parse().ok()?;
+    if app_id != named {
+        return None;
+    }
+    let name = app.text("name")?.trim().to_string();
+    let install_dir = app.text("installdir")?.to_string();
+    if name.is_empty() || !valid_install_dir(&install_dir) {
+        return None;
+    }
+    Some(Manifest {
+        app_id,
+        name,
+        install_dir,
+        state_flags: app.text("StateFlags")?.trim().parse().ok()?,
+        size_on_disk: app
+            .text("SizeOnDisk")
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0),
+    })
+}
+
+/// The app ID of a file named `appmanifest_<appid>.acf` (decimal, no leading zero).
+fn manifest_app_id(file_name: &str) -> Option<u32> {
+    let digits = file_name
+        .strip_prefix("appmanifest_")?
+        .strip_suffix(".acf")?;
+    vuretro_core::steam_library::parse_key(&format!(
+        "{}{digits}",
+        vuretro_core::steam_library::KEY_PREFIX
+    ))
+}
+
+/// The manifest files of one library folder, at most [`MAX_MANIFESTS`].
+fn manifest_files(library: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(library.join("steamapps")) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|e| e.file_name().to_str().and_then(manifest_app_id).is_some())
+        .take(MAX_MANIFESTS)
+        .map(|e| e.path())
+        .collect()
 }
 
 /// The installed games of the prefix: listed ones only (fully installed, not a tool), each app
 /// once (the first library folder wins), by app ID.
 pub fn read_games(prefix: &Path, hidden: &[u32]) -> Vec<SteamGame> {
-    let _ = (prefix, hidden);
-    todo!()
+    let mut games: Vec<SteamGame> = Vec::new();
+    for library in library_dirs(prefix) {
+        let mut found: Vec<Manifest> = manifest_files(&library)
+            .iter()
+            .filter_map(|p| read_manifest(p))
+            .collect();
+        found.sort_by_key(|m| m.app_id);
+        for m in found {
+            let listed = listing(m.state_flags);
+            if listed == Listing::Hidden
+                || is_not_a_game(m.app_id, &m.name, hidden)
+                || games.iter().any(|g| g.app_id == m.app_id)
+            {
+                continue;
+            }
+            let install_dir = library
+                .join("steamapps")
+                .join("common")
+                .join(&m.install_dir);
+            // a game folder that is a link could lead out of the prefix: not followed
+            if fs::symlink_metadata(&install_dir).is_ok_and(|md| md.file_type().is_symlink()) {
+                continue;
+            }
+            games.push(SteamGame {
+                app_id: m.app_id,
+                name: m.name,
+                install_dir,
+                size: m.size_on_disk,
+                installed: listed == Listing::Playable,
+            });
+        }
+    }
+    games.sort_by_key(|g| g.app_id);
+    games
 }
 
 /// The newest modification time (unix seconds) and the count of the manifests of every library
 /// folder; `None` without a Steam folder.
 pub fn games_stamp(prefix: &Path) -> Option<(u64, usize)> {
-    let _ = prefix;
-    todo!()
+    if !steam_dir(prefix).is_dir() {
+        return None;
+    }
+    let mut newest = 0;
+    let mut count = 0;
+    for library in library_dirs(prefix) {
+        for file in manifest_files(&library) {
+            count += 1;
+            let secs = fs::symlink_metadata(&file)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs());
+            newest = newest.max(secs);
+        }
+    }
+    Some((newest, count))
 }
 
 /// What hands `steam://uninstall/<appid>` to Steam (starting it if needed).
@@ -113,16 +277,24 @@ impl SteamLibraryAdapter {
 
 impl SteamLibrary for SteamLibraryAdapter {
     fn games(&self) -> Vec<SteamGame> {
-        todo!()
+        read_games(&self.prefix, hidden_ids())
     }
 
     fn games_stamp(&self) -> Option<(u64, usize)> {
-        todo!()
+        games_stamp(&self.prefix)
     }
 
     fn uninstall(&self, app_id: u32) -> Result<(), UninstallIssue> {
-        let _ = (app_id, UninstallKind::Other);
-        todo!()
+        if !steam_dir(&self.prefix).is_dir() {
+            return Err(UninstallIssue::new(UninstallKind::NotSetUp));
+        }
+        if !self.games().iter().any(|g| g.app_id == app_id) {
+            return Err(UninstallIssue::new(UninstallKind::NotInstalled));
+        }
+        match &self.uninstaller {
+            Some(hand_over) => hand_over(app_id),
+            None => Err(UninstallIssue::new(UninstallKind::Other)),
+        }
     }
 }
 

@@ -9,6 +9,7 @@ import { settingsOriginFor } from './homeNav.js';
 import { viewFromHash, escapeTarget, overlayOpen, inField, START_VIEW } from './shellNav.js';
 import { home, homeInput } from './homeState.svelte.js';
 import { launchStarts, escapeClosesCard } from './quickExit.js';
+import { steamKeys, addedToast, uninstallToast, T as STEAM_TOASTS } from './steamGames.js';
 
 function readLayout() {
   try {
@@ -538,6 +539,37 @@ export async function play(game, slot = null) {
     app.downloading = null;
   }
   refresh();
+}
+
+/** STEAM-1: Steam's manifests changed (`steam-games-changed`): reload, and say which games Steam added (T3, T3b). */
+export async function steamGamesChanged() {
+  const before = app.overview ? steamKeys(app.overview.games) : null;
+  await refresh();
+  const text = addedToast(before, app.overview?.games);
+  if (text) toast(text);
+}
+
+/** "Uninstall in Steam…" (STEAM-1 2.6): Steam asks the person in its window (T2); vuretro deletes nothing. */
+export async function uninstallSteam(game) {
+  let issue = null;
+  try {
+    await api.steamUninstallGame(game.path);
+  } catch (e) {
+    issue = e && typeof e === 'object' ? e : { kind: 'other' };
+  }
+  const said = uninstallToast(issue);
+  if (said) toast(said.text, said.kind);
+  // Steam does not list it any more: the library catches up
+  if (issue?.kind === 'notInstalled') refresh();
+}
+
+/** "Open Steam" from a Steam game's menu. */
+export async function openSteam() {
+  try {
+    await api.openSteam();
+  } catch {
+    toast(STEAM_TOASTS.notStarted, 'error');
+  }
 }
 
 /** Run the installer of the disc of a Windows game; Play then starts what it installed. */

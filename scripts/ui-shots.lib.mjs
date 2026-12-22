@@ -102,6 +102,8 @@ export function listScenarios() {
     'library:menu:blocked',
     'library:menu:windows',
     'library:menu:wine',
+    'library:menu:steam-game',
+    'library:menu:steam-updating',
     'home:menu-bottom',
     'home:open',
     'home:keys',
@@ -140,6 +142,8 @@ export function listScenarios() {
 export function bootUrl(base, sc) {
   const qx = quickExitHash(sc);
   if (qx) return `${base}/#${sc.kind === 'home' ? 'home' : 'library'},${qx}`;
+  // STEAM-1 slice 2: the Steam game scenarios boot on the mock's two Steam games; nothing else has any (VST-1)
+  if (sc.kind === 'library' && sc.tab === 'menu' && String(sc.variant).startsWith('steam-')) return `${base}/#library,steamgames`;
   return `${base}/#library${sc.kind === 'sidebar' && sc.hoverColumn ? ',collections' : ''}`;
 }
 

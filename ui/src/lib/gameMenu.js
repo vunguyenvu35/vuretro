@@ -1,6 +1,7 @@
 // The "..." menu of one game, as data (R34): one definition for the Library's right-click menu and
 // for Home's "..." button, so the two cannot drift. Pure: the callbacks come in as `actions`.
 import { formatAgo } from './systems.js';
+import { isSteam } from './steamGames.js';
 
 const SEP = { separator: true };
 
@@ -44,6 +45,26 @@ function wineTools(g, a, { baseFailed = false, busy = false } = {}) {
 }
 
 /**
+ * A game Steam installed (STEAM-1 screen spec 2.6, VST-58..61): no rows that would act on the shared Steam Windows or the
+ * game's files; "Open Steam" (always enabled: it starts no game) and "Uninstall in Steam…" in place of Remove, disabled
+ * while this game is starting or open (`open`). Actions: openSteam(g), uninstallSteam(g).
+ */
+function steamMenuItems(g, a, { home, cover, open }) {
+  const blocked = !!g.blocked;
+  const fav = { label: g.favorite ? 'Remove from favorites' : 'Add to favorites', action: () => a.favorite(g) };
+  const rename = { label: 'Rename…', action: () => a.rename(g) };
+  const tail = [
+    SEP,
+    { label: 'Show in folder', action: () => a.reveal(g) },
+    { label: 'Open Steam', disabled: false, action: () => a.openSteam(g) },
+    SEP,
+    { label: 'Uninstall in Steam…', danger: true, disabled: !!open, hint: home ? '' : '⌫', action: () => a.uninstallSteam(g) },
+  ];
+  if (home) return [...(cover ? [{ label: 'Set a cover…', action: () => a.chooseCover(g) }] : []), fav, rename, ...tail];
+  return [{ label: blocked ? 'Play (unavailable)' : 'Play', hint: '⏎', disabled: blocked, action: () => a.play(g) }, { ...fav, hint: 'F' }, rename, ...tail];
+}
+
+/**
  * The entries for game `g`. `actions` holds the callbacks: play(g, slot?), favorite(g), rename(g),
  * reveal(g), patch(g), select(g), remove(g), chooseCover(g), pcSettings(g), pcTool(g, tool),
  * pcFolder(g, where), pcRetryBase(g). Without options this is the Library's menu exactly as it was: Play, favorite,
@@ -55,8 +76,9 @@ function wineTools(g, a, { baseFailed = false, busy = false } = {}) {
  * already does it), then `cover` (default true: "Set a cover…" for any game), favorite, Rename…,
  * Show in folder, Apply patch…, the Wine tools, Remove. No Play entry, no Select…, no hints.
  */
-export function gameMenuItems(g, actions, { home = false, slots = [], cover = true, baseFailed = false, busy = false } = {}) {
+export function gameMenuItems(g, actions, { home = false, slots = [], cover = true, baseFailed = false, busy = false, open = false } = {}) {
   const a = actions;
+  if (isSteam(g)) return steamMenuItems(g, a, { home, cover, open });
   const blocked = !!g.blocked;
   const fav = { label: g.favorite ? 'Remove from favorites' : 'Add to favorites', action: () => a.favorite(g) };
   const rename = { label: 'Rename…', action: () => a.rename(g) };

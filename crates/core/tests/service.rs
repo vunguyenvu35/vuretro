@@ -670,7 +670,7 @@ fn steam_games_are_listed_among_the_windows_games_with_their_keys() {
     );
     assert!(!p.imported);
     let h = o.games.iter().find(|g| g.path == "steam:1145360").unwrap();
-    assert_eq!(h.steam.unwrap().playable, false);
+    assert!(!h.steam.unwrap().playable);
     let pc = o
         .games
         .iter()
@@ -779,7 +779,7 @@ fn the_manifests_changing_is_noticed_once_and_new_games_get_their_date() {
             .unwrap()
             .meta
             .get("steam:620")
-            .map_or(true, |m| m.added_at == 0),
+            .is_none_or(|m| m.added_at == 0),
         "games already there are not new"
     );
     {

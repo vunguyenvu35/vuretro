@@ -1,5 +1,6 @@
 <script>
-  import { chooseCover, resetCover, regenerateCovers, runInstaller, pcTool, openPcFolder, openPcWizard, openPcSettings, retryBase, baseFailedOf } from '../lib/store.svelte.js';
+  import { chooseCover, resetCover, regenerateCovers, runInstaller, pcTool, openPcFolder, openPcWizard, openPcSettings, retryBase, baseFailedOf, openSteam, uninstallSteam } from '../lib/store.svelte.js';
+  import { isSteam, isOpen, sourceWords } from '../lib/steamGames.js';
 import { gameScope } from '../lib/scope.js';
 import { lazyCover } from '../lib/lazyCovers.js';
 import { gameMenuItems, insertRetryItem } from '../lib/gameMenu.js';
@@ -185,6 +186,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
       if (app.picked.length) removePicked();
+      else if (selected && isSteam(selected)) { if (!isOpen(app, selected)) uninstallSteam(selected); }
       else if (selected?.imported) remove(selected);
       return;
     }
@@ -213,6 +215,8 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
     pcRetryBase: (g) => retryBase(g),
     pcTool: (g, tool) => pcTool(g, tool),
     pcFolder: (g, where) => openPcFolder(g, where),
+    openSteam: () => openSteam(),
+    uninstallSteam: (g) => uninstallSteam(g),
   };
 
   /** Right-click on a game. */
@@ -227,8 +231,8 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
       ], `${pickedGames.length} selected`);
     }
     if (!app.selecting) app.selected = g.path;
-    openMenu(e, gameMenuItems(g, menuActions, { baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing }), g.title);
-    if (g.system === 'windows') addDriveEntries(g), addRetryEntry(g);
+    openMenu(e, gameMenuItems(g, menuActions, { baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing, open: isOpen(app, g) }), g.title);
+    if (g.system === 'windows' && !isSteam(g)) addDriveEntries(g), addRetryEntry(g);
   }
 
   /** Add "Open X: drive" for each drive besides C: (its CD drive...) to the menu that is open. */
@@ -402,7 +406,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
                 {#if g.blocked}<b class="lock" title={g.blocked}>🔒</b>{/if}
               </div>
               <div class="title">{g.title}</div>
-              <div class="sub">{sysName(g.system)}</div>
+              <div class="sub">{sysName(g.system)}{sourceWords(g)}</div>
             </button>
           {/each}
         </div>
@@ -421,7 +425,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
     <div class="dbody">
     <div class="crt scan big" style="--c:{colorOf(selected.system)}">{#if covers[selected.path]}<img src={covers[selected.path]} alt="" />{:else if selected.system === 'windows'}<i class="pw"><ArtPlate title={selected.title} icon={icons[selected.path]} /></i>{:else}<span class="nocover"><img class="nologo" src={logo} alt="" /><em>{selected.title}</em></span>{/if}</div>
     <GameTitle game={selected} />
-    <p class="muted">{sel.name} · {formatSize(selected.size)}</p>
+    <p class="muted">{sel.name}{sourceWords(selected)} · {formatSize(selected.size)}</p>
 
     <dl>
       <dt class="label">Played</dt><dd>{formatPlaytime(selected.play_secs)} · {formatAgo(selected.last_played)}</dd>
@@ -478,16 +482,18 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
     <button class="btn primary wide" disabled={!!selected.blocked} onclick={() => play(selected)}>
       {selected.blocked ? `🔒 ${selected.blocked}` : '▶ Play'}
     </button>
-    {#if selected.system === 'windows'}
+    {#if selected.system === 'windows' && !isSteam(selected)}
       <button class="btn wide" onclick={() => runInstaller(selected)}>Run the disc’s installer…</button>
     {/if}
     <button class="btn wide" onclick={() => chooseCover(selected)}>Set cover image…</button>
     <button class="btn wide" onclick={() => resetCover(selected)}>Reset cover</button>
     <button class="btn wide" onclick={() => fav(selected)}>{selected.favorite ? '★ Favorite' : '☆ Add to favorites'}</button>
-    {#if selected.blocked}
+    {#if selected.blocked && !isSteam(selected)}
       <button class="btn wide" onclick={() => (app.view = 'cores')}>Open Cores &amp; BIOS</button>
     {/if}
-    {#if selected.imported}
+    {#if isSteam(selected)}
+      <button class="btn wide danger" disabled={isOpen(app, selected)} onclick={() => uninstallSteam(selected)}>Uninstall in Steam…</button>
+    {:else if selected.imported}
       <button class="btn wide danger" onclick={() => remove(selected)}>Remove from library</button>
     {/if}
     </div>
