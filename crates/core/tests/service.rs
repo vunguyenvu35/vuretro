@@ -585,6 +585,258 @@ fn removing_a_rom_forgets_its_meta_and_cover() {
     assert!(w.meta.is_empty() && w.covers.is_empty());
 }
 
+// ---------- Steam games in the library (STEAM-1 slice 2) ----------
+
+// one Steam port (TA ruling 1): the games are read through `SteamHost`, failures are `SteamIssue`
+use vuretro_core::steam_library::{SteamEntry, SteamGame};
+
+#[derive(Default)]
+struct SteamLibWorld {
+    games: Vec<SteamGame>,
+    stamp: Option<(u64, usize)>,
+    /// App IDs Steam was asked to uninstall, in order.
+    uninstalls: Vec<u32>,
+    uninstall_fails: Option<vuretro_core::steam::IssueKind>,
+}
+
+#[derive(Clone, Default)]
+struct FakeSteamLib(Arc<Mutex<SteamLibWorld>>);
+
+impl SteamHost for FakeSteamLib {
+    fn games(&self) -> Vec<SteamGame> {
+        self.0.lock().unwrap().games.clone()
+    }
+    fn games_stamp(&self) -> Option<(u64, usize)> {
+        self.0.lock().unwrap().stamp
+    }
+    fn uninstall(&self, app_id: u32) -> Result<(), vuretro_core::steam::SteamIssue> {
+        let mut w = self.0.lock().unwrap();
+        if let Some(kind) = w.uninstall_fails {
+            return Err(vuretro_core::steam::SteamIssue::new(kind));
+        }
+        w.uninstalls.push(app_id);
+        Ok(())
+    }
+}
+
+fn steam_game(app_id: u32, name: &str, installed: bool) -> SteamGame {
+    SteamGame {
+        app_id,
+        name: name.into(),
+        install_dir: PathBuf::from(format!(
+            "/data/native/steam/prefix/drive_c/Program Files (x86)/Steam/steamapps/common/{name}"
+        )),
+        size: 5_000,
+        installed,
+    }
+}
+
+fn steam_world() -> (Fake, FakeSteamLib) {
+    let f = ready_world();
+    {
+        let mut w = f.0.lock().unwrap();
+        w.scans.insert(
+            "/data/roms".into(),
+            vec![entry("windows", "/data/roms/windows/a.pcgame")],
+        );
+    }
+    let s = FakeSteamLib::default();
+    {
+        let mut w = s.0.lock().unwrap();
+        w.games = vec![
+            steam_game(620, "Portal 2", true),
+            steam_game(1_145_360, "Hades", false),
+        ];
+        w.stamp = Some((100, 2));
+    }
+    (f, s)
+}
+
+#[test]
+fn steam_games_are_listed_among_the_windows_games_with_their_keys() {
+    let (f, s) = steam_world();
+    let o = app(&f).with_steam(Box::new(s)).overview();
+    let p = o.games.iter().find(|g| g.path == "steam:620").unwrap();
+    assert_eq!(
+        (p.system.as_str(), p.title.as_str()),
+        ("windows", "Portal 2")
+    );
+    assert_eq!(p.source, Some("steam"));
+    assert_eq!(
+        p.steam,
+        Some(SteamEntry {
+            app_id: 620,
+            playable: true
+        })
+    );
+    assert!(!p.imported);
+    let h = o.games.iter().find(|g| g.path == "steam:1145360").unwrap();
+    assert!(!h.steam.unwrap().playable);
+    let pc = o
+        .games
+        .iter()
+        .find(|g| g.path.ends_with("a.pcgame"))
+        .unwrap();
+    assert_eq!((pc.source, pc.steam), (None, None));
+    let windows = o.systems.iter().find(|s| s.id == "windows").unwrap();
+    assert_eq!(windows.game_count, 3, "the sidebar counts the Steam games");
+}
+
+#[test]
+fn without_steam_the_library_is_as_before() {
+    let (f, _) = steam_world();
+    let o = app(&f).overview();
+    assert_eq!(o.games.len(), 1);
+    assert!(o
+        .games
+        .iter()
+        .all(|g| g.source.is_none() && g.steam.is_none()));
+}
+
+#[test]
+fn a_game_gone_from_steam_leaves_the_library_and_keeps_its_play_time() {
+    let (f, s) = steam_world();
+    f.0.lock().unwrap().meta.insert(
+        "steam:620".into(),
+        GameMeta {
+            play_secs: 3_600,
+            favorite: true,
+            tags: vec!["Puzzle".into()],
+            ..Default::default()
+        },
+    );
+    let a = app(&f).with_steam(Box::new(s.clone()));
+    let o = a.overview();
+    let p = o.games.iter().find(|g| g.path == "steam:620").unwrap();
+    assert_eq!(p.play_secs, 3_600);
+    assert!(o.collections.contains(&"Puzzle".to_string()));
+    s.0.lock().unwrap().games.retain(|g| g.app_id != 620);
+    let o = a.overview();
+    assert!(o.games.iter().all(|g| g.path != "steam:620"));
+    assert_eq!(f.0.lock().unwrap().meta["steam:620"].play_secs, 3_600);
+}
+
+#[test]
+fn a_steam_key_is_never_removed_as_a_file() {
+    let (f, s) = steam_world();
+    f.0.lock()
+        .unwrap()
+        .meta
+        .insert("steam:620".into(), GameMeta::default());
+    let a = app(&f).with_steam(Box::new(s));
+    assert!(a.remove_rom("steam:620").is_err());
+    let out = a.remove_roms(vec!["steam:620".into()]);
+    assert!(!out[0].ok);
+    let w = f.0.lock().unwrap();
+    assert!(w.removed.is_empty(), "nothing was deleted");
+    assert!(w.meta.contains_key("steam:620"), "its record stays");
+}
+
+#[test]
+fn uninstall_in_steam_asks_steam_and_deletes_nothing() {
+    let (f, s) = steam_world();
+    let a = app(&f).with_steam(Box::new(s.clone()));
+    a.steam_uninstall_game("steam:620").unwrap();
+    assert_eq!(s.0.lock().unwrap().uninstalls, vec![620]);
+    let w = f.0.lock().unwrap();
+    assert!(w.removed.is_empty() && w.covers.is_empty());
+}
+
+#[test]
+fn uninstall_refuses_what_steam_does_not_list_and_tells_steams_failures() {
+    let (f, s) = steam_world();
+    let a = app(&f).with_steam(Box::new(s.clone()));
+    assert_eq!(
+        a.steam_uninstall_game("steam:999").unwrap_err().kind,
+        vuretro_core::steam::IssueKind::NotInstalled
+    );
+    assert_eq!(
+        a.steam_uninstall_game("/data/roms/windows/a.pcgame")
+            .unwrap_err()
+            .kind,
+        vuretro_core::steam::IssueKind::NotInstalled
+    );
+    s.0.lock().unwrap().uninstall_fails = Some(vuretro_core::steam::IssueKind::SteamDidNotStart);
+    assert_eq!(
+        a.steam_uninstall_game("steam:620").unwrap_err().kind,
+        vuretro_core::steam::IssueKind::SteamDidNotStart
+    );
+    assert!(s.0.lock().unwrap().uninstalls.is_empty());
+    let none = app(&f);
+    assert_eq!(
+        none.steam_uninstall_game("steam:620").unwrap_err().kind,
+        vuretro_core::steam::IssueKind::NotMac
+    );
+}
+
+#[test]
+fn the_manifests_changing_is_noticed_once_and_new_games_get_their_date() {
+    let (f, s) = steam_world();
+    let a = app(&f).with_steam(Box::new(s.clone()));
+    assert!(!a.steam_games_tick(), "the first look only learns");
+    assert!(!a.steam_games_tick(), "nothing changed");
+    assert!(
+        f.0.lock()
+            .unwrap()
+            .meta
+            .get("steam:620")
+            .is_none_or(|m| m.added_at == 0),
+        "games already there are not new"
+    );
+    {
+        let mut w = s.0.lock().unwrap();
+        w.games.push(steam_game(400, "Portal", true));
+        w.stamp = Some((150, 3));
+    }
+    assert!(a.steam_games_tick());
+    assert!(!a.steam_games_tick());
+    assert!(f.0.lock().unwrap().meta["steam:400"].added_at > 0);
+    // an update rewrites a manifest: same count, newer time
+    s.0.lock().unwrap().stamp = Some((160, 3));
+    assert!(a.steam_games_tick());
+    // Steam removed: no manifests left
+    s.0.lock().unwrap().stamp = None;
+    assert!(a.steam_games_tick());
+    assert!(!app(&f).steam_games_tick(), "no Steam, nothing to tell");
+}
+
+#[test]
+fn steams_status_counts_the_games_the_library_lists() {
+    let (f, s) = steam_world();
+    let a = app(&f).with_steam(Box::new(s.clone()));
+    // TD 7.1: `SteamStatus.games` is the count of the Steam games listed (each app once)
+    assert_eq!(a.steam_status().games, 2);
+    s.0.lock()
+        .unwrap()
+        .games
+        .push(steam_game(620, "Portal 2", true));
+    assert_eq!(a.steam_status().games, 2, "an app found twice counts once");
+    s.0.lock().unwrap().games.clear();
+    assert_eq!(a.steam_status().games, 0);
+    assert_eq!(app(&f).steam_status().games, 0, "no Steam");
+}
+
+#[test]
+fn show_in_folder_of_a_steam_game_is_its_install_folder() {
+    let (f, s) = steam_world();
+    let a = app(&f).with_steam(Box::new(s));
+    assert!(a
+        .steam_game_dir("steam:620")
+        .unwrap()
+        .ends_with("steamapps/common/Portal 2"));
+    assert_eq!(a.steam_game_dir("steam:999"), None);
+    assert_eq!(a.steam_game_dir("/data/roms/windows/a.pcgame"), None);
+}
+
+#[test]
+fn a_steam_games_cover_is_named_from_its_key() {
+    let p = Paths::new("/data");
+    assert_eq!(
+        p.cover_file(Path::new("steam:1234560")),
+        PathBuf::from("/data/covers/steam_1234560.png")
+    );
+}
+
 #[test]
 fn launch_rejects_missing_bios_and_core_before_spawning() {
     let f = ready_world();

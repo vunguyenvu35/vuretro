@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { app, refresh, covers, loadCovers, loadIcons, scheduleCovers, handleMenu, installLine, escapeBack, onPreparing, onPrepared } from './lib/store.svelte.js';
+  import { app, refresh, covers, loadCovers, loadIcons, scheduleCovers, handleMenu, installLine, escapeBack, onPreparing, onPrepared, steamGamesChanged } from './lib/store.svelte.js';
   import { api } from './lib/api.js';
   import { toast, toasts } from './lib/ui.svelte.js';
   import { showQuickExit, titleFor } from './lib/quickExit.js';
@@ -47,10 +47,12 @@
       app.playingNote = '';
       refresh();
       showQuickExit(app, payload);
+      app.playingPath = null;
     }).then((f) => off.push(f));
     api.onPcPreparing(onPreparing).then((f) => off.push(f));
     api.onPcPrepared(onPrepared).then((f) => off.push(f));
     api.onCoversUpdated((path) => loadCovers([path])).then((f) => off.push(f));
+    api.onSteamGamesChanged(() => steamGamesChanged()).then((f) => off.push(f));
     api.onIconsUpdated((path) => loadIcons([path])).then((f) => off.push(f));
     api.onMenu(handleMenu).then((f) => off.push(f));
     // Play fetches the core a game needs: show how far it is

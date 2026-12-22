@@ -51,18 +51,26 @@ export function mockGameExitedListen(fn) {
   return () => clearTimeout(t);
 }
 
+// STEAM-1 slice 2: "#steamgames" adds two games Steam installed (one Steam is updating), as `get_overview` lists them
+// (source "steam", key "steam:<appid>"). Without it there is no Steam game and no Steam text anywhere (VST-1).
+const steamGamesMock = typeof location !== "undefined" && location.hash.includes("steamgames");
+export const MOCK_STEAM_GAMES = [
+  { system: 'windows', title: 'Portal 2', original_title: 'Portal 2', path: 'steam:620', size: 12_800_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: false, identified: false, renamed: false, duplicate: false, tags: [], core: null, added_at: 0, source: 'steam', steam: { app_id: 620, playable: true } },
+  { system: 'windows', title: 'Half-Life 2', original_title: 'Half-Life 2', path: 'steam:220', size: 6_500_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: false, identified: false, renamed: false, duplicate: false, tags: [], core: null, added_at: 0, source: 'steam', steam: { app_id: 220, playable: false } },
+];
 // STEAM-1: `#steam=<route>` picks what the Steam of the mock does (ui-shots steam:* scenarios):
 //   notSetUp (the default) / signedOut / ready / failed-<kind>: not set up; "Set up Steam" then resolves `signedOut` /
 //     `ready` / rejects with `<kind>` (with a log); incomplete: a setup stopped before the end; stopped: set up, not running;
 //   working / engine40: a setup runs (the page gets step firstStart / engine at 40 %); nonmac: no Steam on this build.
-const steamRoute = typeof location !== 'undefined' ? /steam=([\w-]+)/.exec(location.hash)?.[1] ?? 'notSetUp' : 'notSetUp';
+// with "#steamgames" (slice 2) Steam is set up and stopped unless `#steam=` says otherwise: games come from a setup
+const steamRoute = (typeof location !== 'undefined' ? /steam=([\w-]+)/.exec(location.hash)?.[1] : null) ?? (steamGamesMock ? 'stopped' : 'notSetUp');
 const STEAM_LOG = '/Users/me/Library/Application Support/dev.vuvn.vuretro/logs/steam.log';
 const steamProgressFns = new Set();
 const steamStateFns = new Set();
 const steamNow = {
   state: { notSetUp: 'notSetUp', incomplete: 'incomplete', stopped: 'stopped', working: 'settingUp', engine40: 'settingUp', nonmac: 'unavailable' }[steamRoute] ?? 'notSetUp',
 };
-const steamStatusNow = () => ({ available: steamNow.state !== 'unavailable', state: steamNow.state, games: 0 });
+const steamStatusNow = () => ({ available: steamNow.state !== 'unavailable', state: steamNow.state, games: steamGamesMock ? MOCK_STEAM_GAMES.length : 0 });
 const steamProgress = (p) => steamProgressFns.forEach((fn) => fn(p));
 /** The `steam-setup-progress` listener of the page: a running setup of the mock reports its step once. */
 export function mockSteamProgressListen(fn) {
@@ -101,6 +109,9 @@ const mockOverview = () => {
   if (quickExitKind === 'long') o = { ...o, games: o.games.map((g) => (g.path === QX_GAME ? { ...g, title: QX_LONG_TITLE } : g)) };
   // "#home,onesys" keeps only the Neo Geo games: a library with a single system (UI-40: no System button)
   if (homeMock && oneSystem) o = { ...o, games: o.games.filter((g) => g.system === 'neogeo') };
+  if (steamGamesMock) {
+    o = { ...o, games: [...o.games, ...MOCK_STEAM_GAMES], systems: o.systems.map((s) => (s.id === 'windows' ? { ...s, game_count: s.game_count + MOCK_STEAM_GAMES.length } : s)) };
+  }
   // on Home every system's count is what its games say (the sidebar shows the same number)
   if (homeMock) o = { ...o, systems: o.systems.map((s) => ({ ...s, game_count: o.games.filter((g) => g.system === s.id).length })) };
   return o;
@@ -500,6 +511,8 @@ mock.compile_move = async ({ notation }) => {
 };
 mock.set_macros = async ({ config }) => ((mockMacros = config), config);
 mock.reveal_path = async () => {};
+// STEAM-1 slice 2: Steam takes the uninstall request and asks the person in its own window
+mock.steam_uninstall_game = async () => null;
 
 // STEAM-1 (see `#steam=` above)
 mock.steam_status = async () => steamStatusNow();

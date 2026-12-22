@@ -30,6 +30,7 @@ use vuretro_settings::core_options::is_storable;
 use vuretro_settings::GameSettings;
 
 mod steam;
+mod steam_library;
 
 /// How long a freshly started game is watched for an immediate failure.
 const LAUNCH_GRACE: Duration = Duration::from_millis(1500);
@@ -300,6 +301,8 @@ pub struct App {
     identify_checked: Mutex<HashSet<String>>,
     /// The stop flag of the archive unpack that is running (WIZ-ARCHIVE), if one is.
     archive_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    /// What the last look at Steam's manifests saw (`steam_games_tick`).
+    steam_seen: Mutex<steam_library::Seen>,
     /// Steam, the Windows client (STEAM-1), when this build has it.
     steam: Option<Box<dyn crate::ports::SteamHost>>,
     /// The stop flag of the Steam setup that runs, if one does.
@@ -343,6 +346,7 @@ impl App {
             cover_failed: Mutex::new(HashSet::new()),
             identify_checked: Mutex::new(HashSet::new()),
             archive_cancel: Mutex::new(None),
+            steam_seen: Mutex::new(steam_library::Seen::default()),
             steam: None,
             steam_cancel: Mutex::new(None),
             steam_last: Mutex::new(None),
@@ -706,6 +710,7 @@ impl App {
         let roms_dir = self.paths.roms_dir();
 
         let scanned = self.scan_all(&settings);
+        let steam = self.steam_games();
 
         let systems: Vec<SystemView> = systems()
             .iter()
@@ -722,7 +727,12 @@ impl App {
                         })
                         .collect(),
                     self.catalog.bios_status(s),
-                    scanned.iter().filter(|g| g.system == s.id).count(),
+                    scanned.iter().filter(|g| g.system == s.id).count()
+                        + if s.id == crate::steam_library::SYSTEM {
+                            steam.len()
+                        } else {
+                            0
+                        },
                 );
                 if s.hardware {
                     view.renderer_ready = HARDWARE_RENDERER;
@@ -734,11 +744,17 @@ impl App {
         let mut collections: Vec<String> = scanned
             .iter()
             .filter_map(|g| meta.get(g.path.to_string_lossy().as_ref()))
+            .chain(
+                steam
+                    .iter()
+                    .filter_map(|g| meta.get(&crate::steam_library::key(g.app_id))),
+            )
             .flat_map(|m| m.tags.iter().cloned())
             .collect();
         collections.sort();
         collections.dedup();
-        let games = game_views(scanned, &systems, &meta, &roms_dir);
+        let mut games = game_views(scanned, &systems, &meta, &roms_dir);
+        games.extend(crate::steam_library::steam_views(&steam, &systems, &meta));
 
         Overview {
             data_dir: self.paths.data_dir().to_string_lossy().into_owned(),
@@ -1414,6 +1430,10 @@ impl App {
 
     /// Delete an imported ROM together with its bookkeeping and preview.
     fn remove_one(&self, path: &str) -> Result<(), String> {
+        // a Steam game is no file of the library: Steam uninstalls it (REQ-STEAM-13)
+        if crate::steam_library::is_key(path) {
+            return Err("a Steam game is uninstalled in Steam".into());
+        }
         let rom_dir = self.settings.lock().unwrap().rom_dir.clone();
         let is_pc = detect::detect_system(Path::new(&rom_dir.unwrap_or_default()), Path::new(path))
             .is_some_and(|s| s.runtime == "wine");

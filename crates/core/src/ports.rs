@@ -478,4 +478,19 @@ pub trait SteamHost: Send + Sync {
     fn has_processes(&self) -> bool {
         false
     }
+    /// The installed games, read from Steam's manifests (cheap; slice 2): not-games and first
+    /// downloads left out.
+    fn games(&self) -> Vec<crate::steam_library::SteamGame> {
+        Vec::new()
+    }
+    /// The newest modification time (unix seconds) and the count of the manifests, to tell
+    /// when they changed; `None` when there is no Steam setup.
+    fn games_stamp(&self) -> Option<(u64, usize)> {
+        None
+    }
+    /// Ask Steam to uninstall a game (`steam://uninstall/<appid>`, starting Steam if needed;
+    /// Steam asks the person). Deletes nothing itself.
+    fn uninstall(&self, _app_id: u32) -> Result<(), crate::steam::SteamIssue> {
+        Err(no_steam())
+    }
 }

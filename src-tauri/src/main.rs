@@ -69,7 +69,7 @@ fn build_app() -> App {
     .with_installer(Box::new(BuildbotInstaller::new(paths.clone())))
     .with_native_installer(Box::new(pc_installer(paths.clone())))
     .with_archive(Box::new(ZipBackup::new(paths.clone())))
-    .with_pc_art(Box::new(PcArtFiles::new(paths)))
+    .with_pc_art(Box::new(PcArtFiles::new(paths.clone())))
     .with_machine(Box::new(SysMachine))
     .with_art_source(Box::new(ThumbnailsArt::new()));
     // STEAM-1: Steam runs on macOS only; elsewhere `App` answers `unavailable` / `notMac`
@@ -101,7 +101,7 @@ fn main() {
 
     use commands::{
         backup::*, config::*, cores::*, covers::*, launch::*, library::*, pc::*, steam::*,
-        update::*,
+        steam_library::*, update::*,
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -194,6 +194,7 @@ fn main() {
             apply_patch,
             remove_rom,
             reveal_path,
+            steam_uninstall_game,
             remove_roms,
             launch_game,
             stop_game,

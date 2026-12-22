@@ -851,6 +851,132 @@ fn open_steam_without_steam_on_the_disk_says_it_is_not_set_up() {
     bed.done();
 }
 
+// ---- The games Steam installed, through the one Steam port (slice 2; TA ruling 1, TD 7.1) ----
+
+/// Spacewar (480) and the redistributables (228980) as gate G-1 B0 left them, in the setup's
+/// Steam folder (real files, account values blanked: library/fixtures/README.md).
+fn put_g1_manifests(a: &SteamAdapter) -> PathBuf {
+    let apps = command::steam_dir(&a.prefix()).join("steamapps");
+    std::fs::create_dir_all(apps.join("common/Spacewar")).unwrap();
+    std::fs::create_dir_all(apps.join("common/Steamworks Shared")).unwrap();
+    std::fs::write(
+        apps.join("libraryfolders.vdf"),
+        include_str!("fixtures/libraryfolders.vdf"),
+    )
+    .unwrap();
+    std::fs::write(
+        apps.join("appmanifest_480.acf"),
+        include_str!("fixtures/appmanifest_480.acf"),
+    )
+    .unwrap();
+    std::fs::write(
+        apps.join("appmanifest_228980.acf"),
+        include_str!("fixtures/appmanifest_228980.acf"),
+    )
+    .unwrap();
+    apps
+}
+
+#[test]
+fn the_steam_adapter_lists_the_games_of_its_setup_and_their_stamp() {
+    let bed = Bed::new("games");
+    let a = bed.adapter();
+    assert!(a.games().is_empty(), "no setup, no games");
+    assert_eq!(a.games_stamp(), None);
+    set_up(&a);
+    put_g1_manifests(&a);
+    let games = a.games();
+    assert_eq!(
+        games
+            .iter()
+            .map(|g| (g.app_id, g.name.as_str()))
+            .collect::<Vec<_>>(),
+        [(480, "Spacewar")],
+        "the redistributables are never a game"
+    );
+    assert_eq!(a.games_stamp().map(|s| s.1), Some(2));
+    // reading the games starts nothing
+    assert!(bed.w().calls.is_empty());
+    drop(a);
+    bed.done();
+}
+
+#[test]
+fn uninstall_hands_steam_its_uninstall_link_and_changes_no_file() {
+    let bed = Bed::new("uninstall");
+    bed.w().engine_on_mac = true;
+    let a = bed.adapter();
+    set_up(&a);
+    put_g1_manifests(&a);
+    let before = tree(&a.prefix());
+    a.uninstall(480).unwrap();
+    assert_eq!(bed.w().calls, ["start steam steam://uninstall/480"]);
+    // only the engine's own wine, never a keystroke or another program
+    let bin = bed.fake.engine.parent().unwrap();
+    assert!(bed
+        .w()
+        .built
+        .iter()
+        .all(|b| b.program.parent().unwrap() == bin));
+    assert_eq!(
+        tree(&a.prefix()),
+        before,
+        "vuretro deleted or changed nothing"
+    );
+    drop(a);
+    bed.done();
+}
+
+#[test]
+fn uninstall_says_when_steam_is_not_set_up_or_did_not_start() {
+    let bed = Bed::new("uninstall-fail");
+    bed.w().engine_on_mac = true;
+    let a = bed.adapter();
+    assert_eq!(a.uninstall(480).unwrap_err().kind, IssueKind::NotSetUp);
+    assert!(bed.w().calls.is_empty());
+    set_up(&a);
+    bed.w().spawn_fails = true;
+    let e = a.uninstall(480).unwrap_err();
+    assert_eq!(e.kind, IssueKind::SteamDidNotStart);
+    assert_eq!(e.log.as_deref().map(PathBuf::from), Some(a.steam_log()));
+    drop(a);
+    bed.done();
+}
+
+// D5b (tech design 10): a manifest hard-linked to the login file gives no game, and its text is
+// in no game, status, issue or log
+#[test]
+fn a_hard_linked_manifest_reaches_no_game_issue_or_log_of_the_adapter() {
+    let bed = Bed::new("hardlink");
+    bed.w().engine_on_mac = true;
+    let a = bed.adapter();
+    set_up(&a);
+    let apps = put_g1_manifests(&a);
+    let config = command::steam_dir(&a.prefix()).join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    let login = config.join("loginusers.vdf");
+    std::fs::write(
+        &login,
+        format!("\"users\"\n{{\n\t\"1\"\n\t{{\n\t\t\"AccountName\"\t\t\"{SENTINEL}\"\n\t}}\n}}\n"),
+    )
+    .unwrap();
+    std::fs::hard_link(&login, apps.join("appmanifest_7.acf")).unwrap();
+    let games = a.games();
+    assert_eq!(games.iter().map(|g| g.app_id).collect::<Vec<_>>(), [480]);
+    bed.w().spawn_fails = true;
+    let issue = a.uninstall(7).unwrap_err();
+    let log = std::fs::read_to_string(a.steam_log()).unwrap_or_default();
+    let seen = format!(
+        "{games:?} {} {:?} {:?} {log}",
+        serde_json::to_string(&issue).unwrap(),
+        a.status(),
+        a.games_stamp()
+    );
+    assert!(!seen.contains(SENTINEL), "{seen}");
+    drop(a);
+    bed.done();
+}
+
 #[test]
 fn quitting_sends_steams_own_shutdown_before_the_prefix_server_stop_and_nothing_is_left() {
     let bed = Bed::new("shutdown");
@@ -1043,15 +1169,74 @@ fn credential_files_are_refused_by_the_only_reader() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A source file without its own `#[cfg(test)] mod tests` (slice 2 keeps its tests in the file;
+/// they write and read the test files they make). The test module must be the file's last item,
+/// so no production code after it escapes the scans (TA re-check S6 a).
+fn code_of(name: &str, text: &str) -> String {
+    let Some(i) = text.find("#[cfg(test)]\nmod tests") else {
+        return text.to_string();
+    };
+    let after: Vec<&str> = text[i..]
+        .lines()
+        .skip(2)
+        .filter(|l| !l.is_empty() && !l.starts_with([' ', '\t']))
+        .collect();
+    assert_eq!(
+        after,
+        ["}"],
+        "{name}: the test module must be the last item of the file"
+    );
+    text[..i].to_string()
+}
+
+/// Every source file under the Steam adapter's folder, subfolders included, but not the test
+/// data in `fixtures/` (TA re-check S6 b): `(name relative to the folder, path)`.
+fn steam_sources() -> Vec<(String, PathBuf)> {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/adapters/steam");
+    let mut out = Vec::new();
+    let mut todo = vec![here.clone()];
+    while let Some(dir) = todo.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if entry.file_name() != "fixtures" {
+                    todo.push(path);
+                }
+            } else {
+                let name = path
+                    .strip_prefix(&here)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                out.push((name, path));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_scans_see_subfolders_and_only_skip_fixtures() {
+    let names: Vec<String> = steam_sources().into_iter().map(|(n, _)| n).collect();
+    assert!(names.contains(&"library.rs".to_string()));
+    assert!(
+        names.iter().all(|n| !n.starts_with("fixtures")),
+        "{names:?}"
+    );
+    // a test module followed by production code is caught
+    let bad = "fn a() {}\n#[cfg(test)]\nmod tests {\n    fn t() {}\n}\nfn b() {}\n";
+    assert!(std::panic::catch_unwind(|| code_of("bad.rs", bad)).is_err());
+    let good = "fn a() {}\n#[cfg(test)]\nmod tests {\n    fn t() {}\n}\n";
+    assert_eq!(code_of("good.rs", good), "fn a() {}\n");
+}
+
 #[test]
 fn no_file_of_the_steam_path_is_read_anywhere_but_through_the_guard() {
-    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/adapters/steam");
-    for entry in std::fs::read_dir(&here).unwrap().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
+    for (name, path) in steam_sources() {
         if name == "guard.rs" || name == "tests.rs" {
             continue;
         }
-        let text = std::fs::read_to_string(entry.path()).unwrap();
+        let text = code_of(&name, &std::fs::read_to_string(&path).unwrap());
         for read in [
             "fs::read(",
             "fs::read_to_string(",
@@ -1455,13 +1640,11 @@ fn the_helpers_outside_the_steam_folder_are_the_known_ones() {
         "machine::graphics",
         "machine::translated",
     ];
-    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/adapters/steam");
-    for entry in std::fs::read_dir(&here).unwrap().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
+    for (name, path) in steam_sources() {
         if name == "tests.rs" {
             continue;
         }
-        let text = std::fs::read_to_string(entry.path()).unwrap();
+        let text = code_of(&name, &std::fs::read_to_string(&path).unwrap());
         // `super::super::module::item` and `use super::super::{module, ...}` + `module::item`
         for module in ["storage", "wine_installer", "engines", "machine"] {
             let mut rest = text.as_str();

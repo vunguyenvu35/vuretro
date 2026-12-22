@@ -24,6 +24,7 @@ import { runHomeCold, runHomeUpdateToast } from './ui-shots.cold.mjs';
 import { runHomeShell, runHomeOpen, runHomeKeys, runHomeSettings, runHomeStates, runHomePad, runHomeReduced, runHomeMany, runHomeDrag, runHomeContrast } from './ui-shots.home.mjs';
 import { runHomeSystem } from './ui-shots.system.mjs';
 import { runQuickExit } from './ui-shots.quickexit.mjs';
+import { runSteamDetails, runHomeSteam } from './ui-shots.steamgames.mjs';
 import { runSteam } from './ui-shots.steam.mjs';
 import { steamHash } from './ui-shots.lib.mjs';
 
@@ -204,6 +205,8 @@ async function runScenario(page, sc, base, size) {
     if (steamHash(sc)) note = await runSteam(page, sc, waitFor, openSettings);
     else if (sc.tab === 'quick-exit') note = await runQuickExit(page, sc, size, waitFor);
     else if (sc.kind === 'library' && sc.tab === 'menu') note = await runLibraryMenu(page, sc, waitFor);
+    else if (sc.kind === 'library' && sc.tab === 'details') note = await runSteamDetails(page, sc, waitFor);
+    else if (sc.kind === 'home' && String(sc.tab).startsWith('steam-')) note = await runHomeSteam(page, sc, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'shell') note = await runHomeShell(page, sc, size, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'cold') note = await runHomeCold(page, size, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'update-toast') note = await runHomeUpdateToast(page, size, waitFor, base);

@@ -116,7 +116,8 @@ pub fn watch_gap(state: SteamState) -> std::time::Duration {
     }
 }
 
-/// The supervisor thread (tech design 4.4): `steam-state` to the page when the state changed.
+/// The supervisor thread (tech design 4.4): `steam-state` to the page when the state changed, and
+/// `steam-games-changed` when Steam's manifests changed (slice 2).
 /// Not started when this build has no Steam.
 pub fn watch(app: AppHandle, core: std::sync::Arc<vuretro_core::service::App>) {
     // no probe here (this runs on the main thread): only whether a Steam is plugged in
@@ -127,6 +128,11 @@ pub fn watch(app: AppHandle, core: std::sync::Arc<vuretro_core::service::App>) {
         let short = std::time::Duration::from_secs(10);
         let mut woke = false;
         loop {
+            // the games' look first: a game Steam added counts in the status sent next
+            // (TA ruling 3; the first look only learns what is there, TA review S4)
+            if core.steam_games_tick() {
+                let _ = app.emit(super::steam_library::GAMES_CHANGED, ());
+            }
             if let Some(status) = core.steam_tick() {
                 let _ = app.emit("steam-state", status);
             }

@@ -43,6 +43,8 @@ impl App {
             return SteamStatus::unavailable();
         };
         let mut status = host.status();
+        // TD 7.1: the Steam games the library lists (slice 2), each app once
+        status.games = self.steam_games().len() as u32;
         if self.steam_claimed() && self.steam_cancel.lock().unwrap().is_some() {
             status.state = SteamState::SettingUp;
         }

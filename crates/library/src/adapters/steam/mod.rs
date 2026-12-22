@@ -5,41 +5,66 @@
 //! Everything that touches the machine goes through `SteamSys`, so the rest is tested with fakes:
 //! no test starts Wine, Steam or the installer, or downloads anything.
 //!
-//! Steam's credential and token files are never opened (REQ-STEAM-08): the only files read are
-//! `state.json` and `system.reg`, through `guard`, which refuses the others by name.
+//! Steam's credential and token files are never opened (REQ-STEAM-08): every file read goes
+//! through `guard`, which refuses them by name and place.
+//!
+//! The games Steam installed (slice 2) are read from its manifests by `library`, with the
+//! KeyValues reader `vdf`: plain file reading, built on every platform with `guard`. The setup,
+//! client, probe, command builder and removal (slice 1) are macOS only.
 
+pub mod guard;
+pub mod library;
+pub mod vdf;
+
+#[cfg(target_os = "macos")]
 mod client;
+#[cfg(target_os = "macos")]
 pub mod command;
-mod guard;
+#[cfg(target_os = "macos")]
 mod log;
+#[cfg(target_os = "macos")]
 mod probe;
+#[cfg(target_os = "macos")]
 mod real;
+#[cfg(target_os = "macos")]
 mod remove;
+#[cfg(target_os = "macos")]
 mod setup;
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests;
 
+#[cfg(target_os = "macos")]
 use command::Built;
+#[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_os = "macos")]
 use std::time::Duration;
+#[cfg(target_os = "macos")]
 use vuretro_core::paths::Paths;
+#[cfg(target_os = "macos")]
 use vuretro_core::ports::SteamHost;
+#[cfg(target_os = "macos")]
 use vuretro_core::steam::{
     derive_state, effective_done, limits, run_plan, setup_plan, IssueKind, SetupRecord, SetupStep,
     SteamIssue, SteamStatus, STATE_VERSION, WINETRICKS_VERBS,
 };
 
+#[cfg(target_os = "macos")]
 /// Where Valve's installer is fetched from (ADR-009); the only Valve URL in the code.
 pub const INSTALLER_URL: &str =
     "https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe";
+#[cfg(target_os = "macos")]
 /// The most the installer may weigh (ADR-009).
 pub const INSTALLER_MAX: u64 = 8 << 20;
+#[cfg(target_os = "macos")]
 /// The SHA-256 values of `SteamSetup.exe` that may run (ADR-009 "Pins"). A new value is added only
 /// after its Valve Corp. signature was checked off-line.
 pub const INSTALLER_PINS: &[&str] =
     &["7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb"];
 
+#[cfg(target_os = "macos")]
 /// One process of the machine, as the probe needs it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ProcInfo {
@@ -50,6 +75,7 @@ pub struct ProcInfo {
     pub environ: Vec<String>,
 }
 
+#[cfg(target_os = "macos")]
 /// What the adapter needs from the machine. The real one is `real::RealSys`.
 pub trait SteamSys: Send + Sync {
     /// The processes of this user.
@@ -91,6 +117,7 @@ pub trait SteamSys: Send + Sync {
     fn spawn(&self, cmd: &Built, log: &Path) -> Result<(), String>;
 }
 
+#[cfg(target_os = "macos")]
 /// The waits of the adapter (tech design 6.5); tests make them short.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
@@ -108,6 +135,7 @@ pub struct Timing {
     pub remove_server: Duration,
 }
 
+#[cfg(target_os = "macos")]
 impl Default for Timing {
     fn default() -> Self {
         Timing {
@@ -126,6 +154,7 @@ impl Default for Timing {
     }
 }
 
+#[cfg(target_os = "macos")]
 /// The Steam of this Mac: one setup in the app's data folder.
 pub struct SteamAdapter {
     paths: Paths,
@@ -138,6 +167,7 @@ pub struct SteamAdapter {
     delete_now: bool,
 }
 
+#[cfg(target_os = "macos")]
 impl SteamAdapter {
     /// The real one.
     pub fn new(paths: Paths) -> SteamAdapter {
@@ -231,6 +261,7 @@ impl SteamAdapter {
     }
 }
 
+#[cfg(target_os = "macos")]
 /// What `native/steam/state.json` is.
 enum Stored {
     Missing,
@@ -239,6 +270,7 @@ enum Stored {
     NotOurs,
 }
 
+#[cfg(target_os = "macos")]
 impl SteamAdapter {
     /// Write `state.json` (to `.tmp`, then renamed: the app's usual atomic write).
     pub(super) fn write_record(&self, record: &SetupRecord) -> Result<(), String> {
@@ -256,6 +288,7 @@ impl SteamAdapter {
     }
 }
 
+#[cfg(target_os = "macos")]
 impl SteamHost for SteamAdapter {
     fn status(&self) -> SteamStatus {
         log::cap(&self.steam_log(), log::STEAM_CAP);
@@ -265,6 +298,7 @@ impl SteamHost for SteamAdapter {
         SteamStatus {
             available: true,
             state: derive_state(record.as_ref(), &probe, stopping, None),
+            // the use case counts the games it lists (`App::steam_status`, TD 7.1)
             games: 0,
         }
     }
@@ -363,5 +397,18 @@ impl SteamHost for SteamAdapter {
 
     fn has_processes(&self) -> bool {
         self.probe().any
+    }
+
+    fn games(&self) -> Vec<vuretro_core::steam_library::SteamGame> {
+        library::read_games(&self.prefix(), library::hidden_ids())
+    }
+
+    fn games_stamp(&self) -> Option<(u64, usize)> {
+        library::games_stamp(&self.prefix())
+    }
+
+    fn uninstall(&self, app_id: u32) -> Result<(), SteamIssue> {
+        // whether Steam lists the app is the use case's check (TA review S2): one read
+        self.uninstall_game(app_id)
     }
 }

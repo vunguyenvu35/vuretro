@@ -20,7 +20,6 @@ mod pc_profile;
 mod pc_recipes;
 mod pe_info;
 mod screenscraper;
-#[cfg(target_os = "macos")]
 pub mod steam;
 mod storage;
 mod store;

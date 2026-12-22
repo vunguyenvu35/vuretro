@@ -19,4 +19,5 @@ pub mod quickexit;
 pub mod registry;
 pub mod service;
 pub mod steam;
+pub mod steam_library;
 pub mod storage;

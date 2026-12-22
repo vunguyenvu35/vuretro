@@ -26,3 +26,8 @@ test('the mock mimics the three states: an icon, null, and absent', async () => 
   assert.equal('/roms/pc/unknown.zip' in out, false);
   assert.equal(await mock.generate_pc_icons({ games: [] }), undefined);
 });
+
+test('STEAM-1: a Steam game is never asked for an exe icon (it has no .pcgame entry)', () => {
+  const games = [g('windows', 'steam:620'), g('windows', '/roms/pc/a.pcgame')];
+  assert.deepEqual(iconWanted(games, {}).map((x) => x.path), ['/roms/pc/a.pcgame']);
+});

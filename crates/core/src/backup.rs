@@ -226,6 +226,8 @@ mod tests {
             tags: tags.iter().map(|t| t.to_string()).collect(),
             core: None,
             added_at: 0,
+            source: None,
+            steam: None,
         }
     }
 
