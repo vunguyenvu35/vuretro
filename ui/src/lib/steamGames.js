@@ -48,10 +48,17 @@ export function isOpen(state, g) {
   return !!state.preparing && state.preparingPath === g.path;
 }
 
-/** The toast after "Uninstall in Steam…": `{text, kind}`; null when nothing is to be said (the game left already, or the person stopped). */
-export function uninstallToast(issue) {
+/**
+ * The toast after "Uninstall in Steam…": `{text, kind}`; null when nothing is to be said (the game left already, or the person
+ * stopped). `busy` (VST-62g) is T5d while the page's Steam state is `settingUp`, else T5c for `game`; never T10.
+ */
+export function uninstallToast(issue, { game = null, settingUp = false } = {}) {
   if (!issue) return { text: T.uninstallAsked, kind: 'info' };
   if (issue.kind === 'notInstalled' || issue.kind === 'cancelled') return null;
+  if (issue.kind === 'busy') {
+    const title = game?.title ?? '';
+    return settingUp ? { text: `Steam is being set up. Uninstall ${title} when the setup has finished.`, kind: 'info' } : { text: closeFirst({ title }), kind: 'info' };
+  }
   return { text: T.notStarted, kind: 'error' };
 }
 

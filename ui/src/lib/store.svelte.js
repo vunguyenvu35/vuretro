@@ -559,7 +559,8 @@ export async function uninstallSteam(game) {
   } catch (e) {
     issue = e && typeof e === 'object' ? e : { kind: 'other' };
   }
-  const said = uninstallToast(issue);
+  // SEAM (slice 1): `settingUp` comes from slice 1's Steam status (`steam.status?.state === 'settingUp'`); this branch has none
+  const said = uninstallToast(issue, { game, settingUp: false });
   if (said) toast(said.text, said.kind);
   // Steam does not list it any more: the library catches up
   if (issue?.kind === 'notInstalled') refresh();
