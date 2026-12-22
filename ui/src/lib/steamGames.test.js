@@ -69,3 +69,11 @@ test('VST-62d, VST-62e: the details panel hides the File row and Open Cores & BI
 test('S3: Uninstall in Steam pressed on the game that is open says so (never a silent key)', () => {
   assert.equal(closeFirst(steam(620, { title: 'Portal 2' })), 'Close Portal 2 first, then uninstall it in Steam.');
 });
+
+test('VST-62g: Uninstall answered busy says T5d while setup runs, else T5c; never T10', () => {
+  const g = steam(620, { title: 'Portal 2' });
+  assert.deepEqual(uninstallToast({ kind: 'busy' }, { game: g, settingUp: true }), { text: 'Steam is being set up. Uninstall Portal 2 when the setup has finished.', kind: 'info' });
+  assert.deepEqual(uninstallToast({ kind: 'busy' }, { game: g, settingUp: false }), { text: 'Close Portal 2 first, then uninstall it in Steam.', kind: 'info' });
+  assert.deepEqual(uninstallToast({ kind: 'busy' }, { game: g }), { text: 'Close Portal 2 first, then uninstall it in Steam.', kind: 'info' });
+  assert.deepEqual(uninstallToast({ kind: 'steamDidNotStart' }, { game: g, settingUp: true }), { text: T.notStarted, kind: 'error' }, 'other kinds unchanged');
+});
