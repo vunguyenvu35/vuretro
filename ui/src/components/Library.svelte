@@ -1,6 +1,6 @@
 <script>
   import { chooseCover, resetCover, regenerateCovers, runInstaller, pcTool, openPcFolder, openPcWizard, openPcSettings, retryBase, baseFailedOf, openSteam, uninstallSteam } from '../lib/store.svelte.js';
-  import { isSteam, isOpen, sourceWords } from '../lib/steamGames.js';
+  import { isSteam, isOpen, sourceWords, showsFileRow, showsCoresButton } from '../lib/steamGames.js';
 import { gameScope } from '../lib/scope.js';
 import { lazyCover } from '../lib/lazyCovers.js';
 import { gameMenuItems, insertRetryItem } from '../lib/gameMenu.js';
@@ -430,7 +430,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
     <dl>
       <dt class="label">Played</dt><dd>{formatPlaytime(selected.play_secs)} · {formatAgo(selected.last_played)}</dd>
       <dt class="label">Core</dt><dd class="mono">{sel.core}</dd>
-      <dt class="label">File</dt><dd class="mono wrap">{selected.path}</dd>
+      {#if showsFileRow(selected)}<dt class="label">File</dt><dd class="mono wrap">{selected.path}</dd>{/if}
       <dt class="label">BIOS</dt>
       <dd>
         {#each sel.bios.filter((b) => b.required) as b (b.file)}
@@ -488,7 +488,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
     <button class="btn wide" onclick={() => chooseCover(selected)}>Set cover image…</button>
     <button class="btn wide" onclick={() => resetCover(selected)}>Reset cover</button>
     <button class="btn wide" onclick={() => fav(selected)}>{selected.favorite ? '★ Favorite' : '☆ Add to favorites'}</button>
-    {#if selected.blocked && !isSteam(selected)}
+    {#if showsCoresButton(selected)}
       <button class="btn wide" onclick={() => (app.view = 'cores')}>Open Cores &amp; BIOS</button>
     {/if}
     {#if isSteam(selected)}
