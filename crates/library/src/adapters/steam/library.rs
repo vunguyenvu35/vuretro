@@ -100,7 +100,7 @@ pub fn library_dirs(prefix: &Path) -> Vec<PathBuf> {
         return Vec::new();
     };
     let mut dirs = vec![steam.clone()];
-    let listed = read_guarded(&steam.join("steamapps").join("libraryfolders.vdf"), &steam);
+    let listed = vdf::read_file(&steam.join("steamapps").join("libraryfolders.vdf"), &steam);
     let Some(folders) = listed.as_ref().and_then(|b| b.block("libraryfolders")) else {
         return dirs;
     };
@@ -111,7 +111,8 @@ pub fn library_dirs(prefix: &Path) -> Vec<PathBuf> {
             vdf::Value::Text(t) => Some(t.as_str()),
         };
         if let Some(dir) = win.and_then(|w| windows_to_unix(prefix, w)) {
-            if !dirs.contains(&dir) {
+            // a folder of Steam's own config, userdata or logs is never a library (D5)
+            if !guard::is_credential(&dir, &steam) && !dirs.contains(&dir) {
                 dirs.push(dir);
             }
         }
@@ -143,7 +144,7 @@ pub struct Manifest {
 /// app than its file name, or has no usable name, `installdir` or `StateFlags`.
 pub fn read_manifest(path: &Path, steam_root: &Path) -> Option<Manifest> {
     let named = manifest_app_id(path.file_name()?.to_str()?)?;
-    let file = read_guarded(path, steam_root)?;
+    let file = vdf::read_file(path, steam_root)?;
     let app = file.block("AppState")?;
     let app_id: u32 = app.text("appid")?.trim().parse().ok()?;
     if app_id != named {
@@ -166,15 +167,6 @@ pub fn read_manifest(path: &Path, steam_root: &Path) -> Option<Manifest> {
     })
 }
 
-/// Every Steam file the library opens goes through the credential guard first (tech design 4.2,
-/// "The guard"); `vdf::read_file` then refuses a link as the last component.
-fn read_guarded(path: &Path, steam_root: &Path) -> Option<vdf::Block> {
-    if guard::is_credential(path, steam_root) {
-        return None;
-    }
-    vdf::read_file(path, steam_root)
-}
-
 /// The app ID of a file named `appmanifest_<appid>.acf` (decimal, no leading zero).
 fn manifest_app_id(file_name: &str) -> Option<u32> {
     let digits = file_name
@@ -186,18 +178,34 @@ fn manifest_app_id(file_name: &str) -> Option<u32> {
     ))
 }
 
-/// The manifest files of one library folder, at most [`MAX_MANIFESTS`]; none the guard refuses.
-fn manifest_files(library: &Path, steam_root: &Path) -> Vec<PathBuf> {
-    if guard::is_credential(&library.join("steamapps").join("x.acf"), steam_root) {
+/// A folder under a library, resolved, only when it is a folder inside the prefix (`root`,
+/// resolved) that the guard allows: a link that leads out is not followed (TA review M2).
+fn inside(path: &Path, root: &Path, steam_root: &Path) -> Option<PathBuf> {
+    let real = fs::canonicalize(path).ok()?;
+    (real.starts_with(root) && real.is_dir() && !guard::is_credential(&real, steam_root))
+        .then_some(real)
+}
+
+/// The resolved `steamapps` folders of every library folder of the prefix, in order.
+fn steamapps_dirs(prefix: &Path) -> Vec<PathBuf> {
+    let (Ok(root), steam_root) = (fs::canonicalize(prefix), steam_root(prefix)) else {
         return Vec::new();
-    }
-    let Ok(entries) = fs::read_dir(library.join("steamapps")) else {
+    };
+    library_dirs(prefix)
+        .iter()
+        .filter_map(|l| inside(&l.join("steamapps"), &root, &steam_root))
+        .collect()
+}
+
+/// The manifest files of one `steamapps` folder, at most [`MAX_MANIFESTS`] and at most `left`.
+fn manifest_files(steamapps: &Path, left: usize) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(steamapps) else {
         return Vec::new();
     };
     entries
         .flatten()
         .filter(|e| e.file_name().to_str().and_then(manifest_app_id).is_some())
-        .take(MAX_MANIFESTS)
+        .take(MAX_MANIFESTS.min(left))
         .map(|e| e.path())
         .collect()
 }
@@ -206,11 +214,25 @@ fn manifest_files(library: &Path, steam_root: &Path) -> Vec<PathBuf> {
 /// once (the first library folder wins), by app ID.
 pub fn read_games(prefix: &Path, hidden: &[u32]) -> Vec<SteamGame> {
     let mut games: Vec<SteamGame> = Vec::new();
-    let root = steam_root(prefix);
-    for library in library_dirs(prefix) {
-        let mut found: Vec<Manifest> = manifest_files(&library, &root)
+    let (Ok(root), steam) = (fs::canonicalize(prefix), steam_root(prefix)) else {
+        return games;
+    };
+    let mut left = MAX_SCAN;
+    for steamapps in steamapps_dirs(prefix) {
+        let files = manifest_files(&steamapps, left);
+        left -= files.len();
+        // `common` must stay inside the prefix too: a link out lists none of this folder's games
+        let common = steamapps.join("common");
+        let common = match fs::symlink_metadata(&common) {
+            Ok(_) => match inside(&common, &root, &steam) {
+                Some(real) => real,
+                None => continue,
+            },
+            Err(_) => common,
+        };
+        let mut found: Vec<Manifest> = files
             .iter()
-            .filter_map(|p| read_manifest(p, &root))
+            .filter_map(|p| read_manifest(p, &steam))
             .collect();
         found.sort_by_key(|m| m.app_id);
         for m in found {
@@ -221,10 +243,7 @@ pub fn read_games(prefix: &Path, hidden: &[u32]) -> Vec<SteamGame> {
             {
                 continue;
             }
-            let install_dir = library
-                .join("steamapps")
-                .join("common")
-                .join(&m.install_dir);
+            let install_dir = common.join(&m.install_dir);
             // a game folder that is a link could lead out of the prefix: not followed
             if fs::symlink_metadata(&install_dir).is_ok_and(|md| md.file_type().is_symlink()) {
                 continue;
@@ -250,9 +269,8 @@ pub fn games_stamp(prefix: &Path) -> Option<(u64, usize)> {
     }
     let mut newest = 0;
     let mut count = 0;
-    let root = steam_root(prefix);
-    for library in library_dirs(prefix) {
-        for file in manifest_files(&library, &root) {
+    for steamapps in steamapps_dirs(prefix) {
+        for file in manifest_files(&steamapps, MAX_SCAN - count) {
             count += 1;
             let secs = fs::symlink_metadata(&file)
                 .and_then(|m| m.modified())
@@ -310,9 +328,7 @@ impl SteamLibrary for SteamLibraryAdapter {
         if !steam_dir(&self.prefix).is_dir() {
             return Err(UninstallIssue::new(UninstallKind::NotSetUp));
         }
-        if !self.games().iter().any(|g| g.app_id == app_id) {
-            return Err(UninstallIssue::new(UninstallKind::NotInstalled));
-        }
+        // whether Steam lists the app is the use case's check (TA review S2): one read
         match &self.uninstaller {
             Some(hand_over) => hand_over(app_id),
             None => Err(UninstallIssue::new(UninstallKind::Other)),

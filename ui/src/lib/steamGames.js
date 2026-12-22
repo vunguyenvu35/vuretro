@@ -41,10 +41,10 @@ export function addedToast(before, games) {
   return added.length === 1 ? `${added[0].title} from Steam is in your library now.` : `${added.length} games from Steam are in your library now.`;
 }
 
-/** Whether game `g` is the one starting or open now (`state` holds the store's `playing`, `preparing`, `preparingPath`). */
+/** Whether game `g` is the one starting or open now, by its key (`state` holds the store's `playing`, `playingPath`, `preparing`, `preparingPath`). */
 export function isOpen(state, g) {
   if (!state || !g) return false;
-  if (state.playing && state.playing === g.title) return true;
+  if (state.playing && state.playingPath === g.path) return true;
   return !!state.preparing && state.preparingPath === g.path;
 }
 
@@ -67,6 +67,5 @@ export function showsCoresButton(g) {
 
 /** The toast when "Uninstall in Steam…" is pressed on the game that is starting or open (screen spec 2.4 rule: a blocked press says why). */
 export function closeFirst(g) {
-  void g;
-  throw new Error('todo');
+  return `Close ${g.title} first, then uninstall it in Steam.`;
 }

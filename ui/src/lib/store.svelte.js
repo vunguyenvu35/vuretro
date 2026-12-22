@@ -87,6 +87,7 @@ export const app = $state({
   baseFailed: {}, // path -> true while a failure of the base step is recorded (the menu item)
   quickExit: null, // the `quickExit` of the last game-exited while its card is shown (PC-QUICKEXIT-1, see quickExit.js)
   playing: null,
+  playingPath: null, // the key of the game that is open (STEAM-1: an open game is told by its key, not its title)
   playingNote: '', // what runs it, when it is not a core of the app ("wine") // the title of the game that is open, so it can be stopped from the app
   nativeInstall: { running: false, step: '', log: [] }, // setting Road Rash up from the disc
   native: [], // games that are programs of their own: { id, name, exe, args }
@@ -530,6 +531,7 @@ export async function play(game, slot = null) {
   try {
     await api.launchGame(game.path, slot);
     app.playing = game.title;
+    app.playingPath = game.path;
     // a Windows game runs in Wine, which the Dock shows as "wine"
     app.playingNote = game.system === 'windows' ? 'wine' : '';
     toast(`Started ${game.title}`);

@@ -42,11 +42,13 @@ pub async fn steam_uninstall_game(
 
 /// Look at Steam's manifests now and then, and tell the page when they changed.
 pub fn spawn_games_watch(handle: tauri::AppHandle, app: Arc<App>) {
+    // the first look (which only learns what is there) is taken at start, not 10 s later, so a
+    // game Steam finishes installing right after vuretro starts still gets its date (TA review S4)
     std::thread::spawn(move || loop {
-        std::thread::sleep(LOOK_EVERY);
         if app.steam_games_tick() {
             let _ = handle.emit(GAMES_CHANGED, ());
         }
+        std::thread::sleep(LOOK_EVERY);
     });
 }
 

@@ -1,6 +1,6 @@
 <script>
   import { chooseCover, resetCover, regenerateCovers, runInstaller, pcTool, openPcFolder, openPcWizard, openPcSettings, retryBase, baseFailedOf, openSteam, uninstallSteam } from '../lib/store.svelte.js';
-  import { isSteam, isOpen, sourceWords, showsFileRow, showsCoresButton } from '../lib/steamGames.js';
+  import { isSteam, isOpen, sourceWords, showsFileRow, showsCoresButton, closeFirst } from '../lib/steamGames.js';
 import { gameScope } from '../lib/scope.js';
 import { lazyCover } from '../lib/lazyCovers.js';
 import { gameMenuItems, insertRetryItem } from '../lib/gameMenu.js';
@@ -186,7 +186,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
       if (app.picked.length) removePicked();
-      else if (selected && isSteam(selected)) { if (!isOpen(app, selected)) uninstallSteam(selected); }
+      else if (selected && isSteam(selected)) { if (isOpen(app, selected)) toast(closeFirst(selected)); else uninstallSteam(selected); }
       else if (selected?.imported) remove(selected);
       return;
     }

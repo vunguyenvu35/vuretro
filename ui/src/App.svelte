@@ -44,6 +44,7 @@
       app.playingNote = '';
       refresh();
       showQuickExit(app, payload);
+      app.playingPath = null;
     }).then((f) => off.push(f));
     api.onPcPreparing(onPreparing).then((f) => off.push(f));
     api.onPcPrepared(onPrepared).then((f) => off.push(f));

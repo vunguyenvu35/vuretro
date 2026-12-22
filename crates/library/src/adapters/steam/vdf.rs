@@ -185,10 +185,14 @@ impl Lexer<'_> {
     }
 }
 
-/// Read a file: only a regular file (not a link), at most [`MAX_BYTES`], text (invalid UTF-8 is
-/// replaced). `None` for anything else.
+/// Read a file: only one the credential guard allows (`steam_root` is the resolved Steam install
+/// root), a regular file (not a link), at most [`MAX_BYTES`], text (invalid UTF-8 is replaced).
+/// `None` for anything else.
 pub fn read_file(path: &Path, steam_root: &Path) -> Option<Block> {
-    let _ = steam_root;
+    // the credential guard first (tech design 4.2, D5): a refused file is never opened
+    if super::guard::is_credential(path, steam_root) {
+        return None;
+    }
     let meta = std::fs::symlink_metadata(path).ok()?;
     if !meta.file_type().is_file() || meta.len() > MAX_BYTES {
         return None;
