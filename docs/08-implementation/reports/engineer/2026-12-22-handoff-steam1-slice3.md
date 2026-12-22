@@ -1,5 +1,5 @@
 ---
-id: HANDOFF-STEAM-1-S3-r2
+id: HANDOFF-STEAM-1-S3-r3
 status: draft
 date: 2026-12-22
 author-role: engineer
@@ -7,6 +7,14 @@ sources: docs/01-business-analysis/spec/steam.md (REQ-STEAM-15..20, -26); docs/0
 links: plan docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice3.md; STEAM-1; r2 inputs: docs/03-design/reports/designer/2026-12-22-review-steam1-slice3.md, docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice3.md, docs/05-quality/reports/tester/2026-12-22-DEF-STEAM3-01..04
 ---
 Role: engineer
+
+# Handoff — STEAM-1 slice 3 (Play through Steam) r3
+- Code commit checked: `748c6c3` (head = it plus this report). Since r2 (`e8f0199`): `94eba4f` red test, `748c6c3` fix. `git status --porcelain` empty: yes.
+- DEF-STEAM3-05 (TA S7, first half): `reg_query` read its output with no deadline after the query exited, so a child left holding the pipe stretched the bound (red test measured 8.09 s with the Tester's stub: answer printed, `sleep 8 &`, exit). Now the reader thread hands its text over a channel and one deadline covers the query and its output (`recv_timeout` of what is left); past it, nothing is answered and a note goes to `steam.log`. The leftover reader thread ends when that child closes the pipe. Test: `a_child_left_holding_the_output_does_not_stretch_the_sign_in_check` (1.5 s bound, must return under 2.5 s).
+- The rest of S7 (go through slice 1's command builder) stays for the merge.
+- Self-check (not a PASS confirmation), clean `git archive 748c6c3` extract: fmt (root, src-tauri) ok; clippy -D warnings library + runner ok; tests library 535 (13 ignored), runner 72 (1 ignored); src-tauri clippy ok, tests 14. Not run: core/play (unchanged, not dependents of library), UI (unchanged). Not verified against real Wine.
+
+---
 
 # Handoff — STEAM-1 slice 3 (Play through Steam) r2
 - Code commit checked: `64c26a2` (the head is that commit plus this report only). Commits since r1 (`61e1e1b`): `ca08c8b` red tests (design review, TA review), `2f8cdbe` red tests (Tester round 1), `be3bd32` backend, `1b537e6` page, `64c26a2` screenshots re-made.
