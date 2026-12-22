@@ -4,7 +4,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { mock, DEFAULT_GAME, mockArchiveListen, mockGameExitedListen } from './mock.js';
+import { mock, DEFAULT_GAME, mockArchiveListen, mockGameExitedListen, mockPreparingListen, mockPreparedListen } from './mock.js';
+import { launchCall } from './steamPlay.js';
 import { pickerOptions } from './pcarchive.js';
 
 export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -78,7 +79,10 @@ export const api = {
   reveal: (path) => call('reveal_path', { path }),
 
   // running games
-  launchGame: (path, slot = null) => call('launch_game', { path, slot }),
+  /** a Steam game (`steam:<appid>`) is played through Steam (`play_steam_game`, STEAM-1); every other game by `launch_game` */
+  launchGame: (path, slot = null) => { const c = launchCall(path, slot); return call(c.cmd, c.args); },
+  /** start Steam with its window, or bring the running one forward (STEAM-1; the command is slice 1's) */
+  openSteam: () => call('open_steam'),
   stopGame: () => call('stop_game'),
   runPcInstaller: (path) => call('run_pc_installer', { path }),
   /** try the failed Windows components of a game again now (same pc-preparing / pc-prepared events as a launch) */
@@ -203,8 +207,9 @@ export const api = {
    * logShown}}`. Treat `null`, a missing payload and `{quickExit: null}` alike. Outside Tauri the mock sends it (`#quickexit=`).
    */
   onGameExited: (fn) => (inTauri ? on('game-exited', fn) : Promise.resolve(mockGameExitedListen(fn))),
-  onPcPreparing: (fn) => on('pc-preparing', fn),
-  onPcPrepared: (fn) => on('pc-prepared', fn),
+  // outside Tauri the mock sends the lines of a Play through Steam (`#steamplay=`, STEAM-1)
+  onPcPreparing: (fn) => (inTauri ? on('pc-preparing', fn) : Promise.resolve(mockPreparingListen(fn))),
+  onPcPrepared: (fn) => (inTauri ? on('pc-prepared', fn) : Promise.resolve(mockPreparedListen(fn))),
   onPcInstallLog: (fn) => on('pc-install-log', fn),
   /** {job, phase, files_done, files_total, bytes_done, bytes_total|null}, at most four a second */
   onPcArchiveProgress: (fn) => (inTauri ? on('pc-archive-progress', fn) : Promise.resolve(mockArchiveListen(fn))),

@@ -11,9 +11,12 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use vuretro_core::steam_play::{IssueKind, SteamIssue};
 
 /// The issue as the page gets it: the log path also with the home folder written `~`.
-pub fn for_page(issue: SteamIssue, home: Option<&std::path::Path>) -> SteamIssue {
-    let _ = home;
-    todo!("{issue:?}")
+pub fn for_page(mut issue: SteamIssue, home: Option<&std::path::Path>) -> SteamIssue {
+    issue.log_shown = issue
+        .log
+        .as_deref()
+        .map(|log| super::launch::shown_path(std::path::Path::new(log), home));
+    issue
 }
 
 #[tauri::command]

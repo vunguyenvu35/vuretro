@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { app, refresh, covers, loadCovers, loadIcons, scheduleCovers, handleMenu, installLine, escapeBack } from './lib/store.svelte.js';
+  import { app, refresh, covers, loadCovers, loadIcons, scheduleCovers, handleMenu, installLine, escapeBack, openSteamFromCard, onPreparing, onPrepared } from './lib/store.svelte.js';
   import { api } from './lib/api.js';
   import { toast, toasts } from './lib/ui.svelte.js';
   import { showQuickExit, titleFor } from './lib/quickExit.js';
@@ -20,6 +20,7 @@
   import DownloadBanner from './components/DownloadBanner.svelte';
   import PlayingBanner from './components/PlayingBanner.svelte';
   import QuickExitCard from './components/QuickExitCard.svelte';
+  import SteamWaitCard from './components/SteamWaitCard.svelte';
   import AboutDialog from './components/AboutDialog.svelte';
   import SupportDialog from './components/SupportDialog.svelte';
   import PcWizard from './components/PcWizard.svelte';
@@ -119,8 +120,10 @@
   <QuickExitCard qx={app.quickExit}
     title={app.quickExit ? titleFor(app.quickExit, app.overview?.games) : null}
     home={app.view === 'home'} covered={app.view === 'home' && toasts.length > 0}
-    ondismiss={() => (app.quickExit = null)} onreveal={() => api.reveal(app.quickExit.log)}
+    ondismiss={() => (app.quickExit = null)} onreveal={() => api.reveal(app.quickExit.log)} onopensteam={openSteamFromCard}
   />
+  <!-- STEAM-1 2.7: while Play waits for Steam; Stop waiting is the stop request the waits look at -->
+  <SteamWaitCard wait={app.steamWait} line={app.preparing} home={app.view === 'home'} onopensteam={openSteamFromCard} onstop={() => api.stopGame()} />
 </div>
 
 <style>

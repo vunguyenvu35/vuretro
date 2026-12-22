@@ -286,6 +286,8 @@ pub struct App {
     stop_requested: AtomicBool,
     /// Play through Steam (STEAM-1 slice 3), when this build has it.
     steam_play: Option<Box<dyn crate::steam_play::SteamPlayHost>>,
+    /// The sign-in watch after a Steam setup (STEAM-1 slice 3).
+    steam_watch: steam_play::SteamWatch,
     launch_grace: Duration,
     /// A Windows game that ends by itself sooner than this was a quick exit.
     quick_exit_after: Duration,
@@ -331,6 +333,7 @@ impl App {
             playing: Mutex::new(None),
             stop_requested: AtomicBool::new(false),
             steam_play: None,
+            steam_watch: Default::default(),
             launch_grace: LAUNCH_GRACE,
             quick_exit_after: quickexit::QUICK_EXIT,
             settings,
@@ -2472,7 +2475,12 @@ impl App {
     ) -> Option<quickexit::QuickExit> {
         let dir = running.program_dir.as_ref()?;
         let (at, code) = ended?;
-        let run = at.saturating_duration_since(running.started);
+        // a game followed by its own processes (Steam) knows how long it ran; the others are timed
+        // from their start
+        let run = running
+            .process
+            .ran_for()
+            .unwrap_or_else(|| at.saturating_duration_since(running.started));
         if !quickexit::is_quick(run, stopped, self.quick_exit_after) {
             return None;
         }
@@ -2505,6 +2513,7 @@ impl App {
         if let Some(key) = running.track {
             let secs = running
                 .played_secs
+                .or_else(|| running.process.ran_for().map(|d| d.as_secs()))
                 .unwrap_or_else(|| running.started.elapsed().as_secs());
             self.meta.lock().unwrap().entry(key).or_default().play_secs += secs;
             self.save_meta();

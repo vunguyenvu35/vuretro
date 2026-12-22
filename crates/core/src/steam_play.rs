@@ -29,15 +29,17 @@ pub const KEY_PREFIX: &str = "steam:";
 
 /// The library key of a Steam game: `steam:<appid>`, the app ID in decimal.
 pub fn steam_key(app_id: u32) -> String {
-    let _ = app_id;
-    todo!()
+    format!("{KEY_PREFIX}{app_id}")
 }
 
 /// The app ID of a key `steam:<appid>`; `None` for anything else (no app ID, 0, not decimal
 /// digits only, too large, a leading zero or a space).
 pub fn parse_steam_key(key: &str) -> Option<u32> {
-    let _ = key;
-    todo!()
+    let digits = key.strip_prefix(KEY_PREFIX)?;
+    if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
 }
 
 /// The closed list of Steam failures (`SteamIssue.kind`, INTERFACE-SPEC 2.8). SEAM: slice 1.
@@ -195,8 +197,87 @@ pub fn wait_and_launch(
     log: &dyn Fn(&str),
     limits: &PlayLimits,
 ) -> Result<Duration, SteamIssue> {
-    let _ = (ops, clock, app_id, stop, log, limits, Ordering::SeqCst);
-    todo!()
+    let cancelled = || SteamIssue::new(IssueKind::Cancelled);
+    if stop.load(Ordering::SeqCst) {
+        return Err(cancelled());
+    }
+    // a. Steam not running: start it in the tray
+    let mut started = clock.now();
+    if !ops.steam_running() {
+        log(LINE_STEAM_STARTING);
+        ops.start_steam()
+            .map_err(|_| SteamIssue::new(IssueKind::SteamDidNotStart))?;
+        started = clock.now();
+    }
+    // b. wait for Ready: Steam up and someone signed in
+    let mut deadline = started + limits.ready;
+    let mut signing_in = false;
+    // looks in a row that did not see Steam: one is a self-update re-executing it, two is an end
+    let mut misses = 0;
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            return Err(cancelled());
+        }
+        let now = clock.now();
+        if ops.steam_running() {
+            misses = 0;
+            match ops.signed_in() {
+                Some(true) => break,
+                Some(false) if !signing_in => {
+                    signing_in = true;
+                    log(LINE_STEAM_SIGN_IN);
+                    deadline = now + limits.sign_in;
+                }
+                _ => {}
+            }
+        } else {
+            misses += 1;
+            if misses >= 2 && now.saturating_sub(started) >= limits.early_end {
+                return Err(SteamIssue::new(IssueKind::SteamDidNotStart));
+            }
+        }
+        if now >= deadline {
+            let kind = if signing_in {
+                IssueKind::NotSignedIn
+            } else {
+                IssueKind::NotReady
+            };
+            return Err(SteamIssue::new(kind));
+        }
+        nap(clock, stop, limits.poll);
+    }
+    // c. hand the game to Steam
+    if stop.load(Ordering::SeqCst) {
+        return Err(cancelled());
+    }
+    log(LINE_STEAM_LAUNCHING);
+    ops.applaunch(app_id)
+        .map_err(|_| SteamIssue::new(IssueKind::Other))?;
+    // d. wait for the game's own process
+    let asked = clock.now();
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            return Err(cancelled());
+        }
+        if ops.game_running() {
+            return Ok(clock.now());
+        }
+        if clock.now().saturating_sub(asked) >= limits.game_start {
+            return Err(SteamIssue::new(IssueKind::GameDidNotStart));
+        }
+        nap(clock, stop, limits.poll);
+    }
+}
+
+/// Sleep `total`, in slices short enough that Stop waiting is seen within a tenth of a second.
+fn nap(clock: &dyn Clock, stop: &AtomicBool, total: Duration) {
+    const SLICE: Duration = Duration::from_millis(100);
+    let mut left = total;
+    while !left.is_zero() && !stop.load(Ordering::SeqCst) {
+        let step = left.min(SLICE);
+        clock.sleep(step);
+        left -= step;
+    }
 }
 
 /// The follow rules (tech design 6.3): the game is alive while one of its processes is seen; it
@@ -206,6 +287,8 @@ pub fn wait_and_launch(
 pub struct Follow {
     first_seen: Duration,
     last_seen: Duration,
+    /// The first probe that saw none of the game's processes since one was last seen.
+    first_unseen: Option<Duration>,
     last_probe: Duration,
     stopped: bool,
     probe: Duration,
@@ -215,38 +298,101 @@ pub struct Follow {
 impl Follow {
     /// The game was first seen at `first_seen` (clock time).
     pub fn new(first_seen: Duration, limits: &PlayLimits) -> Follow {
-        let _ = (first_seen, limits);
-        todo!()
+        Follow {
+            first_seen,
+            last_seen: first_seen,
+            first_unseen: None,
+            last_probe: first_seen,
+            stopped: false,
+            probe: limits.follow_probe,
+            debounce: limits.end_debounce,
+        }
     }
 
     /// Whether it is time to look at the processes again.
     pub fn due(&self, now: Duration) -> bool {
-        let _ = now;
-        todo!()
+        self.stopped || now.saturating_sub(self.last_probe) >= self.probe
     }
 
     /// What a look at `now` saw; `true` when the game has ended.
     pub fn observe(&mut self, now: Duration, seen: bool) -> bool {
-        let _ = (now, seen);
-        todo!()
+        self.last_probe = now;
+        if seen {
+            self.last_seen = now;
+            self.first_unseen = None;
+            return false;
+        }
+        self.first_unseen.get_or_insert(now);
+        self.stopped || now.saturating_sub(self.last_seen) >= self.debounce
     }
 
     /// The person asked the game to stop: the next look that sees none of its processes ends it.
     pub fn stopped(&mut self) {
-        todo!()
+        self.stopped = true;
     }
 
-    /// How long the game ran: last seen - first seen (the probe and the debounce add nothing).
+    /// How long the game ran (revision 2026-12-22, D4): the first probe that saw none of its
+    /// processes (at the start of the debounce that ended it) - the first probe that saw one. Both
+    /// ends are late by less than one probe, so the error is under `follow_probe`; the debounce adds
+    /// nothing. While it still runs: up to the last probe that saw it.
     pub fn ran_for(&self) -> Duration {
-        let _ = (
-            self.first_seen,
-            self.last_seen,
-            self.last_probe,
-            self.stopped,
-            self.probe,
-            self.debounce,
-        );
-        todo!()
+        self.first_unseen
+            .unwrap_or(self.last_seen)
+            .saturating_sub(self.first_seen)
+    }
+}
+
+/// The sign-in watch after setup (tech design 4.4, revision 2026-12-22): opened when the setup
+/// resolves `signedOut`; while open, each supervisor tick asks whether someone signed in, so the
+/// setup dialog can move to "ready" by itself. Closed on "signed in", when Steam no longer runs,
+/// or `sign_in` after it was opened. Never asks while closed (no `reg query` while idle, 4.2).
+#[derive(Debug, Clone, Default)]
+pub struct SignInWatch {
+    opened: Option<Duration>,
+}
+
+/// What one tick of the sign-in watch found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WatchStep {
+    /// Not open (or just closed without a sign-in): nothing to tell.
+    Closed,
+    /// Still open: nobody signed in yet.
+    Waiting,
+    /// Someone signed in: the state is `ready` now (the watch closed).
+    Ready,
+}
+
+impl SignInWatch {
+    /// Open the watch at clock time `now` (setup resolved `signedOut`).
+    pub fn open(&mut self, now: Duration) {
+        self.opened = Some(now);
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.opened.is_some()
+    }
+
+    /// One tick at `now`: `steam_running` from the probe; `signed_in` is asked only when the watch
+    /// is open, Steam runs and the limit has not passed.
+    pub fn step(
+        &mut self,
+        now: Duration,
+        steam_running: bool,
+        signed_in: impl FnOnce() -> Option<bool>,
+        limits: &PlayLimits,
+    ) -> WatchStep {
+        let Some(opened) = self.opened else {
+            return WatchStep::Closed;
+        };
+        if !steam_running || now.saturating_sub(opened) >= limits.sign_in {
+            self.opened = None;
+            return WatchStep::Closed;
+        }
+        if signed_in() == Some(true) {
+            self.opened = None;
+            return WatchStep::Ready;
+        }
+        WatchStep::Waiting
     }
 }
 
@@ -274,6 +420,15 @@ pub trait SteamPlayHost: Send + Sync {
     }
     /// The installed game with this app ID, from Steam's manifests.
     fn game(&self, _app_id: u32) -> Option<PlayGame> {
+        None
+    }
+    /// Steam's own process runs (one probe, no Wine process started).
+    fn steam_running(&self) -> bool {
+        false
+    }
+    /// Whether someone is signed in (the bounded `ActiveUser` query, compared with 0 in the
+    /// adapter); `None` when it cannot be told.
+    fn signed_in(&self) -> Option<bool> {
         None
     }
     /// Wait for Steam, start the game through it and give its process (the waits of 6.2).
@@ -640,7 +795,8 @@ mod tests {
         assert!(!f.observe(s(1212), false));
         assert!(!f.observe(s(1214), false));
         assert!(f.observe(s(1216), false));
-        assert_eq!(f.ran_for(), s(1200), "last seen - first seen");
+        // revision 2026-12-22 (D4): first probe that saw none - first probe that saw one
+        assert_eq!(f.ran_for(), s(1202));
     }
 
     #[test]
@@ -652,7 +808,7 @@ mod tests {
         f.stopped();
         assert!(f.due(s(30)), "looked at again at once");
         assert!(f.observe(s(31), false));
-        assert_eq!(f.ran_for(), s(30));
+        assert_eq!(f.ran_for(), s(31));
     }
 
     #[test]
@@ -665,8 +821,90 @@ mod tests {
         assert!(!f.observe(s(106), false));
         assert!(!f.observe(s(108), false));
         assert!(f.observe(s(110), false));
-        assert_eq!(f.ran_for(), s(4));
+        assert_eq!(f.ran_for(), s(6));
         assert!(f.ran_for() < crate::quickexit::QUICK_EXIT);
+    }
+
+    #[test]
+    fn ran_for_is_first_unseen_minus_first_seen() {
+        // the tech design's example (revision 2026-12-22, D4): seen at 0, 2, ..., 14 s, none at
+        // 16 s -> 16 s
+        let l = PlayLimits::default();
+        let s = Duration::from_secs;
+        let mut f = Follow::new(s(0), &l);
+        for t in (2..=14).step_by(2) {
+            assert!(!f.observe(s(t), true));
+        }
+        assert!(!f.observe(s(16), false));
+        assert!(!f.observe(s(18), false));
+        assert!(f.observe(s(22), false));
+        assert_eq!(f.ran_for(), s(16));
+        // a process that reappears within the debounce clears the first unseen probe
+        let mut f = Follow::new(s(0), &l);
+        assert!(!f.observe(s(2), true));
+        assert!(!f.observe(s(4), false));
+        assert!(!f.observe(s(6), true));
+        assert!(!f.observe(s(8), false));
+        assert!(!f.observe(s(10), false));
+        assert!(f.observe(s(13), false));
+        assert_eq!(f.ran_for(), s(8));
+    }
+
+    // ---- the sign-in watch after setup (revision 2026-12-22, 4.4) ----
+
+    #[test]
+    fn the_sign_in_watch_asks_only_while_open_and_closes_on_ready_on_steam_gone_or_late() {
+        let l = PlayLimits::default();
+        let s = Duration::from_secs;
+        let asked = Cell::new(0);
+        let ask = |answer: Option<bool>| {
+            asked.set(asked.get() + 1);
+            answer
+        };
+        // closed: nothing is asked
+        let mut w = SignInWatch::default();
+        assert_eq!(
+            w.step(s(5), true, || ask(Some(true)), &l),
+            WatchStep::Closed
+        );
+        assert_eq!(asked.get(), 0);
+        // opened when setup resolved signedOut; asks each tick while Steam runs
+        w.open(s(100));
+        assert!(w.is_open());
+        assert_eq!(
+            w.step(s(110), true, || ask(Some(false)), &l),
+            WatchStep::Waiting
+        );
+        assert_eq!(w.step(s(120), true, || ask(None), &l), WatchStep::Waiting);
+        assert_eq!(
+            w.step(s(130), true, || ask(Some(true)), &l),
+            WatchStep::Ready
+        );
+        assert!(!w.is_open(), "closed on ready");
+        assert_eq!(asked.get(), 3);
+        assert_eq!(
+            w.step(s(140), true, || ask(Some(true)), &l),
+            WatchStep::Closed
+        );
+        assert_eq!(asked.get(), 3);
+        // Steam not running: closed without asking
+        w.open(s(200));
+        assert_eq!(
+            w.step(s(210), false, || ask(Some(true)), &l),
+            WatchStep::Closed
+        );
+        assert_eq!(asked.get(), 3);
+        // 600 s after setup ended: closed without asking
+        w.open(s(1000));
+        assert_eq!(
+            w.step(s(1599), true, || ask(Some(false)), &l),
+            WatchStep::Waiting
+        );
+        assert_eq!(
+            w.step(s(1600), true, || ask(Some(true)), &l),
+            WatchStep::Closed
+        );
+        assert_eq!(asked.get(), 4);
     }
 
     #[test]

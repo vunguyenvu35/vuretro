@@ -42,7 +42,56 @@ export const MOCK_QUICK_EXITS = {
   steam: { game: QX_GAME, runSecs: 3, cause: 'steamClient', files: [], log: QX_LOG },
   unknown: { game: QX_GAME, runSecs: 4, cause: 'unknown', files: [], log: QX_LOG },
   long: { game: QX_GAME, runSecs: 4, cause: 'onlineFix', files: ['OnlineFix.dll', 'OnlineFix.ini', 'onlinefix.DLL'], log: QX_LONG_LOG },
+  // STEAM-1 slice 3: a game Steam started that closed by itself at 4 s (QXS1, whatever the cause)
+  steamgame: { game: 'steam:1245620', runSecs: 4, cause: 'unknown', files: [], log: QX_LOG },
 };
+
+// STEAM-1 slice 3: "#steamplay=<case>" scripts Play on the mock Steam game (the backend's `pc-preparing` lines L1-L3 and
+// its answer): w1, w2 and w3 stop in that wait state until Stop waiting; fast starts the game 800 ms after Play (no card);
+// issue-<kind> rejects with that SteamIssue after 1.2 s. With it, or with "#quickexit=steamgame", the library has one Steam
+// game (on Home the most recently played, so it is the one in front).
+const steamPlayKind = typeof location !== "undefined" ? /steamplay=([\w-]+)/.exec(location.hash)?.[1] ?? null : null;
+const withSteamGame = !!steamPlayKind || quickExitKind === 'steamgame';
+const STEAM_LOG = '/Users/me/Library/Application Support/dev.vuvn.vuretro/logs/steam.log';
+export const MOCK_STEAM_GAME = {
+  system: 'windows', title: 'Sample Steam Game', path: 'steam:1245620', size: 4_500_000_000, last_played: Date.now() / 1000 - 60, play_secs: 5400, favorite: false,
+  blocked: null, imported: false, identified: false, added_at: Date.now() / 1000 - 3 * 86400, source: 'steam', steam: { app_id: 1245620, playable: true },
+};
+const preparingFns = new Set();
+const preparedFns = new Set();
+/** The `pc-preparing` listener of the page: outside Tauri only the mock Steam Play sends lines. */
+export function mockPreparingListen(fn) {
+  preparingFns.add(fn);
+  return () => preparingFns.delete(fn);
+}
+export function mockPreparedListen(fn) {
+  preparedFns.add(fn);
+  return () => preparedFns.delete(fn);
+}
+let steamPending = null; // ends the pending mock Play through Steam: (issue | null) => void
+function mockSteamPlay() {
+  const kind = steamPlayKind ?? 'fast';
+  const say = (line, ms) => setTimeout(() => preparingFns.forEach((f) => f(line)), ms);
+  return new Promise((resolve, reject) => {
+    const timers = [];
+    const end = (issue) => {
+      timers.forEach(clearTimeout);
+      steamPending = null;
+      preparedFns.forEach((f) => f({ baseStep: false }));
+      if (issue) reject(issue);
+      else resolve();
+    };
+    steamPending = end;
+    if (kind === 'w1') timers.push(say('Starting Steam', 50));
+    else if (kind === 'w2') timers.push(say('Starting Steam', 50), say('Waiting for Steam sign-in', 300));
+    else if (kind === 'w3') timers.push(say('Starting the game through Steam', 50));
+    else if (kind.startsWith('issue-')) {
+      const k = kind.slice('issue-'.length);
+      const log = ['steamDidNotStart', 'notReady', 'other', 'noWindow'].includes(k) ? STEAM_LOG : null;
+      timers.push(say('Starting Steam', 50), setTimeout(() => end({ kind: k, log, logShown: log ? log.replace(/^\/Users\/me\//, '~/') : null }), 1200));
+    } else timers.push(say('Starting the game through Steam', 50), setTimeout(() => end(null), 800));
+  });
+}
 /** The `game-exited` listener of the page: outside Tauri it gets the `#quickexit=` payload once, 600 ms after it subscribed. */
 export function mockGameExitedListen(fn) {
   const q = quickExitKind ? MOCK_QUICK_EXITS[quickExitKind] : null;
@@ -64,6 +113,7 @@ const mockOverview = () => {
     };
   }
   if (homeMock && noSystems) o = { ...o, systems: o.systems.map((s) => ({ ...s, enabled: false })) };
+  if (withSteamGame) o = { ...o, games: [...o.games, MOCK_STEAM_GAME], systems: o.systems.map((s) => (s.id === 'windows' ? { ...s, game_count: s.game_count + 1 } : s)) };
   if (quickExitKind === 'long') o = { ...o, games: o.games.map((g) => (g.path === QX_GAME ? { ...g, title: QX_LONG_TITLE } : g)) };
   // "#home,onesys" keeps only the Neo Geo games: a library with a single system (UI-40: no System button)
   if (homeMock && oneSystem) o = { ...o, games: o.games.filter((g) => g.system === 'neogeo') };
@@ -277,7 +327,13 @@ const mock = {
   toggle_favorite: async () => true,
   import_bios: async ({ paths }) => paths.map((p) => ({ source: p, ok: false, message: 'Not available in browser preview' })),
   launch_game: async () => { if (slowLaunch) await new Promise((r) => setTimeout(r, 900)); },
-  stop_game: async () => true,
+  // Stop waiting during a mock Play through Steam: the launch is cancelled, as the backend's waits do
+  stop_game: async () => {
+    if (steamPending) steamPending({ kind: 'cancelled', log: null, logShown: null });
+    return true;
+  },
+  play_steam_game: () => mockSteamPlay(),
+  open_steam: async () => {},
   run_pc_installer: async () => 'GAME.EXE',
   run_pc_tool: async () => {},
   open_pc_folder: async () => {},

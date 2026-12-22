@@ -1,6 +1,9 @@
 // PC-QUICKEXIT-1 (screen spec docs/03-design/PC-QUICKEXIT-1/screen-spec.md): what the page says when a Windows game closed
 // by itself right after it started, and when the card comes and goes. The backend decides (the `game-exited` payload,
 // ADR-007); the page only words what it is given and never reads a log or a folder itself. Pure: no DOM, no store.
+// STEAM-1 slice 3: a game Steam started (`game` = `steam:<appid>`) gets the Steam body QXS1 and the Open Steam row, and the
+// same card carries a failed Play through Steam (`steamFailure`, PF1-PF5; screen spec STEAM-1 2.8, 2.9).
+import { isSteamKey, steamQuickExitBody } from './steamPlay.js';
 
 export const QX_TITLE_NONE = 'The game closed right after it started'; // QX1b
 export const QX_LOG_LABEL = 'Log (the next launch replaces it)'; // QX5
@@ -39,14 +42,20 @@ function bodyText(qx) {
   return `${ranFor(qx.runSecs)}${NO_CAUSE}`; // QX2, also for a cause this page does not know
 }
 
-/** The texts of the card for a quick exit and the game's library title (or null): QX1..QX7. */
+/** The texts of the card for a quick exit and the game's library title (or null): QX1..QX7; `openSteam` for the Steam row. */
 export function cardText(qx, title) {
+  const f = qx.steamFailure;
+  if (f) {
+    return { title: f.title, body: f.body, label: 'Log', path: f.log ? f.logShown || f.log : '', button: QX_BUTTON, openSteam: !!f.openSteam };
+  }
+  const steam = isSteamKey(qx.game);
   return {
     title: title ? `${title} closed right after it started` : QX_TITLE_NONE,
-    body: bodyText(qx),
+    body: steam ? steamQuickExitBody(qx.runSecs) : bodyText(qx),
     label: QX_LOG_LABEL,
     path: qx.logShown || qx.log || '',
     button: QX_BUTTON,
+    openSteam: steam,
   };
 }
 

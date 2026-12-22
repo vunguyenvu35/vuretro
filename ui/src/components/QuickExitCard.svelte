@@ -5,7 +5,9 @@
   import { cardText, QX_DISMISS } from '../lib/quickExit.js';
 
   /** `qx`: the `quickExit` of `game-exited` (null: nothing drawn); `title`: the game's library title or null. */
-  let { qx, title = null, home = false, covered = false, ondismiss, onreveal } = $props();
+  // STEAM-1 2.8 / 2.9: a Steam game's card has an Open Steam row under the body, and a failed Play through Steam has the log
+  // row only when there is a log
+  let { qx, title = null, home = false, covered = false, ondismiss, onreveal, onopensteam = () => {} } = $props();
   const uid = $props.id();
   const t = $derived(qx ? cardText(qx, title) : null);
 
@@ -38,11 +40,16 @@
     </span>
     <strong class="title" id="{uid}-t">{t.title}</strong>
     <p class="body">{t.body}</p>
-    <div class="logrow">
-      <span class="loglabel">{t.label}</span>
-      <button class="reveal" onclick={onreveal}>{t.button}</button>
-    </div>
-    <span class="path">{t.path}</span>
+    {#if t.openSteam}
+      <button class="reveal opensteam" onclick={onopensteam}>Open Steam</button>
+    {/if}
+    {#if t.path}
+      <div class="logrow">
+        <span class="loglabel">{t.label}</span>
+        <button class="reveal" onclick={onreveal}>{t.button}</button>
+      </div>
+      <span class="path">{t.path}</span>
+    {/if}
     <!-- screen spec 5: last in the DOM so Tab reaches "Show in folder" first; drawn in row 1, column 3 by its own grid place -->
     <button class="x" onclick={ondismiss} aria-label={QX_DISMISS}>✕</button>
   </div>
@@ -67,6 +74,8 @@
   .x:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
   .x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .body, .logrow, .path { grid-column: 2 / 4; }
+  /* STEAM-1 4.4: the Open Steam row, left on the text column, 10 px under the body (Home 4u + the 8u row gap) */
+  .opensteam { grid-column: 2 / 4; justify-self: start; margin-top: 10px; }
   .body { margin: 6px 0 0; font-size: 13px; line-height: 19px; font-weight: 400; color: var(--text-2); }
   .logrow { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
   .loglabel { font-size: 12px; line-height: 17px; color: var(--muted); }
@@ -96,6 +105,7 @@
   .qh .logrow { margin-top: calc(4 * var(--u)); gap: calc(8 * var(--u)); }
   .qh .loglabel { font-size: calc(20 * var(--u)); line-height: calc(28 * var(--u)); }
   .qh .reveal { height: calc(40 * var(--u)); padding: 0 calc(16 * var(--u)); border: 0; border-radius: calc(10 * var(--u)); box-shadow: inset 0 0 0 1px var(--border); font-size: calc(20 * var(--u)); font-weight: 600; }
+  .qh .opensteam { margin-top: calc(4 * var(--u)); }
   .qh .path { margin-top: calc(-4 * var(--u)); font-size: calc(20 * var(--u)); line-height: calc(28 * var(--u)); }
   /* the Home ring: a --bg gap, then the --accent ring (as Home's own controls) */
   .qh :is(.x, .reveal):focus-visible { outline: none; box-shadow: 0 0 0 var(--gap) var(--bg), 0 0 0 calc(var(--gap) + var(--ring)) var(--accent); }

@@ -2,6 +2,7 @@
 // Nothing here starts a process or opens a socket, so node:test can run it.
 import { extname } from 'node:path';
 import { homeScale, TILE, PITCH, CAPTION_TOP, FOCUS_SCALE } from '../ui/src/lib/homeLayout.js';
+import { STEAM_PLAY_SCENARIOS, steamPlayHash } from './ui-shots.steamplay.mjs';
 
 export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover', 'rail-short', 'rail-short-bar15', 'expanded-short', 'rail-tip-hover', 'rail-tip-focus', 'rail-short-tip', 'rail-hover-column', 'rail-short-hover-column'];
 
@@ -128,6 +129,8 @@ export function listScenarios() {
     'home:quick-exit',
     'home:quick-exit:long',
     'home:quick-exit:esc',
+    'library:quick-exit:steam-game',
+    ...STEAM_PLAY_SCENARIOS,
     ...SIDEBAR_STATES.map((s) => `sidebar:${s}`),
   ];
 }
@@ -138,7 +141,7 @@ export function listScenarios() {
  * that open Home themselves navigate again, so for them it is only the first page.
  */
 export function bootUrl(base, sc) {
-  const qx = quickExitHash(sc);
+  const qx = quickExitHash(sc) ?? steamPlayHash(sc);
   if (qx) return `${base}/#${sc.kind === 'home' ? 'home' : 'library'},${qx}`;
   return `${base}/#library${sc.kind === 'sidebar' && sc.hoverColumn ? ',collections' : ''}`;
 }
@@ -148,7 +151,7 @@ export function bootUrl(base, sc) {
 /** The mock's `#quickexit=` value a quick-exit scenario boots with (see ui/src/lib/mock.js), or null for any other scenario. */
 export function quickExitHash(sc) {
   if (sc?.tab !== 'quick-exit') return null;
-  return `quickexit=${{ generic: 'unknown', steam: 'steam', long: 'long' }[sc.variant] ?? 'onlinefix'}`;
+  return `quickexit=${{ generic: 'unknown', steam: 'steam', long: 'long', 'steam-game': 'steamgame' }[sc.variant] ?? 'onlinefix'}`;
 }
 
 /**

@@ -9,6 +9,7 @@ import { settingsOriginFor } from './homeNav.js';
 import { viewFromHash, escapeTarget, overlayOpen, inField, START_VIEW } from './shellNav.js';
 import { home, homeInput } from './homeState.svelte.js';
 import { launchStarts, escapeClosesCard } from './quickExit.js';
+import { isSteamKey, issueOf, playFailure } from './steamPlay.js';
 
 function readLayout() {
   try {
@@ -85,6 +86,7 @@ export const app = $state({
   baseNotice: null, // { reason } after a setup that could not add the Windows components
   baseFailed: {}, // path -> true while a failure of the base step is recorded (the menu item)
   quickExit: null, // the `quickExit` of the last game-exited while its card is shown (PC-QUICKEXIT-1, see quickExit.js)
+  steamWait: null, // { path, title, since } while Play waits for Steam and the game it starts (STEAM-1, the wait card)
   playing: null,
   playingNote: '', // what runs it, when it is not a core of the app ("wine") // the title of the game that is open, so it can be stopped from the app
   nativeInstall: { running: false, step: '', log: [] }, // setting Road Rash up from the disc
@@ -526,6 +528,7 @@ export async function play(game, slot = null) {
   app.baseNotice = null;
   app.preparingPath = game.path;
   warnIfNoPad(game);
+  app.steamWait = isSteamKey(game.path) ? { path: game.path, title: game.title, since: Date.now() } : null;
   try {
     await api.launchGame(game.path, slot);
     app.playing = game.title;
@@ -533,11 +536,31 @@ export async function play(game, slot = null) {
     app.playingNote = game.system === 'windows' ? 'wine' : '';
     toast(`Started ${game.title}`);
   } catch (e) {
-    toast(String(e), 'error');
+    // a Play through Steam that could not start: its card or toast, never the raw answer (STEAM-1 2.8)
+    const issue = issueOf(e);
+    if (issue) steamFailed(game, issue);
+    else toast(String(e), 'error');
   } finally {
     app.downloading = null;
+    app.steamWait = null;
   }
   refresh();
+}
+
+/** PF1-PF5 in the quick-exit card's place, T12-T14 as toasts, nothing for Stop waiting (`cancelled`). */
+function steamFailed(game, issue) {
+  const f = playFailure(issue, game.title);
+  if (f?.toast) toast(f.toast, f.tone);
+  else if (f?.card) app.quickExit = { game: game.path, steamFailure: f.card, log: f.card.log };
+}
+
+/** Open Steam from a card (the wait card, a Play failure, a Steam game's quick exit). */
+export async function openSteamFromCard() {
+  try {
+    await api.openSteam();
+  } catch {
+    toast('Steam could not be started. Try again; if it keeps failing, remove Steam and set it up again.', 'error'); // T10
+  }
 }
 
 /** Run the installer of the disc of a Windows game; Play then starts what it installed. */

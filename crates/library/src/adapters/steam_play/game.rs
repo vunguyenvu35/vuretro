@@ -48,32 +48,58 @@ impl SteamGameProcess {
 
     /// The PIDs of the game's processes now.
     fn game_pids(&self) -> Vec<u32> {
-        let _ = (
-            Kind::Game,
-            classify,
-            &self.sys,
-            &self.matcher,
-            &self.prefix,
-            &self.install_dir,
-        );
-        todo!()
+        let procs = self.sys.processes();
+        self.matcher
+            .of_prefix(&procs, &self.prefix)
+            .into_iter()
+            .filter(|p| classify(p, &self.prefix, &self.install_dir) == Kind::Game)
+            .map(|p| p.pid)
+            .collect()
     }
 }
 
 impl GameProcess for SteamGameProcess {
     fn poll(&mut self) -> Result<Option<Exit>, String> {
-        let _ = (self.game_pids(), &self.clock, self.ended);
-        todo!()
+        let now = self.clock.now();
+        if !self.ended && self.follow.due(now) {
+            let seen = !self.game_pids().is_empty();
+            self.ended = self.follow.observe(now, seen);
+        }
+        Ok(self.ended.then(|| Exit {
+            success: true,
+            code: None,
+            detail: String::new(),
+        }))
     }
 
     fn wait(&mut self) {}
 
     fn stop(&mut self) {
-        let _ = self.stop_grace;
-        todo!()
+        // by PID only, and only the processes under the game's folder: Steam keeps running
+        let pids = self.game_pids();
+        for &pid in &pids {
+            self.sys.signal(pid, false);
+        }
+        let from = self.clock.now();
+        let mut left = pids;
+        while !left.is_empty() && self.clock.now().saturating_sub(from) < self.stop_grace {
+            self.clock.sleep(Duration::from_millis(100));
+            let now = self.game_pids();
+            left.retain(|p| now.contains(p));
+        }
+        // looked at again just before: a PID that went away is never signalled a second time
+        let still = self.game_pids();
+        for pid in left.into_iter().filter(|p| still.contains(p)) {
+            self.sys.signal(pid, true);
+        }
+        self.follow.stopped();
+        // the game seen gone now ends it at this probe (its time runs to here, D4)
+        let now = self.clock.now();
+        let seen = !self.game_pids().is_empty();
+        self.ended = self.follow.observe(now, seen);
     }
 
     fn ran_for(&self) -> Option<Duration> {
-        todo!()
+        Some(self.follow.ran_for())
     }
 }

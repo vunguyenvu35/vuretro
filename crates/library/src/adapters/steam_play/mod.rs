@@ -25,7 +25,8 @@ use std::sync::Arc;
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::GameProcess;
 use vuretro_core::steam_play::{
-    Clock, IssueKind, LaunchOps, PlayGame, PlayLimits, SteamIssue, SteamPlayHost, SystemClock,
+    wait_and_launch, Clock, IssueKind, LaunchOps, PlayGame, PlayLimits, SteamIssue, SteamPlayHost,
+    SystemClock,
 };
 
 /// What Play needs from the machine. The real one is `RealPlaySys`.
@@ -80,35 +81,43 @@ pub struct MachineOps<'a> {
 }
 
 impl MachineOps<'_> {
-    fn kinds(&self) -> Vec<(u32, Kind)> {
-        let _ = (self.sys, self.matcher, self.prefix, self.install_dir);
-        todo!()
+    /// What each process of the Steam prefix is, now.
+    fn kinds(&self) -> Vec<Kind> {
+        let procs = self.sys.processes();
+        self.matcher
+            .of_prefix(&procs, self.prefix)
+            .into_iter()
+            .map(|p| classify(p, self.prefix, self.install_dir))
+            .collect()
     }
 }
 
 impl LaunchOps for MachineOps<'_> {
     fn steam_running(&self) -> bool {
-        let _ = self.kinds();
-        todo!()
+        self.kinds().contains(&Kind::Steam)
     }
     fn signed_in(&self) -> Option<bool> {
-        todo!()
+        // the answer is read here and dropped: only whether it is 0 goes on
+        self.sys
+            .active_user()
+            .as_deref()
+            .and_then(parse_active_user)
     }
     fn start_steam(&self) -> Result<(), String> {
-        todo!()
+        self.sys.start_steam()
     }
     fn applaunch(&self, app_id: u32) -> Result<(), String> {
-        let _ = app_id;
-        todo!()
+        self.sys.applaunch(app_id)
     }
     fn game_running(&self) -> bool {
-        todo!()
+        self.kinds().contains(&Kind::Game)
     }
 }
 
 /// Play through the Steam of this Mac.
 pub struct SteamPlayAdapter {
     paths: Paths,
+    prefix: PathBuf,
     sys: Arc<dyn PlaySys>,
     source: Box<dyn PlaySource>,
     matcher: Arc<dyn ProcessMatch>,
@@ -131,6 +140,7 @@ impl SteamPlayAdapter {
         source: Box<dyn PlaySource>,
     ) -> SteamPlayAdapter {
         SteamPlayAdapter {
+            prefix: prefix_of(&paths),
             paths,
             sys,
             source,
@@ -156,6 +166,16 @@ impl SteamPlayAdapter {
         self
     }
 
+    /// The machine as one launch sees it.
+    fn ops<'a>(&'a self, install_dir: &'a Path) -> MachineOps<'a> {
+        MachineOps {
+            sys: self.sys.as_ref(),
+            matcher: self.matcher.as_ref(),
+            prefix: self.prefix.as_path(),
+            install_dir,
+        }
+    }
+
     /// `<data>/logs/steam.log`.
     pub fn steam_log(&self) -> PathBuf {
         self.paths.logs_dir().join("steam.log")
@@ -171,13 +191,51 @@ impl SteamPlayHost for SteamPlayAdapter {
         self.source.game(app_id)
     }
 
+    fn steam_running(&self) -> bool {
+        self.ops(Path::new("")).steam_running()
+    }
+
+    fn signed_in(&self) -> Option<bool> {
+        self.ops(Path::new("")).signed_in()
+    }
+
     fn launch(
         &self,
         game: &PlayGame,
         stop: &AtomicBool,
         log: &dyn Fn(&str),
     ) -> Result<Box<dyn GameProcess>, SteamIssue> {
-        let _ = (game, stop, log, &self.clock, &self.limits, &self.matcher);
-        todo!()
+        let ops = self.ops(&game.install_dir);
+        self.sys.note(&format!("Play: app {}", game.app_id));
+        let first_seen = wait_and_launch(
+            &ops,
+            self.clock.as_ref(),
+            game.app_id,
+            stop,
+            log,
+            &self.limits,
+        )
+        .map_err(|e| {
+            self.sys.note(&format!(
+                "Play: app {} ended with {:?}",
+                game.app_id, e.kind
+            ));
+            match e.kind {
+                // the person stopped it, or a kind with nothing in the log to see
+                IssueKind::Cancelled | IssueKind::GameDidNotStart | IssueKind::NotSignedIn => e,
+                _ => e.with_log(self.steam_log().to_string_lossy()),
+            }
+        })?;
+        self.sys
+            .note(&format!("Play: app {} is running", game.app_id));
+        Ok(Box::new(SteamGameProcess::new(
+            self.sys.clone(),
+            self.matcher.clone(),
+            self.clock.clone(),
+            self.prefix.clone(),
+            game.install_dir.clone(),
+            first_seen,
+            &self.limits,
+        )))
     }
 }

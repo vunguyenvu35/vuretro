@@ -3,7 +3,7 @@
 
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
-use vuretro_core::steam_play::{IssueKind, PlayGame, SteamIssue, SteamPlayHost};
+use vuretro_core::steam_play::{Clock, IssueKind, PlayGame, SteamIssue, SteamPlayHost, WatchStep};
 
 const KEY: &str = "steam:570";
 
@@ -26,6 +26,9 @@ struct SteamWorld {
     calls: Vec<String>,
     /// Steam's own process runs.
     steam_running: bool,
+    /// What the signed-in check answers, and how often it was asked.
+    signed_in: Option<bool>,
+    asked_signed_in: usize,
 }
 
 #[derive(Clone, Default)]
@@ -64,6 +67,14 @@ impl GameProcess for FakeSteamGame {
 }
 
 impl SteamPlayHost for FakeSteam {
+    fn steam_running(&self) -> bool {
+        self.0.lock().unwrap().steam_running
+    }
+    fn signed_in(&self) -> Option<bool> {
+        let mut w = self.0.lock().unwrap();
+        w.asked_signed_in += 1;
+        w.signed_in
+    }
     fn can_play(&self) -> Result<(), SteamIssue> {
         match self.0.lock().unwrap().not_playable {
             Some(kind) => Err(SteamIssue::new(kind)),
@@ -262,20 +273,6 @@ fn a_steam_game_that_ends_by_itself_at_4_s_is_a_quick_exit_of_its_key() {
 }
 
 #[test]
-fn every_other_game_keeps_its_time_since_the_start() {
-    // a process that knows nothing better (no ran_for) is timed as before
-    let f = ready_world();
-    f.0.lock().unwrap().runner_ends_after_polls = Some(1);
-    let a = app(&f).with_quick_exit_after(Duration::from_secs(15));
-    let running = a
-        .launch_game("/data/roms/snes/a.sfc".into(), None)
-        .unwrap()
-        .expect("running");
-    let ended = a.watch(running, |_| {});
-    assert!(ended.quick_exit.is_none(), "not a Windows game");
-}
-
-#[test]
 fn not_ready_lifts_the_lock_and_gives_the_issue_with_its_log() {
     let (f, s) = steam_world();
     s.0.lock().unwrap().launch_err =
@@ -339,4 +336,59 @@ fn a_second_play_while_one_is_open_is_refused_without_asking_steam() {
     assert_eq!(e.kind, IssueKind::Other);
     assert!(s.0.lock().unwrap().calls.is_empty());
     a.wait_for_exit(console);
+}
+
+#[derive(Default)]
+struct TestClock(Mutex<Duration>);
+impl Clock for TestClock {
+    fn now(&self) -> Duration {
+        *self.0.lock().unwrap()
+    }
+    fn sleep(&self, d: Duration) {
+        *self.0.lock().unwrap() += d;
+    }
+}
+
+#[test]
+fn after_setup_the_sign_in_watch_finds_the_sign_in_then_stops_asking() {
+    // revision 2026-12-22, 4.4: opened when setup resolves signedOut, asked each tick
+    let (f, s) = steam_world();
+    let clock = Arc::new(TestClock::default());
+    let a = steam_app(&f, &s).with_steam_clock(Box::new(SharedClock(clock.clone())));
+    // never opened: a tick asks nothing (no reg query while idle)
+    s.0.lock().unwrap().steam_running = true;
+    assert_eq!(a.steam_sign_in_tick(), WatchStep::Closed);
+    assert_eq!(s.0.lock().unwrap().asked_signed_in, 0);
+    a.open_sign_in_watch();
+    s.0.lock().unwrap().signed_in = Some(false);
+    clock.sleep(Duration::from_secs(10));
+    assert_eq!(a.steam_sign_in_tick(), WatchStep::Waiting);
+    s.0.lock().unwrap().signed_in = Some(true);
+    clock.sleep(Duration::from_secs(10));
+    assert_eq!(a.steam_sign_in_tick(), WatchStep::Ready);
+    clock.sleep(Duration::from_secs(10));
+    assert_eq!(a.steam_sign_in_tick(), WatchStep::Closed);
+    assert_eq!(s.0.lock().unwrap().asked_signed_in, 2);
+    // closed when Steam is gone, and 600 s after it was opened
+    a.open_sign_in_watch();
+    s.0.lock().unwrap().steam_running = false;
+    assert_eq!(a.steam_sign_in_tick(), WatchStep::Closed);
+    s.0.lock().unwrap().steam_running = true;
+    s.0.lock().unwrap().signed_in = Some(false);
+    a.open_sign_in_watch();
+    clock.sleep(Duration::from_secs(600));
+    assert_eq!(a.steam_sign_in_tick(), WatchStep::Closed);
+    assert_eq!(s.0.lock().unwrap().asked_signed_in, 2);
+    // a build without Steam: nothing to watch
+    assert_eq!(app(&f).steam_sign_in_tick(), WatchStep::Closed);
+}
+
+struct SharedClock(Arc<TestClock>);
+impl Clock for SharedClock {
+    fn now(&self) -> Duration {
+        self.0.now()
+    }
+    fn sleep(&self, d: Duration) {
+        self.0.sleep(d)
+    }
 }

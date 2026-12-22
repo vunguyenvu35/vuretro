@@ -311,8 +311,9 @@ fn the_game_is_followed_by_its_own_processes_and_its_time_is_its_own() {
     assert!(exit.success && exit.code.is_none() && exit.detail.is_empty());
     let at = at.as_secs_f64();
     assert!((1204.0..=1208.0).contains(&at), "ended at {at}");
+    // revision 2026-12-22 (D4): the first probe that saw none (1200 s) - the first that saw one (0)
     let ran = g.ran_for().unwrap().as_secs_f64();
-    assert!((1197.0..=1200.0).contains(&ran), "ran for {ran}");
+    assert!((1200.0..1202.0).contains(&ran), "ran for {ran}");
     // one look every 2 s, not every poll
     let probes = *sys.probes.lock().unwrap();
     assert!((590..=610).contains(&probes), "{probes} looks");
@@ -351,10 +352,26 @@ fn stop_ends_the_games_pids_only_and_never_steam() {
         assert!(!c.ends_with(" 100") && !c.ends_with(" 101") && !c.ends_with(" 102"));
         assert!(!c.contains("wineserver"));
     }
-    // the next look without the game ends it at once
-    advance(&clock, 0.1);
+    // seen gone at the end of the stop: it has ended, and ran until then (D4)
     assert!(g.poll().unwrap().is_some());
-    assert_eq!(g.ran_for(), Some(Duration::from_secs(30)));
+    let ran = g.ran_for().unwrap().as_secs_f64();
+    assert!((30.0..=33.2).contains(&ran), "ran for {ran}");
+}
+
+#[test]
+fn the_sign_in_watch_checks_steam_and_the_sign_in_without_keeping_the_value() {
+    let clock = Arc::new(FakeClock::default());
+    let mut sys = FakeSys::new(clock.clone(), Box::new(|_| steam_procs()));
+    sys.active = Box::new(|_| Some("    ActiveUser    REG_DWORD    0x00bc614e\n".into()));
+    let sys = Arc::new(sys);
+    let a = adapter(sys.clone(), clock.clone());
+    assert!(a.steam_running());
+    assert_eq!(a.signed_in(), Some(true));
+    let notes = format!("{:?}", sys.notes.lock().unwrap());
+    assert!(!notes.contains("bc614e"), "{notes}");
+    let none = Arc::new(FakeSys::new(clock.clone(), Box::new(|_| Vec::new())));
+    let b = adapter(none.clone(), clock);
+    assert!(!b.steam_running());
 }
 
 // ---- the launch (tech design 6.2 3a-3e) ----
