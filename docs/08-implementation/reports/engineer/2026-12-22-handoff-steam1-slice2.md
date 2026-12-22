@@ -1,5 +1,5 @@
 ---
-id: HANDOFF-STEAM-1-slice2-r3
+id: HANDOFF-STEAM-1-slice2-r4
 status: draft
 date: 2026-12-22
 author-role: engineer
@@ -8,8 +8,8 @@ links: STEAM-1; branch feature/STEAM-1-slice2-library; CD-029
 ---
 Role: engineer
 
-# Handoff — STEAM-1 slice 2 (Steam games in the library) r3
-- Branch: `feature/STEAM-1-slice2-library` (from `main` c0e7190), worktree `.claude/worktrees/eng-steam2`. Commits: r1 `7d30eab` (red) and `d82f873` (code), report `ba5c515`; r2 (section 6) red/green pairs `0e51423`/`a7f6754` (guard), `1d4c1b0`/`4b568f2` (Designer review), `d06ebf4`/`352b50b` (TA review), report `358ea8e`; r3 `d14baaa`/`5d47df4` (VST-62g), then this report (docs only). Environment run on: macOS 26 (Apple Silicon), one Mac.
+# Handoff — STEAM-1 slice 2 (Steam games in the library) r4
+- Branch: `feature/STEAM-1-slice2-library` (from `main` c0e7190), worktree `.claude/worktrees/eng-steam2`. Commits: r1 `7d30eab` (red) and `d82f873` (code), report `ba5c515`; r2 (section 6) red/green pairs `0e51423`/`a7f6754` (guard), `1d4c1b0`/`4b568f2` (Designer review), `d06ebf4`/`352b50b` (TA review), report `358ea8e`; r3 `d14baaa`/`5d47df4` (VST-62g), report `e8b7af8`; r4 `90504dc`/`f373f25` (D5b hard links), then this report (docs only). Environment run on: macOS 26 (Apple Silicon), one Mac.
 - Clean handoff (PRO-34): the head hash and the result of the scoped checks on a clean `git archive` extract are given in the Engineer's hand-back message (this report is part of that head).
 - Not to be merged before slice 1 and gate G-1 (stakeholder, 2026-12-22).
 
@@ -82,3 +82,10 @@ r2 (head of the hand-back):
 - SEAM (slice 1): the store passes `settingUp: false` because this branch has no Steam status; at merge it becomes `steam.status?.state === 'settingUp'` (slice 1's `steam.svelte.js`). The backend of this branch never answers `busy` (slice 3 adds it), so T5d/T5c-for-busy are reached only after the merges.
 - F-4 (`notSetUp` -> T13) is still left for the slice 1 merge, as instructed.
 - Checks for r3: `npm test` 679 pass, `npm run build` ok. Rust is unchanged since `358ea8e`; the Rust results are in section 3. The PRO-34 run on the r3 head is reported in the hand-back.
+
+## 8. Round r4 (TA ruling D5b, hard links)
+- Tech design 4.2 "Hard links (D5b)": on Unix `vdf::read_file` now refuses a regular file whose `nlink > 1`, read from `File::metadata()` of the opened file, next to the size cap (the symbolic-link refusal and the `take(MAX_BYTES + 1)` cap stay). Test first (`90504dc`, red at `read_file(&linked)`), then code (`f373f25`).
+- Section 10 test `a_manifest_hard_linked_to_a_login_file_is_not_read_and_leaks_nothing` (unix): `steamapps/appmanifest_7.acf` hard-linked to a sentinel `config/loginusers.vdf` gives no game; the sentinel is in no game, `GameView` JSON, uninstall issue JSON or stamp; the normal `appmanifest_620.acf` is still read.
+- Not covered: Windows (no nlink check there; Steam games are macOS-only in this slice); log output is checked only through the issue payload (the adapter writes no log of manifest text).
+- Commands: `CARGO_TARGET_DIR=.../cargo-target/root CXXFLAGS=... cargo test -p vuretro-library hard_linked`; clippy as in section 2.
+- Checks for r4: `cargo fmt --all --check` (root, src-tauri) clean; clippy `-D warnings` clean for core, library, play, runner, src-tauri; `cargo test -p vuretro-library` 532 pass, 14 ignored. UI unchanged since r3.
