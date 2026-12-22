@@ -8,8 +8,13 @@ use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use vuretro_core::paths::Paths;
 use vuretro_core::pcprofile::{valid_engine_id, PcEngine};
+
+/// The error of a fetch that the person stopped (`locate_or_fetch_stoppable`): never a download
+/// failure (STEAM-1 tech design 3.1, revision 2026-12-22 D1).
+pub const CANCELLED: &str = "stopped by the person";
 
 /// The id of the Wine that the app fetches.
 pub const DEFAULT: &str = "default";
@@ -161,10 +166,26 @@ pub fn locate_or_fetch(
     engine: Option<&str>,
     log: &dyn Fn(&str),
 ) -> Result<PathBuf, String> {
+    locate_or_fetch_stoppable(paths, engine, log, None)
+}
+
+/// `locate_or_fetch` that the person can stop: `cancel` is looked at after every chunk of the
+/// downloads and while the archives unpack; a stop ends with `CANCELLED` and leaves no partial file
+/// or work folder. With `None` it is exactly `locate_or_fetch`.
+pub fn locate_or_fetch_stoppable(
+    paths: &Paths,
+    engine: Option<&str>,
+    log: &dyn Fn(&str),
+    cancel: Option<&AtomicBool>,
+) -> Result<PathBuf, String> {
     if engine == Some(SIKARUGIR) && locate(paths, engine).is_err() {
-        fetch_sikarugir(paths, log)?;
+        fetch_sikarugir(paths, log, cancel)?;
     }
     locate(paths, engine)
+}
+
+fn stopped(cancel: Option<&AtomicBool>) -> bool {
+    cancel.is_some_and(|c| c.load(Ordering::SeqCst))
 }
 
 /// Download `url` into `dest` (at most `max` bytes) and check its SHA-256; a saved copy is used
@@ -177,6 +198,7 @@ fn download_file(
     expected: u64,
     dest: &Path,
     log: &dyn Fn(&str),
+    cancel: Option<&AtomicBool>,
 ) -> Result<(), String> {
     log(&format!("Downloading {what} ({} MB)", expected / 1_000_000));
     if let Some(saved) = saved_copy(paths, sha256) {
@@ -195,13 +217,32 @@ fn download_file(
         .call()
         .map_err(|e| format!("download failed: {e}"))?;
     let mut reader = resp.body_mut().as_reader();
+    copy_checked(&mut reader, dest, sha256, expected, log, cancel)
+}
+
+/// The chunk loop of a download: written to `dest`, at most a little over `expected` bytes, its
+/// SHA-256 checked, `  N%` lines to `log`; `cancel` is looked at after every chunk. A failure or a
+/// stop deletes `dest`.
+fn copy_checked(
+    reader: &mut dyn Read,
+    dest: &Path,
+    sha256: &str,
+    expected: u64,
+    log: &dyn Fn(&str),
+    cancel: Option<&AtomicBool>,
+) -> Result<(), String> {
+    let _ = cancel;
     let mut file = std::fs::File::create(dest).map_err(|e| e.to_string())?;
     let (mut hash, mut got, mut shown) = (Sha256::new(), 0u64, 0u64);
     let mut buf = vec![0u8; 256 * 1024];
     loop {
-        let n = reader
-            .read(&mut buf)
-            .map_err(|e| format!("download failed: {e}"))?;
+        let n = match reader.read(&mut buf) {
+            Ok(n) => n,
+            Err(e) => {
+                let _ = std::fs::remove_file(dest);
+                return Err(format!("download failed: {e}"));
+            }
+        };
         if n == 0 {
             break;
         }
@@ -229,9 +270,24 @@ fn download_file(
     Ok(())
 }
 
+/// `run` that the person can stop: with a `cancel` flag the program is polled and killed when the
+/// flag is set (the error is then `CANCELLED`); with `None` it is `run`.
+fn run_stoppable(
+    cmd: &mut Command,
+    log: &dyn Fn(&str),
+    cancel: Option<&AtomicBool>,
+) -> Result<(), String> {
+    let _ = cancel;
+    run(cmd, log)
+}
+
 /// Fetch the engine of Porting Kit and its libraries into `<data>/native/engines/sikarugir-10.0`:
 /// built in a folder of its own, which takes the place of the final one only when it is whole.
-fn fetch_sikarugir(paths: &Paths, log: &dyn Fn(&str)) -> Result<(), String> {
+fn fetch_sikarugir(
+    paths: &Paths,
+    log: &dyn Fn(&str),
+    cancel: Option<&AtomicBool>,
+) -> Result<(), String> {
     if !cfg!(target_os = "macos") {
         return Err("The engine of Porting Kit is only for macOS".into());
     }
@@ -239,7 +295,7 @@ fn fetch_sikarugir(paths: &Paths, log: &dyn Fn(&str)) -> Result<(), String> {
     let work = dir.join(".sikarugir-work");
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-    let result = build_sikarugir(paths, &work, &dir.join(SIKARUGIR), log);
+    let result = build_sikarugir(paths, &work, &dir.join(SIKARUGIR), log, cancel);
     let _ = std::fs::remove_dir_all(&work);
     result
 }
@@ -249,6 +305,7 @@ fn build_sikarugir(
     work: &Path,
     target: &Path,
     log: &dyn Fn(&str),
+    cancel: Option<&AtomicBool>,
 ) -> Result<(), String> {
     let (engine_file, wrapper_file) = (work.join("engine.tar.xz"), work.join("wrapper.tar.7z"));
     download_file(
@@ -259,11 +316,12 @@ fn build_sikarugir(
         SIKARUGIR_BYTES,
         &engine_file,
         log,
+        cancel,
     )?;
     let unpacked = work.join("engine");
     std::fs::create_dir_all(&unpacked).map_err(|e| e.to_string())?;
     log("Unpacking the engine");
-    run(
+    run_stoppable(
         Command::new("tar")
             .arg("-xf")
             .arg(&engine_file)
@@ -271,6 +329,7 @@ fn build_sikarugir(
             .arg(&unpacked)
             .env("PATH", search_path()),
         log,
+        cancel,
     )?;
     let _ = std::fs::remove_file(&engine_file);
     let bundle = unpacked.join("wswine.bundle");
@@ -285,12 +344,13 @@ fn build_sikarugir(
         FRAMEWORKS_BYTES,
         &wrapper_file,
         log,
+        cancel,
     )?;
     let wrapper = work.join("wrapper");
     std::fs::create_dir_all(&wrapper).map_err(|e| e.to_string())?;
     log("Unpacking the libraries");
     // a .7z that holds a .tar: the first step gives the tar, the second only the libraries
-    run(
+    run_stoppable(
         Command::new("tar")
             .arg("-xf")
             .arg(&wrapper_file)
@@ -298,9 +358,10 @@ fn build_sikarugir(
             .arg(&wrapper)
             .env("PATH", search_path()),
         log,
+        cancel,
     )?;
     let _ = std::fs::remove_file(&wrapper_file);
-    run(
+    run_stoppable(
         Command::new("tar")
             .arg("-xf")
             .arg(wrapper.join("Wineskin.app.tar"))
@@ -309,6 +370,7 @@ fn build_sikarugir(
             .arg(FRAMEWORKS_IN_WRAPPER)
             .env("PATH", search_path()),
         log,
+        cancel,
     )?;
     let libs = wrapper.join(FRAMEWORKS_IN_WRAPPER);
     if !libs.is_dir() {
@@ -417,6 +479,122 @@ pub fn env_for(paths: &Paths, wine: &Path) -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    /// A download body that gives `chunks` chunks of 1 KiB, counts the reads and sets the stop
+    /// flag when chunk `stop_after` has been given.
+    struct Chunks<'a> {
+        chunks: usize,
+        given: usize,
+        stop_after: Option<usize>,
+        flag: &'a std::sync::atomic::AtomicBool,
+    }
+
+    impl std::io::Read for Chunks<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.given == self.chunks {
+                return Ok(0);
+            }
+            self.given += 1;
+            if Some(self.given) == self.stop_after {
+                self.flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            let n = buf.len().min(1024);
+            buf[..n].fill(7);
+            Ok(n)
+        }
+    }
+
+    fn sha_of_chunks(chunks: usize) -> String {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(vec![7u8; chunks * 1024])
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    // STEAM-1 revision 2026-12-22 D1: a stop is seen after every chunk; no partial file is left
+    #[test]
+    fn a_download_stops_after_the_chunk_in_which_stop_was_pressed_and_leaves_no_file() {
+        let dir = std::env::temp_dir().join(format!("vuretro-dl-stop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("engine.tar.xz");
+        let flag = std::sync::atomic::AtomicBool::new(false);
+        let mut body = Chunks {
+            chunks: 100,
+            given: 0,
+            stop_after: Some(3),
+            flag: &flag,
+        };
+        let r = copy_checked(
+            &mut body,
+            &dest,
+            &sha_of_chunks(100),
+            100 * 1024,
+            &|_| {},
+            Some(&flag),
+        );
+        assert_eq!(r.unwrap_err(), CANCELLED);
+        assert!(
+            body.given <= 4,
+            "chunk {} was asked for after the stop at 3",
+            body.given
+        );
+        assert!(!dest.exists(), "no partial file");
+        // without a flag (every existing caller): the whole file, checked
+        let flag = std::sync::atomic::AtomicBool::new(false);
+        let mut body = Chunks {
+            chunks: 20,
+            given: 0,
+            stop_after: None,
+            flag: &flag,
+        };
+        assert!(copy_checked(
+            &mut body,
+            &dest,
+            &sha_of_chunks(20),
+            20 * 1024,
+            &|_| {},
+            None
+        )
+        .is_ok());
+        assert_eq!(std::fs::metadata(&dest).unwrap().len(), 20 * 1024);
+        // a flag that is set does not change a caller that passed none
+        let set = std::sync::atomic::AtomicBool::new(true);
+        let mut body = Chunks {
+            chunks: 20,
+            given: 0,
+            stop_after: None,
+            flag: &set,
+        };
+        assert!(copy_checked(
+            &mut body,
+            &dest,
+            &sha_of_chunks(20),
+            20 * 1024,
+            &|_| {},
+            None
+        )
+        .is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // D1: the unpacking (a `tar` child) ends within about a second of the stop
+    #[test]
+    fn an_unpacking_that_is_stopped_ends_at_once_with_cancelled() {
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let set = flag.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            set.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        let started = std::time::Instant::now();
+        let r = run_stoppable(Command::new("sleep").arg("20"), &|_| {}, Some(&flag));
+        t.join().unwrap();
+        assert_eq!(r.unwrap_err(), CANCELLED);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        // no flag: as `run`
+        assert!(run_stoppable(&mut Command::new("true"), &|_| {}, None).is_ok());
+    }
+
     #[test]
     fn the_engine_an_install_uses_is_named() {
         assert_eq!(

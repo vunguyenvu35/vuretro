@@ -17,6 +17,11 @@ impl App {
         self
     }
 
+    /// Whether this build has a Steam (no probe, nothing read).
+    pub fn has_steam(&self) -> bool {
+        false
+    }
+
     fn steam_host(&self) -> Result<&dyn SteamHost, SteamIssue> {
         self.steam
             .as_deref()

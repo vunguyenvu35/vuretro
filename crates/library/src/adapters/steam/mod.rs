@@ -60,7 +60,9 @@ pub trait SteamSys: Send + Sync {
     fn engine_wine(&self) -> Option<PathBuf>;
     /// The Wine of the Sikarugir engine, fetched first when it is missing (the app's pinned
     /// download). `log` gets its lines, `  40%` among them.
-    fn fetch_engine(&self, log: &dyn Fn(&str)) -> Result<PathBuf, String>;
+    /// `cancel` is looked at after every chunk and while it unpacks: a stop ends with
+    /// `engines::CANCELLED`.
+    fn fetch_engine(&self, log: &dyn Fn(&str), cancel: &AtomicBool) -> Result<PathBuf, String>;
     /// `(apple_silicon, translated)` of this Mac.
     fn machine(&self) -> (bool, bool);
     /// Make a Windows at `prefix` from the engine's template (the `make_prefix` way).
@@ -72,9 +74,19 @@ pub trait SteamSys: Send + Sync {
         log: &dyn Fn(&str),
     ) -> Result<(), String>;
     /// Fetch `url`, at most `max` bytes (more is an error).
-    fn fetch(&self, url: &str, max: u64) -> Result<Vec<u8>, String>;
+    /// `cancel` is looked at after every chunk: a stop ends with `engines::CANCELLED`.
+    fn fetch(&self, url: &str, max: u64, cancel: &AtomicBool) -> Result<Vec<u8>, String>;
     /// Run a command and wait for it, at most `limit`; its output is added to `log`.
-    fn run(&self, cmd: &Built, limit: Duration, log: &Path) -> Result<(), String>;
+    /// With `stop` = (flag, command): when the flag is set while it runs, the command (the
+    /// prefix's `wineserver -k`) is run, the child is waited for (2 s at most) and the answer is
+    /// `engines::CANCELLED`.
+    fn run(
+        &self,
+        cmd: &Built,
+        limit: Duration,
+        log: &Path,
+        stop: Option<(&AtomicBool, &Built)>,
+    ) -> Result<(), String>;
     /// Start a command and do not wait (Steam itself); its output is added to `log`.
     fn spawn(&self, cmd: &Built, log: &Path) -> Result<(), String>;
 }
@@ -90,6 +102,8 @@ pub struct Timing {
     pub windows10: Duration,
     pub shutdown_handoff: Duration,
     pub shutdown_steam: Duration,
+    /// `wineserver -k` at quit (it only signals).
+    pub shutdown_kill: Duration,
     pub shutdown_server: Duration,
     pub remove_server: Duration,
 }
@@ -104,6 +118,7 @@ impl Default for Timing {
             windows10: limits::WINDOWS10,
             shutdown_handoff: limits::SHUTDOWN_HANDOFF,
             shutdown_steam: limits::SHUTDOWN_STEAM,
+            shutdown_kill: limits::SHUTDOWN_HANDOFF,
             shutdown_server: limits::SHUTDOWN_SERVER,
             remove_server: limits::REMOVE_SERVER,
         }
@@ -180,8 +195,14 @@ impl SteamAdapter {
     }
 
     /// What `state.json` says; `None` when it is missing or not a record.
+    /// Steam's install root in the prefix: the guard's folder rule is relative to it.
+    pub(super) fn steam_root(&self) -> PathBuf {
+        command::steam_dir(&self.prefix())
+    }
+
     fn record(&self) -> Option<SetupRecord> {
-        guard::read_text(&self.state_file()).and_then(|t| SetupRecord::parse(&t))
+        guard::read_text(&self.state_file(), &self.steam_root())
+            .and_then(|t| SetupRecord::parse(&t))
     }
 }
 

@@ -106,6 +106,11 @@ export function phaseAfterSetup(status) {
   return status?.state === 'ready' ? 'ready' : 'signin';
 }
 
+/** The dialog's state after a `steam-state` event (stub until implemented). */
+export function phaseOnState(phase) {
+  return phase;
+}
+
 /** SD4s: slice 1 has no space figures before setup; the TA's worst case (4 GB + 1 GB engine). */
 export const NEED_TEXT = 'Needs about 5 GB of free space, and more for games.';
 

@@ -14,7 +14,8 @@ const NAMES: [&str; 3] = ["loginusers.vdf", "config.vdf", "local.vdf"];
 const FOLDERS: [&str; 3] = ["config", "userdata", "logs"];
 
 /// Whether `path` is one of Steam's credential, token or log files (never opened).
-pub fn is_credential(path: &Path) -> bool {
+pub fn is_credential(path: &Path, steam_root: &Path) -> bool {
+    let _ = steam_root;
     let parts: Vec<String> = path
         .components()
         .filter_map(|c| match c {
@@ -35,17 +36,17 @@ pub fn is_credential(path: &Path) -> bool {
 }
 
 /// The text of a file the adapter may read; `None` when it is refused, missing or too big.
-pub fn read_text(path: &Path) -> Option<String> {
-    if is_credential(path) {
+pub fn read_text(path: &Path, steam_root: &Path) -> Option<String> {
+    if is_credential(path, steam_root) {
         return None;
     }
-    read_bytes(path).map(|b| String::from_utf8_lossy(&b).into_owned())
+    read_bytes(path, steam_root).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
 /// The bytes of a file the adapter may read (a saved copy of the installer); `None` as for
 /// `read_text`.
-pub fn read_bytes(path: &Path) -> Option<Vec<u8>> {
-    if is_credential(path) {
+pub fn read_bytes(path: &Path, steam_root: &Path) -> Option<Vec<u8>> {
+    if is_credential(path, steam_root) {
         return None;
     }
     let file = std::fs::File::open(path).ok()?;

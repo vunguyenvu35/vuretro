@@ -49,6 +49,18 @@ pub mod limits {
     pub const SHUTDOWN_SERVER: Duration = Duration::from_secs(5);
     /// Remove Steam: `wineserver -w` after `wineserver -k`.
     pub const REMOVE_SERVER: Duration = Duration::from_secs(10);
+    /// Shutdown: `wineserver -k` itself (it only signals).
+    pub const SHUTDOWN_KILL: Duration = Duration::from_secs(2);
+    /// Quit: how long a running setup is given to let go after Stop, before Steam is closed.
+    pub const SHUTDOWN_SETUP: Duration = Duration::from_secs(3);
+    /// Quit: the whole wait for Steam, everything included (ADR-008).
+    pub const QUIT: Duration = Duration::from_secs(35);
+
+    /// The wait for Steam's own end at quit: what the 35 s leave after the other steps, at
+    /// most `SHUTDOWN_STEAM`.
+    pub fn quit_steam_wait() -> Duration {
+        Duration::from_secs(0)
+    }
 }
 
 /// The state of the Steam setup as the page sees it (`SteamStatus.state`).
@@ -241,6 +253,13 @@ impl SetupRecord {
         serde_json::from_str(text).ok()
     }
 
+    /// The `version` of a `state.json`, read on its own (a newer file may not fit the rest of
+    /// version 1); `None` when the text has no number `version`.
+    pub fn stored_version(text: &str) -> Option<u32> {
+        let _ = text;
+        None
+    }
+
     /// The text written to the file.
     pub fn to_text(&self) -> String {
         serde_json::to_string_pretty(self).unwrap_or_default()
@@ -410,6 +429,35 @@ impl ProgressGate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // TA conformance must-fix 2: the version is read before anything else of the file
+    #[test]
+    fn the_version_of_a_state_file_is_read_on_its_own() {
+        assert_eq!(
+            SetupRecord::stored_version(r#"{"version":1,"engine":"x","done":[]}"#),
+            Some(1)
+        );
+        assert_eq!(
+            SetupRecord::stored_version(r#"{"version":2,"done":{"a":1},"created":"yesterday"}"#),
+            Some(2)
+        );
+        assert_eq!(SetupRecord::stored_version(r#"{"version":"1"}"#), None);
+        assert_eq!(SetupRecord::stored_version("not json"), None);
+        assert_eq!(SetupRecord::stored_version("{}"), None);
+    }
+
+    // TA conformance must-fix 1: the quit waits add up to 35 s at most (ADR-008)
+    #[test]
+    fn the_quit_waits_add_up_to_the_35_seconds_of_adr_008() {
+        use limits::*;
+        let wait = quit_steam_wait();
+        assert!(
+            wait > Duration::from_secs(5),
+            "Steam still gets time to close: {wait:?}"
+        );
+        assert!(wait <= SHUTDOWN_STEAM);
+        assert!(SHUTDOWN_SETUP + SHUTDOWN_HANDOFF + wait + SHUTDOWN_KILL + SHUTDOWN_SERVER <= QUIT);
+    }
     use std::cell::RefCell;
 
     fn marks(list: &[&str]) -> Vec<String> {

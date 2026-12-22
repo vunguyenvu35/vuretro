@@ -27,7 +27,7 @@ impl SteamAdapter {
     /// Run a short Wine command of the Steam prefix and wait for it, at most `limit`.
     fn run_bounded(&self, wine: &Path, action: Action, limit: Duration) {
         let built = command::build(&self.paths, wine, self.sys.machine(), action);
-        if let Err(e) = self.sys.run(&built, limit, &self.steam_log()) {
+        if let Err(e) = self.sys.run(&built, limit, &self.steam_log(), None) {
             log::line(&self.steam_log(), &format!("{action:?} ended badly: {e}"));
         }
     }

@@ -3893,6 +3893,12 @@ struct SteamWorld {
     removed: usize,
     shutdowns: usize,
     processes: bool,
+    /// A setup is inside `setup` now; `shutdown` notes whether it saw one.
+    setup_running: bool,
+    shutdown_saw_setup: bool,
+    /// `setup` takes this long to let go once it saw the stop (a Wine step ending).
+    let_go_ms: u64,
+    status_calls: usize,
 }
 
 #[derive(Clone, Default)]
@@ -3908,14 +3914,53 @@ fn status_of(state: SteamState) -> SteamStatus {
 
 impl SteamHost for FakeSteam {
     fn status(&self) -> SteamStatus {
-        status_of(self.0.lock().unwrap().state.unwrap_or(SteamState::NotSetUp))
+        let mut w = self.0.lock().unwrap();
+        w.status_calls += 1;
+        status_of(w.state.unwrap_or(SteamState::NotSetUp))
     }
     fn setup(
         &self,
         cancel: &std::sync::atomic::AtomicBool,
         progress: &(dyn Fn(SetupStep, Option<u8>) + Sync),
     ) -> Result<SteamStatus, SteamIssue> {
-        self.0.lock().unwrap().setup_calls += 1;
+        {
+            let mut w = self.0.lock().unwrap();
+            w.setup_calls += 1;
+            w.setup_running = true;
+        }
+        let result = self.setup_inner(cancel, progress);
+        let let_go = self.0.lock().unwrap().let_go_ms;
+        std::thread::sleep(Duration::from_millis(let_go));
+        self.0.lock().unwrap().setup_running = false;
+        result
+    }
+    fn open(&self) -> Result<(), SteamIssue> {
+        self.0.lock().unwrap().opened += 1;
+        Ok(())
+    }
+    fn space(&self) -> u64 {
+        2_200_000_000
+    }
+    fn remove(&self) -> Result<u64, SteamIssue> {
+        self.0.lock().unwrap().removed += 1;
+        Ok(2_200_000_000)
+    }
+    fn shutdown(&self) {
+        let mut w = self.0.lock().unwrap();
+        w.shutdowns += 1;
+        w.shutdown_saw_setup = w.setup_running;
+    }
+    fn has_processes(&self) -> bool {
+        self.0.lock().unwrap().processes
+    }
+}
+
+impl FakeSteam {
+    fn setup_inner(
+        &self,
+        cancel: &std::sync::atomic::AtomicBool,
+        progress: &(dyn Fn(SetupStep, Option<u8>) + Sync),
+    ) -> Result<SteamStatus, SteamIssue> {
         progress(SetupStep::Space, None);
         progress(SetupStep::Engine, Some(40));
         while self.0.lock().unwrap().hold {
@@ -3932,23 +3977,6 @@ impl SteamHost for FakeSteam {
         w.setup_result
             .clone()
             .unwrap_or(Ok(status_of(SteamState::SignedOut)))
-    }
-    fn open(&self) -> Result<(), SteamIssue> {
-        self.0.lock().unwrap().opened += 1;
-        Ok(())
-    }
-    fn space(&self) -> u64 {
-        2_200_000_000
-    }
-    fn remove(&self) -> Result<u64, SteamIssue> {
-        self.0.lock().unwrap().removed += 1;
-        Ok(2_200_000_000)
-    }
-    fn shutdown(&self) {
-        self.0.lock().unwrap().shutdowns += 1;
-    }
-    fn has_processes(&self) -> bool {
-        self.0.lock().unwrap().processes
     }
 }
 
@@ -4130,4 +4158,45 @@ fn a_steam_setup_does_not_take_the_one_playing_slot() {
         a.watch(r, |_| {});
     }
     runner.join().unwrap().unwrap();
+}
+
+// TA conformance should-fix 3: quitting lets a running setup let go before Steam is closed
+#[test]
+fn quitting_waits_for_a_running_setup_to_let_go_before_closing_steam() {
+    let steam = FakeSteam::default();
+    {
+        let mut w = steam.0.lock().unwrap();
+        w.hold = true;
+        w.let_go_ms = 150;
+    }
+    let a = Arc::new(steam_app(&steam));
+    let runner = {
+        let a = a.clone();
+        std::thread::spawn(move || a.setup_steam(&|_, _| {}))
+    };
+    while steam.0.lock().unwrap().setup_calls == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    a.steam_shutdown();
+    let w = steam.0.lock().unwrap();
+    assert_eq!(w.shutdowns, 1);
+    assert!(
+        !w.shutdown_saw_setup,
+        "Steam was closed while the setup still ran"
+    );
+    drop(w);
+    assert_eq!(
+        runner.join().unwrap().unwrap_err().kind,
+        IssueKind::Cancelled
+    );
+}
+
+// TA conformance should-fix 1: whether the app has a Steam is known without a process probe
+#[test]
+fn whether_there_is_a_steam_is_known_without_looking_at_processes() {
+    assert!(!app(&ready_world()).has_steam());
+    let steam = FakeSteam::default();
+    let a = steam_app(&steam);
+    assert!(a.has_steam());
+    assert_eq!(steam.0.lock().unwrap().status_calls, 0);
 }

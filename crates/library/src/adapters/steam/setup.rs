@@ -72,15 +72,18 @@ impl Setup<'_> {
             .wine()
             .map_err(|_| "the engine is missing".to_string())?;
         let built = command::build(&self.a.paths, &wine, self.a.sys.machine(), action);
-        self.a.sys.run(&built, limit, &self.a.setup_log())
+        self.a.sys.run(&built, limit, &self.a.setup_log(), None)
     }
 
     fn engine(&mut self, percent: &dyn Fn(Option<u8>)) -> Result<(), SteamIssue> {
         let log = self.a.setup_log();
-        let got = self.a.sys.fetch_engine(&|line| match percent_of(line) {
-            Some(p) => percent(Some(p)),
-            None => log::line(&log, line.trim()),
-        });
+        let got = self.a.sys.fetch_engine(
+            &|line| match percent_of(line) {
+                Some(p) => percent(Some(p)),
+                None => log::line(&log, line.trim()),
+            },
+            self.cancel,
+        );
         match got {
             Ok(w) => {
                 self.wine = Some(w);
@@ -115,7 +118,8 @@ impl Setup<'_> {
         }
         // Wine writes its registry when the server ends
         let _ = self.run_wine(Action::ServerWait, limit);
-        let reg = guard::read_text(&self.a.prefix().join("system.reg")).unwrap_or_default();
+        let reg = guard::read_text(&self.a.prefix().join("system.reg"), &self.a.steam_root())
+            .unwrap_or_default();
         if reg.contains(WINDOWS_10) {
             Ok(())
         } else {
@@ -128,16 +132,19 @@ impl Setup<'_> {
     fn installer_bytes(&self) -> Result<Vec<u8>, SteamIssue> {
         for pin in &self.a.pins {
             if let Some(bytes) = super::super::wine_installer::saved_copy(&self.a.paths, pin)
-                .and_then(|p| guard::read_bytes(&p))
+                .and_then(|p| guard::read_bytes(&p, &self.a.steam_root()))
             {
                 self.note("using the saved copy of the Steam installer");
                 return Ok(bytes);
             }
         }
-        self.a.sys.fetch(INSTALLER_URL, INSTALLER_MAX).map_err(|e| {
-            self.note(&format!("the Steam installer could not be downloaded: {e}"));
-            self.issue(IssueKind::InstallerDownload)
-        })
+        self.a
+            .sys
+            .fetch(INSTALLER_URL, INSTALLER_MAX, self.cancel)
+            .map_err(|e| {
+                self.note(&format!("the Steam installer could not be downloaded: {e}"));
+                self.issue(IssueKind::InstallerDownload)
+            })
     }
 
     fn download(&mut self) -> Result<(), SteamIssue> {

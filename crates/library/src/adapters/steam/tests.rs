@@ -57,6 +57,15 @@ struct World {
     spawn_fails: bool,
     /// Steam ends when asked to shut down.
     steam_obeys_shutdown: bool,
+    /// Stop is pressed during the engine's download / the installer's download / the Wine
+    /// command with this label (revision 2026-12-22, D1).
+    stop_in_engine: bool,
+    stop_in_installer: bool,
+    stop_in: Option<String>,
+    /// The limit each run command was given, by label.
+    limits: Vec<(String, Duration)>,
+    /// The environment the prefix was made with.
+    prefix_made_env: Vec<(String, String)>,
 }
 
 #[derive(Clone)]
@@ -126,8 +135,13 @@ impl SteamSys for Fake {
             .engine_on_mac
             .then(|| self.engine.clone())
     }
-    fn fetch_engine(&self, log: &dyn Fn(&str)) -> Result<PathBuf, String> {
+    fn fetch_engine(&self, log: &dyn Fn(&str), cancel: &AtomicBool) -> Result<PathBuf, String> {
         let mut w = self.w.lock().unwrap();
+        if w.stop_in_engine {
+            log("  10%");
+            cancel.store(true, Ordering::SeqCst);
+            return Err(super::super::engines::CANCELLED.into());
+        }
         if w.engine_on_mac {
             return Ok(self.engine.clone());
         }
@@ -146,10 +160,13 @@ impl SteamSys for Fake {
         &self,
         wine: &Path,
         prefix: &Path,
-        _env: &[(String, String)],
+        env: &[(String, String)],
         _log: &dyn Fn(&str),
     ) -> Result<(), String> {
-        self.w.lock().unwrap().prefix_wine.push(wine.to_path_buf());
+        let mut w = self.w.lock().unwrap();
+        w.prefix_wine.push(wine.to_path_buf());
+        w.prefix_made_env = env.to_vec();
+        drop(w);
         let _ = std::fs::remove_dir_all(prefix);
         std::fs::create_dir_all(prefix.join("dosdevices")).unwrap();
         std::fs::create_dir_all(prefix.join("drive_c/users/me")).unwrap();
@@ -163,18 +180,37 @@ impl SteamSys for Fake {
         .unwrap();
         Ok(())
     }
-    fn fetch(&self, url: &str, max: u64) -> Result<Vec<u8>, String> {
+    fn fetch(&self, url: &str, max: u64, cancel: &AtomicBool) -> Result<Vec<u8>, String> {
         assert_eq!(url, INSTALLER_URL);
         assert_eq!(max, 8 << 20);
         let mut w = self.w.lock().unwrap();
         w.fetches += 1;
+        if w.stop_in_installer {
+            cancel.store(true, Ordering::SeqCst);
+            return Err(super::super::engines::CANCELLED.into());
+        }
         w.installer.clone().unwrap_or(Ok(FAKE_INSTALLER.to_vec()))
     }
-    fn run(&self, cmd: &Built, _limit: Duration, log: &Path) -> Result<(), String> {
+    fn run(
+        &self,
+        cmd: &Built,
+        limit: Duration,
+        log: &Path,
+        stop: Option<(&AtomicBool, &Built)>,
+    ) -> Result<(), String> {
         let l = label(cmd);
         let mut w = self.w.lock().unwrap();
+        w.limits.push((l.clone(), limit));
         w.calls.push(l.clone());
         w.built.push(cmd.clone());
+        if w.stop_in.as_deref() == Some(l.as_str()) {
+            // Stop pressed while it runs: the prefix's server is stopped, then the child ends
+            let (flag, kill) = stop.expect("a Wine step of the setup can be stopped");
+            flag.store(true, Ordering::SeqCst);
+            w.calls.push(label(kill));
+            w.built.push(kill.clone());
+            return Err(super::super::engines::CANCELLED.into());
+        }
         let prefix = prefix_env(cmd);
         std::fs::create_dir_all(log.parent().unwrap()).unwrap();
         let mut text = std::fs::read_to_string(log).unwrap_or_default();
@@ -288,6 +324,7 @@ impl Bed {
                 windows10: t,
                 shutdown_handoff: t,
                 shutdown_steam: Duration::from_millis(50),
+                shutdown_kill: t,
                 shutdown_server: t,
                 remove_server: t,
             })
@@ -979,7 +1016,8 @@ fn credential_files_are_refused_by_the_only_reader() {
         s.join("local.vdf"),
         PathBuf::from("/x/LoginUsers.VDF"),
     ] {
-        assert!(guard::is_credential(&p), "{}", p.display());
+        // (the root is passed in; the folder rule is relative to it: revision 2026-12-22, D5)
+        assert!(guard::is_credential(&p, s), "{}", p.display());
     }
     for p in [
         PathBuf::from("/d/native/steam/state.json"),
@@ -987,18 +1025,21 @@ fn credential_files_are_refused_by_the_only_reader() {
         s.join("steamapps/libraryfolders.vdf"),
         s.join("steamapps/appmanifest_10.acf"),
     ] {
-        assert!(!guard::is_credential(&p), "{}", p.display());
+        assert!(!guard::is_credential(&p, s), "{}", p.display());
     }
     let dir = temp("guard");
     std::fs::create_dir_all(dir.join("config")).unwrap();
     std::fs::write(dir.join("config/loginusers.vdf"), SENTINEL).unwrap();
     std::fs::write(dir.join("state.json"), "ok").unwrap();
-    assert_eq!(guard::read_text(&dir.join("config/loginusers.vdf")), None);
     assert_eq!(
-        guard::read_text(&dir.join("state.json")).as_deref(),
+        guard::read_text(&dir.join("config/loginusers.vdf"), &dir),
+        None
+    );
+    assert_eq!(
+        guard::read_text(&dir.join("state.json"), &dir).as_deref(),
         Some("ok")
     );
-    assert_eq!(guard::read_text(&dir.join("missing")), None);
+    assert_eq!(guard::read_text(&dir.join("missing"), &dir), None);
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1015,6 +1056,12 @@ fn no_file_of_the_steam_path_is_read_anywhere_but_through_the_guard() {
             "fs::read(",
             "fs::read_to_string(",
             "File::open(",
+            ".read(true)",
+            "fs::copy(",
+            "read_to_end(",
+            "read_to_string(",
+            "BufReader",
+            "mmap",
             "loginusers",
             "ssfn",
             "userdata",
@@ -1098,4 +1145,450 @@ fn the_only_valve_url_is_the_installer_and_the_pin_is_the_one_of_adr_009() {
         super::super::engines::SIKARUGIR
     );
     let _ = AtomicBool::new(false).load(Ordering::Relaxed);
+}
+
+// ---- revision 2026-12-22 (tech design 2.2, 2.3, 3.1, 4.2, 10) ----
+
+fn marks_of(a: &SteamAdapter) -> Vec<String> {
+    SetupRecord::parse(&std::fs::read_to_string(a.state_file()).unwrap())
+        .unwrap()
+        .done
+}
+
+// D1: Stop during the engine's download is `cancelled`, never `engineDownload`
+#[test]
+fn stop_during_the_engine_download_is_cancelled_not_a_download_failure() {
+    let bed = Bed::new("stop-engine");
+    bed.w().stop_in_engine = true;
+    let a = bed.adapter();
+    let (r, _) = setup(&a);
+    assert_eq!(r.unwrap_err().kind, IssueKind::Cancelled);
+    assert!(bed.w().calls.is_empty(), "nothing after the stop");
+    assert_eq!(marks_of(&a), Vec::<String>::new());
+    drop(a);
+    bed.done();
+}
+
+// D1: Stop during the installer's download: `cancelled`, nothing in C:\steamsetup, marks kept
+#[test]
+fn stop_during_the_installer_download_is_cancelled_and_leaves_nothing() {
+    let bed = Bed::new("stop-installer");
+    bed.w().stop_in_installer = true;
+    let a = bed.adapter();
+    let (r, _) = setup(&a);
+    assert_eq!(r.unwrap_err().kind, IssueKind::Cancelled);
+    assert!(!a.prefix().join("drive_c/steamsetup").exists());
+    assert_eq!(marks_of(&a), ["engine", "prefix", "windows10"]);
+    assert!(!bed.w().calls.iter().any(|c| c == "install"));
+    drop(a);
+    bed.done();
+}
+
+// D1: Stop during a Wine step stops the Steam prefix's server, then the setup ends `cancelled`
+#[test]
+fn stop_during_a_wine_step_stops_the_prefix_server_and_keeps_the_marks() {
+    let bed = Bed::new("stop-wine");
+    bed.w().stop_in = Some("win10".into());
+    let a = bed.adapter();
+    let (r, _) = setup(&a);
+    assert_eq!(r.unwrap_err().kind, IssueKind::Cancelled);
+    let w = bed.w();
+    assert_eq!(w.calls, ["win10", "server -k"], "no step after the stop");
+    let kill = w.built.last().unwrap();
+    assert_eq!(prefix_env(kill), a.prefix(), "the Steam prefix only");
+    drop(w);
+    assert_eq!(marks_of(&a), ["engine", "prefix"]);
+    drop(a);
+    bed.done();
+}
+
+// D3: state.json is written once space passed and before anything else is made
+#[test]
+fn state_json_comes_first_so_every_failed_setup_can_be_removed() {
+    // fails at the engine: the folder holds only state.json, done []
+    let bed = Bed::new("state-first");
+    bed.w().engine_fails = true;
+    let a = bed.adapter();
+    assert_eq!(setup(&a).0.unwrap_err().kind, IssueKind::EngineDownload);
+    assert_eq!(marks_of(&a), Vec::<String>::new());
+    let names: Vec<String> = std::fs::read_dir(a.dir())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["state.json"]);
+    assert!(a.remove().is_ok());
+    assert!(!a.dir().exists());
+    drop(a);
+    bed.done();
+    // fails later (install, first start): state.json is there and Remove works
+    for (name, fail) in [("state-install", 0), ("state-start", 1)] {
+        let bed = Bed::new(name);
+        if fail == 0 {
+            bed.w().install_works = false;
+        } else {
+            bed.w().spawn_fails = true;
+        }
+        let a = bed.adapter();
+        assert!(setup(&a).0.is_err());
+        assert!(a.state_file().is_file(), "{name}");
+        assert!(a.remove().is_ok(), "{name}");
+        drop(a);
+        bed.done();
+    }
+}
+
+// D3: Remove accepts a folder that holds nothing or only the app's own state.json.tmp
+#[test]
+fn remove_accepts_an_empty_folder_or_one_with_only_the_unfinished_state_file() {
+    let bed = Bed::new("remove-crash");
+    let native = bed.paths.native_dir();
+    let dir = native.join("steam");
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(remove::check_removable(&native, &dir).is_ok(), "empty");
+    std::fs::write(dir.join("state.json.tmp"), "{").unwrap();
+    assert!(
+        remove::check_removable(&native, &dir).is_ok(),
+        "only state.json.tmp"
+    );
+    let a = bed.adapter();
+    assert!(a.remove().is_ok());
+    assert!(!dir.exists());
+    // other content and no state.json: refused, nothing deleted
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("state.json.tmp"), "{").unwrap();
+    std::fs::write(dir.join("notes.txt"), "mine").unwrap();
+    assert!(remove::check_removable(&native, &dir).is_err());
+    assert_eq!(a.remove().unwrap_err().kind, IssueKind::Other);
+    assert!(dir.join("notes.txt").is_file());
+    // a state.json that is a link does not count
+    std::fs::remove_file(dir.join("notes.txt")).unwrap();
+    std::fs::remove_file(dir.join("state.json.tmp")).unwrap();
+    std::fs::write(bed.root.join("elsewhere.json"), "{}").unwrap();
+    std::os::unix::fs::symlink(bed.root.join("elsewhere.json"), dir.join("state.json")).unwrap();
+    assert!(remove::check_removable(&native, &dir).is_err());
+    drop(a);
+    bed.done();
+}
+
+// D3: setup goes on in a folder a crash left (empty or state.json.tmp only), refuses any other one
+#[test]
+fn setup_refuses_a_steam_folder_it_did_not_make_and_leaves_it_as_it_is() {
+    let bed = Bed::new("foreign");
+    let a = bed.adapter();
+    std::fs::create_dir_all(a.dir().join("prefix")).unwrap();
+    std::fs::write(a.dir().join("prefix/x.txt"), "not ours").unwrap();
+    let before = tree(&a.dir());
+    let (r, _) = setup(&a);
+    let e = r.unwrap_err();
+    assert_eq!(e.kind, IssueKind::Other);
+    assert_eq!(tree(&a.dir()), before, "byte-identical");
+    assert!(!a.state_file().exists());
+    assert!(bed.w().calls.is_empty());
+    assert_eq!(a.status().state, SteamState::NotSetUp);
+    let text = String::from_utf8_lossy(&std::fs::read(a.setup_log()).unwrap()).into_owned();
+    assert!(text.contains("left as it is"), "{text}");
+    // the crash cases: setup goes on
+    std::fs::remove_dir_all(a.dir()).unwrap();
+    std::fs::create_dir_all(a.dir()).unwrap();
+    std::fs::write(a.dir().join("state.json.tmp"), "{").unwrap();
+    assert!(setup(&a).0.is_ok());
+    drop(a);
+    let bed2 = Bed::new("foreign-empty");
+    let a = bed2.adapter();
+    std::fs::create_dir_all(a.dir()).unwrap();
+    assert!(setup(&a).0.is_ok());
+    drop(a);
+    bed2.done();
+    bed.done();
+}
+
+// D5: the exact rule of the guard (tech design 4.2 "The guard", section 10 "Guard")
+#[test]
+fn the_guard_refuses_names_anywhere_and_folders_only_under_the_steam_root() {
+    let data = Path::new("/d");
+    let root = Path::new("/d/native/steam/prefix/drive_c/Program Files (x86)/Steam");
+    for p in [
+        root.join("Config/LoginUsers.VDF"),
+        root.join("CONFIG/config.vdf"),
+        root.join("userdata/1/config/localconfig.vdf"),
+        root.join("USERDATA/123/x.txt"),
+        root.join("Logs/x.txt"),
+        root.join("ssfn123"),
+        root.join("SSFN9"),
+        root.join("steamapps/../config/a.txt"),
+        PathBuf::from("relative/state.json"),
+        PathBuf::from("/x/localconfig.vdf"),
+    ] {
+        assert!(guard::is_credential(&p, root), "refused: {}", p.display());
+    }
+    // the root compared case-folded, component by component
+    let shouted =
+        PathBuf::from("/D/NATIVE/STEAM/PREFIX/DRIVE_C/PROGRAM FILES (X86)/STEAM/config/a.txt");
+    assert!(guard::is_credential(&shouted, root));
+    for p in [
+        root.join("steamapps/libraryfolders.vdf"),
+        root.join("steamapps/appmanifest_10.acf"),
+        root.join("steamapps/common/Game/config/a.ini"),
+        root.join("steamapps/common/Game/logs/b.txt"),
+        data.join("native/steam/state.json"),
+        data.join("native/steam/prefix/system.reg"),
+        // `Steamapps` is not under `Steam`
+        PathBuf::from("/d/native/steam/prefix/drive_c/Program Files (x86)/Steamapps/config/a.txt"),
+    ] {
+        assert!(!guard::is_credential(&p, root), "allowed: {}", p.display());
+    }
+    // a data folder that sits under folders named Steam/config or Steam/logs
+    for d in ["/x/Steam/config/data", "/x/Steam/logs/data"] {
+        let data = Path::new(d);
+        let root = data.join("native/steam/prefix/drive_c/Program Files (x86)/Steam");
+        assert!(
+            !guard::is_credential(&data.join("native/steam/state.json"), &root),
+            "{d}"
+        );
+        assert!(
+            !guard::is_credential(&data.join("native/steam/prefix/system.reg"), &root),
+            "{d}"
+        );
+    }
+}
+
+// D5: the reader does not follow a link in the last component
+#[test]
+fn the_guard_reader_does_not_follow_a_link_named_like_an_allowed_file() {
+    let root = temp("guard-link");
+    std::fs::create_dir_all(root.join("config")).unwrap();
+    std::fs::create_dir_all(root.join("steamapps")).unwrap();
+    std::fs::write(root.join("config/loginusers.vdf"), SENTINEL).unwrap();
+    std::os::unix::fs::symlink(
+        root.join("config/loginusers.vdf"),
+        root.join("steamapps/libraryfolders.vdf"),
+    )
+    .unwrap();
+    assert_eq!(
+        guard::read_text(&root.join("steamapps/libraryfolders.vdf"), &root),
+        None
+    );
+    assert_eq!(
+        guard::read_bytes(&root.join("steamapps/libraryfolders.vdf"), &root),
+        None
+    );
+    std::fs::write(root.join("steamapps/appmanifest_10.acf"), "ok").unwrap();
+    assert_eq!(
+        guard::read_text(&root.join("steamapps/appmanifest_10.acf"), &root).as_deref(),
+        Some("ok")
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// D1: the installer's download is read in chunks and stops after the chunk of the stop
+#[test]
+fn the_installer_download_stops_between_chunks() {
+    struct Body<'a> {
+        given: usize,
+        flag: &'a AtomicBool,
+    }
+    impl std::io::Read for Body<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.given += 1;
+            if self.given == 2 {
+                self.flag.store(true, Ordering::SeqCst);
+            }
+            if self.given > 50 {
+                return Ok(0);
+            }
+            let n = buf.len().min(1000);
+            buf[..n].fill(1);
+            Ok(n)
+        }
+    }
+    let flag = AtomicBool::new(false);
+    let mut body = Body {
+        given: 0,
+        flag: &flag,
+    };
+    let r = real::read_capped(&mut body, 8 << 20, &flag);
+    assert_eq!(r.unwrap_err(), super::super::engines::CANCELLED);
+    assert!(
+        body.given <= 3,
+        "read {} chunks after the stop at 2",
+        body.given
+    );
+    // no stop: all of it, and more than the cap is an error
+    let quiet = AtomicBool::new(false);
+    let other = AtomicBool::new(false);
+    let mut body = Body {
+        given: 0,
+        flag: &other,
+    };
+    assert_eq!(
+        real::read_capped(&mut body, 8 << 20, &quiet).unwrap().len(),
+        50_000
+    );
+    let mut body = Body {
+        given: 0,
+        flag: &other,
+    };
+    assert!(real::read_capped(&mut body, 10_000, &quiet).is_err());
+}
+
+// TA conformance should-fix 7: the helpers outside this folder that the adapter calls are pinned;
+// none of them reads a file's content under the Steam prefix (a new one must be checked first)
+#[test]
+fn the_helpers_outside_the_steam_folder_are_the_known_ones() {
+    // storage::size_of: sizes only; wine_installer::make_prefix_at / sandbox_prefix: copy the
+    // template and replace links; wine_installer::saved_copy: a path in the app's cache (read
+    // through the guard); engines::*: the engine's own folder; machine::*: sysctl;
+    // archive::staging: free space
+    let allowed = [
+        "storage::size_of",
+        "wine_installer::make_prefix_at",
+        "wine_installer::sandbox_prefix",
+        "wine_installer::saved_copy",
+        "wine_installer::wine_debug",
+        "wine_installer::machine_env",
+        "engines::env_for",
+        "engines::locate",
+        "engines::locate_or_fetch_stoppable",
+        "engines::SIKARUGIR",
+        "engines::CANCELLED",
+        "machine::graphics",
+        "machine::translated",
+    ];
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/adapters/steam");
+    for entry in std::fs::read_dir(&here).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name == "tests.rs" {
+            continue;
+        }
+        let text = std::fs::read_to_string(entry.path()).unwrap();
+        // `super::super::module::item` and `use super::super::{module, ...}` + `module::item`
+        for module in ["storage", "wine_installer", "engines", "machine"] {
+            let mut rest = text.as_str();
+            while let Some(i) = rest.find(&format!("{module}::")) {
+                let tail = &rest[i + module.len() + 2..];
+                let item: String = tail
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                let before = rest[..i].chars().last();
+                if !before.is_some_and(|c| c.is_alphanumeric() || c == '_') && !item.is_empty() {
+                    let call = format!("{module}::{item}");
+                    assert!(allowed.contains(&call.as_str()), "{name} calls {call}");
+                }
+                rest = &tail[item.len()..];
+            }
+        }
+    }
+}
+
+// TA conformance must-fix 1: the quit is bounded: -k has its own small limit and the wait for
+// Steam does not overshoot its end
+#[test]
+fn quitting_gives_each_step_its_own_bound_and_never_waits_past_them() {
+    let d = Timing::default();
+    assert!(
+        limits::SHUTDOWN_SETUP
+            + d.shutdown_handoff
+            + d.shutdown_steam
+            + d.shutdown_kill
+            + d.shutdown_server
+            <= limits::QUIT
+    );
+    assert_eq!(d.shutdown_kill, limits::SHUTDOWN_KILL);
+    let bed = Bed::new("quit-bound");
+    bed.w().steam_obeys_shutdown = false;
+    let a =
+        SteamAdapter::with_sys(bed.paths.clone(), Box::new(bed.fake.clone())).with_timing(Timing {
+            poll: Duration::from_millis(400),
+            shutdown_handoff: Duration::from_millis(11),
+            shutdown_steam: Duration::from_millis(60),
+            shutdown_kill: Duration::from_millis(12),
+            shutdown_server: Duration::from_millis(13),
+            ..Timing::default()
+        });
+    set_up(&a);
+    bed.w()
+        .procs
+        .push(steam_proc(&a.prefix(), 500, "steam.exe"));
+    let started = std::time::Instant::now();
+    a.shutdown();
+    assert!(
+        started.elapsed() < Duration::from_millis(300),
+        "the 400 ms poll overshot the 60 ms wait: {:?}",
+        started.elapsed()
+    );
+    let limits_of = |l: &str| {
+        bed.w()
+            .limits
+            .iter()
+            .find(|(c, _)| c == l)
+            .map(|(_, d)| *d)
+            .unwrap()
+    };
+    assert_eq!(limits_of("steam -shutdown"), Duration::from_millis(11));
+    assert_eq!(limits_of("server -k"), Duration::from_millis(12));
+    assert_eq!(limits_of("server -w"), Duration::from_millis(13));
+    drop(a);
+    bed.done();
+}
+
+// TA conformance must-fix 2: a newer state.json is never overwritten, even one that does not fit v1
+#[test]
+fn a_newer_state_file_of_another_shape_is_never_overwritten() {
+    for (name, text) in [
+        (
+            "v2-shape",
+            r#"{"version":2,"done":{"engine":true},"created":"yesterday"}"#,
+        ),
+        ("garbage", "{ not json"),
+    ] {
+        let bed = Bed::new(name);
+        let a = bed.adapter();
+        std::fs::create_dir_all(a.dir()).unwrap();
+        std::fs::write(a.state_file(), text).unwrap();
+        assert_eq!(a.status().state, SteamState::Incomplete, "{name}");
+        let (r, _) = setup(&a);
+        assert_eq!(r.unwrap_err().kind, IssueKind::Other, "{name}");
+        assert_eq!(
+            std::fs::read_to_string(a.state_file()).unwrap(),
+            text,
+            "{name}"
+        );
+        assert!(bed.w().calls.is_empty(), "{name}");
+        drop(a);
+        bed.done();
+    }
+}
+
+// TA conformance should-fix 5: the prefix is made with the builder's environment
+#[test]
+fn the_prefix_is_made_with_the_one_builders_environment() {
+    let bed = Bed::new("prefix-env");
+    let a = bed.adapter();
+    assert!(setup(&a).0.is_ok());
+    let env = bed.w().prefix_made_env.clone();
+    let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    assert_eq!(get("WINEDEBUG").as_deref(), Some("-all"));
+    assert_eq!(get("WINEDLLOVERRIDES").as_deref(), Some("mscoree,mshtml="));
+    assert!(get("DYLD_FALLBACK_LIBRARY_PATH").is_some());
+    assert_eq!(get("WINEPREFIX"), None, "make_prefix sets its own");
+    drop(a);
+    bed.done();
+}
+
+// TA conformance should-fix 2: only WINEPREFIX of another process's environment is kept
+#[test]
+fn only_the_wineprefix_of_a_process_environment_is_kept() {
+    let env: Vec<std::ffi::OsString> = [
+        "HOME=/Users/me",
+        "TOKEN=secret",
+        "WINEPREFIX=/p",
+        "PATH=/bin",
+    ]
+    .iter()
+    .map(Into::into)
+    .collect();
+    assert_eq!(real::only_prefix(&env), ["WINEPREFIX=/p"]);
+    assert!(real::only_prefix(&[]).is_empty());
 }

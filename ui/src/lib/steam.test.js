@@ -12,6 +12,7 @@ import {
   failure,
   failedStepOf,
   phaseAfterSetup,
+  phaseOnState,
   storageLabel,
   removeConfirm,
   T,
@@ -159,4 +160,12 @@ test('the toasts are the screen spec’s strings (T1, T4-T11)', () => {
   assert.equal(T.stopped, 'Steam setup stopped. Set it up again at any time; it picks up where it stopped.');
   assert.equal(T.notStarted, 'Steam could not be started. Try again; if it keeps failing, remove Steam and set it up again.');
   assert.equal(T.notRemoved, 'Steam could not be removed completely. Try again.');
+});
+
+test('the dialog moves from sign in to ready when steam-state says ready, and nothing else moves it (tech design 4.4, revision 2026-12-22)', () => {
+  assert.equal(phaseOnState('signin', { state: 'ready' }), 'ready');
+  assert.equal(phaseOnState('signin', { state: 'signedOut' }), 'signin');
+  assert.equal(phaseOnState('signin', { state: 'stopped' }), 'signin');
+  for (const p of ['intro', 'working', 'failed', 'ready', null]) assert.equal(phaseOnState(p, { state: 'ready' }), p, String(p));
+  assert.equal(phaseOnState('signin', null), 'signin');
 });

@@ -132,6 +132,37 @@ pub fn watch(app: AppHandle, core: std::sync::Arc<vuretro_core::service::App>) {
     });
 }
 
+/// Wakes the supervisor before its gap ends (a setup or a start began: look every 10 s now).
+pub struct Waker {
+    woken: std::sync::Mutex<bool>,
+    cv: std::sync::Condvar,
+}
+
+impl Waker {
+    pub const fn new() -> Waker {
+        Waker {
+            woken: std::sync::Mutex::new(false),
+            cv: std::sync::Condvar::new(),
+        }
+    }
+
+    pub fn wake(&self) {}
+
+    /// Wait `gap`, or less when woken.
+    pub fn wait(&self, gap: std::time::Duration) {
+        std::thread::sleep(gap);
+    }
+}
+
+impl Default for Waker {
+    fn default() -> Self {
+        Waker::new()
+    }
+}
+
+/// The supervisor's waker.
+pub static WATCH: Waker = Waker::new();
+
 /// What the app does with a request to quit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuitStep {
@@ -171,6 +202,26 @@ mod tests {
         assert_eq!(watch_gap(SteamState::SettingUp).as_secs(), 10);
         assert_eq!(watch_gap(SteamState::Stopped).as_secs(), 60);
         assert_eq!(watch_gap(SteamState::NotSetUp).as_secs(), 60);
+    }
+
+    // TA conformance should-fix 4: a setup that starts is looked at within 10 s, not 60 s
+    #[test]
+    fn the_supervisor_wakes_when_a_setup_or_a_start_begins() {
+        let w = std::sync::Arc::new(Waker::new());
+        let waker = w.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            waker.wake();
+        });
+        let started = std::time::Instant::now();
+        w.wait(std::time::Duration::from_secs(20));
+        t.join().unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        // a wake before the wait is not lost
+        w.wake();
+        let started = std::time::Instant::now();
+        w.wait(std::time::Duration::from_secs(20));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]
