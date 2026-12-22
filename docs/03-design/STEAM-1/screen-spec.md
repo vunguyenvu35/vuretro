@@ -25,6 +25,13 @@ Status: **approved for build, 2026-12-21; not built.** The stakeholder (vuvn), i
 | 12.4 a quit warning while Steam downloads | **not in S1** | 2.11 as written; no quit confirmation |
 | 12.3 Steam quick-exit wording vs REQ-STEAM-20 | open, for the BA | 2.9 stays as written until the BA answers |
 
+### Revisions
+- **2026-12-22 (Designer, criterion only, after DEF-STEAM2-01; no design change):** VST-61b restated to the Library only. Home has no Delete key for any game and its "…" menu shows no `⌫` hint (only the Library grid has one, `Library.svelte`); the earlier VST-61b wrongly said "Library and Home". Home keeps no Delete shortcut: a one-key destructive action on the 10-foot, pad-first Home would be new behaviour for every game and easy to hit by accident; Uninstall stays one step away in the "…" menu. T5c and its string are unchanged.
+- **2026-12-22 (Designer, wording gap closed, no design change):** the Delete key (`⌫`) on a Steam game that is starting or open had no string (2.4 "Blocked cases" asked for a toast, 2.6 only said the row is disabled). New toast T5c `Close {title} first, then uninstall it in Steam.` (info), the Engineer's proposed text kept as is: it follows T5's pattern ("Close {title} first, then remove Steam."). 2.4, 2.6 and section 7 updated; new criterion VST-61b. Nothing else changed.
+- **2026-12-22 (Designer, criterion only, no design change):** VST-3 restated. The Tester's test plan (D2) found that "Install a Windows game…" measures 55.69 px high on `main` e57ff12 at 1280x800, because its text wraps to two lines at the default sidebar width (224 px), so "equal height" with a one-line Steam row was unreachable by construction. VST-3 now checks the shared anatomy (padding, font, line-height, gap, icon, left edges, width) as equal, and the height per line count (one line at the default sidebar width for all three Steam labels). VST-3b added for the narrowest sidebar. Section 4.1, R-5 and 12.5 updated to match. The wrap of the existing row is an existing defect, proposed for the backlog in 12.5 (not fixed here). The approved design, strings and the other criteria are unchanged; 12.3 (D6) is still open for the BA.
+- **2026-12-22 (Designer, after the slice 2 design review `reports/designer/2026-12-22-review-steam1-slice2.md`; detail inside the approved screen, no stakeholder choice):** F-1: the details panel's File row is not shown for a Steam game (2.6; new VST-62d). F-2: T3/T3b kind is `info` (the app's toasts have two looks, `error` and the rest with the green check; section 7, wording only, no code change). F-3: "Open Cores & BIOS" is not shown for a blocked Steam game (2.6; new VST-62e; as built). F-4: "Uninstall in Steam…" answered `notSetUp` shows the T13 text, not T10 (2.6, section 7 T10/T13; new VST-62f). Section 9: new ui-shots scenarios `home:steam-game`, `home:steam-updating`, `library:details:steam-game`, `library:details:steam-updating` (VST-57, VST-59, VST-62, VST-62b, VST-62d, VST-62e). Section 11: real-vs-mockup table for slice 2. The other strings, layout and criteria are unchanged.
+- **2026-12-22 (Designer, after the slice 3 design review `reports/designer/2026-12-22-review-steam1-slice3.md`; wording and behaviour detail inside the approved screen, no stakeholder choice):** `busy` has three causes on Play (setup running, the game updating in Steam, another game open or starting) and two on "Uninstall in Steam…" (this game starting or open, setup running), but the spec had one string (T14, setup) and none for Uninstall. New toasts T14u (updating) and T14b (another game), T5d (Uninstall while setup runs); T5c now also answers an Uninstall `busy`; the page picks the string from its own state, in the backend's order of checks (2.6, 2.8 "busy routing"; no contract change). New rule in 2.7: a Play press on the game whose Steam wait is on does nothing, and a refused press never removes the card of a wait that is still running (finding F-1 of the review). PF log label named: `Log` (SD20), not QX5 (the PF log is the Steam log, which the next launch does not replace). Section 9.1: new VST-47b, 47c, 47d, 49b, 52b, 62g; VST-42 restated to read `--home-slot` (its figures depend on the panel). Section 11: real-vs-mockup table for slice 3. The other strings, layout and criteria are unchanged; 12.3 (D6) is still open for the BA.
+
 ## 1. Purpose
 A person with Windows games on their Steam account sets Steam up once from vuretro, signs in **only in Steam's own window**, installs games there, and then finds and plays those games in vuretro's library like any other Windows game (play time, the one-game lock, Stop, the quick-exit card). They can see the space Steam takes and remove it.
 
@@ -84,7 +91,7 @@ The data is the TA's storage item (group `steam`, not cleanable; its backend lab
 
 Remove Steam asks first with the existing confirmation box (`ConfirmDialog`, danger tone, red `warn` block and green `note` block; mockup `confirm-remove`): what is deleted, the space given back, that Steam is closed first, that **every game installed through Steam here is deleted too** with the saves they keep on this Mac (TA's shared setup, Q-01 = A), that Steam Cloud saves stay online, that the Steam account and owned games are not touched. While it runs, the button reads "Removing…" and is disabled; then toast T6, the group goes, the Steam games leave the library (play time kept, REQ-STEAM-25), and the menu row reads "Set up Steam…" again.
 
-Blocked cases answer a press with one plain toast (PLAY-LOCK rule; never a silently disabled button): a Steam game starting or open (T5); setup running (T5b).
+Blocked cases answer a press with one plain toast (PLAY-LOCK rule; never a silently disabled button): a Steam game starting or open (T5); setup running (T5b); the Delete key (`⌫`) on a Steam game that is starting or open (T5c, 2.6).
 
 ### 2.5 Steam games in the library and on Home
 - **System**: a Steam game is a Windows game (`system: 'windows'`, REQ-STEAM-12 "listed under the Windows (PC) games"): same blue, same sidebar count, same Home system filter entry, same tile art rule (UI-PCART); in S1 there is no exe icon for a Steam key (TA 5.2), so a Steam game without a manual cover shows the generated monogram plate, never an empty box. Steam's own art is S2.
@@ -110,9 +117,10 @@ Blocked cases answer a press with one plain toast (PLAY-LOCK rule; never a silen
 | Uninstall in Steam… `⌫` (danger) | — |
 | | Uninstall in Steam… (danger) |
 
-- **Uninstall in Steam…** replaces "Remove from library…" (Q-04 = A): it opens Steam's own uninstall for that app (`steam_uninstall_game {key}`, TA), and shows toast T2; vuretro deletes nothing itself. Danger style (red) because the outcome is a removal; the ellipsis because Steam asks a question next. Disabled while this game is starting or open (PLAY-LOCK).
+- **Uninstall in Steam…** replaces "Remove from library…" (Q-04 = A): it opens Steam's own uninstall for that app (`steam_uninstall_game {key}`, TA), and shows toast T2; vuretro deletes nothing itself. Danger style (red) because the outcome is a removal; the ellipsis because Steam asks a question next. Disabled while this game is starting or open (PLAY-LOCK); the Delete key (`⌫`, Library only; Home has no Delete key) pressed on the game then shows toast T5c, once per press, and opens nothing in Steam.
 - **Not shown for Steam games** (each would act on the shared Steam Windows or on the game's files): Apply patch… (REQ-STEAM-03: vuretro never edits a game's files), Select… (Steam games are not imported, it could never be enabled), Program and Windows settings…, Retry Windows components, Wine tools, Open folder (Show in folder covers the game's folder). Per-game settings for Steam games are S2 (REQ-STEAM-21).
-- **Details panel** (Library): the system line as in 2.5; "Run the disc's installer…" is not shown; "Uninstall in Steam…" (`btn wide danger`) takes the place of "Remove from library" (which only imported games have). Everything else unchanged.
+- **Details panel** (Library): the system line as in 2.5; "Run the disc's installer…" is not shown; "Uninstall in Steam…" (`btn wide danger`) takes the place of "Remove from library" (which only imported games have). The **File** row is not shown (revision F-1, 2026-12-22): its value would be vuretro's internal key `steam:<appid>`, which means nothing to a person and differs from the folder "Show in folder" opens; the " · Steam" words on the system line and "Show in folder" already say where the game lives. When the game is blocked (U1 or any other reason), "Open Cores & BIOS" is not shown (revision F-3): no core or BIOS can unlock a Steam game. Everything else unchanged.
+- **Uninstall answers** (revision F-4): success -> T2; `notInstalled` -> no toast, the library refreshes (the game already left); `notSetUp` (a stale list) -> the T13 text; `busy` (revision 2026-12-22, slice 3) -> T5d when the page's Steam state is `settingUp`, otherwise T5c (the backend refuses an uninstall of the game that holds the playing slot; the page's disabled row makes this a race); `steamDidNotStart`, `other` and any unknown kind -> T10. `busy` never gives T10.
 - Locked by another open game (PLAY-LOCK-01): Play rows disabled as for any game; "Open Steam" stays enabled (it starts no game).
 
 ### 2.7 Play through Steam: the Steam wait card
@@ -131,11 +139,19 @@ The states come from the `pc-preparing` lines the TA's Play path sends (tech des
 - **Stop waiting**: the existing stop request (`stopGame`), which the TA's waits check (`cancelled`, tech design 6.2, 7.5 (3)); the lock lifts, Play works again; Steam stays open (Q-05 = A); no message (`cancelled` shows nothing). In W3 Steam may already be starting the game; if it comes up later, the app does not follow it (no play time, no lock). That is the honest cost of letting the person stop a wait that can last 3 minutes; the button stays in W3.
 - Placement: off Home, the setup card's place: left 20, bottom 20, `min(350px, 100vw - 40px)`, growing upward. **On Home, the banner slot** (as the Playing banner and the quick-exit card: left 5vw, bottom = Play top - 24u, width `--home-slot`, grows upward, never over the shelf frame + 16u, Play, "…" or the panel). The bottom-left 20/20 place would collide with Home's Play and "…" (BASE-RETRY open point VW-BR-26); a sign-in wait can last minutes, so this card must not.
 - It never takes focus and has no scrim; the rest of the app is usable (other Play buttons are locked by PLAY-LOCK, which already explains itself).
+- **A second press on the same game** (revision 2026-12-22, slice 3 review F-1): while a Steam wait is on for a game (from the press until the answer, whether the card is shown or still in its 1 s delay), a Play press on **that same game** from any entry (Library tile double-click or Enter, the Continue card's Resume, the details Play, a menu Play row, Home Play) does nothing: no backend call, no toast, the card stays exactly as it is (it already says what is happening; Stop waiting is on it). The card belongs to the press that made it: an answer to any **other** press (another game refused with `busy`, a race) never removes or changes it; only the answer of its own press, Stop waiting or the game running ends it. Until PLAY-LOCK-01 is built, a press on **another** game during the wait reaches the backend and is answered by T14b (2.8).
 - Time limits are the TA's with the DE (tech design 6.5: Ready 210 s, sign-in 600 s, game start 180 s); the card shows no countdown (a timer adds pressure and changes nothing the person can do), and no string names a number of minutes, so the limits can change without a string change.
 
 ### 2.8 Failures: plain messages, never raw output (REQ-STEAM-24)
 - **Setup failures** (`setup_steam` rejects with a `SteamIssue`): in the dialog's failure state (2.2) when it is open, else toast T8 and the failure state on the next open. One title and one line per `kind` (SF1-SF7), plus the log row when `log` is not null. `busy` gives T4; `cancelled` gives nothing; kinds the setup is not expected to send (`notReady`, `notSignedIn`, `notInstalled`, `gameDidNotStart`, `notSetUp`) give SF7. `notMac` is never shown: off macOS `steam_status().available` is false and no Steam UI renders (2.10).
-- **Play failures** (`play_steam_game` rejects with a `SteamIssue`, after the wait card): the **message card** of PC-QUICKEXIT-1 (same component, place, lifetime and dismissal rules: off Home bottom right 20/20, 380 px; on Home the slot; stays until X, Esc/B, the next launch, or a newer message; never takes focus; never over Play), not the plain error toast the Play path uses today. Strings PF1-PF5 by `kind`; `notInstalled`, `notSetUp` and `busy` are toasts (T12-T14); `cancelled` shows nothing; `noWindow` on Play (not expected: the Play waits report `notReady` / `steamDidNotStart`) gives PF2; any other kind gives PF5. The card gains one optional row: an **Open Steam** button under the body, when Steam's window is where the answer is. The log row appears only when there is a log.
+- **Play failures** (`play_steam_game` rejects with a `SteamIssue`, after the wait card): the **message card** of PC-QUICKEXIT-1 (same component, place, lifetime and dismissal rules: off Home bottom right 20/20, 380 px; on Home the slot; stays until X, Esc/B, the next launch, or a newer message; never takes focus; never over Play), not the plain error toast the Play path uses today. Strings PF1-PF5 by `kind`; `notInstalled`, `notSetUp` and `busy` are toasts (T12, T13, and T14 / T14u / T14b by the busy routing below); `cancelled` shows nothing; `noWindow` on Play (not expected: the Play waits report `notReady` / `steamDidNotStart`) gives PF2; any other kind gives PF5. The card gains one optional row: an **Open Steam** button under the body, when Steam's window is where the answer is. The log row appears only when there is a log.
+- **Busy routing on Play** (revision 2026-12-22): `play_steam_game` answers `busy` for three causes, checked by the backend in this order: Steam setup running, the game updating in Steam (`playable` false), another game holding the playing slot (open or starting). The payload carries no cause, and none is needed: the page words it from its own state when the answer arrives, in the same order, first match wins:
+  1. the page's Steam state is `settingUp` -> **T14**;
+  2. the pressed game's `steam.playable` is `false` in the page's list -> **T14u**;
+  3. another game is open (`app.playing` is set) or another Play is waiting for its answer -> **T14b**;
+  4. otherwise -> **T14u**, and the page reloads the library (the update was detected after the page's last list; the reload shows U1 on the game).
+  A `busy` for the game whose own Steam wait is on (a race past the 2.7 rule) shows nothing and leaves the wait card. `busy` never shows a message card, T10 or the raw answer. If the TA ever adds a cause to `busy`, it replaces steps 1-4 with the same strings.
+- **Log label on the message card for PF2, PF4, PF5**: `Log` (SD20), not QX5 "Log (the next launch replaces it)": the log of a failed Play through Steam is Steam's log, which the next launch does not replace.
 - **Wrong password, Steam Guard**: Steam's own window says it; vuretro adds nothing (REQ-STEAM-24).
 - Small, self-explanatory outcomes are toasts (T1-T12).
 - No string contains a URL, a site, a release group, a crack word, an exit code, a hash or a tool line (REQ-STEAM-03, -24).
@@ -193,7 +209,7 @@ All dark theme (the app has no light theme, section 5). 1280x800 unless noted.
 Designed for 1280x800; also drawn at 720x800 (narrow) and 1000x640 (Home compact). Measured in the mockup (Chrome, fallback fonts, so heights may differ by a line in the real page).
 
 ### 4.1 Add games menu row
-The existing `.menu > button` anatomy, no new CSS: padding 9 10, gap 10, icon 16, text 13 px, radius 8, hover fill `--accent` 12 % with `--accent` text. Row 4 of the menu (after "Install a Windows game…", before the first separator). Menu height grows by one row (37 px in the mockup, i.e. `--menu-row` of the real page, whatever it measures for the other rows).
+The existing `.menu > button` anatomy, no new CSS: padding 9 10, gap 10, icon 16, text 13 px, radius 8, hover fill `--accent` 12 % with `--accent` text. Row 4 of the menu (after "Install a Windows game…", before the first separator). Menu height grows by one row: 9 + 18.85 + 9 = **36.85 px** for a one-line row (13 px text, body line-height 1.45 → 18.85 px), plus the menu's 2 px gap. The row's text wraps like the other rows' (no `nowrap`, no ellipsis): the menu is as wide as the sidebar, so at the default sidebar width (224 px) the text column is 144 px wide (224 - 2 × 10 sidebar padding - 2 × 1 border - 2 × 6 menu padding - 2 × 10 row padding - 16 icon - 10 gap). All three Steam labels fit on one line there; "Install a Windows game…" does not (an existing defect, 12.5). A two-line row is 9 + 2 × 18.85 + 9 = 55.7 px.
 
 ### 4.2 Steam dialog
 ```
@@ -380,20 +396,28 @@ Placeholders: `{title}` the library title; `{need}`, `{free}`, `{size}` from the
 |---|---|---|---|
 | T1 | Open Steam when Steam was not running | `Starting Steam. Its window opens in a moment.` | info |
 | T2 | Uninstall in Steam… | `Confirm the uninstall in Steam’s window.` | info |
-| T3 | one Steam game added | `{title} from Steam is in your library now.` | ok |
-| T3b | several added | `{n} games from Steam are in your library now.` | ok |
+| T3 | one Steam game added | `{title} from Steam is in your library now.` | info (green check; revision F-2) |
+| T3b | several added | `{n} games from Steam are in your library now.` | info (green check; revision F-2) |
 | T4 | a second setup asked while one runs (race only; the row opens the dialog) | `Steam is already being set up.` | info |
 | T5 | Remove Steam while a Steam game is starting or open | `Close {title} first, then remove Steam.` | info |
+| T5c | Delete key (`⌫`) on a Steam game that is starting or open; also "Uninstall in Steam…" answered `busy` when setup is not running (2.6, revision 2026-12-22) | `Close {title} first, then uninstall it in Steam.` | info |
+| T5d | "Uninstall in Steam…" answered `busy` while the page's Steam state is `settingUp` (2.6) | `Steam is being set up. Uninstall {title} when the setup has finished.` | info |
 | T5b | Remove Steam while setup runs | `Steam is being set up. Stop the setup first, then remove Steam.` | info |
 | T6 | Remove Steam done | `Steam was removed. Gave back {size}.` | ok |
 | T7 | setup reached sign-in, dialog closed | `Steam is set up. Sign in in Steam’s window.` | ok |
 | T8 | setup failed, dialog closed | `Steam could not be set up. Open “Set up Steam…” in the Add games menu to see why.` | error |
 | T9 | Stop setup | `Steam setup stopped. Set it up again at any time; it picks up where it stopped.` | info |
-| T10 | Steam could not be started for Open Steam or Uninstall | `Steam could not be started. Try again; if it keeps failing, remove Steam and set it up again.` | error |
+| T10 | Steam could not be started for Open Steam or Uninstall (Uninstall: `steamDidNotStart`, `other`, any unknown kind; not `notSetUp`, F-4) | `Steam could not be started. Try again; if it keeps failing, remove Steam and set it up again.` | error |
 | T11 | Remove Steam failed | `Steam could not be removed completely. Try again.` | error |
 | T12 | `notInstalled`: Play on a Steam game that Steam no longer has | `{title} is no longer installed in Steam, so it left your library. Its play time is kept.` | info |
-| T13 | `notSetUp` on Play (stale list) | `Steam is not set up any more. Set it up from the Add games menu.` | info |
-| T14 | `busy` on Play (setup running) | `Steam is being set up. Play {title} when the setup has finished.` | info |
+| T13 | `notSetUp` on Play or on Uninstall in Steam… (stale list; Uninstall since revision F-4) | `Steam is not set up any more. Set it up from the Add games menu.` | info |
+| T14 | `busy` on Play, routing step 1: setup running (2.8) | `Steam is being set up. Play {title} when the setup has finished.` | info |
+| T14u | `busy` on Play, routing steps 2 and 4: the game is updating in Steam (2.8) | `Steam is updating {title}. Play it when the update has finished.` | info |
+| T14b | `busy` on Play, routing step 3: another game is open or starting (2.8) | `Another game is open or starting. Close it, then play {title}.` | info |
+
+`{title}` in T5c, T5d, T14, T14u and T14b is the pressed game's library title. T14b names no other game on purpose: the slot can be held by a game the page knows only by its in-flight press, and PLAY-LOCK-01 (when built) will stop most of these presses before the backend with its own named wording (its S3).
+
+**Message card log label (2.8)**: PF2, PF4, PF5 with a log -> `Log` (SD20). Never QX5.
 
 Rules: no string contains a URL, `://`, a site, a release group, "crack", an exit code, a hash or a raw tool line. `Vuretro` is capitalised as in the existing strings ("in the Vuretro data folder"). Curly apostrophes and quotes as written.
 
@@ -407,7 +431,7 @@ Rules: no string contains a URL, `://`, a site, a release group, "crack", an exi
 - Non-macOS builds: none of this renders (REQ-STEAM-01).
 
 ## 9. How it is checked
-Real-page screenshots: the Engineer adds ui-shots scenarios fed by the mock (`mock.js`) with a Steam status and Steam games, at least: `library:menu:steam-setup`, `library:menu:steam-open`, `steam:intro`, `steam:nospace`, `steam:working`, `steam:signin`, `steam:ready`, `steam:failed`, `settings:data:steam`, `settings:data:steam-confirm`, `library:menu:steam-game`, `library:steam-wait` (W1, W2, W2b, W3), `home:steam-wait`, `library:steam-failed`, `library:quick-exit:steam-game`, run at 1280x800, 720x800 and 1000x640 (Home also 1920x1080), sidebar expanded and rail; saved under `real/`. Without them the Look checks are "unrun".
+Real-page screenshots: the Engineer adds ui-shots scenarios fed by the mock (`mock.js`) with a Steam status and Steam games, at least: `library:menu:steam-setup`, `library:menu:steam-open`, `steam:intro`, `steam:nospace`, `steam:working`, `steam:signin`, `steam:ready`, `steam:failed`, `settings:data:steam`, `settings:data:steam-confirm`, `library:menu:steam-game`, `library:steam-wait` (W1, W2, W2b, W3), `home:steam-wait`, `library:steam-failed`, `library:quick-exit:steam-game`, `library:menu:steam-updating`, and (added 2026-12-22 after the slice 2 review, to close what it could not judge) `home:steam-game` (Home, `#home,steamgames`, Portal 2 focused: caption line, then its "…" menu open), `home:steam-updating` (Half-Life 2 focused: the "Unavailable" tile chip, `Unavailable Updating in Steam` in the panel, the locked Play, its "…" menu), `library:details:steam-game` and `library:details:steam-updating` (Library, the game selected, the details panel scrolled to its end so the system line and every button from Play to "Uninstall in Steam…" are in the picture), run at 1280x800, 720x800 and 1000x640 (Home also 1920x1080), sidebar expanded and rail; saved under `real/`. Without them the Look checks are "unrun". VST-47b, 47c, 47d and 62g (added 2026-12-22) are behaviour checks: a store or component test with a scripted `busy` answer is enough (no picture); 47c needs the wait held open (the `#steamplay=w2` mock route does that).
 
 ### 9.1 Measurable criteria (VST = visual, Steam). Tester; headless viewport, `getBoundingClientRect`, `getComputedStyle`. Dark theme only (section 5).
 
@@ -417,7 +441,8 @@ Entry point and no clutter:
 |---|---|---|---|---|---|
 | VST-1 | no Steam setup; Library, Home, Settings (every tab), sidebar expanded and rail | whole DOM | visible text containing "Steam" | none, except the Add games menu row when the menu is open | exact |
 | VST-2 | Add games menu open, 1280x800 | the Steam row | index among `menuitem`s; previous row's text | 4th; `Install a Windows game…` | exact |
-| VST-3 | same | the Steam row | height, padding, font-size, gap, icon size vs the "Install a Windows game…" row | equal | +/- 0.5 |
+| VST-3 | same, sidebar at its default width (224 px; `localStorage` `vuretro.sidebar` unset), each Steam state (SM1, SM2, SM3) | the Steam row vs the "Install a Windows game…" row (the reference) | (a) padding (all four sides), `font-size`, `font-family`, `font-weight`, `line-height`, `gap`, `border-radius`; icon `svg` width and height; (b) row `left` and `width`; icon `left`; text `<span>` `left`; (c) Steam row height | (a) equal to the reference (9 10 9 10; 13 px; 1.45 → 18.85 px; 10; 8; 16 x 16); (b) equal to the reference; (c) one line: `padding-top + padding-bottom + 1 × line-height` = 36.85 px; the text `<span>`'s height = 1 × line-height = 18.85 px (one line; the span is a flex item, so count lines by its height, not by `getClientRects()`) | (a) exact; (b) +/- 0.5; (c) +/- 1 |
+| VST-3b | same, sidebar at `SIDEBAR_MIN` (180 px), SM2 ("Setting up Steam…", the longest label) | the Steam row | height vs its own line count | `18 + n × 18.85`, where n = round(the text `<span>`'s height / 18.85) (wrapping is allowed here, like every row of this menu; no ellipsis, no clipping: `scrollWidth` <= `clientWidth` of the span) | +/- 1 |
 | VST-4 | same, hover | the Steam row | background; colour | `--accent` at 12 % over `--surface-2`; `--accent` | exact |
 | VST-5 | state not set up / running / set up | the Steam row | text | SM1 / SM2 / SM3 | exact |
 | VST-6 | rail | sidebar | any Steam row or icon | none | exact |
@@ -466,14 +491,18 @@ Wait card:
 | VST-39 | W1 → W2 → W3 | card | left and bottom while the state changes | unchanged | +/- 1 |
 | VST-40 | Play pressed, game running after 0.8 s (mock) | card | ever in the DOM | no | exact |
 | VST-41 | Play pressed, still waiting at 1.0 s | card | in the DOM | yes, from 1000 ms | +/- 100 ms |
-| VST-42 | Home 1920x1080, 1280x800, 1000x640 | card | left; bottom; width | 5 % of width; Play top - 24u; `--home-slot` (760, 532, 491.2) | +/- 1 |
+| VST-42 | Home 1920x1080, 1280x800, 1000x640 | card | left; bottom; width | 5 % of width; Play top - 24u; the value of `--home-slot` on `document.documentElement` at that moment (restated 2026-12-22: the figure depends on the progress panel; with the `#steamplay` mock: 760, 532, 532; the mockup's 491.2 at 1000x640 is for a panel with a thumbnail) | +/- 1 |
 | VST-43 | Home, same windows | card | intersection with Play, "…", the panel, the shelf frame + 16u, the top bar | none | 0 |
 | VST-44 | Home 1280x800 | title; body; buttons | font-size | 16.8; 14; 14 (24u, 20u, 20u) | +/- 0.1 |
 | VST-45 | Home, while waiting | Play | text; `disabled` | `Starting…`; true | exact |
 | VST-46 | card shown | page | `document.activeElement` | unchanged from before it appeared | exact |
 | VST-47 | Stop waiting pressed | card; Play; lock | presence; Play enabled; another game's Play | removed; enabled; enabled | exact |
+| VST-47b | `play_steam_game` answers `busy` with the page in each routing state of 2.8: (1) Steam state `settingUp`; (2) the game's `steam.playable` false; (3) another game in `app.playing`; (4) none of these | toast; message card; overview reload | text and kind; presence; called | (1) T14 info; (2) T14u info; (3) T14b info; (4) T14u info and the overview reloaded once; in every case exactly one toast, no message card, no text containing "busy", T10 or a raw answer | exact |
+| VST-47c | Steam wait on for game G (W1, W2 and W3 each; Library 1280x800 and Home 1280x800); a second Play on G by tile double-click, Enter on the tile, the Continue card's Resume, the details Play, the menu Play row (Library) and Play (Home) | `play_steam_game` calls; toasts; card | count; count; presence, left, bottom, title | 1 (unchanged); 0 new; still present, same left/bottom, same title | exact; exact; exact, +/- 1 |
+| VST-47d | Steam wait on for game G; Play on another game H answered `busy` | G's card; toast | presence, title; text | unchanged; T14b with `{title}` = H's title | exact |
 | VST-48 | Esc with the card shown (Library) | card | presence | still shown | exact |
 | VST-49 | `prefers-reduced-motion: reduce` | track bar; spinner | animation | none (bar still, centred, opacity 0.6) | exact |
+| VST-49b | card appears (Library and Home), motion allowed; then with `prefers-reduced-motion: reduce` | card | `animation-name`, `animation-duration`, animated property; the same under reduce | a fade on `opacity` only, 200 ms (no `transform`, no slide), as the quick-exit card's `qx-in`; `none` | exact; +/- 10 ms |
 
 Message card, quick exit, Library and menus:
 
@@ -482,6 +511,7 @@ Message card, quick exit, Library and menus:
 | VST-50 | PF1, PF3, QXS1 | Open Steam row | top - body bottom; left vs body left; height | 10 (Home 12u); equal; 28 (Home 40u) | +/- 1 |
 | VST-51 | QXS1 with log | log row top - Open Steam bottom | px | 10 | +/- 1 |
 | VST-52 | PF1 | log row | presence | absent | exact |
+| VST-52b | PF2, PF4, PF5 with a `log`; the same without | log label; log row | text; presence | `Log` (SD20, never QX5); present with a log, absent without (and then no "The log below may say more." in the body) | exact |
 | VST-53 | all PC-QUICKEXIT-1 checks VQ-1..VQ-46 | the card with Steam strings | as there | as there | as there |
 | VST-54 | Steam game quick exit, every `cause` value | body | text | QXS1 / QXS1b / QXS1c by `runSecs`; never contains "start the Steam client", "running" + "Steam client", "OnlineFix", "emulator" | exact |
 | VST-55 | Library grid, Steam game | tile sub-line | text | `PC (Windows) · Steam` | exact |
@@ -491,8 +521,13 @@ Message card, quick exit, Library and menus:
 | VST-59 | Home "…" menu of a Steam game | rows | labels in order | Set a cover…, Add to favorites, Rename…, —, Show in folder, Open Steam, —, Uninstall in Steam… | exact |
 | VST-60 | same menus | rows absent | Apply patch…, Select…, Program and Windows settings…, Retry Windows components, Wine tools, Open folder, Remove from library… | none present | exact |
 | VST-61 | Steam game open or starting | Uninstall in Steam… | `disabled` | true | exact |
+| VST-61b | Steam game open or starting; Delete key pressed on its tile in the Library grid (Home has no Delete key for any game, by design; not checked there) | toast; `steam_uninstall_game` calls | text, kind; count | T5c with `{title}` = the game's shown title, info; 0 (one toast per press, no T2) | exact |
 | VST-62 | details panel, Steam game | buttons | "Run the disc’s installer…" absent; "Uninstall in Steam…" present, class danger | as stated | exact |
 | VST-62b | Steam game with `steam.playable` false | tile lock; details Play; Home Play and panel; menu Play row | the existing blocked look with reason U1; `Play (unavailable)` disabled; `Open Steam` enabled | exact |
+| VST-62d | details panel, Steam game (F-1) | `dt` "File" and its `dd` | presence; any visible text matching `/^steam:\d+$/` in the panel | absent; none | exact |
+| VST-62e | details panel, Steam game blocked with U1 (F-3) | "Open Cores & BIOS" button | presence | absent (a blocked non-Steam game still shows it) | exact |
+| VST-62f | Uninstall in Steam… rejected with `notSetUp` / `steamDidNotStart` / `other` / `notInstalled`; resolved (F-4) | toast | text, kind | T13 info / T10 error / T10 error / none (overview refreshed) / T2 info | exact |
+| VST-62g | Uninstall in Steam… rejected with `busy`: page Steam state `settingUp`; any other state (revision 2026-12-22) | toast | text, kind; count | T5d info; T5c info; one toast, never T10 | exact |
 | VST-62c | a `pc-preparing` line L1 / L2 / L3 | wait card | state | W1 / W2 / W3 (never `stepText`'s "Starting the game") | exact |
 
 Disk space and Remove:
@@ -550,11 +585,39 @@ The feature is not built; there is no `real/` folder yet. Review of `before/` (t
 | R-2 | Data tab, Disk space | groups Windows games, Left behind… | a Steam group first (largest) and a larger total | the change; the total "23.4 GB" is a patch over the real "9.2 GB" |
 | R-3 | Library tile sub-line of a Windows game | `PC (Windows)` | `PC (Windows) · Steam` | the change (patched over the real text) |
 | R-4 | Home caption, Play | Sample Shooter, Neo Geo, "Resume" | Mega Man X8, Steam line, "Starting…" | mockup shortcut: the caption and Play are patches; **the shelf frame and the progress panel still show Sample Shooter** (a real Steam game would be in the frame, and a never-played Windows game shows no play-time row and no thumbnail) |
-| R-5 | Add games menu | — | "Install a Windows game…" wraps to two lines in the mockup | mockup shortcut: fallback fonts are wider than the bundled Inter Variable; the real row may be one line |
+| R-5 | Add games menu | — | "Install a Windows game…" wraps to two lines in the mockup | **confirmed in the real page** (Tester test plan D2, 2026-12-22: 55.69 px on `main` e57ff12 at 1280x800, default sidebar): the wrap is real, not a font shortcut. An existing defect, outside STEAM-1 (12.5); VST-3 restated to not depend on it |
 | R-6 | Wait card on Home | the setup card is at left 20 / bottom 20 on Home today (would overlap Play and "…", BASE-RETRY VW-BR-26) | the Steam wait card is in the Home slot | a deliberate difference from the existing setup card; the general setup card on Home is an existing open point, not fixed here (section 12.5) |
 | R-7 | Fonts | bundled fonts | machine fallbacks | heights in section 4 may move by a line |
 
-To be filled after the build: real vs mockup, per state, as PC-QUICKEXIT-1 section 11.
+**Slice 2 (Steam games in the library), reviewed 2026-12-22** on branch `feature/STEAM-1-slice2-library` at ba5c515 (`real/library-menu-steam-game.png`, `real/library-menu-steam-updating.png` at 1280x800; the same two re-made by the Designer at 720x800, not kept). Full review: `docs/03-design/reports/designer/2026-12-22-review-steam1-slice2.md`.
+
+| # | Element | Mockup (`library-steam-menu`) | Real | Verdict |
+|---|---|---|---|---|
+| S2-1 | tile sub-line (VST-55) | `PC (Windows) · Steam` | the same text and style; a non-Steam PC game keeps `PC (Windows)` | matches |
+| S2-2 | tile badges (VST-56) | star and lock only | none added; the updating game has the existing lock corner, title U1 | matches |
+| S2-3 | tile art | monogram plate | monogram plates (no exe icon asked for `steam:` keys) | matches |
+| S2-4 | Library menu (VST-58, VST-60) | 6 rows, 2 separators, hints ⏎ F ⌫, red "Uninstall in Steam…" | identical; no Wine, drive or retry rows | matches |
+| S2-5 | updating menu (VST-62b) | not drawn | `Play (unavailable)` disabled, first focus "Add to favorites" (existing blocked behaviour), Open Steam enabled | matches 2.5 |
+| S2-6 | details system line (SL1) | `PC (Windows) · Steam · {size}` | `PC (Windows) · Steam · 12.8 GB` | matches |
+| S2-7 | details File row | not drawn | `steam:620` in mono | spec gap, fixed by F-1 (row hidden; VST-62d), for the Engineer |
+| S2-8 | framing | menu at the right edge, panel closed, Mega Man X8 as the Steam game | panel open, Portal 2 / Half-Life 2 from `#steamgames` | test data, not design |
+| S2-9 | 720x800 | not drawn | menu inside the window, nothing clipped; the squeezed Library with the panel open is today's layout | no new issue |
+| S2-10 | Home caption, Home menu, Home U1 look, details buttons, toasts T2/T3/T3b/T10 | — | no picture (code and unit tests only) | unjudged; the new scenarios in section 9 close it |
+
+**Slice 3 (Play through Steam), reviewed 2026-12-22** on branch `feature/STEAM-1-slice3-play` at 6f8e497 (`real/library-steam-wait-w1|w2|w3.png`, `real/home-steam-wait.png`, `real/library-steam-failed.png`, `real/library-quick-exit-steam-game.png` at 1280x800; re-made by the Designer from a `git archive` copy at 720x800, 1000x640 and Home 1920x1080, not kept). Full review: `docs/03-design/reports/designer/2026-12-22-review-steam1-slice3.md`.
+
+| # | Element | Mockup | Real | Verdict |
+|---|---|---|---|---|
+| S3-1 | W1 / W2 / W3 card, Library (VST-34..38) | `wait-cards`, `library-wait-signin`: 350 wide, left 20, bottom 20; W1/W3 139 high, W2 181 | 350 x 181 at (20, 599) for W2 at 1280x800, 720x800 and 1000x640; W1/W3 about 137; titles, texts, button sets and order exact; 1 s delay measured 1010-1022 ms | matches (height within a line of fallback fonts) |
+| S3-2 | W2 on Home (VST-42..45) | `home-wait-signin`: 532 x 163.7, Play "Starting…" | 532 x 163.7 at (64, 489.9) at 1280x800; 760 x 234 at 1920x1080; 532 at 1000x640 (the mock's panel has no thumbnail, so `--home-slot` is 532, not the mockup's 491.2; VST-42 restated); no overlap with Play, "…", the panel or the frame; Play `Starting…` disabled | matches |
+| S3-3 | PF1 message card (VST-50, 52) | `library-failed-signin`: 380 wide, Open Steam 10 under the body, no log row | 380 x 140; Open Steam 10 px under the body, 28 high; no log row | matches |
+| S3-4 | QXS1 quick exit (VST-50, 51, 54) | `library-quickexit-steam`: QXS1 body, Open Steam, log row 10 under | identical anatomy; 380 x 248 (the longer title wraps to two lines; mockup 235 with a one-line title) | matches |
+| S3-5 | tile sub-line and details panel in the shots | `PC (Windows) · Steam`, no File row | `PC (Windows)` and File `steam:1245620` | the branch is cut before slice 2 (c0e7190); these come with slice 2 at merge, not a slice 3 difference |
+| S3-6 | Continue card "Resume" during the wait | Sample Shooter in the Continue card (not the waiting game) | the waiting Steam game is in the Continue card with an enabled-looking "▶ Resume"; pressing it removes the wait card (code read) | **must-fix F-1** (2.7 rule added); the look itself is PLAY-LOCK-01's (not built) |
+| S3-7 | card appearance | fade in 200 ms (section 6) | appears at once, no fade | later, F-3 (VST-49b) |
+| S3-8 | Home at 720x800 (u 0.5) | not drawn | card 380 x 117; smallest text 10 px | the Home scale's existing floor (as the quick-exit card and banner on Home); not new here |
+
+To be filled for slice 1 (dialog, Disk space, menu row): real vs mockup, per state, as PC-QUICKEXIT-1 section 11.
 
 ## 12. Open points
 ### 12.1 For the stakeholder: approve this screen spec (new dialog), and the entry point — DECIDED 2026-12-21: A ("theo khuyến nghị, duyệt spec màn hình Steam")
@@ -578,6 +641,11 @@ Q-05 = A closes Steam on quit, which also stops a download running in Steam. Thi
 
 ### 12.5 Existing gap seen while designing (for the PM's backlog, not fixed here)
 The setup card (`DownloadBanner.svelte`) is `left: 20px; bottom: 20px` in every view, including Home, where Play and "…" sit at the bottom left within 5 % margins (BASE-RETRY VW-BR-26 left it to be measured). The Steam wait card avoids it by using the Home slot; the generic setup card on Home should get the same rule. To be logged by the PM if the Tester's measurement shows the overlap.
+
+Second gap (added 2026-12-22, from the Tester's D2): at the default sidebar width (224 px) "Install a Windows game…" wraps to two lines, so that one row is 55.7 px high while every other row of the menu is 36.85 px; rows of one menu should be one line at the default width. Proposed backlog text for the PM (state "New", level 1, Designer then Engineer):
+> Add games "…" menu: "Install a Windows game…" wraps to two lines at the default sidebar width (row 55.7 px vs 36.85 px for the others); make every row one line at the default width (the Designer specs how: let the menu grow to its content beyond the sidebar's width, or a shorter label).
+
+A shorter label is a user-visible wording change and would go to the stakeholder as an options table; not decided here.
 
 ## 13. Not verified
 - Nothing of the real page was rendered with these parts (not built); no ui-shots scenario exists yet.

@@ -16,7 +16,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, bootUrl, contentType, foldProblems, railAlignProblems, scrollbarProblems } from './ui-shots.lib.mjs';
+import { parseArgs, pickBrowser, expandScenarios, outputPath, listScenarios, bootUrl, contentType, foldProblems, railAlignProblems, scrollbarProblems, pageErrorProblems } from './ui-shots.lib.mjs';
 import { runTipChecks, railRestProblems, expandedCountCheck } from './ui-shots.tip.mjs';
 import { runHoverColumnChecks } from './ui-shots.hover.mjs';
 import { runLibraryMenu, runHomeMenuBottom } from './ui-shots.menu.mjs';
@@ -76,8 +76,10 @@ async function connect(url) {
   });
   let id = 0;
   const waiting = new Map();
+  const listeners = new Map();
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
+    if (d.method && d.id === undefined) return (listeners.get(d.method) ?? []).forEach((fn) => fn(d.params));
     const w = waiting.get(d.id);
     if (!w) return;
     waiting.delete(d.id);
@@ -98,7 +100,8 @@ async function connect(url) {
     if (r.exceptionDetails) throw new Error(`page script failed: ${r.exceptionDetails.text} ${r.exceptionDetails.exception?.description ?? ''}`);
     return r.result.value;
   };
-  return { send, evaluate, close: () => ws.close() };
+  const on = (method, fn) => listeners.set(method, [...(listeners.get(method) ?? []), fn]);
+  return { send, evaluate, on, close: () => ws.close() };
 }
 
 /** Wait until `expression` is truthy in the page. */
@@ -302,6 +305,9 @@ async function main() {
     const target = targets.find((t) => t.type === 'page');
     if (!target) throw new Error('the browser has no page to drive');
     const page = await connect(target.webSocketDebuggerUrl);
+    // APP-IMPORTS-1: an uncaught error in the page fails the real-page scenario it happened in
+    const pageErrors = [];
+    page.on('Runtime.exceptionThrown', (p) => pageErrors.push(p));
     await page.send('Page.enable');
     await page.send('Runtime.enable');
     // a headless page that has had real key events can lose focus and render slowly for the next scenario: keep it focused
@@ -310,7 +316,10 @@ async function main() {
     for (const sc of plan.list) {
       const file = resolve(ROOT, outputPath(sc, args));
       try {
+        pageErrors.length = 0;
         const r = await runScenario(page, sc, base, args.size);
+        const thrown = sc.kind === 'mockup' ? [] : pageErrorProblems(pageErrors);
+        if (thrown.length) throw new Error(thrown.join('; '));
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, r.png);
         const fit = r.fit ? `; content ${r.fit.scrollHeight} px in a ${r.fit.clientHeight} px viewport: ${r.fit.scrollHeight > r.fit.clientHeight + 1 ? 'SCROLLS' : 'fits'}` : '';

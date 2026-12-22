@@ -1264,3 +1264,21 @@ test('STEAM-1 VST-63/VST-64: steamGroupProblems wants the title, the hint, the r
   assert.deepEqual(steamGroupProblems({ ...ok, clean: null }), [], 'no Clean button to compare with: not judged');
   assert.deepEqual(steamGroupProblems({ ...ok, header: null }), ['the Steam group is missing from Disk space']);
 });
+
+// APP-IMPORTS-1: a real-page scenario fails when the page threw an uncaught error (Runtime.exceptionThrown)
+test('pageErrorProblems: none for no events; one line per uncaught error, with the message and where it was thrown', async () => {
+  const { pageErrorProblems } = await import('./ui-shots.lib.mjs');
+  assert.deepEqual(pageErrorProblems([]), []);
+  assert.deepEqual(pageErrorProblems(undefined), []);
+  const ref = { exceptionDetails: { text: 'Uncaught', url: 'http://127.0.0.1:5/assets/index-abc.js', lineNumber: 11, columnNumber: 40, exception: { description: 'ReferenceError: onPreparing is not defined\n    at http://127.0.0.1:5/assets/index-abc.js:12:41' } } };
+  const got = pageErrorProblems([ref]);
+  assert.equal(got.length, 1);
+  assert.match(got[0], /uncaught page error/);
+  assert.match(got[0], /ReferenceError: onPreparing is not defined/);
+  assert.match(got[0], /index-abc\.js:12:41/);
+  assert.doesNotMatch(got[0], /\n/, 'one line per error (only the first line of the stack)');
+  // a rejected promise nobody handled, with no exception object: the text is used
+  const rej = pageErrorProblems([{ exceptionDetails: { text: 'Uncaught (in promise) boom', url: '', lineNumber: 0, columnNumber: 0 } }]);
+  assert.match(rej[0], /Uncaught \(in promise\) boom/);
+  assert.equal(pageErrorProblems([ref, ref]).length, 2);
+});
