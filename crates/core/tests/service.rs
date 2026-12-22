@@ -3874,3 +3874,258 @@ fn a_windows_game_that_fails_while_it_starts_keeps_its_error_and_gets_no_line() 
     assert_eq!(native_log(&root), before);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+// ---- STEAM-1 slice 1: the Steam use cases with a fake host (no Wine, no Steam, no network) ----
+
+use vuretro_core::steam::{IssueKind, SetupStep, SteamIssue, SteamState, SteamStatus};
+
+#[derive(Default)]
+struct SteamWorld {
+    state: Option<SteamState>,
+    /// What `setup` answers (default: signed out).
+    setup_result: Option<Result<SteamStatus, SteamIssue>>,
+    /// `setup` waits until this is false (to see what happens meanwhile).
+    hold: bool,
+    setup_calls: usize,
+    /// The cancel flag `setup` was given was set when it ended.
+    saw_cancel: bool,
+    opened: usize,
+    removed: usize,
+    shutdowns: usize,
+    processes: bool,
+}
+
+#[derive(Clone, Default)]
+struct FakeSteam(Arc<Mutex<SteamWorld>>);
+
+fn status_of(state: SteamState) -> SteamStatus {
+    SteamStatus {
+        available: true,
+        state,
+        games: 0,
+    }
+}
+
+impl SteamHost for FakeSteam {
+    fn status(&self) -> SteamStatus {
+        status_of(self.0.lock().unwrap().state.unwrap_or(SteamState::NotSetUp))
+    }
+    fn setup(
+        &self,
+        cancel: &std::sync::atomic::AtomicBool,
+        progress: &(dyn Fn(SetupStep, Option<u8>) + Sync),
+    ) -> Result<SteamStatus, SteamIssue> {
+        self.0.lock().unwrap().setup_calls += 1;
+        progress(SetupStep::Space, None);
+        progress(SetupStep::Engine, Some(40));
+        while self.0.lock().unwrap().hold {
+            if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut w = self.0.lock().unwrap();
+        w.saw_cancel = cancel.load(std::sync::atomic::Ordering::SeqCst);
+        if w.saw_cancel {
+            return Err(SteamIssue::new(IssueKind::Cancelled));
+        }
+        w.setup_result
+            .clone()
+            .unwrap_or(Ok(status_of(SteamState::SignedOut)))
+    }
+    fn open(&self) -> Result<(), SteamIssue> {
+        self.0.lock().unwrap().opened += 1;
+        Ok(())
+    }
+    fn space(&self) -> u64 {
+        2_200_000_000
+    }
+    fn remove(&self) -> Result<u64, SteamIssue> {
+        self.0.lock().unwrap().removed += 1;
+        Ok(2_200_000_000)
+    }
+    fn shutdown(&self) {
+        self.0.lock().unwrap().shutdowns += 1;
+    }
+    fn has_processes(&self) -> bool {
+        self.0.lock().unwrap().processes
+    }
+}
+
+fn steam_app(steam: &FakeSteam) -> App {
+    app(&ready_world()).with_steam(Box::new(steam.clone()))
+}
+
+// REQ-STEAM-01: a build without Steam answers "unavailable" and "notMac", and starts nothing
+#[test]
+fn a_build_without_steam_says_so_and_refuses_every_steam_action() {
+    let a = app(&ready_world());
+    assert_eq!(a.steam_status(), SteamStatus::unavailable());
+    assert_eq!(
+        a.setup_steam(&|_, _| {}).unwrap_err().kind,
+        IssueKind::NotMac
+    );
+    assert_eq!(a.open_steam().unwrap_err().kind, IssueKind::NotMac);
+    assert_eq!(a.remove_steam().unwrap_err().kind, IssueKind::NotMac);
+    assert_eq!(a.steam_space(), 0);
+    assert!(!a.steam_needs_shutdown());
+    a.steam_shutdown();
+    a.cancel_steam_setup();
+    assert_eq!(a.steam_tick(), None, "nothing to report, ever");
+}
+
+// REQ-STEAM-06: one setup at a time; while it runs the state is settingUp and Remove is refused
+#[test]
+fn one_steam_setup_at_a_time_and_nothing_else_changes_the_setup_meanwhile() {
+    let steam = FakeSteam::default();
+    steam.0.lock().unwrap().hold = true;
+    let a = Arc::new(steam_app(&steam));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let runner = {
+        let (a, seen) = (a.clone(), seen.clone());
+        std::thread::spawn(move || a.setup_steam(&move |s, p| seen.lock().unwrap().push((s, p))))
+    };
+    while steam.0.lock().unwrap().setup_calls == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(a.steam_status().state, SteamState::SettingUp);
+    assert_eq!(a.setup_steam(&|_, _| {}).unwrap_err().kind, IssueKind::Busy);
+    assert_eq!(a.remove_steam().unwrap_err().kind, IssueKind::Busy);
+    assert_eq!(a.open_steam().unwrap_err().kind, IssueKind::Busy);
+    steam.0.lock().unwrap().hold = false;
+    let done = runner.join().unwrap().unwrap();
+    assert_eq!(done.state, SteamState::SignedOut);
+    assert_eq!(steam.0.lock().unwrap().setup_calls, 1);
+    assert_eq!(steam.0.lock().unwrap().removed, 0);
+    assert_eq!(
+        seen.lock().unwrap()[..2],
+        [(SetupStep::Space, None), (SetupStep::Engine, Some(40))]
+    );
+    // the claim is given back
+    steam.0.lock().unwrap().state = Some(SteamState::Stopped);
+    assert_eq!(a.steam_status().state, SteamState::Stopped);
+    assert_eq!(a.remove_steam().unwrap(), 2_200_000_000);
+}
+
+#[test]
+fn stop_setup_reaches_the_running_setup_and_a_later_setup_starts_fresh() {
+    let steam = FakeSteam::default();
+    steam.0.lock().unwrap().hold = true;
+    let a = Arc::new(steam_app(&steam));
+    let runner = {
+        let a = a.clone();
+        std::thread::spawn(move || a.setup_steam(&|_, _| {}))
+    };
+    while steam.0.lock().unwrap().setup_calls == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    a.cancel_steam_setup();
+    assert_eq!(
+        runner.join().unwrap().unwrap_err().kind,
+        IssueKind::Cancelled
+    );
+    assert!(steam.0.lock().unwrap().saw_cancel);
+    // the next setup gets a flag of its own, not the old one
+    steam.0.lock().unwrap().hold = false;
+    assert!(a.setup_steam(&|_, _| {}).is_ok());
+    assert!(!steam.0.lock().unwrap().saw_cancel);
+}
+
+// REQ-STEAM-07: a failed setup gives its issue and leaves the claim free for a retry
+#[test]
+fn a_failed_setup_gives_its_issue_and_can_be_tried_again() {
+    let steam = FakeSteam::default();
+    steam.0.lock().unwrap().setup_result = Some(Err(SteamIssue::new(
+        IssueKind::InstallerUnverified,
+    )
+    .with_log("/data/logs/steam-setup.log")));
+    let a = steam_app(&steam);
+    let e = a.setup_steam(&|_, _| {}).unwrap_err();
+    assert_eq!(e.kind, IssueKind::InstallerUnverified);
+    assert_eq!(e.log.as_deref(), Some("/data/logs/steam-setup.log"));
+    steam.0.lock().unwrap().setup_result = None;
+    assert_eq!(
+        a.setup_steam(&|_, _| {}).unwrap().state,
+        SteamState::SignedOut
+    );
+    assert_eq!(steam.0.lock().unwrap().setup_calls, 2);
+}
+
+// REQ-STEAM-14: Open Steam needs a whole setup
+#[test]
+fn open_steam_needs_a_setup_and_then_asks_the_host() {
+    let steam = FakeSteam::default();
+    let a = steam_app(&steam);
+    for state in [SteamState::NotSetUp, SteamState::Incomplete] {
+        steam.0.lock().unwrap().state = Some(state);
+        assert_eq!(a.open_steam().unwrap_err().kind, IssueKind::NotSetUp);
+    }
+    assert_eq!(steam.0.lock().unwrap().opened, 0);
+    for state in [SteamState::Stopped, SteamState::SignedOut] {
+        steam.0.lock().unwrap().state = Some(state);
+        a.open_steam().unwrap();
+    }
+    assert_eq!(steam.0.lock().unwrap().opened, 2);
+    assert_eq!(a.steam_space(), 2_200_000_000);
+}
+
+// REQ-STEAM-26: quitting closes Steam only when a process of its prefix runs, and stops a setup
+#[test]
+fn quitting_closes_steam_and_stops_a_running_setup() {
+    let steam = FakeSteam::default();
+    let a = Arc::new(steam_app(&steam));
+    assert!(!a.steam_needs_shutdown());
+    steam.0.lock().unwrap().processes = true;
+    assert!(a.steam_needs_shutdown());
+    steam.0.lock().unwrap().hold = true;
+    let runner = {
+        let a = a.clone();
+        std::thread::spawn(move || a.setup_steam(&|_, _| {}))
+    };
+    while steam.0.lock().unwrap().setup_calls == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    a.steam_shutdown();
+    assert_eq!(
+        runner.join().unwrap().unwrap_err().kind,
+        IssueKind::Cancelled
+    );
+    assert_eq!(steam.0.lock().unwrap().shutdowns, 1);
+}
+
+// the supervisor (tech design 4.4): an event only when the state changed
+#[test]
+fn the_supervisor_reports_a_state_only_when_it_changed() {
+    let steam = FakeSteam::default();
+    let a = steam_app(&steam);
+    steam.0.lock().unwrap().state = Some(SteamState::Stopped);
+    assert_eq!(a.steam_tick(), Some(status_of(SteamState::Stopped)));
+    assert_eq!(a.steam_tick(), None);
+    steam.0.lock().unwrap().state = Some(SteamState::SignedOut);
+    assert_eq!(a.steam_tick(), Some(status_of(SteamState::SignedOut)));
+    assert_eq!(a.steam_tick(), None);
+}
+
+// Steam alone holds no lock (REQ-STEAM-17): a setup does not take the playing slot
+#[test]
+fn a_steam_setup_does_not_take_the_one_playing_slot() {
+    let steam = FakeSteam::default();
+    steam.0.lock().unwrap().hold = true;
+    let f = ready_world();
+    let a = Arc::new(app(&f).with_steam(Box::new(steam.clone())));
+    let runner = {
+        let a = a.clone();
+        std::thread::spawn(move || a.setup_steam(&|_, _| {}))
+    };
+    while steam.0.lock().unwrap().setup_calls == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    a.add_native_game("Sh", "/bin/sh", vec![]).unwrap();
+    let running = a.launch_native("sh");
+    steam.0.lock().unwrap().hold = false;
+    assert!(running.is_ok(), "another game starts while Steam is set up");
+    if let Ok(Some(r)) = running {
+        a.watch(r, |_| {});
+    }
+    runner.join().unwrap().unwrap();
+}

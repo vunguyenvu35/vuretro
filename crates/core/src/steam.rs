@@ -1,0 +1,688 @@
+//! Steam, the Windows client run under Wine (STEAM-1, ADR-008, ADR-009): the rules that need no
+//! disk, process or network. The setup plan and its order, the free-space verdict, the state of
+//! the setup as the page sees it, the time limits, and the payloads of the commands and events
+//! (INTERFACE-SPEC 2.8). The adapter (`vuretro-library::adapters::steam`) does the work.
+
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+/// The only engine Steam runs on (RULE-WINE-20; Staging draws a black window, RULE-WINE-09). The
+/// same id as the library's pinned Sikarugir engine; nothing the person sets changes it.
+pub const STEAM_ENGINE: &str = "sikarugir-10.0";
+
+/// Free space the setup needs on the data volume (DE Q-24: 2.2 GB measured after the first
+/// update, about 1.8 times that for the next one).
+pub const SETUP_NEEDS: u64 = 4_000_000_000;
+/// And the engine, when it is not on the Mac yet (0.96 GB unpacked, RULE-WINE-33).
+pub const ENGINE_NEEDS: u64 = 1_000_000_000;
+
+/// The version of `state.json` this app writes and understands (DATA-DICTIONARY 12.6).
+pub const STATE_VERSION: u32 = 1;
+
+/// Winetricks verbs the Steam setup runs (DE Q-22: none). Kept as a list so the plan's rule
+/// "Windows 10 after every winetricks step" holds if G-1 ever adds one.
+pub const WINETRICKS_VERBS: &[&str] = &[];
+
+/// Time limits (tech design 6.5). Slice 1 uses the setup and shutdown ones.
+pub mod limits {
+    use std::time::Duration;
+    /// Setup: from the first start of Steam to its login UI process.
+    pub const FIRST_START: Duration = Duration::from_secs(300);
+    /// Play: start to Ready with a saved login (slice 3).
+    pub const READY: Duration = Duration::from_secs(210);
+    /// Play: waiting for the person to sign in (slice 3).
+    pub const SIGN_IN: Duration = Duration::from_secs(600);
+    /// Play: after `-applaunch`, until a game process is seen (slice 3).
+    pub const GAME_START: Duration = Duration::from_secs(180);
+    /// Steam gone this soon after its start counts as "did not start".
+    pub const EARLY_END: Duration = Duration::from_secs(10);
+    /// The silent installer (`/S`).
+    pub const INSTALL: Duration = Duration::from_secs(120);
+    /// `winecfg /v win10`, and `wineserver -w` after it.
+    pub const WINDOWS10: Duration = Duration::from_secs(10);
+    /// Shutdown: the `steam.exe -shutdown` hand-off process.
+    pub const SHUTDOWN_HANDOFF: Duration = Duration::from_secs(10);
+    /// Shutdown: Steam's own end after it was asked.
+    pub const SHUTDOWN_STEAM: Duration = Duration::from_secs(20);
+    /// Shutdown: `wineserver -w` after `wineserver -k`.
+    pub const SHUTDOWN_SERVER: Duration = Duration::from_secs(5);
+    /// Remove Steam: `wineserver -w` after `wineserver -k`.
+    pub const REMOVE_SERVER: Duration = Duration::from_secs(10);
+}
+
+/// The state of the Steam setup as the page sees it (`SteamStatus.state`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SteamState {
+    /// This build has no Steam (not macOS).
+    Unavailable,
+    NotSetUp,
+    /// Marks missing, or a `state.json` of another version.
+    Incomplete,
+    SettingUp,
+    Stopped,
+    Starting,
+    /// Running, not known to be signed in.
+    SignedOut,
+    Ready,
+    Stopping,
+}
+
+/// What `steam_status` and the `steam-state` event carry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SteamStatus {
+    pub available: bool,
+    pub state: SteamState,
+    /// Installed Steam games found (0 until slice 2 reads the manifests).
+    pub games: u32,
+}
+
+impl SteamStatus {
+    /// What a build without Steam answers.
+    pub fn unavailable() -> SteamStatus {
+        SteamStatus {
+            available: false,
+            state: SteamState::Unavailable,
+            games: 0,
+        }
+    }
+}
+
+/// The closed list of Steam failures (`SteamIssue.kind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IssueKind {
+    NotMac,
+    Busy,
+    NotSetUp,
+    NoSpace,
+    EngineDownload,
+    InstallerDownload,
+    InstallerUnverified,
+    InstallFailed,
+    SteamDidNotStart,
+    NoWindow,
+    NotReady,
+    NotSignedIn,
+    NotInstalled,
+    GameDidNotStart,
+    Cancelled,
+    Other,
+}
+
+/// A Steam failure for the page: a kind and the log to show. Never a raw Wine or Steam line,
+/// exit code or hash (REQ-STEAM-24); those go to the log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamIssue {
+    pub kind: IssueKind,
+    /// Bytes, only for `noSpace`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needed: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub free: Option<u64>,
+    /// Full path of the log to show, when there is one.
+    pub log: Option<String>,
+    /// The same with the home folder written `~` (filled by the shell).
+    pub log_shown: Option<String>,
+}
+
+impl SteamIssue {
+    pub fn new(kind: IssueKind) -> SteamIssue {
+        SteamIssue {
+            kind,
+            needed: None,
+            free: None,
+            log: None,
+            log_shown: None,
+        }
+    }
+
+    /// The same issue, pointing at a log.
+    pub fn with_log(mut self, log: impl Into<String>) -> SteamIssue {
+        self.log = Some(log.into());
+        self
+    }
+}
+
+/// A step of the setup as the page names it (`steam-setup-progress.step`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SetupStep {
+    Space,
+    Engine,
+    Prefix,
+    Windows10,
+    Download,
+    Install,
+    FirstStart,
+}
+
+/// The `steam-setup-progress` payload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SetupProgress {
+    pub step: SetupStep,
+    pub percent: Option<u8>,
+}
+
+/// One step of the plan the adapter runs (tech design 3.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanStep {
+    Space,
+    Engine,
+    Prefix,
+    Winetricks(String),
+    Windows10,
+    Download,
+    Install,
+    FirstStart,
+}
+
+impl PlanStep {
+    /// The mark written to `state.json` when the step is done (`None`: no mark).
+    pub fn mark(&self) -> Option<String> {
+        todo!()
+    }
+
+    /// The step the page shows for it.
+    pub fn shown(&self) -> SetupStep {
+        todo!()
+    }
+}
+
+/// `state.json` (version 1, DATA-DICTIONARY 12.6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetupRecord {
+    pub version: u32,
+    pub engine: String,
+    #[serde(default)]
+    pub done: Vec<String>,
+    #[serde(default)]
+    pub installer_sha256: Option<String>,
+    #[serde(default)]
+    pub created: u64,
+}
+
+/// The marks of a whole setup, in order.
+pub const ALL_MARKS: [&str; 5] = ["engine", "prefix", "windows10", "installer", "client"];
+
+impl SetupRecord {
+    /// A new record of this version, made at `created`.
+    pub fn new(created: u64) -> SetupRecord {
+        SetupRecord {
+            version: STATE_VERSION,
+            engine: STEAM_ENGINE.to_string(),
+            done: Vec::new(),
+            installer_sha256: None,
+            created,
+        }
+    }
+
+    /// Read the file's text; `None` when it is not a record (a missing or broken file reads as
+    /// "not set up").
+    pub fn parse(text: &str) -> Option<SetupRecord> {
+        todo!()
+    }
+
+    /// The text written to the file.
+    pub fn to_text(&self) -> String {
+        todo!()
+    }
+
+    /// Whether every step is done, in a file of this version.
+    pub fn complete(&self) -> bool {
+        todo!()
+    }
+}
+
+/// The marks that still hold: when the prefix's `system.reg` is missing, everything after the
+/// engine is made again.
+pub fn effective_done(done: &[String], system_reg: bool) -> Vec<String> {
+    todo!()
+}
+
+/// The steps to run, in order, from the marks already done (`effective_done` first). `space`
+/// always comes first; `windows10` comes after every winetricks step and runs again when one of
+/// them is not done; the download runs only when the install is not done. Empty when nothing is
+/// left.
+pub fn setup_plan(done: &[String], verbs: &[&str]) -> Vec<PlanStep> {
+    todo!()
+}
+
+/// What the adapter does for each step of the plan.
+pub trait SetupWork {
+    /// Run one step; `percent` gets a download's progress.
+    fn run(&mut self, step: &PlanStep, percent: &dyn Fn(Option<u8>)) -> Result<(), SteamIssue>;
+    /// Keep a mark (written to `state.json` at once).
+    fn record(&mut self, mark: &str) -> Result<(), SteamIssue>;
+}
+
+/// Run the plan in order. `cancel` is looked at before every step; a failed step stops the run
+/// and leaves the marks of the steps before it (REQ-STEAM-07). `progress` gets each step as it
+/// starts, and the downloads' percentages.
+pub fn run_plan(
+    plan: &[PlanStep],
+    work: &mut dyn SetupWork,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(SetupStep, Option<u8>),
+) -> Result<(), SteamIssue> {
+    let _ = (plan, work, cancel, progress, Ordering::Relaxed);
+    todo!()
+}
+
+/// Whether there is room for the setup (REQ-STEAM-05): `free` the bytes free on the data volume
+/// (`None` when it cannot be read: that does not block).
+pub fn space_verdict(free: Option<u64>, engine_present: bool) -> Result<(), SteamIssue> {
+    todo!()
+}
+
+/// One look at the processes of the Steam prefix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Probe {
+    /// `steam.exe` runs.
+    pub steam: bool,
+    /// Steam's UI process (`steamwebhelper.exe`) runs.
+    pub helper: bool,
+    /// Any process of the prefix runs (setup steps, the server...).
+    pub any: bool,
+}
+
+/// The state from the record, the probe and what the app is doing. `signed_in` is `None` when it
+/// was not asked (slice 1 never asks: a running Steam is then `signedOut`).
+pub fn derive_state(
+    record: Option<&SetupRecord>,
+    probe: &Probe,
+    stopping: bool,
+    signed_in: Option<bool>,
+) -> SteamState {
+    todo!()
+}
+
+/// Lets the setup's progress through at most four times a second (ADR-004 throttling): a new
+/// step always passes; a percentage passes when it changed and 250 ms went by.
+#[derive(Debug, Default)]
+pub struct ProgressGate {
+    last: Option<(SetupStep, Option<u8>, u64)>,
+}
+
+/// The least time between two percentages.
+pub const PROGRESS_GAP: Duration = Duration::from_millis(250);
+
+impl ProgressGate {
+    /// Whether to send this report, at `now_ms`.
+    pub fn admit(&mut self, step: SetupStep, percent: Option<u8>, now_ms: u64) -> bool {
+        let _ = (step, percent, now_ms, &self.last);
+        todo!()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    fn marks(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn the_setup_uses_the_sikarugir_engine_and_nothing_the_person_set() {
+        assert_eq!(STEAM_ENGINE, "sikarugir-10.0");
+        assert_eq!(SetupRecord::new(5).engine, "sikarugir-10.0");
+    }
+
+    #[test]
+    fn a_new_setup_runs_every_step_in_order() {
+        assert_eq!(
+            setup_plan(&[], &[]),
+            vec![
+                PlanStep::Space,
+                PlanStep::Engine,
+                PlanStep::Prefix,
+                PlanStep::Windows10,
+                PlanStep::Download,
+                PlanStep::Install,
+                PlanStep::FirstStart,
+            ]
+        );
+    }
+
+    #[test]
+    fn windows_10_comes_after_every_winetricks_step() {
+        let plan = setup_plan(&[], &["vcrun2015", "corefonts"]);
+        let win10 = plan.iter().position(|s| *s == PlanStep::Windows10).unwrap();
+        let prefix = plan.iter().position(|s| *s == PlanStep::Prefix).unwrap();
+        assert!(prefix < win10);
+        for (i, s) in plan.iter().enumerate() {
+            if matches!(s, PlanStep::Winetricks(_)) {
+                assert!(i < win10, "{s:?} after Windows 10 in {plan:?}");
+            }
+        }
+        // Windows 10 done but a verb is not: it runs again, after the verb
+        let plan = setup_plan(&marks(&["engine", "prefix", "windows10"]), &["vcrun2015"]);
+        assert_eq!(
+            plan[..3],
+            [
+                PlanStep::Space,
+                PlanStep::Winetricks("vcrun2015".into()),
+                PlanStep::Windows10
+            ]
+        );
+    }
+
+    #[test]
+    fn a_plan_resumes_from_every_subset_of_marks() {
+        // every prefix of the marks (a setup stops at a step and keeps the ones before it)
+        for n in 0..=ALL_MARKS.len() {
+            let done = marks(&ALL_MARKS[..n]);
+            let plan = setup_plan(&done, &[]);
+            for step in &plan {
+                if let Some(m) = step.mark() {
+                    assert!(!done.contains(&m), "{m} is done and planned again ({n})");
+                }
+            }
+            if n == ALL_MARKS.len() {
+                assert!(plan.is_empty(), "a whole setup has nothing left: {plan:?}");
+            } else {
+                assert_eq!(plan[0], PlanStep::Space, "space first ({n})");
+            }
+            // the download only goes with the install
+            let dl = plan.contains(&PlanStep::Download);
+            assert_eq!(dl, plan.contains(&PlanStep::Install), "{plan:?}");
+        }
+        // only the client missing: the first start alone
+        assert_eq!(
+            setup_plan(&marks(&ALL_MARKS[..4]), &[]),
+            vec![PlanStep::Space, PlanStep::FirstStart]
+        );
+    }
+
+    #[test]
+    fn the_marks_after_the_engine_are_dropped_when_the_prefix_has_no_registry() {
+        let all = marks(&ALL_MARKS);
+        assert_eq!(effective_done(&all, false), marks(&["engine"]));
+        assert_eq!(effective_done(&all, true), all);
+        assert_eq!(effective_done(&[], false), Vec::<String>::new());
+        let plan = setup_plan(&effective_done(&all, false), &[]);
+        assert_eq!(plan[1], PlanStep::Prefix);
+    }
+
+    #[test]
+    fn each_step_has_its_mark_and_its_shown_step() {
+        assert_eq!(PlanStep::Space.mark(), None);
+        assert_eq!(PlanStep::Engine.mark().as_deref(), Some("engine"));
+        assert_eq!(PlanStep::Prefix.mark().as_deref(), Some("prefix"));
+        assert_eq!(
+            PlanStep::Winetricks("x".into()).mark().as_deref(),
+            Some("winetricks:x")
+        );
+        assert_eq!(PlanStep::Windows10.mark().as_deref(), Some("windows10"));
+        assert_eq!(PlanStep::Download.mark(), None);
+        assert_eq!(PlanStep::Install.mark().as_deref(), Some("installer"));
+        assert_eq!(PlanStep::FirstStart.mark().as_deref(), Some("client"));
+        assert_eq!(PlanStep::Winetricks("x".into()).shown(), SetupStep::Prefix);
+        assert_eq!(PlanStep::FirstStart.shown(), SetupStep::FirstStart);
+    }
+
+    /// Records what was run; fails at one step.
+    struct Work {
+        ran: RefCell<Vec<PlanStep>>,
+        recorded: Vec<String>,
+        fail_at: Option<PlanStep>,
+        cancel_after: Option<(PlanStep, &'static AtomicBool)>,
+    }
+
+    impl SetupWork for Work {
+        fn run(&mut self, step: &PlanStep, percent: &dyn Fn(Option<u8>)) -> Result<(), SteamIssue> {
+            self.ran.borrow_mut().push(step.clone());
+            if *step == PlanStep::Engine {
+                percent(Some(40));
+            }
+            if let Some((s, flag)) = &self.cancel_after {
+                if s == step {
+                    flag.store(true, Ordering::SeqCst);
+                }
+            }
+            if self.fail_at.as_ref() == Some(step) {
+                return Err(SteamIssue::new(IssueKind::InstallerUnverified));
+            }
+            Ok(())
+        }
+        fn record(&mut self, mark: &str) -> Result<(), SteamIssue> {
+            self.recorded.push(mark.to_string());
+            Ok(())
+        }
+    }
+
+    fn work(fail_at: Option<PlanStep>) -> Work {
+        Work {
+            ran: RefCell::new(Vec::new()),
+            recorded: Vec::new(),
+            fail_at,
+            cancel_after: None,
+        }
+    }
+
+    #[test]
+    fn the_install_never_runs_after_a_failed_verification_and_earlier_marks_stay() {
+        let mut w = work(Some(PlanStep::Download));
+        let seen = RefCell::new(Vec::new());
+        let r = run_plan(
+            &setup_plan(&[], &[]),
+            &mut w,
+            &AtomicBool::new(false),
+            &|s, p| seen.borrow_mut().push((s, p)),
+        );
+        assert_eq!(r.unwrap_err().kind, IssueKind::InstallerUnverified);
+        assert!(!w.ran.borrow().contains(&PlanStep::Install));
+        assert_eq!(w.recorded, marks(&["engine", "prefix", "windows10"]));
+        let seen = seen.into_inner();
+        assert_eq!(seen[0], (SetupStep::Space, None));
+        assert!(seen.contains(&(SetupStep::Engine, Some(40))));
+        assert_eq!(seen.last(), Some(&(SetupStep::Download, None)));
+    }
+
+    #[test]
+    fn a_whole_run_records_every_mark_in_order() {
+        let mut w = work(None);
+        run_plan(
+            &setup_plan(&[], &[]),
+            &mut w,
+            &AtomicBool::new(false),
+            &|_, _| {},
+        )
+        .unwrap();
+        assert_eq!(w.recorded, marks(&ALL_MARKS));
+    }
+
+    #[test]
+    fn a_cancel_stops_at_the_next_step_boundary() {
+        static FLAG: AtomicBool = AtomicBool::new(false);
+        FLAG.store(false, Ordering::SeqCst);
+        let mut w = work(None);
+        w.cancel_after = Some((PlanStep::Prefix, &FLAG));
+        let r = run_plan(&setup_plan(&[], &[]), &mut w, &FLAG, &|_, _| {});
+        assert_eq!(r.unwrap_err().kind, IssueKind::Cancelled);
+        assert_eq!(w.ran.borrow().last(), Some(&PlanStep::Prefix));
+        assert_eq!(w.recorded, marks(&["engine", "prefix"]));
+    }
+
+    #[test]
+    fn too_little_space_gives_both_numbers_and_an_unknown_value_goes_on() {
+        let e = space_verdict(Some(3_000_000_000), true).unwrap_err();
+        assert_eq!(e.kind, IssueKind::NoSpace);
+        assert_eq!(e.needed, Some(SETUP_NEEDS));
+        assert_eq!(e.free, Some(3_000_000_000));
+        let e = space_verdict(Some(4_500_000_000), false).unwrap_err();
+        assert_eq!(e.needed, Some(SETUP_NEEDS + ENGINE_NEEDS));
+        assert!(space_verdict(Some(4_500_000_000), true).is_ok());
+        assert!(space_verdict(Some(SETUP_NEEDS), true).is_ok());
+        assert!(space_verdict(None, false).is_ok());
+    }
+
+    #[test]
+    fn state_json_reads_writes_and_refuses_what_is_not_a_record() {
+        let text = r#"{"version":1,"engine":"sikarugir-10.0","done":["engine","prefix","windows10","installer","client"],"installer_sha256":"7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb","created":1797800000,"later":true}"#;
+        let r = SetupRecord::parse(text).unwrap();
+        assert!(r.complete());
+        assert_eq!(r.created, 1797800000);
+        assert_eq!(SetupRecord::parse(&r.to_text()), Some(r.clone()));
+        let v: serde_json::Value = serde_json::from_str(&r.to_text()).unwrap();
+        assert_eq!(v["version"], 1);
+        assert_eq!(v["engine"], "sikarugir-10.0");
+        // defaults of the optional fields
+        let r = SetupRecord::parse(r#"{"version":1,"engine":"sikarugir-10.0"}"#).unwrap();
+        assert!(r.done.is_empty() && r.installer_sha256.is_none() && r.created == 0);
+        assert!(!r.complete());
+        for bad in ["", "{", "[]", r#"{"engine":"x"}"#, r#"{"version":1}"#] {
+            assert_eq!(SetupRecord::parse(bad), None, "{bad}");
+        }
+        // a newer version is read but never complete
+        let newer = SetupRecord::parse(
+            r#"{"version":2,"engine":"x","done":["engine","prefix","windows10","installer","client"]}"#,
+        )
+        .unwrap();
+        assert!(!newer.complete());
+    }
+
+    #[test]
+    fn the_state_follows_the_record_and_the_processes() {
+        let whole = SetupRecord {
+            done: marks(&ALL_MARKS),
+            ..SetupRecord::new(1)
+        };
+        let half = SetupRecord {
+            done: marks(&["engine"]),
+            ..SetupRecord::new(1)
+        };
+        let none = Probe::default();
+        let up = Probe {
+            steam: true,
+            helper: true,
+            any: true,
+        };
+        let early = Probe {
+            steam: true,
+            helper: false,
+            any: true,
+        };
+        assert_eq!(derive_state(None, &none, false, None), SteamState::NotSetUp);
+        assert_eq!(
+            derive_state(Some(&half), &none, false, None),
+            SteamState::Incomplete
+        );
+        assert_eq!(
+            derive_state(Some(&whole), &none, false, None),
+            SteamState::Stopped
+        );
+        assert_eq!(
+            derive_state(Some(&whole), &early, false, None),
+            SteamState::Starting
+        );
+        assert_eq!(
+            derive_state(Some(&whole), &up, false, None),
+            SteamState::SignedOut
+        );
+        assert_eq!(
+            derive_state(Some(&whole), &up, false, Some(true)),
+            SteamState::Ready
+        );
+        assert_eq!(
+            derive_state(Some(&whole), &up, true, None),
+            SteamState::Stopping
+        );
+        let newer = SetupRecord {
+            version: 2,
+            ..whole.clone()
+        };
+        assert_eq!(
+            derive_state(Some(&newer), &up, false, None),
+            SteamState::Incomplete
+        );
+    }
+
+    #[test]
+    fn progress_goes_out_at_most_four_times_a_second_and_every_new_step_passes() {
+        let mut g = ProgressGate::default();
+        assert!(g.admit(SetupStep::Engine, None, 0));
+        assert!(!g.admit(SetupStep::Engine, Some(1), 10), "too soon");
+        assert!(g.admit(SetupStep::Engine, Some(2), 260));
+        assert!(!g.admit(SetupStep::Engine, Some(2), 600), "unchanged");
+        assert!(!g.admit(SetupStep::Engine, Some(3), 700), "too soon");
+        assert!(g.admit(SetupStep::Prefix, None, 701), "a new step");
+        assert!(
+            g.admit(SetupStep::Prefix, Some(100), 710),
+            "the last percentage"
+        );
+    }
+
+    #[test]
+    fn the_payloads_have_the_contract_names() {
+        let s = serde_json::to_value(SteamStatus {
+            available: true,
+            state: SteamState::NotSetUp,
+            games: 0,
+        })
+        .unwrap();
+        assert_eq!(
+            s,
+            serde_json::json!({"available": true, "state": "notSetUp", "games": 0})
+        );
+        let mut i = SteamIssue::new(IssueKind::NoSpace);
+        i.needed = Some(5);
+        i.free = Some(1);
+        assert_eq!(
+            serde_json::to_value(&i).unwrap(),
+            serde_json::json!({"kind": "noSpace", "needed": 5, "free": 1, "log": null, "logShown": null})
+        );
+        let i = SteamIssue::new(IssueKind::InstallerUnverified).with_log("/l/steam-setup.log");
+        assert_eq!(
+            serde_json::to_value(&i).unwrap(),
+            serde_json::json!({"kind": "installerUnverified", "log": "/l/steam-setup.log", "logShown": null})
+        );
+        let kinds = [
+            (IssueKind::NotMac, "notMac"),
+            (IssueKind::Busy, "busy"),
+            (IssueKind::NotSetUp, "notSetUp"),
+            (IssueKind::EngineDownload, "engineDownload"),
+            (IssueKind::InstallerDownload, "installerDownload"),
+            (IssueKind::InstallFailed, "installFailed"),
+            (IssueKind::SteamDidNotStart, "steamDidNotStart"),
+            (IssueKind::NoWindow, "noWindow"),
+            (IssueKind::NotReady, "notReady"),
+            (IssueKind::NotSignedIn, "notSignedIn"),
+            (IssueKind::NotInstalled, "notInstalled"),
+            (IssueKind::GameDidNotStart, "gameDidNotStart"),
+            (IssueKind::Cancelled, "cancelled"),
+            (IssueKind::Other, "other"),
+        ];
+        for (k, name) in kinds {
+            assert_eq!(serde_json::to_value(k).unwrap(), serde_json::json!(name));
+        }
+        for (st, name) in [
+            (SteamState::Unavailable, "unavailable"),
+            (SteamState::Incomplete, "incomplete"),
+            (SteamState::SettingUp, "settingUp"),
+            (SteamState::Stopped, "stopped"),
+            (SteamState::Starting, "starting"),
+            (SteamState::SignedOut, "signedOut"),
+            (SteamState::Ready, "ready"),
+            (SteamState::Stopping, "stopping"),
+        ] {
+            assert_eq!(serde_json::to_value(st).unwrap(), serde_json::json!(name));
+        }
+        assert_eq!(
+            serde_json::to_value(SetupProgress {
+                step: SetupStep::FirstStart,
+                percent: None
+            })
+            .unwrap(),
+            serde_json::json!({"step": "firstStart", "percent": null})
+        );
+        assert_eq!(
+            serde_json::to_value(SetupStep::Windows10).unwrap(),
+            serde_json::json!("windows10")
+        );
+    }
+}
