@@ -1195,3 +1195,11 @@ test('STEAM-1 slice 2: the Steam game menu scenarios are registered and boot on 
   const [plain] = expandScenarios(['library:menu:normal']).list;
   assert.equal(bootUrl('http://x', plain), 'http://x/#library');
 });
+
+test('STEAM-1 slice 2 review: the Home and details scenarios of Steam games are registered and boot on the Steam games mock', () => {
+  const names = ['home:steam-game', 'home:steam-updating', 'library:details:steam-game', 'library:details:steam-updating'];
+  for (const n of names) assert.ok(listScenarios().includes(n), n);
+  const list = expandScenarios(names).list;
+  assert.deepEqual(list.map((s) => s.id), ['home-steam-game', 'home-steam-updating', 'library-details-steam-game', 'library-details-steam-updating']);
+  assert.deepEqual(list.map((s) => bootUrl('http://x', s)), ['http://x/#home,steamgames', 'http://x/#home,steamgames', 'http://x/#library,steamgames', 'http://x/#library,steamgames']);
+});

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSteam, sourceWords, withSteamLocks, steamKeys, addedToast, isOpen, uninstallToast, UPDATING, T } from './steamGames.js';
+import { showsFileRow, showsCoresButton, isSteam, sourceWords, withSteamLocks, steamKeys, addedToast, isOpen, uninstallToast, UPDATING, T } from './steamGames.js';
 
 const steam = (id, extra = {}) => ({ path: `steam:${id}`, title: `Game ${id}`, system: 'windows', source: 'steam', steam: { app_id: id, playable: true }, blocked: null, imported: false, ...extra });
 const pc = { path: '/data/roms/windows/a.pcgame', title: 'A', system: 'windows', source: null, steam: null, blocked: null, imported: true };
@@ -53,4 +53,13 @@ test('uninstall toasts: T2 when asked, T10 when Steam did not start, nothing whe
   assert.deepEqual(uninstallToast({ kind: 'other' }), { text: T.notStarted, kind: 'error' });
   assert.equal(uninstallToast({ kind: 'notInstalled' }), null);
   assert.equal(uninstallToast({ kind: 'cancelled' }), null);
+});
+
+test('VST-62d, VST-62e: the details panel hides the File row and Open Cores & BIOS for a Steam game', () => {
+  assert.equal(showsFileRow(steam(620)), false);
+  assert.equal(showsFileRow(pc), true);
+  assert.equal(showsCoresButton(steam(220, { blocked: UPDATING, steam: { app_id: 220, playable: false } })), false);
+  assert.equal(showsCoresButton(steam(220, { blocked: 'PC (Windows) is switched off' })), false);
+  assert.equal(showsCoresButton({ ...pc, blocked: 'BIOS missing' }), true, 'a blocked non-Steam game still shows it');
+  assert.equal(showsCoresButton(pc), false);
 });

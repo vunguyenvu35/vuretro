@@ -54,3 +54,15 @@ export function uninstallToast(issue) {
   if (issue.kind === 'notInstalled' || issue.kind === 'cancelled') return null;
   return { text: T.notStarted, kind: 'error' };
 }
+
+/** VST-62d: the details panel's File row is not shown for a Steam game (its key means nothing to a person). */
+export function showsFileRow(g) {
+  void g;
+  throw new Error('todo');
+}
+
+/** VST-62e: "Open Cores & BIOS" only for a blocked game that is not a Steam game (it can do nothing for U1). */
+export function showsCoresButton(g) {
+  void g;
+  throw new Error('todo');
+}
