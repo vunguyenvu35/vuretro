@@ -20,6 +20,7 @@ Role: ta
 ## Context (problem, forces, constraints)
 ADR-008 P1 and ADR-010 F1 find Steam's processes and the game's by `WINEPREFIX=<steam prefix>` in each process's environment. The fallback in tech-design 4.2 used a Unix-form program path under the prefix. G-1 (2026-12-22, Sikarugir 10.0, confirmed (run)) shows that **neither can be read**:
 - `ps -E` and `sysinfo` show no environment for any Wine process. Only `wineserver`, a native program, shows `WINEPREFIX`.
+  - *Correction (DE, ADR-011 tie check, 2026-12-22):* the raw kernel data (`KERN_PROCARGS2`) of every Wine process of the prefix **does** hold `WINEPREFIX=<prefix>`. Only `ps -E` fails to show it. Whether `sysinfo`'s `environ()` returns it is unverified. The decision below does not depend on this (see "Conditions for revisiting").
 - Command lines are Windows form only (`C:\Program Files (x86)\Steam\steam.exe`).
 - Every Wine process has parent PID 1.
 
@@ -60,6 +61,8 @@ Accepted (2026-12-22): **T1**. A process belongs to the Steam prefix only when i
 
 ## Consequences (good, bad, follow-up work, remaining risks)
 - Merge order (the same decision): slice 1 is merged first with its environment-based probe and a **known gap**: on Sikarugir 10.0 a running Steam shows as `stopped`, because `steam.exe` is never matched; the quit hook still closes Steam, because `wineserver` matches. T1 replaces slice 1's probe at the slice 3 merge, and there is no release between them (CD-032/CD-033).
+- Built in slice 3 r4 (2026-12-22, code `84be693`), two adapter choices accepted by the TA (TA-REVIEW-STEAM-1-S3, r4 re-check): (1) only **vnode** descriptor paths are read, not Unix sockets, because Sikarugir's sockets carry no path and the server directory shows as `tmpmap-*` files; (2) a "not ours" verdict is cached only for a process older than 5 s (a fresh Wine process may not hold its server files yet), "ours" at once. If a real Wine process turns out to hold the `tmpmap-*` files only as mappings (no descriptor), the reader also lists mapped regions (`PROC_PIDREGIONPATHINFO`): an adapter change inside this decision, not a new ADR.
+- Ruled after the real tie check (TA, 2026-12-22): **mapped regions are part of the tie**. When the descriptor pass finds nothing, a bounded pass over the process's file-backed memory regions (`proc_pidinfo(PROC_PIDREGIONPATHINFO…)`) looks for the same two path components. A process that only maps its server files, as the storage service does, is then tied, and the tie no longer depends on a game keeping an fd open. Bound: at most 4096 region calls or 10 ms per process, stopping at the first hit; past the bound it counts as not ours. It runs once per new PID because of the cache. This is inside this decision ("holds the server directory open" covers a mapping); no new ADR.
 - Done on acceptance (TA, 2026-12-22): ADR-008 and ADR-010 carry "superseded in part by ADR-011"; SAD 5.4; SECURITY-PRIVACY 7; tech-design "Revision 2026-12-22 (G-1 B2)" marked in force; ADR index row.
 - Good:
   - Another prefix's processes can never be matched, so Stop can never signal another app's game.
@@ -86,8 +89,11 @@ Accepted (2026-12-22): **T1**. A process belongs to the Steam prefix only when i
 | Environment of Wine processes visible (G-1 B2) | no, for steam.exe, steamwebhelper, steamservice and the game; only `wineserver` (confirmed (run), DE) |
 | Unix-form program path visible | no; Windows form only (confirmed (run), DE) |
 | Server directory `server-<dev>-<ino>` open in every Wine process of the prefix; numbers equal `stat` of the prefix | yes, `server-1000011-26fec6b` = 16777233 / 40889451 (confirmed (run), DE, via `lsof`) |
-| Descriptor type that carries the path (vnode or Unix socket) | **not recorded**; to check once with `lsof -p <pid>` (TYPE column) on the G-1 prefix |
-| Cost of the descriptor scan against the 20 ms probe budget | **not measured** |
+| Descriptor type that carries the path (vnode or Unix socket) | regular files `.wine-501/server-1000011-26fec6b/tmpmap-*` (type REG, 10+ each) for `steam.exe` and a `steamwebhelper.exe`; their Unix sockets carry no path (`->0x...`) (`lsof -p`, read only, Engineer, 2026-12-22). The game was not read (it had ended); that it holds `tmpmap-*` too is G-1's statement. Whether lsof listed them with a numeric FD (an open descriptor) or as a mapping (`txt`/`mem`) was not recorded |
+| FFI reader on a real process | `descriptor_paths` read this test process's own descriptors and found a held file under a `.wine-501/server-...` folder (macOS, normal test). **Not yet run against a running Wine process** (`real_tie_on_the_g1_prefix` found no Wine program running) |
+| Real tie on a running Steam and game (`real_tie_on_the_g1_prefix`, DE, 2026-12-22) | ok. 16 Wine programs, 8 tied by open descriptors: `steam.exe`, 4 `steamwebhelper.exe`, the game (18 open `tmpmap-*` fds), `steamservice.exe` and the overlay helper. Not tied: Wine's 7 services, and the webhelper storage service, which only **maps** the server files (`txt`) and has no open fd. Cold scan 2.98 ms, warm 79 µs. Game classification with the real folder was not tested (the folder was passed as `None`) |
+| Command-line shape (`KERN_PROCARGS2`) | `argv[0]` = the unquoted Windows path, spaces kept, one string; `argv[1]` = `""` (steam.exe, the game); the webhelper has one switch per argument |
+| Cost of one probe against the 20 ms budget | 15.3-16.3 ms for 675 processes, debug build, x86_64 toolchain, no Wine running (Engineer, ignored test `real_probe_timing`); almost all of it the `sysinfo` refresh. With Steam idle in game: about 0.8 % of one core at one probe per 2 s, inside the 1 % budget but close |
 
 Conclusion: the environment-based probe cannot work on Sikarugir 10.0, and the server-directory tie is the only positive per-process signal seen.
 
@@ -103,7 +109,7 @@ Remaining work:
 - One Mac, one engine, one game (Spacewar).
 
 ## Conditions for revisiting
-- An engine where `WINEPREFIX` or a Unix program path becomes visible (then P1 is simpler again).
+- `WINEPREFIX` is in the kernel's process data (DE correction, 2026-12-22). It is **not** brought back while T1 works: T1 reads no environment, and an environment holds other apps' secrets. Revisit (a decision for the stakeholder) only if `sysinfo` is shown to return it **and** T1 with regions misses a game or costs over budget on a real Mac; even then, only the one `WINEPREFIX=` entry would be kept, as slice 1 does.
 - Wine moves or renames its server directory.
 - The descriptor scan costs more than the 20 ms budget on a real Mac (then T4 with `cwd` as a cheap first test).
 - A sandbox or entitlement change in macOS that stops same-user descriptor listing.
