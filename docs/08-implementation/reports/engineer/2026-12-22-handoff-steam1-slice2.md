@@ -1,5 +1,5 @@
 ---
-id: HANDOFF-STEAM-1-slice2-r6
+id: HANDOFF-STEAM-1-slice2-r7
 status: draft
 date: 2026-12-22
 author-role: engineer
@@ -8,8 +8,8 @@ links: STEAM-1; branch feature/STEAM-1-slice2-library; CD-029
 ---
 Role: engineer
 
-# Handoff — STEAM-1 slice 2 (Steam games in the library) r6
-- Branch: `feature/STEAM-1-slice2-library` (from `main` c0e7190), worktree `.claude/worktrees/eng-steam2`. Commits: r1 `7d30eab` (red) and `d82f873` (code), report `ba5c515`; r2 (section 6) red/green pairs `0e51423`/`a7f6754` (guard), `1d4c1b0`/`4b568f2` (Designer review), `d06ebf4`/`352b50b` (TA review), report `358ea8e`; r3 `d14baaa`/`5d47df4` (VST-62g), report `e8b7af8`; r4 `90504dc`/`f373f25` (D5b hard links), report `6c04e83`; r5 `74515df` (G-1 real files, tests and fixtures only), report `3f5c775`; r6 merge of `main` `072cfff` = `e5af1dd`, red `ffdac92`, code `5176955` (reconciliation with slice 1, section 10), then this report (docs only). Environment run on: macOS 26 (Apple Silicon), one Mac.
+# Handoff — STEAM-1 slice 2 (Steam games in the library) r7
+- Branch: `feature/STEAM-1-slice2-library` (from `main` c0e7190), worktree `.claude/worktrees/eng-steam2`. Commits: r1 `7d30eab` (red) and `d82f873` (code), report `ba5c515`; r2 (section 6) red/green pairs `0e51423`/`a7f6754` (guard), `1d4c1b0`/`4b568f2` (Designer review), `d06ebf4`/`352b50b` (TA review), report `358ea8e`; r3 `d14baaa`/`5d47df4` (VST-62g), report `e8b7af8`; r4 `90504dc`/`f373f25` (D5b hard links), report `6c04e83`; r5 `74515df` (G-1 real files, tests and fixtures only), report `3f5c775`; r6 merge of `main` `072cfff` = `e5af1dd`, red `ffdac92`, code `5176955` (reconciliation with slice 1, section 10), report `649aa9c`; r7 red `8348a54`, code `1f62722` (TA re-check S5, S6, timing ruling; section 11), then this report (docs only). Environment run on: macOS 26 (Apple Silicon), one Mac.
 - Clean handoff (PRO-34): the head hash and the result of the scoped checks on a clean `git archive` extract are given in the Engineer's hand-back message (this report is part of that head).
 - Not to be merged before slice 1 and gate G-1 (stakeholder, 2026-12-22).
 
@@ -137,3 +137,17 @@ r2 (head of the hand-back):
   - the supervisor's games tick and the `steam-games-changed` event in the running app (the watch thread has no unit test; the tick's rules are covered in core);
   - Uninstall in Steam against a real Steam (G-1 did not run `steam://uninstall`);
   - Windows and Linux builds of `adapters::steam` with the gating (built and run on macOS only).
+
+## 11. Round r7 (TA reconciliation re-check: S5, S6, timing ruling)
+- S5 (`guard.rs`): `read_single_link` now looks (`symlink_metadata`), then `read_after_look` opens the file and refuses it when the opened file's device and inode differ from the look's. A link or another file swapped in between is refused. The existing checks (regular file, size cap, `nlink == 1` on Unix) are kept. Elsewhere than Unix, `same_file` is `true`: there is no portable dev/ino. Test `a_file_swapped_in_after_the_look_is_refused` (unix) simulates the swap: the look is taken, then the manifest is replaced by a link to `config/loginusers.vdf`, or by another regular file, so the read is refused. A plain manifest is still read.
+- S6 (`steam/tests.rs`): (a) `code_of(name, text)` asserts that the `#[cfg(test)] mod tests` is the file's last item (only its closing `}` at column 0 after it). (b) `steam_sources()` walks subfolders and skips only `fixtures/`. Both source scans use it; their lists and expected results are unchanged. New test `the_scans_see_subfolders_and_only_skip_fixtures` covers both, including a file with code after its test module.
+- Timing ruling (tech design 9): `two_hundred_manifests_are_read_within_twenty_milliseconds` asserts at most 20 ms under `cfg!(not(debug_assertions))` and at most 60 ms in debug, and prints the value. Run by exact name: debug 14.9 ms (budget 60 ms), pass; release 6.3 ms (budget 20 ms), pass.
+- Commands (worktree root, `CARGO_TARGET_DIR=/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target/root CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"`):
+  - `cargo test [--release] -p vuretro-library --lib -- --ignored --exact adapters::steam::library::tests::two_hundred_manifests_are_read_within_twenty_milliseconds --nocapture`
+  - `cargo test -p vuretro-library steam`
+- Checks for r7 (code `1f62722`; the PRO-34 run on the clean extract of the head is in the hand-back):
+  - `cargo fmt --all --check` (root, src-tauri): clean.
+  - clippy `-D warnings` for library, play, runner and src-tauri: clean.
+  - Tests: library 580 (14 ignored).
+  - No UI change: no npm run.
+- Not verified: the swap check against a real race (simulated by a stale look). Builds other than macOS.
