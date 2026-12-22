@@ -1,0 +1,61 @@
+---
+id: HANDOFF-STEAM-1-slice2-r1
+status: draft
+date: 2026-12-22
+author-role: engineer
+sources: docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice2.md; docs/03-design/STEAM-1/tech-design.md (5, 7); docs/03-design/STEAM-1/screen-spec.md (2.5, 2.6, 9); INTERFACE-SPEC 2.8; DE Q-21
+links: STEAM-1; branch feature/STEAM-1-slice2-library; CD-029
+---
+Role: engineer
+
+# Handoff — STEAM-1 slice 2 (Steam games in the library) r1
+- Branch: `feature/STEAM-1-slice2-library` (from `main` c0e7190), worktree `.claude/worktrees/eng-steam2`. Commits: `7d30eab` (red tests), `d82f873` (code), then this report (docs only). Environment run on: macOS 26 (Apple Silicon), one Mac.
+- Clean handoff (PRO-34): the head hash and the result of the scoped checks on a clean `git archive` extract are given in the Engineer's hand-back message (this report is part of that head).
+- Not to be merged before slice 1 and gate G-1 (stakeholder, 2026-12-22).
+
+## 1. Done (by requirement)
+- REQ-STEAM-12: `vuretro-core::steam_library` (key `steam:<appid>`, `StateFlags` rule, not-a-game rule, `steam_views`); `GameView.source` / `GameView.steam {app_id, playable}`; `overview()` lists Steam games under PC (Windows), counted in the sidebar, with play time, favourite, tags and custom name kept under the key; `crates/library/data/steam_hidden.json`; adapter `adapters/steam/{vdf.rs, library.rs}` (KeyValues reader with 64-level and 1 MiB caps, library folders through `dosdevices`, manifests checked against their file name, `installdir` one plain folder name, links not followed). First downloads not listed; updating games listed with `playable: false` and locked on the page with U1.
+- REQ-STEAM-13: `steam_uninstall_game {key}` (core use case, port method, command); vuretro deletes nothing; `remove_one` refuses `steam:` keys; a game gone from Steam leaves the list and keeps its record.
+- `steam-games-changed`: `App::steam_games_tick` (stamp = newest mtime and count of manifests) and a watcher thread in the shell; a game appearing after the first look gets `added_at` (Home "New").
+- Covers: `steam:<appid>` -> `covers/steam_<appid>.png` (test); no exe icon is asked for Steam keys.
+- UI: SL1 sub-line, details and Home caption; the Steam menu (VST-58..61) and details buttons; Delete key = Uninstall in Steam; T2, T3/T3b, T10; "Show in folder" opens the install folder; mock `#steamgames`; ui-shots `library:menu:steam-game`, `library:menu:steam-updating`.
+
+## 2. Commands (worktree root)
+```sh
+export CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
+cargo fmt --all --check && (cd src-tauri && cargo fmt --all --check)
+CARGO_TARGET_DIR=/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target/root cargo clippy -p vuretro-core -p vuretro-library -p vuretro-play -p vuretro-runner --all-targets -- -D warnings
+CARGO_TARGET_DIR=/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target/root cargo test -p vuretro-core -p vuretro-library -p vuretro-play -p vuretro-runner
+CARGO_TARGET_DIR=/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target/root cargo test -p vuretro-library two_hundred -- --ignored   # timing budget, once
+(cd src-tauri && CARGO_TARGET_DIR=/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target/tauri cargo clippy --all-targets -- -D warnings && CARGO_TARGET_DIR=/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target/tauri cargo test)
+npm test && npm run build
+node scripts/ui-shots.mjs --item STEAM-1 library:menu:steam-game library:menu:steam-updating
+```
+(`node_modules` was a link to the main checkout's for the UI runs; removed before the hand-off.)
+
+## 3. Self-check results (not a PASS confirmation)
+- fmt (root and src-tauri): clean. Clippy `-D warnings`: clean for core, library, play, runner, src-tauri.
+- Tests: core 85 + 4 + 123, library 524 (14 ignored, existing) + the timing test 1 (200 manifests read well under 20 ms on this Mac), play 107, runner 72, src-tauri 15: all pass. UI `npm test` 675 pass; `npm run build` ok.
+- ui-shots: both Steam scenarios ok at 1280x800 (pictures in `docs/03-design/STEAM-1/real/`) and 720x800 (scratchpad only); `library:menu:normal` and `library:menu:windows` re-run ok (pictures not kept).
+- Red first: `7d30eab` built and failed on `todo!()` / "todo" (checked). One test was added with the code: the `pcIcons` Steam-key test.
+
+## 4. Spec gaps, contradictions (expected values not changed)
+- TD 5.4 says a Steam game has `blocked: None`; the screen spec (2.5, U1) wants the blocked look. The backend keeps `blocked` as for any Windows game; the page adds U1 (`withSteamLocks` in `api.overview`) for `steam.playable == false`. No contract change.
+- The screen spec's per-game "Uninstall in Steam…" disable rule (this game starting or open) is enforced on the page only; the backend has no per-key notion of the open game (`playing` holds a title) and Steam itself handles an uninstall of a running game.
+- `steam_uninstall_game` errors: `notMac`, `notSetUp`, `notInstalled`, `steamDidNotStart`, `other` (a subset of the 2.8 kinds, same wire form).
+
+## 5. Not done, limitations, not verified
+- Seams waiting for slice 1 (all marked `SEAM (slice 1)` in the code):
+  1. `ports::SteamLibrary` (games, games_stamp, uninstall) is a separate trait; TD 7.3 puts these on `SteamHost`. On merge: move them there (or make `SteamLibrary` a supertrait) and let `SteamAdapter` answer both; `App.steam_library` then goes.
+  2. `steam_library::UninstallIssue/UninstallKind` mirror slice 1's `SteamIssue/IssueKind` wire form; replace with `SteamIssue` (and `commands::steam_library::for_page` with slice 1's `commands::steam::for_page`).
+  3. `SteamLibraryAdapter::uninstall` has no uninstaller until slice 1's command builder provides `steam.exe steam://uninstall/<appid>` (start Steam if needed); today it answers `other` and the page shows T10.
+  4. The `steam-games-changed` thread (`spawn_games_watch`, every 10 s on macOS) goes once slice 1's supervisor calls `App::steam_games_tick` in its tick (10 s / 60 s).
+  5. `api.openSteam` / `mock.open_steam` are also added by slice 1: keep one.
+  6. `adapters/steam/mod.rs` is created here too: keep slice 1's and add `pub mod library; pub mod vdf;` outside its macOS-only parts; `adapters/mod.rs` declares `pub mod steam` here without the macOS `cfg` (slice 1 adds one): the reader is meant for every platform (TD section 1).
+  7. Shared files touched additively: `ports.rs` (before `Machine`), `service.rs` (fields, `mod steam_library`, overview, `remove_one`), `crates/core/tests/service.rs` (after the removal test), `package.json` (test list), `api.js`, `mock.js`, `scripts/ui-shots.*`.
+- What G-1 must confirm (B0): the real `libraryfolders.vdf` and `appmanifest_*.acf` format (fixtures are hand-written, `fixtures/README.md`), `StateFlags` 4 = fully installed and the update bits, the hidden IDs 228980 / 250820 and the name words (Redistributable, Dedicated Server, SDK); whether 228980 gets a manifest; that `installdir` is a single folder name.
+- Not verified: no real Steam folder was read, Wine and Steam were never started; the uninstall hand-off is untested end to end (no command yet); Home and the details panel were not captured by ui-shots (Home caption by unit test only); Linux and Windows builds not compiled here (the reader is plain std code; its dosdevices tests are Unix-only); the `#steamgames` mock route is new.
+- Out of scope, seen while working (for the PM): none.
+
+## 6. Fix round
+None yet.
