@@ -227,6 +227,64 @@ mod tests {
         b.text(k).unwrap().to_string()
     }
 
+    /// Real files from gate G-1 B0, account values blanked (fixtures/README.md).
+    const SPACEWAR: &str = include_str!("fixtures/appmanifest_480.acf");
+    const REDIST: &str = include_str!("fixtures/appmanifest_228980.acf");
+    const LIBRARY_FOLDERS: &str = include_str!("fixtures/libraryfolders.vdf");
+    const LIBRARY_FOLDERS_EMPTY: &str = include_str!("fixtures/libraryfolders_before_install.vdf");
+
+    #[test]
+    fn the_real_g1_files_parse_and_keys_are_found_whatever_their_case() {
+        for real in [SPACEWAR, REDIST, LIBRARY_FOLDERS, LIBRARY_FOLDERS_EMPTY] {
+            assert!(!real.contains("//"), "real files have no comment line");
+            assert!(parse(real).is_ok());
+        }
+        let file = parse(SPACEWAR).unwrap();
+        let app = file.block("appstate").unwrap();
+        // the real key is `Universe`
+        assert_eq!(text(app, "universe"), "1");
+        assert_eq!(text(app, "UNIVERSE"), "1");
+        assert_eq!(text(app, "Universe"), "1");
+        assert_eq!(text(app, "AppID"), "480");
+        // doubled backslashes are one backslash
+        assert_eq!(
+            text(app, "LauncherPath"),
+            "C:\\Program Files (x86)\\Steam\\steam.exe"
+        );
+        // blocks the library does not use are kept as blocks and skipped by key lookups
+        for b in [
+            "InstallScripts",
+            "SharedDepots",
+            "MountedConfig",
+            "UserConfig",
+        ] {
+            assert!(app.block(b).is_some(), "{b}");
+        }
+        assert_eq!(text(app.block("SharedDepots").unwrap(), "229006"), "228980");
+        assert_eq!(text(app, "StateFlags"), "4");
+        let redist = parse(REDIST).unwrap();
+        let redist = redist.block("AppState").unwrap();
+        assert!(
+            redist.block("UserConfig").unwrap().0.is_empty(),
+            "empty UserConfig {{}}"
+        );
+        assert!(redist.block("MountedConfig").unwrap().0.is_empty());
+        assert_eq!(text(redist, "installdir"), "Steamworks Shared");
+    }
+
+    #[test]
+    fn the_real_libraryfolders_apps_hold_zeros_and_an_empty_apps_block_parses() {
+        let file = parse(LIBRARY_FOLDERS).unwrap();
+        let lib = file.block("libraryfolders").unwrap().block("0").unwrap();
+        assert_eq!(text(lib, "path"), "C:\\Program Files (x86)\\Steam");
+        let apps = lib.block("apps").unwrap();
+        assert_eq!(text(apps, "480"), "0");
+        assert_eq!(text(apps, "228980"), "0");
+        let empty = parse(LIBRARY_FOLDERS_EMPTY).unwrap();
+        let lib = empty.block("libraryfolders").unwrap().block("0").unwrap();
+        assert!(lib.block("apps").unwrap().0.is_empty());
+    }
+
     #[test]
     fn quoted_keys_values_blocks_comments_and_escapes() {
         let b = parse(

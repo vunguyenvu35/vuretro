@@ -343,14 +343,46 @@ mod tests {
     use std::fs;
     use std::sync::{Arc, Mutex};
 
+    /// Real files from gate G-1 B0, account values blanked (fixtures/README.md).
     const LIBRARY_FOLDERS: &str = include_str!("fixtures/libraryfolders.vdf");
-    const PORTAL_2: &str = include_str!("fixtures/appmanifest_620.acf");
+    const LIBRARY_FOLDERS_EMPTY: &str = include_str!("fixtures/libraryfolders_before_install.vdf");
+    const SPACEWAR: &str = include_str!("fixtures/appmanifest_480.acf");
+    const REDIST: &str = include_str!("fixtures/appmanifest_228980.acf");
 
-    /// A hand-written manifest in the documented format (to be confirmed at G-1 B0).
+    /// The real Spacewar manifest with one field replaced (exact match of `"key"\t\t"old"`).
+    fn with_field(text: &str, key: &str, value: &str) -> String {
+        let at = text
+            .find(&format!("\t\"{key}\"\t\t\""))
+            .unwrap_or_else(|| panic!("{key} in the real manifest"));
+        let start = at + key.len() + 6;
+        let end = start + text[start..].find('"').unwrap();
+        format!("{}{value}{}", &text[..start], &text[end..])
+    }
+
+    /// A manifest shaped like the real one (G-1 B0) for another app.
     fn manifest(app_id: u32, name: &str, flags: u32, install_dir: &str) -> String {
+        let t = with_field(SPACEWAR, "appid", &app_id.to_string());
+        let t = with_field(&t, "name", name);
+        let t = with_field(&t, "StateFlags", &flags.to_string());
+        let t = with_field(&t, "installdir", install_dir);
+        with_field(&t, "SizeOnDisk", &(1000 + app_id as u64).to_string())
+    }
+
+    /// Portal 2 (620), installed, shaped like the real manifest.
+    fn portal_2() -> String {
+        with_field(
+            &manifest(620, "Portal 2", 4, "Portal 2"),
+            "SizeOnDisk",
+            "12800000000",
+        )
+    }
+
+    /// The real `libraryfolders.vdf` with three more folders: `C:\Games\SteamLibrary`, one on
+    /// `Z:` (outside the prefix) and one that climbs out with `..`.
+    fn several_libraries() -> String {
+        let end = LIBRARY_FOLDERS.trim_end().strip_suffix('}').unwrap();
         format!(
-            "\"AppState\"\n{{\n\t\"appid\"\t\t\"{app_id}\"\n\t\"name\"\t\t\"{name}\"\n\t\"StateFlags\"\t\t\"{flags}\"\n\t\"installdir\"\t\t\"{install_dir}\"\n\t\"SizeOnDisk\"\t\t\"{}\"\n\t\"BytesToDownload\"\t\t\"0\"\n\t\"BytesDownloaded\"\t\t\"0\"\n}}\n",
-            1000 + app_id as u64
+            "{end}\t\"1\"\n\t{{\n\t\t\"path\"\t\t\"C:\\\\Games\\\\SteamLibrary\"\n\t\t\"label\"\t\t\"second\"\n\t\t\"apps\"\n\t\t{{\n\t\t\t\"1145360\"\t\t\"0\"\n\t\t}}\n\t}}\n\t\"2\"\n\t{{\n\t\t\"path\"\t\t\"Z:\\\\Users\\\\someone\\\\SteamLibrary\"\n\t}}\n\t\"3\"\n\t{{\n\t\t\"path\"\t\t\"C:\\\\..\\\\..\\\\outside\"\n\t}}\n}}\n"
         )
     }
 
@@ -373,7 +405,7 @@ mod tests {
         fs::create_dir_all(prefix.join("dosdevices")).unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink("../drive_c", prefix.join("dosdevices/c:")).unwrap();
-        fs::write(apps.join("libraryfolders.vdf"), LIBRARY_FOLDERS).unwrap();
+        fs::write(apps.join("libraryfolders.vdf"), several_libraries()).unwrap();
         World {
             _dir: dir,
             prefix,
@@ -460,7 +492,7 @@ mod tests {
     fn without_libraryfolders_the_steam_folder_is_still_read() {
         let w = world();
         fs::remove_file(w.apps.join("libraryfolders.vdf")).unwrap();
-        put(&w.apps, 620, PORTAL_2);
+        put(&w.apps, 620, &portal_2());
         let games = read_games(&w.prefix, hidden_ids());
         assert_eq!(games.len(), 1);
         fs::write(w.apps.join("libraryfolders.vdf"), "\"libraryfolders\" {").unwrap();
@@ -470,7 +502,7 @@ mod tests {
     #[test]
     fn a_manifest_gives_its_fields_and_must_match_its_file_name() {
         let w = world();
-        put(&w.apps, 620, PORTAL_2);
+        put(&w.apps, 620, &portal_2());
         let m = read_manifest(&w.apps.join("appmanifest_620.acf"), &steam_root(&w.prefix)).unwrap();
         assert_eq!(
             m,
@@ -482,17 +514,17 @@ mod tests {
                 size_on_disk: 12_800_000_000,
             }
         );
-        put(&w.apps, 621, PORTAL_2);
+        put(&w.apps, 621, &portal_2());
         assert_eq!(
             read_manifest(&w.apps.join("appmanifest_621.acf"), &steam_root(&w.prefix)),
             None
         );
-        fs::write(w.apps.join("appmanifest_x.acf"), PORTAL_2).unwrap();
+        fs::write(w.apps.join("appmanifest_x.acf"), portal_2()).unwrap();
         assert_eq!(
             read_manifest(&w.apps.join("appmanifest_x.acf"), &steam_root(&w.prefix)),
             None
         );
-        fs::write(w.apps.join("appmanifest_620.txt"), PORTAL_2).unwrap();
+        fs::write(w.apps.join("appmanifest_620.txt"), portal_2()).unwrap();
         assert_eq!(
             read_manifest(&w.apps.join("appmanifest_620.txt"), &steam_root(&w.prefix)),
             None
@@ -504,7 +536,7 @@ mod tests {
     fn the_library_lists_installed_games_once_and_leaves_out_the_rest() {
         let w = world();
         // N = 3 complete games, one of them in the second library folder
-        put(&w.apps, 620, PORTAL_2);
+        put(&w.apps, 620, &portal_2());
         put(&w.apps, 400, &manifest(400, "Portal", 4, "Portal"));
         put(
             &w.second,
@@ -688,7 +720,7 @@ mod tests {
         let hidden = steam_dir(&prefix).join("config/steamapps");
         fs::create_dir_all(&hidden).unwrap();
         put(&hidden, 31, &manifest(31, "Hidden", 4, "h"));
-        put(&apps, 620, PORTAL_2);
+        put(&apps, 620, &portal_2());
         let ids: Vec<u32> = read_games(&prefix, hidden_ids())
             .iter()
             .map(|g| g.app_id)
@@ -720,7 +752,7 @@ mod tests {
     #[test]
     fn a_common_folder_linked_out_of_the_prefix_lists_no_game() {
         let w = world();
-        put(&w.apps, 620, PORTAL_2);
+        put(&w.apps, 620, &portal_2());
         let outside = w.prefix.parent().unwrap().join("outside/common");
         fs::create_dir_all(outside.join("Portal 2")).unwrap();
         std::os::unix::fs::symlink(&outside, w.apps.join("common")).unwrap();
@@ -748,13 +780,99 @@ mod tests {
         assert_eq!(games_stamp(&w.prefix).unwrap().1, MAX_SCAN);
     }
 
+    /// The prefix as gate G-1 B0 left it: the real `libraryfolders.vdf` (one library, `apps`
+    /// values "0"), Spacewar and the Steamworks redistributables installed with it.
+    fn real_world() -> World {
+        let w = world();
+        fs::write(w.apps.join("libraryfolders.vdf"), LIBRARY_FOLDERS).unwrap();
+        put(&w.apps, 480, SPACEWAR);
+        put(&w.apps, 228_980, REDIST);
+        fs::create_dir_all(w.apps.join("common/Spacewar")).unwrap();
+        fs::create_dir_all(w.apps.join("common/Steamworks Shared")).unwrap();
+        w
+    }
+
+    #[test]
+    fn the_real_g1_prefix_lists_spacewar_only_with_its_manifest_size() {
+        let w = real_world();
+        let games = read_games(&w.prefix, hidden_ids());
+        assert_eq!(games.len(), 1, "{games:?}");
+        let g = &games[0];
+        assert_eq!((g.app_id, g.name.as_str()), (480, "Spacewar"));
+        assert!(g.installed, "StateFlags 4 is fully installed");
+        // the size is SizeOnDisk of the manifest, never the "0" of libraryfolders' apps
+        assert_eq!(g.size, 1_906_055);
+        assert!(g.install_dir.ends_with("steamapps/common/Spacewar"));
+        let stamp = games_stamp(&w.prefix).unwrap();
+        assert_eq!(stamp.1, 2, "both real manifests are seen");
+    }
+
+    #[test]
+    fn the_real_redistributables_manifest_is_read_but_never_a_game() {
+        let w = real_world();
+        let m = read_manifest(
+            &w.apps.join("appmanifest_228980.acf"),
+            &steam_root(&w.prefix),
+        )
+        .unwrap();
+        assert_eq!(
+            m,
+            Manifest {
+                app_id: 228_980,
+                name: "Steamworks Common Redistributables".into(),
+                install_dir: "Steamworks Shared".into(),
+                state_flags: 4,
+                size_on_disk: 83_944_258,
+            }
+        );
+        assert!(is_not_a_game(m.app_id, &m.name, hidden_ids()));
+        // hidden by its name too, should the list miss it
+        assert!(is_not_a_game(m.app_id, &m.name, &[]));
+        assert!(read_games(&w.prefix, &[])
+            .iter()
+            .all(|g| g.app_id != 228_980));
+    }
+
+    #[test]
+    fn manifest_keys_are_read_whatever_their_case() {
+        let w = world();
+        let text = SPACEWAR
+            .replace("\"appid\"", "\"AppID\"")
+            .replace("\"name\"", "\"Name\"")
+            .replace("\"StateFlags\"", "\"stateflags\"")
+            .replace("\"installdir\"", "\"InstallDir\"")
+            .replace("\"SizeOnDisk\"", "\"SIZEONDISK\"")
+            .replace("\"AppState\"", "\"appstate\"");
+        put(&w.apps, 480, &text);
+        let m = read_manifest(&w.apps.join("appmanifest_480.acf"), &steam_root(&w.prefix)).unwrap();
+        assert_eq!(
+            (m.app_id, m.state_flags, m.size_on_disk),
+            (480, 4, 1_906_055)
+        );
+        assert_eq!(
+            (m.name.as_str(), m.install_dir.as_str()),
+            ("Spacewar", "Spacewar")
+        );
+    }
+
+    #[test]
+    fn before_any_install_the_real_prefix_lists_nothing() {
+        let w = world();
+        fs::write(w.apps.join("libraryfolders.vdf"), LIBRARY_FOLDERS_EMPTY).unwrap();
+        assert!(read_games(&w.prefix, hidden_ids()).is_empty());
+        assert_eq!(
+            library_dirs(&w.prefix),
+            vec![fs::canonicalize(steam_dir(&w.prefix)).unwrap()]
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_manifest_hard_linked_to_a_login_file_is_not_read_and_leaks_nothing() {
         use vuretro_core::model::{Settings, SystemView};
         const SENTINEL: &str = "SENTINEL_ACCOUNT_d5b";
         let w = world();
-        put(&w.apps, 620, PORTAL_2);
+        put(&w.apps, 620, &portal_2());
         let config = steam_dir(&w.prefix).join("config");
         fs::create_dir_all(&config).unwrap();
         let login = config.join("loginusers.vdf");
@@ -809,7 +927,7 @@ mod tests {
     #[test]
     fn a_game_folder_that_is_a_link_is_not_listed() {
         let w = world();
-        put(&w.apps, 620, PORTAL_2);
+        put(&w.apps, 620, &portal_2());
         fs::create_dir_all(w.apps.join("common")).unwrap();
         let outside = w.prefix.parent().unwrap().join("outside");
         fs::create_dir_all(&outside).unwrap();
@@ -834,7 +952,7 @@ mod tests {
     fn the_stamp_counts_the_manifests_and_follows_their_newest_change() {
         let w = world();
         assert_eq!(games_stamp(&w.prefix).map(|s| s.1), Some(0));
-        put(&w.apps, 620, PORTAL_2);
+        put(&w.apps, 620, &portal_2());
         let one = games_stamp(&w.prefix).unwrap();
         assert_eq!(one.1, 1);
         put(&w.second, 400, &manifest(400, "Portal", 4, "Portal"));
@@ -848,7 +966,7 @@ mod tests {
     #[test]
     fn uninstall_hands_the_app_to_steam_and_changes_no_file() {
         let w = world();
-        put(&w.apps, 620, PORTAL_2);
+        put(&w.apps, 620, &portal_2());
         fs::create_dir_all(w.apps.join("common/Portal 2")).unwrap();
         fs::write(w.apps.join("common/Portal 2/portal2.exe"), "MZ").unwrap();
         let before = snapshot(&w.prefix);
@@ -872,7 +990,7 @@ mod tests {
     #[test]
     fn until_slice_1_lands_uninstall_without_its_command_says_other() {
         let w = world();
-        put(&w.apps, 620, PORTAL_2);
+        put(&w.apps, 620, &portal_2());
         let a = SteamLibraryAdapter::at(w.prefix.clone());
         assert_eq!(a.uninstall(620).unwrap_err().kind, UninstallKind::Other);
     }
