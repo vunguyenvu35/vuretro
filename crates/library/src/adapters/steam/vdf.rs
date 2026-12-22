@@ -186,7 +186,8 @@ impl Lexer<'_> {
 }
 
 /// Read a file: only one the credential guard allows (`steam_root` is the resolved Steam install
-/// root), a regular file (not a link), at most [`MAX_BYTES`], text (invalid UTF-8 is replaced).
+/// root), a regular file (not a symbolic link, and on Unix not a file with several hard links),
+/// at most [`MAX_BYTES`], text (invalid UTF-8 is replaced).
 /// `None` for anything else.
 pub fn read_file(path: &Path, steam_root: &Path) -> Option<Block> {
     // the credential guard first (tech design 4.2, D5): a refused file is never opened
@@ -197,13 +198,21 @@ pub fn read_file(path: &Path, steam_root: &Path) -> Option<Block> {
     if !meta.file_type().is_file() || meta.len() > MAX_BYTES {
         return None;
     }
+    let file = std::fs::File::open(path).ok()?;
+    // D5b (tech design 4.2): a file with more than one link may share its bytes with a file the
+    // guard refuses (a hard link to Steam's login file); Steam does not write its manifests so.
+    // Read from the open file, so the check covers the file actually read.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let opened = file.metadata().ok()?;
+        if !opened.is_file() || opened.nlink() > 1 || opened.len() > MAX_BYTES {
+            return None;
+        }
+    }
     let mut bytes = Vec::new();
     // the file may grow between the look and the read: never more than the cap
-    std::fs::File::open(path)
-        .ok()?
-        .take(MAX_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
+    file.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
     if bytes.len() as u64 > MAX_BYTES {
         return None;
     }
