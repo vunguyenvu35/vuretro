@@ -1,9 +1,12 @@
 ---
 id: TD-STEAM-1
 status: approved-for-build
-date: 2026-12-21
+date: 2026-12-22
 author-role: ta
 sources: >
+  docs/05-quality/reports/tester/2026-12-22-testplan-steam1.md (section 4, D1 D3 D4 D5 D7; revision of 2026-12-22);
+  docs/03-design/STEAM-1/screen-spec.md (2.2 lines 69-75: Stop setup, Ready detection; read for the revision of 2026-12-22);
+  crates/library/src/adapters/engines.rs download_file (256 KiB chunk loop) and wine_installer.rs download_checked (one read_to_end), read on main for D1;
   docs/01-business-analysis/spec/steam.md (SPEC-STEAM, approved 2026-12-21, D-Q01..D-Q08, D-LOGIN);
   docs/06-governance/decisions/CD-027.md (by reference in the spec);
   docs/01-business-analysis/reports/domain-expert/2026-12-21-spike-steam-games.md (E1 results, RULE-WINE-10..21, E2 preparation);
@@ -39,6 +42,19 @@ The stakeholder (vuvn), in his own words "theo khuyến nghị, duyệt hết AD
 | ADR-010 | K1 + F1 + I1 | `steam:<appid>` keys with no migration (5.2); following the game by its install folder, Stop ends only its PIDs (6.3); `play_steam_game` plus 7 Steam commands and 3 events, `launch_game` and `game-exited` unchanged (7) |
 
 Still depending on G-1 (not changed by the acceptance): the probe facts (`WINEPREFIX` and the Windows program in process data; `ActiveUser` on sign-in), `-silent` and the Ready time, `-applaunch`, the manifest format on real files, the overlay, and the time limits of 6.5. The SAD, INTERFACE-SPEC (2.8, 4.1, 5, 6.2, 8), DATA-DICTIONARY (1, 3, 10, 12.6) and SECURITY-PRIVACY (1, 2, 5-8) now carry the contracts, marked "accepted, not built".
+
+### Revision 2026-12-22 (the Tester's test plan, section 4)
+
+The contracts accepted in ADR-008/009/010 do not change (no IPC field, no stored-format field, no new command or event). These are rulings on the behaviour inside them:
+
+| Point | Ruling | Sections changed | Slice |
+|---|---|---|---|
+| D1 Stop setup during a download | both setup downloads become cancellable mid-stream (flag checked per chunk); bounds on how fast Stop takes effect | 3.1 (Cancel), 7.1 (`cancel_steam_setup`), 9, 10 | 1 |
+| D3 a folder without `state.json` | `state.json` is written first, before anything else exists in `native/steam/`; Remove also accepts a folder that holds only the app's own `state.json.tmp` or nothing | 2.2, 2.3 step 3, 10 | 1 |
+| D4 quick-exit accuracy | `ran_for` = first probe that saw no game process − first probe that saw one (not "last seen"); error within ±`FOLLOW_PROBE`; the 13-17 s band is accepted | 6.3, 6.5, 10 | 3 |
+| D5 credential guard | exact rule: names anywhere, folders only relative to the Steam install root, case-folded compare, `..` refused | 4.2 (new "The guard"), 10 | 1 (guard), 2 (manifest reads go through it) |
+| Open question: dialog to "ready" by itself | yes, through `steam-state`; the signed-in check that makes it possible arrives with slice 3 | 4.4, 7.1 (`setup_steam`), 12 | 1 (UI listens), 3 (check) |
+| D7 installer pin may be stale | note only; checked during G-1 by the Domain expert | 11, 14 | none |
 
 Evidence labels: **read** (code or document read for this design), **DE** (the Domain expert's reports; their own label kept: confirmed (machine), hypothesis, doc/knowledge), **doc/knowledge** (my own prior knowledge of public documentation, not re-read today), **opinion** (my judgement, no evidence). Points that rest on the Domain expert's answers of 2026-12-21 (Q-19..Q-27, report `2026-12-21-steam-answers-g1-plan.md`, mostly documentation until G-1) or wait for G-1 are marked **[DE Q-nn]** or **[G-1]**; section 14 lists them in one place. Rule IDs follow the Domain expert's renumbering proposal (Q-26): the black window on Staging is RULE-WINE-24 (the spec's diagnosis RULE-WINE-09); RULE-WINE-12..21 keep their spike numbers.
 
@@ -105,12 +121,14 @@ Steam can only see drive `C:` of this prefix (no `z:`), so it cannot put a libra
 - `done` holds the setup steps already completed (section 3). A missing or unreadable file means "not set up". A `version` other than 1 is left alone (never deleted automatically) and reported as `incomplete`, so a newer app's folder is not destroyed by an older one.
 - No credential, account name or Steam ID is ever written here or anywhere else by vuretro.
 - Written with write-to-`.tmp` + rename (the app's usual atomic write).
+- **When it is first written (revision 2026-12-22, D3):** as soon as step `space` has passed and before step `engine` starts, with `"done": []` and `created` = now. This is the setup's first write to disk: nothing is ever made in `native/steam/` before `state.json` exists, because the folder itself is made by that write. (`space` writes nothing, so a setup refused for space leaves no folder.) After that, every step that ends adds its mark. A setup that fails or is stopped at any later point therefore always leaves a folder with `state.json`, and Remove Steam (2.3) accepts it.
+- **A `native/steam/` without `state.json`** can then come only from a crash between the folder being made and the first rename, or from something that is not vuretro's. Status reports `notSetUp`. Setup: if the folder holds nothing, or only `state.json.tmp`, it writes `state.json` and goes on; if it holds anything else it refuses with `other` (the log says "a Steam folder that this app did not make is in the way: left as it is") and touches nothing.
 
 ### 2.3 Remove Steam
 
 1. Refused (`busy`) while setup runs, while a Steam game is starting or running, or while another Steam action holds the `steam` claim.
 2. Shut Steam down (section 4.5), then `wineserver -k` for the Steam prefix, then `wineserver -w` bounded to 10 s.
-3. Check the path: it is exactly `paths.native_dir().join("steam")`; `symlink_metadata` says a real directory (not a link); it holds `state.json`. Any failure: refuse, delete nothing.
+3. Check the path: it is exactly `paths.native_dir().join("steam")`; `symlink_metadata` says a real directory (not a link); and either it holds `state.json` (a real file, not a link), or its only entries are the app's own `state.json.tmp` or none at all (the crash case of 2.2; revision 2026-12-22, D3). Any failure: refuse, delete nothing. A folder with other content and no `state.json` is never deleted (it is not known to be ours).
 4. Rename it to `<data>/native/.steam-del-<unix time>` (atomic; Steam is gone from the user's view at once), then delete that folder on a thread (`std::fs::remove_dir_all`, which does not follow links). A leftover `.steam-del-*` from a crash is deleted at the next `remove_steam` or setup (and may be added to the WIZ-ARCHIVE start-up sweep later).
 5. `library.json` is not touched: play time of Steam games stays (REQ-STEAM-25). The Steam entries disappear because no manifest is left.
 
@@ -134,7 +152,20 @@ What is deleted, for the Designer's confirmation (constraint to pass through the
 
 Rules the tests pin (spec section 10, item 1): the plan always selects `SIKARUGIR`, whatever `Settings` or any profile says; `windows10` comes after every winetricks step (and after `prefix`); `install` never runs when `download` failed verification; a plan built from a `done` list skips done steps but always re-runs `windows10` if any winetricks step is not done yet. Retry (REQ-STEAM-07): a failed step leaves the earlier marks; the next "Set up Steam" resumes. If `prefix/system.reg` is missing while `prefix` is marked, the marks after `engine` are dropped and the prefix is made again.
 
-One setup at a time: a `Busy` claim `steam` in `App` (the existing pattern). A second call returns `busy` (REQ-STEAM-06). Cancel (`cancel_steam_setup`): a flag checked between steps, and `wineserver -k` for the Steam prefix to end a running step; what was done stays marked. Whether the page shows Cancel is the Designer's.
+One setup at a time: a `Busy` claim `steam` in `App` (the existing pattern). A second call returns `busy` (REQ-STEAM-06). Whether the page shows Cancel is the Designer's (it does: "Stop setup", screen spec 2.2).
+
+**Cancel (`cancel_steam_setup`; revision 2026-12-22, D1).** The screen spec's "Stop setup stops at once" is met; the Designer need not restate it. One flag, set by the command, is checked at every point where setup can wait:
+
+| Where setup is | How the flag is honoured | Stop → `setup_steam` rejects `cancelled` |
+|---|---|---|
+| between steps | checked before each step | at once |
+| `engine` download (166 MB + 53 MB) | checked after every chunk read (the 256 KiB loop of `engines::download_file`); on cancel the partial file and the `.sikarugir-work` folder are deleted, as on a failed download today | ≤ 1 s while data arrives |
+| `engine` unpacking | checked between archive entries; on cancel the work folder is deleted (the final engine folder is only made when whole, so nothing half-made is left) | ≤ 1 s |
+| `download` (installer, 2.4 MB) | read in chunks with the same check (instead of one `read_to_end`); nothing is written to `drive_c/steamsetup` until the hash is checked, so nothing is left | ≤ 1 s while data arrives |
+| a Wine step (`prefix`, `windows10`, `install`) | `wineserver -k` for the Steam prefix only, then the child is waited for | ≤ 2 s |
+| `firstStart` wait | checked at every probe; Steam itself is left as it is (it ends at quit, 4.5) | ≤ one probe interval (2 s) |
+
+How: the shared download functions gain an optional cancel flag (`Option<&AtomicBool>`, or a cancellable variant beside the existing one); every existing caller passes none and keeps today's behaviour exactly. A cancelled download is reported as `cancelled`, never as `engineDownload` or `installerDownload`. The one case the flag cannot cut is a connection that has stalled inside a single read: then the step ends at the HTTP agent's receive timeout. The page is not held by this: the dialog closes and toast T9 shows at once (screen spec), the `steam` claim lifts when the step has really ended, and a "Set up Steam" pressed in that interval answers `busy` (toast T4). What was done stays marked; the next setup resumes (REQ-STEAM-07).
 
 Quitting vuretro during setup: the quit hook (4.5) ends the Steam prefix's processes; the next setup resumes from the marks.
 
@@ -171,6 +202,16 @@ State is derived from the probe each time it is asked; there is no long-lived ch
 
 Files vuretro never opens (REQ-STEAM-08): everything under `Steam/config/` (`loginusers.vdf`, `config.vdf`, `local.vdf`), `ssfn*`, `Steam/userdata/`, Steam's `logs/`. Files it reads: `steamapps/libraryfolders.vdf`, `steamapps/appmanifest_*.acf`, and `system.reg` (one line, at setup). A review checklist item and the sentinel test (section 10) enforce it.
 
+**The guard (revision 2026-12-22, D5).** Every file the Steam adapter opens goes through one function, `guard::is_credential(path, steam_root) -> bool`, and a file it refuses is never opened. `steam_root` is the Steam install root, `<data>/native/steam/prefix/drive_c/Program Files (x86)/Steam`, passed in (never guessed from the path). Exact rule:
+
+1. **Compare case-folded.** Every path component, of `path` and of `steam_root`, is compared after Unicode lowercasing (`str::to_lowercase`). APFS ignores case by default, so `Config/LoginUsers.VDF` is the same file as `config/loginusers.vdf`; on a case-sensitive volume folding refuses more, never less. The paths are compared component by component, never as strings (so `.../Steamapps` is not "under" `.../Steam`).
+2. **Refuse odd paths.** A `path` that holds a `..` component, or that is not absolute, is refused. The reader (`read_text`/`read_bytes`, not the pure name check) also refuses a `path` whose last component is a symbolic link (`symlink_metadata`, before opening) (a link named `libraryfolders.vdf` cannot lead to `config/loginusers.vdf`).
+3. **Names, anywhere.** Refused when the file name, folded, is `loginusers.vdf`, `config.vdf`, `local.vdf` or `localconfig.vdf`, or starts with `ssfn`. These names hold Steam's login data; no file the adapter needs has one of them, so refusing them anywhere costs nothing.
+4. **Folders, only relative to the Steam root.** When `path` is under `steam_root` (folded, component-wise prefix), take the components after the root: refused when the first of them, folded, is `config`, `userdata` or `logs`. Paths that are not under `steam_root` are never refused by this rule.
+5. Everything else is allowed.
+
+So `<root>/Config/LoginUsers.VDF`, `<root>/USERDATA/123/config/localconfig.vdf`, `<root>/logs/connection_log.txt` and `<root>/SSFN1234` are refused; `<root>/steamapps/libraryfolders.vdf`, `<root>/steamapps/appmanifest_10.acf`, `<root>/steamapps/common/<game>/config/settings.ini`, `<root>/steamapps/common/<game>/logs/x.txt`, `<data>/native/steam/state.json`, `<data>/native/steam/prefix/system.reg`, and any path of a data folder that itself sits under a folder named `Steam/config` or `logs` (for example `/Users/x/Steam/logs/vuretro-data/native/steam/state.json`) are allowed. The current reader matches the pair "`steam` then `config|userdata|logs`" anywhere in the path; that over-matches a data folder or a game installed in a folder named `Steam` and is replaced by rule 4.
+
 ### 4.3 Start, Open Steam, Ready
 
 | Action | What runs | Notes |
@@ -187,6 +228,7 @@ A start counts as failed (`steamDidNotStart`) when `steam.exe` is gone within `E
 - Started by: Open Steam, Play on a Steam game, the end of setup.
 - Kept running after a game ends and after Stop (REQ-STEAM-19). Steam idle holds no lock and adds no play time (section 6).
 - The supervisor thread (`src-tauri/src/steam_watch.rs`) calls `App::steam_tick()` every 10 s while Steam runs or setup runs, every 60 s otherwise; it emits `steam-state` on a change and `steam-games-changed` when the manifests changed (section 5.3).
+- **Sign-in after setup (revision 2026-12-22, open question of the test plan): yes, the setup dialog moves from "sign in" to "ready" by itself.** Mechanism: when `setup_steam` resolves `signedOut`, the app opens a *sign-in watch*: while it is open, each `steam_tick` (every 10 s) also runs the signed-in check of 4.2 (`reg query ... ActiveUser`, bounded 5 s). The first time it answers "signed in", the state becomes `ready` and `steam-state` is emitted; the dialog (and the menu row) listen to `steam-state` and show "ready" (screen spec 2.2, line 73). The watch closes on `ready`, when Steam is no longer running, or `SIGN_IN_LIMIT` (600 s) after setup resolved; after that the state stays `signedOut` until the next Play or Open Steam rechecks it (no `reg query` while idle, 4.2). Cost: one Wine process every 10 s for at most 10 min, once per setup. **Slices:** the dialog's listening to `steam-state` is slice 1; the signed-in check, and so the watch, come with slice 3 (they need the `reg query` adapter and G-1 B0's confirmation of `ActiveUser`). Until slice 3, `setup_steam` resolves `signedOut` whenever Steam's UI is up and the dialog stays on "sign in", which the screen spec already allows. If G-1 shows `ActiveUser` cannot be used, the weaker fallback of 4.2 drives the same watch.
 
 ### 4.5 Shutdown on quit (REQ-STEAM-26)
 
@@ -263,7 +305,8 @@ The waits are reported with the existing `pc-preparing` lines and `pc-prepared` 
 ### 6.3 `SteamGameProcess` (adapter) and the follow rules (core, pure)
 
 - `poll()`: at most one probe per `FOLLOW_PROBE` = 2 s (between probes it returns the last answer, so `watch`'s 100 ms loop costs nothing). The game is "alive" while at least one process of the Steam prefix has its program under `<library>/steamapps/common/<installdir>/`. It has ended when none has been seen for `END_DEBOUNCE` = 5 s (a launcher that re-executes the game, or a game that restarts itself, is not an end). Then `poll()` returns `Exit { success: true, code: None, detail: "" }`.
-- `ran_for()`: new default method on `GameProcess` (`fn ran_for(&self) -> Option<Duration> { None }`), additive, internal (no IPC). `SteamGameProcess` returns `last_seen - first_seen`. `App::watch` uses it, when present, for the quick-exit run time, and `finish` for play time; every other process keeps `started.elapsed()`. So the 2 s probe and 5 s debounce add nothing to play time, and a game that dies at 4 s is a quick exit (15 s rule, ADR-007).
+- `ran_for()`: new default method on `GameProcess` (`fn ran_for(&self) -> Option<Duration> { None }`), additive, internal (no IPC). `App::watch` uses it, when present, for the quick-exit run time, and `finish` for play time; every other process keeps `started.elapsed()`. So the 2 s probe and 5 s debounce add nothing to play time, and a game that dies at 4 s is a quick exit (15 s rule, ADR-007).
+- **What `ran_for` measures (revision 2026-12-22, D4):** `ran_for = first_unseen - first_seen`, where `first_seen` is the time of the first probe that saw a game process (step d of 6.2), and `first_unseen` is the time of the first probe that saw none, at the start of the debounce that ended the game (if a process reappears within the debounce, `first_unseen` is cleared and taken again later). Not `last_seen - first_seen`: both ends of that are late or early in the same direction and it under-measures by up to two probe intervals (up to 4 s). Not "from the launch": that adds Steam's own preparation (redistributables, cloud sync, up to `GAME_START_LIMIT` = 180 s), so a game that crashes at once after a long preparation would never be a quick exit, and play time would count Steam's work. With both ends taken at the probe that first sees the change, each end is late by less than one `FOLLOW_PROBE` (2 s), the same way, so **the error is within ±2 s** (strictly: `|ran_for − true run time| < FOLLOW_PROBE`). Consequence, accepted: a game that truly runs ≤ 13 s always gets the quick-exit card, one that runs ≥ 17 s never does, and one between 13 and 17 s may go either way. The 15 s threshold is itself a rule of thumb (ADR-007), the card only offers help, and a finer probe (1 s) would double the in-game cost (section 9) for a 2 s band; so the band is accepted, not narrowed. Play time uses the same value (error ≤ 2 s per session).
 - `stop()`: the Unix PIDs of the game's processes (from the last probe, re-checked) get SIGTERM, then SIGKILL after 3 s, by PID only (no `pkill`). No `wineserver -k`: Steam keeps running (REQ-STEAM-19, D-Q05).
 - `wait()`: nothing to clean up. There is no stop command (`NativeSpec.stop` is not used for this path).
 
@@ -283,7 +326,7 @@ The waits are reported with the existing `pc-preparing` lines and `pc-prepared` 
 | `SIGN_IN_LIMIT` (Play: waiting for the person to sign in) | 600 s | typing, Steam Guard or the QR code on a phone (opinion) |
 | `GAME_START_LIMIT` (after `-applaunch`, until a game process is seen) | 180 s | Steam runs first-time redistributable installers before some games (doc/knowledge) |
 | `EARLY_END` (Steam counted as not started) | 10 s | opinion; same order as the quick-exit rule |
-| `FOLLOW_PROBE` / `END_DEBOUNCE` | 2 s / 5 s | cost vs accuracy (section 9) |
+| `FOLLOW_PROBE` / `END_DEBOUNCE` | 2 s / 5 s | cost vs accuracy (section 9); `ran_for` error < `FOLLOW_PROBE`, quick-exit band 13-17 s accepted (6.3, revision 2026-12-22) |
 | Shutdown | 10 s hand-off + 20 s for Steam + 5 s `wineserver -w` | opinion; measured at R-4 |
 | Installer run (`/S`) | 120 s | E1: it returned at once |
 | `wine reg query` | 5 s each | bounded; a hung query is killed |
@@ -297,8 +340,8 @@ All live as constants in `core::steam` and are injectable for tests (the `with_l
 | Command | Arguments | Reply | Notes |
 |---|---|---|---|
 | `steam_status` | none | `SteamStatus` | fast (one probe, no `reg query`) |
-| `setup_steam` | none | `Result<SteamStatus, SteamIssue>` | long; emits `steam-setup-progress`; resolves after step 7 with state `signedOut` (or `ready` if a login was already saved) |
-| `cancel_steam_setup` | none | `()` | stops at the next step boundary |
+| `setup_steam` | none | `Result<SteamStatus, SteamIssue>` | long; emits `steam-setup-progress`; resolves after step 7 with state `signedOut` (or `ready` if a login was already saved and the signed-in check exists, slice 3); after a `signedOut` resolution the sign-in watch (4.4) emits `steam-state` with `ready` when the person has signed in |
+| `cancel_steam_setup` | none | `()` | returns at once; the running setup rejects `cancelled` within the bounds of 3.1 (≤ 1 s in a download, ≤ 2 s in a Wine step or the first-start wait) |
 | `open_steam` | none | `Result<(), SteamIssue>` | start or bring forward |
 | `steam_space` | none | `{ bytes: number }` | slow (walks the folder): on a thread |
 | `remove_steam` | none | `Result<{ freed: number }, SteamIssue>` | refuses `busy` while a Steam game plays or setup runs |
@@ -392,6 +435,7 @@ MVP: every Steam game runs with Sikarugir's default renderer (wined3d; DXMT is n
 | While a Steam game runs | ≤ 1 % of one core (one probe every 2 s, ≤ 20 ms each; no `reg query`) | the same, during R-3 |
 | Ready wait | one `reg query` (a Wine process, about 0.3-1.5 s, opinion) every 2 s, only while waiting | `steam.log` durations |
 | UI | 60 fps unaffected: every Steam command runs off the UI thread; events at most 4/s | the Designer's screens; no UI work per probe |
+| Stop setup (revision 2026-12-22, D1) | `setup_steam` rejects `cancelled` ≤ 1 s after Stop in a download or unpack, ≤ 2 s in a Wine step or the first-start wait; the dialog closes at once whatever the backend does | unit tests with a fake download that blocks per chunk and a fake clock (section 10); on a real Mac, Stop during the engine download at R-1 and the `steam-setup.log` time between "stop asked" and "setup stopped" |
 | Setup | network-bound: engine 219 MB once (already fetched on this Mac), installer 2.4 MB, client update by Steam (E1: about 70 s) | `steam-setup.log` step times; R-1 |
 | Disk | about 2.2 GB for the setup (E1, one prefix) plus games | `steam_space` |
 | Memory | Steam's own CEF processes are Steam's, not vuretro's; vuretro adds < 1 MB | Activity Monitor at R-3 records Steam's idle memory for the stakeholder (D-Q05 accepted the idle cost) |
@@ -411,11 +455,14 @@ Automated, no Wine, no Steam, no network (Engineer writes them first; Tester run
 | Installer verification | `adapters::steam::setup` unit with a fake download and a recording fake runner | wrong hash or over-size → `installerUnverified`, the runner never called, no file left in `drive_c/steamsetup` |
 | Command builder | `adapters::steam::command` unit | program absolute and not under `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`; env has `DYLD_FALLBACK_LIBRARY_PATH`, `WINEPREFIX` = the Steam prefix, `WINEDEBUG`; no argv contains `-login`; the same `bin/wine` for every action |
 | Manifests | `adapters::steam::manifest` unit with hand-written fixtures | N complete + 1 first download (no bit 4) + 1 updating + 228980 + 1 named "... Dedicated Server" → N + 1 entries (titles right), the updating one with `playable: false`, the download, 228980 and the server absent; two library folders; a duplicate listed once; malformed and oversize files skipped; nesting limit |
-| Follow rules | `core::steam` unit with fake snapshots and a fake clock | launcher ends at 1 s while the game runs 20 min → alive throughout; end after debounce; `ran_for` = last seen − first seen; game never seen → `gameDidNotStart` at the limit; not Ready → `notReady`; signed out then signed in → proceeds; stop flag → `cancelled` |
+| Follow rules | `core::steam` unit with fake snapshots and a fake clock | launcher ends at 1 s while the game runs 20 min → alive throughout; end after debounce; `ran_for` = first probe that saw none − first probe that saw one (a process seen at 0, 2, ..., 14 s and none at 16 s gives 16 s; a reappearance within the debounce clears `first_unseen`); game never seen → `gameDidNotStart` at the limit; not Ready → `notReady`; signed out then signed in → proceeds; stop flag → `cancelled` |
 | Service | `crates/core/tests/service.rs` with a `FakeSteamHost` and `FakeProcess` | lock held from Play to end, including the Ready wait; Steam alone: no lock, no time (10 min Steam + 30 min game = 30 min); Stop ends the game and not Steam (fake records calls); `game-exited` once; quick exit at 4 s with `game = steam:<appid>`; `steam:` keys keep play time after the game disappears; a Steam key never reaches `remove_one` |
 | Credentials | adapter test with a fixture prefix holding `config/loginusers.vdf`, `config/config.vdf`, `ssfn123` with sentinel strings | after status, games, setup resume, space and removal: no sentinel in `steam.log`, `steam-setup.log`, `library.json`, `settings.json`, `state.json`; the probe's `reg query` parser drops the value (unit) |
 | Isolation and removal | adapter test | a fixture `~/Library/Application Support/Steam`-like folder (passed in as the home) byte-identical after setup-resume, play fakes and removal; removal refuses a symlinked `steam`, a missing `state.json`, a path that is not a direct child of `native/`; a link inside the prefix pointing outside is not followed (the outside file survives) |
 | Shutdown order | adapter unit with a recording runner | `-shutdown` before `wineserver -k`; bounded |
+| Stop setup (revision 2026-12-22, D1) | adapter unit with a fake download that yields chunks and a cancel flag | flag set after chunk N → `cancelled` before chunk N+2 is asked for, no partial file and no `.sikarugir-work` left, no `engineDownload`/`installerDownload` kind; existing callers of the shared download (no flag) unchanged; flag during a Wine step → `wineserver -k` for the Steam prefix recorded; marks done before the stop are kept |
+| `state.json` first (revision 2026-12-22, D3) | adapter unit | after a setup that fails at `engine`, `prefix`, `windows10`, `download`, `install` or `firstStart`, `native/steam/state.json` exists and Remove Steam succeeds; a setup refused at `space` leaves no `native/steam/`; Remove accepts a folder holding only `state.json.tmp` or nothing; refuses a folder with other content and no `state.json`; setup refuses (`other`) such a folder and leaves it byte-identical |
+| Guard (revision 2026-12-22, D5) | `adapters::steam::guard` unit, pure | refused: `<root>/Config/LoginUsers.VDF`, `<root>/CONFIG/config.vdf`, `<root>/userdata/1/config/localconfig.vdf`, `<root>/Logs/x.txt`, `<root>/ssfn123`, `<root>/SSFN9`, a `..` path; allowed: `<root>/steamapps/libraryfolders.vdf`, `<root>/steamapps/appmanifest_10.acf`, `<root>/steamapps/common/Game/config/a.ini`, `<root>/steamapps/common/Game/logs/b.txt`, `<data>/native/steam/state.json` with `<data>` = `/x/Steam/config/data` and `/x/Steam/logs/data`, `<prefix>/system.reg`; a symlink named `libraryfolders.vdf` pointing at `config/loginusers.vdf` is not read |
 | Payloads | `src-tauri` unit | JSON of `SteamStatus`, every `SteamIssue.kind`, `GameView` with and without `steam` pinned; no raw line in any issue |
 | Non-macOS | `cfg` unit in the shell | `steam_status().available == false`, commands answer `notMac` |
 | UI | the Designer's component tests, mock routes (`#steam=notSetUp|settingUp|signedOut|ready|issue-<kind>`), ui-shots, `npm run build` | |
@@ -432,7 +479,7 @@ Scope of checks (CD-006): slices touching `crates/core` run fmt, clippy and test
 | Login, library page, download or `-applaunch` do not work (not shown yet) | the feature stops at slice 1 | G-1 before the build (D-Q08) |
 | The probe cannot see `WINEPREFIX` or the Windows program in process data | Ready and follow fail | fallback through the prefix's wineserver and command lines (4.2); decided at G-1 before slice 3 |
 | `ActiveUser` not set under Wine | "signed in" unknown | the weaker fallback of 4.2; G-1 |
-| Valve replaces `SteamSetup.exe` | setup refused until the pin list is updated | ADR-009: a plain message; the project refreshes the pin; revisit with an Authenticode check if it happens often |
+| Valve replaces `SteamSetup.exe` | setup refused until the pin list is updated | ADR-009: a plain message; the project refreshes the pin; revisit with an Authenticode check if it happens often. Note (revision 2026-12-22, test plan D7): the pin dates from 2026-12-21; the Domain expert checks during G-1, on the G-1 machine, that the file Valve serves still has a pinned SHA-256 (the hash only, compared, nothing run outside G-1's own plan); a new value is added to the list by the Engineer with the date and source, and ADR-009's pin table is updated by the TA. The TA did not download anything for this note |
 | Steam writes an account name to its standard output | a name in `steam.log` | `WINEDEBUG=-all`; checked at G-1; if seen, the Steam process output is discarded after its first 15 s |
 | Games that use a publisher launcher outside their install folder | the game is not followed; the launch ends early | out of scope (other store clients are a not-goal); reported as a quick exit if it happens |
 | Two Wine Steam clients (Porting Kit, CrossOver) running at once | none for us: the probe matches only our `WINEPREFIX` | |
@@ -446,7 +493,7 @@ Scope of checks (CD-006): slices touching `crates/core` run fmt, clippy and test
 |---|---|---|---|
 | **1. Setup + Open Steam (the D-Q02 checkpoint)** | `core::steam` (types, plan, space, issues, limits), `SteamHost` port, adapter `setup`, `command`, `probe` (processes only), `client` (start, open, shutdown), `remove`; commands `steam_status`, `setup_steam`, `cancel_steam_setup`, `open_steam`, `steam_space`, `remove_steam`; events `steam-setup-progress`, `steam-state`; the quit hook; storage item; the Designer's entry point, setup card, Remove confirmation; `state.json` | REQ-STEAM-01..11, -14, -22..26 (except the parts about games) | G-1 items 1-2; ADR-008, ADR-009 (accepted 2026-12-21) |
 | 2. Steam games in the library | `manifest.rs`, `steam_hidden.json`, `games()`/`games_stamp()`, `GameView.source/steam`, `steam-games-changed`, `steam_uninstall_game` (D-Q04) | REQ-STEAM-12, -13 | slice 1; **[DE Q-21]**; ADR-010 (accepted 2026-12-21) |
-| 3. Play | `play_steam_game`, Ready wait (`reg query`), `-applaunch`, `SteamGameProcess`, `ran_for()`, Stop, lock, play time, quick-exit wording | REQ-STEAM-15..20 | slice 2; G-1 items 3-4 and the probe facts; **[DE Q-23, Q-27]** |
+| 3. Play | `play_steam_game`, Ready wait (`reg query`), the sign-in watch after setup (4.4, revision 2026-12-22), `-applaunch`, `SteamGameProcess`, `ran_for()`, Stop, lock, play time, quick-exit wording | REQ-STEAM-15..20 | slice 2; G-1 items 3-4 and the probe facts; **[DE Q-23, Q-27]** |
 | 4. Docs and finish | PC-INSTALL.md, user guide Steam section, TROUBLESHOOTING.md, SAD/INTERFACE-SPEC/DATA-DICTIONARY/SECURITY-PRIVACY as built | REQ-STEAM-27, the SAD host listing of REQ-STEAM-02 | slices 1-3 (docs need no tests) |
 
 Slice 1 is useful alone: the person sets Steam up, signs in, installs and plays from Steam's window, and vuretro closes it on quit (D-Q02 option B as a checkpoint). REQ-STEAM-21 (per-game renderer) is S2 (section 8).
@@ -475,6 +522,7 @@ The Domain expert answered Q-19..Q-27 on 2026-12-21 (`2026-12-21-steam-answers-g
 | Anti-cheat | Q-25: file markers; Sikarugir rewrites the EAC launchers of ELDEN RING and ARMORED CORE VI so they start offline (RULE-WINE-34) | not in slices 1-3; a stakeholder note (below) |
 | Rule numbering | Q-26: proposal adopted in this document's citations | the DE creates `spec/domain-wine.md`; the BA updates the spec's IDs |
 | Login, library page, a download, `-applaunch` play | | G-1 items 1-4 |
+| Installer pin (ADR-009) | | the file Valve serves still matches a pinned SHA-256 (test plan D7, revision 2026-12-22); Domain expert at G-1 |
 | Probe facts | | **added to G-1 B2 by request (through the PM):** for `steam.exe` and the game's process, record whether `ps -E -o command` (own user) shows `WINEPREFIX=<test prefix>` in the environment and the Windows or Unix program path in the command line; and grep the Wine output of the Steam process for the account name after sign-in (only "found / not found" is reported) |
 
 For the stakeholder (information, not a decision now): the Sikarugir engine itself starts ELDEN RING and ARMORED CORE VI without their anti-cheat (offline mode, RULE-WINE-34). That is the engine's behaviour, not something vuretro adds. Whether to show a note before Play on games with anti-cheat markers (Q-25) is a later Designer and stakeholder item.
@@ -486,4 +534,5 @@ For the stakeholder (information, not a decision now): the Sikarugir engine itse
 - The Domain expert's answers to Q-19..Q-27 were read after the first draft and folded in; most of them are documentation that G-1 has not yet confirmed.
 - Only one Mac (M5 Pro, macOS 26) has ever run Steam on Sikarugir (E1, 2 runs, login form only).
 - The performance numbers are budgets, not measurements.
+- Revision 2026-12-22: the Stop bounds (D1) assume a download that keeps delivering data; a stalled read ends only at the HTTP agent's receive timeout, which was not measured. Whether the Sikarugir archive unpacker lets the flag be checked between entries was not read in its code. The slice-1 code in the Engineer's worktree was read only to check when `state.json` is first written and how the guard matches today; nothing was run.
 - Whether Wine's `reg query` and `winecfg /v` behave the same on Sikarugir as on upstream Wine is assumed (E1 used `winecfg /v win10` successfully; `reg query` was not run).

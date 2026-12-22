@@ -25,6 +25,9 @@ Status: **approved for build, 2026-12-21; not built.** The stakeholder (vuvn), i
 | 12.4 a quit warning while Steam downloads | **not in S1** | 2.11 as written; no quit confirmation |
 | 12.3 Steam quick-exit wording vs REQ-STEAM-20 | open, for the BA | 2.9 stays as written until the BA answers |
 
+### Revisions
+- **2026-12-22 (Designer, criterion only, no design change):** VST-3 restated. The Tester's test plan (D2) found that "Install a Windows game…" measures 55.69 px high on `main` e57ff12 at 1280x800, because its text wraps to two lines at the default sidebar width (224 px), so "equal height" with a one-line Steam row was unreachable by construction. VST-3 now checks the shared anatomy (padding, font, line-height, gap, icon, left edges, width) as equal, and the height per line count (one line at the default sidebar width for all three Steam labels). VST-3b added for the narrowest sidebar. Section 4.1, R-5 and 12.5 updated to match. The wrap of the existing row is an existing defect, proposed for the backlog in 12.5 (not fixed here). The approved design, strings and the other criteria are unchanged; 12.3 (D6) is still open for the BA.
+
 ## 1. Purpose
 A person with Windows games on their Steam account sets Steam up once from vuretro, signs in **only in Steam's own window**, installs games there, and then finds and plays those games in vuretro's library like any other Windows game (play time, the one-game lock, Stop, the quick-exit card). They can see the space Steam takes and remove it.
 
@@ -193,7 +196,7 @@ All dark theme (the app has no light theme, section 5). 1280x800 unless noted.
 Designed for 1280x800; also drawn at 720x800 (narrow) and 1000x640 (Home compact). Measured in the mockup (Chrome, fallback fonts, so heights may differ by a line in the real page).
 
 ### 4.1 Add games menu row
-The existing `.menu > button` anatomy, no new CSS: padding 9 10, gap 10, icon 16, text 13 px, radius 8, hover fill `--accent` 12 % with `--accent` text. Row 4 of the menu (after "Install a Windows game…", before the first separator). Menu height grows by one row (37 px in the mockup, i.e. `--menu-row` of the real page, whatever it measures for the other rows).
+The existing `.menu > button` anatomy, no new CSS: padding 9 10, gap 10, icon 16, text 13 px, radius 8, hover fill `--accent` 12 % with `--accent` text. Row 4 of the menu (after "Install a Windows game…", before the first separator). Menu height grows by one row: 9 + 18.85 + 9 = **36.85 px** for a one-line row (13 px text, body line-height 1.45 → 18.85 px), plus the menu's 2 px gap. The row's text wraps like the other rows' (no `nowrap`, no ellipsis): the menu is as wide as the sidebar, so at the default sidebar width (224 px) the text column is 144 px wide (224 - 2 × 10 sidebar padding - 2 × 1 border - 2 × 6 menu padding - 2 × 10 row padding - 16 icon - 10 gap). All three Steam labels fit on one line there; "Install a Windows game…" does not (an existing defect, 12.5). A two-line row is 9 + 2 × 18.85 + 9 = 55.7 px.
 
 ### 4.2 Steam dialog
 ```
@@ -417,7 +420,8 @@ Entry point and no clutter:
 |---|---|---|---|---|---|
 | VST-1 | no Steam setup; Library, Home, Settings (every tab), sidebar expanded and rail | whole DOM | visible text containing "Steam" | none, except the Add games menu row when the menu is open | exact |
 | VST-2 | Add games menu open, 1280x800 | the Steam row | index among `menuitem`s; previous row's text | 4th; `Install a Windows game…` | exact |
-| VST-3 | same | the Steam row | height, padding, font-size, gap, icon size vs the "Install a Windows game…" row | equal | +/- 0.5 |
+| VST-3 | same, sidebar at its default width (224 px; `localStorage` `vuretro.sidebar` unset), each Steam state (SM1, SM2, SM3) | the Steam row vs the "Install a Windows game…" row (the reference) | (a) padding (all four sides), `font-size`, `font-family`, `font-weight`, `line-height`, `gap`, `border-radius`; icon `svg` width and height; (b) row `left` and `width`; icon `left`; text `<span>` `left`; (c) Steam row height | (a) equal to the reference (9 10 9 10; 13 px; 1.45 → 18.85 px; 10; 8; 16 x 16); (b) equal to the reference; (c) one line: `padding-top + padding-bottom + 1 × line-height` = 36.85 px; the text `<span>`'s height = 1 × line-height = 18.85 px (one line; the span is a flex item, so count lines by its height, not by `getClientRects()`) | (a) exact; (b) +/- 0.5; (c) +/- 1 |
+| VST-3b | same, sidebar at `SIDEBAR_MIN` (180 px), SM2 ("Setting up Steam…", the longest label) | the Steam row | height vs its own line count | `18 + n × 18.85`, where n = round(the text `<span>`'s height / 18.85) (wrapping is allowed here, like every row of this menu; no ellipsis, no clipping: `scrollWidth` <= `clientWidth` of the span) | +/- 1 |
 | VST-4 | same, hover | the Steam row | background; colour | `--accent` at 12 % over `--surface-2`; `--accent` | exact |
 | VST-5 | state not set up / running / set up | the Steam row | text | SM1 / SM2 / SM3 | exact |
 | VST-6 | rail | sidebar | any Steam row or icon | none | exact |
@@ -550,7 +554,7 @@ The feature is not built; there is no `real/` folder yet. Review of `before/` (t
 | R-2 | Data tab, Disk space | groups Windows games, Left behind… | a Steam group first (largest) and a larger total | the change; the total "23.4 GB" is a patch over the real "9.2 GB" |
 | R-3 | Library tile sub-line of a Windows game | `PC (Windows)` | `PC (Windows) · Steam` | the change (patched over the real text) |
 | R-4 | Home caption, Play | Sample Shooter, Neo Geo, "Resume" | Mega Man X8, Steam line, "Starting…" | mockup shortcut: the caption and Play are patches; **the shelf frame and the progress panel still show Sample Shooter** (a real Steam game would be in the frame, and a never-played Windows game shows no play-time row and no thumbnail) |
-| R-5 | Add games menu | — | "Install a Windows game…" wraps to two lines in the mockup | mockup shortcut: fallback fonts are wider than the bundled Inter Variable; the real row may be one line |
+| R-5 | Add games menu | — | "Install a Windows game…" wraps to two lines in the mockup | **confirmed in the real page** (Tester test plan D2, 2026-12-22: 55.69 px on `main` e57ff12 at 1280x800, default sidebar): the wrap is real, not a font shortcut. An existing defect, outside STEAM-1 (12.5); VST-3 restated to not depend on it |
 | R-6 | Wait card on Home | the setup card is at left 20 / bottom 20 on Home today (would overlap Play and "…", BASE-RETRY VW-BR-26) | the Steam wait card is in the Home slot | a deliberate difference from the existing setup card; the general setup card on Home is an existing open point, not fixed here (section 12.5) |
 | R-7 | Fonts | bundled fonts | machine fallbacks | heights in section 4 may move by a line |
 
@@ -578,6 +582,11 @@ Q-05 = A closes Steam on quit, which also stops a download running in Steam. Thi
 
 ### 12.5 Existing gap seen while designing (for the PM's backlog, not fixed here)
 The setup card (`DownloadBanner.svelte`) is `left: 20px; bottom: 20px` in every view, including Home, where Play and "…" sit at the bottom left within 5 % margins (BASE-RETRY VW-BR-26 left it to be measured). The Steam wait card avoids it by using the Home slot; the generic setup card on Home should get the same rule. To be logged by the PM if the Tester's measurement shows the overlap.
+
+Second gap (added 2026-12-22, from the Tester's D2): at the default sidebar width (224 px) "Install a Windows game…" wraps to two lines, so that one row is 55.7 px high while every other row of the menu is 36.85 px; rows of one menu should be one line at the default width. Proposed backlog text for the PM (state "New", level 1, Designer then Engineer):
+> Add games "…" menu: "Install a Windows game…" wraps to two lines at the default sidebar width (row 55.7 px vs 36.85 px for the others); make every row one line at the default width (the Designer specs how: let the menu grow to its content beyond the sidebar's width, or a shorter label).
+
+A shorter label is a user-visible wording change and would go to the stakeholder as an options table; not decided here.
 
 ## 13. Not verified
 - Nothing of the real page was rendered with these parts (not built); no ui-shots scenario exists yet.
