@@ -1,5 +1,5 @@
 ---
-id: HANDOFF-STEAM-1-S3-r3
+id: HANDOFF-STEAM-1-S3-r4
 status: draft
 date: 2026-12-22
 author-role: engineer
@@ -7,6 +7,29 @@ sources: docs/01-business-analysis/spec/steam.md (REQ-STEAM-15..20, -26); docs/0
 links: plan docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice3.md; STEAM-1; r2 inputs: docs/03-design/reports/designer/2026-12-22-review-steam1-slice3.md, docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice3.md, docs/05-quality/reports/tester/2026-12-22-DEF-STEAM3-01..04
 ---
 Role: engineer
+
+# Handoff — STEAM-1 slice 3 (Play through Steam) r4 (ADR-011 T1)
+- Code commit checked: `84be693` (head = it plus this report). Since r3 (`70a899b`): `d9b2fa5` red tests, `84be693` code. `git status --porcelain` empty: yes.
+- **New dependency of the item:** `libc = "0.2"` as a direct dependency of `vuretro-library`, macOS only (`[target.'cfg(target_os = "macos")'.dependencies]`). Already in both `Cargo.lock` files at 0.2.191; the only lock change is the `"libc"` line in `vuretro-library`'s dependency list.
+
+## r4.1 What changed (tech design "Revision 2026-12-22 (G-1 B2)")
+- `matching.rs`: `ProcInfo {pid, cmd, start_time}` (no environment). `is_candidate` (first argument `X:\`, maybe after `"`). `program_of` (first argument up to the first `.exe` followed by end, space or `"`; split or one-string command lines). `ServerDir::new(uid, dev, ino)` = `.wine-{uid}` / `server-{dev:x}-{ino:x}`, `held_by(paths)` by two consecutive path components. `Tie::ours(procs, server, descriptors, full, now)`: candidates only, fail closed, verdict kept per (PID, start time, server name), dropped when the PID is gone. `classify(p, drives, dir)`: program only, `steam.exe` / `steamwebhelper.exe` by name first, then the game by the install folder's Windows forms (case-insensitive), else other. `EnvPrefix`, `UnixProgram`, `OurPrefix` and the Wine-loader rule are removed.
+- `tie_macos.rs` (macOS only, the one `unsafe` module): `server_dir(prefix)` (`stat` + `getuid`), `descriptor_paths(pid)` (`proc_pidinfo(PROC_PIDLISTFDS)`, then `proc_pidfdinfo(PROC_PIDFDVNODEPATHINFO)` per vnode descriptor; `vnode_fdinfowithpath` laid out by hand because `libc` lacks it, size checked at compile time = 1200).
+- `PlaySys` gains `server_dir`, `descriptor_paths`, `now_secs` (defaults: none, fail closed). `mod.rs::tied(sys, tie, prefix, procs, full)` is the one entry point, used by the Steam-alone probe, the launch waits, the follow and Stop (Stop re-reads the signalled PIDs, re-ties and re-classifies them before SIGKILL). Exposed (`Tie`, `ServerDir`, `is_candidate`, `program_of`, `tied`) for slice 1's `probe::belongs` at the merge.
+- `steam.log`: "Play: the first process probe took N ms" and, when the game ends, "Play: K process probes, the slowest took N ms" (numbers only).
+
+## r4.2 Deviations to rule on (TA)
+- **Sockets are not read.** `lsof -p` (read-only) on the G-1 prefix's running `steam.exe` (22115) and a `steamwebhelper.exe` (22212): the server directory appears only as regular files (`REG .../.wine-501/server-1000011-26fec6b/tmpmap-*`, 10+ each); the three Unix sockets show no path (`->0x...`). So only vnode paths are read. A process tied only by a socket would be "not ours". The game (Spacewar, 52626) ended before I could read it, so that the game holds `tmpmap-*` files too is G-1's statement, not my reading.
+- **"Not ours" is cached only for a process older than 5 s**, so a Wine process that has not reached its server yet is asked again (ADR-011 remaining risk 1); "ours" is cached at once.
+
+## r4.3 Self-check results (not a PASS confirmation)
+Clean `git archive 84be693` extract: fmt (root, src-tauri) ok; clippy -D warnings library + runner ok; tests library 544 (15 ignored), runner 72 (1 ignored); src-tauri clippy ok, tests 14. Not run: core, play, UI (unchanged).
+- Real machine, read-only: `the_descriptor_reader_lists_a_file_this_process_holds_open` (normal test, macOS) reads this test process's own descriptors and finds a held file under a `.wine-501/server-...` folder: the FFI layout works. `real_probe_timing` (ignored): 675 processes, one probe (sysinfo command lines and users, `stat`, tie) 16.3 ms cold and 15.3 ms warm, debug build, x86_64 toolchain on this Mac, no Wine program running; close to the 20 ms budget, almost all of it the `sysinfo` refresh. `real_tie_on_the_g1_prefix` (ignored): the G-1 Steam had stopped by the time it ran (0 Wine programs), so the tie was **not** exercised against a real Wine process; it now returns early when none runs.
+- My error, for the record: one `cargo test ... real_ -- --ignored` filter also ran two unrelated ignored tests of the library: `fetches_the_real_engine_of_porting_kit` downloaded the Sikarugir engine into its own temp folder (removed by the test) and `stopping_the_real_game_ends_it` stopped at once on a missing `VURETRO_DATA` (nothing started). No Wine, Steam or game was started; nothing was left running or on disk. The two tests above were then run by exact name.
+- Test expectations changed by ADR-011 (design change, not to make code pass): Unix-form and Wine-loader rows removed or now `Other`; the environment and Unix-program matching tests replaced by tie tests; `classify` takes drives instead of the prefix.
+- Not verified: the tie on a running Steam and game (G-1 Steam was not running at test time); sockets; cost with many Wine processes; Sikarugir only.
+
+---
 
 # Handoff — STEAM-1 slice 3 (Play through Steam) r3
 - Code commit checked: `748c6c3` (head = it plus this report). Since r2 (`e8f0199`): `94eba4f` red test, `748c6c3` fix. `git status --porcelain` empty: yes.
