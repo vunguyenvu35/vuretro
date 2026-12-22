@@ -24,6 +24,37 @@ fn our_server() -> ServerDir {
 }
 
 thread_local! {
+    /// The file-backed memory regions of each fake PID (the region pass), and how many region
+    /// calls were made.
+    static MAPS: std::cell::RefCell<std::collections::HashMap<u32, Vec<PathBuf>>> =
+        Default::default();
+    static REGION_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The fake region walk: one call per region, the bounds of the real one, stops at the first hit.
+fn fake_regions(pid: u32, hit: &dyn Fn(&Path) -> bool) -> WalkEnd {
+    let maps = MAPS.with(|m| m.borrow().get(&pid).cloned());
+    let Some(maps) = maps else {
+        REGION_CALLS.with(|c| c.set(c.get() + 1));
+        return WalkEnd::Failed;
+    };
+    for (i, path) in maps.iter().enumerate() {
+        REGION_CALLS.with(|c| c.set(c.get() + 1));
+        if i as u32 >= REGION_MAX_CALLS {
+            return WalkEnd::CallBound;
+        }
+        if hit(path) {
+            return WalkEnd::Hit;
+        }
+    }
+    WalkEnd::Ended
+}
+
+fn region_calls() -> usize {
+    REGION_CALLS.with(|c| c.get())
+}
+
+thread_local! {
     /// What each fake PID holds open: our server directory, another prefix's, or nothing readable.
     static HOLDS: std::cell::RefCell<std::collections::HashMap<u32, Option<Vec<PathBuf>>>> =
         Default::default();
@@ -534,6 +565,9 @@ impl PlaySys for FakeSys {
     }
     fn descriptor_paths(&self, pid: u32) -> Option<Vec<PathBuf>> {
         HOLDS.with(|h| h.borrow().get(&pid).cloned().flatten())
+    }
+    fn region_walk(&self, pid: u32, hit: &dyn Fn(&Path) -> bool) -> WalkEnd {
+        fake_regions(pid, hit)
     }
     fn now_secs(&self) -> u64 {
         self.clock.now().as_secs()
@@ -1414,4 +1448,322 @@ fn the_descriptor_reader_lists_a_file_this_process_holds_open() {
         format!("server-{:x}-{:x}", meta.dev(), meta.ino())
     );
     assert!(s.uid_dir().starts_with(".wine-"));
+}
+
+// ---- r5: the mapped-region pass (TA r4 addendum, ruling 1; tech design G-1 B2 item 2) ----
+
+fn tie_with_regions(tie: &Tie, procs: &[ProcInfo], now: u64) -> Vec<u32> {
+    let server = our_server();
+    tie.ours_with_regions(
+        procs,
+        Some(&server),
+        &|pid| HOLDS.with(|h| h.borrow().get(&pid).cloned().flatten()),
+        &fake_regions,
+        true,
+        now,
+    )
+    .iter()
+    .map(|p| p.pid)
+    .collect()
+}
+
+/// A Wine process that holds its server files only as mappings (the storage-service webhelper).
+fn mapping_only(pid: u32, cmd: &[&str], server: &str, regions_before: usize) -> ProcInfo {
+    let pr = p(pid, cmd, None);
+    HOLDS.with(|h| {
+        h.borrow_mut()
+            .insert(pid, Some(vec![PathBuf::from("/dev/null")]))
+    });
+    let mut maps: Vec<PathBuf> = (0..regions_before)
+        .map(|i| PathBuf::from(format!("/usr/lib/lib{i}.dylib")))
+        .collect();
+    maps.push(PathBuf::from(format!("{server}/tmpmap-99c6590f")));
+    MAPS.with(|m| m.borrow_mut().insert(pid, maps));
+    pr
+}
+
+#[test]
+fn a_process_that_only_maps_its_server_files_is_tied_by_the_region_pass() {
+    let storage = r"C:\Program Files (x86)\Steam\bin\cef\cef.win64\steamwebhelper.exe --type=utility --utility-sub-type=storage.mojom.StorageService";
+    let procs = vec![
+        mapping_only(11, &[storage], OUR_SERVER, 30),
+        // another prefix's mapping-only service: not ours
+        mapping_only(12, &[r"C:\windows\system32\services.exe"], OTHER_SERVER, 3),
+    ];
+    let tie = Tie::default();
+    assert_eq!(tie_with_regions(&tie, &procs, 100), vec![11]);
+    // it stopped at the first hit: 31 calls for 11, 4 for 12
+    assert_eq!(region_calls(), 35);
+    let stats = tie.region_stats();
+    assert_eq!((stats.walks, stats.hits), (2, 1));
+    let drives = Drives::c_only(Path::new(PREFIX));
+    assert_eq!(classify(&procs[0], &drives, None), Kind::Helper);
+}
+
+#[test]
+fn the_region_pass_runs_only_for_an_untied_uncached_candidate() {
+    let procs = vec![
+        // tied by its descriptors: no region pass
+        p(21, &[STEAM_WIN], Some(PREFIX)),
+        // a Mac program: never a candidate, never walked
+        mapping_only(22, &["/bin/zsh"], OUR_SERVER, 0),
+        mapping_only(23, &[GAME_WIN], OUR_SERVER, 2),
+    ];
+    MAPS.with(|m| {
+        m.borrow_mut()
+            .insert(21, vec![PathBuf::from(format!("{OUR_SERVER}/tmpmap-1"))])
+    });
+    let tie = Tie::default();
+    assert_eq!(tie_with_regions(&tie, &procs, 100), vec![21, 23]);
+    assert_eq!(region_calls(), 3, "only 23 was walked");
+    // the warm probe never calls the region pass
+    assert_eq!(tie_with_regions(&tie, &procs, 102), vec![21, 23]);
+    assert_eq!(region_calls(), 3);
+}
+
+#[test]
+fn a_walk_past_its_bound_or_that_fails_is_not_ours() {
+    let tie = Tie::default();
+    // the server file is region 5000: past the 4096-call bound
+    let mut far = mapping_only(31, &[GAME_WIN], OUR_SERVER, 5000);
+    far.start_time = 10;
+    // its regions cannot be read
+    let mut broken = p(32, &[GAME_WIN], None);
+    broken.start_time = 10;
+    assert!(tie_with_regions(&tie, &[far.clone(), broken.clone()], 100).is_empty());
+    assert_eq!(region_calls(), REGION_MAX_CALLS as usize + 1 + 1);
+    let stats = tie.region_stats();
+    assert_eq!(
+        (stats.walks, stats.hits, stats.call_bound, stats.failed),
+        (2, 0, 1, 1)
+    );
+    // both are old enough: "not ours" is kept, so they are not walked again
+    assert!(tie_with_regions(&tie, &[far, broken], 102).is_empty());
+    assert_eq!(region_calls(), REGION_MAX_CALLS as usize + 2);
+}
+
+#[test]
+fn the_bounds_are_the_tech_designs() {
+    assert_eq!(REGION_MAX_CALLS, 4096);
+    assert_eq!(REGION_MAX_TIME, Duration::from_millis(10));
+}
+
+#[test]
+fn the_command_line_shape_seen_on_the_real_mac_is_the_game() {
+    // DE tie check: argv[0] the unquoted path with spaces, argv[1] = ""
+    let cmd = [
+        r"C:\Program Files (x86)\Steam\steamapps\common\Spacewar\SteamWorksExample.exe",
+        "",
+    ];
+    assert!(is_candidate(&args(&cmd)));
+    assert_eq!(program_of(&args(&cmd)).as_deref(), Some(cmd[0]));
+    let dir = Path::new(PREFIX).join("drive_c/Program Files (x86)/Steam/steamapps/common/Spacewar");
+    let drives = Drives::c_only(Path::new(PREFIX));
+    assert_eq!(
+        classify(&p(1, &cmd, Some(PREFIX)), &drives, Some(&dir)),
+        Kind::Game
+    );
+    let steam = [r"C:\Program Files (x86)\Steam\steam.exe", ""];
+    assert_eq!(
+        classify(&p(2, &steam, Some(PREFIX)), &drives, Some(&dir)),
+        Kind::Steam
+    );
+}
+
+#[test]
+fn the_follow_tells_steams_log_how_the_region_pass_went_in_numbers_only() {
+    let clock = Arc::new(FakeClock::default());
+    let sys = Arc::new(FakeSys::new(
+        clock.clone(),
+        Box::new(|t| {
+            let mut v = steam_procs();
+            if t < 10.0 {
+                let mut g = mapping_only(200, &[GAME_WIN], OUR_SERVER, 1);
+                g.start_time = 0;
+                v.push(g);
+            }
+            v
+        }),
+    ));
+    let mut g = process(sys.clone(), clock.clone(), 0.0);
+    while g.poll().unwrap().is_none() {
+        advance(&clock, 0.1);
+    }
+    let notes = sys.notes.lock().unwrap().clone();
+    let line = notes
+        .iter()
+        .find(|l| l.contains("region pass"))
+        .unwrap_or_else(|| panic!("no region line in {notes:?}"));
+    assert!(line.contains("1 tied"), "{line}");
+    assert!(
+        line.contains("over the call bound") && line.contains("over the time bound"),
+        "{line}"
+    );
+    assert!(!line.contains('/') && !line.contains('\\'), "{line}");
+}
+
+/// The region reader against this test's own process (macOS, read-only): a file mapped and then
+/// closed (no descriptor left) is found by the region pass, and not by the descriptor pass.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_region_reader_finds_a_file_this_process_only_maps() {
+    use std::os::unix::io::AsRawFd;
+    let dir = tempfile::tempdir().unwrap();
+    let server = dir.path().join(".wine-501").join("server-1000011-26fec6b");
+    std::fs::create_dir_all(&server).unwrap();
+    let file = server.join("tmpmap-99c6590f");
+    std::fs::write(&file, vec![7u8; 4096]).unwrap();
+    let f = std::fs::File::open(&file).unwrap();
+    // SAFETY: a read-only shared mapping of a 4096-byte file this test owns, unmapped below.
+    let addr = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            4096,
+            libc::PROT_READ,
+            libc::MAP_SHARED,
+            f.as_raw_fd(),
+            0,
+        )
+    };
+    assert_ne!(addr, libc::MAP_FAILED);
+    drop(f);
+    let sys = RealPlaySys::new(Paths::new(dir.path().join("data")));
+    let me = std::process::id();
+    let fds = sys.descriptor_paths(me).unwrap();
+    assert!(!our_server().held_by(&fds), "no descriptor left");
+    let at = std::time::Instant::now();
+    let end = sys.region_walk(me, &|path| our_server().held_by(&[path.to_path_buf()]));
+    let took = at.elapsed();
+    // SAFETY: the mapping made above.
+    unsafe { libc::munmap(addr, 4096) };
+    assert_eq!(end, WalkEnd::Hit, "after {took:?}");
+    // a PID that does not exist: the walk fails at once
+    assert_eq!(sys.region_walk(u32::MAX - 1, &|_| true), WalkEnd::Failed);
+}
+
+/// G-1 prefix, read-only, with Steam and a game running (the Domain expert starts them): the tie
+/// finds the game under `VURETRO_TEST_GAME_DIR` (its Mac install folder). Run by exact name:
+/// `cargo test -p vuretro-library --lib -- --ignored --exact --nocapture adapters::steam_play::tests::real_tie_classifies_the_running_game`
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore]
+fn real_tie_classifies_the_running_game() {
+    let (sys, prefix, server) = g1();
+    let dir = PathBuf::from(std::env::var("VURETRO_TEST_GAME_DIR").expect("VURETRO_TEST_GAME_DIR"));
+    let procs = sys.processes();
+    let tie = Tie::default();
+    let at = std::time::Instant::now();
+    let ours = tied_on(&sys, &tie, &procs, &server);
+    println!("cold probe with regions: {:?}", at.elapsed());
+    let drives = Drives::c_only(&prefix);
+    let kinds: Vec<(u32, Kind)> = ours
+        .iter()
+        .map(|p| (p.pid, classify(p, &drives, Some(&dir))))
+        .collect();
+    println!("tied: {kinds:?}; regions {:?}", tie.region_stats());
+    assert!(kinds.iter().any(|(_, k)| *k == Kind::Steam), "steam.exe");
+    assert!(kinds.iter().any(|(_, k)| *k == Kind::Game), "the game");
+    let at = std::time::Instant::now();
+    let before = tie.region_stats().walks;
+    tied_on(&sys, &tie, &procs, &server);
+    println!("warm probe: {:?}", at.elapsed());
+    assert_eq!(
+        tie.region_stats().walks,
+        before,
+        "the warm probe walks no region"
+    );
+}
+
+/// G-1 prefix, read-only, with Steam running: the storage-service webhelper, which holds its server
+/// files only as mappings, is tied by the region pass and not by its descriptors.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore]
+fn real_tie_with_regions_ties_the_mapping_only_webhelper() {
+    let (sys, _prefix, server) = g1();
+    let procs = sys.processes();
+    let storage: Vec<&ProcInfo> = procs
+        .iter()
+        .filter(|p| {
+            is_candidate(&p.cmd) && p.cmd.join(" ").contains("storage.mojom.StorageService")
+        })
+        .collect();
+    assert!(!storage.is_empty(), "Steam's storage service runs");
+    for p in storage {
+        let fds = sys.descriptor_paths(p.pid).unwrap_or_default();
+        println!("{}: descriptors tie it: {}", p.pid, server.held_by(&fds));
+        let at = std::time::Instant::now();
+        let end = sys.region_walk(p.pid, &|path| server.held_by(&[path.to_path_buf()]));
+        println!("{}: region walk {:?} in {:?}", p.pid, end, at.elapsed());
+        assert_eq!(end, WalkEnd::Hit);
+    }
+}
+
+/// Whether `sysinfo` reads `WINEPREFIX` from a Wine process's environment (yes/no only; nothing
+/// of any environment is printed or kept; never used by the product, ADR-011 ruling 2).
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore]
+fn real_sysinfo_environ_has_wineprefix() {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let mut s = System::new();
+    s.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .with_cmd(UpdateKind::Always)
+            .with_environ(UpdateKind::Always),
+    );
+    let (mut wine, mut with) = (0, 0);
+    for p in s.processes().values() {
+        let cmd: Vec<String> = p
+            .cmd()
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        if is_candidate(&cmd) {
+            wine += 1;
+            if p.environ()
+                .iter()
+                .any(|e| e.to_string_lossy().starts_with("WINEPREFIX="))
+            {
+                with += 1;
+            }
+        }
+    }
+    println!(
+        "Wine programs: {wine}; WINEPREFIX readable: {}",
+        if with > 0 { "yes" } else { "no" }
+    );
+    println!("({with} of {wine})");
+}
+
+#[cfg(target_os = "macos")]
+fn g1() -> (RealPlaySys, PathBuf, ServerDir) {
+    let home = std::env::var("HOME").unwrap();
+    let prefix = PathBuf::from(home)
+        .join("Library/Application Support/dev.vuvn.vuretro-steamtest/e1-sikarugir");
+    // a data folder that is never written: these tests note nothing
+    let sys = RealPlaySys::new(Paths::new(
+        std::env::temp_dir().join("vuretro-g1-read-only"),
+    ));
+    let server = sys.server_dir(&prefix).expect("the G-1 prefix");
+    (sys, prefix, server)
+}
+
+#[cfg(target_os = "macos")]
+fn tied_on<'a>(
+    sys: &RealPlaySys,
+    tie: &Tie,
+    procs: &'a [ProcInfo],
+    server: &ServerDir,
+) -> Vec<&'a ProcInfo> {
+    tie.ours_with_regions(
+        procs,
+        Some(server),
+        &|pid| sys.descriptor_paths(pid),
+        &|pid, hit| sys.region_walk(pid, hit),
+        true,
+        sys.now_secs(),
+    )
 }
