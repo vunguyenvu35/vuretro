@@ -58,4 +58,7 @@ node scripts/ui-shots.mjs --item STEAM-1 library:menu:steam-game library:menu:st
 - Out of scope, seen while working (for the PM): none.
 
 ## 6. Fix round
-None yet.
+- TA revision 2026-12-22 (tech design 4.2 "The guard", D5), relayed by the coordinator: every library read (`libraryfolders.vdf`, `appmanifest_*.acf`, and the listing of a library's `steamapps`) now goes through `guard::is_credential(path, steam_root)` before it is opened; `vdf::read_file` refuses a link as the last component. Tests first (red commit), then code.
+- SEAM (slice 1): `adapters/steam/guard.rs` on this branch is a stub with slice 1's new signature, written to the TA's exact rule (case-folded components, `..` and relative paths refused, the four names and `ssfn*` anywhere, `config|userdata|logs` only as the first component under the Steam root), with the TA's examples as tests. On merge keep slice 1's `guard.rs`.
+- New tests: a game folder (`installdir`) and a library folder named `config` or `logs` are still read; library folders at `<Steam root>/config`, `/USERDATA/123` and `/Logs` are neither read nor counted.
+- Re-check: `cargo test -p vuretro-library adapters::steam` (20 pass, 1 ignored), clippy as in section 2.

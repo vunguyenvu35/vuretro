@@ -6,7 +6,7 @@
 //! (through `dosdevices/<letter>:`), and `installdir` must be one plain folder name. Malformed,
 //! oversized, linked or mismatched files are skipped, never fatal.
 
-use super::vdf;
+use super::{guard, vdf};
 use serde::Deserialize;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -51,6 +51,12 @@ pub fn steam_dir(prefix: &Path) -> PathBuf {
     prefix.join(STEAM_DIR)
 }
 
+/// The Steam install root the guard measures from: resolved when it exists (library folders are
+/// resolved too), else as built.
+fn steam_root(prefix: &Path) -> PathBuf {
+    fs::canonicalize(steam_dir(prefix)).unwrap_or_else(|_| steam_dir(prefix))
+}
+
 /// A Windows path of the prefix (`C:\Games\Lib`) as the folder it is on this Mac, only when it
 /// exists and resolves inside the prefix (no `..`, no drive that leads out, no link out).
 pub fn windows_to_unix(prefix: &Path, win: &str) -> Option<PathBuf> {
@@ -92,7 +98,7 @@ pub fn library_dirs(prefix: &Path) -> Vec<PathBuf> {
         return Vec::new();
     };
     let mut dirs = vec![steam.clone()];
-    let listed = vdf::read_file(&steam.join("steamapps").join("libraryfolders.vdf"));
+    let listed = read_guarded(&steam.join("steamapps").join("libraryfolders.vdf"), &steam);
     let Some(folders) = listed.as_ref().and_then(|b| b.block("libraryfolders")) else {
         return dirs;
     };
@@ -133,9 +139,9 @@ pub struct Manifest {
 
 /// Read `appmanifest_<appid>.acf`: `None` when the file is not one, is malformed, names another
 /// app than its file name, or has no usable name, `installdir` or `StateFlags`.
-pub fn read_manifest(path: &Path) -> Option<Manifest> {
+pub fn read_manifest(path: &Path, steam_root: &Path) -> Option<Manifest> {
     let named = manifest_app_id(path.file_name()?.to_str()?)?;
-    let file = vdf::read_file(path)?;
+    let file = read_guarded(path, steam_root)?;
     let app = file.block("AppState")?;
     let app_id: u32 = app.text("appid")?.trim().parse().ok()?;
     if app_id != named {
@@ -158,6 +164,15 @@ pub fn read_manifest(path: &Path) -> Option<Manifest> {
     })
 }
 
+/// Every Steam file the library opens goes through the credential guard first (tech design 4.2,
+/// "The guard"); `vdf::read_file` then refuses a link as the last component.
+fn read_guarded(path: &Path, steam_root: &Path) -> Option<vdf::Block> {
+    if guard::is_credential(path, steam_root) {
+        return None;
+    }
+    vdf::read_file(path)
+}
+
 /// The app ID of a file named `appmanifest_<appid>.acf` (decimal, no leading zero).
 fn manifest_app_id(file_name: &str) -> Option<u32> {
     let digits = file_name
@@ -169,8 +184,11 @@ fn manifest_app_id(file_name: &str) -> Option<u32> {
     ))
 }
 
-/// The manifest files of one library folder, at most [`MAX_MANIFESTS`].
-fn manifest_files(library: &Path) -> Vec<PathBuf> {
+/// The manifest files of one library folder, at most [`MAX_MANIFESTS`]; none the guard refuses.
+fn manifest_files(library: &Path, steam_root: &Path) -> Vec<PathBuf> {
+    if guard::is_credential(&library.join("steamapps").join("x.acf"), steam_root) {
+        return Vec::new();
+    }
     let Ok(entries) = fs::read_dir(library.join("steamapps")) else {
         return Vec::new();
     };
@@ -186,10 +204,11 @@ fn manifest_files(library: &Path) -> Vec<PathBuf> {
 /// once (the first library folder wins), by app ID.
 pub fn read_games(prefix: &Path, hidden: &[u32]) -> Vec<SteamGame> {
     let mut games: Vec<SteamGame> = Vec::new();
+    let root = steam_root(prefix);
     for library in library_dirs(prefix) {
-        let mut found: Vec<Manifest> = manifest_files(&library)
+        let mut found: Vec<Manifest> = manifest_files(&library, &root)
             .iter()
-            .filter_map(|p| read_manifest(p))
+            .filter_map(|p| read_manifest(p, &root))
             .collect();
         found.sort_by_key(|m| m.app_id);
         for m in found {
@@ -229,8 +248,9 @@ pub fn games_stamp(prefix: &Path) -> Option<(u64, usize)> {
     }
     let mut newest = 0;
     let mut count = 0;
+    let root = steam_root(prefix);
     for library in library_dirs(prefix) {
-        for file in manifest_files(&library) {
+        for file in manifest_files(&library, &root) {
             count += 1;
             let secs = fs::symlink_metadata(&file)
                 .and_then(|m| m.modified())
@@ -433,7 +453,7 @@ mod tests {
     fn a_manifest_gives_its_fields_and_must_match_its_file_name() {
         let w = world();
         put(&w.apps, 620, PORTAL_2);
-        let m = read_manifest(&w.apps.join("appmanifest_620.acf")).unwrap();
+        let m = read_manifest(&w.apps.join("appmanifest_620.acf"), &steam_root(&w.prefix)).unwrap();
         assert_eq!(
             m,
             Manifest {
@@ -445,11 +465,20 @@ mod tests {
             }
         );
         put(&w.apps, 621, PORTAL_2);
-        assert_eq!(read_manifest(&w.apps.join("appmanifest_621.acf")), None);
+        assert_eq!(
+            read_manifest(&w.apps.join("appmanifest_621.acf"), &steam_root(&w.prefix)),
+            None
+        );
         fs::write(w.apps.join("appmanifest_x.acf"), PORTAL_2).unwrap();
-        assert_eq!(read_manifest(&w.apps.join("appmanifest_x.acf")), None);
+        assert_eq!(
+            read_manifest(&w.apps.join("appmanifest_x.acf"), &steam_root(&w.prefix)),
+            None
+        );
         fs::write(w.apps.join("appmanifest_620.txt"), PORTAL_2).unwrap();
-        assert_eq!(read_manifest(&w.apps.join("appmanifest_620.txt")), None);
+        assert_eq!(
+            read_manifest(&w.apps.join("appmanifest_620.txt"), &steam_root(&w.prefix)),
+            None
+        );
     }
 
     #[cfg(unix)]
