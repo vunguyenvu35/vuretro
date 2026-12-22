@@ -1,5 +1,5 @@
 ---
-id: HANDOFF-STEAM-1-slice2-r5
+id: HANDOFF-STEAM-1-slice2-r6
 status: draft
 date: 2026-12-22
 author-role: engineer
@@ -8,8 +8,8 @@ links: STEAM-1; branch feature/STEAM-1-slice2-library; CD-029
 ---
 Role: engineer
 
-# Handoff — STEAM-1 slice 2 (Steam games in the library) r5
-- Branch: `feature/STEAM-1-slice2-library` (from `main` c0e7190), worktree `.claude/worktrees/eng-steam2`. Commits: r1 `7d30eab` (red) and `d82f873` (code), report `ba5c515`; r2 (section 6) red/green pairs `0e51423`/`a7f6754` (guard), `1d4c1b0`/`4b568f2` (Designer review), `d06ebf4`/`352b50b` (TA review), report `358ea8e`; r3 `d14baaa`/`5d47df4` (VST-62g), report `e8b7af8`; r4 `90504dc`/`f373f25` (D5b hard links), report `6c04e83`; r5 `74515df` (G-1 real files, tests and fixtures only), then this report (docs only). Environment run on: macOS 26 (Apple Silicon), one Mac.
+# Handoff — STEAM-1 slice 2 (Steam games in the library) r6
+- Branch: `feature/STEAM-1-slice2-library` (from `main` c0e7190), worktree `.claude/worktrees/eng-steam2`. Commits: r1 `7d30eab` (red) and `d82f873` (code), report `ba5c515`; r2 (section 6) red/green pairs `0e51423`/`a7f6754` (guard), `1d4c1b0`/`4b568f2` (Designer review), `d06ebf4`/`352b50b` (TA review), report `358ea8e`; r3 `d14baaa`/`5d47df4` (VST-62g), report `e8b7af8`; r4 `90504dc`/`f373f25` (D5b hard links), report `6c04e83`; r5 `74515df` (G-1 real files, tests and fixtures only), report `3f5c775`; r6 merge of `main` `072cfff` = `e5af1dd`, red `ffdac92`, code `5176955` (reconciliation with slice 1, section 10), then this report (docs only). Environment run on: macOS 26 (Apple Silicon), one Mac.
 - Clean handoff (PRO-34): the head hash and the result of the scoped checks on a clean `git archive` extract are given in the Engineer's hand-back message (this report is part of that head).
 - Not to be merged before slice 1 and gate G-1 (stakeholder, 2026-12-22).
 
@@ -98,3 +98,42 @@ r2 (head of the hand-back):
 - Exe name case (`SteamWorksExample.exe` vs `SteamworksExample.exe`): nothing in slice 2 matches program names; the game folder is `common/<installdir>`, and `installdir` matched the folder on disk at G-1.
 - Checks for r5: `cargo fmt --all --check` clean; clippy `-D warnings` clean for core, library, play, runner; `cargo test -p vuretro-library` 538 pass, 14 ignored. src-tauri and UI unchanged since r4/r3.
 - Not verified: one real game (Spacewar, an SDK sample) and one library folder; a second library folder, an update in progress (`StateFlags` 1026 was seen at G-1 but not copied) and a real game with a large `SizeOnDisk` were not recorded.
+
+## 10. Round r6 (merge of main with slice 1, reconciliation)
+- Merge commit `e5af1dd` (`git merge --no-ff 072cfff`, no rebase). Conflicts resolved:
+  - `guard.rs`: one file. My D5 body (rules 1-5), slice 1's `read_text`/`read_bytes`, and `read_single_link` (the D5b manifest reader moved from `vdf::read_file` into the guard, so slice 1's "no read outside guard.rs" test holds). My guard tests kept; slice 1's guard tests stay in `steam/tests.rs`.
+  - `adapters::steam` is declared on every platform. In `steam/mod.rs`, slice 1's submodules and items carry `#[cfg(target_os = "macos")]`; `guard`, `vdf` and `library` are ungated.
+  - `scripts/ui-shots.steam.mjs` is slice 1's runner; mine moved to `scripts/ui-shots.steamgames.mjs`.
+  - In `crates/core/tests/service.rs` the slice 2 fakes were renamed `FakeSteamLib`/`SteamLibWorld`.
+  - Slice 1's two scan tests (`no_file_of_the_steam_path_is_read_anywhere_but_through_the_guard`, `the_helpers_outside_the_steam_folder_are_the_known_ones`) now skip folders (`fixtures/`) and a file's own `#[cfg(test)] mod tests`. Their lists and expected results are unchanged.
+- Seams replaced (TA conformance slice 2, section 3 rulings 1-5 and section 7):
+  - `SteamLibrary`, `App.steam_library`, `with_steam_library` and `SteamLibraryAdapter` are deleted. `games`, `games_stamp` and `uninstall` are on `SteamHost` with default bodies (`Vec::new()`, `None`, `notMac`).
+  - `SteamAdapter` answers them with `library::read_games`/`games_stamp`, and `uninstall` with `steam.exe steam://uninstall/<appid>` through slice 1's command builder (`start_with`, shared with Open Steam). It gives `notSetUp` without `steam.exe` or the engine, and `steamDidNotStart` with the log.
+  - `UninstallKind`/`UninstallIssue` are replaced by `SteamIssue`/`IssueKind`; `for_page` is slice 1's.
+  - `spawn_games_watch` and `LOOK_EVERY` are deleted. Slice 1's `steam::watch` calls `steam_games_tick` before `steam_tick` and emits `steam-games-changed`. `GAMES_CHANGED` stays in `commands/steam_library.rs`.
+  - `SteamStatus.games` is the count of listed games (in `App::steam_status`).
+  - UI:
+    - one `openSteam`: slice 1's `steam.svelte.js`, used by Home and Library; the store copy and the duplicate `api.openSteam` are gone;
+    - VST-62f: `notSetUp` gives T13 (info);
+    - VST-62g: `settingUp` = `steam.running || steam.status?.state === 'settingUp'`;
+    - the mock with `#steamgames` has Steam `stopped` and `games` = 2.
+- New tests (red `ffdac92`):
+  - core `steams_status_counts_the_games_the_library_lists`;
+  - adapter (macOS, `steam/tests.rs`): `the_steam_adapter_lists_the_games_of_its_setup_and_their_stamp`, `uninstall_hands_steam_its_uninstall_link_and_changes_no_file`, `uninstall_says_when_steam_is_not_set_up_or_did_not_start`, `a_hard_linked_manifest_reaches_no_game_issue_or_log_of_the_adapter`;
+  - UI: VST-62f, VST-62g wiring, one Open Steam.
+- Moved tests: the `SteamLibraryAdapter` tests and the adapter part of the hard-link test moved to the adapter tests above. The `uninstall(...) -> other` test was removed with the stub it covered.
+- Checks (r6 code `5176955`, before this report):
+  - `cargo fmt --all --check` (root, src-tauri): clean.
+  - clippy `-D warnings`: core, library, play, runner, src-tauri, clean.
+  - Rust tests: core 100+4+134, library 578 (14 ignored), play 107, runner 72 (1 ignored), src-tauri 18.
+  - `npm test`: 707 pass. `npm run build`: ok.
+  - ui-shots (`--item STEAM-1`, at 1280x800 and 720x800), all ok with no page error. Slice 2: `library:menu:steam-game|steam-updating`, `library:details:steam-game|steam-updating`, `home:steam-game|steam-updating`. Slice 1: `library:menu:steam-setup|steam-open`, `steam:intro|working|engine|signin|ready|failed`, `settings:data:steam|steam-confirm`. Also `home:open` and `home:pad`.
+  - The six slice 2 pictures in `docs/03-design/STEAM-1/real/` are refreshed from the 1280x800 run; only the two Home pictures changed.
+- Timing test `two_hundred_manifests_are_read_within_twenty_milliseconds` (ignored, run on demand):
+  - **fails in a debug build at about 22 ms** (3 runs: 22.2, 22.0, 22.0 ms);
+  - **passes in a release build** (`cargo test --release -p vuretro-library two_hundred_manifests -- --ignored`).
+  - Probable cause: since r5 the test manifests are real-shaped (about 900 bytes instead of about 200), and since r4 each read opens the file and reads its metadata once more (D5b). The expected value is unchanged. Which build the 20 ms budget (TD 9) applies to is for the TA.
+- Not verified:
+  - the supervisor's games tick and the `steam-games-changed` event in the running app (the watch thread has no unit test; the tick's rules are covered in core);
+  - Uninstall in Steam against a real Steam (G-1 did not run `steam://uninstall`);
+  - Windows and Linux builds of `adapters::steam` with the gating (built and run on macOS only).
