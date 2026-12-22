@@ -107,3 +107,53 @@ Timing caveat: the tech design's "Revision 2026-12-22" (D1 cancel mid-download, 
 - The worst-case quit time is computed from the bounds in the code, not measured.
 - The Tauri `ExitRequested` behaviour on macOS Quit/Cmd+Q is from memory of the framework, not checked in its source.
 - The UI (Svelte components, mock routes, ui-shots) was read only for the IPC names and event names; visual conformance is the Designer's.
+
+## r2 re-check (2026-12-22, code 8898cfa, handoff head 30d738e)
+
+Read: `git -C .claude/worktrees/eng-steam1 diff a42c53a..8898cfa` and handoff r2 section 4. Nothing was built or run. Not a PASS.
+
+### Must-fix of r1
+
+| # | r1 finding | r2 | Where |
+|---|---|---|---|
+| 1 | quit bound about 47 s | **closed.** `wineserver -k` has its own 2 s bound; the Steam wait is `quit_steam_wait()` = 35 − (3 + 10 + 2 + 5) = 15 s; `wait_until` never sleeps past its end; a test pins the sum ≤ 35 s | `core/src/steam.rs` `limits` (`SHUTDOWN_KILL`, `SHUTDOWN_SETUP`, `QUIT`, `quit_steam_wait`); `steam/client.rs` `wait_until`, `shut_down`; `steam/mod.rs` `Timing::default` |
+| 2 | newer `state.json` could be overwritten | **closed.** `stored_version` reads `version` on its own; another version, an unreadable file or a link → `NotOurs`: setup refuses `other`, status `incomplete`, file untouched; test with a v2 file of another shape | `core/src/steam.rs` `SetupRecord::stored_version`; `steam/mod.rs` `stored`, `record`, `setup` |
+| 3 | setup into a foreign `native/steam/` | **closed.** `remove::folder_kind` (`Ours` / `Unfinished` / `Foreign`, names only); setup refuses `Foreign` (or a non-folder) with the specified log line; Remove accepts `Unfinished` | `steam/remove.rs`; `steam/mod.rs` `setup` |
+| 4 | `state.json` written after `engine` | **closed.** written in the `space` step once space passes | `steam/setup.rs` `PlanStep::Space` |
+| 5 | guard over-match and missing rules | **closed.** `is_credential(path, steam_root)`: case-folded components, `..` and relative paths refused, names incl. `localconfig.vdf` anywhere, folders only under the root (component prefix); the reader uses `symlink_metadata` and refuses a link or non-file before opening. Strict fallback (any `config`/`userdata`/`logs` component) only if the root itself is unusable: acceptable | `steam/guard.rs` |
+| 6 | Stop did not cut downloads or Wine steps | **closed, with the deviations ruled below.** installer: 64 KiB chunk loop with cap and flag (`real.rs` `read_capped`); engine: `locate_or_fetch_stoppable` with the flag per 256 KiB chunk and on the unpack; Wine steps: `SteamSys::run(.., stop)` runs the Steam prefix's `wineserver -k`, waits ≤ 2 s, then kills the own child; every stop maps to `cancelled`; `locate_or_fetch` (existing callers) = the stoppable form with `None` | `steam/real.rs`, `steam/setup.rs`, `engines.rs` |
+
+### Should-fix of r1
+
+| # | r1 finding | r2 |
+|---|---|---|
+| 1 | probe on the main thread at start | closed: `watch` checks `App::has_steam()` (no probe); the first tick runs in the thread |
+| 2 | probe cost, other apps' environments | closed: one kept `System`, `OnlyIfNotSet` for cmd/environ/user, only `WINEPREFIX=` kept (`only_prefix`), current-user filter (falls back to all processes if the own UID is unknown: acceptable). The ≤ 20 ms budget stays unmeasured (R-3) |
+| 3 | quit did not wait for a running setup | closed: `steam_shutdown` waits up to `SHUTDOWN_SETUP` (3 s) for the claim, inside the 35 s |
+| 4 | 60 s before `settingUp` is seen | closed: `WATCH` waker (Condvar) on `setup_steam`/`open_steam`; the gap is re-chosen every loop from the last state |
+| 5 | prefix step env | closed: the builder's env minus `WINEPREFIX` |
+| 6 | misplaced doc comment | closed |
+| 7 | narrow source scan | closed: patterns widened (`fs::copy(`, `BufReader`, ...) and a test pins the helpers outside the steam folder |
+
+### Deviations of handoff r2, ruled
+
+| Deviation | Ruling | Reason / condition |
+|---|---|---|
+| Stop cannot cut the `prefix` step midway (≤ 2 s holds for `windows10`/`install`) | **accepted** | the copy takes seconds; the long case is the engine's first template build (`wineboot --init`, about 30 s, once per engine), which runs in the shared template prefix through the same path every Windows game uses; cutting it would mean changing `make_prefix` for all games. The page is not held (the dialog closes at once, T9) and `busy` covers a re-press. The flag is honoured when the step returns. Tech design 3.1, 7.1 and 9 amended |
+| Unpacking stops by killing `tar` (its output is no longer copied to the log on that path) | **accepted** | the app's own child by its handle (no `pkill`), polled every 100 ms, same ≤ 1 s bound, work folder deleted as before; only the Steam setup uses the stoppable path, so other callers keep their logging. Small loss: a failed unpack during a Steam setup logs only "tar ended with …". Tech design 3.1 amended |
+| `Timing::shutdown_steam` = 15 s, so quit totals 35 s | **accepted** | meets ADR-008; Remove Steam keeps 20 s / 10 s (nobody waits on a quit). Tech design 4.5 and 6.5 amended |
+| INTERFACE-SPEC 2.8 still said "next step boundary" | **fixed by the TA**: the `cancel_steam_setup` row now gives the D1 bounds and the `prefix` exception; reply contract unchanged (`()`, then `setup_steam` rejects `cancelled`) |
+
+New observations (should-fix, small; none blocks):
+
+- `SteamSys::run` stop path (`steam/real.rs`): `wineserver -k` bounded 2 s plus the 2 s child wait can make a Wine-step stop take up to 4 s if `-k` itself hangs. Accepted and written into design 3.1 as "≤ 4 s if `-k` hangs"; no change needed.
+- `engines::download_file` now deletes `dest` on a read error for the existing callers too (`copy_checked`). That is a behaviour change outside Steam, but a harmless one (the work folder is deleted by `fetch_sikarugir` anyway). The Tester may note it; no action.
+
+### Docs changed by the TA in the main checkout (not committed)
+
+- `docs/02-architecture/INTERFACE-SPEC.md` 2.8, row `cancel_steam_setup`.
+- `docs/03-design/STEAM-1/tech-design.md`: 3.1 Cancel table (unpack row; Wine step split into `windows10`/`install` and `prefix`), 4.5 quit sequence (15 s, 2 s `-k`, 3 s setup let-go), 6.5 Shutdown row, 7.1 `cancel_steam_setup` row, 9 Stop setup row. This file also had uncommitted edits by another TA task; only these lines were touched.
+
+### r2 conclusion
+
+All six must-fix and all seven should-fix findings of r1 are resolved in 8898cfa, and the four r2 deviations are accepted. From the architecture side, nothing is open for slice 1. G-1 items 1-2 (CD-029) are still required. The open G-1/R-4 checks above still stand (Tauri `ExitRequested` on macOS Quit/Cmd+Q, the probe facts, the probe time). Not verified: nothing was run; the 35 s figure is the sum of the bounds in the code.

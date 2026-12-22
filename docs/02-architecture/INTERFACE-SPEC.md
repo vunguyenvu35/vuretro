@@ -274,7 +274,7 @@ Commands (8, new; `launch_game` is unchanged):
 |---|---|---|---|
 | `steam_status` | none | `SteamStatus` | fast: one process probe, no Wine process started |
 | `setup_steam` | none | `SteamStatus`, error `SteamIssue` | long, off the UI thread; emits `steam-setup-progress`; resumes from the marks of a failed run; a second call while one runs gets `busy`; resolves after the first start with state `signedOut` (or `ready` if a login was already saved) |
-| `cancel_steam_setup` | none | `()` | stops at the next step boundary; what was done stays |
+| `cancel_steam_setup` | none | `()` | returns at once; the running `setup_steam` then rejects `cancelled` (never a download kind): ≤ 1 s inside a download or an unpack (checked per chunk), ≤ 2 s inside the `windows10` and `install` Wine steps (the Steam prefix's `wineserver -k`) and in the first-start wait, and when the `prefix` step returns (that step is not cut midway); nothing partial is left; what was done stays (tech-design 3.1, revision 2026-12-22 D1) |
 | `open_steam` | none | `()`, error `SteamIssue` | starts Steam (main window), or asks the running one to show it; no keystroke or Accessibility call |
 | `steam_space` | none | `{bytes: number}` | walks the folder: on a thread |
 | `remove_steam` | none | `{freed: number}`, error `SteamIssue` | refused (`busy`) while setup runs or a Steam game is starting or running; deletes the client, its saved login, every Steam game and the saves kept in the prefix; play time stays |
