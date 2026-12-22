@@ -173,10 +173,11 @@
   .steps li { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 6px 0; font-size: 13px; line-height: 20px; color: var(--muted); }
   .g { width: 20px; height: 20px; display: grid; place-items: center; }
   .done .g { color: var(--ok); }
-  .now { color: var(--text); font-weight: 600; }
+  /* li.now / li.fail: they must outrank `.steps li` (DEF-STEAM1-02) */
+  .steps li.now { color: var(--text); font-weight: 600; }
   .now .g i { width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; border: 2.5px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); display: block; animation: spin .9s linear infinite; }
   .todo .g i { width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--muted); display: block; }
-  .fail { color: var(--text); font-weight: 600; }
+  .steps li.fail { color: var(--text); font-weight: 600; }
   .fail .g { color: var(--bad); }
   .det { grid-column: 2; font-weight: 400; font-size: 12px; line-height: 17px; color: var(--muted); margin-top: 2px; }
   .bar { grid-column: 2; height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--text) 12%, transparent); overflow: hidden; margin-top: 8px; }

@@ -81,6 +81,8 @@ const MEASURE_DIALOG = `(() => {
     focus: document.activeElement?.textContent.trim() ?? null, titleText: title.textContent.trim(),
     steps: sd.querySelector('.steps') ? [...sd.querySelectorAll('.steps > li')].map((li) => li.firstElementChild.nextElementSibling.firstChild.textContent.trim()) : null,
     current: sd.querySelectorAll('[aria-current=step]').length,
+    textColor: (() => { const p = document.createElement('span'); p.style.color = 'var(--text)'; sd.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })(),
+    stepColors: [...sd.querySelectorAll('.steps > li.now, .steps > li.fail')].map((li) => getComputedStyle(li.children[1]).color),
     inputs: sd.querySelectorAll('input, textarea, [contenteditable]').length,
   };
 })()`;

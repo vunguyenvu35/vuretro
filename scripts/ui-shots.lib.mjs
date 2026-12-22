@@ -1158,6 +1158,7 @@ export function steamDialogProblems(m) {
     if (!steamNear(b.radius, 10)) bad.push(`a button radius is ${b.radius}, wanted 10`);
   }
   if (m.focus !== m.wantedFocus) bad.push(`the focus is on "${m.focus}", wanted "${m.wantedFocus}"`);
+  if (m.textColor && (m.stepColors ?? []).some((c) => c !== m.textColor)) bad.push(`the current or failed step label is ${m.stepColors.join(', ')}, wanted --text ${m.textColor}`);
   if (m.wantedSteps && JSON.stringify(m.steps) !== JSON.stringify(m.wantedSteps)) bad.push(`the steps are ${JSON.stringify(m.steps)}, wanted ${JSON.stringify(m.wantedSteps)}`);
   return bad;
 }
