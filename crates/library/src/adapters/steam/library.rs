@@ -905,13 +905,11 @@ mod tests {
             0,
         )];
         let views = vuretro_core::steam_library::steam_views(&games, &systems, &Default::default());
-        let a = SteamLibraryAdapter::at(w.prefix.clone());
-        let issue = a.uninstall(7).unwrap_err();
+        // the adapter's issue and log: adapters/steam/tests.rs (macOS, with slice 1's fake machine)
         let seen = format!(
-            "{games:?} {} {} {:?}",
+            "{games:?} {} {:?}",
             serde_json::to_string(&views).unwrap(),
-            serde_json::to_string(&issue).unwrap(),
-            a.games_stamp()
+            games_stamp(&w.prefix)
         );
         assert!(!seen.contains(SENTINEL), "{seen}");
         assert_eq!(
@@ -941,10 +939,6 @@ mod tests {
         let prefix = dir.path().join("steam/prefix");
         assert!(read_games(&prefix, hidden_ids()).is_empty());
         assert_eq!(games_stamp(&prefix), None);
-        let a = SteamLibraryAdapter::at(prefix);
-        assert!(a.games().is_empty());
-        assert_eq!(a.games_stamp(), None);
-        assert_eq!(a.uninstall(620).unwrap_err().kind, UninstallKind::NotSetUp);
     }
 
     #[cfg(unix)]
@@ -961,38 +955,6 @@ mod tests {
         assert!(two.0 >= one.0);
         fs::write(w.apps.join("notes.txt"), "x").unwrap();
         assert_eq!(games_stamp(&w.prefix).unwrap().1, 2, "only manifests count");
-    }
-
-    #[test]
-    fn uninstall_hands_the_app_to_steam_and_changes_no_file() {
-        let w = world();
-        put(&w.apps, 620, &portal_2());
-        fs::create_dir_all(w.apps.join("common/Portal 2")).unwrap();
-        fs::write(w.apps.join("common/Portal 2/portal2.exe"), "MZ").unwrap();
-        let before = snapshot(&w.prefix);
-        let asked = Arc::new(Mutex::new(Vec::new()));
-        let seen = asked.clone();
-        let a = SteamLibraryAdapter::at(w.prefix.clone()).with_uninstaller(Box::new(move |id| {
-            seen.lock().unwrap().push(id);
-            Ok(())
-        }));
-        a.uninstall(620).unwrap();
-        assert_eq!(*asked.lock().unwrap(), vec![620]);
-        assert_eq!(
-            snapshot(&w.prefix),
-            before,
-            "vuretro deleted or changed nothing"
-        );
-        // TA review S2: whether Steam lists the app is the use case's check (one read of the
-        // manifests), not the adapter's
-    }
-
-    #[test]
-    fn until_slice_1_lands_uninstall_without_its_command_says_other() {
-        let w = world();
-        put(&w.apps, 620, &portal_2());
-        let a = SteamLibraryAdapter::at(w.prefix.clone());
-        assert_eq!(a.uninstall(620).unwrap_err().kind, UninstallKind::Other);
     }
 
     #[test]

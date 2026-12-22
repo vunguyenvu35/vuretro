@@ -851,6 +851,132 @@ fn open_steam_without_steam_on_the_disk_says_it_is_not_set_up() {
     bed.done();
 }
 
+// ---- The games Steam installed, through the one Steam port (slice 2; TA ruling 1, TD 7.1) ----
+
+/// Spacewar (480) and the redistributables (228980) as gate G-1 B0 left them, in the setup's
+/// Steam folder (real files, account values blanked: library/fixtures/README.md).
+fn put_g1_manifests(a: &SteamAdapter) -> PathBuf {
+    let apps = command::steam_dir(&a.prefix()).join("steamapps");
+    std::fs::create_dir_all(apps.join("common/Spacewar")).unwrap();
+    std::fs::create_dir_all(apps.join("common/Steamworks Shared")).unwrap();
+    std::fs::write(
+        apps.join("libraryfolders.vdf"),
+        include_str!("fixtures/libraryfolders.vdf"),
+    )
+    .unwrap();
+    std::fs::write(
+        apps.join("appmanifest_480.acf"),
+        include_str!("fixtures/appmanifest_480.acf"),
+    )
+    .unwrap();
+    std::fs::write(
+        apps.join("appmanifest_228980.acf"),
+        include_str!("fixtures/appmanifest_228980.acf"),
+    )
+    .unwrap();
+    apps
+}
+
+#[test]
+fn the_steam_adapter_lists_the_games_of_its_setup_and_their_stamp() {
+    let bed = Bed::new("games");
+    let a = bed.adapter();
+    assert!(a.games().is_empty(), "no setup, no games");
+    assert_eq!(a.games_stamp(), None);
+    set_up(&a);
+    put_g1_manifests(&a);
+    let games = a.games();
+    assert_eq!(
+        games
+            .iter()
+            .map(|g| (g.app_id, g.name.as_str()))
+            .collect::<Vec<_>>(),
+        [(480, "Spacewar")],
+        "the redistributables are never a game"
+    );
+    assert_eq!(a.games_stamp().map(|s| s.1), Some(2));
+    // reading the games starts nothing
+    assert!(bed.w().calls.is_empty());
+    drop(a);
+    bed.done();
+}
+
+#[test]
+fn uninstall_hands_steam_its_uninstall_link_and_changes_no_file() {
+    let bed = Bed::new("uninstall");
+    bed.w().engine_on_mac = true;
+    let a = bed.adapter();
+    set_up(&a);
+    put_g1_manifests(&a);
+    let before = tree(&a.prefix());
+    a.uninstall(480).unwrap();
+    assert_eq!(bed.w().calls, ["start steam steam://uninstall/480"]);
+    // only the engine's own wine, never a keystroke or another program
+    let bin = bed.fake.engine.parent().unwrap();
+    assert!(bed
+        .w()
+        .built
+        .iter()
+        .all(|b| b.program.parent().unwrap() == bin));
+    assert_eq!(
+        tree(&a.prefix()),
+        before,
+        "vuretro deleted or changed nothing"
+    );
+    drop(a);
+    bed.done();
+}
+
+#[test]
+fn uninstall_says_when_steam_is_not_set_up_or_did_not_start() {
+    let bed = Bed::new("uninstall-fail");
+    bed.w().engine_on_mac = true;
+    let a = bed.adapter();
+    assert_eq!(a.uninstall(480).unwrap_err().kind, IssueKind::NotSetUp);
+    assert!(bed.w().calls.is_empty());
+    set_up(&a);
+    bed.w().spawn_fails = true;
+    let e = a.uninstall(480).unwrap_err();
+    assert_eq!(e.kind, IssueKind::SteamDidNotStart);
+    assert_eq!(e.log.as_deref().map(PathBuf::from), Some(a.steam_log()));
+    drop(a);
+    bed.done();
+}
+
+// D5b (tech design 10): a manifest hard-linked to the login file gives no game, and its text is
+// in no game, status, issue or log
+#[test]
+fn a_hard_linked_manifest_reaches_no_game_issue_or_log_of_the_adapter() {
+    let bed = Bed::new("hardlink");
+    bed.w().engine_on_mac = true;
+    let a = bed.adapter();
+    set_up(&a);
+    let apps = put_g1_manifests(&a);
+    let config = command::steam_dir(&a.prefix()).join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    let login = config.join("loginusers.vdf");
+    std::fs::write(
+        &login,
+        format!("\"users\"\n{{\n\t\"1\"\n\t{{\n\t\t\"AccountName\"\t\t\"{SENTINEL}\"\n\t}}\n}}\n"),
+    )
+    .unwrap();
+    std::fs::hard_link(&login, apps.join("appmanifest_7.acf")).unwrap();
+    let games = a.games();
+    assert_eq!(games.iter().map(|g| g.app_id).collect::<Vec<_>>(), [480]);
+    bed.w().spawn_fails = true;
+    let issue = a.uninstall(7).unwrap_err();
+    let log = std::fs::read_to_string(a.steam_log()).unwrap_or_default();
+    let seen = format!(
+        "{games:?} {} {:?} {:?} {log}",
+        serde_json::to_string(&issue).unwrap(),
+        a.status(),
+        a.games_stamp()
+    );
+    assert!(!seen.contains(SENTINEL), "{seen}");
+    drop(a);
+    bed.done();
+}
+
 #[test]
 fn quitting_sends_steams_own_shutdown_before_the_prefix_server_stop_and_nothing_is_left() {
     let bed = Bed::new("shutdown");

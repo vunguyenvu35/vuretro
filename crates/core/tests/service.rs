@@ -587,7 +587,8 @@ fn removing_a_rom_forgets_its_meta_and_cover() {
 
 // ---------- Steam games in the library (STEAM-1 slice 2) ----------
 
-use vuretro_core::steam_library::{SteamEntry, SteamGame, UninstallIssue, UninstallKind};
+// one Steam port (TA ruling 1): the games are read through `SteamHost`, failures are `SteamIssue`
+use vuretro_core::steam_library::{SteamEntry, SteamGame};
 
 #[derive(Default)]
 struct SteamLibWorld {
@@ -595,23 +596,23 @@ struct SteamLibWorld {
     stamp: Option<(u64, usize)>,
     /// App IDs Steam was asked to uninstall, in order.
     uninstalls: Vec<u32>,
-    uninstall_fails: Option<UninstallKind>,
+    uninstall_fails: Option<vuretro_core::steam::IssueKind>,
 }
 
 #[derive(Clone, Default)]
 struct FakeSteamLib(Arc<Mutex<SteamLibWorld>>);
 
-impl SteamLibrary for FakeSteamLib {
+impl SteamHost for FakeSteamLib {
     fn games(&self) -> Vec<SteamGame> {
         self.0.lock().unwrap().games.clone()
     }
     fn games_stamp(&self) -> Option<(u64, usize)> {
         self.0.lock().unwrap().stamp
     }
-    fn uninstall(&self, app_id: u32) -> Result<(), UninstallIssue> {
+    fn uninstall(&self, app_id: u32) -> Result<(), vuretro_core::steam::SteamIssue> {
         let mut w = self.0.lock().unwrap();
         if let Some(kind) = w.uninstall_fails {
-            return Err(UninstallIssue::new(kind));
+            return Err(vuretro_core::steam::SteamIssue::new(kind));
         }
         w.uninstalls.push(app_id);
         Ok(())
@@ -654,7 +655,7 @@ fn steam_world() -> (Fake, FakeSteamLib) {
 #[test]
 fn steam_games_are_listed_among_the_windows_games_with_their_keys() {
     let (f, s) = steam_world();
-    let o = app(&f).with_steam_library(Box::new(s)).overview();
+    let o = app(&f).with_steam(Box::new(s)).overview();
     let p = o.games.iter().find(|g| g.path == "steam:620").unwrap();
     assert_eq!(
         (p.system.as_str(), p.title.as_str()),
@@ -704,7 +705,7 @@ fn a_game_gone_from_steam_leaves_the_library_and_keeps_its_play_time() {
             ..Default::default()
         },
     );
-    let a = app(&f).with_steam_library(Box::new(s.clone()));
+    let a = app(&f).with_steam(Box::new(s.clone()));
     let o = a.overview();
     let p = o.games.iter().find(|g| g.path == "steam:620").unwrap();
     assert_eq!(p.play_secs, 3_600);
@@ -722,7 +723,7 @@ fn a_steam_key_is_never_removed_as_a_file() {
         .unwrap()
         .meta
         .insert("steam:620".into(), GameMeta::default());
-    let a = app(&f).with_steam_library(Box::new(s));
+    let a = app(&f).with_steam(Box::new(s));
     assert!(a.remove_rom("steam:620").is_err());
     let out = a.remove_roms(vec!["steam:620".into()]);
     assert!(!out[0].ok);
@@ -734,7 +735,7 @@ fn a_steam_key_is_never_removed_as_a_file() {
 #[test]
 fn uninstall_in_steam_asks_steam_and_deletes_nothing() {
     let (f, s) = steam_world();
-    let a = app(&f).with_steam_library(Box::new(s.clone()));
+    let a = app(&f).with_steam(Box::new(s.clone()));
     a.steam_uninstall_game("steam:620").unwrap();
     assert_eq!(s.0.lock().unwrap().uninstalls, vec![620]);
     let w = f.0.lock().unwrap();
@@ -744,34 +745,34 @@ fn uninstall_in_steam_asks_steam_and_deletes_nothing() {
 #[test]
 fn uninstall_refuses_what_steam_does_not_list_and_tells_steams_failures() {
     let (f, s) = steam_world();
-    let a = app(&f).with_steam_library(Box::new(s.clone()));
+    let a = app(&f).with_steam(Box::new(s.clone()));
     assert_eq!(
         a.steam_uninstall_game("steam:999").unwrap_err().kind,
-        UninstallKind::NotInstalled
+        vuretro_core::steam::IssueKind::NotInstalled
     );
     assert_eq!(
         a.steam_uninstall_game("/data/roms/windows/a.pcgame")
             .unwrap_err()
             .kind,
-        UninstallKind::NotInstalled
+        vuretro_core::steam::IssueKind::NotInstalled
     );
-    s.0.lock().unwrap().uninstall_fails = Some(UninstallKind::SteamDidNotStart);
+    s.0.lock().unwrap().uninstall_fails = Some(vuretro_core::steam::IssueKind::SteamDidNotStart);
     assert_eq!(
         a.steam_uninstall_game("steam:620").unwrap_err().kind,
-        UninstallKind::SteamDidNotStart
+        vuretro_core::steam::IssueKind::SteamDidNotStart
     );
     assert!(s.0.lock().unwrap().uninstalls.is_empty());
     let none = app(&f);
     assert_eq!(
         none.steam_uninstall_game("steam:620").unwrap_err().kind,
-        UninstallKind::NotMac
+        vuretro_core::steam::IssueKind::NotMac
     );
 }
 
 #[test]
 fn the_manifests_changing_is_noticed_once_and_new_games_get_their_date() {
     let (f, s) = steam_world();
-    let a = app(&f).with_steam_library(Box::new(s.clone()));
+    let a = app(&f).with_steam(Box::new(s.clone()));
     assert!(!a.steam_games_tick(), "the first look only learns");
     assert!(!a.steam_games_tick(), "nothing changed");
     assert!(
@@ -800,9 +801,25 @@ fn the_manifests_changing_is_noticed_once_and_new_games_get_their_date() {
 }
 
 #[test]
+fn steams_status_counts_the_games_the_library_lists() {
+    let (f, s) = steam_world();
+    let a = app(&f).with_steam(Box::new(s.clone()));
+    // TD 7.1: `SteamStatus.games` is the count of the Steam games listed (each app once)
+    assert_eq!(a.steam_status().games, 2);
+    s.0.lock()
+        .unwrap()
+        .games
+        .push(steam_game(620, "Portal 2", true));
+    assert_eq!(a.steam_status().games, 2, "an app found twice counts once");
+    s.0.lock().unwrap().games.clear();
+    assert_eq!(a.steam_status().games, 0);
+    assert_eq!(app(&f).steam_status().games, 0, "no Steam");
+}
+
+#[test]
 fn show_in_folder_of_a_steam_game_is_its_install_folder() {
     let (f, s) = steam_world();
-    let a = app(&f).with_steam_library(Box::new(s));
+    let a = app(&f).with_steam(Box::new(s));
     assert!(a
         .steam_game_dir("steam:620")
         .unwrap()

@@ -77,3 +77,30 @@ test('VST-62g: Uninstall answered busy says T5d while setup runs, else T5c; neve
   assert.deepEqual(uninstallToast({ kind: 'busy' }, { game: g }), { text: 'Close Portal 2 first, then uninstall it in Steam.', kind: 'info' });
   assert.deepEqual(uninstallToast({ kind: 'steamDidNotStart' }, { game: g, settingUp: true }), { text: T.notStarted, kind: 'error' }, 'other kinds unchanged');
 });
+
+// ---- reconciliation with slice 1 (TA conformance report, section 7) ----
+
+test('VST-62f (F-4): Uninstall in Steam… answered notSetUp shows the T13 text, as info', () => {
+  assert.deepEqual(uninstallToast({ kind: 'notSetUp' }), { text: 'Steam is not set up any more. Set it up from the Add games menu.', kind: 'info' });
+  assert.deepEqual(uninstallToast({ kind: 'notSetUp' }, { game: steam(620), settingUp: true }), { text: 'Steam is not set up any more. Set it up from the Add games menu.', kind: 'info' });
+});
+
+test('VST-62g wiring: uninstallSteam takes settingUp from slice 1’s Steam state, not a constant', async () => {
+  const { readFileSync } = await import('node:fs');
+  const store = readFileSync(new URL('./store.svelte.js', import.meta.url), 'utf8');
+  const body = store.slice(store.indexOf('export async function uninstallSteam'));
+  const fn = body.slice(0, body.indexOf('\n}\n'));
+  assert.doesNotMatch(fn, /settingUp:\s*false/);
+  assert.match(fn, /steam\.running\s*\|\|\s*steam\.status\?\.state === 'settingUp'/);
+  assert.match(store, /from '\.\/steam\.svelte\.js'/);
+});
+
+test('one Open Steam: the API has one openSteam, and the game menus use slice 1’s', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  assert.equal((read('./api.js').match(/\bopenSteam:/g) ?? []).length, 1);
+  assert.doesNotMatch(read('./store.svelte.js'), /export async function openSteam/);
+  for (const c of ['../components/Home.svelte', '../components/Library.svelte']) {
+    assert.match(read(c), /import \{[^}]*\bopenSteam\b[^}]*\} from '\.\.\/lib\/steam\.svelte\.js'/, c);
+  }
+});
