@@ -1042,3 +1042,26 @@ fn the_probe_runs_at_most_every_two_seconds_and_the_debounce_edges_hold() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_child_left_holding_the_output_does_not_stretch_the_sign_in_check() {
+    // DEF-STEAM3-05 (TA S7): the query prints its answer, leaves a child with the pipe open and
+    // exits; the answer must still come within the bound
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let stub = dir.path().join("wine");
+    std::fs::write(
+        &stub,
+        "#!/bin/sh\necho '    ActiveUser    REG_DWORD    0x1'\nsleep 8 &\nexit 0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let sys = RealPlaySys::new(Paths::new(dir.path().join("data")))
+        .with_reg_query(stub)
+        .with_reg_timeout(Duration::from_millis(1500));
+    let at = std::time::Instant::now();
+    let _ = sys.active_user();
+    let took = at.elapsed();
+    assert!(took < Duration::from_millis(2500), "took {took:?}");
+}
