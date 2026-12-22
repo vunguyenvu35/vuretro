@@ -1,15 +1,15 @@
 ---
-id: HANDOFF-STEAM-1-slice2-r4
+id: HANDOFF-STEAM-1-slice2-r5
 status: draft
 date: 2026-12-22
 author-role: engineer
-sources: docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice2.md; docs/03-design/reports/designer/2026-12-22-review-steam1-slice2.md; docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice2.md; docs/03-design/STEAM-1/tech-design.md (5, 7); docs/03-design/STEAM-1/screen-spec.md (2.5, 2.6, 9); INTERFACE-SPEC 2.8; DE Q-21
+sources: docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice2.md; docs/03-design/reports/designer/2026-12-22-review-steam1-slice2.md; docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice2.md; docs/03-design/STEAM-1/tech-design.md (5, 7); docs/03-design/STEAM-1/screen-spec.md (2.5, 2.6, 9); INTERFACE-SPEC 2.8; DE Q-21; docs/01-business-analysis/reports/domain-expert/2026-12-22-g1-results.md (section 2)
 links: STEAM-1; branch feature/STEAM-1-slice2-library; CD-029
 ---
 Role: engineer
 
-# Handoff — STEAM-1 slice 2 (Steam games in the library) r4
-- Branch: `feature/STEAM-1-slice2-library` (from `main` c0e7190), worktree `.claude/worktrees/eng-steam2`. Commits: r1 `7d30eab` (red) and `d82f873` (code), report `ba5c515`; r2 (section 6) red/green pairs `0e51423`/`a7f6754` (guard), `1d4c1b0`/`4b568f2` (Designer review), `d06ebf4`/`352b50b` (TA review), report `358ea8e`; r3 `d14baaa`/`5d47df4` (VST-62g), report `e8b7af8`; r4 `90504dc`/`f373f25` (D5b hard links), then this report (docs only). Environment run on: macOS 26 (Apple Silicon), one Mac.
+# Handoff — STEAM-1 slice 2 (Steam games in the library) r5
+- Branch: `feature/STEAM-1-slice2-library` (from `main` c0e7190), worktree `.claude/worktrees/eng-steam2`. Commits: r1 `7d30eab` (red) and `d82f873` (code), report `ba5c515`; r2 (section 6) red/green pairs `0e51423`/`a7f6754` (guard), `1d4c1b0`/`4b568f2` (Designer review), `d06ebf4`/`352b50b` (TA review), report `358ea8e`; r3 `d14baaa`/`5d47df4` (VST-62g), report `e8b7af8`; r4 `90504dc`/`f373f25` (D5b hard links), report `6c04e83`; r5 `74515df` (G-1 real files, tests and fixtures only), then this report (docs only). Environment run on: macOS 26 (Apple Silicon), one Mac.
 - Clean handoff (PRO-34): the head hash and the result of the scoped checks on a clean `git archive` extract are given in the Engineer's hand-back message (this report is part of that head).
 - Not to be merged before slice 1 and gate G-1 (stakeholder, 2026-12-22).
 
@@ -55,7 +55,7 @@ r2 (head of the hand-back):
   5. `api.openSteam` / `mock.open_steam` are also added by slice 1: keep one.
   6. `adapters/steam/mod.rs` is created here too: keep slice 1's and add `pub mod library; pub mod vdf;` outside its macOS-only parts; `adapters/mod.rs` declares `pub mod steam` here without the macOS `cfg` (slice 1 adds one): the reader is meant for every platform (TD section 1).
   7. Shared files touched additively: `ports.rs` (before `Machine`), `service.rs` (fields, `mod steam_library`, overview, `remove_one`), `crates/core/tests/service.rs` (after the removal test), `package.json` (test list), `api.js`, `mock.js`, `scripts/ui-shots.*`.
-- What G-1 must confirm (B0): the real `libraryfolders.vdf` and `appmanifest_*.acf` format (fixtures are hand-written, `fixtures/README.md`), `StateFlags` 4 = fully installed and the update bits, the hidden IDs 228980 / 250820 and the name words (Redistributable, Dedicated Server, SDK); whether 228980 gets a manifest; that `installdir` is a single folder name.
+- What G-1 must confirm (B0): the real `libraryfolders.vdf` and `appmanifest_*.acf` format (r5: now confirmed and the fixtures replaced, section 9), `StateFlags` 4 = fully installed and the update bits, the hidden IDs 228980 / 250820 and the name words (Redistributable, Dedicated Server, SDK); whether 228980 gets a manifest; that `installdir` is a single folder name.
 - Not verified: no real Steam folder was read, Wine and Steam were never started; the uninstall hand-off is untested end to end (no command yet); Linux and Windows builds not compiled here (the reader is plain std code; its dosdevices tests are Unix-only); the `#steamgames` mock route is new.
 - Out of scope, seen while working (for the PM): none.
 
@@ -89,3 +89,12 @@ r2 (head of the hand-back):
 - Not covered: Windows (no nlink check there; Steam games are macOS-only in this slice); log output is checked only through the issue payload (the adapter writes no log of manifest text).
 - Commands: `CARGO_TARGET_DIR=.../cargo-target/root CXXFLAGS=... cargo test -p vuretro-library hard_linked`; clippy as in section 2.
 - Checks for r4: `cargo fmt --all --check` (root, src-tauri) clean; clippy `-D warnings` clean for core, library, play, runner, src-tauri; `cargo test -p vuretro-library` 532 pass, 14 ignored. UI unchanged since r3.
+
+## 9. Round r5 (gate G-1 real files)
+- Fixtures replaced by the real G-1 B0 files (`crates/library/src/adapters/steam/fixtures/`): `libraryfolders.vdf` (after install, `apps` values "0"), `libraryfolders_before_install.vdf` (empty `apps`), `appmanifest_480.acf` (Spacewar), `appmanifest_228980.acf` (redistributables). Byte for byte, except `LastOwner` and `contentid`, set to `"0"` before they entered the repository. The hand-written `appmanifest_620.acf` is removed; test manifests (Portal 2 and others) and the extra library folders are now built from the real files in test code (`manifest`, `portal_2`, `several_libraries`). Expected values unchanged (Portal 2 keeps its size `12800000000`).
+- Account-value check: the four blanked values of the scratchpad copies (kept in a scratchpad pattern file, never printed) were searched with `git diff 6c04e83 | grep -c -F -f <patterns>` and `git grep -F -f <patterns> <tree>`: 0 matches in both.
+- New tests, one per G-1 difference: (1) `the_real_g1_prefix_lists_spacewar_only_with_its_manifest_size` (size from `SizeOnDisk`, never the "0" of `apps`) and `the_real_libraryfolders_apps_hold_zeros_and_an_empty_apps_block_parses`; (2) `the_real_g1_files_parse_and_keys_are_found_whatever_their_case` (`Universe`) and `manifest_keys_are_read_whatever_their_case`; (3) the same vdf test: `InstallScripts`, `SharedDepots`, `MountedConfig`, empty `UserConfig {}` parse and are skipped; (4) `the_real_redistributables_manifest_is_read_but_never_a_game` (228980, `Steamworks Shared` with a space, `StateFlags 4`, hidden by ID and by name); (5) the real files have no `//` line (asserted) and parse; `before_any_install_the_real_prefix_lists_nothing`. Doubled backslashes give one backslash (`LauncherPath`, `path`).
+- No code change was needed: the new tests passed on first run against the r4 code (tests-only commit `74515df`; not a red commit). The parser keeps accepting `//` comments (harmless).
+- Exe name case (`SteamWorksExample.exe` vs `SteamworksExample.exe`): nothing in slice 2 matches program names; the game folder is `common/<installdir>`, and `installdir` matched the folder on disk at G-1.
+- Checks for r5: `cargo fmt --all --check` clean; clippy `-D warnings` clean for core, library, play, runner; `cargo test -p vuretro-library` 538 pass, 14 ignored. src-tauri and UI unchanged since r4/r3.
+- Not verified: one real game (Spacewar, an SDK sample) and one library folder; a second library folder, an update in progress (`StateFlags` 1026 was seen at G-1 but not copied) and a real game with a large `SizeOnDisk` were not recorded.
