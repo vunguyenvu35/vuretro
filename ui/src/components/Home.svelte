@@ -8,8 +8,9 @@
   import { onMount, tick, untrack } from 'svelte';
   import {
     app, covers, icons, pinCovers, play, toggleFavorite, renameGame, applyPatch, removeRom, chooseCover, openPcSettings, retryBase, baseFailedOf, pcTool, openPcFolder, openSettings,
-    openSteam, uninstallSteam,
+    uninstallSteam,
   } from '../lib/store.svelte.js';
+  import { openSteam } from '../lib/steam.svelte.js';
   import { isSteam, isOpen } from '../lib/steamGames.js';
   import { ctx, dlg, openMenu, openMenuAt, confirmDialog, toast } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';

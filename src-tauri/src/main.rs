@@ -77,13 +77,6 @@ fn build_app() -> App {
     let app = app.with_steam(Box::new(vuretro_library::adapters::SteamAdapter::new(
         app_paths(),
     )));
-    // Steam games in the library (STEAM-1 slice 2)
-    #[cfg(target_os = "macos")]
-    let app = app.with_steam_library(Box::new(
-        vuretro_library::adapters::SteamLibraryAdapter::new(&paths),
-    ));
-    #[cfg(not(target_os = "macos"))]
-    let _ = paths;
     // ScreenScraper needs developer credentials issued to the project; without them it is off.
     match DevLogin::from_env() {
         Some(dev) => app.with_art_source(Box::new(ScreenScraperArt::new(dev))),
@@ -105,7 +98,6 @@ fn main() {
     let pads = shell.pads.clone();
     let pad_names = shell.pad_names.clone();
     let dongle_waiting = shell.dongle_waiting.clone();
-    let steam_app = shell.app.clone();
 
     use commands::{
         backup::*, config::*, cores::*, covers::*, launch::*, library::*, pc::*, steam::*,
@@ -137,9 +129,6 @@ fn main() {
                 pad_names.clone(),
                 dongle_waiting.clone(),
             );
-            if cfg!(target_os = "macos") {
-                spawn_games_watch(app.handle().clone(), steam_app.clone());
-            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

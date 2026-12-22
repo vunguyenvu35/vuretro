@@ -81,7 +81,6 @@ export const api = {
   // STEAM-1 slice 2: Steam games in the library
   /** Hand "Uninstall in Steam…" to Steam; rejects with a SteamIssue `{kind, log, logShown}`. */
   steamUninstallGame: (key) => call('steam_uninstall_game', { key }),
-  /** Start Steam with its window, or bring it forward (slice 1's command). */
   /** Steam's manifests changed: the page reloads the overview. */
   onSteamGamesChanged: (fn) => on('steam-games-changed', fn),
 

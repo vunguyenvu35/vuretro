@@ -148,39 +148,6 @@ pub fn steam_views(
         .collect()
 }
 
-/// SEAM (slice 1): the closed kinds `steam_uninstall_game` can fail with. They have the names
-/// and the wire form of slice 1's `crate::steam::IssueKind`; when slice 1 lands this type and
-/// [`UninstallIssue`] are replaced by `crate::steam::SteamIssue`, with no change for the page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum UninstallKind {
-    NotMac,
-    NotSetUp,
-    NotInstalled,
-    SteamDidNotStart,
-    Other,
-}
-
-/// SEAM (slice 1): a failed "Uninstall in Steam…", in the wire form of `SteamIssue`
-/// (`{kind, log, logShown}`, INTERFACE-SPEC 2.8). Never a raw Wine or Steam line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UninstallIssue {
-    pub kind: UninstallKind,
-    pub log: Option<String>,
-    pub log_shown: Option<String>,
-}
-
-impl UninstallIssue {
-    pub fn new(kind: UninstallKind) -> UninstallIssue {
-        UninstallIssue {
-            kind,
-            log: None,
-            log_shown: None,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,14 +315,5 @@ mod tests {
         let v = steam_views(&games, &windows(false), &HashMap::new());
         assert_eq!(v.len(), 1);
         assert!(v[0].blocked.as_deref().unwrap().contains("switched off"));
-    }
-
-    #[test]
-    fn an_uninstall_issue_has_the_wire_form_of_a_steam_issue() {
-        let v = serde_json::to_value(UninstallIssue::new(UninstallKind::SteamDidNotStart)).unwrap();
-        assert_eq!(v["kind"], "steamDidNotStart");
-        assert!(v["log"].is_null() && v["logShown"].is_null());
-        let v = serde_json::to_value(UninstallIssue::new(UninstallKind::NotInstalled)).unwrap();
-        assert_eq!(v["kind"], "notInstalled");
     }
 }

@@ -298,6 +298,7 @@ impl SteamHost for SteamAdapter {
         SteamStatus {
             available: true,
             state: derive_state(record.as_ref(), &probe, stopping, None),
+            // the use case counts the games it lists (`App::steam_status`, TD 7.1)
             games: 0,
         }
     }
@@ -396,5 +397,18 @@ impl SteamHost for SteamAdapter {
 
     fn has_processes(&self) -> bool {
         self.probe().any
+    }
+
+    fn games(&self) -> Vec<vuretro_core::steam_library::SteamGame> {
+        library::read_games(&self.prefix(), library::hidden_ids())
+    }
+
+    fn games_stamp(&self) -> Option<(u64, usize)> {
+        library::games_stamp(&self.prefix())
+    }
+
+    fn uninstall(&self, app_id: u32) -> Result<(), SteamIssue> {
+        // whether Steam lists the app is the use case's check (TA review S2): one read
+        self.uninstall_game(app_id)
     }
 }

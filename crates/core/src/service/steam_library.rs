@@ -1,9 +1,10 @@
 //! Use cases of the Steam games in the library (STEAM-1 slice 2, ADR-010): the games themselves,
-//! "Uninstall in Steam…" and the look that tells the page the manifests changed.
+//! "Uninstall in Steam…" and the look that tells the page the manifests changed. They read
+//! Steam through the one Steam port, `SteamHost` (TA ruling 1).
 
 use super::App;
-use crate::ports::SteamLibrary;
-use crate::steam_library::{parse_key, SteamGame, UninstallIssue, UninstallKind};
+use crate::steam::{IssueKind, SteamIssue};
+use crate::steam_library::{parse_key, SteamGame};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -17,15 +18,9 @@ pub(super) struct Seen {
 }
 
 impl App {
-    /// Let the library list the games Steam installed (macOS builds).
-    pub fn with_steam_library(mut self, steam: Box<dyn SteamLibrary>) -> Self {
-        self.steam_library = Some(steam);
-        self
-    }
-
     /// The games Steam installed, each app once (none without Steam).
-    pub(super) fn steam_games(&self) -> Vec<SteamGame> {
-        let Some(steam) = self.steam_library.as_deref() else {
+    pub(crate) fn steam_games(&self) -> Vec<SteamGame> {
+        let Some(steam) = self.steam.as_deref() else {
             return Vec::new();
         };
         let mut seen = HashSet::new();
@@ -45,14 +40,14 @@ impl App {
 
     /// "Uninstall in Steam…" (REQ-STEAM-13, D-Q04): Steam is asked to uninstall the game and asks
     /// the person; vuretro deletes nothing. A key Steam does not list any more is `notInstalled`.
-    pub fn steam_uninstall_game(&self, key: &str) -> Result<(), UninstallIssue> {
+    pub fn steam_uninstall_game(&self, key: &str) -> Result<(), SteamIssue> {
         let steam = self
-            .steam_library
+            .steam
             .as_deref()
-            .ok_or_else(|| UninstallIssue::new(UninstallKind::NotMac))?;
+            .ok_or_else(|| SteamIssue::new(IssueKind::NotMac))?;
         let listed = parse_key(key)
             .filter(|id| steam.games().iter().any(|g| g.app_id == *id))
-            .ok_or_else(|| UninstallIssue::new(UninstallKind::NotInstalled))?;
+            .ok_or_else(|| SteamIssue::new(IssueKind::NotInstalled))?;
         steam.uninstall(listed)
     }
 
@@ -60,7 +55,7 @@ impl App {
     /// page then reloads the overview). The first look only learns what is there. A game that
     /// appears after the first look gets its date added (Home's "New").
     pub fn steam_games_tick(&self) -> bool {
-        let Some(steam) = self.steam_library.as_deref() else {
+        let Some(steam) = self.steam.as_deref() else {
             return false;
         };
         let stamp = steam.games_stamp();

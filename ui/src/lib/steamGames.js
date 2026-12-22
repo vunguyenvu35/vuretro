@@ -5,9 +5,10 @@
 export const SOURCE_WORDS = ' · Steam';
 /** U1: the blocked reason of an installed game Steam is updating. */
 export const UPDATING = 'Updating in Steam';
-/** T2 and T10. */
+/** T2, T10 and T13. */
 export const T = {
   uninstallAsked: 'Confirm the uninstall in Steam’s window.',
+  notSetUp: 'Steam is not set up any more. Set it up from the Add games menu.',
   notStarted: 'Steam could not be started. Try again; if it keeps failing, remove Steam and set it up again.',
 };
 
@@ -50,11 +51,13 @@ export function isOpen(state, g) {
 
 /**
  * The toast after "Uninstall in Steam…": `{text, kind}`; null when nothing is to be said (the game left already, or the person
- * stopped). `busy` (VST-62g) is T5d while the page's Steam state is `settingUp`, else T5c for `game`; never T10.
+ * stopped). `notSetUp` is T13 (VST-62f). `busy` (VST-62g) is T5d while the page's Steam state is `settingUp`, else T5c for `game`; never T10.
  */
 export function uninstallToast(issue, { game = null, settingUp = false } = {}) {
   if (!issue) return { text: T.uninstallAsked, kind: 'info' };
   if (issue.kind === 'notInstalled' || issue.kind === 'cancelled') return null;
+  // VST-62f (F-4): a stale list (Steam was removed meanwhile)
+  if (issue.kind === 'notSetUp') return { text: T.notSetUp, kind: 'info' };
   if (issue.kind === 'busy') {
     const title = game?.title ?? '';
     return settingUp ? { text: `Steam is being set up. Uninstall ${title} when the setup has finished.`, kind: 'info' } : { text: closeFirst({ title }), kind: 'info' };

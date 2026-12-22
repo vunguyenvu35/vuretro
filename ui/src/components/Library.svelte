@@ -1,5 +1,6 @@
 <script>
-  import { chooseCover, resetCover, regenerateCovers, runInstaller, pcTool, openPcFolder, openPcWizard, openPcSettings, retryBase, baseFailedOf, openSteam, uninstallSteam } from '../lib/store.svelte.js';
+  import { chooseCover, resetCover, regenerateCovers, runInstaller, pcTool, openPcFolder, openPcWizard, openPcSettings, retryBase, baseFailedOf, uninstallSteam } from '../lib/store.svelte.js';
+  import { openSteam } from '../lib/steam.svelte.js';
   import { isSteam, isOpen, sourceWords, showsFileRow, showsCoresButton, closeFirst } from '../lib/steamGames.js';
 import { gameScope } from '../lib/scope.js';
 import { lazyCover } from '../lib/lazyCovers.js';

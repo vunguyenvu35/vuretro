@@ -50,6 +50,19 @@ impl SteamAdapter {
 
     /// Open Steam (REQ-STEAM-14): start it with its window, or ask the running one to show it.
     pub(super) fn open_steam(&self) -> Result<(), SteamIssue> {
+        self.start_with(SteamArg::Plain)
+    }
+
+    /// "Uninstall in Steam…" (REQ-STEAM-13, D-Q04; TD 7.1): `steam.exe steam://uninstall/<appid>`,
+    /// which starts Steam when it does not run and hands the request to it when it does; Steam
+    /// asks the person in its window. vuretro deletes nothing.
+    pub(super) fn uninstall_game(&self, app_id: u32) -> Result<(), SteamIssue> {
+        self.start_with(SteamArg::Uninstall(app_id))
+    }
+
+    /// Start `steam.exe` with `arg` when Steam is set up: `notSetUp` without `steam.exe` or the
+    /// engine, `steamDidNotStart` (with the log) when it cannot be started.
+    fn start_with(&self, arg: SteamArg) -> Result<(), SteamIssue> {
         let installed = command::steam_dir(&self.prefix())
             .join("steam.exe")
             .is_file();
@@ -57,7 +70,7 @@ impl SteamAdapter {
         let (true, Some(wine)) = (installed, wine) else {
             return Err(SteamIssue::new(IssueKind::NotSetUp));
         };
-        self.start(&wine, SteamArg::Plain).map_err(|e| {
+        self.start(&wine, arg).map_err(|e| {
             log::line(
                 &self.steam_log(),
                 &format!("Steam could not be started: {e}"),

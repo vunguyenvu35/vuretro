@@ -62,14 +62,15 @@ export const MOCK_STEAM_GAMES = [
 //   notSetUp (the default) / signedOut / ready / failed-<kind>: not set up; "Set up Steam" then resolves `signedOut` /
 //     `ready` / rejects with `<kind>` (with a log); incomplete: a setup stopped before the end; stopped: set up, not running;
 //   working / engine40: a setup runs (the page gets step firstStart / engine at 40 %); nonmac: no Steam on this build.
-const steamRoute = typeof location !== 'undefined' ? /steam=([\w-]+)/.exec(location.hash)?.[1] ?? 'notSetUp' : 'notSetUp';
+// with "#steamgames" (slice 2) Steam is set up and stopped unless `#steam=` says otherwise: games come from a setup
+const steamRoute = (typeof location !== 'undefined' ? /steam=([\w-]+)/.exec(location.hash)?.[1] : null) ?? (steamGamesMock ? 'stopped' : 'notSetUp');
 const STEAM_LOG = '/Users/me/Library/Application Support/dev.vuvn.vuretro/logs/steam.log';
 const steamProgressFns = new Set();
 const steamStateFns = new Set();
 const steamNow = {
   state: { notSetUp: 'notSetUp', incomplete: 'incomplete', stopped: 'stopped', working: 'settingUp', engine40: 'settingUp', nonmac: 'unavailable' }[steamRoute] ?? 'notSetUp',
 };
-const steamStatusNow = () => ({ available: steamNow.state !== 'unavailable', state: steamNow.state, games: 0 });
+const steamStatusNow = () => ({ available: steamNow.state !== 'unavailable', state: steamNow.state, games: steamGamesMock ? MOCK_STEAM_GAMES.length : 0 });
 const steamProgress = (p) => steamProgressFns.forEach((fn) => fn(p));
 /** The `steam-setup-progress` listener of the page: a running setup of the mock reports its step once. */
 export function mockSteamProgressListen(fn) {

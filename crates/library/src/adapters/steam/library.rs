@@ -5,6 +5,9 @@
 //! Every path a file names is checked: a library folder must resolve inside the Steam prefix
 //! (through `dosdevices/<letter>:`), and `installdir` must be one plain folder name. Malformed,
 //! oversized, linked or mismatched files are skipped, never fatal.
+//!
+//! Plain file reading, on every platform: slice 1's `SteamAdapter` (macOS) answers
+//! `SteamHost::games` and `games_stamp` with [`read_games`] and [`games_stamp`].
 
 use super::{guard, vdf};
 use serde::Deserialize;
@@ -12,11 +15,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::UNIX_EPOCH;
-use vuretro_core::paths::Paths;
-use vuretro_core::ports::SteamLibrary;
-use vuretro_core::steam_library::{
-    is_not_a_game, listing, Listing, SteamGame, UninstallIssue, UninstallKind,
-};
+use vuretro_core::steam_library::{is_not_a_game, listing, Listing, SteamGame};
 
 /// The Steam client inside the prefix.
 pub const STEAM_DIR: &str = "drive_c/Program Files (x86)/Steam";
@@ -283,65 +282,10 @@ pub fn games_stamp(prefix: &Path) -> Option<(u64, usize)> {
     Some((newest, count))
 }
 
-/// What hands `steam://uninstall/<appid>` to Steam (starting it if needed).
-pub type Uninstaller = Box<dyn Fn(u32) -> Result<(), UninstallIssue> + Send + Sync>;
-
-/// [`SteamLibrary`] over the shared Steam setup `<data>/native/steam/prefix`.
-pub struct SteamLibraryAdapter {
-    prefix: PathBuf,
-    /// SEAM (slice 1): the request goes through slice 1's command builder (the Sikarugir `wine`,
-    /// the Steam prefix, `steam.exe steam://uninstall/<appid>`). Until slice 1 lands there is
-    /// none and the request answers `other`.
-    uninstaller: Option<Uninstaller>,
-}
-
-impl SteamLibraryAdapter {
-    pub fn new(paths: &Paths) -> SteamLibraryAdapter {
-        SteamLibraryAdapter::at(paths.native_dir().join("steam").join("prefix"))
-    }
-
-    /// Over the prefix `prefix` (tests).
-    pub fn at(prefix: PathBuf) -> SteamLibraryAdapter {
-        SteamLibraryAdapter {
-            prefix,
-            uninstaller: None,
-        }
-    }
-
-    /// Hand uninstall requests to Steam with `uninstaller`.
-    pub fn with_uninstaller(mut self, uninstaller: Uninstaller) -> SteamLibraryAdapter {
-        self.uninstaller = Some(uninstaller);
-        self
-    }
-}
-
-impl SteamLibrary for SteamLibraryAdapter {
-    fn games(&self) -> Vec<SteamGame> {
-        read_games(&self.prefix, hidden_ids())
-    }
-
-    fn games_stamp(&self) -> Option<(u64, usize)> {
-        games_stamp(&self.prefix)
-    }
-
-    fn uninstall(&self, app_id: u32) -> Result<(), UninstallIssue> {
-        if !steam_dir(&self.prefix).is_dir() {
-            return Err(UninstallIssue::new(UninstallKind::NotSetUp));
-        }
-        // whether Steam lists the app is the use case's check (TA review S2): one read
-        match &self.uninstaller {
-            Some(hand_over) => hand_over(app_id),
-            None => Err(UninstallIssue::new(UninstallKind::Other)),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
     use std::fs;
-    use std::sync::{Arc, Mutex};
 
     /// Real files from gate G-1 B0, account values blanked (fixtures/README.md).
     const LIBRARY_FOLDERS: &str = include_str!("fixtures/libraryfolders.vdf");
@@ -416,26 +360,6 @@ mod tests {
 
     fn put(dir: &Path, app_id: u32, text: &str) {
         fs::write(dir.join(format!("appmanifest_{app_id}.acf")), text).unwrap();
-    }
-
-    /// Every file under `root` with its bytes.
-    fn snapshot(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-        let mut out = BTreeMap::new();
-        let mut todo = vec![root.to_path_buf()];
-        while let Some(d) = todo.pop() {
-            for e in fs::read_dir(&d).unwrap().flatten() {
-                let p = e.path();
-                let t = fs::symlink_metadata(&p).unwrap().file_type();
-                if t.is_dir() {
-                    todo.push(p);
-                } else if t.is_file() {
-                    out.insert(p.clone(), fs::read(&p).unwrap());
-                } else {
-                    out.insert(p.clone(), b"<link>".to_vec());
-                }
-            }
-        }
-        out
     }
 
     #[test]

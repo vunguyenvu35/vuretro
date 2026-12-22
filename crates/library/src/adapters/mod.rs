@@ -37,7 +37,6 @@ pub use machine::{graphics, Graphics, SysMachine};
 pub use native_installer::RoadRashInstaller;
 pub use pc_art::{cache_icon, cached_icon, icon_for, kept_icon, ExeSource, PcArtFiles};
 pub use screenscraper::{DevLogin, ScreenScraperArt};
-pub use steam::library::SteamLibraryAdapter;
 #[cfg(target_os = "macos")]
 pub use steam::SteamAdapter;
 pub use store::JsonStore;
