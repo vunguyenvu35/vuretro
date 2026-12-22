@@ -128,6 +128,17 @@ export function listScenarios() {
     'home:quick-exit',
     'home:quick-exit:long',
     'home:quick-exit:esc',
+    // STEAM-1 slice 1 (screen spec 9)
+    'library:menu:steam-setup',
+    'library:menu:steam-open',
+    'steam:intro',
+    'steam:working',
+    'steam:engine',
+    'steam:signin',
+    'steam:ready',
+    'steam:failed',
+    'settings:data:steam',
+    'settings:data:steam-confirm',
     ...SIDEBAR_STATES.map((s) => `sidebar:${s}`),
   ];
 }
@@ -138,6 +149,8 @@ export function listScenarios() {
  * that open Home themselves navigate again, so for them it is only the first page.
  */
 export function bootUrl(base, sc) {
+  const st = steamHash(sc);
+  if (st) return `${base}/#library,${st}`;
   const qx = quickExitHash(sc);
   if (qx) return `${base}/#${sc.kind === 'home' ? 'home' : 'library'},${qx}`;
   return `${base}/#library${sc.kind === 'sidebar' && sc.hoverColumn ? ',collections' : ''}`;
@@ -230,7 +243,7 @@ export function expandScenarios(names) {
       list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover') && !state.includes('tip'), hoverColumn: state.endsWith('hover-column'), tip: state.includes('tip') ? (state.endsWith('focus') ? 'focus' : 'hover') : null, checkFold: true, width: state.includes('narrow') ? 180 : null, height: state.includes('short') ? 400 : null, bar: state.includes('bar15') ? 15 : null, id: `sidebar-${state}` });
     } else if (listScenarios().includes(name)) {
       const [kind, tab, variant] = name.split(':');
-      const id = kind === 'library' || kind === 'home' ? [kind, tab, variant].filter(Boolean).join('-') : variant ? `${tab}-${variant}` : tab;
+      const id = kind === 'library' || kind === 'home' || kind === 'steam' ? [kind, tab, variant].filter(Boolean).join('-') : variant ? `${tab}-${variant}` : tab;
       list.push({ name, kind, tab, variant: variant ?? null, id, ...(name === 'home:menu-bottom' ? { height: 480 } : {}) });
     } else {
       return { error: `unknown scenario ${name}; known: ${listScenarios().join(', ')}, mockup:<file>[#tab]` };
@@ -1086,5 +1099,84 @@ export function homeSystemMenuProblems(m) {
   if (!v || v.left > 1 || v.right < win.width - 1 || !near(v.top, m.bar.bottom) || v.bottom < win.height - 1) bad.push(`the veil is ${JSON.stringify(v)}, wanted the window from the bar bottom ${px(m.bar.bottom)} down (the bar is not veiled, VS7)`);
   const wantFocus = m.expectFocus ?? m.value;
   if (m.focusName !== wantFocus) bad.push(`the focus is on "${m.focusName}", wanted "${wantFocus}" (VS10)`);
+  return bad;
+}
+
+// ---- STEAM-1 slice 1: the Steam row, the Steam dialog and the Steam group of Disk space (screen spec docs/03-design/STEAM-1/screen-spec.md 9, 9.1) ----
+
+/** The mock's `#steam=` value a Steam scenario boots with (see ui/src/lib/mock.js), or null for any other scenario. */
+export function steamHash(sc) {
+  if (!sc) return null;
+  if (sc.kind === 'library' && sc.tab === 'menu') return { 'steam-setup': 'steam=notSetUp', 'steam-open': 'steam=stopped' }[sc.variant] ?? null;
+  if (sc.kind === 'settings' && sc.tab === 'data' && typeof sc.variant === 'string' && sc.variant.startsWith('steam')) return 'steam=stopped';
+  if (sc.kind !== 'steam') return null;
+  return { intro: 'steam=notSetUp', working: 'steam=working', engine: 'steam=engine40', signin: 'steam=signedOut', ready: 'steam=ready', failed: 'steam=failed-noWindow' }[sc.tab] ?? null;
+}
+
+const steamNear = (a, b, tol = 0.5) => Math.abs(a - b) <= tol;
+
+/**
+ * VST-2/VST-3/VST-5: the Steam row is the 4th of the Add games menu, right after "Install a Windows game…", with the wanted
+ * label and the anatomy of the Windows row (height, padding, font size, gap, icon; +/- 0.5 px).
+ * m: { index, prev, text, wanted, steam, windows } with rows { height, paddingTop, paddingLeft, fontSize, gap, icon }.
+ */
+export function steamMenuProblems(m) {
+  if (m.index < 0) return ['the Steam row is missing from the Add games menu'];
+  const bad = [];
+  if (m.index !== 3) bad.push(`the Steam row is row ${m.index + 1} of the menu, wanted row 4`);
+  if (m.prev !== 'Install a Windows game…') bad.push(`the row before the Steam row is "${m.prev}", wanted "Install a Windows game…"`);
+  if (m.text !== m.wanted) bad.push(`the Steam row reads "${m.text}", wanted "${m.wanted}"`);
+  const diff = Object.keys(m.windows).filter((k) => !steamNear(m.steam[k], m.windows[k]));
+  if (diff.length) bad.push(`the Steam row differs from the Windows row in ${diff.map((k) => `${k} ${m.steam[k]} vs ${m.windows[k]}`).join(', ')}`);
+  return bad;
+}
+
+/**
+ * VST-8..VST-17, VST-19, VST-28: the Steam dialog box. m: { win, box, padding, radius, blur, scrollX, chip, title, lefts,
+ * rights, buttons, focus, wantedFocus, steps, wantedSteps }: box and chip are boxes; lefts / rights the left / right edges
+ * of the content blocks; buttons [{height, radius, right, left, font}] in order (the last is the rightmost).
+ */
+export function steamDialogProblems(m) {
+  const bad = [];
+  const width = Math.min(480, m.win.width - 40);
+  if (!steamNear(m.box.width, width, 1)) bad.push(`the dialog is ${m.box.width} px wide, wanted ${width}`);
+  if (!steamNear(m.box.left + m.box.width / 2, m.win.width / 2, 1) || !steamNear(m.box.top + m.box.height / 2, m.win.height / 2, 1)) bad.push('the dialog is not in the centre of the window');
+  if (m.padding !== '24px') bad.push(`padding ${m.padding}, wanted 24px`);
+  if (m.radius !== '14px') bad.push(`radius ${m.radius}, wanted 14px`);
+  if (m.blur && m.blur !== 'none') bad.push(`the scrim has a blur (${m.blur}): none wanted`);
+  if (m.scrollX > 0) bad.push('the dialog scrolls sideways');
+  const inner = m.box.left + 25; // 1 px border + 24 px padding
+  if (!steamNear(m.chip.left, inner, 1) || !steamNear(m.chip.width, 36) || !steamNear(m.chip.height, 36)) bad.push(`the chip is ${m.chip.width}x${m.chip.height} at x ${m.chip.left}, wanted 36x36 at ${inner}`);
+  if (m.title && !steamNear(m.title.left, m.chip.right + 12, 1)) bad.push(`the title starts at ${m.title.left}, wanted 12 px after the chip`);
+  if (m.title && !String(m.title.font).startsWith('600 18px')) bad.push(`the title font is ${m.title.font}, wanted 600 18px`);
+  if (m.lefts.some((l) => !steamNear(l, inner, 1))) bad.push(`a content block does not start on the left edge ${inner}: ${m.lefts.join(', ')}`);
+  const right = m.box.right - 25;
+  if (m.rights.some((r) => r > right + 1)) bad.push(`a content block passes the right edge ${right}`);
+  if (m.buttons.length && !steamNear(m.buttons[0].right, right, 1)) bad.push(`the last button ends at ${m.buttons[0].right}, wanted ${right}`);
+  for (const b of m.buttons) {
+    if (!steamNear(b.height, 36)) bad.push(`a button is ${b.height} px high, wanted 36`);
+    if (!steamNear(b.radius, 10)) bad.push(`a button radius is ${b.radius}, wanted 10`);
+  }
+  if (m.focus !== m.wantedFocus) bad.push(`the focus is on "${m.focus}", wanted "${m.wantedFocus}"`);
+  if (m.wantedSteps && JSON.stringify(m.steps) !== JSON.stringify(m.wantedSteps)) bad.push(`the steps are ${JSON.stringify(m.steps)}, wanted ${JSON.stringify(m.wantedSteps)}`);
+  return bad;
+}
+
+/**
+ * VST-63/VST-64: the Steam group of Disk space. m: { header, hint, label, wantedLabel, button, remove, clean }; remove and
+ * clean are the computed { height, padding, radius, font } of "Remove Steam…" and of a "Clean" button (null when none shows).
+ */
+export function steamGroupProblems(m) {
+  if (m.header === null || m.header === undefined) return ['the Steam group is missing from Disk space'];
+  const bad = [];
+  if (m.header.toLowerCase() !== 'steam') bad.push(`the group title is "${m.header}", wanted "Steam"`);
+  const hint = 'Steam for Windows and the games it installed. To remove one game, use “Uninstall in Steam…” in the game’s menu.';
+  if (m.hint !== hint) bad.push(`the hint is "${m.hint}"`);
+  if (m.label !== m.wantedLabel) bad.push(`the row reads "${m.label}", wanted "${m.wantedLabel}"`);
+  if (m.button !== 'Remove Steam…') bad.push(`the button reads "${m.button}", wanted "Remove Steam…"`);
+  if (m.clean && m.remove) {
+    const diff = Object.keys(m.clean).filter((k) => String(m.clean[k]) !== String(m.remove[k]));
+    if (diff.length) bad.push(`"Remove Steam…" differs from "Clean" in ${diff.join(', ')}`);
+  }
   return bad;
 }

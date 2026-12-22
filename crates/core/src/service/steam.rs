@@ -29,8 +29,14 @@ impl App {
 
     /// The state of Steam now (one look at its processes).
     pub fn steam_status(&self) -> SteamStatus {
-        let _ = (CLAIM, SteamState::SettingUp);
-        todo!()
+        let Ok(host) = self.steam_host() else {
+            return SteamStatus::unavailable();
+        };
+        let mut status = host.status();
+        if self.steam_claimed() && self.steam_cancel.lock().unwrap().is_some() {
+            status.state = SteamState::SettingUp;
+        }
+        status
     }
 
     /// Set Steam up, or finish a setup that stopped (long: run it on a thread). A second call
@@ -39,45 +45,77 @@ impl App {
         &self,
         progress: &(dyn Fn(SetupStep, Option<u8>) + Sync),
     ) -> Result<SteamStatus, SteamIssue> {
-        let _ = (progress, Arc::new(AtomicBool::new(false)), Ordering::SeqCst);
-        let _ = |s: &App| Busy::claim(&s.installing, CLAIM).is_some();
-        todo!()
+        let host = self.steam_host()?;
+        let Some(_busy) = Busy::claim(&self.installing, CLAIM) else {
+            return Err(SteamIssue::new(IssueKind::Busy));
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        *self.steam_cancel.lock().unwrap() = Some(cancel.clone());
+        let done = host.setup(&cancel, progress);
+        *self.steam_cancel.lock().unwrap() = None;
+        done
     }
 
     /// Stop the setup that runs at the next step boundary (what was done stays).
     pub fn cancel_steam_setup(&self) {
-        todo!()
+        if let Some(flag) = self.steam_cancel.lock().unwrap().as_ref() {
+            flag.store(true, Ordering::SeqCst);
+        }
     }
 
     /// Start Steam with its window, or bring the running one forward.
     pub fn open_steam(&self) -> Result<(), SteamIssue> {
-        todo!()
+        let host = self.steam_host()?;
+        if self.steam_claimed() {
+            return Err(SteamIssue::new(IssueKind::Busy));
+        }
+        match host.status().state {
+            SteamState::NotSetUp | SteamState::Incomplete | SteamState::Unavailable => {
+                Err(SteamIssue::new(IssueKind::NotSetUp))
+            }
+            _ => host.open(),
+        }
     }
 
     /// The bytes the Steam setup takes, games included (slow).
     pub fn steam_space(&self) -> u64 {
-        todo!()
+        self.steam_host().map(|h| h.space()).unwrap_or(0)
     }
 
     /// Close Steam and delete its whole setup; refused while it is being set up.
     pub fn remove_steam(&self) -> Result<u64, SteamIssue> {
-        todo!()
+        let host = self.steam_host()?;
+        let Some(_busy) = Busy::claim(&self.installing, CLAIM) else {
+            return Err(SteamIssue::new(IssueKind::Busy));
+        };
+        host.remove()
     }
 
     /// Whether quitting must close Steam first (a process of its prefix runs).
     pub fn steam_needs_shutdown(&self) -> bool {
-        todo!()
+        // a setup that runs is stopped too, even before its first Wine process
+        self.steam_host()
+            .is_ok_and(|h| self.steam_claimed() || h.has_processes())
     }
 
     /// Close Steam when the app quits: a setup that runs is stopped, then Steam's own shutdown,
     /// then the prefix's server (bounded by the adapter).
     pub fn steam_shutdown(&self) {
-        todo!()
+        self.cancel_steam_setup();
+        if let Ok(host) = self.steam_host() {
+            host.shutdown();
+        }
     }
 
     /// The supervisor's look: the status when it changed since the last look, else `None`.
     pub fn steam_tick(&self) -> Option<SteamStatus> {
-        let _ = self.steam_claimed();
-        todo!()
+        self.steam.as_ref()?;
+        let now = self.steam_status();
+        let mut last = self.steam_last.lock().unwrap();
+        if last.as_ref() == Some(&now) {
+            return None;
+        }
+        *last = Some(now.clone());
+        Some(now)
     }
 }

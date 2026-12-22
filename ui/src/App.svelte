@@ -20,6 +20,8 @@
   import DownloadBanner from './components/DownloadBanner.svelte';
   import PlayingBanner from './components/PlayingBanner.svelte';
   import QuickExitCard from './components/QuickExitCard.svelte';
+  import SteamDialog from './components/SteamDialog.svelte';
+  import { steam, initSteam, closeSteamDialog, setupSteam, stopSteamSetup, openSteam, revealSteamLog } from './lib/steam.svelte.js';
   import AboutDialog from './components/AboutDialog.svelte';
   import SupportDialog from './components/SupportDialog.svelte';
   import PcWizard from './components/PcWizard.svelte';
@@ -35,6 +37,7 @@
   onMount(() => {
     refresh();
     checkAtStart();
+    initSteam();
     const stopNotice = startUpdateNotice();
     let off = [];
     // closing a game no longer replaces its picture: it keeps the one it had; a Windows game that closed by itself right
@@ -100,6 +103,10 @@
   </main>
   <ContextMenu />
   <ConfirmDialog />
+  <SteamDialog phase={steam.open ? steam.phase : null} step={steam.step} percent={steam.percent} issue={steam.issue}
+    incomplete={steam.status?.state === 'incomplete'} failedAt={steam.failedAt}
+    onsetup={setupSteam} onretry={setupSteam} onclose={closeSteamDialog} onstop={stopSteamSetup} onopen={openSteam} onreveal={revealSteamLog}
+  />
   {#if app.dialog === 'about'}
     <AboutDialog onclose={() => (app.dialog = null)} />
   {:else if app.dialog === 'support'}

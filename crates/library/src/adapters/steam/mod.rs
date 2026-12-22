@@ -11,6 +11,7 @@
 mod client;
 pub mod command;
 mod guard;
+mod log;
 mod probe;
 mod real;
 mod remove;
@@ -20,11 +21,14 @@ mod tests;
 
 use command::Built;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::SteamHost;
-use vuretro_core::steam::{limits, SetupRecord, SetupStep, SteamIssue, SteamStatus};
+use vuretro_core::steam::{
+    derive_state, effective_done, limits, run_plan, setup_plan, IssueKind, SetupRecord, SetupStep,
+    SteamIssue, SteamStatus, STATE_VERSION, WINETRICKS_VERBS,
+};
 
 /// Where Valve's installer is fetched from (ADR-009); the only Valve URL in the code.
 pub const INSTALLER_URL: &str =
@@ -121,7 +125,8 @@ pub struct SteamAdapter {
 impl SteamAdapter {
     /// The real one.
     pub fn new(paths: Paths) -> SteamAdapter {
-        SteamAdapter::with_sys(paths, Box::new(real::RealSys::new()))
+        let sys = Box::new(real::RealSys::new(paths.clone()));
+        SteamAdapter::with_sys(paths, sys)
     }
 
     /// With another machine (tests).
@@ -180,9 +185,34 @@ impl SteamAdapter {
     }
 }
 
+impl SteamAdapter {
+    /// Write `state.json` (to `.tmp`, then renamed: the app's usual atomic write).
+    fn write_record(&self, record: &SetupRecord) -> Result<(), String> {
+        std::fs::create_dir_all(self.dir()).map_err(|e| e.to_string())?;
+        let tmp = self.dir().join("state.json.tmp");
+        std::fs::write(&tmp, record.to_text()).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, self.state_file()).map_err(|e| e.to_string())
+    }
+
+    fn now() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    }
+}
+
 impl SteamHost for SteamAdapter {
     fn status(&self) -> SteamStatus {
-        todo!()
+        log::cap(&self.steam_log(), log::STEAM_CAP);
+        let record = self.record();
+        let probe = self.probe();
+        let stopping = self.stopping.load(Ordering::SeqCst);
+        SteamStatus {
+            available: true,
+            state: derive_state(record.as_ref(), &probe, stopping, None),
+            games: 0,
+        }
     }
 
     fn setup(
@@ -190,27 +220,79 @@ impl SteamHost for SteamAdapter {
         cancel: &AtomicBool,
         progress: &(dyn Fn(SetupStep, Option<u8>) + Sync),
     ) -> Result<SteamStatus, SteamIssue> {
-        let _ = (cancel, progress);
-        todo!()
+        let setup_log = self.setup_log();
+        log::cap(&setup_log, log::SETUP_CAP);
+        remove::sweep(&self.paths.native_dir(), self.delete_now);
+        let mut record = match self.record() {
+            Some(r) if r.version != STATE_VERSION => {
+                // a newer app's setup: never rewritten by this one
+                log::line(
+                    &setup_log,
+                    "state.json is of another version: left as it is",
+                );
+                return Err(SteamIssue::new(IssueKind::Other).with_log(setup_log.to_string_lossy()));
+            }
+            Some(r) => r,
+            None => SetupRecord::new(Self::now()),
+        };
+        record.done = effective_done(&record.done, setup::has_registry(&self.prefix()));
+        let plan = setup_plan(&record.done, WINETRICKS_VERBS);
+        log::line(
+            &setup_log,
+            &format!("setting Steam up: {} steps", plan.len()),
+        );
+        let mut work = setup::Setup {
+            a: self,
+            record,
+            cancel,
+            wine: None,
+        };
+        match run_plan(&plan, &mut work, cancel, progress) {
+            Ok(()) => {
+                log::line(&setup_log, "Steam is set up");
+                Ok(self.status())
+            }
+            Err(e) => {
+                log::line(&setup_log, &format!("stopped: {:?}", e.kind));
+                Err(e)
+            }
+        }
     }
 
     fn open(&self) -> Result<(), SteamIssue> {
-        todo!()
+        self.open_steam()
     }
 
     fn space(&self) -> u64 {
-        todo!()
+        super::storage::size_of(&self.dir())
     }
 
     fn remove(&self) -> Result<u64, SteamIssue> {
-        todo!()
+        let native = self.paths.native_dir();
+        let dir = self.dir();
+        let refuse = |e: String| {
+            log::line(
+                &self.steam_log(),
+                &format!("Steam could not be removed: {e}"),
+            );
+            SteamIssue::new(IssueKind::Other)
+        };
+        remove::check_removable(&native, &dir).map_err(refuse)?;
+        self.shut_down(self.timing.remove_server);
+        remove::check_removable(&native, &dir).map_err(refuse)?;
+        let freed = self.space();
+        let aside = remove::set_aside(&native, &dir, Self::now()).map_err(refuse)?;
+        log::line(&self.steam_log(), "Steam was removed");
+        remove::delete(aside, self.delete_now);
+        remove::sweep(&native, self.delete_now);
+        Ok(freed)
     }
 
     fn shutdown(&self) {
-        todo!()
+        self.shut_down(self.timing.shutdown_server);
     }
 
     fn has_processes(&self) -> bool {
-        todo!()
+        self.probe().any
     }
 }

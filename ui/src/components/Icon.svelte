@@ -61,6 +61,9 @@
     <path d="M5.2 2.8h6l3.6 3.6v10.8H5.2V2.8z" /><path d="M11.2 2.8v3.8h3.6" />
   {:else if name === 'folder'}
     <path d="M2.8 5.6A1.6 1.6 0 014.4 4h3.2l1.6 1.8h6.4a1.6 1.6 0 011.6 1.6v6.6a1.6 1.6 0 01-1.6 1.6H4.4a1.6 1.6 0 01-1.6-1.6V5.6z" />
+  {:else if name === 'store'}
+    <!-- a carrier bag (STEAM-1: a generic store glyph, not a store's logo) -->
+    <path d="M4 6.9h12l-.9 10H4.9L4 6.9z" /><path d="M7.25 8.75v-3a2.75 2.75 0 015.5 0v3" />
   {:else if name === 'data'}
     <ellipse cx="10" cy="5" rx="6" ry="2.3" /><path d="M4 5v10c0 1.3 2.7 2.3 6 2.3s6-1 6-2.3V5M4 10c0 1.3 2.7 2.3 6 2.3s6-1 6-2.3" />
   {:else if name === 'link'}

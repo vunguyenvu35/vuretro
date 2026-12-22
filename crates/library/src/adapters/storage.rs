@@ -97,6 +97,13 @@ pub fn report(paths: &Paths, library_pc: Option<&[PathBuf]>) -> StorageReport {
         size_of(&native.join("wine")),
         None,
     ));
+    // the one Steam setup with its games (STEAM-1): removed only by "Remove Steam…"
+    found.push((
+        "steam",
+        "Steam (with its games)".into(),
+        size_of(&native.join("steam")),
+        None,
+    ));
     for (name, path) in cleanable(paths) {
         let label = match name {
             "engine-copies" => "Engine copies (made again when a game needs them)",

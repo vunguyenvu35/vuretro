@@ -307,12 +307,12 @@ impl Bed {
     }
 }
 
-fn setup(
-    a: &SteamAdapter,
-) -> (
+type SetupOutcome = (
     Result<vuretro_core::steam::SteamStatus, vuretro_core::steam::SteamIssue>,
     Vec<(SetupStep, Option<u8>)>,
-) {
+);
+
+fn setup(a: &SteamAdapter) -> SetupOutcome {
     let seen = Mutex::new(Vec::new());
     let r = a.setup(&AtomicBool::new(false), &|s, p| {
         seen.lock().unwrap().push((s, p))
@@ -464,7 +464,7 @@ fn a_setup_from_nothing_makes_a_sandboxed_windows_10_prefix_installs_steam_and_s
     // one engine for everything
     let bin = bed.fake.engine.parent().unwrap();
     assert!(w.built.iter().all(|b| b.program.parent().unwrap() == bin));
-    assert_eq!(w.prefix_wine, [bed.fake.engine.clone()]);
+    assert_eq!(w.prefix_wine, std::slice::from_ref(&bed.fake.engine));
     drop(w);
     let log = std::fs::read_to_string(a.setup_log()).unwrap();
     assert!(log.contains("firstStart"), "{log}");

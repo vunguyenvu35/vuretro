@@ -4121,6 +4121,8 @@ fn a_steam_setup_does_not_take_the_one_playing_slot() {
         std::thread::sleep(Duration::from_millis(2));
     }
     a.add_native_game("Sh", "/bin/sh", vec![]).unwrap();
+    // the fake game ends by itself, so the watch below returns
+    f.0.lock().unwrap().runner_ends_after_polls = Some(1);
     let running = a.launch_native("sh");
     steam.0.lock().unwrap().hold = false;
     assert!(running.is_ok(), "another game starts while Steam is set up");

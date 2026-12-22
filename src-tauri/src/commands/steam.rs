@@ -3,7 +3,134 @@
 //! command exists on every build; off macOS `App` has no Steam and answers `unavailable` /
 //! `notMac`.
 
-use vuretro_core::steam::SteamIssue;
+use super::blocking;
+use crate::state::Shell;
+use serde::Serialize;
+use std::sync::Mutex;
+use std::time::Instant;
+use tauri::{AppHandle, Emitter, Manager, State};
+use vuretro_core::steam::{
+    IssueKind, ProgressGate, SetupProgress, SteamIssue, SteamState, SteamStatus,
+};
+
+/// `steam_space`'s reply.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Space {
+    pub bytes: u64,
+}
+
+/// `remove_steam`'s reply.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Freed {
+    pub freed: u64,
+}
+
+fn home(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().home_dir().ok()
+}
+
+/// The thread of a command failed: `other` (no raw text goes to the page).
+fn joined(_: String) -> SteamIssue {
+    SteamIssue::new(IssueKind::Other)
+}
+
+/// The state of Steam now (one look at its processes; no Wine process is started).
+#[tauri::command]
+pub async fn steam_status(shell: State<'_, Shell>) -> Result<SteamStatus, String> {
+    let core = shell.app.clone();
+    blocking(move || core.steam_status()).await
+}
+
+/// Set Steam up, or finish a setup that stopped. Each step goes to the page as
+/// `steam-setup-progress`, at most four a second.
+#[tauri::command]
+pub async fn setup_steam(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+) -> Result<SteamStatus, SteamIssue> {
+    let core = shell.app.clone();
+    let page = app.clone();
+    let done = blocking(move || {
+        let gate = Mutex::new(ProgressGate::default());
+        let started = Instant::now();
+        core.setup_steam(&|step, percent| {
+            let now = started.elapsed().as_millis() as u64;
+            if gate.lock().unwrap().admit(step, percent, now) {
+                let _ = page.emit("steam-setup-progress", SetupProgress { step, percent });
+            }
+        })
+    })
+    .await;
+    let home = home(&app);
+    done.map_err(joined)?
+        .map_err(|i| for_page(i, home.as_deref()))
+}
+
+/// Stop the setup at the next step boundary.
+#[tauri::command]
+pub fn cancel_steam_setup(shell: State<'_, Shell>) {
+    shell.app.cancel_steam_setup();
+}
+
+/// Open Steam: start it with its window, or ask the running one to show it.
+#[tauri::command]
+pub async fn open_steam(app: AppHandle, shell: State<'_, Shell>) -> Result<(), SteamIssue> {
+    let core = shell.app.clone();
+    let home = home(&app);
+    blocking(move || core.open_steam())
+        .await
+        .map_err(joined)?
+        .map_err(|i| for_page(i, home.as_deref()))
+}
+
+/// The space the Steam setup takes, with its games.
+#[tauri::command]
+pub async fn steam_space(shell: State<'_, Shell>) -> Result<Space, String> {
+    let core = shell.app.clone();
+    blocking(move || Space {
+        bytes: core.steam_space(),
+    })
+    .await
+}
+
+/// Remove Steam with its games and its saved login (refused while busy).
+#[tauri::command]
+pub async fn remove_steam(app: AppHandle, shell: State<'_, Shell>) -> Result<Freed, SteamIssue> {
+    let core = shell.app.clone();
+    let home = home(&app);
+    blocking(move || core.remove_steam())
+        .await
+        .map_err(joined)?
+        .map(|freed| Freed { freed })
+        .map_err(|i| for_page(i, home.as_deref()))
+}
+
+/// How long the supervisor waits between two looks: often while Steam or its setup runs.
+pub fn watch_gap(state: SteamState) -> std::time::Duration {
+    use SteamState::*;
+    match state {
+        SettingUp | Starting | SignedOut | Ready | Stopping => std::time::Duration::from_secs(10),
+        _ => std::time::Duration::from_secs(60),
+    }
+}
+
+/// The supervisor thread (tech design 4.4): `steam-state` to the page when the state changed.
+/// Not started when this build has no Steam.
+pub fn watch(app: AppHandle, core: std::sync::Arc<vuretro_core::service::App>) {
+    if !core.steam_status().available {
+        return;
+    }
+    std::thread::spawn(move || {
+        let mut gap = std::time::Duration::from_secs(10);
+        loop {
+            std::thread::sleep(gap);
+            if let Some(status) = core.steam_tick() {
+                gap = watch_gap(status.state);
+                let _ = app.emit("steam-state", status);
+            }
+        }
+    });
+}
 
 /// What the app does with a request to quit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,13 +144,19 @@ pub enum QuitStep {
 /// The decision for one `ExitRequested`: `closed` is set once Steam was closed (the second
 /// request passes), `steam_runs` says a process of the Steam prefix runs.
 pub fn quit_step(closed: bool, steam_runs: bool) -> QuitStep {
-    let _ = (closed, steam_runs);
-    todo!()
+    if !closed && steam_runs {
+        QuitStep::CloseSteamFirst
+    } else {
+        QuitStep::Proceed
+    }
 }
 
 /// The issue as the page gets it: `logShown` is the log with the home folder written `~`.
-pub fn for_page(issue: SteamIssue, home: Option<&std::path::Path>) -> SteamIssue {
-    let _ = home;
+pub fn for_page(mut issue: SteamIssue, home: Option<&std::path::Path>) -> SteamIssue {
+    issue.log_shown = issue
+        .log
+        .as_deref()
+        .map(|log| super::launch::shown_path(std::path::Path::new(log), home));
     issue
 }
 
@@ -31,6 +164,14 @@ pub fn for_page(issue: SteamIssue, home: Option<&std::path::Path>) -> SteamIssue
 mod tests {
     use super::*;
     use vuretro_core::steam::IssueKind;
+
+    #[test]
+    fn the_supervisor_looks_often_only_while_steam_or_its_setup_runs() {
+        assert_eq!(watch_gap(SteamState::Ready).as_secs(), 10);
+        assert_eq!(watch_gap(SteamState::SettingUp).as_secs(), 10);
+        assert_eq!(watch_gap(SteamState::Stopped).as_secs(), 60);
+        assert_eq!(watch_gap(SteamState::NotSetUp).as_secs(), 60);
+    }
 
     #[test]
     fn quitting_closes_steam_first_only_once_and_only_when_it_runs() {

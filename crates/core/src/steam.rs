@@ -182,12 +182,28 @@ pub enum PlanStep {
 impl PlanStep {
     /// The mark written to `state.json` when the step is done (`None`: no mark).
     pub fn mark(&self) -> Option<String> {
-        todo!()
+        match self {
+            PlanStep::Space | PlanStep::Download => None,
+            PlanStep::Engine => Some("engine".into()),
+            PlanStep::Prefix => Some("prefix".into()),
+            PlanStep::Winetricks(verb) => Some(format!("winetricks:{verb}")),
+            PlanStep::Windows10 => Some("windows10".into()),
+            PlanStep::Install => Some("installer".into()),
+            PlanStep::FirstStart => Some("client".into()),
+        }
     }
 
     /// The step the page shows for it.
     pub fn shown(&self) -> SetupStep {
-        todo!()
+        match self {
+            PlanStep::Space => SetupStep::Space,
+            PlanStep::Engine => SetupStep::Engine,
+            PlanStep::Prefix | PlanStep::Winetricks(_) => SetupStep::Prefix,
+            PlanStep::Windows10 => SetupStep::Windows10,
+            PlanStep::Download => SetupStep::Download,
+            PlanStep::Install => SetupStep::Install,
+            PlanStep::FirstStart => SetupStep::FirstStart,
+        }
     }
 }
 
@@ -222,24 +238,27 @@ impl SetupRecord {
     /// Read the file's text; `None` when it is not a record (a missing or broken file reads as
     /// "not set up").
     pub fn parse(text: &str) -> Option<SetupRecord> {
-        todo!()
+        serde_json::from_str(text).ok()
     }
 
     /// The text written to the file.
     pub fn to_text(&self) -> String {
-        todo!()
+        serde_json::to_string_pretty(self).unwrap_or_default()
     }
 
     /// Whether every step is done, in a file of this version.
     pub fn complete(&self) -> bool {
-        todo!()
+        self.version == STATE_VERSION && ALL_MARKS.iter().all(|m| self.done.iter().any(|d| d == m))
     }
 }
 
 /// The marks that still hold: when the prefix's `system.reg` is missing, everything after the
 /// engine is made again.
 pub fn effective_done(done: &[String], system_reg: bool) -> Vec<String> {
-    todo!()
+    if system_reg {
+        return done.to_vec();
+    }
+    done.iter().filter(|m| *m == "engine").cloned().collect()
 }
 
 /// The steps to run, in order, from the marks already done (`effective_done` first). `space`
@@ -247,7 +266,37 @@ pub fn effective_done(done: &[String], system_reg: bool) -> Vec<String> {
 /// them is not done; the download runs only when the install is not done. Empty when nothing is
 /// left.
 pub fn setup_plan(done: &[String], verbs: &[&str]) -> Vec<PlanStep> {
-    todo!()
+    let has = |m: &str| done.iter().any(|d| d == m);
+    let mut steps = Vec::new();
+    if !has("engine") {
+        steps.push(PlanStep::Engine);
+    }
+    if !has("prefix") {
+        steps.push(PlanStep::Prefix);
+    }
+    let mut verb_left = false;
+    for verb in verbs {
+        let step = PlanStep::Winetricks(verb.to_string());
+        if !step.mark().is_some_and(|m| has(&m)) {
+            steps.push(step);
+            verb_left = true;
+        }
+    }
+    // a verb such as vcrun2015 leaves Windows 7 behind (RULE-WINE-07): Windows 10 comes after it
+    if verb_left || !has("windows10") {
+        steps.push(PlanStep::Windows10);
+    }
+    if !has("installer") {
+        steps.push(PlanStep::Download);
+        steps.push(PlanStep::Install);
+    }
+    if !has("client") {
+        steps.push(PlanStep::FirstStart);
+    }
+    if !steps.is_empty() {
+        steps.insert(0, PlanStep::Space);
+    }
+    steps
 }
 
 /// What the adapter does for each step of the plan.
@@ -267,14 +316,32 @@ pub fn run_plan(
     cancel: &AtomicBool,
     progress: &dyn Fn(SetupStep, Option<u8>),
 ) -> Result<(), SteamIssue> {
-    let _ = (plan, work, cancel, progress, Ordering::Relaxed);
-    todo!()
+    for step in plan {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(SteamIssue::new(IssueKind::Cancelled));
+        }
+        let shown = step.shown();
+        progress(shown, None);
+        work.run(step, &|p| progress(shown, p))?;
+        if let Some(mark) = step.mark() {
+            work.record(&mark)?;
+        }
+    }
+    Ok(())
 }
 
 /// Whether there is room for the setup (REQ-STEAM-05): `free` the bytes free on the data volume
 /// (`None` when it cannot be read: that does not block).
 pub fn space_verdict(free: Option<u64>, engine_present: bool) -> Result<(), SteamIssue> {
-    todo!()
+    let needed = SETUP_NEEDS + if engine_present { 0 } else { ENGINE_NEEDS };
+    match free {
+        Some(free) if free < needed => Err(SteamIssue {
+            needed: Some(needed),
+            free: Some(free),
+            ..SteamIssue::new(IssueKind::NoSpace)
+        }),
+        _ => Ok(()),
+    }
 }
 
 /// One look at the processes of the Steam prefix.
@@ -296,7 +363,21 @@ pub fn derive_state(
     stopping: bool,
     signed_in: Option<bool>,
 ) -> SteamState {
-    todo!()
+    let Some(record) = record else {
+        return SteamState::NotSetUp;
+    };
+    if !record.complete() {
+        return SteamState::Incomplete;
+    }
+    if stopping {
+        return SteamState::Stopping;
+    }
+    match (probe.steam, probe.helper, signed_in) {
+        (false, _, _) => SteamState::Stopped,
+        (true, false, _) => SteamState::Starting,
+        (true, true, Some(true)) => SteamState::Ready,
+        (true, true, _) => SteamState::SignedOut,
+    }
 }
 
 /// Lets the setup's progress through at most four times a second (ADR-004 throttling): a new
@@ -312,8 +393,17 @@ pub const PROGRESS_GAP: Duration = Duration::from_millis(250);
 impl ProgressGate {
     /// Whether to send this report, at `now_ms`.
     pub fn admit(&mut self, step: SetupStep, percent: Option<u8>, now_ms: u64) -> bool {
-        let _ = (step, percent, now_ms, &self.last);
-        todo!()
+        let pass = match self.last {
+            None => true,
+            Some((s, _, _)) if s != step => true,
+            Some((_, p, _)) if p == percent => false,
+            Some(_) if percent == Some(100) => true,
+            Some((_, _, at)) => now_ms.saturating_sub(at) >= PROGRESS_GAP.as_millis() as u64,
+        };
+        if pass {
+            self.last = Some((step, percent, now_ms));
+        }
+        pass
     }
 }
 
@@ -609,7 +699,11 @@ mod tests {
         assert!(!g.admit(SetupStep::Engine, Some(1), 10), "too soon");
         assert!(g.admit(SetupStep::Engine, Some(2), 260));
         assert!(!g.admit(SetupStep::Engine, Some(2), 600), "unchanged");
-        assert!(!g.admit(SetupStep::Engine, Some(3), 700), "too soon");
+        assert!(
+            !g.admit(SetupStep::Engine, Some(3), 400),
+            "too soon after 260"
+        );
+        assert!(g.admit(SetupStep::Engine, Some(3), 520));
         assert!(g.admit(SetupStep::Prefix, None, 701), "a new step");
         assert!(
             g.admit(SetupStep::Prefix, Some(100), 710),

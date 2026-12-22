@@ -70,13 +70,74 @@ pub fn steam_dir(prefix: &Path) -> PathBuf {
 /// Build the command of `action`, with the engine whose Wine is `wine` and this machine's
 /// `(apple_silicon, translated)`.
 pub fn build(paths: &Paths, wine: &Path, machine: (bool, bool), action: Action) -> Built {
-    let _ = (paths, wine, machine, action);
-    todo!()
+    let bin = wine.parent().map(Path::to_path_buf).unwrap_or_default();
+    let prefix = prefix_of(paths);
+    let mut env = super::super::engines::env_for(paths, wine);
+    env.extend(super::super::wine_installer::machine_env(
+        machine.0,
+        machine.1,
+        Some(super::super::engines::SIKARUGIR),
+    ));
+    env.push(("WINEPREFIX".into(), prefix.to_string_lossy().into_owned()));
+    env.push((
+        "WINEDEBUG".into(),
+        super::super::wine_installer::wine_debug("-all"),
+    ));
+    env.push(("WINEDLLOVERRIDES".into(), "mscoree,mshtml=".into()));
+    let strings = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let (program, args, cwd) = match action {
+        Action::SetWindows10 => (
+            wine.to_path_buf(),
+            strings(&["winecfg", "/v", "win10"]),
+            prefix.join("drive_c"),
+        ),
+        Action::Install => (
+            wine.to_path_buf(),
+            strings(&[INSTALLER_EXE, "/S"]),
+            prefix.join("drive_c"),
+        ),
+        Action::Steam(arg) => {
+            let mut args = vec![STEAM_EXE.to_string()];
+            match arg {
+                SteamArg::Plain => {}
+                SteamArg::Silent => args.push("-silent".into()),
+                SteamArg::Shutdown => args.push("-shutdown".into()),
+                SteamArg::AppLaunch(id) => {
+                    args.push("-applaunch".into());
+                    args.push(id.to_string());
+                }
+                SteamArg::Uninstall(id) => args.push(format!("steam://uninstall/{id}")),
+            }
+            (wine.to_path_buf(), args, steam_dir(&prefix))
+        }
+        Action::ServerKill => (
+            bin.join("wineserver"),
+            strings(&["-k"]),
+            paths.native_dir().join("steam"),
+        ),
+        Action::ServerWait => (
+            bin.join("wineserver"),
+            strings(&["-w"]),
+            paths.native_dir().join("steam"),
+        ),
+    };
+    Built {
+        program,
+        args,
+        env,
+        cwd,
+    }
 }
 
 impl Built {
     /// The process to start (stdin, stdout and stderr are the caller's).
     pub fn command(&self) -> Command {
-        todo!()
+        let mut c = Command::new(&self.program);
+        c.args(&self.args)
+            .envs(self.env.iter().map(|(k, v)| (k, v)));
+        if self.cwd.is_dir() {
+            c.current_dir(&self.cwd);
+        }
+        c
     }
 }
