@@ -29,6 +29,8 @@ use vuretro_controls::{macros::MacroConfig, ControlsConfig};
 use vuretro_settings::core_options::is_storable;
 use vuretro_settings::GameSettings;
 
+mod steam_library;
+
 /// How long a freshly started game is watched for an immediate failure.
 const LAUNCH_GRACE: Duration = Duration::from_millis(1500);
 /// Whether the runner can draw 3D (GPU) systems. Switch on when it can.
@@ -298,6 +300,10 @@ pub struct App {
     identify_checked: Mutex<HashSet<String>>,
     /// The stop flag of the archive unpack that is running (WIZ-ARCHIVE), if one is.
     archive_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    /// The games Steam installed (STEAM-1 slice 2), when this build has Steam.
+    steam_library: Option<Box<dyn crate::ports::SteamLibrary>>,
+    /// What the last look at Steam's manifests saw (`steam_games_tick`).
+    steam_seen: Mutex<steam_library::Seen>,
 }
 
 impl App {
@@ -335,6 +341,8 @@ impl App {
             cover_failed: Mutex::new(HashSet::new()),
             identify_checked: Mutex::new(HashSet::new()),
             archive_cancel: Mutex::new(None),
+            steam_library: None,
+            steam_seen: Mutex::new(steam_library::Seen::default()),
         }
     }
 

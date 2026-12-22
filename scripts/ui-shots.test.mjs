@@ -1182,3 +1182,16 @@ test('PC-QUICKEXIT-1: the judge of a toast over the corner card (VQ-13, VQ-14)',
   assert.ok(shifted.some((p) => /VQ-14/.test(p)), shifted.join('; '));
   assert.ok(quickExitToastProblems({ card, toast: null }).some((p) => /no toast/.test(p)));
 });
+
+// ---- STEAM-1 slice 2: Steam games in the library (screen spec docs/03-design/STEAM-1/screen-spec.md 9) ----
+
+test('STEAM-1 slice 2: the Steam game menu scenarios are registered and boot on the mock with Steam games', () => {
+  const names = ['library:menu:steam-game', 'library:menu:steam-updating'];
+  for (const n of names) assert.ok(listScenarios().includes(n), n);
+  const list = expandScenarios(names).list;
+  assert.deepEqual(list.map((s) => s.id), ['library-menu-steam-game', 'library-menu-steam-updating']);
+  for (const sc of list) assert.equal(bootUrl('http://x', sc), 'http://x/#library,steamgames');
+  // every other scenario boots without Steam games (VST-1: no Steam text without a Steam setup)
+  const [plain] = expandScenarios(['library:menu:normal']).list;
+  assert.equal(bootUrl('http://x', plain), 'http://x/#library');
+});

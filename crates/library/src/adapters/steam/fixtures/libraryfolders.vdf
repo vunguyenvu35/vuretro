@@ -1,0 +1,35 @@
+// Hand-written (documented format); to be replaced/confirmed by a real file from G-1 B0.
+"libraryfolders"
+{
+	"0"
+	{
+		"path"		"C:\\Program Files (x86)\\Steam"
+		"label"		""
+		"contentid"		"1234567890123456789"
+		"totalsize"		"0"
+		"update_clean_bytes_tally"		"0"
+		"time_last_update_verified"		"0"
+		"apps"
+		{
+			"228980"		"345000000"
+			"620"		"12800000000"
+		}
+	}
+	"1"
+	{
+		"path"		"C:\\Games\\SteamLibrary"
+		"label"		"second"
+		"apps"
+		{
+			"1145360"		"15000000000"
+		}
+	}
+	"2"
+	{
+		"path"		"Z:\\Users\\someone\\SteamLibrary"
+	}
+	"3"
+	{
+		"path"		"C:\\..\\..\\outside"
+	}
+}

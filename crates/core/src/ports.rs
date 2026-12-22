@@ -386,6 +386,31 @@ pub trait NativeInstaller: Send + Sync {
     }
 }
 
+/// The games Steam installed in vuretro's Steam setup (STEAM-1 slice 2, ADR-010). Every method
+/// has a body that says "this build has no Steam".
+///
+/// SEAM (slice 1): tech design 7.3 puts these three methods on `SteamHost`; when slice 1 lands
+/// they move there (or `SteamHost` takes this trait as a supertrait) and one adapter answers both.
+pub trait SteamLibrary: Send + Sync {
+    /// The installed games, read from Steam's manifests (cheap): not-games and first downloads
+    /// left out.
+    fn games(&self) -> Vec<crate::steam_library::SteamGame> {
+        Vec::new()
+    }
+    /// The newest modification time (unix seconds) and the count of the manifests, to tell
+    /// when they changed; `None` when there is no Steam setup.
+    fn games_stamp(&self) -> Option<(u64, usize)> {
+        None
+    }
+    /// Ask Steam to uninstall a game (it starts Steam if needed; Steam asks the person). Deletes
+    /// nothing itself.
+    fn uninstall(&self, _app_id: u32) -> Result<(), crate::steam_library::UninstallIssue> {
+        Err(crate::steam_library::UninstallIssue::new(
+            crate::steam_library::UninstallKind::NotMac,
+        ))
+    }
+}
+
 /// Measures the computer the app runs on.
 pub trait Machine: Send + Sync {
     fn info(&self) -> MachineInfo;

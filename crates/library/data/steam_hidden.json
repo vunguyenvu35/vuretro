@@ -1,0 +1,11 @@
+{
+  "about": "Steam app IDs that are not games (redistributables, SteamVR, runtimes): never listed in the library (STEAM-1, REQ-STEAM-12). Source: Domain expert answer Q-21 (2026-12-21), documentation, not yet seen on real manifests; to be confirmed at gate G-1 (B0). The Linux runtime IDs cannot appear in a Windows client and are listed at no cost; their names are doc/knowledge.",
+  "apps": [
+    { "id": 228980, "name": "Steamworks Common Redistributables" },
+    { "id": 250820, "name": "SteamVR" },
+    { "id": 1493710, "name": "Proton Experimental" },
+    { "id": 1070560, "name": "Steam Linux Runtime" },
+    { "id": 1391110, "name": "Steam Linux Runtime - Soldier" },
+    { "id": 1628350, "name": "Steam Linux Runtime - Sniper" }
+  ]
+}
