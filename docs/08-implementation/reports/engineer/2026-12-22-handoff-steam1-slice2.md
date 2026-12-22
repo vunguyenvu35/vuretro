@@ -1,15 +1,15 @@
 ---
-id: HANDOFF-STEAM-1-slice2-r1
+id: HANDOFF-STEAM-1-slice2-r2
 status: draft
 date: 2026-12-22
 author-role: engineer
-sources: docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice2.md; docs/03-design/STEAM-1/tech-design.md (5, 7); docs/03-design/STEAM-1/screen-spec.md (2.5, 2.6, 9); INTERFACE-SPEC 2.8; DE Q-21
+sources: docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice2.md; docs/03-design/reports/designer/2026-12-22-review-steam1-slice2.md; docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice2.md; docs/03-design/STEAM-1/tech-design.md (5, 7); docs/03-design/STEAM-1/screen-spec.md (2.5, 2.6, 9); INTERFACE-SPEC 2.8; DE Q-21
 links: STEAM-1; branch feature/STEAM-1-slice2-library; CD-029
 ---
 Role: engineer
 
-# Handoff — STEAM-1 slice 2 (Steam games in the library) r1
-- Branch: `feature/STEAM-1-slice2-library` (from `main` c0e7190), worktree `.claude/worktrees/eng-steam2`. Commits: `7d30eab` (red tests), `d82f873` (code), then this report (docs only). Environment run on: macOS 26 (Apple Silicon), one Mac.
+# Handoff — STEAM-1 slice 2 (Steam games in the library) r2
+- Branch: `feature/STEAM-1-slice2-library` (from `main` c0e7190), worktree `.claude/worktrees/eng-steam2`. Commits: r1 `7d30eab` (red) and `d82f873` (code), report `ba5c515`; r2 (section 6) red/green pairs `0e51423`/`a7f6754` (guard), `1d4c1b0`/`4b568f2` (Designer review), `d06ebf4`/`352b50b` (TA review), then this report (docs only). Environment run on: macOS 26 (Apple Silicon), one Mac.
 - Clean handoff (PRO-34): the head hash and the result of the scoped checks on a clean `git archive` extract are given in the Engineer's hand-back message (this report is part of that head).
 - Not to be merged before slice 1 and gate G-1 (stakeholder, 2026-12-22).
 
@@ -29,19 +29,21 @@ CARGO_TARGET_DIR=/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target/r
 CARGO_TARGET_DIR=/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target/root cargo test -p vuretro-library two_hundred -- --ignored   # timing budget, once
 (cd src-tauri && CARGO_TARGET_DIR=/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target/tauri cargo clippy --all-targets -- -D warnings && CARGO_TARGET_DIR=/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target/tauri cargo test)
 npm test && npm run build
-node scripts/ui-shots.mjs --item STEAM-1 library:menu:steam-game library:menu:steam-updating
+node scripts/ui-shots.mjs --item STEAM-1 library:menu:steam-game library:menu:steam-updating library:details:steam-game library:details:steam-updating home:steam-game home:steam-updating
 ```
 (`node_modules` was a link to the main checkout's for the UI runs; removed before the hand-off.)
 
 ## 3. Self-check results (not a PASS confirmation)
+r2 (head of the hand-back):
 - fmt (root and src-tauri): clean. Clippy `-D warnings`: clean for core, library, play, runner, src-tauri.
-- Tests: core 85 + 4 + 123, library 524 (14 ignored, existing) + the timing test 1 (200 manifests read well under 20 ms on this Mac), play 107, runner 72, src-tauri 15: all pass. UI `npm test` 675 pass; `npm run build` ok.
-- ui-shots: both Steam scenarios ok at 1280x800 (pictures in `docs/03-design/STEAM-1/real/`) and 720x800 (scratchpad only); `library:menu:normal` and `library:menu:windows` re-run ok (pictures not kept).
+- Tests: core 85 + 4 + 123, library 531 (14 ignored, existing) + the timing test 1 (200 manifests, under 20 ms on this Mac), play 107, runner 72, src-tauri 15: all pass. UI `npm test` 678 pass; `npm run build` ok.
+- ui-shots: the six Steam scenarios ok at 1280x800 (pictures in `docs/03-design/STEAM-1/real/`), 720x800 and 1000x640; the two Home ones also at 1920x1080 (other sizes in the scratchpad only). Rail (folded sidebar) not run.
 - Red first: `7d30eab` built and failed on `todo!()` / "todo" (checked). One test was added with the code: the `pcIcons` Steam-key test.
 
 ## 4. Spec gaps, contradictions (expected values not changed)
 - TD 5.4 says a Steam game has `blocked: None`; the screen spec (2.5, U1) wants the blocked look. The backend keeps `blocked` as for any Windows game; the page adds U1 (`withSteamLocks` in `api.overview`) for `steam.playable == false`. No contract change.
-- The screen spec's per-game "Uninstall in Steam…" disable rule (this game starting or open) is enforced on the page only; the backend has no per-key notion of the open game (`playing` holds a title) and Steam itself handles an uninstall of a running game.
+- The screen spec's per-game "Uninstall in Steam…" disable rule (this game starting or open) is enforced on the page only (TA ruling 5: accepted for slice 2; `busy` in the backend comes with slice 3). The page now tells the open game by its key (`app.playingPath`).
+- The Delete-key toast on an open Steam game (`Close {title} first, then uninstall it in Steam.`, TA review S3) is my wording: the screen spec has no line for it. **For the Designer to confirm or replace.**
 - `steam_uninstall_game` errors: `notMac`, `notSetUp`, `notInstalled`, `steamDidNotStart`, `other` (a subset of the 2.8 kinds, same wire form).
 
 ## 5. Not done, limitations, not verified
@@ -54,11 +56,22 @@ node scripts/ui-shots.mjs --item STEAM-1 library:menu:steam-game library:menu:st
   6. `adapters/steam/mod.rs` is created here too: keep slice 1's and add `pub mod library; pub mod vdf;` outside its macOS-only parts; `adapters/mod.rs` declares `pub mod steam` here without the macOS `cfg` (slice 1 adds one): the reader is meant for every platform (TD section 1).
   7. Shared files touched additively: `ports.rs` (before `Machine`), `service.rs` (fields, `mod steam_library`, overview, `remove_one`), `crates/core/tests/service.rs` (after the removal test), `package.json` (test list), `api.js`, `mock.js`, `scripts/ui-shots.*`.
 - What G-1 must confirm (B0): the real `libraryfolders.vdf` and `appmanifest_*.acf` format (fixtures are hand-written, `fixtures/README.md`), `StateFlags` 4 = fully installed and the update bits, the hidden IDs 228980 / 250820 and the name words (Redistributable, Dedicated Server, SDK); whether 228980 gets a manifest; that `installdir` is a single folder name.
-- Not verified: no real Steam folder was read, Wine and Steam were never started; the uninstall hand-off is untested end to end (no command yet); Home and the details panel were not captured by ui-shots (Home caption by unit test only); Linux and Windows builds not compiled here (the reader is plain std code; its dosdevices tests are Unix-only); the `#steamgames` mock route is new.
+- Not verified: no real Steam folder was read, Wine and Steam were never started; the uninstall hand-off is untested end to end (no command yet); Linux and Windows builds not compiled here (the reader is plain std code; its dosdevices tests are Unix-only); the `#steamgames` mock route is new.
 - Out of scope, seen while working (for the PM): none.
 
-## 6. Fix round
+## 6. Fix round (r2)
 - TA revision 2026-12-22 (tech design 4.2 "The guard", D5), relayed by the coordinator: every library read (`libraryfolders.vdf`, `appmanifest_*.acf`, and the listing of a library's `steamapps`) now goes through `guard::is_credential(path, steam_root)` before it is opened; `vdf::read_file` refuses a link as the last component. Tests first (red commit), then code.
 - SEAM (slice 1): `adapters/steam/guard.rs` on this branch is a stub with slice 1's new signature, written to the TA's exact rule (case-folded components, `..` and relative paths refused, the four names and `ssfn*` anywhere, `config|userdata|logs` only as the first component under the Steam root), with the TA's examples as tests. On merge keep slice 1's `guard.rs`.
 - New tests: a game folder (`installdir`) and a library folder named `config` or `logs` are still read; library folders at `<Steam root>/config`, `/USERDATA/123` and `/Logs` are neither read nor counted.
 - Re-check: `cargo test -p vuretro-library adapters::steam` (20 pass, 1 ignored), clippy as in section 2.
+- Designer review (`docs/03-design/reports/designer/2026-12-22-review-steam1-slice2.md`, screen spec revision 2026-12-22): VST-62d (no File row, no `steam:<digits>` text in the details panel) and VST-62e (no "Open Cores & BIOS" for a Steam game) through `showsFileRow` / `showsCoresButton` (unit tests) and measured on the page; new ui-shots `home:steam-game`, `home:steam-updating`, `library:details:steam-game`, `library:details:steam-updating` (`scripts/ui-shots.steam.mjs`). F-4 / VST-62f (uninstall `notSetUp` -> T13) left for the slice 1 merge, as instructed.
+- TA conformance review (`docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice2.md`):
+  - M1: `vdf::read_file(path, steam_root)` checks the guard before anything else; `library_dirs` drops folders the guard refuses; `steam_root` is the resolved Steam folder (test with the data folder reached through a linked parent).
+  - M2: each library's `steamapps` and its `common` are resolved and must stay inside the resolved prefix (and pass the guard); a link out lists no game and counts no manifest (two tests).
+  - S1: `MAX_SCAN` = 2 000 manifests per scan, all folders together (test).
+  - S2: the adapter no longer re-reads the manifests to check the app; the use case does it once. The adapter test's `uninstall(999) -> notInstalled` assertion was removed for that reason (directed by the TA; the use-case test keeps the rule).
+  - S3: Delete on the open Steam game shows a toast (wording above, to confirm).
+  - S4: the watcher takes its first look at start instead of after 10 s.
+  - `isOpen` compares keys (`playingPath`), test updated to the TA's rule.
+  - M3 (Play on a Steam game before slice 3): not touched; stakeholder decision.
+- Merge note: the TA's reconciliation table (review section 7) replaces section 5's seam list where they differ (one port on `SteamHost`, not a supertrait; one `guard.rs` with the D5 rule).
