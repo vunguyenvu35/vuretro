@@ -14,60 +14,333 @@ const HELPER_WIN: &str = r"C:\Program Files (x86)\Steam\bin\cef\cef.win7x64\stea
 const GAME_WIN: &str =
     r"C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta\game\bin\win64\dota2.exe";
 
+/// Our prefix's Wine server directory (`stat` of the prefix as G-1 saw it: dev 16777233, inode
+/// 40889451) and another prefix's.
+const OUR_SERVER: &str = "/private/tmp/.wine-501/server-1000011-26fec6b";
+const OTHER_SERVER: &str = "/private/tmp/.wine-501/server-1000011-77aa01";
+
+fn our_server() -> ServerDir {
+    ServerDir::new(501, 16_777_233, 40_889_451)
+}
+
+thread_local! {
+    /// What each fake PID holds open: our server directory, another prefix's, or nothing readable.
+    static HOLDS: std::cell::RefCell<std::collections::HashMap<u32, Option<Vec<PathBuf>>>> =
+        Default::default();
+}
+
+/// A process; `prefix` says which Wine server it holds open: ours (`PREFIX`, with or without a
+/// trailing `/`), another prefix's (any other value), or none that can be read (`None`).
 fn p(pid: u32, cmd: &[&str], prefix: Option<&str>) -> ProcInfo {
+    let holds = prefix.map(|x| {
+        let server = if x.trim_end_matches('/') == PREFIX {
+            OUR_SERVER
+        } else {
+            OTHER_SERVER
+        };
+        vec![
+            PathBuf::from("/dev/null"),
+            PathBuf::from(format!("{server}/tmpmap-1f44cb01")),
+        ]
+    });
+    HOLDS.with(|h| h.borrow_mut().insert(pid, holds));
     ProcInfo {
         pid,
         cmd: cmd.iter().map(|s| s.to_string()).collect(),
-        environ: prefix
-            .map(|x| vec!["HOME=/Users/me".to_string(), format!("WINEPREFIX={x}")])
-            .unwrap_or_default(),
+        start_time: 0,
     }
 }
 
 fn kind_of(cmd: &[&str]) -> Kind {
     classify(
         &p(1, cmd, Some(PREFIX)),
-        Path::new(PREFIX),
+        &Drives::c_only(Path::new(PREFIX)),
         Some(Path::new(GAME_DIR)),
     )
 }
 
-// ---- classification (tech design 4.2: both forms, any case) ----
+fn args(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+// ---- which processes, and what each is (ADR-011 T1; tech design revision G-1 B2) ----
 
 #[test]
-fn steam_its_ui_and_the_game_are_told_apart_in_both_path_forms() {
+fn only_a_program_given_in_windows_form_is_a_candidate() {
+    for yes in [
+        &[STEAM_WIN][..],
+        &[r"C:\Program Files (x86)\Steam\steam.exe "],
+        &[r#""C:\Program Files (x86)\Steam\steam.exe" -silent"#],
+        &[r"z:\x\a.exe"],
+    ] {
+        assert!(is_candidate(&args(yes)), "{yes:?}");
+    }
+    for no in [
+        &["/Users/me/Library/Application Support/dev.vuvn.vuretro/native/engines/sikarugir-10.0/wswine.bundle/bin/wineserver"][..],
+        &["/opt/w/bin/wine64-preloader", GAME_WIN],
+        &["wineserver"],
+        &[r"C:Program Files\a.exe"],
+        &[r"\\server\share\a.exe"],
+        &[""],
+        &[],
+    ] {
+        assert!(!is_candidate(&args(no)), "{no:?}");
+    }
+}
+
+#[test]
+fn the_program_is_the_first_argument_up_to_its_exe_in_either_shape() {
+    let prog = |v: &[&str]| program_of(&args(v));
+    // split arguments, or the whole Windows command line as one string (both shapes, G-1 open)
+    assert_eq!(prog(&[STEAM_WIN, "-silent"]).as_deref(), Some(STEAM_WIN));
+    assert_eq!(
+        prog(&[&format!("{STEAM_WIN} -silent")]).as_deref(),
+        Some(STEAM_WIN)
+    );
+    assert_eq!(
+        prog(&[&format!("{STEAM_WIN} ")]).as_deref(),
+        Some(STEAM_WIN)
+    );
+    assert_eq!(
+        prog(&[&format!("\"{STEAM_WIN}\" -silent")]).as_deref(),
+        Some(STEAM_WIN)
+    );
+    assert_eq!(
+        prog(&[r"C:\Games\x.EXE -a"]).as_deref(),
+        Some(r"C:\Games\x.EXE")
+    );
+    // an `.exe` inside a folder name is not the end of the program
+    assert_eq!(
+        prog(&[r"C:\Games\a.exe.d\b.exe -x c.exe"]).as_deref(),
+        Some(r"C:\Games\a.exe.d\b.exe")
+    );
+    assert_eq!(prog(&[r"C:\Games\readme.txt"]), None);
+    assert_eq!(prog(&[]), None);
+}
+
+#[test]
+fn the_server_directory_is_named_from_the_prefixs_device_and_inode() {
+    let s = our_server();
+    assert_eq!(s.uid_dir(), ".wine-501");
+    assert_eq!(s.server(), "server-1000011-26fec6b");
+    assert_eq!(ServerDir::new(0, 0, 1).server(), "server-0-1");
+}
+
+#[test]
+fn a_process_is_ours_only_when_it_holds_our_server_directory_by_components() {
+    let s = our_server();
+    let held = |v: &[&str]| s.held_by(&v.iter().map(PathBuf::from).collect::<Vec<_>>());
+    assert!(held(&[&format!("{OUR_SERVER}/tmpmap-1f44cb01")]));
+    assert!(held(&["/tmp/.wine-501/server-1000011-26fec6b/socket"]));
+    assert!(held(&[OUR_SERVER]));
+    // another base folder still works: the two components are what count
+    assert!(held(&[
+        "/var/folders/9n/x/T/.wine-501/server-1000011-26fec6b/msync"
+    ]));
+    for not in [
+        format!("{OTHER_SERVER}/tmpmap-1"),
+        "/tmp/.wine-502/server-1000011-26fec6b/tmpmap-1".into(),
+        "/tmp/.wine-501/server-1000011-26fec6bb/tmpmap-1".into(),
+        "/tmp/.wine-501/xserver-1000011-26fec6b/tmpmap-1".into(),
+        "/tmp/x.wine-501/server-1000011-26fec6b/tmpmap-1".into(),
+        "/tmp/server-1000011-26fec6b/.wine-501/tmpmap-1".into(),
+        "/tmp/.wine-501/other/server-1000011-26fec6b".into(),
+        "/dev/null".into(),
+    ] {
+        assert!(!held(&[&not]), "{not}");
+    }
+    assert!(!held(&[]));
+}
+
+/// Ties `procs` with descriptors from `HOLDS`, counting the descriptor reads.
+fn tie_with(tie: &Tie, procs: &[ProcInfo], now: u64, reads: &std::cell::Cell<usize>) -> Vec<u32> {
+    let server = our_server();
+    tie.ours(
+        procs,
+        Some(&server),
+        &|pid| {
+            reads.set(reads.get() + 1);
+            HOLDS.with(|h| h.borrow().get(&pid).cloned().flatten())
+        },
+        true,
+        now,
+    )
+    .iter()
+    .map(|p| p.pid)
+    .collect()
+}
+
+#[test]
+fn ours_are_the_candidates_that_hold_our_server_and_any_failure_is_not_ours() {
+    let procs = vec![
+        p(1, &[STEAM_WIN], Some(PREFIX)),
+        // another app's Steam and game: the same Windows paths, another server
+        p(
+            2,
+            &[STEAM_WIN],
+            Some("/Users/me/Applications/Porting Kit/Steam/pfx"),
+        ),
+        p(3, &[GAME_WIN], Some(&format!("{PREFIX}/"))),
+        // descriptors that cannot be read: fail closed
+        p(4, &[STEAM_WIN], None),
+        // Mac programs are never candidates, so never scanned
+        p(5, &["/bin/zsh"], Some(PREFIX)),
+        p(6, &["/x/bin/wineserver", "-p0"], Some(PREFIX)),
+    ];
+    let tie = Tie::default();
+    let reads = std::cell::Cell::new(0);
+    assert_eq!(tie_with(&tie, &procs, 100, &reads), vec![1, 3]);
+    assert_eq!(reads.get(), 4, "only the four Wine programs are scanned");
+    // no server directory (the prefix cannot be read): nothing is ours
+    let none = tie.ours(&procs, None, &|_| None, true, 100);
+    assert!(none.is_empty());
+}
+
+#[test]
+fn a_verdict_is_kept_per_pid_start_time_and_server_until_the_pid_is_gone() {
+    let tie = Tie::default();
+    let reads = std::cell::Cell::new(0);
+    let mut procs = vec![
+        p(1, &[STEAM_WIN], Some(PREFIX)),
+        p(2, &[STEAM_WIN], Some("/other/pfx")),
+    ];
+    assert_eq!(tie_with(&tie, &procs, 100, &reads), vec![1]);
+    assert_eq!(reads.get(), 2);
+    // the next probe scans nothing new
+    assert_eq!(tie_with(&tie, &procs, 102, &reads), vec![1]);
+    assert_eq!(reads.get(), 2);
+    // the same PID with another start time is another process: scanned again
+    procs[0].start_time = 50;
+    assert_eq!(tie_with(&tie, &procs, 104, &reads), vec![1]);
+    assert_eq!(reads.get(), 3);
+    // a PID that went away is forgotten; when it comes back it is scanned
+    assert_eq!(tie_with(&tie, &procs[1..], 106, &reads), Vec::<u32>::new());
+    assert_eq!(tie_with(&tie, &procs, 108, &reads), vec![1]);
+    assert_eq!(reads.get(), 4);
+    // another server name (the prefix was made again): every verdict is new
+    let server = ServerDir::new(501, 16_777_233, 1);
+    let r = tie.ours(
+        &procs,
+        Some(&server),
+        &|_| {
+            reads.set(reads.get() + 1);
+            None
+        },
+        true,
+        110,
+    );
+    assert!(r.is_empty());
+    assert_eq!(reads.get(), 6);
+}
+
+#[test]
+fn a_process_too_young_to_have_reached_its_server_is_asked_again() {
+    // a Wine process may not hold its server's files in its first moments: "not ours" is kept
+    // only for a process that has run a few seconds
+    let tie = Tie::default();
+    let reads = std::cell::Cell::new(0);
+    let mut young = p(7, &[GAME_WIN], None);
+    young.start_time = 100;
+    assert!(tie_with(&tie, std::slice::from_ref(&young), 101, &reads).is_empty());
+    HOLDS.with(|h| {
+        h.borrow_mut().insert(
+            7,
+            Some(vec![PathBuf::from(format!("{OUR_SERVER}/tmpmap-2"))]),
+        )
+    });
+    assert_eq!(
+        tie_with(&tie, std::slice::from_ref(&young), 103, &reads),
+        vec![7]
+    );
+    // an old process that is not ours is not asked again
+    let mut old = p(8, &[GAME_WIN], Some("/other/pfx"));
+    old.start_time = 10;
+    let before = reads.get();
+    tie_with(&tie, std::slice::from_ref(&old), 103, &reads);
+    tie_with(&tie, std::slice::from_ref(&old), 105, &reads);
+    assert_eq!(reads.get(), before + 1);
+}
+
+#[test]
+fn steam_its_ui_and_the_game_are_told_apart_by_the_program_only() {
     assert_eq!(kind_of(&[STEAM_WIN]), Kind::Steam);
     assert_eq!(kind_of(&[STEAM_WIN, "-silent"]), Kind::Steam);
+    assert_eq!(kind_of(&[&format!("{STEAM_WIN} -silent")]), Kind::Steam);
     assert_eq!(
         kind_of(&[r"c:\PROGRAM FILES (X86)\steam\Steam.EXE"]),
         Kind::Steam
     );
-    assert_eq!(
-        kind_of(&[&format!(
-            "{PREFIX}/drive_c/Program Files (x86)/Steam/steam.exe"
-        )]),
-        Kind::Steam
-    );
     assert_eq!(kind_of(&[HELPER_WIN, "--type=renderer"]), Kind::Helper);
+    assert_eq!(
+        kind_of(&[&format!("{HELPER_WIN} --type=renderer --lang=en-US")]),
+        Kind::Helper
+    );
     assert_eq!(kind_of(&[GAME_WIN]), Kind::Game);
     assert_eq!(kind_of(&[&GAME_WIN.to_uppercase()]), Kind::Game);
-    assert_eq!(kind_of(&[&GAME_WIN.replace('\\', "/")]), Kind::Game);
+    assert_eq!(kind_of(&[&format!("{GAME_WIN} -dx11 ")]), Kind::Game);
+    assert_eq!(kind_of(&[&format!("\"{GAME_WIN}\" -dx11")]), Kind::Game);
+}
+
+#[test]
+fn the_rows_seen_at_g1_are_classified_by_their_program() {
+    // RULE-WINE-40/41 (G-1, Spacewar 480); both shapes of the command line
+    let dir = Path::new(PREFIX).join("drive_c/Program Files (x86)/Steam/steamapps/common/Spacewar");
+    let drives = Drives::c_only(Path::new(PREFIX));
+    let kind = |cmd: &str| {
+        let one = classify(&p(1, &[cmd], Some(PREFIX)), &drives, Some(&dir));
+        let split: Vec<&str> = cmd.split(' ').collect();
+        let joined_first = split
+            .iter()
+            .position(|a| a.to_lowercase().ends_with(".exe"))
+            .map(|i| split[..=i].join(" "));
+        if let Some(first) = joined_first {
+            let mut v = vec![first.as_str()];
+            v.extend(
+                split[split
+                    .iter()
+                    .position(|a| a.to_lowercase().ends_with(".exe"))
+                    .unwrap()
+                    + 1..]
+                    .iter(),
+            );
+            assert_eq!(
+                classify(&p(1, &v, Some(PREFIX)), &drives, Some(&dir)),
+                one,
+                "{cmd}"
+            );
+        }
+        one
+    };
     assert_eq!(
-        kind_of(&[&format!("{GAME_DIR}/game/bin/win64/dota2.exe")]),
+        kind(
+            r"C:\Program Files (x86)\Steam\bin\SteamService.exe /installscript C:\Program Files (x86)\Steam\steamapps\common\Spacewar\runasadmin.vdf 480"
+        ),
+        Kind::Other
+    );
+    assert_eq!(
+        kind(
+            r"C:\Program Files (x86)\Steam\gameoverlayui64.exe -pid 404 -steampid 32 -manuallyclearframes 0 -gameid 480 "
+        ),
+        Kind::Other
+    );
+    // the program's case differs from the file on disk (SteamworksExample.exe)
+    assert_eq!(
+        kind(r"C:\Program Files (x86)\Steam\steamapps\common\Spacewar\SteamWorksExample.exe "),
         Kind::Game
     );
-    // a Wine loader with the program as its first argument
     assert_eq!(
-        kind_of(&["/Applications/X/wine/bin/wine64-preloader", GAME_WIN]),
-        Kind::Game
+        kind(r"C:\Program Files (x86)\Common Files\Steam\steamservice.exe /RunAsService "),
+        Kind::Other
     );
     assert_eq!(
-        kind_of(&[
-            "/Users/me/vuretro/engines/sikarugir/bin/wine",
-            GAME_WIN,
-            "-dx11"
-        ]),
-        Kind::Game
+        kind(
+            r"C:\Program Files (x86)\Steam\bin\cef\cef.win64\steamwebhelper.exe -nocrashdialog -lang=en_US -steampid=32"
+        ),
+        Kind::Helper
+    );
+    assert_eq!(
+        kind(r"C:\Program Files (x86)\Steam\steam.exe "),
+        Kind::Steam
     );
 }
 
@@ -90,147 +363,53 @@ fn only_what_is_inside_the_install_folder_is_the_game() {
 }
 
 #[test]
-fn the_prefix_is_told_by_its_environment_and_another_wine_steam_is_not_ours() {
-    let procs = vec![
-        p(1, &[STEAM_WIN], Some(PREFIX)),
-        p(
-            2,
-            &[STEAM_WIN],
-            Some("/Users/me/Applications/Porting Kit/Steam/pfx"),
-        ),
-        p(3, &[GAME_WIN], Some(&format!("{PREFIX}/"))),
-        p(4, &[STEAM_WIN], None),
-        p(5, &["/bin/zsh"], Some(&format!("{PREFIX}-old"))),
-    ];
-    let ours: Vec<u32> = EnvPrefix
-        .of_prefix(&procs, Path::new(PREFIX))
-        .iter()
-        .map(|p| p.pid)
-        .collect();
-    assert_eq!(ours, vec![1, 3]);
-}
-
-#[test]
-fn without_its_environment_only_a_unix_program_under_the_prefix_is_ours() {
-    // TA conformance slice 3, M3: tied to our prefix only by positive evidence; the Windows form
-    // looks the same in every prefix, so it alone never makes a process ours
-    let procs = vec![
-        p(
-            1,
-            &[&format!(
-                "{PREFIX}/drive_c/Program Files (x86)/Steam/steam.exe"
-            )],
-            None,
-        ),
-        p(
-            2,
-            &[
-                "/x/bin/wine64-preloader",
-                &format!("{GAME_DIR}/game/bin/win64/dota2.exe"),
-            ],
-            None,
-        ),
-        p(3, &[STEAM_WIN], None),
-        p(4, &[GAME_WIN], None),
-        // our prefix's path as the tail of a longer one
-        p(
-            5,
-            &[&format!(
-                "/y{PREFIX}/drive_c/Program Files (x86)/Steam/steam.exe"
-            )],
-            None,
-        ),
-        // a sibling folder whose name only starts like the prefix
-        p(
-            6,
-            &[&format!(
-                "{PREFIX}-old/drive_c/Program Files (x86)/Steam/steam.exe"
-            )],
-            None,
-        ),
-        // the prefix named only as an argument of another program
-        p(7, &["/x/bin/wineserver", &format!("{PREFIX}/")], None),
-        p(8, &[STEAM_WIN], Some(PREFIX)),
-        p(
-            9,
-            &[STEAM_WIN],
-            Some("/Users/me/Applications/Porting Kit/Steam/pfx"),
-        ),
-    ];
-    let ours: Vec<u32> = OurPrefix
-        .of_prefix(&procs, Path::new(PREFIX))
-        .iter()
-        .map(|p| p.pid)
-        .collect();
-    assert_eq!(ours, vec![1, 2, 8]);
-}
-
-#[test]
 fn another_prefixs_steam_and_game_in_windows_form_are_neither_steam_nor_the_game() {
     let clock = Arc::new(FakeClock::default());
     let sys = Arc::new(FakeSys::new(
         clock.clone(),
-        Box::new(|_| vec![p(300, &[STEAM_WIN], None), p(301, &[GAME_WIN], None)]),
+        Box::new(|_| {
+            vec![
+                p(
+                    300,
+                    &[STEAM_WIN],
+                    Some("/Users/me/Applications/Porting Kit/Steam/pfx"),
+                ),
+                p(
+                    301,
+                    &[GAME_WIN],
+                    Some("/Users/me/Applications/Porting Kit/Steam/pfx"),
+                ),
+                p(302, &[GAME_WIN], None),
+            ]
+        }),
     ));
     let a = adapter(sys.clone(), clock.clone());
     assert!(!a.steam_running());
-    let mut g = SteamGameProcess::new(
-        sys.clone(),
-        Arc::new(OurPrefix),
-        clock,
-        PathBuf::from(PREFIX),
-        PathBuf::from(GAME_DIR),
-        Duration::ZERO,
-        &limits(),
-    );
+    let mut g = process(sys.clone(), clock, 0.0);
     g.stop();
     assert!(sys.calls.lock().unwrap().is_empty(), "nothing signalled");
 }
 
 #[test]
-fn steam_in_unix_form_with_no_game_is_steam() {
-    // TA conformance slice 3, M1: the probe without a game must not take every program for it
-    let steam_unix = format!("{PREFIX}/drive_c/Program Files (x86)/Steam/steam.exe");
-    let helper_unix = format!(
-        "{PREFIX}/drive_c/Program Files (x86)/Steam/bin/cef/cef.win7x64/steamwebhelper.exe"
-    );
-    let pr = p(1, &[&steam_unix], Some(PREFIX));
-    assert_eq!(classify(&pr, Path::new(PREFIX), None), Kind::Steam);
-    let ph = p(2, &[&helper_unix], Some(PREFIX));
-    assert_eq!(classify(&ph, Path::new(PREFIX), None), Kind::Helper);
-    let pg = p(
-        3,
-        &[&format!("{GAME_DIR}/game/bin/win64/dota2.exe")],
-        Some(PREFIX),
-    );
-    assert_eq!(classify(&pg, Path::new(PREFIX), None), Kind::Other);
+fn the_steam_alone_probe_ties_steam_and_takes_nothing_for_the_game() {
     let clock = Arc::new(FakeClock::default());
-    let sys = Arc::new(FakeSys::new(
-        clock.clone(),
-        Box::new(move |_| vec![p(100, &[&steam_unix, "-silent"], Some(PREFIX))]),
-    ));
-    let a = adapter(sys, clock);
+    let sys = Arc::new(FakeSys::new(clock.clone(), Box::new(|_| steam_procs())));
+    let a = adapter(sys.clone(), clock);
     assert!(a.steam_running());
+    let drives = Drives::c_only(Path::new(PREFIX));
+    assert_eq!(
+        classify(&p(3, &[GAME_WIN], Some(PREFIX)), &drives, None),
+        Kind::Other
+    );
+    // the server directory is worked out again at each probe (one stat each)
+    assert!(a.steam_running());
+    assert_eq!(*sys.server_reads.lock().unwrap(), 2);
 }
 
 #[test]
-fn only_a_named_wine_loader_hands_its_first_argument_on() {
-    // TA conformance slice 3, S3: a game program whose name starts with "wine" is the program
+fn a_game_program_whose_name_starts_with_wine_is_the_game() {
     let own = r"C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta\winestarter.exe";
     assert_eq!(kind_of(&[own, STEAM_WIN]), Kind::Game);
-    for loader in [
-        "wine",
-        "wine64",
-        "wine-preloader",
-        "wine64-preloader",
-        "wineloader",
-    ] {
-        assert_eq!(
-            kind_of(&[&format!("/opt/w/bin/{loader}"), GAME_WIN]),
-            Kind::Game,
-            "{loader}"
-        );
-    }
 }
 
 #[test]
@@ -307,6 +486,8 @@ struct FakeSys {
     start_err: Option<String>,
     /// The prefix's `dosdevices` links: letter and where each leads.
     drives: Vec<(char, PathBuf)>,
+    /// How often the server directory was worked out (one `stat` each).
+    server_reads: Mutex<usize>,
 }
 
 impl FakeSys {
@@ -323,6 +504,7 @@ impl FakeSys {
             probes: Mutex::new(0),
             start_err: None,
             drives: Vec::new(),
+            server_reads: Mutex::new(0),
         }
     }
     fn t(&self) -> f64 {
@@ -345,6 +527,16 @@ impl PlaySys for FakeSys {
             Some(e) => Err(e.clone()),
             None => Ok(()),
         }
+    }
+    fn server_dir(&self, prefix: &Path) -> Option<ServerDir> {
+        *self.server_reads.lock().unwrap() += 1;
+        (prefix == Path::new(PREFIX)).then(our_server)
+    }
+    fn descriptor_paths(&self, pid: u32) -> Option<Vec<PathBuf>> {
+        HOLDS.with(|h| h.borrow().get(&pid).cloned().flatten())
+    }
+    fn now_secs(&self) -> u64 {
+        self.clock.now().as_secs()
     }
     fn drive_links(&self, _prefix: &Path) -> Vec<(char, PathBuf)> {
         self.drives.clone()
@@ -404,7 +596,7 @@ fn limits() -> PlayLimits {
 fn process(sys: Arc<FakeSys>, clock: Arc<FakeClock>, first_seen: f64) -> SteamGameProcess {
     SteamGameProcess::new(
         sys,
-        Arc::new(EnvPrefix),
+        Arc::new(Tie::default()),
         clock,
         PathBuf::from(PREFIX),
         PathBuf::from(GAME_DIR),
@@ -853,13 +1045,13 @@ fn steam_and_its_ui_are_told_by_name_before_the_game_folder() {
     let dir = format!("{PREFIX}/drive_c/Program Files (x86)/Steam");
     let k = classify(
         &p(1, &[STEAM_WIN], Some(PREFIX)),
-        Path::new(PREFIX),
+        &Drives::c_only(Path::new(PREFIX)),
         Some(Path::new(&dir)),
     );
     assert_eq!(k, Kind::Steam);
     let k = classify(
         &p(2, &[HELPER_WIN], Some(PREFIX)),
-        Path::new(PREFIX),
+        &Drives::c_only(Path::new(PREFIX)),
         Some(Path::new(&dir)),
     );
     assert_eq!(k, Kind::Helper);
@@ -884,22 +1076,14 @@ fn a_game_on_another_drive_letter_inside_the_prefix_is_seen() {
         (301, r"C:\Games\steamapps\common\Hades\Hades.exe"),
     ] {
         let g = p(pid, &[exe], Some(PREFIX));
-        assert_eq!(
-            classify_in(&g, prefix, &drives, Some(&dir)),
-            Kind::Game,
-            "{exe}"
-        );
+        assert_eq!(classify(&g, &drives, Some(&dir)), Kind::Game, "{exe}");
     }
     for (pid, exe) in [
         (302, r"D:\Games\steamapps\common\Hades\Hades.exe"),
         (303, r"E:\steamapps\common\Hades\Hades.exe"),
     ] {
         let g = p(pid, &[exe], Some(PREFIX));
-        assert_eq!(
-            classify_in(&g, prefix, &drives, Some(&dir)),
-            Kind::Other,
-            "{exe}"
-        );
+        assert_eq!(classify(&g, &drives, Some(&dir)), Kind::Other, "{exe}");
     }
     let dir_e = prefix.join("libs/SteamLibrary/steamapps/common/Hades");
     let g = p(
@@ -907,13 +1091,14 @@ fn a_game_on_another_drive_letter_inside_the_prefix_is_seen() {
         &[r"E:\SteamLibrary\steamapps\common\Hades\Hades.exe"],
         Some(PREFIX),
     );
-    assert_eq!(classify_in(&g, prefix, &drives, Some(&dir_e)), Kind::Game);
+    assert_eq!(classify(&g, &drives, Some(&dir_e)), Kind::Game);
+    // ADR-011: Wine shows the Windows form only; a Unix-form program is not the game
     let g = p(
         303,
         &[&format!("{}/Hades.exe", dir_e.display())],
         Some(PREFIX),
     );
-    assert_eq!(classify_in(&g, prefix, &drives, Some(&dir_e)), Kind::Game);
+    assert_eq!(classify(&g, &drives, Some(&dir_e)), Kind::Other);
 }
 
 #[test]
@@ -1064,4 +1249,134 @@ fn a_child_left_holding_the_output_does_not_stretch_the_sign_in_check() {
     let _ = sys.active_user();
     let took = at.elapsed();
     assert!(took < Duration::from_millis(2500), "took {took:?}");
+}
+
+// ---- ADR-011 T1: Stop re-ties, the probe is timed, and the real machine (read-only) ----
+
+#[test]
+fn stop_re_ties_a_pid_before_the_kill_and_spares_another_prefixs_process() {
+    // the game's PID is reused before SIGKILL by another prefix's copy of the same game
+    let clock = Arc::new(FakeClock::default());
+    let mut sys = FakeSys::new(
+        clock.clone(),
+        Box::new(|t| {
+            let mut v = steam_procs();
+            if t < 1.0 {
+                v.push(game_proc(200));
+            } else {
+                let mut other = p(200, &[GAME_WIN], Some("/Users/me/Applications/Whisky/pfx"));
+                other.start_time = 1;
+                v.push(other);
+            }
+            v
+        }),
+    );
+    sys.stubborn = vec![200];
+    let sys = Arc::new(sys);
+    let mut g = process(sys.clone(), clock.clone(), 0.0);
+    g.stop();
+    assert_eq!(*sys.calls.lock().unwrap(), vec!["SIGTERM 200"]);
+}
+
+#[test]
+fn the_follow_writes_how_long_its_probes_took_without_paths_or_values() {
+    let clock = Arc::new(FakeClock::default());
+    let sys = Arc::new(FakeSys::new(
+        clock.clone(),
+        Box::new(|t| {
+            let mut v = steam_procs();
+            if t < 10.0 {
+                v.push(game_proc(200));
+            }
+            v
+        }),
+    ));
+    let mut g = process(sys.clone(), clock.clone(), 0.0);
+    while g.poll().unwrap().is_none() {
+        advance(&clock, 0.1);
+    }
+    let notes = sys.notes.lock().unwrap().clone();
+    let line = notes
+        .iter()
+        .find(|l| l.contains("probe"))
+        .unwrap_or_else(|| panic!("no probe line in {notes:?}"));
+    assert!(line.contains(" ms"), "{line}");
+    assert!(!line.contains('/') && !line.contains('\\'), "{line}");
+}
+
+/// The real machine, read-only (ADR-011 validation): how long one probe of this Mac's processes
+/// takes with a fresh tie (every Wine program scanned) and with a warm one. Run by hand:
+/// `cargo test -p vuretro-library real_probe_timing -- --ignored --nocapture`.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore]
+fn real_probe_timing() {
+    let dir = tempfile::tempdir().unwrap();
+    let sys = RealPlaySys::new(Paths::new(dir.path()));
+    let prefix = Path::new(PREFIX);
+    let tie = Tie::default();
+    for round in ["cold", "warm"] {
+        let at = std::time::Instant::now();
+        let procs = sys.processes();
+        let server = sys.server_dir(prefix);
+        let _ = tie.ours(
+            &procs,
+            server.as_ref(),
+            &|pid| sys.descriptor_paths(pid),
+            true,
+            sys.now_secs(),
+        );
+        println!("{round}: {} processes, {:?}", procs.len(), at.elapsed());
+    }
+}
+
+/// The G-1 test prefix, read-only (ADR-011 brief item 9): when its Steam runs, every one of its
+/// Wine processes holds the prefix's server directory, read through `proc_pidinfo`. Nothing is
+/// started, stopped or signalled, and no file of the prefix is opened (only `stat` of its folder).
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore]
+fn real_tie_on_the_g1_prefix() {
+    let home = std::env::var("HOME").unwrap();
+    let prefix = PathBuf::from(home)
+        .join("Library/Application Support/dev.vuvn.vuretro-steamtest/e1-sikarugir");
+    let dir = tempfile::tempdir().unwrap();
+    let sys = RealPlaySys::new(Paths::new(dir.path()));
+    let server = sys.server_dir(&prefix).expect("the G-1 prefix");
+    println!("server directory: {}/{}", server.uid_dir(), server.server());
+    let procs = sys.processes();
+    let wine: Vec<&ProcInfo> = procs.iter().filter(|p| is_candidate(&p.cmd)).collect();
+    let tie = Tie::default();
+    let at = std::time::Instant::now();
+    let ours = tie.ours(
+        &procs,
+        Some(&server),
+        &|pid| sys.descriptor_paths(pid),
+        true,
+        sys.now_secs(),
+    );
+    println!(
+        "{} Wine programs, {} tied, scan {:?}",
+        wine.len(),
+        ours.len(),
+        at.elapsed()
+    );
+    let drives = Drives::c_only(&prefix);
+    for p in &ours {
+        println!("  {} {:?}", p.pid, classify(p, &drives, None));
+    }
+    assert!(
+        ours.iter()
+            .any(|p| classify(p, &drives, None) == Kind::Steam),
+        "steam.exe tied"
+    );
+    let at = std::time::Instant::now();
+    let again = tie.ours(
+        &procs,
+        Some(&server),
+        &|pid| sys.descriptor_paths(pid),
+        true,
+        sys.now_secs(),
+    );
+    println!("warm: {} tied, {:?}", again.len(), at.elapsed());
 }
