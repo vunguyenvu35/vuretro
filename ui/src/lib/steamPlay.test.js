@@ -13,6 +13,9 @@ import {
   issueOf,
   playFailure,
   steamQuickExitBody,
+  busyToast,
+  createSteamPlays,
+  pressSteamPlay,
 } from './steamPlay.js';
 import { cardText } from './quickExit.js';
 import { stepText } from './launchcard.js';
@@ -119,7 +122,9 @@ test('T12-T14 are toasts, and cancelled (Stop waiting) shows nothing', () => {
   const t = 'Mega Man X8';
   assert.deepEqual(playFailure(issue('notInstalled'), t), { toast: 'Mega Man X8 is no longer installed in Steam, so it left your library. Its play time is kept.', tone: 'info' });
   assert.deepEqual(playFailure(issue('notSetUp'), t), { toast: 'Steam is not set up any more. Set it up from the Add games menu.', tone: 'info' });
-  assert.deepEqual(playFailure(issue('busy'), t), { toast: 'Steam is being set up. Play Mega Man X8 when the setup has finished.', tone: 'info' });
+  // revision 2026-12-22 (2.8 busy routing): with nothing known about the cause, T14u and a library reload
+  assert.deepEqual(playFailure(issue('busy'), t), { toast: 'Steam is updating Mega Man X8. Play it when the update has finished.', tone: 'info', reload: true });
+  assert.deepEqual(playFailure(issue('busy'), t, { settingUp: true }), { toast: 'Steam is being set up. Play Mega Man X8 when the setup has finished.', tone: 'info' });
   assert.equal(playFailure(issue('cancelled'), t), null);
 });
 
@@ -169,12 +174,109 @@ test('VST-70: no Steam string holds a link, a tool line, an exit code or a hash'
   }
 });
 
-test('the store: a Steam failure becomes its card or toast, never the raw error; the wait is known to the card', () => {
+test('the store: a Steam press goes through pressSteamPlay; the card is mounted with the wait and the line', () => {
   const store = src('./store.svelte.js');
-  assert.match(store, /const issue = issueOf\(e\);/);
-  assert.match(store, /app\.steamWait = isSteamKey\(game\.path\) \? \{ path: game\.path, title: game\.title, since: Date\.now\(\) \} : null;/);
-  assert.match(store, /app\.steamWait = null;/);
+  assert.match(store, /pressSteamPlay\(game, \{/);
+  assert.doesNotMatch(store, /app\.steamWait = null;/, 'only pressSteamPlay ends a wait, and only its own');
   const appSrc = src('../App.svelte');
   assert.match(appSrc, /<SteamWaitCard wait=\{app.steamWait\} line=\{app.preparing\}/);
   assert.match(appSrc, /onopensteam=/);
+});
+
+// ---- revision 2026-12-22 (designer review F-1; screen spec 2.7, 2.8; VST-47b, 47c, 47d, 52b) ----
+
+const T14 = 'Steam is being set up. Play Portal 2 when the setup has finished.';
+const T14U = 'Steam is updating Portal 2. Play it when the update has finished.';
+const T14B = 'Another game is open or starting. Close it, then play Portal 2.';
+
+test('VST-47b: busy is worded from the page state in the backend order of checks', () => {
+  assert.deepEqual(busyToast({ settingUp: true, updating: true, otherOpen: true }, 'Portal 2'), { toast: T14, tone: 'info' });
+  assert.deepEqual(busyToast({ updating: true, otherOpen: true }, 'Portal 2'), { toast: T14U, tone: 'info' });
+  assert.deepEqual(busyToast({ otherOpen: true }, 'Portal 2'), { toast: T14B, tone: 'info' });
+  assert.deepEqual(busyToast({}, 'Portal 2'), { toast: T14U, tone: 'info', reload: true });
+  for (const f of [busyToast({ settingUp: true }, 'Portal 2'), busyToast({}, 'Portal 2')]) assert.doesNotMatch(f.toast, /busy|could not be started/i);
+});
+
+/** A scripted page: a state object, a launch answered by the test, and what was shown. */
+function page({ playing = null } = {}) {
+  const state = { steamWait: null, playing };
+  const plays = createSteamPlays();
+  const shown = [];
+  const calls = [];
+  const answers = new Map();
+  const launch = (g) => {
+    calls.push(g.path);
+    return new Promise((resolve, reject) => answers.set(g.path, { resolve, reject }));
+  };
+  const press = (g, settingUp = false) => pressSteamPlay(g, { state, plays, launch: () => launch(g), settingUp: () => settingUp, now: () => 5 });
+  return { state, plays, shown, calls, answers, press };
+}
+const G = { path: 'steam:570', title: 'Dota 2', steam: { app_id: 570, playable: true } };
+const H = { path: 'steam:620', title: 'Portal 2', steam: { app_id: 620, playable: true } };
+
+test('VST-47c: a second press on the game being waited for does nothing: no call, no toast, the card as it is', async () => {
+  const p = page();
+  const first = p.press(G);
+  const card = { ...p.state.steamWait };
+  assert.equal(card.path, 'steam:570');
+  assert.equal(card.title, 'Dota 2');
+  const again = await p.press(G);
+  assert.deepEqual(again, { ignored: true });
+  assert.deepEqual(p.calls, ['steam:570'], 'one backend call');
+  assert.deepEqual({ ...p.state.steamWait }, card, 'the same card, the same since');
+  p.answers.get('steam:570').resolve();
+  assert.deepEqual(await first, { ok: true });
+  assert.equal(p.state.steamWait, null, 'its own answer ends it');
+});
+
+test('VST-47d: another game refused with busy leaves the waited card alone and reads T14b', async () => {
+  const p = page();
+  const first = p.press(G);
+  const card = { ...p.state.steamWait };
+  const second = p.press(H);
+  assert.deepEqual({ ...p.state.steamWait }, card, 'the other press does not take the card');
+  p.answers.get('steam:620').reject({ kind: 'busy', log: null, logShown: null });
+  const r = await second;
+  assert.deepEqual(r.failure, { toast: T14B, tone: 'info' });
+  assert.deepEqual({ ...p.state.steamWait }, card, 'its answer never clears the card');
+  p.answers.get('steam:570').reject({ kind: 'cancelled', log: null, logShown: null });
+  const f = await first;
+  assert.equal(f.failure, null, 'Stop waiting shows nothing');
+  assert.equal(p.state.steamWait, null);
+});
+
+test('VST-47b in the flow: updating, another game open, setup running, nothing known', async () => {
+  const busy = { kind: 'busy', log: null, logShown: null };
+  let p = page();
+  let r = p.press({ ...H, steam: { app_id: 620, playable: false } });
+  p.answers.get('steam:620').reject(busy);
+  assert.deepEqual((await r).failure, { toast: T14U, tone: 'info' });
+  p = page({ playing: 'Dota 2' });
+  r = p.press(H);
+  p.answers.get('steam:620').reject(busy);
+  assert.deepEqual((await r).failure, { toast: T14B, tone: 'info' });
+  p = page();
+  r = p.press(H, true);
+  p.answers.get('steam:620').reject(busy);
+  assert.deepEqual((await r).failure, { toast: T14, tone: 'info' });
+  p = page();
+  r = p.press(H);
+  p.answers.get('steam:620').reject(busy);
+  assert.deepEqual((await r).failure, { toast: T14U, tone: 'info', reload: true });
+  // a plain error (not a SteamIssue) is handed back as it is, for the page's own error toast
+  p = page();
+  r = p.press(H);
+  p.answers.get('steam:620').reject('boom');
+  assert.deepEqual(await r, { ok: false, failure: null, raw: 'boom' });
+});
+
+test('VST-52b: PF2, PF4, PF5 read "Log" with a log, and have no log row (and no "may say more") without one', () => {
+  for (const k of ['steamDidNotStart', 'notReady', 'other']) {
+    const withLog = cardText({ game: 'steam:570', steamFailure: playFailure(issue(k, LOG), 'Dota 2').card, log: LOG }, 'Dota 2');
+    assert.equal(withLog.label, 'Log', k);
+    assert.equal(withLog.path, SHOWN, k);
+    const without = cardText({ game: 'steam:570', steamFailure: playFailure(issue(k), 'Dota 2').card, log: null }, 'Dota 2');
+    assert.equal(without.path, '', k);
+    assert.ok(!without.body.includes('The log below may say more.'), k);
+  }
 });

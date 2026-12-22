@@ -28,7 +28,7 @@ fn kind_of(cmd: &[&str]) -> Kind {
     classify(
         &p(1, cmd, Some(PREFIX)),
         Path::new(PREFIX),
-        Path::new(GAME_DIR),
+        Some(Path::new(GAME_DIR)),
     )
 }
 
@@ -111,27 +111,136 @@ fn the_prefix_is_told_by_its_environment_and_another_wine_steam_is_not_ours() {
 }
 
 #[test]
-fn the_fallback_needs_the_prefixs_wineserver_then_judges_by_command_line() {
-    let mut procs = vec![p(1, &[STEAM_WIN], None), p(3, &[GAME_WIN], None)];
-    assert!(ServerCommandLine
-        .of_prefix(&procs, Path::new(PREFIX))
-        .is_empty());
-    // another prefix's server is not ours
-    procs.push(p(
-        8,
-        &["/x/bin/wineserver", "--prefix=/Users/me/other/pfx/"],
-        None,
-    ));
-    assert!(ServerCommandLine
-        .of_prefix(&procs, Path::new(PREFIX))
-        .is_empty());
-    procs.push(p(9, &["/x/bin/wineserver", &format!("{PREFIX}/")], None));
-    let ours: Vec<u32> = ServerCommandLine
+fn without_its_environment_only_a_unix_program_under_the_prefix_is_ours() {
+    // TA conformance slice 3, M3: tied to our prefix only by positive evidence; the Windows form
+    // looks the same in every prefix, so it alone never makes a process ours
+    let procs = vec![
+        p(
+            1,
+            &[&format!(
+                "{PREFIX}/drive_c/Program Files (x86)/Steam/steam.exe"
+            )],
+            None,
+        ),
+        p(
+            2,
+            &[
+                "/x/bin/wine64-preloader",
+                &format!("{GAME_DIR}/game/bin/win64/dota2.exe"),
+            ],
+            None,
+        ),
+        p(3, &[STEAM_WIN], None),
+        p(4, &[GAME_WIN], None),
+        // our prefix's path as the tail of a longer one
+        p(
+            5,
+            &[&format!(
+                "/y{PREFIX}/drive_c/Program Files (x86)/Steam/steam.exe"
+            )],
+            None,
+        ),
+        // a sibling folder whose name only starts like the prefix
+        p(
+            6,
+            &[&format!(
+                "{PREFIX}-old/drive_c/Program Files (x86)/Steam/steam.exe"
+            )],
+            None,
+        ),
+        // the prefix named only as an argument of another program
+        p(7, &["/x/bin/wineserver", &format!("{PREFIX}/")], None),
+        p(8, &[STEAM_WIN], Some(PREFIX)),
+        p(
+            9,
+            &[STEAM_WIN],
+            Some("/Users/me/Applications/Porting Kit/Steam/pfx"),
+        ),
+    ];
+    let ours: Vec<u32> = OurPrefix
         .of_prefix(&procs, Path::new(PREFIX))
         .iter()
         .map(|p| p.pid)
         .collect();
-    assert!(ours.contains(&1) && ours.contains(&3), "{ours:?}");
+    assert_eq!(ours, vec![1, 2, 8]);
+}
+
+#[test]
+fn another_prefixs_steam_and_game_in_windows_form_are_neither_steam_nor_the_game() {
+    let clock = Arc::new(FakeClock::default());
+    let sys = Arc::new(FakeSys::new(
+        clock.clone(),
+        Box::new(|_| vec![p(300, &[STEAM_WIN], None), p(301, &[GAME_WIN], None)]),
+    ));
+    let a = adapter(sys.clone(), clock.clone());
+    assert!(!a.steam_running());
+    let mut g = SteamGameProcess::new(
+        sys.clone(),
+        Arc::new(OurPrefix),
+        clock,
+        PathBuf::from(PREFIX),
+        PathBuf::from(GAME_DIR),
+        Duration::ZERO,
+        &limits(),
+    );
+    g.stop();
+    assert!(sys.calls.lock().unwrap().is_empty(), "nothing signalled");
+}
+
+#[test]
+fn steam_in_unix_form_with_no_game_is_steam() {
+    // TA conformance slice 3, M1: the probe without a game must not take every program for it
+    let steam_unix = format!("{PREFIX}/drive_c/Program Files (x86)/Steam/steam.exe");
+    let helper_unix = format!(
+        "{PREFIX}/drive_c/Program Files (x86)/Steam/bin/cef/cef.win7x64/steamwebhelper.exe"
+    );
+    let pr = p(1, &[&steam_unix], Some(PREFIX));
+    assert_eq!(classify(&pr, Path::new(PREFIX), None), Kind::Steam);
+    let ph = p(2, &[&helper_unix], Some(PREFIX));
+    assert_eq!(classify(&ph, Path::new(PREFIX), None), Kind::Helper);
+    let pg = p(
+        3,
+        &[&format!("{GAME_DIR}/game/bin/win64/dota2.exe")],
+        Some(PREFIX),
+    );
+    assert_eq!(classify(&pg, Path::new(PREFIX), None), Kind::Other);
+    let clock = Arc::new(FakeClock::default());
+    let sys = Arc::new(FakeSys::new(
+        clock.clone(),
+        Box::new(move |_| vec![p(100, &[&steam_unix, "-silent"], Some(PREFIX))]),
+    ));
+    let a = adapter(sys, clock);
+    assert!(a.steam_running());
+}
+
+#[test]
+fn only_a_named_wine_loader_hands_its_first_argument_on() {
+    // TA conformance slice 3, S3: a game program whose name starts with "wine" is the program
+    let own = r"C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta\winestarter.exe";
+    assert_eq!(kind_of(&[own, STEAM_WIN]), Kind::Game);
+    for loader in [
+        "wine",
+        "wine64",
+        "wine-preloader",
+        "wine64-preloader",
+        "wineloader",
+    ] {
+        assert_eq!(
+            kind_of(&[&format!("/opt/w/bin/{loader}"), GAME_WIN]),
+            Kind::Game,
+            "{loader}"
+        );
+    }
+}
+
+#[test]
+fn processes_of_an_unknown_user_are_never_kept() {
+    // TA conformance slice 3, M3: fail closed
+    assert!(!real::keep_user(None::<&u32>, Some(&501)));
+    assert!(!real::keep_user(None::<&u32>, None));
+    assert!(real::keep_user(Some(&501u32), Some(&501)));
+    assert!(!real::keep_user(Some(&501u32), Some(&502)));
+    assert!(!real::keep_user(Some(&501u32), None));
 }
 
 // ---- signed in (tech design 4.2 step 2; RULE-WINE-29) ----
@@ -194,6 +303,8 @@ struct FakeSys {
     gone: Mutex<Vec<u32>>,
     stubborn: Vec<u32>,
     probes: Mutex<usize>,
+    /// What `start_steam` answers instead of starting.
+    start_err: Option<String>,
 }
 
 impl FakeSys {
@@ -208,6 +319,7 @@ impl FakeSys {
             gone: Mutex::new(Vec::new()),
             stubborn: Vec::new(),
             probes: Mutex::new(0),
+            start_err: None,
         }
     }
     fn t(&self) -> f64 {
@@ -226,7 +338,18 @@ impl PlaySys for FakeSys {
     }
     fn start_steam(&self) -> Result<(), String> {
         self.calls.lock().unwrap().push("start -silent".into());
-        Ok(())
+        match &self.start_err {
+            Some(e) => Err(e.clone()),
+            None => Ok(()),
+        }
+    }
+    fn alive(&self, pids: &[u32]) -> Vec<u32> {
+        let gone = self.gone.lock().unwrap().clone();
+        let now: Vec<u32> = (self.procs)(self.t()).iter().map(|p| p.pid).collect();
+        pids.iter()
+            .copied()
+            .filter(|p| now.contains(p) && !gone.contains(p))
+            .collect()
     }
     fn applaunch(&self, app_id: u32) -> Result<(), String> {
         self.calls
@@ -348,7 +471,11 @@ fn stop_ends_the_games_pids_only_and_never_steam() {
     let mut g = process(sys.clone(), clock.clone(), 0.0);
     advance(&clock, 30.0);
     assert!(g.poll().unwrap().is_none());
+    let before = *sys.probes.lock().unwrap();
     g.stop();
+    // S1: during the 3 s grace only the signalled PIDs are looked at, not every process
+    let full = *sys.probes.lock().unwrap() - before;
+    assert!(full <= 2, "{full} full looks during Stop");
     let calls = sys.calls.lock().unwrap().clone();
     assert_eq!(
         calls,
@@ -536,6 +663,12 @@ fn an_install_folder_that_leads_out_of_the_prefix_is_refused_before_anything_run
         "/Users/me/Documents".to_string(),
         format!("{PREFIX}/drive_c/../../../x"),
         format!("{PREFIX}/drive_c"),
+        // TA conformance slice 3, M2: Steam's own folders are never "the game"
+        format!("{PREFIX}/drive_c/Program Files (x86)/Steam"),
+        format!("{PREFIX}/drive_c/Program Files (x86)/Steam/steamapps/common"),
+        format!("{PREFIX}/drive_c/Program Files (x86)"),
+        format!("{PREFIX}/drive_c/windows"),
+        format!("{PREFIX}/drive_c/Program Files (x86)/Steam/steamapps/x/dota 2 beta"),
     ] {
         let game = PlayGame {
             install_dir: PathBuf::from(&dir),
@@ -560,4 +693,84 @@ fn a_build_without_slices_1_and_2_is_never_set_up() {
     assert_eq!(a.can_play().unwrap_err().kind, IssueKind::NotSetUp);
     assert!(a.game(570).is_none());
     assert_eq!(prefix_of(&Paths::new("/data")), PathBuf::from(PREFIX));
+}
+
+#[test]
+fn a_game_folder_of_any_case_under_steamapps_common_is_accepted() {
+    let clock = Arc::new(FakeClock::default());
+    let sys = Arc::new(FakeSys::new(
+        clock.clone(),
+        Box::new(|t| {
+            let mut v = steam_procs();
+            if t >= 4.0 {
+                v.push(p(
+                    200,
+                    &[r"C:\Games\SteamLibrary\SteamApps\Common\Portal 2\portal2.exe"],
+                    Some(PREFIX),
+                ));
+            }
+            v
+        }),
+    ));
+    let a = adapter(sys, clock);
+    let game = PlayGame {
+        install_dir: PathBuf::from(format!(
+            "{PREFIX}/drive_c/Games/SteamLibrary/SteamApps/Common/Portal 2"
+        )),
+        ..dota()
+    };
+    let stop = AtomicBool::new(false);
+    assert!(a.launch(&game, &stop, &|_| {}).is_ok());
+}
+
+#[test]
+fn a_failed_start_or_hand_off_is_written_to_steams_log_not_shown() {
+    // TA conformance slice 3, S4: the app's own error text goes to steam.log
+    let clock = Arc::new(FakeClock::default());
+    let mut sys = FakeSys::new(clock.clone(), Box::new(|_| Vec::new()));
+    sys.start_err = Some("spawn failed: dyld: Library not loaded".into());
+    let sys = Arc::new(sys);
+    let a = adapter(sys.clone(), clock);
+    let stop = AtomicBool::new(false);
+    let e = a.launch(&dota(), &stop, &|_| {}).err().expect("no Steam");
+    assert_eq!(e.kind, IssueKind::SteamDidNotStart);
+    let notes = sys.notes.lock().unwrap().join("\n");
+    assert!(notes.contains("dyld: Library not loaded"), "{notes}");
+    assert!(!format!("{e:?}").contains("dyld"));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_active_user_query_is_read_in_memory_and_never_written_to_steams_log() {
+    // TA conformance slice 3, seam 4: a stub program stands in for Wine (no Wine is run)
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let stub = dir.path().join("wine");
+    std::fs::write(
+        &stub,
+        "#!/bin/sh\necho 'HKEY_CURRENT_USER\\Software\\Valve\\Steam\\ActiveProcess'\necho '    ActiveUser    REG_DWORD    0x00bc614e'\necho 'stub: a warning on stderr' >&2\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let paths = Paths::new(dir.path().join("data"));
+    let sys = Arc::new(RealPlaySys::new(paths.clone()).with_reg_query(stub.clone()));
+    let a = SteamPlayAdapter::with_sys(paths.clone(), sys, Box::new(PendingSource));
+    assert_eq!(a.signed_in(), Some(true));
+    let log = std::fs::read_to_string(a.steam_log()).unwrap_or_default();
+    assert!(!log.to_lowercase().contains("bc614e"), "{log}");
+    assert!(
+        log.contains("stub: a warning on stderr"),
+        "errors go to the log: {log}"
+    );
+
+    // a query that hangs is ended at its bound and answers nothing
+    let hang = dir.path().join("hang");
+    std::fs::write(&hang, "#!/bin/sh\nsleep 30\n").unwrap();
+    std::fs::set_permissions(&hang, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let sys = RealPlaySys::new(paths)
+        .with_reg_query(hang)
+        .with_reg_timeout(Duration::from_millis(300));
+    let at = std::time::Instant::now();
+    assert_eq!(sys.active_user(), None);
+    assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
 }

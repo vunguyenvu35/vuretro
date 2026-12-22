@@ -908,6 +908,47 @@ mod tests {
     }
 
     #[test]
+    fn steam_gone_longer_than_one_look_during_a_self_update_is_not_a_failed_start() {
+        // TA conformance slice 3, S2 (tech design 4.3): after Steam was seen, Play gives up only
+        // when it has been unseen for EARLY_END in a row, not after two looks
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.steam = Box::new(|t| (2.0..9.0).contains(&t) || t >= 17.0);
+        s.signed = Box::new(|t| Some(t >= 30.0));
+        let stop = AtomicBool::new(false);
+        let (r, _) = run(&s, &stop);
+        assert!(r.is_ok(), "{r:?}");
+    }
+
+    #[test]
+    fn a_steam_never_seen_did_not_start_ten_seconds_after_it_was_started() {
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.steam = Box::new(|_| false);
+        let stop = AtomicBool::new(false);
+        let (r, _) = run(&s, &stop);
+        assert_eq!(kind(&r), Some(IssueKind::SteamDidNotStart));
+        let t = clock.now().as_secs_f64();
+        assert!((10.0..12.1).contains(&t), "gave up at {t} s");
+    }
+
+    #[test]
+    fn after_stop_one_look_is_taken_at_once_then_the_probe_cadence_again() {
+        // TA conformance slice 3, S1: a game that outlives SIGKILL is not looked at ten times a second
+        let l = PlayLimits::default();
+        let s = |x: f64| Duration::from_secs_f64(x);
+        let mut f = Follow::new(s(0.0), &l);
+        assert!(!f.due(s(1.0)));
+        f.stopped();
+        assert!(f.due(s(1.0)));
+        assert!(!f.observe(s(1.0), true));
+        assert!(!f.due(s(1.1)));
+        assert!(!f.due(s(2.9)));
+        assert!(f.due(s(3.0)));
+        assert!(f.observe(s(3.0), false));
+    }
+
+    #[test]
     fn a_build_without_steam_answers_not_mac() {
         struct None_;
         impl SteamPlayHost for None_ {}

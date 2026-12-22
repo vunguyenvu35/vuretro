@@ -104,3 +104,12 @@ test('any other game’s card is unchanged: no Open Steam row', async () => {
   const [html] = await qxCard([{ qx: { game: '/roms/pc/a.iso', runSecs: 4, cause: 'unknown', files: [], log: LOG }, title: 'A' }]);
   assert.doesNotMatch(text(html), /Open Steam/);
 });
+
+test('VST-49b: the card fades in on opacity only in 200 ms, like the quick-exit card, and not under reduced motion', () => {
+  const css = readFileSync(fileURLToPath(new URL('./SteamWaitCard.svelte', import.meta.url)), 'utf8');
+  assert.match(css, /\.sw \{[^}]*animation: sw-in \.2s ease-out;/);
+  assert.match(css, /@keyframes sw-in \{ from \{ opacity: 0; \} \}/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.sw \{ animation: none; \}/);
+  const kf = css.match(/@keyframes sw-in \{[^}]*\}/)[0];
+  assert.doesNotMatch(kf, /transform|translate/);
+});

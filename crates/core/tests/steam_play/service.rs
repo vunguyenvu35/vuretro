@@ -29,6 +29,10 @@ struct SteamWorld {
     /// What the signed-in check answers, and how often it was asked.
     signed_in: Option<bool>,
     asked_signed_in: usize,
+    /// `launch` panics (S5: the slot must still be freed).
+    panic_on_launch: bool,
+    /// The game's first poll fails (S6: an error after the launch ran).
+    poll_err: bool,
 }
 
 #[derive(Clone, Default)]
@@ -43,6 +47,9 @@ struct FakeSteamGame {
 impl GameProcess for FakeSteamGame {
     fn poll(&mut self) -> Result<Option<Exit>, String> {
         self.polls += 1;
+        if self.world.lock().unwrap().poll_err {
+            return Err("the process list could not be read".into());
+        }
         let ends = self.world.lock().unwrap().ends_after_polls;
         let ended = self.stopped || ends.is_some_and(|n| self.polls > n);
         Ok(ended.then(|| Exit {
@@ -95,6 +102,10 @@ impl SteamPlayHost for FakeSteam {
             let mut w = self.0.lock().unwrap();
             w.calls.push(format!("launch {}", game.app_id));
             w.steam_running = true;
+            if w.panic_on_launch {
+                drop(w);
+                panic!("a bug in the launch");
+            }
             w.hold.clone()
         };
         log("Starting Steam");
@@ -381,31 +392,28 @@ fn after_setup_the_sign_in_watch_finds_the_sign_in_then_stops_asking() {
     let clock = Arc::new(TestClock::default());
     let a = steam_app(&f, &s).with_steam_clock(Box::new(SharedClock(clock.clone())));
     // never opened: a tick asks nothing (no reg query while idle)
-    s.0.lock().unwrap().steam_running = true;
-    assert_eq!(a.steam_sign_in_tick(), WatchStep::Closed);
+    assert_eq!(a.steam_sign_in_tick(true), WatchStep::Closed);
     assert_eq!(s.0.lock().unwrap().asked_signed_in, 0);
     a.open_sign_in_watch();
     s.0.lock().unwrap().signed_in = Some(false);
     clock.sleep(Duration::from_secs(10));
-    assert_eq!(a.steam_sign_in_tick(), WatchStep::Waiting);
+    assert_eq!(a.steam_sign_in_tick(true), WatchStep::Waiting);
     s.0.lock().unwrap().signed_in = Some(true);
     clock.sleep(Duration::from_secs(10));
-    assert_eq!(a.steam_sign_in_tick(), WatchStep::Ready);
+    assert_eq!(a.steam_sign_in_tick(true), WatchStep::Ready);
     clock.sleep(Duration::from_secs(10));
-    assert_eq!(a.steam_sign_in_tick(), WatchStep::Closed);
+    assert_eq!(a.steam_sign_in_tick(true), WatchStep::Closed);
     assert_eq!(s.0.lock().unwrap().asked_signed_in, 2);
     // closed when Steam is gone, and 600 s after it was opened
     a.open_sign_in_watch();
-    s.0.lock().unwrap().steam_running = false;
-    assert_eq!(a.steam_sign_in_tick(), WatchStep::Closed);
-    s.0.lock().unwrap().steam_running = true;
+    assert_eq!(a.steam_sign_in_tick(false), WatchStep::Closed);
     s.0.lock().unwrap().signed_in = Some(false);
     a.open_sign_in_watch();
     clock.sleep(Duration::from_secs(600));
-    assert_eq!(a.steam_sign_in_tick(), WatchStep::Closed);
+    assert_eq!(a.steam_sign_in_tick(true), WatchStep::Closed);
     assert_eq!(s.0.lock().unwrap().asked_signed_in, 2);
     // a build without Steam: nothing to watch
-    assert_eq!(app(&f).steam_sign_in_tick(), WatchStep::Closed);
+    assert_eq!(app(&f).steam_sign_in_tick(true), WatchStep::Closed);
 }
 
 struct SharedClock(Arc<TestClock>);
@@ -416,4 +424,77 @@ impl Clock for SharedClock {
     fn sleep(&self, d: Duration) {
         self.0.sleep(d)
     }
+}
+
+#[test]
+fn a_seen_sign_in_sticks_until_steam_is_gone() {
+    // TA conformance slice 3, seam 8 a: the next tick must not fall back from ready to signedOut
+    let (f, s) = steam_world();
+    let clock = Arc::new(TestClock::default());
+    let a = steam_app(&f, &s).with_steam_clock(Box::new(SharedClock(clock.clone())));
+    assert!(!a.steam_signed_in_seen());
+    a.open_sign_in_watch();
+    s.0.lock().unwrap().signed_in = Some(true);
+    assert_eq!(a.steam_sign_in_tick(true), WatchStep::Ready);
+    assert!(a.steam_signed_in_seen());
+    // the watch is closed: later ticks ask nothing and the sign-in stays known
+    clock.sleep(Duration::from_secs(10));
+    assert_eq!(a.steam_sign_in_tick(true), WatchStep::Closed);
+    assert!(a.steam_signed_in_seen());
+    assert_eq!(s.0.lock().unwrap().asked_signed_in, 1);
+    // Steam's process gone: forgotten
+    assert_eq!(a.steam_sign_in_tick(false), WatchStep::Closed);
+    assert!(!a.steam_signed_in_seen());
+    // a Play that got through the wait saw Steam ready
+    let running = play(&a).unwrap().expect("running");
+    assert!(a.steam_signed_in_seen());
+    a.watch(running, |_| {});
+}
+
+#[test]
+fn launch_game_refuses_a_steam_key_before_anything_runs() {
+    // TA conformance slice 3, M4: a Steam game is played through Steam only
+    let (f, s) = steam_world();
+    let a = steam_app(&f, &s);
+    for key in ["steam:570", "steam:abc", "steam:"] {
+        let e = a
+            .launch_game(key.into(), None)
+            .err()
+            .unwrap_or_else(|| panic!("{key} was launched"));
+        assert!(e.contains("through Steam"), "{key}: {e}");
+    }
+    let w = f.0.lock().unwrap();
+    assert!(w.spawned.is_empty() && w.native_spawned.is_empty());
+    assert!(s.0.lock().unwrap().calls.is_empty());
+}
+
+#[test]
+fn a_panic_in_the_wait_still_frees_the_playing_slot() {
+    // TA conformance slice 3, S5
+    let (f, s) = steam_world();
+    s.0.lock().unwrap().panic_on_launch = true;
+    let a = steam_app(&f, &s);
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| play(&a)));
+    assert!(r.is_err(), "the launch panicked");
+    assert!(!a.steam_game_open(KEY));
+    s.0.lock().unwrap().panic_on_launch = false;
+    let running = play(&a)
+        .expect("not busy: the slot was freed")
+        .expect("running");
+    a.watch(running, |_| {});
+}
+
+#[test]
+fn an_error_after_the_launch_ran_is_other_and_forgets_the_open_game() {
+    // TA conformance slice 3, S6: never `busy` for a failure of our own, and no key left behind
+    let (f, s) = steam_world();
+    s.0.lock().unwrap().poll_err = true;
+    let a = steam_app(&f, &s);
+    let e = play(&a).err().expect("the poll failed");
+    assert_eq!(e.kind, IssueKind::Other);
+    assert!(!a.steam_game_open(KEY));
+    assert!(a
+        .launch_game("/data/roms/snes/a.sfc".into(), None)
+        .unwrap()
+        .is_some());
 }
