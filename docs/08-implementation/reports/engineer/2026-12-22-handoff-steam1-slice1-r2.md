@@ -80,3 +80,20 @@ In the worktree, at 1575244:
 - `RunEvent::ExitRequested` on Cmd+Q / menu Quit: still for the Tester at R-4.
 - Not done: logging the probe time to `steam.log` (the review suggests it for R-3).
 - G-1 items 1 and 2 still gate the merge.
+
+## r3 — merge of main (c038ab6) into the branch
+- Merge commit **0963893** (no rebase; parents 30d738e and c038ab6). The head is the commit that adds this section.
+- Conflicts resolved by keeping both sides:
+  - `package.json` test script: main's `ui/src/lib/appImports.test.js` and this branch's `ui/src/lib/steam.test.js`, `ui/src/components/SteamDialog.render.test.js`.
+  - `scripts/ui-shots.lib.mjs`: main's `pageErrorProblems` and the Steam helpers.
+  - `scripts/ui-shots.test.mjs`: both sets of tests.
+- Auto-merged and checked by reading: `ui/src/App.svelte` keeps main's `onPreparing`/`onPrepared` import and the Steam wiring; `scripts/ui-shots.mjs` runs main's page-error check on every real-page scenario, including the 10 Steam ones. None of them threw.
+- Checks on a clean `git archive` extract of 0963893, cargo targets of its own in the scratchpad (CD-031) — not a PASS confirmation:
+  - fmt (root and src-tauri): ok
+  - clippy `-D warnings --all-targets` core/library/play/runner: ok; src-tauri: ok
+  - tests: core 95 + 1 ignored, architecture 4, service 124, library 545 + 13 ignored, play 107, runner 72 + 1 ignored, doc-tests ok; src-tauri 16
+  - `npm test`: 687 pass, 0 fail
+  - `npm run build`: ok
+  - ui-shots `--item STEAM-1` (10 scenarios): all ok, no page error
+  - ui-shots `home:open home:pad` (to the scratchpad): ok
+- Not run: the full suite (not asked). The merge brought no Rust conflict; the Rust checks were run because main's diff is in the merge.
