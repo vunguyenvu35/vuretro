@@ -8,7 +8,8 @@ use crate::steam_play::{
     parse_steam_key, Clock, IssueKind, PlayLimits, SignInWatch, SteamIssue, SteamPlayHost,
     SystemClock, WatchStep,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 /// The sign-in watch after setup and its clock (tech design 4.4, revision 2026-12-22).
@@ -17,6 +18,10 @@ pub(super) struct SteamWatch {
     clock: Box<dyn Clock>,
     /// The key of the Steam game that holds the playing slot (starting or running), if one does.
     open: Mutex<Option<String>>,
+    /// Someone was seen signed in to the running Steam (the watch's `Ready`, or a Play that got
+    /// through the wait). In memory only, a yes/no and never the account; cleared when Steam's
+    /// process is gone (TA conformance slice 3, seam 8 a).
+    signed_in_seen: AtomicBool,
 }
 
 impl SteamWatch {
@@ -32,6 +37,7 @@ impl Default for SteamWatch {
             watch: Mutex::new(SignInWatch::default()),
             clock: Box::new(SystemClock::new()),
             open: Mutex::new(None),
+            signed_in_seen: AtomicBool::new(false),
         }
     }
 }
@@ -52,6 +58,7 @@ impl App {
             watch: Mutex::new(SignInWatch::default()),
             clock,
             open: Mutex::new(None),
+            signed_in_seen: AtomicBool::new(false),
         };
         self
     }
@@ -63,11 +70,17 @@ impl App {
         self.steam_watch.watch.lock().unwrap().open(now);
     }
 
-    /// One supervisor tick of the sign-in watch: while it is open and Steam runs, ask whether
-    /// someone signed in (the bounded `ActiveUser` check; its value never leaves the adapter).
-    /// `Ready`: the state is `ready` now and `steam-state` is to be emitted. SEAM (slice 1):
-    /// `steam_tick` calls it every tick and reports `ready` on `WatchStep::Ready`.
-    pub fn steam_sign_in_tick(&self) -> WatchStep {
+    /// One supervisor tick of the sign-in watch, with the supervisor's own probe result (one probe
+    /// per tick): while it is open and Steam runs, ask whether someone signed in (the bounded
+    /// `ActiveUser` check; its value never leaves the adapter). `Ready`: the state is `ready` now
+    /// and `steam-state` is to be emitted. SEAM (slice 1): `steam_tick` calls it every tick with
+    /// its probe's "steam.exe runs" and reports `ready` on `WatchStep::Ready`.
+    pub fn steam_sign_in_tick(&self, steam_running: bool) -> WatchStep {
+        if !steam_running {
+            self.steam_watch
+                .signed_in_seen
+                .store(false, Ordering::SeqCst);
+        }
         let Some(host) = self.steam_play.as_deref() else {
             return WatchStep::Closed;
         };
@@ -76,12 +89,24 @@ impl App {
             return WatchStep::Closed;
         }
         let now = self.steam_watch.clock.now();
-        watch.step(
+        let step = watch.step(
             now,
-            host.steam_running(),
+            steam_running,
             || host.signed_in(),
             &PlayLimits::default(),
-        )
+        );
+        if step == WatchStep::Ready {
+            self.steam_watch
+                .signed_in_seen
+                .store(true, Ordering::SeqCst);
+        }
+        step
+    }
+
+    /// Whether someone was seen signed in to the Steam that runs now. SEAM (slice 1):
+    /// `steam_status` passes it to `derive_state` as `signed_in`, so `ready` sticks.
+    pub fn steam_signed_in_seen(&self) -> bool {
+        self.steam_watch.signed_in_seen.load(Ordering::SeqCst)
     }
 
     /// Whether the Steam game of `key` holds the playing slot (starting or running). SEAM (slice 2):
@@ -117,9 +142,31 @@ impl App {
         }
         // the launch's own failure, kept as it is: `begin` carries only text
         let issue = RefCell::new(None);
+        let spawned = Cell::new(false);
+        // the open key is forgotten on every way out but a running game, a panic included
+        // (DEF-STEAM3-04)
+        struct Forget<'a>(&'a SteamWatch, &'a Cell<bool>);
+        impl Drop for Forget<'_> {
+            fn drop(&mut self) {
+                if self.1.get() {
+                    self.0.forget_open();
+                }
+            }
+        }
+        let armed = Cell::new(false);
+        let _forget = Forget(&self.steam_watch, &armed);
         let started = self.begin(game.name.clone(), Some(key.to_string()), false, || {
+            spawned.set(true);
+            armed.set(true);
             *self.steam_watch.open.lock().unwrap() = Some(key.to_string());
-            host.launch(&game, &self.stop_requested, log).map_err(|e| {
+            let launched = host.launch(&game, &self.stop_requested, log);
+            if launched.is_ok() {
+                // the wait got through Ready: someone is signed in
+                self.steam_watch
+                    .signed_in_seen
+                    .store(true, Ordering::SeqCst);
+            }
+            launched.map_err(|e| {
                 let text = format!("{:?}", e.kind);
                 *issue.borrow_mut() = Some(e);
                 text
@@ -127,6 +174,7 @@ impl App {
         });
         match started {
             Ok(Some(mut running)) => {
+                armed.set(false);
                 // where a quick exit's cause is looked for, as for any Windows game
                 running.program_dir = Some(game.install_dir.clone());
                 Ok(Some(running))
@@ -135,13 +183,16 @@ impl App {
                 self.steam_watch.forget_open();
                 Ok(None)
             }
-            // the launch failed (its issue), or another game holds the slot (`busy`)
+            // the launch failed (its issue), it failed after it ran (`other`, S6), or another
+            // game holds the slot (`busy`: nothing ran)
             Err(_) => {
-                let issue = issue.into_inner();
-                if issue.is_some() {
-                    self.steam_watch.forget_open();
+                if !spawned.get() {
+                    return Err(SteamIssue::new(IssueKind::Busy));
                 }
-                Err(issue.unwrap_or_else(|| SteamIssue::new(IssueKind::Busy)))
+                self.steam_watch.forget_open();
+                Err(issue
+                    .into_inner()
+                    .unwrap_or_else(|| SteamIssue::new(IssueKind::Other)))
             }
         }
     }

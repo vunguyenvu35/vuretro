@@ -878,18 +878,29 @@ fn a_game_on_another_drive_letter_inside_the_prefix_is_seen() {
         ],
     );
     let dir = prefix.join("drive_c/Games/steamapps/common/Hades");
-    let g = p(
-        300,
-        &[r"D:\Games\steamapps\common\Hades\Hades.exe"],
-        Some(PREFIX),
-    );
-    assert_eq!(classify_in(&g, prefix, &drives, Some(&dir)), Kind::Game);
-    let g = p(
-        301,
-        &[r"c:\Games\Games\steamapps\common\Hades\Hades.exe"],
-        Some(PREFIX),
-    );
-    assert_eq!(classify_in(&g, prefix, &drives, Some(&dir)), Kind::Other);
+    // D: leads to drive_c/Games, so D:\steamapps\common\Hades is the same folder as C:\Games\...
+    for (pid, exe) in [
+        (300, r"D:\steamapps\common\Hades\Hades.exe"),
+        (301, r"C:\Games\steamapps\common\Hades\Hades.exe"),
+    ] {
+        let g = p(pid, &[exe], Some(PREFIX));
+        assert_eq!(
+            classify_in(&g, prefix, &drives, Some(&dir)),
+            Kind::Game,
+            "{exe}"
+        );
+    }
+    for (pid, exe) in [
+        (302, r"D:\Games\steamapps\common\Hades\Hades.exe"),
+        (303, r"E:\steamapps\common\Hades\Hades.exe"),
+    ] {
+        let g = p(pid, &[exe], Some(PREFIX));
+        assert_eq!(
+            classify_in(&g, prefix, &drives, Some(&dir)),
+            Kind::Other,
+            "{exe}"
+        );
+    }
     let dir_e = prefix.join("libs/SteamLibrary/steamapps/common/Hades");
     let g = p(
         302,
@@ -1001,7 +1012,9 @@ fn the_probe_runs_at_most_every_two_seconds_and_the_debounce_edges_hold() {
     }
     let n = *sys.probes.lock().unwrap();
     assert!(n <= 10, "{n} probes in 20 s");
-    for (gap, ends) in [(4.5f64, false), (12.0, true)] {
+    // a gap shorter than the debounce less one probe is never an end, whatever the probes' phase
+    // (a 4.5 s gap can be seen as 6 s with looks every 2 s, so it is not used here)
+    for (gap, ends) in [(2.5f64, false), (12.0, true)] {
         let clock = Arc::new(FakeClock::default());
         let sys = Arc::new(FakeSys::new(
             clock.clone(),

@@ -15,7 +15,9 @@ mod registry;
 mod tests;
 
 pub use game::SteamGameProcess;
-pub use matching::{classify, EnvPrefix, Kind, ProcInfo, ProcessMatch, ServerCommandLine};
+pub use matching::{
+    classify, classify_in, Drives, EnvPrefix, Kind, OurPrefix, ProcInfo, ProcessMatch, UnixProgram,
+};
 pub use real::RealPlaySys;
 pub use registry::parse_active_user;
 
@@ -40,10 +42,23 @@ pub trait PlaySys: Send + Sync {
     /// The output of `reg query HKCU\Software\Valve\Steam\ActiveProcess /v ActiveUser` (bounded
     /// 5 s); `None` when it failed. Only `parse_active_user` reads it; it is never logged.
     fn active_user(&self) -> Option<String>;
+    /// Those of `pids` that still run, as they are now (a look at these processes only, not the
+    /// whole table; TA conformance slice 3, S1).
+    fn processes_of(&self, pids: &[u32]) -> Vec<ProcInfo> {
+        self.processes()
+            .into_iter()
+            .filter(|p| pids.contains(&p.pid))
+            .collect()
+    }
     /// Send SIGTERM (`kill` false) or SIGKILL (`kill` true) to one process, by its PID.
     fn signal(&self, pid: u32, kill: bool);
     /// Add a line to `steam.log` (the app's own lines; never a value read from Steam).
     fn note(&self, line: &str);
+    /// The prefix's drive letters (`<prefix>/dosdevices/<x>:`) and where each leads, links
+    /// followed. Empty when they cannot be read (then only `C:` is known).
+    fn drive_links(&self, _prefix: &Path) -> Vec<(char, PathBuf)> {
+        Vec::new()
+    }
     /// `path` with every link and `.`/`..` resolved; `None` when it does not exist.
     fn canonical(&self, path: &Path) -> Option<PathBuf>;
 }
@@ -79,7 +94,9 @@ pub struct MachineOps<'a> {
     pub sys: &'a dyn PlaySys,
     pub matcher: &'a dyn ProcessMatch,
     pub prefix: &'a Path,
-    pub install_dir: &'a Path,
+    /// `None` for the probe of Steam alone (the sign-in watch): nothing is the game then.
+    pub install_dir: Option<&'a Path>,
+    pub drives: Drives,
 }
 
 impl MachineOps<'_> {
@@ -89,7 +106,7 @@ impl MachineOps<'_> {
         self.matcher
             .of_prefix(&procs, self.prefix)
             .into_iter()
-            .map(|p| classify(p, self.prefix, self.install_dir))
+            .map(|p| classify_in(p, self.prefix, &self.drives, self.install_dir))
             .collect()
     }
 }
@@ -105,11 +122,19 @@ impl LaunchOps for MachineOps<'_> {
             .as_deref()
             .and_then(parse_active_user)
     }
+    // a failure's own text goes to steam.log, never to the page (TA conformance slice 3, S4)
     fn start_steam(&self) -> Result<(), String> {
-        self.sys.start_steam()
+        self.sys.start_steam().inspect_err(|e| {
+            self.sys
+                .note(&format!("Play: Steam could not be started: {e}"));
+        })
     }
     fn applaunch(&self, app_id: u32) -> Result<(), String> {
-        self.sys.applaunch(app_id)
+        self.sys.applaunch(app_id).inspect_err(|e| {
+            self.sys.note(&format!(
+                "Play: app {app_id} could not be handed to Steam: {e}"
+            ));
+        })
     }
     fn game_running(&self) -> bool {
         self.kinds().contains(&Kind::Game)
@@ -129,7 +154,7 @@ pub struct SteamPlayAdapter {
 
 impl SteamPlayAdapter {
     /// The real one: the processes of this Mac, the real clock, the limits of the tech design and
-    /// the primary process match (`WINEPREFIX` in the environment).
+    /// the process match by positive evidence only (`OurPrefix`).
     pub fn new(paths: Paths, source: Box<dyn PlaySource>) -> SteamPlayAdapter {
         let sys = Arc::new(RealPlaySys::new(paths.clone()));
         SteamPlayAdapter::with_sys(paths, sys, source)
@@ -146,13 +171,14 @@ impl SteamPlayAdapter {
             paths,
             sys,
             source,
-            matcher: Arc::new(EnvPrefix),
+            matcher: Arc::new(OurPrefix),
             clock: Arc::new(SystemClock::new()),
             limits: PlayLimits::default(),
         }
     }
 
-    /// Another way to tell the Steam prefix's processes (the G-1 B2 fallback).
+    /// Another way to tell the Steam prefix's processes (G-1 B2 picks `EnvPrefix` or
+    /// `UnixProgram`; never one that trusts the Windows form alone).
     pub fn with_matcher(mut self, matcher: Arc<dyn ProcessMatch>) -> SteamPlayAdapter {
         self.matcher = matcher;
         self
@@ -169,8 +195,10 @@ impl SteamPlayAdapter {
     }
 
     /// The game's install folder as Stop may use it: once links are followed it must be strictly
-    /// inside the prefix's `drive_c` (a link in the middle must not lead out, and no `..`). Given
-    /// back under the prefix as Wine names it, so process paths still compare.
+    /// inside the prefix (a link in the middle must not lead out, and no `..`), and be a game's
+    /// own folder `.../steamapps/common/<name>`. Given back under the prefix as Wine names it, so
+    /// process paths still compare. A library on another drive letter inside the prefix is one
+    /// too (DEF-STEAM3-02).
     fn inside_prefix(&self, dir: &Path) -> Option<PathBuf> {
         if dir
             .components()
@@ -178,23 +206,52 @@ impl SteamPlayAdapter {
         {
             return None;
         }
-        let drive_c = self.prefix.join("drive_c");
-        let real_root = self.sys.canonical(&drive_c)?;
+        let real_root = self.sys.canonical(&self.prefix)?;
         let real = self.sys.canonical(dir)?;
         let rest = real.strip_prefix(&real_root).ok()?;
-        if rest.as_os_str().is_empty() {
+        // only a game's own folder, `.../steamapps/common/<name>`: Steam's own folders, `windows`
+        // or `Program Files` would make Stop end Steam (TA conformance slice 3, M2; DEF-STEAM3-01)
+        let parts: Vec<_> = rest.components().collect();
+        let shape = parts.len() >= 3
+            && matches!(parts[parts.len() - 1], std::path::Component::Normal(_))
+            && parts[parts.len() - 2]
+                .as_os_str()
+                .eq_ignore_ascii_case("common")
+            && parts[parts.len() - 3]
+                .as_os_str()
+                .eq_ignore_ascii_case("steamapps");
+        if !shape {
             return None;
         }
-        Some(drive_c.join(rest))
+        Some(self.prefix.join(rest))
+    }
+
+    /// The prefix's drive letters that lead inside it, as paths under the prefix.
+    fn drives(&self) -> Drives {
+        let Some(real_root) = self.sys.canonical(&self.prefix) else {
+            return Drives::c_only(&self.prefix);
+        };
+        let list = self
+            .sys
+            .drive_links(&self.prefix)
+            .into_iter()
+            .filter_map(|(letter, target)| {
+                let real = self.sys.canonical(&target)?;
+                let rest = real.strip_prefix(&real_root).ok()?;
+                (!rest.as_os_str().is_empty()).then(|| (letter, self.prefix.join(rest)))
+            })
+            .collect();
+        Drives::new(&self.prefix, list)
     }
 
     /// The machine as one launch sees it.
-    fn ops<'a>(&'a self, install_dir: &'a Path) -> MachineOps<'a> {
+    fn ops<'a>(&'a self, install_dir: Option<&'a Path>, drives: Drives) -> MachineOps<'a> {
         MachineOps {
             sys: self.sys.as_ref(),
             matcher: self.matcher.as_ref(),
             prefix: self.prefix.as_path(),
             install_dir,
+            drives,
         }
     }
 
@@ -214,11 +271,11 @@ impl SteamPlayHost for SteamPlayAdapter {
     }
 
     fn steam_running(&self) -> bool {
-        self.ops(Path::new("")).steam_running()
+        self.ops(None, Drives::c_only(&self.prefix)).steam_running()
     }
 
     fn signed_in(&self) -> Option<bool> {
-        self.ops(Path::new("")).signed_in()
+        self.ops(None, Drives::c_only(&self.prefix)).signed_in()
     }
 
     fn launch(
@@ -234,7 +291,8 @@ impl SteamPlayHost for SteamPlayAdapter {
             ));
             return Err(SteamIssue::new(IssueKind::Other));
         };
-        let ops = self.ops(&install_dir);
+        let drives = self.drives();
+        let ops = self.ops(Some(&install_dir), drives.clone());
         self.sys.note(&format!("Play: app {}", game.app_id));
         let first_seen = wait_and_launch(
             &ops,
@@ -257,14 +315,17 @@ impl SteamPlayHost for SteamPlayAdapter {
         })?;
         self.sys
             .note(&format!("Play: app {} is running", game.app_id));
-        Ok(Box::new(SteamGameProcess::new(
-            self.sys.clone(),
-            self.matcher.clone(),
-            self.clock.clone(),
-            self.prefix.clone(),
-            install_dir,
-            first_seen,
-            &self.limits,
-        )))
+        Ok(Box::new(
+            SteamGameProcess::new(
+                self.sys.clone(),
+                self.matcher.clone(),
+                self.clock.clone(),
+                self.prefix.clone(),
+                install_dir,
+                first_seen,
+                &self.limits,
+            )
+            .with_drives(drives),
+        ))
     }
 }

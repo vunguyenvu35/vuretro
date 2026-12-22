@@ -1613,6 +1613,10 @@ impl App {
 
     /// Start a game from the library. `Ok(None)` means it already finished successfully.
     pub fn launch_game(&self, path: String, slot: Option<u8>) -> Result<Option<Running>, String> {
+        // a Steam game is played through Steam only (`play_steam_game`; TA conformance slice 3, M4)
+        if path.starts_with(crate::steam_play::KEY_PREFIX) {
+            return Err("A Steam game is played through Steam, not started from its file.".into());
+        }
         let rom_dir = self
             .settings
             .lock()
@@ -2337,14 +2341,18 @@ impl App {
             *playing = Some(name);
             self.stop_requested.store(false, Ordering::SeqCst);
         }
-        let free = |app: &App| *app.playing.lock().unwrap() = None;
-        let mut process = match spawn() {
-            Ok(p) => p,
-            Err(e) => {
-                free(self);
-                return Err(e);
+        // The place is given back on every way out, a panic included (TA conformance STEAM-1
+        // slice 3, S5): only a game handed over as `Running` keeps it.
+        struct Slot<'a>(&'a Mutex<Option<String>>, bool);
+        impl Drop for Slot<'_> {
+            fn drop(&mut self) {
+                if self.1 {
+                    *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                }
             }
-        };
+        }
+        let mut slot = Slot(&self.playing, true);
+        let mut process = spawn()?;
 
         // Failing fast (missing BIOS, bad file) should be reported, not silently ignored. The
         // game is up as soon as it says so; one that says nothing is given a moment.
@@ -2360,15 +2368,8 @@ impl App {
                 }
             }
             let polled = process.poll();
-            let exit = match polled {
-                Ok(exit) => exit,
-                Err(e) => {
-                    free(self);
-                    return Err(e);
-                }
-            };
+            let exit = polled?;
             if let Some(exit) = exit {
-                free(self);
                 return if exit.success {
                     Ok(None)
                 } else {
@@ -2408,6 +2409,7 @@ impl App {
             running.note(event);
         }
         running.pending = early;
+        slot.1 = false;
         Ok(Some(running))
     }
 

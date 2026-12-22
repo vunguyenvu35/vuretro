@@ -212,15 +212,17 @@ pub fn wait_and_launch(
     // b. wait for Ready: Steam up and someone signed in
     let mut deadline = started + limits.ready;
     let mut signing_in = false;
-    // looks in a row that did not see Steam: one is a self-update re-executing it, two is an end
-    let mut misses = 0;
+    // tech design 4.3 (TA conformance slice 3, S2): a start fails when Steam is not seen within
+    // EARLY_END of it; once seen, only when it has been unseen for EARLY_END in a row (a
+    // self-update re-executes Steam and may leave a gap of several looks)
+    let mut last_seen: Option<Duration> = None;
     loop {
         if stop.load(Ordering::SeqCst) {
             return Err(cancelled());
         }
         let now = clock.now();
         if ops.steam_running() {
-            misses = 0;
+            last_seen = Some(now);
             match ops.signed_in() {
                 Some(true) => break,
                 Some(false) if !signing_in => {
@@ -230,11 +232,8 @@ pub fn wait_and_launch(
                 }
                 _ => {}
             }
-        } else {
-            misses += 1;
-            if misses >= 2 && now.saturating_sub(started) >= limits.early_end {
-                return Err(SteamIssue::new(IssueKind::SteamDidNotStart));
-            }
+        } else if now.saturating_sub(last_seen.unwrap_or(started)) >= limits.early_end {
+            return Err(SteamIssue::new(IssueKind::SteamDidNotStart));
         }
         if now >= deadline {
             let kind = if signing_in {
@@ -291,6 +290,8 @@ pub struct Follow {
     first_unseen: Option<Duration>,
     last_probe: Duration,
     stopped: bool,
+    /// Stop was asked and no look has been taken since: the next poll looks at once.
+    stop_look: bool,
     probe: Duration,
     debounce: Duration,
 }
@@ -304,6 +305,7 @@ impl Follow {
             first_unseen: None,
             last_probe: first_seen,
             stopped: false,
+            stop_look: false,
             probe: limits.follow_probe,
             debounce: limits.end_debounce,
         }
@@ -311,12 +313,14 @@ impl Follow {
 
     /// Whether it is time to look at the processes again.
     pub fn due(&self, now: Duration) -> bool {
-        self.stopped || now.saturating_sub(self.last_probe) >= self.probe
+        // after Stop one look at once, then the usual cadence (TA conformance slice 3, S1)
+        self.stop_look || now.saturating_sub(self.last_probe) >= self.probe
     }
 
     /// What a look at `now` saw; `true` when the game has ended.
     pub fn observe(&mut self, now: Duration, seen: bool) -> bool {
         self.last_probe = now;
+        self.stop_look = false;
         if seen {
             self.last_seen = now;
             self.first_unseen = None;
@@ -329,6 +333,7 @@ impl Follow {
     /// The person asked the game to stop: the next look that sees none of its processes ends it.
     pub fn stopped(&mut self) {
         self.stopped = true;
+        self.stop_look = true;
     }
 
     /// How long the game ran (revision 2026-12-22, D4): the first probe that saw none of its
