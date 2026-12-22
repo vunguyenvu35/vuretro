@@ -1380,3 +1380,38 @@ fn real_tie_on_the_g1_prefix() {
     );
     println!("warm: {} tied, {:?}", again.len(), at.elapsed());
 }
+
+/// The descriptor reader against this test's own process (macOS, read-only): a file held open in
+/// a folder named like a Wine server directory is listed with its path, so the tie can see it.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_descriptor_reader_lists_a_file_this_process_holds_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = dir.path().join(".wine-501").join("server-1000011-26fec6b");
+    std::fs::create_dir_all(&server).unwrap();
+    let file = server.join("tmpmap-1f44cb01");
+    let held = std::fs::File::create(&file).unwrap();
+    let sys = RealPlaySys::new(Paths::new(dir.path().join("data")));
+    let paths = sys
+        .descriptor_paths(std::process::id())
+        .expect("this process's descriptors");
+    let real = std::fs::canonicalize(&file).unwrap();
+    assert!(
+        paths.contains(&real),
+        "{real:?} not in {} paths",
+        paths.len()
+    );
+    assert!(our_server().held_by(&paths));
+    drop(held);
+    // a PID that does not exist: not readable, so not ours
+    assert_eq!(sys.descriptor_paths(u32::MAX - 1), None);
+    // the server directory of a folder is its device and inode in hex
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(dir.path()).unwrap();
+    let s = sys.server_dir(dir.path()).unwrap();
+    assert_eq!(
+        s.server(),
+        format!("server-{:x}-{:x}", meta.dev(), meta.ino())
+    );
+    assert!(s.uid_dir().starts_with(".wine-"));
+}

@@ -1,26 +1,30 @@
-//! Which processes belong to the Steam prefix, and what each one is (tech design 4.2). A process is
-//! tied to the prefix only by positive evidence (TA conformance slice 3, M3):
-//! - `WINEPREFIX=<steam prefix>` in its environment (`EnvPrefix`, primary), or
-//! - its program in Unix form under `<prefix>/` (`UnixProgram`), compared by path components.
+//! Which processes belong to the Steam prefix, and what each one is (ADR-011 T1; tech design
+//! "Revision 2026-12-22 (G-1 B2)"). On Sikarugir no Wine process shows its environment and every
+//! command line is in Windows form (G-1), so:
+//! - **candidates** are this user's processes whose first argument is a Windows-form path
+//!   (`X:\`, maybe after a `"`): Wine programs only; `wineserver` and Mac programs never are;
+//! - a candidate is **ours** when it holds our prefix's Wine server directory open
+//!   (`.wine-<uid>/server-<dev hex>-<ino hex>`, two path components in a row), read from its open
+//!   descriptors; anything that cannot be read is not ours (fail closed);
+//! - it is then **classified by its program only** (the first argument up to its `.exe`),
+//!   without regard to case: `steam.exe`, `steamwebhelper.exe`, the game (under the install
+//!   folder in one of its Windows forms), or other.
 //!
-//! The Windows form (`C:\Program Files (x86)\Steam\steam.exe`) is the same in every Wine
-//! prefix, so it alone never makes a process ours. `OurPrefix` (the default) takes either rule.
-//! If G-1 B2 shows neither can be read, Play cannot follow the game safely: that is a
-//! stop-and-report, not a weaker fallback (tech design 11, row 3).
-//!
-//! Once a process is ours, its program is read in both forms, without regard to case.
+//! A Windows path alone is the same in every prefix, so it never makes a process ours. The tie is
+//! public so slice 1's supervisor probe uses the same rule at the merge.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 
-/// One process of the machine, as the probe needs it (SEAM: slice 1's `ProcInfo`, the same
-/// fields).
+/// One process of the machine, as the probe needs it. No environment is read.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ProcInfo {
     pub pid: u32,
-    /// Its command line, one argument each.
+    /// Its command line as the system gives it: split, or the whole Windows line as one string.
     pub cmd: Vec<String>,
-    /// Its environment, `NAME=value` each (empty when it cannot be read).
-    pub environ: Vec<String>,
+    /// When it started (seconds since the epoch): with the PID, which process it is.
+    pub start_time: u64,
 }
 
 /// What a process of the Steam prefix is.
@@ -35,78 +39,123 @@ pub enum Kind {
     Other,
 }
 
-/// Picks the processes of the Steam prefix out of all of this user's.
-pub trait ProcessMatch: Send + Sync {
-    fn of_prefix<'a>(&self, procs: &'a [ProcInfo], prefix: &Path) -> Vec<&'a ProcInfo>;
+/// A Wine program: its first argument is a Windows-form path (`X:\`, maybe after a `"`).
+pub fn is_candidate(cmd: &[String]) -> bool {
+    let Some(first) = cmd.first() else {
+        return false;
+    };
+    let b = first.trim_start_matches('"').as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\'
 }
 
-/// `WINEPREFIX=<prefix>` in the environment (primary, tech design 4.2 step 1).
-pub struct EnvPrefix;
+/// The program of a Wine process: its first argument up to and including the first `.exe` (any
+/// case) followed by the end, a space or a `"`, without a leading `"`. Works on split arguments
+/// and on the whole Windows command line given as one string.
+pub fn program_of(cmd: &[String]) -> Option<String> {
+    let first = cmd.first()?.trim_start_matches('"');
+    let lower = first.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(at) = lower[from..].find(".exe") {
+        let end = from + at + 4;
+        if matches!(lower.as_bytes().get(end), None | Some(b' ') | Some(b'"')) {
+            return Some(first[..end].to_string());
+        }
+        from = end;
+    }
+    None
+}
 
-impl ProcessMatch for EnvPrefix {
-    fn of_prefix<'a>(&self, procs: &'a [ProcInfo], prefix: &Path) -> Vec<&'a ProcInfo> {
-        let want = trimmed(&prefix.to_string_lossy());
-        procs
-            .iter()
-            .filter(|p| {
-                p.environ.iter().any(|e| {
-                    e.strip_prefix("WINEPREFIX=")
-                        .is_some_and(|v| trimmed(v) == want)
+/// The Wine server directory of a prefix: `.wine-<uid>` / `server-<st_dev hex>-<st_ino hex>`
+/// (Wine's naming, lower case and no leading zeros, as `%llx`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerDir {
+    uid_dir: String,
+    server: String,
+}
+
+impl ServerDir {
+    pub fn new(uid: u32, dev: u64, ino: u64) -> ServerDir {
+        ServerDir {
+            uid_dir: format!(".wine-{uid}"),
+            server: format!("server-{dev:x}-{ino:x}"),
+        }
+    }
+
+    pub fn uid_dir(&self) -> &str {
+        &self.uid_dir
+    }
+
+    pub fn server(&self) -> &str {
+        &self.server
+    }
+
+    /// Whether one of `paths` lies in this directory: the two components one after the other,
+    /// wherever the base folder is (`/tmp` or `/private/tmp`).
+    pub fn held_by(&self, paths: &[PathBuf]) -> bool {
+        paths.iter().any(|path| {
+            let parts: Vec<_> = path
+                .components()
+                .filter_map(|c| match c {
+                    Component::Normal(n) => Some(n),
+                    _ => None,
                 })
-            })
-            .collect()
+                .collect();
+            parts
+                .windows(2)
+                .any(|w| w[0] == self.uid_dir.as_str() && w[1] == self.server.as_str())
+        })
     }
 }
 
-/// A path without its trailing `/`.
-fn trimmed(path: &str) -> String {
-    path.trim_end_matches('/').to_string()
+/// A "not ours" verdict is kept only for a process that has run this long: a Wine process may not
+/// hold its server's files in its first moments.
+const SETTLED_SECS: u64 = 5;
+
+/// The tie of processes to the prefix, with its verdicts kept per (PID, start time, server name).
+#[derive(Default)]
+pub struct Tie {
+    verdicts: Mutex<HashMap<u32, (u64, String, bool)>>,
 }
 
-/// Whether the Unix path `path` is `base` or inside it, compared by whole path components and
-/// without regard to case (a longer path ending in `base`, or `base-old`, is not inside).
-fn within(path: &str, base: &str) -> bool {
-    let (path, base) = (path.to_lowercase(), base.to_lowercase());
-    path.starts_with('/') && base.starts_with('/') && Path::new(&path).starts_with(Path::new(&base))
-}
-
-/// The program in Unix form under the prefix (when `WINEPREFIX` cannot be read).
-pub struct UnixProgram;
-
-impl ProcessMatch for UnixProgram {
-    fn of_prefix<'a>(&self, procs: &'a [ProcInfo], prefix: &Path) -> Vec<&'a ProcInfo> {
-        let want = prefix.to_string_lossy();
+impl Tie {
+    /// The candidates of `procs` that hold `server` open. `descriptors(pid)` gives the paths a
+    /// process holds open (`None`: they cannot be read, so it is not ours). No `server` (the
+    /// prefix cannot be read): nothing is ours. `full`: `procs` is the whole list, so verdicts of
+    /// PIDs not in it are dropped. `now`: seconds since the epoch.
+    pub fn ours<'a>(
+        &self,
+        procs: &'a [ProcInfo],
+        server: Option<&ServerDir>,
+        descriptors: &dyn Fn(u32) -> Option<Vec<PathBuf>>,
+        full: bool,
+        now: u64,
+    ) -> Vec<&'a ProcInfo> {
+        let Some(server) = server else {
+            return Vec::new();
+        };
+        let mut verdicts = self.verdicts.lock().unwrap_or_else(|e| e.into_inner());
+        if full {
+            verdicts.retain(|pid, _| procs.iter().any(|p| p.pid == *pid));
+        }
         procs
             .iter()
-            .filter(|p| program_of(&p.cmd).is_some_and(|prog| within(&prog, &want)))
-            .collect()
-    }
-}
-
-/// `EnvPrefix` or `UnixProgram`: the default (TA conformance slice 3, M3; one rule with slice 1's
-/// probe at the merge).
-pub struct OurPrefix;
-
-impl ProcessMatch for OurPrefix {
-    fn of_prefix<'a>(&self, procs: &'a [ProcInfo], prefix: &Path) -> Vec<&'a ProcInfo> {
-        let env = EnvPrefix.of_prefix(procs, prefix);
-        let unix = UnixProgram.of_prefix(procs, prefix);
-        procs
-            .iter()
+            .filter(|p| is_candidate(&p.cmd))
             .filter(|p| {
-                env.iter().any(|q| std::ptr::eq(*q, *p))
-                    || unix.iter().any(|q| std::ptr::eq(*q, *p))
+                if let Some((start, name, ours)) = verdicts.get(&p.pid) {
+                    if *start == p.start_time && name == server.server() {
+                        return *ours;
+                    }
+                }
+                let ours = descriptors(p.pid).is_some_and(|paths| server.held_by(&paths));
+                if ours || now.saturating_sub(p.start_time) >= SETTLED_SECS {
+                    verdicts.insert(p.pid, (p.start_time, server.server().to_string(), ours));
+                } else {
+                    verdicts.remove(&p.pid);
+                }
+                ours
             })
             .collect()
     }
-}
-
-/// The last part of a path in either form, lower case.
-fn file_name(path: &str) -> String {
-    path.rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(path)
-        .to_lowercase()
 }
 
 /// The drive letters of the prefix that lead inside it, each with its folder as a path under the
@@ -156,21 +205,11 @@ impl Drives {
     }
 }
 
-/// What `p` is, for the Steam prefix at `prefix` and the game installed at `install_dir` (a Mac
-/// path inside the prefix), with drive `C:` only. Without a game (`None`: the probe of Steam
-/// alone) nothing is the game (TA conformance slice 3, M1).
-pub fn classify(p: &ProcInfo, prefix: &Path, install_dir: Option<&Path>) -> Kind {
-    classify_in(p, prefix, &Drives::c_only(prefix), install_dir)
-}
-
-/// `classify` with the prefix's drive letters. Steam and its UI are told by their names first:
-/// whatever the folder, they are never the game (DEF-STEAM3-01).
-pub fn classify_in(
-    p: &ProcInfo,
-    _prefix: &Path,
-    drives: &Drives,
-    install_dir: Option<&Path>,
-) -> Kind {
+/// What `p` (a process of the Steam prefix) is, from its program only, for the game installed at
+/// `install_dir` (a Mac path inside the prefix). Steam and its UI are told by name first, so they
+/// are never the game (DEF-STEAM3-01). Without a game (`None`: the probe of Steam alone) nothing
+/// is the game (TA conformance slice 3, M1).
+pub fn classify(p: &ProcInfo, drives: &Drives, install_dir: Option<&Path>) -> Kind {
     let Some(program) = program_of(&p.cmd) else {
         return Kind::Other;
     };
@@ -185,36 +224,14 @@ pub fn classify_in(
     Kind::Other
 }
 
-/// Wine's loaders, by their file name exactly (TA conformance slice 3, S3).
-const LOADERS: [&str; 5] = [
-    "wine",
-    "wine64",
-    "wine-preloader",
-    "wine64-preloader",
-    "wineloader",
-];
-
-/// The Windows program a process runs: its first argument, or the second when the first is a
-/// Wine loader.
-fn program_of(cmd: &[String]) -> Option<String> {
-    let first = cmd.first()?;
-    if LOADERS.contains(&file_name(first).as_str()) {
-        return cmd.get(1).cloned();
-    }
-    Some(first.clone())
+/// The last part of a Windows path, lower case.
+fn file_name(path: &str) -> String {
+    path.rsplit('\\').next().unwrap_or(path).to_lowercase()
 }
 
-/// Whether `program` (either form) is inside `dir`, a Mac path inside the prefix.
+/// Whether the Windows program `program` is inside `dir` in one of its Windows forms.
 fn under(program: &str, dir: &Path, drives: &Drives) -> bool {
-    let dir_s = trimmed(&dir.to_string_lossy());
-    if dir_s.is_empty() {
-        return false;
-    }
-    if program.starts_with('/') {
-        return within(program, &dir_s) && program.len() > dir_s.len() + 1;
-    }
-    // the Windows form: <root of X>/<rest> is X:\<rest>
-    let program = program.replace('/', "\\").to_lowercase();
+    let program = program.to_lowercase();
     drives
         .windows_forms(dir)
         .iter()

@@ -207,6 +207,26 @@ impl PlaySys for RealPlaySys {
             .collect()
     }
 
+    fn server_dir(&self, prefix: &std::path::Path) -> Option<super::ServerDir> {
+        #[cfg(target_os = "macos")]
+        return super::tie_macos::server_dir(prefix);
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = prefix;
+            None
+        }
+    }
+
+    fn descriptor_paths(&self, pid: u32) -> Option<Vec<PathBuf>> {
+        #[cfg(target_os = "macos")]
+        return super::tie_macos::descriptor_paths(pid);
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = pid;
+            None
+        }
+    }
+
     fn canonical(&self, path: &std::path::Path) -> Option<PathBuf> {
         std::fs::canonicalize(path).ok()
     }
@@ -224,7 +244,8 @@ pub(super) fn keep_user<U: PartialEq>(me: Option<&U>, user: Option<&U>) -> bool 
     me.is_some() && user == me
 }
 
-/// This user's processes (`which`: all, or some PIDs), with their command line and environment.
+/// This user's processes (`which`: all, or some PIDs), with their command line and start time. No
+/// environment is read (ADR-011).
 fn read_processes(which: sysinfo::ProcessesToUpdate<'_>) -> Vec<ProcInfo> {
     use sysinfo::{ProcessRefreshKind, System, UpdateKind};
     let mut sys = System::new();
@@ -233,7 +254,6 @@ fn read_processes(which: sysinfo::ProcessesToUpdate<'_>) -> Vec<ProcInfo> {
         true,
         ProcessRefreshKind::nothing()
             .with_cmd(UpdateKind::Always)
-            .with_environ(UpdateKind::Always)
             .with_user(UpdateKind::Always),
     );
     let me = sysinfo::get_current_pid()
@@ -250,11 +270,7 @@ fn read_processes(which: sysinfo::ProcessesToUpdate<'_>) -> Vec<ProcInfo> {
                 .iter()
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect(),
-            environ: p
-                .environ()
-                .iter()
-                .map(|a| a.to_string_lossy().into_owned())
-                .collect(),
+            start_time: p.start_time(),
         })
         .collect()
 }

@@ -43,6 +43,10 @@ sevenz-rust2 = { version = "0.25.0", default-features = false, features = ["util
 unrar = { version = "0.5.8", optional = true }
 png = "0.17"
 
+# STEAM-1 (ADR-011): proc_pidinfo/proc_pidfdinfo to read which Wine server a process holds open
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 sevenz-rust2 = { version = "0.25.0", default-features = false, features = ["util", "compress"] }
 tempfile = "3"

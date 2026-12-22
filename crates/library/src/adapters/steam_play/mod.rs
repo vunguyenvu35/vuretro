@@ -1,6 +1,6 @@
-//! Play through Steam (STEAM-1 slice 3; ADR-010 F1; tech design 4.2, 6.2, 6.3): the machine side
-//! of `vuretro_core::steam_play`. Which processes belong to the Steam prefix (a strategy, so the
-//! G-1 B2 fallback can be switched in), which of them is Steam and which is the game, whether
+//! Play through Steam (STEAM-1 slice 3; ADR-010 F1, ADR-011; tech design 4.2, 6.2, 6.3): the
+//! machine side of `vuretro_core::steam_play`. Which processes belong to the Steam prefix (those
+//! holding its Wine server directory open), which of them is Steam and which is the game, whether
 //! someone is signed in (`ActiveUser`, compared with 0 in memory and dropped), and the game's
 //! process as a `GameProcess` that Stop ends by its PIDs only (never `wineserver -k`).
 //!
@@ -13,11 +13,11 @@ mod real;
 mod registry;
 #[cfg(test)]
 mod tests;
+#[cfg(target_os = "macos")]
+mod tie_macos;
 
 pub use game::SteamGameProcess;
-pub use matching::{
-    classify, classify_in, Drives, EnvPrefix, Kind, OurPrefix, ProcInfo, ProcessMatch, UnixProgram,
-};
+pub use matching::{classify, is_candidate, program_of, Drives, Kind, ProcInfo, ServerDir, Tie};
 pub use real::RealPlaySys;
 pub use registry::parse_active_user;
 
@@ -42,6 +42,22 @@ pub trait PlaySys: Send + Sync {
     /// The output of `reg query HKCU\Software\Valve\Steam\ActiveProcess /v ActiveUser` (bounded
     /// 5 s); `None` when it failed. Only `parse_active_user` reads it; it is never logged.
     fn active_user(&self) -> Option<String>;
+    /// The prefix's Wine server directory, from `stat` of the prefix and this user's ID; worked
+    /// out at each probe (the prefix may have been made again). `None`: it cannot be read.
+    fn server_dir(&self, _prefix: &Path) -> Option<ServerDir> {
+        None
+    }
+    /// The paths of the files a process holds open; `None` when they cannot be read. Paths
+    /// only: no file is opened, no content read.
+    fn descriptor_paths(&self, _pid: u32) -> Option<Vec<PathBuf>> {
+        None
+    }
+    /// Now, in seconds since the epoch (the clock of process start times).
+    fn now_secs(&self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+    }
     /// Those of `pids` that still run, as they are now (a look at these processes only, not the
     /// whole table; TA conformance slice 3, S1).
     fn processes_of(&self, pids: &[u32]) -> Vec<ProcInfo> {
@@ -89,10 +105,30 @@ pub fn prefix_of(paths: &Paths) -> PathBuf {
     paths.native_dir().join("steam").join("prefix")
 }
 
+/// The processes of `procs` tied to the Steam prefix (ADR-011): the server directory worked out
+/// now, the descriptors read through `sys`, the verdicts kept in `tie`. `full`: `procs` is the
+/// whole list.
+pub fn tied<'a>(
+    sys: &dyn PlaySys,
+    tie: &Tie,
+    prefix: &Path,
+    procs: &'a [ProcInfo],
+    full: bool,
+) -> Vec<&'a ProcInfo> {
+    let server = sys.server_dir(prefix);
+    tie.ours(
+        procs,
+        server.as_ref(),
+        &|pid| sys.descriptor_paths(pid),
+        full,
+        sys.now_secs(),
+    )
+}
+
 /// One launch's view of the machine, for `wait_and_launch`.
 pub struct MachineOps<'a> {
     pub sys: &'a dyn PlaySys,
-    pub matcher: &'a dyn ProcessMatch,
+    pub tie: &'a Tie,
     pub prefix: &'a Path,
     /// `None` for the probe of Steam alone (the sign-in watch): nothing is the game then.
     pub install_dir: Option<&'a Path>,
@@ -103,10 +139,9 @@ impl MachineOps<'_> {
     /// What each process of the Steam prefix is, now.
     fn kinds(&self) -> Vec<Kind> {
         let procs = self.sys.processes();
-        self.matcher
-            .of_prefix(&procs, self.prefix)
+        tied(self.sys, self.tie, self.prefix, &procs, true)
             .into_iter()
-            .map(|p| classify_in(p, self.prefix, &self.drives, self.install_dir))
+            .map(|p| classify(p, &self.drives, self.install_dir))
             .collect()
     }
 }
@@ -147,14 +182,14 @@ pub struct SteamPlayAdapter {
     prefix: PathBuf,
     sys: Arc<dyn PlaySys>,
     source: Box<dyn PlaySource>,
-    matcher: Arc<dyn ProcessMatch>,
+    tie: Arc<Tie>,
     clock: Arc<dyn Clock>,
     limits: PlayLimits,
 }
 
 impl SteamPlayAdapter {
     /// The real one: the processes of this Mac, the real clock, the limits of the tech design and
-    /// the process match by positive evidence only (`OurPrefix`).
+    /// the tie by the prefix's Wine server directory (ADR-011).
     pub fn new(paths: Paths, source: Box<dyn PlaySource>) -> SteamPlayAdapter {
         let sys = Arc::new(RealPlaySys::new(paths.clone()));
         SteamPlayAdapter::with_sys(paths, sys, source)
@@ -171,17 +206,10 @@ impl SteamPlayAdapter {
             paths,
             sys,
             source,
-            matcher: Arc::new(OurPrefix),
+            tie: Arc::new(Tie::default()),
             clock: Arc::new(SystemClock::new()),
             limits: PlayLimits::default(),
         }
-    }
-
-    /// Another way to tell the Steam prefix's processes (G-1 B2 picks `EnvPrefix` or
-    /// `UnixProgram`; never one that trusts the Windows form alone).
-    pub fn with_matcher(mut self, matcher: Arc<dyn ProcessMatch>) -> SteamPlayAdapter {
-        self.matcher = matcher;
-        self
     }
 
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> SteamPlayAdapter {
@@ -248,7 +276,7 @@ impl SteamPlayAdapter {
     fn ops<'a>(&'a self, install_dir: Option<&'a Path>, drives: Drives) -> MachineOps<'a> {
         MachineOps {
             sys: self.sys.as_ref(),
-            matcher: self.matcher.as_ref(),
+            tie: self.tie.as_ref(),
             prefix: self.prefix.as_path(),
             install_dir,
             drives,
@@ -318,7 +346,7 @@ impl SteamPlayHost for SteamPlayAdapter {
         Ok(Box::new(
             SteamGameProcess::new(
                 self.sys.clone(),
-                self.matcher.clone(),
+                self.tie.clone(),
                 self.clock.clone(),
                 self.prefix.clone(),
                 install_dir,
