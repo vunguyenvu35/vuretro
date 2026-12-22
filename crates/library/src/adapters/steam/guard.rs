@@ -151,4 +151,39 @@ mod tests {
             assert!(!refused(&p), "{p}");
         }
     }
+
+    // S5 (TA re-check): a link or another file swapped in between the look and the open is
+    // refused: the opened file must be the one looked at (same device and inode)
+    #[cfg(unix)]
+    #[test]
+    fn a_file_swapped_in_after_the_look_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        std::fs::create_dir_all(root.join("steamapps")).unwrap();
+        let login = root.join("config/loginusers.vdf");
+        std::fs::write(
+            &login,
+            "\"users\" { \"1\" { \"AccountName\" \"SENTINEL-S5\" } }",
+        )
+        .unwrap();
+        let manifest = root.join("steamapps/appmanifest_10.acf");
+        std::fs::write(&manifest, "\"AppState\" { \"appid\" \"10\" }").unwrap();
+        // no swap: read
+        let look = std::fs::symlink_metadata(&manifest).unwrap();
+        assert!(read_after_look(&manifest, &look, 1024).is_some());
+        // the manifest swapped for a link to the login file after the look
+        std::fs::remove_file(&manifest).unwrap();
+        std::os::unix::fs::symlink(&login, &manifest).unwrap();
+        assert_eq!(read_after_look(&manifest, &look, 1024), None);
+        // ... or for another regular file
+        std::fs::remove_file(&manifest).unwrap();
+        std::fs::write(&manifest, "\"AppState\" { \"appid\" \"10\" }").unwrap();
+        let other = std::fs::symlink_metadata(&login).unwrap();
+        assert_eq!(read_after_look(&manifest, &other, 1024), None);
+        // the whole reader still reads a plain manifest
+        let fresh = std::fs::symlink_metadata(&manifest).unwrap();
+        assert!(read_after_look(&manifest, &fresh, 1024).is_some());
+        assert!(read_single_link(&manifest, &root, 1024).is_some());
+    }
 }

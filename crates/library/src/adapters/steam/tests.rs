@@ -1170,23 +1170,73 @@ fn credential_files_are_refused_by_the_only_reader() {
 }
 
 /// A source file without its own `#[cfg(test)] mod tests` (slice 2 keeps its tests in the file;
-/// they write and read the test files they make).
-fn code_of(text: &str) -> String {
-    match text.find("#[cfg(test)]\nmod tests") {
-        Some(i) => text[..i].to_string(),
-        None => text.to_string(),
+/// they write and read the test files they make). The test module must be the file's last item,
+/// so no production code after it escapes the scans (TA re-check S6 a).
+fn code_of(name: &str, text: &str) -> String {
+    let Some(i) = text.find("#[cfg(test)]\nmod tests") else {
+        return text.to_string();
+    };
+    let after: Vec<&str> = text[i..]
+        .lines()
+        .skip(2)
+        .filter(|l| !l.is_empty() && !l.starts_with([' ', '\t']))
+        .collect();
+    assert_eq!(
+        after,
+        ["}"],
+        "{name}: the test module must be the last item of the file"
+    );
+    text[..i].to_string()
+}
+
+/// Every source file under the Steam adapter's folder, subfolders included, but not the test
+/// data in `fixtures/` (TA re-check S6 b): `(name relative to the folder, path)`.
+fn steam_sources() -> Vec<(String, PathBuf)> {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/adapters/steam");
+    let mut out = Vec::new();
+    let mut todo = vec![here.clone()];
+    while let Some(dir) = todo.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if entry.file_name() != "fixtures" {
+                    todo.push(path);
+                }
+            } else {
+                let name = path
+                    .strip_prefix(&here)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                out.push((name, path));
+            }
+        }
     }
+    out
+}
+
+#[test]
+fn the_scans_see_subfolders_and_only_skip_fixtures() {
+    let names: Vec<String> = steam_sources().into_iter().map(|(n, _)| n).collect();
+    assert!(names.contains(&"library.rs".to_string()));
+    assert!(
+        names.iter().all(|n| !n.starts_with("fixtures")),
+        "{names:?}"
+    );
+    // a test module followed by production code is caught
+    let bad = "fn a() {}\n#[cfg(test)]\nmod tests {\n    fn t() {}\n}\nfn b() {}\n";
+    assert!(std::panic::catch_unwind(|| code_of("bad.rs", bad)).is_err());
+    let good = "fn a() {}\n#[cfg(test)]\nmod tests {\n    fn t() {}\n}\n";
+    assert_eq!(code_of("good.rs", good), "fn a() {}\n");
 }
 
 #[test]
 fn no_file_of_the_steam_path_is_read_anywhere_but_through_the_guard() {
-    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/adapters/steam");
-    for entry in std::fs::read_dir(&here).unwrap().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name == "guard.rs" || name == "tests.rs" || !entry.path().is_file() {
+    for (name, path) in steam_sources() {
+        if name == "guard.rs" || name == "tests.rs" {
             continue;
         }
-        let text = code_of(&std::fs::read_to_string(entry.path()).unwrap());
+        let text = code_of(&name, &std::fs::read_to_string(&path).unwrap());
         for read in [
             "fs::read(",
             "fs::read_to_string(",
@@ -1590,13 +1640,11 @@ fn the_helpers_outside_the_steam_folder_are_the_known_ones() {
         "machine::graphics",
         "machine::translated",
     ];
-    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/adapters/steam");
-    for entry in std::fs::read_dir(&here).unwrap().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name == "tests.rs" || !entry.path().is_file() {
+    for (name, path) in steam_sources() {
+        if name == "tests.rs" {
             continue;
         }
-        let text = code_of(&std::fs::read_to_string(entry.path()).unwrap());
+        let text = code_of(&name, &std::fs::read_to_string(&path).unwrap());
         // `super::super::module::item` and `use super::super::{module, ...}` + `module::item`
         for module in ["storage", "wine_installer", "engines", "machine"] {
             let mut rest = text.as_str();
