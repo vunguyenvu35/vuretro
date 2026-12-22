@@ -1,5 +1,5 @@
 ---
-id: HANDOFF-STEAM-1-S3-r4
+id: HANDOFF-STEAM-1-S3-r5
 status: draft
 date: 2026-12-22
 author-role: engineer
@@ -7,6 +7,25 @@ sources: docs/01-business-analysis/spec/steam.md (REQ-STEAM-15..20, -26); docs/0
 links: plan docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice3.md; STEAM-1; r2 inputs: docs/03-design/reports/designer/2026-12-22-review-steam1-slice3.md, docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice3.md, docs/05-quality/reports/tester/2026-12-22-DEF-STEAM3-01..04
 ---
 Role: engineer
+
+# Handoff — STEAM-1 slice 3 (Play through Steam) r5 (mapped-region pass)
+- Code commit checked: `20c044f` (head = it plus this report). Since r4 (`489f9b5`): `c536e97` red tests, `20c044f` code (and the timing test now uses the G-1 server when that prefix exists). `git status --porcelain` empty: yes. No new dependency.
+- What changed (TA r4 addendum ruling 1; tech design G-1 B2 item 2):
+  - `tie_macos::region_paths(pid, max_calls, max_time, hit)`: `proc_pidinfo(PROC_PIDREGIONPATHINFO = 8)` region by region from address 0. The SDK's `<sys/proc_info.h>` has no `PROC_PIDREGIONPATHINFO2`, so flavour 8 is used. `proc_regionwithpathinfo` is laid out by hand, with compile-time sizes of 96 and 1272. Each call must return exactly that size, the path needs a NUL, the next address must grow, and any failure ends the walk. It stops at the first hit.
+  - `Tie::ours_with_regions`: walks a candidate only when its descriptors did not tie it and it has no verdict. Only a `Hit` ties it. Past 4096 calls or 10 ms (`REGION_MAX_CALLS`, `REGION_MAX_TIME`), or on a failure, the process is not ours (cached once it is 5 s old). `Tie::ours` (descriptors only) is kept for callers that pass no walk. `tied()` (Play, Stop, Steam-alone probe) uses the region pass.
+  - `PlaySys::region_walk` (default: `Failed`). `Tie::region_stats()`.
+  - `steam.log` line when the game ends: "Play: region pass on N processes: H tied, C over the call bound, T over the time bound, F not tied" (numbers only).
+- Self-check (not a PASS confirmation), clean `git archive 20c044f` extract: fmt (root, src-tauri) ok; clippy -D warnings library + runner ok; tests library 551 (18 ignored), runner 72 (1 ignored); src-tauri clippy ok, tests 14.
+- Real machine, read-only, ignored tests run **by exact name** (Steam running in the G-1 prefix, no game):
+  - `the_region_reader_finds_a_file_this_process_only_maps` (a normal test on macOS) checks the layout. It maps a file under a `.wine-501/server-…` folder, closes the fd, and the walk hits.
+  - `real_tie_with_regions_ties_the_mapping_only_webhelper`: the storage-service webhelper (PID 86016) is not tied by its descriptors; the region walk hits in 0.23 ms.
+  - `real_probe_timing`: 676 processes, 14 Wine programs, all 14 tied (9 by the region pass, 0 over bounds). Cold probe with regions 14.6 ms, warm 10.7 ms, and no region walk on the warm probe. Debug build, x86_64 toolchain.
+  - `real_sysinfo_environ_has_wineprefix`: "WINEPREFIX readable: yes" (14 of 14). Yes/no only; not used by the product (ADR-011 ruling 2 stands).
+- **Not run: `real_tie_classifies_the_running_game`.** It needs a running game: the Domain expert would launch Spacewar, and the test runs with `VURETRO_TEST_GAME_DIR=<prefix>/drive_c/Program Files (x86)/Steam/steamapps/common/Spacewar`:
+  `cargo test -p vuretro-library --lib -- --ignored --exact --nocapture adapters::steam_play::tests::real_tie_classifies_the_running_game`
+- Not verified: a game tied only by mappings, the cost with many Wine processes, a release arm64 build.
+
+---
 
 # Handoff — STEAM-1 slice 3 (Play through Steam) r4 (ADR-011 T1)
 - Code commit checked: `84be693` (head = it plus this report). Since r3 (`70a899b`): `d9b2fa5` red tests, `84be693` code. `git status --porcelain` empty: yes.
