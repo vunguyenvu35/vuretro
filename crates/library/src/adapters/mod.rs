@@ -20,6 +20,8 @@ mod pc_profile;
 mod pc_recipes;
 mod pe_info;
 mod screenscraper;
+#[cfg(target_os = "macos")]
+pub mod steam;
 mod storage;
 mod store;
 mod windows_pc;
@@ -36,5 +38,7 @@ pub use machine::{graphics, Graphics, SysMachine};
 pub use native_installer::RoadRashInstaller;
 pub use pc_art::{cache_icon, cached_icon, icon_for, kept_icon, ExeSource, PcArtFiles};
 pub use screenscraper::{DevLogin, ScreenScraperArt};
+#[cfg(target_os = "macos")]
+pub use steam::SteamAdapter;
 pub use store::JsonStore;
 pub use wine_installer::{LINE_BASE_AGAIN, LINE_BASE_SKIPPED, LINE_BASE_STEP};

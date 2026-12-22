@@ -337,7 +337,7 @@ fn wine_debug_from(value: Option<&str>, default: &str) -> String {
 
 /// `WINEDEBUG` of a run: `VURETRO_WINEDEBUG` (for example `err+all,+loaddll,+module`, for one
 /// diagnostic run of an installer) or `default`.
-fn wine_debug(default: &str) -> String {
+pub(super) fn wine_debug(default: &str) -> String {
     wine_debug_from(std::env::var("VURETRO_WINEDEBUG").ok().as_deref(), default)
 }
 
@@ -539,7 +539,7 @@ impl Launch {
 /// really runs translated by Rosetta on an Apple chip (it makes Rosetta report AVX); `WINEMSYNC`
 /// only for the engine of Sikarugir (CrossOver's Wine, which has msync), not for the default Wine
 /// or an engine that was added by hand, whose support is not known.
-fn machine_env(
+pub(super) fn machine_env(
     apple_silicon: bool,
     translated: bool,
     engine: Option<&str>,
@@ -1524,6 +1524,23 @@ fn wait_for_file(file: &Path, limit: std::time::Duration) -> bool {
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+}
+
+/// `make_prefix` for a Windows that is not a game's (the Steam setup, STEAM-1): the same template
+/// of the engine, copied to `prefix`.
+pub(super) fn make_prefix_at(
+    paths: &Paths,
+    wine: &Path,
+    prefix: &Path,
+    extra: &[(String, String)],
+    log: &dyn Fn(&str),
+) -> Result<(), String> {
+    let env = WineEnv {
+        wine: wine.to_path_buf(),
+        prefix: prefix.to_path_buf(),
+        extra: extra.to_vec(),
+    };
+    make_prefix(paths, &env, log)
 }
 
 /// Make the Windows (the prefix) of a game. Wine's own first start of a new Windows takes half a
@@ -3638,7 +3655,7 @@ pub fn inspect_installer(file: &Path) -> Result<PcInstallerInfo, String> {
 /// folders of the person, made real and empty. It is not a sandbox: a program can still do what
 /// the person can do through Wine's own ways in. It only removes the doors that are open by
 /// default.
-fn sandbox_prefix(prefix: &Path) -> Result<(), String> {
+pub(super) fn sandbox_prefix(prefix: &Path) -> Result<(), String> {
     let z = prefix.join("dosdevices").join("z:");
     if z.symlink_metadata().is_ok() {
         std::fs::remove_file(&z).map_err(|e| e.to_string())?;

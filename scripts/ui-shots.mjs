@@ -24,6 +24,8 @@ import { runHomeCold, runHomeUpdateToast } from './ui-shots.cold.mjs';
 import { runHomeShell, runHomeOpen, runHomeKeys, runHomeSettings, runHomeStates, runHomePad, runHomeReduced, runHomeMany, runHomeDrag, runHomeContrast } from './ui-shots.home.mjs';
 import { runHomeSystem } from './ui-shots.system.mjs';
 import { runQuickExit } from './ui-shots.quickexit.mjs';
+import { runSteam } from './ui-shots.steam.mjs';
+import { steamHash } from './ui-shots.lib.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'ui', 'dist');
@@ -199,7 +201,8 @@ async function runScenario(page, sc, base, size) {
     await page.send('Page.navigate', { url: 'about:blank' });
     await waitFor(page, `location.href === 'about:blank'`, 'a blank page');
     await page.send('Page.navigate', { url: bootUrl(base, sc) });
-    if (sc.tab === 'quick-exit') note = await runQuickExit(page, sc, size, waitFor);
+    if (steamHash(sc)) note = await runSteam(page, sc, waitFor, openSettings);
+    else if (sc.tab === 'quick-exit') note = await runQuickExit(page, sc, size, waitFor);
     else if (sc.kind === 'library' && sc.tab === 'menu') note = await runLibraryMenu(page, sc, waitFor);
     else if (sc.kind === 'home' && sc.tab === 'shell') note = await runHomeShell(page, sc, size, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'cold') note = await runHomeCold(page, size, waitFor, base);
@@ -262,7 +265,7 @@ async function main() {
   if (args.help) return console.log(HELP);
   const plan = expandScenarios(args.scenarios);
   if (plan.error) fail(plan.error);
-  const needsDist = plan.list.some((s) => ['settings', 'sidebar', 'library', 'home'].includes(s.kind));
+  const needsDist = plan.list.some((s) => ['settings', 'sidebar', 'library', 'home', 'steam'].includes(s.kind));
   if (needsDist && !existsSync(join(DIST, 'index.html'))) fail('ui/dist is missing: run `npm run build` first (this script builds nothing).');
   const browser = pickBrowser({ env: process.env, exists: existsSync });
   if (!browser) fail(process.env.CHROME ? `CHROME=${process.env.CHROME} does not exist.` : 'no browser found. Install Google Chrome or Brave, or set CHROME=/path/to/chrome.');

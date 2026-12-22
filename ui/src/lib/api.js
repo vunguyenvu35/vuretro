@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { mock, DEFAULT_GAME, mockArchiveListen, mockGameExitedListen } from './mock.js';
+import { mock, DEFAULT_GAME, mockArchiveListen, mockGameExitedListen, mockSteamProgressListen, mockSteamStateListen } from './mock.js';
 import { pickerOptions } from './pcarchive.js';
 
 export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -106,6 +106,15 @@ export const api = {
   importGptk: (source) => call('import_gptk', { source }),
   removePcEngine: (id) => call('remove_pc_engine', { id }),
   storageReport: () => call('storage_report'),
+  // STEAM-1 (INTERFACE-SPEC 2.8): `SteamStatus` = {available, state, games}; errors are `SteamIssue` = {kind, needed?, free?, log, logShown}
+  steamStatus: () => call('steam_status'),
+  setupSteam: () => call('setup_steam'),
+  cancelSteamSetup: () => call('cancel_steam_setup'),
+  openSteam: () => call('open_steam'),
+  /** {bytes} */
+  steamSpace: () => call('steam_space'),
+  /** {freed} */
+  removeSteam: () => call('remove_steam'),
   cleanStorage: (name) => call('clean_storage', { name }),
   setPcInstallAgreed: (agreed) => call('set_pc_install_agreed', { agreed }),
   inspectPcInstaller: (file) => call('inspect_pc_installer', { file }),
@@ -204,6 +213,10 @@ export const api = {
    */
   onGameExited: (fn) => (inTauri ? on('game-exited', fn) : Promise.resolve(mockGameExitedListen(fn))),
   onPcPreparing: (fn) => on('pc-preparing', fn),
+  /** {step: 'space'|'engine'|'prefix'|'windows10'|'download'|'install'|'firstStart', percent: number|null}, at most four a second */
+  onSteamSetupProgress: (fn) => (inTauri ? on('steam-setup-progress', fn) : Promise.resolve(mockSteamProgressListen(fn))),
+  /** `SteamStatus`, when the state changed */
+  onSteamState: (fn) => (inTauri ? on('steam-state', fn) : Promise.resolve(mockSteamStateListen(fn))),
   onPcPrepared: (fn) => on('pc-prepared', fn),
   onPcInstallLog: (fn) => on('pc-install-log', fn),
   /** {job, phase, files_done, files_total, bytes_done, bytes_total|null}, at most four a second */

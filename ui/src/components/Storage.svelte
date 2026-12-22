@@ -3,12 +3,15 @@
   import { toast, confirmDialog } from '../lib/ui.svelte.js';
   import { formatBytes } from '../lib/layout.js';
   import { leftoverCopy } from '../lib/removal.js';
+  import { steam, removeSteam } from '../lib/steam.svelte.js';
+  import { storageLabel } from '../lib/steam.js';
 
   const GROUPS = {
     games: 'Windows games',
     leftover: 'Left behind by a removed game',
     engines: 'Engines (Wine)',
     cleanable: 'Can be cleaned',
+    steam: 'Steam',
     roms: 'Games by system',
     cores: 'Cores',
     saves: 'Saves',
@@ -18,6 +21,7 @@
   /** A line under the title of a group, where the title alone does not say enough. */
   const HINTS = {
     leftover: 'These games are no longer in the library. Their files, their Windows and their saves are still here.',
+    steam: 'Steam for Windows and the games it installed. To remove one game, use “Uninstall in Steam…” in the game’s menu.',
   };
 
   let report = $state(null);
@@ -68,6 +72,11 @@
     }
     await load();
   }
+
+  // STEAM-1: Steam is removed with its own use case (closed first, its games with it), never by the generic clean
+  async function removeSteamNow(item) {
+    if (await removeSteam(item.bytes)) await load();
+  }
 </script>
 
 <h2 class="group">Disk space</h2>
@@ -89,11 +98,13 @@
     {#each g.items as item (item.group + item.label)}
       <div class="row item">
         <div class="txt">
-          <div class="t small">{item.label}</div>
+          <div class="t small">{item.group === 'steam' ? storageLabel(steam.status?.games ?? 0) : item.label}</div>
           <div class="bar"><i style="width:{report.total > 0 ? Math.min(100, Math.max(2, (item.bytes / report.total) * 100)) : 0}%"></i></div>
         </div>
         <span class="mono size">{formatBytes(item.bytes)}</span>
-        {#if item.clean}
+        {#if item.group === 'steam'}
+          <button class="btn" disabled={busy || steam.removing} onclick={() => removeSteamNow(item)}>{steam.removing ? 'Removing…' : 'Remove Steam…'}</button>
+        {:else if item.clean}
           <button class="btn" disabled={busy} onclick={() => clean(item)}>Clean</button>
         {/if}
       </div>

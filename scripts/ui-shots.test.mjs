@@ -1183,6 +1183,88 @@ test('PC-QUICKEXIT-1: the judge of a toast over the corner card (VQ-13, VQ-14)',
   assert.ok(quickExitToastProblems({ card, toast: null }).some((p) => /no toast/.test(p)));
 });
 
+// ---- STEAM-1 slice 1 (screen spec docs/03-design/STEAM-1/screen-spec.md 9, 9.1) ----
+import { steamHash, steamMenuProblems, steamDialogProblems, steamGroupProblems } from './ui-shots.lib.mjs';
+
+test('STEAM-1: the slice-1 scenarios exist, boot on the mock state they need, and are saved by name', () => {
+  const names = ['library:menu:steam-setup', 'library:menu:steam-open', 'steam:intro', 'steam:working', 'steam:engine', 'steam:signin', 'steam:ready', 'steam:failed', 'settings:data:steam', 'settings:data:steam-confirm'];
+  for (const n of names) assert.ok(listScenarios().includes(n), n);
+  const plan = expandScenarios(names);
+  assert.equal(plan.error, undefined);
+  const by = Object.fromEntries(plan.list.map((s) => [s.name, s]));
+  assert.equal(by['steam:intro'].kind, 'steam');
+  assert.equal(by['steam:intro'].id, 'steam-intro');
+  assert.equal(outputPath(by['steam:failed'], { item: 'STEAM-1', out: null }), 'docs/03-design/STEAM-1/real/steam-failed.png');
+  assert.equal(outputPath(by['library:menu:steam-open'], { item: 'STEAM-1', out: null }), 'docs/03-design/STEAM-1/real/library-menu-steam-open.png');
+  assert.equal(steamHash(by['library:menu:steam-setup']), 'steam=notSetUp');
+  assert.equal(steamHash(by['library:menu:steam-open']), 'steam=stopped');
+  assert.equal(steamHash(by['steam:intro']), 'steam=notSetUp');
+  assert.equal(steamHash(by['steam:working']), 'steam=working');
+  assert.equal(steamHash(by['steam:engine']), 'steam=engine40');
+  assert.equal(steamHash(by['steam:signin']), 'steam=signedOut');
+  assert.equal(steamHash(by['steam:ready']), 'steam=ready');
+  assert.equal(steamHash(by['steam:failed']), 'steam=failed-noWindow');
+  assert.equal(steamHash(by['settings:data:steam']), 'steam=stopped');
+  assert.equal(steamHash({ kind: 'settings', tab: 'data', variant: null }), null);
+  assert.equal(bootUrl('http://x', by['steam:intro']), 'http://x/#library,steam=notSetUp');
+  assert.equal(bootUrl('http://x', by['settings:data:steam-confirm']), 'http://x/#library,steam=stopped');
+});
+
+test('STEAM-1 VST-2/VST-3/VST-5: steamMenuProblems wants the 4th row after the Windows row, its text and the same anatomy', () => {
+  const row = { height: 37, paddingTop: 9, paddingLeft: 10, fontSize: 13, gap: 10, icon: 16 };
+  const ok = { index: 3, prev: 'Install a Windows game…', text: 'Set up Steam…', wanted: 'Set up Steam…', steam: row, windows: row };
+  assert.deepEqual(steamMenuProblems(ok), []);
+  assert.equal(steamMenuProblems({ ...ok, index: 4 }).length, 1);
+  assert.equal(steamMenuProblems({ ...ok, prev: 'Link a folder…' }).length, 1);
+  assert.equal(steamMenuProblems({ ...ok, text: 'Open Steam' }).length, 1);
+  assert.equal(steamMenuProblems({ ...ok, steam: { ...row, height: 40 } }).length, 1);
+  assert.equal(steamMenuProblems({ ...ok, steam: { ...row, fontSize: 13.4 } }).length, 0, '+/- 0.5');
+  assert.deepEqual(steamMenuProblems({ ...ok, index: -1 }), ['the Steam row is missing from the Add games menu']);
+});
+
+test('STEAM-1 VST-8..VST-17, VST-19, VST-28: steamDialogProblems', () => {
+  const win = { width: 1280, height: 800 };
+  const box = { left: 400, right: 880, top: 200, bottom: 600, width: 480, height: 400 };
+  const ok = {
+    win, box, padding: '24px', radius: '14px', blur: 'none', scrollX: 0,
+    chip: { left: 425, top: 225, width: 36, height: 36, right: 461 }, title: { left: 473, font: '600 18px' },
+    lefts: [425, 425], rights: [855, 840],
+    buttons: [{ height: 36, radius: 10, right: 855, left: 700, font: '600 13px' }, { height: 36, radius: 10, right: 690, left: 600, font: '600 13px' }],
+    focus: 'Set up Steam', wantedFocus: 'Set up Steam', steps: null, wantedSteps: null,
+  };
+  assert.deepEqual(steamDialogProblems(ok), []);
+  assert.equal(steamDialogProblems({ ...ok, box: { ...box, width: 500, right: 900 } }).length >= 1, true, 'width');
+  assert.ok(steamDialogProblems({ ...ok, box: { ...box, top: 100, bottom: 500 } }).some((p) => p.includes('centre')));
+  assert.ok(steamDialogProblems({ ...ok, padding: '22px' }).some((p) => p.includes('padding')));
+  assert.ok(steamDialogProblems({ ...ok, blur: 'blur(4px)' }).some((p) => p.includes('blur')));
+  assert.ok(steamDialogProblems({ ...ok, focus: 'Cancel' }).some((p) => p.includes('focus')));
+  assert.ok(steamDialogProblems({ ...ok, lefts: [425, 430] }).some((p) => p.includes('left')));
+  assert.ok(steamDialogProblems({ ...ok, buttons: [{ ...ok.buttons[0], right: 850 }, ok.buttons[1]] }).some((p) => p.includes('last button')));
+  assert.ok(steamDialogProblems({ ...ok, buttons: [{ ...ok.buttons[0], height: 40 }, ok.buttons[1]] }).some((p) => p.includes('36')));
+  assert.ok(steamDialogProblems({ ...ok, scrollX: 3 }).some((p) => p.includes('sideways')));
+  assert.ok(steamDialogProblems({ ...ok, chip: { ...ok.chip, left: 430 } }).some((p) => p.includes('chip')));
+  // DEF-STEAM1-02 (VST-20, VST-25): the current and the failed step label are drawn in --text
+  const text = 'rgb(232, 234, 240)';
+  assert.deepEqual(steamDialogProblems({ ...ok, textColor: text, stepColors: [text] }), []);
+  assert.ok(steamDialogProblems({ ...ok, textColor: text, stepColors: ['rgb(139, 147, 167)'] }).some((p) => p.includes('--text')));
+  const steps = ['a', 'b', 'c', 'd', 'e'];
+  assert.deepEqual(steamDialogProblems({ ...ok, steps, wantedSteps: steps }), []);
+  assert.ok(steamDialogProblems({ ...ok, steps: steps.slice(0, 4), wantedSteps: steps }).some((p) => p.includes('steps')));
+  // narrow: 720 -> 480, 400 -> 360
+  assert.deepEqual(steamDialogProblems({ ...ok, win: { width: 400, height: 800 }, box: { left: 20, right: 380, top: 200, bottom: 600, width: 360, height: 400 }, chip: { ...ok.chip, left: 45, right: 81 }, title: { left: 93, font: '600 18px' }, lefts: [45], rights: [355], buttons: [{ ...ok.buttons[0], right: 355 }] }), []);
+});
+
+test('STEAM-1 VST-63/VST-64: steamGroupProblems wants the title, the hint, the row label and a button like Clean', () => {
+  const btn = { height: 30, padding: '0px 14px', radius: '9px', font: '600 12px' };
+  const ok = { header: 'Steam', hint: 'Steam for Windows and the games it installed. To remove one game, use “Uninstall in Steam…” in the game’s menu.', label: 'Steam', wantedLabel: 'Steam', button: 'Remove Steam…', remove: btn, clean: btn };
+  assert.deepEqual(steamGroupProblems(ok), []);
+  assert.equal(steamGroupProblems({ ...ok, header: 'STEAM (WITH ITS GAMES)' }).length, 1);
+  assert.equal(steamGroupProblems({ ...ok, button: 'Clean' }).length, 1);
+  assert.equal(steamGroupProblems({ ...ok, remove: { ...btn, height: 34 } }).length, 1);
+  assert.deepEqual(steamGroupProblems({ ...ok, clean: null }), [], 'no Clean button to compare with: not judged');
+  assert.deepEqual(steamGroupProblems({ ...ok, header: null }), ['the Steam group is missing from Disk space']);
+});
+
 // APP-IMPORTS-1: a real-page scenario fails when the page threw an uncaught error (Runtime.exceptionThrown)
 test('pageErrorProblems: none for no events; one line per uncaught error, with the message and where it was thrown', async () => {
   const { pageErrorProblems } = await import('./ui-shots.lib.mjs');
