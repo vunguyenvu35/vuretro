@@ -17,9 +17,14 @@ impl App {
         self
     }
 
+    /// The state the supervisor last saw (`steam_tick`), if it looked yet.
+    pub fn steam_last_state(&self) -> Option<SteamState> {
+        self.steam_last.lock().unwrap().as_ref().map(|s| s.state)
+    }
+
     /// Whether this build has a Steam (no probe, nothing read).
     pub fn has_steam(&self) -> bool {
-        false
+        self.steam.is_some()
     }
 
     fn steam_host(&self) -> Result<&dyn SteamHost, SteamIssue> {
@@ -106,7 +111,15 @@ impl App {
     /// Close Steam when the app quits: a setup that runs is stopped, then Steam's own shutdown,
     /// then the prefix's server (bounded by the adapter).
     pub fn steam_shutdown(&self) {
+        let was_setting_up = self.steam_cancel.lock().unwrap().is_some();
         self.cancel_steam_setup();
+        if was_setting_up {
+            // the setup lets go of its claim when its step has ended (within its stop bounds)
+            let since = std::time::Instant::now();
+            while self.steam_claimed() && since.elapsed() < crate::steam::limits::SHUTDOWN_SETUP {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
         if let Ok(host) = self.steam_host() {
             host.shutdown();
         }

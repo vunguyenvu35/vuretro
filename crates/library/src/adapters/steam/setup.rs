@@ -41,6 +41,11 @@ fn percent_of(line: &str) -> Option<u8> {
 }
 
 impl Setup<'_> {
+    /// The person pressed Stop.
+    fn stopped(&self) -> bool {
+        self.cancel.load(Ordering::SeqCst)
+    }
+
     fn issue(&self, kind: IssueKind) -> SteamIssue {
         SteamIssue::new(kind).with_log(self.a.setup_log().to_string_lossy())
     }
@@ -71,8 +76,16 @@ impl Setup<'_> {
         let wine = self
             .wine()
             .map_err(|_| "the engine is missing".to_string())?;
-        let built = command::build(&self.a.paths, &wine, self.a.sys.machine(), action);
-        self.a.sys.run(&built, limit, &self.a.setup_log(), None)
+        let machine = self.a.sys.machine();
+        let built = command::build(&self.a.paths, &wine, machine, action);
+        // Stop while it runs: the Steam prefix's server is stopped (tech design 3.1)
+        let kill = command::build(&self.a.paths, &wine, machine, Action::ServerKill);
+        self.a.sys.run(
+            &built,
+            limit,
+            &self.a.setup_log(),
+            Some((self.cancel, &kill)),
+        )
     }
 
     fn engine(&mut self, percent: &dyn Fn(Option<u8>)) -> Result<(), SteamIssue> {
@@ -89,6 +102,7 @@ impl Setup<'_> {
                 self.wine = Some(w);
                 Ok(())
             }
+            Err(_) if self.stopped() => Err(SteamIssue::new(IssueKind::Cancelled)),
             Err(e) => {
                 self.note(&format!("the engine could not be fetched: {e}"));
                 Err(self.issue(IssueKind::EngineDownload))
@@ -99,25 +113,46 @@ impl Setup<'_> {
     fn prefix(&mut self) -> Result<(), SteamIssue> {
         let wine = self.wine()?;
         let prefix = self.a.prefix();
-        let env = super::super::engines::env_for(&self.a.paths, &wine);
+        // the one builder's environment (WINEDEBUG, DLL overrides, machine), less WINEPREFIX,
+        // which `make_prefix` sets itself
+        let env: Vec<(String, String)> = command::build(
+            &self.a.paths,
+            &wine,
+            self.a.sys.machine(),
+            Action::ServerWait,
+        )
+        .env
+        .into_iter()
+        .filter(|(k, _)| k != "WINEPREFIX")
+        .collect();
         let log = self.a.setup_log();
-        self.a
+        let made = self
+            .a
             .sys
             .make_prefix(&wine, &prefix, &env, &|l| log::line(&log, l))
-            .and_then(|()| super::super::wine_installer::sandbox_prefix(&prefix))
-            .map_err(|e| {
-                self.note(&format!("the Windows of Steam could not be made: {e}"));
-                self.issue(IssueKind::InstallFailed)
-            })
+            .and_then(|()| super::super::wine_installer::sandbox_prefix(&prefix));
+        if self.stopped() {
+            return Err(SteamIssue::new(IssueKind::Cancelled));
+        }
+        made.map_err(|e| {
+            self.note(&format!("the Windows of Steam could not be made: {e}"));
+            self.issue(IssueKind::InstallFailed)
+        })
     }
 
     fn windows10(&mut self) -> Result<(), SteamIssue> {
         let limit = self.a.timing.windows10;
         if let Err(e) = self.run_wine(Action::SetWindows10, limit) {
+            if self.stopped() {
+                return Err(SteamIssue::new(IssueKind::Cancelled));
+            }
             self.note(&format!("winecfg /v win10 failed: {e}"));
         }
         // Wine writes its registry when the server ends
         let _ = self.run_wine(Action::ServerWait, limit);
+        if self.stopped() {
+            return Err(SteamIssue::new(IssueKind::Cancelled));
+        }
         let reg = guard::read_text(&self.a.prefix().join("system.reg"), &self.a.steam_root())
             .unwrap_or_default();
         if reg.contains(WINDOWS_10) {
@@ -142,6 +177,9 @@ impl Setup<'_> {
             .sys
             .fetch(INSTALLER_URL, INSTALLER_MAX, self.cancel)
             .map_err(|e| {
+                if self.stopped() {
+                    return SteamIssue::new(IssueKind::Cancelled);
+                }
                 self.note(&format!("the Steam installer could not be downloaded: {e}"));
                 self.issue(IssueKind::InstallerDownload)
             })
@@ -183,6 +221,9 @@ impl Setup<'_> {
             Err("the installer is not there".into())
         };
         let _ = std::fs::remove_dir_all(self.installer_dir());
+        if self.stopped() {
+            return Err(SteamIssue::new(IssueKind::Cancelled));
+        }
         if let Err(e) = ran {
             self.note(&format!("the Steam installer failed: {e}"));
         }
@@ -247,6 +288,11 @@ impl SetupWork for Setup<'_> {
                 let free = self.a.sys.free_space(&self.a.paths.native_dir());
                 space_verdict(free, self.a.sys.engine_wine().is_some()).inspect_err(|_| {
                     self.note(&format!("not enough free space: {free:?} bytes free"));
+                })?;
+                // state.json comes first: nothing is made in native/steam before it (D3)
+                self.a.write_record(&self.record).map_err(|e| {
+                    self.note(&format!("state.json could not be written: {e}"));
+                    self.issue(IssueKind::Other)
                 })
             }
             PlanStep::Engine => self.engine(percent),

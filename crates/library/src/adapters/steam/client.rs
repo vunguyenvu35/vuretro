@@ -34,15 +34,17 @@ impl SteamAdapter {
 
     /// Wait until `done` holds, at most `limit`, looking every `poll`.
     fn wait_until(&self, limit: Duration, done: impl Fn(&Probe) -> bool) -> bool {
-        let started = Instant::now();
+        let end = Instant::now() + limit;
         loop {
             if done(&self.probe()) {
                 return true;
             }
-            if started.elapsed() >= limit {
+            let now = Instant::now();
+            if now >= end {
                 return false;
             }
-            std::thread::sleep(self.timing.poll);
+            // never sleep past the end of the wait
+            std::thread::sleep(self.timing.poll.min(end - now));
         }
     }
 
@@ -87,7 +89,7 @@ impl SteamAdapter {
                 );
             }
         }
-        self.run_bounded(&wine, Action::ServerKill, t.shutdown_handoff);
+        self.run_bounded(&wine, Action::ServerKill, t.shutdown_kill);
         self.run_bounded(&wine, Action::ServerWait, server_wait);
         if self.probe().any {
             log::line(

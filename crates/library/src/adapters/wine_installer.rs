@@ -1526,9 +1526,6 @@ fn wait_for_file(file: &Path, limit: std::time::Duration) -> bool {
     }
 }
 
-/// Make the Windows (the prefix) of a game. Wine's own first start of a new Windows takes half a
-/// minute and opens a window ("The Wine configuration is being updated"), so it is done once for
-/// an engine, into a template; each game gets a copy of that, which is quick and silent.
 /// `make_prefix` for a Windows that is not a game's (the Steam setup, STEAM-1): the same template
 /// of the engine, copied to `prefix`.
 pub(super) fn make_prefix_at(
@@ -1546,6 +1543,9 @@ pub(super) fn make_prefix_at(
     make_prefix(paths, &env, log)
 }
 
+/// Make the Windows (the prefix) of a game. Wine's own first start of a new Windows takes half a
+/// minute and opens a window ("The Wine configuration is being updated"), so it is done once for
+/// an engine, into a template; each game gets a copy of that, which is quick and silent.
 fn make_prefix(paths: &Paths, env: &WineEnv, log: &dyn Fn(&str)) -> Result<(), String> {
     if env.prefix.join("system.reg").is_file() {
         return Ok(());

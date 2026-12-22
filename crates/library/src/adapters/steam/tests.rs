@@ -1498,6 +1498,7 @@ fn quitting_gives_each_step_its_own_bound_and_never_waits_past_them() {
     assert_eq!(d.shutdown_kill, limits::SHUTDOWN_KILL);
     let bed = Bed::new("quit-bound");
     bed.w().steam_obeys_shutdown = false;
+    bed.w().engine_on_mac = true;
     let a =
         SteamAdapter::with_sys(bed.paths.clone(), Box::new(bed.fake.clone())).with_timing(Timing {
             poll: Duration::from_millis(400),

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 pub const DELETING: &str = ".steam-del-";
 
 /// Whether `dir` may be removed as the Steam setup of `native`: exactly `native/steam`, a real
-/// folder (not a link), holding `state.json`.
+/// folder (not a link), holding `state.json`, or nothing but the app's own `state.json.tmp`.
 pub fn check_removable(native: &Path, dir: &Path) -> Result<(), String> {
     if native.as_os_str().is_empty()
         || dir.parent() != Some(native)
@@ -19,11 +19,42 @@ pub fn check_removable(native: &Path, dir: &Path) -> Result<(), String> {
     if meta.file_type().is_symlink() || !meta.is_dir() {
         return Err(format!("{} is not a folder of its own", dir.display()));
     }
-    let state = std::fs::symlink_metadata(dir.join("state.json")).map_err(|e| e.to_string())?;
-    if !state.is_file() {
-        return Err("the Steam setup has no state.json".into());
+    match folder_kind(dir) {
+        Folder::Ours | Folder::Unfinished => Ok(()),
+        Folder::Foreign => Err("the Steam setup has no state.json".into()),
     }
-    Ok(())
+}
+
+/// What a `native/steam` folder holds (tech design 2.2, 2.3; revision 2026-12-22, D3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Folder {
+    /// It holds `state.json`, a real file.
+    Ours,
+    /// Nothing, or only the app's own `state.json.tmp`: a crash before the first rename.
+    Unfinished,
+    /// Anything else, with no `state.json`: not known to be the app's, never touched.
+    Foreign,
+}
+
+/// What `dir` (an existing folder) holds; names only, no content is read.
+pub fn folder_kind(dir: &Path) -> Folder {
+    if std::fs::symlink_metadata(dir.join("state.json")).is_ok_and(|m| m.is_file()) {
+        return Folder::Ours;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Folder::Foreign;
+    };
+    for e in entries {
+        let Ok(e) = e else {
+            return Folder::Foreign;
+        };
+        let tmp = e.file_name() == "state.json.tmp"
+            && e.file_type().is_ok_and(|t| t.is_file() && !t.is_symlink());
+        if !tmp {
+            return Folder::Foreign;
+        }
+    }
+    Folder::Unfinished
 }
 
 /// Rename `dir` out of the way (`native/.steam-del-<time>`): Steam is gone at once for the person.

@@ -106,9 +106,10 @@ export function phaseAfterSetup(status) {
   return status?.state === 'ready' ? 'ready' : 'signin';
 }
 
-/** The dialog's state after a `steam-state` event (stub until implemented). */
-export function phaseOnState(phase) {
-  return phase;
+/** The dialog's state after a `steam-state` event: "sign in" moves to "ready" by itself when Steam
+ * says it is ready (tech design 4.4); nothing else moves the dialog. */
+export function phaseOnState(phase, status) {
+  return phase === 'signin' && status?.state === 'ready' ? 'ready' : phase;
 }
 
 /** SD4s: slice 1 has no space figures before setup; the TA's worst case (4 GB + 1 GB engine). */

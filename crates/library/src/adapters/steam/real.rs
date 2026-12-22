@@ -14,11 +14,17 @@ use vuretro_core::paths::Paths;
 
 pub struct RealSys {
     paths: Paths,
+    /// One process table, kept between probes: a live process's command line, environment and
+    /// owner are read once (`OnlyIfNotSet`).
+    table: std::sync::Mutex<sysinfo::System>,
 }
 
 impl RealSys {
     pub fn new(paths: Paths) -> RealSys {
-        RealSys { paths }
+        RealSys {
+            paths,
+            table: std::sync::Mutex::new(sysinfo::System::new()),
+        }
     }
 }
 
@@ -45,11 +51,14 @@ fn start(cmd: &Built, log: &Path) -> Result<std::process::Child, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Of a process's environment, only its `WINEPREFIX=` entry (stub).
+/// Of a process's environment, only its `WINEPREFIX=` entry: the rest (which may hold another
+/// app's tokens) is not kept.
 pub(super) fn only_prefix(environ: &[std::ffi::OsString]) -> Vec<String> {
     environ
         .iter()
-        .map(|e| e.to_string_lossy().into_owned())
+        .map(|e| e.to_string_lossy())
+        .filter(|e| e.starts_with("WINEPREFIX="))
+        .map(|e| e.into_owned())
         .collect()
 }
 
@@ -60,31 +69,45 @@ pub(super) fn read_capped(
     max: u64,
     cancel: &AtomicBool,
 ) -> Result<Vec<u8>, String> {
-    let _ = cancel.load(Ordering::SeqCst);
     let mut bytes = Vec::new();
-    reader
-        .take(max + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("download failed: {e}"))?;
-    if bytes.len() as u64 > max {
-        return Err(format!("the download is larger than {max} bytes"));
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("download failed: {e}"))?;
+        if n == 0 {
+            return Ok(bytes);
+        }
+        bytes.extend_from_slice(&buf[..n]);
+        if bytes.len() as u64 > max {
+            return Err(format!("the download is larger than {max} bytes"));
+        }
+        if cancel.load(Ordering::SeqCst) {
+            return Err(engines::CANCELLED.into());
+        }
     }
-    Ok(bytes)
 }
 
 impl SteamSys for RealSys {
     fn processes(&self) -> Vec<ProcInfo> {
-        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-        let mut sys = System::new();
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
+        let mut sys = self.table.lock().unwrap_or_else(|e| e.into_inner());
         sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
             ProcessRefreshKind::nothing()
-                .with_cmd(UpdateKind::Always)
-                .with_environ(UpdateKind::Always),
+                .with_cmd(UpdateKind::OnlyIfNotSet)
+                .with_environ(UpdateKind::OnlyIfNotSet)
+                .with_user(UpdateKind::OnlyIfNotSet),
         );
+        // only the processes of this user (tech design 4.2)
+        let me = sysinfo::get_current_pid()
+            .ok()
+            .and_then(|pid| sys.process(pid))
+            .and_then(|p| p.user_id().cloned());
         sys.processes()
             .iter()
+            .filter(|(_, p)| me.is_none() || p.user_id() == me.as_ref())
             .map(|(pid, p)| ProcInfo {
                 pid: pid.as_u32(),
                 cmd: p
@@ -92,11 +115,7 @@ impl SteamSys for RealSys {
                     .iter()
                     .map(|s| s.to_string_lossy().into_owned())
                     .collect(),
-                environ: p
-                    .environ()
-                    .iter()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .collect(),
+                environ: only_prefix(p.environ()),
             })
             .collect()
     }
@@ -149,10 +168,23 @@ impl SteamSys for RealSys {
         log: &Path,
         stop: Option<(&AtomicBool, &Built)>,
     ) -> Result<(), String> {
-        let _ = stop;
         let mut child = start(cmd, log)?;
         let started = Instant::now();
         loop {
+            if let Some((_, kill)) = stop.filter(|(f, _)| f.load(Ordering::SeqCst)) {
+                // Stop: the Steam prefix's server ends every Wine process of the prefix, then the
+                // child is waited for, 2 s at most (tech design 3.1)
+                let _ = self.run(kill, Duration::from_secs(2), log, None);
+                let until = Instant::now() + Duration::from_secs(2);
+                while child.try_wait().ok().flatten().is_none() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                if child.try_wait().ok().flatten().is_none() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                return Err(engines::CANCELLED.into());
+            }
             match child.try_wait().map_err(|e| e.to_string())? {
                 Some(status) if status.success() => return Ok(()),
                 Some(status) => return Err(format!("it ended with {status}")),
@@ -161,7 +193,7 @@ impl SteamSys for RealSys {
                     let _ = child.wait();
                     return Err(format!("it did not end in {} s", limit.as_secs()));
                 }
-                None => std::thread::sleep(Duration::from_millis(200)),
+                None => std::thread::sleep(Duration::from_millis(100)),
             }
         }
     }

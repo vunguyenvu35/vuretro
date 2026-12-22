@@ -50,6 +50,7 @@ pub async fn setup_steam(
 ) -> Result<SteamStatus, SteamIssue> {
     let core = shell.app.clone();
     let page = app.clone();
+    WATCH.wake();
     let done = blocking(move || {
         let gate = Mutex::new(ProgressGate::default());
         let started = Instant::now();
@@ -77,6 +78,7 @@ pub fn cancel_steam_setup(shell: State<'_, Shell>) {
 pub async fn open_steam(app: AppHandle, shell: State<'_, Shell>) -> Result<(), SteamIssue> {
     let core = shell.app.clone();
     let home = home(&app);
+    WATCH.wake();
     blocking(move || core.open_steam())
         .await
         .map_err(joined)?
@@ -117,17 +119,24 @@ pub fn watch_gap(state: SteamState) -> std::time::Duration {
 /// The supervisor thread (tech design 4.4): `steam-state` to the page when the state changed.
 /// Not started when this build has no Steam.
 pub fn watch(app: AppHandle, core: std::sync::Arc<vuretro_core::service::App>) {
-    if !core.steam_status().available {
+    // no probe here (this runs on the main thread): only whether a Steam is plugged in
+    if !core.has_steam() {
         return;
     }
     std::thread::spawn(move || {
-        let mut gap = std::time::Duration::from_secs(10);
+        let short = std::time::Duration::from_secs(10);
+        let mut woke = false;
         loop {
-            std::thread::sleep(gap);
             if let Some(status) = core.steam_tick() {
-                gap = watch_gap(status.state);
                 let _ = app.emit("steam-state", status);
             }
+            // every 10 s while Steam or its setup runs, 60 s otherwise; a setup or a start that
+            // begins wakes the thread (WATCH), and the next look comes 10 s later
+            let mut gap = core.steam_last_state().map_or(short, watch_gap);
+            if woke {
+                gap = gap.min(short);
+            }
+            woke = WATCH.wait(gap);
         }
     });
 }
@@ -146,11 +155,19 @@ impl Waker {
         }
     }
 
-    pub fn wake(&self) {}
+    pub fn wake(&self) {
+        *self.woken.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.cv.notify_all();
+    }
 
-    /// Wait `gap`, or less when woken.
-    pub fn wait(&self, gap: std::time::Duration) {
-        std::thread::sleep(gap);
+    /// Wait `gap`, or less when woken (a wake before the wait counts); whether it was woken.
+    pub fn wait(&self, gap: std::time::Duration) -> bool {
+        let woken = self.woken.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut woken, _) = self
+            .cv
+            .wait_timeout_while(woken, gap, |w| !*w)
+            .unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *woken)
     }
 }
 

@@ -3,7 +3,7 @@
 import { api } from './api.js';
 import { toast, confirmDialog } from './ui.svelte.js';
 import { formatBytes } from './layout.js';
-import { rowAction, failedStepOf, phaseAfterSetup, removeConfirm, T } from './steam.js';
+import { rowAction, failedStepOf, phaseAfterSetup, phaseOnState, removeConfirm, T } from './steam.js';
 
 /** States in which Steam runs (Open Steam then needs no "starting" toast). */
 const RUNNING = ['starting', 'signedOut', 'ready', 'stopping'];
@@ -35,6 +35,7 @@ export async function initSteam() {
   started = true;
   api.onSteamState((s) => {
     steam.status = s;
+    steam.phase = phaseOnState(steam.phase, s);
   });
   api.onSteamSetupProgress((p) => {
     if (!p) return;

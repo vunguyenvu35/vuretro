@@ -59,7 +59,8 @@ pub mod limits {
     /// The wait for Steam's own end at quit: what the 35 s leave after the other steps, at
     /// most `SHUTDOWN_STEAM`.
     pub fn quit_steam_wait() -> Duration {
-        Duration::from_secs(0)
+        let others = SHUTDOWN_SETUP + SHUTDOWN_HANDOFF + SHUTDOWN_KILL + SHUTDOWN_SERVER;
+        QUIT.saturating_sub(others).min(SHUTDOWN_STEAM)
     }
 }
 
@@ -256,8 +257,9 @@ impl SetupRecord {
     /// The `version` of a `state.json`, read on its own (a newer file may not fit the rest of
     /// version 1); `None` when the text has no number `version`.
     pub fn stored_version(text: &str) -> Option<u32> {
-        let _ = text;
-        None
+        let value: serde_json::Value = serde_json::from_str(text).ok()?;
+        let v = value.get("version")?.as_u64()?;
+        u32::try_from(v).ok()
     }
 
     /// The text written to the file.

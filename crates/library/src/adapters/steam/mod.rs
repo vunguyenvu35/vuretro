@@ -117,8 +117,9 @@ impl Default for Timing {
             install: limits::INSTALL,
             windows10: limits::WINDOWS10,
             shutdown_handoff: limits::SHUTDOWN_HANDOFF,
-            shutdown_steam: limits::SHUTDOWN_STEAM,
-            shutdown_kill: limits::SHUTDOWN_HANDOFF,
+            // what the 35 s of ADR-008 leave for Steam's own end (limits::QUIT)
+            shutdown_steam: limits::quit_steam_wait(),
+            shutdown_kill: limits::SHUTDOWN_KILL,
             shutdown_server: limits::SHUTDOWN_SERVER,
             remove_server: limits::REMOVE_SERVER,
         }
@@ -194,21 +195,53 @@ impl SteamAdapter {
         self.paths.logs_dir().join("steam.log")
     }
 
-    /// What `state.json` says; `None` when it is missing or not a record.
     /// Steam's install root in the prefix: the guard's folder rule is relative to it.
     pub(super) fn steam_root(&self) -> PathBuf {
         command::steam_dir(&self.prefix())
     }
 
-    fn record(&self) -> Option<SetupRecord> {
-        guard::read_text(&self.state_file(), &self.steam_root())
-            .and_then(|t| SetupRecord::parse(&t))
+    /// What `state.json` is. Its `version` is read on its own first: a file of another version,
+    /// or one that cannot be read, is never rewritten (DATA-DICTIONARY 12.6).
+    fn stored(&self) -> Stored {
+        let file = self.state_file();
+        match guard::read_text(&file, &self.steam_root()) {
+            Some(text) => match SetupRecord::stored_version(&text) {
+                Some(STATE_VERSION) => SetupRecord::parse(&text)
+                    .map(Stored::Ours)
+                    .unwrap_or(Stored::NotOurs),
+                _ => Stored::NotOurs,
+            },
+            None if std::fs::symlink_metadata(&file).is_ok() => Stored::NotOurs,
+            None => Stored::Missing,
+        }
     }
+
+    /// The record as the state rules take it: a file that is not this version's counts as a
+    /// setup that is not complete.
+    fn record(&self) -> Option<SetupRecord> {
+        match self.stored() {
+            Stored::Missing => None,
+            Stored::Ours(r) => Some(r),
+            Stored::NotOurs => {
+                let mut r = SetupRecord::new(0);
+                r.version = 0;
+                Some(r)
+            }
+        }
+    }
+}
+
+/// What `native/steam/state.json` is.
+enum Stored {
+    Missing,
+    Ours(SetupRecord),
+    /// Another version, or not readable as a record: left as it is.
+    NotOurs,
 }
 
 impl SteamAdapter {
     /// Write `state.json` (to `.tmp`, then renamed: the app's usual atomic write).
-    fn write_record(&self, record: &SetupRecord) -> Result<(), String> {
+    pub(super) fn write_record(&self, record: &SetupRecord) -> Result<(), String> {
         std::fs::create_dir_all(self.dir()).map_err(|e| e.to_string())?;
         let tmp = self.dir().join("state.json.tmp");
         std::fs::write(&tmp, record.to_text()).map_err(|e| e.to_string())?;
@@ -244,17 +277,32 @@ impl SteamHost for SteamAdapter {
         let setup_log = self.setup_log();
         log::cap(&setup_log, log::SETUP_CAP);
         remove::sweep(&self.paths.native_dir(), self.delete_now);
-        let mut record = match self.record() {
-            Some(r) if r.version != STATE_VERSION => {
-                // a newer app's setup: never rewritten by this one
-                log::line(
-                    &setup_log,
-                    "state.json is of another version: left as it is",
-                );
-                return Err(SteamIssue::new(IssueKind::Other).with_log(setup_log.to_string_lossy()));
+        let refuse = |why: &str| {
+            log::line(&setup_log, why);
+            Err(SteamIssue::new(IssueKind::Other).with_log(setup_log.to_string_lossy()))
+        };
+        let mut record = match self.stored() {
+            // a newer app's setup, or a file that cannot be read: never rewritten by this one
+            Stored::NotOurs => {
+                return refuse("state.json is of another version or cannot be read: left as it is")
             }
-            Some(r) => r,
-            None => SetupRecord::new(Self::now()),
+            Stored::Ours(r) => r,
+            Stored::Missing => {
+                let dir = self.dir();
+                let real_dir = std::fs::symlink_metadata(&dir)
+                    .map(|m| m.is_dir() && !m.file_type().is_symlink());
+                let foreign = match real_dir {
+                    Err(_) => false,
+                    Ok(false) => true,
+                    Ok(true) => remove::folder_kind(&dir) == remove::Folder::Foreign,
+                };
+                if foreign {
+                    return refuse(
+                        "a Steam folder that this app did not make is in the way: left as it is",
+                    );
+                }
+                SetupRecord::new(Self::now())
+            }
         };
         record.done = effective_done(&record.done, setup::has_registry(&self.prefix()));
         let plan = setup_plan(&record.done, WINETRICKS_VERBS);

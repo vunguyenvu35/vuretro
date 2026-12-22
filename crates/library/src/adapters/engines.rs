@@ -188,18 +188,30 @@ fn stopped(cancel: Option<&AtomicBool>) -> bool {
     cancel.is_some_and(|c| c.load(Ordering::SeqCst))
 }
 
-/// Download `url` into `dest` (at most `max` bytes) and check its SHA-256; a saved copy is used
-/// when there is one.
+/// A pinned file of the engine: what it is (for the log), where, its SHA-256 and size.
+#[derive(Clone, Copy)]
+struct Pinned<'a> {
+    what: &'a str,
+    url: &'a str,
+    sha256: &'a str,
+    expected: u64,
+}
+
+/// Download a pinned file into `dest` (at most a little over its size) and check its SHA-256; a
+/// saved copy is used when there is one.
 fn download_file(
     paths: &Paths,
-    what: &str,
-    url: &str,
-    sha256: &str,
-    expected: u64,
+    file: &Pinned,
     dest: &Path,
     log: &dyn Fn(&str),
     cancel: Option<&AtomicBool>,
 ) -> Result<(), String> {
+    let Pinned {
+        what,
+        url,
+        sha256,
+        expected,
+    } = *file;
     log(&format!("Downloading {what} ({} MB)", expected / 1_000_000));
     if let Some(saved) = saved_copy(paths, sha256) {
         log(&format!("Using the saved copy of {what}"));
@@ -231,7 +243,6 @@ fn copy_checked(
     log: &dyn Fn(&str),
     cancel: Option<&AtomicBool>,
 ) -> Result<(), String> {
-    let _ = cancel;
     let mut file = std::fs::File::create(dest).map_err(|e| e.to_string())?;
     let (mut hash, mut got, mut shown) = (Sha256::new(), 0u64, 0u64);
     let mut buf = vec![0u8; 256 * 1024];
@@ -249,6 +260,12 @@ fn copy_checked(
         hash.update(&buf[..n]);
         file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
         got += n as u64;
+        if stopped(cancel) {
+            drop(file);
+            let _ = std::fs::remove_file(dest);
+            log("Stopped");
+            return Err(CANCELLED.into());
+        }
         if got > expected + (8 << 20) {
             let _ = std::fs::remove_file(dest);
             return Err("the download is bigger than it should be".into());
@@ -277,8 +294,31 @@ fn run_stoppable(
     log: &dyn Fn(&str),
     cancel: Option<&AtomicBool>,
 ) -> Result<(), String> {
-    let _ = cancel;
-    run(cmd, log)
+    if cancel.is_none() {
+        return run(cmd, log);
+    }
+    let program = cmd.get_program().to_string_lossy().into_owned();
+    let mut child = cmd
+        .env("PATH", search_path())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("cannot start {program}: {e}"))?;
+    loop {
+        if stopped(cancel) {
+            // only the app's own child (the archive tool), by its handle
+            let _ = child.kill();
+            let _ = child.wait();
+            log("Stopped");
+            return Err(CANCELLED.into());
+        }
+        match child.try_wait().map_err(|e| e.to_string())? {
+            Some(status) if status.success() => return Ok(()),
+            Some(status) => return Err(format!("{program} ended with {status}")),
+            None => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+    }
 }
 
 /// Fetch the engine of Porting Kit and its libraries into `<data>/native/engines/sikarugir-10.0`:
@@ -310,10 +350,12 @@ fn build_sikarugir(
     let (engine_file, wrapper_file) = (work.join("engine.tar.xz"), work.join("wrapper.tar.7z"));
     download_file(
         paths,
-        "the engine of Porting Kit",
-        SIKARUGIR_URL,
-        SIKARUGIR_SHA256,
-        SIKARUGIR_BYTES,
+        &Pinned {
+            what: "the engine of Porting Kit",
+            url: SIKARUGIR_URL,
+            sha256: SIKARUGIR_SHA256,
+            expected: SIKARUGIR_BYTES,
+        },
         &engine_file,
         log,
         cancel,
@@ -338,10 +380,12 @@ fn build_sikarugir(
     }
     download_file(
         paths,
-        "the libraries of the engine",
-        FRAMEWORKS_URL,
-        FRAMEWORKS_SHA256,
-        FRAMEWORKS_BYTES,
+        &Pinned {
+            what: "the libraries of the engine",
+            url: FRAMEWORKS_URL,
+            sha256: FRAMEWORKS_SHA256,
+            expected: FRAMEWORKS_BYTES,
+        },
         &wrapper_file,
         log,
         cancel,
