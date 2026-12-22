@@ -1243,6 +1243,10 @@ test('STEAM-1 VST-8..VST-17, VST-19, VST-28: steamDialogProblems', () => {
   assert.ok(steamDialogProblems({ ...ok, buttons: [{ ...ok.buttons[0], height: 40 }, ok.buttons[1]] }).some((p) => p.includes('36')));
   assert.ok(steamDialogProblems({ ...ok, scrollX: 3 }).some((p) => p.includes('sideways')));
   assert.ok(steamDialogProblems({ ...ok, chip: { ...ok.chip, left: 430 } }).some((p) => p.includes('chip')));
+  // DEF-STEAM1-02 (VST-20, VST-25): the current and the failed step label are drawn in --text
+  const text = 'rgb(232, 234, 240)';
+  assert.deepEqual(steamDialogProblems({ ...ok, textColor: text, stepColors: [text] }), []);
+  assert.ok(steamDialogProblems({ ...ok, textColor: text, stepColors: ['rgb(139, 147, 167)'] }).some((p) => p.includes('--text')));
   const steps = ['a', 'b', 'c', 'd', 'e'];
   assert.deepEqual(steamDialogProblems({ ...ok, steps, wantedSteps: steps }), []);
   assert.ok(steamDialogProblems({ ...ok, steps: steps.slice(0, 4), wantedSteps: steps }).some((p) => p.includes('steps')));
