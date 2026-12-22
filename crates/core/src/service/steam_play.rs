@@ -15,6 +15,15 @@ use std::sync::Mutex;
 pub(super) struct SteamWatch {
     watch: Mutex<SignInWatch>,
     clock: Box<dyn Clock>,
+    /// The key of the Steam game that holds the playing slot (starting or running), if one does.
+    open: Mutex<Option<String>>,
+}
+
+impl SteamWatch {
+    /// The game in the playing slot ended (any game: `finish` calls it).
+    pub(super) fn forget_open(&self) {
+        *self.open.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
 }
 
 impl Default for SteamWatch {
@@ -22,6 +31,7 @@ impl Default for SteamWatch {
         SteamWatch {
             watch: Mutex::new(SignInWatch::default()),
             clock: Box::new(SystemClock::new()),
+            open: Mutex::new(None),
         }
     }
 }
@@ -41,6 +51,7 @@ impl App {
         self.steam_watch = SteamWatch {
             watch: Mutex::new(SignInWatch::default()),
             clock,
+            open: Mutex::new(None),
         };
         self
     }
@@ -73,6 +84,13 @@ impl App {
         )
     }
 
+    /// Whether the Steam game of `key` holds the playing slot (starting or running). SEAM (slice 2):
+    /// `steam_uninstall_game` answers `busy` for it (TA conformance slice 2, row 5).
+    pub fn steam_game_open(&self, key: &str) -> bool {
+        self.playing.lock().unwrap().is_some()
+            && self.steam_watch.open.lock().unwrap().as_deref() == Some(key)
+    }
+
     /// Play the Steam game of `key` (`steam:<appid>`): wait for Steam (starting it if needed),
     /// start the game through it and follow it. `log` gets the lines L1-L3 for `pc-preparing`.
     /// `Ok(None)`: it already ended. Hand the `Running` to [`App::watch`] as for any game.
@@ -93,13 +111,14 @@ impl App {
         let game = host
             .game(app_id)
             .ok_or_else(|| SteamIssue::new(IssueKind::NotInstalled))?;
-        // an installed game Steam is updating must not start (the page shows it locked)
+        // an installed game Steam is updating must not start, whatever the page shows
         if !game.playable {
-            return Err(SteamIssue::new(IssueKind::Other));
+            return Err(SteamIssue::new(IssueKind::Busy));
         }
         // the launch's own failure, kept as it is: `begin` carries only text
         let issue = RefCell::new(None);
         let started = self.begin(game.name.clone(), Some(key.to_string()), false, || {
+            *self.steam_watch.open.lock().unwrap() = Some(key.to_string());
             host.launch(&game, &self.stop_requested, log).map_err(|e| {
                 let text = format!("{:?}", e.kind);
                 *issue.borrow_mut() = Some(e);
@@ -112,11 +131,18 @@ impl App {
                 running.program_dir = Some(game.install_dir.clone());
                 Ok(Some(running))
             }
-            Ok(None) => Ok(None),
-            // the slot was taken by another game, or the launch failed (its issue)
-            Err(_) => Err(issue
-                .into_inner()
-                .unwrap_or_else(|| SteamIssue::new(IssueKind::Other))),
+            Ok(None) => {
+                self.steam_watch.forget_open();
+                Ok(None)
+            }
+            // the launch failed (its issue), or another game holds the slot (`busy`)
+            Err(_) => {
+                let issue = issue.into_inner();
+                if issue.is_some() {
+                    self.steam_watch.forget_open();
+                }
+                Err(issue.unwrap_or_else(|| SteamIssue::new(IssueKind::Busy)))
+            }
         }
     }
 }

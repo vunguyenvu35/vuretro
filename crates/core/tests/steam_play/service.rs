@@ -311,9 +311,9 @@ fn what_is_refused_before_the_slot_is_taken() {
         a.play_steam_game("steam:10", &|_| {}).err().unwrap().kind,
         IssueKind::NotInstalled
     );
-    // a game Steam is updating
+    // a game Steam is updating: refused here, not only by the page (TA conformance slice 2, row 4)
     s.0.lock().unwrap().games[0].playable = false;
-    assert_eq!(play(&a).err().unwrap().kind, IssueKind::Other);
+    assert_eq!(play(&a).err().unwrap().kind, IssueKind::Busy);
     s.0.lock().unwrap().games[0].playable = true;
     // Steam not set up
     s.0.lock().unwrap().not_playable = Some(IssueKind::NotSetUp);
@@ -333,8 +333,33 @@ fn a_second_play_while_one_is_open_is_refused_without_asking_steam() {
         .unwrap()
         .expect("running");
     let e = play(&a).err().expect("refused");
-    assert_eq!(e.kind, IssueKind::Other);
+    assert_eq!(e.kind, IssueKind::Busy);
     assert!(s.0.lock().unwrap().calls.is_empty());
+    assert!(!a.steam_game_open(KEY));
+    a.wait_for_exit(console);
+}
+
+#[test]
+fn the_steam_game_that_is_open_is_known_by_its_key() {
+    // for `steam_uninstall_game` (slice 2) to answer busy for it (TA conformance slice 2, row 5)
+    let (f, s) = steam_world();
+    let a = steam_app(&f, &s);
+    assert!(!a.steam_game_open(KEY));
+    let running = play(&a).unwrap().expect("running");
+    assert!(a.steam_game_open(KEY));
+    assert!(!a.steam_game_open("steam:10"));
+    a.watch(running, |_| {});
+    assert!(!a.steam_game_open(KEY));
+    // a failed start leaves nothing open
+    s.0.lock().unwrap().launch_err = Some(SteamIssue::new(IssueKind::NotReady));
+    assert!(play(&a).is_err());
+    assert!(!a.steam_game_open(KEY));
+    // another game open afterwards is not this Steam game
+    let console = a
+        .launch_game("/data/roms/snes/a.sfc".into(), None)
+        .unwrap()
+        .expect("running");
+    assert!(!a.steam_game_open(KEY));
     a.wait_for_exit(console);
 }
 

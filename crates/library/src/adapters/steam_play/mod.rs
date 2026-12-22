@@ -44,6 +44,8 @@ pub trait PlaySys: Send + Sync {
     fn signal(&self, pid: u32, kill: bool);
     /// Add a line to `steam.log` (the app's own lines; never a value read from Steam).
     fn note(&self, line: &str);
+    /// `path` with every link and `.`/`..` resolved; `None` when it does not exist.
+    fn canonical(&self, path: &Path) -> Option<PathBuf>;
 }
 
 /// Where Steam's games and data are known from (slices 1 and 2). SEAM: implemented by slice 1's
@@ -166,6 +168,26 @@ impl SteamPlayAdapter {
         self
     }
 
+    /// The game's install folder as Stop may use it: once links are followed it must be strictly
+    /// inside the prefix's `drive_c` (a link in the middle must not lead out, and no `..`). Given
+    /// back under the prefix as Wine names it, so process paths still compare.
+    fn inside_prefix(&self, dir: &Path) -> Option<PathBuf> {
+        if dir
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return None;
+        }
+        let drive_c = self.prefix.join("drive_c");
+        let real_root = self.sys.canonical(&drive_c)?;
+        let real = self.sys.canonical(dir)?;
+        let rest = real.strip_prefix(&real_root).ok()?;
+        if rest.as_os_str().is_empty() {
+            return None;
+        }
+        Some(drive_c.join(rest))
+    }
+
     /// The machine as one launch sees it.
     fn ops<'a>(&'a self, install_dir: &'a Path) -> MachineOps<'a> {
         MachineOps {
@@ -205,7 +227,14 @@ impl SteamPlayHost for SteamPlayAdapter {
         stop: &AtomicBool,
         log: &dyn Fn(&str),
     ) -> Result<Box<dyn GameProcess>, SteamIssue> {
-        let ops = self.ops(&game.install_dir);
+        let Some(install_dir) = self.inside_prefix(&game.install_dir) else {
+            self.sys.note(&format!(
+                "Play: app {} refused: its folder is not inside the Steam prefix",
+                game.app_id
+            ));
+            return Err(SteamIssue::new(IssueKind::Other));
+        };
+        let ops = self.ops(&install_dir);
         self.sys.note(&format!("Play: app {}", game.app_id));
         let first_seen = wait_and_launch(
             &ops,
@@ -233,7 +262,7 @@ impl SteamPlayHost for SteamPlayAdapter {
             self.matcher.clone(),
             self.clock.clone(),
             self.prefix.clone(),
-            game.install_dir.clone(),
+            install_dir,
             first_seen,
             &self.limits,
         )))

@@ -2510,6 +2510,7 @@ impl App {
     /// counted (the game running, not paused); a runner that reported none is timed from here.
     fn finish(&self, running: Running) {
         *self.playing.lock().unwrap() = None;
+        self.steam_watch.forget_open();
         if let Some(key) = running.track {
             let secs = running
                 .played_secs

@@ -179,6 +179,7 @@ impl Clock for FakeClock {
 }
 
 type ProcScript = Box<dyn Fn(f64) -> Vec<ProcInfo> + Send + Sync>;
+type CanonScript = Box<dyn Fn(&Path) -> Option<PathBuf> + Send + Sync>;
 
 struct FakeSys {
     clock: Arc<FakeClock>,
@@ -187,6 +188,8 @@ struct FakeSys {
     active: Box<dyn Fn(f64) -> Option<String> + Send + Sync>,
     calls: Mutex<Vec<String>>,
     notes: Mutex<Vec<String>>,
+    /// What a path resolves to (links followed); by default itself.
+    canon: CanonScript,
     /// PIDs that are gone (a SIGTERM ends a game process at once unless it is listed in `stubborn`).
     gone: Mutex<Vec<u32>>,
     stubborn: Vec<u32>,
@@ -201,6 +204,7 @@ impl FakeSys {
             active: Box::new(|_| Some("    ActiveUser    REG_DWORD    0x1\n".into())),
             calls: Mutex::new(Vec::new()),
             notes: Mutex::new(Vec::new()),
+            canon: Box::new(|p: &Path| Some(p.to_path_buf())),
             gone: Mutex::new(Vec::new()),
             stubborn: Vec::new(),
             probes: Mutex::new(0),
@@ -246,6 +250,9 @@ impl PlaySys for FakeSys {
     }
     fn note(&self, line: &str) {
         self.notes.lock().unwrap().push(line.to_string());
+    }
+    fn canonical(&self, path: &Path) -> Option<PathBuf> {
+        (self.canon)(path)
     }
 }
 
@@ -505,6 +512,39 @@ fn failures_point_at_steams_log_and_hold_no_raw_line() {
     let e = a.launch(&dota(), &stop, &|_| {}).err().expect("cancelled");
     assert_eq!(e.kind, IssueKind::Cancelled);
     assert_eq!(e.log, None);
+}
+
+#[test]
+fn an_install_folder_that_leads_out_of_the_prefix_is_refused_before_anything_runs() {
+    // Stop ends what runs under the install folder, so it must be inside the prefix once links and
+    // `..` are resolved (TA conformance slice 2, seam on install_dir)
+    let clock = Arc::new(FakeClock::default());
+    let mut sys = FakeSys::new(clock.clone(), Box::new(|_| steam_procs()));
+    sys.canon = Box::new(|p: &Path| {
+        let s = p.to_string_lossy();
+        Some(if s.contains("linked") {
+            PathBuf::from("/Users/me/Documents")
+        } else {
+            p.to_path_buf()
+        })
+    });
+    let sys = Arc::new(sys);
+    let a = adapter(sys.clone(), clock);
+    let stop = AtomicBool::new(false);
+    for dir in [
+        format!("{PREFIX}/drive_c/Program Files (x86)/Steam/steamapps/common/linked"),
+        "/Users/me/Documents".to_string(),
+        format!("{PREFIX}/drive_c/../../../x"),
+        format!("{PREFIX}/drive_c"),
+    ] {
+        let game = PlayGame {
+            install_dir: PathBuf::from(&dir),
+            ..dota()
+        };
+        let e = a.launch(&game, &stop, &|_| {}).err().expect(&dir);
+        assert_eq!(e.kind, IssueKind::Other, "{dir}");
+    }
+    assert!(sys.calls.lock().unwrap().is_empty(), "nothing was started");
 }
 
 #[test]

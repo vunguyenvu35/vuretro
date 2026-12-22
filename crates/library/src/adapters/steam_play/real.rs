@@ -117,6 +117,10 @@ impl PlaySys for RealPlaySys {
         }
     }
 
+    fn canonical(&self, path: &std::path::Path) -> Option<PathBuf> {
+        std::fs::canonicalize(path).ok()
+    }
+
     fn note(&self, line: &str) {
         if let Some(dir) = self.log.parent() {
             let _ = std::fs::create_dir_all(dir);
