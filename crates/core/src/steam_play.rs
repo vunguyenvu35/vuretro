@@ -1,0 +1,680 @@
+//! Playing a Steam game (STEAM-1 slice 3; ADR-010 K1 + F1 + I1; tech design 6, 6.5, 7.3): the
+//! rules that need no disk, process or network. The key `steam:<appid>`, the wait for Steam and
+//! the hand-off of the game (`-applaunch`), and the rules that follow the game's own processes
+//! (its play time, its end, its quick exit). The adapter (`vuretro-library::adapters::steam_play`)
+//! looks at the processes and runs the commands; these functions only decide.
+//!
+//! SEAM (slice 1, `core::steam`): `IssueKind` and `SteamIssue` here are field-for-field copies of
+//! slice 1's; at the merge they become `pub use crate::steam::{IssueKind, SteamIssue};` and
+//! `PlayLimits::default` reads `crate::steam::limits`.
+//! SEAM (slice 1, `ports::SteamHost`): `SteamPlayHost` is the Play part of the design's
+//! `SteamHost` (`games` + `launch`, 7.3); at the merge the adapter that implements `SteamHost`
+//! implements it too (or `SteamHost` takes these methods).
+
+use crate::ports::GameProcess;
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+/// `pc-preparing` line: Steam is not running and is being started (screen spec L1 -> W1).
+pub const LINE_STEAM_STARTING: &str = "Starting Steam";
+/// `pc-preparing` line: Steam runs and nobody is signed in (L2 -> W2).
+pub const LINE_STEAM_SIGN_IN: &str = "Waiting for Steam sign-in";
+/// `pc-preparing` line: Steam was asked to start the game; its process is not up yet (L3 -> W3).
+pub const LINE_STEAM_LAUNCHING: &str = "Starting the game through Steam";
+
+/// The start of every Steam game's library key (ADR-010 K1).
+pub const KEY_PREFIX: &str = "steam:";
+
+/// The library key of a Steam game: `steam:<appid>`, the app ID in decimal.
+pub fn steam_key(app_id: u32) -> String {
+    let _ = app_id;
+    todo!()
+}
+
+/// The app ID of a key `steam:<appid>`; `None` for anything else (no app ID, 0, not decimal
+/// digits only, too large, a leading zero or a space).
+pub fn parse_steam_key(key: &str) -> Option<u32> {
+    let _ = key;
+    todo!()
+}
+
+/// The closed list of Steam failures (`SteamIssue.kind`, INTERFACE-SPEC 2.8). SEAM: slice 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IssueKind {
+    NotMac,
+    Busy,
+    NotSetUp,
+    NoSpace,
+    EngineDownload,
+    InstallerDownload,
+    InstallerUnverified,
+    InstallFailed,
+    SteamDidNotStart,
+    NoWindow,
+    NotReady,
+    NotSignedIn,
+    NotInstalled,
+    GameDidNotStart,
+    Cancelled,
+    Other,
+}
+
+/// A Steam failure for the page: a kind and the log to show. Never a raw Wine or Steam line,
+/// exit code or hash (REQ-STEAM-24); those go to the log. SEAM: slice 1.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamIssue {
+    pub kind: IssueKind,
+    /// Bytes, only for `noSpace`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needed: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub free: Option<u64>,
+    /// Full path of the log to show, when there is one.
+    pub log: Option<String>,
+    /// The same with the home folder written `~` (filled by the shell).
+    pub log_shown: Option<String>,
+}
+
+impl SteamIssue {
+    pub fn new(kind: IssueKind) -> SteamIssue {
+        SteamIssue {
+            kind,
+            needed: None,
+            free: None,
+            log: None,
+            log_shown: None,
+        }
+    }
+
+    /// The same issue, pointing at a log.
+    pub fn with_log(mut self, log: impl Into<String>) -> SteamIssue {
+        self.log = Some(log.into());
+        self
+    }
+}
+
+/// The time limits of Play (tech design 6.5); tests make them short.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayLimits {
+    /// Start to Ready with a saved login (DE Q-23: 90 s warm + 120 s for a self-update).
+    pub ready: Duration,
+    /// Waiting for the person to sign in, from the moment that wait began.
+    pub sign_in: Duration,
+    /// After `-applaunch`, until a process of the game is seen.
+    pub game_start: Duration,
+    /// Steam not seen this long after its start (twice in a row) counts as "did not start".
+    pub early_end: Duration,
+    /// How often a wait looks at Steam (processes; `reg query` once Steam is up).
+    pub poll: Duration,
+    /// How often the game's processes are looked at while it plays.
+    pub follow_probe: Duration,
+    /// The game has ended when none of its processes was seen for this long.
+    pub end_debounce: Duration,
+    /// Stop: SIGTERM, then SIGKILL after this long.
+    pub stop_grace: Duration,
+}
+
+impl Default for PlayLimits {
+    fn default() -> Self {
+        PlayLimits {
+            ready: Duration::from_secs(210),
+            sign_in: Duration::from_secs(600),
+            game_start: Duration::from_secs(180),
+            early_end: Duration::from_secs(10),
+            poll: Duration::from_secs(2),
+            follow_probe: Duration::from_secs(2),
+            end_debounce: Duration::from_secs(5),
+            stop_grace: Duration::from_secs(3),
+        }
+    }
+}
+
+/// Time for the waits: the real one sleeps; a test's one only moves its hands.
+pub trait Clock: Send + Sync {
+    /// Time since an origin of the clock's own.
+    fn now(&self) -> Duration;
+    fn sleep(&self, d: Duration);
+}
+
+/// The real clock.
+pub struct SystemClock {
+    origin: Instant,
+}
+
+impl SystemClock {
+    pub fn new() -> SystemClock {
+        SystemClock {
+            origin: Instant::now(),
+        }
+    }
+}
+
+impl Default for SystemClock {
+    fn default() -> Self {
+        SystemClock::new()
+    }
+}
+
+impl Clock for SystemClock {
+    fn now(&self) -> Duration {
+        self.origin.elapsed()
+    }
+    fn sleep(&self, d: Duration) {
+        std::thread::sleep(d)
+    }
+}
+
+/// What one launch needs from the machine (the adapter's probe and commands).
+pub trait LaunchOps {
+    /// Steam's own `steam.exe` runs in the Steam prefix.
+    fn steam_running(&self) -> bool;
+    /// Whether someone is signed in to Steam (`ActiveUser` non-zero); `None` when it cannot be
+    /// told (the query failed). The value itself never leaves the adapter.
+    fn signed_in(&self) -> Option<bool>;
+    /// Start Steam with `-silent` (not waited for).
+    fn start_steam(&self) -> Result<(), String>;
+    /// Hand `-applaunch <app_id>` to the running Steam (bounded).
+    fn applaunch(&self, app_id: u32) -> Result<(), String>;
+    /// A process whose program is under the game's install folder runs.
+    fn game_running(&self) -> bool;
+}
+
+/// Wait until Steam is Ready (starting it if it is not running), ask it to start the game, and
+/// wait until the game's own process is seen (tech design 6.2, 3a-3d). `log` gets the lines
+/// L1-L3, each at most once. Every wait looks at `stop` (Stop waiting: `cancelled`). Gives the
+/// clock time at which the game was first seen.
+pub fn wait_and_launch(
+    ops: &dyn LaunchOps,
+    clock: &dyn Clock,
+    app_id: u32,
+    stop: &AtomicBool,
+    log: &dyn Fn(&str),
+    limits: &PlayLimits,
+) -> Result<Duration, SteamIssue> {
+    let _ = (ops, clock, app_id, stop, log, limits, Ordering::SeqCst);
+    todo!()
+}
+
+/// The follow rules (tech design 6.3): the game is alive while one of its processes is seen; it
+/// has ended when none was seen for `end_debounce` (a launcher that re-executes the game is not
+/// an end), or at once when none is seen after Stop. Probes at most every `follow_probe`.
+#[derive(Debug, Clone)]
+pub struct Follow {
+    first_seen: Duration,
+    last_seen: Duration,
+    last_probe: Duration,
+    stopped: bool,
+    probe: Duration,
+    debounce: Duration,
+}
+
+impl Follow {
+    /// The game was first seen at `first_seen` (clock time).
+    pub fn new(first_seen: Duration, limits: &PlayLimits) -> Follow {
+        let _ = (first_seen, limits);
+        todo!()
+    }
+
+    /// Whether it is time to look at the processes again.
+    pub fn due(&self, now: Duration) -> bool {
+        let _ = now;
+        todo!()
+    }
+
+    /// What a look at `now` saw; `true` when the game has ended.
+    pub fn observe(&mut self, now: Duration, seen: bool) -> bool {
+        let _ = (now, seen);
+        todo!()
+    }
+
+    /// The person asked the game to stop: the next look that sees none of its processes ends it.
+    pub fn stopped(&mut self) {
+        todo!()
+    }
+
+    /// How long the game ran: last seen - first seen (the probe and the debounce add nothing).
+    pub fn ran_for(&self) -> Duration {
+        let _ = (
+            self.first_seen,
+            self.last_seen,
+            self.last_probe,
+            self.stopped,
+            self.probe,
+            self.debounce,
+        );
+        todo!()
+    }
+}
+
+/// A Steam game Play can start (from Steam's manifest; slice 2's `SteamGame`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayGame {
+    pub app_id: u32,
+    pub name: String,
+    /// `<library>/steamapps/common/<installdir>` as a Mac path.
+    pub install_dir: PathBuf,
+    /// Steam has finished installing it (and is not updating it).
+    pub playable: bool,
+}
+
+fn no_steam() -> SteamIssue {
+    SteamIssue::new(IssueKind::NotMac)
+}
+
+/// What Play needs from Steam (tech design 7.3 `games`/`launch`). Every method has a "this build
+/// has no Steam" body. SEAM: folds into slice 1's `SteamHost` at the merge.
+pub trait SteamPlayHost: Send + Sync {
+    /// Whether Steam is set up so a game can be played (`notSetUp`, or `busy` while setting up).
+    fn can_play(&self) -> Result<(), SteamIssue> {
+        Err(no_steam())
+    }
+    /// The installed game with this app ID, from Steam's manifests.
+    fn game(&self, _app_id: u32) -> Option<PlayGame> {
+        None
+    }
+    /// Wait for Steam, start the game through it and give its process (the waits of 6.2).
+    fn launch(
+        &self,
+        _game: &PlayGame,
+        _stop: &AtomicBool,
+        _log: &dyn Fn(&str),
+    ) -> Result<Box<dyn GameProcess>, SteamIssue> {
+        Err(no_steam())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+    use std::sync::Mutex;
+
+    // ---- the key (tech design 10, row "Key") ----
+
+    #[test]
+    fn a_key_round_trips_and_only_a_real_app_id_is_one() {
+        assert_eq!(steam_key(1234560), "steam:1234560");
+        assert_eq!(parse_steam_key("steam:1234560"), Some(1234560));
+        assert_eq!(parse_steam_key(&steam_key(7)), Some(7));
+        assert_eq!(parse_steam_key(&steam_key(u32::MAX)), Some(u32::MAX));
+        for bad in [
+            "steam:",
+            "steam:0",
+            "steam:abc",
+            "steam:99999999999",
+            "steam: 1",
+            "steam:1 ",
+            "steam:+1",
+            "steam:-1",
+            "steam:01",
+            "Steam:1",
+            "native:1",
+            "/roms/pc/steam:1",
+            "",
+        ] {
+            assert_eq!(parse_steam_key(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn issues_serialise_as_the_contract_says() {
+        let json = serde_json::to_value(SteamIssue::new(IssueKind::GameDidNotStart)).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"kind": "gameDidNotStart", "log": null, "logShown": null})
+        );
+        let json = serde_json::to_value(
+            SteamIssue::new(IssueKind::SteamDidNotStart).with_log("/d/logs/steam.log"),
+        )
+        .unwrap();
+        assert_eq!(json["kind"], "steamDidNotStart");
+        assert_eq!(json["log"], "/d/logs/steam.log");
+    }
+
+    #[test]
+    fn the_limits_are_the_tech_designs() {
+        let l = PlayLimits::default();
+        assert_eq!(l.ready, Duration::from_secs(210));
+        assert_eq!(l.sign_in, Duration::from_secs(600));
+        assert_eq!(l.game_start, Duration::from_secs(180));
+        assert_eq!(l.early_end, Duration::from_secs(10));
+        assert_eq!(l.follow_probe, Duration::from_secs(2));
+        assert_eq!(l.end_debounce, Duration::from_secs(5));
+        assert_eq!(l.stop_grace, Duration::from_secs(3));
+    }
+
+    #[test]
+    fn the_lines_are_the_screen_specs_and_none_reads_as_a_generic_step() {
+        assert_eq!(LINE_STEAM_STARTING, "Starting Steam");
+        assert_eq!(LINE_STEAM_SIGN_IN, "Waiting for Steam sign-in");
+        assert_eq!(LINE_STEAM_LAUNCHING, "Starting the game through Steam");
+    }
+
+    // ---- the waits (tech design 10, row "Follow rules": not Ready, signed out then in, stop) ----
+
+    /// A clock whose hands move only when something sleeps.
+    #[derive(Default)]
+    struct FakeClock(Mutex<Duration>);
+    impl Clock for FakeClock {
+        fn now(&self) -> Duration {
+            *self.0.lock().unwrap()
+        }
+        fn sleep(&self, d: Duration) {
+            *self.0.lock().unwrap() += d;
+        }
+    }
+
+    /// A scripted Steam: each answer is a function of the clock time (seconds).
+    struct Script<'a> {
+        clock: &'a FakeClock,
+        steam: Box<dyn Fn(f64) -> bool + 'a>,
+        signed: Box<dyn Fn(f64) -> Option<bool> + 'a>,
+        game: Box<dyn Fn(f64) -> bool + 'a>,
+        start_ok: bool,
+        launch_ok: bool,
+        calls: RefCell<Vec<String>>,
+        starts_steam_at: Cell<Option<f64>>,
+        stop_at: Option<(f64, &'a AtomicBool)>,
+    }
+    impl<'a> Script<'a> {
+        fn new(clock: &'a FakeClock) -> Script<'a> {
+            Script {
+                clock,
+                steam: Box::new(|_| true),
+                signed: Box::new(|_| Some(true)),
+                game: Box::new(|_| true),
+                start_ok: true,
+                launch_ok: true,
+                calls: RefCell::new(Vec::new()),
+                starts_steam_at: Cell::new(None),
+                stop_at: None,
+            }
+        }
+        fn t(&self) -> f64 {
+            let t = self.clock.now().as_secs_f64();
+            if let Some((at, flag)) = self.stop_at {
+                if t >= at {
+                    flag.store(true, Ordering::SeqCst);
+                }
+            }
+            t
+        }
+    }
+    impl LaunchOps for Script<'_> {
+        fn steam_running(&self) -> bool {
+            let t = self.t();
+            (self.steam)(t)
+        }
+        fn signed_in(&self) -> Option<bool> {
+            let t = self.t();
+            self.calls.borrow_mut().push("reg".into());
+            (self.signed)(t)
+        }
+        fn start_steam(&self) -> Result<(), String> {
+            let t = self.t();
+            self.calls.borrow_mut().push("start -silent".into());
+            self.starts_steam_at.set(Some(t));
+            if self.start_ok {
+                Ok(())
+            } else {
+                Err("spawn failed: dyld".into())
+            }
+        }
+        fn applaunch(&self, app_id: u32) -> Result<(), String> {
+            let _ = self.t();
+            self.calls.borrow_mut().push(format!("-applaunch {app_id}"));
+            if self.launch_ok {
+                Ok(())
+            } else {
+                Err("hand-off failed".into())
+            }
+        }
+        fn game_running(&self) -> bool {
+            let t = self.t();
+            (self.game)(t)
+        }
+    }
+
+    fn run(s: &Script, stop: &AtomicBool) -> (Result<Duration, SteamIssue>, Vec<String>) {
+        let lines = RefCell::new(Vec::new());
+        let log = |l: &str| lines.borrow_mut().push(l.to_string());
+        let r = wait_and_launch(s, s.clock, 570, stop, &log, &PlayLimits::default());
+        (r, lines.into_inner())
+    }
+
+    fn kind(r: &Result<Duration, SteamIssue>) -> Option<IssueKind> {
+        r.as_ref().err().map(|e| e.kind)
+    }
+
+    #[test]
+    fn a_ready_steam_gets_the_game_at_once_with_only_the_launching_line() {
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.game = Box::new(|t| t >= 6.0);
+        let stop = AtomicBool::new(false);
+        let (r, lines) = run(&s, &stop);
+        let first = r.expect("the game starts");
+        assert!(first >= Duration::from_secs(6) && first <= Duration::from_secs(9));
+        assert_eq!(lines, vec![LINE_STEAM_LAUNCHING]);
+        assert!(s.calls.borrow().contains(&"-applaunch 570".to_string()));
+        assert!(!s.calls.borrow().iter().any(|c| c == "start -silent"));
+    }
+
+    #[test]
+    fn a_stopped_steam_is_started_silent_and_the_game_follows_once_it_is_ready() {
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.steam = Box::new(|t| t >= 3.0);
+        s.signed = Box::new(|t| Some(t >= 40.0));
+        s.game = Box::new(|t| t >= 50.0);
+        let stop = AtomicBool::new(false);
+        let (r, lines) = run(&s, &stop);
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(s.starts_steam_at.get(), Some(0.0));
+        assert_eq!(lines[0], LINE_STEAM_STARTING);
+        assert_eq!(lines.last().unwrap(), LINE_STEAM_LAUNCHING);
+        let calls = s.calls.borrow();
+        let launch = calls
+            .iter()
+            .position(|c| c.starts_with("-applaunch"))
+            .unwrap();
+        assert_eq!(
+            calls[launch - 1],
+            "reg",
+            "the game is asked for only after a signed-in answer"
+        );
+    }
+
+    #[test]
+    fn signed_out_says_so_once_then_proceeds_when_the_person_signs_in() {
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.signed = Box::new(|t| Some(t >= 300.0)); // past READY: the sign-in wait has its own limit
+        let stop = AtomicBool::new(false);
+        let (r, lines) = run(&s, &stop);
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(lines, vec![LINE_STEAM_SIGN_IN, LINE_STEAM_LAUNCHING]);
+    }
+
+    #[test]
+    fn nobody_signing_in_ends_with_not_signed_in_after_the_sign_in_limit() {
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.signed = Box::new(|_| Some(false));
+        let stop = AtomicBool::new(false);
+        let (r, _) = run(&s, &stop);
+        assert_eq!(kind(&r), Some(IssueKind::NotSignedIn));
+        let t = clock.now().as_secs();
+        assert!((600..=604).contains(&t), "gave up at {t} s");
+        assert!(!s.calls.borrow().iter().any(|c| c.starts_with("-applaunch")));
+    }
+
+    #[test]
+    fn a_steam_that_never_answers_is_not_ready_after_the_ready_limit() {
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.signed = Box::new(|_| None);
+        let stop = AtomicBool::new(false);
+        let (r, lines) = run(&s, &stop);
+        assert_eq!(kind(&r), Some(IssueKind::NotReady));
+        let t = clock.now().as_secs();
+        assert!((210..=214).contains(&t), "gave up at {t} s");
+        assert!(lines.is_empty(), "{lines:?}");
+    }
+
+    #[test]
+    fn steam_that_does_not_come_up_or_cannot_be_spawned_did_not_start() {
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.steam = Box::new(|_| false);
+        let stop = AtomicBool::new(false);
+        let (r, _) = run(&s, &stop);
+        assert_eq!(kind(&r), Some(IssueKind::SteamDidNotStart));
+        assert!(clock.now() < Duration::from_secs(20), "{:?}", clock.now());
+
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.steam = Box::new(|_| false);
+        s.start_ok = false;
+        let (r, _) = run(&s, &stop);
+        assert_eq!(kind(&r), Some(IssueKind::SteamDidNotStart));
+    }
+
+    #[test]
+    fn steam_restarting_itself_for_an_update_is_not_a_failed_start() {
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        // up, gone for one look (the updater re-executes it), up again
+        s.steam = Box::new(|t| (2.0..9.0).contains(&t) || t >= 11.0);
+        s.signed = Box::new(|t| Some(t >= 30.0));
+        let stop = AtomicBool::new(false);
+        let (r, _) = run(&s, &stop);
+        assert!(r.is_ok(), "{r:?}");
+    }
+
+    #[test]
+    fn steam_ending_after_it_was_up_is_reported_as_steam_did_not_start() {
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.steam = Box::new(|t| t < 20.0);
+        s.signed = Box::new(|_| Some(false));
+        let stop = AtomicBool::new(false);
+        let (r, _) = run(&s, &stop);
+        assert_eq!(kind(&r), Some(IssueKind::SteamDidNotStart));
+        assert!(clock.now() < Duration::from_secs(30));
+    }
+
+    #[test]
+    fn a_game_that_never_shows_up_did_not_start_after_the_game_start_limit() {
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.game = Box::new(|_| false);
+        let stop = AtomicBool::new(false);
+        let (r, _) = run(&s, &stop);
+        assert_eq!(kind(&r), Some(IssueKind::GameDidNotStart));
+        let t = clock.now().as_secs();
+        assert!((180..=184).contains(&t), "gave up at {t} s");
+    }
+
+    #[test]
+    fn a_failed_hand_off_is_other_and_says_nothing_raw() {
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.launch_ok = false;
+        let stop = AtomicBool::new(false);
+        let (r, _) = run(&s, &stop);
+        let e = r.unwrap_err();
+        assert_eq!(e.kind, IssueKind::Other);
+        let json = serde_json::to_string(&e).unwrap();
+        assert!(!json.contains("hand-off failed"), "{json}");
+    }
+
+    #[test]
+    fn stop_waiting_cancels_every_wait_quickly() {
+        // while Steam starts, while signed out, while the game is awaited
+        for (steam_up, signed_at, game_at) in [(1e9, 0.0, 0.0), (0.0, 1e9, 0.0), (0.0, 0.0, 1e9)] {
+            let clock = FakeClock::default();
+            let stop = AtomicBool::new(false);
+            let mut s = Script::new(&clock);
+            s.steam = Box::new(move |t| t >= steam_up);
+            s.signed = Box::new(move |t| Some(t >= signed_at));
+            s.game = Box::new(move |t| t >= game_at);
+            s.stop_at = Some((5.0, &stop));
+            let (r, _) = run(&s, &stop);
+            assert_eq!(kind(&r), Some(IssueKind::Cancelled));
+            assert!(
+                clock.now() < Duration::from_secs(8),
+                "the stop was seen late: {:?}",
+                clock.now()
+            );
+        }
+        // asked before anything ran: nothing is started
+        let clock = FakeClock::default();
+        let s = Script::new(&clock);
+        let stop = AtomicBool::new(true);
+        let (r, _) = run(&s, &stop);
+        assert_eq!(kind(&r), Some(IssueKind::Cancelled));
+        assert!(s.calls.borrow().is_empty());
+    }
+
+    // ---- following the game ----
+
+    #[test]
+    fn a_game_is_alive_while_seen_and_ends_after_the_debounce() {
+        let l = PlayLimits::default();
+        let s = Duration::from_secs;
+        let mut f = Follow::new(s(10), &l);
+        assert!(!f.due(s(11)));
+        assert!(f.due(s(12)));
+        assert!(!f.observe(s(12), true));
+        // a launcher that re-executes the game: unseen for 4 s is not an end
+        assert!(!f.observe(s(14), false));
+        assert!(!f.observe(s(16), false));
+        assert!(!f.observe(s(18), true));
+        // 20 min later it ends: 5 s unseen
+        assert!(!f.observe(s(1210), true));
+        assert!(!f.observe(s(1212), false));
+        assert!(!f.observe(s(1214), false));
+        assert!(f.observe(s(1216), false));
+        assert_eq!(f.ran_for(), s(1200), "last seen - first seen");
+    }
+
+    #[test]
+    fn after_stop_the_first_look_without_the_game_ends_it() {
+        let l = PlayLimits::default();
+        let s = Duration::from_secs;
+        let mut f = Follow::new(s(0), &l);
+        assert!(!f.observe(s(30), true));
+        f.stopped();
+        assert!(f.due(s(30)), "looked at again at once");
+        assert!(f.observe(s(31), false));
+        assert_eq!(f.ran_for(), s(30));
+    }
+
+    #[test]
+    fn a_game_that_dies_at_4_s_ran_for_less_than_the_quick_exit_time() {
+        let l = PlayLimits::default();
+        let s = Duration::from_secs;
+        let mut f = Follow::new(s(100), &l);
+        assert!(!f.observe(s(102), true));
+        assert!(!f.observe(s(104), true));
+        assert!(!f.observe(s(106), false));
+        assert!(!f.observe(s(108), false));
+        assert!(f.observe(s(110), false));
+        assert_eq!(f.ran_for(), s(4));
+        assert!(f.ran_for() < crate::quickexit::QUICK_EXIT);
+    }
+
+    #[test]
+    fn a_build_without_steam_answers_not_mac() {
+        struct None_;
+        impl SteamPlayHost for None_ {}
+        let h = None_;
+        assert_eq!(h.can_play().unwrap_err().kind, IssueKind::NotMac);
+        assert!(h.game(1).is_none());
+    }
+}

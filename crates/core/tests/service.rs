@@ -19,6 +19,10 @@ use vuretro_core::storage::StorageReport;
 use vuretro_settings::scoped::{Override, Overrides};
 use vuretro_settings::GameSettings;
 
+// STEAM-1 slice 3: Play through Steam (the fakes of this file are shared with it).
+#[path = "steam_play/service.rs"]
+mod steam_play;
+
 #[derive(Default)]
 struct World {
     controls: Option<ControlsConfig>,

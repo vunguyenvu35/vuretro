@@ -180,6 +180,12 @@ pub trait GameProcess: Send {
     fn events(&mut self) -> Vec<Event> {
         Vec::new()
     }
+    /// How long the game itself ran, when the process knows better than the time since it was
+    /// started (a Steam game is followed by its own processes, found every few seconds:
+    /// STEAM-1, ADR-010). `None`: the time since the start is used.
+    fn ran_for(&self) -> Option<std::time::Duration> {
+        None
+    }
 }
 
 /// Starts runner processes.

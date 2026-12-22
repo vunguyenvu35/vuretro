@@ -66,6 +66,9 @@ fn archive_unavailable() -> ArchiveIssue {
     }
 }
 
+// Playing a Steam game (STEAM-1 slice 3): `play_steam_game` and its host.
+mod steam_play;
+
 /// What setting a game up says when it is being set up already (by an earlier press of Play).
 pub const PC_BUSY: &str = "this game is already being set up: wait for it to finish";
 
@@ -281,6 +284,8 @@ pub struct App {
     playing: Mutex<Option<String>>,
     /// The user asked to stop the game that is open; its watcher ends it.
     stop_requested: AtomicBool,
+    /// Play through Steam (STEAM-1 slice 3), when this build has it.
+    steam_play: Option<Box<dyn crate::steam_play::SteamPlayHost>>,
     launch_grace: Duration,
     /// A Windows game that ends by itself sooner than this was a quick exit.
     quick_exit_after: Duration,
@@ -325,6 +330,7 @@ impl App {
             installing: Mutex::new(HashSet::new()),
             playing: Mutex::new(None),
             stop_requested: AtomicBool::new(false),
+            steam_play: None,
             launch_grace: LAUNCH_GRACE,
             quick_exit_after: quickexit::QUICK_EXIT,
             settings,

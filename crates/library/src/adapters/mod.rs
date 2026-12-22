@@ -20,6 +20,7 @@ mod pc_profile;
 mod pc_recipes;
 mod pe_info;
 mod screenscraper;
+pub mod steam_play;
 mod storage;
 mod store;
 mod windows_pc;

@@ -56,6 +56,22 @@ fn pc_installer(paths: Paths) -> RoadRashInstaller {
     }
 }
 
+/// Play through Steam (STEAM-1 slice 3), on macOS only. SEAM: `PendingSource` becomes the Steam
+/// adapter of slices 1 and 2 (set up or not, and the games from Steam's manifests) at their merge.
+#[cfg(target_os = "macos")]
+fn with_steam_play(app: App, paths: Paths) -> App {
+    use vuretro_library::adapters::steam_play::{PendingSource, SteamPlayAdapter};
+    app.with_steam_play(Box::new(SteamPlayAdapter::new(
+        paths,
+        Box::new(PendingSource),
+    )))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn with_steam_play(app: App, _paths: Paths) -> App {
+    app
+}
+
 fn build_app() -> App {
     let paths = app_paths();
     let app = App::new(
@@ -68,9 +84,10 @@ fn build_app() -> App {
     .with_installer(Box::new(BuildbotInstaller::new(paths.clone())))
     .with_native_installer(Box::new(pc_installer(paths.clone())))
     .with_archive(Box::new(ZipBackup::new(paths.clone())))
-    .with_pc_art(Box::new(PcArtFiles::new(paths)))
+    .with_pc_art(Box::new(PcArtFiles::new(paths.clone())))
     .with_machine(Box::new(SysMachine))
     .with_art_source(Box::new(ThumbnailsArt::new()));
+    let app = with_steam_play(app, paths);
     // ScreenScraper needs developer credentials issued to the project; without them it is off.
     match DevLogin::from_env() {
         Some(dev) => app.with_art_source(Box::new(ScreenScraperArt::new(dev))),
@@ -94,7 +111,8 @@ fn main() {
     let dongle_waiting = shell.dongle_waiting.clone();
 
     use commands::{
-        backup::*, config::*, cores::*, covers::*, launch::*, library::*, pc::*, update::*,
+        backup::*, config::*, cores::*, covers::*, launch::*, library::*, pc::*, steam_play::*,
+        update::*,
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -124,6 +142,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_overview,
+            play_steam_game,
             list_native_games,
             found_native_games,
             native_tools_missing,
