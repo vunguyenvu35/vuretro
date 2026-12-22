@@ -86,16 +86,20 @@ impl RealPlaySys {
             .spawn()
             .ok()?;
         let mut out = child.stdout.take()?;
-        let reader = std::thread::spawn(move || {
+        // the reader hands its text over a channel: one deadline covers the query and its output,
+        // so a child the query left holding the pipe cannot stretch it (DEF-STEAM3-05, TA S7);
+        // such a reader ends by itself when that child closes the pipe
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
             let mut text = String::new();
             let _ = out.read_to_string(&mut text);
-            text
+            let _ = tx.send(text);
         });
-        let from = Instant::now();
+        let deadline = Instant::now() + self.reg_limit;
         let ok = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break status.success(),
-                Ok(None) if from.elapsed() < self.reg_limit => {
+                Ok(None) if Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(20))
                 }
                 _ => {
@@ -106,7 +110,11 @@ impl RealPlaySys {
                 }
             }
         };
-        let text = reader.join().ok()?;
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Ok(text) = rx.recv_timeout(left) else {
+            self.note("Play: the sign-in check did not answer in time");
+            return None;
+        };
         ok.then_some(text)
     }
 
