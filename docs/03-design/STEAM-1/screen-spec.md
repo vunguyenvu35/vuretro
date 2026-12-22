@@ -26,7 +26,9 @@ Status: **approved for build, 2026-12-21; not built.** The stakeholder (vuvn), i
 | 12.3 Steam quick-exit wording vs REQ-STEAM-20 | open, for the BA | 2.9 stays as written until the BA answers |
 
 ### Revisions
+- **2026-12-22 (Designer, wording gap closed, no design change):** the Delete key (`⌫`) on a Steam game that is starting or open had no string (2.4 "Blocked cases" asked for a toast, 2.6 only said the row is disabled). New toast T5c `Close {title} first, then uninstall it in Steam.` (info), the Engineer's proposed text kept as is: it follows T5's pattern ("Close {title} first, then remove Steam."). 2.4, 2.6 and section 7 updated; new criterion VST-61b. Nothing else changed.
 - **2026-12-22 (Designer, criterion only, no design change):** VST-3 restated. The Tester's test plan (D2) found that "Install a Windows game…" measures 55.69 px high on `main` e57ff12 at 1280x800, because its text wraps to two lines at the default sidebar width (224 px), so "equal height" with a one-line Steam row was unreachable by construction. VST-3 now checks the shared anatomy (padding, font, line-height, gap, icon, left edges, width) as equal, and the height per line count (one line at the default sidebar width for all three Steam labels). VST-3b added for the narrowest sidebar. Section 4.1, R-5 and 12.5 updated to match. The wrap of the existing row is an existing defect, proposed for the backlog in 12.5 (not fixed here). The approved design, strings and the other criteria are unchanged; 12.3 (D6) is still open for the BA.
+- **2026-12-22 (Designer, after the slice 2 design review `reports/designer/2026-12-22-review-steam1-slice2.md`; detail inside the approved screen, no stakeholder choice):** F-1: the details panel's File row is not shown for a Steam game (2.6; new VST-62d). F-2: T3/T3b kind is `info` (the app's toasts have two looks, `error` and the rest with the green check; section 7, wording only, no code change). F-3: "Open Cores & BIOS" is not shown for a blocked Steam game (2.6; new VST-62e; as built). F-4: "Uninstall in Steam…" answered `notSetUp` shows the T13 text, not T10 (2.6, section 7 T10/T13; new VST-62f). Section 9: new ui-shots scenarios `home:steam-game`, `home:steam-updating`, `library:details:steam-game`, `library:details:steam-updating` (VST-57, VST-59, VST-62, VST-62b, VST-62d, VST-62e). Section 11: real-vs-mockup table for slice 2. The other strings, layout and criteria are unchanged.
 
 ## 1. Purpose
 A person with Windows games on their Steam account sets Steam up once from vuretro, signs in **only in Steam's own window**, installs games there, and then finds and plays those games in vuretro's library like any other Windows game (play time, the one-game lock, Stop, the quick-exit card). They can see the space Steam takes and remove it.
@@ -87,7 +89,7 @@ The data is the TA's storage item (group `steam`, not cleanable; its backend lab
 
 Remove Steam asks first with the existing confirmation box (`ConfirmDialog`, danger tone, red `warn` block and green `note` block; mockup `confirm-remove`): what is deleted, the space given back, that Steam is closed first, that **every game installed through Steam here is deleted too** with the saves they keep on this Mac (TA's shared setup, Q-01 = A), that Steam Cloud saves stay online, that the Steam account and owned games are not touched. While it runs, the button reads "Removing…" and is disabled; then toast T6, the group goes, the Steam games leave the library (play time kept, REQ-STEAM-25), and the menu row reads "Set up Steam…" again.
 
-Blocked cases answer a press with one plain toast (PLAY-LOCK rule; never a silently disabled button): a Steam game starting or open (T5); setup running (T5b).
+Blocked cases answer a press with one plain toast (PLAY-LOCK rule; never a silently disabled button): a Steam game starting or open (T5); setup running (T5b); the Delete key (`⌫`) on a Steam game that is starting or open (T5c, 2.6).
 
 ### 2.5 Steam games in the library and on Home
 - **System**: a Steam game is a Windows game (`system: 'windows'`, REQ-STEAM-12 "listed under the Windows (PC) games"): same blue, same sidebar count, same Home system filter entry, same tile art rule (UI-PCART); in S1 there is no exe icon for a Steam key (TA 5.2), so a Steam game without a manual cover shows the generated monogram plate, never an empty box. Steam's own art is S2.
@@ -113,9 +115,10 @@ Blocked cases answer a press with one plain toast (PLAY-LOCK rule; never a silen
 | Uninstall in Steam… `⌫` (danger) | — |
 | | Uninstall in Steam… (danger) |
 
-- **Uninstall in Steam…** replaces "Remove from library…" (Q-04 = A): it opens Steam's own uninstall for that app (`steam_uninstall_game {key}`, TA), and shows toast T2; vuretro deletes nothing itself. Danger style (red) because the outcome is a removal; the ellipsis because Steam asks a question next. Disabled while this game is starting or open (PLAY-LOCK).
+- **Uninstall in Steam…** replaces "Remove from library…" (Q-04 = A): it opens Steam's own uninstall for that app (`steam_uninstall_game {key}`, TA), and shows toast T2; vuretro deletes nothing itself. Danger style (red) because the outcome is a removal; the ellipsis because Steam asks a question next. Disabled while this game is starting or open (PLAY-LOCK); the Delete key (`⌫`) pressed on the game then shows toast T5c, once per press, and opens nothing in Steam.
 - **Not shown for Steam games** (each would act on the shared Steam Windows or on the game's files): Apply patch… (REQ-STEAM-03: vuretro never edits a game's files), Select… (Steam games are not imported, it could never be enabled), Program and Windows settings…, Retry Windows components, Wine tools, Open folder (Show in folder covers the game's folder). Per-game settings for Steam games are S2 (REQ-STEAM-21).
-- **Details panel** (Library): the system line as in 2.5; "Run the disc's installer…" is not shown; "Uninstall in Steam…" (`btn wide danger`) takes the place of "Remove from library" (which only imported games have). Everything else unchanged.
+- **Details panel** (Library): the system line as in 2.5; "Run the disc's installer…" is not shown; "Uninstall in Steam…" (`btn wide danger`) takes the place of "Remove from library" (which only imported games have). The **File** row is not shown (revision F-1, 2026-12-22): its value would be vuretro's internal key `steam:<appid>`, which means nothing to a person and differs from the folder "Show in folder" opens; the " · Steam" words on the system line and "Show in folder" already say where the game lives. When the game is blocked (U1 or any other reason), "Open Cores & BIOS" is not shown (revision F-3): no core or BIOS can unlock a Steam game. Everything else unchanged.
+- **Uninstall answers** (revision F-4): success -> T2; `notInstalled` -> no toast, the library refreshes (the game already left); `notSetUp` (a stale list) -> the T13 text; `steamDidNotStart`, `other` and any unknown kind -> T10.
 - Locked by another open game (PLAY-LOCK-01): Play rows disabled as for any game; "Open Steam" stays enabled (it starts no game).
 
 ### 2.7 Play through Steam: the Steam wait card
@@ -383,19 +386,20 @@ Placeholders: `{title}` the library title; `{need}`, `{free}`, `{size}` from the
 |---|---|---|---|
 | T1 | Open Steam when Steam was not running | `Starting Steam. Its window opens in a moment.` | info |
 | T2 | Uninstall in Steam… | `Confirm the uninstall in Steam’s window.` | info |
-| T3 | one Steam game added | `{title} from Steam is in your library now.` | ok |
-| T3b | several added | `{n} games from Steam are in your library now.` | ok |
+| T3 | one Steam game added | `{title} from Steam is in your library now.` | info (green check; revision F-2) |
+| T3b | several added | `{n} games from Steam are in your library now.` | info (green check; revision F-2) |
 | T4 | a second setup asked while one runs (race only; the row opens the dialog) | `Steam is already being set up.` | info |
 | T5 | Remove Steam while a Steam game is starting or open | `Close {title} first, then remove Steam.` | info |
+| T5c | Delete key (`⌫`) on a Steam game that is starting or open | `Close {title} first, then uninstall it in Steam.` | info |
 | T5b | Remove Steam while setup runs | `Steam is being set up. Stop the setup first, then remove Steam.` | info |
 | T6 | Remove Steam done | `Steam was removed. Gave back {size}.` | ok |
 | T7 | setup reached sign-in, dialog closed | `Steam is set up. Sign in in Steam’s window.` | ok |
 | T8 | setup failed, dialog closed | `Steam could not be set up. Open “Set up Steam…” in the Add games menu to see why.` | error |
 | T9 | Stop setup | `Steam setup stopped. Set it up again at any time; it picks up where it stopped.` | info |
-| T10 | Steam could not be started for Open Steam or Uninstall | `Steam could not be started. Try again; if it keeps failing, remove Steam and set it up again.` | error |
+| T10 | Steam could not be started for Open Steam or Uninstall (Uninstall: `steamDidNotStart`, `other`, any unknown kind; not `notSetUp`, F-4) | `Steam could not be started. Try again; if it keeps failing, remove Steam and set it up again.` | error |
 | T11 | Remove Steam failed | `Steam could not be removed completely. Try again.` | error |
 | T12 | `notInstalled`: Play on a Steam game that Steam no longer has | `{title} is no longer installed in Steam, so it left your library. Its play time is kept.` | info |
-| T13 | `notSetUp` on Play (stale list) | `Steam is not set up any more. Set it up from the Add games menu.` | info |
+| T13 | `notSetUp` on Play or on Uninstall in Steam… (stale list; Uninstall since revision F-4) | `Steam is not set up any more. Set it up from the Add games menu.` | info |
 | T14 | `busy` on Play (setup running) | `Steam is being set up. Play {title} when the setup has finished.` | info |
 
 Rules: no string contains a URL, `://`, a site, a release group, "crack", an exit code, a hash or a raw tool line. `Vuretro` is capitalised as in the existing strings ("in the Vuretro data folder"). Curly apostrophes and quotes as written.
@@ -410,7 +414,7 @@ Rules: no string contains a URL, `://`, a site, a release group, "crack", an exi
 - Non-macOS builds: none of this renders (REQ-STEAM-01).
 
 ## 9. How it is checked
-Real-page screenshots: the Engineer adds ui-shots scenarios fed by the mock (`mock.js`) with a Steam status and Steam games, at least: `library:menu:steam-setup`, `library:menu:steam-open`, `steam:intro`, `steam:nospace`, `steam:working`, `steam:signin`, `steam:ready`, `steam:failed`, `settings:data:steam`, `settings:data:steam-confirm`, `library:menu:steam-game`, `library:steam-wait` (W1, W2, W2b, W3), `home:steam-wait`, `library:steam-failed`, `library:quick-exit:steam-game`, run at 1280x800, 720x800 and 1000x640 (Home also 1920x1080), sidebar expanded and rail; saved under `real/`. Without them the Look checks are "unrun".
+Real-page screenshots: the Engineer adds ui-shots scenarios fed by the mock (`mock.js`) with a Steam status and Steam games, at least: `library:menu:steam-setup`, `library:menu:steam-open`, `steam:intro`, `steam:nospace`, `steam:working`, `steam:signin`, `steam:ready`, `steam:failed`, `settings:data:steam`, `settings:data:steam-confirm`, `library:menu:steam-game`, `library:steam-wait` (W1, W2, W2b, W3), `home:steam-wait`, `library:steam-failed`, `library:quick-exit:steam-game`, `library:menu:steam-updating`, and (added 2026-12-22 after the slice 2 review, to close what it could not judge) `home:steam-game` (Home, `#home,steamgames`, Portal 2 focused: caption line, then its "…" menu open), `home:steam-updating` (Half-Life 2 focused: the "Unavailable" tile chip, `Unavailable Updating in Steam` in the panel, the locked Play, its "…" menu), `library:details:steam-game` and `library:details:steam-updating` (Library, the game selected, the details panel scrolled to its end so the system line and every button from Play to "Uninstall in Steam…" are in the picture), run at 1280x800, 720x800 and 1000x640 (Home also 1920x1080), sidebar expanded and rail; saved under `real/`. Without them the Look checks are "unrun".
 
 ### 9.1 Measurable criteria (VST = visual, Steam). Tester; headless viewport, `getBoundingClientRect`, `getComputedStyle`. Dark theme only (section 5).
 
@@ -495,8 +499,12 @@ Message card, quick exit, Library and menus:
 | VST-59 | Home "…" menu of a Steam game | rows | labels in order | Set a cover…, Add to favorites, Rename…, —, Show in folder, Open Steam, —, Uninstall in Steam… | exact |
 | VST-60 | same menus | rows absent | Apply patch…, Select…, Program and Windows settings…, Retry Windows components, Wine tools, Open folder, Remove from library… | none present | exact |
 | VST-61 | Steam game open or starting | Uninstall in Steam… | `disabled` | true | exact |
+| VST-61b | Steam game open or starting; Delete key pressed on its tile (Library and Home) | toast; `steam_uninstall_game` calls | text, kind; count | T5c with `{title}` = the game's shown title, info; 0 (one toast per press, no T2) | exact |
 | VST-62 | details panel, Steam game | buttons | "Run the disc’s installer…" absent; "Uninstall in Steam…" present, class danger | as stated | exact |
 | VST-62b | Steam game with `steam.playable` false | tile lock; details Play; Home Play and panel; menu Play row | the existing blocked look with reason U1; `Play (unavailable)` disabled; `Open Steam` enabled | exact |
+| VST-62d | details panel, Steam game (F-1) | `dt` "File" and its `dd` | presence; any visible text matching `/^steam:\d+$/` in the panel | absent; none | exact |
+| VST-62e | details panel, Steam game blocked with U1 (F-3) | "Open Cores & BIOS" button | presence | absent (a blocked non-Steam game still shows it) | exact |
+| VST-62f | Uninstall in Steam… rejected with `notSetUp` / `steamDidNotStart` / `other` / `notInstalled`; resolved (F-4) | toast | text, kind | T13 info / T10 error / T10 error / none (overview refreshed) / T2 info | exact |
 | VST-62c | a `pc-preparing` line L1 / L2 / L3 | wait card | state | W1 / W2 / W3 (never `stepText`'s "Starting the game") | exact |
 
 Disk space and Remove:
@@ -558,7 +566,22 @@ The feature is not built; there is no `real/` folder yet. Review of `before/` (t
 | R-6 | Wait card on Home | the setup card is at left 20 / bottom 20 on Home today (would overlap Play and "…", BASE-RETRY VW-BR-26) | the Steam wait card is in the Home slot | a deliberate difference from the existing setup card; the general setup card on Home is an existing open point, not fixed here (section 12.5) |
 | R-7 | Fonts | bundled fonts | machine fallbacks | heights in section 4 may move by a line |
 
-To be filled after the build: real vs mockup, per state, as PC-QUICKEXIT-1 section 11.
+**Slice 2 (Steam games in the library), reviewed 2026-12-22** on branch `feature/STEAM-1-slice2-library` at ba5c515 (`real/library-menu-steam-game.png`, `real/library-menu-steam-updating.png` at 1280x800; the same two re-made by the Designer at 720x800, not kept). Full review: `docs/03-design/reports/designer/2026-12-22-review-steam1-slice2.md`.
+
+| # | Element | Mockup (`library-steam-menu`) | Real | Verdict |
+|---|---|---|---|---|
+| S2-1 | tile sub-line (VST-55) | `PC (Windows) · Steam` | the same text and style; a non-Steam PC game keeps `PC (Windows)` | matches |
+| S2-2 | tile badges (VST-56) | star and lock only | none added; the updating game has the existing lock corner, title U1 | matches |
+| S2-3 | tile art | monogram plate | monogram plates (no exe icon asked for `steam:` keys) | matches |
+| S2-4 | Library menu (VST-58, VST-60) | 6 rows, 2 separators, hints ⏎ F ⌫, red "Uninstall in Steam…" | identical; no Wine, drive or retry rows | matches |
+| S2-5 | updating menu (VST-62b) | not drawn | `Play (unavailable)` disabled, first focus "Add to favorites" (existing blocked behaviour), Open Steam enabled | matches 2.5 |
+| S2-6 | details system line (SL1) | `PC (Windows) · Steam · {size}` | `PC (Windows) · Steam · 12.8 GB` | matches |
+| S2-7 | details File row | not drawn | `steam:620` in mono | spec gap, fixed by F-1 (row hidden; VST-62d), for the Engineer |
+| S2-8 | framing | menu at the right edge, panel closed, Mega Man X8 as the Steam game | panel open, Portal 2 / Half-Life 2 from `#steamgames` | test data, not design |
+| S2-9 | 720x800 | not drawn | menu inside the window, nothing clipped; the squeezed Library with the panel open is today's layout | no new issue |
+| S2-10 | Home caption, Home menu, Home U1 look, details buttons, toasts T2/T3/T3b/T10 | — | no picture (code and unit tests only) | unjudged; the new scenarios in section 9 close it |
+
+To be filled for slice 1 (dialog, Disk space, menu row) and the Play slice: real vs mockup, per state, as PC-QUICKEXIT-1 section 11.
 
 ## 12. Open points
 ### 12.1 For the stakeholder: approve this screen spec (new dialog), and the entry point — DECIDED 2026-12-21: A ("theo khuyến nghị, duyệt spec màn hình Steam")
