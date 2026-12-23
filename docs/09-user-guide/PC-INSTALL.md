@@ -13,6 +13,7 @@ The way a Windows game gets into vuretro today is: put a disc image, a folder or
 - [Design](#design)
 - [The wizard](#the-wizard)
 - [Safety](#safety)
+- [Steam](#steam)
 - [Phases](#phases)
 - [Where the changes go](#where-the-changes-go)
 - [Testing](#testing)
@@ -251,6 +252,28 @@ The current button "Run the disc's installer…" stays; it opens the wizard at s
 - **Disc protection.** After an install, the program is read (not run) for signs of protection: unusual section names, and strings such as `SafeDisc`, `SIntf`, `SecuROM`, `StarForce`. If found, the Summary says that this game checks the original disc, which an image or a folder cannot give, and that vuretro does not work around it. It is a message, not a block: the person may still press Play.
 - **No cracks.** No recipe field, no preset and no step names a crack or replaces a game's program with another file. The `dlls` idea (files put beside a game, such as cnc-ddraw or a graphics shim) is a different feature, and is only added if a case that needs it comes, for a file the app itself ships and checks.
 - **Downloads** (an engine in Phase 4, winetricks) are pinned with a SHA-256, as Wine and DXVK are today.
+
+## Steam
+
+### Known issue: Steam's menu-bar menu does not close
+
+**What you see.** While Steam runs, its icon sits in the macOS menu bar. Clicking it opens Steam's menu, and the menu then stays open: clicking elsewhere does not close it, and neither does Esc.
+
+**How to close it**, in this order:
+
+1. Click an item in the menu, for example **Library**. The menu closes, but the item also does what it says (Library opens the Steam window). Verified.
+2. Click a Steam window you can see, then click elsewhere. Not tried yet.
+3. Quit Steam: choose **Exit Steam** in the menu, or quit vuretro, which closes Steam too. Steam was seen to close in about 7 seconds. This also stops any Steam game that is running. Verified for the way vuretro quits Steam.
+
+This comes from Wine on macOS, not from your setup, and no setting fixes it yet. It is tracked as STEAM-TRAY-1.
+
+### Known issue: Steam's Store shows "We are unable to reach the server"
+
+**What you see.** Steam signs in, and Library, downloads and play work, but the **Store** and **Community** tabs show "We are unable to reach the server".
+
+**Why.** Some networks (often the router's DNS) answer a dead address for Steam's store sites. This is the network, not Wine or vuretro.
+
+**How to fix it.** On your Mac, open **System Settings → Network**, choose your connection, **Details… → DNS**, add `1.1.1.1` and `8.8.8.8`, then **OK**. Restart Steam. This changes DNS for the whole Mac; vuretro never changes it for you. Verified on one Mac and one network. Showing a hint for this inside vuretro is tracked as STEAM-DNS-1.
 
 ## Phases
 

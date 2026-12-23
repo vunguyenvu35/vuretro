@@ -221,3 +221,95 @@ Read only; nothing built or run. Paths are relative to the worktree. This is not
 - The behaviour on a real Wine prefix is unknown: `dosdevices`, path forms, whether the environment can be read, and the `reg query` output.
 - The probe cost is unmeasured.
 - The UI changes (busy wording by cause, the wait card's press id, the fade-in) were not reviewed; they are the Designer's and the Tester's.
+
+## r4 re-check: ADR-011 T1 (head `489f9b5`, code `84be693`; `git diff 70a899b..84be693`)
+
+I read the code only and built nothing. Paths are relative to the worktree. This is not a PASS.
+
+### Conformance to ADR-011 and the brief (tech design "Revision 2026-12-22 (G-1 B2)")
+
+| Brief item | Where | Verdict |
+|---|---|---|
+| Candidates are processes whose first argument is `X:\`, optionally after a `"`. No environment is read | `matching.rs:43-49`. `real.rs` `read_processes` no longer calls `with_environ`; `ProcInfo` is `{pid, cmd, start_time}` | conform. Only this user's processes are kept, and none when the user is unknown (`keep_user`) |
+| Server name `server-{dev:x}-{ino:x}`, `.wine-{uid}`, recomputed each probe | `matching.rs:70-107`; `tie_macos.rs:71-76` (`metadata` + `getuid`) | conform. The two components are compared in order, so `/tmp` and `/private/tmp` both work. The hex is lower case, as Wine writes it |
+| Tie by descriptor paths, fail closed, cache per (PID, start time, server name), dropped when the PID is gone | `matching.rs:112-158` (`Tie::ours`); `tie_macos.rs:80-142` | conform, except departures 1 and 2, ruled below |
+| Program path only, up to the first `.exe` followed by the end, a space or `"`, in either command-line shape | `matching.rs:54-66` | conform |
+| `steam.exe` and `steamwebhelper.exe` by name first; game by the install folder's Windows forms; everything else other | `classify` (r4 `matching.rs`); tests for `SteamService.exe /installscript …`, `gameoverlayui64.exe` and `SteamWorksExample.exe` vs `SteamworksExample.exe` (handoff r4.1; `tests.rs`) | conform |
+| One entry point (`tied`) shared by the Steam-alone probe, the waits, the follow and Stop; Stop re-ties and re-classifies before SIGKILL | `mod.rs::tied`; `game.rs` | conform. A reused PID has a new start time, so it misses the cache and is scanned again |
+| `unsafe` confined to one macOS module; `libc` a direct dependency, macOS only | `tie_macos.rs`; `crates/library/Cargo.toml` `[target.'cfg(target_os = "macos")'.dependencies] libc = "0.2"`; the lock files only gain the dependency line (0.2.191 was already there) | conform (ADR-011) |
+| Timing line in `steam.log`, numbers only | handoff r4.1 ("first process probe took N ms"; "K process probes, the slowest took N ms") | conform; no path or value is logged |
+
+**Hand-made `vnode_fdinfowithpath`.** `tie_macos.rs:20-68` lays the struct out by hand. I checked every field against `<sys/proc_info.h>`:
+- `proc_fileinfo` is 24 bytes;
+- `vinfo_stat` is 136 bytes (dev, mode, nlink, ino, uid, gid, 8 time fields, size, blocks, blksize, flags, gen, rdev, qspare[2]);
+- `vnode_info` is 152 bytes, with `vi_type`, `vi_pad` and `vi_fsid`;
+- `vip_path` is 1024 bytes (`MAXPATHLEN`).
+
+The total is 1200 bytes, which matches the compile-time check (`:68`). `PROC_PIDFDVNODEPATHINFO = 2` is right.
+
+The reader is also defensive:
+- it uses the result only when the call returns exactly 1200 bytes (`:126`);
+- it requires a NUL inside the path buffer before using `CStr` (`:130-134`);
+- it trims the descriptor list to what the kernel wrote (`:107`).
+
+I accept the hand layout, on one condition: it is checked only on macOS. The `cfg` already ensures that.
+
+### Rulings on the two departures
+
+1. **Only vnode paths are read, not Unix sockets: accepted.** On the G-1 prefix, `steam.exe` and a `steamwebhelper.exe` show the server directory as 10 or more `tmpmap-*` regular files each, and their Unix sockets carry no path (`->0x…`). A socket reader would add `unsafe` code and find nothing. ADR-011 and the tech design are amended.
+   - **Condition before merge.** `lsof` lists both open descriptors (numeric FD) and memory mappings (`txt`/`mem`) as REG, and the handoff did not record which these were. `PROC_PIDLISTFDS` sees only descriptors.
+   - The self-test proves the FFI reads a held descriptor. It does not prove that a real Wine process holds `tmpmap-*` as descriptors.
+   - Doc/knowledge, not checked: Wine keeps the fds of mapping handles in a client fd cache, which supports descriptors.
+   - Run `real_tie_on_the_g1_prefix` once **with Steam and a game running** on the G-1 prefix (the stakeholder starts them). Record the FD column of `lsof -p` for one `tmpmap-*` line.
+   - If the files are only mappings, add a mapped-region pass (`proc_pidinfo(PROC_PIDREGIONPATHINFO)`). That is an adapter change inside ADR-011, not a new ADR.
+   - Either way the failure mode is safe: every process counts as "not ours", so Play ends with "game did not start" and Stop signals nothing. But Play would not work.
+2. **"Not ours" cached only for a process at least 5 s old, "ours" at once: accepted.** A Wine process cannot change prefix, so an "ours" verdict can never become wrong while the PID and start time stay the same. A Wine process in its first milliseconds may not yet hold its server's files, and the 5 s rule re-asks it. The extra cost is a descriptor scan per probe, for 5 s, of each new Wine process of *another* prefix: small. The tech design is amended. `start_time` comes from sysinfo in seconds, so a PID reused within the same second could hit a stale verdict. That needs a PID wrap-around within one second: negligible.
+
+### Performance
+
+The probe took 15.3-16.3 ms for 675 processes (debug build, x86_64 toolchain, no Wine running). That is inside the 20 ms budget (TD 9) but close. One probe every 2 s in game is about 0.8 % of a core, against the 1 % budget. The `sysinfo` refresh dominates.
+- A release build with the native arm64 toolchain should be faster. That is opinion, not measured.
+- At the merge, seam 5 (slice 1's persistent process table, `OnlyIfNotSet` for command lines) also cuts the steady cost. It stays a merge condition.
+- R-3 reads the new `steam.log` timing lines on a real Mac with Steam and a game running.
+
+### Other
+
+- The handoff reports that a test filter run ran two unrelated ignored tests. One downloaded the Sikarugir engine into a temp folder, which the test removed; the other stopped early. Nothing was left running. That is for the PM's records (AGENT.md: no downloaded program run without being told). Nothing ran here, but use exact test names for ignored real-machine tests from now on.
+- Unchanged and still open for the merge: section 3 seams 1-3, 5-7, 9 and 10, and the section 7 table. Slice 1's `probe::belongs` takes `tied` and `classify` (ADR-011 merge order), which closes slice 1's "running Steam shows stopped" gap.
+
+### Documents updated (main checkout, not committed)
+
+- `docs/02-architecture/adr/ADR-011-steam-process-tie-by-wine-server-dir.md`: validation rows (descriptor type, FFI self-test, cost); a consequence on the two accepted adapter choices and the mapped-region remedy.
+- `docs/03-design/STEAM-1/tech-design.md`, "Revision 2026-12-22 (G-1 B2)" item 2: vnode paths only, and the 5 s "not ours" rule.
+
+### Not verified (r4)
+
+- Nothing compiled or run by me.
+- The tie has not been seen working on a running Wine process.
+- Whether `tmpmap-*` are descriptors or mappings is not recorded.
+- The cost in a release arm64 build, with Steam and a game running, is not measured.
+
+## r4 addendum: rulings after the DE's real tie check (G-1 results, "ADR-011 tie check (2026-12-22)")
+
+**What the check settles.**
+- The descriptor tie works on a running Steam and game: 8 of 16 Wine programs are tied, including `steam.exe`, the webhelpers and the game (18 open `tmpmap-*` fds). The cold scan took 2.98 ms and the warm one 79 µs. That closes my r4 condition 1, "descriptors or mappings": both occur.
+- One webhelper (the storage service) and Wine's 7 services hold the server files only as mappings. The command-line shape (`argv[0]` the unquoted path with spaces, `argv[1]` = `""`) is the one `program_of` already handles.
+- The DE corrected G-1 section 3: `WINEPREFIX` is in the kernel data, and only `ps -E` hides it.
+
+**Ruling 1: mapped-region pass, yes, inside ADR-011 (no new ADR).**
+- **Why.** "Holds the server directory open" includes a mapping. Without the pass, the tie depends on every game keeping one fd open, which nobody has shown. A missed game means "game did not start" and no Stop, so it is a functional failure, not a safety one.
+- **How.** The region pass runs only for a candidate that the descriptor pass did not tie and that is not cached. It walks the process's regions with `proc_pidinfo(pid, PROC_PIDREGIONPATHINFO, address, …)`. If the SDK header has the vnode-only flavour (`PROC_PIDREGIONPATHINFO2`), the Engineer checks it in `<sys/proc_info.h>` of the installed SDK and uses it, since it is fewer calls.
+- **Stop rules.** The walk stops at the first path with the two components. It also stops after 4096 calls or 10 ms per process, or on the first failed call. A process past the bound is not ours, and the 5 s rule caches that.
+- **Cost.** Once per new PID, through the cache. Nobody has measured it; it is to be measured (brief item 3).
+- **Side effect.** Wine's own services become tied too. They classify as `Other`, so nothing changes for Play or Stop.
+
+**Ruling 2: the `WINEPREFIX` environment read stays out.**
+- T1 works on the real process. It reads no environment, and an environment can hold other apps' secrets; that is why it was dropped (ADR-011, SECURITY-PRIVACY 7).
+- Whether `sysinfo` returns it is unverified. Bringing it back is a stakeholder decision. I would propose it only if T1 with regions misses a game or goes over budget on a real Mac, and then only the single `WINEPREFIX=` entry would be kept.
+- This is recorded in ADR-011 "Conditions for revisiting". No decision request now.
+- One side note. Slice 1's environment-based `belongs` *might* work after all, if `sysinfo` parses the environment. That would remove slice 1's "running Steam shows stopped" gap before the slice 3 merge. It is unverified and changes nothing: the merge replaces it with `tied` anyway.
+
+**Updated (main checkout, not committed).**
+- ADR-011: a correction in the Context; validation rows for the tie check and the command-line shape; the region-pass consequence; the revisit condition on `WINEPREFIX`.
+- Tech design, G-1 B2 revision: item 2 gets the region pass, and a correction note.
+- SAD 5.4: the G-1 sentence.

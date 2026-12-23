@@ -138,3 +138,50 @@ After the reconciliation, the scoped checks the Tester derives from `git diff --
 - The WIP state of both worktrees may have moved since it was read. M1 and the guard row of the merge note must be re-checked against the next handoff.
 - I did not check whether `detect_system` could ever accept a `steam:` key in some `rom_dir` setup. M3 assumes it returns `None`, which gives the raw error.
 - The real Steam file formats are unseen (fixtures are hand-written); the timing test was not run by me.
+
+## Reconciliation re-check (r6: head `649aa9c`, merge `e5af1dd`, code `5176955`; handoff section 10)
+
+I read the code at `5176955` and compiled and ran nothing. Paths are relative to `.claude/worktrees/eng-steam2`. The merge was a merge of `main`, not a rebase, as section 7 asked. This is not a PASS.
+
+### Against the section 7 table and the section 3 rulings
+
+| Row / ruling | Seen | Verdict |
+|---|---|---|
+| Ruling 1: one port. `SteamLibrary`, `App.steam_library`, `with_steam_library` and `SteamLibraryAdapter` are gone; `games`, `games_stamp` and `uninstall` are on `SteamHost` with default bodies | `crates/core/src/ports.rs:483-495`. A grep of `crates/`, `src-tauri/src` and `ui/src` finds none of the old names | conform |
+| Ruling 1: `SteamStatus.games` is the count of listed games | `App::steam_status` (handoff 10); test `steams_status_counts_the_games_the_library_lists` | conform |
+| Ruling 2: `UninstallIssue` and `UninstallKind` replaced by `SteamIssue` and `IssueKind`; slice 1's `for_page` | grep finds none of the old names | conform |
+| Ruling 3: one supervisor loop. The temporary watcher thread and `LOOK_EVERY` are gone | `src-tauri/src/commands/steam.rs:133-136`: `steam_games_tick()` emits `steam-games-changed` on `true`, then `steam_tick()`. The order differs from my row (games first); that is harmless, because the two are independent and each emits only on a change | conform |
+| Ruling 4: updating games locked on the page; the backend refusal is slice 3's | unchanged; slice 3 refuses with `busy` | conform |
+| Ruling 5: uninstall `busy` while the game is open | still a slice 3 merge row (`steam_game_open(key)`) | open, as planned |
+| `adapters/mod.rs`: `pub mod steam` on every platform; `SteamAdapter` re-export gated | `adapters/mod.rs:23, 40-41` | conform |
+| `steam/mod.rs`: slice 1's submodules gated on macOS; `guard`, `vdf` and `library` ungated | `steam/mod.rs:15-17` ungated; `:19-273` gated | conform. Not built on Windows or Linux (handoff 10, "Not verified") |
+| One `guard.rs` with D5 rules 1-5 | one file, with slice 2's D5 body, slice 1's readers and `read_single_link` (`guard.rs:95-116`) | conform (S5 below) |
+| Uninstaller through slice 1's builder: `steam.exe steam://uninstall/<appid>`, `notSetUp` without Steam or the engine, `steamDidNotStart` with the log | `SteamAdapter::uninstall` through `start_with` (handoff 10); tests `uninstall_hands_steam_its_uninstall_link_and_changes_no_file` and `uninstall_says_when_steam_is_not_set_up_or_did_not_start` | conform. Asking a not-running Steam directly with the URL is the same as "start it if needed, then hand over" (TD 7.1). `steam://uninstall` itself was never tried against a real Steam |
+| `main.rs`: one `with_steam(SteamAdapter)`; slice 2's wiring gone | handoff 10; no `with_steam_library` left | conform |
+| UI: one `openSteam` (slice 1's `steam.svelte.js`); mock `#steamgames` with `games` = 2 | handoff 10 | conform. I did not read the UI files themselves |
+| `package.json` and `ui-shots` union | `scripts/ui-shots.steamgames.mjs` is separate from slice 1's `ui-shots.steam.mjs`; both run (handoff 10) | conform |
+| Library reads go through the guard with the **canonical** Steam root (M1 item 3) | `library.rs:95, 114, 183-184` compare against `fs::canonicalize(steam_dir(prefix))`. `steam_root` (`:58`) falls back to the non-canonical path only when the folder does not exist, and then there is nothing to read | conform |
+
+### The two slice 1 source-scan tests (they now skip `fixtures/` and a file's own `#[cfg(test)] mod tests`)
+
+**Accepted, with two tightenings (S6).** The skip is honest about why. Slice 2 keeps its tests inside its files, and those tests write and read their own test files; `fixtures/` holds only data. The lists of forbidden calls and the expected results are unchanged. Both loopholes are narrow today, but the next slice could fall into them:
+
+- **(a) Production code after a test module is cut off.** `code_of` (`steam/tests.rs:1174-1179`) cuts each file at the first `#[cfg(test)]\nmod tests`. Production code placed after the test module would be cut off unchecked. Fix: assert that the cut-off part is the file's last item, for example that the text after the module's closing brace is only whitespace. Or cut only the module's own braces.
+- **(b) Subfolders are skipped entirely.** The scan skips every directory (`!entry.path().is_file()`, `:1186`), not just `fixtures/`. Slice 3's merge moves the Play code under `adapters/steam/`; if it lands in a subfolder, that subfolder would not be scanned. Fix: recurse, and skip only a folder named `fixtures`.
+
+### Should-fix (new)
+
+- **S5. A link can be swapped in between the check and the open in `read_single_link`.** It checks `symlink_metadata` (not a link, a file, within the size cap) and then `File::open`, which follows a link. A link swapped in between those two steps would be followed. The post-open check (`is_file`, `nlink == 1`) does not catch a link to a regular file such as `config/loginusers.vdf`. Fix, portable on Unix with no new dependency: compare `dev()` and `ino()` of the `symlink_metadata` with the opened file's `metadata()`, and refuse when they differ. Likelihood is low, because only a program the person runs in their own Steam prefix could race it. But it is the guard's own promise, "a link is never followed".
+- **S6.** The scan-test tightenings (a) and (b) above.
+
+### Timing test `two_hundred_manifests_are_read_within_twenty_milliseconds`
+
+The ruling is in tech design 9 (2026-12-22): the budget applies to the release build. It measured about 22 ms in debug and passes in release, so it conforms. The test should assert 20 ms only under `cfg!(not(debug_assertions))`, and 60 ms (3x) in debug, printing the value either way. Run it in release by exact name.
+
+### Not verified
+
+- Nothing was compiled or run.
+- The gated build on Windows and Linux was not checked.
+- The supervisor loop was not watched in the running app.
+- `steam://uninstall` was not tried against a real Steam.
+- I did not read the UI files.
