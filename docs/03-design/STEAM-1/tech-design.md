@@ -69,6 +69,45 @@ The contracts accepted in ADR-008/009/010 do not change (no IPC field, no stored
 5. **Budget (9):** a probe with no new PIDs costs one `sysinfo` refresh (command lines and users), one `stat` and the cache lookups. A new Wine PID costs 1 + N descriptor calls (N = its descriptors). Target unchanged: ≤ 20 ms per probe; measured by an ignored timing test and a `steam.log` line with the probe duration at R-3.
 6. **Not used:** `cwd` (ADR-011 T2) and `RunningAppID` (T3). `user.reg` is never opened: it holds `AutoLoginUser`, the account name (RULE-WINE-44).
 
+### Revision 2026-12-23 (first real Play: "Steam did not start" while Steam ran) - in force, inside ADR-011
+
+Source: DE report `2026-12-23-steam-handoff-app-prefix.md`, section 7 (inference, not reproduced). In the app prefix, Wine processes hold the server directory **only as mappings** (about 2,950 regions in a small process). The bounded region walk ran out of budget. A bounded walk at age ≥ 5 s was then cached as "not ours" for the life of the process, so `steam.exe` stayed hidden, and `EARLY_END` failed Play after 10 s. Rulings:
+
+1. **Never cache "not ours" from an incomplete walk.** A walk that stops on the call or time bound keeps a **resume cursor** per (PID, start time): the next probe continues from the last address, it does not restart. Only these results are cached: "ours" (a hit), or "not ours" after a **complete** walk (end of the address space) or a failed call, in both cases only on a process at least 5 s old (the ADR-011 r4 settle rule; a younger process is walked again from 0; clarified 2026-12-23 at r9). Drop the per-walk 4096-call bound. Keep a lifetime cap of 65,536 calls per process, plus the rule that the address must increase.
+2. **Walk only what matters, in order, within one budget per probe.** Classify by program path first; that needs no tie. Then walk, in this order:
+   - processes classified `Steam`;
+   - the `Game` of the current launch (when one is being followed);
+   - `Helper`;
+   - `Other`, only when nothing of the first three is tied, and only for `probe.any`.
+
+   Total region-walk time per probe: at most **6 ms** across all processes. A process may use the whole remaining budget. Whatever is left over continues at the next probe through its cursor. A warm probe with nothing left to walk does no walk at all. So the probe stays under 20 ms: the `sysinfo` refresh measured 9.3 ms in release, plus at most 6 ms of walk. A full walk of a large `steam.exe` may take several probes, and step 3 covers that gap.
+3. **The `steam.exe` the app spawned is ours by construction.** This is an added positive signal, consistent with ADR-011, not a weaker rule: the app itself created it, with the Steam prefix's `WINEPREFIX`, through the one command builder.
+   - **Which spawns count.** When the app starts Steam (`Steam(Silent)` for Play, `Steam(Plain)` for Open Steam or setup's first start), record the child's (PID, start time) and keep its `Child` handle. `try_wait` it at every probe, to reap it and to know when it exits.
+   - **What it counts as.** While that same PID and start time are alive, it counts as `Steam` for `steam_running`, whatever its command line shows. G-1: the spawned PID **is** `steam.exe`; before Wine rewrites the arguments the command line may still be the loader's.
+   - **Which spawns never count.** Hand-off processes (`AppLaunch`, `Uninstall`, `Shutdown`) and the `reg query` are never recorded as Steam.
+   - **Where it lives.** In memory only. After a vuretro restart, the region walk alone adopts a running Steam, as before.
+4. **`EARLY_END` (replaces the 4.3 rule for a Steam the app started).** Play fails with `steamDidNotStart` only when one of these holds:
+   - (a) the spawned child **exited** within `EARLY_END` (10 s) of the spawn, and nothing of the prefix is seen 10 s later (no tied process and no prefix `wineserver`); this allows a self-update re-exec;
+   - (b) there is no child (Steam was already running, or was started elsewhere) and nothing of the prefix has been seen for 10 s in a row.
+
+   While the child is alive, or anything of the prefix is seen, Play waits; `READY_LIMIT` = 210 s stays the overall bound, giving `notReady`. The spawn itself failing stays `steamDidNotStart` at once.
+5. **Diagnostics on every Play failure** (any kind except `cancelled`): one `steam.log` line, numbers only, with these fields:
+   - "Play failure tie: N processes; walks: H tied, P partial (cursor), F not tied; spawned child alive: yes/no, exit code: <n or none>".
+
+   Same line at the end of a game, as now.
+6. **One environment for every Steam command** (RULE-WINE-50: a launcher without the server's `WINEMSYNC`/`ROSETTA_ADVERTISE_AVX`/overrides crashed with SIGFPE, exit 136).
+   - Add a test that builds every `Action` (`Silent`, `Plain`, `AppLaunch`, `Uninstall`, `Shutdown`, `ServerKill`, `ServerWait`, `RegQueryActiveUser`, `SetWindows10`, `Install`) and asserts the same environment for all of them. The only differences allowed are arguments and, where documented, the working folder.
+   - Uninstall uses the handler's form `steam.exe -- steam://uninstall/<appid>` (G-1 proved `--` for `steam://install`). The "no `-login`" test covers it.
+7. **Tests (red first).**
+   - A bounded walk at age ≥ 5 s is not cached and resumes from its cursor.
+   - A complete walk with no hit is cached as not ours.
+   - The per-probe budget is shared, and `Steam` is walked before `Other`.
+   - The spawned child counts as `Steam` while alive, whatever its command line, and not after it exits or after a start-time change.
+   - A hand-off child is never `Steam`.
+   - `EARLY_END`: child alive for 60 s with no tie → no `steamDidNotStart`; it ends with `notReady` at 210 s, or proceeds once signed in. Child exits at 3 s with nothing seen → `steamDidNotStart` at about 13 s. Child exits with a prefix wineserver still seen → it keeps waiting.
+   - The diagnostics line is written on every failure kind except `cancelled`.
+   - The environment-equality test and the `--` uninstall form.
+
 Evidence labels: **read** (code or document read for this design), **DE** (the Domain expert's reports; their own label kept: confirmed (machine), hypothesis, doc/knowledge), **doc/knowledge** (my own prior knowledge of public documentation, not re-read today), **opinion** (my judgement, no evidence). Points that rest on the Domain expert's answers of 2026-12-21 (Q-19..Q-27, report `2026-12-21-steam-answers-g1-plan.md`, mostly documentation until G-1) or wait for G-1 are marked **[DE Q-nn]** or **[G-1]**; section 14 lists them in one place. Rule IDs follow the Domain expert's renumbering proposal (Q-26): the black window on Staging is RULE-WINE-24 (the spec's diagnosis RULE-WINE-09); RULE-WINE-12..21 keep their spike numbers.
 
 ## 0. Summary
@@ -191,7 +230,7 @@ Every process of the Steam setup (wineboot, winecfg, reg, the installer, `steam.
 - environment: `engines::env_for(paths, wine)` (gives `DYLD_FALLBACK_LIBRARY_PATH=<bundle>/lib:<bundle>/lib/external:/usr/lib`), `machine_env(apple_silicon, translated, Some(SIKARUGIR))` (`WINEMSYNC=1`, `ROSETTA_ADVERTISE_AVX` where it applies), `WINEPREFIX=<data>/native/steam/prefix`, `WINEDEBUG=-all` (the `VURETRO_WINEDEBUG` override kept), `WINEDLLOVERRIDES=mscoree,mshtml=`. The overlay is **not** disabled by default (DE Q-22: only if G-1 shows a crash or black frames); if it must be, the override is `gameoverlayrenderer,gameoverlayrenderer64=d` on Steam's own environment, which games inherit (both DLL names exist, RULE-WINE-36).
 - arguments: built from a closed enum (`SteamArg::Silent`, `AppLaunch(u32)`, `Shutdown`, `Uninstall(u32)`, `None`); there is no variant that can carry `-login` or free text (REQ-STEAM-08). A test asserts no built command line contains `-login` and every one has `DYLD_FALLBACK_LIBRARY_PATH` and `WINEPREFIX`.
 - working folder: `prefix/drive_c/Program Files (x86)/Steam`.
-- output: `logs/steam.log` (truncated when Steam starts, capped at 1 MiB) for `steam.exe`; `logs/steam-setup.log` for setup steps.
+- output: `logs/steam.log` (rotated to `steam.log.1` when Steam starts, each capped at 1 MiB; a Play writes its first line after the start; ruling 2026-12-23, r9) for `steam.exe`; `logs/steam-setup.log` for setup steps.
 
 ### 3.3 Q-12: engine and INST-ENGINE-1
 
@@ -455,7 +494,7 @@ MVP: every Steam game runs with Sikarugir's default renderer (wined3d; DXMT is n
 | vuretro start | no Steam work on the main thread; one probe on a background thread ≤ 30 ms | `steam.log` line with the probe time; Tester reads it |
 | `get_overview` with Steam | + ≤ 20 ms for 200 manifests | a test that builds 200 fixture manifests and times `games()` (ignored by default, run by the Tester once); on a real Mac the overview time before/after at R-2 |
 | Idle Steam, vuretro's own cost | ≤ 0.1 % of one core (one probe every 10 s, no `wine` process spawned) | Activity Monitor, vuretro's CPU over 5 min with Steam idle (R-3, manual) |
-| While a Steam game runs | ≤ 1 % of one core (one probe every 2 s, ≤ 20 ms each; no `reg query`) | the same, during R-3 |
+| While a Steam game runs | ≤ 1 % of one core (one probe every 2 s; once the game is steady, a liveness check of its known PIDs every 2 s and a full probe every 10 s; no `reg query`). Probe time: a warm probe (nothing new to walk) ≤ 20 ms in release, measured by `real_probe_timing`; a probe that first sees new processes ≤ 50 ms (ruling 2026-12-23, r9) | 5 min window of the app's CPU time (`ps -o time=`), release build, warm Play; the `steam.log` stats line gives the slowest probe |
 | Ready wait | one `reg query` (a Wine process, about 0.3-1.5 s, opinion) every 2 s, only while waiting | `steam.log` durations |
 | UI | 60 fps unaffected: every Steam command runs off the UI thread; events at most 4/s | the Designer's screens; no UI work per probe |
 | Stop setup (revision 2026-12-22, D1) | `setup_steam` rejects `cancelled` ≤ 1 s after Stop in a download or unpack, ≤ 2 s in the `windows10`/`install` Wine steps or the first-start wait, at the end of the `prefix` step (3.1); the dialog closes at once whatever the backend does | unit tests with a fake download that blocks per chunk and a fake clock (section 10); on a real Mac, Stop during the engine download at R-1 and the `steam-setup.log` time between "stop asked" and "setup stopped" |
@@ -478,7 +517,7 @@ Seen so far (debug):
 - 200 real-shaped manifests: about 22 ms; release passes.
 - One Play probe on a live Steam and game, 719 processes: 25.4 ms cold, 20.7 ms warm. The tie itself is 0.13 ms warm; the `sysinfo` refresh is the rest.
 
-Before the slice 3 merge, the Tester runs `real_probe_timing` once in release with Steam and a game running. If the warm probe is over 20 ms, or the in-game cost over 1 % of a core, that is stop-and-report.
+Before the slice 3 merge, the Tester runs `real_probe_timing` once in release with Steam and a game running. **Toolchain (ruling 2026-12-23):** the development Mac's Rust toolchain builds x86_64, which runs under Rosetta on Apple Silicon. A release x86_64 run that meets the budget counts as meeting it, because native arm64 is not slower (opinion; the probe's cost is mostly kernel calls, which Rosetta does not translate). A release x86_64 run that misses it is re-run as a native arm64 build (`--target aarch64-apple-darwin`) before any stop-and-report. The budget is judged on the architecture the packaged app is built for. Today that is the same x86_64 toolchain unless the release build says otherwise, and the PM records which one at the next release. If the warm probe is over 20 ms, or the in-game cost over 1 % of a core, that is stop-and-report.
 
 At the slice 3 merge, the probe **must** use slice 1's persistent, narrow process table (TA-REVIEW-STEAM-1-S3, seam 5): one `System` kept between probes, command line and user read only once per new process (`OnlyIfNotSet`), no environment. When a PID's start time changes, its cached command line, its tie verdict and its classification are dropped. This is required, not optional, because the refresh is the only cost near the limit.
 

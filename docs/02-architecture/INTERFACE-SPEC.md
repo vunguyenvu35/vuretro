@@ -279,7 +279,7 @@ Commands (8, new; `launch_game` keeps its signature and payload, and refuses a `
 | `steam_space` | none | `{bytes: number}` | walks the folder: on a thread |
 | `remove_steam` | none | `{freed: number}`, error `SteamIssue` | refused (`busy`) while setup runs or a Steam game is starting or running; deletes the client, its saved login, every Steam game and the saves kept in the prefix; play time stays |
 | `play_steam_game` | `key: string` (`steam:<appid>`) | `()`, error `SteamIssue` | the page never calls it directly: `api.launchGame(path)` routes a `steam:` path to it, so every Play button works unchanged. Takes the playing slot at once (including the wait for Steam); then the same flow as a Windows game: `pc-preparing` lines, `pc-prepared`, `game-exited` (unchanged payload, ADR-007). Launch by `-applaunch <appid>` **[G-1 item 4]** |
-| `steam_uninstall_game` | `key: string` | `()`, error `SteamIssue` | starts Steam if needed and hands `steam://uninstall/<appid>` to it; Steam asks the person (D-Q04) |
+| `steam_uninstall_game` | `key: string` | `()`, error `SteamIssue` | starts Steam if needed and hands `steam://uninstall/<appid>` to it; Steam asks the person (D-Q04). Refused, before anything starts: `busy` while the Steam setup runs or this game is starting or running; `notSetUp` when Steam is not set up or its setup is incomplete; `notInstalled` when Steam no longer lists the game; `steamDidNotStart` (with the log) when Steam could not be started (TA-REVIEW-STEAM-1-S3, r6) |
 
 Events (3, new):
 

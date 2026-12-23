@@ -313,3 +313,90 @@ The probe took 15.3-16.3 ms for 675 processes (debug build, x86_64 toolchain, no
 - ADR-011: a correction in the Context; validation rows for the tie check and the command-line shape; the region-pass consequence; the revisit condition on `WINEPREFIX`.
 - Tech design, G-1 B2 revision: item 2 gets the region pass, and a correction note.
 - SAD 5.4: the G-1 sentence.
+
+## r6 re-check (2026-12-23; head `402da04`, code `9fec8b4`; handoff r6)
+
+I read the code and compiled and ran nothing. Paths are relative to `.claude/worktrees/eng-steam3`. The merges were merges, not rebases (`1d78f89`, `a10f9cc`, `9fec8b4`). This is not a PASS.
+
+### Against section 3 (seams) and section 7 (reconciliation)
+
+| Seam | Seen | Verdict |
+|---|---|---|
+| 1 Issues, limits, key | `core::steam_play` keeps only the pure rules. Issues come from `core::steam`, keys from `steam_library`. `limits` gains `POLL`, `FOLLOW_PROBE`, `END_DEBOUNCE`, `STOP_GRACE`, `HAND_OFF` (30 s) and `SIGN_IN_CHECK` (5 s) | conform |
+| 2 One port | `SteamHost` has `signed_in` and `launch(&SteamGame, …)` with default bodies. `SteamPlayHost`, `PlayGame` and `App.steam_play` are gone (a grep finds no use). The use case derives "can play" from `status()` and the claim (`service/steam_play.rs:141-143`) and the game from `games()` | conform |
+| 3 One adapter | `adapters/steam_play/` is gone. `adapters/steam/{matching,play,registry,tie_macos}.rs` are macOS-gated. `main.rs` has only `with_steam(SteamAdapter)` | conform |
+| 4 Commands through slice 1's builder | `Silent` via `spawn`; `AppLaunch` via `run`, bounded 30 s; `RegQueryActiveUser` via `SteamSys::query`: stdout into memory, 5 s, killed when it hangs, stderr to `steam.log`, `WINEDEBUG=-all`, and the engine environment from the builder. The stub test shows the ID in neither log nor notes | conform |
+| 5 Persistent narrow process table | `real.rs:62-65`: one table, command line and user `OnlyIfNotSet`, no environment (`ProcessRefreshKind::nothing()` with no `with_environ`; the handoff says this is tested). Fail closed when the user is unknown. A changed start time makes `sysinfo` 0.33 replace the entry; the Engineer read that in its source and I did not re-read it. The tie verdict is keyed by start time; the class is not cached. `probe::classify` uses the tie, which closes STEAM-STATE-1 (a running Steam showing `stopped`) | conform; the ruling of tech design 9 is met |
+| 6 Claim | `steam_claimed()` (slice 1's `CLAIM`) | conform |
+| 7 Sign-in watch | opened only on `Ok(signedOut)` | conform |
+| 8 Sign-in tick and "ready" sticks | the tick takes the supervisor's own look; `steam_status` turns `signedOut` into `ready` while "signed in seen" (`service/steam.rs:51`), cleared when Steam is gone | conform |
+| 9 Busy | `remove_steam` → `busy` on `steam_game_in_slot()` (`service/steam.rs:120`). `steam_uninstall_game` → `busy` on the claim or `steam_game_open(key)` (`service/steam_library.rs:51-53`) | conform |
+| 10 Capped log | Play notes go through `SteamSys::note` (slice 1's `log::cap` + `log::line`) | conform |
+| M4 `launch_game` refuses `steam:` | `service.rs:1644-1646` (`steam_library::is_key`) | conform |
+| Source scan, subfolders (slice 2 S6 b) | `sources_under(root)`, with the temp-tree test that skips only `fixtures/` | conform. S6 (a), "test module last", is not mentioned in the handoff; it is still open as slice 2's should-fix |
+
+### The Engineer's three choices
+
+1. **A lone `wineserver` holding the prefix's server directory counts as "a process of the Steam prefix" (`probe.any`, for quit and Remove; `probe.rs:66-71`): accepted.**
+   - A server left without clients is still our prefix's Windows. Quit and Remove should stop it before deleting the folder.
+   - The shutdown is safe in that case: `shut_down` (`client.rs:86-118`) runs `steam.exe -shutdown` only when `steam.exe` was seen. With a lone server it runs only `wineserver -k` and then `-w`, both bounded and both for the Steam prefix only, so no Steam is started at quit.
+   - The rule found no such server at G-1, so it is unverified. If it never matches, nothing is lost: the server ends by itself after its last client.
+2. **`file_name` also splits on `/` (`matching.rs:307-312`): accepted.**
+   - Windows accepts `/` in paths, and slice 1's fixture `Steam\bin/cef/...` shows mixed forms happen.
+   - It only widens how `steam.exe` and `steamwebhelper.exe` are recognised by name. That is the safe direction: more of Steam's own processes are recognised as Steam, and none is taken for the game.
+   - Only processes already tied, whose first argument starts with `X:\`, are classified, so a Mac program's Unix path never reaches this test.
+3. **Play refuses `unavailable` as `notSetUp`; uninstall does not check `unavailable`: accepted.**
+   - Real builds never reach it. Off macOS there is no host, so both answer `notMac` first. On macOS the real adapter never reports `unavailable`; only a fake or the port's default body does.
+   - For symmetry the uninstall check could include `Unavailable`. That is optional, and the test fake would then need a status. No contract effect.
+
+### INTERFACE-SPEC 2.8 (updated)
+
+The `steam_uninstall_game` row now lists all of its refusals, which come before anything starts:
+- `busy` while the setup runs, or while this game is starting or running;
+- `notSetUp` when Steam is not set up or its setup is incomplete;
+- `notInstalled` when Steam no longer lists the game;
+- `steamDidNotStart`, with the log, when Steam cannot be started.
+
+The command, its arguments and the `SteamIssue` kinds are unchanged; `busy` and `notSetUp` were already kinds. This documents behaviour and is not a contract change. The page's uninstall toast for `busy` is the Designer's (S2 review, ruling 2).
+
+### x86_64 toolchain and the release budgets
+
+Tech design 9 is now amended. This Mac's toolchain builds x86_64, which runs under Rosetta.
+- A release x86_64 run that **meets** the budget counts, because a native arm64 build is not slower. That is my opinion: the probe's cost is mostly kernel calls, which Rosetta does not translate.
+- A release x86_64 run that **misses** it is re-run with `--target aarch64-apple-darwin` before any stop-and-report.
+- The budget is judged for the architecture the packaged app is built for. The PM records which one at the next release.
+
+So the Engineer's note does not block anything. The required run still has not happened: release `real_probe_timing` with Steam and Spacewar running. The r6 baseline without Steam was 9.3 ms warm in release. That run, the in-game CPU check and `real_tie_classifies_the_running_game` with `VURETRO_TEST_GAME_DIR` still need the stakeholder to start Steam and the game. They are merge conditions (tech design 9; r4 addendum).
+
+### Not verified
+
+- Nothing compiled or run by me.
+- The behaviour of `sysinfo` 0.33 on a reused PID; I did not re-read its source.
+- The `npm test` hang on the Engineer's first run in the extract (cause unknown). The Tester should watch for it.
+- Play through the real app, the real `reg query`, and the lone-wineserver rule on a real machine.
+
+## r9 gaps (head bffab5c, 2026-12-23)
+
+Role: ta. Read: handoff r9, "Spec gaps and risks" and the walk notes; checked against tech-design "Revision 2026-12-23" and the ADR-011 r4 choices. No code was run.
+
+| # | Gap | Ruling | Why |
+|---|---|---|---|
+| 1 | The 5 s age also applies to a complete walk's "not ours" | **Accept** (conforms) | The ADR-011 r4 choice already required a process to have settled for 5 s before "not ours" is kept. My 2026-12-23 ruling added the failed-call case and did not lift that rule. A young process walked again from 0 is the safe side: it costs a few walks inside the shared 6 ms budget and the 65,536-call cap. No document change is needed. I will clarify the wording of ruling 1 in the tech design ("after a whole walk or a failed call, on a process at least 5 s old"). |
+| 2 | The spawned child counts as Steam at once, so the sign-in check starts early and a cold Play may show "Waiting for Steam sign-in" before Steam has finished starting | **Accept for merge, conditional on the real cold run** | The check is a bounded `reg query` every 2 s and only reads `ActiveUser` presence, so the cost and privacy are unchanged. READY 210 s stays the bound, and the person is not asked to act wrongly: they will sign in when Steam's window shows. **Must-fix trigger:** if the cold run shows the sign-in line while no Steam window is on screen for more than about 10 s, or before Steam's own sign-in window appears, then show the sign-in wait only once Steam's UI (`steamwebhelper.exe`) is tied. Until then keep the "Steam is starting" line (L1). That is one condition in the wait's state machine, with a fake-probe test. Otherwise log it in the backlog as polish. |
+| 3 | The prefix wineserver is seen only when it holds the server directory open; if it only uses it as its working folder, a self-update whose child exits could end in SteamDidNotStart after 10 s | **Accept for merge, conditional on evidence** | A self-update's restarted `steam.exe` is a Wine client. It holds the server directory open (its socket and lock live there), and the walk order Steam first means it is tied within one probe. The 10 s gap only fails if the restart takes more than 10 s with no Wine client alive. r8 saw the wineserver tied while Steam ran. **Must-fix trigger:** if any real run (cold, warm or a self-update) ends in SteamDidNotStart while Steam goes on to start, also tie a process whose current folder is the server directory: `proc_pidinfo(PROC_PIDVNODEPATHINFO = 9)`, `pvi_cdir`. That is one call per unclassified process in the same budget, under ADR-011's "descriptor paths only" scope, with a fixture test. No ADR change is needed: it is the same signal, the server directory. Otherwise backlog with that design. |
+| 4 | A followed child still running at app quit is not reaped | **Accept** (no backlog) | The quit path (`steam_shutdown`) ends Steam within 35 s. At process exit the orphan is re-parented to launchd, which reaps it. No zombie outlives the app, and nothing is lost. |
+
+Merge conditions are unchanged from the r6 re-check, plus triggers 2 and 3 above. The PM checks the stakeholder's cold and warm runs against them; a trigger hit sends the item back to the Engineer before merge. A pass gives the evidence recorded in the Tester's report. No new ADR is needed.
+
+## r9 test result rulings (Tester FAIL on one budget, DEF-STEAM3-07, 2026-12-23)
+
+Role: ta. Read: the Tester's r9 report and DEF-STEAM3-07; tech design 4.4 (`steam.log`), 6.2 and 9. No code was run.
+
+| # | Finding | Ruling |
+|---|---|---|
+| 1 | In-game CPU 1.07 % of one core (warm, x86_64 Rosetta, 60 s), budget ≤ 1 % | **Fix before merge, then re-measure.** Section 9's rule would allow an arm64 re-run first, but the margin is too thin to rely on: about 10 ms every 2 s is already 0.5 %. Levers, in order (the Engineer does L1, and L2 if the shared look is not already one look per tick; L3 only if still needed): **L1, steady follow.** Once the game is tied and has been seen in 3 probes in a row, the 2 s follow probe stops doing a full `sysinfo` refresh. It checks only that the known game PIDs are still alive, with the same (PID, start time) identity, by `proc_pidinfo(PROC_PIDTBSDINFO)` or `kill(pid, 0)` plus the start time. A full probe runs every 10 s, so a relaunched or new game process is still caught. A full probe also runs at once when none of the known PIDs is alive, before the 5 s `END_DEBOUNCE` starts, so the end rule and `ran_for` (D4: ±2 s) are unchanged. **L2, one look per tick.** While Play follows a game, the supervisor's 10 s tick reuses the follow probe's last look instead of a probe of its own. **L3, a narrower refresh.** `sysinfo` refreshes only the processes, with command line `OnlyIfNotSet` (see item 4), with no CPU, memory, disk, environment or user data beyond what the tie needs. **Re-measure:** a release app bundle, warm Play, a **5 minute** window with the Tester's `ps -o time=` method. It passes at ≤ 1 %. If x86_64 misses, re-run on arm64 before any stop-and-report (section 9). Tests: a fake-probe test that the steady game makes no full refresh between the 10 s probes, and that a vanished PID triggers a full probe before the debounce. |
+| 2 | Single in-app probes of 25 ms and 36 ms vs "≤ 20 ms each" | **The budget is the warm probe:** a probe with no new process to walk, measured by `real_probe_timing` in release (9.7 / 10.1 ms, met). A probe that first sees new processes may exceed 20 ms, but must stay at or under **50 ms**: the `sysinfo` refresh plus the 6 ms shared walk budget plus the first descriptor listing, with headroom for machine load. The binding numbers are the in-game ≤ 1 % and the idle ≤ 0.1 %. Keep the "slowest probe" in the `steam.log` stats line; a slowest probe over 50 ms in a Tester run is a defect. I have updated the wording in tech design 9. |
+| 3 | A cold Steam start empties `steam.log` after Play wrote to it, and the previous Play's failure line is lost | **Must-fix before merge.** The ruling-5 failure line exists to survive until someone reads it. The fix: at a Steam start, **rotate** instead of truncating: rename `steam.log` to `steam.log.1`, replacing any older one, so each file is capped at 1 MiB and at most 2 MiB is used. Play writes its `Play: app …` line **after** the start (or writes it again after the start). The privacy rules are unchanged: the same content, Steam's output kept only for its first 15 s, no account values. Shown log paths for the page (`for_page`) use the current file only. Test: a fake start after a Play line keeps that line in either file, and a previous failure line survives one cold start. |
+| 4 | The command line is read once (`OnlyIfNotSet`), so a process seen before Wine rewrites its argv may stay unrecognised and the game may read as "did not start" | **Fix before merge (small).** This is the same settle rule as the tie: a process **younger than 5 s** whose command line did not classify (empty, or the loader's own name, `wine`/`wine64`/`wine-preloader`/`start.exe`) has its command line read again at the next probe. The class is cached only from age 5 s, or at once on a positive match. The cost is one extra read per young unclassified process per probe, which is negligible. Test: a fake process whose argv changes from `wine64-preloader` to `C:\…\Pentasma.exe` within 5 s is classified as the game. |
+
+The re-check after the fix covers L1 and L2, the rotation and the argv re-read. The Tester re-runs only the CPU window, one cold Play (the log keeps both Plays' lines) and the unit tests of `adapters/steam_play`. The other r9 results stand.
