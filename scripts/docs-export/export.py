@@ -41,7 +41,8 @@ READER = 'gfm+attributes+fenced_divs+implicit_figures-raw_html'
 PX = 96.0                                     # CSS px per inch
 TEXT_W = {'portrait': 9638 / 1440, 'landscape': 14570 / 1440}
 MAX_H = {'portrait': 9.0, 'landscape': 6.0}   # room left for the caption and a note
-MIN_PT = 6.0                                  # smallest diagram text we aim for, in points
+MIN_PT = 6.0                                  # smallest diagram text we aim for, in points (else a warning)
+CUT_PT = 5.0                                  # below this a diagram limited by its height is cut in parts
 LABEL_GAP = 26                                # SVG units from a label down to its arrow
 
 SINGLE = [
@@ -68,8 +69,13 @@ ADR_OUT = '02-architecture/adr/ADRs.docx'
 
 def die(msg):
     sys.stdout.flush()  # keep the error the last line of a redirected log
-    print('ERROR: ' + msg, file=sys.stderr)
+    print('ERROR: ' + msg.rstrip(), file=sys.stderr)
     sys.exit(1)
+
+
+def pandoc_reason(stderr):
+    """The message of a pandoc failure on one line, without the Lua traceback."""
+    return ' '.join(stderr.split('stack traceback:')[0].split())
 
 
 def git(*args):
@@ -125,11 +131,8 @@ def plain_title(md):
 
 
 def first_h1(lines):
-    in_code = False
-    for ln in lines:
-        if ln.startswith('```'):
-            in_code = not in_code
-        elif not in_code and ln.startswith('# '):
+    for ln, in_code in zip(lines, prep.code_mask(lines)):
+        if not in_code and ln.startswith('# '):
             return ln[2:].strip()
     return None
 
@@ -139,11 +142,8 @@ IMG = re.compile(r'!\[((?:[^\]\\]|\\.)*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\
 
 def find_images(rel, lines):
     """Image references outside code fences: [(line_no, alt, target)]."""
-    out, in_code = [], False
-    for i, ln in enumerate(lines, 1):
-        if ln.startswith('```'):
-            in_code = not in_code
-            continue
+    out = []
+    for i, (ln, in_code) in enumerate(zip(lines, prep.code_mask(lines)), 1):
         if in_code:
             continue
         scan = re.sub(r'`[^`]*`', '', ln)
@@ -191,7 +191,7 @@ def svg_geometry(text, rel):
     return r, vb, w, h
 
 
-def svg_obstacles(text, total_h):
+def svg_obstacles(text, total_h, gap=LABEL_GAP):
     """Vertical bands (viewBox units) a cut must not cross, and the large frames
     (phase boxes of a sequence diagram); a cut between frames is preferred."""
     body = re.sub(r'<defs\b.*?</defs>', '', text, flags=re.S)
@@ -200,11 +200,11 @@ def svg_obstacles(text, total_h):
         y, fs = num(m.group(1), 'y'), num(m.group(1), 'font-size', 13.0)
         if y is not None:
             # a message label sits just above its arrow: keep both on one side of a cut
-            bands.append((y - fs * 1.05, y + fs * 0.4 + LABEL_GAP))
+            bands.append((y - fs * 1.05, y + fs * 0.4 + gap))
     for m in re.finditer(r'<rect\b([^>]*)>', body):
         y, hh = num(m.group(1), 'y', 0.0), num(m.group(1), 'height', 0.0)
         if hh <= 300:
-            bands.append((y - 3, y + hh + LABEL_GAP))
+            bands.append((y - 3, y + hh + gap))
         elif hh < 0.9 * total_h:  # not the background
             frames.append((y, y + hh))
     for m in re.finditer(r'<circle\b([^>]*)>', body):
@@ -327,6 +327,26 @@ def cut_points(text, vb, max_units, rel, later_max=None):
     return cuts
 
 
+def balanced_cut(text, vb, max_units):
+    """One cut (viewBox units) for a diagram that fits on two pages: the blank row
+    that crosses the fewest group frames, then the one nearest the middle."""
+    bands, frames = svg_obstacles(text, vb[3], gap=3)
+    y0, y1 = vb[1], vb[1] + vb[3]
+    runs = []  # [frames crossed, first row, last row] of each blank gap
+    for y in range(math.ceil(y1 - max_units), math.floor(y0 + max_units) + 1):
+        if any(a < y < b for a, b in bands):
+            continue
+        crossed = sum(a < y < b for a, b in frames)
+        if runs and runs[-1][0] == crossed and runs[-1][2] == y - 1:
+            runs[-1][2] = y
+        else:
+            runs.append([crossed, y, y])
+    if not runs:
+        return None
+    _, a, b = min(runs, key=lambda r: (r[0], abs((r[1] + r[2]) / 2 - (y0 + y1) / 2)))
+    return (a + b) / 2  # the middle of the gap, so neither part touches a box
+
+
 def png_size(path):
     with open(path, 'rb') as f:
         head = f.read(24)
@@ -375,6 +395,15 @@ def prepare_image(rel, where):
             band = participant_band(text, vb)
             head_h = (band[1] - band[0]) if band else 0
             cuts = cut_points(text, vb, max_units, rel, max_units - head_h)
+        elif pt(scale) < CUT_PT:
+            # as wide as a landscape page allows, on two pages, when that makes the text readable
+            wide = min(1.0, TEXT_W['landscape'] * PX / w)
+            max_units = MAX_H['landscape'] * PX / wide * vb[3] / h
+            cut = balanced_cut(text, vb, max_units) if vb[3] <= 2 * max_units and pt(wide) >= MIN_PT else None
+            if cut is not None:
+                orient, scale, cuts, head_h = 'landscape', wide, [cut], 0
+        if round(pt(scale), 1) < MIN_PT:
+            print(f'  WARN {rel}: smallest text prints at {pt(scale):.1f} pt, below the {MIN_PT:g} pt aim')
         edges = [vb[1]] + cuts + [vb[1] + vb[3]]
         for i in range(len(edges) - 1):
             a, b = edges[i], edges[i + 1]
@@ -462,10 +491,7 @@ def build_doc(doc, index, head, all_docs):
             anchor = 'adr-index' if Path(rel).name == 'README.md' else \
                 'adr-' + re.match(r'ADR-(\d+)', Path(rel).name).group(1)
             out, done = [], False
-            in_code = False
-            for ln in body:
-                if ln.startswith('```'):
-                    in_code = not in_code
+            for ln, in_code in zip(body, prep.code_mask(body)):
                 if not done and not in_code and ln.startswith('# '):
                     out.append(ln.rstrip() + ' {#' + anchor + '}')
                     out.append('')
@@ -536,7 +562,8 @@ def build_doc(doc, index, head, all_docs):
                         '--syntax-highlighting=none', '-o', str(work / 'raw.docx')],
                        capture_output=True, text=True)
     if r.returncode != 0:
-        die(f'pandoc failed for {first}:\n{r.stderr}')
+        print(r.stderr.rstrip())
+        die(f'pandoc failed for {first}: {pandoc_reason(r.stderr)}')
     for line in r.stderr.splitlines():
         print('  pandoc: ' + line)
     r = subprocess.run([sys.executable, str(REF / 'post.py'), str(work / 'raw.docx'), str(work / 'out.docx'),

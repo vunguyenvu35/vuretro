@@ -10,7 +10,8 @@ scripts/docs-export: the markers <!--VR-LANDSCAPE-BEGIN--> / <!--VR-LANDSCAPE-EN
 --expect-drawings fails the build when the number of embedded pictures differs.
 --picture-sizes (inches, in document order) restores the intended sizes: pandoc caps
 every picture at the portrait text width, also on landscape pages.
-With SOURCE_DATE_EPOCH set, the zip entries get that time (reproducible bytes).
+The build stops when ooxml_check.py finds a wrong property order or a table that is
+wider than the text. With SOURCE_DATE_EPOCH set, the zip entries get that time (reproducible bytes).
 """
 import argparse
 import os
@@ -18,6 +19,9 @@ import re
 import sys
 import time
 import zipfile
+
+sys.dont_write_bytecode = True  # leave no __pycache__ in the repo
+import ooxml_check  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument('src')
@@ -49,12 +53,18 @@ def fix_table(m):
     # inline code inside tables: 8 pt so it matches the 8.5 pt cell text
     t = re.sub(r'(<w:rStyle w:val="VerbatimChar"\s*/>)((?:(?!</w:rPr>).)*?)(<w:lang[^>]*/>)?</w:rPr>',
                lambda x: x.group(1) + x.group(2) + '<w:sz w:val="16"/><w:szCs w:val="16"/>' + (x.group(3) or '') + '</w:rPr>', t, flags=re.S)
-    # table width in twips + explicit borders
-    t = re.sub(r'<w:tblW [^>]*/>', f'<w:tblW w:type="dxa" w:w="{TEXTW}"/>' + BORDERS, t, count=1)
+    # table width in twips (a table in a list is indented: keep its right edge on the
+    # margin) + explicit borders, at their place in the schema order of tblPr
+    pr = re.search(r'<w:tblPr>.*?</w:tblPr>', t, re.S).group(0)
+    ind = re.search(r'<w:tblInd [^>]*w:w="(\d+)"', pr)
+    width = TEXTW - (int(ind.group(1)) if ind else 0)
+    new = re.sub(r'<w:tblW [^>]*/>', f'<w:tblW w:type="dxa" w:w="{width}"/>', pr, count=1)
+    new = re.sub(r'(?=<w:(?:shd|tblLayout|tblCellMar|tblLook|tblCaption|tblDescription)\b|</w:tblPr>)', BORDERS, new, count=1)
+    t = t.replace(pr, new, 1)
     cols = [int(x) for x in re.findall(r'<w:gridCol w:w="(\d+)"\s*/>', t)]
     tot = sum(cols) or 1
-    widths = [round(c * TEXTW / tot) for c in cols]
-    widths[-1] += TEXTW - sum(widths)
+    widths = [round(c * width / tot) for c in cols]
+    widths[-1] += width - sum(widths)
     grid = '<w:tblGrid>' + ''.join(f'<w:gridCol w:w="{w}"/>' for w in widths) + '</w:tblGrid>'
     t = re.sub(r'<w:tblGrid>.*?</w:tblGrid>', grid, t, count=1, flags=re.S)
 
@@ -158,6 +168,10 @@ else:
     core = core.replace('</cp:coreProperties>', f'<dc:title>{title}</dc:title></cp:coreProperties>')
 core = re.sub(r'<dc:creator>.*?</dc:creator>', f'<dc:creator>{esc(ARGS.creator)}</dc:creator>', core)
 files['docProps/core.xml'] = core.encode()
+
+bad = ooxml_check.problems(files, TEXTW)
+if bad:
+    sys.exit('post.py: invalid document: ' + '; '.join(bad))
 
 epoch = os.environ.get('SOURCE_DATE_EPOCH')
 stamp = time.gmtime(int(epoch))[:6] if epoch else None

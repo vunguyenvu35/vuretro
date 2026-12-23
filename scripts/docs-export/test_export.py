@@ -119,6 +119,7 @@ class BuildCheck(unittest.TestCase):
     """The check post.py runs on every document it writes."""
     def problems(self, xml):
         import ooxml_check
+        xml = f'<x xmlns:w="{ooxml_check.W[1:-1]}">{xml}</x>'
         return ooxml_check.problems({'word/document.xml': xml.encode()}, TEXTW)
 
     def test_wrong_table_property_order(self):
@@ -151,7 +152,7 @@ class Figures(unittest.TestCase):
         self.assertNotIn('WARN', log)
         # the shared cut row crosses no box
         cut = entry['slices'][0]['h'] / entry['slices'][0]['w'] * 1400
-        self.assertFalse([b for b in boxes if b[1] < cut < b[1] + b[3]], cut)
+        self.assertFalse([b for b in boxes if b[1] - 8 < cut < b[1] + b[3] + 8], cut)
 
     def test_small_text_is_reported(self):
         rel = svg('small.svg', 1700, 545, '<text x="9" y="99" font-size="10">tiny</text>')
@@ -169,6 +170,10 @@ class Markdown(unittest.TestCase):
         with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
             export.die('pandoc failed\nreason\n\n')
         self.assertEqual(err.getvalue().split('\n')[-2:], ['reason', ''])
+
+    def test_pandoc_failure_ends_with_its_message_not_the_traceback(self):  # F5
+        err = 'Error running filter x.lua:\nx.lua:9: image not prepared: a.png\nstack traceback:\n\tx.lua:9: in f\n'
+        self.assertEqual(export.pandoc_reason(err), 'Error running filter x.lua: x.lua:9: image not prepared: a.png')
 
 
 if __name__ == '__main__':
