@@ -91,6 +91,9 @@ export function pickBrowser({ env, exists }) {
   return BROWSERS.find((p) => exists(p)) ?? null;
 }
 
+/** Whole pages of the app, named after the development hash that opens them. */
+export const PAGE_SCENARIOS = ['cores', 'controls'];
+
 /** Names of the scenarios of the real page. */
 export function listScenarios() {
   return [
@@ -150,6 +153,9 @@ export function listScenarios() {
     'settings:data:steam',
     'settings:data:steam-confirm',
     ...SIDEBAR_STATES.map((s) => `sidebar:${s}`),
+    // DOCREF-RESHOOT-1: the pictures of docs/03-design/UI.md
+    'home:empty',
+    ...PAGE_SCENARIOS,
   ];
 }
 
@@ -159,6 +165,8 @@ export function listScenarios() {
  * that open Home themselves navigate again, so for them it is only the first page.
  */
 export function bootUrl(base, sc) {
+  if (sc.kind === 'page') return `${base}/#${sc.tab}`;
+  if (sc.kind === 'home' && sc.tab === 'empty') return `${base}/#home,empty`;
   const st = steamHash(sc);
   if (st) return `${base}/#library,${st}`;
   const qx = quickExitHash(sc) ?? steamPlayHash(sc);
@@ -254,6 +262,8 @@ export function expandScenarios(names) {
     } else if (name.startsWith('sidebar:') && listScenarios().includes(name)) {
       const state = name.slice('sidebar:'.length);
       list.push({ name, kind: 'sidebar', tab: null, folded: state.startsWith('rail'), hover: state.endsWith('-hover') && !state.includes('tip'), hoverColumn: state.endsWith('hover-column'), tip: state.includes('tip') ? (state.endsWith('focus') ? 'focus' : 'hover') : null, checkFold: true, width: state.includes('narrow') ? 180 : null, height: state.includes('short') ? 400 : null, bar: state.includes('bar15') ? 15 : null, id: `sidebar-${state}` });
+    } else if (PAGE_SCENARIOS.includes(name)) {
+      list.push({ name, kind: 'page', tab: name, variant: null, id: name });
     } else if (listScenarios().includes(name)) {
       const [kind, tab, variant] = name.split(':');
       const id = kind === 'library' || kind === 'home' || kind === 'steam' ? [kind, tab, variant].filter(Boolean).join('-') : variant ? `${tab}-${variant}` : tab;
