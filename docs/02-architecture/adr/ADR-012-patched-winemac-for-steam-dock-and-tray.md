@@ -88,6 +88,8 @@ E3 runs **in parallel** with E1 in every case: the patch is offered upstream onc
 
 **E1 with D1 (hide `steam.exe`, keep the helper's icon) + T3 (T1 + T2), behind the spike below; E3 in parallel; E5's guide text ships now regardless.**
 
+- Route chosen 2026-12-23 ([CD-037](../../06-governance/decisions/CD-037.md), added by the PM): D1 + P-a2 (Steam's menu-bar icon hidden; T1/T2 dropped), Steam kept running until vuretro quits, Metal table route (b) with C-1 now and (d1) later. This ADR stays Proposed; its acceptance is the stakeholder's go/no-go after the trial.
+
 ## Contracts and placement
 
 ### Build and provenance (LGPL-2.1)
