@@ -1,7 +1,8 @@
 ---
 id: SPEC-PC-QUICKEXIT
-status: approved
-date: 2026-12-21
+status: approved (built: merged to main as 8cb013c on 2026-12-21 after Tester PASS r2, per the backlog row PC-QUICKEXIT-1; not Done until the stakeholder sees the card on a real quick exit)
+date: 2026-12-23
+revised: 2026-12-23, DOCREF-SPECFIX-1 (BA): status note and proposed priorities only; no requirement changed
 approved: 2026-12-21 by the stakeholder (vuvn), "theo khuyến nghị, duyệt hết"
 revision: 2 (2026-12-21; see "Revisions"; status stays approved, the stakeholder's decisions of 2026-12-21, "theo khuyến nghị, duyệt hết", applied)
 author-role: ba
@@ -188,6 +189,15 @@ Record of the questions as asked:
 - Q-07 (TA): With `WINEDEBUG=-all`, does `[S_API FAIL] SteamAPI_Init() failed` reach `native.log` (it is a debug-string output that Wine showed under `warn:seh`)? If not, which cheapest channel would carry it, and at what cost?
 - Q-08 (TA): Can the app tell, without the Accessibility permission, that the game showed a window (REQ-QEXIT-17)?
 - Q-09 (Designer): Placement and lifetime of the message (toast that stays until dismissed, or a line on the Home/Library detail of the game).
+
+## Proposed priority (awaiting stakeholder)
+Added 2026-12-23 (DOCREF-SPECFIX-1). This spec had no M/S/C priority. The BA's proposal only; not decided, and the approval of 2026-12-21 is not changed by it.
+
+| Requirement | Proposed | Reason |
+|---|---|---|
+| REQ-QEXIT-01..04, 06..15, 17 | M | The approved behaviour: a quick exit is told in plain words, with no raw output, no source, and nothing else changed |
+| REQ-QEXIT-05 | S | Made optional by D-2 = A (the marker is absent with the default `WINEDEBUG=-all`) |
+| REQ-QEXIT-16 | M | The guide explains the message (docs change with the feature) |
 
 ## Domain expert
 Not consulted live by me in this task; the rules above come from the Domain expert's report of 2026-12-21, which already holds the confirming run. Q-03..Q-06 were answered by the Domain expert through the PM (docs/01-business-analysis/reports/domain-expert/2026-12-21-quickexit-answers.md) and applied in revision 2.

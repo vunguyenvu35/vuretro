@@ -1,9 +1,9 @@
 ---
 id: SPEC-UI-09-SHELF-DRAG
-status: draft (numbers updated 2026-12-11 for UI-39 rev 6: pitch 212u, half pitch and rubber-band limit 106u; no requirement changed)
-date: 2026-12-09
+status: draft (built: UI-32 Done 2026-12-09, Tester PASS r3 docs/05-quality/reports/tester/2026-12-09-test-UI-32-r3.md, merged to main per the backlog row UI-32; the user's approval of this spec text is not recorded, so it is not marked approved; numbers updated 2026-12-11 for UI-39 rev 6: pitch 212u, half pitch and rubber-band limit 106u; no requirement changed)
+date: 2026-12-23
 author-role: ba
-sources: docs/06-governance/decisions/CD-008.md (the user's decision 2026-12-09, "theo khuyen nghi": Q1 A, Q2 A, Q3 A); the PM's defaults for the Designer (task of 2026-12-09); ui/src/components/home/Shelf.svelte and ui/src/lib/homeLayout.js (read: no pointer handler on the shelf today; wheelSteps 60 px per tile; shelfWindow buffer 15, max 60; track offset = 20 - cur x 244 design px, as read on 2026-12-09; the pitch is 212 since UI-39 rev 6, 2026-12-11); docs/01-business-analysis/spec/ui-09-home.md (R13, R14, R17, R26, R49, R50, R51, R78); docs/03-design/UI-09/screen-spec.md (D2, V52, click rule 5.3)
+sources: DOCREF-SPECFIX-1 of 2026-12-23 (status note and prefix note only; backlog row UI-32 as evidence); docs/06-governance/decisions/CD-008.md (the user's decision 2026-12-09, "theo khuyen nghi": Q1 A, Q2 A, Q3 A); the PM's defaults for the Designer (task of 2026-12-09); ui/src/components/home/Shelf.svelte and ui/src/lib/homeLayout.js (read: no pointer handler on the shelf today; wheelSteps 60 px per tile; shelfWindow buffer 15, max 60; track offset = 20 - cur x 244 design px, as read on 2026-12-09; the pitch is 212 since UI-39 rev 6, 2026-12-11); docs/01-business-analysis/spec/ui-09-home.md (R13, R14, R17, R26, R49, R50, R51, R78); docs/03-design/UI-09/screen-spec.md (D2, V52, click rule 5.3)
 links: docs/01-business-analysis/spec/ui-09-home.md (R49, D2 in the screen spec), docs/06-governance/decisions/CD-008.md, UI-32 (docs/04-wbs/backlog.md)
 ---
 # Dragging the Home shelf with the mouse (UI-32)
@@ -22,7 +22,7 @@ The user can press on the Home shelf, move the pointer sideways, and the row of 
 | Threshold about 6 px; click without drag as today; a drag never plays or selects; cursor grab then grabbing; reduced motion = no animated snap; wheel, swipe, keys, pad unchanged; focus in sync; hero updates on release; trackpad horizontal scroll stays on wheelSteps | assumed (PM default, for the Designer to review) | PM, task of 2026-12-09 |
 | Everything marked `hypothesis` below | not confirmed | BA, with a question ID |
 
-Prefix note: the ID prefix `DR-` is already used inside `docs/01-business-analysis/spec/ui-09-home.md` (for example "DR-8", "DR-9", as sources of R9 and R12), so the new IDs here are written `DRG<n>` (drag requirement) to avoid two meanings. See Q-04.
+Prefix note: the ID prefix `DR-` is already used inside `docs/01-business-analysis/spec/ui-09-home.md` (for example "DR-8", "DR-9", as sources of R9 and R12), so the new IDs here are written `DRG<n>` (drag requirement) to avoid two meanings. See Q-04. (Update 2026-12-23, DOCREF-SPECFIX-1: the domain rules of ui-09-home.md are now `DR-UI09-01` to `DR-UI09-13`, with an old-to-new table in its section 5; `DRG<n>` here is unchanged. Whether `UI-09-R<n>` and `DRG<n>` move to the `REQ-` scheme is still SRS OQ-02, not decided here.)
 
 Units: "px" is a CSS pixel of the pointer. "u" is one design pixel (`--u`). One tile pitch is 212u (tile 184u + gap 28u; UI-39 rev 6, 2026-12-11; it was 244u).
 

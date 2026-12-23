@@ -1,9 +1,10 @@
 ---
 id: SPEC-KEYFOCUS
-status: approved
+status: approved (built: merged to main as 4c46fcb on 2026-12-23, per the backlog row STEAM-KEYFOCUS-1; acceptance AC-01..03 on a build from main still open)
 date: 2026-12-23
 author-role: ba
 sources: >
+  DOCREF-SPECFIX-1 of 2026-12-23 (BA: status note and section 8 proposed priorities; no requirement changed);
   CD-035 (docs/06-governance/decisions/CD-035.md; the stakeholder, 2026-12-23: "theo khuyến nghị, làm K1 và thử nghiệm winemac.so đã vá", option A);
   docs/04-wbs/backlog.md row STEAM-KEYFOCUS-1 (draft acceptance 1-4);
   docs/01-business-analysis/reports/domain-expert/2026-12-23-steam-dock-and-tray-fix-paths.md section 5 (K1) and section "Rules" (RULE-WINE-55..58);
@@ -88,4 +89,14 @@ AC-07 (REQ-KEYFOCUS-09). Checked by the Tester: the unit tests listed in the TA 
 | Q-03 | While the yield is in force, a Steam window (a Steam dialog) could also come to the front over vuretro. The TA finds this acceptable (opinion). Is it acceptable to the stakeholder? | stakeholder (through the PM) | decided 2026-12-23 by the stakeholder: accepted (while the yield is in force a Steam dialog may come to the front over vuretro; acceptable) |
 | Q-04 | Domain expert to confirm RULE-KF-01 and RULE-KF-02 stay valid for the engine version shipped at merge time. | Domain expert | open |
 
-Not verified: every effect of the fix (not built, not run); behaviour on macOS 14.0 versus later minor versions; behaviour on a macOS 13 machine.
+## 8. Proposed priority (awaiting stakeholder)
+Added 2026-12-23 (DOCREF-SPECFIX-1). This spec had no M/S/C priority. The BA's proposal only; not decided, and the approval of 2026-12-23 is not changed by it.
+
+| Requirement | Proposed | Reason |
+|---|---|---|
+| REQ-KEYFOCUS-01, 02 | M | The fix itself (CD-035, backlog acceptance 1) |
+| REQ-KEYFOCUS-03..06 | M | Guards: nothing taken from another app, no change elsewhere, no system setting, no driving other apps |
+| REQ-KEYFOCUS-07, 08 | M | Automatic, nothing new on screen (AGENT.md) |
+| REQ-KEYFOCUS-09 | M | Tests for the new logic (backlog acceptance 4) |
+
+Not verified: every effect of the fix (built and merged since this line was written, as 4c46fcb per the backlog row STEAM-KEYFOCUS-1, but not run by the BA and not yet accepted by the stakeholder on a real build); behaviour on macOS 14.0 versus later minor versions; behaviour on a macOS 13 machine.

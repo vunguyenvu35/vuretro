@@ -1,9 +1,9 @@
 ---
 id: SPEC-BASE-RETRY
-status: review
-date: 2026-12-15
+status: review (built: merged fb41290 on 2026-12-15 after Tester PASS r2 at 9ea4864, per the backlog row BASE-RETRY; item not Done, real-game checks open; the stakeholder's approval of this spec text is not recorded, so it is not marked approved)
+date: 2026-12-23
 author-role: ba
-sources: backlog row BASE-RETRY (stakeholder chose option A, 2026-12-15); stakeholder decisions Q-01..Q-05 ("theo khuyến nghị", 2026-12-15); Engineer's read-only diagnosis (crates/library/src/adapters/wine_installer.rs `pending_base_verbs` ~2231-2248, `apply_winetricks` ~2251-2306, mark at ~2300); Engineer's reproduction on a prefix copy (cause: missing cabextract); domain-expert answer Q-06; stakeholder choice on how cabextract is provided (2026-12-15); ui/src/components/DownloadBanner.svelte; docs/03-design/UI-LAUNCHCARD/screen-spec.md; docs/09-user-guide/TROUBLESHOOTING.md line 47; docs/02-architecture/ARCHITECTURE.md lines 43 and 182
+sources: DOCREF-SPECFIX-1 of 2026-12-23 (status note; REQ-BASE-06 reworded per correction C-07 of docs/02-architecture/reports/ta/2026-12-23-docref-engine-facts-1.md; proposed priorities; no requirement meaning changed); backlog row BASE-RETRY (stakeholder chose option A, 2026-12-15); stakeholder decisions Q-01..Q-05 ("theo khuyến nghị", 2026-12-15); Engineer's read-only diagnosis (crates/library/src/adapters/wine_installer.rs `pending_base_verbs` ~2231-2248, `apply_winetricks` ~2251-2306, mark at ~2300); Engineer's reproduction on a prefix copy (cause: missing cabextract); domain-expert answer Q-06; stakeholder choice on how cabextract is provided (2026-12-15); ui/src/components/DownloadBanner.svelte; docs/03-design/UI-LAUNCHCARD/screen-spec.md; docs/09-user-guide/TROUBLESHOOTING.md line 47; docs/02-architecture/ARCHITECTURE.md lines 43 and 182
 links: BASE-RETRY, BASE-CAUSE, BASE-PREINST (docs/04-wbs/backlog.md), THIRD-PARTY-NOTICES.md
 ---
 # A failed base-runtimes step is recorded, logged, retryable, and its cause is removed
@@ -51,7 +51,7 @@ Cause (observation, Engineer, reproduced on a copy of the prefix): the Mac has n
   - A game that failed before this change has no record, so it gets one more run, which is then recorded (decided). This applies to "a game that has a profile" (the games that run the base step at launch today). A game with no `profile.json` gets no extra run at launch; its base step runs only at first set-up, at install, or when the person retries by hand.
   - A failure at first set-up is recorded and shown for every game, with or without a profile.
   - Recipe verbs (those listed by the recipe itself) still stop the setup with an error when they fail, as today. Only the base set is "go on without it".
-- REQ-BASE-06 (decision; out of scope): This item does not change which games get the base set (BASE-PREINST: `preinstalled` as `nobase`; today's rule and its tests stay as they are), and does not change winetricks itself.
+- REQ-BASE-06 (decision; out of scope): This item does not change which games get the base set: today an installer game is `nobase`, and a game added from a folder or an archive's installed game gets the base set (REQ-WIZA-58). BASE-PREINST, which would make `preinstalled` games `nobase`, is a pending stakeholder choice (P-12) and is not done here; today's rule and its tests stay as they are. This item does not change winetricks itself. (Reworded 2026-12-23 from correction C-07 of the TA report docs/02-architecture/reports/ta/2026-12-23-docref-engine-facts-1.md, read from the code on `main`; the earlier wording "BASE-PREINST: `preinstalled` as `nobase`" read as if that rule were in force. Meaning of the requirement unchanged: the item still changes nothing about who gets the base set.)
   - Nor does it change which games run the base step at launch: today that is only a game with a profile (`profile.json`, via `apply_profile`), plus first set-up, install and a recipe revision change. The automatic parts of REQ-BASE-03 and REQ-BASE-05 apply only to such a game.
   - Out of scope: running the check for every folder game at every launch. Logged as backlog item BASE-ALLGAMES, linked to BASE-PREINST; the stakeholder decides.
   - Check: the diff does not change which games receive the base set or run it at launch, and no fix of winetricks itself is included.
@@ -124,6 +124,16 @@ Does the architecture change? Probably not in structure: same crate, same `ready
 | Q-07 | Where does the pinned cabextract binary come from? An upstream release has source only; a Mac binary must be built by someone (the project, or a third party), for Apple silicon and Intel. This is a technical and licence choice | hypothesis (documentation not read; my recollection only) | TA proposes the source and the build; PM raises a decision request if it costs a hosting or build duty |
 | Q-08 | cabextract is GPL-2.0-or-later. For fetching a separate program (not linked into the app) the PM should confirm with the user how the source and licence are recorded in THIRD-PARTY-NOTICES.md (version, licence, link to the exact source) and whether a copy of the source must be offered | hypothesis (my reading; not legal advice; source: general knowledge of the licence) | Record it before merge; the domain expert or TA confirms the obligations. I do not decide |
 | Q-09 | Does the automatic try on an engine change also apply to a failure that was caused by the missing tool (offline)? Proposed: yes, it is the same rule (the failed verbs are tried once per engine change) | hypothesis (my reading of Q-01) | Yes; and the manual retry always works |
+
+## Proposed priority (awaiting stakeholder)
+Added 2026-12-23 (DOCREF-SPECFIX-1). This spec had no M/S/C priority. The column below is the BA's proposal only; it is not decided and changes nothing until the stakeholder sets it (through the PM). M = must, S = should, C = could.
+
+| Requirement | Proposed | Reason |
+|---|---|---|
+| REQ-BASE-01..05 | M | The backlog criteria (1) to (6) and the stakeholder's Q-01..Q-05 name them as the fix itself |
+| REQ-BASE-06 | M | Scope guard: keeps the item from changing who gets the base set |
+| REQ-BASE-07..10 | M | Remove the cause (stakeholder choice of 2026-12-15) with the mandatory checksum and no system-wide install |
+| REQ-BASE-11 | M | Licence record before shipping (AGENT.md licences rule) |
 
 ## Not verified
 Nothing was run. The line numbers are the Engineer's; I read ~2231-2307 earlier and agree with the diagnosis. The cause (missing cabextract, exit 1, the warning text) is the Engineer's reproduction and I did not repeat it. I did not check where `ready` is read and written, whether other code paths (an installer disc) share the base step, the exact current text in `DownloadBanner.svelte` beyond the grep, or the current contents of TROUBLESHOOTING.md line 47 and THIRD-PARTY-NOTICES.md. The domain expert's Q-06 answer is taken from the PM's message, not read from a file. Whether a verb can pass with cabextract present on this game, whether the pinned binary works on both Mac CPUs, and whether the engine-change trigger can be detected from existing data (how an "engine change" is recorded) are not known; the last goes to the TA.
