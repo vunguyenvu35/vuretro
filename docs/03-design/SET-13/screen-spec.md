@@ -86,7 +86,7 @@ Make the screenshots (`npm run build` first): `node scripts/ui-shots.mjs --item 
 
 ## 7b. Proposed criteria (awaiting stakeholder approval)
 
-Added 2026-12-23 (DOCREF-DSPEC-1). **Proposed, not approved**: the Tester may measure them, but a failure is a finding for the PM, not a FAIL of SET-13, until the stakeholder approves them. They describe what is built: every value is read from the CSS on `main` (`ui/src/components/Settings.svelte`, `ScopeBar.svelte`, `Select.svelte`, `Backup.svelte`, `Storage.svelte`, `ui/src/app.css`); a few were then checked by pixel reading on the committed shots of 2026-12-07 in `real/` (`display.png`: column edges, strip line, scope bar top, select, preview height, visible part of the tab bar). The rest was not measured on a render, and no new shot was made. Where section 3 and the built CSS differ, the criterion uses the built value and 8.8 lists the difference. Fit at 1280 x 800 (REQ-SET-04, L7) is not part of these criteria: it waits for DOCREF-DEC-SET04-1.
+Added 2026-12-23 (DOCREF-DSPEC-1). **Proposed, not approved**: the Tester may measure them, but a failure is a finding for the PM, not a FAIL of SET-13, until the stakeholder approves them. Rows marked "target of DEF-DSPEC-NN" give the approved fix (7c), not yet on `main` on 2026-12-23. The others describe what is built: every value is read from the CSS on `main` (`ui/src/components/Settings.svelte`, `ScopeBar.svelte`, `Select.svelte`, `Backup.svelte`, `Storage.svelte`, `ui/src/app.css`); a few were then checked by pixel reading on the committed shots of 2026-12-07 in `real/` (`display.png`: column edges, strip line, scope bar top, select, preview height, visible part of the tab bar). The rest was not measured on a render, and no new shot was made. Where section 3 and the built CSS differ, the criterion uses the built value and 8.8 lists the difference. Fit at 1280 x 800 (REQ-SET-04, L7) is not part of these criteria: it waits for DOCREF-DEC-SET04-1.
 
 Conditions: window 1280 x 800, sidebar expanded at 224 px, the mock backend, scroller at its top, dark theme. Light theme: not applicable (the app has only a dark theme, `color-scheme: dark` in `app.css`; DOCREF-DEC-STYLE-1 asks whether one is planned). Rail: the page only gets wider (sidebar 64 px); C-SET-1 and C-SET-2 are re-measured there. Measure with `node scripts/ui-shots.mjs --item SET-13` (boxes from `getBoundingClientRect`, colours from `getComputedStyle`). "px" is a CSS pixel.
 
@@ -101,8 +101,8 @@ Conditions: window 1280 x 800, sidebar expanded at 224 px, the mock backend, scr
 | C-SET-7 | tab strip | tab count and order | 6: Display, Gameplay, Sound, Data, Shortcuts, Help | exact |
 | C-SET-8 | tab buttons | height; horizontal padding; text | 39 px (10 + 12 padding, about 17 px line: the `font` shorthand resets the line height to `normal`); 16 px left and right; 14 px weight 600 | +/- 1 px; +/- 0.5 px; exact |
 | C-SET-9 | gap between adjacent tab boxes | gap Sound to Data; any other adjacent pair | 24 px (2 px strip gap + 22 px margin of Data); 2 px | +/- 1 px; +/- 0.5 px |
-| C-SET-10 | strip bottom line | border | 1 px `--border` #1c2130, full column width | exact width; +/- 1 px length |
-| C-SET-11 | chosen tab bar (`::after`) | height; inset from the tab box left and right; bottom; colour | computed 2 px; 10 px each side; computed `bottom` -1 px, of which the strip's overflow clips the lower pixel, so 1 px is visible, directly above the strip line (see 8.10); `--accent` #ffb347 | exact; +/- 1 px; exact; exact |
+| C-SET-10 | strip bottom line | drawn line (a border or an inset shadow) | 1 px `--border` #1c2130, full column width | exact width; +/- 1 px length |
+| C-SET-11 | chosen tab bar (`::after`) | height; inset from the tab box left and right; bottom; colour | 2 px, both visible (target of DEF-DSPEC-01, T-SET-1; 1 px visible before the fix, 8.10); 10 px each side; the lower pixel covers the strip line; `--accent` #ffb347 | exact; +/- 1 px; exact; exact |
 | C-SET-12 | tab states | text colour rest / hover / chosen; hover fill | `--muted` / `--text` / `--accent`; `--text` at 5 % over the page | exact |
 | C-SET-13 | tab focus ring (keyboard) | outline width, colour, offset; tab order | 2 px `--accent`, offset -2 px (inside the tab); only the chosen tab has `tabindex` 0, the other five -1 | exact |
 | C-SET-14 | first block of a game tab (scope bar) | gap from the strip bottom to the scope bar top | 26 px (22 panel padding + 4 bar margin) | +/- 1 px |
@@ -127,9 +127,39 @@ Conditions: window 1280 x 800, sidebar expanded at 224 px, the mock backend, scr
 | C-SET-33 | 720 x 800 window (page below 820 px) | rows and controls | rows wrap; the segmented control and the volume slider take the full row content width | +/- 1 px |
 | C-SET-34 | text contrast (computed, WCAG) | inactive tab `--muted` on `--bg`; chosen tab `--accent` on `--bg`; description `--muted` on `--surface`; title `--text` on `--surface` | 6.40:1; 11.05:1; 6.09:1; 15.56:1 (each at least 4.5:1) | +/- 0.05 |
 | C-SET-35 | focus ring contrast | `--accent` against `--bg` | 11.05:1 (at least 3:1) | +/- 0.05 |
-| C-SET-36 | motion | tab colour transition; under `prefers-reduced-motion: reduce` | 150 ms; none for the tabs. Expected by code reading to fail for the switch knob (220 ms), the segment thumb (250 ms) and the preview monitor width (300 ms), which have no reduced-motion rule: see 8.9 | exact |
+| C-SET-36 | motion | tab colour, switch knob, segment thumb, preview monitor width; under `prefers-reduced-motion: reduce` | 150 ms, 220 ms, 250 ms, 250 ms; none for all four (targets of DEF-DSPEC-02, T-SET-8 to T-SET-12; before the fix see 8.9) | exact |
 
 Known shortfall found while writing these, not a criterion: the scope hint (`--faint` on `--surface`, 12 px) is 4.45:1, under 4.5:1; it is the same `--faint` gap that `docs/03-design/UI.md` lists as known. For the PM to log or accept.
+
+## 7c. Targets for DEF-DSPEC-01 and DEF-DSPEC-02 (Settings part)
+
+Added 2026-12-23. The stakeholder approved fixing these defects on 2026-12-23 ("Sửa cả bốn"), so unlike 7b **a failure here is a FAIL of the defect**. Conditions as in 7b (1280 x 800, expanded sidebar, dark theme, device scale 1) unless a row says otherwise. The confirmation box part of DEF-DSPEC-02 is in `docs/03-design/STO-18/screen-spec.md` 7c. The "how" lines are a suggestion; the values are the target.
+
+**DEF-DSPEC-01, the chosen tab's bar** (`Settings.svelte`, `.tabs` and `.tabs button[aria-selected='true']::after`)
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-SET-1 | chosen tab bar, on the rendered picture, at the tab's centre x | rows painted `--accent` #ffb347 | 2 rows, touching: the row directly above the strip line, and the strip line's own row (the bar covers the line, as section 3 and the mockup draw it) | exact count at device scale 1 |
+| T-SET-2 | chosen tab bar | left and right end | 10 px inside the tab box on each side | +/- 1 px |
+| T-SET-3 | strip line outside the bar | rows and colour | 1 row, `--border` #1c2130, full column width, same y as before the fix | exact; +/- 1 px length |
+| T-SET-4 | strip (`.tabs`) | total height; gap to the scope bar | 40 px; 26 px: nothing below the strip moves | +/- 0.5 px; +/- 1 px |
+| T-SET-5 | strip | vertical scroll range (`scrollHeight - clientHeight`) | 0 | exact |
+| T-SET-6 | strip at 720 x 800 | sideways scroll; scrollbar | `scrollWidth` > `clientWidth`; none visible; T-SET-1 also holds for the last tab (Help) scrolled into view | exact |
+| T-SET-7 | T-SET-1 | on each of the six tabs | holds | exact |
+
+How: draw the line inside the strip's padding box, where `overflow-x: auto` does not clip: on `.tabs` replace the bottom border with 1 px bottom padding and `box-shadow: inset 0 -1px var(--border)`; the bar stays 2 px high at `bottom: -1px`. What the person sees: the amber bar is twice as thick; nothing moves.
+
+**DEF-DSPEC-02, motion on the Settings page**
+
+| # | Element | Normal motion | Under `prefers-reduced-motion: reduce` | Tolerance |
+|---|---|---|---|---|
+| T-SET-8 | Display preview monitor (`Settings.svelte` `.monitor`), width | 250 ms (was 300), same curve | no transition: the new width is there at once | exact |
+| T-SET-9 | switch knob and track (`Settings.svelte` `.switch span`, `.switch`) | unchanged (knob 220 ms, colours 200 ms) | no transition | exact |
+| T-SET-10 | segment thumb and segment label (`Settings.svelte` `.thumb`, `.seg button`) | unchanged (250 ms, colour 200 ms) | no transition, both together, so the dark label never waits on the amber thumb | exact |
+| T-SET-11 | switch knob of a chosen system or game (`ScopedSettingsEditor.svelte` `.switch span`; the same control on this page when "Applies to" is not "All games", also in the Library details panel) | unchanged (150 ms) | no transition | exact |
+| T-SET-12 | end states | the same position, width and colour with and without reduced motion | the same | +/- 0.5 px; exact colour |
+
+"No transition" = the computed `transition-duration` is 0s or `transition-property` is `none`. What the person sees: with normal motion only the preview settles 50 ms sooner; with reduced motion the parts jump to their end state. Left as they are on purpose (not in the defect): the "Saved" pill's fade with a 3 px rise, the slider thumb's press scale, the select menu's 120 ms opening, the Macros page switch.
 
 ## 8. Known differences (mockup vs real page)
 Read from the PNGs on 2026-12-07 (Chrome headless, mock backend, 1280 x 800). The real page is the standard for wording and the mockup is a layout mock, so wording shortcuts are not listed.
@@ -149,6 +179,6 @@ Not compared (below the first screen, the screenshots are the viewport only): th
 
 8.8. **Section 3 vs the built CSS (found 2026-12-23 while writing 7b; the built value is used in 7b, section 3 is kept as written):** heading 30 px (section 3: 28 px); subtitle 13 px (14 px); segmented control padding 3 px (6 px); switch 52 x 30 px (52 x 28); the scope bar starts 26 px under the strip (22 px: the panel padding 22 plus the bar's own 4 px margin); the Reset link is 20 px under the card (16 px); the select is about 37 px high (36). None changes what the person sees in a way that matters; the stakeholder can approve either set.
 
-8.9. **Reduced motion (found 2026-12-23, code reading):** only the tab colour transition is switched off under `prefers-reduced-motion`; the switch knob (220 ms), the segment thumb (250 ms) and the Display preview's monitor width (300 ms, also over the 250 ms ceiling of the design rules) still move. A candidate defect for the PM to log; not fixed here (no code change in this item).
+8.9. **Reduced motion (found 2026-12-23, code reading):** only the tab colour transition is switched off under `prefers-reduced-motion`; the switch knob (220 ms), the segment thumb (250 ms) and the Display preview's monitor width (300 ms, also over the 250 ms ceiling of the design rules) still move. Logged as DEF-DSPEC-02; targets in 7c.
 
-8.10. **The chosen tab's bar shows 1 px, not 2 (found 2026-12-23, pixel reading of `real/display.png`):** at x 360 the accent is on y 170 only and the strip line below it (y 171) stays `--border`. The bar is 2 px high at `bottom: -1px`, and `overflow-x: auto` on `.tabs` clips the part over the border. Section 3 asks for a 2 px bar on the border line. A candidate defect for the PM to log; the design intent of section 3 stays.
+8.10. **The chosen tab's bar shows 1 px, not 2 (found 2026-12-23, pixel reading of `real/display.png`):** at x 360 the accent is on y 170 only and the strip line below it (y 171) stays `--border`. The bar is 2 px high at `bottom: -1px`, and `overflow-x: auto` on `.tabs` clips the part over the border. Section 3 asks for a 2 px bar on the border line. Logged as DEF-DSPEC-01; targets in 7c; the design intent of section 3 stays.

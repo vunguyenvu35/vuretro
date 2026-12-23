@@ -33,7 +33,7 @@ Not drawn: the group when there is nothing left behind (it is simply not there);
 - Order in the box: icon, title, message, warning block, note (Remove box only), buttons.
 
 ## 4. Colours and tokens
-Only tokens of `ui/src/app.css`: the warning block uses `--bad` (border 30 % of `--bad` over `--border`, fill 8 % of `--bad` over `--bg`, text 30 % of `--bad` over `--text`, the round icon `--bad`); the Remove and Clean buttons of the box use the existing danger style (red, like Remove game today); Cancel keeps the focus. The group header and rows use `--surface-2`, `--border`, `--muted`, `--accent` as the other groups. The green note stays for reassurance (the original file is not touched). No new token.
+Only tokens of `ui/src/app.css`: the warning block uses `--bad` (border 30 % of `--bad` over `--border`, fill 8 % of `--bad` over `--bg`, text 30 % of `--bad` over `--text`, the round icon `--bad`); the Remove and Clean buttons of the box use the existing danger style (red, like Remove game today; its label is the dark ink `#17110a`, 7c, DEF-DSPEC-03); Cancel keeps the focus. The group header and rows use `--surface-2`, `--border`, `--muted`, `--accent` as the other groups. The green note stays for reassurance (the original file is not touched). No new token.
 
 ## 5. Keyboard, focus, pointer
 Unchanged from the existing box: Cancel has the focus when the box opens; Tab goes Cancel, then the danger button; Esc or a click outside means Cancel; Enter on the focused button presses it. The Clean button of a row is a normal button in the page Tab order. While a measurement or a clean runs the buttons are disabled (as now).
@@ -41,7 +41,7 @@ Unchanged from the existing box: Cancel has the focus when the box opens; Tab go
 ## 6. Empty, error and long-content cases
 - Nothing left behind: no group. The library cannot be read completely (a linked folder that is not there): no group, and the folders stay in "Windows games" with no button.
 - A refused Clean (a game runs from the folder, a library game uses it, the folder is not what it seems): an error toast with the reason; nothing is deleted; the list is measured again.
-- Long folder names (up to about 80 characters) are cut by the row with an ellipsis; the box wraps lines.
+- Long folder names (up to about 80 characters) are cut by the row with an ellipsis; the box wraps lines. How the full name stays reachable: 7c, DEF-DSPEC-04.
 - 720 px wide: rows keep name and size, the button stays at the right; the description wraps.
 
 ## 7. How it is checked
@@ -54,7 +54,7 @@ Unchanged from the existing box: Cancel has the focus when the box opens; Tab go
 
 ## 7b. Proposed criteria (awaiting stakeholder approval)
 
-Added 2026-12-23 (DOCREF-DSPEC-1). **Proposed, not approved**: the Tester may measure them, but a failure is a finding for the PM, not a FAIL of STO-18, until the stakeholder approves them. They describe what is built: every value is read from the CSS on `main` (`ui/src/components/Storage.svelte`, `ConfirmDialog.svelte`, `ui/src/app.css`) and the copy in `ui/src/lib/removal.js`; a few were then checked by pixel reading on the committed shots of 2026-12-07 in `real/` (`data-leftover.png`, `data-confirm-clean.png`: group header, size bar, Clean button, box, warning block and Cancel button). The rest was not measured on a render, and no new shot was made.
+Added 2026-12-23 (DOCREF-DSPEC-1). **Proposed, not approved**: the Tester may measure them, but a failure is a finding for the PM, not a FAIL of STO-18, until the stakeholder approves them. Rows marked "target of DEF-DSPEC-NN" give the approved fix (7c), not yet on `main` on 2026-12-23. The others describe what is built: every value is read from the CSS on `main` (`ui/src/components/Storage.svelte`, `ConfirmDialog.svelte`, `ui/src/app.css`) and the copy in `ui/src/lib/removal.js`; a few were then checked by pixel reading on the committed shots of 2026-12-07 in `real/` (`data-leftover.png`, `data-confirm-clean.png`: group header, size bar, Clean button, box, warning block and Cancel button). The rest was not measured on a render, and no new shot was made.
 
 Conditions: window 1280 x 800 unless a row says otherwise, sidebar expanded at 224 px, the mock backend with the leftover folders of section 8.5, dark theme. Light theme: not applicable (the app has only a dark theme; DOCREF-DEC-STYLE-1). Rail: the Data list only gets wider; C-STO-4 and C-STO-5 hold at any width. Measure with the scenarios of section 7 (`settings:data:leftover`, `settings:data:confirm-clean`, `library:confirm-remove`). "px" is a CSS pixel; "inner" = inside the 1 px border.
 
@@ -88,10 +88,56 @@ Conditions: window 1280 x 800 unless a row says otherwise, sidebar expanded at 2
 | C-STO-19 | buttons (`.buttons`) | layout; gap; height; width; gap from the last block | two equal columns; 10 px; 44 px; 168 px each ((346 - 10) / 2); 24 px | exact; +/- 1 px; exact; +/- 1 px; +/- 1 px |
 | C-STO-20 | order | box top to bottom | icon, title, message, warning, note (Remove box only), buttons: each box's top below the previous box's bottom | exact (no overlap) |
 | C-STO-21 | focus | element focused when the box opens; ring when the keyboard moves the focus | Cancel; 2 px, `--accent` at 80 %, offset 2 px | exact |
-| C-STO-22 | contrast (computed, WCAG) | warning text on the warning fill; warning icon on the fill; message `--muted` on the box top fill; Cancel label on `--surface-2`; focus ring against the box fill | 11.85:1; 7.14:1; 5.87:1; 14.85:1; 6.87:1 (text at least 4.5:1, icon and ring at least 3:1) | +/- 0.05 |
+| C-STO-22 | contrast (computed, WCAG) | warning text on the warning fill; warning icon on the fill; message `--muted` on the box top fill; Cancel label on `--surface-2`; focus ring against the box fill; red button label at its lowest point (target of DEF-DSPEC-03, T-STO-3) | 11.85:1; 7.14:1; 5.87:1; 14.85:1; 6.87:1; 4.92:1 (text at least 4.5:1, icon and ring at least 3:1) | +/- 0.05 |
 | C-STO-23 | 720 x 800 window (`--size 720x800`) | box | still 400 px wide, fully inside the window, at least 24 px from every edge | +/- 1 px |
-| C-STO-24 | long folder name (80 characters, with and without spaces) | row and title | the name's text stays inside its block: its right edge at least 18 px left of the size text; the size text and the Clean button keep their places (C-STO-5, C-STO-6); the box wraps the title inside its 346 px. See 8.9 for the ellipsis of section 6 | +/- 1 px |
-| C-STO-25 | motion | scrim fade; box rise; under `prefers-reduced-motion: reduce` | 150 ms; 200 ms; none. Expected by code reading to fail the reduced-motion part: see 8.8 | exact |
+| C-STO-24 | long folder name (80 characters, with and without spaces) | row and title | the name is one line cut with an ellipsis, at least 18 px left of the size text; the size text and the Clean button keep their places (C-STO-5, C-STO-6); the box wraps the title inside its 346 px (targets of DEF-DSPEC-04, T-STO-9 to T-STO-14; before the fix see 8.9) | +/- 1 px |
+| C-STO-25 | motion | scrim fade; box rise; under `prefers-reduced-motion: reduce` | 150 ms; 200 ms; none (targets of DEF-DSPEC-02, T-STO-1 and T-STO-2; before the fix see 8.8) | exact |
+
+## 7c. Targets for DEF-DSPEC-02 (confirmation box), DEF-DSPEC-03 and DEF-DSPEC-04
+
+Added 2026-12-23. The stakeholder approved fixing these defects on 2026-12-23 ("Sửa cả bốn"), so unlike 7b **a failure here is a FAIL of the defect**. Conditions as in 7b. The Settings part of DEF-DSPEC-02 is in `docs/03-design/SET-13/screen-spec.md` 7c.
+
+**DEF-DSPEC-02, motion of the box** (`ConfirmDialog.svelte`)
+
+| # | Element | Normal motion | Under `prefers-reduced-motion: reduce` | Tolerance |
+|---|---|---|---|---|
+| T-STO-1 | scrim (`.scrim`) | unchanged: fade 150 ms | computed `animation-name` is `none` | exact |
+| T-STO-2 | box (`.dialog`) | unchanged: rise 200 ms | computed `animation-name` is `none`; the box is at its final place, full size and opaque in the first frame | exact |
+
+Not changed: the buttons' 80 ms press scale and 150 ms hover colour. This applies to every confirmation box.
+
+**DEF-DSPEC-03, the label of the red confirm button** (`ConfirmDialog.svelte`, `.danger .go`)
+
+The label changes from white to the dark ink `#17110a` that the amber confirm button (`.go`) already uses. **The red does not change**: gradient #ff6b6f (top) to #ef4146 (bottom), its glow, size, radius and type stay. The app has only a dark theme, so there is one set of values.
+
+| # | State | Background | Label | Contrast before (white), lowest to highest | Contrast after, lowest to highest | Tolerance |
+|---|---|---|---|---|---|---|
+| T-STO-3 | rest; keyboard or gamepad focus (the ring is outside the button) | #ff6b6f to #ef4146 | #17110a | 2.77:1 to 3.81:1 | 4.92:1 to 6.77:1 | colours exact; ratio +/- 0.05, never under 4.5:1 |
+| T-STO-4 | hover (`brightness(1.08)` on the whole button, unchanged) | the same, 8 % brighter | the same, 8 % brighter | 2.62:1 to 3.37:1 | 5.50:1 to 7.05:1 | +/- 0.1, never under 4.5:1 |
+| T-STO-5 | pressed | as rest or hover, scale 0.98 | as rest or hover | as above | as above | as above |
+| T-STO-6 | disabled | the box has no disabled button | | | | none to check |
+| T-STO-7 | button against the box fill | #ef4146 on `--surface` | | 4.92:1 | 4.92:1, unchanged (at least 3:1) | +/- 0.05 |
+
+What the person sees: the same red button with near-black words instead of white ones, like the amber "Turn on" and "Add games" buttons. Considered and not taken: a darker red that keeps white words (about #d9363c to #c4262c, 4.62:1 at rest) falls to 4.04:1 on today's hover, so it needs a new hover rule too, and it dims the button against the box (3.26:1 at its lower edge).
+
+Every place that draws this button (one component, one rule): Remove game and Remove N games (`lib/removal.js`, from the Library and Home); Clean for a folder left behind (`lib/removal.js`, from `Storage.svelte`); Remove Steam (`lib/steam.js`); Remove a native game (`lib/store.svelte.js`); Restore a backup (`Backup.svelte`); Delete a macro profile (`Macros.svelte`); Turn on a system the computer runs poorly (`Cores.svelte`); and later the Stop game box of PLAY-LOCK-01 (4.3).
+
+Must not change (T-STO-8, exact): the box's icon tone `--tone: #ff5a5f`; the amber confirm button; and the other red things, which use `--bad` and not these colours: the `.warn` block, the "Remove" entries of menus (`ContextMenu.svelte`), `.btn.danger` in the Library details panel and Macros, `.danger-btn` in the Library selection bar.
+
+**DEF-DSPEC-04, long names in Disk space** (`Storage.svelte`, `.t.small`; every item row of the list)
+
+Reproduce first with an 80-character name, once with spaces and once without. The rows below hold for both, at 1280 x 800 and 720 x 800.
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-STO-9 | item name | lines; overflow | 1 line, ending in an ellipsis (`white-space: nowrap`, `overflow: hidden`, `text-overflow: ellipsis`; `scrollWidth` > `clientWidth`) | exact |
+| T-STO-10 | item name box | right edge | at the size bar's right edge, at least 18 px left of the size text box | +/- 1 px |
+| T-STO-11 | row, size text, button | row height; x of the size text's right edge and of the button | the same as in a row with a short name and the same button | +/- 1 px |
+| T-STO-12 | a name that fits | look | unchanged, no ellipsis | exact |
+| T-STO-13 | full name, pointer | `title` attribute of the name | the full, uncut label (always set, as the sidebar's system names do) | exact text |
+| T-STO-14 | full name, keyboard and gamepad | title of the Clean box | the full name, wrapped inside the box's 346 px, also without spaces (`overflow-wrap: anywhere` on the box's `h2`); no sideways overflow; the box stays inside the window | +/- 1 px |
+
+A screen reader reads the full name, because the cut is only visual. Known limit: a row without a button ("Windows games") shows its full name to the pointer and the screen reader only. What the person sees: long names end in "…"; short names look the same. The `h2` rule only acts on a single word wider than the box, so no other box changes.
 
 ## 8. Known differences (mockup vs real page)
 Read from the PNGs on 2026-12-07 (Chrome headless, mock backend, 1280 x 800). The real page is the standard for wording; the mockup is a layout mock.
@@ -101,6 +147,6 @@ Read from the PNGs on 2026-12-07 (Chrome headless, mock backend, 1280 x 800). Th
 4. **The real "Disk space" head text is longer** (it keeps the sentence about copies on a Mac's disk), so the head row is taller than in the mockup; the group rows are as drawn. The scroll shows a sliver of the previous card above the heading (the shot scrolls the heading to the top of the scroller).
 5. **The real list uses the mock's sizes** (total 9.2 GB, megaman-x8 1.1 GB, road-rash 312.0 MB); the mock backend does not remove a folder after Clean (the real one does, and the list is measured again).
 6. **A single game picked with the selection tool now gets the same box as one removed from its details** (title with the game's name instead of "Remove this game?"). Other wording of a non-Windows game is as before.
-7. **Danger button label contrast (found 2026-12-23 while writing 7b, computed, not measured):** the red button ("Clean", "Remove game") draws white 14 px weight 600 text on a gradient from #ff6b6f to #ef4146: 2.77:1 at the top and 3.81:1 at the bottom, under the 4.5:1 of the design rules (14 px semi-bold is not large text). The style is the shared danger style of `ConfirmDialog.svelte`, used by every red confirmation, so it is out of STO-18's scope; no criterion is written for it here. A candidate defect for the PM to log.
-8. **Reduced motion (found 2026-12-23, code reading):** `ConfirmDialog.svelte` has no `prefers-reduced-motion` rule, so the scrim fade (150 ms) and the box rise (200 ms, with a scale from 0.97) still play. The durations are inside the 150 to 250 ms rule; only the reduced-motion part is missing. A candidate defect for the PM to log, together with SET-13 8.9.
-9. **Long names (found 2026-12-23, code reading):** section 6 says a long folder name is cut with an ellipsis, but the row's name (`.t.small` in `Storage.svelte`) has no `text-overflow`, `white-space` or `overflow` rule, so a name with spaces wraps onto more lines, and a name without spaces may run past its block towards the size text. Not seen on a render. C-STO-24 measures it; if it fails, it is a candidate defect for the PM (spec and build disagree; the design intent of section 6 stays).
+7. **Danger button label contrast (found 2026-12-23 while writing 7b, computed, not measured):** the red button ("Clean", "Remove game") draws white 14 px weight 600 text on a gradient from #ff6b6f to #ef4146: 2.77:1 at the top and 3.81:1 at the bottom, under the 4.5:1 of the design rules (14 px semi-bold is not large text). The style is the shared danger style of `ConfirmDialog.svelte`, used by every red confirmation, so it reaches further than STO-18. Logged as DEF-DSPEC-03; targets in 7c. The mockups `data-confirm-clean` and `library-confirm-remove` and the shots of the same names show the old white label; 7c wins.
+8. **Reduced motion (found 2026-12-23, code reading):** `ConfirmDialog.svelte` has no `prefers-reduced-motion` rule, so the scrim fade (150 ms) and the box rise (200 ms, with a scale from 0.97) still play. The durations are inside the 150 to 250 ms rule; only the reduced-motion part is missing. Logged as DEF-DSPEC-02 with SET-13 8.9; targets in 7c.
+9. **Long names (found 2026-12-23, code reading):** section 6 says a long folder name is cut with an ellipsis, but the row's name (`.t.small` in `Storage.svelte`) has no `text-overflow`, `white-space` or `overflow` rule, so a name with spaces wraps onto more lines, and a name without spaces may run past its block towards the size text. Not seen on a render. Logged as DEF-DSPEC-04; targets in 7c; the design intent of section 6 stays.
