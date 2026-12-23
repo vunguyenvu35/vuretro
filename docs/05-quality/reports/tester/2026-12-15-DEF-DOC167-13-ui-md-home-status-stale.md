@@ -4,6 +4,7 @@ Role: tester
 
 - Item: DOC-16.8 (UI.md fix round); found in round 3
 - Severity: minor
+- Status: Closed 2026-12-23: fixed by `ded84c1` (DOCREF-UIMD-1); closed on the stakeholder's word 2026-12-23, no Tester check (docs only, CD-006). Status line added by the PM.
 - Document: `docs/03-design/UI.md` line 45 (first line of the paragraph under "### Home (couch screen) — built ...")
 
 ## What is wrong
