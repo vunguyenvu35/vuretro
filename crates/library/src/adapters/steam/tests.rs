@@ -74,6 +74,22 @@ struct Fake {
     engine: PathBuf,
 }
 
+/// A child the fake machine started: what `try_wait` says comes from a function.
+struct FakeChild {
+    pid: u32,
+    now: Box<dyn Fn() -> ChildNow + Send>,
+}
+
+impl Spawned for FakeChild {
+    fn pid(&self) -> u32 {
+        self.pid
+    }
+    fn try_wait(&mut self) -> ChildNow {
+        (self.now)()
+    }
+    fn detach(self: Box<Self>) {}
+}
+
 /// A label for a built command, for the order checks.
 fn label(b: &Built) -> String {
     let name = b
@@ -267,7 +283,7 @@ impl SteamSys for Fake {
         }
         Ok(())
     }
-    fn spawn(&self, cmd: &Built, log: &Path) -> Result<(), String> {
+    fn spawn(&self, cmd: &Built, log: &Path) -> Result<Box<dyn Spawned>, String> {
         let l = label(cmd);
         let mut w = self.w.lock().unwrap();
         w.calls.push(format!("start {l}"));
@@ -293,7 +309,18 @@ impl SteamSys for Fake {
                 });
             }
         }
-        Ok(())
+        // the child is `steam.exe` (PID 500) while the fake world lists it
+        let world = self.w.clone();
+        Ok(Box::new(FakeChild {
+            pid: 500,
+            now: Box::new(move || {
+                if world.lock().unwrap().procs.iter().any(|p| p.pid == 500) {
+                    ChildNow::Running
+                } else {
+                    ChildNow::Exited(Some(0))
+                }
+            }),
+        }))
     }
 }
 
@@ -472,7 +499,8 @@ fn every_steam_command_runs_the_engines_own_wine_with_its_environment_and_never_
     );
     assert_eq!(
         args(Action::Steam(SteamArg::Uninstall(7))),
-        [STEAM_EXE, "steam://uninstall/7"]
+        // the prefix's own URL handler form, `steam.exe -- "%1"` (revision 2026-12-23, ruling 6)
+        [STEAM_EXE, "--", "steam://uninstall/7"]
     );
     assert_eq!(args(Action::ServerKill), ["-k"]);
     assert_eq!(args(Action::ServerWait), ["-w"]);
@@ -485,6 +513,52 @@ fn every_steam_command_runs_the_engines_own_wine_with_its_environment_and_never_
             .any(|(k, _)| k == "WINEMSYNC"),
         "no msync off an Apple chip"
     );
+    bed.done();
+}
+
+#[test]
+fn every_steam_command_carries_the_same_environment() {
+    // RULE-WINE-50 (revision 2026-12-23, ruling 6): a launcher without the running server's
+    // variables crashed with SIGFPE (exit 136); only the arguments and the folder may differ
+    let bed = Bed::new("same-env");
+    let wine = bed.fake.engine.clone();
+    let actions = [
+        Action::Steam(SteamArg::Silent),
+        Action::Steam(SteamArg::Plain),
+        Action::Steam(SteamArg::AppLaunch(1226360)),
+        Action::Steam(SteamArg::Uninstall(1226360)),
+        Action::Steam(SteamArg::Shutdown),
+        Action::ServerKill,
+        Action::ServerWait,
+        Action::RegQueryActiveUser,
+        Action::SetWindows10,
+        Action::Install,
+    ];
+    for machine in [(true, false), (true, true), (false, false), (false, true)] {
+        let first = build(&bed.paths, &wine, machine, actions[0]).env;
+        assert!(first.iter().any(|(k, _)| k == "WINEPREFIX"));
+        for action in &actions[1..] {
+            assert_eq!(
+                build(&bed.paths, &wine, machine, *action).env,
+                first,
+                "{action:?} on {machine:?}"
+            );
+        }
+    }
+    // every Steam command is run in Steam's folder
+    let steam_dir = command::steam_dir(&command::prefix_of(&bed.paths));
+    for arg in [
+        SteamArg::Silent,
+        SteamArg::Plain,
+        SteamArg::AppLaunch(1),
+        SteamArg::Uninstall(1),
+        SteamArg::Shutdown,
+    ] {
+        assert_eq!(
+            build(&bed.paths, &wine, (true, false), Action::Steam(arg)).cwd,
+            steam_dir
+        );
+    }
     bed.done();
 }
 
@@ -881,7 +955,7 @@ fn without_the_prefixs_server_directory_nothing_is_the_prefixs() {
         ) -> Result<(), String> {
             self.0.run(b, l, g, s)
         }
-        fn spawn(&self, b: &Built, l: &Path) -> Result<(), String> {
+        fn spawn(&self, b: &Built, l: &Path) -> Result<Box<dyn Spawned>, String> {
             self.0.spawn(b, l)
         }
     }
@@ -1018,7 +1092,7 @@ fn uninstall_hands_steam_its_uninstall_link_and_changes_no_file() {
     put_g1_manifests(&a);
     let before = tree(&a.prefix());
     a.uninstall(480).unwrap();
-    assert_eq!(bed.w().calls, ["start steam steam://uninstall/480"]);
+    assert_eq!(bed.w().calls, ["start steam -- steam://uninstall/480"]);
     // only the engine's own wine, never a keystroke or another program
     let bin = bed.fake.engine.parent().unwrap();
     assert!(bed
@@ -1937,9 +2011,10 @@ mod play {
     // shell scripts written by the test).
 
     use super::super::play::SteamGameProcess;
-    use super::super::probe::tied;
+    use super::super::probe::{tied, Look};
     use super::super::real::{self, RealSys};
     use super::super::*;
+    use super::FakeChild;
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -1975,23 +2050,59 @@ mod play {
         static REGION_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
 
-    /// The fake region walk: one call per region, the bounds of the real one, stops at the first hit.
-    fn fake_regions(pid: u32, hit: &dyn Fn(&Path) -> bool) -> WalkEnd {
+    thread_local! {
+        /// What one region call costs on the fake machine (the per-probe budget is spent by these).
+        static REGION_COST: std::cell::Cell<Duration> =
+            const { std::cell::Cell::new(Duration::from_micros(1)) };
+    }
+
+    /// The fake region walk: one call per region from the cursor `from` (a region's index), within
+    /// `max_calls` calls and `budget` of time, stopping at the first hit (revision 2026-12-23).
+    fn fake_regions(
+        pid: u32,
+        from: u64,
+        max_calls: u32,
+        budget: Duration,
+        hit: &dyn Fn(&Path) -> bool,
+    ) -> WalkStep {
+        let cost = REGION_COST.with(|c| c.get());
         let maps = MAPS.with(|m| m.borrow().get(&pid).cloned());
         let Some(maps) = maps else {
             REGION_CALLS.with(|c| c.set(c.get() + 1));
-            return WalkEnd::Failed;
+            return WalkStep {
+                end: WalkEnd::Failed,
+                next: from,
+                calls: 1,
+                spent: cost,
+            };
         };
-        for (i, path) in maps.iter().enumerate() {
+        let mut i = from as usize;
+        let mut calls = 0;
+        let mut spent = Duration::ZERO;
+        let end = loop {
+            if i >= maps.len() {
+                break WalkEnd::Ended;
+            }
+            if calls >= max_calls {
+                break WalkEnd::CallBound;
+            }
+            if spent >= budget {
+                break WalkEnd::TimeBound;
+            }
             REGION_CALLS.with(|c| c.set(c.get() + 1));
-            if i as u32 >= REGION_MAX_CALLS {
-                return WalkEnd::CallBound;
+            calls += 1;
+            spent += cost;
+            i += 1;
+            if hit(&maps[i - 1]) {
+                break WalkEnd::Hit;
             }
-            if hit(path) {
-                return WalkEnd::Hit;
-            }
+        };
+        WalkStep {
+            end,
+            next: i as u64,
+            calls,
+            spent,
         }
-        WalkEnd::Ended
     }
 
     fn region_calls() -> usize {
@@ -2475,7 +2586,13 @@ mod play {
         real_query: bool,
         /// The limit each command run was given, by its label.
         limits: Mutex<Vec<(String, Duration)>>,
+        /// The PID of the `steam.exe` a start spawns, and its life by clock time (revision
+        /// 2026-12-23, ruling 3): by default it runs on.
+        child_pid: u32,
+        child_life: ChildLife,
     }
+
+    type ChildLife = Arc<dyn Fn(f64) -> ChildNow + Send + Sync>;
 
     impl FakeSys {
         fn new(clock: Arc<FakeClock>, procs: ProcScript) -> FakeSys {
@@ -2495,6 +2612,8 @@ mod play {
                 engine: Some(PathBuf::from("/x/bin/wine")),
                 real_query: false,
                 limits: Mutex::new(Vec::new()),
+                child_pid: 300,
+                child_life: Arc::new(|_| ChildNow::Running),
             }
         }
         fn t(&self) -> f64 {
@@ -2552,16 +2671,21 @@ mod play {
             self.calls.lock().unwrap().push(label);
             Ok(())
         }
-        fn spawn(&self, cmd: &command::Built, _log: &Path) -> Result<(), String> {
+        fn spawn(&self, cmd: &command::Built, _log: &Path) -> Result<Box<dyn Spawned>, String> {
             // Play starts Steam `-silent`
             self.calls
                 .lock()
                 .unwrap()
                 .push(format!("start {}", cmd.args[1..].join(" ")));
-            match &self.start_err {
-                Some(e) => Err(e.clone()),
-                None => Ok(()),
+            if let Some(e) = &self.start_err {
+                return Err(e.clone());
             }
+            let clock = self.clock.clone();
+            let life = self.child_life.clone();
+            Ok(Box::new(FakeChild {
+                pid: self.child_pid,
+                now: Box::new(move || life(clock.now().as_secs_f64())),
+            }))
         }
         fn query(
             &self,
@@ -2586,8 +2710,15 @@ mod play {
         fn descriptor_paths(&self, pid: u32) -> Option<Vec<PathBuf>> {
             HOLDS.with(|h| h.borrow().get(&pid).cloned().flatten())
         }
-        fn region_walk(&self, pid: u32, hit: &dyn Fn(&Path) -> bool) -> WalkEnd {
-            fake_regions(pid, hit)
+        fn region_walk(
+            &self,
+            pid: u32,
+            from: u64,
+            max_calls: u32,
+            budget: Duration,
+            hit: &dyn Fn(&Path) -> bool,
+        ) -> WalkStep {
+            fake_regions(pid, from, max_calls, budget, hit)
         }
         fn now_secs(&self) -> u64 {
             self.clock.now().as_secs()
@@ -2987,6 +3118,221 @@ mod play {
     }
 
     /// A command whose program is `program` (a stub script standing in for Wine).
+    // ---- revision 2026-12-23: the Steam the app started, EARLY_END, the failure line ----
+
+    #[test]
+    fn the_steam_the_app_started_counts_as_steam_while_it_lives_whatever_its_command_line() {
+        let clock = Arc::new(FakeClock::default());
+        let mut sys = FakeSys::new(
+            clock.clone(),
+            Box::new(|t| {
+                // the child's own line is still the loader's, and nothing ties it
+                vec![ProcInfo {
+                    pid: 300,
+                    cmd: vec!["/x/wswine.bundle/bin/wine".into(), "steam.exe".into()],
+                    start_time: if t < 20.0 { 0 } else { 50 },
+                }]
+            }),
+        );
+        sys.child_life = Arc::new(|t| {
+            if t < 30.0 {
+                ChildNow::Running
+            } else {
+                ChildNow::Exited(Some(0))
+            }
+        });
+        let sys = Arc::new(sys);
+        let a = adapter(sys.clone(), clock.clone());
+        let wine = PathBuf::from("/x/bin/wine");
+        assert!(!a.probe().steam);
+        a.start(&wine, command::SteamArg::Silent).unwrap();
+        let first = a.probe();
+        assert!(first.steam && first.any, "{first:?}");
+        // the same PID with another start time is another process
+        advance(&clock, 21.0);
+        assert!(!a.probe().steam);
+        // a new start (Open Steam): counted until it exits
+        a.start(&wine, command::SteamArg::Plain).unwrap();
+        assert!(a.probe().steam);
+        advance(&clock, 10.0);
+        let after = a.probe();
+        assert!(!after.steam && !after.any, "{after:?}");
+    }
+
+    #[test]
+    fn a_hand_off_child_is_never_steam() {
+        let clock = Arc::new(FakeClock::default());
+        let sys = Arc::new(FakeSys::new(clock.clone(), Box::new(|_| Vec::new())));
+        let a = adapter(sys.clone(), clock);
+        let wine = PathBuf::from("/x/bin/wine");
+        a.start(&wine, command::SteamArg::Uninstall(570)).unwrap();
+        assert!(!a.probe().steam, "the uninstall hand-off");
+        a.start(&wine, command::SteamArg::Shutdown).unwrap();
+        assert!(!a.probe().steam, "the shutdown hand-off");
+        a.start(&wine, command::SteamArg::AppLaunch(570)).unwrap();
+        assert!(!a.probe().steam, "the -applaunch hand-off");
+    }
+
+    /// The tie lines of a Play failure in `notes`.
+    fn tie_lines(sys: &FakeSys) -> Vec<String> {
+        sys.notes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.contains("Play failure tie:"))
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn a_play_whose_spawned_steam_lives_but_is_not_yet_tied_waits_for_it() {
+        // the first real Play: steam.exe ran (the app's child) and was never tied
+        let clock = Arc::new(FakeClock::default());
+        let mut sys = FakeSys::new(
+            clock.clone(),
+            Box::new(|t| {
+                let mut v = Vec::new();
+                if t >= 80.0 {
+                    v.push(game_proc(200));
+                }
+                v
+            }),
+        );
+        sys.active =
+            Box::new(|t| (t >= 60.0).then(|| "    ActiveUser    REG_DWORD    0x1\n".into()));
+        let sys = Arc::new(sys);
+        let a = adapter(sys.clone(), clock.clone());
+        let stop = AtomicBool::new(false);
+        let r = a.launch(&dota(), &stop, &|_| {});
+        assert!(r.is_ok(), "{:?}", r.err());
+        assert!(clock.now() >= Duration::from_secs(80));
+        let notes = sys.notes.lock().unwrap().join("\n");
+        assert!(!notes.contains("SteamDidNotStart"), "{notes}");
+    }
+
+    #[test]
+    fn a_spawned_steam_that_exits_with_nothing_left_did_not_start_ten_seconds_later() {
+        let clock = Arc::new(FakeClock::default());
+        let mut sys = FakeSys::new(clock.clone(), Box::new(|_| Vec::new()));
+        sys.child_life = Arc::new(|t| {
+            if t < 3.0 {
+                ChildNow::Running
+            } else {
+                ChildNow::Exited(Some(0))
+            }
+        });
+        let sys = Arc::new(sys);
+        let a = adapter(sys.clone(), clock.clone());
+        let stop = AtomicBool::new(false);
+        let e = a.launch(&dota(), &stop, &|_| {}).err().expect("no Steam");
+        assert_eq!(e.kind, IssueKind::SteamDidNotStart);
+        let t = clock.now().as_secs_f64();
+        assert!((13.0..16.1).contains(&t), "gave up at {t} s");
+        let lines = tie_lines(&sys);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines[0].contains("spawned child alive: no, exit code: 0"),
+            "{}",
+            lines[0]
+        );
+    }
+
+    #[test]
+    fn a_spawned_steam_that_exits_while_the_prefix_server_lives_is_waited_for() {
+        let clock = Arc::new(FakeClock::default());
+        let mut sys = FakeSys::new(
+            clock.clone(),
+            Box::new(|_| vec![p(400, &["/x/wswine.bundle/bin/wineserver"], Some(PREFIX))]),
+        );
+        sys.child_life = Arc::new(|t| {
+            if t < 3.0 {
+                ChildNow::Running
+            } else {
+                ChildNow::Exited(Some(0))
+            }
+        });
+        sys.active = Box::new(|_| None);
+        let sys = Arc::new(sys);
+        let a = adapter(sys.clone(), clock.clone());
+        let stop = AtomicBool::new(false);
+        let e = a
+            .launch(&dota(), &stop, &|_| {})
+            .err()
+            .expect("never ready");
+        assert_eq!(e.kind, IssueKind::NotReady);
+        assert!(clock.now() >= Duration::from_secs(210));
+    }
+
+    #[test]
+    fn every_play_failure_but_cancelled_writes_one_tie_line_in_numbers_only() {
+        let failures: Vec<(IssueKind, Box<dyn Fn(&mut FakeSys)>, bool)> = vec![
+            (
+                IssueKind::NotReady,
+                Box::new(|s: &mut FakeSys| s.active = Box::new(|_| None)),
+                false,
+            ),
+            (
+                IssueKind::NotSignedIn,
+                Box::new(|s: &mut FakeSys| {
+                    s.active = Box::new(|_| Some("    ActiveUser    REG_DWORD    0x0\n".into()))
+                }),
+                false,
+            ),
+            (
+                IssueKind::GameDidNotStart,
+                Box::new(|_: &mut FakeSys| {}),
+                false,
+            ),
+            (
+                IssueKind::SteamDidNotStart,
+                Box::new(|s: &mut FakeSys| {
+                    s.procs = Box::new(|_| Vec::new());
+                    s.start_err = Some("cannot start".into());
+                }),
+                false,
+            ),
+            (IssueKind::Cancelled, Box::new(|_: &mut FakeSys| {}), true),
+        ];
+        for (kind, setup, cancel) in failures {
+            let clock = Arc::new(FakeClock::default());
+            let mut sys = FakeSys::new(clock.clone(), Box::new(|_| steam_procs()));
+            setup(&mut sys);
+            let sys = Arc::new(sys);
+            let a = adapter(sys.clone(), clock);
+            let stop = AtomicBool::new(cancel);
+            let e = a.launch(&dota(), &stop, &|_| {}).err().expect("a failure");
+            assert_eq!(e.kind, kind);
+            let lines = tie_lines(&sys);
+            if cancel {
+                assert!(lines.is_empty(), "{kind:?}: {lines:?}");
+                continue;
+            }
+            assert_eq!(lines.len(), 1, "{kind:?}: {lines:?}");
+            let line = &lines[0];
+            for part in [
+                " processes; walks: ",
+                " tied, ",
+                " partial (cursor), ",
+                " not tied; spawned child alive: ",
+                ", exit code: ",
+            ] {
+                assert!(line.contains(part), "{kind:?}: {line}");
+            }
+            assert!(!line.contains('/') && !line.contains('\\'), "{line}");
+        }
+        // a folder refused before anything runs is a failure too
+        let clock = Arc::new(FakeClock::default());
+        let sys = Arc::new(FakeSys::new(clock.clone(), Box::new(|_| steam_procs())));
+        let a = adapter(sys.clone(), clock);
+        let outside = SteamGame {
+            install_dir: PathBuf::from("/Users/me/Documents"),
+            ..dota()
+        };
+        let stop = AtomicBool::new(false);
+        assert!(a.launch(&outside, &stop, &|_| {}).is_err());
+        assert_eq!(tie_lines(&sys).len(), 1);
+    }
+
     fn stub_command(program: &Path) -> command::Built {
         command::Built {
             program: program.to_path_buf(),
@@ -3404,7 +3750,15 @@ mod play {
         for round in ["cold", "warm", "warm"] {
             let at = std::time::Instant::now();
             let procs = sys.processes();
-            let ours = tied(&sys, &tie, &prefix, &procs, true);
+            // the supervisor's look (no game, "other" walked when nothing else is tied): the
+            // heaviest one
+            let drives = Drives::c_only(&prefix);
+            let look = Look {
+                drives: &drives,
+                game: None,
+                others: true,
+            };
+            let ours = tied(&sys, &tie, &prefix, &procs, true, &look);
             let took = at.elapsed();
             println!(
                 "{round}: {} processes, {} tied, {:?}; regions {:?}",
@@ -3530,21 +3884,41 @@ mod play {
         assert!(s.uid_dir().starts_with(".wine-"));
     }
 
-    // ---- r5: the mapped-region pass (TA r4 addendum, ruling 1; tech design G-1 B2 item 2) ----
+    // ---- r5: the mapped-region pass (TA r4 addendum, ruling 1; tech design G-1 B2 item 2), with
+    // the walk of revision 2026-12-23 (a cursor, one budget per probe, Steam first) ----
 
-    fn tie_with_regions(tie: &Tie, procs: &[ProcInfo], now: u64) -> Vec<u32> {
+    /// What a process is for the walk order: by its program, with the game of `GAME_DIR`.
+    fn kind_for_walk(p: &ProcInfo) -> Kind {
+        classify(
+            p,
+            &Drives::c_only(Path::new(PREFIX)),
+            Some(Path::new(GAME_DIR)),
+        )
+    }
+
+    fn tie_walking(tie: &Tie, procs: &[ProcInfo], now: u64, others: bool) -> Vec<u32> {
         let server = our_server();
+        let walks = Walks {
+            regions: &fake_regions,
+            kind: &kind_for_walk,
+            others,
+            budget: WALK_BUDGET,
+        };
         tie.ours_with_regions(
             procs,
             Some(&server),
             &|pid| HOLDS.with(|h| h.borrow().get(&pid).cloned().flatten()),
-            &fake_regions,
+            &walks,
             true,
             now,
         )
         .iter()
         .map(|p| p.pid)
         .collect()
+    }
+
+    fn tie_with_regions(tie: &Tie, procs: &[ProcInfo], now: u64) -> Vec<u32> {
+        tie_walking(tie, procs, now, true)
     }
 
     /// A Wine process that holds its server files only as mappings (the storage-service webhelper).
@@ -3572,12 +3946,17 @@ mod play {
         ];
         let tie = Tie::default();
         assert_eq!(tie_with_regions(&tie, &procs, 100), vec![11]);
-        // it stopped at the first hit: 31 calls for 11, 4 for 12
-        assert_eq!(region_calls(), 35);
+        // it stopped at the first hit (31 calls); with Steam's UI tied, "other" is not walked
+        // (revision 2026-12-23, ruling 2)
+        assert_eq!(region_calls(), 31);
         let stats = tie.region_stats();
-        assert_eq!((stats.walks, stats.hits), (2, 1));
+        assert_eq!((stats.walks, stats.hits), (1, 1));
         let drives = Drives::c_only(Path::new(PREFIX));
         assert_eq!(classify(&procs[0], &drives, None), Kind::Helper);
+        // nothing of Steam, its UI or the game tied: "other" is walked for `any`
+        let tie = Tie::default();
+        assert!(tie_with_regions(&tie, &procs[1..], 100).is_empty());
+        assert_eq!(region_calls(), 31 + 4);
     }
 
     #[test]
@@ -3602,30 +3981,93 @@ mod play {
     }
 
     #[test]
-    fn a_walk_past_its_bound_or_that_fails_is_not_ours() {
+    fn a_bounded_walk_of_an_old_process_is_not_cached_and_resumes_from_its_cursor() {
+        // revision 2026-12-23, ruling 1: the first real Play's steam.exe (thousands of regions)
         let tie = Tie::default();
-        // the server file is region 5000: past the 4096-call bound
-        let mut far = mapping_only(31, &[GAME_WIN], OUR_SERVER, 5000);
-        far.start_time = 10;
-        // its regions cannot be read
-        let mut broken = p(32, &[GAME_WIN], None);
-        broken.start_time = 10;
-        assert!(tie_with_regions(&tie, &[far.clone(), broken.clone()], 100).is_empty());
-        assert_eq!(region_calls(), REGION_MAX_CALLS as usize + 1 + 1);
-        let stats = tie.region_stats();
+        let mut steam = mapping_only(31, &[STEAM_WIN], OUR_SERVER, 10_000);
+        steam.start_time = 10;
+        // 6 ms at 1 us a call: 6000 regions this probe, not tied, not cached
+        assert!(tie_with_regions(&tie, std::slice::from_ref(&steam), 100).is_empty());
+        assert_eq!(region_calls(), 6000);
+        assert_eq!(tie.region_stats().partial, 1);
+        // the next probe goes on from region 6000 (not from 0) and ties it
         assert_eq!(
-            (stats.walks, stats.hits, stats.call_bound, stats.failed),
-            (2, 0, 1, 1)
+            tie_with_regions(&tie, std::slice::from_ref(&steam), 102),
+            vec![31]
         );
-        // both are old enough: "not ours" is kept, so they are not walked again
-        assert!(tie_with_regions(&tie, &[far, broken], 102).is_empty());
-        assert_eq!(region_calls(), REGION_MAX_CALLS as usize + 2);
+        assert_eq!(region_calls(), 10_001);
+        // tied: cached, walked no more
+        assert_eq!(
+            tie_with_regions(&tie, std::slice::from_ref(&steam), 104),
+            vec![31]
+        );
+        assert_eq!(region_calls(), 10_001);
+    }
+
+    #[test]
+    fn a_complete_walk_without_a_hit_is_cached_as_not_ours_once_the_process_is_settled() {
+        let tie = Tie::default();
+        let mut other = mapping_only(32, &[STEAM_WIN], OTHER_SERVER, 9);
+        other.start_time = 10;
+        assert!(tie_with_regions(&tie, std::slice::from_ref(&other), 100).is_empty());
+        assert_eq!(region_calls(), 10);
+        assert_eq!(tie.region_stats().not_tied, 1);
+        assert!(tie_with_regions(&tie, std::slice::from_ref(&other), 102).is_empty());
+        assert_eq!(region_calls(), 10, "not walked again");
+        // a failed call on a settled process: not ours, kept
+        let mut broken = p(33, &[STEAM_WIN], None);
+        broken.start_time = 10;
+        assert!(tie_with_regions(&tie, std::slice::from_ref(&broken), 100).is_empty());
+        assert!(tie_with_regions(&tie, std::slice::from_ref(&broken), 102).is_empty());
+        assert_eq!(region_calls(), 11);
+        // a young process is walked again from the start (it may map its server files later)
+        let mut young = mapping_only(34, &[STEAM_WIN], OTHER_SERVER, 9);
+        young.start_time = 99;
+        assert!(tie_with_regions(&tie, std::slice::from_ref(&young), 100).is_empty());
+        assert!(tie_with_regions(&tie, std::slice::from_ref(&young), 101).is_empty());
+        assert_eq!(region_calls(), 31);
+    }
+
+    #[test]
+    fn one_walk_budget_is_shared_per_probe_and_steam_is_walked_before_other() {
+        let tie = Tie::default();
+        let mut other = mapping_only(41, &[r"C:\windows\system32\services.exe"], OUR_SERVER, 5000);
+        other.start_time = 10;
+        let mut steam = mapping_only(42, &[STEAM_WIN], OUR_SERVER, 8000);
+        steam.start_time = 10;
+        let procs = vec![other.clone(), steam.clone()];
+        // listed first, "other" still waits: Steam takes the whole 6 ms
+        assert!(tie_with_regions(&tie, &procs, 100).is_empty());
+        assert_eq!(region_calls(), 6000);
+        // the next probe finishes Steam (2001 calls) and, Steam tied, does not walk "other"
+        assert_eq!(tie_with_regions(&tie, &procs, 102), vec![42]);
+        assert_eq!(region_calls(), 8001);
+        // without `any` (Play's look), "other" is never walked
+        let tie = Tie::default();
+        assert!(tie_walking(&tie, std::slice::from_ref(&other), 100, false).is_empty());
+        assert_eq!(region_calls(), 8001);
+    }
+
+    #[test]
+    fn a_process_walked_up_to_its_lifetime_cap_is_not_ours_and_is_walked_no_more() {
+        let tie = Tie::default();
+        let mut huge = mapping_only(51, &[STEAM_WIN], OUR_SERVER, 70_000);
+        huge.start_time = 10;
+        for probe in 0..12 {
+            assert!(
+                tie_with_regions(&tie, std::slice::from_ref(&huge), 100 + probe).is_empty(),
+                "probe {probe}"
+            );
+        }
+        assert_eq!(region_calls(), REGION_LIFETIME_CALLS as usize);
+        assert!(tie_with_regions(&tie, std::slice::from_ref(&huge), 200).is_empty());
+        assert_eq!(region_calls(), REGION_LIFETIME_CALLS as usize);
     }
 
     #[test]
     fn the_bounds_are_the_tech_designs() {
-        assert_eq!(REGION_MAX_CALLS, 4096);
-        assert_eq!(REGION_MAX_TIME, Duration::from_millis(10));
+        assert_eq!(REGION_LIFETIME_CALLS, 65_536);
+        assert_eq!(WALK_BUDGET, Duration::from_millis(6));
     }
 
     #[test]
@@ -3671,13 +4113,14 @@ mod play {
             advance(&clock, 0.1);
         }
         let notes = sys.notes.lock().unwrap().clone();
+        // revision 2026-12-23, ruling 5: the same numbers as the line of a failed Play
         let line = notes
             .iter()
-            .find(|l| l.contains("region pass"))
-            .unwrap_or_else(|| panic!("no region line in {notes:?}"));
-        assert!(line.contains("1 tied"), "{line}");
+            .find(|l| l.contains("tie:"))
+            .unwrap_or_else(|| panic!("no tie line in {notes:?}"));
+        assert!(line.contains("walks: 1 tied"), "{line}");
         assert!(
-            line.contains("over the call bound") && line.contains("over the time bound"),
+            line.contains("partial (cursor)") && line.contains("not tied"),
             "{line}"
         );
         assert!(!line.contains('/') && !line.contains('\\'), "{line}");
@@ -3712,13 +4155,29 @@ mod play {
         let fds = sys.descriptor_paths(me).unwrap();
         assert!(!our_server().held_by(&fds), "no descriptor left");
         let at = std::time::Instant::now();
-        let end = sys.region_walk(me, &|path| our_server().held_by(&[path.to_path_buf()]));
+        // the whole walk, resumed from its cursor until it ends (at most the lifetime cap)
+        let hit = |path: &Path| our_server().held_by(&[path.to_path_buf()]);
+        let mut from = 0;
+        let mut used = 0;
+        let end = loop {
+            let step = sys.region_walk(me, from, REGION_LIFETIME_CALLS - used, WALK_BUDGET, &hit);
+            used += step.calls;
+            if !matches!(step.end, WalkEnd::TimeBound) {
+                break step.end;
+            }
+            assert!(step.next > from, "the cursor moves on");
+            from = step.next;
+        };
         let took = at.elapsed();
         // SAFETY: the mapping made above.
         unsafe { libc::munmap(addr, 4096) };
         assert_eq!(end, WalkEnd::Hit, "after {took:?}");
         // a PID that does not exist: the walk fails at once
-        assert_eq!(sys.region_walk(u32::MAX - 1, &|_| true), WalkEnd::Failed);
+        assert_eq!(
+            sys.region_walk(u32::MAX - 1, 0, 10, WALK_BUDGET, &|_| true)
+                .end,
+            WalkEnd::Failed
+        );
     }
 
     /// A real prefix, read-only, with Steam and a game running (started by a person, never by the
@@ -3733,26 +4192,43 @@ mod play {
             PathBuf::from(std::env::var("VURETRO_TEST_GAME_DIR").expect("VURETRO_TEST_GAME_DIR"));
         let procs = sys.processes();
         let tie = Tie::default();
-        let at = std::time::Instant::now();
-        let ours = tied_on(&sys, &tie, &procs, &server);
-        println!("cold probe with regions: {:?}", at.elapsed());
         let drives = Drives::c_only(&prefix);
-        let kinds: Vec<(u32, Kind)> = ours
-            .iter()
-            .map(|p| (p.pid, classify(p, &drives, Some(&dir))))
-            .collect();
-        println!("tied: {kinds:?}; regions {:?}", tie.region_stats());
+        // the walk goes on from its cursor, 6 ms a probe (revision 2026-12-23): probe until Steam
+        // and the game are tied, as the app does every 2 s
+        let mut kinds: Vec<(u32, Kind)> = Vec::new();
+        for probe in 1..=200 {
+            let at = std::time::Instant::now();
+            let ours = tied_on(&sys, &tie, &procs, &server, Some(&dir));
+            let took = at.elapsed();
+            kinds = ours
+                .iter()
+                .map(|p| (p.pid, classify(p, &drives, Some(&dir))))
+                .collect();
+            let both = kinds.iter().any(|(_, k)| *k == Kind::Steam)
+                && kinds.iter().any(|(_, k)| *k == Kind::Game);
+            if probe == 1 || both {
+                println!("probe {probe}: {took:?}; regions {:?}", tie.region_stats());
+            }
+            if both {
+                break;
+            }
+        }
+        println!("tied: {kinds:?}");
         assert!(kinds.iter().any(|(_, k)| *k == Kind::Steam), "steam.exe");
         assert!(kinds.iter().any(|(_, k)| *k == Kind::Game), "the game");
-        let at = std::time::Instant::now();
-        let before = tie.region_stats().walks;
-        tied_on(&sys, &tie, &procs, &server);
-        println!("warm probe: {:?}", at.elapsed());
-        assert_eq!(
-            tie.region_stats().walks,
-            before,
-            "the warm probe walks no region"
-        );
+        // the walks settle: a later probe walks no region
+        let mut quiet = None;
+        for probe in 1..=200 {
+            let before = tie.region_stats().walks;
+            let at = std::time::Instant::now();
+            tied_on(&sys, &tie, &procs, &server, Some(&dir));
+            if tie.region_stats().walks == before {
+                quiet = Some((probe, at.elapsed()));
+                break;
+            }
+        }
+        println!("first probe without a walk: {quiet:?}");
+        assert!(quiet.is_some(), "the walks settle");
     }
 
     /// G-1 prefix, read-only, with Steam running: the storage-service webhelper, which holds its server
@@ -3773,9 +4249,15 @@ mod play {
             let fds = sys.descriptor_paths(p.pid).unwrap_or_default();
             println!("{}: descriptors tie it: {}", p.pid, server.held_by(&fds));
             let at = std::time::Instant::now();
-            let end = sys.region_walk(p.pid, &|path| server.held_by(&[path.to_path_buf()]));
-            println!("{}: region walk {:?} in {:?}", p.pid, end, at.elapsed());
-            assert_eq!(end, WalkEnd::Hit);
+            let step = sys.region_walk(
+                p.pid,
+                0,
+                REGION_LIFETIME_CALLS,
+                Duration::from_secs(1),
+                &|path| server.held_by(&[path.to_path_buf()]),
+            );
+            println!("{}: region walk {:?} in {:?}", p.pid, step, at.elapsed());
+            assert_eq!(step.end, WalkEnd::Hit);
         }
     }
 
@@ -3817,12 +4299,24 @@ mod play {
         tie: &Tie,
         procs: &'a [ProcInfo],
         server: &ServerDir,
+        game: Option<&Path>,
     ) -> Vec<&'a ProcInfo> {
+        let drives = Drives::c_only(&test_prefix());
+        let regions =
+            |pid: u32, from: u64, max: u32, budget: Duration, hit: &dyn Fn(&Path) -> bool| {
+                sys.region_walk(pid, from, max, budget, hit)
+            };
+        let walks = Walks {
+            regions: &regions,
+            kind: &|p: &ProcInfo| classify(p, &drives, game),
+            others: true,
+            budget: WALK_BUDGET,
+        };
         tie.ours_with_regions(
             procs,
             Some(server),
             &|pid| sys.descriptor_paths(pid),
-            &|pid, hit| sys.region_walk(pid, hit),
+            &walks,
             true,
             sys.now_secs(),
         )

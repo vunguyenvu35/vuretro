@@ -421,6 +421,10 @@ mod tests {
         calls: RefCell<Vec<String>>,
         starts_steam_at: Cell<Option<f64>>,
         stop_at: Option<(f64, &'a AtomicBool)>,
+        /// The `steam.exe` this launch spawned, by clock time (revision 2026-12-23, ruling 4).
+        child: Box<dyn Fn(f64) -> SteamChild + 'a>,
+        /// Anything of the prefix (a tied process or its wineserver) is seen; `None`: as `steam`.
+        prefix: Option<Box<dyn Fn(f64) -> bool + 'a>>,
     }
     impl<'a> Script<'a> {
         fn new(clock: &'a FakeClock) -> Script<'a> {
@@ -434,6 +438,8 @@ mod tests {
                 calls: RefCell::new(Vec::new()),
                 starts_steam_at: Cell::new(None),
                 stop_at: None,
+                child: Box::new(|_| SteamChild::None),
+                prefix: None,
             }
         }
         fn t(&self) -> f64 {
@@ -478,6 +484,17 @@ mod tests {
         fn game_running(&self) -> bool {
             let t = self.t();
             (self.game)(t)
+        }
+        fn child(&self) -> SteamChild {
+            let t = self.t();
+            (self.child)(t)
+        }
+        fn prefix_seen(&self) -> bool {
+            let t = self.t();
+            match &self.prefix {
+                Some(f) => f(t),
+                None => (self.steam)(t),
+            }
         }
     }
 
@@ -817,6 +834,101 @@ mod tests {
         assert_eq!(kind(&r), Some(IssueKind::SteamDidNotStart));
         let t = clock.now().as_secs_f64();
         assert!((10.0..12.1).contains(&t), "gave up at {t} s");
+    }
+
+    // ---- revision 2026-12-23, ruling 4: EARLY_END for a Steam the app started ----
+
+    #[test]
+    fn a_spawned_steam_alive_but_not_yet_tied_is_waited_for_until_the_ready_limit() {
+        // the first real Play: steam.exe ran (the app's own child) but was never tied
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.steam = Box::new(|_| false);
+        s.signed = Box::new(|_| None);
+        s.child = Box::new(|t| {
+            if t > 0.0 {
+                SteamChild::Running
+            } else {
+                SteamChild::None
+            }
+        });
+        let stop = AtomicBool::new(false);
+        let (r, _) = run(&s, &stop);
+        assert_eq!(kind(&r), Some(IssueKind::NotReady));
+        let t = clock.now().as_secs();
+        assert!((210..=214).contains(&t), "gave up at {t} s");
+    }
+
+    #[test]
+    fn a_spawned_steam_tied_after_a_minute_proceeds_once_signed_in() {
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.steam = Box::new(|t| t >= 60.0);
+        s.signed = Box::new(|t| if t >= 70.0 { Some(true) } else { None });
+        s.game = Box::new(|t| t >= 90.0);
+        s.child = Box::new(|t| {
+            if t > 0.0 {
+                SteamChild::Running
+            } else {
+                SteamChild::None
+            }
+        });
+        let stop = AtomicBool::new(false);
+        let (r, lines) = run(&s, &stop);
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(lines.first().map(String::as_str), Some(LINE_STEAM_STARTING));
+    }
+
+    #[test]
+    fn a_spawned_steam_that_exits_with_nothing_of_the_prefix_left_did_not_start_ten_seconds_later()
+    {
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.steam = Box::new(|_| false);
+        s.child = Box::new(|t| match t {
+            t if t <= 0.0 => SteamChild::None,
+            t if t < 3.0 => SteamChild::Running,
+            _ => SteamChild::Exited,
+        });
+        let stop = AtomicBool::new(false);
+        let (r, _) = run(&s, &stop);
+        assert_eq!(kind(&r), Some(IssueKind::SteamDidNotStart));
+        let t = clock.now().as_secs_f64();
+        assert!((13.0..16.1).contains(&t), "gave up at {t} s");
+    }
+
+    #[test]
+    fn a_spawned_steam_that_exits_while_its_prefix_server_lives_is_waited_for() {
+        // a self-update re-executes Steam: the child ends, the prefix's wineserver stays
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.steam = Box::new(|_| false);
+        s.signed = Box::new(|_| None);
+        s.prefix = Some(Box::new(|_| true));
+        s.child = Box::new(|t| match t {
+            t if t <= 0.0 => SteamChild::None,
+            t if t < 3.0 => SteamChild::Running,
+            _ => SteamChild::Exited,
+        });
+        let stop = AtomicBool::new(false);
+        let (r, _) = run(&s, &stop);
+        assert_eq!(kind(&r), Some(IssueKind::NotReady));
+        assert!(clock.now() >= Duration::from_secs(210));
+    }
+
+    #[test]
+    fn without_a_child_nothing_of_the_prefix_for_ten_seconds_did_not_start() {
+        // Steam started elsewhere (no child): the prefix's server alone keeps the wait going
+        let clock = FakeClock::default();
+        let mut s = Script::new(&clock);
+        s.steam = Box::new(|t| t < 2.0);
+        s.signed = Box::new(|_| None);
+        s.prefix = Some(Box::new(|t| t < 30.0));
+        let stop = AtomicBool::new(false);
+        let (r, _) = run(&s, &stop);
+        assert_eq!(kind(&r), Some(IssueKind::SteamDidNotStart));
+        let t = clock.now().as_secs_f64();
+        assert!((40.0..42.1).contains(&t), "gave up at {t} s");
     }
 
     #[test]
