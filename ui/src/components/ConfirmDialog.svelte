@@ -62,13 +62,14 @@
   }
   .dialog.danger { --tone: #ff5a5f; }
   @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+  @media (prefers-reduced-motion: reduce) { .scrim, .dialog { animation: none; } }
 
   .icon {
     width: 60px; height: 60px; margin: 0 auto 18px; border-radius: 50%; display: grid; place-items: center; color: var(--tone);
     background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--tone) 26%, transparent), color-mix(in srgb, var(--tone) 10%, transparent));
     box-shadow: 0 0 0 6px color-mix(in srgb, var(--tone) 8%, transparent), 0 8px 28px color-mix(in srgb, var(--tone) 28%, transparent);
   }
-  h2 { font-size: 20px; letter-spacing: -.01em; margin: 0 0 8px; }
+  h2 { font-size: 20px; letter-spacing: -.01em; margin: 0 0 8px; overflow-wrap: anywhere; }
   .msg { margin: 0 auto; max-width: 32ch; color: var(--muted); font-size: 14px; line-height: 1.5; white-space: pre-line; }
 
   .warn {
