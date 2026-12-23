@@ -183,9 +183,13 @@ Not compared (below the first screen, the screenshots are the viewport only): th
 
 8.10. **The chosen tab's bar shows 1 px, not 2 (found 2026-12-23, pixel reading of `real/display.png`):** at x 360 the accent is on y 170 only and the strip line below it (y 171) stays `--border`. The bar is 2 px high at `bottom: -1px`, and `overflow-x: auto` on `.tabs` clips the part over the border. Section 3 asks for a 2 px bar on the border line. Logged as DEF-DSPEC-01; targets in 7c; the design intent of section 3 stays.
 
-## 9. "Settings for this game" in the Library details panel (DEF-GAME-SETTINGS)
+## 9. Settings for one game or system: the Library details panel, and Windows games (DEF-015, branch DEF-GAME-SETTINGS)
 
-Added 2026-12-23. The stakeholder asked for the fix the same day ("Sửa luôn"), so **a failure here is a FAIL of the defect**. The defect number is provisional until the PM assigns one.
+9.1 is the details panel; 9.2 is the Settings page.
+
+### 9.1 "Settings for this game" in the Library details panel
+
+Added 2026-12-23. The stakeholder asked for the fix the same day ("Sửa luôn"), so **a failure here is a FAIL of the defect**.
 
 **What is wrong.** The section shows only "Nothing on this tab can differ for <game>." and no control. The panel uses the same editor as the Settings page (`ScopedSettingsEditor.svelte`) but has no tabs and passes no `tab`; since the six tabs came (088506b, 2026-12-07) the editor then lists no field.
 
@@ -203,7 +207,7 @@ Conditions: windows 1000 x 800 and 1280 x 800, dark theme, one game selected, th
 | T-GSET-4 | controls | kind | rows 1 and 2: segmented control (1x to 6x; 2x, 3x, 4x, 8x) with exactly one segment chosen; the others: one switch each | exact |
 | T-GSET-5 | changing any one row | effect | the control moves; "customised" and "Inherit" appear on that row only; the choice is still there after another game is selected and this one again; "Inherit" takes it back | exact |
 | T-GSET-6 | "Follow its system's settings again" | presence; effect | only when at least one row is customised; clears every row of the list, then goes away | exact |
-| T-GSET-7 | the text "Nothing on this tab can differ" | presence in the panel | never, for any game | exact (count 0) |
+| T-GSET-7 | the text "Nothing on this tab can differ" | presence in the panel | never, for any game (a Windows game has no section at all, T-GSET-13) | exact (count 0) |
 
 **Fit in the panel**
 
@@ -213,27 +217,64 @@ Conditions: windows 1000 x 800 and 1280 x 800, dark theme, one game selected, th
 | T-GSET-9 | every row | layout | text on top at full width, the control under it, left edge 14 px inside the card's border | +/- 1 px |
 | T-GSET-10 | everything in the card, with every row customised | sideways overflow; cut text | none: each control, tag and link ends inside the card, at least 14 px from its inner right edge; the panel does not scroll sideways | +/- 1 px |
 | T-GSET-11 | Window size control | width; lines | about 212 px, on one line, all six choices visible | +/- 6 px; exact |
-| T-GSET-12 | section closed | the panel | as today: closed when a game is selected, only the line "Settings for this game" | exact |
+| T-GSET-12 | section closed | the panel | as today: closed when the panel opens (T-GSET-13c and T-GSET-13d say what happens on a change of game), only the line "Settings for this game" | exact |
 
 No style change is needed: the editor already stacks its rows in a narrow panel. The open section is long (about 1,540 px with 11 rows); it is closed by default and the panel scrolls, as before 088506b.
 
-**Windows game** (system PC (Windows), Steam games included)
+**Windows game** (system PC (Windows): games from a disc, a folder or an archive, and Steam games)
 
-None of the 11 settings has any effect: a Windows game is started by Wine (`launch_pc` in `crates/core/src/service.rs`), and only the console runner reads them. Before 088506b the panel still listed them, so a switch could be turned that did nothing. Which of these the person should see is **not settled in any spec and is the stakeholder's choice**:
+**The section is not shown.** Decided by the stakeholder on 2026-12-23: "Ẩn mục này" (hide this section), option A. Reason: none of the 11 settings has any effect, because a Windows game is started by Wine or through Steam, and only the console runner reads them. The settings a Windows game does have are in its menu, "Program and Windows settings…" (Steam games have no such entry).
 
-| Option | What the person sees | For and against |
-|---|---|---|
-| A (recommended) | no "Settings for this game" line for a Windows game | nothing useless on screen; a person who looks for it finds "Program and Windows settings…" in the game's menu (not for Steam games) |
-| B (the target until the stakeholder answers) | the line stays; opened, it holds one sentence and no control | closest to today; costs a click to learn that there is nothing |
-| C | all rows, as before 088506b | the switches do nothing for these games |
+Not chosen: B, the line stays and opens to one sentence saying the settings are for console games; C, all rows as before 088506b, which did nothing for these games.
 
 | # | Element | Property | Expected value | Tolerance |
 |---|---|---|---|---|
-| T-GSET-13 | Windows game and Steam game, section opened (option B) | content | exactly one sentence, `--muted`, wrapped inside the panel: "These settings are for console games. They do not change a Windows game." No intro, no row, no button | exact |
-| T-GSET-13a | the same (only if option A is chosen; replaces T-GSET-13) | the section | not in the DOM; the gap between its neighbours is the panel's normal one, 8 px plus their own margins | exact (count 0) |
+| T-GSET-13 | panel of a Windows game that is not from Steam | "Settings for this game" line and its content | not in the DOM; no text in its place | exact (count 0) |
+| T-GSET-13a | panel of a Steam game | the same | the same | exact (count 0) |
+| T-GSET-13b | the same panels | the parts above and below the section | same order, wording and sizes as before; the space between them is the panel's normal 8 px gap plus their own margins, with no empty block | +/- 1 px |
+| T-GSET-13c | section open on a console game, then a Windows game is selected, then the console game again | the section | gone on the Windows game; back on the console game, closed, and when opened it shows that game's own values | exact |
+| T-GSET-13d | section open on a console game, then another console game is selected | the section | stays open, as today, with the new game's values | exact |
 
-**Settings page, unchanged** (T-GSET-14, exact): with a system or a game under "Applies to", Display, Gameplay and Sound show the same rows as before this fix (REQ-SET-09).
+The closed state in T-GSET-13c is accepted on purpose: nothing has to be remembered for it.
+
+**Settings page, console systems and games unchanged** (T-GSET-14, exact): with a console system or a console game under "Applies to", Display, Gameplay and Sound show the same rows as before this fix (REQ-SET-09).
 
 For the Engineer: the sample data (`mock.js`, `get_game_override`) applies only window size, CRT and rewind, so T-GSET-5 cannot be seen on the other rows until it applies all of them.
 
 Left alone on purpose: the intro sentence "Sound and the other habits stay general", which contradicts the Sound row. It is logged as DEF-011 (backlog SET-15).
+
+### 9.2 The Settings page: "Applies to" does not offer Windows games
+
+Decided by the stakeholder on 2026-12-23: "Sửa luôn cả trang Settings cho game Windows" (fix the Settings page for Windows games too), with the choice of 9.1 as the guide: what has no effect is hidden.
+
+**Checked field by field in the code (reading, 2026-12-23).** The three tabs with the card offer 11 fields for a system or a game. Each is read only by the console runner, which never starts a Windows game (`launch_game` hands these to `launch_pc`, which starts Wine with the values of the game's own recipe; Steam games go through Steam).
+
+| Tab | Fields | Where they take effect | Windows game |
+|---|---|---|---|
+| Display | window size, whole-number scaling, smooth when enlarged | `crates/runner/src/real.rs` | none |
+| Display | CRT scanlines, LCD pixel grid, Scale2x | `crates/play/src/session.rs` | none |
+| Gameplay | rewind, fast-forward speed, carry on | `crates/play/src/session.rs` | none |
+| Gameplay | insert a coin | `crates/runner/src/real.rs`; coin-operated systems only | none |
+| Sound | sound | `crates/play/src/session.rs` | none |
+
+No field reaches a Windows game, so nothing useful is lost.
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-SCP-1 | "Applies to" list on Display, Gameplay and Sound | entries | "All games", then every system as today, in the same order, except PC (Windows); then the game being edited, as today, only if it is a console game | exact |
+| T-SCP-2 | the same list | PC (Windows), a Windows game or a Steam game | none, whatever was chosen before | exact (count 0) |
+| T-SCP-3 | search in the list | "windows" typed; the count line | "No match", and "0 of N"; N counts only the entries of T-SCP-1 (one fewer than on Controls when no game is being edited) | exact |
+| T-SCP-4 | Settings opened while PC (Windows), a Windows game or a Steam game is the current choice (made on Controls, or by "Key bindings for this game…" in the details panel) | the card and the rows | the card reads "All games" and the tab shows the All games rows with its Reset link; no "customised" tag, no message, no empty card | exact |
+| T-SCP-5 | the same, then back to Controls without choosing anything on Settings | Controls | still on the Windows choice: opening Settings changes nothing by itself (REQ-SET-08) | exact |
+| T-SCP-6 | the same, then a system is chosen on Settings | Settings and Controls | both on that system, as today | exact |
+| T-SCP-7 | a row changed in the state of T-SCP-4 | what is saved | the setting for All games, as the card says; nothing for PC (Windows) or the game | exact |
+| T-SCP-8 | values already saved for PC (Windows) or a Windows game | `config/overrides.json` | kept as they are: not deleted, not moved, not shown. They had no effect before and have none now. Changing or resetting All games does not touch them | exact |
+| T-SCP-9 | a library with only Windows games | the card | still there, with "All games" and the console systems: the list shows systems, not games, so it does not depend on what is in the library | exact |
+| T-SCP-10 | card, hint line, gaps | sizes and wording | unchanged (C-SET-14 to C-SET-17) | +/- 1 px |
+| T-SCP-11 | Controls page | "Applies to" list | unchanged: PC (Windows) and a Windows game stay in it | exact |
+
+What the person sees: PC (Windows) is gone from the list on the Settings page. The current choice is not remembered after the app restarts (it starts on "All games"), so there is no old choice to repair.
+
+How: give the shared `ScopeBar.svelte` a way for its page to leave entries out, used by Settings only, and let Settings treat a Windows choice as "All games" for what it shows and saves, without writing `app.scope`.
+
+**Found on Controls, not changed here.** Key bindings have the same fault: the bindings of a system or a game, and macros, are read only by `crates/runner/src/main.rs`, so those set for PC (Windows) or a Windows game do nothing. The one control there that does reach Windows games, "Windows games: read gamepads as Xbox-style pads", is general and does not depend on the list. The stakeholder's decision names the Settings page only, so Controls, "Key bindings for this game…" and the macros of a Windows game wait for a decision of their own.
