@@ -1339,4 +1339,7 @@ test('DOCREF-RESHOOT-1: pageProblems wants the heading, the current sidebar with
   assert.deepEqual(pageProblems({ ...ok, activeTile: 'Cores' }), ['the lit sidebar tile is "Cores" (wanted "Controls")']);
   assert.deepEqual(pageProblems({ ...ok, blocks: 0 }), ['the page has no content cards']);
   assert.deepEqual(pageProblems({ ...ok, overflowX: 12 }), ['the page scrolls sideways by 12 px']);
+  // the mock leaves out renderer_ready, which the backend sends as true for every 2D system (crates/core/src/model.rs)
+  assert.deepEqual(pageProblems({ ...ok, statuses: ['Ready', 'BIOS missing', 'Off'] }), []);
+  assert.deepEqual(pageProblems({ ...ok, statuses: ['Ready', '3D not supported yet'] }), ['a 2D system reads "3D not supported yet"']);
 });

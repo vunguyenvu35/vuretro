@@ -56,7 +56,7 @@ How to add games and BIOS, play, remap controls and set up macros: [docs/09-user
 
 ![Library](docs/assets/images/app-library.png)
 
-The screenshot uses sample data and was made on 2026-12-07, before Home and the current sidebar (re-shoot pending). Details and the other screens: [docs/03-design/UI.md](docs/03-design/UI.md).
+The screenshot uses sample data. Details and the other screens: [docs/03-design/UI.md](docs/03-design/UI.md).
 
 **One badge per system.** A game runs in its own window; on macOS its Dock icon shows the badge of its system, so open games of different systems are told apart at a glance.
 
