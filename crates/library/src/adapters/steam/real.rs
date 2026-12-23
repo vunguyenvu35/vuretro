@@ -5,7 +5,7 @@
 
 use super::super::{engines, machine, wine_installer};
 use super::matching::{look, ArgvRecheck, ProcTable, ServerDir, WalkStep};
-use super::{Built, ChildNow, ProcInfo, Spawned, SteamSys};
+use super::{engine_copy, Built, ChildNow, EngineChoice, ProcInfo, Spawned, SteamSys};
 use crate::archive::staging::{FreeSpace, SysinfoFreeSpace};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,8 @@ pub struct RealSys {
     table: std::sync::Mutex<sysinfo::System>,
     /// The young processes whose command line is read again at the next look.
     recheck: std::sync::Mutex<ArgvRecheck>,
+    /// `VURETRO_STEAM_ENGINE=stock` (support only; STEAM-TRAY-1): read once, at start.
+    steam_engine_stock: bool,
 }
 
 impl RealSys {
@@ -32,6 +34,9 @@ impl RealSys {
             paths,
             table: std::sync::Mutex::new(sysinfo::System::new()),
             recheck: std::sync::Mutex::new(ArgvRecheck::default()),
+            steam_engine_stock: engine_copy::stock_forced(
+                std::env::var(engine_copy::OVERRIDE_VAR).ok().as_deref(),
+            ),
         }
     }
 }
@@ -241,6 +246,26 @@ impl SteamSys for RealSys {
 
     fn engine_wine(&self) -> Option<PathBuf> {
         engines::locate(&self.paths, Some(engines::SIKARUGIR)).ok()
+    }
+
+    fn steam_engine_ensure(&self, stock: &Path) -> EngineChoice {
+        engine_copy::ensure(
+            &self.paths,
+            stock,
+            engines::STEAM_WINEMAC.as_ref(),
+            engines::PATCHED_WINEMAC,
+            engine_copy::clonefile,
+            self.steam_engine_stock,
+        )
+    }
+
+    fn steam_engine_look(&self, stock: &Path) -> EngineChoice {
+        engine_copy::look(
+            &self.paths,
+            stock,
+            engines::STEAM_WINEMAC.as_ref(),
+            self.steam_engine_stock,
+        )
     }
 
     fn fetch_engine(&self, log: &dyn Fn(&str), cancel: &AtomicBool) -> Result<PathBuf, String> {

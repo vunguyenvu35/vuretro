@@ -45,11 +45,19 @@ pub struct WinemacPairing {
 }
 
 /// The patched build for the current Sikarugir pin; `None`: Steam runs on the stock engine.
-pub const STEAM_WINEMAC: Option<WinemacPairing> = None;
+/// The r2 build of ADR-012's spike (D1 + P-a2), trialled on this pin.
+pub const STEAM_WINEMAC: Option<WinemacPairing> = Some(WinemacPairing {
+    engine_sha256: "c6a6d9ca1a697af5e91858c81e267e87cc90097873feabce603e2e64f42fadde",
+    stock_winemac_sha256: "e55ad44ff97c94921ee52810a817741f35d2b42100a0fd851f92b7f5f21981d9",
+    patched_sha256: "09d3028268fe65ca87c713f318362f77f32504ed9d74f794feb6311b0403a404",
+    patched_bytes: 535_008,
+    rel_path: "wswine.bundle/lib/wine/x86_64-unix/winemac.so",
+});
 
-/// The bytes of the patched build, vendored in `vendor/wine-winemac/` (macOS only).
+/// The bytes of the patched build, vendored in `vendor/wine-winemac/` with its patch, build
+/// script, source record and LGPL text (macOS only; the app writes them into Steam's copy).
 #[cfg(target_os = "macos")]
-pub const PATCHED_WINEMAC: &[u8] = &[];
+pub const PATCHED_WINEMAC: &[u8] = include_bytes!("../../../../vendor/wine-winemac/winemac.so");
 /// The libraries it needs (SDL, FreeType, GnuTLS, MoltenVK, GStreamer…): those of the Wineskin
 /// wrapper that Porting Kit builds games from (github.com/vitor251093/porting-kit-wrappers).
 const FRAMEWORKS_URL: &str =

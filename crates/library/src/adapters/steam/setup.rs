@@ -4,7 +4,7 @@
 //! silent install from inside `C:`, and the first start until Steam's UI process runs.
 
 use super::command::{self, Action, SteamArg};
-use super::{guard, log, SteamAdapter, INSTALLER_MAX, INSTALLER_URL};
+use super::{guard, log, EngineChoice, SteamAdapter, INSTALLER_MAX, INSTALLER_URL};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,8 +19,10 @@ pub struct Setup<'a> {
     pub a: &'a SteamAdapter,
     pub record: SetupRecord,
     pub cancel: &'a AtomicBool,
-    /// The engine's Wine, once known.
-    pub wine: Option<PathBuf>,
+    /// The engine of the Steam prefix (Steam's copy or the stock one), once resolved.
+    pub choice: Option<EngineChoice>,
+    /// The stock engine's Wine, once fetched (the template prefix is made from it).
+    pub stock: Option<PathBuf>,
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -54,9 +56,9 @@ impl Setup<'_> {
         log::line(&self.a.setup_log(), line);
     }
 
-    /// The engine's Wine (it is on the Mac once the `engine` step is done).
-    fn wine(&mut self) -> Result<PathBuf, SteamIssue> {
-        if let Some(w) = &self.wine {
+    /// The stock engine's Wine (it is on the Mac once the `engine` step is done).
+    fn stock_wine(&mut self) -> Result<PathBuf, SteamIssue> {
+        if let Some(w) = &self.stock {
             return Ok(w.clone());
         }
         let w = self
@@ -64,8 +66,26 @@ impl Setup<'_> {
             .sys
             .engine_wine()
             .ok_or_else(|| self.issue(IssueKind::EngineDownload))?;
-        self.wine = Some(w.clone());
+        self.stock = Some(w.clone());
         Ok(w)
+    }
+
+    /// The engine of the Steam prefix (STEAM-TRAY-1): resolved once per setup run, its line in
+    /// the setup log.
+    fn choice(&mut self) -> Result<EngineChoice, SteamIssue> {
+        if let Some(c) = &self.choice {
+            return Ok(c.clone());
+        }
+        let stock = self.stock_wine()?;
+        let c = self.a.engine_for(&stock);
+        self.note(&c.log_line());
+        self.choice = Some(c.clone());
+        Ok(c)
+    }
+
+    /// The Wine of the Steam prefix's processes.
+    fn wine(&mut self) -> Result<PathBuf, SteamIssue> {
+        self.choice().map(|c| c.wine)
     }
 
     fn installer_dir(&self) -> PathBuf {
@@ -99,8 +119,10 @@ impl Setup<'_> {
         );
         match got {
             Ok(w) => {
-                self.wine = Some(w);
-                Ok(())
+                self.stock = Some(w);
+                self.choice = None;
+                // Steam's copy is made here, so the next steps already run on it
+                self.choice().map(|_| ())
             }
             Err(_) if self.stopped() => Err(SteamIssue::new(IssueKind::Cancelled)),
             Err(e) => {
@@ -111,7 +133,8 @@ impl Setup<'_> {
     }
 
     fn prefix(&mut self) -> Result<(), SteamIssue> {
-        let wine = self.wine()?;
+        // the template is the stock engine's: the copy's path would make a second template
+        let wine = self.stock_wine()?;
         let prefix = self.a.prefix();
         // the one builder's environment (WINEDEBUG, DLL overrides, machine), less WINEPREFIX,
         // which `make_prefix` sets itself
@@ -239,10 +262,10 @@ impl Setup<'_> {
     }
 
     fn first_start(&mut self) -> Result<(), SteamIssue> {
-        let wine = self.wine()?;
+        let engine = self.choice()?;
         let steam_log = self.a.steam_log();
         let with_steam_log = |kind| SteamIssue::new(kind).with_log(steam_log.to_string_lossy());
-        if let Err(e) = self.a.start(&wine, SteamArg::Plain) {
+        if let Err(e) = self.a.start(&engine, SteamArg::Plain) {
             self.note(&format!("Steam could not be started: {e}"));
             return Err(with_steam_log(IssueKind::SteamDidNotStart));
         }

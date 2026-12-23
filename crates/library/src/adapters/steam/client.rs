@@ -1,8 +1,8 @@
 //! Start, Open Steam and the shutdown (tech design 4.3, 4.5). No keystroke, click or
 //! Accessibility call: a second `steam.exe` hands the request to the running client.
 
-use super::command::{self, Action, SteamArg};
-use super::{log, probe, ChildSeen, ProcInfo, SteamAdapter};
+use super::command::{self, Action, SteamArg, APPDEFAULTS};
+use super::{log, probe, ChildSeen, EngineChoice, ProcInfo, SteamAdapter};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -11,6 +11,10 @@ use vuretro_core::steam::{IssueKind, Probe, SteamIssue};
 /// How old the follow's last full look may be for the supervisor to use it: its 10 s full look
 /// and one 2 s probe late.
 const SHARED_LOOK_AGE: Duration = Duration::from_secs(12);
+
+/// The most one write of a Mac Driver value may take (STEAM-TRAY-1, tech design 4): on a cold
+/// prefix the first one also starts the Wine server, which `steam.exe` then uses.
+pub(super) const APPDEFAULT_WRITE: Duration = Duration::from_secs(5);
 
 impl SteamAdapter {
     /// One look at the processes of the Steam prefix. The `steam.exe` the app started counts as
@@ -48,20 +52,55 @@ impl SteamAdapter {
 
     /// The engine of every process run in the Steam prefix (STEAM-TRAY-1, tech design 5.1): the
     /// copy is made or reused only when nothing of the prefix runs, else only looked at.
-    pub(super) fn prefix_wine(&self) -> Option<super::EngineChoice> {
+    pub(super) fn prefix_wine(&self) -> Option<EngineChoice> {
         let stock = self.sys.engine_wine()?;
-        Some(super::EngineChoice::stock(&stock, "not-built"))
+        Some(self.engine_for(&stock))
+    }
+
+    /// The engine for the Steam prefix, given the stock engine's Wine.
+    pub(super) fn engine_for(&self, stock: &Path) -> EngineChoice {
+        let _one = self.engine_lock.lock().unwrap_or_else(|e| e.into_inner());
+        if self.probe().any {
+            self.sys.steam_engine_look(stock)
+        } else {
+            self.sys.steam_engine_ensure(stock)
+        }
+    }
+
+    /// Write the patched Mac driver's values (`ShowInDock`, `ShowTrayIcon` = `n` for
+    /// `steam.exe`) before Steam itself starts; inert on the stock driver. A failure is one line
+    /// in `steam.log` and the start goes on.
+    fn write_app_defaults(&self, wine: &Path) {
+        let mut failed = None;
+        for (exe, value) in APPDEFAULTS {
+            let action = Action::SetAppDefault(*exe, *value);
+            let built = command::build(&self.paths, wine, self.sys.machine(), action);
+            if let Err(e) = self
+                .sys
+                .run(&built, APPDEFAULT_WRITE, &self.steam_log(), None)
+            {
+                failed.get_or_insert(e);
+            }
+        }
+        if let Some(e) = failed {
+            self.note(&format!("Steam's Dock settings could not be written: {e}"));
+        }
     }
 
     /// Start `steam.exe` with `arg`. When Steam does not run yet its log starts anew, the one before
     /// kept as `steam.log.1`. Only a
     /// start of Steam itself (`Silent`, `Plain`) is followed as the app's `steam.exe`; a
     /// hand-off is let go.
-    pub(super) fn start(&self, wine: &Path, arg: SteamArg) -> Result<(), String> {
+    /// When Steam itself starts, its engine is named in the log and the Mac driver's values are
+    /// written first (STEAM-TRAY-1); a hand-off writes nothing.
+    pub(super) fn start(&self, engine: &EngineChoice, arg: SteamArg) -> Result<(), String> {
         let steam_log = self.steam_log();
+        let wine = engine.wine.as_path();
         if !self.probe().steam {
             // the run before stays readable in `steam.log.1` (TA r9 test result ruling 3)
             log::rotate(&steam_log, log::STEAM_CAP);
+            self.note(&engine.log_line());
+            self.write_app_defaults(wine);
         }
         let built = command::build(&self.paths, wine, self.sys.machine(), Action::Steam(arg));
         let child = self.sys.spawn(&built, &steam_log)?;
@@ -114,11 +153,13 @@ impl SteamAdapter {
         let installed = command::steam_dir(&self.prefix())
             .join("steam.exe")
             .is_file();
-        let wine = self.sys.engine_wine();
-        let (true, Some(wine)) = (installed, wine) else {
+        if !installed {
+            return Err(SteamIssue::new(IssueKind::NotSetUp));
+        }
+        let Some(engine) = self.prefix_wine() else {
             return Err(SteamIssue::new(IssueKind::NotSetUp));
         };
-        self.start(&wine, arg).map_err(|e| {
+        self.start(&engine, arg).map_err(|e| {
             log::line(
                 &self.steam_log(),
                 &format!("Steam could not be started: {e}"),
@@ -135,9 +176,11 @@ impl SteamAdapter {
         if !first.any {
             return;
         }
-        let Some(wine) = self.sys.engine_wine() else {
+        let Some(stock) = self.sys.engine_wine() else {
             return;
         };
+        // processes run: a look, nothing is made (STEAM-TRAY-1)
+        let wine = self.engine_for(&stock).wine;
         self.stopping.store(true, Ordering::SeqCst);
         let t = self.timing;
         if first.steam {

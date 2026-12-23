@@ -91,6 +91,9 @@ pub const APPDEFAULTS: &[(AppExe, AppDefault)] = &[
     (AppExe::Steam, AppDefault::ShowTrayIcon),
 ];
 
+/// Wine's per-program settings, under which the Mac Driver values are written (STEAM-TRAY-1).
+pub const APPDEFAULTS_KEY: &str = r"HKCU\Software\Wine\AppDefaults";
+
 /// The registry key Steam keeps its running state in, and the value that names the account.
 pub const ACTIVE_PROCESS_KEY: &str = r"HKCU\Software\Valve\Steam\ActiveProcess";
 
@@ -169,9 +172,22 @@ pub fn build(paths: &Paths, wine: &Path, machine: (bool, bool), action: Action) 
             strings(&["reg", "query", ACTIVE_PROCESS_KEY, "/v", "ActiveUser"]),
             prefix.join("drive_c"),
         ),
-        Action::SetAppDefault(_exe, _value) => {
-            (wine.to_path_buf(), Vec::new(), prefix.join("drive_c"))
-        }
+        Action::SetAppDefault(exe, value) => (
+            wine.to_path_buf(),
+            vec![
+                "reg".into(),
+                "add".into(),
+                format!(r"{APPDEFAULTS_KEY}\{}\Mac Driver", exe.name()),
+                "/v".into(),
+                value.name().into(),
+                "/t".into(),
+                "REG_SZ".into(),
+                "/d".into(),
+                "n".into(),
+                "/f".into(),
+            ],
+            prefix.join("drive_c"),
+        ),
         Action::ServerKill => (
             bin.join("wineserver"),
             strings(&["-k"]),

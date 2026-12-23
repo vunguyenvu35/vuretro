@@ -2304,7 +2304,7 @@ fn every_process_in_the_steam_prefix_uses_the_resolved_engine() {
     let win10_at = s.iter().position(|l| l == "win10").expect("win10");
     assert!(ensure_at < win10_at, "{s:?}");
     // the template prefix is made from the stock engine (no second template)
-    assert_eq!(bed.w().prefix_wine, [bed.fake.engine.clone()]);
+    assert_eq!(bed.w().prefix_wine, std::slice::from_ref(&bed.fake.engine));
     a.open().unwrap();
     a.uninstall(570).unwrap();
     let _ = a.signed_in();
@@ -3750,7 +3750,8 @@ mod play {
         });
         let sys = Arc::new(sys);
         let a = adapter(sys.clone(), clock.clone());
-        let wine = PathBuf::from("/x/bin/wine");
+        // STEAM-TRAY-1: a start takes the resolved engine
+        let wine = EngineChoice::stock(Path::new("/x/bin/wine"), "stock");
         assert!(!a.probe().steam);
         a.start(&wine, command::SteamArg::Silent).unwrap();
         let first = a.probe();
@@ -3771,7 +3772,8 @@ mod play {
         let clock = Arc::new(FakeClock::default());
         let sys = Arc::new(FakeSys::new(clock.clone(), Box::new(|_| Vec::new())));
         let a = adapter(sys.clone(), clock);
-        let wine = PathBuf::from("/x/bin/wine");
+        // STEAM-TRAY-1: a start takes the resolved engine
+        let wine = EngineChoice::stock(Path::new("/x/bin/wine"), "stock");
         a.start(&wine, command::SteamArg::Uninstall(570)).unwrap();
         assert!(!a.probe().steam, "the uninstall hand-off");
         a.start(&wine, command::SteamArg::Shutdown).unwrap();

@@ -2,15 +2,30 @@
 //! of `native/engines/sikarugir-10.0` in `native/steam-engine/<key>/` in which only `winemac.so`
 //! is the patched build. Made only while no process of the Steam prefix runs; any failure means
 //! the stock engine. Never a full copy, never under `engine-copies/` (the DXMT cleanup's folder).
+//!
+//! Files are read through `guard` (the hashes); the patched bytes are written to a new file, so
+//! the stock engine's blocks are never written.
 
 use super::super::engines;
+use super::{command, guard, remove as removal};
+use sha2::{Digest, Sha256};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 use vuretro_core::paths::Paths;
 
 /// The folder of Steam's engine copies, in `native/`.
 pub const DIR: &str = "steam-engine";
 /// The support override: `stock` runs Steam on the stock engine (read once by the real machine).
 pub const OVERRIDE_VAR: &str = "VURETRO_STEAM_ENGINE";
+
+/// The start of a copy's mark file (`.winemac-<patched SHA-256>`, empty).
+const MARK: &str = ".winemac-";
+/// The start of a work folder's name (`.work-<pid>`), only while a copy is being made.
+const WORK: &str = ".work-";
+/// `CLONE_NOFOLLOW` of `<sys/clonefile.h>` (not in the pinned `libc` crate).
+const CLONE_NOFOLLOW: u32 = 0x0001;
 
 /// How the stock tree is cloned (the real one is `clonefile`; tests inject failures).
 pub type CloneFn = fn(&Path, &Path) -> std::io::Result<()>;
@@ -42,10 +57,52 @@ impl EngineChoice {
         }
     }
 
-    /// The one `steam.log` line of a cold start (tech design 6).
-    pub fn log_line(&self) -> String {
-        String::new()
+    fn copy(wine: PathBuf, pairing: &engines::WinemacPairing, made_ms: Option<u128>) -> Self {
+        EngineChoice {
+            wine,
+            patched: true,
+            reason: None,
+            build: Some(format!(
+                "{}, winemac {}",
+                engines::SIKARUGIR,
+                short(pairing)
+            )),
+            made_ms,
+        }
     }
+
+    /// The one `steam.log` line of a cold start (tech design 6): no full hash, no tool output.
+    pub fn log_line(&self) -> String {
+        if !self.patched {
+            return format!(
+                "Steam's engine: the stock engine ({})",
+                self.reason.as_deref().unwrap_or("unknown")
+            );
+        }
+        let mut line = format!(
+            "Steam's engine: the patched copy ({})",
+            self.build.as_deref().unwrap_or_default()
+        );
+        if let Some(ms) = self.made_ms {
+            line.push_str(&format!(" made in {ms} ms"));
+        }
+        line
+    }
+}
+
+/// The first 12 hex of the patched build.
+fn short(pairing: &engines::WinemacPairing) -> &'static str {
+    pairing
+        .patched_sha256
+        .get(..12)
+        .unwrap_or(pairing.patched_sha256)
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// `<data>/native/steam-engine`.
@@ -55,24 +112,101 @@ pub fn dir(paths: &Paths) -> PathBuf {
 
 /// The copy's folder name: the engine id and the first 12 hex of the patched build.
 pub fn key(pairing: &engines::WinemacPairing) -> String {
-    let _ = pairing;
-    String::new()
+    format!("{}-{}", engines::SIKARUGIR, short(pairing))
 }
 
 /// Whether the override's value asks for the stock engine.
 pub fn stock_forced(value: Option<&str>) -> bool {
-    let _ = value;
-    false
+    value == Some("stock")
 }
 
 /// `clonefile(2)` of a whole tree, links copied as links; `ENOTSUP` where the volume cannot.
 pub fn clonefile(src: &Path, dst: &Path) -> std::io::Result<()> {
-    let _ = (src, dst);
-    Err(std::io::Error::from_raw_os_error(45))
+    use std::os::unix::ffi::OsStrExt;
+    let c = |p: &Path| {
+        std::ffi::CString::new(p.as_os_str().as_bytes())
+            .map_err(|_| std::io::Error::from_raw_os_error(libc::EINVAL))
+    };
+    let (s, d) = (c(src)?, c(dst)?);
+    // SAFETY: two valid NUL-terminated paths that live through the call
+    let rc = unsafe { libc::clonefile(s.as_ptr(), d.as_ptr(), CLONE_NOFOLLOW) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
 }
 
-/// Make (or reuse) the copy and say which engine to use. Only while no process of the Steam
-/// prefix runs.
+/// The SHA-256 of a file, read through the guard (never a link, at most its cap).
+fn sha_of(paths: &Paths, file: &Path) -> Option<(String, u64)> {
+    let root = command::steam_dir(&command::prefix_of(paths));
+    guard::read_bytes(file, &root).map(|b| (sha256_hex(&b), b.len() as u64))
+}
+
+/// The stock engine's folder (`engines/sikarugir-10.0`, a real folder) and `bin/wine` inside it.
+fn stock_root(paths: &Paths, stock_wine: &Path) -> Option<(PathBuf, PathBuf)> {
+    let root = engines::engines_dir(paths).join(engines::SIKARUGIR);
+    let meta = std::fs::symlink_metadata(&root).ok()?;
+    if !meta.is_dir() || meta.file_type().is_symlink() {
+        return None;
+    }
+    let real_root = root.canonicalize().ok()?;
+    let real_wine = stock_wine.canonicalize().ok()?;
+    if !real_wine.starts_with(&real_root) {
+        return None;
+    }
+    let rel = match stock_wine.strip_prefix(&root) {
+        Ok(rel) => rel.to_path_buf(),
+        Err(_) => real_wine.strip_prefix(&real_root).ok()?.to_path_buf(),
+    };
+    Some((root, rel))
+}
+
+fn is_real_dir(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+}
+
+/// Whether `folder` holds a copy's mark (any build).
+fn has_mark(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|r| {
+        r.flatten().any(|e| {
+            e.file_name().to_string_lossy().starts_with(MARK)
+                && e.file_type().is_ok_and(|t| t.is_file())
+        })
+    })
+}
+
+/// The copy of `pairing` is there: its folder, its mark and its `wine`; with `hash`, its
+/// `winemac.so` is the patched build too.
+fn ready(
+    paths: &Paths,
+    pairing: &engines::WinemacPairing,
+    rel_wine: &Path,
+    hash: bool,
+) -> Option<PathBuf> {
+    let at = dir(paths).join(key(pairing));
+    let copy_root = at.join(engines::SIKARUGIR);
+    let wine = copy_root.join(rel_wine);
+    let marked = std::fs::symlink_metadata(at.join(format!("{MARK}{}", pairing.patched_sha256)))
+        .is_ok_and(|m| m.is_file());
+    if !is_real_dir(&at) || !marked || !wine.is_file() {
+        return None;
+    }
+    if hash {
+        let (sha, len) = sha_of(paths, &copy_root.join(pairing.rel_path))?;
+        if sha != pairing.patched_sha256 || len != pairing.patched_bytes {
+            return None;
+        }
+    }
+    Some(wine)
+}
+
+fn errno(e: &std::io::Error) -> i32 {
+    e.raw_os_error().unwrap_or(0)
+}
+
+/// Make (or reuse) the copy and say which engine to use (tech design 3.2). Only while no process
+/// of the Steam prefix runs.
 pub fn ensure(
     paths: &Paths,
     stock_wine: &Path,
@@ -81,30 +215,158 @@ pub fn ensure(
     clone: CloneFn,
     forced_stock: bool,
 ) -> EngineChoice {
-    let _ = (paths, pairing, bytes, clone, forced_stock);
-    EngineChoice::stock(stock_wine, "not-built")
+    if forced_stock {
+        prune(paths, None);
+        return EngineChoice::stock(stock_wine, "override");
+    }
+    let Some(p) = pairing else {
+        prune(paths, None);
+        return EngineChoice::stock(stock_wine, "no-pairing");
+    };
+    let Some((root, rel_wine)) = stock_root(paths, stock_wine) else {
+        return EngineChoice::stock(stock_wine, "stock-not-found");
+    };
+    let k = key(p);
+    if let Some(wine) = ready(paths, p, &rel_wine, true) {
+        prune(paths, Some(&k));
+        return EngineChoice::copy(wine, p, None);
+    }
+    let started = Instant::now();
+    let d = dir(paths);
+    let at = d.join(&k);
+    // a copy that failed the check is made again
+    if let Ok(m) = std::fs::symlink_metadata(&at) {
+        let _ = if m.is_dir() && !m.file_type().is_symlink() {
+            std::fs::remove_dir_all(&at)
+        } else {
+            std::fs::remove_file(&at)
+        };
+    }
+    match sha_of(paths, &root.join(p.rel_path)) {
+        Some((sha, _)) if sha == p.stock_winemac_sha256 => {}
+        _ => return EngineChoice::stock(stock_wine, "stock-winemac-differs"),
+    }
+    let work = d.join(format!("{WORK}{}", std::process::id()));
+    let fail = |reason: String| {
+        let _ = std::fs::remove_dir_all(&work);
+        // only when empty: nothing else of the folder is touched
+        let _ = std::fs::remove_dir(&d);
+        EngineChoice::stock(stock_wine, &reason)
+    };
+    prune(paths, Some(&k));
+    if let Err(e) = std::fs::create_dir_all(&work) {
+        return fail(format!("clone-failed (errno {})", errno(&e)));
+    }
+    let copy_root = work.join(engines::SIKARUGIR);
+    if let Err(e) = clone(&root, &copy_root) {
+        return fail(format!("clone-failed (errno {})", errno(&e)));
+    }
+    let target = copy_root.join(p.rel_path);
+    let written = std::fs::remove_file(&target).and_then(|()| {
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o755)
+            .open(&target)?;
+        f.write_all(bytes)?;
+        f.sync_all()
+    });
+    if let Err(e) = written {
+        return fail(format!("write-failed (errno {})", errno(&e)));
+    }
+    match sha_of(paths, &target) {
+        Some((sha, len)) if sha == p.patched_sha256 && len == p.patched_bytes => {}
+        _ => return fail("patched-sha-mismatch".into()),
+    }
+    let mark = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(work.join(format!("{MARK}{}", p.patched_sha256)));
+    if let Err(e) = mark.and_then(|_| std::fs::rename(&work, &at)) {
+        return fail(format!("rename-failed (errno {})", errno(&e)));
+    }
+    EngineChoice::copy(
+        at.join(engines::SIKARUGIR).join(rel_wine),
+        p,
+        Some(started.elapsed().as_millis()),
+    )
 }
 
-/// Which engine, read only (processes of the prefix run): the copy when it is there.
+/// Which engine, read only (processes of the prefix run; tech design 3.3): the copy when it is
+/// there. Never makes, replaces or prunes anything.
 pub fn look(
     paths: &Paths,
     stock_wine: &Path,
     pairing: Option<&engines::WinemacPairing>,
     forced_stock: bool,
 ) -> EngineChoice {
-    let _ = (paths, pairing, forced_stock);
-    EngineChoice::stock(stock_wine, "not-built")
+    if forced_stock {
+        return EngineChoice::stock(stock_wine, "override");
+    }
+    let Some(p) = pairing else {
+        return EngineChoice::stock(stock_wine, "no-pairing");
+    };
+    let Some((_, rel_wine)) = stock_root(paths, stock_wine) else {
+        return EngineChoice::stock(stock_wine, "stock-not-found");
+    };
+    match ready(paths, p, &rel_wine, false) {
+        Some(wine) => EngineChoice::copy(wine, p, None),
+        None => EngineChoice::stock(stock_wine, "no-copy"),
+    }
 }
 
-/// Delete the copies other than `keep` and unfinished work folders; nothing else.
+/// Delete the copies other than `keep` and unfinished work folders: only real folders of
+/// `steam-engine/` whose name is `.work-*` or that hold a mark. Anything else is left alone.
 pub fn prune(paths: &Paths, keep: Option<&str>) {
-    let _ = (paths, keep);
+    let Ok(entries) = std::fs::read_dir(dir(paths)) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if keep == Some(name.as_str()) {
+            continue;
+        }
+        let real_dir = e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink());
+        if real_dir && (name.starts_with(WORK) || has_mark(&e.path())) {
+            let _ = std::fs::remove_dir_all(e.path());
+        } else {
+            ::log::info!("steam-engine: {name} is not one of the app's copies: left as it is");
+        }
+    }
 }
 
-/// Remove Steam: the copies go with it (after the shutdown). A link in the copy's place is
-/// refused and not followed.
+/// Remove Steam (tech design 3.4): after the shutdown, the copies and work folders are set aside
+/// (`native/.steam-del-engine-*`, swept after a crash) and deleted; the folder goes when nothing
+/// else is in it. A link in its place is refused and not followed.
 pub fn remove(paths: &Paths, now: u64, delete_now: bool) -> Result<(), String> {
-    let _ = (paths, now, delete_now);
+    let native = paths.native_dir();
+    let d = dir(paths);
+    let meta = match std::fs::symlink_metadata(&d) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(format!("{} is not a folder of its own", d.display()));
+    }
+    let entries = std::fs::read_dir(&d).map_err(|e| e.to_string())?;
+    let mut n = 0;
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let real_dir = e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink());
+        if !(real_dir && (name.starts_with(WORK) || has_mark(&e.path()))) {
+            continue;
+        }
+        let mut aside = native.join(format!("{}engine-{now}-{n}", removal::DELETING));
+        while aside.symlink_metadata().is_ok() {
+            n += 1;
+            aside = native.join(format!("{}engine-{now}-{n}", removal::DELETING));
+        }
+        n += 1;
+        std::fs::rename(e.path(), &aside).map_err(|e| e.to_string())?;
+        removal::delete(aside, delete_now);
+    }
+    let _ = std::fs::remove_dir(&d);
     Ok(())
 }
 
@@ -112,7 +374,7 @@ pub fn remove(paths: &Paths, now: u64, delete_now: bool) -> Result<(), String> {
 mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
-    use std::time::{Duration, SystemTime};
+    use std::time::{Duration, Instant, SystemTime};
 
     const REL: &str = "wswine.bundle/lib/wine/x86_64-unix/winemac.so";
     const STOCK: &[u8] = b"stock winemac.so of the fake engine";
@@ -616,5 +878,160 @@ mod tests {
         assert!(ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false).patched);
         check(&paths);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    // ---- real machine (tech design 9.2): `#[ignore]`, run by exact name on a Mac with the
+    // engine installed; they read the installed engine and start no Wine ----
+
+    /// The installed Sikarugir engine (read only): `VURETRO_TEST_STEAM_ENGINE`, else the app's.
+    fn installed_engine() -> PathBuf {
+        std::env::var_os("VURETRO_TEST_STEAM_ENGINE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(std::env::var_os("HOME").expect("HOME"))
+                    .join("Library/Application Support/dev.vuvn.vuretro/native/engines")
+                    .join(engines::SIKARUGIR)
+            })
+    }
+
+    fn free_bytes(p: &Path) -> u64 {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(p.as_os_str().as_bytes()).unwrap();
+        let mut s: libc::statfs = unsafe { std::mem::zeroed() };
+        // SAFETY: a valid path and a zeroed struct the call fills
+        assert_eq!(unsafe { libc::statfs(c.as_ptr(), &mut s) }, 0);
+        s.f_bavail * u64::from(s.f_bsize)
+    }
+
+    fn tool(program: &str, args: &[&std::ffi::OsStr]) -> String {
+        let out = std::process::Command::new(program)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{program}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// R-01: `cargo test --release -p vuretro-library --lib -- --ignored --exact --nocapture
+    /// adapters::steam::engine_copy::tests::real_steam_engine_copy_on_the_installed_engine`
+    #[test]
+    #[ignore]
+    fn real_steam_engine_copy_on_the_installed_engine() {
+        let installed = installed_engine();
+        let p = engines::STEAM_WINEMAC.expect("a patched build");
+        let root = temp("real-r01");
+        let paths = Paths::new(root.join("data").to_str().unwrap());
+        // the scratch data folder's stock engine: a clone of the installed one (read only)
+        let stock_root = engines::engines_dir(&paths).join(engines::SIKARUGIR);
+        std::fs::create_dir_all(stock_root.parent().unwrap()).unwrap();
+        clonefile(&installed, &stock_root).unwrap();
+        let stock_wine = stock_root.join("wswine.bundle/bin/wine");
+        let free_before = free_bytes(&root);
+        let t = Instant::now();
+        let c = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            engines::PATCHED_WINEMAC,
+            clonefile,
+            false,
+        );
+        let first = t.elapsed();
+        let used = free_before.saturating_sub(free_bytes(&root));
+        assert!(c.patched, "{c:?}");
+        let t = Instant::now();
+        let again = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            engines::PATCHED_WINEMAC,
+            no_clone,
+            false,
+        );
+        let second = t.elapsed();
+        assert!(again.patched);
+        println!("first copy {first:?}, again {second:?}, about {used} bytes of disk");
+        assert!(first <= Duration::from_secs(3), "{first:?}");
+        assert!(second <= Duration::from_millis(15), "{second:?}");
+        assert!(used <= 10 << 20, "{used}");
+        let copy_root = dir(&paths).join(key(&p)).join(engines::SIKARUGIR);
+        let a = manifest(&installed);
+        let b = manifest(&copy_root);
+        let differ: Vec<String> = a
+            .iter()
+            .zip(b.iter())
+            .filter(|(x, y)| x != y)
+            .map(|(x, _)| x.0.clone())
+            .collect();
+        assert_eq!(a.len(), b.len());
+        assert_eq!(differ, [p.rel_path]);
+        tool(
+            "/usr/bin/codesign",
+            &["-v".as_ref(), copy_root.join(p.rel_path).as_os_str()],
+        );
+        let inf = "wswine.bundle/share/wine/wine.inf";
+        assert_eq!(mtime(&copy_root.join(inf)), mtime(&installed.join(inf)));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn symbols(out: &str) -> std::collections::BTreeSet<String> {
+        out.lines()
+            .filter_map(|l| l.split_whitespace().last().map(String::from))
+            .collect()
+    }
+
+    fn embedded_file(name: &str) -> (PathBuf, PathBuf) {
+        let root = temp(name);
+        let f = root.join("winemac.so");
+        std::fs::write(&f, engines::PATCHED_WINEMAC).unwrap();
+        (root, f)
+    }
+
+    /// R-02: `cargo test -p vuretro-library --lib -- --ignored --exact --nocapture
+    /// adapters::steam::engine_copy::tests::real_a5_exports_of_the_patched_and_stock_winemac`
+    #[test]
+    #[ignore]
+    fn real_a5_exports_of_the_patched_and_stock_winemac() {
+        let p = engines::STEAM_WINEMAC.expect("a patched build");
+        let (root, ours) = embedded_file("real-r02");
+        let stock = installed_engine().join(p.rel_path);
+        let mine = symbols(&tool("/usr/bin/nm", &["-gU".as_ref(), ours.as_os_str()]));
+        let theirs = symbols(&tool("/usr/bin/nm", &["-gU".as_ref(), stock.as_os_str()]));
+        let only_ours: Vec<_> = mine.difference(&theirs).collect();
+        let only_stock: Vec<_> = theirs.difference(&mine).collect();
+        // ruled under constraint C-1 (no DXMT or D3DMetal on Steam's copy)
+        assert!(only_ours.is_empty(), "{only_ours:?}");
+        assert_eq!(only_stock, ["_macdrv_functions"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// R-03: `cargo test -p vuretro-library --lib -- --ignored --exact --nocapture
+    /// adapters::steam::engine_copy::tests::real_a1_imports_resolve_against_the_installed_engine`
+    #[test]
+    #[ignore]
+    fn real_a1_imports_resolve_against_the_installed_engine() {
+        let (root, ours) = embedded_file("real-r03");
+        let unix = installed_engine().join("wswine.bundle/lib/wine/x86_64-unix");
+        let imports = tool(
+            "/usr/bin/nm",
+            &["-m".as_ref(), "-u".as_ref(), ours.as_os_str()],
+        );
+        for lib in ["ntdll.so", "win32u.so"] {
+            let from = format!("(from @rpath/{lib})");
+            let wanted: Vec<String> = imports
+                .lines()
+                .filter(|l| l.trim_end().ends_with(&from))
+                .filter_map(|l| l.split_whitespace().nth(2).map(String::from))
+                .collect();
+            assert!(!wanted.is_empty(), "{lib}");
+            let exported = symbols(&tool(
+                "/usr/bin/nm",
+                &["-gU".as_ref(), unix.join(lib).as_os_str()],
+            ));
+            let missing: Vec<_> = wanted.iter().filter(|s| !exported.contains(*s)).collect();
+            println!("{lib}: {} imports", wanted.len());
+            assert!(missing.is_empty(), "{lib}: {missing:?}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

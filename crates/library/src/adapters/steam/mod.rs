@@ -314,6 +314,8 @@ pub struct SteamAdapter {
     /// The last full look of the game being followed (clock time, processes): the supervisor's
     /// tick uses it instead of a look of its own (TA r9 test result ruling 1, L2).
     shared_look: SharedLook,
+    /// One making of Steam's engine copy at a time (STEAM-TRAY-1, tech design 3.2).
+    engine_lock: std::sync::Mutex<()>,
 }
 
 #[cfg(target_os = "macos")]
@@ -347,6 +349,7 @@ impl SteamAdapter {
             play_limits: PlayLimits::default(),
             child: std::sync::Mutex::new(None),
             shared_look: SharedLook::default(),
+            engine_lock: std::sync::Mutex::new(()),
         }
     }
 
@@ -565,7 +568,8 @@ impl SteamHost for SteamAdapter {
             a: self,
             record,
             cancel,
-            wine: None,
+            choice: None,
+            stock: None,
         };
         match run_plan(&plan, &mut work, cancel, progress) {
             Ok(()) => {
@@ -604,6 +608,13 @@ impl SteamHost for SteamAdapter {
         let aside = remove::set_aside(&native, &dir, Self::now()).map_err(refuse)?;
         log::line(&self.steam_log(), "Steam was removed");
         remove::delete(aside, self.delete_now);
+        // Steam's engine copy goes with it (STEAM-TRAY-1, tech design 3.4)
+        if let Err(e) = engine_copy::remove(&self.paths, Self::now(), self.delete_now) {
+            log::line(
+                &self.steam_log(),
+                &format!("Steam's engine copy was left as it is: {e}"),
+            );
+        }
         remove::sweep(&native, self.delete_now);
         Ok(freed)
     }
@@ -630,7 +641,7 @@ impl SteamHost for SteamAdapter {
     }
 
     fn signed_in(&self) -> Option<bool> {
-        let wine = self.sys.engine_wine()?;
+        let wine = self.prefix_wine()?.wine;
         self.ask_signed_in(&wine)
     }
 
