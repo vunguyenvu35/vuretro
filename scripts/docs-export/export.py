@@ -606,4 +606,5 @@ def main():
     print(f'{len(results)} documents written to {OUT.relative_to(REPO)} ({total / 1e6:.1f} MB)')
 
 
-main()
+if __name__ == '__main__':
+    main()
