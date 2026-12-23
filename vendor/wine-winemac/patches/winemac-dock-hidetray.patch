@@ -1,0 +1,184 @@
+vuretro: winemac.drv: one Dock icon for Steam and no Steam menu-bar item (ADR-012 spike, r2)
+
+Base: wine-10.0 release tarball (SHA-256 c5e0b3f5f7efafb30e9cd4d9c624b85c583171d33549d933cd3402f341ac3601).
+Licence: LGPL-2.1-or-later, like the files it modifies. Original work for vuretro, 2026-12-23.
+Files changed: dlls/winemac.drv/{cocoa_app.m,macdrv_cocoa.h,macdrv_main.c,systray.c}
+
+D1    New Mac Driver value ShowInDock (HKCU\Software\Wine\Mac Driver or
+      ...\AppDefaults\<exe>\Mac Driver), default "y". With "n" the process stays an
+      accessory app (no Dock icon, no main menu) at every transformProcessToForeground:
+      call site (first window, focus, fullscreen display capture).
+P-a2  New per-exe Mac Driver value ShowTrayIcon, read only under
+      HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver for the exe that owns a tray
+      icon's window (looked up in explorer.exe when the icon is added). With "n" the
+      icon keeps its record but never gets a menu-bar status item (the NIS_HIDDEN
+      path), and Explorer is still told it is handled, so it draws nothing either.
+
+With both values absent the driver behaves as stock wine-10.0. Any lookup error
+shows the icon. T1/T2 (tray menu activation) are not part of this patch; they are
+kept as the separate variant winemac-tray-t1t2.patch, applied on top of this one.
+
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -243,6 +243,30 @@
+ 
+     - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+     {
++        static BOOL transformedAsAccessory;
++
++        /* vuretro: with ShowInDock="n" the process stays an accessory app: no Dock
++           icon and no main menu, but its windows still show and can be activated. */
++        if (!show_in_dock)
++        {
++            if (!transformedAsAccessory)
++            {
++                transformedAsAccessory = TRUE;
++                if ([NSApp activationPolicy] != NSApplicationActivationPolicyAccessory)
++                    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
++                if (activateIfTransformed)
++                    [self tryToActivateIgnoringOtherApps:YES];
++#if defined(MAC_OS_X_VERSION_10_9) && MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_9
++                if (!enable_app_nap && [NSProcessInfo instancesRespondToSelector:@selector(beginActivityWithOptions:reason:)])
++                {
++                    [[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
++                                                                    reason:@"Running Windows program"] retain]; // intentional leak
++                }
++#endif
++            }
++            return;
++        }
++
+         if ([NSApp activationPolicy] != NSApplicationActivationPolicyRegular)
+         {
+             NSMenu* mainMenu;
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -158,6 +158,7 @@
+ extern int retina_enabled;  /* Whether Retina mode is enabled via registry setting. */
+ extern int retina_on;       /* Whether Retina mode is currently active (enabled and display is in default mode). */
+ extern int enable_app_nap;
++extern int show_in_dock;
+ 
+ static inline CGRect cgrect_mac_from_win(CGRect rect)
+ {
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -59,6 +59,7 @@
+ int gl_surface_mode = GL_SURFACE_IN_FRONT_OPAQUE;
+ int retina_enabled = FALSE;
+ int enable_app_nap = FALSE;
++int show_in_dock = TRUE;
+ 
+ UINT64 app_icon_callback = 0;
+ UINT64 app_quit_request_callback = 0;
+@@ -376,6 +377,10 @@
+     if (!get_config_key(hkey, appkey, "EnableAppNap", buffer, sizeof(buffer)))
+         enable_app_nap = IS_OPTION_TRUE(buffer[0]);
+ 
++    /* vuretro: ShowInDock="n" keeps the process off the Dock (accessory app). */
++    if (!get_config_key(hkey, appkey, "ShowInDock", buffer, sizeof(buffer)))
++        show_in_dock = IS_OPTION_TRUE(buffer[0]);
++
+     /* Don't use appkey.  The DPI and monitor sizes should be consistent for all
+        processes in the prefix. */
+     if (!get_config_key(hkey, NULL, "RetinaMode", buffer, sizeof(buffer)))
+--- a/dlls/winemac.drv/systray.c
++++ b/dlls/winemac.drv/systray.c
+@@ -51,6 +51,7 @@
+     DWORD               state;              /* state flags */
+     macdrv_status_item  status_item;
+     UINT                version;
++    BOOL                owner_hides;        /* vuretro: ShowTrayIcon="n" for the owner's exe */
+ };
+ 
+ static struct list icon_list = LIST_INIT(icon_list);
+@@ -84,6 +85,72 @@
+     LIST_FOR_EACH_ENTRY(this, &icon_list, struct tray_icon, entry)
+         if ((this->id == id) && (this->owner == owner)) return this;
+     return NULL;
++}
++
++
++/***********************************************************************
++ *              owner_hides_tray_icon
++ *
++ * vuretro: per-exe Mac Driver value ShowTrayIcon, read for the exe that owns
++ * the icon's window (HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver).
++ * With "n" the icon keeps its record but never gets a status item, as if it
++ * were NIS_HIDDEN, and Explorer is still told the icon is handled, so nothing
++ * shows in the menu bar.  An absent value, any other value or any lookup
++ * error shows the icon (stock behaviour).
++ */
++static BOOL owner_hides_tray_icon(HWND owner)
++{
++    static const WCHAR macdriverW[] = {'\\','M','a','c',' ','D','r','i','v','e','r',0};
++    static const WCHAR show_tray_iconW[] = {'S','h','o','w','T','r','a','y','I','c','o','n',0};
++    char image_buf[sizeof(UNICODE_STRING) + 1024 * sizeof(WCHAR)];
++    char value_buf[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + 32 * sizeof(WCHAR)];
++    UNICODE_STRING *image = (UNICODE_STRING *)image_buf;
++    KEY_VALUE_PARTIAL_INFORMATION *info = (void *)value_buf;
++    WCHAR keyname[MAX_PATH + ARRAY_SIZE(macdriverW)];
++    const WCHAR *exe, *end, *p;
++    OBJECT_ATTRIBUTES attr;
++    HKEY appdefaults, appkey;
++    HANDLE process;
++    CLIENT_ID cid;
++    DWORD pid = 0;
++    ULONG len;
++    NTSTATUS status;
++    BOOL hides = FALSE;
++
++    if (!NtUserGetWindowThread(owner, &pid) || !pid) return FALSE;
++
++    InitializeObjectAttributes(&attr, NULL, 0, NULL, NULL);
++    cid.UniqueProcess = ULongToHandle(pid);
++    cid.UniqueThread = 0;
++    if (NtOpenProcess(&process, PROCESS_QUERY_LIMITED_INFORMATION, &attr, &cid)) return FALSE;
++    status = NtQueryInformationProcess(process, ProcessImageFileNameWin32, image, sizeof(image_buf), &len);
++    NtClose(process);
++    if (status || !image->Buffer) return FALSE;
++
++    exe = image->Buffer;
++    end = image->Buffer + image->Length / sizeof(WCHAR);
++    for (p = exe; p < end; p++)
++        if (*p == '\\' || *p == '/') exe = p + 1;
++    if (exe == end || end - exe >= MAX_PATH) return FALSE;
++
++    memcpy(keyname, exe, (end - exe) * sizeof(WCHAR));
++    memcpy(keyname + (end - exe), macdriverW, sizeof(macdriverW));
++    if (!(appdefaults = open_hkcu_key("Software\\Wine\\AppDefaults"))) return FALSE;
++    appkey = reg_open_key(appdefaults, keyname, lstrlenW(keyname) * sizeof(WCHAR));
++    NtClose(appdefaults);
++    if (!appkey) return FALSE;
++
++    if (query_reg_value(appkey, show_tray_iconW, info, sizeof(value_buf)) >= sizeof(WCHAR) &&
++        info->Type == REG_SZ)
++    {
++        WCHAR ch = ((const WCHAR *)info->Data)[0];
++        hides = (ch == 'n' || ch == 'N' || ch == 'f' || ch == 'F' || ch == '0');
++    }
++    NtClose(appkey);
++
++    TRACE("owner %p pid %04x exe %s: %s\n", owner, pid, debugstr_wn(exe, end - exe),
++          hides ? "hidden (ShowTrayIcon)" : "shown");
++    return hides;
+ }
+ 
+ 
+@@ -115,7 +182,7 @@
+             }
+             else
+             {
+-                if (!icon->status_item)
++                if (!icon->status_item && !icon->owner_hides)
+                 {
+                     struct macdrv_thread_data *thread_data = macdrv_init_thread_data();
+ 
+@@ -207,6 +274,7 @@
+     icon->id     = nid->uID;
+     icon->owner  = nid->hWnd;
+     icon->state  = NIS_HIDDEN;
++    icon->owner_hides = owner_hides_tray_icon(nid->hWnd);
+ 
+     list_add_tail(&icon_list, &icon->entry);
+ 
