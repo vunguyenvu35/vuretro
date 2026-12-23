@@ -351,7 +351,7 @@ Decided by the stakeholder on 2026-12-23: "Làm cả hai" (do both): hide "Cheat
 | # | Element | Property | Expected value | Tolerance |
 |---|---|---|---|---|
 | T-CWN-24 | Controls, hint in the "Applies to" card, with "All games" (also when a Windows choice reads as "All games", T-CWN-3) | text | "Each system can have its own buttons: a NES pad and a PlayStation pad are not alike. Windows games use the controls set inside the game." | exact |
-| T-CWN-25 | Macros, text after the "Macros for" list, with "Every game" | text | "Available in all games. Windows games use the controls set inside the game." | exact |
+| T-CWN-25 | Macros, text after the "Macros for" list, with "Every game" | text | "Available in all console games. Windows games use the controls set inside the game." (the first sentence was "Available in all games."; "console" added so that the two do not contradict each other) | exact |
 | T-CWN-26 | the sentence | place; when | last, in the same text element as the present hint, after one space; same size and colour, no icon, no link. Once on each page; not there when a system or a console game is chosen, and never on Settings | exact |
 | T-CWN-27 | the hint | lines | see the table below; nothing cut, no sideways scroll | exact |
 | T-CWN-28 | the card | height, text position | see the table below | +/- 2 px |
