@@ -1,14 +1,14 @@
 ---
 id: GLOSSARY
 status: draft
-date: 2026-12-15
+date: 2026-12-23
 author-role: ba
-sources: docs/06-governance/decisions/CD-020.md (DOC-16.1); docs/02-architecture/ARCHITECTURE.md; docs/02-architecture/adr/ADR-002-native-games-on-home.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md; docs/09-user-guide/USAGE.md, PC-INSTALL.md, NETPLAY.md; docs/01-business-analysis/spec/*.md (pc-tile-art, wiz-archive, ui-09-home, pc-game-removal, pc-game-window, torrent-download); code read-only: crates/core/src/{model,registry,pcprofile,ports,protocol}.rs, crates/library/src/adapters/{pc_recipes,game_fixes}.rs, crates/core/data/systems.json
-links: docs/README.md, docs/04-wbs/backlog.md (DOC-16.1), docs/06-governance/decisions/CD-020.md
+sources: docs/06-governance/decisions/CD-020.md (DOC-16.1); docs/02-architecture/ARCHITECTURE.md; docs/02-architecture/adr/ADR-002-native-games-on-home.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md; docs/09-user-guide/USAGE.md, PC-INSTALL.md, NETPLAY.md; docs/01-business-analysis/spec/*.md (pc-tile-art, wiz-archive, ui-09-home, pc-game-removal, pc-game-window, torrent-download; base-runtimes-retry, keyfocus, play-lock, pc-quickexit, steam added 2026-12-23 by DOCREF-SRS-1); docs/06-governance/decisions/CD-027.md, CD-035.md; code read-only (2026-12-15 only): crates/core/src/{model,registry,pcprofile,ports,protocol}.rs, crates/library/src/adapters/{pc_recipes,game_fixes}.rs, crates/core/data/systems.json
+links: docs/README.md, docs/04-wbs/backlog.md (DOC-16.1, DOCREF-SRS-1), docs/06-governance/decisions/CD-020.md, docs/01-business-analysis/SRS.md, docs/01-business-analysis/USE-CASES.md
 ---
 # vuretro glossary and domain model
 
-Written to a tailored-light ISO/IEC/IEEE 29148 style (CD-020 Q2 = 1). Status: draft; only the stakeholder approves it. Everything here comes from the repository's documents and code, read only. Nothing was run. Where a word is unclear or used in two ways, it is listed in section 6 and not decided here.
+Written to a tailored-light ISO/IEC/IEEE 29148 style (CD-020 Q2 = 1). Status: draft; only the stakeholder approves it. Everything here comes from the repository's documents and code, read only. Nothing was run. Terms of the specs base-runtimes-retry, keyfocus, play-lock, pc-quickexit and steam, and sections 5.4 and 5.5, were added on 2026-12-23 (DOCREF-SRS-1) from those specs only; no code was read for them. Where a word is unclear or used in two ways, it is listed in section 6 and not decided here.
 
 ## 1. Purpose and scope
 This page gives a new reader one place to look up the words used in vuretro's documents and code, and one picture of how the main things relate. It covers product and domain terms (games, systems, Windows games, the Home screen, settings). It does not repeat requirements; each entry links to where the term is specified or explained.
@@ -29,12 +29,16 @@ vuretro is a cross-platform retro gaming app. It plays console and arcade games 
 | Accessibility permission | The macOS permission (System Settings, Privacy and Security) that vuretro needs to enlarge a game's window in `zoom` mode; without it the window stays as the game made it. | [USAGE](../09-user-guide/USAGE.md) (PC games) |
 | Adapter | The real implementation of a port (disk, processes, network); lives in `vuretro-library::adapters`. | [ARCHITECTURE](../02-architecture/ARCHITECTURE.md) (Layers) |
 | Agreement | The wizard step where the person reads that running an installer runs unknown code, and ticks to go on; asked once per computer (`pc_install_agreed` in the settings). | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (The wizard, Safety) |
+| App tools folder | The app's own folder where it keeps the engine, winetricks and the helper tool `cabextract`; tools in it are given to winetricks only for its run, and nothing is installed system-wide. | [base-runtimes-retry](./spec/base-runtimes-retry.md) (Words, REQ-BASE-07, 10) |
 | App | Two meanings: the whole product, and the Tauri shell (crate `vuretro-app`, `src-tauri/`). In the core, `App` (code) is the type that holds every use case. See section 6. | [ARCHITECTURE](../02-architecture/ARCHITECTURE.md) (The app) |
 | Applies to | The box on Controls and on the Display, Gameplay and Sound tabs of Settings that chooses the scope being edited: All games, one system, or one game. | [USAGE](../09-user-guide/USAGE.md) (Settings and controls per system) |
 | Archive | A `.zip`, `.7z` or `.rar` file. In the library import a disc inside it is unpacked for you; in the PC wizard it is unpacked into staging and classified. | [wiz-archive](./spec/wiz-archive.md), [USAGE](../09-user-guide/USAGE.md) |
 | Archive job | The long, cancellable unpacking of an archive in the PC wizard, run in staging; one job at a time. | [ADR-004](../02-architecture/adr/ADR-004-archive-job-and-staging.md) |
+| Base step (base runtimes) | Installing the Windows components `corefonts` and `vcrun2015` into a game's prefix before its first run (winetricks verbs; "Windows components" on screen). A verb that fails is recorded and not run again at the next start; the game starts without it. | [base-runtimes-retry](./spec/base-runtimes-retry.md) (Words, REQ-BASE-01) |
 | Backup | One `.zip` of the person's settings, favorites, collections, play time, controls, macros, cheats, core options, per-system and per-game choices and DAT files; saves and covers are optional; games, BIOS and cores are never in it. | [USAGE](../09-user-guide/USAGE.md) (Backup, restore and export) |
 | BIOS | A system's firmware file that some cores need (for example `neogeo.zip`). The person imports it; vuretro identifies it by MD5 and installs it under the right name in `system/`. | [USAGE](../09-user-guide/USAGE.md) (Add BIOS files) |
+| Busy (playing) | A game is open or starting. While busy, every way to start another game is locked. Setting up without starting a game (Retry Windows components, an installer, the wizard install) is not busy in this sense; it has its own "already being set up" answer (`PC_BUSY`). | [play-lock](./spec/play-lock.md) (Words, REQ-LOCK-03) |
+| cabextract | A small free program (GPL-2.0-or-later) that unpacks Microsoft `.cab` archives; winetricks needs it for `corefonts` and `vcrun2015`. When the Mac has none, the app fetches a pinned copy into its app tools folder and checks its SHA-256 before use. | [base-runtimes-retry](./spec/base-runtimes-retry.md) (Words, REQ-BASE-07, 09, 11) |
 | Cheats | Cheat codes kept per game and included in a backup. | [USAGE](../09-user-guide/USAGE.md) (Backup) |
 | cnc-ddraw | An open-source replacement for DirectDraw, fetched when a game is set up, that gives DirectDraw games an ordinary window with the Mac's title bar (`window: frame`). | [USAGE](../09-user-guide/USAGE.md) (PC games) |
 | Coin | The arcade credit. Neo Geo and MAME games ignore Start until a coin is in (the Select button); the setting "Insert a coin when Start is pressed" does it for the person. System flag `coin_op` (code). | [USAGE](../09-user-guide/USAGE.md) (Arcade coins) |
@@ -52,10 +56,12 @@ vuretro is a cross-platform retro gaming app. It plays console and arcade games 
 | Disc protection | Signs that a game checks its original disc (SafeDisc, SecuROM, StarForce). vuretro only reports it; it never bypasses it and never offers a crack. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (Safety) |
 | DXMT | A renderer that draws Direct3D 10/11 over Metal. Apple chips, macOS 14 or later; needs an engine whose Wine exports what DXMT calls. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (Renderers) |
 | DXVK | A renderer that draws Direct3D over Vulkan (MoltenVK on a Mac). `dxvk` is for Direct3D 10/11; `dxvk9` for Direct3D 9. It cannot draw 10/11 on a Mac (no geometry shaders). | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (Renderers) |
-| Engine | For Windows games: a build of Wine, with its libraries, that runs a game. One the app fetches (`default`, Sikarugir's Wine 10.0) or one the person adds; chosen per game in the profile (`PcEngine`, code). Not a game engine. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (What was built) |
+| Ended by itself | A game's process ended and the person did not ask it to stop (no Stop, no stop keys, no Quit of the app). | [pc-quickexit](./spec/pc-quickexit.md) (Words) |
+| Engine | For Windows games: a build of Wine, with its libraries, that runs a game. One the app fetches (`default`, Sikarugir's Wine 10.0) or one the person adds; chosen per game in the profile (`PcEngine`, code). Not a game engine. The steam spec calls Wine Staging 11.21 "the app's default engine"; which is the default today is not settled here (Q-10). The Steam setup always uses Sikarugir 10.0, whatever the default (REQ-STEAM-04). | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (What was built), [steam](./spec/steam.md) section 4 |
 | Event (runner event) | One JSON line the runner writes: `ready`, `state`, `screenshot`, `progress`, `error`, `exit`. Defined once in `vuretro_core::protocol`. | [ARCHITECTURE](../02-architecture/ARCHITECTURE.md) (Runner reports) |
 | Favorite | A flag on a game (`GameMeta.favorite`); the Library has a Favorites view. | [USAGE](../09-user-guide/USAGE.md) |
-| Fix (game fix) | A known setting of one Windows game, written once into an `.ini`-like file the game keeps in the Windows user's Documents, to stop stutter under Rosetta. The list is `game_fixes.json`; a game not on it is left alone. Also `game_windows.json` lists games that want their own window. | `Fix` in `crates/library/src/adapters/game_fixes.rs` |
+| Fix (game fix) | A known setting of one Windows game, written once into an `.ini`-like file the game keeps in the Windows user's Documents, to stop stutter under Rosetta. The list is `game_fixes.json`; a game not on it is left alone. Also `game_windows.json` lists games that want their own window. Which games `game_fixes.json` applies to is stated differently in pc-game-window (REQ-WIN-12: native macOS games) and steam (REQ-STEAM-21: Wine games); not settled here (Q-11). | `Fix` in `crates/library/src/adapters/game_fixes.rs` |
+| Front app | The macOS app that has the keyboard and is in front. On macOS 14 and later, switching it is cooperative: an app asks, and the app in front yields. | [keyfocus](./spec/keyfocus.md) (section 1, RULE-WINE-57) |
 | Game window | The window of the runner that shows a running console game (OpenGL, or the basic minifb window). For a Windows game, the window Wine makes. | [ARCHITECTURE](../02-architecture/ARCHITECTURE.md), [pc-game-window](./spec/pc-game-window.md) |
 | Generated tile art | The tile vuretro draws for a PC game that has no usable exe icon: system colour, title or initials, a gradient taken from the title. Same title, same art. | [pc-tile-art](./spec/pc-tile-art.md) |
 | Hardware rendering, 3D system | A core that draws with OpenGL on the graphics card instead of handing over pixels (N64, PSP, GameCube, PS2, 3DS). These systems are off until the person turns them on after a check of the computer (`hardware` in the registry). | [ARCHITECTURE](../02-architecture/ARCHITECTURE.md), [USAGE](../09-user-guide/USAGE.md) |
@@ -65,30 +71,41 @@ vuretro is a cross-platform retro gaming app. It plays console and arcade games 
 | Host access | A profile choice (`host_access`, default off): whether a Windows game sees the person's files through `Z:` and the user folders. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (What was built, Safety) |
 | Import | Copying a game file or folder into vuretro's own library (the original is never changed). Contrast "Link". | [USAGE](../09-user-guide/USAGE.md) (Add games) |
 | Installer (Windows) | A `setup.exe` or `.msi` that installs a Windows game. Kinds detected by signature, not by running: `setupfactory`, `installshield`, `inno`, `nsis`, `msi`, `unknown`; each has a silent-run rule. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (Installers) |
+| Known cause (quick exit) | A cause of a quick exit the app can name from evidence of that launch: `OnlineFix.dll` or `OnlineFix.ini` next to the program (the copy needs the Windows Steam client running), or the `[S_API FAIL]` marker in the log, which appears only on a diagnostic run. Otherwise the message says "no known cause" and does not guess. | [pc-quickexit](./spec/pc-quickexit.md) (Words, REQ-QEXIT-04, 05) |
 | Launcher (port) | The port through which the core starts a game process (`Launcher`, `GameProcess`, code); implemented by `ProcessLauncher`. | [ARCHITECTURE](../02-architecture/ARCHITECTURE.md) |
 | libretro | The interface between a frontend (vuretro) and an emulator core. vuretro's `libretro-sys` crate holds only the parts it uses. | [ARCHITECTURE](../02-architecture/ARCHITECTURE.md) (Crates) |
 | Library | Three meanings: the person's collection of games; the Library screen (sidebar, grid or list); the crate `vuretro-library` (adapters, scanning, BIOS, import). See section 6. | [USAGE](../09-user-guide/USAGE.md), [ARCHITECTURE](../02-architecture/ARCHITECTURE.md) |
 | Library entry | Not a code type. This page uses it for one game as the library lists it: a file on disk (`GameEntry`, code) plus what is remembered about it (`GameMeta`, code), shown to the UI as `GameView`. Native games are listed apart. See section 6. | `crates/core/src/model.rs` |
 | Link (ROM folder) | Reading a folder of games in place, without copying (`rom_dir`). Linked games cannot be removed from vuretro. | [USAGE](../09-user-guide/USAGE.md) |
+| Locked (control) | A control that would start another game while one is busy: it stays visible at its place, cannot start a game, and says why ("A is open", or "Starting A…"). How it looks is the Designer's. | [play-lock](./spec/play-lock.md) (Words, REQ-LOCK-01, 11) |
 | Macro | One key or pad button that does more than one thing: a Combo, a Turbo or a Sequence; global or per game. A "Move" turns fighting-game notation into a sequence. | [USAGE](../09-user-guide/USAGE.md) (Macros), [MACROS](../09-user-guide/MACROS.md) |
 | Main exe, program | The Windows program that Play starts for a game (`program` in the profile, a path on `C:`). | [pc-tile-art](./spec/pc-tile-art.md) (RULE-PCART-05, a hypothesis there) |
-| Mark | A word kept in a game's `ready` file saying a step was done once (for example `rev-1`, `winetricks:vcrun2015`, `nobase`, a fix id), so it is not repeated. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (What vuretro has today) |
+| Mark | A word kept in a game's `ready` file saying a step was done once (for example `rev-1`, `winetricks:vcrun2015`, `nobase`, a fix id), so it is not repeated. Since BASE-RETRY a mark can also record a failure (see "Recorded failure"); its exact form is in the data dictionary (TA). | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (What vuretro has today), [base-runtimes-retry](./spec/base-runtimes-retry.md) (Words) |
 | Native game | A game that is a program of its own, started as it is, with no core and no ROM (for example the Road Rash port); it keeps its own saves and controls. Listed in Settings as `native_games`. Not to be confused with the `native/` folder of the data directory, which also holds Windows games. | [USAGE](../09-user-guide/USAGE.md), [ADR-002](../02-architecture/adr/ADR-002-native-games-on-home.md) |
 | Netplay, room | Planned playing together over a network by rollback (GGPO style); a room is 2 to 4 machines in one game. Plan only, no code yet. | [NETPLAY](../09-user-guide/NETPLAY.md) |
+| Open (game), the open game | A game window or process started by vuretro is running (libretro, Windows, Steam, native or the demo). Only one game is open at a time. Steam running with no game is not an open game. | [play-lock](./spec/play-lock.md) (Words, REQ-LOCK-02), REQ-STEAM-17 |
+| Open Steam | The action that starts Steam, or brings its window forward if it runs, without UI automation; the store, installs, updates, uninstalls and the account are handled in Steam's window. | [steam](./spec/steam.md) (REQ-STEAM-14) |
 | Override (DLL) | An entry for `WINEDLLOVERRIDES` (for example `quartz=n,b`) that makes Wine use a library the game brings. A second, unrelated use: `config/overrides.json` holds per-system and per-game settings. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md), [USAGE](../09-user-guide/USAGE.md) |
 | Patch (IPS, UPS, BPS) | A small file for a translation or ROM hack; applying it adds a patched copy beside the game and never changes the original. | [USAGE](../09-user-guide/USAGE.md) |
 | `.pcgame` | A small JSON file `{ "id": "<id>" }` in the `pc` folder that stands for an installed Windows game in the library; the system `windows` accepts it as an extension. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (The library entry of an installed game) |
 | PC (Windows) system | The registry system with id `windows`, runtime `wine`, folders `pc`, `windows`, `pc-games`, `windows-games`; extensions `iso`, `zip`, `7z`, `pcgame`. | `crates/core/data/systems.json`, [PC-INSTALL](../09-user-guide/PC-INSTALL.md) |
+| Playing banner | The note that shows while a game is open: "Playing <title>" and, on its second line, only the stop keys ("⌘⌥Q stops it from anywhere" on macOS). Off Home, and on Home when the open game has no tile, it carries the view's one Stop button. | [play-lock](./spec/play-lock.md) (REQ-LOCK-05, 13) |
 | Port (architecture) | A trait in `ports.rs` (`Store`, `Catalog`, `Locator`, `Launcher`, `NativeInstaller`, `Archive`, `Machine`, `ArtSource`, `CoreInstaller`) through which the core reaches the outside; tests use in-memory fakes. | [ARCHITECTURE](../02-architecture/ARCHITECTURE.md) (Layers) |
 | Prefix | A game's own Windows: the folder Wine keeps its registry, drives and installed files in, at `native/pc/<id>/prefix`. It also holds the game's saves, so removing the game deletes them. It keeps settings apart; it is not a sandbox. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md), [pc-game-removal](./spec/pc-game-removal.md) |
 | Preview | A cover picture the app makes by running a game for a short while in the background, only for games on screen that have no picture. | [USAGE](../09-user-guide/USAGE.md) (Play) |
 | Profile (PC profile) | The record of what the person chose for one Windows game: `profile.json` in the game's folder (`PcProfile`, code), layered over a recipe (recipe, then profile; a profile value wins). `ready` records what was done; the profile records what was chosen. Not the same as a macro profile (section 6). | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (One record per game) |
+| Quick exit | A PC game (Windows through Wine) that ended by itself with a run time under 15 s (strict, fixed in code). The app then shows one plain message with the log path, and a cause when one is known. | [pc-quickexit](./spec/pc-quickexit.md) (Words, REQ-QEXIT-01) |
 | Rar feature | The Cargo feature `rar` is the single switch for rar support. | [ARCHITECTURE](../02-architecture/ARCHITECTURE.md) (Archives in the PC wizard) |
+| Ready (Steam) | Steam is running, logged in and able to start a game. How the app tells, without reading credentials, is the TA's (steam spec Q-14). Not the same as the "Ready" state of a system on Cores & BIOS (section 6). | [steam](./spec/steam.md) (Words, REQ-STEAM-09) |
 | Recipe | An entry of `crates/library/data/pc_games.json` that says how to recognise a known Windows game's disc and what it needs (stubs, registry, winetricks, overrides, window, renderer, env...). A disc no recipe knows is tried as it is. Adding a game needs no code. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (What vuretro has today), `crates/library/src/adapters/pc_recipes.rs` |
 | Recipe revision | A number in a recipe that changes when what is done to a game changes, so older set-ups are redone where it matters. | `Recipe.revision` (code) |
+| Recorded failure | A mark in a game's `ready` file saying a base verb was tried and failed, so the next start does not run it again; cleared by "Retry Windows components" or, once, by an engine change. | [base-runtimes-retry](./spec/base-runtimes-retry.md) (Words, REQ-BASE-01, 03) |
+| Remove Steam | One action that asks first (space freed; every game installed through Steam in vuretro is deleted too), then stops Steam and removes the whole Steam setup, login token included; play-time records stay. | [steam](./spec/steam.md) (REQ-STEAM-25) |
 | Renderer | What draws Direct3D for a Windows game: `wined3d` (Wine's own, over OpenGL), `dxvk`, `dxvk9`, `dxmt` or `d3dmetal`. The app suggests one for the computer; the person may change it. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (Renderers) |
+| Retry Windows components | The item in a game's menu that clears the recorded failure of the base step and runs it again; before it runs, only that game's wineserver is stopped and only the retried verb's download cache is cleared. | [base-runtimes-retry](./spec/base-runtimes-retry.md) (REQ-BASE-03) |
 | ROM | A game file of a cartridge or disc system. Never shipped; the person brings their own. | [USAGE](../09-user-guide/USAGE.md) |
 | Rosetta | Apple's translation layer. Wine games on Apple Silicon need Rosetta 2; the process may run translated. | [USAGE](../09-user-guide/USAGE.md), [PC-INSTALL](../09-user-guide/PC-INSTALL.md) |
+| Run time | For a PC game: the seconds from the start of the game's process (after the setup card ends) to the moment the app sees it ended; setup time is not part of it. | [pc-quickexit](./spec/pc-quickexit.md) (Words) |
 | Runner | The separate process `vuretro-runner` that runs one game (core loading, window, audio, pads). If a core crashes, only the game is lost. It reports to the app by events. | [ARCHITECTURE](../02-architecture/ARCHITECTURE.md) (Overview) |
 | Runtime (system) | What runs a system when it is not a libretro core; today only `wine`. | `System.runtime` (code) |
 | Save RAM | A game's battery save, `<rom>.srm`, written every 30 seconds and on exit. | [ARCHITECTURE](../02-architecture/ARCHITECTURE.md) (How a game runs) |
@@ -97,6 +114,11 @@ vuretro is a cross-platform retro gaming app. It plays console and arcade games 
 | Settings scope | The three levels of game settings and key bindings: the game, then its system, then All games; the first that is set wins. | [USAGE](../09-user-guide/USAGE.md) (Settings and controls per system) |
 | Shelf | The one horizontal row of tiles on Home. | [ui-09-home](./spec/ui-09-home.md) |
 | Staging | The hidden working folder `native/pc/.arc-<job>/` (with `marker.json` and `content/`) where an archive is unpacked, on the same volume as the games so that placing a game is a rename. Leftovers are swept at start-up. Also `.iso-<id>` and `.del-<job>`. | [ADR-004](../02-architecture/adr/ADR-004-archive-job-and-staging.md), [ARCHITECTURE](../02-architecture/ARCHITECTURE.md) |
+| Starting | Play was pressed and the answer has not come yet (core download, Windows setup card, "Starting", or waiting for Steam to be Ready). A starting game counts as busy and has no Stop; there is no cancel of a start. | [play-lock](./spec/play-lock.md) (Words, REQ-LOCK-03), REQ-STEAM-15 |
+| Steam | Valve's Windows Steam client (`steam.exe` and its helpers), run under Wine by vuretro on macOS only. Not Steam for Mac, which vuretro never reads, writes or starts. Started when needed, kept in the background while vuretro is open, closed when vuretro quits. | [steam](./spec/steam.md) (Words, REQ-STEAM-01, 11, 26) |
+| Steam game | A game installed by Steam into the Steam setup, identified by its Steam app ID; listed under the Windows (PC) games with its Steam title, and started through Steam. | [steam](./spec/steam.md) (Words, REQ-STEAM-12, 15) |
+| Steam setup | Everything vuretro creates to run Steam: the Wine prefix Steam is installed in (reports Windows 10, runs on Sikarugir 10.0), the client files Valve's installer and updater put there, and the games Steam installs into its own library folder in that prefix. One shared setup per Mac user, inside vuretro's data folder; where exactly is the TA's. | [steam](./spec/steam.md) (Words, REQ-STEAM-04, 10, 11) |
+| Stop game | On Home, the pill of the open game: it reads "Stop game" and opens a confirm ("Stop A?", "Keep playing" / "Stop game") before stopping. Elsewhere Stop is the Playing banner's button, with no confirm; the stop keys stop at once everywhere. | [play-lock](./spec/play-lock.md) (REQ-LOCK-05, 11) |
 | Stub | In a recipe, a stand-in file for a driver (for example `aweman32`, answering that there is no Sound Blaster AWE32 card). | `Stub` (code) |
 | System | A game platform known to vuretro (id, name, default core and alternatives, extensions, folders, BIOS, look, hardware flag, runtime); data in `systems.json`. A system can be switched off. | [USAGE](../09-user-guide/USAGE.md), `crates/core/src/registry.rs` |
 | Tauri | The desktop shell framework of the app (`src-tauri/`); its commands are thin glue over `App`. | [ARCHITECTURE](../02-architecture/ARCHITECTURE.md) |
@@ -107,8 +129,9 @@ vuretro is a cross-platform retro gaming app. It plays console and arcade games 
 | Window mode | How a Windows game's window is made: `frame` (own window with the Mac title bar, cnc-ddraw), `desktop` (Wine virtual desktop) or `zoom` (as big as the screen). | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) |
 | Windows version | The version of Windows that Wine reports to a game (for example `winxp`, `win10`); a profile choice. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) |
 | Wine | The compatibility layer that runs Windows programs on macOS and Linux. Not a sandbox. On Windows vuretro does not use it. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) |
-| winetricks | A script that installs Windows libraries (verbs such as `vcrun2015`) into a prefix; the one on the computer is used. | [USAGE](../09-user-guide/USAGE.md) (PC games) |
+| winetricks | A script that installs Windows libraries (verbs such as `vcrun2015`) into a prefix; the one on the computer is used. base-runtimes-retry says the app keeps winetricks in its own app tools folder; which is current is not settled here (Q-12). | [USAGE](../09-user-guide/USAGE.md) (PC games), [base-runtimes-retry](./spec/base-runtimes-retry.md) (Words) |
 | Wizard (PC install wizard) | The step-by-step screen that adds a Windows game from an installer, a disc image or an archive, with the settings the game needs, then lists it in the library. Steps: Introduction, Agreement, Advanced, Requirements, Destination, Install and Configure, Summary. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (The wizard), [wiz-archive](./spec/wiz-archive.md) |
+| Yield (activation) | On macOS 14 and later, the cooperative call by which the front app lets another app come to the front. When vuretro is in front and a Windows game is about to appear, vuretro yields to Wine (every Wine process is the app `org.winehq.wine`), so the game gets the keyboard without a click. Not UI automation. | [keyfocus](./spec/keyfocus.md) (REQ-KEYFOCUS-01..03, 06; RULE-KF-01); CD-035 |
 | `Z:` drive | Wine's mapping of `/` into a game's Windows. Removed from a new prefix unless host access is on. | [PC-INSTALL](../09-user-guide/PC-INSTALL.md) (Safety) |
 
 ## 5. Domain model
@@ -151,6 +174,47 @@ Reading notes:
 *Part 2 of 2. Source: `docs/assets/diagrams/glossary-windows-install-play.mjs`; style: [DIAGRAM-STYLE](../03-design/DIAGRAM-STYLE.md).*
 A disc image put in the `pc` folder skips the wizard: the first Play sets the game up from the disc (using its recipe, if one matches) and later Plays start it at once.
 
+### 5.4 The Steam setup (added 2026-12-23)
+Written as a table, not yet drawn (Q-13). Concepts, not code types. Source: [steam](./spec/steam.md) sections 3, 5 and 9; the exact storage is the TA's (steam spec Q-09, Q-13).
+
+| From | Relation | To | Count | Source |
+|---|---|---|---|---|
+| Mac user | has | Steam setup | 0..1 (one shared setup, D-Q01) | REQ-STEAM-10 |
+| Steam setup | holds | Wine prefix (reports Windows 10) | 1 | REQ-STEAM-04 |
+| Steam setup | runs on | Engine (Sikarugir 10.0, whatever the default engine) | 1 | REQ-STEAM-04 |
+| Steam setup | holds | Steam client files (installed by Valve's installer, updated by Steam) | 1 | REQ-STEAM-02, 22 |
+| Steam setup | holds, in Steam's library folder | Steam game | 0..* | Words; REQ-STEAM-12 |
+| Steam game | is identified by | Steam app ID | 1 | Words |
+| Steam game | is listed as | Library entry under PC (Windows), with its Steam title | 0..1 (not while partly installed; Steam tools never) | REQ-STEAM-12 |
+| Steam game | keeps | Play time (stays after uninstall or Remove Steam) | 1 | REQ-STEAM-13, 25 |
+| Steam setup | is separate from | Steam for Mac and its folder | never touched | REQ-STEAM-11 |
+
+Reading notes:
+- A Steam game lives in the Steam setup's prefix, where Steam installs it (steam spec Words), not in a game folder `native/pc/<id>/` of its own (steam spec section 9, point 2). That a game needing Steam must run in the same prefix as the running client is RULE-WINE-14 of the steam spec, a hypothesis there. How the library, covers and play time key a Steam game (by app ID rather than by path) is the TA's (steam spec section 9, point 3).
+- Removing a Steam game is Steam's own uninstall; vuretro deletes nothing (REQ-STEAM-13). Remove Steam deletes the whole setup, its games included (REQ-STEAM-25).
+
+States of Steam, as the steam spec names them (the spec has no state diagram; names beyond "Ready" are descriptive):
+| State | Meaning | Source |
+|---|---|---|
+| Not set up | No Steam setup exists; the person sees one entry point only | REQ-STEAM-04; steam spec Q-18 |
+| Setting up | "Set up Steam" is running; a second one is refused | REQ-STEAM-06 |
+| Set up, not running | The setup exists; Steam is started only when needed (Play, Open Steam, Remove on a Steam game) | REQ-STEAM-26 |
+| Running, not Ready | Steam runs but is not signed in, or is still starting | REQ-STEAM-15 |
+| Ready | Running, logged in, able to start a game | Words; REQ-STEAM-09 |
+Steam running in any state is not an open game (REQ-STEAM-17); it is closed when vuretro quits (REQ-STEAM-26).
+
+### 5.5 The playing state of the app (added 2026-12-23)
+One game at a time, for every kind of game (DR-LOCK-02). Source: [play-lock](./spec/play-lock.md) Words and REQ-LOCK-03, 06; [pc-quickexit](./spec/pc-quickexit.md) REQ-QEXIT-01; [steam](./spec/steam.md) REQ-STEAM-15, 17.
+
+| From | Event | To | Notes |
+|---|---|---|---|
+| Idle (no game open) | Play pressed | Starting | Busy from the press; other games locked (REQ-LOCK-03) |
+| Starting | The game's process runs (for Steam: the game, not Steam) | Open | No gap in the lock (REQ-LOCK-03, 11) |
+| Starting | The launch fails, or Steam is not Ready in time | Idle | Lock lifts; the failure is shown (REQ-LOCK-06, REQ-STEAM-15) |
+| Open | The game ends: closed, crashed, Stop, stop keys, or ended by itself (`game-exited`) | Idle | Lock lifts within 250 ms (REQ-LOCK-06) |
+| Open | A PC game ended by itself with a run time under 15 s | Idle | Same as above, plus the quick-exit message (REQ-QEXIT-01, 07) |
+Busy = Starting or Open. A Windows set-up that starts no game (Retry Windows components, an installer, the wizard install) is not part of this state (REQ-LOCK-03).
+
 ## 6. Words used in more than one way
 | Word | Meanings found | Needs |
 |---|---|---|
@@ -161,6 +225,10 @@ A disc image put in the `pc` folder skips the wizard: the first Play sets the ga
 | native | native game (own program); `native/` data folder; "native port" | see Q-04 |
 | engine | Wine build for Windows games; never a game engine | none |
 | cover, art, preview, tile art, thumbnail | pictures of a game at different layers (see the entries) | see Q-05 |
+| Ready | a system's state on Cores & BIOS; Steam running and logged in ("Ready (Steam)") | always qualified when Steam is meant |
+| busy | play-lock's "busy" (a game open or starting); `PC_BUSY`, the answer when a Windows game is already being set up | none; play-lock keeps them apart (REQ-LOCK-03) |
+| setup, set up | the Steam setup (the whole Steam prefix and client); the setup card of a Windows game's first launch; the PC wizard install | the reader checks the context |
+| open | the open game (running); "Open Steam" (start or bring Steam forward) | none |
 
 ## 7. Open questions for the PM
 | ID | Question | Why it matters |
@@ -174,10 +242,16 @@ A disc image put in the `pc` folder skips the wizard: the first Play sets the ga
 | Q-07 | USAGE says "Insert a coin when Start is pressed" is off by default (Settings text, Arcade coins) and also on by default (Neo Geo section). Which is current? (Observed conflict.) **Resolved 2026-12-15 (user decision): insert-coin is off by default; USAGE.md was corrected.** | User guide; defaults are a stakeholder matter. |
 | Q-08 | Terms the BA did not research in depth because they are not in the sources read: cheats (stored where, how used), macro profiles, ScreenScraper account use, Scale2x vs bilinear details. Should the domain expert add them? | Completeness of the glossary. |
 | Q-09 | Wine, macOS and game rules in this page (renderer limits on Apple chips, Rosetta, D3DMetal import, zoom permission) are copied from PC-INSTALL and USAGE; the domain expert did not re-check them for this page. Ask the domain expert through the PM? | Marked here as documentation, not confirmed. |
+| Q-10 | Which engine is the app's default today: Sikarugir Wine 10.0 (this page, PC-INSTALL) or Wine Staging 11.21 (steam spec section 4)? Not decided here; the TA reads it from the code (DOCREF-ENGINE-FACTS-1 (a)); if it is a choice, it is the stakeholder's. Same as SRS OQ-10. | "Engine" entry; UC-13. |
+| Q-11 | Which games does `game_fixes.json` apply to: Windows games (this page), native macOS games (pc-game-window REQ-WIN-12 note) or Wine games including Steam games (REQ-STEAM-21)? Not decided here (DOCREF-ENGINE-FACTS-1 (b)). Same as SRS OQ-11. | "Fix" entry. |
+| Q-12 | Is winetricks the one on the computer (USAGE) or the app's own copy in the app tools folder (base-runtimes-retry Words)? The TA confirms from the code; the user guide or this entry is then corrected. | "winetricks" entry; observation of the documents. |
+| Q-13 | Sections 5.4 (Steam setup) and 5.5 (playing state) are tables. Should the Designer draw them in the style of figures 5.1a and 5.1b? A presentation choice. | Observation. |
 
 ## 8. What was not verified
 - The diagrams are SVG files, rendered by the authors with headless Chrome. How GitHub displays them was not verified.
 - Terms were taken from reading documents and code; no program was run. The code shape of a few terms (`PcEngine`, `PcProfile`, `Recipe`, `System`, `GameMeta`) was read, not exercised.
 - Not every term in the code base is listed (for example internal archive types such as `Marker`, `Guard`, `ReportPolicy` are left to the data dictionary and design documents). The list covers terms a product reader meets.
-- Links were written by hand; the Tester's round 3 (2026-12-15) found all 110 resolve.
+- Links were written by hand; the Tester's round 3 (2026-12-15) found all 110 resolve. The links added on 2026-12-23 were not checked with `scripts/docs-linkcheck.mjs` (no command could be run).
+- The terms and sections 5.4 and 5.5 added on 2026-12-23 come only from the five specs and CD-027, CD-035; no code was read for them, and the state names of Steam other than "Ready" are descriptive, not the spec's or the code's.
+- `spec/steam-engine-patch.md` (uncommitted, not on `main` on 2026-12-23) was not read; its terms are not here.
 - No reference source with a restricted licence was used; no clean-room entry is needed.
