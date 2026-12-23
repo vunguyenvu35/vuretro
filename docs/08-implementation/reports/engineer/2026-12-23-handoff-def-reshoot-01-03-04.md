@@ -38,7 +38,7 @@ npm run build
 ## 4. Pending until a browser may run
 1. Measure T-SET-13 to 17 and T-CTL-1 to 3 on a render.
 2. Run the scenarios whose data or code changed: `cores`, `controls`, `library:menu:*`, `library:details:*`, `library:confirm-remove`, `library:quick-exit*`, `home:quick-exit*`, `settings:data:*`, and all `home:*` (the shelf order changed).
-3. Re-shoot: `app-cores`, `app-library`, `app-home`, `app-controls` (docs/assets/images), `SCREEN-INVENTORY/real/home-open.png`, `SET-13/real/display.png`, and `UI-03/real/after/rail-tip-hover.png` if the Library cards behind the tooltip show (they hold the old name). `app-welcome` shows no changed data.
+3. Re-shoot: `app-cores`, `app-library`, `app-home`, `app-controls` (docs/assets/images), `SCREEN-INVENTORY/real/home-open.png`, `SET-13/real/display.png`. Looked at and not affected: `UI-03/real/after/rail-tip-hover.png` (only Neo Geo games in view). `app-welcome` is the empty library, so it should not change.
 4. With the new `home-open.png`: line 158 of SCREEN-INVENTORY.md names "Mega Man X8".
 
 ## 5. For the PM
