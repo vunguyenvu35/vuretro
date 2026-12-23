@@ -155,7 +155,7 @@ Made with the repository's own `node scripts/ui-shots.mjs --item SCREEN-INVENTOR
 | SC-03, PN-01, PN-02, OV-01 | Library with the game menu open | [library-menu-normal.png](SCREEN-INVENTORY/real/library-menu-normal.png) | Re-shoot pending: pre-UI-PCART build; the Windows card is under the menu |
 | SC-01 | Home with a loaded shelf (mock data) | [home-cold.png](SCREEN-INVENTORY/real/home-cold.png) | Re-shoot pending: Windows tile "Mega Man X8" shows the generic monitor icon |
 | SC-01 | Home shell | [home-shell.png](SCREEN-INVENTORY/real/home-shell.png) | Re-shoot pending: Windows tiles show the generic monitor icon |
-| SC-01, PN-04 to PN-08 | Home open | [home-open.png](SCREEN-INVENTORY/real/home-open.png) | Current: 00dce47, 2026-12-23; "Sample Tycoon" shows its monogram and "Mega Man X8" its icon plate (UI-PCART) |
+| SC-01, PN-04 to PN-08 | Home open | [home-open.png](SCREEN-INVENTORY/real/home-open.png) | Current: a8adca0, 2026-12-23 (DEF-RESHOOT-01); "Sample Tycoon" shows its monogram (UI-PCART). The Windows game with an icon plate, "Sample Runner", is the last tile and not in view; `app-library.png` shows its plate |
 | SC-01, OV-03 | Home system menu | [home-system.png](SCREEN-INVENTORY/real/home-system.png) | Re-shoot pending: pre-UI-PCART build (no Windows tile in view, so it shows no UI-PCART fault, but the build is stale) |
 | PN-01 | Sidebar expanded | [sidebar-expanded.png](SCREEN-INVENTORY/real/sidebar-expanded.png) | Re-shoot pending: the Library grid's Windows card ("Mega Man X8") shows the brand preview, not the `ArtPlate`; not checked whether the mock gives it a preview |
 | PN-01 | Sidebar rail | [sidebar-rail.png](SCREEN-INVENTORY/real/sidebar-rail.png) | Re-shoot pending: pre-UI-PCART build |
