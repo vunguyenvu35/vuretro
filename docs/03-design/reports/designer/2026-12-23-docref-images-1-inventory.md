@@ -1,5 +1,3 @@
-Role: designer
-
 ---
 id: REPORT-DESIGNER-DOCREF-IMAGES-1-INVENTORY
 status: draft
@@ -8,6 +6,8 @@ author-role: designer
 sources: docs/04-wbs/backlog.md (DOCREF-IMAGES-1), docs/03-design/UI.md, docs/03-design/DIAGRAM-STYLE.md, docs/03-design/*/screen-spec*.md, scripts/ui-shots.mjs, scripts/ui-shots.lib.mjs, scripts/ui-shots.cold.mjs, docs/presentation/vuretro-reference-2026-12-23.docx (word/media), crates/controls/src/lib.rs (default keys, read only)
 links: DOCREF-IMAGES-1, DOCREF-UIMD-1, DOCREF-SCRINV-1, docs/03-design/reports/designer/2026-12-23-reference-ch5-design.md
 ---
+
+Role: designer
 
 # DOCREF-IMAGES-1: inventory of the UI-side images (Designer part)
 
