@@ -2,32 +2,59 @@
 //! Accessibility call: a second `steam.exe` hands the request to the running client.
 
 use super::command::{self, Action, SteamArg};
-use super::{log, probe, ChildSeen, SteamAdapter};
+use super::{log, probe, ChildSeen, ProcInfo, SteamAdapter};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use vuretro_core::steam::{IssueKind, Probe, SteamIssue};
+
+/// How old the follow's last full look may be for the supervisor to use it: its 10 s full look
+/// and one 2 s probe late.
+const SHARED_LOOK_AGE: Duration = Duration::from_secs(12);
 
 impl SteamAdapter {
     /// One look at the processes of the Steam prefix. The `steam.exe` the app started counts as
     /// Steam while it runs (revision 2026-12-23, ruling 3).
     pub(super) fn probe(&self) -> Probe {
         let procs = self.sys.processes();
-        let mut probe = probe::classify(self.sys.as_ref(), &self.tie, &self.prefix(), &procs);
-        if let ChildSeen::Running(_) = self.child_seen(&procs) {
+        self.probe_of(&procs)
+    }
+
+    /// The supervisor's look: while a game is followed, its last full look (at most
+    /// `SHARED_LOOK_AGE` old) is used instead of a look of its own (TA r9 test result ruling 1, L2).
+    pub(super) fn probe_for_status(&self) -> Probe {
+        let shared = self
+            .shared_look
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|(at, _)| self.clock.now().saturating_sub(*at) <= SHARED_LOOK_AGE)
+            .map(|(_, procs)| procs.clone());
+        match shared {
+            Some(procs) => self.probe_of(&procs),
+            None => self.probe(),
+        }
+    }
+
+    /// What `procs` (a look at this user's processes) says of the Steam prefix.
+    fn probe_of(&self, procs: &[ProcInfo]) -> Probe {
+        let mut probe = probe::classify(self.sys.as_ref(), &self.tie, &self.prefix(), procs);
+        if let ChildSeen::Running(_) = self.child_seen(procs) {
             probe.steam = true;
             probe.any = true;
         }
         probe
     }
 
-    /// Start `steam.exe` with `arg`. When Steam does not run yet its log starts empty. Only a
+    /// Start `steam.exe` with `arg`. When Steam does not run yet its log starts anew, the one before
+    /// kept as `steam.log.1`. Only a
     /// start of Steam itself (`Silent`, `Plain`) is followed as the app's `steam.exe`; a
     /// hand-off is let go.
     pub(super) fn start(&self, wine: &Path, arg: SteamArg) -> Result<(), String> {
         let steam_log = self.steam_log();
         if !self.probe().steam {
-            log::empty(&steam_log);
+            // the run before stays readable in `steam.log.1` (TA r9 test result ruling 3)
+            log::rotate(&steam_log, log::STEAM_CAP);
         }
         let built = command::build(&self.paths, wine, self.sys.machine(), Action::Steam(arg));
         let child = self.sys.spawn(&built, &steam_log)?;

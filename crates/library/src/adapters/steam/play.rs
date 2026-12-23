@@ -9,7 +9,7 @@ use super::command::{self, Action, SteamArg};
 use super::matching::{classify, Drives, Kind, ProcInfo, RegionStats, Tie};
 use super::probe::{server_seen, tied, tied_to, Look};
 use super::registry::parse_active_user;
-use super::{ChildSeen, SteamAdapter, SteamSys};
+use super::{ChildSeen, SharedLook, SteamAdapter, SteamSys};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -26,6 +26,7 @@ struct PlayOps<'a> {
     /// `None` for the probe of Steam alone: nothing is the game then.
     install_dir: Option<&'a Path>,
     drives: Drives,
+    app_id: u32,
 }
 
 impl PlayOps<'_> {
@@ -83,10 +84,16 @@ impl LaunchOps for PlayOps<'_> {
     }
     // a failure's own text goes to steam.log, never to the page (TA conformance slice 3, S4)
     fn start_steam(&self) -> Result<(), String> {
-        self.a.start(self.wine, SteamArg::Silent).inspect_err(|e| {
-            self.a
-                .note(&format!("Play: Steam could not be started: {e}"));
-        })
+        self.a
+            .start(self.wine, SteamArg::Silent)
+            .inspect(|()| {
+                // the log started anew with Steam: Play's line goes in it again (TA r9 ruling 3)
+                self.a.note(&format!("Play: app {}", self.app_id));
+            })
+            .inspect_err(|e| {
+                self.a
+                    .note(&format!("Play: Steam could not be started: {e}"));
+            })
     }
     fn applaunch(&self, app_id: u32) -> Result<(), String> {
         let built = command::build(
@@ -235,6 +242,7 @@ impl SteamAdapter {
             wine: &wine,
             install_dir: Some(&install_dir),
             drives: drives.clone(),
+            app_id: game.app_id,
         };
         self.note(&format!("Play: app {}", game.app_id));
         let first_seen = wait_and_launch(
@@ -271,7 +279,8 @@ impl SteamAdapter {
                 &self.play_limits,
             )
             .with_steam_log(self.steam_log())
-            .with_drives(drives),
+            .with_drives(drives)
+            .with_shared_look(self.shared_look.clone()),
         ))
     }
 }
@@ -300,7 +309,19 @@ pub struct SteamGameProcess {
     /// How many follow probes were taken and the longest one (for the `steam.log` line, ADR-011).
     probes: u32,
     slowest: Duration,
+    /// The steady follow (TA r9 test result ruling 1, L1): the game's processes of the last full
+    /// look (PID, start time), how many full looks in a row saw it, and when the last one was.
+    known: Vec<(u32, u64)>,
+    seen_in_row: u32,
+    last_full: Duration,
+    /// Where its full looks are left for the supervisor (L2).
+    shared: SharedLook,
 }
+
+/// Full looks in a row that must see the game before only its known processes are checked.
+const STEADY_AFTER: u32 = 3;
+/// A steady game still gets a full look this often (a new or relaunched process is caught).
+const FULL_EVERY: Duration = Duration::from_secs(10);
 
 impl SteamGameProcess {
     /// The game whose processes run under `install_dir`, first seen at `first_seen` (clock time).
@@ -327,7 +348,49 @@ impl SteamGameProcess {
             ended: false,
             probes: 0,
             slowest: Duration::ZERO,
+            known: Vec::new(),
+            seen_in_row: 0,
+            last_full: first_seen,
+            shared: SharedLook::default(),
         }
+    }
+
+    /// Leave its full looks in `shared` for the supervisor.
+    pub(crate) fn with_shared_look(mut self, shared: SharedLook) -> SteamGameProcess {
+        self.shared = shared;
+        self
+    }
+
+    /// Whether the game runs: once steady, by its known processes, with a full look every
+    /// `FULL_EVERY` and at once when none of them is alive (before the end's debounce starts).
+    fn look(&mut self, now: Duration) -> bool {
+        if self.seen_in_row >= STEADY_AFTER && now.saturating_sub(self.last_full) < FULL_EVERY {
+            let sys = &self.sys;
+            if self
+                .known
+                .iter()
+                .any(|(pid, start)| sys.alive(*pid, *start))
+            {
+                return true;
+            }
+        }
+        self.full_look(now)
+    }
+
+    /// A look at every process: the game's are kept as known, and the look is shared.
+    fn full_look(&mut self, now: Duration) -> bool {
+        let procs = self.sys.processes();
+        self.known = self.game_procs_in(&procs, true);
+        *self.shared.lock().unwrap_or_else(|e| e.into_inner()) = Some((now, procs));
+        self.last_full = now;
+        let seen = !self.known.is_empty();
+        self.seen_in_row = if seen { self.seen_in_row + 1 } else { 0 };
+        seen
+    }
+
+    /// The supervisor looks for itself again.
+    fn unshare(&self) {
+        *self.shared.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// Its notes to this `steam.log`.
@@ -377,6 +440,14 @@ impl SteamGameProcess {
 
     /// Those of `procs` that are the game's (re-tied and re-classified); `full`: the whole list.
     fn game_pids_in(&self, procs: &[ProcInfo], full: bool) -> Vec<u32> {
+        self.game_procs_in(procs, full)
+            .into_iter()
+            .map(|(pid, _)| pid)
+            .collect()
+    }
+
+    /// The game's processes of `procs`, by (PID, start time).
+    fn game_procs_in(&self, procs: &[ProcInfo], full: bool) -> Vec<(u32, u64)> {
         let look = Look {
             drives: &self.drives,
             game: Some(&self.install_dir),
@@ -392,8 +463,14 @@ impl SteamGameProcess {
         )
         .into_iter()
         .filter(|p| classify(p, &self.drives, Some(&self.install_dir)) == Kind::Game)
-        .map(|p| p.pid)
+        .map(|p| (p.pid, p.start_time))
         .collect()
+    }
+}
+
+impl Drop for SteamGameProcess {
+    fn drop(&mut self) {
+        self.unshare();
     }
 }
 
@@ -402,11 +479,12 @@ impl GameProcess for SteamGameProcess {
         let now = self.clock.now();
         if !self.ended && self.follow.due(now) {
             let at = std::time::Instant::now();
-            let seen = !self.game_pids().is_empty();
+            let seen = self.look(now);
             self.timed(at.elapsed());
             self.ended = self.follow.observe(now, seen);
             if self.ended {
                 self.note_probes();
+                self.unshare();
             }
         }
         Ok(self.ended.then(|| Exit {

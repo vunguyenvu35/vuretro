@@ -2871,9 +2871,15 @@ mod play {
         // revision 2026-12-22 (D4): the first probe that saw none (1200 s) - the first that saw one (0)
         let ran = g.ran_for().unwrap().as_secs_f64();
         assert!((1200.0..1202.0).contains(&ran), "ran for {ran}");
-        // one look every 2 s, not every poll
+        // one look every 2 s, not every poll; once steady, a full look only every 10 s and a
+        // check of the game's known processes in between (TA r9 test result ruling 1, L1)
         let probes = *sys.probes.lock().unwrap();
-        assert!((590..=610).contains(&probes), "{probes} looks");
+        let checks = *sys.alive_checks.lock().unwrap();
+        assert!(
+            (590..=610).contains(&(probes + checks)),
+            "{probes} + {checks} looks"
+        );
+        assert!((115..=140).contains(&probes), "{probes} full looks");
         assert!(sys.calls.lock().unwrap().is_empty(), "nothing signalled");
     }
 
@@ -3908,6 +3914,24 @@ mod play {
         println!("warm: {} tied, {:?}", again.len(), at.elapsed());
     }
 
+    /// The liveness check of the steady follow against this test's own process (macOS, read-only):
+    /// alive with the start time the process table gives, not with another one.
+    #[test]
+    fn the_liveness_check_knows_this_process_by_its_start_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let sys = RealSys::new(Paths::new(dir.path().join("data")));
+        let me = std::process::id();
+        let start = sys
+            .processes()
+            .into_iter()
+            .find(|p| p.pid == me)
+            .expect("this process is listed")
+            .start_time;
+        assert!(sys.alive(me, start));
+        assert!(!sys.alive(me, start + 1));
+        assert!(!sys.alive(u32::MAX - 1, start));
+    }
+
     /// The descriptor reader against this test's own process (macOS, read-only): a file held open in
     /// a folder named like a Wine server directory is listed with its path, so the tie can see it.
     #[test]
@@ -4220,8 +4244,9 @@ mod play {
             at.iter().any(|t| (30.0..32.1).contains(t)),
             "no full look when it went: {at:?}"
         );
+        // the end rule is unchanged: 5 s after the last look that saw it (at most one probe late)
         let end = clock.now().as_secs_f64();
-        assert!((35.0..38.5).contains(&end), "ended at {end}");
+        assert!((33.0..37.5).contains(&end), "ended at {end}");
         let ran = g.ran_for().unwrap().as_secs_f64();
         assert!((28.0..=32.0).contains(&ran), "ran for {ran}");
     }

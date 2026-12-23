@@ -46,8 +46,9 @@ mod tie_macos;
 
 #[cfg(target_os = "macos")]
 pub use matching::{
-    classify, is_candidate, program_of, Drives, Kind, ProcInfo, RegionStats, RegionWalk, ServerDir,
-    Tie, WalkEnd, WalkStep, Walks, REGION_LIFETIME_CALLS, WALK_BUDGET,
+    classify, is_candidate, look, needs_reread, program_of, ArgvRecheck, Drives, Kind, ProcInfo,
+    ProcTable, RegionStats, RegionWalk, ServerDir, Tie, WalkEnd, WalkStep, Walks,
+    REGION_LIFETIME_CALLS, WALK_BUDGET,
 };
 #[cfg(target_os = "macos")]
 pub use play::SteamGameProcess;
@@ -208,6 +209,13 @@ pub trait SteamSys: Send + Sync {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs())
     }
+    /// Whether process `pid` still runs with this start time (a check of one process, for the
+    /// steady follow; TA r9 test result ruling 1).
+    fn alive(&self, pid: u32, start_time: u64) -> bool {
+        self.processes_of(&[pid])
+            .iter()
+            .any(|p| p.start_time == start_time)
+    }
     /// Those of `pids` that still run, as they are now (a look at these processes only).
     fn processes_of(&self, pids: &[u32]) -> Vec<ProcInfo> {
         self.processes()
@@ -290,7 +298,14 @@ pub struct SteamAdapter {
     play_limits: PlayLimits,
     /// The `steam.exe` the app started last, while it is followed (memory only).
     child: std::sync::Mutex<Option<SpawnedSteam>>,
+    /// The last full look of the game being followed (clock time, processes): the supervisor's
+    /// tick uses it instead of a look of its own (TA r9 test result ruling 1, L2).
+    shared_look: SharedLook,
 }
+
+#[cfg(target_os = "macos")]
+/// A full look shared by the follow with the supervisor: when, and what it listed.
+pub(crate) type SharedLook = Arc<std::sync::Mutex<Option<(Duration, Vec<ProcInfo>)>>>;
 
 #[cfg(target_os = "macos")]
 impl SteamAdapter {
@@ -318,6 +333,7 @@ impl SteamAdapter {
             clock: Arc::new(SystemClock::new()),
             play_limits: PlayLimits::default(),
             child: std::sync::Mutex::new(None),
+            shared_look: SharedLook::default(),
         }
     }
 
@@ -481,7 +497,7 @@ impl SteamHost for SteamAdapter {
     fn status(&self) -> SteamStatus {
         log::cap(&self.steam_log(), log::STEAM_CAP);
         let record = self.record();
-        let probe = self.probe();
+        let probe = self.probe_for_status();
         let stopping = self.stopping.load(Ordering::SeqCst);
         SteamStatus {
             available: true,

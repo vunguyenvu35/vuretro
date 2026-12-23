@@ -192,6 +192,28 @@ pub(super) fn region_paths(
     }
 }
 
+/// Whether process `pid` still runs and started at `start_time` (seconds since the epoch, as the
+/// process table gives it): one `proc_pidinfo(PROC_PIDTBSDINFO)` call, for the steady follow.
+pub(super) fn alive(pid: u32, start_time: u64) -> bool {
+    let Ok(pid) = c_int::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: an all-zero struct of plain integers and byte arrays is valid.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = size_of::<libc::proc_bsdinfo>() as c_int;
+    // SAFETY: `info` is `size` bytes; the call writes at most that.
+    let n = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            &mut info as *mut libc::proc_bsdinfo as *mut c_void,
+            size,
+        )
+    };
+    n == size && info.pbi_start_tvsec == start_time
+}
+
 /// The Wine server directory of `prefix`: `stat` of the folder and this user's ID.
 pub(super) fn server_dir(prefix: &Path) -> Option<ServerDir> {
     let meta = std::fs::metadata(prefix).ok()?;

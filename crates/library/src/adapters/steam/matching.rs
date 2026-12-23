@@ -28,6 +28,55 @@ pub struct ProcInfo {
     pub start_time: u64,
 }
 
+/// The process table a look reads (sysinfo's on the real machine): a command line is read when
+/// a process is first seen, and again only when asked (TA r9 test result ruling 4).
+pub trait ProcTable {
+    /// Every process now; a command line is read only for a process not seen before.
+    fn refresh_all(&mut self);
+    /// Read the command lines of `pids` again.
+    fn reread(&mut self, pids: &[u32]);
+    /// The processes kept (this user's), as the table holds them.
+    fn list(&self) -> Vec<ProcInfo>;
+}
+
+/// The young processes whose command line did not tell what they are (empty, or Wine's own loader):
+/// read again at the next look, until they are 5 s old or tell (ruling 4).
+#[derive(Debug, Default)]
+pub struct ArgvRecheck {
+    pending: Vec<u32>,
+}
+
+/// Whether a command line says nothing yet: empty, or the name of Wine's loader (`wine`,
+/// `wine64`, `wine-preloader`, `wine64-preloader`) or of `start.exe`, before Wine rewrites it.
+pub fn needs_reread(cmd: &[String]) -> bool {
+    let Some(first) = cmd.first() else {
+        return true;
+    };
+    let name = file_name(first.trim_start_matches('"'));
+    let name = name.split(' ').next().unwrap_or_default();
+    name.is_empty()
+        || matches!(
+            name,
+            "wine" | "wine64" | "wine-preloader" | "wine64-preloader" | "start.exe"
+        )
+}
+
+/// One look at `table`: the young unrecognised processes of the last look are read again first,
+/// then every process. `now`: seconds since the epoch.
+pub fn look(table: &mut dyn ProcTable, recheck: &mut ArgvRecheck, now: u64) -> Vec<ProcInfo> {
+    if !recheck.pending.is_empty() {
+        table.reread(&recheck.pending);
+    }
+    table.refresh_all();
+    let procs = table.list();
+    recheck.pending = procs
+        .iter()
+        .filter(|p| now.saturating_sub(p.start_time) < SETTLED_SECS && needs_reread(&p.cmd))
+        .map(|p| p.pid)
+        .collect();
+    procs
+}
+
 /// What a process of the Steam prefix is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

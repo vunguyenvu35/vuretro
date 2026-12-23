@@ -4,7 +4,7 @@
 //! stub program.
 
 use super::super::{engines, machine, wine_installer};
-use super::matching::{ServerDir, WalkStep};
+use super::matching::{look, ArgvRecheck, ProcTable, ServerDir, WalkStep};
 use super::{Built, ChildNow, ProcInfo, Spawned, SteamSys};
 use crate::archive::staging::{FreeSpace, SysinfoFreeSpace};
 use std::io::Read;
@@ -22,6 +22,8 @@ pub struct RealSys {
     /// start time changed is another process: `sysinfo` makes its entry anew (so its command line
     /// is read again), and the tie's verdict is keyed by the start time too.
     table: std::sync::Mutex<sysinfo::System>,
+    /// The young processes whose command line is read again at the next look.
+    recheck: std::sync::Mutex<ArgvRecheck>,
 }
 
 impl RealSys {
@@ -29,6 +31,7 @@ impl RealSys {
         RealSys {
             paths,
             table: std::sync::Mutex::new(sysinfo::System::new()),
+            recheck: std::sync::Mutex::new(ArgvRecheck::default()),
         }
     }
 }
@@ -71,11 +74,22 @@ pub(super) fn keep_user<U: PartialEq>(me: Option<&U>, user: Option<&U>) -> bool 
     me.is_some() && user == me
 }
 
-impl RealSys {
-    /// The processes of this user in `which`, from the one table.
-    fn read(&self, which: sysinfo::ProcessesToUpdate<'_>) -> Vec<ProcInfo> {
-        let mut sys = self.table.lock().unwrap_or_else(|e| e.into_inner());
-        sys.refresh_processes_specifics(which, true, refresh_kind());
+/// sysinfo's table as a look reads it: only this user's processes are listed.
+struct Table<'a>(&'a mut sysinfo::System);
+
+impl ProcTable for Table<'_> {
+    fn refresh_all(&mut self) {
+        self.0
+            .refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, refresh_kind());
+    }
+    fn reread(&mut self, pids: &[u32]) {
+        let some: Vec<sysinfo::Pid> = pids.iter().map(|p| sysinfo::Pid::from_u32(*p)).collect();
+        let again = refresh_kind().with_cmd(sysinfo::UpdateKind::Always);
+        self.0
+            .refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&some), false, again);
+    }
+    fn list(&self) -> Vec<ProcInfo> {
+        let sys = &*self.0;
         let me = sysinfo::get_current_pid()
             .ok()
             .and_then(|pid| sys.process(pid))
@@ -93,6 +107,27 @@ impl RealSys {
                 start_time: p.start_time(),
             })
             .collect()
+    }
+}
+
+impl RealSys {
+    /// Every process of this user, from the one table; a young process whose command line said
+    /// nothing yet is read again (TA r9 test result ruling 4).
+    fn read_all(&self) -> Vec<ProcInfo> {
+        let mut sys = self.table.lock().unwrap_or_else(|e| e.into_inner());
+        let mut recheck = self.recheck.lock().unwrap_or_else(|e| e.into_inner());
+        look(&mut Table(&mut sys), &mut recheck, self.now_secs())
+    }
+
+    /// The processes of this user in `pids` (and the app's own, for its user), from the one table.
+    fn read_some(&self, pids: &[sysinfo::Pid]) -> Vec<ProcInfo> {
+        let mut sys = self.table.lock().unwrap_or_else(|e| e.into_inner());
+        sys.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::Some(pids),
+            true,
+            refresh_kind(),
+        );
+        Table(&mut sys).list()
     }
 }
 
@@ -197,7 +232,7 @@ impl Spawned for RealChild {
 impl SteamSys for RealSys {
     fn processes(&self) -> Vec<ProcInfo> {
         // only the processes of this user (tech design 4.2)
-        self.read(sysinfo::ProcessesToUpdate::All)
+        self.read_all()
     }
 
     fn free_space(&self, path: &Path) -> Option<u64> {
@@ -305,11 +340,15 @@ impl SteamSys for RealSys {
         super::tie_macos::region_paths(pid, from, max_calls, budget, hit)
     }
 
+    fn alive(&self, pid: u32, start_time: u64) -> bool {
+        super::tie_macos::alive(pid, start_time)
+    }
+
     fn processes_of(&self, pids: &[u32]) -> Vec<ProcInfo> {
         let mut some: Vec<sysinfo::Pid> = pids.iter().map(|p| sysinfo::Pid::from_u32(*p)).collect();
         // the app's own process too: its user is the one kept
         some.extend(sysinfo::get_current_pid().ok());
-        self.read(sysinfo::ProcessesToUpdate::Some(&some))
+        self.read_some(&some)
             .into_iter()
             .filter(|p| pids.contains(&p.pid))
             .collect()
