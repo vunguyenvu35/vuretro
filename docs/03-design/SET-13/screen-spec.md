@@ -386,15 +386,15 @@ Decided by the stakeholder on 2026-12-23: "Làm cả hai" (do both): hide "Cheat
 
 It shows only with "All games" / "Every game" because only that choice could be taken to include Windows games.
 
-Expected wrap. The longer text no longer fits beside the list, so the card's own wrapping puts it on a row under it, from the card's left padding. No style change is needed.
+Expected wrap. On Controls the list takes the full row, as on Settings, so the hint is already on a row of its own under it, from the card's left padding; only its length changes. On Macros the longer text no longer fits beside the list, so the card's own wrapping puts it on a row under it. No style change is needed.
 
 | Page | Window, sidebar | Hint | Card height, before and after |
 |---|---|---|---|
-| Controls | 1000 px, open (224 px) | under the list, 2 lines | 88 to 106 px |
-| Controls | 1000 px, rail; 1280 px, open or rail | under the list, 1 line (it was beside the list) | 59 to 88 px |
+| Controls | 1000 px, open (224 px) | under the list, 2 lines (it was 1) | 117.6 to 135.0 px |
+| Controls | 1000 px, rail; 1280 px, open or rail | under the list, 1 line, as before | 117.6 px, no change |
 | Macros | 1000 px, open (224 px) | under the list, 1 line; the "Buttons" choice on a third row, at the right | 104 to 135 px |
 | Macros | 1000 px, rail; 1280 px, open or rail | under the list, 1 line; the "Buttons" choice on that same row, at the right | 63 to 104 px |
 
-Measured on a scratch page with the real font and the styles copied from `ScopeBar.svelte`, `Macros.svelte` and `Select.svelte`, in headless Chrome, with the 8 px scrollbar; not on the built app.
+Controls: measured on the built page of a5af7a3 in headless Chrome (corrected 2026-12-23: the first figures, 88 to 106 and 59 to 88 px, came from a scratch page that left out the list's full width). Macros: measured on that scratch page (real font, styles copied from `Macros.svelte` and `Select.svelte`, 8 px scrollbar); the Engineer's measures on the built page match.
 
 **Found, not changed here.** The gamepad checkbox says "Windows games", but it is applied only when a game is prepared from a disc, a folder or an archive; no code applies it to Steam's Windows, and on a Windows computer there is no Wine for it to set. Its wording is a matter for the backlog.
