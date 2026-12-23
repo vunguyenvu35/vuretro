@@ -16,8 +16,11 @@ import {
   busyToast,
   createSteamPlays,
   pressSteamPlay,
+  steamOpened,
 } from './steamPlay.js';
 import { cardText } from './quickExit.js';
+import { isOpen } from './steamGames.js';
+import { gameMenuItems } from './gameMenu.js';
 import { stepText } from './launchcard.js';
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -279,4 +282,41 @@ test('VST-52b: PF2, PF4, PF5 read "Log" with a log, and have no log row (and no 
     assert.equal(without.path, '', k);
     assert.ok(!without.body.includes('The log below may say more.'), k);
   }
+});
+
+// ---- DEF-STEAM3-06 (screen spec 2.6, VST-61, VST-61b): the game Play started is open while it waits and while it runs ----
+
+const uninstallRow = (state, g) => gameMenuItems(g, { uninstallSteam: () => {} }, { open: isOpen(state, g) }).find((i) => /Uninstall in Steam/.test(i.label ?? ''));
+
+test('DEF-STEAM3-06: a Steam game started by Play is open while it waits and once it runs, and only that one', async () => {
+  const p = page();
+  const r = p.press(G);
+  assert.equal(isOpen(p.state, G), true, 'waiting (W1-W3): open');
+  assert.equal(isOpen(p.state, H), false);
+  assert.equal(uninstallRow(p.state, G).disabled, true, 'Uninstall in Steam… is disabled while it waits');
+  assert.equal(uninstallRow(p.state, H).disabled, false);
+  p.answers.get('steam:570').resolve();
+  assert.deepEqual(await r, { ok: true });
+  steamOpened(p.state, G);
+  assert.equal(p.state.playing, 'Dota 2');
+  assert.equal(p.state.playingPath, 'steam:570');
+  assert.equal(isOpen(p.state, G), true, 'playing: open');
+  assert.equal(uninstallRow(p.state, G).disabled, true, 'Uninstall in Steam… is disabled while it runs');
+  assert.equal(isOpen(p.state, H), false);
+  // a Play that failed leaves nothing open
+  const q = page();
+  const f = q.press(G);
+  q.answers.get('steam:570').reject({ kind: 'notReady', log: null, logShown: null });
+  await f;
+  assert.equal(isOpen(q.state, G), false);
+});
+
+test('DEF-STEAM3-06: the store marks the game open by its key when Play succeeds; Library (button, menu, Delete) and Home ask isOpen', () => {
+  const store = src('./store.svelte.js');
+  assert.match(store, /if \(r\.ok\) \{\s*steamOpened\(app, game\);/);
+  const lib = src('../components/Library.svelte');
+  assert.match(lib, /disabled=\{isOpen\(app, selected\)\}[^>]*>Uninstall in Steam…/);
+  assert.match(lib, /if \(isOpen\(app, selected\)\) toast\(closeFirst\(selected\)\); else uninstallSteam\(selected\)/);
+  assert.match(lib, /open: isOpen\(app, g\)/);
+  assert.match(src('../components/Home.svelte'), /open: isOpen\(app, g\)/);
 });

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { listScenarios, expandScenarios, bootUrl, quickExitHash } from './ui-shots.lib.mjs';
-import { steamPlayHash, steamWaitProblems, STEAM_PLAY_SCENARIOS } from './ui-shots.steamplay.mjs';
+import { steamPlayHash, steamWaitProblems, STEAM_PLAY_SCENARIOS, STEAM_OPEN_SCENARIOS } from './ui-shots.steamplay.mjs';
 
 const NAMES = ['library:steam-wait:w1', 'library:steam-wait:w2', 'library:steam-wait:w3', 'home:steam-wait', 'library:steam-failed', 'library:quick-exit:steam-game'];
 
@@ -47,4 +47,18 @@ test('VST-42 / VST-43: on Home the card is in the slot and covers nothing', () =
   assert.deepEqual(steamWaitProblems(ok), []);
   const bad = steamWaitProblems({ ...ok, card: box(64, 600, 532, 163.7) });
   assert.ok(bad.some((b) => b.includes('Play')), bad.join('; '));
+});
+
+// DEF-STEAM3-06: VST-61/61b on a Steam game started through Play (not a hand-set state)
+test('the open-game scenarios are registered and boot on the Play routes', () => {
+  const names = ['library:steam-open:wait', 'library:steam-open:playing', 'home:steam-open:wait'];
+  assert.deepEqual(STEAM_OPEN_SCENARIOS, names);
+  for (const n of names) assert.ok(listScenarios().includes(n), n);
+  const { list } = expandScenarios(names);
+  assert.deepEqual(list.map(steamPlayHash), ['steamplay=w1', 'steamplay=fast', 'steamplay=w1']);
+  assert.deepEqual(list.map((s) => bootUrl('http://x', s)), [
+    'http://x/#library,steamplay=w1',
+    'http://x/#library,steamplay=fast',
+    'http://x/#home,steamplay=w1',
+  ]);
 });
