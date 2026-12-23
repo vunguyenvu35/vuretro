@@ -31,7 +31,9 @@ const SIKARUGIR_BYTES: u64 = 166_273_852;
 
 /// The patched Wine Mac driver that Steam's copy of the Sikarugir engine gets (STEAM-TRAY-1,
 /// ADR-012): which engine it was built and checked against, and the build itself.
+/// Used only by the macOS-only Steam adapter and by tests elsewhere (DEF-STEAMTRAY-02).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct WinemacPairing {
     /// Must equal `SIKARUGIR_SHA256`: a new pin without a rebuild fails a test.
     pub engine_sha256: &'static str,
@@ -46,6 +48,7 @@ pub struct WinemacPairing {
 
 /// The patched build for the current Sikarugir pin; `None`: Steam runs on the stock engine.
 /// The r2 build of ADR-012's spike (D1 + P-a2), trialled on this pin.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const STEAM_WINEMAC: Option<WinemacPairing> = Some(WinemacPairing {
     engine_sha256: "c6a6d9ca1a697af5e91858c81e267e87cc90097873feabce603e2e64f42fadde",
     stock_winemac_sha256: "e55ad44ff97c94921ee52810a817741f35d2b42100a0fd851f92b7f5f21981d9",

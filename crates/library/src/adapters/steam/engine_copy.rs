@@ -166,6 +166,18 @@ fn is_real_dir(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
 }
 
+/// The reason given when something other than a real folder is at `native/steam-engine`.
+const NOT_A_FOLDER: &str = "steam-engine-not-a-folder";
+
+/// `native/steam-engine` is a real folder or is not there yet. A link (or a file) in its place
+/// is never followed: no copy is made, looked up or pruned through it (DEF-STEAMTRAY-01).
+fn dir_is_own(paths: &Paths) -> bool {
+    match std::fs::symlink_metadata(dir(paths)) {
+        Ok(m) => m.is_dir() && !m.file_type().is_symlink(),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
 /// Whether `folder` holds a copy's mark (any build).
 fn has_mark(folder: &Path) -> bool {
     std::fs::read_dir(folder).is_ok_and(|r| {
@@ -226,6 +238,10 @@ pub fn ensure(
     let Some((root, rel_wine)) = stock_root(paths, stock_wine) else {
         return EngineChoice::stock(stock_wine, "stock-not-found");
     };
+    if !dir_is_own(paths) {
+        ::log::info!("steam-engine: not a folder of its own: left as it is");
+        return EngineChoice::stock(stock_wine, NOT_A_FOLDER);
+    }
     let k = key(p);
     if let Some(wine) = ready(paths, p, &rel_wine, true) {
         prune(paths, Some(&k));
@@ -309,6 +325,9 @@ pub fn look(
     let Some((_, rel_wine)) = stock_root(paths, stock_wine) else {
         return EngineChoice::stock(stock_wine, "stock-not-found");
     };
+    if !dir_is_own(paths) {
+        return EngineChoice::stock(stock_wine, NOT_A_FOLDER);
+    }
     match ready(paths, p, &rel_wine, false) {
         Some(wine) => EngineChoice::copy(wine, p, None),
         None => EngineChoice::stock(stock_wine, "no-copy"),
@@ -318,6 +337,10 @@ pub fn look(
 /// Delete the copies other than `keep` and unfinished work folders: only real folders of
 /// `steam-engine/` whose name is `.work-*` or that hold a mark. Anything else is left alone.
 pub fn prune(paths: &Paths, keep: Option<&str>) {
+    if !dir_is_own(paths) {
+        ::log::info!("steam-engine: not a folder of its own: nothing pruned");
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(dir(paths)) else {
         return;
     };
