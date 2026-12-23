@@ -27,6 +27,7 @@ export async function runWindowsMacros(page, waitFor) {
   const saved = () => page.evaluate('globalThis.mockSavedMacros');
   await waitFor(page, `[...document.querySelectorAll('.card')].some((c) => c.textContent.includes('· Steam'))`, 'a Steam game in the library');
   const before = await saved();
+  const titles = await page.evaluate(`[...document.querySelectorAll('.card')].filter((c) => c.textContent.includes('PC (Windows)')).map((c) => c.querySelector('.title').textContent)`);
   await press(`[...document.querySelectorAll('.card')].find((c) => c.textContent.includes('· Steam'))`, 'Steam game');
   await waitFor(page, `!!document.querySelector('aside.detail')`, 'the details panel');
   await press(`[...document.querySelectorAll('aside .tile')].find((b) => b.textContent.trim() === 'Macros')`, 'Macros tile');
@@ -38,7 +39,8 @@ export async function runWindowsMacros(page, waitFor) {
   if (top.hint !== hint) bad.push(`the hint is "${top.hint}" (wanted "${hint}", T-CWN-25)`);
   await press(`document.querySelector('${CHOICE}')`, 'Macros for list');
   await waitFor(page, `document.querySelectorAll('[role=option]').length > 1`, 'the entries of the list');
-  const windows = await page.evaluate(`[...document.querySelectorAll('[role=option] .lab')].map((e) => e.textContent).filter((l) => /windows|portal 2|half-life/i.test(l))`);
+  const labels = await page.evaluate(`[...document.querySelectorAll('[role=option] .lab')].map((e) => e.textContent)`);
+  const windows = labels.filter((l) => l.includes('PC (Windows)') || titles.includes(l));
   if (windows.length) bad.push(`the list offers ${windows.join(', ')} (T-CWN-15)`);
   await press(`document.querySelector('[role=option]')`, 'first entry');
   await waitFor(page, `!document.querySelector('[role=listbox]')`, 'the list to close');
