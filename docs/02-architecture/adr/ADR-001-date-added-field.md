@@ -1,7 +1,15 @@
+---
+id: ADR-001
+status: accepted
+date: 2026-12-23
+author-role: ta
+sources: docs/01-business-analysis/spec/ui-09-home.md (R79); docs/03-design/UI-09/tech-design.md (section 3, point 1); decision of the user 2026-12-08 (option B); built in 5a2ac84 (2026-12-08: `GameMeta.added_at`, `GameView.added_at` in crates/core/src/model.rs, written at import in service.rs, tests in crates/core/tests/service.rs), checked on main at 82836a3 on 2026-12-23; front matter added 2026-12-23 (DOCREF-SAD-1, D-15), the decision text is unchanged
+links: docs/02-architecture/adr/README.md; docs/02-architecture/ARCHITECTURE.md section 9; UI-09
+---
 Role: ta
 
 # ADR-001: Store the date a game was added, so Home can mark "New" and list "Recently added"
-- Status: Accepted
+- Status: Accepted (2026-12-08); built, 5a2ac84 (2026-12-08)
 - Date: 2026-12-08   Proposed by (role): ta   Decided by: the user 2026-12-08: option B   Links: docs/01-business-analysis/spec/ui-09-home.md (R79), docs/03-design/UI-09/tech-design.md (section 3, point 1), crates/core/src/model.rs:80-98, crates/library/src/adapters/store.rs:45-50
 
 ## Context (problem, forces, constraints)

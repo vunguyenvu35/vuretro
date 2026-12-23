@@ -1,15 +1,15 @@
 ---
 id: ADR-010
 status: accepted
-date: 2026-12-21
+date: 2026-12-23
 author-role: ta
-sources: docs/01-business-analysis/spec/steam.md (REQ-STEAM-12, -13, -15..20, -24; D-Q04; Q-10, Q-13, Q-16); docs/03-design/STEAM-1/tech-design.md (sections 5, 6, 7); docs/01-business-analysis/reports/domain-expert/2026-12-21-quickexit-answers.md (Q-05, start modes); backlog PC-HANDOFF-1; ADR-007; code read at e27da39: service.rs (launch_native key `native:<id>`, begin, watch, quick_exit, finish, remove_one), model.rs (GameView, game_views), paths.rs (cover_file), launcher.rs (cleanup), wine_installer.rs spec (stop = wineserver -k), src-tauri launch.rs (watch, Exited), ui/src/lib/api.js 81
+sources: docs/01-business-analysis/spec/steam.md (REQ-STEAM-12, -13, -15..20, -24; D-Q04; Q-10, Q-13, Q-16); docs/03-design/STEAM-1/tech-design.md (sections 5, 6, 7); docs/01-business-analysis/reports/domain-expert/2026-12-21-quickexit-answers.md (Q-05, start modes); backlog PC-HANDOFF-1; ADR-007; code read at e27da39: service.rs (launch_native key `native:<id>`, begin, watch, quick_exit, finish, remove_one), model.rs (GameView, game_views), paths.rs (cover_file), launcher.rs (cleanup), wine_installer.rs spec (stop = wineserver -k), src-tauri launch.rs (watch, Exited), ui/src/lib/api.js 81; build state checked on main at 82836a3 on 2026-12-23 (git log, the files named in the Status line; DOCREF-SAD-1), decision text unchanged
 links: STEAM-1; ADR-007; ADR-008; PC-HANDOFF-1; INTERFACE-SPEC 2.2, 2.4, 4.1; DATA-DICTIONARY section 3
 ---
 Role: ta
 
 # ADR-010: Steam games are library entries keyed `steam:<appid>`, started with `-applaunch` through a new `play_steam_game` command, and followed by their own processes, not by the launcher
-- Status: Accepted (2026-12-21); not built. **Superseded in part by [ADR-011](ADR-011-steam-process-tie-by-wine-server-dir.md) (2026-12-22):** which processes count as "of the Steam prefix" in F1 is now the Wine server-directory tie, then the Windows program path (case-insensitive, program path only); the rest of F1 (install folder, 5 s debounce, Stop by PID), K1 and I1 are unchanged. The "then F2" in the conditions below was not taken (ADR-011, option T3)
+- Status: Accepted (2026-12-21); built: the library in slice 2 merged 5e3f3fc (2026-12-23), Play in slice 3 merged 35150c3 (2026-12-23); 8 Steam commands in `src-tauri/src/commands/steam.rs`, `steam_library.rs`, `steam_play.rs`. **Superseded in part by [ADR-011](ADR-011-steam-process-tie-by-wine-server-dir.md) (2026-12-22):** which processes count as "of the Steam prefix" in F1 is now the Wine server-directory tie, then the Windows program path (case-insensitive, program path only); the rest of F1 (install folder, 5 s debounce, Stop by PID), K1 and I1 are unchanged. The "then F2" in the conditions below was not taken (ADR-011, option T3)
 - Date: 2026-12-21   Proposed by (role): ta   Decided by: the stakeholder (vuvn), 2026-12-21, in his own words "theo khuyến nghị, duyệt hết ADR" (relayed by the PM), accepting K1 + F1 + I1 as recommended   Links: tech-design STEAM-1 sections 5-7
 
 ## Context (problem, forces, constraints)

@@ -267,6 +267,25 @@ The current button "Run the disc's installer…" stays; it opens the wizard at s
 
 This comes from Wine on macOS, not from your setup, and no setting fixes it yet. It is tracked as STEAM-TRAY-1.
 
+<!-- DRAFT NOTE, AFTER MERGE ONLY (STEAM-TRAY-1, spec docs/01-business-analysis/spec/steam-engine-patch.md section 11).
+Not in the app yet. The PM replaces the known issue above with this text when STEAM-TRAY-1 is merged, and only if the
+trial and the stakeholder's go confirm it. Wording to be checked against the trial result (Q-05, Q-06).
+
+### Steam in the Dock and the menu bar
+
+vuretro runs Steam with a small change to Wine's macOS part, made for vuretro's Steam only. It is set up automatically,
+and nothing else on your Mac changes.
+
+- **One Steam icon in the Dock** while Steam's window has been shown. It stays until Steam quits, even after you close the window.
+- **No Steam item in the menu bar**, at any time, also while a game runs.
+- **To open Steam**, use **Open Steam** in vuretro (or the Steam icon in the Dock when it is there).
+- **Steam quits when you quit vuretro**, as before. Steam's own window menu also has Exit.
+
+If the changed part cannot be used (for example the disk cannot share the engine's files; wording to follow the stakeholder's Q-A), Steam still starts, but
+it shows two Dock icons and a menu-bar item until the next time. If that menu then stays open, click an item in it
+(for example Library) to close it, or quit vuretro. The changed part is published with its source (LGPL); see THIRD-PARTY-NOTICES.md.
+-->
+
 ### Known issue: Steam's Store shows "We are unable to reach the server"
 
 **What you see.** Steam signs in, and Library, downloads and play work, but the **Store** and **Community** tabs show "We are unable to reach the server".
