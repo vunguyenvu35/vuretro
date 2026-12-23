@@ -150,6 +150,7 @@ The states come from the `pc-preparing` lines the TA's Play path sends (tech des
   2. the pressed game's `steam.playable` is `false` in the page's list -> **T14u**;
   3. another game is open (`app.playing` is set) or another Play is waiting for its answer -> **T14b**;
   4. otherwise -> **T14u**, and the page reloads the library (the update was detected after the page's last list; the reload shows U1 on the game).
+  A Play press on the **open** Steam game itself never reaches the backend (no call, no toast, never T14b): folded into PLAY-LOCK-01 on 2026-12-23 (its section 4, criterion VST-62h).
   A `busy` for the game whose own Steam wait is on (a race past the 2.7 rule) shows nothing and leaves the wait card. `busy` never shows a message card, T10 or the raw answer. If the TA ever adds a cause to `busy`, it replaces steps 1-4 with the same strings.
 - **Log label on the message card for PF2, PF4, PF5**: `Log` (SD20), not QX5 "Log (the next launch replaces it)": the log of a failed Play through Steam is Steam's log, which the next launch does not replace.
 - **Wrong password, Steam Guard**: Steam's own window says it; vuretro adds nothing (REQ-STEAM-24).
