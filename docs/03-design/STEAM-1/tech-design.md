@@ -1,7 +1,7 @@
 ---
 id: TD-STEAM-1
-status: approved-for-build
-date: 2026-12-22
+status: implemented (slices 1-3 merged on main: 8ceb5d5, 5e3f3fc, 35150c3; slice 4, docs and finish, open; not released)
+date: 2026-12-23
 author-role: ta
 sources: >
   docs/05-quality/reports/tester/2026-12-22-testplan-steam1.md (section 4, D1 D3 D4 D5 D7; revision of 2026-12-22);
@@ -23,13 +23,35 @@ sources: >
   crates/library/Cargo.toml (sysinfo features system, disk); crates/core/data/systems.json (windows: folder_only, pcgame);
   src-tauri/src/commands/launch.rs (watch, launch_game, Exited); src-tauri/src/main.rs (plugins, .run without RunEvent handler); src-tauri/src/front.rs (raise_wine_game); ui/src/lib/api.js 81.
   Nothing was run for this design; no web page was read.
+  Status block "As built (2026-12-23)" added by DOCREF-SAD-1: git log of main and the files of crates/library/src/adapters/steam/, crates/core/src/ (steam*.rs, service/), src-tauri/src/commands/steam*.rs, src-tauri/src/main.rs read on main at 82836a3; the design text below is unchanged apart from the superseded markers.
 links: STEAM-1 (docs/04-wbs/backlog.md); ADR-008 (shared Steam setup and supervisor), ADR-009 (Valve's installer), ADR-010 (Steam games in the library and Play), all Accepted 2026-12-21; docs/03-design/STEAM-1/screen-spec.md (Designer, being written in parallel, not read by the TA); docs/01-business-analysis/reports/domain-expert/2026-12-21-steam-answers-g1-plan.md (Domain expert answers to Q-19..Q-27 and the G-1 plan, read after the first draft and folded in)
 ---
 Role: ta
 
 # Tech design: Steam (the Windows client under Wine) in vuretro on macOS (STEAM-1)
 
-Level 2. Status: **approved for build** (2026-12-21): ADR-008, ADR-009 and ADR-010 are Accepted. Nothing here is built or run. The Engineer starts each slice only when the G-1 items it depends on (section 12, column "Depends on"; section 14) have passed (D-Q08); points marked **[G-1]** or **[DE Q-nn]** stay open until then and may change the adapter, not the contracts below, unless section 14 says otherwise.
+Level 2. Status: **implemented, slices 1-3 merged** (see "As built" below); approved for build 2026-12-21 when ADR-008, ADR-009 and ADR-010 were Accepted. The text below is the design as approved and revised; where it differs from the code, the "As built" block and the revisions win. When it was approved, nothing here was built or run. The Engineer starts each slice only when the G-1 items it depends on (section 12, column "Depends on"; section 14) have passed (D-Q08); points marked **[G-1]** or **[DE Q-nn]** stay open until then and may change the adapter, not the contracts below, unless section 14 says otherwise.
+
+### As built (2026-12-23, DOCREF-SAD-1)
+
+| Slice | Merged on `main` | Notes |
+|---|---|---|
+| 1 Setup + Open Steam | 8ceb5d5 (2026-12-22) | its environment probe showed a running Steam as `stopped` on Sikarugir (accepted gap, STEAM-STATE-1) until slice 3 |
+| 2 Steam games in the library | 5e3f3fc (2026-12-23) | |
+| 3 Play | 35150c3 (2026-12-23) | ADR-011 tie in force for the supervisor and Play; DEF-STEAM3-07 (bb3174a): the steady follow checks the game's known PIDs with a full look every 10 s, `steam.log` rotates to `steam.log.1` at a Steam start |
+| 4 Docs and finish | open | SAD and ADR status lines brought up to date by DOCREF-SAD-1; INTERFACE-SPEC, DATA-DICTIONARY and SECURITY-PRIVACY are DOCREF-IFDD-1; user guide and PC-INSTALL are other items |
+
+File names as built (they differ from section 1, the responsibilities do not):
+
+| Design (section 1) | As built |
+|---|---|
+| `adapters/steam/manifest.rs` (KeyValues reader) | `vdf.rs` (the reader) and `library.rs` (libraryfolders, manifests, `steam_hidden.json`) |
+| `adapters/steam/game.rs` (`SteamGameProcess`) | `play.rs` |
+| `src-tauri/src/steam_watch.rs` (supervisor thread) | `watch` in `src-tauri/src/commands/steam.rs` (plus `steam_library.rs`, `steam_play.rs` for the slice 2 and 3 commands) |
+| probe in `probe.rs` only | `probe.rs` plus `matching.rs` (tie and classification, ADR-011), `tie_macos.rs` (descriptors and mapped regions), `registry.rs` (`ActiveUser`), `guard.rs` (credential guard, D5), `log.rs`, `real.rs` (`SteamSys` on the real machine) |
+| core `src/steam.rs` and `service.rs` | `steam.rs`, `steam_library.rs`, `steam_play.rs` (pure) and the use cases in `service/steam.rs`, `service/steam_library.rs`, `service/steam_play.rs` |
+
+Superseded text: the `WINEPREFIX` environment probe in section 0 ("Supervisor"), in 4.2 step 1 and in the G-1 column of 14 ("Probe facts") is replaced by ADR-011 (the Wine server-directory tie; no process environment is read) and by the revisions of 2026-12-22 (G-1 B2) and 2026-12-23; the text is kept as the record of the design.
 
 ### Decisions (2026-12-21)
 
@@ -114,7 +136,7 @@ Evidence labels: **read** (code or document read for this design), **DE** (the D
 
 - **Where Steam lives (Q-09, ADR-008):** one shared Steam setup per Mac user at `<data>/native/steam/`, with its own Wine prefix `prefix/`, a versioned `state.json` and nothing else. Every game Steam installs lands in `prefix/drive_c/Program Files (x86)/Steam/steamapps/`. It is not under `native/pc/`, so no Windows-game rule (one prefix per game, leftover sweep, storage "leftover" detection) touches it. Remove Steam deletes that one folder: the client, the login tokens Steam saved, every Steam game, and the saves games kept inside the prefix.
 - **Engine (Q-12):** Steam always runs on the pinned Sikarugir 10.0 engine through one function, never through `engine_for` or a profile. INST-ENGINE-1 does not block.
-- **Supervisor (Q-14, Q-05, ADR-008):** a `SteamHost` port in `vuretro-core`, implemented in `vuretro-library::adapters::steam`. State comes from a **probe**, not from a child handle: the processes whose environment carries `WINEPREFIX=<steam prefix>`, plus, only while a launch waits, the registry value `HKCU\Software\Valve\Steam\ActiveProcess\ActiveUser` read through `wine reg query` (non-zero = signed in). No credential file is ever opened. Steam starts when needed, stays while vuretro is open, and is shut down (`steam.exe -shutdown`, then `wineserver -k` for the Steam prefix only) when vuretro quits.
+- **Supervisor (Q-14, Q-05, ADR-008):** *(the `WINEPREFIX` environment probe in this bullet is superseded by ADR-011; see "As built")* a `SteamHost` port in `vuretro-core`, implemented in `vuretro-library::adapters::steam`. State comes from a **probe**, not from a child handle: the processes whose environment carries `WINEPREFIX=<steam prefix>`, plus, only while a launch waits, the registry value `HKCU\Software\Valve\Steam\ActiveProcess\ActiveUser` read through `wine reg query` (non-zero = signed in). No credential file is ever opened. Steam starts when needed, stays while vuretro is open, and is shut down (`steam.exe -shutdown`, then `wineserver -k` for the Steam prefix only) when vuretro quits.
 - **Installer (Q-11, Q-17, ADR-009):** Valve's `SteamSetup.exe` from `cdn.cloudflare.steamstatic.com`, size-capped, checked against a **list of pinned SHA-256 values** in the code before it runs; a mismatch is refused with a plain message. Recommended over an in-app Authenticode check (much more code and new crates) for the MVP.
 - **Library (Q-13, ADR-010):** Steam games are read from `libraryfolders.vdf` and `appmanifest_<appid>.acf` on every `overview()` (cheap) and when the supervisor sees the manifests change. Each game is keyed `steam:<appid>` in `library.json`, the same way native games use `native:<id>`. No migration.
 - **Play (Q-10, ADR-010):** a new command `play_steam_game(key)` takes the one playing slot, waits for Ready (starts Steam with `-silent` if needed), sends `steam.exe -applaunch <appid>`, then follows **the game's own processes** (those whose program is under the game's install folder). Stop ends only those processes. Steam is never killed at the end of a game, so the PC-HANDOFF-1 defect does not apply to this path and does not block it.
@@ -250,7 +272,7 @@ State is derived from the probe each time it is asked; there is no long-lived ch
 
 `probe.rs`, one call = one snapshot:
 
-1. Processes: `sysinfo::System::refresh_processes_specifics` with command line and environment (the `system` feature already enabled, read in `Cargo.toml`). Keep the processes of the current user whose environment holds `WINEPREFIX=<data>/native/steam/prefix`. Each is classified by its command line (case-insensitive, both the Windows form `C:\...` and the Unix form `.../drive_c/...` accepted): `steam.exe`, `steamwebhelper.exe`, a game (program under a known `steamapps\common\<installdir>\`), or other. Cost target ≤ 20 ms (section 9). **[G-1]**: that Wine processes of Sikarugir show the Windows program in their command line and carry `WINEPREFIX` in their environment is doc/knowledge, not seen; the E1 report says `steam.exe` and the helpers were visible by PID, which supports it. **Superseded by G-1 (see "Revision 2026-12-22 (G-1 B2)", ADR-011 Accepted): neither the environment nor a Unix program path is visible on Sikarugir 10.0.** Fallback if the environment is not readable: a process whose program, in Unix form, is under `<prefix>/` (compared by whole path components). **A Windows-form command line alone never makes a process ours** (it is the same in every Wine prefix), and the earlier "wineserver of the prefix, then every process by command line" fallback is withdrawn (TA-REVIEW-STEAM-1-S3, M3). If G-1 B2 shows neither rule can be read, Play cannot follow the game safely: stop and report (section 11), no weaker fallback. Once a process is ours, `steam.exe` and `steamwebhelper.exe` are told by name **before** the game-folder test, so Steam is never "the game"; a probe without a game (Steam alone) classifies nothing as the game.
+1. *(Superseded by ADR-011 and "Revision 2026-12-22 (G-1 B2)": no environment is read; a process is the prefix's when it holds the prefix's Wine server directory open. Kept as the record of the design.)* Processes: `sysinfo::System::refresh_processes_specifics` with command line and environment (the `system` feature already enabled, read in `Cargo.toml`). Keep the processes of the current user whose environment holds `WINEPREFIX=<data>/native/steam/prefix`. Each is classified by its command line (case-insensitive, both the Windows form `C:\...` and the Unix form `.../drive_c/...` accepted): `steam.exe`, `steamwebhelper.exe`, a game (program under a known `steamapps\common\<installdir>\`), or other. Cost target ≤ 20 ms (section 9). **[G-1]**: that Wine processes of Sikarugir show the Windows program in their command line and carry `WINEPREFIX` in their environment is doc/knowledge, not seen; the E1 report says `steam.exe` and the helpers were visible by PID, which supports it. **Superseded by G-1 (see "Revision 2026-12-22 (G-1 B2)", ADR-011 Accepted): neither the environment nor a Unix program path is visible on Sikarugir 10.0.** Fallback if the environment is not readable: a process whose program, in Unix form, is under `<prefix>/` (compared by whole path components). **A Windows-form command line alone never makes a process ours** (it is the same in every Wine prefix), and the earlier "wineserver of the prefix, then every process by command line" fallback is withdrawn (TA-REVIEW-STEAM-1-S3, M3). If G-1 B2 shows neither rule can be read, Play cannot follow the game safely: stop and report (section 11), no weaker fallback. Once a process is ours, `steam.exe` and `steamwebhelper.exe` are told by name **before** the game-folder test, so Steam is never "the game"; a probe without a game (Steam alone) classifies nothing as the game.
 2. Signed in, only when asked (Ready wait in setup or Play, never while idle): `wine reg query "HKCU\Software\Valve\Steam\ActiveProcess" /v ActiveUser` through the command builder, bounded 5 s. Signed in = a DWORD other than 0. The value is parsed in memory, compared with 0 and dropped; it is never logged or stored (it is the account's ID, RULE-WINE-29). The live query is used, not `user.reg`, because Wine writes the `.reg` files with a delay (RULE-WINE-30, hypothesis, measured at G-1 B0). `ActiveProcess\pid` is **not** used: it stays after Steam is killed (RULE-WINE-29, DE confirmed (read)). `ActiveUser` is `0` with no login (DE confirmed (read)); that it turns non-zero after sign-in is documentation, checked at G-1 B0. Fallback if G-1 shows it is not set: "signed in" = Steam's main process alive and `steamwebhelper.exe` alive for 10 s **and** the file `Steam/config/loginusers.vdf` exists (existence and modification time only, its content never opened). This fallback is weaker (a saved but expired login looks signed in); the Play path then still has the game-start limit as a guard.
 
 Files vuretro never opens (REQ-STEAM-08): everything under `Steam/config/` (`loginusers.vdf`, `config.vdf`, `local.vdf`), `ssfn*`, `Steam/userdata/`, Steam's `logs/`. Files it reads: `steamapps/libraryfolders.vdf`, `steamapps/appmanifest_*.acf`, and `system.reg` (one line, at setup). A review checklist item and the sentinel test (section 10) enforce it.
@@ -583,7 +605,7 @@ Slice 1 is useful alone: the person sets Steam up, signs in, installs and plays 
 - **ADR-009** (Accepted 2026-12-21): Valve's installer fetched from `cdn.cloudflare.steamstatic.com` and verified against a pinned SHA-256 list (new external host).
 - **ADR-010** (Accepted 2026-12-21): Steam games in the library keyed `steam:<appid>`, new Steam commands and events, `play_steam_game` with `-applaunch`, and following the game by its install folder; additive `GameProcess::ran_for`.
 
-The SAD (sections 2, 4, 5, 6, 9), INTERFACE-SPEC (2.2, 2.4, 4.1, 6.2), DATA-DICTIONARY and SECURITY-PRIVACY (section 5, section 8) were updated by the TA on acceptance (2026-12-21, marked "accepted, not built") and are updated again as built (slice 4).
+The SAD (sections 2, 4, 5, 6, 9), INTERFACE-SPEC (2.2, 2.4, 4.1, 6.2), DATA-DICTIONARY and SECURITY-PRIVACY (section 5, section 8) were updated by the TA on acceptance (2026-12-21, marked "accepted, not built") and are updated again as built (slice 4): the SAD and the ADR status lines on 2026-12-23 (DOCREF-SAD-1); the ADR index, INTERFACE-SPEC, DATA-DICTIONARY and SECURITY-PRIVACY are still owed (DOCREF-SAD-1 report, DOCREF-IFDD-1).
 
 ## 14. Dependencies on the Domain expert and on G-1
 

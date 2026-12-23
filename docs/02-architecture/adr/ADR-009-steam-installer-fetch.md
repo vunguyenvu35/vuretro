@@ -1,15 +1,15 @@
 ---
 id: ADR-009
 status: accepted
-date: 2026-12-21
+date: 2026-12-23
 author-role: ta
-sources: docs/01-business-analysis/spec/steam.md (REQ-STEAM-02, -04 step 3, -24; Q-11, Q-17); docs/01-business-analysis/reports/domain-expert/2026-12-21-spike-steam-games.md (E1 set-up: URL, size, SHA-256, earlier Valve Corp. signature check); ADR-006 (precedent: fetched third-party program, pinned); code read at e27da39: wine_installer.rs download_checked 716, saved_copy; engines.rs download_file; docs/02-architecture/ARCHITECTURE.md section 2 (hosts), INTERFACE-SPEC 6.2
+sources: docs/01-business-analysis/spec/steam.md (REQ-STEAM-02, -04 step 3, -24; Q-11, Q-17); docs/01-business-analysis/reports/domain-expert/2026-12-21-spike-steam-games.md (E1 set-up: URL, size, SHA-256, earlier Valve Corp. signature check); ADR-006 (precedent: fetched third-party program, pinned); code read at e27da39: wine_installer.rs download_checked 716, saved_copy; engines.rs download_file; docs/02-architecture/ARCHITECTURE.md section 2 (hosts), INTERFACE-SPEC 6.2; build state checked on main at 82836a3 on 2026-12-23 (git log, the files named in the Status line; DOCREF-SAD-1), decision text unchanged
 links: STEAM-1; docs/03-design/STEAM-1/tech-design.md section 3; ADR-006; ADR-008
 ---
 Role: ta
 
 # ADR-009: Valve's Steam installer is fetched from Valve's CDN on the person's Mac and run only if its SHA-256 is on a pinned list
-- Status: Accepted (2026-12-21); not built
+- Status: Accepted (2026-12-21); built: slice 1 merged 8ceb5d5 (2026-12-22; `INSTALLER_URL`, `INSTALLER_MAX` = 8 MiB and `INSTALLER_PINS` with one value in `crates/library/src/adapters/steam/mod.rs`)
 - Date: 2026-12-21   Proposed by (role): ta   Decided by: the stakeholder (vuvn), 2026-12-21, in his own words "theo khuyến nghị, duyệt hết ADR" (relayed by the PM), accepting option A (pinned SHA-256 list, in the spirit of C) as recommended   Links: tech-design STEAM-1 section 3.1 step 5
 
 ## Context (problem, forces, constraints)

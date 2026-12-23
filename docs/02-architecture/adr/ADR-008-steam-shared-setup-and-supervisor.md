@@ -1,15 +1,15 @@
 ---
 id: ADR-008
 status: accepted
-date: 2026-12-21
+date: 2026-12-23
 author-role: ta
-sources: docs/01-business-analysis/spec/steam.md (approved 2026-12-21; D-Q01, D-Q05, D-Q07, D-LOGIN; REQ-STEAM-04, -08..11, -19, -25, -26); docs/01-business-analysis/reports/domain-expert/2026-12-21-spike-steam-games.md (E1, RULE-WINE-14, -15, -20, -21); docs/03-design/STEAM-1/tech-design.md (sections 2, 3, 4); code read at e27da39 (storage.rs report, wine_installer.rs sandbox_prefix/make_prefix/stop_wine, engines.rs, service.rs begin/finish, src-tauri main.rs)
+sources: docs/01-business-analysis/spec/steam.md (approved 2026-12-21; D-Q01, D-Q05, D-Q07, D-LOGIN; REQ-STEAM-04, -08..11, -19, -25, -26); docs/01-business-analysis/reports/domain-expert/2026-12-21-spike-steam-games.md (E1, RULE-WINE-14, -15, -20, -21); docs/03-design/STEAM-1/tech-design.md (sections 2, 3, 4); code read at e27da39 (storage.rs report, wine_installer.rs sandbox_prefix/make_prefix/stop_wine, engines.rs, service.rs begin/finish, src-tauri main.rs); build state checked on main at 82836a3 on 2026-12-23 (git log, the files named in the Status line; DOCREF-SAD-1), decision text unchanged
 links: STEAM-1; ADR-004 (staging, .del rename); ADR-005 (marks, capped logs); ADR-009; ADR-010; PC-HANDOFF-1; INST-ENGINE-1; PFX-WINVER-1
 ---
 Role: ta
 
 # ADR-008: Steam lives in one shared setup under `native/steam/`, runs on Sikarugir only, and is supervised by a probe that follows "start when needed, close on quit"
-- Status: Accepted (2026-12-21); not built. **Superseded in part by [ADR-011](ADR-011-steam-process-tie-by-wine-server-dir.md) (2026-12-22):** probe P1's "processes carrying `WINEPREFIX`" is replaced by the Wine server-directory tie (G-1: Sikarugir shows no process environment); the `ActiveUser` half of P1, the setup and the lifecycle are unchanged
+- Status: Accepted (2026-12-21); built: slice 1 merged 8ceb5d5 (2026-12-22; setup, Open Steam, Remove, the quit hook, `state.json` v1), the supervisor's tie replaced by ADR-011 at the slice 3 merge 35150c3 (2026-12-23). **Superseded in part by [ADR-011](ADR-011-steam-process-tie-by-wine-server-dir.md) (2026-12-22):** probe P1's "processes carrying `WINEPREFIX`" is replaced by the Wine server-directory tie (G-1: Sikarugir shows no process environment); the `ActiveUser` half of P1, the setup and the lifecycle are unchanged
 - Date: 2026-12-21   Proposed by (role): ta   Decided by: the stakeholder (vuvn), 2026-12-21, in his own words "theo khuyến nghị, duyệt hết ADR" (relayed by the PM), accepting option A with probe P1 and the lifecycle as recommended   Links: tech-design STEAM-1 sections 2-4
 
 ## Context (problem, forces, constraints)

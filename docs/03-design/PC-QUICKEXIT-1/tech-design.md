@@ -1,7 +1,7 @@
 ---
 id: TD-PC-QUICKEXIT
-status: approved-for-build
-date: 2026-12-21
+status: implemented (merged 8cb013c, Tester PASS r2; not yet seen on a real game that quits)
+date: 2026-12-23
 author-role: ta
 sources: >
   docs/01-business-analysis/spec/pc-quickexit.md (SPEC-PC-QUICKEXIT, approved 2026-12-21); docs/06-governance/decisions/CD-025.md;
@@ -15,14 +15,15 @@ sources: >
   src-tauri/src/front.rs (raise_wine_game, Accessibility); src-tauri/src/main.rs 101-107 (stop keys);
   ui/src/lib/api.js 14, 200 (on, onGameExited); ui/src/App.svelte 39 (only listener of game-exited);
   crates/core/tests/service.rs (FakeProcess 350, with_launch_grace); crates/core/tests/architecture.rs;
-  docs/02-architecture/INTERFACE-SPEC.md 2.4, 2.5; docs/02-architecture/adr/ADR-005 (precedent: additive pc-prepared payload)
+  docs/02-architecture/INTERFACE-SPEC.md 2.4, 2.5; docs/02-architecture/adr/ADR-005 (precedent: additive pc-prepared payload);
+  status set to implemented on 2026-12-23 (DOCREF-SAD-1) from git log of main (8cb013c on the first-parent line) and crates/core/src/quickexit.rs read at 82836a3; the design text is unchanged
 links: PC-QUICKEXIT-1 (docs/04-wbs/backlog.md); docs/02-architecture/adr/ADR-007-game-exited-quick-exit.md (Accepted 2026-12-21); docs/03-design/PC-QUICKEXIT-1/screen-spec.md (Designer, in parallel)
 ---
 Role: ta
 
 # Tech design: a Windows game that closes right after it starts is explained (PC-QUICKEXIT-1)
 
-Level 2, light flow (CD-025). **Approved for build (2026-12-21):** the stakeholder (vuvn) answered the three decision points of section 9 with "theo khuyến nghị, duyệt hết" (relayed by the PM): D-1 = A (T = 15 s, strict), D-2 = A (keep `WINEDEBUG=-all`; the debug-channel spike is a separate New backlog item, logged by the PM), D-3 = ADR-007 option A accepted. INTERFACE-SPEC 2.4/2.5 and ARCHITECTURE.md 5.2 were updated on acceptance. Nothing here was built or run (see "Not verified"). Evidence labels: **read** (code or file read for this design), **DE** (the Domain expert's reports of 2026-12-21; their own label kept: confirmed (machine), confirmed (code), hypothesis), **opinion** (my judgement, no evidence).
+Level 2, light flow (CD-025). **Status (2026-12-23): implemented**, merged in 8cb013c (Tester PASS r2): `crates/core/src/quickexit.rs`, `Exit.code`, the `game-exited` payload; not yet seen on a real game that quits, macOS only. The "Not verified" list below is the one of the design and was written before the build. **Approved for build (2026-12-21):** the stakeholder (vuvn) answered the three decision points of section 9 with "theo khuyến nghị, duyệt hết" (relayed by the PM): D-1 = A (T = 15 s, strict), D-2 = A (keep `WINEDEBUG=-all`; the debug-channel spike is a separate New backlog item, logged by the PM), D-3 = ADR-007 option A accepted. INTERFACE-SPEC 2.4/2.5 and ARCHITECTURE.md 5.2 were updated on acceptance. Nothing here was built or run (see "Not verified"). Evidence labels: **read** (code or file read for this design), **DE** (the Domain expert's reports of 2026-12-21; their own label kept: confirmed (machine), confirmed (code), hypothesis), **opinion** (my judgement, no evidence).
 
 ## 0. Summary
 

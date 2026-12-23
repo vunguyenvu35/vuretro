@@ -1,7 +1,15 @@
+---
+id: ADR-002
+status: accepted
+date: 2026-12-23
+author-role: ta
+sources: docs/01-business-analysis/spec/ui-09-home.md (R72, R37, R38); docs/03-design/UI-09/tech-design.md (section 3, point 6); decision of the user 2026-12-08 (option C); built in 5a2ac84 (2026-12-08: `NativeGameView` and `App::native_games_view` in crates/core, `list_native_games` in src-tauri/src/commands/launch.rs), checked on main at 82836a3 on 2026-12-23; front matter added 2026-12-23 (DOCREF-SAD-1, D-15), the decision text is unchanged
+links: docs/02-architecture/adr/README.md; docs/02-architecture/ARCHITECTURE.md section 9; UI-09
+---
 Role: ta
 
 # ADR-002: Show native games (the Road Rash port) on Home, and how the UI gets their play time
-- Status: Accepted
+- Status: Accepted (2026-12-08); built, 5a2ac84 (2026-12-08)
 - Date: 2026-12-08   Proposed by (role): ta   Decided by: the user 2026-12-08: option C   Links: docs/01-business-analysis/spec/ui-09-home.md (R72, R37, R38), docs/03-design/UI-09/tech-design.md (section 3, point 6), crates/core/src/model.rs:44-49, crates/core/src/service.rs:1963-1978, 2093-2100, 2166-2172, src-tauri/src/commands/launch.rs:156, 236-248
 
 ## Context (problem, forces, constraints)

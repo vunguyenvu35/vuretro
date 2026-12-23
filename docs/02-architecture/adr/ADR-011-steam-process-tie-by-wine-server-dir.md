@@ -1,20 +1,21 @@
 ---
 id: ADR-011
 status: accepted
-date: 2026-12-22
+date: 2026-12-23
 author-role: ta
 sources: >
   docs/01-business-analysis/reports/domain-expert/2026-12-22-g1-results.md (section 3, B2/B4; RULE-WINE-37..43);
   ADR-008 (probe P1, line "Done on acceptance": fallbacks of tech-design 4.2); ADR-010 (F1, F2; "Conditions for revisiting");
   docs/03-design/STEAM-1/tech-design.md 4.2, 6.3, 9, 11; TA-REVIEW-STEAM-1-S3 (M3 and r2 re-check);
   slice 3 code read at 64c26a2 (adapters/steam_play/matching.rs, real.rs); slice 1 at 1575244 (adapters/steam/probe.rs);
-  Cargo.lock (libc 0.2.191 already in the tree); Wine's server directory naming (doc/knowledge, confirmed by the DE's stat numbers)
+  Cargo.lock (libc 0.2.191 already in the tree); Wine's server directory naming (doc/knowledge, confirmed by the DE's stat numbers);
+  build state checked on main at 82836a3 on 2026-12-23 (git log, the files named in the Status line; DOCREF-SAD-1), decision text unchanged
 links: STEAM-1; ADR-008; ADR-010; tech-design STEAM-1 "Revision 2026-12-22 (G-1 B2)"
 ---
 Role: ta
 
 # ADR-011: A process belongs to the Steam prefix when it holds the prefix's Wine server directory open; it is then classified by its Windows program path
-- Status: Accepted (2026-12-22); not built
+- Status: Accepted (2026-12-22); built: slice 3 merged 35150c3 (2026-12-23; `crates/library/src/adapters/steam/matching.rs`, `tie_macos.rs`, `libc` as a macOS-only dependency), with the in-force revision 2026-12-23 of the tech design (resumable region walk, the spawned `steam.exe`)
 - Date: 2026-12-22   Proposed by (role): ta   Decided by: the stakeholder (vuvn), 2026-12-22, in his own words "theo khuyến nghị, chọn T1 và merge phần 1 trước" (relayed by the PM): T1 accepted; slice 1 merges first with the known gap below   Links: amends ADR-008 (probe P1, the "running" half) and ADR-010 (F1, which processes count as "of the Steam prefix")
 
 ## Context (problem, forces, constraints)
