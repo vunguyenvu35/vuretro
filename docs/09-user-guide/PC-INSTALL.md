@@ -255,36 +255,18 @@ The current button "Run the disc's installer…" stays; it opens the wizard at s
 
 ## Steam
 
-### Known issue: Steam's menu-bar menu does not close
-
-**What you see.** While Steam runs, its icon sits in the macOS menu bar. Clicking it opens Steam's menu, and the menu then stays open: clicking elsewhere does not close it, and neither does Esc.
-
-**How to close it**, in this order:
-
-1. Click an item in the menu, for example **Library**. The menu closes, but the item also does what it says (Library opens the Steam window). Verified.
-2. Click a Steam window you can see, then click elsewhere. Not tried yet.
-3. Quit Steam: choose **Exit Steam** in the menu, or quit vuretro, which closes Steam too. Steam was seen to close in about 7 seconds. This also stops any Steam game that is running. Verified for the way vuretro quits Steam.
-
-This comes from Wine on macOS, not from your setup, and no setting fixes it yet. It is tracked as STEAM-TRAY-1.
-
-<!-- DRAFT NOTE, AFTER MERGE ONLY (STEAM-TRAY-1, spec docs/01-business-analysis/spec/steam-engine-patch.md section 11).
-Not in the app yet. The PM replaces the known issue above with this text when STEAM-TRAY-1 is merged, and only if the
-trial and the stakeholder's go confirm it. Wording to be checked against the trial result (Q-05, Q-06).
-
 ### Steam in the Dock and the menu bar
 
-vuretro runs Steam with a small change to Wine's macOS part, made for vuretro's Steam only. It is set up automatically,
-and nothing else on your Mac changes.
+vuretro runs Steam with a small change to Wine's macOS part, made for vuretro's Steam only. It is set up automatically the first time Steam starts after the update; there is nothing to install or switch on, and nothing else on your Mac changes. Your other PC games are not affected.
 
-- **One Steam icon in the Dock** while Steam's window has been shown. It stays until Steam quits, even after you close the window.
+- **One Steam icon in the Dock** once Steam's window has been shown. It stays until Steam quits, even after you close the window. Before Steam shows a window (for example when Play starts Steam with a saved sign-in) there may be no Steam icon at all.
 - **No Steam item in the menu bar**, at any time, also while a game runs.
 - **To open Steam**, use **Open Steam** in vuretro (or the Steam icon in the Dock when it is there).
-- **Steam quits when you quit vuretro**, as before. Steam's own window menu also has Exit.
+- **To quit Steam**, use **Exit** in Steam's own window menu, or quit vuretro, which closes Steam too (this also stops a Steam game that is running).
 
-If the changed part cannot be used (for example the disk cannot share the engine's files; wording to follow the stakeholder's Q-A), Steam still starts, but
-it shows two Dock icons and a menu-bar item until the next time. If that menu then stays open, click an item in it
-(for example Library) to close it, or quit vuretro. The changed part is published with its source (LGPL); see THIRD-PARTY-NOTICES.md.
--->
+The old known issue "Steam's menu-bar menu does not close" no longer happens in vuretro's Steam, because Steam has no menu-bar item to open.
+
+If the changed part cannot be used (for example when vuretro's data folder is on a disk that is not APFS), Steam still starts as before, with no message: that run shows two Steam icons in the Dock and the Steam menu-bar item, and vuretro tries again the next time Steam starts. If that menu then stays open, click an item in it (for example **Library**) to close it, or quit vuretro. The changed part is Wine code under the LGPL; its source is in the repository (see `THIRD-PARTY-NOTICES.md`).
 
 ### Known issue: Steam's Store shows "We are unable to reach the server"
 
