@@ -161,6 +161,34 @@ How: draw the line inside the strip's padding box, where `overflow-x: auto` does
 
 "No transition" = the computed `transition-duration` is 0s or `transition-property` is `none`. What the person sees: with normal motion only the preview settles 50 ms sooner; with reduced motion the parts jump to their end state. Left as they are on purpose (not in the defect): the "Saved" pill's fade with a 3 px rise, the slider thumb's press scale, the select menu's 120 ms opening, the Macros page switch, the 200 ms colour fade of the Sound row's icon tile (a colour change, nothing moves).
 
+## 7d. Targets for DEF-RESHOOT-03 (preview glow) and DEF-RESHOOT-04 ("Applies to" card on Controls)
+
+Added 2026-12-23. The stakeholder approved fixing these defects on 2026-12-23 ("Sửa luôn"), so **a failure here is a FAIL of the defect**. Conditions as in 7b. The "how" lines are a suggestion; the values are the target.
+
+**DEF-RESHOOT-03, the pink glow of the Display preview** (`Settings.svelte`, `.glow`)
+
+The glow is brightest at the top edge of its own box, so it starts with a straight line 223 px under the top of the preview. That line crosses the size pill at "2x". Rows (y) are counted from the preview's top edge. "Column A" is 200 px right of the preview's centre, clear of the pill and the monitor at every size.
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-SET-13 | column A, y 180 to 318, at each "Window size" from 1x to 6x | largest colour step between two neighbouring rows, per RGB channel (0 to 255) | at most 4 (23 before the fix) | exact limit |
+| T-SET-14 | column A at 1x and 2x, y 222 to 226 | colour | the preview's own background, no pink (#0d101a) | +/- 2 per channel |
+| T-SET-15 | glow at 1x, centre column | brightest row; its colour | y 270; about #50223a (the same 28 % `--brand-magenta` as before) | +/- 4 px; +/- 4 per channel |
+| T-SET-16 | glow at 1x | left and right end of the visible pink; bottom end | as before the fix, about 287 px each side of the centre at 1280 wide; gone by y 318 | +/- 4 px; +/- 2 per channel |
+| T-SET-17 | preview, monitor, pill | boxes, colours, texts | unchanged | +/- 0 px; exact |
+
+How: change only the gradient of `.glow`, from `radial-gradient(50% 60% at 50% 0%, ...)` to `radial-gradient(50% 30% at 50% 21%, ...)`; its colour stops and its box stay. What the person sees: the same pink light in the same place under the game picture, now a soft oval that fades on every side, with no line through the pill. At large sizes the pill and the monitor lie over the soft glow; that is intended. Considered and not taken: a light rising from the bottom edge, as the layout mockup sketches it, because it ends in a straight edge on the row below.
+
+**DEF-RESHOOT-04, the scope bar on the Controls page** (`Controls.svelte`; Controls has no screen spec, and this spec owns the scope bar)
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-CTL-1 | Controls, scope bar (`.scope`) | gap from the bottom of the intro text's box (`.sub`) to the top of the card, at 1280 x 800 and 720 x 800, for "All games" and for one system | 26 px (4 before the fix), the gap the card has under the Settings tab strip (C-SET-14) | +/- 1 px |
+| T-CTL-2 | Controls, everything under the card's top | sizes and gaps between the parts | unchanged; the whole content only starts 22 px lower | +/- 1 px |
+| T-CTL-3 | Settings, scope bar | gap under the strip; gap to the next block (C-SET-14, C-SET-15) | 26 px; 20 px, unchanged | +/- 1 px |
+
+How: a bottom margin of 26 px on the header of `Controls.svelte` (it collapses with the card's own 4 px). Do not change the margin in `ScopeBar.svelte`, which Settings shares. What the person sees: the "Applies to" card no longer touches the intro; 22 px less of the page shows before scrolling.
+
 ## 8. Known differences (mockup vs real page)
 Read from the PNGs on 2026-12-07 (Chrome headless, mock backend, 1280 x 800). The real page is the standard for wording and the mockup is a layout mock, so wording shortcuts are not listed.
 
