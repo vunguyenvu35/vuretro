@@ -566,7 +566,11 @@ mock.compile_move = async ({ notation }) => {
 mock.set_macros = async ({ config }) => ((mockMacros = config), config);
 mock.reveal_path = async () => {};
 // STEAM-1 slice 2: Steam takes the uninstall request and asks the person in its own window
-mock.steam_uninstall_game = async () => null;
+mock.steam_uninstall_game = async () => {
+  // counted for ui-shots (VST-61b: none while the game is open or starting)
+  if (typeof window !== 'undefined') window.__uninstallCalls = (window.__uninstallCalls ?? 0) + 1;
+  return null;
+};
 
 // STEAM-1 (see `#steam=` above)
 mock.steam_status = async () => steamStatusNow();

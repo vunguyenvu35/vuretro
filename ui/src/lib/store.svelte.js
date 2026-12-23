@@ -10,7 +10,7 @@ import { settingsOriginFor } from './homeNav.js';
 import { viewFromHash, escapeTarget, overlayOpen, inField, START_VIEW } from './shellNav.js';
 import { home, homeInput } from './homeState.svelte.js';
 import { launchStarts, escapeClosesCard } from './quickExit.js';
-import { isSteamKey, createSteamPlays, pressSteamPlay } from './steamPlay.js';
+import { isSteamKey, createSteamPlays, pressSteamPlay, steamOpened } from './steamPlay.js';
 import { steamKeys, addedToast, uninstallToast } from './steamGames.js';
 
 function readLayout() {
@@ -566,8 +566,7 @@ async function playSteam(game) {
   });
   if (r.ignored) return;
   if (r.ok) {
-    app.playing = game.title;
-    app.playingNote = 'wine';
+    steamOpened(app, game);
     toast(`Started ${game.title}`);
   } else if (r.failure?.toast) {
     toast(r.failure.toast, r.failure.tone);

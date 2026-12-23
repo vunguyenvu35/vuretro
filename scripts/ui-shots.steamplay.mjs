@@ -9,8 +9,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The scenarios of this module (the Steam quick exit is listed with the quick-exit ones). */
 export const STEAM_PLAY_SCENARIOS = ['library:steam-wait:w1', 'library:steam-wait:w2', 'library:steam-wait:w3', 'home:steam-wait', 'library:steam-failed'];
 
+/**
+ * DEF-STEAM3-06 (screen spec 2.6, VST-61, VST-61b) on a Steam game started through Play itself: while it waits (W1) and
+ * while it runs, "Uninstall in Steam…" is disabled in the details and the "…" menu, and Delete says T5c with no call.
+ */
+export const STEAM_OPEN_SCENARIOS = ['library:steam-open:wait', 'library:steam-open:playing', 'home:steam-open:wait'];
+
 /** The mock's `#steamplay=` value a scenario boots with, or null for any other scenario. */
 export function steamPlayHash(sc) {
+  if (sc?.tab === 'steam-open') return sc.variant === 'playing' ? 'steamplay=fast' : 'steamplay=w1';
   if (sc?.tab === 'steam-wait') return `steamplay=${sc.variant ?? 'w2'}`;
   if (sc?.tab === 'steam-failed') return 'steamplay=issue-notSignedIn';
   return null;
@@ -113,4 +120,55 @@ export async function runSteamPlay(page, sc, size, waitFor) {
   if (home && (m.playText !== 'Starting…' || !m.playDisabled)) bad.push(`Play reads "${m.playText}", disabled ${m.playDisabled} (VST-45: Starting…, disabled)`);
   if (bad.length) throw new Error(bad.join('; '));
   return ` (${size.w}x${size.h}${home ? `, --u ${m.u}` : ''}: card ${m.card.width.toFixed(1)} x ${m.card.height.toFixed(1)} at ${m.card.left.toFixed(1)}, ${m.card.top.toFixed(1)}; came ${after} ms after Play; place, width, state and focus checked)`;
+}
+
+const T5C = 'Close Sample Steam Game first, then uninstall it in Steam.';
+const MENU_ROW = `(() => { const m = document.querySelector('.menu:not(.flyout)'); if (!m) return null;
+  const b = [...m.querySelectorAll('button')].find((b) => b.querySelector('.l')?.textContent.trim() === 'Uninstall in Steam…');
+  return b ? { disabled: b.disabled } : null; })()`;
+
+async function key(page, k) {
+  const base = { key: k, code: k, windowsVirtualKeyCode: { Delete: 46, Escape: 27 }[k] };
+  await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  await sleep(150);
+}
+
+/** steam-open:<wait|playing>: Play is pressed like a person, then every way to uninstall the game is tried. */
+export async function runSteamOpen(page, sc, size, waitFor) {
+  const home = sc.kind === 'home';
+  const playing = sc.variant === 'playing';
+  const bad = [];
+  await pressPlay(page, home, waitFor);
+  if (playing) await waitFor(page, `[...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Started Sample Steam Game'))`, 'the game started', 5000);
+  else await waitFor(page, `!!document.querySelector('.sw')`, 'the wait card', 3000);
+  await sleep(300);
+  if (home) {
+    await page.evaluate(`document.querySelector('section.home [data-more]').click()`);
+    await waitFor(page, `!!document.querySelector('.menu')`, 'the "…" menu');
+    await sleep(350);
+    const row = await page.evaluate(MENU_ROW);
+    if (!row) bad.push('no "Uninstall in Steam…" row in Home\'s menu');
+    else if (!row.disabled) bad.push('Home\'s "Uninstall in Steam…" is enabled (VST-61)');
+  } else {
+    const btn = await page.evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Uninstall in Steam…'); return b ? { disabled: b.disabled } : null; })()`);
+    if (!btn) bad.push('no "Uninstall in Steam…" button in the details');
+    else if (!btn.disabled) bad.push('the details\' "Uninstall in Steam…" is enabled (VST-61)');
+    await page.evaluate(`(() => { document.activeElement?.blur?.(); return true; })()`);
+    await key(page, 'Delete');
+    await key(page, 'Delete');
+    const t5c = await page.evaluate(`[...document.querySelectorAll('.toast')].filter((t) => t.textContent.includes(${JSON.stringify(T5C)})).length`);
+    if (t5c < 1) bad.push('Delete did not say T5c (VST-61b)');
+    await page.evaluate(`(() => { const c = [...document.querySelectorAll('.card')].find((c) => c.textContent.includes('Sample Steam Game')); const r = c.getBoundingClientRect();
+      c.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })); return true; })()`);
+    await waitFor(page, `!!document.querySelector('.menu')`, 'the "…" menu');
+    await sleep(350);
+    const row = await page.evaluate(MENU_ROW);
+    if (!row) bad.push('no "Uninstall in Steam…" row in the menu');
+    else if (!row.disabled) bad.push('the menu\'s "Uninstall in Steam…" is enabled (VST-61)');
+  }
+  const calls = await page.evaluate(`window.__uninstallCalls ?? 0`);
+  if (calls) bad.push(`steam_uninstall_game was called ${calls} times (VST-61b: 0)`);
+  if (bad.length) throw new Error(bad.join('; '));
+  return ` (${size.w}x${size.h}: ${playing ? 'playing' : 'waiting (W1)'}; Uninstall in Steam… disabled in ${home ? "Home's menu" : 'the details and the menu; Delete twice said T5c'}; 0 uninstall calls)`;
 }

@@ -162,3 +162,10 @@ export async function pressSteamPlay(game, { state, plays, launch, settingUp = (
     if (state.steamWait && state.steamWait.id === id) state.steamWait = null;
   }
 }
+
+/** The Steam game Play started is now the open game, by its key as every open game (DEF-STEAM3-06, screen spec 2.6). */
+export function steamOpened(state, game) {
+  state.playing = game.title;
+  state.playingPath = game.path;
+  state.playingNote = 'wine';
+}

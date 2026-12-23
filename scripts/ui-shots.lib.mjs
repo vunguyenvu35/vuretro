@@ -2,7 +2,7 @@
 // Nothing here starts a process or opens a socket, so node:test can run it.
 import { extname } from 'node:path';
 import { homeScale, TILE, PITCH, CAPTION_TOP, FOCUS_SCALE } from '../ui/src/lib/homeLayout.js';
-import { STEAM_PLAY_SCENARIOS, steamPlayHash } from './ui-shots.steamplay.mjs';
+import { STEAM_PLAY_SCENARIOS, STEAM_OPEN_SCENARIOS, steamPlayHash } from './ui-shots.steamplay.mjs';
 
 export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover', 'rail-short', 'rail-short-bar15', 'expanded-short', 'rail-tip-hover', 'rail-tip-focus', 'rail-short-tip', 'rail-hover-column', 'rail-short-hover-column'];
 
@@ -137,6 +137,7 @@ export function listScenarios() {
     'home:quick-exit:esc',
     'library:quick-exit:steam-game',
     ...STEAM_PLAY_SCENARIOS,
+    ...STEAM_OPEN_SCENARIOS,
     // STEAM-1 slice 1 (screen spec 9)
     'library:menu:steam-setup',
     'library:menu:steam-open',

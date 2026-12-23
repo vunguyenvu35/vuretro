@@ -315,7 +315,7 @@ test('DEF-STEAM3-06: the store marks the game open by its key when Play succeeds
   const store = src('./store.svelte.js');
   assert.match(store, /if \(r\.ok\) \{\s*steamOpened\(app, game\);/);
   const lib = src('../components/Library.svelte');
-  assert.match(lib, /disabled=\{isOpen\(app, selected\)\}[^>]*>Uninstall in Steam…/);
+  assert.match(lib, /disabled=\{isOpen\(app, selected\)\} onclick=\{\(\) => uninstallSteam\(selected\)\}>Uninstall in Steam…/);
   assert.match(lib, /if \(isOpen\(app, selected\)\) toast\(closeFirst\(selected\)\); else uninstallSteam\(selected\)/);
   assert.match(lib, /open: isOpen\(app, g\)/);
   assert.match(src('../components/Home.svelte'), /open: isOpen\(app, g\)/);
