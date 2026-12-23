@@ -185,7 +185,7 @@ Not compared (below the first screen, the screenshots are the viewport only): th
 
 ## 9. Settings for one game or system: the Library details panel, and Windows games (DEF-015, branch DEF-GAME-SETTINGS)
 
-9.1 is the details panel; 9.2 is the Settings page.
+9.1 is the details panel; 9.2 is the Settings page; 9.3 is key bindings and macros (DEF-019: Controls, the details panel, Macros).
 
 ### 9.1 "Settings for this game" in the Library details panel
 
@@ -263,18 +263,87 @@ No field reaches a Windows game, so nothing useful is lost.
 |---|---|---|---|---|
 | T-SCP-1 | "Applies to" list on Display, Gameplay and Sound | entries | "All games", then every system as today, in the same order, except PC (Windows); then the game being edited, as today, only if it is a console game | exact |
 | T-SCP-2 | the same list | PC (Windows), a Windows game or a Steam game | none, whatever was chosen before | exact (count 0) |
-| T-SCP-3 | search in the list | "windows" typed; the count line | "No match", and "0 of N"; N counts only the entries of T-SCP-1 (one fewer than on Controls when no game is being edited) | exact |
-| T-SCP-4 | Settings opened while PC (Windows), a Windows game or a Steam game is the current choice (made on Controls, or by "Key bindings for this game…" in the details panel) | the card and the rows | the card reads "All games" and the tab shows the All games rows with its Reset link; no "customised" tag, no message, no empty card | exact |
-| T-SCP-5 | the same, then back to Controls without choosing anything on Settings | Controls | still on the Windows choice: opening Settings changes nothing by itself (REQ-SET-08) | exact |
+| T-SCP-3 | search in the list | "windows" typed; the count line | "No match", and "0 of N"; N counts only the entries of T-SCP-1 (since DEF-019 the same N as on Controls) | exact |
+| T-SCP-4 | Settings opened while PC (Windows), a Windows game or a Steam game is the current choice (since DEF-019 no control sets such a choice, so a test sets it) | the card and the rows | the card reads "All games" and the tab shows the All games rows with its Reset link; no "customised" tag, no message, no empty card | exact |
+| T-SCP-5 | the same, then Controls is opened without choosing anything on Settings | the choice; Controls | the stored choice is not rewritten: opening a page changes nothing by itself (REQ-SET-08). Controls shows "All games" too (T-CWN-3; changed by DEF-019, it showed the Windows choice before) | exact |
 | T-SCP-6 | the same, then a system is chosen on Settings | Settings and Controls | both on that system, as today | exact |
 | T-SCP-7 | a row changed in the state of T-SCP-4 | what is saved | the setting for All games, as the card says; nothing for PC (Windows) or the game | exact |
 | T-SCP-8 | values already saved for PC (Windows) or a Windows game | `config/overrides.json` | kept as they are: not deleted, not moved, not shown. They had no effect before and have none now. Changing or resetting All games does not touch them | exact |
 | T-SCP-9 | a library with only Windows games | the card | still there, with "All games" and the console systems: the list shows systems, not games, so it does not depend on what is in the library | exact |
 | T-SCP-10 | card, hint line, gaps | sizes and wording | unchanged (C-SET-14 to C-SET-17) | +/- 1 px |
-| T-SCP-11 | Controls page | "Applies to" list | unchanged: PC (Windows) and a Windows game stay in it | exact |
+| T-SCP-11 | Controls page | "Applies to" list | the same entries as T-SCP-1 (T-CWN-1; changed by DEF-019: PC (Windows) and a Windows game stayed in it before) | exact |
 
 What the person sees: PC (Windows) is gone from the list on the Settings page. The current choice is not remembered after the app restarts (it starts on "All games"), so there is no old choice to repair.
 
-How: give the shared `ScopeBar.svelte` a way for its page to leave entries out, used by Settings only, and let Settings treat a Windows choice as "All games" for what it shows and saves, without writing `app.scope`.
+How: give the shared `ScopeBar.svelte` a way for its page to leave entries out, and let the page treat a Windows choice as "All games" for what it shows and saves, without writing `app.scope`.
 
-**Found on Controls, not changed here.** Key bindings have the same fault: the bindings of a system or a game, and macros, are read only by `crates/runner/src/main.rs`, so those set for PC (Windows) or a Windows game do nothing. The one control there that does reach Windows games, "Windows games: read gamepads as Xbox-style pads", is general and does not depend on the list. The stakeholder's decision names the Settings page only, so Controls, "Key bindings for this game…" and the macros of a Windows game wait for a decision of their own.
+Key bindings and macros have the same fault; 9.3 covers them.
+
+### 9.3 Key bindings and macros are not offered for Windows games (DEF-019)
+
+Asked by the stakeholder on 2026-12-23: "sửa luôn cả trang Controls cho game Windows" (fix the Controls page for Windows games too). Read by the team as in 9.1 and 9.2, hide what has no effect, not as "make it work". "Windows game" below means every game of PC (Windows), Steam games included (they have the same system id).
+
+**Checked field by field in the code (reading, 2026-12-23; not tried on a game).** A Windows game is started by Wine or through Steam, never by the console runner.
+
+| Where | What | Read by | Windows game | Decision |
+|---|---|---|---|---|
+| Controls, scoped by "Applies to" | per player: device, stick dead zone, left stick as D-pad, keyboard keys, gamepad buttons, diagonal keys (with Swap, Arcade keys and Reset, which only write these) | `crates/runner/src/main.rs` picks the file, the runner applies it | none | not offered for PC (Windows) or a Windows game |
+| Macros | combo, turbo, sequence, move; per game, per system, for every game; profiles and the one in use | `crates/runner/src/main.rs` (`macros::load`, `for_game`) | none | not offered for PC (Windows) or a Windows game; "Every game" stays, for console games |
+| Controls, "Hotkeys in a game", "Gamepad shortcuts in a game" (Esc and Select + Start to quit, and the rest) | fixed lists, nothing to set, not scoped | the console runner | none | stay: general help for console games |
+| Controls, connected gamepads and their names | general, not scoped | the app itself | not a game setting | stay |
+| Controls, "Windows games: read gamepads as Xbox-style pads" | general, not scoped | `prepare_pc` in `crates/core/src/service.rs`, then `apply_gamepad` in `wine_installer.rs` | **works** for games from a disc, a folder or an archive under Wine; not for Steam games (see "Found") | stays |
+| Ctrl+Alt+Q (Cmd+Option+Q on macOS), stop the open game | fixed, not on Controls or Macros | `src-tauri/src/commands/launch.rs` | works | untouched |
+
+Nothing that is hidden reaches a Windows game.
+
+**Controls page**
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-CWN-1 | "Applies to" list | entries | those of T-SCP-1: "All games", every system in today's order except PC (Windows), then the game being edited if it is a console game | exact |
+| T-CWN-2 | search in the list | "windows" typed; the count line | "No match"; "0 of N", N as in T-SCP-3 | exact |
+| T-CWN-3 | Controls opened while the stored choice is PC (Windows), a Windows game or a Steam game (set by a test) | card, note under it, bindings | card "All games"; no "has its own key bindings" or "uses … key bindings" note; the general bindings are shown; the stored choice is not rewritten | exact |
+| T-CWN-4 | a button changed in the state of T-CWN-3 | what is saved | the general `config/controls.json`; no file for `windows` or for the game is made or changed | exact |
+| T-CWN-5 | bindings already saved for PC (Windows) or a Windows game | `config/controls/windows.json`, `config/controls/games/<game>.json` | kept byte for byte: not deleted, moved or shown | exact |
+| T-CWN-6 | a console system or a console game chosen | the page | unchanged: note, bindings, Reset, PlayStation names | exact |
+| T-CWN-7 | "Windows games: read gamepads as Xbox-style pads" | presence; place | exactly once for every choice in "Applies to", with or without a gamepad connected; after "Connected gamepads", before "Button mapping" | exact |
+| T-CWN-8 | the same checkbox | wording, default, effect of a press | unchanged: ticked by default; a press changes the general setting only, never a binding | exact |
+| T-CWN-9 | card, hint line, gaps | sizes and wording | unchanged | +/- 1 px |
+
+The checkbox makes sense where it stands: it is about the gamepads listed right above it, it names Windows games itself, and it never depended on the list.
+
+**Library details panel of a Windows game**
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-CWN-10 | "Key bindings for this game…" | presence | not in the DOM, for a Windows game and for a Steam game | exact (count 0) |
+| T-CWN-11 | macros part: label "Macros", "Profile in use", its note, "Macros for this game…" | presence | not in the DOM, for both, also when macros or profiles are saved for that game | exact (count 0) |
+| T-CWN-12 | the parts above and below | order, wording, sizes; space between them | as before; the panel's 8 px gap plus their own margins, no empty block | +/- 1 px |
+| T-CWN-13 | a console game selected, before and after a Windows game | both parts | present once each, as today, with that game's own values | exact |
+
+**Macros page**
+
+It has its own list, "Macros for", which does not follow "Applies to". Today it offers "All PC (Windows) games" and every Windows game, and it opens on the game selected in the Library, a Windows game too.
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-CWN-14 | "Macros for" list | entries | "Every game", then "All <system> games" for each system with games except PC (Windows), then every console game; today's order | exact |
+| T-CWN-15 | the same list | "All PC (Windows) games", a Windows game, a Steam game | none | exact (count 0) |
+| T-CWN-16 | the page opened from the sidebar while a Windows or Steam game is selected in the Library | the list; the parts below | "Every game"; its macros; no Profile row | exact |
+| T-CWN-17 | the page opened while a console game is selected | the list | on that game, as today | exact |
+| T-CWN-18 | a console game and a Windows game with the same file name without extension (macros are stored under that name) | the list; the button names | one entry, with the console game's title and its system's button names; selecting the Windows game in the Library still opens "Every game" | exact |
+| T-CWN-19 | macros, profiles and the profile in use already saved for PC (Windows) or a Windows game | `config/macros.json` after another macro is added, changed or deleted | those entries keep their values (the page saves the whole file, so they must stay in what it sends) | exact |
+| T-CWN-20 | a library with only Windows games | the list; the page | only "Every game"; the page works as today | exact |
+
+**Other ways in, checked: none.** The game menus (Library cards and rows, Home), Home itself, the sidebar and the app menu open no bindings or macros for one game; the sidebar and the app menu open the pages without a game.
+
+How: one rule for "this system is played by the console runner" (today `hasGameSettings` in `settingsTabs.js`), used by the panel, Settings, Controls and Macros. Tests that state the old behaviour change with it: T-SCP-11 in `scope.test.js`, and T-SCP-5 / T-SCP-11 in `gameSettings.render.test.js`. `docs/09-user-guide/USAGE.md` needs the same note for controls and macros as it has for settings.
+
+**Left for the stakeholder, unchanged until decided**
+
+| Question | Options | Recommendation |
+|---|---|---|
+| "Cheats" in the details panel of a Windows game: only the console runner reads cheats, so it does nothing there | A hide it for Windows games; B leave it | A: same fault, same rule, one condition |
+| "All games" on Controls and "Every game" on Macros ("Available in all games.") do not reach Windows games, and nothing says so | A add one short sentence to the existing hint line of each: "Windows games use the controls set inside the game."; B leave the wording | A: otherwise someone with a Windows game still sets keys that do nothing |
+
+**Found, not changed here.** The gamepad checkbox says "Windows games", but it is applied only when a game is prepared from a disc, a folder or an archive; no code applies it to Steam's Windows, and on a Windows computer there is no Wine for it to set. Its wording is a matter for the backlog.
