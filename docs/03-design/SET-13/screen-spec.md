@@ -182,3 +182,58 @@ Not compared (below the first screen, the screenshots are the viewport only): th
 8.9. **Reduced motion (found 2026-12-23, code reading):** only the tab colour transition is switched off under `prefers-reduced-motion`; the switch knob (220 ms), the segment thumb (250 ms) and the Display preview's monitor width (300 ms, also over the 250 ms ceiling of the design rules) still move. Logged as DEF-DSPEC-02; targets in 7c.
 
 8.10. **The chosen tab's bar shows 1 px, not 2 (found 2026-12-23, pixel reading of `real/display.png`):** at x 360 the accent is on y 170 only and the strip line below it (y 171) stays `--border`. The bar is 2 px high at `bottom: -1px`, and `overflow-x: auto` on `.tabs` clips the part over the border. Section 3 asks for a 2 px bar on the border line. Logged as DEF-DSPEC-01; targets in 7c; the design intent of section 3 stays.
+
+## 9. "Settings for this game" in the Library details panel (DEF-GAME-SETTINGS)
+
+Added 2026-12-23. The stakeholder asked for the fix the same day ("Sửa luôn"), so **a failure here is a FAIL of the defect**. The defect number is provisional until the PM assigns one.
+
+**What is wrong.** The section shows only "Nothing on this tab can differ for <game>." and no control. The panel uses the same editor as the Settings page (`ScopedSettingsEditor.svelte`) but has no tabs and passes no `tab`; since the six tabs came (088506b, 2026-12-07) the editor then lists no field.
+
+**What was intended.** `docs/09-user-guide/USAGE.md` ("Settings per game"): the settings that can be set for a system can be set for that one game, in its details. Until 088506b the panel listed all of them in one card. REQ-SET-09 splits the rows by tab on the Settings page only and says nothing about the panel; REQ-SET-03 says nothing is dropped. So the full list comes back. Nothing is redesigned: rows, wording and styles are those of the editor today.
+
+Conditions: windows 1000 x 800 and 1280 x 800, dark theme, one game selected, the section opened. The panel is 290 px wide at both sizes, so the values are the same at both.
+
+**Console game** (every system except PC (Windows))
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-GSET-1 | rows of the section | which, in this order | 1 Window size, 2 Fast-forward speed, 3 Sound, 4 Whole-number scaling, 5 Smooth when enlarged (bilinear), 6 CRT scanlines, 7 LCD pixel grid, 8 Smooth pixels (Scale2x), 9 Rewind, 10 Carry on where I left off, 11 Insert a coin when Start is pressed | exact |
+| T-GSET-2 | row 11 | presence | only for a coin-operated system (`coin_op`: Neo Geo and Arcade): 11 rows there, 10 rows elsewhere | exact |
+| T-GSET-3 | grouping | cards, headings | one card, no headings, no tabs, no "Recommended look" card (that is for a system) | exact |
+| T-GSET-4 | controls | kind | rows 1 and 2: segmented control (1x to 6x; 2x, 3x, 4x, 8x) with exactly one segment chosen; the others: one switch each | exact |
+| T-GSET-5 | changing any one row | effect | the control moves; "customised" and "Inherit" appear on that row only; the choice is still there after another game is selected and this one again; "Inherit" takes it back | exact |
+| T-GSET-6 | "Follow its system's settings again" | presence; effect | only when at least one row is customised; clears every row of the list, then goes away | exact |
+| T-GSET-7 | the text "Nothing on this tab can differ" | presence in the panel | never, for any game | exact (count 0) |
+
+**Fit in the panel**
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-GSET-8 | card | left edge from the panel body's left edge; width | 16 px; 257 px (249 px when the 8 px scrollbar takes room) | +/- 1 px |
+| T-GSET-9 | every row | layout | text on top at full width, the control under it, left edge 14 px inside the card's border | +/- 1 px |
+| T-GSET-10 | everything in the card, with every row customised | sideways overflow; cut text | none: each control, tag and link ends inside the card, at least 14 px from its inner right edge; the panel does not scroll sideways | +/- 1 px |
+| T-GSET-11 | Window size control | width; lines | about 212 px, on one line, all six choices visible | +/- 6 px; exact |
+| T-GSET-12 | section closed | the panel | as today: closed when a game is selected, only the line "Settings for this game" | exact |
+
+No style change is needed: the editor already stacks its rows in a narrow panel. The open section is long (about 1,540 px with 11 rows); it is closed by default and the panel scrolls, as before 088506b.
+
+**Windows game** (system PC (Windows), Steam games included)
+
+None of the 11 settings has any effect: a Windows game is started by Wine (`launch_pc` in `crates/core/src/service.rs`), and only the console runner reads them. Before 088506b the panel still listed them, so a switch could be turned that did nothing. Which of these the person should see is **not settled in any spec and is the stakeholder's choice**:
+
+| Option | What the person sees | For and against |
+|---|---|---|
+| A (recommended) | no "Settings for this game" line for a Windows game | nothing useless on screen; a person who looks for it finds "Program and Windows settings…" in the game's menu (not for Steam games) |
+| B (the target until the stakeholder answers) | the line stays; opened, it holds one sentence and no control | closest to today; costs a click to learn that there is nothing |
+| C | all rows, as before 088506b | the switches do nothing for these games |
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-GSET-13 | Windows game and Steam game, section opened (option B) | content | exactly one sentence, `--muted`, wrapped inside the panel: "These settings are for console games. They do not change a Windows game." No intro, no row, no button | exact |
+| T-GSET-13a | the same (only if option A is chosen; replaces T-GSET-13) | the section | not in the DOM; the gap between its neighbours is the panel's normal one, 8 px plus their own margins | exact (count 0) |
+
+**Settings page, unchanged** (T-GSET-14, exact): with a system or a game under "Applies to", Display, Gameplay and Sound show the same rows as before this fix (REQ-SET-09).
+
+For the Engineer: the sample data (`mock.js`, `get_game_override`) applies only window size, CRT and rewind, so T-GSET-5 cannot be seen on the other rows until it applies all of them.
+
+Left alone on purpose: the intro sentence "Sound and the other habits stay general", which contradicts the Sound row. It is logged as DEF-011 (backlog SET-15).
