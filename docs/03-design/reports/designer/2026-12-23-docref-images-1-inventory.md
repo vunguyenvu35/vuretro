@@ -111,7 +111,7 @@ All need `npm run build` first (a separate step for the stakeholder to approve);
 | 5 | docs/03-design/SET-13/real/display.png | `node scripts/ui-shots.mjs --item SET-13 settings:display` | same path |
 | 6 | docs/03-design/UI-03/real/after/rail-tip-hover.png | `node scripts/ui-shots.mjs --out docs/03-design/UI-03/real/after sidebar:rail-tip-hover` | writes `sidebar-rail-tip-hover.png`; copy it over `rail-tip-hover.png` (or point the ch5 report at the new name) |
 | 7 | docs/03-design/SCREEN-INVENTORY/real/home-open.png (outside: SCREEN-INVENTORY) | `node scripts/ui-shots.mjs --item SCREEN-INVENTORY home:open` | for DOCREF-SCRINV-1 and the docx |
-| 8 | the missing Home screenshot for UI.md (outside: no file yet) | `node scripts/ui-shots.mjs --out docs/assets/images home:open` | writes `docs/assets/images/home-open.png`; UI.md then links it |
+| 8 | the missing Home screenshot for UI.md (outside: no file yet) | `node scripts/ui-shots.mjs --out docs/assets/images home:open` | writes `home-open.png` into the assets images folder; UI.md then links it |
 
 After 5, 6 and 7, rebuild the docx with `scripts/docs-reference/build.sh`.
 
