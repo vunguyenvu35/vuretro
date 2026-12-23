@@ -394,6 +394,65 @@ mod tests {
         }
     }
 
+    // ---- STEAM-KEYFOCUS-1 (tech design 6, T4-T7) ----
+
+    use std::cell::RefCell;
+
+    fn steps(prepared: Result<bool, String>) -> (Result<u8, String>, Vec<&'static str>) {
+        let done = RefCell::new(Vec::new());
+        let result = launch_after_prepare(
+            prepared,
+            || done.borrow_mut().push("yield"),
+            || {
+                done.borrow_mut().push("launch");
+                Ok(7)
+            },
+        );
+        (result, done.into_inner())
+    }
+
+    // T4 (REQ-KEYFOCUS-01, -09)
+    #[test]
+    fn a_windows_game_yields_before_it_is_launched() {
+        let (result, done) = steps(Ok(true));
+        assert_eq!(result, Ok(7));
+        assert_eq!(done, vec!["yield", "launch"]);
+    }
+
+    // T5 (REQ-KEYFOCUS-04, -09)
+    #[test]
+    fn a_game_that_is_not_a_windows_game_does_not_yield() {
+        let (result, done) = steps(Ok(false));
+        assert_eq!(result, Ok(7));
+        assert_eq!(done, vec!["launch"]);
+    }
+
+    // T6 (REQ-KEYFOCUS-09)
+    #[test]
+    fn a_failed_prepare_neither_yields_nor_launches() {
+        for error in [vuretro_core::service::PC_BUSY.to_string(), "x".to_string()] {
+            let (result, done) = steps(Err(error.clone()));
+            assert_eq!(result, Err(error));
+            assert!(done.is_empty());
+        }
+    }
+
+    // T7 (REQ-KEYFOCUS-01, -04)
+    #[test]
+    fn the_raise_renews_the_yield_only_for_a_windows_game() {
+        assert!(renewal_for(true, || ()).is_some());
+        assert!(renewal_for(false, || ()).is_none());
+        // the renewal given is the one passed in
+        let called = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = called.clone();
+        let renew = renewal_for(true, move || {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst)
+        })
+        .unwrap();
+        renew();
+        assert!(called.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
     // ---- PC-QUICKEXIT-1 (ADR-007, tech design 4 and 10 rows 9-10) ----
 
     use std::path::{Path, PathBuf};

@@ -41,6 +41,34 @@ mod tests {
     use super::*;
     use std::path::Path;
 
+    // ---- STEAM-KEYFOCUS-1 (tech design 6, T8-T9) ----
+
+    fn yields(played: Result<Option<u8>, SteamIssue>) -> usize {
+        let count = std::cell::Cell::new(0);
+        yield_if_seen(&played, || count.set(count.get() + 1));
+        count.get()
+    }
+
+    // T8 (REQ-KEYFOCUS-02, -09)
+    #[test]
+    fn a_steam_game_yields_once_when_it_is_seen() {
+        assert_eq!(yields(Ok(Some(1))), 1);
+    }
+
+    // T9 (REQ-KEYFOCUS-02, -09)
+    #[test]
+    fn a_steam_play_that_failed_was_cancelled_or_already_ended_does_not_yield() {
+        assert_eq!(yields(Ok(None)), 0);
+        for kind in [
+            IssueKind::Cancelled,
+            IssueKind::Busy,
+            IssueKind::NotSetUp,
+            IssueKind::Other,
+        ] {
+            assert_eq!(yields(Err(SteamIssue::new(kind))), 0);
+        }
+    }
+
     #[test]
     fn every_issue_kind_has_its_contract_name() {
         let names = [

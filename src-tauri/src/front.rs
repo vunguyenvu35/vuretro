@@ -510,3 +510,71 @@ pub fn zoom_wine_window() {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn raise_wine_game(_asked: Option<std::path::PathBuf>) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// A fake of the app's activation: what it says, and the yields it was asked for.
+    struct Fake {
+        supported: bool,
+        active: bool,
+        yields: RefCell<Vec<String>>,
+    }
+
+    impl Fake {
+        fn new(supported: bool, active: bool) -> Self {
+            Fake {
+                supported,
+                active,
+                yields: RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl Activation for Fake {
+        fn supported(&self) -> bool {
+            self.supported
+        }
+        fn we_are_active(&self) -> bool {
+            self.active
+        }
+        fn yield_to(&self, bundle: &str) {
+            self.yields.borrow_mut().push(bundle.to_string());
+        }
+    }
+
+    // T1 (REQ-KEYFOCUS-01, -02, -09)
+    #[test]
+    fn the_yield_goes_to_wine_only_when_supported_and_the_app_is_in_front() {
+        for (supported, active) in [(true, true), (true, false), (false, true), (false, false)] {
+            let fake = Fake::new(supported, active);
+            let yielded = yield_to_wine(&fake);
+            let expected = supported && active;
+            assert_eq!(yielded, expected, "supported {supported}, active {active}");
+            if expected {
+                assert_eq!(*fake.yields.borrow(), vec!["org.winehq.wine".to_string()]);
+            } else {
+                assert!(fake.yields.borrow().is_empty(), "{supported} {active}");
+            }
+        }
+        assert_eq!(WINE_BUNDLE_ID, "org.winehq.wine");
+    }
+
+    // T2 (REQ-KEYFOCUS-04): macOS before 14 has no yield call
+    #[test]
+    fn nothing_is_yielded_where_the_call_is_missing() {
+        let fake = Fake::new(false, true);
+        assert!(!yield_to_wine(&fake));
+        assert!(fake.yields.borrow().is_empty());
+    }
+
+    // T3 (REQ-KEYFOCUS-03): the person moved to another app
+    #[test]
+    fn nothing_is_yielded_when_another_app_is_in_front() {
+        let fake = Fake::new(true, false);
+        assert!(!yield_to_wine(&fake));
+        assert!(fake.yields.borrow().is_empty());
+    }
+}
