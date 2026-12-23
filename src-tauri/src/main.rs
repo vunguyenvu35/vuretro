@@ -72,7 +72,8 @@ fn build_app() -> App {
     .with_pc_art(Box::new(PcArtFiles::new(paths.clone())))
     .with_machine(Box::new(SysMachine))
     .with_art_source(Box::new(ThumbnailsArt::new()));
-    // STEAM-1: Steam runs on macOS only; elsewhere `App` answers `unavailable` / `notMac`
+    // STEAM-1: Steam runs on macOS only; elsewhere `App` answers `unavailable` / `notMac`. The
+    // one adapter sets Steam up, lists its games and plays them (slices 1-3)
     #[cfg(target_os = "macos")]
     let app = app.with_steam(Box::new(vuretro_library::adapters::SteamAdapter::new(
         app_paths(),
@@ -101,7 +102,7 @@ fn main() {
 
     use commands::{
         backup::*, config::*, cores::*, covers::*, launch::*, library::*, pc::*, steam::*,
-        steam_library::*, update::*,
+        steam_library::*, steam_play::*, update::*,
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -133,6 +134,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_overview,
+            play_steam_game,
             list_native_games,
             found_native_games,
             native_tools_missing,

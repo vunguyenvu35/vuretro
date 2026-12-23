@@ -10,7 +10,10 @@
 //!
 //! The games Steam installed (slice 2) are read from its manifests by `library`, with the
 //! KeyValues reader `vdf`: plain file reading, built on every platform with `guard`. The setup,
-//! client, probe, command builder and removal (slice 1) are macOS only.
+//! client, probe, command builder and removal (slice 1) are macOS only, and so is Play (slice 3):
+//! which processes are the prefix's (`matching`, ADR-011: they hold its Wine server directory
+//! open, read by `tie_macos`), whether someone is signed in (`registry`), and the game started
+//! through Steam and followed by its own processes (`play`).
 
 pub mod guard;
 pub mod library;
@@ -23,15 +26,34 @@ pub mod command;
 #[cfg(target_os = "macos")]
 mod log;
 #[cfg(target_os = "macos")]
+mod matching;
+#[cfg(target_os = "macos")]
+mod play;
+#[cfg(target_os = "macos")]
 mod probe;
 #[cfg(target_os = "macos")]
 mod real;
+#[cfg(target_os = "macos")]
+mod registry;
 #[cfg(target_os = "macos")]
 mod remove;
 #[cfg(target_os = "macos")]
 mod setup;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
+#[cfg(target_os = "macos")]
+mod tie_macos;
+
+#[cfg(target_os = "macos")]
+pub use matching::{
+    classify, is_candidate, look, needs_reread, program_of, ArgvRecheck, Drives, Kind, ProcInfo,
+    ProcTable, RegionStats, RegionWalk, ServerDir, Tie, WalkEnd, WalkStep, Walks,
+    REGION_LIFETIME_CALLS, WALK_BUDGET,
+};
+#[cfg(target_os = "macos")]
+pub use play::SteamGameProcess;
+#[cfg(target_os = "macos")]
+pub use registry::parse_active_user;
 
 #[cfg(target_os = "macos")]
 use command::Built;
@@ -39,6 +61,8 @@ use command::Built;
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_os = "macos")]
+use std::sync::Arc;
 #[cfg(target_os = "macos")]
 use std::time::Duration;
 #[cfg(target_os = "macos")]
@@ -50,6 +74,8 @@ use vuretro_core::steam::{
     derive_state, effective_done, limits, run_plan, setup_plan, IssueKind, SetupRecord, SetupStep,
     SteamIssue, SteamStatus, STATE_VERSION, WINETRICKS_VERBS,
 };
+#[cfg(target_os = "macos")]
+use vuretro_core::steam_play::{Clock, PlayLimits, SystemClock};
 
 #[cfg(target_os = "macos")]
 /// Where Valve's installer is fetched from (ADR-009); the only Valve URL in the code.
@@ -65,14 +91,43 @@ pub const INSTALLER_PINS: &[&str] =
     &["7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb"];
 
 #[cfg(target_os = "macos")]
-/// One process of the machine, as the probe needs it.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ProcInfo {
-    pub pid: u32,
-    /// Its command line, one argument each.
-    pub cmd: Vec<String>,
-    /// Its environment, `NAME=value` each (empty when it cannot be read).
-    pub environ: Vec<String>,
+/// What a started child is doing now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChildNow {
+    Running,
+    /// It ended, with its exit code (`None`: ended by a signal, or it cannot be told).
+    Exited(Option<i32>),
+}
+
+#[cfg(target_os = "macos")]
+/// A process the adapter started and did not wait for (`SteamSys::spawn`).
+pub trait Spawned: Send {
+    fn pid(&self) -> u32;
+    /// Whether it still runs; reaps it once it has ended.
+    fn try_wait(&mut self) -> ChildNow;
+    /// It is not followed: reaped when it ends, so no zombie stays behind.
+    fn detach(self: Box<Self>);
+}
+
+#[cfg(target_os = "macos")]
+/// The `steam.exe` the app started (revision 2026-12-23, ruling 3): kept in memory only.
+struct SpawnedSteam {
+    child: Box<dyn Spawned>,
+    /// Its start time, from the first look that lists its PID.
+    start_time: Option<u64>,
+    /// Its exit code once it ended.
+    exited: Option<Option<i32>>,
+}
+
+#[cfg(target_os = "macos")]
+/// What a look knows of the `steam.exe` the app started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChildSeen {
+    None,
+    /// It runs, and it is the same process (PID and start time): it is Steam.
+    Running(u32),
+    /// It ended (exit code), or its PID now names another process (`None`).
+    Exited(Option<i32>),
 }
 
 #[cfg(target_os = "macos")]
@@ -113,8 +168,78 @@ pub trait SteamSys: Send + Sync {
         log: &Path,
         stop: Option<(&AtomicBool, &Built)>,
     ) -> Result<(), String>;
-    /// Start a command and do not wait (Steam itself); its output is added to `log`.
-    fn spawn(&self, cmd: &Built, log: &Path) -> Result<(), String>;
+    /// Start a command and do not wait (Steam itself); its output is added to `log`. The child
+    /// is given back, to follow or to `detach`.
+    fn spawn(&self, cmd: &Built, log: &Path) -> Result<Box<dyn Spawned>, String>;
+
+    // ---- Play (slice 3); the bodies are those of a machine that cannot tell ----
+
+    /// Run a command, at most `limit`, and give its standard output, read into memory only and
+    /// never written anywhere (the `reg query` of `ActiveUser`: the account's ID); its errors are
+    /// added to `log`. Ended when it hangs.
+    fn query(&self, _cmd: &Built, _limit: Duration, _log: &Path) -> Result<String, String> {
+        Err("this machine cannot run a query".into())
+    }
+    /// The prefix's Wine server directory, from `stat` of the prefix and this user's ID; worked
+    /// out at each probe (the prefix may have been made again). `None`: it cannot be read.
+    fn server_dir(&self, _prefix: &Path) -> Option<ServerDir> {
+        None
+    }
+    /// The paths of the files a process holds open; `None` when they cannot be read. Paths
+    /// only: no file is opened, no content read.
+    fn descriptor_paths(&self, _pid: u32) -> Option<Vec<PathBuf>> {
+        None
+    }
+    /// Walk a process's file-backed memory regions from address `from` until `hit` is true for
+    /// one's path, within `max_calls` calls and `budget` of time (the region pass; revision
+    /// 2026-12-23). Paths only.
+    fn region_walk(
+        &self,
+        _pid: u32,
+        from: u64,
+        _max_calls: u32,
+        _budget: Duration,
+        _hit: &dyn Fn(&Path) -> bool,
+    ) -> WalkStep {
+        WalkStep::failed(from)
+    }
+    /// Now, in seconds since the epoch (the clock of process start times).
+    fn now_secs(&self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+    }
+    /// Whether process `pid` still runs with this start time (a check of one process, for the
+    /// steady follow; TA r9 test result ruling 1).
+    fn alive(&self, pid: u32, start_time: u64) -> bool {
+        self.processes_of(&[pid])
+            .iter()
+            .any(|p| p.start_time == start_time)
+    }
+    /// Those of `pids` that still run, as they are now (a look at these processes only).
+    fn processes_of(&self, pids: &[u32]) -> Vec<ProcInfo> {
+        self.processes()
+            .into_iter()
+            .filter(|p| pids.contains(&p.pid))
+            .collect()
+    }
+    /// The prefix's drive letters (`<prefix>/dosdevices/<x>:`) and where each leads. Empty when
+    /// they cannot be read (then only `C:` is known).
+    fn drive_links(&self, _prefix: &Path) -> Vec<(char, PathBuf)> {
+        Vec::new()
+    }
+    /// Send SIGTERM (`kill` false) or SIGKILL (`kill` true) to one process, by its PID.
+    fn signal(&self, _pid: u32, _kill: bool) {}
+    /// `path` with every link and `.`/`..` resolved; `None` when it does not exist.
+    fn canonical(&self, path: &Path) -> Option<PathBuf> {
+        std::fs::canonicalize(path).ok()
+    }
+    /// Add one of the app's own lines to `log` (`steam.log`, kept under its cap): never a value
+    /// read from Steam.
+    fn note(&self, log: &Path, line: &str) {
+        self::log::cap(log, self::log::STEAM_CAP);
+        self::log::line(log, line);
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -158,14 +283,29 @@ impl Default for Timing {
 /// The Steam of this Mac: one setup in the app's data folder.
 pub struct SteamAdapter {
     paths: Paths,
-    sys: Box<dyn SteamSys>,
+    sys: Arc<dyn SteamSys>,
     pins: Vec<String>,
     timing: Timing,
     /// A shutdown runs (the state is `stopping`).
     stopping: AtomicBool,
     /// Delete a removed setup before `remove` returns (tests), instead of on a thread.
     delete_now: bool,
+    /// The tie of processes to the prefix, its verdicts kept between looks (ADR-011): one for
+    /// the supervisor's probe, Play and Stop.
+    tie: Arc<matching::Tie>,
+    /// Play's clock and limits (tests make them fake and short).
+    clock: Arc<dyn Clock>,
+    play_limits: PlayLimits,
+    /// The `steam.exe` the app started last, while it is followed (memory only).
+    child: std::sync::Mutex<Option<SpawnedSteam>>,
+    /// The last full look of the game being followed (clock time, processes): the supervisor's
+    /// tick uses it instead of a look of its own (TA r9 test result ruling 1, L2).
+    shared_look: SharedLook,
 }
+
+#[cfg(target_os = "macos")]
+/// A full look shared by the follow with the supervisor: when, and what it listed.
+pub(crate) type SharedLook = Arc<std::sync::Mutex<Option<(Duration, Vec<ProcInfo>)>>>;
 
 #[cfg(target_os = "macos")]
 impl SteamAdapter {
@@ -177,6 +317,11 @@ impl SteamAdapter {
 
     /// With another machine (tests).
     pub fn with_sys(paths: Paths, sys: Box<dyn SteamSys>) -> SteamAdapter {
+        SteamAdapter::with_shared_sys(paths, Arc::from(sys))
+    }
+
+    /// With another machine the caller keeps a handle on (tests).
+    pub fn with_shared_sys(paths: Paths, sys: Arc<dyn SteamSys>) -> SteamAdapter {
         SteamAdapter {
             paths,
             sys,
@@ -184,7 +329,66 @@ impl SteamAdapter {
             timing: Timing::default(),
             stopping: AtomicBool::new(false),
             delete_now: false,
+            tie: Arc::new(matching::Tie::default()),
+            clock: Arc::new(SystemClock::new()),
+            play_limits: PlayLimits::default(),
+            child: std::sync::Mutex::new(None),
+            shared_look: SharedLook::default(),
         }
+    }
+
+    /// Follow `child`, the `steam.exe` just started (`Steam(Silent)` or `Steam(Plain)` only); the
+    /// one followed before is let go.
+    pub(super) fn follow_child(&self, child: Box<dyn Spawned>) {
+        let mut slot = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(old) = slot.take() {
+            old.child.detach();
+        }
+        *slot = Some(SpawnedSteam {
+            child,
+            start_time: None,
+            exited: None,
+        });
+    }
+
+    /// The `steam.exe` the app started, as `procs` (a look at this user's processes) shows it:
+    /// alive with the same PID and start time, it is Steam whatever its command line.
+    pub(crate) fn child_seen(&self, procs: &[ProcInfo]) -> ChildSeen {
+        let mut slot = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(s) = slot.as_mut() else {
+            return ChildSeen::None;
+        };
+        if let Some(code) = s.exited {
+            return ChildSeen::Exited(code);
+        }
+        if let ChildNow::Exited(code) = s.child.try_wait() {
+            s.exited = Some(code);
+            return ChildSeen::Exited(code);
+        }
+        let pid = s.child.pid();
+        if let Some(p) = procs.iter().find(|p| p.pid == pid) {
+            match s.start_time {
+                None => s.start_time = Some(p.start_time),
+                Some(t) if t != p.start_time => {
+                    s.exited = Some(None);
+                    return ChildSeen::Exited(None);
+                }
+                Some(_) => {}
+            }
+        }
+        ChildSeen::Running(pid)
+    }
+
+    /// Another clock for Play's waits (tests).
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> SteamAdapter {
+        self.clock = clock;
+        self
+    }
+
+    /// Other limits for Play (tests).
+    pub fn with_limits(mut self, limits: PlayLimits) -> SteamAdapter {
+        self.play_limits = limits;
+        self
     }
 
     /// Other accepted installer hashes (tests: a fake installer).
@@ -293,7 +497,7 @@ impl SteamHost for SteamAdapter {
     fn status(&self) -> SteamStatus {
         log::cap(&self.steam_log(), log::STEAM_CAP);
         let record = self.record();
-        let probe = self.probe();
+        let probe = self.probe_for_status();
         let stopping = self.stopping.load(Ordering::SeqCst);
         SteamStatus {
             available: true,
@@ -410,5 +614,19 @@ impl SteamHost for SteamAdapter {
     fn uninstall(&self, app_id: u32) -> Result<(), SteamIssue> {
         // whether Steam lists the app is the use case's check (TA review S2): one read
         self.uninstall_game(app_id)
+    }
+
+    fn signed_in(&self) -> Option<bool> {
+        let wine = self.sys.engine_wine()?;
+        self.ask_signed_in(&wine)
+    }
+
+    fn launch(
+        &self,
+        game: &vuretro_core::steam_library::SteamGame,
+        stop: &AtomicBool,
+        log: &dyn Fn(&str),
+    ) -> Result<Box<dyn vuretro_core::ports::GameProcess>, SteamIssue> {
+        self.play(game, stop, log)
     }
 }

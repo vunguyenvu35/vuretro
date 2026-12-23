@@ -4750,6 +4750,7 @@ dependencies = [
  "crc32fast",
  "directories",
  "httpdate",
+ "libc",
  "log",
  "md5",
  "png 0.17.16",

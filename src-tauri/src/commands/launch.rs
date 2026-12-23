@@ -92,7 +92,7 @@ pub fn is_base_step_line(line: &str) -> bool {
 /// its window hides the one of the app). Taken only while a game is open.
 pub const STOP_KEYS: &str = "CommandOrControl+Alt+Q";
 
-fn watch(app: &AppHandle, shell: &Shell, running: Option<Running>) {
+pub(crate) fn watch(app: &AppHandle, shell: &Shell, running: Option<Running>) {
     let Some(running) = running else { return };
     let (app, core) = (app.clone(), shell.app.clone());
     // if another program holds the keys, the Stop button is still there

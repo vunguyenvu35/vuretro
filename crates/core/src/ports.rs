@@ -180,6 +180,12 @@ pub trait GameProcess: Send {
     fn events(&mut self) -> Vec<Event> {
         Vec::new()
     }
+    /// How long the game itself ran, when the process knows better than the time since it was
+    /// started (a Steam game is followed by its own processes, found every few seconds:
+    /// STEAM-1, ADR-010). `None`: the time since the start is used.
+    fn ran_for(&self) -> Option<std::time::Duration> {
+        None
+    }
 }
 
 /// Starts runner processes.
@@ -491,6 +497,23 @@ pub trait SteamHost: Send + Sync {
     /// Ask Steam to uninstall a game (`steam://uninstall/<appid>`, starting Steam if needed;
     /// Steam asks the person). Deletes nothing itself.
     fn uninstall(&self, _app_id: u32) -> Result<(), crate::steam::SteamIssue> {
+        Err(no_steam())
+    }
+    /// Whether someone is signed in to the running Steam (slice 3: the bounded `ActiveUser`
+    /// check, compared with 0 in the adapter; the value never leaves it); `None` when it cannot
+    /// be told.
+    fn signed_in(&self) -> Option<bool> {
+        None
+    }
+    /// Play `game` (slice 3, TD 6.2): wait for Steam (starting it if needed), hand the game to it
+    /// and give the game's own process. `stop` cancels the waits; `log` gets the lines L1-L3.
+    /// The use case has checked the game against `games()` already.
+    fn launch(
+        &self,
+        _game: &crate::steam_library::SteamGame,
+        _stop: &std::sync::atomic::AtomicBool,
+        _log: &dyn Fn(&str),
+    ) -> Result<Box<dyn GameProcess>, crate::steam::SteamIssue> {
         Err(no_steam())
     }
 }

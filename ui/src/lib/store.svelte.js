@@ -10,6 +10,7 @@ import { settingsOriginFor } from './homeNav.js';
 import { viewFromHash, escapeTarget, overlayOpen, inField, START_VIEW } from './shellNav.js';
 import { home, homeInput } from './homeState.svelte.js';
 import { launchStarts, escapeClosesCard } from './quickExit.js';
+import { isSteamKey, createSteamPlays, pressSteamPlay, steamOpened } from './steamPlay.js';
 import { steamKeys, addedToast, uninstallToast } from './steamGames.js';
 
 function readLayout() {
@@ -87,6 +88,7 @@ export const app = $state({
   baseNotice: null, // { reason } after a setup that could not add the Windows components
   baseFailed: {}, // path -> true while a failure of the base step is recorded (the menu item)
   quickExit: null, // the `quickExit` of the last game-exited while its card is shown (PC-QUICKEXIT-1, see quickExit.js)
+  steamWait: null, // { id, path, title, since } while a Play press waits for Steam and the game it starts (STEAM-1, the wait card)
   playing: null,
   playingPath: null, // the key of the game that is open (STEAM-1: an open game is told by its key, not its title)
   playingNote: '', // what runs it, when it is not a core of the app ("wine") // the title of the game that is open, so it can be stopped from the app
@@ -525,6 +527,7 @@ export async function retryBase(game) {
 
 export async function play(game, slot = null) {
   if (game.blocked) return toast(game.blocked, 'error');
+  if (isSteamKey(game.path)) return playSteam(game);
   launchStarts(app);
   app.baseNotice = null;
   app.preparingPath = game.path;
@@ -540,6 +543,37 @@ export async function play(game, slot = null) {
     toast(String(e), 'error');
   } finally {
     app.downloading = null;
+  }
+  refresh();
+}
+
+const steamPlays = createSteamPlays();
+
+/**
+ * Play through Steam (STEAM-1 2.7, 2.8): a press on the game being waited for does nothing; the wait card belongs to its
+ * own press; a failure is its card or toast (busy worded by its cause), never the raw answer.
+ */
+async function playSteam(game) {
+  if (app.steamWait?.path === game.path) return; // VST-47c: before anything else changes
+  launchStarts(app);
+  warnIfNoPad(game);
+  const r = await pressSteamPlay(game, {
+    state: app,
+    plays: steamPlays,
+    launch: () => api.launchGame(game.path),
+    // Steam is being set up (slice 1's state): T14, nothing is asked of the backend
+    settingUp: () => steam.running || steam.status?.state === 'settingUp',
+  });
+  if (r.ignored) return;
+  if (r.ok) {
+    steamOpened(app, game);
+    toast(`Started ${game.title}`);
+  } else if (r.failure?.toast) {
+    toast(r.failure.toast, r.failure.tone);
+  } else if (r.failure?.card) {
+    app.quickExit = { game: game.path, steamFailure: r.failure.card, log: r.failure.card.log };
+  } else if (r.raw != null) {
+    toast(String(r.raw), 'error');
   }
   refresh();
 }

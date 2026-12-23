@@ -37,6 +37,18 @@ pub mod limits {
     pub const GAME_START: Duration = Duration::from_secs(180);
     /// Steam gone this soon after its start counts as "did not start".
     pub const EARLY_END: Duration = Duration::from_secs(10);
+    /// Play: how often a wait looks at Steam (processes; the sign-in check once Steam is up).
+    pub const POLL: Duration = Duration::from_secs(2);
+    /// Play: how often the game's processes are looked at while it plays.
+    pub const FOLLOW_PROBE: Duration = Duration::from_secs(2);
+    /// Play: the game has ended when none of its processes was seen for this long.
+    pub const END_DEBOUNCE: Duration = Duration::from_secs(5);
+    /// Play: Stop sends SIGTERM, then SIGKILL after this long.
+    pub const STOP_GRACE: Duration = Duration::from_secs(3);
+    /// Play: the `steam.exe -applaunch` hand-off process (TD 6.2 c), ended when it hangs.
+    pub const HAND_OFF: Duration = Duration::from_secs(30);
+    /// Play: the `reg query` of `ActiveUser` (TD 6.5), ended when it hangs.
+    pub const SIGN_IN_CHECK: Duration = Duration::from_secs(5);
     /// The silent installer (`/S`).
     pub const INSTALL: Duration = Duration::from_secs(120);
     /// `winecfg /v win10`, and `wineserver -w` after it.

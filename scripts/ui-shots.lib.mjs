@@ -2,6 +2,7 @@
 // Nothing here starts a process or opens a socket, so node:test can run it.
 import { extname } from 'node:path';
 import { homeScale, TILE, PITCH, CAPTION_TOP, FOCUS_SCALE } from '../ui/src/lib/homeLayout.js';
+import { STEAM_PLAY_SCENARIOS, STEAM_OPEN_SCENARIOS, steamPlayHash } from './ui-shots.steamplay.mjs';
 
 export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover', 'rail-short', 'rail-short-bar15', 'expanded-short', 'rail-tip-hover', 'rail-tip-focus', 'rail-short-tip', 'rail-hover-column', 'rail-short-hover-column'];
 
@@ -134,6 +135,9 @@ export function listScenarios() {
     'home:quick-exit',
     'home:quick-exit:long',
     'home:quick-exit:esc',
+    'library:quick-exit:steam-game',
+    ...STEAM_PLAY_SCENARIOS,
+    ...STEAM_OPEN_SCENARIOS,
     // STEAM-1 slice 1 (screen spec 9)
     'library:menu:steam-setup',
     'library:menu:steam-open',
@@ -157,7 +161,7 @@ export function listScenarios() {
 export function bootUrl(base, sc) {
   const st = steamHash(sc);
   if (st) return `${base}/#library,${st}`;
-  const qx = quickExitHash(sc);
+  const qx = quickExitHash(sc) ?? steamPlayHash(sc);
   if (qx) return `${base}/#${sc.kind === 'home' ? 'home' : 'library'},${qx}`;
   // STEAM-1 slice 2: the Steam game scenarios boot on the mock's two Steam games; nothing else has any (VST-1)
   if (sc.kind === 'library' && ['menu', 'details'].includes(sc.tab) && String(sc.variant).startsWith('steam-')) return `${base}/#library,steamgames`;
@@ -170,7 +174,7 @@ export function bootUrl(base, sc) {
 /** The mock's `#quickexit=` value a quick-exit scenario boots with (see ui/src/lib/mock.js), or null for any other scenario. */
 export function quickExitHash(sc) {
   if (sc?.tab !== 'quick-exit') return null;
-  return `quickexit=${{ generic: 'unknown', steam: 'steam', long: 'long' }[sc.variant] ?? 'onlinefix'}`;
+  return `quickexit=${{ generic: 'unknown', steam: 'steam', long: 'long', 'steam-game': 'steamgame' }[sc.variant] ?? 'onlinefix'}`;
 }
 
 /**

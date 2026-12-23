@@ -45,3 +45,14 @@ pub fn empty(file: &Path) {
     }
     let _ = std::fs::File::create(file);
 }
+
+/// Keep `file` as `<file>.1` (replacing an older one) and start it anew: at a Steam start, so the
+/// lines of the run before stay readable (TA r9 test result ruling 3). Each is kept under `cap`.
+pub fn rotate(file: &Path, cap: u64) {
+    self::cap(file, cap);
+    let mut previous = file.as_os_str().to_owned();
+    previous.push(".1");
+    // nothing to keep (or it cannot be moved): it starts anew all the same
+    let _ = std::fs::rename(file, &previous);
+    empty(file);
+}

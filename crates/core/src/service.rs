@@ -69,6 +69,9 @@ fn archive_unavailable() -> ArchiveIssue {
     }
 }
 
+// Playing a Steam game (STEAM-1 slice 3): `play_steam_game` and its host.
+mod steam_play;
+
 /// What setting a game up says when it is being set up already (by an earlier press of Play).
 pub const PC_BUSY: &str = "this game is already being set up: wait for it to finish";
 
@@ -284,6 +287,8 @@ pub struct App {
     playing: Mutex<Option<String>>,
     /// The user asked to stop the game that is open; its watcher ends it.
     stop_requested: AtomicBool,
+    /// The sign-in watch after a Steam setup (STEAM-1 slice 3).
+    steam_watch: steam_play::SteamWatch,
     launch_grace: Duration,
     /// A Windows game that ends by itself sooner than this was a quick exit.
     quick_exit_after: Duration,
@@ -336,6 +341,7 @@ impl App {
             installing: Mutex::new(HashSet::new()),
             playing: Mutex::new(None),
             stop_requested: AtomicBool::new(false),
+            steam_watch: Default::default(),
             launch_grace: LAUNCH_GRACE,
             quick_exit_after: quickexit::QUICK_EXIT,
             settings,
@@ -1635,6 +1641,10 @@ impl App {
 
     /// Start a game from the library. `Ok(None)` means it already finished successfully.
     pub fn launch_game(&self, path: String, slot: Option<u8>) -> Result<Option<Running>, String> {
+        // a Steam game is played through Steam only (`play_steam_game`; TA conformance slice 3, M4)
+        if crate::steam_library::is_key(&path) {
+            return Err("A Steam game is played through Steam, not started from its file.".into());
+        }
         let rom_dir = self
             .settings
             .lock()
@@ -2359,14 +2369,18 @@ impl App {
             *playing = Some(name);
             self.stop_requested.store(false, Ordering::SeqCst);
         }
-        let free = |app: &App| *app.playing.lock().unwrap() = None;
-        let mut process = match spawn() {
-            Ok(p) => p,
-            Err(e) => {
-                free(self);
-                return Err(e);
+        // The place is given back on every way out, a panic included (TA conformance STEAM-1
+        // slice 3, S5): only a game handed over as `Running` keeps it.
+        struct Slot<'a>(&'a Mutex<Option<String>>, bool);
+        impl Drop for Slot<'_> {
+            fn drop(&mut self) {
+                if self.1 {
+                    *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                }
             }
-        };
+        }
+        let mut slot = Slot(&self.playing, true);
+        let mut process = spawn()?;
 
         // Failing fast (missing BIOS, bad file) should be reported, not silently ignored. The
         // game is up as soon as it says so; one that says nothing is given a moment.
@@ -2382,15 +2396,8 @@ impl App {
                 }
             }
             let polled = process.poll();
-            let exit = match polled {
-                Ok(exit) => exit,
-                Err(e) => {
-                    free(self);
-                    return Err(e);
-                }
-            };
+            let exit = polled?;
             if let Some(exit) = exit {
-                free(self);
                 return if exit.success {
                     Ok(None)
                 } else {
@@ -2430,6 +2437,7 @@ impl App {
             running.note(event);
         }
         running.pending = early;
+        slot.1 = false;
         Ok(Some(running))
     }
 
@@ -2497,7 +2505,12 @@ impl App {
     ) -> Option<quickexit::QuickExit> {
         let dir = running.program_dir.as_ref()?;
         let (at, code) = ended?;
-        let run = at.saturating_duration_since(running.started);
+        // a game followed by its own processes (Steam) knows how long it ran; the others are timed
+        // from their start
+        let run = running
+            .process
+            .ran_for()
+            .unwrap_or_else(|| at.saturating_duration_since(running.started));
         if !quickexit::is_quick(run, stopped, self.quick_exit_after) {
             return None;
         }
@@ -2527,9 +2540,11 @@ impl App {
     /// counted (the game running, not paused); a runner that reported none is timed from here.
     fn finish(&self, running: Running) {
         *self.playing.lock().unwrap() = None;
+        self.steam_watch.forget_open();
         if let Some(key) = running.track {
             let secs = running
                 .played_secs
+                .or_else(|| running.process.ran_for().map(|d| d.as_secs()))
                 .unwrap_or_else(|| running.started.elapsed().as_secs());
             self.meta.lock().unwrap().entry(key).or_default().play_secs += secs;
             self.save_meta();

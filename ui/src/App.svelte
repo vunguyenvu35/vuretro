@@ -20,6 +20,7 @@
   import DownloadBanner from './components/DownloadBanner.svelte';
   import PlayingBanner from './components/PlayingBanner.svelte';
   import QuickExitCard from './components/QuickExitCard.svelte';
+  import SteamWaitCard from './components/SteamWaitCard.svelte';
   import SteamDialog from './components/SteamDialog.svelte';
   import { steam, initSteam, closeSteamDialog, setupSteam, stopSteamSetup, openSteam, revealSteamLog } from './lib/steam.svelte.js';
   import AboutDialog from './components/AboutDialog.svelte';
@@ -128,8 +129,10 @@
   <QuickExitCard qx={app.quickExit}
     title={app.quickExit ? titleFor(app.quickExit, app.overview?.games) : null}
     home={app.view === 'home'} covered={app.view === 'home' && toasts.length > 0}
-    ondismiss={() => (app.quickExit = null)} onreveal={() => api.reveal(app.quickExit.log)}
+    ondismiss={() => (app.quickExit = null)} onreveal={() => api.reveal(app.quickExit.log)} onopensteam={openSteam}
   />
+  <!-- STEAM-1 2.7: while Play waits for Steam; Stop waiting is the stop request the waits look at -->
+  <SteamWaitCard wait={app.steamWait} line={app.preparing} home={app.view === 'home'} onopensteam={openSteam} onstop={() => api.stopGame()} />
 </div>
 
 <style>
