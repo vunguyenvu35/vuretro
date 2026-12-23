@@ -1,5 +1,5 @@
 ---
-id: HANDOFF-STEAM-1-S3-r9
+id: HANDOFF-STEAM-1-S3-r10
 status: draft
 date: 2026-12-23
 author-role: engineer
@@ -7,6 +7,72 @@ sources: docs/01-business-analysis/spec/steam.md (REQ-STEAM-15..20, -26); docs/0
 links: plan docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice3.md; STEAM-1; r2 inputs: docs/03-design/reports/designer/2026-12-22-review-steam1-slice3.md, docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice3.md, docs/05-quality/reports/tester/2026-12-22-DEF-STEAM3-01..04
 ---
 Role: engineer
+
+# Handoff — STEAM-1 slice 3 (Play through Steam) r10 (DEF-STEAM3-07 in-game CPU, steam.log rotation, argv re-read)
+- Inputs: the Tester's r9 report and DEF-STEAM3-07; the TA's rulings "r9 gaps" and "r9 test result rulings" (conformance report, main checkout, not committed); tech design 4.4 and 9 (updated by the TA).
+- Commits on top of `bffab5c`:
+  - `90cba06`: red tests. They do not compile against the old code (`alive`, `ProcTable`, `look`, `ArgvRecheck`).
+  - `bb3174a`: the code.
+  - The head commit: this report.
+- Measured before the change (read-only, release, a scratch binary linking the library with its own sysinfo features, single-threaded; nothing started; about 1,040 processes on this Mac):
+
+  | Step | CPU per call |
+  |---|---|
+  | Full `sysinfo` refresh (command line and user `OnlyIfNotSet`) | 8.7 ms |
+  | The same refresh with nothing read per process | 8.7 ms |
+  | One supervisor `status()` | 9.4 ms |
+  | Manifest stamp | ~0 ms |
+  | Refresh of one PID | 0.02 ms |
+
+  - In game before: the follow's full look every 2 s cost about 0.45 % of a core, and the supervisor's look every 10 s about 0.09 %. The rest of the Tester's 1.07 % is outside the Steam probe (not measured: the app's other threads, such as the gamepad thread).
+  - L3 (a narrower refresh) would save nothing: the cost is the per-process listing, not the fields read. Not done.
+  - The sign-in watch runs only after a setup that ended signed out, so it adds no `reg query` in game.
+- What changed (TA rulings):
+  1. **L1, steady follow.** Once 3 full looks in a row saw the game, the 2 s probe only checks the game's known (PID, start time) with `proc_pidinfo(PROC_PIDTBSDINFO)`, through the new `SteamSys::alive`. A full look still runs every 10 s, and at once when none of the known processes is alive, before the 5 s end debounce. The end rule and `ran_for` are unchanged. Expected in game: about 8.7 ms per 10 s plus about 5 x 0.02 ms, roughly 0.09 % of a core for the follow.
+  2. **L2, one look per tick.** The follow leaves each full look in a shared slot. The supervisor's `status()` uses it when it is at most 12 s old, and the slot is cleared when the game ends or its process is dropped. `has_processes`, Remove and the quit path still take their own fresh look.
+  3. **`steam.log` rotation.** At a Steam start, `steam.log` is capped at 1 MiB, then renamed to `steam.log.1` (replacing the older one), and a new `steam.log` is started. Play writes `Play: app <id>` again after it starts Steam. The page's log path is unchanged (the current file).
+  4. **Command line re-read.** `matching::look` reads again, at the next look, the young (< 5 s) processes whose command line is empty or Wine's loader name (`wine`, `wine64`, `wine-preloader`, `wine64-preloader`, `start.exe`). `RealSys` uses it through `ProcTable` (sysinfo refresh of only those PIDs with `cmd: Always`).
+  5. **Budget wording (ruling 2).** No code change. The slowest probe stays in the `steam.log` stats line; over 50 ms in a Tester run is a defect.
+- Expected values changed by the ruling:
+  - The long follow test now checks 590..=610 looks in total (full looks plus liveness checks), of which 115..=140 are full looks. Before, it checked 590..=610 full looks.
+  - The Open Steam test also checks that the old log is in `steam.log.1`.
+- Changes in `bb3174a` to tests I wrote this round, before any hand-off:
+  - In the vanished-process test, the end time is now 33..37.5 s instead of 35..38.5 s. The end rule counts from the last look that saw the game (unchanged rule; my first bound was wrong).
+  - New: a read-only test of `alive` on the test's own process.
+- Self-check (not a PASS confirmation). Clean `git archive` extract of `bb3174a`, own targets `steam3` / `steam3-tauri`:
+  - `cargo fmt --all --check`: ok. `cargo clippy --workspace --all-targets -- -D warnings`: ok.
+  - `cargo test -p vuretro-core -p vuretro-library -p vuretro-play -p vuretro-runner`: ok.
+    - core: 129 (1 ignored) + 4 + 160.
+    - library: 643 (18 ignored).
+    - play: 107.
+    - runner: 72 (1 ignored).
+  - `src-tauri`: fmt ok, clippy ok, 20 tests ok.
+  - `real_probe_timing`, release, by exact name, G-1 prefix read-only, no Steam: ok.
+    - 709 processes, 0 tied.
+    - Cold 17.2 ms; warm 15.5 / 15.3 ms (limit 20).
+    - Note: 16 Wine programs of other prefixes were on the machine. Each look spent its 6 ms walking "other" (partial each round), because nothing of Steam was tied. This continues until each such process is fully walked or reaches the 65,536-call cap. It happens only when Steam is not running (Steam tied: "other" is not walked), and the idle supervisor looks every 60 s.
+  - Skipped: npm test/build and ui-shots (no UI file changed).
+- App bundle, built from `bb3174a` (worktree clean), x86_64, same method as r8/r9:
+  - Path: `/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target/app-s3/release/bundle/macos/Vuretro.app`.
+- Commands for the Tester:
+```
+export CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1" CARGO_TARGET_DIR=<tester target>
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
+cargo test -p vuretro-core -p vuretro-library -p vuretro-play -p vuretro-runner
+(cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test)
+cargo test -p vuretro-library --lib adapters::steam
+cargo test --release -p vuretro-library --lib -- --ignored --exact --nocapture adapters::steam::tests::play::real_probe_timing
+```
+  Real runs, with the stakeholder:
+  - The in-game CPU window: warm Play, 5 minutes, `ps -o time=`.
+  - One cold Play: `steam.log` plus `steam.log.1` hold both Plays' lines.
+- Not verified:
+  - The in-game CPU after the change (no game was run).
+  - A real game whose command line starts as Wine's loader.
+  - The rotation on the app's real data folder.
+  - An arm64 build.
+
+---
 
 # Handoff — STEAM-1 slice 3 (Play through Steam) r9 (first real Play: "Steam did not start" while Steam ran)
 - Inputs: DE report `docs/01-business-analysis/reports/domain-expert/2026-12-23-steam-handoff-app-prefix.md` (sections 3, 7); TA ruling tech-design "Revision 2026-12-23" (items 1-7) and the ADR-011 note. I read both from the main checkout, where they are not committed yet.
