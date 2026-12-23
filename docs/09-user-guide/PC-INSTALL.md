@@ -267,6 +267,14 @@ The current button "Run the disc's installer…" stays; it opens the wizard at s
 
 This comes from Wine on macOS, not from your setup, and no setting fixes it yet. It is tracked as STEAM-TRAY-1.
 
+### Known issue: Steam's Store shows "We are unable to reach the server"
+
+**What you see.** Steam signs in, and Library, downloads and play work, but the **Store** and **Community** tabs show "We are unable to reach the server".
+
+**Why.** Some networks (often the router's DNS) answer a dead address for Steam's store sites. This is the network, not Wine or vuretro.
+
+**How to fix it.** On your Mac, open **System Settings → Network**, choose your connection, **Details… → DNS**, add `1.1.1.1` and `8.8.8.8`, then **OK**. Restart Steam. This changes DNS for the whole Mac; vuretro never changes it for you. Verified on one Mac and one network. Showing a hint for this inside vuretro is tracked as STEAM-DNS-1.
+
 ## Phases
 
 Each phase can be merged and used alone.
