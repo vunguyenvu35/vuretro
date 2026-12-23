@@ -544,20 +544,22 @@ export async function runHomeStates(page, size, waitFor, base) {
   if (w.hero !== 'logo' || w.t1 !== '#6ea8fe' || w.img) bad.push(`Windows hero is "${w.hero}" tinted "${w.t1}" with an image ${w.img}, wanted the logo scene in #6ea8fe`);
   await page.evaluate(`document.querySelector('[data-zone="shelf"][data-current]').focus()`);
   await key(page, 'Home');
-  if (!(await goTo('Mega Man X8'))) bad.push('Mega Man X8 is not on the shelf');
+  if (!(await goTo('Sample Runner'))) bad.push('Sample Runner is not on the shelf');
   await sleep(300);
   const n2 = await page.evaluate(`document.querySelector('.panel').innerText.replace(/\\s+/g, ' ').trim()`);
   if (n2 !== 'No save states (the game saves by itself)') bad.push(`a Windows game never played shows "${n2}"`);
 
   // 4. a blocked game: Play disabled with the lock, the reason in the panel (R11, V36)
-  await key(page, 'End');
+  await openHome(page, base, waitFor, ',nobios');
+  await page.evaluate(`document.querySelector('[data-zone="shelf"][data-current]').focus()`);
+  if (!(await goTo('Sample Fighter'))) bad.push('the blocked game is not on the shelf');
   await sleep(500);
   const b = await page.evaluate(`(() => { const p = document.querySelector('[data-play]'); return { title: document.querySelector('[data-caption] h2').textContent, disabled: p.disabled, lock: !!p.querySelector('svg'), panel: document.querySelector('.panel').innerText.replace(/\\s+/g, ' ').trim(), chip: document.querySelector('[data-zone="shelf"][data-current] .chip')?.textContent.trim(), name: document.querySelector('[data-zone="shelf"][data-current]').getAttribute('aria-label') }; })()`);
-  if (b.title !== 'Sample Racer' || !b.disabled || !b.lock) bad.push(`the blocked game "${b.title}": Play disabled ${b.disabled}, lock ${b.lock}`);
+  if (b.title !== 'Sample Fighter' || !b.disabled || !b.lock) bad.push(`the blocked game "${b.title}": Play disabled ${b.disabled}, lock ${b.lock}`);
   if (!b.panel.startsWith('Unavailable BIOS missing')) bad.push(`the blocked panel reads "${b.panel}"`);
   if (b.chip !== 'Unavailable' || !b.name.includes('BIOS missing')) bad.push(`the blocked tile chip "${b.chip}", name "${b.name}"`);
   await key(page, 'ArrowDown');
-  if ((await page.evaluate(NOW)).name !== 'More actions for Sample Racer') bad.push('Down from a blocked game did not go to "..." (Play is disabled)');
+  if ((await page.evaluate(NOW)).name !== 'More actions for Sample Fighter') bad.push('Down from a blocked game did not go to "..." (Play is disabled)');
   await key(page, 'ArrowUp');
   if (bad.length) throw new Error(bad.join('; '));
   return ` (empty library: first button focused, bar of three; empty Favorites: any key lands on the tab; every system off: "No games to show"; Windows games: Play Game, "about 2h", blue scene; blocked game: Play disabled with its reason; banner and toast in one slot: ${slots.join('; ')})`;

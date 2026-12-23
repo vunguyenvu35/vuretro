@@ -5,6 +5,8 @@ import * as F from './pcarchive.fixtures.js';
 
 const mockBios = (system, file, required, note, state = 'missing') => ({ system, file, required, note, state });
 const emptyMock = typeof location !== "undefined" && location.hash.includes("empty");
+// "#nobios" takes the Neo Geo BIOS away (the only one the registry requires): its card reads "BIOS missing" and its games are blocked
+const noBios = typeof location !== "undefined" && location.hash.includes("nobios");
 // "#collections" in the address gives the preview one collection, so the rail's collection row can be measured (UI-06)
 const withCollections = typeof location !== "undefined" && location.hash.includes("collections");
 // "#home" in the address gives Home a library to show (UI-09): more games, made-up pictures, save states. "#home,slow" makes starting a game take a moment.
@@ -33,8 +35,8 @@ const noSystems = typeof location !== "undefined" && location.hash.includes("nos
 // page listens, as the backend does after a Windows game closed by itself right after it started; "long" also gives the
 // Windows game a 95-character title. Without it the mock sends no game-exited at all.
 const quickExitKind = typeof location !== "undefined" ? /quickexit=(\w+)/.exec(location.hash)?.[1] ?? null : null;
-const QX_GAME = '/roms/pc/Mega Man X8.zip';
-const QX_LONG_TITLE = 'Mega Man X8 Legacy Collection Anniversary Edition: Every Stage, Every Boss and the Bonus Arcade';
+const QX_GAME = '/roms/pc/Sample Runner.zip';
+const QX_LONG_TITLE = 'Sample Runner Legacy Collection Anniversary Edition: Every Stage, Every Boss and a Bonus Arcade';
 const QX_LOG = '/Users/me/Library/Application Support/dev.vuvn.vuretro/logs/native.log';
 const QX_LONG_LOG = '/Users/me/Library/Application Support/dev.vuvn.vuretro/a-folder-with-a-rather-long-name-for-this-test/logs/native.log';
 export const MOCK_QUICK_EXITS = {
@@ -103,8 +105,8 @@ export function mockGameExitedListen(fn) {
 // (source "steam", key "steam:<appid>"). Without it there is no Steam game and no Steam text anywhere (VST-1).
 const steamGamesMock = typeof location !== "undefined" && location.hash.includes("steamgames");
 export const MOCK_STEAM_GAMES = [
-  { system: 'windows', title: 'Portal 2', original_title: 'Portal 2', path: 'steam:620', size: 12_800_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: false, identified: false, renamed: false, duplicate: false, tags: [], core: null, added_at: 0, source: 'steam', steam: { app_id: 620, playable: true } },
-  { system: 'windows', title: 'Half-Life 2', original_title: 'Half-Life 2', path: 'steam:220', size: 6_500_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: false, identified: false, renamed: false, duplicate: false, tags: [], core: null, added_at: 0, source: 'steam', steam: { app_id: 220, playable: false } },
+  { system: 'windows', title: 'Sample Puzzle Lab', original_title: 'Sample Puzzle Lab', path: 'steam:620', size: 12_800_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: false, identified: false, renamed: false, duplicate: false, tags: [], core: null, added_at: 0, source: 'steam', steam: { app_id: 620, playable: true } },
+  { system: 'windows', title: 'Sample Outpost', original_title: 'Sample Outpost', path: 'steam:220', size: 6_500_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: false, identified: false, renamed: false, duplicate: false, tags: [], core: null, added_at: 0, source: 'steam', steam: { app_id: 220, playable: false } },
 ];
 // STEAM-1: `#steam=<route>` picks what the Steam of the mock does (ui-shots steam:* scenarios):
 //   notSetUp (the default) / signedOut / ready / failed-<kind>: not set up; "Set up Steam" then resolves `signedOut` /
@@ -144,13 +146,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const mockOverview = () => {
   if (emptyMock) return { ...fullMock(), rom_dir: null, games: [], systems: fullMock().systems.map((s) => ({ ...s, game_count: 0 })) };
   let o = fullMock();
+  if (noBios) o = { ...o, games: o.games.map((g) => (g.system === 'neogeo' ? { ...g, blocked: 'BIOS missing' } : g)) };
   if (noFavs) o = { ...o, games: o.games.map((g) => ({ ...g, favorite: false })) };
   if (homeMock && manyGames) o = { ...o, games: [...o.games, ...fillerGames(manyCount)] };
   if (homeMock && noiseCovers) {
     o = {
       ...o,
       games: [...o.games, { system: 'pce', title: 'Sample Shmup', path: '/roms/pce/shmup.pce', size: 1_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true, added_at: 0 }],
-      systems: [...o.systems, { id: 'pce', name: 'PC Engine', core: 'mednafen_pce_libretro', core_choices: [{ name: 'mednafen_pce_libretro', installed: true }], extensions: ['pce'], enabled: true, core_installed: true, bios_ready: true, game_count: 1, bios: [] }],
+      systems: [...o.systems, { id: 'pce', name: 'PC Engine / TurboGrafx-16', core: 'mednafen_pce_fast_libretro', core_choices: [{ name: 'mednafen_pce_fast_libretro', installed: true }, { name: 'mednafen_pce_libretro', installed: false }], extensions: ['pce', 'sgx', 'zip', '7z'], enabled: true, core_installed: true, bios_ready: true, game_count: 1, bios: [mockBios('pce', 'syscard3.pce', false, 'only for PC Engine CD games (not supported yet)')], hardware: false, coin_op: false, renderer_ready: true }],
     };
   }
   if (homeMock && noSystems) o = { ...o, systems: o.systems.map((s) => ({ ...s, enabled: false })) };
@@ -176,22 +179,23 @@ const fullMock = () => ({
   rom_dir: '~/Games/roms',
   runner_found: true,
   demo_available: true,
+  // the cards say what crates/core/data/systems.json and the backend say (mock.registry.test.js holds them to it)
   systems: [
-    { id: 'neogeo', coin_op: true, name: 'Neo Geo', core: 'fbneo_libretro', core_choices: [{ name: 'fbneo_libretro', installed: true }], extensions: ['zip', '7z'], enabled: true, core_installed: true, bios_ready: true, game_count: 2, bios: [mockBios('neogeo', 'neogeo.zip', true, 'MVS / AES BIOS set', 'ok')] },
-    { id: 'psx', name: 'PlayStation', core: 'pcsx_rearmed_libretro', core_choices: [{ name: 'pcsx_rearmed_libretro', installed: true }], extensions: ['chd', 'cue', 'pbp'], enabled: true, core_installed: true, bios_ready: false, game_count: 1, bios: [mockBios('psx', 'scph5501.bin', true, 'NTSC-U'), mockBios('psx', 'scph5500.bin', false, 'NTSC-J'), mockBios('psx', 'scph5502.bin', false, 'PAL')] },
-    { id: 'snes', name: 'Super Nintendo', core: 'snes9x_libretro', core_choices: [{ name: 'snes9x_libretro', installed: true }], extensions: ['sfc', 'smc'], enabled: true, core_installed: true, bios_ready: true, game_count: 1, bios: [] },
-    { id: 'gba', name: 'Game Boy Advance', core: 'mgba_libretro', core_choices: [{ name: 'mgba_libretro', installed: true }], extensions: ['gba'], enabled: true, core_installed: true, bios_ready: true, game_count: 1, bios: [mockBios('gba', 'gba_bios.bin', false, 'optional')] },
-    { id: 'windows', name: 'PC (Windows)', core: '', core_choices: [], extensions: ['exe', 'pcgame', 'iso', 'zip'], enabled: true, core_installed: true, bios_ready: true, game_count: 1, bios: [] },
-    { id: 'n64', name: 'Nintendo 64', core: 'mupen64plus_next_libretro', core_choices: [{ name: 'mupen64plus_next_libretro', installed: false }], extensions: ['n64', 'z64'], enabled: false, core_installed: false, bios_ready: true, game_count: 0, bios: [], hardware: true, renderer_ready: false, assessment: { level: 'marginal', reasons: ['4 GB of memory is just enough; 6 GB or more is comfortable', 'the graphics chip cannot be checked: an old or weak one can still make games lag'] } },
+    { id: 'neogeo', name: 'Neo Geo', core: 'fbneo_libretro', core_choices: [{ name: 'fbneo_libretro', installed: true }], extensions: ['zip', '7z'], enabled: true, core_installed: true, bios_ready: !noBios, game_count: 2, bios: [mockBios('neogeo', 'neogeo.zip', true, 'MVS / AES BIOS set', noBios ? 'missing' : 'ok')], hardware: false, coin_op: true, renderer_ready: true },
+    { id: 'psx', name: 'PlayStation', core: 'pcsx_rearmed_libretro', core_choices: [{ name: 'pcsx_rearmed_libretro', installed: true }, { name: 'mednafen_psx_hw_libretro', installed: false }, { name: 'swanstation_libretro', installed: false }], extensions: ['chd', 'cue', 'pbp', 'm3u', 'iso', 'img'], enabled: true, core_installed: true, bios_ready: true, game_count: 1, bios: [mockBios('psx', 'scph5501.bin', false, 'NTSC-U. Optional for PCSX ReARMed (a built-in one is used, less compatible); needed by the GPU cores SwanStation and Beetle PSX HW'), mockBios('psx', 'scph5500.bin', false, 'NTSC-J, optional (for Japanese discs)'), mockBios('psx', 'scph5502.bin', false, 'PAL, optional')], hardware: false, coin_op: false, renderer_ready: true },
+    { id: 'snes', name: 'Super Nintendo', core: 'snes9x_libretro', core_choices: [{ name: 'snes9x_libretro', installed: true }], extensions: ['sfc', 'smc', 'swc', 'fig', 'zip'], enabled: true, core_installed: true, bios_ready: true, game_count: 1, bios: [], hardware: false, coin_op: false, renderer_ready: true },
+    { id: 'gba', name: 'Game Boy Advance', core: 'mgba_libretro', core_choices: [{ name: 'mgba_libretro', installed: true }], extensions: ['gba', 'zip', '7z'], enabled: true, core_installed: true, bios_ready: true, game_count: 1, bios: [mockBios('gba', 'gba_bios.bin', false, 'optional, mGBA has a built-in replacement')], hardware: false, coin_op: false, renderer_ready: true },
+    { id: 'windows', name: 'PC (Windows)', core: 'wine', core_choices: [{ name: 'wine', installed: true }], extensions: ['iso', 'zip', '7z', 'pcgame'], enabled: true, core_installed: true, bios_ready: true, game_count: 1, bios: [], hardware: false, coin_op: false, renderer_ready: true },
+    { id: 'n64', name: 'Nintendo 64', core: 'mupen64plus_next_libretro', core_choices: [{ name: 'mupen64plus_next_libretro', installed: false }, { name: 'parallel_n64_libretro', installed: false }], extensions: ['n64', 'z64', 'v64', 'zip', '7z'], enabled: false, core_installed: false, bios_ready: true, game_count: 0, bios: [], hardware: true, coin_op: false, renderer_ready: false, assessment: { level: 'marginal', reasons: ['4 GB of memory is just enough; 6 GB or more is comfortable', 'the graphics chip cannot be checked: an old or weak one can still make games lag'] } },
   ],
   machine: { cpu_name: 'Mock CPU', cpu_cores: 8, ram_gb: 4, os: 'Mock OS' },
   collections: withCollections ? ['Co-op'] : [],
   games: [
     { system: 'neogeo', title: 'Sample Shooter', path: '/roms/neogeo/shooter.zip', size: 31_000_000, last_played: Date.now() / 1000 - 7200, play_secs: 11520, favorite: true, blocked: null, imported: true, tags: withCollections ? ['Co-op'] : [], added_at: Date.now() / 1000 - 5 * 86400 },
-    { system: 'psx', title: 'Sample Racer', path: '/roms/psx/racer.chd', size: 400_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: 'BIOS missing', added_at: 0 },
+    { system: 'psx', title: 'Sample Racer', path: '/roms/psx/racer.chd', size: 400_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, added_at: 0 },
     { system: 'snes', title: 'Sample Adventure', path: '/roms/snes/adventure.sfc', size: 1_048_576, last_played: Date.now() / 1000 - 90000, play_secs: 3600, favorite: false, blocked: null, imported: true, added_at: Date.now() / 1000 - 40 * 86400 },
     { system: 'gba', title: 'Sample Platformer', path: '/roms/gba/platformer.gba', size: 4_194_304, last_played: 0, play_secs: 0, favorite: false, blocked: null, added_at: 0 },
-    { system: 'windows', title: 'Mega Man X8', path: '/roms/pc/Mega Man X8.zip', size: 1_100_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true, added_at: Date.now() / 1000 - 20 * 86400 },
+    { system: 'windows', title: 'Sample Runner', path: '/roms/pc/Sample Runner.zip', size: 1_100_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true, added_at: Date.now() / 1000 - 20 * 86400 },
     { system: 'neogeo', title: 'Sample Fighter', path: '/roms/neogeo/fighter.zip', size: 28_000_000, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true, added_at: Date.now() / 1000 - 2 * 86400 },
     ...(homeMock ? homeGames() : []),
   ],
@@ -261,7 +265,7 @@ function art(w, h, seed, mode = 'scene') {
 const HOME_COVER_SHAPES = [[350, 500], [420, 300], [256, 192], [224, 288], [160, 144], [500, 350], [256, 224], [300, 300], [320, 240]];
 function homeCovers(paths) {
   const out = {};
-  const none = ['/roms/pc/Mega Man X8.zip', '/roms/pc/Sample Tycoon.zip', '/roms/gba/platformer.gba'];
+  const none = ['/roms/pc/Sample Runner.zip', '/roms/pc/Sample Tycoon.zip', '/roms/gba/platformer.gba'];
   paths.forEach((p, i) => {
     if (none.includes(p)) return;
     let n = 0;
@@ -413,11 +417,11 @@ const mock = {
     total: 9_200_000_000,
     items: [
       ...(['stopped', 'starting', 'signedOut', 'ready'].includes(steamNow.state) ? [{ group: 'steam', label: 'Steam (with its games)', bytes: 2_300_000_000, clean: null }] : []),
-      { group: 'games', label: 'nfs13', bytes: 6_600_000_000, clean: null },
+      { group: 'games', label: 'sample-tycoon', bytes: 6_600_000_000, clean: null },
       // folders of Windows games that were removed from the library (STO-18)
-      { group: 'leftover', label: 'megaman-x8', bytes: 1_100_000_000, clean: 'leftover:megaman-x8' },
+      { group: 'leftover', label: 'sample-runner', bytes: 1_100_000_000, clean: 'leftover:sample-runner' },
       { group: 'cleanable', label: 'Engine copies (made again when a game needs them)', bytes: 1_000_000_000, clean: 'engine-copies' },
-      { group: 'leftover', label: 'road-rash', bytes: 312_000_000, clean: 'leftover:road-rash' },
+      { group: 'leftover', label: 'sample-rally', bytes: 312_000_000, clean: 'leftover:sample-rally' },
     ],
   }),
   clean_storage: async () => 1_000_000_000,
@@ -541,7 +545,7 @@ function mockIcon() {
 mock.get_pc_icons = async ({ paths }) => {
   const out = {};
   for (const p of paths) {
-    if (p === '/roms/pc/Mega Man X8.zip') out[p] = mockIcon();
+    if (p === '/roms/pc/Sample Runner.zip') out[p] = mockIcon();
     else if (p === '/roms/pc/Sample Tycoon.zip') out[p] = null;
   }
   return out;

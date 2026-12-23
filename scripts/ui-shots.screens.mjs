@@ -24,13 +24,6 @@ export function homeEmptyProblems(m) {
   return bad;
 }
 
-/**
- * The mock leaves `renderer_ready` out of its 2D systems; the backend sends `!hardware` (crates/core/src/model.rs), so without
- * it Cores & BIOS would call the Neo Geo "3D not supported yet". Installed at document start: a missing field reads true, and
- * the mock's one 3D system keeps its own false. Not enumerable, so nothing else sees it.
- */
-export const RENDERER_DEFAULT = `Object.defineProperty(Object.prototype, 'renderer_ready', { value: true, writable: true, configurable: true, enumerable: false });`;
-
 /** Problems of a page with the sidebar from { heading, wanted, homeRow, activeTile, tile, blocks, overflowX, statuses? }; [] when it is fine. */
 export function pageProblems(m) {
   const bad = [];

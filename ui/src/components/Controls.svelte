@@ -415,7 +415,7 @@
   .scopenote .link { background: none; border: 0; color: var(--accent); text-decoration: underline; padding: 0; font: inherit; }
   .page { flex: 1; overflow: auto; padding: 32px 40px 56px; min-width: 0; }
   .page > :global(*) { max-width: 1040px; margin-left: auto; margin-right: auto; }
-  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 26px; }
   h1 { font-size: 26px; }
   .sub { color: var(--muted); margin: 6px 0 0; max-width: 60ch; }
   .saved { color: var(--ok); opacity: 0; transition: opacity .25s; padding-top: 8px; }

@@ -28,7 +28,7 @@ const MEASURE = `(() => {
 
 export async function runQuickExit(page, sc, size, waitFor) {
   const home = sc.kind === 'home';
-  await waitFor(page, home ? `!!document.querySelector('section.home [data-play]')` : `[...document.querySelectorAll('.card')].some((c) => c.textContent.includes('Mega Man X8'))`, 'the page to load');
+  await waitFor(page, home ? `!!document.querySelector('section.home [data-play]')` : `[...document.querySelectorAll('.card')].some((c) => c.textContent.includes('Sample Runner'))`, 'the page to load');
   await waitFor(page, `!!document.querySelector('.qx')`, 'the quick-exit card');
   await page.evaluate(`document.fonts.ready.then(() => true)`);
   await sleep(300); // the 200 ms fade
@@ -70,7 +70,7 @@ export async function runQuickExit(page, sc, size, waitFor) {
   } else if (sc.variant === 'play') {
     // VQ-36: the card goes when a launch is asked for, before the Playing banner is drawn
     await page.evaluate(`(() => { window.__qxOrder = []; new MutationObserver(() => { const c = !!document.querySelector('.qx'), b = !!document.querySelector('.banner'); window.__qxOrder.push(c + ':' + b); }).observe(document.body, { childList: true, subtree: true }); return true; })()`);
-    await page.evaluate(`[...document.querySelectorAll('.card')].find((c) => c.textContent.includes('Mega Man X8')).click()`);
+    await page.evaluate(`[...document.querySelectorAll('.card')].find((c) => c.textContent.includes('Sample Runner')).click()`);
     await waitFor(page, `[...document.querySelectorAll('button.btn.primary')].some((b) => /Play/.test(b.textContent))`, 'the Play button of the details');
     await page.evaluate(`[...document.querySelectorAll('button.btn.primary')].find((b) => /Play/.test(b.textContent)).click()`);
     await gone();
