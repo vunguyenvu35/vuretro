@@ -1,6 +1,6 @@
 ---
 id: SCREEN-PC-QUICKEXIT-1
-status: approved-for-build
+status: approved-for-build (see `approved`); built, merged to main in 8cb013c on 2026-12-21 (Tester PASS r2); not yet seen on a real quick exit; status updated under DOCREF-DSPEC-1, 2026-12-23
 approved: 2026-12-21 by the stakeholder (vuvn): "theo khuyến nghị, duyệt hết" (spec approved; D-5 = A; ADR-007 option A; T = 15 s)
 date: 2026-12-21
 author-role: designer

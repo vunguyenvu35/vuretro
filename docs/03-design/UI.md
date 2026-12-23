@@ -11,8 +11,6 @@ links: docs/03-design/UI-09/screen-spec.md, docs/assets/brand/README.md, docs/02
 The app is built with Tauri v2 and Svelte (`ui/` for the frontend, `src-tauri/` for the Rust side). Start it with `make dev`.
 
 > The screenshots below are the real UI rendered with **sample data** (made-up game names), so they can be regenerated without ROMs. Interactive design reference: https://claude.ai/artifact/TFnBEM1GyQF9oLw4edGJAn
->
-> **Re-shoot pending (2026-12-23):** the four screenshots on this page (`app-library.png`, `app-welcome.png`, `app-cores.png`, `app-controls.png`) were made on 2026-12-07, before Home, the PC (Windows) system, the Native games and Collections groups, the App tiles (Cores, Controls, Macros, Settings) and the Add games menu were built; they show the old sidebar (Library, Systems, App: Cores & BIOS and Controls only). They are kept only as a rough picture until the Engineer re-makes them with `node scripts/ui-shots.mjs`; the text, not the picture, is the reference.
 
 ## Style
 
@@ -32,13 +30,9 @@ The full list of screens, panels, dialogs and overlays with entry points, exits,
 
 ![Library screen](../assets/images/app-library.png)
 
-*Re-shoot pending: made 2026-12-07, shows the old sidebar (no Home row, no PC (Windows), no Native games, Collections, App tiles or Add games menu).*
-
 Sidebar (Library: All / Recent / Favorites; Systems with game counts; ROM folder) · search (`⌘K` on macOS, `Ctrl+K` elsewhere) · "Continue playing" hero · cover grid sorted by Recent / A–Z / Size · details panel with core, file, BIOS state, play time and favorite. **Play** is locked with a reason when the BIOS or core is missing. Double-click a cover to play. The sidebar folds to an icon rail with the panel-and-chevron button (always visible, quiet: flush top right of the brand row; in the rail a row under the logo; ‹ folds, › opens) or with `Ctrl/⌘ B`. The sidebar list's scrollbar shows only while it scrolls and takes no width (design: `docs/03-design/DES-17/screen-spec.md`).
 
 ![Welcome screen](../assets/images/app-welcome.png)
-
-*Re-shoot pending: made 2026-12-07, shows the old sidebar; since UI-31 the first start shows Home's Welcome state (see Home below).*
 
 First launch, before any ROM folder is chosen, shows a welcome screen with **Choose ROM folder** and, when the runner is built, **Try the demo** (the fake test core, no ROM needed).
 
@@ -58,7 +52,9 @@ Rules it sets for any later store client: one entry in the Add games menu and no
 
 ### Home (couch screen) — built (UI-09; scale and selection frame changed by UI-39, system filter UI-40)
 
-Status: the screen spec is approved for build (the user approved D1-D16 and confirmed the final screen on 2026-12-08, CD-002) and Home is built and merged on `main` (UI-09 W1-W4: the shell W3b and the Home screen W3c, PASS r3, 2026-12-09; later UI-31, UI-32, UI-39, UI-40, UI-PCART); the backlog item is still Selected, not Done. Full spec (numbers recomputed for UI-39 on 2026-12-11), mockup PNGs (drawn before UI-39) and the 138 measurable checks (V107-V126: the first screen, UI-31; V127-V138: the update toast, CD-009 B and CD-011): `docs/03-design/UI-09/screen-spec.md`; requirements `docs/01-business-analysis/spec/ui-09-home.md`. Real screenshot: **pending**. The only real Home capture in the repo (`SCREEN-INVENTORY/real/home-open.png`, 2026-12-15) shows the Windows tiles with the generic screen icon, not the UI-PCART plate or monogram, so it predates or misses UI-PCART and is not used here; the Engineer re-makes it with `node scripts/ui-shots.mjs`.
+![Home screen](../assets/images/app-home.png)
+
+Status: the screen spec is approved for build (the user approved D1-D16 and confirmed the final screen on 2026-12-08, CD-002) and Home is built and merged on `main` (UI-09 W1-W4: the shell W3b and the Home screen W3c, PASS r3, 2026-12-09; later UI-31, UI-32, UI-39, UI-40, UI-PCART); the backlog item is still Selected, not Done. Full spec (numbers recomputed for UI-39 on 2026-12-11), mockup PNGs (drawn before UI-39) and the 138 measurable checks (V107-V126: the first screen, UI-31; V127-V138: the update toast, CD-009 B and CD-011): `docs/03-design/UI-09/screen-spec.md`; requirements `docs/01-business-analysis/spec/ui-09-home.md`.
 
 A second mode next to the Library, and the screen vuretro opens on (UI-31, CD-007: at every start the app opens on Home, with the Welcome state when the library is empty; the last screen is not remembered, nothing is stored, and there is no "Start in" setting; Esc / pad B on Home still goes to the Library, so the Library and sidebar are one key or the "‹ Library" button away; this replaces the earlier rule "the Library stays the start screen"). One full-window screen, no sidebar: a full-bleed hero (the focused game's cover, else a plausible save-state picture, else a generated gradient; always blurred and dimmed), top to bottom: a top bar (‹ Library, tabs Games / Recent / Favorites, search, settings, clock), **one row of square tiles right under the bar** (the current tile enlarged at the left edge), the title block (title, system, last played) right under the shelf, an open band where only the hero shows, then at the bottom a big **Play Game / Resume** button with a round **…** menu on the left, and a progress panel (play time, save states) with the pad hints on the right (`A Play`, `B Back`, neutral text labels). Opened from a "Home screen" row at the top of the sidebar (also in the rail), from a menu item and with `⌘/Ctrl + ⇧ + H`.
 
@@ -88,15 +84,11 @@ Blur is automatic (flat dim fallback on slow frames or reduced motion); there is
 
 ![Cores & BIOS screen](../assets/images/app-cores.png)
 
-*Re-shoot pending: made 2026-12-07, shows the old sidebar.*
-
 One card per system (core, extensions, game count, BIOS) with a status (Ready / BIOS missing / Core missing / Off) and a switch. Drop BIOS files on the window, or click the drop zone to browse: vuretro verifies the MD5 (a renamed dump still works) and copies it into `<data dir>/system/`.
 
 ### Controls
 
 ![Controls screen](../assets/images/app-controls.png)
-
-*Re-shoot pending: made 2026-12-07, shows the old sidebar.*
 
 Everything about input in one place, saved instantly to `<data dir>/config/controls.json` and applied the next time a game starts:
 

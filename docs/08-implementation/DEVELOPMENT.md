@@ -22,7 +22,7 @@ The first run compiles the Tauri shell (a few minutes), later runs start in seco
 
 ![Library](../assets/images/app-library.png)
 
-(Screenshot with sample data.) The app finds `vuretro-runner` and the cores in `target/` and `cores/bin/` of this checkout; installed builds look next to the executable.
+(Screenshot with sample data, made 2026-12-23 with `node scripts/ui-shots.mjs`.) The app finds `vuretro-runner` and the cores in `target/` and `cores/bin/` of this checkout; installed builds look next to the executable.
 
 ## On another machine
 

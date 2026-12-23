@@ -20,7 +20,7 @@ Status words. "As built" is on `main`. **Designed, in test, not merged** is code
 
 ![The Svelte UI invokes 115 Tauri commands and listens to 20 of the 21 events. The command layer calls core::App, which uses 12 ports implemented by the vuretro-library adapters. The adapters read and write local files, call external servers over HTTPS and spawn vuretro-runner with the events flag. The runner answers with JSON lines on its standard output and calls the libretro core. A gamepad thread and the menu send events to the UI directly.](../assets/diagrams/interface-command-event-map.svg)
 
-*Figure 1, the interfaces between the page, the shell, the core and the runner. Source: `docs/assets/diagrams/interface-command-event-map.mjs`.*
+*Figure 1, the interfaces between the page, the shell, the core and the runner. Full size: [interface-command-event-map.svg](../assets/diagrams/interface-command-event-map.svg). Source: `docs/assets/diagrams/interface-command-event-map.mjs`.*
 
 | Id | Interface | Between | Style | Contract in |
 |---|---|---|---|---|
@@ -247,7 +247,7 @@ Designed, in test, not merged: `pc-archive-close-asked` (section 2.3).
 
 ![api.launchGame sends a steam: key to play_steam_game and every other path to launch_game. launch_game emits core-downloading and core-progress when the core, or Wine for a Windows game, is missing; always emits pc-preparing Starting, forwards the lines of prepare_pc, and emits pc-prepared with baseStep unless the error is PC_BUSY. On an error it rejects and nothing starts. For a Windows game it yields the front to Wine (macOS 14 and later, at most 250 ms), then App starts vuretro-runner with --events or the Wine program; the command takes the stop keys, starts the watcher thread and a thread that raises the Wine window, and resolves. play_steam_game tells the Steam waits as pc-preparing, yields once when the game was seen running, emits pc-prepared with baseStep false and resolves or rejects with a SteamIssue. The watcher thread then forwards runner events as game-event and finally emits game-exited with quickExit, null unless a Windows or Steam game closed by itself within 15 s.](../assets/diagrams/seq-interface-launch-events.svg)
 
-*Figure 2, events of `launch_game` and of `play_steam_game` (the yield of section 2.9, the `pc-prepared` payload of section 2.4, the quick exit of ADR-007), as built at `f115e30`. Source: `docs/assets/diagrams/seq-interface-launch-events.mjs`.*
+*Figure 2, events of `launch_game` and of `play_steam_game` (the yield of section 2.9, the `pc-prepared` payload of section 2.4, the quick exit of ADR-007), as built at `f115e30`. Full size: [seq-interface-launch-events.svg](../assets/diagrams/seq-interface-launch-events.svg). Source: `docs/assets/diagrams/seq-interface-launch-events.mjs`.*
 
 Contract points the page relies on:
 

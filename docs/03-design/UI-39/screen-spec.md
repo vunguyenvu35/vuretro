@@ -1,6 +1,6 @@
 ---
 id: SCREEN-UI-39
-status: approved-for-build (rev 7 = rev 6 with the 640x400 open band corrected from 110 to 94, a number slip, no change of decision; rev 6 = rev 5 plus the geometry and rubber-band corrections of 2026-12-11, no change of decision; stakeholder decision CD-016: Q1 = D, Q2 = the Designer's recommended global scale (floor 0.70, tile 184), Q3 = the amended reading rule)
+status: approved-for-build (rev 7 = rev 6 with the 640x400 open band corrected from 110 to 94, a number slip, no change of decision; rev 6 = rev 5 plus the geometry and rubber-band corrections of 2026-12-11, no change of decision; stakeholder decision CD-016: Q1 = D, Q2 = the Designer's recommended global scale (floor 0.70, tile 184), Q3 = the amended reading rule); built, merged to main in 8e5dfb6 on 2026-12-11 (Tester PASS, headless checks only; not seen on a real Retina screen); status updated under DOCREF-DSPEC-1, 2026-12-23
 date: 2026-12-11
 author-role: designer
 sources: the user's screenshot and words of 2026-12-11 (via the PM); docs/03-design/UI-09/screen-spec.md (3.1-3.4, 5.1, 5.3, V14-V19, V27-V29, V50-V52); docs/03-design/UI-32/screen-spec-drag.md; docs/03-design/UI-39/tech-design.md (TA, read); ui/src/components/home/Tile.svelte, Shelf.svelte, ui/src/lib/homeLayout.js (read). No reference product is used. Not seen running: the app was not launched.

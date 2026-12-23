@@ -1,8 +1,8 @@
 // Source of screen-map-library.svg. Run: node docs/assets/diagrams/screen-map-library.mjs
-// Content: SCREEN-INVENTORY section 3, map 3 of 5 (what opens from the Library). Style: docs/03-design/DIAGRAM-STYLE.md
+// Content: SCREEN-INVENTORY section 3, map 3 of 6 (what opens from the Library). Style: docs/03-design/DIAGRAM-STYLE.md
 import { Diagram } from './diagram-kit.mjs';
 import { writeFileSync } from 'node:fs';
-const T = 'Screen map 3 of 5: what opens from the Library';
+const T = 'Screen map 3 of 6: what opens from the Library';
 const d = new Diagram(0, 0, T,
   'The Library shows its Welcome state when it has no games. From the Library the player opens the add games menu, the game menu, the sort panel, the details panel, the remove confirmation, the Windows install wizard and the game settings box of a Windows game, the Macros screen, and the game window with the core download banner.');
 d.heading(T);

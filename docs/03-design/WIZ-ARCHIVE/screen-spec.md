@@ -1,6 +1,6 @@
 ---
 id: SCREEN-WIZ-ARCHIVE
-status: approved-for-build
+status: approved-for-build (the stakeholder, 2026-12-14, section 0); partly built, the wizard UI of step 5a merged in a51f417 and shown since the flag merge 9eec646 (both 2026-12-14); step 5b (the ask rows), 3b, 4b and step 2 not merged (backlog WIZ-ARCHIVE, git main 2026-12-23); status updated under DOCREF-DSPEC-1, 2026-12-23
 date: 2026-12-14
 author-role: designer
 sources: docs/01-business-analysis/spec/wiz-archive.md (SPEC-WIZA revision 3, REQ-WIZA-NN; approved by the stakeholder 2026-12-14, all Q-01..Q-14 closed); docs/01-business-analysis/reports/domain-expert/2026-12-14-wiz-archive-domain-rules.md (draft); ui/src/components/PcWizard.svelte, ui/src/components/ConfirmDialog.svelte, ui/src/lib/pcwizard.js, ui/src/lib/gamepadNav.js, ui/src/app.css (tokens); docs/03-design/UI.md. No reference product was used.
@@ -243,6 +243,8 @@ Not ruled here: DEF-WIZA5A-03 (the focus-ring rule changing every wizard button 
 **Q-D1 (closed 2026-12-14): A.** Words of the stakeholder: "theo khuyến nghị A, duyệt hết". (1) Cancel of an unpack of 2 GB or more asks first (S4), below 2 GB it does not. (2) Leftovers removed at the next start are silent (log line only). Layouts approved: unpack card with bar, inline ask-once list. O-2 (auto-name "{name} (2)") was not put to the stakeholder and is **out of the build scope**; the BA decides. Build REQ-WIZA-17 as written.
 
 ## 11. Screenshot review (before / after against the mockup)
+Update 2026-12-23 (DOCREF-DSPEC-1): the sentence that follows dates from before the build; the wizard UI of step 5a is built (a51f417, shown since 9eec646, both 2026-12-14; the Designer's rulings on its review are in section 8b), but `real/` in this folder is still empty and no before/after review is recorded here.
+
 Not done: nothing is built, so there are no real screenshots yet (`real/` is empty). The Tester or the Designer will compare `real/*.png` made by `node scripts/ui-shots.mjs --item WIZ-ARCHIVE` with the mockup and record differences here. The mockup was checked by eye for frames A4 to A6 only.
 
 ## 12. How it is checked

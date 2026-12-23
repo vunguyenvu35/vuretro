@@ -1,6 +1,7 @@
 <!doctype html><meta charset="utf-8"><title>PLAY-LOCK-01 locked looks</title>
 <!-- Hand-written mockup (not generated). PNGs in mockup/ are screenshots of this page: Chrome headless, window 1280x800, URL hash picks the sheet:
-     #library #list #home #menu #states. Dark theme only (the app has no light theme: app.css color-scheme: dark).
+     #library #list #home #menu #states. 2026-12-23 (DOCREF-IMAGES-1): #home and #states follow 4.4 (Home case (a) is "Stop game", the Home banner has no button).
+     Dark theme only (the app has no light theme: app.css color-scheme: dark).
      Colours are the tokens of ui/src/app.css. Game names are made up. -->
 <style>
 :root{--bg:#090b10;--surface:#0f121a;--surface-2:#131724;--border:#1c2130;--text:#e8eaf0;--muted:#8b93a7;--text-2:#c4cad8;--faint:#737b94;--accent:#ffb347;--bad:#ff7a7a;--u:.7}
@@ -31,6 +32,7 @@ h1{font:600 20px 'Space Grotesk',system-ui;margin:0 0 14px}
 .play .t{overflow:hidden;text-overflow:ellipsis}
 .play.starting{background:color-mix(in srgb,var(--accent) 42%,#131724);color:var(--text)}
 .play.blocked{background:#131724;color:var(--text-2);outline:1.5px solid rgba(232,234,240,.3)}
+.play.stop{background:var(--surface-2);color:var(--text);outline:2px solid var(--bad)}.play.stop::before{content:"";width:14px;height:14px;border-radius:3px;background:var(--bad)}
 .play.now{background:#131724;color:var(--text);outline:2px solid var(--accent)}.play.now::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--accent)}
 .more{width:50px;height:50px;border-radius:50%;background:color-mix(in srgb,var(--text) 14%,var(--surface-2));display:grid;place-items:center;font-size:20px;letter-spacing:1px}
 .hb{position:absolute;left:64px;bottom:170px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--border);border-radius:14px;padding:8px 12px 8px 17px;display:flex;gap:12px;align-items:center;font-size:17px}.hb small{display:block;color:var(--text-2);font-size:14px}
@@ -74,11 +76,11 @@ h1{font:600 20px 'Space Grotesk',system-ui;margin:0 0 14px}
 <section class="sheet" id="home"><div class="hero"></div><div class="bar"><span>‹ Library</span><span><b>Games</b></span><span>Recent</span><span>Favorites</span></div>
 <div class="tile" style="left:64px;--c:#7a3b9c;box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--accent)"></div><div class="tile" style="left:213px;--c:#2c7a6b;opacity:.78"></div><div class="tile" style="left:342px;--c:#9c5a3b;opacity:.78"></div>
 <div class="ttl">Star Raiders</div><div class="sub">Atari 2600 · last played yesterday</div>
-<div class="hb"><span><b>Playing</b> Metroid Echo<small>⌘⌥Q stops it from anywhere</small></span><span class="stop">Stop</span></div>
+<div class="hb"><span><b>Playing</b> Metroid Echo<small>⌘⌥Q stops it from anywhere</small></span></div>
 <div class="actions"><span class="play blocked">&#128274; <span class="t">Metroid Echo is open</span></span><span class="more">···</span></div>
 <div class="cap" style="left:64px;bottom:40px;font-size:13px">(b) A different game is open: Star Raiders is shown, its button is locked.</div>
 <div style="position:absolute;left:560px;top:120px;display:grid;gap:26px;color:var(--text-2);font-size:13px">
-<div>(a) The shown game is the open one:<br><br><span class="play now">Playing</span></div>
+<div>(a) The shown game is the open one (4.4, decided 2026-12-23; a press asks first):<br><br><span class="play stop">Stop game</span></div>
 <div>(c) Starting / first-time setup of the shown game:<br><br><span class="play starting">Setting up…</span></div></div>
 </section>
 
@@ -94,5 +96,5 @@ h1{font:600 20px 'Space Grotesk',system-ui;margin:0 0 14px}
 <section class="sheet" id="states"><div class="cap" style="font-size:13px;top:20px">States of the three locked controls (dark theme only). Rows: rest, hover, keyboard focus, pressed, disabled-reason.</div>
 <div class="st" style="left:40px;top:70px"><span class="n">Library Play (locked)</span><button class="btn primary locked wide" style="width:260px">&#128274; Metroid Echo is open</button><span class="n">hover: border --faint, no fill change, cursor not-allowed</span><button class="btn primary locked" style="width:260px;border-color:var(--faint)">&#128274; Metroid Echo is open</button><span class="n">focus: 2 px --accent ring, 2 px gap</span><button class="btn primary locked focus" style="width:260px">&#128274; Metroid Echo is open</button><span class="n">pressed: no change at all</span><button class="btn primary locked" style="width:260px">&#128274; Metroid Echo is open</button></div>
 <div class="st" style="left:420px;top:70px"><span class="n">Home Play, case (b) locked</span><span class="play blocked">&#128274; <span class="t">Metroid Echo is open</span></span><span class="n">hover: unchanged</span><span class="play blocked">&#128274; <span class="t">Metroid Echo is open</span></span><span class="n">pad/keyboard focus: not focusable (disabled), focus sits on the tile</span><span class="n">pressed: no scale</span>
-<span class="n" style="margin-top:20px">Home Play, case (a) the open game</span><span class="play now">Playing</span><span class="n">Home Play, case (c) setup</span><span class="play starting">Setting up…</span></div>
+<span class="n" style="margin-top:20px">Home Play, case (a) the open game (4.4)</span><span class="play stop">Stop game</span><span class="n">Home Play, case (c) setup</span><span class="play starting">Setting up…</span></div>
 <div class="st" style="left:860px;top:70px"><span class="n">Library Play, case (a)</span><button class="btn primary playing wide" style="width:260px">Playing</button><span class="n">Library Play, case (c)</span><button class="btn primary locked wide" style="width:260px;background:color-mix(in srgb,var(--accent) 42%,#131724)">Setting up…</button></div></section>

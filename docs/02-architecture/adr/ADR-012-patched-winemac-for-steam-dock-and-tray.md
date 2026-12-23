@@ -316,6 +316,8 @@ Also specified there:
 - the template keeps the stock wine;
 - ADR-011's tie is unaffected, because the server directory comes from the prefix's device and inode, not the engine path.
 
+As built (r1 on `feature/STEAM-TRAY-1`, TA conformance 2026-12-23, `docs/02-architecture/reports/ta/2026-12-23-conformance-steam-tray-1.md`): the patch is vendored as `patches/winemac-dock-hidetray.patch` (not `0001-vuretro-winemac-dock-and-tray.patch`), with the dropped T1/T2 variant beside it marked not applied; `SOURCE.md` pins the base by the release tarball's URL and SHA-256 rather than a git commit. No decision changes.
+
 ## Honesty note
 
 - Everything here is from the DE's source reading of upstream wine-10.0 and the shipped binaries by name, plus Apple and LGPL documentation knowledge.

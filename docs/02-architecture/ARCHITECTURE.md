@@ -3,7 +3,7 @@ id: SAD
 status: draft
 date: 2026-12-23
 author-role: ta
-sources: AGENT.md, docs/00-overview/CHARTER.md, docs/03-design/STEAM-1/tech-design.md (ADR-008..011, built in STEAM-1 slices 1-3), docs/03-design/STEAM-KEYFOCUS-1/tech-design.md, docs/03-design/PC-QUICKEXIT-1/tech-design.md, docs/01-business-analysis/GLOSSARY.md, docs/02-architecture/adr/, docs/06-governance/risks.md, docs/06-governance/decisions/CD-037.md, the code of crates/, src-tauri/, ui/ (read 2026-12-15; the sections changed by DOCREF-SAD-1 re-read on main at 82836a3, 2026-12-23: Cargo.toml files, crates/core/src/, crates/library/src/adapters/steam/, crates/library/src/adapters/cabextract.rs, crates/library/src/archive/job.rs, src-tauri/src/front.rs, main.rs, commands/), docs/02-architecture/reports/ta/2026-12-23-reference-ch4-architecture.md (D-01..D-18), docs/02-architecture/reports/ta/2026-12-23-docref-sad-1.md, docs/06-governance/decisions/CD-038.md (ADR-012 accepted, commit 0a05bdf); DOCREF-SAD-2: figures 2.1, 3, 4.1, 4.2a redrawn and figure 5.4 added from the code of main at f115e30 (crates/core/src/lib.rs, ports.rs, service/, crates/library/src/adapters/mod.rs, adapters/steam/, cabextract.rs, src-tauri/src/main.rs, commands/steam.rs, commands/steam_play.rs), docs/02-architecture/reports/ta/2026-12-23-docref-sad-2.md
+sources: AGENT.md, docs/00-overview/CHARTER.md, docs/03-design/STEAM-1/tech-design.md (ADR-008..011, built in STEAM-1 slices 1-3), docs/03-design/STEAM-KEYFOCUS-1/tech-design.md, docs/03-design/PC-QUICKEXIT-1/tech-design.md, docs/01-business-analysis/GLOSSARY.md, docs/02-architecture/adr/, docs/06-governance/risks.md, docs/06-governance/decisions/CD-037.md, the code of crates/, src-tauri/, ui/ (read 2026-12-15; the sections changed by DOCREF-SAD-1 re-read on main at 82836a3, 2026-12-23: Cargo.toml files, crates/core/src/, crates/library/src/adapters/steam/, crates/library/src/adapters/cabextract.rs, crates/library/src/archive/job.rs, src-tauri/src/front.rs, main.rs, commands/), docs/02-architecture/reports/ta/2026-12-23-reference-ch4-architecture.md (D-01..D-18), docs/02-architecture/reports/ta/2026-12-23-docref-sad-1.md, docs/06-governance/decisions/CD-038.md (ADR-012 accepted, commit 0a05bdf); DOCREF-SAD-2: figures 2.1, 3, 4.1, 4.2a redrawn and figure 5.4 added from the code of main at f115e30 (crates/core/src/lib.rs, ports.rs, service/, crates/library/src/adapters/mod.rs, adapters/steam/, cabextract.rs, src-tauri/src/main.rs, commands/steam.rs, commands/steam_play.rs), docs/02-architecture/reports/ta/2026-12-23-docref-sad-2.md; DOCREF-IMAGES-1: figures 4.2b, 4.3, 5.1-5.3 and 6.1 re-checked and corrected, figures 12.1 and 12.2 added (generated, replacing the hand-made game-flow.svg and rom-detection.svg) from the code of main at ac225cf (src-tauri/src/commands/launch.rs, pc.rs, crates/core/src/service.rs, detect.rs, crates/library/src/archive/, unpack.rs, scan.rs, adapters/launcher.rs, native_installer.rs, crates/runner/src/, crates/play/src/ports.rs), docs/02-architecture/reports/ta/2026-12-23-docref-images-1-diagrams.md
 links: docs/02-architecture/adr/README.md, docs/06-governance/risks.md, docs/08-implementation/DEVELOPMENT.md, docs/06-governance/decisions/CD-020.md, DOCREF-SAD-1 and DOCREF-SAD-2 (docs/04-wbs/backlog.md)
 ---
 Role: ta
@@ -50,7 +50,7 @@ No torrent code exists: ADR-003 (librqbit) is still Proposed and no torrent depe
 
 ![The Player uses the Svelte UI in process 1. The UI talks to the Tauri shell (commands, menu, gamepad watcher, Steam supervisor, front.rs), which calls Rust crates. The crates spawn vuretro-runner (process 2, which loads a libretro core) or a Wine game (process 3), and on macOS start, follow and close the Steam client (process 4, long-lived, in its own prefix on Sikarugir 10.0). They read data files and read and write local storage.](../assets/diagrams/c4-containers.svg)
 
-*Figure 3, C4 level 2: the app and the processes it starts, with the Steam client as process 4 (redrawn 2026-12-23, DOCREF-SAD-2). Source: `docs/assets/diagrams/c4-containers.mjs`; style: [DIAGRAM-STYLE](../03-design/DIAGRAM-STYLE.md).*
+*Figure 3, C4 level 2: the app and the processes it starts, with the Steam client as process 4 (redrawn 2026-12-23, DOCREF-SAD-2). Full size: [c4-containers.svg](../assets/diagrams/c4-containers.svg). Source: `docs/assets/diagrams/c4-containers.mjs`; style: [DIAGRAM-STYLE](../03-design/DIAGRAM-STYLE.md).*
 
 | Container | Technology | Responsibility |
 |---|---|---|
@@ -74,7 +74,7 @@ Dependencies point inward only; `crates/core/tests/architecture.rs` fails the bu
 
 ![Inside the crate vuretro-core, service::App (every use case; the Steam use cases in the child modules of service/) depends on ports.rs, on model, registry and detect, on pcprofile, on paths, storage, backup, patch, mamecfg and links, on the pure Steam modules steam, steam_library and steam_play, and on quickexit. ports.rs depends on protocol, on model and on the Steam types.](../assets/diagrams/c4-components-core.svg)
 
-*Figure 4.1, vuretro-core: use cases depend on ports and pure rules; no I/O crate (redrawn 2026-12-23 with `service/`, the Steam modules and `quickexit`, DOCREF-SAD-2). Source: `docs/assets/diagrams/c4-components-core.mjs`.*
+*Figure 4.1, vuretro-core: use cases depend on ports and pure rules; no I/O crate (redrawn 2026-12-23 with `service/`, the Steam modules and `quickexit`, DOCREF-SAD-2). Full size: [c4-components-core.svg](../assets/diagrams/c4-components-core.svg). Source: `docs/assets/diagrams/c4-components-core.mjs`.*
 
 Depends only on `serde`, `serde_json`, `vuretro-controls`, `vuretro-settings` (`crates/core/Cargo.toml`; `core_is_pure` in `architecture.rs`). It has no I/O crate and reaches the disk, processes and network through `ports.rs`; the exceptions are a few direct `std::fs` reads: `service.rs` (native games' folders and covers) and the two readers of `quickexit.rs` (one folder's names, the tail of `native.log`, and the one line it appends). `App` holds the state shared across commands behind mutexes: one `playing` slot (one game at a time), a `Busy` claim per install key, the archive job slot with its cancel flag. Tested in `crates/core/tests/service.rs` with in-memory fakes.
 
@@ -88,9 +88,9 @@ Steam (ADR-008, ADR-010, ADR-011; built: slice 1 merged 8ceb5d5, slice 2 5e3f3fc
 
 *Figure 4.2a, vuretro-library: the adapters, with the Steam adapter and `cabextract.rs` (redrawn 2026-12-23, DOCREF-SAD-2). Source: `docs/assets/diagrams/c4-components-library.mjs`.*
 
-![The Wine and PC adapters use the archive module. Inside it, plan, decide and rank hold the pure rules; staging, job and extract stage and cancel an unpack and call unpack.rs (extract_with with a Control). A start-up sweep under a lock file is designed and in test, not merged to main.](../assets/diagrams/c4-components-library-archive.svg)
+![The Wine and PC adapters use the archive module. Inside it, plan, decide and rank hold the pure rules; staging, job and emit stage an unpack, stop it and report its progress at most four times a second. Staging calls unpack.rs (extract_with with a Control), which reads the formats and uses extract, the copy loop with the limits and the write guard. A start-up sweep under a lock file is designed and in test, not merged to main.](../assets/diagrams/c4-components-library-archive.svg)
 
-*Figure 4.2b, vuretro-library archive/: the dotted node is designed, in test, not merged to main. Source: `docs/assets/diagrams/c4-components-library-archive.mjs`.*
+*Figure 4.2b, vuretro-library archive/: the dotted node is designed, in test, not merged to main (re-checked 2026-12-23, DOCREF-IMAGES-1: `emit.rs` added, `extract.rs` shown as the copy loop that `unpack.rs` drives). Source: `docs/assets/diagrams/c4-components-library-archive.mjs`.*
 
 External crates used here: `ureq` (HTTPS), `sysinfo` (machine and free space), `unrar` (feature `rar`, licence record LIC-UNRAR), zip and 7z readers. Also holds the scan binary `vuretro-scan`.
 
@@ -98,9 +98,9 @@ Steam adapter (ADR-008, ADR-009, ADR-010, ADR-011; built in STEAM-1 slices 1-3, 
 
 ### 4.3 `vuretro-runner` and `vuretro-play`
 
-![In vuretro-runner, main.rs loads the core and starts the session of vuretro-play. The runner modules for the window, audio, input, files and the core frontend implement the ports of vuretro-play. The session uses the ports and the pure rules (window, rewind, speed and others); vuretro-play has no window, audio, pad or FFI.](../assets/diagrams/c4-components-runner-play.svg)
+![In vuretro-runner, main.rs loads the core and starts the session of vuretro-play. The runner modules implement the ports of vuretro-play: core.rs, frontend.rs and real.rs the Emulator, Controller and FrameSource (dlopen and the C callbacks); gl_screen.rs and screen.rs the Screen and Keyboard (an OpenGL window, minifb as the fallback); audio.rs and resample.rs the sound through cpal; input.rs and padkeys.rs the keyboard and gilrs pads; files.rs and events.rs the Files and Events. Other runner modules handle core options, discs, the display rate, the menus, MAME BIOS, auto coin and the Dock icon. The session uses the ports and the pure rules (window, rewind, speed and others); vuretro-play has no window, audio, pad or FFI.](../assets/diagrams/c4-components-runner-play.svg)
 
-*Figure 4.3, vuretro-runner adapters and vuretro-play. Source: `docs/assets/diagrams/c4-components-runner-play.mjs`.*
+*Figure 4.3, vuretro-runner adapters and vuretro-play (re-checked 2026-12-23, DOCREF-IMAGES-1: `real.rs` and the port each adapter implements added, the other runner modules shown). Source: `docs/assets/diagrams/c4-components-runner-play.mjs`.*
 
 `vuretro-controls` and `vuretro-settings` are leaf crates read by both the app and the runner so a binding or a game setting means the same on both sides. `vuretro-procon` reads the Switch Pro Controller; `libretro-sys` holds the FFI types; `vuretro-test-core` is a fake core for tests (section 7, testing).
 
@@ -116,17 +116,17 @@ Besides `vuretro-play`, the runner depends directly on `vuretro-core` (the `prot
 
 ### 5.1 Launch a console game
 
-![The Player presses Play. The Svelte UI calls the Tauri command launch_game, which calls core::App. App checks the BIOS, finds the core and takes the one playing slot, then asks ProcessLauncher to spawn vuretro-runner with --events. The runner loads the libretro core, reports ready, runs the game loop frame by frame and reports progress, state and screenshots. When it exits, App frees the slot and stores last played and play time.](../assets/diagrams/seq-launch-console.svg)
+![The Player presses Play. The Svelte UI calls the Tauri command launch_game, which downloads a missing core first and calls core::App. App checks the BIOS, finds the core and takes the one playing slot, then asks ProcessLauncher to spawn vuretro-runner with --events. The runner loads the libretro core and reports ready; App stores last played and hands the running game back, and the command starts a watcher thread and resolves. While the runner runs the game loop it reports progress, state and screenshots, which the watcher thread passes to the page as game-event. When the runner exits, App frees the slot and adds the play time, and the page gets game-exited.](../assets/diagrams/seq-launch-console.svg)
 
-*Figure 5.1, launch a console game. Source: `docs/assets/diagrams/seq-launch-console.mjs`.*
+*Figure 5.1, launch a console game (re-checked 2026-12-23, DOCREF-IMAGES-1: last played is stored when the game is up, events reach the page through the watcher thread, the end is `game-exited`). Full size: [seq-launch-console.svg](../assets/diagrams/seq-launch-console.svg). Source: `docs/assets/diagrams/seq-launch-console.mjs`.*
 
 Failure: the runner's `error` event is shown; the tail of `logs/runner.log` is the fallback. A core crash ends only the runner.
 
 ### 5.2 Launch a Windows game through Wine (macOS)
 
-![The Player presses Play. The Svelte UI calls the Tauri command launch_game, which first sets Wine and the game up if needed, then asks core::App to launch. App asks the NativeInstaller whether Wine is ready. If not, it returns an error telling the Player to press Play again. If ready, App takes the one playing slot, gets a NativeSpec from the installer, and ProcessLauncher starts the Wine process with output in logs/native.log. The Wine process gives no events, only an exit status. When the Player closes the game, App stops it and runs the stop command that ends wineserver.](../assets/diagrams/seq-launch-wine.svg)
+![The Player presses Play. The Svelte UI calls the Tauri command launch_game. If Wine is missing it is downloaded first, with core-downloading and core-progress events. The command sends pc-preparing, asks core::App to prepare the game (set up the first time, each line sent as pc-preparing), sends pc-prepared, yields the front to Wine and asks App to launch. App asks the NativeInstaller whether Wine is ready; if not, the command rejects with "Wine is not set up yet: press Play again". If ready, App takes the one playing slot, gets a NativeSpec from the installer, and ProcessLauncher starts the Wine process with its output in logs/native.log. The Wine process gives no events, only an exit status. After 0.6 s without an early failure App stores last played and returns the running game; the command takes the stop keys, starts the watcher thread and a thread that raises the Wine window, and resolves. Stop (button or keys) goes through stop_game: the launcher kills the program and ends what it started, Wine's server included. App frees the slot, adds the play time and applies the 15 s quick-exit rule, and the page gets game-exited.](../assets/diagrams/seq-launch-wine.svg)
 
-*Figure 5.2, launch a Windows game through Wine (macOS). Source: `docs/assets/diagrams/seq-launch-wine.mjs`.*
+*Figure 5.2, launch a Windows game through Wine (macOS) (re-checked 2026-12-23, DOCREF-IMAGES-1: Wine fetched first, `pc-preparing` and `pc-prepared`, the yield to Wine, the watcher thread, Stop through `stop_game`, `game-exited` with the quick-exit rule). Full size: [seq-launch-wine.svg](../assets/diagrams/seq-launch-wine.svg). Source: `docs/assets/diagrams/seq-launch-wine.mjs`.*
 
 The Tauri command `launch_game` is the one entry point for both kinds of game: it downloads a missing core, runs `prepare_pc` (which sets Wine and the game up the first time and reports `pc-preparing` events), then calls `App::launch_game`, which hands a Windows system to the private `launch_pc`. The "Wine is not set up yet" error is therefore only a fallback. The runner is not involved: a Windows game has no event stream, so play time is the life of the process and a failure is explained from `native.log`. Under Windows the same path runs the game directly with no Wine (`windows_pc.rs`, written without a Windows machine and untested there).
 
@@ -136,9 +136,9 @@ Keyboard focus (STEAM-KEYFOCUS-1, merged 4c46fcb, not yet accepted on a build fr
 
 ### 5.3 Archive install in the PC wizard (ADR-004)
 
-![The Player chooses an archive in the wizard. The UI calls inspect_pc_archive, which reads only the file list and returns an ArchivePlan. The UI then calls unpack_pc_archive, App claims the job slot and library::archive unpacks into native/pc staging with a cancel flag and progress events, at most four a second. If a question is needed, the outcome ask is returned; answering it with resolve_pc_archive is designed and in test, not merged to main. The Player can cancel, which renames the staging folder to .del-job and deletes it on a thread, or install, which renames the staged content into the game folder without copying.](../assets/diagrams/seq-archive-install.svg)
+![The Player chooses an archive in the wizard. The UI calls inspect_pc_archive, which reads only the file list and returns an ArchivePlan. The UI then calls unpack_pc_archive; App claims the job slot and library::archive unpacks into native/pc staging with a cancel flag. Progress goes back to the command, whose emitter sends pc-archive-progress at most four times a second. The unpack returns an outcome: an installer, an installed game or a disc image. If a question is needed, the outcome ask and resolve_pc_archive are designed and in test, not merged to main. The Player can cancel, which renames the staging folder to .del-job and deletes it on a thread, leave, which discards the staging, or install, which runs the installer or moves the game folder in by rename, with pc-install-log lines; the staging is removed at the end.](../assets/diagrams/seq-archive-install.svg)
 
-*Figure 5.3, archive install in the PC wizard (ADR-004); the dotted frame is designed, in test, not merged to main. Source: `docs/assets/diagrams/seq-archive-install.mjs`.*
+*Figure 5.3, archive install in the PC wizard (ADR-004); the dotted frame is designed, in test, not merged to main (re-checked 2026-12-23, DOCREF-IMAGES-1: progress through the command's emitter, the outcome, discard, and install by installer or by rename). Full size: [seq-archive-install.svg](../assets/diagrams/seq-archive-install.svg). Source: `docs/assets/diagrams/seq-archive-install.mjs`.*
 
 Designed, in test, not merged to main (WIZ-ARCHIVE step 3b): a start-up background sweep that removes leftover `.arc-*`, `.iso-*`, `.del-*` folders under a process-lifetime lock file, and the command `resolve_pc_archive` that answers the one question (the dotted parts of Figures 4.2b and 5.3; DATA-DICTIONARY Q-14). In `main` today (checked 2026-12-23) the unpack, cancel (rename to `.del-<job>`, delete on a thread) and install (rename) exist. The `ArchiveOutcome::Ask` type exists in `pcprofile.rs`, but the job does not return it yet: an archive whose decision is a question ends with `ArchiveIssue::Io` "not available in this build yet" (`crates/library/src/archive/job.rs:329`, comment "4b: the question and `resolve_pc_archive` are not built yet"). A leftover folder from a crash is not yet swept.
 
@@ -146,7 +146,7 @@ Designed, in test, not merged to main (WIZ-ARCHIVE step 3b): a start-up backgrou
 
 ![Set up: the Player chooses Set up Steam; setup_steam takes the steam claim and the Steam adapter runs a resumable plan (engine, prefix, Windows 10 last), checks SteamSetup.exe (at most 8 MiB, SHA-256 on the pinned list), installs it with /S and starts Steam once until steamwebhelper is seen, with steam-setup-progress events; the Player signs in in Steam's own window. A supervisor calls App::steam_tick every 10 s while Steam or setup is busy, 60 s otherwise, from a probe of the processes holding the Steam prefix's Wine server directory. Play: a steam: key goes to play_steam_game; App takes the one playing slot, the adapter starts Steam if needed and waits (pc-preparing lines), sends steam.exe -applaunch, Steam starts the game and the adapter follows its processes every 2 s; once the game is seen the shell yields the front to Wine and sends pc-prepared. When the last game process has been gone 5 s, App frees the slot, counts play time with ran_for and applies the 15 s quick-exit rule, and the page gets game-exited. Quit: ExitRequested and quit_step prevent the exit and hide the windows; steam_shutdown runs steam.exe -shutdown and wineserver -k for the Steam prefix only, at most 35 s, then the app exits.](../assets/diagrams/seq-steam.svg)
 
-*Figure 5.4, Steam: set up, play a Steam game, quit (macOS; added 2026-12-23, DOCREF-SAD-2, from the code of `main` at f115e30). Source: `docs/assets/diagrams/seq-steam.mjs`.*
+*Figure 5.4, Steam: set up, play a Steam game, quit (macOS; added 2026-12-23, DOCREF-SAD-2, from the code of `main` at f115e30). Full size: [seq-steam.svg](../assets/diagrams/seq-steam.svg). Source: `docs/assets/diagrams/seq-steam.mjs`.*
 
 Design: `docs/03-design/STEAM-1/tech-design.md`. Built on `main`; checked with automated tests, headless screenshots with the mock and three Plays of one real Steam game on one Mac (CHANGELOG, slice 3); not released (CD-032), and STEAM-1 itself is not Done (slice 4, the docs, and the stakeholder's own run remain). ADR-012 (a patched `winemac.so` on a copy of the Steam engine; scope CD-037; Accepted 2026-12-23 by CD-038, design on `main` since 0a05bdf) is not built on `main` (STEAM-TRAY-1 is in work) and changes none of the flows below.
 
@@ -159,9 +159,9 @@ Design: `docs/03-design/STEAM-1/tech-design.md`. Built on `main`; checked with a
 
 ## 6. Deployment view
 
-![An installed package per OS holds the vuretro app binary (Tauri, webview of the OS) and the vuretro-runner sidecar next to it. Both read and write the per-user data directory, which is created at first run and holds settings, library, config, saves, BIOS, cores, DAT files, the runner app on macOS, Windows games, engines, Wine and logs.](../assets/diagrams/deployment.svg)
+![An installed package per OS holds the vuretro app binary (Tauri, webview of the OS) and the vuretro-runner sidecar next to it; the app starts the runner. Both read and write the per-user data directory, which is created at first run and holds settings, library, config, saves, BIOS and covers; cores, DAT files and the runner app on macOS; Windows games, engines, Wine and logs; and, on macOS only, the Steam folder with its state file and Steam's Wine prefix.](../assets/diagrams/deployment.svg)
 
-*Figure 6.1, deployment view. Source: `docs/assets/diagrams/deployment.mjs`.*
+*Figure 6.1, deployment view (re-checked 2026-12-23, DOCREF-IMAGES-1: the Steam folder, macOS only, and `covers/` added). Source: `docs/assets/diagrams/deployment.mjs`.*
 
 | | macOS | Windows | Linux (Ubuntu) |
 |---|---|---|---|
@@ -240,25 +240,20 @@ Project risks: [risks.md](../06-governance/risks.md): R-01 (CI off, so Ubuntu an
 | No performance budgets are measured or recorded | the SAD can only state them as intent |
 | Steam (ADR-008; built in slices 1-3, not released): a long-lived third-party client tied to the app; a Steam update may stop drawing on the pinned engine (a black window cannot be detected); quitting can take up to 35 s in the background; a pinned `SteamSetup.exe` goes stale when Valve replaces it (new setups refused until a vuretro update) | Steam's behaviour is outside the project's control; the budgets are idle ≤ 0.1 % of a core and ≤ 1 % while a Steam game runs; only the second was measured, once (0.87 % of one core during three Plays of one game on one Mac, CHANGELOG), the idle budget is not measured |
 
-## 11. Diagram status (the three SVGs, checked 2026-12-15)
+## 11. Diagram status (checked 2026-12-23, DOCREF-IMAGES-1)
 
-Kept as they are; listed here, not redrawn. They are referenced from sections 12.
+Every figure of this document is a generated SVG in the house style (CD-023, `docs/03-design/DIAGRAM-STYLE.md`): the `.mjs` source sits next to the `.svg` in `docs/assets/diagrams/`. On 2026-12-23 each source was re-run with `node` (the committed SVG was its output), each figure was rendered with `rsvg-convert` and looked at whole, in slices for the tall sequence diagrams, right edge included (TA report `docs/02-architecture/reports/ta/2026-12-23-docref-images-1-diagrams.md`).
 
-| File | Mismatches with the code |
-|---|---|
-| `docs/assets/images/architecture.svg` | runner adapters are labelled "minifb · cpal · gilrs"; the default window is OpenGL (`winit` + `glutin`, `gl_screen.rs`) and minifb is the fallback; no Wine process (started by the app, not the runner); `vuretro-procon` and `libretro-sys` absent; `ProcessLauncher` is shown right (in the library crate). The two-process claim is right for console games |
-| `docs/assets/images/game-flow.svg` | audio path says "linear resampling" (now a Kaiser-windowed sinc filter, `resample.rs`) and "drops oldest samples on overflow" (the code drops the newest, `audio.rs`); "video_cb → window" is right but the picture can stay on the GPU for hardware cores |
-| `docs/assets/images/rom-detection.svg` | matches `detect.rs` (folder, unique extension, archives need a folder, BIOS skipped). `crash2.chd` outside a folder resolves to PlayStation because the other disc systems are folder-only; the SVG gives the same result |
+- Figures 2.1, 3, 4.1, 4.2a and 5.4 were redrawn from the code of `main` at f115e30 by DOCREF-SAD-2 (TA report `docs/02-architecture/reports/ta/2026-12-23-docref-sad-2.md`) and only confirmed here.
+- Figures 4.2b, 4.3, 5.1, 5.2, 5.3 and 6.1 were re-checked against the code of `main` at ac225cf and corrected (their captions say what changed).
+- The two pictures of section 12 were hand-made dark SVGs (`docs/assets/images/game-flow.svg`, `rom-detection.svg`). They are replaced by generated figures: `runner-game-flow.mjs` (it also fixes the old "linear resampling" and "drops oldest samples": the resampler is a Kaiser-windowed sinc filter, `resample.rs`, and a full queue drops the newest samples, `audio.rs`) and `rom-detection.mjs` (same rules as before, in the order of `scan.rs` and `detect.rs`). The old files are no longer used by this document.
+- The older overview `docs/assets/images/architecture.svg` (hand-made, dark; minifb shown as the window, no Wine or Steam process, `vuretro-procon` and `libretro-sys` absent) is no longer shown here: Figures 3, 4.1, 4.2a, 4.2b and 4.3 replace it. The root `README.md` still shows it (logged for the PM).
 
-A fourth image, `controls.svg`, exists and was not part of this review.
-
-Generated figures (DOCREF-SAD-2, 2026-12-23): Figures 2.1 (`c4-context.mjs`, the Steam installer host and the Steam client), 3 (`c4-containers.mjs`, the Steam client as process 4, the supervisor and `front.rs` in the shell), 4.1 (`c4-components-core.mjs`, `service/`, `steam`, `steam_library`, `steam_play`, `quickexit`, `PcArt` and `SteamHost` in `ports.rs`) and 4.2a (`c4-components-library.mjs`, the Steam adapter and `cabextract.rs`) were redrawn from the code of `main` at f115e30, and Figure 5.4 (`seq-steam.mjs`) was added; each was rendered with Google Chrome headless and looked at (TA report `docs/02-architecture/reports/ta/2026-12-23-docref-sad-2.md`). Figures 4.2b, 4.3, 5.1-5.3 and 6.1 were not re-checked in that item. The Layers sketch of section 12 is text and was corrected in place by DOCREF-SAD-1.
+Wide figures (Figures 3, 4.1, 5.1 to 5.4) scale down in a narrow Markdown column; each caption links the full-size SVG.
 
 ## Not verified
 
-The SVG diagrams were rendered and looked at with Google Chrome headless only (no other renderer, no GitHub dark mode, contrast ratios not measured); no real build, bundle, signing or Windows or Linux run was done; performance numbers are not measured; the Wine flow is described from code, not run.
-
-![vuretro architecture (older diagram, see section 11)](../assets/images/architecture.svg)
+The SVG diagrams were rendered and looked at with Google Chrome headless (DOCREF-SAD-2) and with `rsvg-convert` (DOCREF-IMAGES-1) only (no browser at the width of GitHub's column, no GitHub dark mode, contrast ratios not measured); no real build, bundle, signing or Windows or Linux run was done; performance numbers are not measured; the Wine flow is described from code, not run.
 
 ## 12. Design detail
 
@@ -326,7 +321,9 @@ Edges in `Cargo.toml` on 2026-12-23: `src-tauri` → `vuretro-core`, `vuretro-li
 
 ### How a game runs
 
-![Game flow](../assets/images/game-flow.svg)
+![The runner loads the core (dlopen, checks retro_api_version, registers the callbacks, retro_init), then loads the game: the path only when the core needs a full path, otherwise the file read into memory; a missing BIOS is the usual failure here. It reads the frame size, frame rate and sample rate, then each frame reads the input, calls retro_run and receives the picture through video_cb and the sound through audio_batch_cb. Save RAM is written every 30 s and on exit; at exit the game is unloaded and the core de-initialised. The sound goes through a lock-free rtrb queue that aims at about 60 ms and drops the newest samples when full, to the cpal thread, which resamples to the device rate with a Kaiser-windowed sinc filter and nudges the rate by at most 0.5 % to hold the queue level; past about 250 ms it skips ahead. The volume follows a 5 ms ramp.](../assets/diagrams/runner-game-flow.svg)
+
+*Figure 12.1, how a game runs in the runner, and the sound path (added 2026-12-23, DOCREF-IMAGES-1, replaces the older `game-flow.svg`). Full size: [runner-game-flow.svg](../assets/diagrams/runner-game-flow.svg). Source: `docs/assets/diagrams/runner-game-flow.mjs`.*
 
 1. `Core::load`: `dlopen` the core, check `retro_api_version`, register 6 callbacks, call `retro_init`.
 2. `load_game`: if the core has `need_fullpath`, pass only the path; otherwise read the file into RAM. A missing BIOS is the usual failure here.
@@ -373,7 +370,9 @@ Checks that need a window and a GPU: `vuretro-runner --window-selftest` (colours
 
 ### System detection during ROM scan
 
-![System detection](../assets/images/rom-detection.svg)
+![For each file the scan asks, in order: is it a BIOS file (neogeo.zip, scph*.bin), then it is kept out of the game list; is it in a system-named folder (roms/neogeo/, roms/psx/), then it is that system if the extension fits; is it an archive (.zip, .7z), then it is skipped, since an archive can hold any system; does its extension belong to one system only (.chd to PlayStation), then it is that system; otherwise it is skipped. Example: neogeo/neogeo.zip is a BIOS, neogeo/mslug.zip is Neo Geo, psx/crash.chd and misc/crash2.chd are PlayStation, misc/unknown.zip is skipped.](../assets/diagrams/rom-detection.svg)
+
+*Figure 12.2, system detection during the ROM scan (added 2026-12-23, DOCREF-IMAGES-1, replaces the older hand-made picture). Full size: [rom-detection.svg](../assets/diagrams/rom-detection.svg). Source: `docs/assets/diagrams/rom-detection.mjs`.*
 
 1. A file inside a system-named folder (`roms/neogeo/…`, `roms/psx/…`) → that system.
 2. No folder: use the file extension if it belongs to only one system (`.chd` → PS1).

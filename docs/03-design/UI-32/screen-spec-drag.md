@@ -1,7 +1,7 @@
 ---
 id: SCREEN-UI-32-DRAG
-status: draft (numbers updated for UI-39 on 2026-12-11: pitch 212u, floor 0.70, rubber band M = 106u; section 4.2 caption/enlarged-tile rules superseded by UI-39 2.3)
-date: 2026-12-09
+status: built (on main since f33a13f, Done 9f7c332, both 2026-12-09; Tester PASS r3); the user decided the visible choices in CD-008 and CD-010; approval of this screen spec as a whole not recorded; numbers updated for UI-39 on 2026-12-11 (pitch 212u, floor 0.70, rubber band M = 106u; section 4.2 caption/enlarged-tile rules superseded by UI-39 2.3); the mockup is superseded (see the note under the heading); status set under DOCREF-DSPEC-1, 2026-12-23
+date: 2026-12-23
 author-role: designer
 sources: docs/01-business-analysis/spec/ui-09-home-shelf-drag.md (DRG1-DRG29, BA); docs/06-governance/decisions/CD-008.md (Q1 A, Q2 A, Q3 A); docs/03-design/UI-09/screen-spec.md (D2, 3.4, 5.3, 5.5, V15-V17, V28, V29, V52); ui/src/components/home/Shelf.svelte, Tile.svelte, ui/src/app.css (read). No reference product is used; the drag of a strip is a common direct-manipulation gesture and nothing of another product is copied.
 links: UI-32 (docs/04-wbs/backlog.md), docs/03-design/UI-09/screen-spec.md, docs/01-business-analysis/spec/ui-09-home-shelf-drag.md, docs/03-design/UI-32/mockup/drag-frames-1280.png, docs/03-design/UI-32/mockup-drag.html
@@ -9,6 +9,8 @@ links: UI-32 (docs/04-wbs/backlog.md), docs/03-design/UI-09/screen-spec.md, docs
 Role: designer
 
 # Screen spec: UI-32 dragging the Home shelf (addition to UI-09)
+
+> **Status note (2026-12-23, DOCREF-DSPEC-1).** Built: on `main` since f33a13f, Done in 9f7c332 (2026-12-09, Tester PASS r3). **The mockup `mockup/drag-frames-1280.png` is superseded:** it is drawn at `u` 0.85 and pitch 244 with the start tile enlarged during the drag, before UI-39; the numbers of this spec (pitch 212u, rubber band 106u) and `docs/03-design/UI-39/screen-spec.md` 2.3 (no tile enlarged during a drag, the fixed selection frame, VF14) win, and L1 below is read with that rule. The image is not redrawn here: the redraw is DOCREF-REDRAW-1 (from the image audit DOCREF-IMAGES-1).
 
 This is an addition, in its own file so it can be written while `docs/03-design/UI-09/screen-spec.md` is edited by another change. It adds no screen, no region and no colour. It **extends** these UI-09 numbers: D2 and section 3.4 (the shelf is focus-anchored: the drag ends on an anchored tile), section 5.3 (Pointer: adds the drag next to click, wheel and swipe, R49), section 5.5 (Motion: adds rows, no new duration), V16 and V28 and V29 (enlargement, hover, pressed: refined while a drag is on), V52 (no ring after a mouse action). V14, V15, V17 to V21 are unchanged and must hold again after every drag. New checks are numbered `VD1` to `VD43` so they never collide with V1 to V106.
 
@@ -19,6 +21,8 @@ A person using a mouse can grab the Home shelf and pull it sideways; the strip f
 
 ## 2. States
 One mockup file with four frames (`mockup/drag-frames-1280.png`, made from `mockup-drag.html` by `node scripts/ui-shots.mjs --item UI-32 --out <dir> --size 1280x1190 mockup:docs/03-design/UI-32/mockup-drag.html#data`, the PNG renamed; the shots script has no "drag" state name, so the `#data` state name is only a carrier). The mockup is a static picture of the shelf strip and caption at 1280 wide, u 0.85; it has no hero, no top bar and no pointer cursor graphic other than a ring and a label.
+
+**Redraw pending (DOCREF-IMAGES-1, 2026-12-23):** the picture predates UI-39: pitch 244 at `u` 0.85, and in F2 the enlarged tile travels with the track. Since UI-39 (`docs/03-design/UI-39/screen-spec.md` 2.3) every tile is 1.00 during a drag and passes through the fixed selection frame; the numbers and rules of UI-39 and section 7 win over the picture. The render also falls back to a serif font for the tile numbers and captions, and the caption lines touch the dashed frame dividers (F3 caption under the ring).
 
 | State (frame) | When | What differs from rest |
 |---|---|---|
@@ -170,7 +174,7 @@ Method: a mouse (or synthetic pointer events with the same sequence), the real p
 Where a device is available: a finger or pen drag gives the same VD4, VD8, VD16 and VD26 values; a second finger is ignored. Not verified: no device.
 
 ### 7.12 Look checks (a person, at 1280x800 and 1920x1080)
-- **L1** Compare with `mockup/drag-frames-1280.png` F2: the enlarged tile stays enlarged and moves; the caption stays at the left.
+- **L1** Compare with `mockup/drag-frames-1280.png` F2: the enlarged tile stays enlarged and moves; the caption stays at the left. Superseded in part by UI-39 2.3 (2026-12-23 note, DOCREF-DSPEC-1): during a drag no tile is enlarged and the caption follows the tile nearest the fixed selection frame; check those against UI-39 VF14, not against the frame.
 - **L2** F3: after the release one slide, one scale change, one picture change; nothing flickers.
 - **L3** F4: the stretch is small and soft, not a big gap, and it returns.
 - **L4** The shelf feels continuous: no tile is missing at the right edge while dragging 20 tiles from tile 1 of a 1000-game library.
