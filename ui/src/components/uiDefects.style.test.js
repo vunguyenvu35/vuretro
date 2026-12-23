@@ -62,11 +62,17 @@ test('DEF-DSPEC-02: with reduced motion none of the listed parts moves (T-SET-8.
 });
 
 test('DEF-DSPEC-04: a long name in Disk space is one line cut with an ellipsis, and its title has all of it (T-STO-9, T-STO-13)', () => {
-  const name = style('Storage', '.t.small');
+  const name = style('Storage', '.t.small.cut');
   assert.deepEqual([name['white-space'], name.overflow, name['text-overflow']], ['nowrap', 'hidden', 'ellipsis']);
-  const [, title, text] = /<div class="t small" title=\{([^}]+)\}>\{([^}]+)\}<\/div>/.exec(read('Storage')) ?? [];
+  const [, title, text] = /<div class="t small"[^>]* title=\{([^}]+)\}>\{([^}]+)\}<\/div>/.exec(read('Storage')) ?? [];
   assert.ok(title, 'the name has a title');
   assert.equal(title, text, 'the title is the shown label, uncut');
+});
+
+test('DEF-DSPEC-04: the fixed labels of "Can be cleaned" wrap and are never cut; every other group is cut (T-STO-15)', () => {
+  assert.match(read('Storage'), /<div class="t small" class:cut=\{g\.key !== 'cleanable'\}/);
+  const base = style('Storage', '.t.small');
+  assert.deepEqual([base['white-space'], base.overflow, base['text-overflow']], [undefined, undefined, undefined]);
 });
 
 test('DEF-DSPEC-04: the confirmation box wraps a name without spaces (T-STO-14)', () => {
