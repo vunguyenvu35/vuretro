@@ -1,15 +1,30 @@
 #!/usr/bin/env python3
-"""Build reference.docx for the vuretro reference document from pandoc's default."""
+"""Build reference.docx for the vuretro reference document from pandoc's default.
+
+Usage: make_ref.py <pandoc-default.docx> <out.docx> [--header TEXT] [--lang xx-XX]
+                   [--page-label TEXT] [--page-sep TEXT]
+The defaults give the Vietnamese reference document; scripts/docs-export uses the
+options for the English baseline export (same house style).
+"""
+import argparse
 import re
-import sys
 import zipfile
 
-SRC, DST = sys.argv[1], sys.argv[2]
+ap = argparse.ArgumentParser()
+ap.add_argument('src')
+ap.add_argument('dst')
+ap.add_argument('--header', default="vuretro — Bản đối chiếu tài liệu dự án")
+ap.add_argument('--lang', default='vi-VN')
+ap.add_argument('--page-label', default='Trang ')
+ap.add_argument('--page-sep', default=' / ')
+ARGS = ap.parse_args()
+SRC, DST = ARGS.src, ARGS.dst
 FONT = "Arial"
 MONO = "Courier New"
 ACCENT = "1F3864"   # dark blue for headings
 ACCENT2 = "2E74B5"
-HEADER_TITLE = "vuretro — Bản đối chiếu tài liệu dự án"
+HEADER_TITLE = ARGS.header.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+LANG = ARGS.lang
 
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' \
     'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
@@ -41,12 +56,12 @@ files = {n: zin.read(n) for n in zin.namelist() if not n.endswith('/')}
 s = files['word/styles.xml'].decode()
 s = re.sub(r'<w:docDefaults>.*?</w:docDefaults>',
            '<w:docDefaults><w:rPrDefault><w:rPr>' + fonts(FONT) +
-           '<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="vi-VN" w:eastAsia="en-US" w:bidi="ar-SA"/>'
+           f'<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="{LANG}" w:eastAsia="en-US" w:bidi="ar-SA"/>'
            '</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="264" w:lineRule="auto"/>'
            '</w:pPr></w:pPrDefault></w:docDefaults>', s, flags=re.S)
 s = replace_style(s, 'Normal',
                   '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/>'
-                  f'<w:rPr>{fonts(FONT)}<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="vi-VN"/></w:rPr></w:style>')
+                  f'<w:rPr>{fonts(FONT)}<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="{LANG}"/></w:rPr></w:style>')
 s = replace_style(s, 'BodyText',
                   '<w:style w:type="paragraph" w:styleId="BodyText"><w:name w:val="Body Text"/><w:basedOn w:val="Normal"/>'
                   '<w:link w:val="BodyTextChar"/><w:qFormat/><w:pPr><w:spacing w:before="60" w:after="120"/></w:pPr></w:style>')
@@ -90,11 +105,11 @@ s = replace_style(s, 'SourceNote',
                   '<w:rPr><w:i/><w:color w:val="595959"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:style>')
 s = replace_style(s, 'Caption',
                   '<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="Caption"/><w:basedOn w:val="Normal"/>'
-                  '<w:pPr><w:jc w:val="center"/><w:spacing w:before="40" w:after="200"/></w:pPr>'
+                  '<w:pPr><w:spacing w:before="40" w:after="200"/><w:jc w:val="center"/></w:pPr>'
                   '<w:rPr><w:i/><w:color w:val="404040"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:style>')
 s = replace_style(s, 'CaptionedFigure',
                   '<w:style w:type="paragraph" w:customStyle="1" w:styleId="CaptionedFigure"><w:name w:val="Captioned Figure"/>'
-                  '<w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:jc w:val="center"/><w:spacing w:before="120" w:after="40"/></w:pPr></w:style>')
+                  '<w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="40"/><w:jc w:val="center"/></w:pPr></w:style>')
 s = replace_style(s, 'Figure',
                   '<w:style w:type="paragraph" w:customStyle="1" w:styleId="Figure"><w:name w:val="Figure"/>'
                   '<w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:jc w:val="center"/></w:pPr></w:style>')
@@ -126,8 +141,8 @@ hdr = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr {W}><w:p>
 fld = ('<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {0} </w:instrText></w:r>'
        '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>')
 ftr = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr {W}><w:p><w:pPr><w:pStyle w:val="Footer"/></w:pPr>'
-       '<w:r><w:t xml:space="preserve">Trang </w:t></w:r>' + fld.format('PAGE') +
-       '<w:r><w:t xml:space="preserve"> / </w:t></w:r>' + fld.format('NUMPAGES') + '</w:p></w:ftr>')
+       f'<w:r><w:t xml:space="preserve">{ARGS.page_label}</w:t></w:r>' + fld.format('PAGE') +
+       f'<w:r><w:t xml:space="preserve">{ARGS.page_sep}</w:t></w:r>' + fld.format('NUMPAGES') + '</w:p></w:ftr>')
 empty_hdr = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr {W}><w:p><w:pPr><w:spacing w:after="0"/></w:pPr></w:p></w:hdr>'
 empty_ftr = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr {W}><w:p><w:pPr><w:spacing w:after="0"/></w:pPr></w:p></w:ftr>'
 files['word/header1.xml'] = hdr.encode()
@@ -169,7 +184,7 @@ files['word/document.xml'] = d.encode()
 st = files['word/settings.xml'].decode()
 if '<w:updateFields' not in st:
     st = st.replace('<w:defaultTabStop', '<w:updateFields w:val="true"/><w:defaultTabStop', 1)
-st = st.replace('<w:themeFontLang w:val="en-US" />', '<w:themeFontLang w:val="vi-VN"/>')
+st = st.replace('<w:themeFontLang w:val="en-US" />', f'<w:themeFontLang w:val="{LANG}"/>')
 files['word/settings.xml'] = st.encode()
 
 with zipfile.ZipFile(DST, 'w', zipfile.ZIP_DEFLATED) as z:
