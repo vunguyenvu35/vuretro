@@ -10,8 +10,8 @@
 //!   without regard to case: `steam.exe`, `steamwebhelper.exe`, the game (under the install
 //!   folder in one of its Windows forms), or other.
 //!
-//! A Windows path alone is the same in every prefix, so it never makes a process ours. The tie is
-//! public so slice 1's supervisor probe uses the same rule at the merge.
+//! A Windows path alone is the same in every prefix, so it never makes a process ours. The
+//! supervisor's probe (`probe`), Play and Stop all use this one rule.
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -303,9 +303,12 @@ pub fn classify(p: &ProcInfo, drives: &Drives, install_dir: Option<&Path>) -> Ki
     Kind::Other
 }
 
-/// The last part of a Windows path, lower case.
+/// The last part of a Windows path, lower case (Windows takes `/` as a separator too).
 fn file_name(path: &str) -> String {
-    path.rsplit('\\').next().unwrap_or(path).to_lowercase()
+    path.rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(path)
+        .to_lowercase()
 }
 
 /// Whether the Windows program `program` is inside `dir` in one of its Windows forms.

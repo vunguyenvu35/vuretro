@@ -42,7 +42,14 @@ pub enum Action {
     ServerKill,
     /// `wineserver -w` for the Steam prefix only.
     ServerWait,
+    /// `wine reg query HKCU\Software\Valve\Steam\ActiveProcess /v ActiveUser` (Play, slice 3):
+    /// whether someone is signed in. Its output is the account's ID: it is read into memory only
+    /// (`SteamSys::query`), never into a log.
+    RegQueryActiveUser,
 }
+
+/// The registry key Steam keeps its running state in, and the value that names the account.
+pub const ACTIVE_PROCESS_KEY: &str = r"HKCU\Software\Valve\Steam\ActiveProcess";
 
 /// A command, ready to start: what the tests look at, and what `command()` turns into a process.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +117,11 @@ pub fn build(paths: &Paths, wine: &Path, machine: (bool, bool), action: Action) 
             }
             (wine.to_path_buf(), args, steam_dir(&prefix))
         }
+        Action::RegQueryActiveUser => (
+            wine.to_path_buf(),
+            strings(&["reg", "query", ACTIVE_PROCESS_KEY, "/v", "ActiveUser"]),
+            prefix.join("drive_c"),
+        ),
         Action::ServerKill => (
             bin.join("wineserver"),
             strings(&["-k"]),

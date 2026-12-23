@@ -21,7 +21,6 @@ mod pc_recipes;
 mod pe_info;
 mod screenscraper;
 pub mod steam;
-pub mod steam_play;
 mod storage;
 mod store;
 mod windows_pc;

@@ -561,8 +561,8 @@ async function playSteam(game) {
     state: app,
     plays: steamPlays,
     launch: () => api.launchGame(game.path),
-    // SEAM (slice 1): steam.running || steam.status?.state === 'settingUp' from steam.svelte.js
-    settingUp: () => false,
+    // Steam is being set up (slice 1's state): T14, nothing is asked of the backend
+    settingUp: () => steam.running || steam.status?.state === 'settingUp',
   });
   if (r.ignored) return;
   if (r.ok) {

@@ -11,7 +11,8 @@ use vuretro_core::steam::{IssueKind, Probe, SteamIssue};
 impl SteamAdapter {
     /// One look at the processes of the Steam prefix.
     pub(super) fn probe(&self) -> Probe {
-        probe::classify(&self.sys.processes(), &self.prefix())
+        let procs = self.sys.processes();
+        probe::classify(self.sys.as_ref(), &self.tie, &self.prefix(), &procs)
     }
 
     /// Start `steam.exe` with `arg`. When Steam does not run yet its log starts empty.

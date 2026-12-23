@@ -4,6 +4,7 @@
 use super::{App, Busy};
 use crate::ports::SteamHost;
 use crate::steam::{IssueKind, SetupStep, SteamIssue, SteamState, SteamStatus};
+use crate::steam_play::WatchStep;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -33,7 +34,7 @@ impl App {
             .ok_or_else(|| SteamIssue::new(IssueKind::NotMac))
     }
 
-    fn steam_claimed(&self) -> bool {
+    pub(super) fn steam_claimed(&self) -> bool {
         self.installing.lock().unwrap().contains(CLAIM)
     }
 
@@ -45,6 +46,17 @@ impl App {
         let mut status = host.status();
         // TD 7.1: the Steam games the library lists (slice 2), each app once
         status.games = self.steam_games().len() as u32;
+        // a sign-in seen on this Steam keeps it `ready` until its process is gone (seam 8 a)
+        match status.state {
+            SteamState::SignedOut if self.steam_signed_in_seen() => {
+                status.state = SteamState::Ready;
+            }
+            SteamState::Starting
+            | SteamState::SignedOut
+            | SteamState::Ready
+            | SteamState::Stopping => {}
+            _ => self.forget_signed_in(),
+        }
         if self.steam_claimed() && self.steam_cancel.lock().unwrap().is_some() {
             status.state = SteamState::SettingUp;
         }
@@ -65,6 +77,13 @@ impl App {
         *self.steam_cancel.lock().unwrap() = Some(cancel.clone());
         let done = host.setup(&cancel, progress);
         *self.steam_cancel.lock().unwrap() = None;
+        // Steam's sign-in window is up: watch for the sign-in (seam 7)
+        if done
+            .as_ref()
+            .is_ok_and(|s| s.state == SteamState::SignedOut)
+        {
+            self.open_sign_in_watch();
+        }
         done
     }
 
@@ -94,9 +113,13 @@ impl App {
         self.steam_host().map(|h| h.space()).unwrap_or(0)
     }
 
-    /// Close Steam and delete its whole setup; refused while it is being set up.
+    /// Close Steam and delete its whole setup; refused while it is being set up, and while a
+    /// Steam game is starting or running (seam 9).
     pub fn remove_steam(&self) -> Result<u64, SteamIssue> {
         let host = self.steam_host()?;
+        if self.steam_game_in_slot() {
+            return Err(SteamIssue::new(IssueKind::Busy));
+        }
         let Some(_busy) = Busy::claim(&self.installing, CLAIM) else {
             return Err(SteamIssue::new(IssueKind::Busy));
         };
@@ -127,10 +150,25 @@ impl App {
         }
     }
 
-    /// The supervisor's look: the status when it changed since the last look, else `None`.
+    /// The supervisor's look: the status when it changed since the last look, else `None`. The
+    /// same look drives the sign-in watch (one probe per look, seam 8 b): when it sees the
+    /// sign-in, the status is `ready` at once.
     pub fn steam_tick(&self) -> Option<SteamStatus> {
         self.steam.as_ref()?;
-        let now = self.steam_status();
+        let mut now = self.steam_status();
+        let runs = match now.state {
+            SteamState::Starting | SteamState::SignedOut | SteamState::Ready => Some(true),
+            // closing or being set up: the watch is left as it is
+            SteamState::Stopping | SteamState::SettingUp => None,
+            _ => Some(false),
+        };
+        if let Some(runs) = runs {
+            if self.steam_sign_in_tick(runs) == WatchStep::Ready
+                && now.state == SteamState::SignedOut
+            {
+                now.state = SteamState::Ready;
+            }
+        }
         let mut last = self.steam_last.lock().unwrap();
         if last.as_ref() == Some(&now) {
             return None;

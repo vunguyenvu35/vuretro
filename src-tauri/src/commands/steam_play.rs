@@ -6,18 +6,10 @@
 
 use super::blocking;
 use super::launch::Prepared;
+use super::steam::for_page;
 use crate::state::Shell;
 use tauri::{AppHandle, Emitter, Manager, State};
-use vuretro_core::steam_play::{IssueKind, SteamIssue};
-
-/// The issue as the page gets it: the log path also with the home folder written `~`.
-pub fn for_page(mut issue: SteamIssue, home: Option<&std::path::Path>) -> SteamIssue {
-    issue.log_shown = issue
-        .log
-        .as_deref()
-        .map(|log| super::launch::shown_path(std::path::Path::new(log), home));
-    issue
-}
+use vuretro_core::steam::{IssueKind, SteamIssue};
 
 #[tauri::command]
 pub async fn play_steam_game(
@@ -27,6 +19,8 @@ pub async fn play_steam_game(
 ) -> Result<(), SteamIssue> {
     let core = shell.app.clone();
     let events = app.clone();
+    // a start begins: the supervisor looks every 10 s from now (Steam's state, the sign-in)
+    super::steam::WATCH.wake();
     let home = app.path().home_dir().ok();
     let played = blocking(move || {
         let played = core.play_steam_game(&key, &|line| {

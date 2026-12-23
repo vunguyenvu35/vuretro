@@ -287,8 +287,6 @@ pub struct App {
     playing: Mutex<Option<String>>,
     /// The user asked to stop the game that is open; its watcher ends it.
     stop_requested: AtomicBool,
-    /// Play through Steam (STEAM-1 slice 3), when this build has it.
-    steam_play: Option<Box<dyn crate::steam_play::SteamPlayHost>>,
     /// The sign-in watch after a Steam setup (STEAM-1 slice 3).
     steam_watch: steam_play::SteamWatch,
     launch_grace: Duration,
@@ -343,7 +341,6 @@ impl App {
             installing: Mutex::new(HashSet::new()),
             playing: Mutex::new(None),
             stop_requested: AtomicBool::new(false),
-            steam_play: None,
             steam_watch: Default::default(),
             launch_grace: LAUNCH_GRACE,
             quick_exit_after: quickexit::QUICK_EXIT,
@@ -1645,7 +1642,7 @@ impl App {
     /// Start a game from the library. `Ok(None)` means it already finished successfully.
     pub fn launch_game(&self, path: String, slot: Option<u8>) -> Result<Option<Running>, String> {
         // a Steam game is played through Steam only (`play_steam_game`; TA conformance slice 3, M4)
-        if path.starts_with(crate::steam_play::KEY_PREFIX) {
+        if crate::steam_library::is_key(&path) {
             return Err("A Steam game is played through Steam, not started from its file.".into());
         }
         let rom_dir = self

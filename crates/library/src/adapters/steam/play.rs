@@ -1,0 +1,388 @@
+//! Play through Steam (STEAM-1 slice 3; ADR-010 F1, ADR-011; tech design 6.2, 6.3): the wait for
+//! Steam and the hand-off of the game, through the one command builder, then the game followed by
+//! its own processes. `poll` looks
+//! at the processes at most every `follow_probe` (the watcher's 100 ms loop costs nothing between
+//! two looks); `ran_for` is the game's own time; `stop` ends the game's PIDs only: SIGTERM, then
+//! SIGKILL to those still there after `stop_grace`. Steam and its wineserver are never touched.
+
+use super::command::{self, Action, SteamArg};
+use super::matching::{classify, Drives, Kind, ProcInfo, Tie};
+use super::probe::tied;
+use super::registry::parse_active_user;
+use super::{SteamAdapter, SteamSys};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::time::Duration;
+use vuretro_core::ports::{Exit, GameProcess};
+use vuretro_core::steam::{IssueKind, SteamIssue};
+use vuretro_core::steam_library::SteamGame;
+use vuretro_core::steam_play::{wait_and_launch, Clock, Follow, LaunchOps, PlayLimits};
+
+/// One launch's view of the machine, for `wait_and_launch`.
+struct PlayOps<'a> {
+    a: &'a SteamAdapter,
+    wine: &'a Path,
+    /// `None` for the probe of Steam alone: nothing is the game then.
+    install_dir: Option<&'a Path>,
+    drives: Drives,
+}
+
+impl PlayOps<'_> {
+    /// What each process of the Steam prefix is, now.
+    fn kinds(&self) -> Vec<Kind> {
+        let procs = self.a.sys.processes();
+        tied(
+            self.a.sys.as_ref(),
+            &self.a.tie,
+            &self.a.prefix(),
+            &procs,
+            true,
+        )
+        .into_iter()
+        .map(|p| classify(p, &self.drives, self.install_dir))
+        .collect()
+    }
+}
+
+impl LaunchOps for PlayOps<'_> {
+    fn steam_running(&self) -> bool {
+        self.kinds().contains(&Kind::Steam)
+    }
+    fn signed_in(&self) -> Option<bool> {
+        self.a.ask_signed_in(self.wine)
+    }
+    // a failure's own text goes to steam.log, never to the page (TA conformance slice 3, S4)
+    fn start_steam(&self) -> Result<(), String> {
+        self.a.start(self.wine, SteamArg::Silent).inspect_err(|e| {
+            self.a
+                .note(&format!("Play: Steam could not be started: {e}"));
+        })
+    }
+    fn applaunch(&self, app_id: u32) -> Result<(), String> {
+        let built = command::build(
+            &self.a.paths,
+            self.wine,
+            self.a.sys.machine(),
+            Action::Steam(SteamArg::AppLaunch(app_id)),
+        );
+        self.a
+            .sys
+            .run(
+                &built,
+                self.a.play_limits.hand_off,
+                &self.a.steam_log(),
+                None,
+            )
+            .inspect_err(|e| {
+                self.a.note(&format!(
+                    "Play: app {app_id} could not be handed to Steam: {e}"
+                ));
+            })
+    }
+    fn game_running(&self) -> bool {
+        self.kinds().contains(&Kind::Game)
+    }
+}
+
+impl SteamAdapter {
+    /// Add one of the app's own lines to `steam.log` (capped; never a value read from Steam).
+    pub(super) fn note(&self, line: &str) {
+        self.sys.note(&self.steam_log(), line);
+    }
+
+    /// Whether someone is signed in: the bounded `reg query` of `ActiveUser`, its output read in
+    /// memory and compared with 0 here, then dropped (RULE-WINE-29). `None`: it cannot be told.
+    pub(super) fn ask_signed_in(&self, wine: &Path) -> Option<bool> {
+        let built = command::build(
+            &self.paths,
+            wine,
+            self.sys.machine(),
+            Action::RegQueryActiveUser,
+        );
+        match self
+            .sys
+            .query(&built, self.play_limits.sign_in_check, &self.steam_log())
+        {
+            Ok(out) => parse_active_user(&out),
+            Err(e) => {
+                self.note(&format!("Play: the sign-in check did not answer: {e}"));
+                None
+            }
+        }
+    }
+
+    /// The game's install folder as Stop may use it: once links are followed it must be strictly
+    /// inside the prefix (a link in the middle must not lead out, and no `..`), and be a game's
+    /// own folder `.../steamapps/common/<name>`. Given back under the prefix as Wine names it, so
+    /// process paths still compare. A library on another drive letter inside the prefix is one
+    /// too (DEF-STEAM3-02).
+    fn inside_prefix(&self, dir: &Path) -> Option<PathBuf> {
+        if dir
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return None;
+        }
+        let prefix = self.prefix();
+        let real_root = self.sys.canonical(&prefix)?;
+        let real = self.sys.canonical(dir)?;
+        let rest = real.strip_prefix(&real_root).ok()?;
+        // only a game's own folder, `.../steamapps/common/<name>`: Steam's own folders, `windows`
+        // or `Program Files` would make Stop end Steam (TA conformance slice 3, M2; DEF-STEAM3-01)
+        let parts: Vec<_> = rest.components().collect();
+        let shape = parts.len() >= 3
+            && matches!(parts[parts.len() - 1], std::path::Component::Normal(_))
+            && parts[parts.len() - 2]
+                .as_os_str()
+                .eq_ignore_ascii_case("common")
+            && parts[parts.len() - 3]
+                .as_os_str()
+                .eq_ignore_ascii_case("steamapps");
+        if !shape {
+            return None;
+        }
+        Some(prefix.join(rest))
+    }
+
+    /// The prefix's drive letters that lead inside it, as paths under the prefix.
+    fn drives(&self) -> Drives {
+        let prefix = self.prefix();
+        let Some(real_root) = self.sys.canonical(&prefix) else {
+            return Drives::c_only(&prefix);
+        };
+        let list = self
+            .sys
+            .drive_links(&prefix)
+            .into_iter()
+            .filter_map(|(letter, target)| {
+                let real = self.sys.canonical(&target)?;
+                let rest = real.strip_prefix(&real_root).ok()?;
+                (!rest.as_os_str().is_empty()).then(|| (letter, prefix.join(rest)))
+            })
+            .collect();
+        Drives::new(&prefix, list)
+    }
+
+    /// Play `game` (`SteamHost::launch`): wait for Steam, starting it `-silent` when it does not
+    /// run, hand the game over with `-applaunch` and follow it by its own processes.
+    pub(super) fn play(
+        &self,
+        game: &SteamGame,
+        stop: &AtomicBool,
+        log: &dyn Fn(&str),
+    ) -> Result<Box<dyn GameProcess>, SteamIssue> {
+        let Some(install_dir) = self.inside_prefix(&game.install_dir) else {
+            self.note(&format!(
+                "Play: app {} refused: its folder is not inside the Steam prefix",
+                game.app_id
+            ));
+            return Err(SteamIssue::new(IssueKind::Other));
+        };
+        let Some(wine) = self.sys.engine_wine() else {
+            return Err(SteamIssue::new(IssueKind::NotSetUp));
+        };
+        let drives = self.drives();
+        let ops = PlayOps {
+            a: self,
+            wine: &wine,
+            install_dir: Some(&install_dir),
+            drives: drives.clone(),
+        };
+        self.note(&format!("Play: app {}", game.app_id));
+        let first_seen = wait_and_launch(
+            &ops,
+            self.clock.as_ref(),
+            game.app_id,
+            stop,
+            log,
+            &self.play_limits,
+        )
+        .map_err(|e| {
+            self.note(&format!(
+                "Play: app {} ended with {:?}",
+                game.app_id, e.kind
+            ));
+            match e.kind {
+                // the person stopped it, or a kind with nothing in the log to see
+                IssueKind::Cancelled | IssueKind::GameDidNotStart | IssueKind::NotSignedIn => e,
+                _ => e.with_log(self.steam_log().to_string_lossy()),
+            }
+        })?;
+        self.note(&format!("Play: app {} is running", game.app_id));
+        Ok(Box::new(
+            SteamGameProcess::new(
+                self.sys.clone(),
+                self.tie.clone(),
+                self.clock.clone(),
+                self.prefix(),
+                install_dir,
+                first_seen,
+                &self.play_limits,
+            )
+            .with_steam_log(self.steam_log())
+            .with_drives(drives),
+        ))
+    }
+}
+
+/// The game started through Steam (its `GameProcess`).
+pub struct SteamGameProcess {
+    sys: Arc<dyn SteamSys>,
+    tie: Arc<Tie>,
+    clock: Arc<dyn Clock>,
+    prefix: PathBuf,
+    install_dir: PathBuf,
+    drives: Drives,
+    follow: Follow,
+    stop_grace: Duration,
+    /// Where its notes go (`steam.log`).
+    steam_log: PathBuf,
+    ended: bool,
+    /// How many follow probes were taken and the longest one (for the `steam.log` line, ADR-011).
+    probes: u32,
+    slowest: Duration,
+}
+
+impl SteamGameProcess {
+    /// The game whose processes run under `install_dir`, first seen at `first_seen` (clock time).
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        sys: Arc<dyn SteamSys>,
+        tie: Arc<Tie>,
+        clock: Arc<dyn Clock>,
+        prefix: PathBuf,
+        install_dir: PathBuf,
+        first_seen: Duration,
+        limits: &PlayLimits,
+    ) -> SteamGameProcess {
+        SteamGameProcess {
+            drives: Drives::c_only(&prefix),
+            sys,
+            tie,
+            clock,
+            prefix,
+            install_dir,
+            follow: Follow::new(first_seen, limits),
+            stop_grace: limits.stop_grace,
+            steam_log: PathBuf::new(),
+            ended: false,
+            probes: 0,
+            slowest: Duration::ZERO,
+        }
+    }
+
+    /// Its notes to this `steam.log`.
+    pub fn with_steam_log(mut self, log: PathBuf) -> SteamGameProcess {
+        self.steam_log = log;
+        self
+    }
+
+    fn note(&self, line: &str) {
+        self.sys.note(&self.steam_log, line);
+    }
+
+    /// With the prefix's drive letters (a library on another drive).
+    pub fn with_drives(mut self, drives: Drives) -> SteamGameProcess {
+        self.drives = drives;
+        self
+    }
+
+    fn timed(&mut self, took: Duration) {
+        self.probes += 1;
+        self.slowest = self.slowest.max(took);
+        if self.probes == 1 {
+            self.note(&format!(
+                "Play: the first process probe took {} ms",
+                took.as_millis()
+            ));
+        }
+    }
+
+    /// The probe cost for R-3 (tech design 9): numbers only, no path and no value.
+    fn note_probes(&self) {
+        self.note(&format!(
+            "Play: {} process probes, the slowest took {} ms",
+            self.probes,
+            self.slowest.as_millis()
+        ));
+        let r = self.tie.region_stats();
+        self.note(&format!(
+            "Play: region pass on {} processes: {} tied, {} over the call bound, {} over the time bound, {} not tied",
+            r.walks, r.hits, r.call_bound, r.time_bound, r.failed
+        ));
+    }
+
+    /// The PIDs of the game's processes now.
+    fn game_pids(&self) -> Vec<u32> {
+        self.game_pids_in(&self.sys.processes(), true)
+    }
+
+    /// Those of `procs` that are the game's (re-tied and re-classified); `full`: the whole list.
+    fn game_pids_in(&self, procs: &[ProcInfo], full: bool) -> Vec<u32> {
+        tied(self.sys.as_ref(), &self.tie, &self.prefix, procs, full)
+            .into_iter()
+            .filter(|p| classify(p, &self.drives, Some(&self.install_dir)) == Kind::Game)
+            .map(|p| p.pid)
+            .collect()
+    }
+}
+
+impl GameProcess for SteamGameProcess {
+    fn poll(&mut self) -> Result<Option<Exit>, String> {
+        let now = self.clock.now();
+        if !self.ended && self.follow.due(now) {
+            let at = std::time::Instant::now();
+            let seen = !self.game_pids().is_empty();
+            self.timed(at.elapsed());
+            self.ended = self.follow.observe(now, seen);
+            if self.ended {
+                self.note_probes();
+            }
+        }
+        Ok(self.ended.then(|| Exit {
+            success: true,
+            code: None,
+            detail: String::new(),
+        }))
+    }
+
+    fn wait(&mut self) {}
+
+    fn stop(&mut self) {
+        // by PID only, and only the processes under the game's folder: Steam keeps running
+        let pids = self.game_pids();
+        for &pid in &pids {
+            self.sys.signal(pid, false);
+        }
+        let from = self.clock.now();
+        let mut left = pids;
+        // during the grace only the signalled PIDs are looked at, not every process (S1)
+        while !left.is_empty() && self.clock.now().saturating_sub(from) < self.stop_grace {
+            self.clock.sleep(Duration::from_millis(100));
+            left = self.game_pids_in(&self.sys.processes_of(&left), false);
+        }
+        // looked at again just before (still the game's): a PID that went away, or that now runs
+        // something else, is never signalled a second time
+        let still = if left.is_empty() {
+            left
+        } else {
+            self.game_pids_in(&self.sys.processes_of(&left), false)
+        };
+        for pid in still {
+            self.sys.signal(pid, true);
+        }
+        self.follow.stopped();
+        // the game seen gone now ends it at this probe (its time runs to here, D4)
+        let now = self.clock.now();
+        let seen = !self.game_pids().is_empty();
+        self.ended = self.follow.observe(now, seen);
+        if self.ended {
+            self.note_probes();
+        }
+    }
+
+    fn ran_for(&self) -> Option<Duration> {
+        Some(self.follow.ran_for())
+    }
+}

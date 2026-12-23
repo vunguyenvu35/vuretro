@@ -3,7 +3,7 @@
 //! Steam through the one Steam port, `SteamHost` (TA ruling 1).
 
 use super::App;
-use crate::steam::{IssueKind, SteamIssue};
+use crate::steam::{IssueKind, SteamIssue, SteamState};
 use crate::steam_library::{parse_key, SteamGame};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -40,11 +40,23 @@ impl App {
 
     /// "Uninstall in Steam…" (REQ-STEAM-13, D-Q04): Steam is asked to uninstall the game and asks
     /// the person; vuretro deletes nothing. A key Steam does not list any more is `notInstalled`.
+    /// `busy` while Steam is being set up (so `steam.exe` is never started mid-setup) and while
+    /// this game holds the playing slot (seam 9); `notSetUp` on a setup that is not there or not
+    /// complete, as Open Steam answers (T13).
     pub fn steam_uninstall_game(&self, key: &str) -> Result<(), SteamIssue> {
         let steam = self
             .steam
             .as_deref()
             .ok_or_else(|| SteamIssue::new(IssueKind::NotMac))?;
+        if self.steam_claimed() || self.steam_game_open(key) {
+            return Err(SteamIssue::new(IssueKind::Busy));
+        }
+        if matches!(
+            steam.status().state,
+            SteamState::NotSetUp | SteamState::Incomplete
+        ) {
+            return Err(SteamIssue::new(IssueKind::NotSetUp));
+        }
         let listed = parse_key(key)
             .filter(|id| steam.games().iter().any(|g| g.app_id == *id))
             .ok_or_else(|| SteamIssue::new(IssueKind::NotInstalled))?;

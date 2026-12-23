@@ -4,10 +4,9 @@
 //! other game. Steam alone never enters here: it holds no lock and adds no time.
 
 use super::{App, Running};
-use crate::steam_play::{
-    parse_steam_key, Clock, IssueKind, PlayLimits, SignInWatch, SteamIssue, SteamPlayHost,
-    SystemClock, WatchStep,
-};
+use crate::steam::{IssueKind, SteamIssue, SteamState};
+use crate::steam_library::parse_key;
+use crate::steam_play::{Clock, PlayLimits, SignInWatch, SystemClock, WatchStep};
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -42,16 +41,7 @@ impl Default for SteamWatch {
     }
 }
 
-/// The claim slice 1's Steam setup holds while it runs (SEAM: `service::steam::CLAIM`).
-const SETUP_CLAIM: &str = "steam";
-
 impl App {
-    /// Let the app play Steam games (macOS builds).
-    pub fn with_steam_play(mut self, host: Box<dyn SteamPlayHost>) -> Self {
-        self.steam_play = Some(host);
-        self
-    }
-
     /// Another clock for the sign-in watch (tests).
     pub fn with_steam_clock(mut self, clock: Box<dyn Clock>) -> Self {
         self.steam_watch = SteamWatch {
@@ -64,7 +54,7 @@ impl App {
     }
 
     /// Open the sign-in watch: the setup resolved `signedOut` (Steam's sign-in window is up).
-    /// SEAM (slice 1): `setup_steam` calls it when it resolves `signedOut`.
+    /// `setup_steam` calls it then, and only then (TA conformance slice 3, seam 7).
     pub fn open_sign_in_watch(&self) {
         let now = self.steam_watch.clock.now();
         self.steam_watch.watch.lock().unwrap().open(now);
@@ -73,15 +63,15 @@ impl App {
     /// One supervisor tick of the sign-in watch, with the supervisor's own probe result (one probe
     /// per tick): while it is open and Steam runs, ask whether someone signed in (the bounded
     /// `ActiveUser` check; its value never leaves the adapter). `Ready`: the state is `ready` now
-    /// and `steam-state` is to be emitted. SEAM (slice 1): `steam_tick` calls it every tick with
-    /// its probe's "steam.exe runs" and reports `ready` on `WatchStep::Ready`.
+    /// and `steam-state` is to be emitted. `steam_tick` calls it every look with that look's
+    /// "steam.exe runs" and reports `ready` on `WatchStep::Ready` (seam 8 b).
     pub fn steam_sign_in_tick(&self, steam_running: bool) -> WatchStep {
         if !steam_running {
             self.steam_watch
                 .signed_in_seen
                 .store(false, Ordering::SeqCst);
         }
-        let Some(host) = self.steam_play.as_deref() else {
+        let Some(host) = self.steam.as_deref() else {
             return WatchStep::Closed;
         };
         let mut watch = self.steam_watch.watch.lock().unwrap();
@@ -103,17 +93,30 @@ impl App {
         step
     }
 
-    /// Whether someone was seen signed in to the Steam that runs now. SEAM (slice 1):
-    /// `steam_status` passes it to `derive_state` as `signed_in`, so `ready` sticks.
+    /// Whether someone was seen signed in to the Steam that runs now: `steam_status` reads it so
+    /// `ready` sticks (seam 8 a).
     pub fn steam_signed_in_seen(&self) -> bool {
         self.steam_watch.signed_in_seen.load(Ordering::SeqCst)
     }
 
-    /// Whether the Steam game of `key` holds the playing slot (starting or running). SEAM (slice 2):
-    /// `steam_uninstall_game` answers `busy` for it (TA conformance slice 2, row 5).
+    /// Forget the sign-in seen (Steam's process is gone).
+    pub(super) fn forget_signed_in(&self) {
+        self.steam_watch
+            .signed_in_seen
+            .store(false, Ordering::SeqCst);
+    }
+
+    /// Whether the Steam game of `key` holds the playing slot (starting or running):
+    /// `steam_uninstall_game` answers `busy` for it (seam 9).
     pub fn steam_game_open(&self, key: &str) -> bool {
         self.playing.lock().unwrap().is_some()
             && self.steam_watch.open.lock().unwrap().as_deref() == Some(key)
+    }
+
+    /// Whether any Steam game holds the playing slot (waiting for Steam, or running):
+    /// `remove_steam` answers `busy` then (seam 9, INTERFACE-SPEC 2.8).
+    pub fn steam_game_in_slot(&self) -> bool {
+        self.playing.lock().unwrap().is_some() && self.steam_watch.open.lock().unwrap().is_some()
     }
 
     /// Play the Steam game of `key` (`steam:<appid>`): wait for Steam (starting it if needed),
@@ -124,20 +127,28 @@ impl App {
         key: &str,
         log: &dyn Fn(&str),
     ) -> Result<Option<Running>, SteamIssue> {
-        let app_id = parse_steam_key(key).ok_or_else(|| SteamIssue::new(IssueKind::Other))?;
+        let app_id = parse_key(key).ok_or_else(|| SteamIssue::new(IssueKind::Other))?;
         let host = self
-            .steam_play
+            .steam
             .as_deref()
             .ok_or_else(|| SteamIssue::new(IssueKind::NotMac))?;
-        if self.installing.lock().unwrap().contains(SETUP_CLAIM) {
+        if self.steam_claimed() {
             return Err(SteamIssue::new(IssueKind::Busy));
         }
-        host.can_play()?;
-        let game = host
-            .game(app_id)
+        // set up, from the one look at the setup and its processes (seam 2)
+        if matches!(
+            host.status().state,
+            SteamState::NotSetUp | SteamState::Incomplete | SteamState::Unavailable
+        ) {
+            return Err(SteamIssue::new(IssueKind::NotSetUp));
+        }
+        let game = self
+            .steam_games()
+            .into_iter()
+            .find(|g| g.app_id == app_id)
             .ok_or_else(|| SteamIssue::new(IssueKind::NotInstalled))?;
         // an installed game Steam is updating must not start, whatever the page shows
-        if !game.playable {
+        if !game.installed {
             return Err(SteamIssue::new(IssueKind::Busy));
         }
         // the launch's own failure, kept as it is: `begin` carries only text

@@ -1,19 +1,12 @@
 //! Playing a Steam game (STEAM-1 slice 3; ADR-010 K1 + F1 + I1; tech design 6, 6.5, 7.3): the
-//! rules that need no disk, process or network. The key `steam:<appid>`, the wait for Steam and
-//! the hand-off of the game (`-applaunch`), and the rules that follow the game's own processes
-//! (its play time, its end, its quick exit). The adapter (`vuretro-library::adapters::steam_play`)
-//! looks at the processes and runs the commands; these functions only decide.
-//!
-//! SEAM (slice 1, `core::steam`): `IssueKind` and `SteamIssue` here are field-for-field copies of
-//! slice 1's; at the merge they become `pub use crate::steam::{IssueKind, SteamIssue};` and
-//! `PlayLimits::default` reads `crate::steam::limits`.
-//! SEAM (slice 1, `ports::SteamHost`): `SteamPlayHost` is the Play part of the design's
-//! `SteamHost` (`games` + `launch`, 7.3); at the merge the adapter that implements `SteamHost`
-//! implements it too (or `SteamHost` takes these methods).
+//! rules that need no disk, process or network. The wait for Steam and the hand-off of the game
+//! (`-applaunch`), the sign-in watch after setup, and the rules that follow the game's own
+//! processes (its play time, its end, its quick exit). The Steam adapter
+//! (`vuretro-library::adapters::steam`) looks at the processes and runs the commands; these
+//! functions only decide. The key `steam:<appid>` is `steam_library`'s; the issues and limits are
+//! `steam`'s; Play goes through the one Steam port, `ports::SteamHost` (`launch`, `signed_in`).
 
-use crate::ports::GameProcess;
-use serde::Serialize;
-use std::path::PathBuf;
+use crate::steam::{limits, IssueKind, SteamIssue};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -23,81 +16,6 @@ pub const LINE_STEAM_STARTING: &str = "Starting Steam";
 pub const LINE_STEAM_SIGN_IN: &str = "Waiting for Steam sign-in";
 /// `pc-preparing` line: Steam was asked to start the game; its process is not up yet (L3 -> W3).
 pub const LINE_STEAM_LAUNCHING: &str = "Starting the game through Steam";
-
-/// The start of every Steam game's library key (ADR-010 K1).
-pub const KEY_PREFIX: &str = "steam:";
-
-/// The library key of a Steam game: `steam:<appid>`, the app ID in decimal.
-pub fn steam_key(app_id: u32) -> String {
-    format!("{KEY_PREFIX}{app_id}")
-}
-
-/// The app ID of a key `steam:<appid>`; `None` for anything else (no app ID, 0, not decimal
-/// digits only, too large, a leading zero or a space).
-pub fn parse_steam_key(key: &str) -> Option<u32> {
-    let digits = key.strip_prefix(KEY_PREFIX)?;
-    if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    digits.parse().ok()
-}
-
-/// The closed list of Steam failures (`SteamIssue.kind`, INTERFACE-SPEC 2.8). SEAM: slice 1.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum IssueKind {
-    NotMac,
-    Busy,
-    NotSetUp,
-    NoSpace,
-    EngineDownload,
-    InstallerDownload,
-    InstallerUnverified,
-    InstallFailed,
-    SteamDidNotStart,
-    NoWindow,
-    NotReady,
-    NotSignedIn,
-    NotInstalled,
-    GameDidNotStart,
-    Cancelled,
-    Other,
-}
-
-/// A Steam failure for the page: a kind and the log to show. Never a raw Wine or Steam line,
-/// exit code or hash (REQ-STEAM-24); those go to the log. SEAM: slice 1.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SteamIssue {
-    pub kind: IssueKind,
-    /// Bytes, only for `noSpace`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub needed: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub free: Option<u64>,
-    /// Full path of the log to show, when there is one.
-    pub log: Option<String>,
-    /// The same with the home folder written `~` (filled by the shell).
-    pub log_shown: Option<String>,
-}
-
-impl SteamIssue {
-    pub fn new(kind: IssueKind) -> SteamIssue {
-        SteamIssue {
-            kind,
-            needed: None,
-            free: None,
-            log: None,
-            log_shown: None,
-        }
-    }
-
-    /// The same issue, pointing at a log.
-    pub fn with_log(mut self, log: impl Into<String>) -> SteamIssue {
-        self.log = Some(log.into());
-        self
-    }
-}
 
 /// The time limits of Play (tech design 6.5); tests make them short.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,19 +36,25 @@ pub struct PlayLimits {
     pub end_debounce: Duration,
     /// Stop: SIGTERM, then SIGKILL after this long.
     pub stop_grace: Duration,
+    /// The `-applaunch` hand-off process is ended after this long.
+    pub hand_off: Duration,
+    /// The sign-in check (`reg query`) is ended after this long.
+    pub sign_in_check: Duration,
 }
 
 impl Default for PlayLimits {
     fn default() -> Self {
         PlayLimits {
-            ready: Duration::from_secs(210),
-            sign_in: Duration::from_secs(600),
-            game_start: Duration::from_secs(180),
-            early_end: Duration::from_secs(10),
-            poll: Duration::from_secs(2),
-            follow_probe: Duration::from_secs(2),
-            end_debounce: Duration::from_secs(5),
-            stop_grace: Duration::from_secs(3),
+            ready: limits::READY,
+            sign_in: limits::SIGN_IN,
+            game_start: limits::GAME_START,
+            early_end: limits::EARLY_END,
+            poll: limits::POLL,
+            follow_probe: limits::FOLLOW_PROBE,
+            end_debounce: limits::END_DEBOUNCE,
+            stop_grace: limits::STOP_GRACE,
+            hand_off: limits::HAND_OFF,
+            sign_in_check: limits::SIGN_IN_CHECK,
         }
     }
 }
@@ -401,62 +325,17 @@ impl SignInWatch {
     }
 }
 
-/// A Steam game Play can start (from Steam's manifest; slice 2's `SteamGame`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlayGame {
-    pub app_id: u32,
-    pub name: String,
-    /// `<library>/steamapps/common/<installdir>` as a Mac path.
-    pub install_dir: PathBuf,
-    /// Steam has finished installing it (and is not updating it).
-    pub playable: bool,
-}
-
-fn no_steam() -> SteamIssue {
-    SteamIssue::new(IssueKind::NotMac)
-}
-
-/// What Play needs from Steam (tech design 7.3 `games`/`launch`). Every method has a "this build
-/// has no Steam" body. SEAM: folds into slice 1's `SteamHost` at the merge.
-pub trait SteamPlayHost: Send + Sync {
-    /// Whether Steam is set up so a game can be played (`notSetUp`, or `busy` while setting up).
-    fn can_play(&self) -> Result<(), SteamIssue> {
-        Err(no_steam())
-    }
-    /// The installed game with this app ID, from Steam's manifests.
-    fn game(&self, _app_id: u32) -> Option<PlayGame> {
-        None
-    }
-    /// Steam's own process runs (one probe, no Wine process started).
-    fn steam_running(&self) -> bool {
-        false
-    }
-    /// Whether someone is signed in (the bounded `ActiveUser` query, compared with 0 in the
-    /// adapter); `None` when it cannot be told.
-    fn signed_in(&self) -> Option<bool> {
-        None
-    }
-    /// Wait for Steam, start the game through it and give its process (the waits of 6.2).
-    fn launch(
-        &self,
-        _game: &PlayGame,
-        _stop: &AtomicBool,
-        _log: &dyn Fn(&str),
-    ) -> Result<Box<dyn GameProcess>, SteamIssue> {
-        Err(no_steam())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
     use std::sync::Mutex;
 
-    // ---- the key (tech design 10, row "Key") ----
+    // ---- the key (tech design 10, row "Key"): slice 2's, with Play's cases ----
 
     #[test]
     fn a_key_round_trips_and_only_a_real_app_id_is_one() {
+        use crate::steam_library::{key as steam_key, parse_key as parse_steam_key};
         assert_eq!(steam_key(1234560), "steam:1234560");
         assert_eq!(parse_steam_key("steam:1234560"), Some(1234560));
         assert_eq!(parse_steam_key(&steam_key(7)), Some(7));
@@ -505,6 +384,9 @@ mod tests {
         assert_eq!(l.follow_probe, Duration::from_secs(2));
         assert_eq!(l.end_debounce, Duration::from_secs(5));
         assert_eq!(l.stop_grace, Duration::from_secs(3));
+        assert_eq!(l.poll, Duration::from_secs(2));
+        assert_eq!(l.hand_off, Duration::from_secs(30));
+        assert_eq!(l.sign_in_check, Duration::from_secs(5));
     }
 
     #[test]
@@ -956,9 +838,19 @@ mod tests {
     #[test]
     fn a_build_without_steam_answers_not_mac() {
         struct None_;
-        impl SteamPlayHost for None_ {}
+        use crate::ports::SteamHost;
+        impl SteamHost for None_ {}
         let h = None_;
-        assert_eq!(h.can_play().unwrap_err().kind, IssueKind::NotMac);
-        assert!(h.game(1).is_none());
+        assert_eq!(h.signed_in(), None);
+        let game = crate::steam_library::SteamGame {
+            app_id: 1,
+            name: "x".into(),
+            install_dir: "/x".into(),
+            size: 0,
+            installed: true,
+        };
+        let stop = AtomicBool::new(false);
+        let e = h.launch(&game, &stop, &|_| {}).err().unwrap();
+        assert_eq!(e.kind, IssueKind::NotMac);
     }
 }

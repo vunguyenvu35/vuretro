@@ -1,7 +1,10 @@
-//! The real machine: processes (sysinfo), free space, the engine, Wine, the network.
-//! Never used by the tests (they give the adapter a fake `SteamSys`).
+//! The real machine: processes (sysinfo), free space, the engine, Wine, the network, and for
+//! Play the tie to the prefix (`tie_macos`), signals by PID and the in-memory `reg query`.
+//! Never used by the tests (they give the adapter a fake `SteamSys`), but for `run_query` with a
+//! stub program.
 
 use super::super::{engines, machine, wine_installer};
+use super::matching::{ServerDir, WalkEnd, REGION_MAX_CALLS, REGION_MAX_TIME};
 use super::{Built, ProcInfo, SteamSys};
 use crate::archive::staging::{FreeSpace, SysinfoFreeSpace};
 use std::io::Read;
@@ -14,8 +17,10 @@ use vuretro_core::paths::Paths;
 
 pub struct RealSys {
     paths: Paths,
-    /// One process table, kept between probes: a live process's command line, environment and
-    /// owner are read once (`OnlyIfNotSet`).
+    /// One process table, kept between probes (TD 9, seam 5): a live process's command line and
+    /// owner are read once (`OnlyIfNotSet`); no environment is ever read (ADR-011). A PID whose
+    /// start time changed is another process: `sysinfo` makes its entry anew (so its command line
+    /// is read again), and the tie's verdict is keyed by the start time too.
     table: std::sync::Mutex<sysinfo::System>,
 }
 
@@ -51,15 +56,92 @@ fn start(cmd: &Built, log: &Path) -> Result<std::process::Child, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Of a process's environment, only its `WINEPREFIX=` entry: the rest (which may hold another
-/// app's tokens) is not kept.
-pub(super) fn only_prefix(environ: &[std::ffi::OsString]) -> Vec<String> {
-    environ
-        .iter()
-        .map(|e| e.to_string_lossy())
-        .filter(|e| e.starts_with("WINEPREFIX="))
-        .map(|e| e.into_owned())
-        .collect()
+/// What a look at the processes reads: the command line and the owner once per process, never
+/// the environment (ADR-011, TD 9).
+pub(super) fn refresh_kind() -> sysinfo::ProcessRefreshKind {
+    use sysinfo::{ProcessRefreshKind, UpdateKind};
+    ProcessRefreshKind::nothing()
+        .with_cmd(UpdateKind::OnlyIfNotSet)
+        .with_user(UpdateKind::OnlyIfNotSet)
+}
+
+/// Whether a process of user `user` is kept, for the app's user `me`: only the same user, and none
+/// when the app's own user cannot be read (fail closed; TA conformance slice 3, M3).
+pub(super) fn keep_user<U: PartialEq>(me: Option<&U>, user: Option<&U>) -> bool {
+    me.is_some() && user == me
+}
+
+impl RealSys {
+    /// The processes of this user in `which`, from the one table.
+    fn read(&self, which: sysinfo::ProcessesToUpdate<'_>) -> Vec<ProcInfo> {
+        let mut sys = self.table.lock().unwrap_or_else(|e| e.into_inner());
+        sys.refresh_processes_specifics(which, true, refresh_kind());
+        let me = sysinfo::get_current_pid()
+            .ok()
+            .and_then(|pid| sys.process(pid))
+            .and_then(|p| p.user_id().cloned());
+        sys.processes()
+            .iter()
+            .filter(|(_, p)| keep_user(me.as_ref(), p.user_id()))
+            .map(|(pid, p)| ProcInfo {
+                pid: pid.as_u32(),
+                cmd: p
+                    .cmd()
+                    .iter()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .collect(),
+                start_time: p.start_time(),
+            })
+            .collect()
+    }
+}
+
+/// Run `cmd` and give its standard output, read into memory only (a pipe, never a file), at most
+/// `limit` for the command and its output together; its errors are added to `log`. A command
+/// that hangs is ended (DEF-STEAM3-05: a child left holding the pipe cannot stretch the bound).
+pub(super) fn run_query(cmd: &Built, limit: Duration, log: &Path) -> Result<String, String> {
+    let err = log_file(log)?;
+    let mut child = cmd
+        .command()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(err)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let mut out = child.stdout.take().ok_or("no output pipe")?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = out.read(&mut buf) {
+            if n == 0 || bytes.len() > 64 * 1024 {
+                break;
+            }
+            bytes.extend_from_slice(&buf[..n]);
+        }
+        let _ = tx.send(String::from_utf8_lossy(&bytes).into_owned());
+    });
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("it did not end in {} s", limit.as_secs()));
+            }
+        }
+    };
+    let left = deadline.saturating_duration_since(Instant::now());
+    let text = rx
+        .recv_timeout(left)
+        .map_err(|_| format!("its output did not end in {} s", limit.as_secs()))?;
+    if status.success() {
+        Ok(text)
+    } else {
+        Err(format!("it ended with {status}"))
+    }
 }
 
 /// A download body read in chunks, at most `max` bytes (more is an error); `cancel` is looked at
@@ -90,34 +172,8 @@ pub(super) fn read_capped(
 
 impl SteamSys for RealSys {
     fn processes(&self) -> Vec<ProcInfo> {
-        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
-        let mut sys = self.table.lock().unwrap_or_else(|e| e.into_inner());
-        sys.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing()
-                .with_cmd(UpdateKind::OnlyIfNotSet)
-                .with_environ(UpdateKind::OnlyIfNotSet)
-                .with_user(UpdateKind::OnlyIfNotSet),
-        );
         // only the processes of this user (tech design 4.2)
-        let me = sysinfo::get_current_pid()
-            .ok()
-            .and_then(|pid| sys.process(pid))
-            .and_then(|p| p.user_id().cloned());
-        sys.processes()
-            .iter()
-            .filter(|(_, p)| me.is_none() || p.user_id() == me.as_ref())
-            .map(|(pid, p)| ProcInfo {
-                pid: pid.as_u32(),
-                cmd: p
-                    .cmd()
-                    .iter()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .collect(),
-                environ: only_prefix(p.environ()),
-            })
-            .collect()
+        self.read(sysinfo::ProcessesToUpdate::All)
     }
 
     fn free_space(&self, path: &Path) -> Option<u64> {
@@ -205,5 +261,65 @@ impl SteamSys for RealSys {
             let _ = child.wait();
         });
         Ok(())
+    }
+
+    fn query(&self, cmd: &Built, limit: Duration, log: &Path) -> Result<String, String> {
+        run_query(cmd, limit, log)
+    }
+
+    fn server_dir(&self, prefix: &Path) -> Option<ServerDir> {
+        super::tie_macos::server_dir(prefix)
+    }
+
+    fn descriptor_paths(&self, pid: u32) -> Option<Vec<PathBuf>> {
+        super::tie_macos::descriptor_paths(pid)
+    }
+
+    fn region_walk(&self, pid: u32, hit: &dyn Fn(&Path) -> bool) -> WalkEnd {
+        super::tie_macos::region_paths(pid, REGION_MAX_CALLS, REGION_MAX_TIME, hit)
+    }
+
+    fn processes_of(&self, pids: &[u32]) -> Vec<ProcInfo> {
+        let mut some: Vec<sysinfo::Pid> = pids.iter().map(|p| sysinfo::Pid::from_u32(*p)).collect();
+        // the app's own process too: its user is the one kept
+        some.extend(sysinfo::get_current_pid().ok());
+        self.read(sysinfo::ProcessesToUpdate::Some(&some))
+            .into_iter()
+            .filter(|p| pids.contains(&p.pid))
+            .collect()
+    }
+
+    fn drive_links(&self, prefix: &Path) -> Vec<(char, PathBuf)> {
+        // `dosdevices/d:` (not `d::`, the raw device): its link, followed by `canonical` later
+        let Ok(entries) = std::fs::read_dir(prefix.join("dosdevices")) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().to_lowercase();
+                let mut chars = name.chars();
+                let (Some(letter), Some(':'), None) = (chars.next(), chars.next(), chars.next())
+                else {
+                    return None;
+                };
+                letter.is_ascii_alphabetic().then(|| (letter, e.path()))
+            })
+            .collect()
+    }
+
+    fn signal(&self, pid: u32, kill: bool) {
+        use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System};
+        // a fresh look at this PID alone: the caller has just checked it is still the game
+        let pid = Pid::from_u32(pid);
+        let mut sys = System::new();
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+        if let Some(p) = sys.process(pid) {
+            let _ = p.kill_with(if kill { Signal::Kill } else { Signal::Term });
+        }
     }
 }

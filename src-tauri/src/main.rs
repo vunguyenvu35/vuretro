@@ -57,22 +57,6 @@ fn pc_installer(paths: Paths) -> RoadRashInstaller {
     }
 }
 
-/// Play through Steam (STEAM-1 slice 3), on macOS only. SEAM: `PendingSource` becomes the Steam
-/// adapter of slices 1 and 2 (set up or not, and the games from Steam's manifests) at their merge.
-#[cfg(target_os = "macos")]
-fn with_steam_play(app: App, paths: Paths) -> App {
-    use vuretro_library::adapters::steam_play::{PendingSource, SteamPlayAdapter};
-    app.with_steam_play(Box::new(SteamPlayAdapter::new(
-        paths,
-        Box::new(PendingSource),
-    )))
-}
-
-#[cfg(not(target_os = "macos"))]
-fn with_steam_play(app: App, _paths: Paths) -> App {
-    app
-}
-
 fn build_app() -> App {
     let paths = app_paths();
     let app = App::new(
@@ -88,12 +72,12 @@ fn build_app() -> App {
     .with_pc_art(Box::new(PcArtFiles::new(paths.clone())))
     .with_machine(Box::new(SysMachine))
     .with_art_source(Box::new(ThumbnailsArt::new()));
-    // STEAM-1: Steam runs on macOS only; elsewhere `App` answers `unavailable` / `notMac`
+    // STEAM-1: Steam runs on macOS only; elsewhere `App` answers `unavailable` / `notMac`. The
+    // one adapter sets Steam up, lists its games and plays them (slices 1-3)
     #[cfg(target_os = "macos")]
     let app = app.with_steam(Box::new(vuretro_library::adapters::SteamAdapter::new(
         app_paths(),
     )));
-    let app = with_steam_play(app, paths);
     // ScreenScraper needs developer credentials issued to the project; without them it is off.
     match DevLogin::from_env() {
         Some(dev) => app.with_art_source(Box::new(ScreenScraperArt::new(dev))),
