@@ -2,30 +2,37 @@
 # Reproducible build of winemac.so (x86_64) from the wine-10.0 release tarball,
 # with or without the vuretro patch (ADR-012 spike).
 #
-#   ./build.sh [--unpatched] [OUTDIR]
+#   ./build.sh [--unpatched] TARBALL OUTDIR
+#
+#   TARBALL: the downloaded wine-10.0.tar.xz (data; its SHA-256 is checked first).
+#   OUTDIR:  where winemac.so is written; keep it outside the repository.
 #
 # Needs: Apple clang with the macOS SDK, Rosetta 2, flex, GNU make 3.81+,
 # bison >= 3 (keg-only Homebrew bison at /opt/homebrew/opt/bison/bin).
-# Writes only under this script's folder (tmp-build/ and OUTDIR, default out/ or
-# out-unpatched/). Never touches any installed Wine engine.
+# Writes only to OUTDIR and to a fixed work folder under $TMPDIR
+# (vuretro-winemac-build); nothing in the repository. Never touches any installed
+# Wine engine. Vendored from the ADR-012 spike r2 (STEAM-TRAY-1); only the
+# argument handling and the work folder changed, the build steps are the same.
 set -eu
 
-SPIKE=$(cd "$(dirname "$0")" && pwd)
-TARBALL="$SPIKE/dl/wine-10.0.tar.xz"
+HERE=$(cd "$(dirname "$0")" && pwd)
 TARBALL_SHA256=c5e0b3f5f7efafb30e9cd4d9c624b85c583171d33549d933cd3402f341ac3601
 # r2 (2026-12-23): D1 + P-a2. The T1/T2 variant (patches/winemac-tray-t1t2.patch) is not applied.
-PATCH="$SPIKE/patches/winemac-dock-hidetray.patch"
+PATCH="$HERE/patches/winemac-dock-hidetray.patch"
 BISON_DIR=/opt/homebrew/opt/bison/bin
 
 PATCHED=1
 if [ "${1:-}" = "--unpatched" ]; then PATCHED=0; shift; fi
-if [ "$PATCHED" = 1 ]; then OUT=${1:-$SPIKE/out}; else OUT=${1:-$SPIKE/out-unpatched}; fi
+if [ $# -ne 2 ]; then echo "usage: $0 [--unpatched] TARBALL OUTDIR" >&2; exit 2; fi
+TARBALL=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+mkdir -p "$2"
+OUT=$(cd "$2" && pwd)
 
 # 1. Verify the source.
 echo "$TARBALL_SHA256  $TARBALL" | shasum -a 256 -c -
 
 # 2. Fresh tree at a fixed path (fixed relative paths keep the output identical).
-WORK="$SPIKE/tmp-build"
+WORK="${TMPDIR:-/tmp}/vuretro-winemac-build"
 rm -rf "${WORK:?}"
 mkdir -p "$WORK/src" "$WORK/build"
 tar -xJf "$TARBALL" -C "$WORK/src"

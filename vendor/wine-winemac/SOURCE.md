@@ -25,7 +25,7 @@ from the `wine-10.0` source tree. The patch is under the same licence.
 | `winemac.so` | `09d3028268fe65ca87c713f318362f77f32504ed9d74f794feb6311b0403a404` | the r2 build, 535,008 bytes, x86_64, signed ad hoc; the bytes embedded in the macOS app |
 | `patches/winemac-dock-hidetray.patch` | `26199827df052ebf5d7f86b7c3ed81dad9b4a927587bb692f208266b81ed413e` | the applied patch: per-exe `HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver` values `ShowInDock` (no Dock icon) and `ShowTrayIcon` (no menu-bar item for that exe's tray icons) |
 | `patches/winemac-tray-t1t2.patch` | `08871e38f92bc2bba003c242717503038e78d778d3d0d9ac48c52e8678238fcc` | **not applied, not built, not shipped.** The dropped T1/T2 variant (CD-037), kept for the record; it applies on top of the main patch |
-| `build.sh` | see `git log` | the build script (r2, adapted to take the tarball path; see its header) |
+| `build.sh` | see `git log` | the r2 build script; vendored with two changes only: the tarball and output folder are arguments, and the work folder is under `$TMPDIR` (nothing is written into the repository) |
 | `SHA256SUMS.txt` | — | the spike's checksum list, verbatim; its paths are relative to the spike folder (`out/winemac.so` is this `winemac.so`) |
 | `COPYING.LIB` | — | LGPL-2.1 text from `wine-10.0/COPYING.LIB` |
 
