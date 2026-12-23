@@ -1000,7 +1000,13 @@ fn open_steam_starts_it_with_a_fresh_log_or_hands_the_request_to_the_running_one
     a.open().unwrap();
     assert_eq!(bed.w().calls, ["start steam"]);
     let log = std::fs::read_to_string(a.steam_log()).unwrap();
-    assert!(!log.contains("an old run"), "truncated when Steam starts");
+    assert!(!log.contains("an old run"), "a new log when Steam starts");
+    // kept as the previous log (TA r9 test result ruling 3)
+    assert!(
+        std::fs::read_to_string(bed.paths.logs_dir().join("steam.log.1"))
+            .unwrap()
+            .contains("an old run")
+    );
     a.open().unwrap();
     assert_eq!(bed.w().calls, ["start steam", "start steam"]);
     assert!(std::fs::read_to_string(a.steam_log())
@@ -1018,6 +1024,43 @@ fn open_steam_starts_it_with_a_fresh_log_or_hands_the_request_to_the_running_one
     let e = a.open().unwrap_err();
     assert_eq!(e.kind, IssueKind::SteamDidNotStart);
     assert_eq!(e.log.as_deref().map(PathBuf::from), Some(a.steam_log()));
+    drop(a);
+    bed.done();
+}
+
+#[test]
+fn a_cold_start_keeps_the_previous_log_and_its_failure_line_in_steam_log_1() {
+    // TA r9 test result ruling 3: rotate at a Steam start instead of emptying
+    let bed = Bed::new("rotate");
+    bed.w().engine_on_mac = true;
+    let a = bed.adapter();
+    set_up(&a);
+    std::fs::create_dir_all(bed.paths.logs_dir()).unwrap();
+    let failure = "Play failure tie: 4 processes; walks: 0 tied, 2 partial (cursor), 1 not tied; spawned child alive: no, exit code: none";
+    std::fs::write(a.steam_log(), format!("{failure}\n")).unwrap();
+    let previous = bed.paths.logs_dir().join("steam.log.1");
+    a.open().unwrap();
+    let now = std::fs::read_to_string(a.steam_log()).unwrap();
+    assert!(
+        !now.contains(failure) && now.contains("steam output"),
+        "{now}"
+    );
+    assert!(std::fs::read_to_string(&previous)
+        .unwrap()
+        .contains(failure));
+    // Steam ended; the next cold start keeps only the one before it
+    bed.w().procs.clear();
+    a.open().unwrap();
+    let kept = std::fs::read_to_string(&previous).unwrap();
+    assert!(
+        kept.contains("steam output") && !kept.contains(failure),
+        "{kept}"
+    );
+    // each file stays under the cap
+    bed.w().procs.clear();
+    std::fs::write(a.steam_log(), vec![b'x'; 2 << 20]).unwrap();
+    a.open().unwrap();
+    assert!(std::fs::metadata(&previous).unwrap().len() <= log::STEAM_CAP);
     drop(a);
     bed.done();
 }
@@ -2590,6 +2633,8 @@ mod play {
         /// 2026-12-23, ruling 3): by default it runs on.
         child_pid: u32,
         child_life: ChildLife,
+        /// How many liveness checks of known PIDs were made (the steady follow, r10 L1).
+        alive_checks: Mutex<usize>,
     }
 
     type ChildLife = Arc<dyn Fn(f64) -> ChildNow + Send + Sync>;
@@ -2614,6 +2659,7 @@ mod play {
                 limits: Mutex::new(Vec::new()),
                 child_pid: 300,
                 child_life: Arc::new(|_| ChildNow::Running),
+                alive_checks: Mutex::new(0),
             }
         }
         fn t(&self) -> f64 {
@@ -2680,6 +2726,8 @@ mod play {
             if let Some(e) = &self.start_err {
                 return Err(e.clone());
             }
+            // where Steam was started among the notes (r10: Play's line comes after it)
+            self.notes.lock().unwrap().push("<steam started>".into());
             let clock = self.clock.clone();
             let life = self.child_life.clone();
             Ok(Box::new(FakeChild {
@@ -2725,6 +2773,13 @@ mod play {
         }
         fn drive_links(&self, _prefix: &Path) -> Vec<(char, PathBuf)> {
             self.drives.clone()
+        }
+        fn alive(&self, pid: u32, start_time: u64) -> bool {
+            *self.alive_checks.lock().unwrap() += 1;
+            let gone = self.gone.lock().unwrap().clone();
+            (self.procs)(self.t())
+                .iter()
+                .any(|p| p.pid == pid && p.start_time == start_time && !gone.contains(&pid))
         }
         fn processes_of(&self, pids: &[u32]) -> Vec<ProcInfo> {
             // a look at these PIDs only: not counted as a full look
@@ -4094,6 +4149,263 @@ mod play {
             classify(&p(2, &steam, Some(PREFIX)), &drives, Some(&dir)),
             Kind::Steam
         );
+    }
+
+    // ---- r10 (TA r9 test result rulings 1, 3, 4) ----
+
+    /// The clock times at which `g` took a full look, polling every 0.1 s up to `until`.
+    fn full_looks(
+        g: &mut SteamGameProcess,
+        sys: &FakeSys,
+        clock: &FakeClock,
+        until: f64,
+    ) -> (Vec<f64>, bool) {
+        let mut at = Vec::new();
+        let mut ended = false;
+        while clock.now().as_secs_f64() < until && !ended {
+            let before = *sys.probes.lock().unwrap();
+            ended = g.poll().unwrap().is_some();
+            if *sys.probes.lock().unwrap() > before {
+                at.push(clock.now().as_secs_f64());
+            }
+            advance(clock, 0.1);
+        }
+        (at, ended)
+    }
+
+    #[test]
+    fn a_steady_game_gets_no_full_look_between_the_ten_second_probes() {
+        let clock = Arc::new(FakeClock::default());
+        let sys = Arc::new(FakeSys::new(
+            clock.clone(),
+            Box::new(|_| {
+                let mut v = steam_procs();
+                v.push(game_proc(200));
+                v
+            }),
+        ));
+        let mut g = process(sys.clone(), clock.clone(), 0.0);
+        let (at, ended) = full_looks(&mut g, &sys, &clock, 60.0);
+        assert!(!ended);
+        // three full looks in a row see it (2, 4, 6 s), then one every 10 s
+        assert_eq!(at.len(), 3 + 5, "{at:?}");
+        for w in at[2..].windows(2) {
+            assert!(
+                w[1] - w[0] >= 9.9,
+                "a full look between the 10 s probes: {at:?}"
+            );
+        }
+        // in between, the known PIDs were checked every 2 s
+        assert!(*sys.alive_checks.lock().unwrap() >= 20);
+    }
+
+    #[test]
+    fn a_vanished_game_process_gets_a_full_look_at_once_before_the_end_wait() {
+        let clock = Arc::new(FakeClock::default());
+        let sys = Arc::new(FakeSys::new(
+            clock.clone(),
+            Box::new(|t| {
+                let mut v = steam_procs();
+                if t < 30.0 {
+                    v.push(game_proc(200));
+                }
+                v
+            }),
+        ));
+        let mut g = process(sys.clone(), clock.clone(), 0.0);
+        let (at, ended) = full_looks(&mut g, &sys, &clock, 60.0);
+        assert!(ended);
+        // the first check that finds it gone looks at everything at once
+        assert!(
+            at.iter().any(|t| (30.0..32.1).contains(t)),
+            "no full look when it went: {at:?}"
+        );
+        let end = clock.now().as_secs_f64();
+        assert!((35.0..38.5).contains(&end), "ended at {end}");
+        let ran = g.ran_for().unwrap().as_secs_f64();
+        assert!((28.0..=32.0).contains(&ran), "ran for {ran}");
+    }
+
+    #[test]
+    fn while_a_game_is_followed_the_supervisors_look_reuses_the_follows_look() {
+        let clock = Arc::new(FakeClock::default());
+        let sys = Arc::new(FakeSys::new(
+            clock.clone(),
+            Box::new(|t| {
+                let mut v = steam_procs();
+                if t >= 6.0 {
+                    v.push(game_proc(200));
+                }
+                v
+            }),
+        ));
+        let a = adapter(sys.clone(), clock.clone());
+        let stop = AtomicBool::new(false);
+        let mut g = a.launch(&dota(), &stop, &|_| {}).expect("the game runs");
+        // the follow's first full look
+        let before = *sys.probes.lock().unwrap();
+        while *sys.probes.lock().unwrap() == before {
+            advance(&clock, 0.1);
+            g.poll().unwrap();
+        }
+        let looks = *sys.probes.lock().unwrap();
+        let _ = a.status();
+        assert_eq!(
+            *sys.probes.lock().unwrap(),
+            looks,
+            "the supervisor took a look of its own"
+        );
+        // no game followed: the supervisor looks itself
+        drop(g);
+        let _ = a.status();
+        assert_eq!(*sys.probes.lock().unwrap(), looks + 1);
+    }
+
+    #[test]
+    fn play_writes_its_line_after_it_started_steam() {
+        let clock = Arc::new(FakeClock::default());
+        let sys = Arc::new(FakeSys::new(
+            clock.clone(),
+            Box::new(|t| {
+                let mut v = Vec::new();
+                if t >= 4.0 {
+                    v.extend(steam_procs());
+                }
+                if t >= 20.0 {
+                    v.push(game_proc(200));
+                }
+                v
+            }),
+        ));
+        let a = adapter(sys.clone(), clock);
+        let stop = AtomicBool::new(false);
+        assert!(a.launch(&dota(), &stop, &|_| {}).is_ok());
+        let notes = sys.notes.lock().unwrap().clone();
+        let started = notes
+            .iter()
+            .position(|l| l == "<steam started>")
+            .expect("Steam was started");
+        assert!(
+            notes[started..].iter().any(|l| l == "Play: app 570"),
+            "{notes:?}"
+        );
+    }
+
+    /// A process table that reads a command line only when it has none (sysinfo's `OnlyIfNotSet`),
+    /// unless asked to read some again; the truth comes from a function of the clock.
+    struct FakeTable {
+        truth: Box<dyn Fn(u64) -> Vec<ProcInfo>>,
+        now: u64,
+        cache: std::collections::HashMap<(u32, u64), Vec<String>>,
+        reads: usize,
+    }
+
+    impl ProcTable for FakeTable {
+        fn refresh_all(&mut self) {
+            let live = (self.truth)(self.now);
+            self.cache.retain(|(pid, start), _| {
+                live.iter().any(|p| p.pid == *pid && p.start_time == *start)
+            });
+            for p in live {
+                if let std::collections::hash_map::Entry::Vacant(e) =
+                    self.cache.entry((p.pid, p.start_time))
+                {
+                    e.insert(p.cmd);
+                    self.reads += 1;
+                }
+            }
+        }
+        fn reread(&mut self, pids: &[u32]) {
+            for p in (self.truth)(self.now) {
+                if pids.contains(&p.pid) {
+                    self.cache.insert((p.pid, p.start_time), p.cmd);
+                    self.reads += 1;
+                }
+            }
+        }
+        fn list(&self) -> Vec<ProcInfo> {
+            let mut v: Vec<ProcInfo> = self
+                .cache
+                .iter()
+                .map(|((pid, start), cmd)| ProcInfo {
+                    pid: *pid,
+                    cmd: cmd.clone(),
+                    start_time: *start,
+                })
+                .collect();
+            v.sort_by_key(|p| p.pid);
+            v
+        }
+    }
+
+    #[test]
+    fn a_young_process_seen_as_wines_loader_is_read_again_and_becomes_the_game() {
+        const PENTASMA: &str =
+            r"C:\Program Files (x86)\Steam\steamapps\common\Pentasma\Pentasma.exe";
+        let mut table = FakeTable {
+            truth: Box::new(|now| {
+                vec![
+                    // the game: Wine's loader name first, its Windows line from 102 s
+                    ProcInfo {
+                        pid: 200,
+                        cmd: if now < 102 {
+                            vec!["/x/wswine.bundle/bin/wine64-preloader".into()]
+                        } else {
+                            vec![PENTASMA.into()]
+                        },
+                        start_time: 100,
+                    },
+                    // an old loader-named process: never read again
+                    ProcInfo {
+                        pid: 201,
+                        cmd: vec!["wine64-preloader".into()],
+                        start_time: 10,
+                    },
+                    // a young process that matched at once: never read again
+                    ProcInfo {
+                        pid: 202,
+                        cmd: vec![STEAM_WIN.into()],
+                        start_time: 100,
+                    },
+                ]
+            }),
+            now: 100,
+            cache: Default::default(),
+            reads: 0,
+        };
+        let mut recheck = ArgvRecheck::default();
+        let first = look(&mut table, &mut recheck, 100);
+        assert_eq!(first.len(), 3);
+        assert_eq!(table.reads, 3);
+        table.now = 101;
+        look(&mut table, &mut recheck, 101);
+        assert_eq!(
+            table.reads, 4,
+            "only the young loader-named process is read again"
+        );
+        table.now = 103;
+        let procs = look(&mut table, &mut recheck, 103);
+        let game = procs.iter().find(|p| p.pid == 200).unwrap();
+        let dir =
+            Path::new(PREFIX).join("drive_c/Program Files (x86)/Steam/steamapps/common/Pentasma");
+        assert_eq!(
+            classify(game, &Drives::c_only(Path::new(PREFIX)), Some(&dir)),
+            Kind::Game
+        );
+        // recognised: no more reads, even while it is young
+        table.now = 104;
+        let reads = table.reads;
+        look(&mut table, &mut recheck, 104);
+        assert_eq!(table.reads, reads);
+        // a loader-named process is read again only until it is 5 s old
+        assert!(needs_reread(&args(&["/x/bin/wine64-preloader"])));
+        assert!(needs_reread(&args(&[])));
+        assert!(needs_reread(&args(&[
+            r"C:\windows\command\start.exe",
+            "/exec"
+        ])));
+        assert!(!needs_reread(&args(&[STEAM_WIN])));
+        assert!(!needs_reread(&args(&["/bin/zsh"])));
     }
 
     #[test]
