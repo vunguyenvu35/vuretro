@@ -150,6 +150,13 @@ impl Activation for AppKitActivation {
 /// without it after that). Never call it from the main thread.
 #[cfg(target_os = "macos")]
 pub fn yield_to_wine_now(app: &tauri::AppHandle) {
+    ask_to_yield(app);
+}
+
+/// The yield of [`yield_to_wine_now`] and its answer: whether the app yielded, or `None` when the
+/// main thread did not answer in time.
+#[cfg(target_os = "macos")]
+fn ask_to_yield(app: &tauri::AppHandle) -> Option<bool> {
     let started = std::time::Instant::now();
     let (tx, rx) = std::sync::mpsc::channel();
     let asked = app.run_on_main_thread(move || {
@@ -163,19 +170,57 @@ pub fn yield_to_wine_now(app: &tauri::AppHandle) {
         let _ = tx.send(yielded);
     });
     if asked.is_err() {
-        return;
+        // the app is closing
+        return Some(false);
     }
-    let yielded = rx.recv_timeout(std::time::Duration::from_millis(250));
-    if cfg!(debug_assertions) && matches!(yielded, Ok(true)) {
+    let yielded = rx.recv_timeout(std::time::Duration::from_millis(250)).ok();
+    if cfg!(debug_assertions) && yielded == Some(true) {
         eprintln!(
             "yielded activation to Wine (macOS 14+) in {} ms",
             started.elapsed().as_millis()
         );
     }
+    yielded
 }
 
 #[cfg(not(target_os = "macos"))]
 pub fn yield_to_wine_now(_app: &tauri::AppHandle) {}
+
+/// Renew the yield after each `wait`, at most `rounds` times, for a Wine program whose window
+/// takes a while to come. It ends at the first `Some(false)`: the program took the front, the
+/// person went to another app, or this macOS has no yield.
+// used by the macOS renewal and by the tests on every OS
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn keep_yielding(
+    rounds: u32,
+    mut wait: impl FnMut(),
+    mut yield_now: impl FnMut() -> Option<bool>,
+) {
+    for _ in 0..rounds {
+        wait();
+        if yield_now() == Some(false) {
+            return;
+        }
+    }
+}
+
+/// Keep the front on offer to Steam, on a thread, until it takes it (STEAM-DOCK-2, K24): every
+/// half second for up to a minute, as long as Play waits for a game. Unlike
+/// [`raise_wine_game`] it activates, moves and asks for nothing: Steam's window asks for the
+/// front by itself.
+#[cfg(target_os = "macos")]
+pub fn keep_yielding_to_wine(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        keep_yielding(
+            120,
+            || std::thread::sleep(std::time::Duration::from_millis(500)),
+            || ask_to_yield(&app),
+        )
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn keep_yielding_to_wine(_app: tauri::AppHandle) {}
 
 /// A renewal of the yield, given to [`raise_wine_game`] for a Windows game.
 pub type Renewal = Box<dyn Fn() + Send>;

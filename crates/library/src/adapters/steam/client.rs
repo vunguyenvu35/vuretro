@@ -67,8 +67,8 @@ impl SteamAdapter {
         }
     }
 
-    /// Write the patched Mac driver's values (`ShowInDock`, `ShowTrayIcon` = `n` for
-    /// `steam.exe`) before Steam itself starts; inert on the stock driver. A failure is one line
+    /// Write the patched Mac driver's values (`ShowInDock`, `ShowTrayIcon` = `n` for `steam.exe`,
+    /// `DockWhileWindow` = `y` for `steamwebhelper.exe`) before Steam itself starts; inert on the stock driver. A failure is one line
     /// in `steam.log` and the start goes on.
     fn write_app_defaults(&self, wine: &Path) {
         let mut failed = None;

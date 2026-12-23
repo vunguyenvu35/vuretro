@@ -73,16 +73,36 @@ pub fn cancel_steam_setup(shell: State<'_, Shell>) {
     shell.app.cancel_steam_setup();
 }
 
-/// Open Steam: start it with its window, or ask the running one to show it.
+/// Open Steam: start it with its window, or ask the running one to show it. On macOS 14 and later
+/// its window can only come in front of the app when the app yields to it, as Play does.
 #[tauri::command]
 pub async fn open_steam(app: AppHandle, shell: State<'_, Shell>) -> Result<(), SteamIssue> {
     let core = shell.app.clone();
     let home = home(&app);
     WATCH.wake();
-    blocking(move || core.open_steam())
-        .await
-        .map_err(joined)?
-        .map_err(|i| for_page(i, home.as_deref()))
+    blocking(move || {
+        open_in_front(
+            || crate::front::yield_to_wine_now(&app),
+            || core.open_steam(),
+            || crate::front::keep_yielding_to_wine(app.clone()),
+        )
+    })
+    .await
+    .map_err(joined)?
+    .map_err(|i| for_page(i, home.as_deref()))
+}
+
+/// The steps of Open Steam: yield the front (a running Steam asks for it at once), open, then
+/// keep the yield alive for a Steam that takes longer; not when it could not be opened.
+pub fn open_in_front<E>(
+    yield_now: impl FnOnce(),
+    open: impl FnOnce() -> Result<(), E>,
+    renew: impl FnOnce(),
+) -> Result<(), E> {
+    yield_now();
+    open()?;
+    renew();
+    Ok(())
 }
 
 /// The space the Steam setup takes, with its games.
