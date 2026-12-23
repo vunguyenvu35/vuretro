@@ -456,6 +456,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
 
     <GameCore game={selected} />
 
+    {#if hasGameSettings(selected.system)}
     <Cheats game={selected} />
 
     <MacroProfile game={selected} />
@@ -466,7 +467,6 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
       <button class="btn wide" title="MAME saves keys changed in its own menu and they win over the ones above. Close the game first." onclick={() => resetMameInputs(selected)}>Reset MAME key changes</button>
     {/if}
 
-    {#if hasGameSettings(selected.system)}
     <details class="gset">
       <summary class="label">Settings for this game</summary>
       {#key selected.path}

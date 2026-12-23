@@ -6,7 +6,7 @@
   import { modKey } from '../lib/systems.js';
   import Select from './Select.svelte';
   import ScopeBar from './ScopeBar.svelte';
-  import { parseScope } from '../lib/scope.js';
+  import { parseScope, editedScope, WINDOWS_CONTROLS_NOTE } from '../lib/scope.js';
   import PsGlyph from './PsGlyph.svelte';
   import Icon from './Icon.svelte';
   import { ACTIONS, DIAGONALS, HOTKEYS, PAD_HOTKEYS, RESERVED, PLAYSTATION_NAMES, nameOf, swapButtons, useArcadeKeys, keyName, keyLabel, padLabel, deviceValue, parseDevice } from '../lib/controls.js';
@@ -70,10 +70,12 @@
     }
   }
 
-  const scope = $derived(parseScope(app.scope));
+  /** What this page edits; `app.scope` itself is shared with Settings and is not rewritten. */
+  const scopeId = $derived(editedScope(app.scope, app.overview));
+  const scope = $derived(parseScope(scopeId));
 
   async function load() {
-    const v = scope.kind === 'game' ? await api.controlsForGame(scope.id) : await api.controlsFor(app.scope);
+    const v = scope.kind === 'game' ? await api.controlsForGame(scope.id) : await api.controlsFor(scopeId);
     cfg = v.config;
     pads = v.pads;
     dongleWaiting = !!v.dongle_waiting;
@@ -82,7 +84,7 @@
 
   // the screen shows the bindings of whatever the scope bar says
   $effect(() => {
-    void app.scope;
+    void scopeId;
     load();
   });
 
@@ -233,7 +235,7 @@
     <span class="saved" class:show={saved}>✓ Saved</span>
   </header>
 
-  <ScopeBar hint="Each system can have its own buttons: a NES pad and a PlayStation pad are not alike." />
+  <ScopeBar hint={`Each system can have its own buttons: a NES pad and a PlayStation pad are not alike.${scope.kind === 'all' ? ` ${WINDOWS_CONTROLS_NOTE}` : ''}`} />
   {#if scope.kind !== 'all'}
     {@const parent = scope.kind === 'game' ? "its system's (or the general)" : 'the general'}
     <p class="scopenote">

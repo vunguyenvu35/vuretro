@@ -1,6 +1,7 @@
 <script>
   import { onMount, untrack } from 'svelte';
-  import { gameKey, profilesOf } from '../lib/macros.js';
+  import { profilesOf, consoleGames, macroScopes, openingScope } from '../lib/macros.js';
+  import { WINDOWS_CONTROLS_NOTE } from '../lib/scope.js';
   import { api } from '../lib/api.js';
   import { app } from '../lib/store.svelte.js';
   import { toast, confirmDialog } from '../lib/ui.svelte.js';
@@ -79,7 +80,7 @@
   }
   const sysScope = $derived(scope.startsWith('sys:') ? scope.slice(4) : '');
   const gameScope = $derived(sysScope ? '' : scope); // the game key, when a game is chosen
-  const scopeSystem = $derived(sysScope || (app.overview?.games.find((g) => gameKey(g.path) === gameScope)?.system ?? ''));
+  const scopeSystem = $derived(sysScope || (games.find((g) => g.key === gameScope)?.system ?? ''));
   // Moves are written with Neo Geo buttons, so only Neo Geo macros can be one.
   const kinds = $derived(KINDS.filter((k) => k.id !== 'move' || scopeSystem === 'neogeo'));
   const neo = $derived(namesPref === 'neogeo' || (namesPref === '' && scopeSystem === 'neogeo'));
@@ -95,11 +96,7 @@
       .join(' · ');
   };
 
-  const games = $derived.by(() => {
-    const seen = new Map();
-    for (const g of app.overview?.games ?? []) seen.set(gameKey(g.path), g.title);
-    return [...seen].map(([key, title]) => ({ key, title })).sort((a, b) => a.title.localeCompare(b.title));
-  });
+  const games = $derived(consoleGames(app.overview));
   // Only reads: Svelte forbids changing state inside a $derived, and choosing a game that has no
   // macros yet used to do exactly that, which broke the whole screen.
   const NONE = [];
@@ -129,7 +126,6 @@
     }
   });
   const systemName = (id) => app.overview?.systems.find((x) => x.id === id)?.name ?? id;
-  const systemsWithGames = $derived((app.overview?.systems ?? []).filter((x) => x.game_count > 0));
   const scopeName = $derived(
     sysScope ? `every ${systemName(sysScope)} game` : gameScope ? (games.find((g) => g.key === gameScope)?.title ?? gameScope) : 'every game',
   );
@@ -143,8 +139,7 @@
     (async () => {
       cfg = await api.macros();
       controls = (await api.controls()).config;
-      const sel = app.overview?.games.find((g) => g.path === app.selected);
-      if (sel) scope = gameKey(sel.path);
+      scope = openingScope(app.overview, app.selected);
     })();
     let off = () => {};
     api.onPadButton((p) => {
@@ -387,9 +382,9 @@
       <div class="scope">
         <span class="slabel">Macros for</span>
         <div class="scopesel">
-          <Select bind:value={scope} searchable ariaLabel="Macros for" options={[{ value: '', label: 'Every game', hint: 'global' }, ...systemsWithGames.map((x) => ({ value: `sys:${x.id}`, label: `All ${x.name} games`, hint: 'system' })), ...games.map((g) => ({ value: g.key, label: g.title }))]} />
+          <Select bind:value={scope} searchable ariaLabel="Macros for" options={macroScopes(app.overview)} />
         </div>
-        <span class="muted">{sysScope ? `Played in every ${systemName(sysScope)} game, together with the macros for every game.` : scope ? 'Played together with the macros of its system and for every game.' : 'Available in all games.'}</span>
+        <span class="muted">{sysScope ? `Played in every ${systemName(sysScope)} game, together with the macros for every game.` : scope ? 'Played together with the macros of its system and for every game.' : `Available in all console games. ${WINDOWS_CONTROLS_NOTE}`}</span>
         <span class="names" role="radiogroup" aria-label="How the buttons are named">
           <small>Buttons</small>
           <button role="radio" aria-checked={neo} class:on={neo} onclick={() => setNames('neogeo')} title="A B C D, as on a Neo Geo">Neo Geo</button>

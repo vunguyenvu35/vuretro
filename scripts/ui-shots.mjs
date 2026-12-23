@@ -26,6 +26,7 @@ import { runHomeSystem } from './ui-shots.system.mjs';
 import { runQuickExit } from './ui-shots.quickexit.mjs';
 import { runSteamPlay, runSteamOpen } from './ui-shots.steamplay.mjs';
 import { runSteamDetails, runHomeSteam } from './ui-shots.steamgames.mjs';
+import { runWindowsMacros } from './ui-shots.windows.mjs';
 import { runSteam } from './ui-shots.steam.mjs';
 import { RENDERER_DEFAULT, runHomeEmpty, runPage } from './ui-shots.screens.mjs';
 import { steamHash } from './ui-shots.lib.mjs';
@@ -212,6 +213,7 @@ async function runScenario(page, sc, base, size) {
     else if (sc.tab === 'steam-open') note = await runSteamOpen(page, sc, size, waitFor);
     else if (sc.kind === 'library' && sc.tab === 'menu') note = await runLibraryMenu(page, sc, waitFor);
     else if (sc.kind === 'library' && sc.tab === 'details') note = await runSteamDetails(page, sc, waitFor);
+    else if (sc.tab === 'windows-macros') note = await runWindowsMacros(page, waitFor);
     else if (sc.kind === 'home' && String(sc.tab).startsWith('steam-')) note = await runHomeSteam(page, sc, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'shell') note = await runHomeShell(page, sc, size, waitFor, base);
     else if (sc.kind === 'home' && sc.tab === 'cold') note = await runHomeCold(page, size, waitFor, base);

@@ -43,7 +43,10 @@ export const tabFields = (id) => tabById(id)?.fields ?? [];
 /** The fields of a tab that a system or a game can override; with no tab (the Library details panel) all of them. */
 export const overridableFields = (id) => (id === undefined ? OVERRIDABLE_FIELDS : tabFields(id).filter((f) => OVERRIDABLE_FIELDS.includes(f)));
 
-/** Whether these settings do anything for games of this system: Wine starts a Windows game, and only the console runner reads them. */
+/**
+ * Whether games of this system are played by the console runner. Only it reads these settings, the key bindings, the macros
+ * and the cheats; Wine or Steam starts a Windows game, so none of them is offered there.
+ */
 export const hasGameSettings = (system) => system !== 'windows';
 
 export const showsScopeBar = (id) => tabById(id)?.kind === 'game';

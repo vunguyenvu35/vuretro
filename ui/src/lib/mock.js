@@ -549,6 +549,14 @@ mock.get_pc_icons = async ({ paths }) => {
 };
 mock.generate_pc_icons = async () => {};
 let mockMacros = { global: [], systems: {}, games: {}, profiles: {}, active: {} };
+// "#winmacros" (ui-shots library:windows-macros, DEF-019): macros, a profile and the one in use are already saved for Windows. The page's
+// `mockSavedMacros` holds them, then whatever the Macros page saved last, so the scenario can compare the two
+const winMacros = typeof location !== "undefined" && location.hash.includes("winmacros");
+if (winMacros) {
+  const m = (id) => ({ id, name: id, enabled: true, player: 0, key: 'Q', pad: null, kind: 'turbo', actions: ['b'], rate_hz: 15, steps: [], repeat: false, notation: null, mirror: false, auto_facing: false });
+  mockMacros = { global: [m('for every game')], systems: { windows: [m('for windows')] }, games: { 'steam:620': [m('for steam')] }, profiles: { 'steam:620': [{ id: 'p1', name: 'Profile 1', macros: [m('in profile')] }] }, active: { 'steam:620': 'p1' } };
+  globalThis.mockSavedMacros = structuredClone(mockMacros);
+}
 mock.get_macros = async () => mockMacros;
 mock.set_macro_profile = async ({ game, profile }) => {
   const key = game.split(/[\\/]/).pop().replace(/\.[^.]*$/, '').toLowerCase();
@@ -564,7 +572,11 @@ mock.compile_move = async ({ notation }) => {
   const steps = [{ actions: ['down'], ms: 50 }, { actions: ['down', 'right'], ms: 50 }, { actions: ['right', 'b'], ms: 50 }];
   return { steps, total_ms: 150 };
 };
-mock.set_macros = async ({ config }) => ((mockMacros = config), config);
+mock.set_macros = async ({ config }) => {
+  mockMacros = config;
+  if (winMacros) globalThis.mockSavedMacros = structuredClone(config);
+  return config;
+};
 mock.reveal_path = async () => {};
 // STEAM-1 slice 2: Steam takes the uninstall request and asks the person in its own window
 mock.steam_uninstall_game = async () => {

@@ -20,18 +20,21 @@ const scopeGame = (scope, overview) => {
   return p.kind === 'game' ? overview?.games.find((g) => g.path === p.id) : undefined;
 };
 
-/** The entries of "Applies to": all games, the systems, then the game being edited. `offers(system id)` says which systems, and games of which systems, are in it. */
-export function scopeOptions(overview, scope, offers = () => true) {
+/** The entries of "Applies to": all games, the systems the console runner plays, then the game being edited if it is of one of them. */
+export function scopeOptions(overview, scope) {
   const game = scopeGame(scope, overview);
   return [
     { value: '', label: 'All games', hint: 'general' },
-    ...(overview?.systems ?? []).filter((s) => offers(s.id)).map((s) => ({ value: s.id, label: s.name })),
-    ...(game && offers(game.system) ? [{ value: scope, label: game.title, hint: 'this game' }] : []),
+    ...(overview?.systems ?? []).filter((s) => hasGameSettings(s.id)).map((s) => ({ value: s.id, label: s.name })),
+    ...(game && hasGameSettings(game.system) ? [{ value: scope, label: game.title, hint: 'this game' }] : []),
   ];
 }
 
-/** What the Settings page edits when `scope` is the choice: a Windows system or game has none of these settings, so it reads as all games. */
-export function settingsScope(scope, overview) {
+/** What the page edits when `scope` is the choice: nothing here reaches a Windows system or game, so that reads as all games. */
+export function editedScope(scope, overview) {
   const system = scopeGame(scope, overview)?.system ?? scope;
   return hasGameSettings(system) ? scope : '';
 }
+
+/** Said where a person sets keys or macros for all games. */
+export const WINDOWS_CONTROLS_NOTE = 'Windows games use the controls set inside the game.';
