@@ -29,6 +29,11 @@ from the `wine-10.0` source tree. The patch is under the same licence.
 | `SHA256SUMS.txt` | — | the spike's checksum list, verbatim; its paths are relative to the spike folder (`out/winemac.so` is this `winemac.so`) |
 | `COPYING.LIB` | — | LGPL-2.1 text from `wine-10.0/COPYING.LIB` |
 
+Note on `SHA256SUMS.txt`: its `build.sh` line (`af1f6881…d3ff`) is the hash of the spike's
+script before it was vendored, not of the `build.sh` here; the vendored script at `70c8d91` has
+SHA-256 `b7b85a34ee3373249fcc3a603ad1d920b8309f7627b9d4f0537d7a0bf98f7bf7`. Its `out-unpatched/`,
+`engine-copy/` and `r1/` lines name spike files that are not vendored.
+
 The stock `winemac.so` of the Sikarugir engine the patch is paired with has SHA-256
 `e55ad44ff97c94921ee52810a817741f35d2b42100a0fd851f92b7f5f21981d9`; the engine archive
 pin is `SIKARUGIR_SHA256` in `crates/library/src/adapters/engines.rs`.
