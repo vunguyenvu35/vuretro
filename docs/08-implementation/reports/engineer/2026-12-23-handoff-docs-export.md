@@ -32,7 +32,7 @@ Needs pandoc 3.x, rsvg-convert, python3 and git. If `main` changes a source docu
 | Build check | new `ooxml_check.py`, run by `post.py` on every document: order of table, cell, paragraph and run properties, and indent plus width of every table | on the r1 files it names exactly the 3 tables and the 2 styles, and stops the unfixed build; 0 problems in the 31 files now |
 | F1 | `Caption` and `CaptionedFigure` have `spacing` before `jc` | see the reference comparison below |
 | DEF-DOCEXP-02 | a diagram limited by its height whose text would print under 5 pt is cut once, in a blank gap, over two landscape pages | `c4-components-runner-play` prints at 6.8 pt (was 4.5); both parts viewed, no box cut; the figure was not redrawn |
-| Small text warning | `WARN <file>: smallest text prints at N pt, below the 6 pt aim` | 15 figures are reported, 5.2 to 5.9 pt; none is below 5 pt |
+| Small text warning | `WARN <file>: smallest text prints at N pt, below the 6 pt aim` | 15 figures are reported, 5.2 to 5.8 pt; none is below 5 pt |
 | F5 | `~~~` blocks are recognised; the last log line of a failed build gives the reason | tried: missing SVG, `![foo]`, alt text over two lines, landscape figure in a list, image text in `~~~` |
 | F3 | the r1 handoff said 44 image references; the right number at a764b4a was 43 | 44 is the count now, with `main` merged |
 
