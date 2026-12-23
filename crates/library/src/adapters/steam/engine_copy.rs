@@ -778,6 +778,56 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    // DEF-STEAMTRAY-01 (Tester r1, E1): a link in place of `steam-engine/` is refused by making
+    // the copy, by the read-only look and by the prune, the same way Remove Steam refuses it
+    #[test]
+    fn making_the_copy_refuses_a_link_in_place_of_the_folder() {
+        let root = temp("link-dir");
+        let paths = Paths::new(root.join("data").to_str().unwrap());
+        let stock_wine = fake_engine(&paths);
+        let p = pairing_for(STOCK, PATCHED);
+        let outside = root.join("outside");
+        std::fs::create_dir_all(outside.join("victim")).unwrap();
+        std::fs::write(
+            outside
+                .join("victim")
+                .join(format!(".winemac-{}", "a".repeat(64))),
+            b"",
+        )
+        .unwrap();
+        std::fs::write(outside.join("victim/data.txt"), b"keep").unwrap();
+        std::fs::create_dir_all(outside.join(".work-7")).unwrap();
+        std::os::unix::fs::symlink(&outside, dir(&paths)).unwrap();
+        let before = manifest(&outside);
+        let engines_before = manifest(&engines::engines_dir(&paths));
+        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false);
+        assert!(!c.patched, "{c:?}");
+        assert_eq!(c.wine, stock_wine);
+        assert_eq!(c.reason.as_deref(), Some("steam-engine-not-a-folder"));
+        assert_eq!(manifest(&outside), before, "the link's target is untouched");
+        let c = look(&paths, &stock_wine, Some(&p), false);
+        assert_eq!(c.reason.as_deref(), Some("steam-engine-not-a-folder"));
+        // the paths that only prune do not follow it either
+        let c = ensure(&paths, &stock_wine, None, PATCHED, no_clone, false);
+        assert_eq!(c.reason.as_deref(), Some("no-pairing"));
+        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, no_clone, true);
+        assert_eq!(c.reason.as_deref(), Some("override"));
+        prune(&paths, None);
+        assert_eq!(manifest(&outside), before, "the link's target is untouched");
+        assert!(std::fs::symlink_metadata(dir(&paths))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(manifest(&engines::engines_dir(&paths)), engines_before);
+        // a plain file in its place is refused too and left as it is
+        std::fs::remove_file(dir(&paths)).unwrap();
+        std::fs::write(dir(&paths), b"not a folder").unwrap();
+        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false);
+        assert_eq!(c.reason.as_deref(), Some("steam-engine-not-a-folder"));
+        assert_eq!(std::fs::read(dir(&paths)).unwrap(), b"not a folder");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     // U-18
     #[test]
     fn the_support_override_forces_the_stock_engine() {
