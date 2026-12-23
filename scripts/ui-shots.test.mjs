@@ -1303,3 +1303,40 @@ test('pageErrorProblems: none for no events; one line per uncaught error, with t
   assert.match(rej[0], /Uncaught \(in promise\) boom/);
   assert.equal(pageErrorProblems([ref, ref]).length, 2);
 });
+
+// ---- DOCREF-RESHOOT-1: the three pictures of docs/03-design/UI.md that had no scenario ----
+
+test('DOCREF-RESHOOT-1: home:empty, cores and controls exist, boot on their own page and are saved by name', () => {
+  const names = ['home:empty', 'cores', 'controls'];
+  for (const n of names) assert.ok(listScenarios().includes(n), n);
+  const { list, error } = expandScenarios(names);
+  assert.equal(error, undefined);
+  assert.deepEqual(list.map((s) => [s.kind, s.id]), [['home', 'home-empty'], ['page', 'cores'], ['page', 'controls']]);
+  assert.deepEqual(list.map((s) => bootUrl('http://x', s)), ['http://x/#home,empty', 'http://x/#cores', 'http://x/#controls']);
+  assert.equal(outputPath(list[1], { item: null, out: 'docs/assets/images' }), 'docs/assets/images/cores.png');
+  assert.match(expandScenarios(['cores:nope']).error, /cores:nope/);
+});
+
+test('DOCREF-RESHOOT-1: homeEmptyProblems wants the Welcome alone on the window, its first button focused, nothing cut or overlapping', async () => {
+  const { homeEmptyProblems } = await import('./ui-shots.screens.mjs');
+  const box = (what, l, t, r, b) => ({ what, left: l, top: t, right: r, bottom: b });
+  const ok = { win: { width: 1280, height: 800 }, title: 'Welcome to vuretro', asides: 0, focusFirst: true, boxes: [box('title', 400, 300, 880, 345), box('Import ROMs…', 200, 450, 400, 500), box('Import a folder…', 411, 450, 620, 500)] };
+  assert.deepEqual(homeEmptyProblems(ok), []);
+  assert.deepEqual(homeEmptyProblems({ ...ok, title: 'No games yet' }), ['the title is "No games yet" (wanted "Welcome to vuretro")']);
+  assert.deepEqual(homeEmptyProblems({ ...ok, asides: 1 }), ['the sidebar is on screen with the Welcome']);
+  assert.deepEqual(homeEmptyProblems({ ...ok, focusFirst: false }), ['the focus is not on the first Welcome button']);
+  assert.deepEqual(homeEmptyProblems({ ...ok, boxes: [ok.boxes[0]] }), ['the Welcome has no buttons']);
+  assert.deepEqual(homeEmptyProblems({ ...ok, boxes: [...ok.boxes, box('Try the demo', 1200, 450, 1300, 500)] }), ['"Try the demo" is cut by the window']);
+  assert.deepEqual(homeEmptyProblems({ ...ok, boxes: [...ok.boxes, box('Try the demo', 600, 450, 700, 500)] }), ['"Import a folder…" and "Try the demo" overlap']);
+});
+
+test('DOCREF-RESHOOT-1: pageProblems wants the heading, the current sidebar with its Home row and lit tile, content, and no sideways scroll', async () => {
+  const { pageProblems } = await import('./ui-shots.screens.mjs');
+  const ok = { heading: 'Controls', wanted: 'Controls', homeRow: 'Home screen', activeTile: 'Controls', tile: 'Controls', blocks: 4, overflowX: 0 };
+  assert.deepEqual(pageProblems(ok), []);
+  assert.deepEqual(pageProblems({ ...ok, heading: null }), ['the page heading is "null" (wanted "Controls")']);
+  assert.deepEqual(pageProblems({ ...ok, homeRow: null }), ['the sidebar has no "Home screen" row']);
+  assert.deepEqual(pageProblems({ ...ok, activeTile: 'Cores' }), ['the lit sidebar tile is "Cores" (wanted "Controls")']);
+  assert.deepEqual(pageProblems({ ...ok, blocks: 0 }), ['the page has no content cards']);
+  assert.deepEqual(pageProblems({ ...ok, overflowX: 12 }), ['the page scrolls sideways by 12 px']);
+});
