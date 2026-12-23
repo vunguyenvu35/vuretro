@@ -26,6 +26,9 @@ pub async fn play_steam_game(
         let played = core.play_steam_game(&key, &|line| {
             let _ = events.emit("pc-preparing", line);
         });
+        // the game is seen and about to show its window: the app lets Wine have the front
+        // (macOS 14+, only while the app is in front); never during Steam's own waits
+        yield_if_seen(&played, || crate::front::yield_to_wine_now(&events));
         let _ = events.emit("pc-prepared", Prepared { base_step: false });
         played
     })
@@ -34,6 +37,14 @@ pub async fn play_steam_game(
     let running = played.map_err(|e| for_page(e, home.as_deref()))?;
     super::launch::watch(&app, &shell, running);
     Ok(())
+}
+
+/// Yield the front once, only when the game was seen running (`Ok(Some(_))`): not when it had
+/// already ended, nor on a failure or a cancel.
+pub fn yield_if_seen<T, E>(played: &Result<Option<T>, E>, yield_now: impl FnOnce()) {
+    if matches!(played, Ok(Some(_))) {
+        yield_now();
+    }
 }
 
 #[cfg(test)]

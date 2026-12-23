@@ -9,9 +9,181 @@
 //! hand (to another app and back). So once the game has the front, the app takes it for a moment
 //! and hands it back, once.
 
-/// Wait for the game's app to appear and hand it the front. Slow: run it on a thread.
+// ---- Yield the front to Wine (STEAM-KEYFOCUS-1, K1) ----
+//
+// On macOS 14 and later, activation is cooperative: a Wine game asks only Wine apps of its own
+// prefix to step aside, so the app keeps the keyboard unless it yields to Wine itself. Yielding
+// takes nothing: it only lets a Wine app that asks for the front get it.
+
+/// The bundle id every Wine process carries (RULE-KF-01).
+// used by the macOS yield and by the tests on every OS
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub const WINE_BUNDLE_ID: &str = "org.winehq.wine";
+
+/// What the app can ask macOS about its own activation.
+// used by the macOS yield and by the tests on every OS
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub trait Activation {
+    /// Whether this macOS has the cooperative yield (macOS 14 and later).
+    fn supported(&self) -> bool;
+    /// Whether the app is the active one now.
+    fn we_are_active(&self) -> bool;
+    /// Let the app of `bundle` take the front when it asks for it.
+    fn yield_to(&self, bundle: &str);
+}
+
+/// Yield the front to Wine when this macOS can and the app is still in front; `true` when it did.
+/// If the person has moved to another app, nothing is done.
+// used by the macOS yield and by the tests on every OS
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn yield_to_wine(a: &dyn Activation) -> bool {
+    if a.supported() && a.we_are_active() {
+        a.yield_to(WINE_BUNDLE_ID);
+        true
+    } else {
+        false
+    }
+}
+
+/// The app's own activation, through AppKit. Use it on the main thread only.
 #[cfg(target_os = "macos")]
-pub fn raise_wine_game(asked: Option<std::path::PathBuf>) {
+struct AppKitActivation;
+
+#[cfg(target_os = "macos")]
+mod appkit {
+    use std::ffi::{c_char, c_void};
+    use std::mem::transmute;
+
+    pub type Id = *mut c_void;
+    pub type Sel = *mut c_void;
+
+    #[link(name = "objc")]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> Id;
+        fn sel_registerName(name: *const c_char) -> Sel;
+        fn objc_msgSend();
+        pub fn objc_autoreleasePoolPush() -> *mut c_void;
+        pub fn objc_autoreleasePoolPop(pool: *mut c_void);
+    }
+    #[link(name = "AppKit", kind = "framework")]
+    extern "C" {}
+
+    const YIELD: &std::ffi::CStr = c"yieldActivationToApplicationWithBundleIdentifier:";
+
+    // SAFETY (all below): Objective-C messages with the exact signatures of the selectors used;
+    // a `BOOL` result is read as one byte (only the low byte is defined on arm64); every object
+    // is checked for nil before it is sent anything.
+
+    /// `[NSApplication sharedApplication]`, or nil.
+    pub unsafe fn ns_app() -> Id {
+        let class = objc_getClass(c"NSApplication".as_ptr());
+        if class.is_null() {
+            return std::ptr::null_mut();
+        }
+        let f: extern "C" fn(Id, Sel) -> Id = transmute(objc_msgSend as *const ());
+        f(class, sel_registerName(c"sharedApplication".as_ptr()))
+    }
+
+    pub unsafe fn responds_to_yield(app: Id) -> bool {
+        if app.is_null() {
+            return false;
+        }
+        let f: extern "C" fn(Id, Sel, Sel) -> u8 = transmute(objc_msgSend as *const ());
+        f(
+            app,
+            sel_registerName(c"respondsToSelector:".as_ptr()),
+            sel_registerName(YIELD.as_ptr()),
+        ) != 0
+    }
+
+    pub unsafe fn is_active(app: Id) -> bool {
+        if app.is_null() {
+            return false;
+        }
+        let f: extern "C" fn(Id, Sel) -> u8 = transmute(objc_msgSend as *const ());
+        f(app, sel_registerName(c"isActive".as_ptr())) != 0
+    }
+
+    pub unsafe fn yield_to(app: Id, bundle: &str) {
+        if app.is_null() || !responds_to_yield(app) {
+            return;
+        }
+        let Ok(c) = std::ffi::CString::new(bundle) else {
+            return;
+        };
+        let class = objc_getClass(c"NSString".as_ptr());
+        if class.is_null() {
+            return;
+        }
+        let make: extern "C" fn(Id, Sel, *const c_char) -> Id =
+            transmute(objc_msgSend as *const ());
+        let id = make(
+            class,
+            sel_registerName(c"stringWithUTF8String:".as_ptr()),
+            c.as_ptr(),
+        );
+        if id.is_null() {
+            return;
+        }
+        let send: extern "C" fn(Id, Sel, Id) = transmute(objc_msgSend as *const ());
+        send(app, sel_registerName(YIELD.as_ptr()), id);
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Activation for AppKitActivation {
+    fn supported(&self) -> bool {
+        // SAFETY: see `appkit`.
+        unsafe { appkit::responds_to_yield(appkit::ns_app()) }
+    }
+    fn we_are_active(&self) -> bool {
+        // SAFETY: see `appkit`.
+        unsafe { appkit::is_active(appkit::ns_app()) }
+    }
+    fn yield_to(&self, bundle: &str) {
+        // SAFETY: see `appkit`.
+        unsafe { appkit::yield_to(appkit::ns_app(), bundle) }
+    }
+}
+
+/// Yield the front to Wine now, on the main thread, waiting for it at most 250 ms (Play goes on
+/// without it after that). Never call it from the main thread.
+#[cfg(target_os = "macos")]
+pub fn yield_to_wine_now(app: &tauri::AppHandle) {
+    let started = std::time::Instant::now();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asked = app.run_on_main_thread(move || {
+        // SAFETY: an autorelease pool around the AppKit messages of the yield.
+        let yielded = unsafe {
+            let pool = appkit::objc_autoreleasePoolPush();
+            let yielded = yield_to_wine(&AppKitActivation);
+            appkit::objc_autoreleasePoolPop(pool);
+            yielded
+        };
+        let _ = tx.send(yielded);
+    });
+    if asked.is_err() {
+        return;
+    }
+    let yielded = rx.recv_timeout(std::time::Duration::from_millis(250));
+    if cfg!(debug_assertions) && matches!(yielded, Ok(true)) {
+        eprintln!(
+            "yielded activation to Wine (macOS 14+) in {} ms",
+            started.elapsed().as_millis()
+        );
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn yield_to_wine_now(_app: &tauri::AppHandle) {}
+
+/// A renewal of the yield, given to [`raise_wine_game`] for a Windows game.
+pub type Renewal = Box<dyn Fn() + Send>;
+
+/// Wait for the game's app to appear and hand it the front, renewing the yield to Wine first
+/// when `renew` is given (a Windows game). Slow: run it on a thread.
+#[cfg(target_os = "macos")]
+pub fn raise_wine_game(asked: Option<std::path::PathBuf>, renew: Option<Renewal>) {
     use std::ffi::{c_char, c_void, CStr, CString};
     use std::mem::transmute;
     use std::time::Duration;
@@ -96,6 +268,10 @@ pub fn raise_wine_game(asked: Option<std::path::PathBuf>) {
                         text(msg(url, "path"))
                     };
                     if regular && path.ends_with("/wine") {
+                        // the yield may have run out while the game got ready
+                        if let Some(renew) = &renew {
+                            renew();
+                        }
                         // all windows, ignoring the other apps
                         msg_opts(app, "activateWithOptions:", 3);
                         result = Some(msg_int(app, "processIdentifier") as i32);
@@ -509,7 +685,7 @@ pub fn zoom_wine_window() {
 pub fn zoom_wine_window() {}
 
 #[cfg(not(target_os = "macos"))]
-pub fn raise_wine_game(_asked: Option<std::path::PathBuf>) {}
+pub fn raise_wine_game(_asked: Option<std::path::PathBuf>, _renew: Option<Renewal>) {}
 
 #[cfg(test)]
 mod tests {

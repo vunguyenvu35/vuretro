@@ -1722,8 +1722,9 @@ impl App {
     }
 
     /// Make a Windows game ready ahead of Play, telling what it does through `log`: the first
-    /// time this takes minutes, and Play then starts it at once. `Ok(false)` when the file is
-    /// not a Windows game or it is ready already. Slow: run it on a thread.
+    /// time this takes minutes, and Play then starts it at once. `Ok(true)` when it is a Windows
+    /// game that was made ready; `Ok(false)` when it is not a Windows game or Wine is not set up
+    /// yet. Slow: run it on a thread.
     pub fn prepare_pc(&self, path: &str, log: impl Fn(&str)) -> Result<bool, String> {
         let rom_dir = self
             .settings
