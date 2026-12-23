@@ -28,13 +28,13 @@ const READ = `(() => {
 
 const EXPECT = {
   normal: { title: 'Sample Adventure', first: 'Play', rows: ['Play', 'Add to favorites', 'Rename…', 'Show in folder', 'Apply patch…', 'Select…', 'Remove from library…'] },
-  blocked: { title: 'Sample Racer', first: 'Play (unavailable)', rows: ['Play (unavailable)', 'Add to favorites', 'Rename…', 'Show in folder', 'Apply patch…', 'Select…', 'Remove from library…'] },
-  windows: { title: 'Mega Man X8', first: 'Play', rows: ['Play', 'Add to favorites', 'Rename…', 'Show in folder', 'Apply patch…', 'Select…', 'Program and Windows settings…', 'Wine tools', 'Open folder', 'Remove from library…'] },
+  blocked: { title: 'Sample Fighter', first: 'Play (unavailable)', rows: ['Play (unavailable)', 'Add to favorites', 'Rename…', 'Show in folder', 'Apply patch…', 'Select…', 'Remove from library…'] },
+  windows: { title: 'Sample Runner', first: 'Play', rows: ['Play', 'Add to favorites', 'Rename…', 'Show in folder', 'Apply patch…', 'Select…', 'Program and Windows settings…', 'Wine tools', 'Open folder', 'Remove from library…'] },
 };
 EXPECT.wine = EXPECT.windows;
 // STEAM-1 slice 2 (screen spec 2.6, VST-58, VST-62b): a Steam game's menu, playable and while Steam updates it
-EXPECT['steam-game'] = { title: 'Portal 2', first: 'Play', rows: ['Play', 'Add to favorites', 'Rename…', 'Show in folder', 'Open Steam', 'Uninstall in Steam…'] };
-EXPECT['steam-updating'] = { title: 'Half-Life 2', first: 'Play (unavailable)', rows: ['Play (unavailable)', 'Add to favorites', 'Rename…', 'Show in folder', 'Open Steam', 'Uninstall in Steam…'] };
+EXPECT['steam-game'] = { title: 'Sample Puzzle Lab', first: 'Play', rows: ['Play', 'Add to favorites', 'Rename…', 'Show in folder', 'Open Steam', 'Uninstall in Steam…'] };
+EXPECT['steam-updating'] = { title: 'Sample Outpost', first: 'Play (unavailable)', rows: ['Play (unavailable)', 'Add to favorites', 'Rename…', 'Show in folder', 'Open Steam', 'Uninstall in Steam…'] };
 const LOCKED = ['blocked', 'steam-updating'];
 
 async function openGameMenu(page, title, waitFor) {

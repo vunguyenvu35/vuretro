@@ -1,11 +1,11 @@
-// STEAM-1 slice 2: the Steam games on the real page, fed by the mock's "#steamgames" (Portal 2 playable, Half-Life 2 updating).
+// STEAM-1 slice 2: the Steam games on the real page, fed by the mock's "#steamgames" (Sample Puzzle Lab playable, Sample Outpost updating).
 //   library:details:steam-game|steam-updating  the game selected, the details panel scrolled to its end (VST-62, VST-62b, VST-62d, VST-62e)
 //   home:steam-game|steam-updating             the game focused on Home: caption, panel, Play, then its "…" menu (VST-57, VST-59, VST-62b)
 // Measured checks throw; the picture is what is left on screen.
 import { openHome } from './ui-shots.home.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const TITLE = { 'steam-game': 'Portal 2', 'steam-updating': 'Half-Life 2' };
+const TITLE = { 'steam-game': 'Sample Puzzle Lab', 'steam-updating': 'Sample Outpost' };
 const HOME_MENU = ['Set a cover…', 'Add to favorites', 'Rename…', 'Show in folder', 'Open Steam', 'Uninstall in Steam…'];
 
 export async function runSteamDetails(page, sc, waitFor) {
