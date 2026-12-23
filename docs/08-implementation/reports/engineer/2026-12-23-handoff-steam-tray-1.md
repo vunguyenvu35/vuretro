@@ -114,3 +114,32 @@ Base: `d576dfb`, then `git merge main` (`9e871c0`, no conflict, no history rewri
 Checks: docs only, so no cargo or npm (CD-006). `SOURCE.md` is read by U-03 (`steam/tests.rs:2208`); the edit only adds text, and the three asserted strings (patched SHA, tarball SHA, `LGPL-2.1-or-later`) were checked with `grep` in a clean `git archive` extract of the head; U-03 itself was not run.
 
 Not done in S3: SAD 5.4, 6 and 12 (`native/steam-engine/`) are the TA's (conformance §4.3); the tarball mirror is a release act. The guide's wording on the helper Dock icon after the window closes does not say what a click does (Q-06 open).
+
+## 8. Fix round r2 (Tester r1: DEF-STEAMTRAY-01, DEF-STEAMTRAY-02)
+Base `17f2b3c`. No expected value of an existing test changed; no history rewritten.
+
+| Commit | What |
+|---|---|
+| `b0a0521` | Red test `engine_copy::tests::making_the_copy_refuses_a_link_in_place_of_the_folder` (the Tester's E1): a link at `native/steam-engine` to a folder holding a marked `victim/` and a `.work-7/`. Expects stock with reason `steam-engine-not-a-folder` from `ensure` and `look`; `ensure` without pairing, with the override, and `prune` leave the target unchanged (walkdir manifest, links not followed); the link stays; a plain file in its place is refused and kept. Failed before the fix (`patched: true`, copy made through the link) |
+| `e839c47` | DEF-01: `dir_is_own()` (`symlink_metadata`, never follows): `native/steam-engine` must be a real folder or absent. `ensure` and `look` return stock with `steam-engine-not-a-folder` (logged on `ensure`); `prune` does nothing and logs. Marked subfolders that are links were already skipped (`real_dir`, U-09). DEF-02: `#[cfg_attr(not(target_os = "macos"), allow(dead_code))]` on `WinemacPairing` and `STEAM_WINEMAC`, so the U-02 pairing test still runs on every OS |
+
+Self-check (not a PASS confirmation), on a clean `git archive e839c47` extract, `CARGO_TARGET_DIR=.claude/cargo-target/steamtray`, CXXFLAGS as in the Makefile:
+- `cargo fmt --all --check` (root) OK; `cargo fmt --check` (src-tauri) OK.
+- `cargo clippy -p vuretro-library -p vuretro-runner --all-targets -- -D warnings` OK; `src-tauri: cargo clippy --all-targets -- -D warnings` OK.
+- `cargo test -p vuretro-library -p vuretro-runner`: library 670 passed, 21 ignored; runner 72 passed, 1 ignored; 0 failed. `src-tauri: cargo test`: 29 passed.
+- `cargo clippy --target x86_64-unknown-linux-gnu -p vuretro-library`: not run, no Linux target installed (only the two Apple targets). Instead the Tester's simulation was repeated on a second extract (`target_os = "macos"` replaced by an OS name that matches nothing in `crates/library/src`, `cargo clippy -p vuretro-library --lib`): the only lint left besides the simulation's own `unexpected cfg` notes is the pre-existing `make_prefix_at is never used` (`wine_installer.rs:1531`, on `main` too; out of scope, for the PM's backlog). `WinemacPairing` and `STEAM_WINEMAC` no longer warn.
+
+```
+X=<scratch>/extract && git archive e839c47 | tar -x -C "$X" && cd "$X"
+export CARGO_TARGET_DIR=<repo>/.claude/cargo-target/steamtray CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
+cargo fmt --all --check && (cd src-tauri && cargo fmt --check)
+cargo clippy -p vuretro-library -p vuretro-runner --all-targets -- -D warnings
+cargo test -p vuretro-library -p vuretro-runner
+cargo test -p vuretro-library --lib engine_copy
+(cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test)
+```
+
+Gaps and not verified:
+- `steam-engine-not-a-folder` is a new fixed reason word for the `Steam's engine:` log line (design §8 lists the others); it never reaches the UI. The TA may want it named in the design.
+- The check is a check-then-act: a link planted between the check and the `create_dir_all`/`rename` is not caught (same as `remove()`). Not addressed.
+- Not run on a real Linux or Windows runner; nothing run under Wine, Steam or the app.
