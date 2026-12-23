@@ -1,5 +1,5 @@
 ---
-id: HANDOFF-STEAM-1-S3-r6
+id: HANDOFF-STEAM-1-S3-r7
 status: draft
 date: 2026-12-23
 author-role: engineer
@@ -7,6 +7,28 @@ sources: docs/01-business-analysis/spec/steam.md (REQ-STEAM-15..20, -26); docs/0
 links: plan docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice3.md; STEAM-1; r2 inputs: docs/03-design/reports/designer/2026-12-22-review-steam1-slice3.md, docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice3.md, docs/05-quality/reports/tester/2026-12-22-DEF-STEAM3-01..04
 ---
 Role: engineer
+
+# Handoff — STEAM-1 slice 3 (Play through Steam) r7 (DEF-STEAM3-06)
+- Code commit checked: `c70f01a` (head = it plus this report). Since r6 (`402da04`): `0d9584c` red tests, `c70f01a` fix. `git status --porcelain` empty: yes. UI and ui-shots scripts only; no Rust changed.
+- Cause, as the Tester read it: `isOpen` saw only `playingPath`/`preparingPath`, and `playSteam` set neither.
+- Fix:
+  - `steamGames.isOpen` is also true for `steamWait.path`, from the Play press until the wait ends.
+  - On success, `playSteam` calls the new `steamPlay.steamOpened(app, game)`, which sets `playing`, `playingPath` (the key) and `playingNote`. `game-exited` already clears them.
+  - Library (details button, "…" menu, Delete) and Home's "…" menu all read `isOpen`, so they follow.
+  - The mock's `steam_uninstall_game` counts its calls (`window.__uninstallCalls`) for the ui-shots.
+- Tests:
+  - `steamPlay.test.js`: a page flow through `pressSteamPlay`. Open while waiting and after success, only that game, not after a failure. The Uninstall row is disabled via `gameMenuItems`. A wiring test checks the store, Library and Home.
+  - New ui-shots scenarios, through the real Play click: `library:steam-open:wait`, `library:steam-open:playing`, `home:steam-open:wait`. Each checks Uninstall in Steam… is disabled (details, menu, Home menu), Delete twice says T5c, and 0 uninstall calls.
+  - On the pre-fix code all three scenarios FAIL. Library: 2 calls and no T5c. Home: the row is enabled.
+  - My own regex in the red commit was fixed in the fix commit: an `=>` inside the button broke `[^>]*`. The intent is unchanged.
+- Self-check (not a PASS confirmation), clean `git archive c70f01a` extract (root `node_modules` linked to the main checkout's):
+  - `npm test`: 739/739.
+  - `npm run build`: ok.
+  - `node scripts/ui-shots.mjs --item STEAM-1 <28 scenarios>`: 28/28 ok, no page error. The 28 are the 25 of r6 plus the three above.
+  - Not run: cargo (no Rust changed, CD-006).
+- Not verified: the real app (the stakeholder's run is pending).
+
+---
 
 # Handoff — STEAM-1 slice 3 (Play through Steam) r6 (reconciled with slices 1 and 2, seams folded)
 - Code commit checked: `9fec8b4` (head = it plus this report). `git status --porcelain` empty: yes. No new dependency; no stored format changed; contracts as INTERFACE-SPEC 2.8 / ADR-007, except the one addition asked for below (uninstall `busy`).
