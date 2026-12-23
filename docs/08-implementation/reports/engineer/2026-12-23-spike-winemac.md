@@ -4,6 +4,8 @@ status: draft
 date: 2026-12-23
 author-role: engineer
 sources: >
+  r2: ADR-012 revision 2026-12-23; docs/02-architecture/reports/ta/2026-12-23-winemac-metal-table-ruling.md;
+  docs/01-business-analysis/reports/domain-expert/2026-12-23-steam-tray-icon-lifecycle.md (P-a2);
   docs/02-architecture/adr/ADR-012-patched-winemac-for-steam-dock-and-tray.md (E1, D1, T1-T3, A1-A4, exit criteria);
   docs/01-business-analysis/reports/domain-expert/2026-12-23-steam-dock-and-tray-fix-paths.md;
   docs/06-governance/reports/pm/2026-12-23-wine-spike-toolchain.md; wine-10.0 tarball (SHA verified by the PM);
@@ -130,7 +132,140 @@ SPIKE=/private/tmp/claude-501/s/037950122213/scratchpad/wine-spike
 - Only one Mac (macOS 27.2.1, SDK 26.5). Sikarugir built with SDK 26.2, and we use a different compiler and flags, so the two binaries are not byte-comparable.
 - The engine's own `winemetal.dll`, and whether anything in the Steam prefix loads it, were not traced.
 
-## Appendix A: `build.sh`
+## r2 (2026-12-23): rebuild for D1 + P-a2 (stakeholder's choice: hide Steam's menu-bar icon)
+
+Inputs: ADR-012 "Revision 2026-12-23"; TA ruling `docs/02-architecture/reports/ta/2026-12-23-winemac-metal-table-ruling.md`; DE report `2026-12-23-steam-tray-icon-lifecycle.md` section 4, P-a2. Steam keeps running after a game (unchanged); no Metal table (constraint C-1). Not a PASS or a go/no-go; nothing ran under Wine.
+
+### What changed in the patch
+
+`$SPIKE/patches/winemac-dock-hidetray.patch` (appendix C): 88 lines added, 1 changed, in 4 files (`cocoa_app.m`, `macdrv_cocoa.h`, `macdrv_main.c`, `systray.c`).
+
+- **D1**: byte-for-byte the r1 code (`ShowInDock`, per exe or global, default `y`).
+- **P-a2**: a new per-exe value `HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver\ShowTrayIcon`, in the same AppDefaults style as D1.
+  - It is read only per exe, with no global fallback. A global value would be P-a1, which the ruling rejects.
+  - In `explorer.exe`, `add_icon` looks up the exe that owns the icon's window:
+    - `NtUserGetWindowThread` gives the pid;
+    - `NtOpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` and `NtQueryInformationProcess(ProcessImageFileNameWin32)` give the image path; the code keeps the name after the last `\` or `/`.
+  - The value is then read under that exe's key, once per `NIM_ADD`.
+  - `n`/`f`/`0` (REG_SZ) marks the record `owner_hides`. `modify_icon` then never creates a status item for that record. This is the existing `NIS_HIDDEN` path.
+  - `NotifyIcon` still returns TRUE, so Explorer treats the icon as handled and draws no fallback. Later `NIM_MODIFY`, `NIM_DELETE` and `NIM_SETVERSION` calls find the record as before.
+  - **Fails open**: the icon shows when the value is absent, when it has any other value or type, when the path is longer than 1024 chars or the name longer than MAX_PATH, and on any lookup error.
+  - Stock behaviour is unchanged when neither value is set.
+  - Nothing in P-a2 runs in `steam.exe`, the helper or games. It runs only in `explorer.exe`, on `NIM_ADD`.
+- **T1/T2 dropped** from the main patch. They are kept as `$SPIKE/patches/winemac-tray-t1t2.patch`, which applies on top of the main patch and is **not applied** by `build.sh`. Its code is r1's T1/T2, unchanged (appendix B).
+  - Both files were checked: `patch` applies cleanly on a fresh `wine-10.0` tree, and the main patch plus the variant gives exactly the intended tree.
+  - The variant stack was **not compiled** in r2.
+- r1's patch and binary are kept for the record in `$SPIKE/r1/`.
+
+### Build and checks
+
+| Item | Result |
+|---|---|
+| Reproducible (criterion 1) | **two clean runs** (`build.sh $SPIKE/out-r2a`, `build.sh $SPIKE/out-r2b`), `cmp` identical. SHA-256 `09d3028268fe65ca87c713f318362f77f32504ed9d74f794feb6311b0403a404`, copied to `out/winemac.so` |
+| Warnings | `winemac.drv` warnings and notes: 34 lines, **identical** to the unpatched baseline (`diff logs/w-unpatched.txt logs/w-r2.txt` empty). None in `systray.c` or `macdrv_main.c` |
+| A1 symbols | **pass**. 37 ntdll + 65 win32u imports, all exported by the installed Sikarugir `ntdll.so`/`win32u.so`. The live `nm -gU` was re-taken and equals the saved lists. Compared with the shipped file's imports, r2 adds only `_NtOpenProcess` and `_NtQueryInformationProcess`, both exported by Sikarugir's `ntdll.so`. The r1-only AppKit/Foundation imports and `NtUserBuildHwndList` are gone. The shipped file has five imports that r2 lacks (`NtUserEnumDisplayMonitors`, `NtUserMoveWindow`, `NtUserSetWindowLongPtr`, `ceil`, `floor`): these are the `macdrv_functions` wrappers |
+| A2 driver version (static) | **pass**. Both our and the shipped `winemac.so` call `__wine_set_user_driver(&macdrv_funcs, 0x66)` (102) (`otool -tV`). Win32u's side was checked in r1 and is unchanged. The runtime half is still open (trial D-runs below) |
+| A3 unix call table | **pass**. The patch does not touch `unixlib.h`, `__wine_unix_call_funcs` or the init params. Both exports are still 16 bytes apart (2 entries), as in the shipped file |
+| A5 exports (new) | `dyld_info -exports` / `nm -gU`. Shipped: `___wine_unix_call_funcs`, `___wine_unix_call_wow64_funcs`, `_macdrv_functions`. Ours: the first two. **One difference, `_macdrv_functions`** (data, 25 pointers), ruled by the TA: accepted under C-1 (no DXMT/D3DMetal on the Steam copy). No other difference |
+| Engine copy | the old `winemac.so` was removed (guarded `rm -f "${T:?}"`) and r2's copied in. `codesign -v` OK. A no-follow manifest of the stock engine and the copy (SHA-256 of every regular file plus every symlink target, 5,613 entries each) differs in **one line, `wswine.bundle/lib/wine/x86_64-unix/winemac.so`** (`e55ad44f…` vs `09d30282…`). `diff -rq` gives the same single "differ" line. Its other output is "No such file" and "Directory loop" noise from dangling and looping framework symlinks, which are the same in both trees |
+| `SHA256SUMS.txt` | rewritten; `shasum -a 256 -c` all OK (table below) |
+
+| File (under `$SPIKE`) | SHA-256 |
+|---|---|
+| `dl/wine-10.0.tar.xz` | `c5e0b3f5f7efafb30e9cd4d9c624b85c583171d33549d933cd3402f341ac3601` |
+| `patches/winemac-dock-hidetray.patch` | `26199827df052ebf5d7f86b7c3ed81dad9b4a927587bb692f208266b81ed413e` |
+| `patches/winemac-tray-t1t2.patch` (not applied) | `08871e38f92bc2bba003c242717503038e78d778d3d0d9ac48c52e8678238fcc` |
+| `build.sh` | `af1f6881c0c10860aab9a6d9347c347f59e80ba4c9c2f78bd736baf02cd3d3ff` |
+| `out/winemac.so` = the copy's `winemac.so` | `09d3028268fe65ca87c713f318362f77f32504ed9d74f794feb6311b0403a404` |
+| `out-unpatched/winemac.so` | `32f4dbe2e7619a82db53444806d63faa10da188669c3f6272dc7364277306b64` |
+| shipped `winemac.so` (unchanged, read only) | `e55ad44ff97c94921ee52810a817741f35d2b42100a0fd851f92b7f5f21981d9` |
+| `r1/winemac-dock-tray.patch`, `r1/winemac-r1.so` (record) | `6d61dfbc…de91`, `f5dbf848…6d99` |
+
+Commands:
+```sh
+SPIKE=/private/tmp/claude-501/s/037950122213/scratchpad/wine-spike
+"$SPIKE/build.sh" "$SPIKE/out-r2a" && "$SPIKE/build.sh" "$SPIKE/out-r2b" && cmp "$SPIKE/out-r2a/winemac.so" "$SPIKE/out-r2b/winemac.so"
+(cd "$SPIKE" && shasum -a 256 -c SHA256SUMS.txt)
+nm -gU "$SPIKE/out/winemac.so"; nm -gU "$HOME/Library/Application Support/dev.vuvn.vuretro/native/engines/sikarugir-10.0/wswine.bundle/lib/wine/x86_64-unix/winemac.so"   # A5
+```
+
+### Trial steps (exit criteria 3-7 as amended; the team runs the commands, the stakeholder only clicks and looks)
+
+The scripts are in `$SPIKE/trial/`. They were syntax-checked with `zsh -n` and **not run**.
+- `env.sh` holds the app's Steam environment: `WINEMSYNC=1 ROSETTA_ADVERTISE_AVX=1 WINEDLLOVERRIDES=mscoree,mshtml= WINEDEBUG=-all`, and `DYLD_FALLBACK_LIBRARY_PATH=<engine>/lib:<engine>/lib/external:/usr/lib` for the chosen engine.
+- Wine is started directly, with no `/usr/bin/timeout` and no launcher.
+- `ENGINE=stock` selects the installed engine (read only); `ENGINE=copy` selects the spike copy.
+- The prefix is the **G-1 test prefix only**: `~/Library/Application Support/dev.vuvn.vuretro-steamtest/e1-sikarugir`. Its server dir is `server-1000011-26fec6b`, as at G-1. It is never the person's Steam prefix.
+
+```sh
+T=/private/tmp/claude-501/s/037950122213/scratchpad/wine-spike/trial
+# 0. Stakeholder: quit vuretro (its Steam goes with it) and any other Wine app, so the Dock and menu bar
+#    show only the test Steam. Team: no Wine process may be listed.
+$T/00-precheck.sh
+# 1. The two values, written once into the TEST prefix (inert under the stock driver).
+#    Equivalent raw commands, run with env.sh sourced:
+#    "$W" reg add 'HKCU\Software\Wine\AppDefaults\steam.exe\Mac Driver' /v ShowInDock   /t REG_SZ /d n /f
+#    "$W" reg add 'HKCU\Software\Wine\AppDefaults\steam.exe\Mac Driver' /v ShowTrayIcon /t REG_SZ /d n /f
+$T/01-reg.sh
+# 2. Stock baseline, with the values present. This is also criterion 7: the values are inert on stock.
+ENGINE=stock $T/10-start.sh S1;  sleep 60; ENGINE=stock $T/20-look.sh S1
+#    Stakeholder looks: how many Steam-related Dock icons (expected 2 today) and whether a Steam item is in the menu bar (expected yes).
+ENGINE=stock $T/90-stop.sh S1
+# 2b. Diagnostic pair for A2's runtime half and the owner exe (no clicks; start, wait 60 s, stop):
+WINEDEBUG=err+all,trace+systray ENGINE=stock $T/10-start.sh DS; sleep 60; ENGINE=stock $T/90-stop.sh DS
+WINEDEBUG=err+all,trace+systray ENGINE=copy  $T/10-start.sh DC; sleep 60; ENGINE=copy  $T/90-stop.sh DC
+grep -c 'err:' $T/logs/steam-stock-DS.log $T/logs/steam-copy-DC.log      # copy must not exceed stock
+grep -iE 'version mismatch|macdrv' $T/logs/steam-copy-DC.log | head        # expect no "version mismatch"
+grep 'systray:owner_hides_tray_icon' $T/logs/steam-copy-DC.log   # owner exe of each tray icon (explorer.exe's trace; it inherits the first launcher's stderr: expected, not verified)
+# 3. Copy runs C1..C5 (criteria 3 and 4, 5 of 5). Each run: start, look, stop.
+for n in 1 2 3 4 5; do
+  ENGINE=copy $T/10-start.sh C$n; sleep 60; ENGINE=copy $T/20-look.sh C$n
+  # stakeholder: sign in if asked, open the library, then looks (list below); team waits for "ok"
+  ENGINE=copy $T/90-stop.sh C$n
+done
+# 4. One copy run with a game (criteria 4 "with a game running", 5 and 6):
+ENGINE=copy $T/10-start.sh G -silent -applaunch 480       # Play from cold, as the app does
+sleep 45; ENGINE=copy $T/20-look.sh G1                    # Spacewar modules: d3d11/dxgi from the engine, no winemetal
+ENGINE=copy $T/10-start.sh O                              # "Open Steam" while the game runs: the window must come up
+#    stakeholder plays Spacewar 5 minutes, toggles fullscreen, quits the game
+ENGINE=copy $T/20-look.sh G2
+#    stakeholder: store page; uninstall and reinstall Spacewar from the library (a game install)
+ENGINE=copy $T/90-stop.sh G                               # -shutdown must end steam.exe within 35 s
+# 5. Rollback (criterion 7): the same as step 2 on stock; the copy is not deleted in the spike, Steam simply runs on stock.
+ENGINE=stock $T/10-start.sh R; sleep 60; ENGINE=stock $T/20-look.sh R; ENGINE=stock $T/90-stop.sh R
+```
+
+What the stakeholder looks at, per run:
+
+| # | Look | Pass on the copy |
+|---|---|---|
+| 3 | Dock | exactly **one** Steam-related Wine icon; clicking it brings the library forward. Agent cross-check in `look-copy-C*.txt`: `steam.exe` is `UIElement`, `steamwebhelper.exe` is `Foreground`. 5 of 5 |
+| 4 | Menu bar | **no Steam item**, from start to `-shutdown`, without (C1-C5) and with a game (G); Steam's window comes up through Open Steam (step 4 `O`). Another program's tray icon in the prefix, if one is at hand, still shows |
+| 5 | Steam | sign-in window, library, store page, a game install all work; `-shutdown` ends `steam.exe` within 35 s (`trial.log`); each Steam and game process holds `server-1000011-26fec6b` |
+| 6 | Spacewar | keys work, the window draws, fullscreen toggles, 5 minutes; `look-copy-G*.txt` shows the engine's `d3d11.dll`/`dxgi.dll` and no `winemetal` |
+| A4 | Crash reports | none new for `wine*`/`steam*` in `look-*.txt` ("crash reports since marker"); `err:` count in DC not above DS |
+| 7 | Rollback | the stock run R looks like S1 (2 Dock icons and the menu-bar item: the values are inert) |
+
+If a Steam item still shows on the copy:
+1. Look at the DC trace. The `owner … exe …` line names the exe that owns the icon.
+2. If that exe is `steamwebhelper.exe` and not `steam.exe`, the owner differs from the TA's ruling. Report it to the TA/BA, who decide whether the value is also written for that exe. Do not change the list in the trial on your own.
+- Regular PC games are not touched by any of this: they never use the copy.
+
+### Spec gaps and open points (to the TA/BA through the PM)
+
+- **G-D, the value's name.** I used `ShowTrayIcon` under `AppDefaults\<exe>\Mac Driver` (default `y`), as the instruction proposed. The ruling leaves the name to the BA ("a prefix value written next to `ShowInDock`"). The DE report section 7 floated a list value under `explorer.exe` (`HideTrayFor`). Per-exe needs no parsing and matches D1, but the BA's spec must fix the name.
+- **G-E, the owner exe is unverified.** That Steam's tray icon is owned by a `steam.exe` window comes from the ruling, not from a run (DE section 2.3: unknown). The DC trace settles it.
+- **G-F, read only at `NIM_ADD`.** A value written while Steam already shows its icon takes effect at Steam's next start. vuretro writes it before each start (ADR), so this is fine.
+- G-B (the `ac_cv_mabi_ms=yes` override) is unchanged. G-A is ruled (C-1). G-C is gone with T1/T2.
+
+### Not verified (r2)
+
+- Nothing ran: no Wine, Steam, tray, Dock or game. The trial scripts were not run.
+- The P-a2 lookup (`ProcessImageFileNameWin32` on Sikarugir's patched `ntdll.so`, across WoW64 for 32-bit `steam.exe`) is read from upstream source only.
+- The T1/T2 variant was not compiled on top of r2.
+- One Mac (macOS 27.2.1, SDK 26.5).
+
+## Appendix A: `build.sh` (r1; in r2 only the `PATCH=` line changed, see appendix C)
 
 ```sh
 #!/bin/sh
@@ -198,7 +333,7 @@ codesign -s - -f "$OUT/winemac.so"
 shasum -a 256 "$OUT/winemac.so"
 ```
 
-## Appendix B: `winemac-dock-tray.patch`
+## Appendix B: `winemac-dock-tray.patch` (r1, superseded; its T1/T2 parts are the variant `winemac-tray-t1t2.patch`)
 
 ```diff
 vuretro: winemac.drv: one Dock icon per app and a tray menu that closes (ADR-012 spike)
@@ -421,4 +556,200 @@ diff -ru a/dlls/winemac.drv/systray.c b/dlls/winemac.drv/systray.c
  
              if (!notify_owner(icon, msg, event->status_item_mouse_button.x, event->status_item_mouse_button.y))
                  return;
+```
+
+## Appendix C: r2 `build.sh` change and `winemac-dock-hidetray.patch` (applied)
+
+`build.sh` r2 differs from appendix A only in:
+
+```sh
+# r2 (2026-12-23): D1 + P-a2. The T1/T2 variant (patches/winemac-tray-t1t2.patch) is not applied.
+PATCH="$SPIKE/patches/winemac-dock-hidetray.patch"
+```
+
+```diff
+vuretro: winemac.drv: one Dock icon for Steam and no Steam menu-bar item (ADR-012 spike, r2)
+
+Base: wine-10.0 release tarball (SHA-256 c5e0b3f5f7efafb30e9cd4d9c624b85c583171d33549d933cd3402f341ac3601).
+Licence: LGPL-2.1-or-later, like the files it modifies. Original work for vuretro, 2026-12-23.
+Files changed: dlls/winemac.drv/{cocoa_app.m,macdrv_cocoa.h,macdrv_main.c,systray.c}
+
+D1    New Mac Driver value ShowInDock (HKCU\Software\Wine\Mac Driver or
+      ...\AppDefaults\<exe>\Mac Driver), default "y". With "n" the process stays an
+      accessory app (no Dock icon, no main menu) at every transformProcessToForeground:
+      call site (first window, focus, fullscreen display capture).
+P-a2  New per-exe Mac Driver value ShowTrayIcon, read only under
+      HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver for the exe that owns a tray
+      icon's window (looked up in explorer.exe when the icon is added). With "n" the
+      icon keeps its record but never gets a menu-bar status item (the NIS_HIDDEN
+      path), and Explorer is still told it is handled, so it draws nothing either.
+
+With both values absent the driver behaves as stock wine-10.0. Any lookup error
+shows the icon. T1/T2 (tray menu activation) are not part of this patch; they are
+kept as the separate variant winemac-tray-t1t2.patch, applied on top of this one.
+
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -243,6 +243,30 @@
+ 
+     - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+     {
++        static BOOL transformedAsAccessory;
++
++        /* vuretro: with ShowInDock="n" the process stays an accessory app: no Dock
++           icon and no main menu, but its windows still show and can be activated. */
++        if (!show_in_dock)
++        {
++            if (!transformedAsAccessory)
++            {
++                transformedAsAccessory = TRUE;
++                if ([NSApp activationPolicy] != NSApplicationActivationPolicyAccessory)
++                    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
++                if (activateIfTransformed)
++                    [self tryToActivateIgnoringOtherApps:YES];
++#if defined(MAC_OS_X_VERSION_10_9) && MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_9
++                if (!enable_app_nap && [NSProcessInfo instancesRespondToSelector:@selector(beginActivityWithOptions:reason:)])
++                {
++                    [[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
++                                                                    reason:@"Running Windows program"] retain]; // intentional leak
++                }
++#endif
++            }
++            return;
++        }
++
+         if ([NSApp activationPolicy] != NSApplicationActivationPolicyRegular)
+         {
+             NSMenu* mainMenu;
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -158,6 +158,7 @@
+ extern int retina_enabled;  /* Whether Retina mode is enabled via registry setting. */
+ extern int retina_on;       /* Whether Retina mode is currently active (enabled and display is in default mode). */
+ extern int enable_app_nap;
++extern int show_in_dock;
+ 
+ static inline CGRect cgrect_mac_from_win(CGRect rect)
+ {
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -59,6 +59,7 @@
+ int gl_surface_mode = GL_SURFACE_IN_FRONT_OPAQUE;
+ int retina_enabled = FALSE;
+ int enable_app_nap = FALSE;
++int show_in_dock = TRUE;
+ 
+ UINT64 app_icon_callback = 0;
+ UINT64 app_quit_request_callback = 0;
+@@ -376,6 +377,10 @@
+     if (!get_config_key(hkey, appkey, "EnableAppNap", buffer, sizeof(buffer)))
+         enable_app_nap = IS_OPTION_TRUE(buffer[0]);
+ 
++    /* vuretro: ShowInDock="n" keeps the process off the Dock (accessory app). */
++    if (!get_config_key(hkey, appkey, "ShowInDock", buffer, sizeof(buffer)))
++        show_in_dock = IS_OPTION_TRUE(buffer[0]);
++
+     /* Don't use appkey.  The DPI and monitor sizes should be consistent for all
+        processes in the prefix. */
+     if (!get_config_key(hkey, NULL, "RetinaMode", buffer, sizeof(buffer)))
+--- a/dlls/winemac.drv/systray.c
++++ b/dlls/winemac.drv/systray.c
+@@ -51,6 +51,7 @@
+     DWORD               state;              /* state flags */
+     macdrv_status_item  status_item;
+     UINT                version;
++    BOOL                owner_hides;        /* vuretro: ShowTrayIcon="n" for the owner's exe */
+ };
+ 
+ static struct list icon_list = LIST_INIT(icon_list);
+@@ -84,6 +85,72 @@
+     LIST_FOR_EACH_ENTRY(this, &icon_list, struct tray_icon, entry)
+         if ((this->id == id) && (this->owner == owner)) return this;
+     return NULL;
++}
++
++
++/***********************************************************************
++ *              owner_hides_tray_icon
++ *
++ * vuretro: per-exe Mac Driver value ShowTrayIcon, read for the exe that owns
++ * the icon's window (HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver).
++ * With "n" the icon keeps its record but never gets a status item, as if it
++ * were NIS_HIDDEN, and Explorer is still told the icon is handled, so nothing
++ * shows in the menu bar.  An absent value, any other value or any lookup
++ * error shows the icon (stock behaviour).
++ */
++static BOOL owner_hides_tray_icon(HWND owner)
++{
++    static const WCHAR macdriverW[] = {'\\','M','a','c',' ','D','r','i','v','e','r',0};
++    static const WCHAR show_tray_iconW[] = {'S','h','o','w','T','r','a','y','I','c','o','n',0};
++    char image_buf[sizeof(UNICODE_STRING) + 1024 * sizeof(WCHAR)];
++    char value_buf[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + 32 * sizeof(WCHAR)];
++    UNICODE_STRING *image = (UNICODE_STRING *)image_buf;
++    KEY_VALUE_PARTIAL_INFORMATION *info = (void *)value_buf;
++    WCHAR keyname[MAX_PATH + ARRAY_SIZE(macdriverW)];
++    const WCHAR *exe, *end, *p;
++    OBJECT_ATTRIBUTES attr;
++    HKEY appdefaults, appkey;
++    HANDLE process;
++    CLIENT_ID cid;
++    DWORD pid = 0;
++    ULONG len;
++    NTSTATUS status;
++    BOOL hides = FALSE;
++
++    if (!NtUserGetWindowThread(owner, &pid) || !pid) return FALSE;
++
++    InitializeObjectAttributes(&attr, NULL, 0, NULL, NULL);
++    cid.UniqueProcess = ULongToHandle(pid);
++    cid.UniqueThread = 0;
++    if (NtOpenProcess(&process, PROCESS_QUERY_LIMITED_INFORMATION, &attr, &cid)) return FALSE;
++    status = NtQueryInformationProcess(process, ProcessImageFileNameWin32, image, sizeof(image_buf), &len);
++    NtClose(process);
++    if (status || !image->Buffer) return FALSE;
++
++    exe = image->Buffer;
++    end = image->Buffer + image->Length / sizeof(WCHAR);
++    for (p = exe; p < end; p++)
++        if (*p == '\\' || *p == '/') exe = p + 1;
++    if (exe == end || end - exe >= MAX_PATH) return FALSE;
++
++    memcpy(keyname, exe, (end - exe) * sizeof(WCHAR));
++    memcpy(keyname + (end - exe), macdriverW, sizeof(macdriverW));
++    if (!(appdefaults = open_hkcu_key("Software\\Wine\\AppDefaults"))) return FALSE;
++    appkey = reg_open_key(appdefaults, keyname, lstrlenW(keyname) * sizeof(WCHAR));
++    NtClose(appdefaults);
++    if (!appkey) return FALSE;
++
++    if (query_reg_value(appkey, show_tray_iconW, info, sizeof(value_buf)) >= sizeof(WCHAR) &&
++        info->Type == REG_SZ)
++    {
++        WCHAR ch = ((const WCHAR *)info->Data)[0];
++        hides = (ch == 'n' || ch == 'N' || ch == 'f' || ch == 'F' || ch == '0');
++    }
++    NtClose(appkey);
++
++    TRACE("owner %p pid %04x exe %s: %s\n", owner, pid, debugstr_wn(exe, end - exe),
++          hides ? "hidden (ShowTrayIcon)" : "shown");
++    return hides;
+ }
+ 
+ 
+@@ -115,7 +182,7 @@
+             }
+             else
+             {
+-                if (!icon->status_item)
++                if (!icon->status_item && !icon->owner_hides)
+                 {
+                     struct macdrv_thread_data *thread_data = macdrv_init_thread_data();
+ 
+@@ -207,6 +274,7 @@
+     icon->id     = nid->uID;
+     icon->owner  = nid->hWnd;
+     icon->state  = NIS_HIDDEN;
++    icon->owner_hides = owner_hides_tray_icon(nid->hWnd);
+ 
+     list_add_tail(&icon_list, &icon->entry);
+ 
 ```

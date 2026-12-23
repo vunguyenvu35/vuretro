@@ -1,6 +1,6 @@
 ---
 id: ADR-012
-status: proposed
+status: accepted
 date: 2026-12-23
 author-role: ta
 sources: >
@@ -13,14 +13,14 @@ sources: >
   revision 2026-12-23: docs/08-implementation/reports/engineer/2026-12-23-spike-winemac.md,
   docs/01-business-analysis/reports/domain-expert/2026-12-23-steam-tray-icon-lifecycle.md,
   docs/02-architecture/reports/ta/2026-12-23-winemac-metal-table-ruling.md
-links: STEAM-TRAY-1; STEAM-1; CD-035; ADR-006; ADR-011; TD-STEAM-KEYFOCUS-1
+links: STEAM-TRAY-1; STEAM-1; CD-035; CD-038; ADR-006; ADR-011; TD-STEAM-KEYFOCUS-1
 ---
 Role: ta
 
 # ADR-012: Steam runs on a copy of the Sikarugir engine whose `winemac.so` is rebuilt from wine-10.0 plus a small vuretro patch (one Dock icon, a tray menu that closes) — spike first
 
-- Status: Proposed. The spike is approved (CD-035). Shipping is not: the stakeholder decides go or no-go on the spike's result against section "Spike exit criteria".
-- Date: 2026-12-23. Proposed by: TA. Decided by: the user (pending). Links: STEAM-TRAY-1, CD-035.
+- Status: Accepted (2026-12-23, [CD-038](../../06-governance/decisions/CD-038.md), "theo khuyến nghị, duyệt ADR-012 và tắt winedevice còn sót"; option A of the [trial report](../../01-business-analysis/reports/domain-expert/2026-12-23-winemac-trial.md)). Scope as chosen by CD-037 (D1 + P-a2, C-1) and delivery R2 (the binary embedded in the app, Q-A = R2). The open trial checks are blocking acceptance tests of STEAM-TRAY-1 on the packaged build, before merge (CD-038). Not built. (Was Proposed; the spike was approved by CD-035.)
+- Date: 2026-12-23. Proposed by: TA. Decided by: the user, 2026-12-23 (CD-038). Links: STEAM-TRAY-1, CD-035, CD-037, CD-038.
 
 ## Context
 
@@ -84,11 +84,12 @@ E3 runs **in parallel** with E1 in every case: the patch is offered upstream onc
 
   T1 and T2 act in every Wine process of an engine that carries the patch. Only the Steam engine copy carries it, so they act in Steam and in the games Steam starts. Inside Steam games, T2 adds an outside-click deactivation. A real Windows does the same, but a fullscreen game might pause or minimise on it. The spike checks that (criterion 6).
 
-## Decision (proposed)
+## Decision (accepted 2026-12-23, CD-038)
 
 **E1 with D1 (hide `steam.exe`, keep the helper's icon) + T3 (T1 + T2), behind the spike below; E3 in parallel; E5's guide text ships now regardless.**
 
 - Route chosen 2026-12-23 ([CD-037](../../06-governance/decisions/CD-037.md), added by the PM): D1 + P-a2 (Steam's menu-bar icon hidden; T1/T2 dropped), Steam kept running until vuretro quits, Metal table route (b) with C-1 now and (d1) later. This ADR stays Proposed; its acceptance is the stakeholder's go/no-go after the trial.
+- Accepted 2026-12-23 ([CD-038](../../06-governance/decisions/CD-038.md), added by the PM): go after the trial (option A); delivery R2 (Q-A); acceptance gate before merge: the stakeholder's own Steam on the packaged build, signed in (library, store, a game install), 5 starts, vuretro's Open Steam, 5 minutes fullscreen, one D3D11 game through Steam. The adoption-design points of revision (b) apply with R2.
 
 ## Contracts and placement
 
@@ -297,6 +298,23 @@ So the Engineer's "Steam alone is not affected" holds. It also holds for the gam
 **Changes to this ADR's text:**
 - E1's cost for the first release is unchanged: route (b) costs a recorded constraint only. P-a2 adds about half a day of build and checks.
 - The remaining risk "Sikarugir might patch `winemac` in a later engine" is now a fact for the current engine. A5 checks it for each pin.
+
+### Revision 2026-12-23 (b): adoption design (TD-STEAM-TRAY-1), accepted with the ADR (CD-038, Q-A = R2)
+
+Source: [docs/03-design/STEAM-TRAY-1/tech-design.md](../../03-design/STEAM-TRAY-1/tech-design.md). Nothing built or run. The design changes four points of "Contracts and placement". The stakeholder decides them with the go/no-go.
+
+| Point | Was (above) | Proposed now | Why |
+|---|---|---|---|
+| Delivery of `winemac.so` | a project-built release asset, fetched and SHA-checked (ADR-006 pattern) | **R2**: the trialled binary (SHA `09d30282…a404`, 535,008 bytes) is committed in `vendor/wine-winemac/` with its patch, `build.sh`, `SOURCE.md` and `COPYING.LIB`, and embedded in the macOS app (`include_bytes!`). The Wine 10.0 tarball is mirrored with the first app release that ships it. R1 (the release asset) stays the alternative (stakeholder question Q-A) | the shipped bytes are the trialled bytes; no publication gates the merge; no download failure path; CI-checkable by hashing repository files |
+| Where the copy lives | `engine-copies/` | `<data>/native/steam-engine/<pin>-<sha12>/` | `prune_engine_copies` deletes every non-DXMT entry of `engine-copies/` during PC installs, and storage Clean deletes the folder, so a Steam copy there could vanish under a running Steam |
+| Non-APFS volume | a full copy of about 1 GB, counted by `ENGINE_NEEDS` | clone (`clonefile(2)`, which keeps mtimes) or nothing: Steam runs on the stock engine | no space-check change; the mtime of `share/wine/wine.inf` must match, or Wine would update the prefix at each switch |
+| Extra check | the new file's SHA after copying | also the **stock** `winemac.so` SHA before replacing (paired constant) | the patch was checked (A1-A3, A5) against that exact file only |
+| When the values are written | at setup and before each Steam start | before each start of `steam.exe` itself; never before a hand-off to a running Steam | both values are read at process start or at `NIM_ADD` (G-F) |
+
+Also specified there:
+- one resolver for every process in the Steam prefix, so that `explorer.exe`, where P-a2 runs, is on the copy;
+- the template keeps the stock wine;
+- ADR-011's tie is unaffected, because the server directory comes from the prefix's device and inode, not the engine path.
 
 ## Honesty note
 
