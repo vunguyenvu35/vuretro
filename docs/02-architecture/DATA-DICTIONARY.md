@@ -529,7 +529,7 @@ Read each relation from the first entity to the second (the arrowhead points to 
 
 ![SETTINGS lists native games and refers to systems by id. A SYSTEM, embedded in the binary, has BIOS specs, detects library entries by extension and folder, and can have a system override and system controls. A library entry is remembered by one GAME_META keyed by its path; a native game is remembered by one GAME_META keyed native:id.](../assets/diagrams/er-data-dictionary-library.svg)
 
-*Figure 18.1, settings, systems and the library. Source: `docs/assets/diagrams/er-data-dictionary-library.mjs`.*
+*Figure 18.1, settings, systems and the library. Full size: [er-data-dictionary-library.svg](../assets/diagrams/er-data-dictionary-library.svg). Source: `docs/assets/diagrams/er-data-dictionary-library.mjs`.*
 
 ![One library entry can have a game override (overrides.json, key is the file stem), game controls (controls/games/stem.json), a macro set (macros.json, key is the lower-case stem), save files (saves/stem.srm, .stateN, .stateauto), cover files (covers/name.png, .art, .icon) and a core cheats file (cheats/stem.cht).](../assets/diagrams/er-data-dictionary-game-files.svg)
 
@@ -537,7 +537,7 @@ Read each relation from the first entity to the second (the arrowhead points to 
 
 ![A PCGAME_ENTRY is a library entry and has one game folder named by its id. The game folder has an optional profile.json, a ready file and a Wine prefix. The ready file names a recipe; the profile names an engine; a recipe is marked by fixes by program. An archive staging folder has one marker.json and is moved by rename into a game folder on success.](../assets/diagrams/er-data-dictionary-windows.svg)
 
-*Figure 18.3, Windows games and archive staging (the sweep and lock of staging are designed, not merged: section 13.2). Source: `docs/assets/diagrams/er-data-dictionary-windows.mjs`.*
+*Figure 18.3, Windows games and archive staging (the sweep and lock of staging are designed, not merged: section 13.2). Full size: [er-data-dictionary-windows.svg](../assets/diagrams/er-data-dictionary-windows.svg). Source: `docs/assets/diagrams/er-data-dictionary-windows.mjs`.*
 
 Embedded read-only entities (`SYSTEM`, `BIOS_SPEC`, `RECIPE`, `FIX`) live in the binary; `LIBRARY_ENTRY` is found by scanning the ROM folders; `ENGINE` is a downloaded Wine build; the rest is stored on disk under `<data>`.
 
