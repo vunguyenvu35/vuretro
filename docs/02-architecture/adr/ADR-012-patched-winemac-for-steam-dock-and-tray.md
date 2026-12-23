@@ -9,7 +9,10 @@ sources: >
   crates/library/src/adapters/engines.rs:19-35 (Sikarugir pin) and wine_installer.rs:895-990 (the DXMT engine copy:
   APFS clone, mark file, stale-copy cleanup) read on main 2026-12-23; crates/core/src/steam.rs:10-12 (STEAM_ENGINE);
   ADR-006 (project-built binary published as a release, pinned by SHA); ADR-011; THIRD-PARTY-NOTICES.md;
-  LGPL-2.1 sections 2, 4, 6 (doc/knowledge)
+  LGPL-2.1 sections 2, 4, 6 (doc/knowledge);
+  revision 2026-12-23: docs/08-implementation/reports/engineer/2026-12-23-spike-winemac.md,
+  docs/01-business-analysis/reports/domain-expert/2026-12-23-steam-tray-icon-lifecycle.md,
+  docs/02-architecture/reports/ta/2026-12-23-winemac-metal-table-ruling.md
 links: STEAM-TRAY-1; STEAM-1; CD-035; ADR-006; ADR-011; TD-STEAM-KEYFOCUS-1
 ---
 Role: ta
@@ -31,7 +34,7 @@ Two defects the stakeholder reported on Steam inside vuretro (DE, 2026-12-23) co
    - A click on the Steam status item arms "activate on following focus" only in the icon's owner, `steam.exe` (`systray.c:337`). The menu, however, is a window of `steamwebhelper.exe`.
    - The menu's process therefore never becomes the active macOS app. It never resigns, so `APP_DEACTIVATED` never arrives (`cocoa_app.m:2241-2256`).
 
-No registry value or environment variable changes either behaviour (RULE-WINE-54..56). The shipped engine's `winemac.so` matches upstream 10.0 (RULE-WINE-58, strong inference).
+No registry value or environment variable changes either behaviour (RULE-WINE-54..56). The shipped engine's `winemac.so` matches upstream 10.0 (RULE-WINE-58, strong inference). **Corrected 2026-12-23 by the spike: it does not; it also exports a 25-entry `macdrv_functions` table for Metal renderers. See "Revision 2026-12-23: RULE-WINE-58, the Metal table and the patch scope".**
 
 Forces:
 - Users must not configure anything.
@@ -193,7 +196,105 @@ If A2 or A3 fails, E1 becomes "build `win32u.so` too" or E2, and the spike stops
 
 ## Validation and results
 
-Not run. The spike table above is the validation; its results are to be added here as environment, item → result, a one-sentence conclusion and the remaining work.
+### Spike steps 1-4 (build and read-only ABI checks), 2026-12-23
+
+Source: docs/08-implementation/reports/engineer/2026-12-23-spike-winemac.md. Ruling: docs/02-architecture/reports/ta/2026-12-23-winemac-metal-table-ruling.md.
+
+- Environment: one Mac, macOS 27.2.1, Apple clang 21.0.0 (CLT), SDK 26.5, x86_64 under Rosetta, bison 3.8.2, flex 2.6.4, GNU make 3.81. Source: the WineHQ `wine-10.0` tarball, SHA-256 `c5e0b3f5…3601`. No MinGW: `--without-mingw` plus the cache override `ac_cv_mabi_ms=yes`.
+
+| Item | Result |
+|---|---|
+| 1 Reproducible build | **pass**: two clean runs give the same `winemac.so` SHA-256, `f5dbf848…6d99` |
+| 2 A1 symbols | **pass**: every import resolves against Sikarugir's `ntdll.so` and `win32u.so` and the system libraries |
+| 2 A2 driver version | **pass** (from disassembly): both `win32u.so` files check version 102 and a 0x4b8-byte `user_driver_funcs` |
+| 2 A3 unix call table, init params | **pass with a finding**: 2 entries each, in the same order. Sikarugir's PE side passes three extra callbacks after the upstream three; our unix side ignores them |
+| Exports | **difference**: the shipped file exports `macdrv_functions` (25 pointers: Metal view and window helpers); ours does not. RULE-WINE-58 is wrong for this pin |
+| 3 Patch | D1 + T1 (mechanism i) + T2: 105 lines added, 0 removed, in 6 files; no new compiler warning |
+| 4 Engine copy | prepared as an APFS clone in which only `winemac.so` differs; not used |
+| Criteria 3-8 (functional) | **not run** (they need the stakeholder) |
+
+- Conclusion: the build and the ABI hold for everything the Steam path uses today. The copy lacks one export that only DXMT and D3DMetal need, and the Steam path uses neither (revision below).
+- Remaining work:
+  - exit criteria 3-8;
+  - the runtime half of A2 (no "version mismatch" on a real start);
+  - a rebuild for the patch scope in the revision below.
+
+### Revision 2026-12-23: RULE-WINE-58, the Metal table and the patch scope
+
+**What changed.** RULE-WINE-58 ("Sikarugir's `winemac.so` is stock 10.0") is wrong for `sikarugir-10.0`.
+- The shipped file exports `macdrv_functions`, a data table of 25 function pointers. By trace string, in order:
+  - `macdrv_init_display_devices`, `get_win_data`, `release_win_data`, `macdrv_get_cocoa_window`;
+  - the five Metal device and view functions, `OnMainThread`;
+  - five registry helpers;
+  - nine window and monitor helpers.
+- Its PE `winemac.drv` passes three extra registry callbacks, which the registry helpers use.
+- DXMT's `winemetal.so` looks the table up by name. D3DMetal-style unix halves are expected to do the same.
+- The shipped file's `__text` is 5,920 bytes larger than our unpatched build of the same source (262,792 vs 256,872 bytes; TA, `size -m`).
+  - That fits about 25 thin wrappers.
+  - The compilers differ, so this does not rule out other changes that leave no string.
+
+**Who is affected today: nothing on the Steam path.** Checked on `main`, 2026-12-23:
+- The Steam path gets its Wine only from `engines::locate_or_fetch(paths, Some(SIKARUGIR))` (STEAM-1 tech design, section 3). It never uses the DXMT copy (`engine-copies/dxmt-*`, `dxmt_engine` in `wine_installer.rs`), and that copy is the only engine that carries `winemetal.so`.
+- The stock engine has no `winemetal.so`. Its builtin `d3d11.dll` is wined3d (its strings name wined3d).
+- Steam games inherit `steam.exe`'s engine and environment and get no renderer of their own (STEAM-1 tech design, section 8: "every Steam game runs with Sikarugir's default renderer (wined3d)"). REQ-STEAM-21 is planned for S2.
+- D3DMetal is set up only from an imported game's recipe (`wine_installer.rs:564-567`), never on the Steam path.
+- Nothing in the engine itself names `macdrv_functions`. Only DXMT's `winemetal.so` does (searched 2026-12-23).
+
+So the Engineer's "Steam alone is not affected" holds. It also holds for the games Steam starts, as long as they stay on wined3d.
+
+**Metal-table route (proposed; the stakeholder decides with the go/no-go):**
+1. **Now: (b), accept the gap as a recorded constraint.** The copy ships without `macdrv_functions`.
+   - Constraint C-1: no Metal renderer (DXMT, D3DMetal) is combined with the Steam engine copy.
+   - Any design that brings DXMT or D3DMetal to Steam games (REQ-STEAM-21, S2) must first add the table (step 2). It must also add the criterion "a DXMT game draws on the copy".
+2. **When REQ-STEAM-21 needs a Metal renderer: (d1), write the table as original code** in our patch.
+   - Every target function already exists in upstream 10.0 `winemac.drv` as an internal symbol. The table is an exported array of them, plus thin wrappers.
+   - The layout comes from DXMT's published source (zlib licence; DXMT v0.80 is already a pinned dependency). It is checked against the entry order read from Sikarugir's binary (spike evidence).
+   - The registry helpers use the three extra callbacks that Sikarugir's PE side already passes. So no PE rebuild and no MinGW.
+   - Estimate: 80-150 lines, about 1 day, plus a DXMT check on a scratch copy run by the stakeholder.
+3. **In parallel, at little cost: (c), ask for Sikarugir's `winemac` source.** The LGPL obliges whoever distributes the binary to offer its source. If it arrives, rebuild from it: that matches the shipped file best and also covers any change that leaves no string. Step 2 is then dropped.
+- **(a), porting the table from CrossOver sources, is not chosen.** Reasons:
+  - a large download with no published checksum;
+  - its table revision may not be the one that DXMT v0.80 and Sikarugir expect;
+  - 300-400 lines of third-party code to keep up for every pin.
+
+  It stays the fallback if (c) fails and (d1) cannot match DXMT's contract.
+- **(d2), binary-patching Sikarugir's file, is rejected.** Our change adds Objective-C methods and state. A binary patch cannot be reviewed, cannot be offered as usable LGPL source, and cannot be rebuilt for each pin. No other route applies D1 without code inside the process: E4 stays rejected, and RULE-WINE-54..56 apply.
+
+**Patch scope after the DE's tray-icon report (2026-12-23, steam-tray-icon-lifecycle).** The TA proposes **D1 + P-a2, and drops T1 and T2.**
+- What P-a2 does:
+  - When a tray icon's owner window belongs to an exe that vuretro lists (`steam.exe`), winemac in `explorer.exe` keeps the icon's record with no status item and returns "handled". This is the existing `NIS_HIDDEN` path.
+  - It fails open: on any lookup error the icon is shown.
+  - The list is a prefix value that vuretro writes next to `ShowInDock`. Its name is the BA's to set in the spec.
+  - Estimate: 60-90 lines.
+- Why T1 and T2 go:
+  - With no Steam status item there is no Steam tray menu, so the defect they fix cannot happen for Steam.
+  - T2's global mouse monitor is the only part of the patch that reaches games (criterion 6).
+  - T1 posts a message to every thread of the prefix that owns a window.
+  - Dropping both shrinks the patch, the review and the behaviour that reaches games.
+- Remaining case: a tray menu of another program in the Steam prefix, such as a game's launcher, keeps stock behaviour. That case is common (the menu usually belongs to the icon's own process, where stock activation works). T1 and T2 come back only if a run shows a stuck menu there. The spike's patch keeps them as a recorded variant.
+- P-a1 (every tray icon in the prefix) is not chosen: it would also hide game launchers' icons with no way to reach them.
+- P-b (show the icon only while a Steam window is visible) is not recommended, for three reasons:
+  - polling in `explorer.exe`;
+  - flicker when Steam shows a toast;
+  - a window heuristic that a Steam update can break.
+- Whether to hide Steam's icon at all is a stakeholder choice about what the person sees. If the stakeholder keeps the icon, the scope stays D1 + T1 + T2, as built.
+- The DE's option (c), quitting Steam after a game, reverses D-Q05 and REQ-STEAM-26. It is a separate stakeholder choice and outside this ADR.
+
+**Exit criteria and checks, as amended:**
+- New check A5, per pin, read only: `nm -gU` of the shipped `winemac.so` and of ours list the same exports, or each difference is ruled on. For `sikarugir-10.0` the one difference is `macdrv_functions`, ruled above.
+- A1 is re-run for P-a2's new imports (the process-image lookup from the unix side).
+- With P-a2, criterion 4 becomes:
+  - no Steam item in the menu bar, 5 of 5 starts, from start to `-shutdown`, with and without a game running;
+  - Steam's window is reached through vuretro's Open Steam;
+  - another program's tray icon in the prefix, if one is at hand, still shows.
+
+  Criterion 8 (Esc) is dropped.
+- Criterion 6 gains: during the run, the Steam prefix's `d3d11.dll` and `dxgi.dll` are the engine's wined3d builtins (no Metal renderer on the Steam path).
+- The functional trial (criteria 3-8) runs once, on the build of the scope the stakeholder chooses. The Metal-table gap does not block it.
+
+**Changes to this ADR's text:**
+- E1's cost for the first release is unchanged: route (b) costs a recorded constraint only. P-a2 adds about half a day of build and checks.
+- The remaining risk "Sikarugir might patch `winemac` in a later engine" is now a fact for the current engine. A5 checks it for each pin.
 
 ## Honesty note
 
