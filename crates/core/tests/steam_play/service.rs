@@ -3,17 +3,23 @@
 
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
-use vuretro_core::steam_play::{Clock, IssueKind, PlayGame, SteamIssue, SteamPlayHost, WatchStep};
+use vuretro_core::ports::SteamHost;
+use vuretro_core::steam::{IssueKind, SteamIssue, SteamState, SteamStatus};
+use vuretro_core::steam_library::SteamGame;
+use vuretro_core::steam_play::{Clock, WatchStep};
 
 const KEY: &str = "steam:570";
 
 /// What the fake Steam does and what was asked of it.
 #[derive(Default)]
 struct SteamWorld {
-    /// What `can_play` answers (`None`: set up).
-    not_playable: Option<IssueKind>,
+    /// The state `status` gives instead of the one the processes say (`None`: set up, and
+    /// `ready` or `stopped` by `steam_running`).
+    state: Option<SteamState>,
+    /// What `setup` answers (default: signed out).
+    setup_state: Option<SteamState>,
     /// The games Steam has installed.
-    games: Vec<PlayGame>,
+    games: Vec<SteamGame>,
     /// What `launch` answers instead of a game.
     launch_err: Option<SteamIssue>,
     /// `launch` waits until this is set (or the stop flag is) before it goes on.
@@ -33,6 +39,9 @@ struct SteamWorld {
     panic_on_launch: bool,
     /// The game's first poll fails (S6: an error after the launch ran).
     poll_err: bool,
+    /// App IDs Steam was asked to uninstall; how often Steam was removed.
+    uninstalls: Vec<u32>,
+    removed: usize,
 }
 
 #[derive(Clone, Default)]
@@ -73,28 +82,52 @@ impl GameProcess for FakeSteamGame {
     }
 }
 
-impl SteamPlayHost for FakeSteam {
-    fn steam_running(&self) -> bool {
-        self.0.lock().unwrap().steam_running
+impl SteamHost for FakeSteam {
+    fn status(&self) -> SteamStatus {
+        let w = self.0.lock().unwrap();
+        let state = w.state.unwrap_or(if w.steam_running {
+            SteamState::SignedOut
+        } else {
+            SteamState::Stopped
+        });
+        SteamStatus {
+            available: true,
+            state,
+            games: 0,
+        }
+    }
+    fn setup(
+        &self,
+        _cancel: &AtomicBool,
+        _progress: &(dyn Fn(vuretro_core::steam::SetupStep, Option<u8>) + Sync),
+    ) -> Result<SteamStatus, SteamIssue> {
+        let mut w = self.0.lock().unwrap();
+        w.steam_running = true;
+        Ok(SteamStatus {
+            available: true,
+            state: w.setup_state.unwrap_or(SteamState::SignedOut),
+            games: 0,
+        })
+    }
+    fn games(&self) -> Vec<SteamGame> {
+        self.0.lock().unwrap().games.clone()
+    }
+    fn uninstall(&self, app_id: u32) -> Result<(), SteamIssue> {
+        self.0.lock().unwrap().uninstalls.push(app_id);
+        Ok(())
+    }
+    fn remove(&self) -> Result<u64, SteamIssue> {
+        self.0.lock().unwrap().removed += 1;
+        Ok(7)
     }
     fn signed_in(&self) -> Option<bool> {
         let mut w = self.0.lock().unwrap();
         w.asked_signed_in += 1;
         w.signed_in
     }
-    fn can_play(&self) -> Result<(), SteamIssue> {
-        match self.0.lock().unwrap().not_playable {
-            Some(kind) => Err(SteamIssue::new(kind)),
-            None => Ok(()),
-        }
-    }
-    fn game(&self, app_id: u32) -> Option<PlayGame> {
-        let w = self.0.lock().unwrap();
-        w.games.iter().find(|g| g.app_id == app_id).cloned()
-    }
     fn launch(
         &self,
-        game: &PlayGame,
+        game: &SteamGame,
         stop: &AtomicBool,
         log: &dyn Fn(&str),
     ) -> Result<Box<dyn GameProcess>, SteamIssue> {
@@ -129,14 +162,15 @@ impl SteamPlayHost for FakeSteam {
     }
 }
 
-fn dota() -> PlayGame {
-    PlayGame {
+fn dota() -> SteamGame {
+    SteamGame {
         app_id: 570,
         name: "Dota 2".into(),
         install_dir: PathBuf::from(
             "/data/native/steam/prefix/drive_c/Program Files (x86)/Steam/steamapps/common/dota 2 beta",
         ),
-        playable: true,
+        size: 1,
+        installed: true,
     }
 }
 
@@ -153,7 +187,7 @@ fn steam_world() -> (Fake, FakeSteam) {
 }
 
 fn steam_app(f: &Fake, s: &FakeSteam) -> App {
-    app(f).with_steam_play(Box::new(s.clone()))
+    app(f).with_steam(Box::new(s.clone()))
 }
 
 fn play(a: &App) -> Result<Option<vuretro_core::service::Running>, SteamIssue> {
@@ -323,12 +357,18 @@ fn what_is_refused_before_the_slot_is_taken() {
         IssueKind::NotInstalled
     );
     // a game Steam is updating: refused here, not only by the page (TA conformance slice 2, row 4)
-    s.0.lock().unwrap().games[0].playable = false;
+    s.0.lock().unwrap().games[0].installed = false;
     assert_eq!(play(&a).err().unwrap().kind, IssueKind::Busy);
-    s.0.lock().unwrap().games[0].playable = true;
-    // Steam not set up
-    s.0.lock().unwrap().not_playable = Some(IssueKind::NotSetUp);
-    assert_eq!(play(&a).err().unwrap().kind, IssueKind::NotSetUp);
+    s.0.lock().unwrap().games[0].installed = true;
+    // Steam not set up, or its setup not complete (from `status`, seam 2)
+    for state in [SteamState::NotSetUp, SteamState::Incomplete] {
+        s.0.lock().unwrap().state = Some(state);
+        assert_eq!(
+            play(&a).err().unwrap().kind,
+            IssueKind::NotSetUp,
+            "{state:?}"
+        );
+    }
     // nothing was asked of Steam, and the slot is free
     assert!(s.0.lock().unwrap().calls.is_empty());
     assert!(!a.stop_game());
@@ -502,16 +542,20 @@ fn an_error_after_the_launch_ran_is_other_and_forgets_the_open_game() {
 // ---- Tester round 1 on 61e1e1b (DEF-STEAM3-04 and the Tester's extra cases, adapted) ----
 
 struct PanicSteam;
-impl SteamPlayHost for PanicSteam {
-    fn can_play(&self) -> Result<(), SteamIssue> {
-        Ok(())
+impl SteamHost for PanicSteam {
+    fn status(&self) -> SteamStatus {
+        SteamStatus {
+            available: true,
+            state: SteamState::Ready,
+            games: 0,
+        }
     }
-    fn game(&self, _app_id: u32) -> Option<PlayGame> {
-        Some(dota())
+    fn games(&self) -> Vec<SteamGame> {
+        vec![dota()]
     }
     fn launch(
         &self,
-        _game: &PlayGame,
+        _game: &SteamGame,
         _stop: &AtomicBool,
         _log: &dyn Fn(&str),
     ) -> Result<Box<dyn GameProcess>, SteamIssue> {
@@ -522,7 +566,7 @@ impl SteamPlayHost for PanicSteam {
 #[test]
 fn a_panic_in_the_adapter_does_not_keep_the_lock_or_the_open_key() {
     let f = ready_world();
-    let a = app(&f).with_steam_play(Box::new(PanicSteam));
+    let a = app(&f).with_steam(Box::new(PanicSteam));
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| play(&a)));
     assert!(r.is_err());
     assert!(!a.stop_game(), "the slot is free");
@@ -569,4 +613,179 @@ fn bad_keys_never_reach_steam() {
         assert_eq!(e.map(|e| e.kind), Some(IssueKind::Other), "{k}");
     }
     assert!(s.0.lock().unwrap().calls.is_empty());
+}
+
+// ---- r6: the seams folded into slice 1's and slice 2's use cases (TA conformance slice 3, 3 and 7) ----
+
+#[test]
+fn a_setup_that_ends_signed_out_opens_the_sign_in_watch_and_only_then() {
+    // seam 7
+    let (f, s) = steam_world();
+    let a = steam_app(&f, &s);
+    s.0.lock().unwrap().setup_state = Some(SteamState::Ready);
+    a.setup_steam(&|_, _| {}).unwrap();
+    assert_eq!(a.steam_sign_in_tick(true), WatchStep::Closed);
+    assert_eq!(s.0.lock().unwrap().asked_signed_in, 0);
+    s.0.lock().unwrap().setup_state = Some(SteamState::SignedOut);
+    a.setup_steam(&|_, _| {}).unwrap();
+    s.0.lock().unwrap().signed_in = Some(false);
+    assert_eq!(a.steam_sign_in_tick(true), WatchStep::Waiting);
+    assert_eq!(s.0.lock().unwrap().asked_signed_in, 1);
+}
+
+#[test]
+fn the_supervisors_look_reports_ready_once_signed_in_and_it_stays_ready() {
+    // seam 8 a and b: one look drives the watch; `ready` does not fall back to `signedOut`
+    let (f, s) = steam_world();
+    let a = steam_app(&f, &s);
+    a.setup_steam(&|_, _| {}).unwrap();
+    s.0.lock().unwrap().signed_in = Some(false);
+    assert_eq!(a.steam_tick().map(|t| t.state), Some(SteamState::SignedOut));
+    s.0.lock().unwrap().signed_in = Some(true);
+    assert_eq!(a.steam_tick().map(|t| t.state), Some(SteamState::Ready));
+    assert_eq!(a.steam_status().state, SteamState::Ready);
+    assert_eq!(a.steam_tick(), None, "no change: still ready");
+    let asked = s.0.lock().unwrap().asked_signed_in;
+    assert_eq!(a.steam_tick(), None);
+    assert_eq!(
+        s.0.lock().unwrap().asked_signed_in,
+        asked,
+        "closed: no more checks"
+    );
+    // Steam's process gone: stopped, and the sign-in is forgotten
+    s.0.lock().unwrap().steam_running = false;
+    assert_eq!(a.steam_tick().map(|t| t.state), Some(SteamState::Stopped));
+    assert!(!a.steam_signed_in_seen());
+    s.0.lock().unwrap().steam_running = true;
+    assert_eq!(a.steam_tick().map(|t| t.state), Some(SteamState::SignedOut));
+}
+
+#[test]
+fn remove_steam_is_busy_while_a_steam_game_waits_or_runs() {
+    // seam 9, INTERFACE-SPEC 2.8: the prefix the launch is probing is never deleted under it
+    let (f, s) = steam_world();
+    let go = Arc::new(AtomicBool::new(false));
+    {
+        let mut w = s.0.lock().unwrap();
+        w.hold = Some(go.clone());
+        w.ends_after_polls = None;
+    }
+    let a = Arc::new(steam_app(&f, &s));
+    let player = {
+        let a = a.clone();
+        std::thread::spawn(move || play(&a))
+    };
+    while s.0.lock().unwrap().calls.is_empty() {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(a.steam_game_in_slot());
+    assert_eq!(a.remove_steam().unwrap_err().kind, IssueKind::Busy);
+    go.store(true, Ordering::SeqCst);
+    let running = player.join().unwrap().unwrap().expect("running");
+    assert_eq!(a.remove_steam().unwrap_err().kind, IssueKind::Busy);
+    assert!(a.stop_game());
+    a.watch(running, |_| {});
+    assert!(!a.steam_game_in_slot());
+    assert_eq!(a.remove_steam().unwrap(), 7);
+    assert_eq!(s.0.lock().unwrap().removed, 1);
+}
+
+#[test]
+fn a_console_game_in_the_slot_does_not_make_remove_steam_busy() {
+    let (f, s) = steam_world();
+    let a = steam_app(&f, &s);
+    let console = a
+        .launch_game("/data/roms/snes/a.sfc".into(), None)
+        .unwrap()
+        .expect("running");
+    assert!(!a.steam_game_in_slot());
+    assert_eq!(a.remove_steam().unwrap(), 7);
+    a.wait_for_exit(console);
+}
+
+#[test]
+fn uninstall_is_busy_for_the_game_that_is_open_and_not_for_another() {
+    // seam 9 (slice 2's uninstall)
+    let (f, s) = steam_world();
+    {
+        let mut w = s.0.lock().unwrap();
+        w.ends_after_polls = None;
+        let mut portal = dota();
+        portal.app_id = 620;
+        portal.name = "Portal 2".into();
+        w.games.push(portal);
+    }
+    let a = steam_app(&f, &s);
+    let running = play(&a).unwrap().expect("running");
+    assert_eq!(
+        a.steam_uninstall_game(KEY).unwrap_err().kind,
+        IssueKind::Busy
+    );
+    a.steam_uninstall_game("steam:620").unwrap();
+    assert!(a.stop_game());
+    a.watch(running, |_| {});
+    a.steam_uninstall_game(KEY).unwrap();
+    assert_eq!(s.0.lock().unwrap().uninstalls, vec![620, 570]);
+}
+
+#[test]
+fn uninstall_is_busy_while_steam_is_being_set_up_and_never_starts_steam() {
+    // Tester slice 2 r4: like Open Steam, so steam.exe is never started mid-setup (T5d)
+    let steam = super::FakeSteam::default();
+    steam.0.lock().unwrap().hold = true;
+    let a = Arc::new(super::steam_app(&steam));
+    let runner = {
+        let a = a.clone();
+        std::thread::spawn(move || a.setup_steam(&|_, _| {}))
+    };
+    while steam.0.lock().unwrap().setup_calls == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(
+        a.steam_uninstall_game("steam:620").unwrap_err().kind,
+        IssueKind::Busy
+    );
+    assert_eq!(a.open_steam().unwrap_err().kind, IssueKind::Busy);
+    steam.0.lock().unwrap().hold = false;
+    runner.join().unwrap().unwrap();
+    assert_eq!(steam.0.lock().unwrap().opened, 0);
+}
+
+#[test]
+fn uninstall_and_open_steam_both_answer_not_set_up_on_an_incomplete_setup() {
+    // Tester slice 2 r4 (T13): the two agree
+    let (f, s) = steam_world();
+    let a = steam_app(&f, &s);
+    for state in [SteamState::Incomplete, SteamState::NotSetUp] {
+        s.0.lock().unwrap().state = Some(state);
+        assert_eq!(
+            a.steam_uninstall_game(KEY).unwrap_err().kind,
+            IssueKind::NotSetUp,
+            "{state:?}"
+        );
+        assert_eq!(
+            a.open_steam().unwrap_err().kind,
+            IssueKind::NotSetUp,
+            "{state:?}"
+        );
+    }
+    assert!(s.0.lock().unwrap().uninstalls.is_empty());
+}
+
+#[test]
+fn play_is_busy_while_steam_is_being_set_up() {
+    let steam = super::FakeSteam::default();
+    steam.0.lock().unwrap().hold = true;
+    let a = Arc::new(super::steam_app(&steam));
+    let runner = {
+        let a = a.clone();
+        std::thread::spawn(move || a.setup_steam(&|_, _| {}))
+    };
+    while steam.0.lock().unwrap().setup_calls == 0 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(play(&a).err().unwrap().kind, IssueKind::Busy);
+    steam.0.lock().unwrap().hold = false;
+    runner.join().unwrap().unwrap();
+    assert!(!a.stop_game());
 }
