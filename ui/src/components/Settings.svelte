@@ -494,7 +494,7 @@
   /* ---- preview ---- */
   .preview { position: relative; height: 320px; padding: 16px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; overflow: hidden;
     background: radial-gradient(70% 90% at 50% 0%, #1c2236 0%, #0d101a 70%); border-bottom: 1px solid var(--border); }
-  .glow { position: absolute; inset: auto 0 -40% 0; height: 70%; background: radial-gradient(50% 60% at 50% 0%, color-mix(in srgb, var(--brand-magenta) 28%, transparent), transparent 70%); pointer-events: none; }
+  .glow { position: absolute; inset: auto 0 -40% 0; height: 70%; background: radial-gradient(50% 30% at 50% 21%, color-mix(in srgb, var(--brand-magenta) 28%, transparent), transparent 70%); pointer-events: none; }
   .monitor { position: relative; padding: 10px; border-radius: 12px; background: linear-gradient(180deg, #1b2030, #0b0e16); box-shadow: 0 0 0 1px rgba(255,255,255,.07), 0 24px 50px rgba(0,0,0,.55); transition: width .25s cubic-bezier(.3,.8,.2,1); }
   .game { display: block; width: 100%; height: auto; border-radius: 5px; aspect-ratio: 304 / 224; }
   .scan { position: absolute; inset: 10px; border-radius: 5px; background: repeating-linear-gradient(0deg, rgba(0,0,0,.2) 0 1px, transparent 1px 3px); pointer-events: none; }

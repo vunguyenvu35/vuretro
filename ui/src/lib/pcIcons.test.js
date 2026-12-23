@@ -20,8 +20,8 @@ test('iconPaths keeps the Windows games only, in order, once', () => {
 });
 
 test('the mock mimics the three states: an icon, null, and absent', async () => {
-  const out = await mock.get_pc_icons({ paths: ['/roms/pc/Mega Man X8.zip', '/roms/pc/Sample Tycoon.zip', '/roms/pc/unknown.zip'] });
-  assert.match(out['/roms/pc/Mega Man X8.zip'], /^data:image\/png;base64,/);
+  const out = await mock.get_pc_icons({ paths: ['/roms/pc/Sample Runner.zip', '/roms/pc/Sample Tycoon.zip', '/roms/pc/unknown.zip'] });
+  assert.match(out['/roms/pc/Sample Runner.zip'], /^data:image\/png;base64,/);
   assert.equal(out['/roms/pc/Sample Tycoon.zip'], null);
   assert.equal('/roms/pc/unknown.zip' in out, false);
   assert.equal(await mock.generate_pc_icons({ games: [] }), undefined);

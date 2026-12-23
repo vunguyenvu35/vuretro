@@ -90,6 +90,8 @@ One card per system (core, extensions, game count, BIOS) with a status (Ready / 
 
 ![Controls screen](../assets/images/app-controls.png)
 
+The "Applies to" card sits 26 px under the intro, the same gap as under the Settings tab strip (target of DEF-RESHOOT-04, `docs/03-design/SET-13/screen-spec.md` 7d).
+
 Everything about input in one place, saved instantly to `<data dir>/config/controls.json` and applied the next time a game starts:
 
 - **Players**: pick the device for Player 1 and Player 2 (Auto, keyboard only, a specific gamepad by name, or disabled) and **Swap** them with one click. Auto means keyboard + first gamepad for P1 and the next free gamepad for P2. A pad chosen by name keeps its player even if the connection order changes.

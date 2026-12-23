@@ -44,7 +44,7 @@ test('the picker lists exe, msi, iso, and the archive formats only behind archiv
 test('idle, then listing, then unpacking, then a placed result', () => {
   const s0 = newArchive();
   assert.equal(s0.phase, 'idle');
-  const s1 = archiveReducer(s0, { type: 'pick', file: '/Downloads/BlazBlue Centralfiction.zip' });
+  const s1 = archiveReducer(s0, { type: 'pick', file: '/Downloads/Sample Arena Tournament.zip' });
   assert.equal(s1.phase, 'listing');
   assert.equal(s1.format, 'zip');
   assert.ok(isBusy(s1));
@@ -172,12 +172,12 @@ test('cancel of a listing returns to idle', () => {
 // ---- the working card (T10..T15, T60, VW7..VW12) ------------------------------------------------------
 
 test('the card says what it does: reading, then unpacking, with the file name (T10, T11)', () => {
-  const l = workingView(run({ type: 'pick', file: '/Downloads/BlazBlue Centralfiction.zip' }));
-  assert.equal(l.title, 'Looking inside BlazBlue Centralfiction.zip\u2026');
+  const l = workingView(run({ type: 'pick', file: '/Downloads/Sample Arena Tournament.zip' }));
+  assert.equal(l.title, 'Looking inside Sample Arena Tournament.zip\u2026');
   assert.equal(l.fraction, null);
   const u = workingView(working());
-  assert.equal(u.title, 'Unpacking BlazBlue Centralfiction.zip\u2026');
-  assert.equal(u.file, 'BlazBlue Centralfiction.zip');
+  assert.equal(u.title, 'Unpacking Sample Arena Tournament.zip\u2026');
+  assert.equal(u.file, 'Sample Arena Tournament.zip');
   assert.equal(workingView(run({ type: 'pick', file: 'C:\\x\\Win Game.zip' })).file, 'Win Game.zip');
 });
 
@@ -226,7 +226,7 @@ test('sizes are written with one decimal in GB (REQ-WIZA-20)', () => {
 test('installed game result (T32, T33)', () => {
   const v = resultView(placed(OUT_GAME));
   assert.equal(v.lead, 'Installed game found');
-  assert.equal(v.path, 'BBCF.exe');
+  assert.equal(v.path, 'SampleArena.exe');
   assert.equal(v.line3, '17.6 GB unpacked \u00b7 vuretro adds this folder as a game. No installer is run.');
 });
 
@@ -324,7 +324,7 @@ test('what the Install step sends to install_pc_archive: the job and the rel of 
     { job: OUT_INSTALLER.job, pick: 'Installer Pack/Setup.exe' },
   );
   assert.equal(archiveInstall(placed(OUT_DISC)).pick, 'game.iso');
-  assert.equal(archiveInstall(placed(OUT_GAME)).pick, 'BBCF.exe', 'for a game, the program');
+  assert.equal(archiveInstall(placed(OUT_GAME)).pick, 'SampleArena.exe', 'for a game, the program');
   assert.equal(archiveInstall(newArchive()), null);
 });
 
@@ -332,9 +332,9 @@ test('the wizard gets the installer info: the staged file for an installer, a ma
   const inst = archiveInstall(placed(OUT_INSTALLER));
   assert.equal(inst.installer.name, 'Installer Pack');
   assert.equal(inst.installer.kind, 'inno');
-  assert.equal(inst.name, 'BlazBlue Centralfiction', 'the proposed name comes from the archive, not from Setup.exe');
+  assert.equal(inst.name, 'Sample Arena Tournament', 'the proposed name comes from the archive, not from Setup.exe');
   const game = archiveInstall(placed(OUT_GAME));
-  assert.equal(game.installer.name, 'BlazBlue Centralfiction');
+  assert.equal(game.installer.name, 'Sample Arena Tournament');
   assert.equal(game.installer.file, PLAN_BIG.file);
   assert.equal(game.installer.preinstalled, true);
   assert.equal(game.longWait, true);
@@ -344,7 +344,7 @@ test('the wizard gets the installer info: the staged file for an installer, a ma
 test('the summary line names the archive, has no size, and says it is untouched (T82, R8, REQ-WIZA-46)', () => {
   assert.equal(
     summaryLine(placed(OUT_GAME)),
-    'The archive is still at /Downloads/BlazBlue Centralfiction.zip. You can delete it now to free the space.',
+    'The archive is still at /Downloads/Sample Arena Tournament.zip. You can delete it now to free the space.',
   );
   assert.equal(summaryLine(newArchive()), null);
 });

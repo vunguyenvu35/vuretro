@@ -168,6 +168,8 @@ export function listScenarios() {
 export function bootUrl(base, sc) {
   if (sc.kind === 'page') return `${base}/#${sc.tab}`;
   if (sc.kind === 'home' && sc.tab === 'empty') return `${base}/#home,empty`;
+  // DEF-RESHOOT-01: the blocked game is one whose required BIOS is missing; every other scenario has all it needs
+  if (sc.kind === 'library' && sc.tab === 'menu' && sc.variant === 'blocked') return `${base}/#library,nobios`;
   const st = steamHash(sc);
   if (st) return `${base}/#library,${st}`;
   const qx = quickExitHash(sc) ?? steamPlayHash(sc);
