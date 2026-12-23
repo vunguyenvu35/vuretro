@@ -289,6 +289,7 @@ Asked by the stakeholder on 2026-12-23: "sửa luôn cả trang Controls cho gam
 |---|---|---|---|---|
 | Controls, scoped by "Applies to" | per player: device, stick dead zone, left stick as D-pad, keyboard keys, gamepad buttons, diagonal keys (with Swap, Arcade keys and Reset, which only write these) | `crates/runner/src/main.rs` picks the file, the runner applies it | none | not offered for PC (Windows) or a Windows game |
 | Macros | combo, turbo, sequence, move; per game, per system, for every game; profiles and the one in use | `crates/runner/src/main.rs` (`macros::load`, `for_game`) | none | not offered for PC (Windows) or a Windows game; "Every game" stays, for console games |
+| Library details, "Cheats" | cheat codes of one game | `crates/runner/src/main.rs` | none | not offered for a Windows game |
 | Controls, "Hotkeys in a game", "Gamepad shortcuts in a game" (Esc and Select + Start to quit, and the rest) | fixed lists, nothing to set, not scoped | the console runner | none | stay: general help for console games |
 | Controls, connected gamepads and their names | general, not scoped | the app itself | not a game setting | stay |
 | Controls, "Windows games: read gamepads as Xbox-style pads" | general, not scoped | `prepare_pc` in `crates/core/src/service.rs`, then `apply_gamepad` in `wine_installer.rs` | **works** for games from a disc, a folder or an archive under Wine; not for Steam games (see "Found") | stays |
@@ -308,7 +309,7 @@ Nothing that is hidden reaches a Windows game.
 | T-CWN-6 | a console system or a console game chosen | the page | unchanged: note, bindings, Reset, PlayStation names | exact |
 | T-CWN-7 | "Windows games: read gamepads as Xbox-style pads" | presence; place | exactly once for every choice in "Applies to", with or without a gamepad connected; after "Connected gamepads", before "Button mapping" | exact |
 | T-CWN-8 | the same checkbox | wording, default, effect of a press | unchanged: ticked by default; a press changes the general setting only, never a binding | exact |
-| T-CWN-9 | card, hint line, gaps | sizes and wording | unchanged | +/- 1 px |
+| T-CWN-9 | card, hint line, gaps | sizes and wording | unchanged when a system or a console game is chosen; with "All games", T-CWN-24 to T-CWN-28 | +/- 1 px |
 
 The checkbox makes sense where it stands: it is about the gamepads listed right above it, it names Windows games itself, and it never depended on the list.
 
@@ -320,6 +321,10 @@ The checkbox makes sense where it stands: it is about the gamepads listed right 
 | T-CWN-11 | macros part: label "Macros", "Profile in use", its note, "Macros for this game…" | presence | not in the DOM, for both, also when macros or profiles are saved for that game | exact (count 0) |
 | T-CWN-12 | the parts above and below | order, wording, sizes; space between them | as before; the panel's 8 px gap plus their own margins, no empty block | +/- 1 px |
 | T-CWN-13 | a console game selected, before and after a Windows game | both parts | present once each, as today, with that game's own values | exact |
+
+| T-CWN-21 | "Cheats" (line, text box, "Save cheats", its note) | presence | not in the DOM, for a Windows game and for a Steam game, also when cheats are saved for it. The details panel is the only way in | exact (count 0) |
+| T-CWN-22 | cheats already saved for a Windows game | `config/cheats/<game>.cht` | kept byte for byte: not deleted, moved or shown | exact |
+| T-CWN-23 | "Cheats" of a console game, before and after a Windows game is selected | presence; text | present once, as today, with that game's own codes | exact |
 
 **Macros page**
 
@@ -339,11 +344,29 @@ It has its own list, "Macros for", which does not follow "Applies to". Today it 
 
 How: one rule for "this system is played by the console runner" (today `hasGameSettings` in `settingsTabs.js`), used by the panel, Settings, Controls and Macros. Tests that state the old behaviour change with it: T-SCP-11 in `scope.test.js`, and T-SCP-5 / T-SCP-11 in `gameSettings.render.test.js`. `docs/09-user-guide/USAGE.md` needs the same note for controls and macros as it has for settings.
 
-**Left for the stakeholder, unchanged until decided**
+**The sentence about Windows games, on Controls and Macros**
 
-| Question | Options | Recommendation |
-|---|---|---|
-| "Cheats" in the details panel of a Windows game: only the console runner reads cheats, so it does nothing there | A hide it for Windows games; B leave it | A: same fault, same rule, one condition |
-| "All games" on Controls and "Every game" on Macros ("Available in all games.") do not reach Windows games, and nothing says so | A add one short sentence to the existing hint line of each: "Windows games use the controls set inside the game."; B leave the wording | A: otherwise someone with a Windows game still sets keys that do nothing |
+Decided by the stakeholder on 2026-12-23: "Làm cả hai" (do both): hide "Cheats" for Windows games (T-CWN-21 to 23), and add this sentence. Not chosen: leaving "Cheats", and leaving the wording as it was.
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-CWN-24 | Controls, hint in the "Applies to" card, with "All games" (also when a Windows choice reads as "All games", T-CWN-3) | text | "Each system can have its own buttons: a NES pad and a PlayStation pad are not alike. Windows games use the controls set inside the game." | exact |
+| T-CWN-25 | Macros, text after the "Macros for" list, with "Every game" | text | "Available in all games. Windows games use the controls set inside the game." | exact |
+| T-CWN-26 | the sentence | place; when | last, in the same text element as the present hint, after one space; same size and colour, no icon, no link. Once on each page; not there when a system or a console game is chosen, and never on Settings | exact |
+| T-CWN-27 | the hint | lines | see the table below; nothing cut, no sideways scroll | exact |
+| T-CWN-28 | the card | height, text position | see the table below | +/- 2 px |
+
+It shows only with "All games" / "Every game" because only that choice could be taken to include Windows games.
+
+Expected wrap. The longer text no longer fits beside the list, so the card's own wrapping puts it on a row under it, from the card's left padding. No style change is needed.
+
+| Page | Window, sidebar | Hint | Card height, before and after |
+|---|---|---|---|
+| Controls | 1000 px, open (224 px) | under the list, 2 lines | 88 to 106 px |
+| Controls | 1000 px, rail; 1280 px, open or rail | under the list, 1 line (it was beside the list) | 59 to 88 px |
+| Macros | 1000 px, open (224 px) | under the list, 1 line; the "Buttons" choice on a third row, at the right | 104 to 135 px |
+| Macros | 1000 px, rail; 1280 px, open or rail | under the list, 1 line; the "Buttons" choice on that same row, at the right | 63 to 104 px |
+
+Measured on a scratch page with the real font and the styles copied from `ScopeBar.svelte`, `Macros.svelte` and `Select.svelte`, in headless Chrome, with the 8 px scrollbar; not on the built app.
 
 **Found, not changed here.** The gamepad checkbox says "Windows games", but it is applied only when a game is prepared from a disc, a folder or an archive; no code applies it to Steam's Windows, and on a Windows computer there is no Wine for it to set. Its wording is a matter for the backlog.
