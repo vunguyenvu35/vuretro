@@ -1,10 +1,35 @@
 #!/usr/bin/env python3
-"""Post-process the pandoc docx: table cell style, shaded/repeating header rows, core properties."""
+"""Post-process the pandoc docx: table cell style, shaded/repeating header rows, core properties.
+
+Usage: post.py <raw.docx> <out.docx> [--title T] [--creator C] [--expect-drawings N]
+               [--picture-sizes WxH,WxH,...]
+               [--drop-custom PREFIX] [--strip-prefix PATH]
+Defaults are those of the Vietnamese reference document. Used also by
+scripts/docs-export: the markers <!--VR-LANDSCAPE-BEGIN--> / <!--VR-LANDSCAPE-END-->
+(written by its Lua filter) become section breaks around a landscape page, and
+--expect-drawings fails the build when the number of embedded pictures differs.
+--picture-sizes (inches, in document order) restores the intended sizes: pandoc caps
+every picture at the portrait text width, also on landscape pages.
+With SOURCE_DATE_EPOCH set, the zip entries get that time (reproducible bytes).
+"""
+import argparse
+import os
 import re
 import sys
+import time
 import zipfile
 
-SRC, DST = sys.argv[1], sys.argv[2]
+ap = argparse.ArgumentParser()
+ap.add_argument('src')
+ap.add_argument('dst')
+ap.add_argument('--title', default='vuretro — Bản đối chiếu tài liệu dự án')
+ap.add_argument('--creator', default='vuretro PM')
+ap.add_argument('--expect-drawings', type=int, default=None)
+ap.add_argument('--picture-sizes', default='', help='WxH in inches, comma-separated, in document order')
+ap.add_argument('--drop-custom', default=None, help='drop custom properties whose name starts with this')
+ap.add_argument('--strip-prefix', default=None, help='remove this path prefix from every part (temp paths)')
+ARGS = ap.parse_args()
+SRC, DST = ARGS.src, ARGS.dst
 FILL = '1F3864'
 zin = zipfile.ZipFile(SRC)
 files = {n: zin.read(n) for n in zin.namelist() if not n.endswith('/')}
@@ -69,18 +94,81 @@ def fix_code(m):
 d = re.sub(r'<w:p><w:pPr><w:pStyle w:val="SourceCode"\s*/>.*?</w:p>', fix_code, d, flags=re.S)
 n_before = d.count('<w:tbl>')
 d = re.sub(r'<w:tbl>.*?</w:tbl>', fix_table, d, flags=re.S)
+
+
+def esc(x):
+    return x.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+
+# ---- landscape sections (export only; the reference document has no markers)
+BEGIN, END = '<!--VR-LANDSCAPE-BEGIN-->', '<!--VR-LANDSCAPE-END-->'
+n_land = d.count(BEGIN)
+if n_land != d.count(END):
+    sys.exit(f'post.py: unbalanced landscape markers ({n_land} begin, {d.count(END)} end)')
+if n_land:
+    body_sect = re.findall(r'<w:sectPr>.*?</w:sectPr>', d, flags=re.S)[-1]
+    plain = re.sub(r'<w:titlePg\s*/>', '', body_sect)
+    land = re.sub(r'<w:pgSz [^>]*/>', '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>', plain)
+    tiny = ('<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>'
+            '<w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr>{}</w:pPr></w:p>')
+    first = [True]
+
+    def begin(_):
+        sect = body_sect if first[0] else plain
+        first[0] = False
+        return tiny.format(sect)
+    d = re.sub(re.escape(BEGIN), begin, d)
+    d = d.replace(END, tiny.format(land))
+    # the last section is portrait and never holds the cover
+    i = d.rfind(body_sect)
+    d = d[:i] + plain + d[i + len(body_sect):]
+n_draw = d.count('<w:drawing>')
+if ARGS.expect_drawings is not None and n_draw != ARGS.expect_drawings:
+    sys.exit(f'post.py: {n_draw} pictures embedded, {ARGS.expect_drawings} expected')
+if ARGS.picture_sizes:
+    sizes = [tuple(float(v) for v in s.split('x')) for s in ARGS.picture_sizes.split(',')]
+    if len(sizes) != n_draw:
+        sys.exit(f'post.py: {n_draw} pictures embedded, {len(sizes)} sizes given')
+    todo = iter(sizes)
+
+    def resize(m):
+        w, h = next(todo)
+        cx, cy = (int(v) for v in re.search(r'<wp:extent cx="(\d+)" cy="(\d+)"', m.group(0)).groups())
+        if abs((cx / cy) / (w / h) - 1) > 0.02:  # wrong picture for this size
+            sys.exit(f'post.py: picture shape {cx}x{cy} does not match the size {w}x{h} in')
+        new = f'cx="{round(w * 914400)}" cy="{round(h * 914400)}"'
+        return re.sub(r'(<(?:wp:extent|a:ext) )cx="\d+" cy="\d+"', lambda x: x.group(1) + new, m.group(0))
+    d = re.sub(r'<w:drawing>.*?</w:drawing>', resize, d, flags=re.S)
 files['word/document.xml'] = d.encode()
 
+if ARGS.strip_prefix:
+    for n in list(files):
+        if n.endswith('.xml') or n.endswith('.rels'):
+            files[n] = files[n].replace(ARGS.strip_prefix.encode(), b'')
+if ARGS.drop_custom and 'docProps/custom.xml' in files:
+    cx = files['docProps/custom.xml'].decode()
+    cx = re.sub(r'<property [^>]*name="%s[^"]*">.*?</property>' % re.escape(ARGS.drop_custom), '', cx, flags=re.S)
+    files['docProps/custom.xml'] = cx.encode()
+
 core = files['docProps/core.xml'].decode()
-title = 'vuretro — Bản đối chiếu tài liệu dự án'
+title = esc(ARGS.title)
 if '<dc:title>' in core:
     core = re.sub(r'<dc:title>.*?</dc:title>', f'<dc:title>{title}</dc:title>', core)
 else:
     core = core.replace('</cp:coreProperties>', f'<dc:title>{title}</dc:title></cp:coreProperties>')
-core = re.sub(r'<dc:creator>.*?</dc:creator>', '<dc:creator>vuretro PM</dc:creator>', core)
+core = re.sub(r'<dc:creator>.*?</dc:creator>', f'<dc:creator>{esc(ARGS.creator)}</dc:creator>', core)
 files['docProps/core.xml'] = core.encode()
 
+epoch = os.environ.get('SOURCE_DATE_EPOCH')
+stamp = time.gmtime(int(epoch))[:6] if epoch else None
 with zipfile.ZipFile(DST, 'w', zipfile.ZIP_DEFLATED) as z:
     for n in ['[Content_Types].xml'] + [x for x in files if x != '[Content_Types].xml']:
-        z.writestr(n, files[n])
+        if stamp:
+            info = zipfile.ZipInfo(n, date_time=stamp)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, files[n])
+        else:
+            z.writestr(n, files[n])
 print('tables:', n_before, 'header rows:', d.count('<w:tblHeader'))
+if n_land or ARGS.expect_drawings is not None:
+    print('pictures:', n_draw, 'landscape sections:', n_land)
