@@ -5,13 +5,13 @@
 //!
 //! A process that holds its server's files only as mappings (no descriptor) is found by the
 //! region pass, `region_paths`: `proc_pidinfo(PROC_PIDREGIONPATHINFO)` region by region (the SDK
-//! has no vnode-only flavour), bounded, stopping at the first hit.
+//! has no vnode-only flavour), from a cursor within a time budget, stopping at the first hit.
 //!
 //! Sockets are not read: on the G-1 prefix (Sikarugir 10.0) `lsof` shows every Wine process's
 //! server directory as regular files (`tmpmap-*`, type REG), and its Unix sockets carry no path
 //! (`->0x...`). A process whose only tie is a socket would be "not ours".
 
-use super::{ServerDir, WalkEnd};
+use super::{ServerDir, WalkEnd, WalkStep};
 use std::ffi::CStr;
 use std::mem::size_of;
 use std::os::raw::{c_char, c_int, c_void};
@@ -122,27 +122,37 @@ fn path_of(raw: &[c_char; 1024]) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Walk `pid`'s memory regions from the lowest address, until a file-backed region's path makes
-/// `hit` true, `max_calls` calls were made, `max_time` passed, or a call fails (also how the end
-/// of the address space shows). Paths only: no file is opened.
+/// Walk `pid`'s memory regions from address `from`, until a file-backed region's path makes
+/// `hit` true, `max_calls` calls were made, `budget` passed, or a call fails (also how the end of
+/// the address space shows). Gives where the next step starts: the walk goes on from there at
+/// the next probe (revision 2026-12-23). The address must increase at every call. Paths only: no
+/// file is opened.
 pub(super) fn region_paths(
     pid: u32,
+    from: u64,
     max_calls: u32,
-    max_time: std::time::Duration,
+    budget: std::time::Duration,
     hit: &dyn Fn(&Path) -> bool,
-) -> WalkEnd {
+) -> WalkStep {
     let Ok(pid) = c_int::try_from(pid) else {
-        return WalkEnd::Failed;
+        return WalkStep::failed(from);
     };
-    let from = std::time::Instant::now();
+    let started = std::time::Instant::now();
     let size = size_of::<ProcRegionWithPathInfo>() as c_int;
-    let mut address: u64 = 0;
-    for calls in 0.. {
+    let mut address = from;
+    let mut calls: u32 = 0;
+    let step = |end, next, calls| WalkStep {
+        end,
+        next,
+        calls,
+        spent: started.elapsed(),
+    };
+    loop {
         if calls >= max_calls {
-            return WalkEnd::CallBound;
+            return step(WalkEnd::CallBound, address, calls);
         }
-        if from.elapsed() >= max_time {
-            return WalkEnd::TimeBound;
+        if started.elapsed() >= budget {
+            return step(WalkEnd::TimeBound, address, calls);
         }
         // SAFETY: an all-zero struct of plain integers is valid.
         let mut info: ProcRegionWithPathInfo = unsafe { std::mem::zeroed() };
@@ -156,28 +166,30 @@ pub(super) fn region_paths(
                 size,
             )
         };
+        calls += 1;
         if n != size {
-            return if calls == 0 {
+            // the first call of a walk from the start failing: the process cannot be read
+            let end = if calls == 1 && from == 0 {
                 WalkEnd::Failed
             } else {
                 WalkEnd::Ended
             };
-        }
-        if let Some(path) = path_of(&info.prp_vip.vip_path) {
-            if hit(&path) {
-                return WalkEnd::Hit;
-            }
+            return step(end, address, calls);
         }
         let next = info
             .prp_prinfo
             .pri_address
             .saturating_add(info.prp_prinfo.pri_size);
         if next <= address {
-            return WalkEnd::Failed;
+            return step(WalkEnd::Failed, address, calls);
+        }
+        if let Some(path) = path_of(&info.prp_vip.vip_path) {
+            if hit(&path) {
+                return step(WalkEnd::Hit, next, calls);
+            }
         }
         address = next;
     }
-    WalkEnd::Failed
 }
 
 /// The Wine server directory of `prefix`: `stat` of the folder and this user's ID.

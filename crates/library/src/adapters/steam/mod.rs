@@ -46,8 +46,8 @@ mod tie_macos;
 
 #[cfg(target_os = "macos")]
 pub use matching::{
-    classify, is_candidate, program_of, Drives, Kind, ProcInfo, RegionStats, ServerDir, Tie,
-    WalkEnd, REGION_MAX_CALLS, REGION_MAX_TIME,
+    classify, is_candidate, program_of, Drives, Kind, ProcInfo, RegionStats, RegionWalk, ServerDir,
+    Tie, WalkEnd, WalkStep, Walks, REGION_LIFETIME_CALLS, WALK_BUDGET,
 };
 #[cfg(target_os = "macos")]
 pub use play::SteamGameProcess;
@@ -90,6 +90,46 @@ pub const INSTALLER_PINS: &[&str] =
     &["7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb"];
 
 #[cfg(target_os = "macos")]
+/// What a started child is doing now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChildNow {
+    Running,
+    /// It ended, with its exit code (`None`: ended by a signal, or it cannot be told).
+    Exited(Option<i32>),
+}
+
+#[cfg(target_os = "macos")]
+/// A process the adapter started and did not wait for (`SteamSys::spawn`).
+pub trait Spawned: Send {
+    fn pid(&self) -> u32;
+    /// Whether it still runs; reaps it once it has ended.
+    fn try_wait(&mut self) -> ChildNow;
+    /// It is not followed: reaped when it ends, so no zombie stays behind.
+    fn detach(self: Box<Self>);
+}
+
+#[cfg(target_os = "macos")]
+/// The `steam.exe` the app started (revision 2026-12-23, ruling 3): kept in memory only.
+struct SpawnedSteam {
+    child: Box<dyn Spawned>,
+    /// Its start time, from the first look that lists its PID.
+    start_time: Option<u64>,
+    /// Its exit code once it ended.
+    exited: Option<Option<i32>>,
+}
+
+#[cfg(target_os = "macos")]
+/// What a look knows of the `steam.exe` the app started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChildSeen {
+    None,
+    /// It runs, and it is the same process (PID and start time): it is Steam.
+    Running(u32),
+    /// It ended (exit code), or its PID now names another process (`None`).
+    Exited(Option<i32>),
+}
+
+#[cfg(target_os = "macos")]
 /// What the adapter needs from the machine. The real one is `real::RealSys`.
 pub trait SteamSys: Send + Sync {
     /// The processes of this user.
@@ -127,8 +167,9 @@ pub trait SteamSys: Send + Sync {
         log: &Path,
         stop: Option<(&AtomicBool, &Built)>,
     ) -> Result<(), String>;
-    /// Start a command and do not wait (Steam itself); its output is added to `log`.
-    fn spawn(&self, cmd: &Built, log: &Path) -> Result<(), String>;
+    /// Start a command and do not wait (Steam itself); its output is added to `log`. The child
+    /// is given back, to follow or to `detach`.
+    fn spawn(&self, cmd: &Built, log: &Path) -> Result<Box<dyn Spawned>, String>;
 
     // ---- Play (slice 3); the bodies are those of a machine that cannot tell ----
 
@@ -148,10 +189,18 @@ pub trait SteamSys: Send + Sync {
     fn descriptor_paths(&self, _pid: u32) -> Option<Vec<PathBuf>> {
         None
     }
-    /// Walk a process's file-backed memory regions until `hit` is true for one's path, within
-    /// `REGION_MAX_CALLS` calls and `REGION_MAX_TIME` (the region pass). Paths only.
-    fn region_walk(&self, _pid: u32, _hit: &dyn Fn(&Path) -> bool) -> WalkEnd {
-        WalkEnd::Failed
+    /// Walk a process's file-backed memory regions from address `from` until `hit` is true for
+    /// one's path, within `max_calls` calls and `budget` of time (the region pass; revision
+    /// 2026-12-23). Paths only.
+    fn region_walk(
+        &self,
+        _pid: u32,
+        from: u64,
+        _max_calls: u32,
+        _budget: Duration,
+        _hit: &dyn Fn(&Path) -> bool,
+    ) -> WalkStep {
+        WalkStep::failed(from)
     }
     /// Now, in seconds since the epoch (the clock of process start times).
     fn now_secs(&self) -> u64 {
@@ -239,6 +288,8 @@ pub struct SteamAdapter {
     /// Play's clock and limits (tests make them fake and short).
     clock: Arc<dyn Clock>,
     play_limits: PlayLimits,
+    /// The `steam.exe` the app started last, while it is followed (memory only).
+    child: std::sync::Mutex<Option<SpawnedSteam>>,
 }
 
 #[cfg(target_os = "macos")]
@@ -266,7 +317,50 @@ impl SteamAdapter {
             tie: Arc::new(matching::Tie::default()),
             clock: Arc::new(SystemClock::new()),
             play_limits: PlayLimits::default(),
+            child: std::sync::Mutex::new(None),
         }
+    }
+
+    /// Follow `child`, the `steam.exe` just started (`Steam(Silent)` or `Steam(Plain)` only); the
+    /// one followed before is let go.
+    pub(super) fn follow_child(&self, child: Box<dyn Spawned>) {
+        let mut slot = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(old) = slot.take() {
+            old.child.detach();
+        }
+        *slot = Some(SpawnedSteam {
+            child,
+            start_time: None,
+            exited: None,
+        });
+    }
+
+    /// The `steam.exe` the app started, as `procs` (a look at this user's processes) shows it:
+    /// alive with the same PID and start time, it is Steam whatever its command line.
+    pub(crate) fn child_seen(&self, procs: &[ProcInfo]) -> ChildSeen {
+        let mut slot = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(s) = slot.as_mut() else {
+            return ChildSeen::None;
+        };
+        if let Some(code) = s.exited {
+            return ChildSeen::Exited(code);
+        }
+        if let ChildNow::Exited(code) = s.child.try_wait() {
+            s.exited = Some(code);
+            return ChildSeen::Exited(code);
+        }
+        let pid = s.child.pid();
+        if let Some(p) = procs.iter().find(|p| p.pid == pid) {
+            match s.start_time {
+                None => s.start_time = Some(p.start_time),
+                Some(t) if t != p.start_time => {
+                    s.exited = Some(None);
+                    return ChildSeen::Exited(None);
+                }
+                Some(_) => {}
+            }
+        }
+        ChildSeen::Running(pid)
     }
 
     /// Another clock for Play's waits (tests).

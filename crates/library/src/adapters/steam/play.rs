@@ -6,10 +6,10 @@
 //! SIGKILL to those still there after `stop_grace`. Steam and its wineserver are never touched.
 
 use super::command::{self, Action, SteamArg};
-use super::matching::{classify, Drives, Kind, ProcInfo, Tie};
-use super::probe::tied;
+use super::matching::{classify, Drives, Kind, ProcInfo, RegionStats, Tie};
+use super::probe::{server_seen, tied, tied_to, Look};
 use super::registry::parse_active_user;
-use super::{SteamAdapter, SteamSys};
+use super::{ChildSeen, SteamAdapter, SteamSys};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use std::time::Duration;
 use vuretro_core::ports::{Exit, GameProcess};
 use vuretro_core::steam::{IssueKind, SteamIssue};
 use vuretro_core::steam_library::SteamGame;
-use vuretro_core::steam_play::{wait_and_launch, Clock, Follow, LaunchOps, PlayLimits};
+use vuretro_core::steam_play::{wait_and_launch, Clock, Follow, LaunchOps, PlayLimits, SteamChild};
 
 /// One launch's view of the machine, for `wait_and_launch`.
 struct PlayOps<'a> {
@@ -29,25 +29,54 @@ struct PlayOps<'a> {
 }
 
 impl PlayOps<'_> {
-    /// What each process of the Steam prefix is, now.
-    fn kinds(&self) -> Vec<Kind> {
+    /// What each process of the Steam prefix is, now; Steam and the game are walked first and
+    /// "other" only when `others`. With it, the `steam.exe` the app started, as this look sees it.
+    fn look(&self, others: bool) -> (Vec<Kind>, ChildSeen, bool) {
         let procs = self.a.sys.processes();
-        tied(
+        let server = self.a.sys.server_dir(&self.a.prefix());
+        let look = Look {
+            drives: &self.drives,
+            game: self.install_dir,
+            others,
+        };
+        let kinds: Vec<Kind> = tied_to(
             self.a.sys.as_ref(),
             &self.a.tie,
-            &self.a.prefix(),
+            server.as_ref(),
             &procs,
             true,
+            &look,
         )
         .into_iter()
         .map(|p| classify(p, &self.drives, self.install_dir))
-        .collect()
+        .collect();
+        let server_seen = others && server_seen(self.a.sys.as_ref(), server.as_ref(), &procs);
+        (kinds, self.a.child_seen(&procs), server_seen)
+    }
+
+    fn kinds(&self) -> Vec<Kind> {
+        self.look(false).0
     }
 }
 
 impl LaunchOps for PlayOps<'_> {
+    // the `steam.exe` the app started is Steam while it runs, tied or not yet (revision
+    // 2026-12-23, ruling 3)
     fn steam_running(&self) -> bool {
-        self.kinds().contains(&Kind::Steam)
+        let (kinds, child, _) = self.look(false);
+        kinds.contains(&Kind::Steam) || matches!(child, ChildSeen::Running(_))
+    }
+    fn child(&self) -> SteamChild {
+        match self.a.child_seen(&self.a.sys.processes()) {
+            ChildSeen::None => SteamChild::None,
+            ChildSeen::Running(_) => SteamChild::Running,
+            ChildSeen::Exited(_) => SteamChild::Exited,
+        }
+    }
+    // anything of the prefix: a tied process of any kind, its wineserver, or the app's child
+    fn prefix_seen(&self) -> bool {
+        let (kinds, child, server) = self.look(true);
+        !kinds.is_empty() || server || matches!(child, ChildSeen::Running(_))
     }
     fn signed_in(&self) -> Option<bool> {
         self.a.ask_signed_in(self.wine)
@@ -89,6 +118,21 @@ impl SteamAdapter {
     /// Add one of the app's own lines to `steam.log` (capped; never a value read from Steam).
     pub(super) fn note(&self, line: &str) {
         self.sys.note(&self.steam_log(), line);
+    }
+
+    /// The numbers of a failed Play (revision 2026-12-23, ruling 5): the tie since `before`, and
+    /// the `steam.exe` the app started. Numbers only: no path, no value read from Steam.
+    fn note_failure(&self, before: RegionStats) {
+        let (alive, code) = match self.child_seen(&self.sys.processes()) {
+            ChildSeen::None => ("no", None),
+            ChildSeen::Running(_) => ("yes", None),
+            ChildSeen::Exited(code) => ("no", code),
+        };
+        self.note(&format!(
+            "Play failure tie: {}; spawned child alive: {alive}, exit code: {}",
+            tie_numbers(&self.tie.region_stats().since(&before)),
+            code.map_or_else(|| "none".to_string(), |c| c.to_string())
+        ));
     }
 
     /// Whether someone is signed in: the bounded `reg query` of `ActiveUser`, its output read in
@@ -172,14 +216,17 @@ impl SteamAdapter {
         stop: &AtomicBool,
         log: &dyn Fn(&str),
     ) -> Result<Box<dyn GameProcess>, SteamIssue> {
+        let before = self.tie.region_stats();
         let Some(install_dir) = self.inside_prefix(&game.install_dir) else {
             self.note(&format!(
                 "Play: app {} refused: its folder is not inside the Steam prefix",
                 game.app_id
             ));
+            self.note_failure(before);
             return Err(SteamIssue::new(IssueKind::Other));
         };
         let Some(wine) = self.sys.engine_wine() else {
+            self.note_failure(before);
             return Err(SteamIssue::new(IssueKind::NotSetUp));
         };
         let drives = self.drives();
@@ -203,6 +250,9 @@ impl SteamAdapter {
                 "Play: app {} ended with {:?}",
                 game.app_id, e.kind
             ));
+            if e.kind != IssueKind::Cancelled {
+                self.note_failure(before);
+            }
             match e.kind {
                 // the person stopped it, or a kind with nothing in the log to see
                 IssueKind::Cancelled | IssueKind::GameDidNotStart | IssueKind::NotSignedIn => e,
@@ -224,6 +274,14 @@ impl SteamAdapter {
             .with_drives(drives),
         ))
     }
+}
+
+/// The tie's numbers for `steam.log` (revision 2026-12-23, ruling 5).
+fn tie_numbers(r: &RegionStats) -> String {
+    format!(
+        "{} processes; walks: {} tied, {} partial (cursor), {} not tied",
+        r.processes, r.hits, r.partial, r.not_tied
+    )
 }
 
 /// The game started through Steam (its `GameProcess`).
@@ -306,10 +364,9 @@ impl SteamGameProcess {
             self.probes,
             self.slowest.as_millis()
         ));
-        let r = self.tie.region_stats();
         self.note(&format!(
-            "Play: region pass on {} processes: {} tied, {} over the call bound, {} over the time bound, {} not tied",
-            r.walks, r.hits, r.call_bound, r.time_bound, r.failed
+            "Play end tie: {}",
+            tie_numbers(&self.tie.region_stats())
         ));
     }
 
@@ -320,11 +377,23 @@ impl SteamGameProcess {
 
     /// Those of `procs` that are the game's (re-tied and re-classified); `full`: the whole list.
     fn game_pids_in(&self, procs: &[ProcInfo], full: bool) -> Vec<u32> {
-        tied(self.sys.as_ref(), &self.tie, &self.prefix, procs, full)
-            .into_iter()
-            .filter(|p| classify(p, &self.drives, Some(&self.install_dir)) == Kind::Game)
-            .map(|p| p.pid)
-            .collect()
+        let look = Look {
+            drives: &self.drives,
+            game: Some(&self.install_dir),
+            others: false,
+        };
+        tied(
+            self.sys.as_ref(),
+            &self.tie,
+            &self.prefix,
+            procs,
+            full,
+            &look,
+        )
+        .into_iter()
+        .filter(|p| classify(p, &self.drives, Some(&self.install_dir)) == Kind::Game)
+        .map(|p| p.pid)
+        .collect()
     }
 }
 

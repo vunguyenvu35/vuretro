@@ -4,8 +4,8 @@
 //! stub program.
 
 use super::super::{engines, machine, wine_installer};
-use super::matching::{ServerDir, WalkEnd, REGION_MAX_CALLS, REGION_MAX_TIME};
-use super::{Built, ProcInfo, SteamSys};
+use super::matching::{ServerDir, WalkStep};
+use super::{Built, ChildNow, ProcInfo, Spawned, SteamSys};
 use crate::archive::staging::{FreeSpace, SysinfoFreeSpace};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -170,6 +170,30 @@ pub(super) fn read_capped(
     }
 }
 
+/// A child started by `spawn`, followed by `try_wait` (which reaps it once it ended).
+struct RealChild(std::process::Child);
+
+impl Spawned for RealChild {
+    fn pid(&self) -> u32 {
+        self.0.id()
+    }
+    fn try_wait(&mut self) -> ChildNow {
+        match self.0.try_wait() {
+            Ok(None) => ChildNow::Running,
+            Ok(Some(status)) => ChildNow::Exited(status.code()),
+            // it cannot be asked: taken as ended (fail closed)
+            Err(_) => ChildNow::Exited(None),
+        }
+    }
+    fn detach(self: Box<Self>) {
+        let mut child = self.0;
+        // reaped when it ends, so no zombie stays behind
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+}
+
 impl SteamSys for RealSys {
     fn processes(&self) -> Vec<ProcInfo> {
         // only the processes of this user (tech design 4.2)
@@ -254,13 +278,8 @@ impl SteamSys for RealSys {
         }
     }
 
-    fn spawn(&self, cmd: &Built, log: &Path) -> Result<(), String> {
-        let mut child = start(cmd, log)?;
-        // reaped when it ends, so no zombie stays behind
-        std::thread::spawn(move || {
-            let _ = child.wait();
-        });
-        Ok(())
+    fn spawn(&self, cmd: &Built, log: &Path) -> Result<Box<dyn Spawned>, String> {
+        Ok(Box::new(RealChild(start(cmd, log)?)))
     }
 
     fn query(&self, cmd: &Built, limit: Duration, log: &Path) -> Result<String, String> {
@@ -275,8 +294,15 @@ impl SteamSys for RealSys {
         super::tie_macos::descriptor_paths(pid)
     }
 
-    fn region_walk(&self, pid: u32, hit: &dyn Fn(&Path) -> bool) -> WalkEnd {
-        super::tie_macos::region_paths(pid, REGION_MAX_CALLS, REGION_MAX_TIME, hit)
+    fn region_walk(
+        &self,
+        pid: u32,
+        from: u64,
+        max_calls: u32,
+        budget: Duration,
+        hit: &dyn Fn(&Path) -> bool,
+    ) -> WalkStep {
+        super::tie_macos::region_paths(pid, from, max_calls, budget, hit)
     }
 
     fn processes_of(&self, pids: &[u32]) -> Vec<ProcInfo> {

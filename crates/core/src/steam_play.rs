@@ -94,6 +94,17 @@ impl Clock for SystemClock {
     }
 }
 
+/// The `steam.exe` this launch started (revision 2026-12-23, ruling 3): the app's own child.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SteamChild {
+    /// None was started (Steam already ran, or was started elsewhere).
+    None,
+    /// It still runs: it is Steam, tied or not yet.
+    Running,
+    /// It has ended (a hand-off to a Steam already there, a self-update, or a crash).
+    Exited,
+}
+
 /// What one launch needs from the machine (the adapter's probe and commands).
 pub trait LaunchOps {
     /// Steam's own `steam.exe` runs in the Steam prefix.
@@ -107,6 +118,14 @@ pub trait LaunchOps {
     fn applaunch(&self, app_id: u32) -> Result<(), String>;
     /// A process whose program is under the game's install folder runs.
     fn game_running(&self) -> bool;
+    /// The `steam.exe` started by `start_steam`, if any, now.
+    fn child(&self) -> SteamChild {
+        SteamChild::None
+    }
+    /// Anything of the Steam prefix is seen: a tied process or the prefix's own wineserver.
+    fn prefix_seen(&self) -> bool {
+        self.steam_running()
+    }
 }
 
 /// Wait until Steam is Ready (starting it if it is not running), ask it to start the game, and
@@ -136,16 +155,20 @@ pub fn wait_and_launch(
     // b. wait for Ready: Steam up and someone signed in
     let mut deadline = started + limits.ready;
     let mut signing_in = false;
-    // tech design 4.3 (TA conformance slice 3, S2): a start fails when Steam is not seen within
-    // EARLY_END of it; once seen, only when it has been unseen for EARLY_END in a row (a
-    // self-update re-executes Steam and may leave a gap of several looks)
+    // revision 2026-12-23, ruling 4 (replaces 4.3 for a Steam the app started): while the
+    // spawned steam.exe runs, Play waits (READY stays the bound). Otherwise it fails only when
+    // nothing of the prefix (a tied process, its wineserver) has been seen for EARLY_END in a
+    // row, counted from the child's end when there was one: a self-update re-executes Steam and
+    // may leave a gap of several looks
     let mut last_seen: Option<Duration> = None;
+    let mut child_ended: Option<Duration> = None;
     loop {
         if stop.load(Ordering::SeqCst) {
             return Err(cancelled());
         }
         let now = clock.now();
-        if ops.steam_running() {
+        let child = ops.child();
+        if ops.steam_running() || child == SteamChild::Running {
             last_seen = Some(now);
             match ops.signed_in() {
                 Some(true) => break,
@@ -156,8 +179,19 @@ pub fn wait_and_launch(
                 }
                 _ => {}
             }
-        } else if now.saturating_sub(last_seen.unwrap_or(started)) >= limits.early_end {
-            return Err(SteamIssue::new(IssueKind::SteamDidNotStart));
+        } else {
+            if ops.prefix_seen() {
+                last_seen = Some(now);
+            }
+            if child == SteamChild::Exited {
+                child_ended.get_or_insert(now);
+            }
+            let from = last_seen
+                .unwrap_or(started)
+                .max(child_ended.unwrap_or(started));
+            if now.saturating_sub(from) >= limits.early_end {
+                return Err(SteamIssue::new(IssueKind::SteamDidNotStart));
+            }
         }
         if now >= deadline {
             let kind = if signing_in {
@@ -885,6 +919,7 @@ mod tests {
         let clock = FakeClock::default();
         let mut s = Script::new(&clock);
         s.steam = Box::new(|_| false);
+        s.signed = Box::new(|_| None);
         s.child = Box::new(|t| match t {
             t if t <= 0.0 => SteamChild::None,
             t if t < 3.0 => SteamChild::Running,
@@ -928,7 +963,8 @@ mod tests {
         let (r, _) = run(&s, &stop);
         assert_eq!(kind(&r), Some(IssueKind::SteamDidNotStart));
         let t = clock.now().as_secs_f64();
-        assert!((40.0..42.1).contains(&t), "gave up at {t} s");
+        // the last look that saw it was at 28 s (one every 2 s)
+        assert!((38.0..42.1).contains(&t), "gave up at {t} s");
     }
 
     #[test]

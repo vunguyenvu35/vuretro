@@ -3214,6 +3214,8 @@ mod play {
     fn a_spawned_steam_that_exits_with_nothing_left_did_not_start_ten_seconds_later() {
         let clock = Arc::new(FakeClock::default());
         let mut sys = FakeSys::new(clock.clone(), Box::new(|_| Vec::new()));
+        // it ends before anyone could be signed in
+        sys.active = Box::new(|_| None);
         sys.child_life = Arc::new(|t| {
             if t < 3.0 {
                 ChildNow::Running
@@ -3265,7 +3267,8 @@ mod play {
 
     #[test]
     fn every_play_failure_but_cancelled_writes_one_tie_line_in_numbers_only() {
-        let failures: Vec<(IssueKind, Box<dyn Fn(&mut FakeSys)>, bool)> = vec![
+        type Setup = Box<dyn Fn(&mut FakeSys)>;
+        let failures: Vec<(IssueKind, Setup, bool)> = vec![
             (
                 IssueKind::NotReady,
                 Box::new(|s: &mut FakeSys| s.active = Box::new(|_| None)),

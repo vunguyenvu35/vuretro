@@ -16,6 +16,7 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 /// One process of the machine, as the probe needs it. No environment is read.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -107,59 +108,140 @@ impl ServerDir {
     }
 }
 
-/// The bounds of the mapped-region pass, per process (tech design G-1 B2 item 2).
-pub const REGION_MAX_CALLS: u32 = 4096;
-pub const REGION_MAX_TIME: std::time::Duration = std::time::Duration::from_millis(10);
+/// The most region calls one process is ever given, over all its walks (revision 2026-12-23,
+/// ruling 1): past it, it is not ours and is walked no more.
+pub const REGION_LIFETIME_CALLS: u32 = 65_536;
+/// The region-walk time of one probe, over all the processes it walks (ruling 2).
+pub const WALK_BUDGET: Duration = Duration::from_millis(6);
 
-/// How a walk over a process's file-backed memory regions ended.
+/// How one step of a walk over a process's file-backed memory regions ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WalkEnd {
     /// A region's file lies in the server directory.
     Hit,
     /// Every region was looked at (the walk reached the end of the address space).
     Ended,
-    /// Stopped after `REGION_MAX_CALLS` calls.
+    /// Stopped after the calls it was given.
     CallBound,
-    /// Stopped after `REGION_MAX_TIME`.
+    /// Stopped after the time it was given: it goes on from its cursor at the next probe.
     TimeBound,
     /// A call failed (gone, not readable, or a broken answer).
     Failed,
 }
 
-/// What the region pass did, for the `steam.log` line (numbers only).
+/// One step of a region walk: how it ended, where the next step starts (the first address not
+/// looked at), the calls it made and the time it took.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WalkStep {
+    pub end: WalkEnd,
+    pub next: u64,
+    pub calls: u32,
+    pub spent: Duration,
+}
+
+impl WalkStep {
+    /// A walk that could not be made.
+    pub fn failed(from: u64) -> WalkStep {
+        WalkStep {
+            end: WalkEnd::Failed,
+            next: from,
+            calls: 0,
+            spent: Duration::ZERO,
+        }
+    }
+}
+
+/// What the region pass did, for the `steam.log` lines (numbers only).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RegionStats {
-    /// Processes walked.
+    /// The Wine programs of the last look.
+    pub processes: u32,
+    /// Walk steps made.
     pub walks: u32,
-    /// Tied by a mapping.
+    /// Steps that tied a process by a mapping.
     pub hits: u32,
-    pub call_bound: u32,
-    pub time_bound: u32,
-    /// Walks that failed, or reached the end without a hit.
-    pub failed: u32,
+    /// Steps that ran out of the probe's budget: the walk goes on from its cursor.
+    pub partial: u32,
+    /// Steps that ended without a hit (the whole space, a failed call, or the lifetime cap).
+    pub not_tied: u32,
+}
+
+impl RegionStats {
+    /// What was done since `before` (the processes of the last look stay as they are).
+    pub fn since(&self, before: &RegionStats) -> RegionStats {
+        RegionStats {
+            processes: self.processes,
+            walks: self.walks.saturating_sub(before.walks),
+            hits: self.hits.saturating_sub(before.hits),
+            partial: self.partial.saturating_sub(before.partial),
+            not_tied: self.not_tied.saturating_sub(before.not_tied),
+        }
+    }
 }
 
 /// A "not ours" verdict is kept only for a process that has run this long: a Wine process may not
 /// hold its server's files in its first moments.
 const SETTLED_SECS: u64 = 5;
 
-/// The tie of processes to the prefix, with its verdicts kept per (PID, start time, server name).
+/// What is known of one process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    Ours,
+    NotOurs,
+    /// Walked in part: the next step starts at `cursor`; `calls` made so far.
+    Walking {
+        cursor: u64,
+        calls: u32,
+    },
+}
+
+/// The tie of processes to the prefix, with what is known of each kept per (PID, start time,
+/// server name).
 #[derive(Default)]
 pub struct Tie {
-    verdicts: Mutex<HashMap<u32, (u64, String, bool)>>,
+    verdicts: Mutex<HashMap<u32, (u64, String, Verdict)>>,
     regions: Mutex<RegionStats>,
 }
 
+/// Walks `pid`'s mapped regions from address `from`, with at most `max_calls` calls and `budget`
+/// of time; `hit` says whether a region's path ties it.
+pub type RegionWalk<'a> = dyn Fn(u32, u64, u32, Duration, &dyn Fn(&Path) -> bool) -> WalkStep + 'a;
+
 /// A region walk that never runs (descriptors only).
-fn no_regions(_pid: u32, _hit: &dyn Fn(&Path) -> bool) -> WalkEnd {
-    WalkEnd::Failed
+fn no_regions(
+    _pid: u32,
+    from: u64,
+    _max: u32,
+    _budget: Duration,
+    _hit: &dyn Fn(&Path) -> bool,
+) -> WalkStep {
+    WalkStep::failed(from)
 }
 
-/// Walks `pid`'s mapped regions; `hit` says whether a region's path ties it.
-pub type RegionWalk<'a> = dyn Fn(u32, &dyn Fn(&Path) -> bool) -> WalkEnd + 'a;
+/// How a look walks regions (revision 2026-12-23, ruling 2): `kind` tells what each Wine program
+/// is by its program path (no tie needed); Steam is walked first, then the game being followed,
+/// then Steam's UI; "other" only when `others` (the probe's `any`) and none of those is tied.
+/// `budget` is shared by every walk of the look.
+pub struct Walks<'a> {
+    pub regions: &'a RegionWalk<'a>,
+    pub kind: &'a dyn Fn(&ProcInfo) -> Kind,
+    pub others: bool,
+    pub budget: Duration,
+}
+
+/// The walk order of a kind.
+fn order(kind: Kind) -> u8 {
+    match kind {
+        Kind::Steam => 0,
+        Kind::Game => 1,
+        Kind::Helper => 2,
+        Kind::Other => 3,
+    }
+}
 
 impl Tie {
-    /// The candidates of `procs` that hold `server` open, by their descriptors only.
+    /// The candidates of `procs` that hold `server` open, by their descriptors only (every one of
+    /// them is looked at).
     pub fn ours<'a>(
         &self,
         procs: &'a [ProcInfo],
@@ -168,21 +250,29 @@ impl Tie {
         full: bool,
         now: u64,
     ) -> Vec<&'a ProcInfo> {
-        self.ours_with_regions(procs, server, descriptors, &no_regions, full, now)
+        let walks = Walks {
+            regions: &no_regions,
+            kind: &|_| Kind::Steam,
+            others: false,
+            budget: Duration::MAX,
+        };
+        self.ours_with_regions(procs, server, descriptors, &walks, full, now)
     }
 
     /// The candidates of `procs` that hold `server` open. `descriptors(pid)` gives the paths a
     /// process holds open (`None`: they cannot be read). A candidate they do not tie, and that
-    /// has no verdict yet, is walked through its mapped regions (`regions`, bounded, stops at the
-    /// first hit; only a `Hit` ties it). No `server` (the prefix cannot be read): nothing is ours.
-    /// `full`: `procs` is the whole list, so verdicts of PIDs not in it are dropped. `now`: seconds
-    /// since the epoch.
+    /// is not settled yet, is walked through its mapped regions in the order and within the
+    /// budget of `walks`, from where its last walk stopped; only a hit ties it. "Not ours" is
+    /// kept only after a whole walk, a failed call or the lifetime cap, and only for a process
+    /// at least 5 s old; a walk cut by the budget is never a verdict. No `server` (the prefix
+    /// cannot be read): nothing is ours. `full`: `procs` is the whole list, so what is known of
+    /// PIDs not in it is dropped. `now`: seconds since the epoch.
     pub fn ours_with_regions<'a>(
         &self,
         procs: &'a [ProcInfo],
         server: Option<&ServerDir>,
         descriptors: &dyn Fn(u32) -> Option<Vec<PathBuf>>,
-        regions: &RegionWalk<'_>,
+        walks: &Walks<'_>,
         full: bool,
         now: u64,
     ) -> Vec<&'a ProcInfo> {
@@ -193,42 +283,99 @@ impl Tie {
         if full {
             verdicts.retain(|pid, _| procs.iter().any(|p| p.pid == *pid));
         }
+        let candidates: Vec<&ProcInfo> = procs.iter().filter(|p| is_candidate(&p.cmd)).collect();
+        self.regions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .processes = candidates.len() as u32;
+        let known = |p: &ProcInfo, verdicts: &HashMap<u32, (u64, String, Verdict)>| {
+            verdicts
+                .get(&p.pid)
+                .filter(|(start, name, _)| *start == p.start_time && name == server.server())
+                .map(|(_, _, v)| *v)
+        };
+        let mut tied: Vec<u32> = Vec::new();
+        // not settled yet, in the walk order (stable: the list's order within a kind)
+        let mut open: Vec<(u8, &ProcInfo, u64, u32)> = Vec::new();
+        for p in &candidates {
+            match known(p, &verdicts) {
+                Some(Verdict::Ours) => tied.push(p.pid),
+                Some(Verdict::NotOurs) => {}
+                Some(Verdict::Walking { cursor, calls }) => {
+                    open.push((order((walks.kind)(p)), p, cursor, calls))
+                }
+                None => open.push((order((walks.kind)(p)), p, 0, 0)),
+            }
+        }
+        open.sort_by_key(|(rank, ..)| *rank);
         let hit = |path: &Path| server.held_by(&[path.to_path_buf()]);
-        procs
-            .iter()
-            .filter(|p| is_candidate(&p.cmd))
-            .filter(|p| {
-                if let Some((start, name, ours)) = verdicts.get(&p.pid) {
-                    if *start == p.start_time && name == server.server() {
-                        return *ours;
+        let mut budget = walks.budget;
+        let set = |verdicts: &mut HashMap<u32, (u64, String, Verdict)>, p: &ProcInfo, v| {
+            verdicts.insert(p.pid, (p.start_time, server.server().to_string(), v));
+        };
+        let settled = |p: &ProcInfo| now.saturating_sub(p.start_time) >= SETTLED_SECS;
+        for (rank, p, cursor, calls) in open {
+            // "other" only for `any`, and only when nothing of Steam, the game or its UI is tied
+            if rank == order(Kind::Other)
+                && (!walks.others
+                    || procs
+                        .iter()
+                        .filter(|q| tied.contains(&q.pid))
+                        .any(|q| order((walks.kind)(q)) < order(Kind::Other)))
+            {
+                continue;
+            }
+            if descriptors(p.pid).is_some_and(|paths| server.held_by(&paths)) {
+                set(&mut verdicts, p, Verdict::Ours);
+                tied.push(p.pid);
+                continue;
+            }
+            if budget.is_zero() {
+                continue;
+            }
+            let left = REGION_LIFETIME_CALLS.saturating_sub(calls);
+            let step = (walks.regions)(p.pid, cursor, left, budget, &hit);
+            budget = budget.saturating_sub(step.spent);
+            let used = calls.saturating_add(step.calls);
+            let mut stats = self.regions.lock().unwrap_or_else(|e| e.into_inner());
+            stats.walks += 1;
+            match step.end {
+                WalkEnd::Hit => {
+                    stats.hits += 1;
+                    set(&mut verdicts, p, Verdict::Ours);
+                    tied.push(p.pid);
+                }
+                WalkEnd::TimeBound | WalkEnd::CallBound if used < REGION_LIFETIME_CALLS => {
+                    stats.partial += 1;
+                    let next = step.next.max(cursor);
+                    set(
+                        &mut verdicts,
+                        p,
+                        Verdict::Walking {
+                            cursor: next,
+                            calls: used,
+                        },
+                    );
+                    // the cut came from the budget: nothing more this look
+                    budget = Duration::ZERO;
+                }
+                WalkEnd::TimeBound | WalkEnd::CallBound => {
+                    // the lifetime cap
+                    stats.not_tied += 1;
+                    set(&mut verdicts, p, Verdict::NotOurs);
+                }
+                WalkEnd::Ended | WalkEnd::Failed => {
+                    stats.not_tied += 1;
+                    if settled(p) {
+                        set(&mut verdicts, p, Verdict::NotOurs);
+                    } else {
+                        // asked again from the start: it may map its server files later
+                        verdicts.remove(&p.pid);
                     }
                 }
-                let mut ours = descriptors(p.pid).is_some_and(|paths| server.held_by(&paths));
-                if !ours {
-                    ours = self.walk(p.pid, regions, &hit);
-                }
-                if ours || now.saturating_sub(p.start_time) >= SETTLED_SECS {
-                    verdicts.insert(p.pid, (p.start_time, server.server().to_string(), ours));
-                } else {
-                    verdicts.remove(&p.pid);
-                }
-                ours
-            })
-            .collect()
-    }
-
-    /// One region walk, counted.
-    fn walk(&self, pid: u32, regions: &RegionWalk<'_>, hit: &dyn Fn(&Path) -> bool) -> bool {
-        let end = regions(pid, hit);
-        let mut stats = self.regions.lock().unwrap_or_else(|e| e.into_inner());
-        stats.walks += 1;
-        match end {
-            WalkEnd::Hit => stats.hits += 1,
-            WalkEnd::CallBound => stats.call_bound += 1,
-            WalkEnd::TimeBound => stats.time_bound += 1,
-            WalkEnd::Ended | WalkEnd::Failed => stats.failed += 1,
+            }
         }
-        end == WalkEnd::Hit
+        procs.iter().filter(|p| tied.contains(&p.pid)).collect()
     }
 
     /// What the region pass has done so far.

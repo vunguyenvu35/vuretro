@@ -2,27 +2,40 @@
 //! Accessibility call: a second `steam.exe` hands the request to the running client.
 
 use super::command::{self, Action, SteamArg};
-use super::{log, probe, SteamAdapter};
+use super::{log, probe, ChildSeen, SteamAdapter};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use vuretro_core::steam::{IssueKind, Probe, SteamIssue};
 
 impl SteamAdapter {
-    /// One look at the processes of the Steam prefix.
+    /// One look at the processes of the Steam prefix. The `steam.exe` the app started counts as
+    /// Steam while it runs (revision 2026-12-23, ruling 3).
     pub(super) fn probe(&self) -> Probe {
         let procs = self.sys.processes();
-        probe::classify(self.sys.as_ref(), &self.tie, &self.prefix(), &procs)
+        let mut probe = probe::classify(self.sys.as_ref(), &self.tie, &self.prefix(), &procs);
+        if let ChildSeen::Running(_) = self.child_seen(&procs) {
+            probe.steam = true;
+            probe.any = true;
+        }
+        probe
     }
 
-    /// Start `steam.exe` with `arg`. When Steam does not run yet its log starts empty.
+    /// Start `steam.exe` with `arg`. When Steam does not run yet its log starts empty. Only a
+    /// start of Steam itself (`Silent`, `Plain`) is followed as the app's `steam.exe`; a
+    /// hand-off is let go.
     pub(super) fn start(&self, wine: &Path, arg: SteamArg) -> Result<(), String> {
         let steam_log = self.steam_log();
         if !self.probe().steam {
             log::empty(&steam_log);
         }
         let built = command::build(&self.paths, wine, self.sys.machine(), Action::Steam(arg));
-        self.sys.spawn(&built, &steam_log)
+        let child = self.sys.spawn(&built, &steam_log)?;
+        match arg {
+            SteamArg::Silent | SteamArg::Plain => self.follow_child(child),
+            _ => child.detach(),
+        }
+        Ok(())
     }
 
     /// Run a short Wine command of the Steam prefix and wait for it, at most `limit`.
@@ -54,7 +67,7 @@ impl SteamAdapter {
         self.start_with(SteamArg::Plain)
     }
 
-    /// "Uninstall in Steam…" (REQ-STEAM-13, D-Q04; TD 7.1): `steam.exe steam://uninstall/<appid>`,
+    /// "Uninstall in Steam…" (REQ-STEAM-13, D-Q04; TD 7.1): `steam.exe -- steam://uninstall/<appid>`,
     /// which starts Steam when it does not run and hands the request to it when it does; Steam
     /// asks the person in its window. vuretro deletes nothing.
     pub(super) fn uninstall_game(&self, app_id: u32) -> Result<(), SteamIssue> {

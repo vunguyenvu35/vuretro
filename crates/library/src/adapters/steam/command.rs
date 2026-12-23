@@ -25,7 +25,7 @@ pub enum SteamArg {
     Shutdown,
     /// `-applaunch <appid>` (slice 3).
     AppLaunch(u32),
-    /// `steam://uninstall/<appid>` (slice 2).
+    /// `-- steam://uninstall/<appid>` (slice 2; the URL handler's form).
     Uninstall(u32),
 }
 
@@ -113,7 +113,11 @@ pub fn build(paths: &Paths, wine: &Path, machine: (bool, bool), action: Action) 
                     args.push("-applaunch".into());
                     args.push(id.to_string());
                 }
-                SteamArg::Uninstall(id) => args.push(format!("steam://uninstall/{id}")),
+                // the prefix's own URL handler form, `steam.exe -- "%1"` (revision 2026-12-23)
+                SteamArg::Uninstall(id) => {
+                    args.push("--".into());
+                    args.push(format!("steam://uninstall/{id}"));
+                }
             }
             (wine.to_path_buf(), args, steam_dir(&prefix))
         }
