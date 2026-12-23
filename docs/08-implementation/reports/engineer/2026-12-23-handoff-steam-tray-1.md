@@ -99,3 +99,18 @@ Departures, each the smallest safe option:
 
 ## 6. Fix round
 None (r1).
+
+## 7. S3 note (docs only, after the go, CD-038)
+Base: `d576dfb`, then `git merge main` (`9e871c0`, no conflict, no history rewritten; brings in the hidden guide draft of `0a05bdf`). No code changed; the Tester's run on `d576dfb` is unaffected.
+
+| Commit | What |
+|---|---|
+| `d55afab` | `THIRD-PARTY-NOTICES.md` §1: a row for the modified Wine `winemac.so` (LGPL-2.1-or-later, Wine 10.0 tarball `c5e0b3f5…3601`, the four files changed and the date (LGPL §2(a)), `vendor/wine-winemac/`, the source offer, the tarball mirror due at the first release that ships it); the minifb note "`vendor/` holds only this crate" corrected; an open item for the mirror |
+| `7b1e855` | `SECURITY-PRIVACY.md` §2 (boundary 6), §5/§6 (no network; stored: `native/steam-engine/sikarugir-10.0-<sha12>/` APFS clone with the mark file, `ShowInDock`/`ShowTrayIcon` = `n` under `HKCU\Software\Wine\AppDefaults\steam.exe\Mac Driver`, no account data), §8 (the embedded, SHA-checked driver) |
+| `1d9bf60` | `vendor/wine-winemac/SOURCE.md`: the `build.sh` line of `SHA256SUMS.txt` is the spike's script; the vendored script's SHA-256 is `b7b85a34…f7bf7`; the other spike-only lines named |
+| `28f5b68` | `PC-INSTALL.md` "Steam": the known issue and the hidden draft replaced by "Steam in the Dock and the menu bar" (one Dock icon, no menu-bar item, Open Steam, quit from Steam's window menu or with vuretro, old menu issue gone, the stock-engine fallback in plain words). "Not goals" line left for STEAM-1 slice 4 |
+| `78e7bb8` | `CHANGELOG.md` Unreleased, Fixed: one line |
+
+Checks: docs only, so no cargo or npm (CD-006). `SOURCE.md` is read by U-03 (`steam/tests.rs:2208`); the edit only adds text, and the three asserted strings (patched SHA, tarball SHA, `LGPL-2.1-or-later`) were checked with `grep` in a clean `git archive` extract of the head; U-03 itself was not run.
+
+Not done in S3: SAD 5.4, 6 and 12 (`native/steam-engine/`) are the TA's (conformance §4.3); the tarball mirror is a release act. The guide's wording on the helper Dock icon after the window closes does not say what a click does (Q-06 open).
