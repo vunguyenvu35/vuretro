@@ -1,7 +1,7 @@
 ---
 id: SCREEN-UI-32-DRAG
 status: draft (numbers updated for UI-39 on 2026-12-11: pitch 212u, floor 0.70, rubber band M = 106u; section 4.2 caption/enlarged-tile rules superseded by UI-39 2.3)
-date: 2026-12-09
+date: 2026-12-23
 author-role: designer
 sources: docs/01-business-analysis/spec/ui-09-home-shelf-drag.md (DRG1-DRG29, BA); docs/06-governance/decisions/CD-008.md (Q1 A, Q2 A, Q3 A); docs/03-design/UI-09/screen-spec.md (D2, 3.4, 5.3, 5.5, V15-V17, V28, V29, V52); ui/src/components/home/Shelf.svelte, Tile.svelte, ui/src/app.css (read). No reference product is used; the drag of a strip is a common direct-manipulation gesture and nothing of another product is copied.
 links: UI-32 (docs/04-wbs/backlog.md), docs/03-design/UI-09/screen-spec.md, docs/01-business-analysis/spec/ui-09-home-shelf-drag.md, docs/03-design/UI-32/mockup/drag-frames-1280.png, docs/03-design/UI-32/mockup-drag.html
@@ -19,6 +19,8 @@ A person using a mouse can grab the Home shelf and pull it sideways; the strip f
 
 ## 2. States
 One mockup file with four frames (`mockup/drag-frames-1280.png`, made from `mockup-drag.html` by `node scripts/ui-shots.mjs --item UI-32 --out <dir> --size 1280x1190 mockup:docs/03-design/UI-32/mockup-drag.html#data`, the PNG renamed; the shots script has no "drag" state name, so the `#data` state name is only a carrier). The mockup is a static picture of the shelf strip and caption at 1280 wide, u 0.85; it has no hero, no top bar and no pointer cursor graphic other than a ring and a label.
+
+**Redraw pending (DOCREF-IMAGES-1, 2026-12-23):** the picture predates UI-39: pitch 244 at `u` 0.85, and in F2 the enlarged tile travels with the track. Since UI-39 (`docs/03-design/UI-39/screen-spec.md` 2.3) every tile is 1.00 during a drag and passes through the fixed selection frame; the numbers and rules of UI-39 and section 7 win over the picture. The render also falls back to a serif font for the tile numbers and captions, and the caption lines touch the dashed frame dividers (F3 caption under the ring).
 
 | State (frame) | When | What differs from rest |
 |---|---|---|

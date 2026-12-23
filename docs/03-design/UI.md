@@ -12,7 +12,7 @@ The app is built with Tauri v2 and Svelte (`ui/` for the frontend, `src-tauri/` 
 
 > The screenshots below are the real UI rendered with **sample data** (made-up game names), so they can be regenerated without ROMs. Interactive design reference: https://claude.ai/artifact/TFnBEM1GyQF9oLw4edGJAn
 >
-> **Re-shoot pending (2026-12-23):** the four screenshots on this page (`app-library.png`, `app-welcome.png`, `app-cores.png`, `app-controls.png`) were made on 2026-12-07, before Home, the PC (Windows) system, the Native games and Collections groups, the App tiles (Cores, Controls, Macros, Settings) and the Add games menu were built; they show the old sidebar (Library, Systems, App: Cores & BIOS and Controls only). They are kept only as a rough picture until the Engineer re-makes them with `node scripts/ui-shots.mjs`; the text, not the picture, is the reference.
+> **Re-shoot pending (2026-12-23):** the four screenshots on this page (`app-library.png`, `app-welcome.png`, `app-cores.png`, `app-controls.png`) were made on 2026-12-07, before Home, the PC (Windows) system, the Native games and Collections groups, the App tiles (Cores, Controls, Macros, Settings) and the Add games menu were built; they show the old sidebar (Library, Systems, App: Cores & BIOS and Controls only). They are kept only as a rough picture until the Engineer re-makes them with `node scripts/ui-shots.mjs`; the text, not the picture, is the reference. The re-shoot commands and the audit of every UI image are in `docs/03-design/reports/designer/2026-12-23-docref-images-1-inventory.md` (DOCREF-IMAGES-1).
 
 ## Style
 

@@ -1,7 +1,7 @@
 ---
 id: SCREEN-UI-09
 status: approved-for-build
-date: 2026-12-08
+date: 2026-12-23
 author-role: designer
 sources: docs/01-business-analysis/spec/ui-09-home.md (rev 4, 79 requirements, sections 10 and 14), docs/06-governance/decisions/CD-001.md, docs/03-design/UI.md, ui/src/app.css (tokens), ui/src/components/Library.svelte, Sidebar.svelte, SaveSlots.svelte, Welcome.svelte, PlayingBanner.svelte, ContextMenu.svelte, Icon.svelte, ui/src/lib/systems.js (formatAgo, formatPlaytime, colorOf), gamepadNav.js, settingsTabs.js, docs/03-design/UI-03/screen-spec.md (format and rail rules), src-tauri/tauri.conf.json (minimum window 1000 x 640)
 links: UI-31, CD-007, UI-09 (docs/04-wbs/backlog.md), docs/01-business-analysis/spec/ui-09-home.md, mockup.html, mockup/*.png
@@ -51,6 +51,8 @@ A second, couch-style way to open a game: one full-window screen with a single r
 
 Sizes: `-1920` = 1920x1080 (a TV, safe margins), `-1280` = 1280x800 (the default window), `-1000x640` = the smallest window the app allows, `-640x400` = the Library at 200 % zoom (R63). Open `mockup.html#<state>` in a browser sized to the window to see the same thing; `mockup.html#m:<state>` writes the measured boxes into the page (the numbers in section 7 come from it).
 
+**Redraw pending (DOCREF-IMAGES-1, 2026-12-23):** every Home PNG in this table was drawn before UI-39 and UI-40 (tile 216, `u` floor 0.85, a ring on the tile, no fixed selection frame, no dimmed neighbours, no "System: All" pill) and before UI-PCART (Windows tiles show the generic screen icon). Where a picture and the numbers of section 7, `docs/03-design/UI-39/screen-spec.md` or `docs/03-design/UI-40/screen-spec.md` differ, the numbers win. `sidebar-1280.png` was re-rendered on 2026-12-23 (its brand row overlapped the "Home screen" row in the old render; layout unchanged).
+
 | State (file) | When | What differs |
 |---|---|---|
 | mockup/home-1920.png, home-1280.png, home-1000x640.png, home-640x400.png | first open, Games tab, a libretro game with 3 save states played 2 h ago, pad in use | the reference state (PNGs drawn before UI-39: tile 216, u 0.85, a ring on the tile; the numbers of section 7 win), top to bottom: bar, shelf with the selection frame on the current tile and a "Continue" chip, title block, open hero band, "Resume" and "..." (left), panel with the newest slot picture and pad hints (right) |
@@ -84,7 +86,7 @@ Sizes: `-1920` = 1920x1080 (a TV, safe margins), `-1280` = 1280x800 (the default
 | mockup/windows-B-1920.png, windows-C-1920.png | a Windows game without cover, variants B and C (A is windows-1920.png) | tinted `#6ea8fe` scene behind the real layout |
 | mockup/loading-1920.png | loading, 1920x1080 | brand scene, default tint |
 | mockup/sidebar-1280.png | the Home entry | "Home screen" first row of the sidebar and of the rail, with the rail tooltip |
-| mockup/settings-1280.png | the blur setting | a seventh Settings tab "Home" |
+| mockup/settings-1280.png | the blur setting | a seventh Settings tab "Home" (not built: blur is automatic and Settings keeps six tabs, see `docs/03-design/UI.md`) |
 
 Light theme: the app has only a dark theme (`color-scheme: dark`, no light tokens), so there is nothing to design or shoot in light; Home is a dark screen by purpose (a bright TV room). If a light theme is ever added, Home keeps its dark hero and only the Settings tab changes.
 

@@ -177,6 +177,8 @@ Vị trí đã có trong mã và spec nhưng chưa có trong SCREEN-INVENTORY (x
 
 ![Home với kệ đã tải (mock data, 1280 x 800, chụp 2026-12-15)](docs/03-design/SCREEN-INVENTORY/real/home-open.png)
 
+*Re-shoot pending: ảnh chụp 2026-12-15, ô game Windows còn icon màn hình chung, chưa có plate/monogram của UI-PCART (DOCREF-IMAGES-1).*
+
 ![Library với menu game đang mở (mock data, 1280 x 800)](docs/03-design/SCREEN-INVENTORY/real/library-menu-normal.png)
 
 Nguồn: docs/03-design/SCREEN-INVENTORY.md (mục 1, 2, 4, 7); docs/04-wbs/backlog.md (cột trạng thái); ui/src/components (tên file, chỉ liệt kê); git log main
@@ -281,6 +283,8 @@ Nguồn: docs/03-design/UI-PCART/screen-spec.md; docs/03-design/UI.md; docs/04-w
 
 ![Tooltip của rail khi rê chuột (trang thật, headless)](docs/03-design/UI-03/real/after/rail-tip-hover.png)
 
+*Re-shoot pending: rail trong ảnh chưa có hàng "Home screen" (ảnh trước UI-09 W3b); tooltip vẫn đúng (DOCREF-IMAGES-1).*
+
 Nguồn: docs/03-design/UI-03/screen-spec.md; docs/04-wbs/backlog.md
 
 ### 5.7.7 UI-06 Rail: bỏ dịch chuyển khi hover
@@ -326,6 +330,8 @@ Nguồn: docs/03-design/DES-17/screen-spec.md; docs/04-wbs/backlog.md
 | Trạng thái | Spec draft (viết sau khi build); merged 2ea5b59. Khác biệt mở: REQ-SET-04 không đạt ở Display, Gameplay, Shortcuts ở 1280 x 800 |
 
 ![Settings, tab Display (trang thật, 1280 x 800)](docs/03-design/SET-13/real/display.png)
+
+*Re-shoot pending: sidebar trong ảnh là bản cũ (chưa có hàng "Home screen" và nút gập); phần Settings vẫn đúng (DOCREF-IMAGES-1).*
 
 Nguồn: docs/03-design/SET-13/screen-spec.md; docs/04-wbs/backlog.md
 
