@@ -99,7 +99,7 @@
       {@const label = item.group === 'steam' ? storageLabel(steam.status?.games ?? 0) : item.label}
       <div class="row item">
         <div class="txt">
-          <div class="t small" title={label}>{label}</div>
+          <div class="t small" class:cut={g.key !== 'cleanable'} title={label}>{label}</div>
           <div class="bar"><i style="width:{report.total > 0 ? Math.min(100, Math.max(2, (item.bytes / report.total) * 100)) : 0}%"></i></div>
         </div>
         <span class="mono size">{formatBytes(item.bytes)}</span>
@@ -121,7 +121,9 @@
   .row:last-child { border-bottom: 0; }
   .txt { flex: 1; min-width: 0; }
   .t { font-weight: 600; }
-  .t.small { font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .t.small { font-weight: 500; font-size: 13px; }
+  /* names of folders and systems; the fixed labels of "Can be cleaned" say why cleaning is safe, so they wrap */
+  .t.small.cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .d { color: var(--muted); font-size: 12px; margin-top: 2px; max-width: 64ch; }
   .muted { color: var(--faint); font-weight: 400; }
   .gh { display: flex; justify-content: space-between; padding: 8px 18px; background: var(--surface-2, rgba(255,255,255,.03)); color: var(--muted); font: 600 11px var(--font-body); text-transform: uppercase; letter-spacing: .08em; border-bottom: 1px solid var(--border); }
