@@ -159,7 +159,7 @@ How: draw the line inside the strip's padding box, where `overflow-x: auto` does
 | T-SET-11 | switch knob of a chosen system or game (`ScopedSettingsEditor.svelte` `.switch span`; the same control on this page when "Applies to" is not "All games", also in the Library details panel) | unchanged (150 ms) | no transition | exact |
 | T-SET-12 | end states | the same position, width and colour with and without reduced motion | the same | +/- 0.5 px; exact colour |
 
-"No transition" = the computed `transition-duration` is 0s or `transition-property` is `none`. What the person sees: with normal motion only the preview settles 50 ms sooner; with reduced motion the parts jump to their end state. Left as they are on purpose (not in the defect): the "Saved" pill's fade with a 3 px rise, the slider thumb's press scale, the select menu's 120 ms opening, the Macros page switch.
+"No transition" = the computed `transition-duration` is 0s or `transition-property` is `none`. What the person sees: with normal motion only the preview settles 50 ms sooner; with reduced motion the parts jump to their end state. Left as they are on purpose (not in the defect): the "Saved" pill's fade with a 3 px rise, the slider thumb's press scale, the select menu's 120 ms opening, the Macros page switch, the 200 ms colour fade of the Sound row's icon tile (a colour change, nothing moves).
 
 ## 8. Known differences (mockup vs real page)
 Read from the PNGs on 2026-12-07 (Chrome headless, mock backend, 1280 x 800). The real page is the standard for wording and the mockup is a layout mock, so wording shortcuts are not listed.
