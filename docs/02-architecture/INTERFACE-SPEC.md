@@ -245,9 +245,9 @@ Designed, in test, not merged: `pc-archive-close-asked` (section 2.3).
 
 ### 2.5 The launch event flow
 
-![The Svelte UI invokes launch_game. The command first asks App whether a core must be downloaded and, if so, emits core-downloading and core-progress. It then always emits pc-preparing and pc-prepared around prepare_pc, which does nothing for a console game. App takes the playing slot and ProcessLauncher spawns vuretro-runner with the events flag; the runner reports ready. The command returns, then a watcher thread forwards every runner event as game-event and finally emits game-exited.](../assets/diagrams/seq-interface-launch-events.svg)
+![api.launchGame sends a steam: key to play_steam_game and every other path to launch_game. launch_game emits core-downloading and core-progress when the core, or Wine for a Windows game, is missing; always emits pc-preparing Starting, forwards the lines of prepare_pc, and emits pc-prepared with baseStep unless the error is PC_BUSY. On an error it rejects and nothing starts. For a Windows game it yields the front to Wine (macOS 14 and later, at most 250 ms), then App starts vuretro-runner with --events or the Wine program; the command takes the stop keys, starts the watcher thread and a thread that raises the Wine window, and resolves. play_steam_game tells the Steam waits as pc-preparing, yields once when the game was seen running, emits pc-prepared with baseStep false and resolves or rejects with a SteamIssue. The watcher thread then forwards runner events as game-event and finally emits game-exited with quickExit, null unless a Windows or Steam game closed by itself within 15 s.](../assets/diagrams/seq-interface-launch-events.svg)
 
-*Figure 2, events of `launch_game`. Source: `docs/assets/diagrams/seq-interface-launch-events.mjs`.*
+*Figure 2, events of `launch_game` and of `play_steam_game` (the yield of section 2.9, the `pc-prepared` payload of section 2.4, the quick exit of ADR-007), as built at `f115e30`. Source: `docs/assets/diagrams/seq-interface-launch-events.mjs`.*
 
 Contract points the page relies on:
 
@@ -562,6 +562,6 @@ Twenty kinds; the page handles all of them (`not_readable` and `corrupt` share t
 - The designed, not merged commands (`resolve_pc_archive`, `pc_archive_status`, `pc-archive-close-asked`) are taken from the tech-design, not from the 3b branch in `.claude/worktrees/`; their final shape may differ.
 - `handleMenu` is in `ui/src/lib/store.svelte.js` (App.svelte only registers it with `api.onMenu`); it acts on every id the shell sends as the `menu` event (section 2.7).
 - The count of port methods (114 at `82836a3`; 99 at `61526d7`) was made by counting `fn` declarations at the trait's indentation; it includes default-bodied methods.
-- The 2026-12-23 update (DOCREF-IFDD-1) re-read only the BASE-RETRY, Steam and STEAM-KEYFOCUS-1 parts and the counts; the other rows are as of `61526d7` and were not re-read line by line. Figure 1 was regenerated with the new counts; figure 2 (the launch flow) was not redrawn and does not show the yield of section 2.9 or the `pc-prepared` payload.
+- The 2026-12-23 update (DOCREF-IFDD-1) re-read only the BASE-RETRY, Steam and STEAM-KEYFOCUS-1 parts and the counts; the other rows are as of `61526d7` and were not re-read line by line. Figure 1 was regenerated with the new counts. Figure 2 (the launch flow) was redrawn by DOCREF-IFDD-2 against the code at `f115e30` (launch and Steam play paths, the yield, the `pc-prepared` payload, the quick exit); it was checked by eye on a rendered image, not against a running app.
 - The yield of section 2.9 and the Steam commands were not run for this document; what was seen on a real Mac is in the STEAM-1 and STEAM-KEYFOCUS-1 test reports, not re-checked here.
 - Windows and Linux behaviour of the interfaces (the menu, `reveal`, the shortcut, the runner window) was not examined beyond the `cfg` branches visible in `platform.rs`.
