@@ -8,9 +8,11 @@
   import Storage from './Storage.svelte';
   import ScopeBar from './ScopeBar.svelte';
   import ScopedSettingsEditor from './ScopedSettingsEditor.svelte';
-  import { parseScope } from '../lib/scope.js';
-  import { SETTINGS_TABS, tabById, withDefaults, showsScopeBar, showsReset, resetTabFields, moveTab } from '../lib/settingsTabs.js';
-  const scope = $derived(parseScope(app.scope));
+  import { parseScope, settingsScope } from '../lib/scope.js';
+  import { SETTINGS_TABS, tabById, hasGameSettings, withDefaults, showsScopeBar, showsReset, resetTabFields, moveTab } from '../lib/settingsTabs.js';
+  /** What this page edits; `app.scope` is shared with Controls, so a Windows choice made there is kept, not rewritten. */
+  const scopeId = $derived(settingsScope(app.scope, app.overview));
+  const scope = $derived(parseScope(scopeId));
   const tab = $derived(app.settingsTab);
   const info = $derived(tabById(tab));
   const SCOPE_HINTS = {
@@ -152,11 +154,11 @@
     <div class="col">
       <div class="tabpanel" role="tabpanel" id="spanel-{tab}" aria-labelledby="stab-{tab}" tabindex={tab === 'shortcuts' ? 0 : undefined}>
         {#if showsScopeBar(tab)}
-          <ScopeBar hint={SCOPE_HINTS[tab]} />
+          <ScopeBar hint={SCOPE_HINTS[tab]} offers={hasGameSettings} scope={scopeId} />
         {/if}
 
         {#if showsScopeBar(tab) && scope.kind === 'system'}
-          {#key app.scope}
+          {#key scopeId}
             <ScopedSettingsEditor
               {tab}
               name={app.overview?.systems.find((x) => x.id === scope.id)?.name ?? scope.id}
@@ -167,7 +169,7 @@
             />
           {/key}
         {:else if showsScopeBar(tab) && scope.kind === 'game'}
-          {#key app.scope}
+          {#key scopeId}
             <ScopedSettingsEditor
               {tab}
               name={app.overview?.games.find((g) => g.path === scope.id)?.title ?? scope.id}
