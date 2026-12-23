@@ -55,7 +55,12 @@ test('"#nobios" is the BIOS missing example: Neo Geo, whose BIOS is required', a
 
 test('the mock uses made-up game names (UI.md); the Road Rash installer is a feature of the app, not a sample game', async () => {
   const source = readFileSync(new URL('./mock.js', import.meta.url), 'utf8').replaceAll('install_road_rash', '');
-  assert.doesNotMatch(source, /mega ?man|portal ?2|half-?life|nfs|road.?rash/i);
+  assert.doesNotMatch(source, /mega ?man|portal ?2|half-?life|nfs|road.?rash|blaz ?blue|bbcf/i);
+  // the archives of the wizard ("#archive=")
+  assert.doesNotMatch(readFileSync(new URL('./pcarchive.fixtures.js', import.meta.url), 'utf8'), /blaz ?blue|bbcf/i);
+  const wizard = await mockAt('#library,archive');
+  assert.equal(await wizard.pick_installer_file(), '/Downloads/Sample Arena Tournament.zip');
+  assert.equal((await wizard.inspect_pc_archive({ file: 'x.zip' })).name, 'Sample Arena Tournament');
   const titles = (await overview('')).games.map((g) => g.title);
   assert.ok(titles.includes('Sample Runner'));
   const { MOCK_STEAM_GAMES, MOCK_QUICK_EXITS } = await import('./mock.js');
