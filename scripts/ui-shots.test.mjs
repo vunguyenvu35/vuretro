@@ -800,6 +800,9 @@ test('UI-31: the real-page scenarios that need the Library open it with #library
   assert.equal(bootUrl('http://x', { kind: 'sidebar' }), 'http://x/#library');
   assert.equal(bootUrl('http://x', { kind: 'sidebar', hoverColumn: true }), 'http://x/#library,collections');
   for (const kind of ['library', 'settings', 'home']) assert.equal(bootUrl('http://x', { kind }), 'http://x/#library', kind);
+  // DEF-RESHOOT-01: only the blocked game's menu asks the mock for a missing BIOS
+  assert.equal(bootUrl('http://x', { kind: 'library', tab: 'menu', variant: 'blocked' }), 'http://x/#library,nobios');
+  assert.equal(bootUrl('http://x', { kind: 'library', tab: 'menu', variant: 'normal' }), 'http://x/#library');
 });
 
 // ---- UI-32: dragging the Home shelf; the scenario home:drag and its judge ----
@@ -1339,7 +1342,11 @@ test('DOCREF-RESHOOT-1: pageProblems wants the heading, the current sidebar with
   assert.deepEqual(pageProblems({ ...ok, activeTile: 'Cores' }), ['the lit sidebar tile is "Cores" (wanted "Controls")']);
   assert.deepEqual(pageProblems({ ...ok, blocks: 0 }), ['the page has no content cards']);
   assert.deepEqual(pageProblems({ ...ok, overflowX: 12 }), ['the page scrolls sideways by 12 px']);
-  // the mock leaves out renderer_ready, which the backend sends as true for every 2D system (crates/core/src/model.rs)
+  // the backend sends renderer_ready true for every 2D system (crates/core/src/model.rs), and so does the mock (DEF-RESHOOT-01)
   assert.deepEqual(pageProblems({ ...ok, statuses: ['Ready', 'BIOS missing', 'Off'] }), []);
   assert.deepEqual(pageProblems({ ...ok, statuses: ['Ready', '3D not supported yet'] }), ['a 2D system reads "3D not supported yet"']);
+});
+
+test('DEF-RESHOOT-01: the page scenarios show the mock as it is, with no renderer_ready workaround', async () => {
+  assert.equal('RENDERER_DEFAULT' in (await import('./ui-shots.screens.mjs')), false);
 });

@@ -27,7 +27,7 @@ import { runQuickExit } from './ui-shots.quickexit.mjs';
 import { runSteamPlay, runSteamOpen } from './ui-shots.steamplay.mjs';
 import { runSteamDetails, runHomeSteam } from './ui-shots.steamgames.mjs';
 import { runSteam } from './ui-shots.steam.mjs';
-import { RENDERER_DEFAULT, runHomeEmpty, runPage } from './ui-shots.screens.mjs';
+import { runHomeEmpty, runPage } from './ui-shots.screens.mjs';
 import { steamHash } from './ui-shots.lib.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -198,7 +198,7 @@ async function runScenario(page, sc, base, size) {
     // Fresh state each time: only the remembered tab is set, then the app starts.
     const viaGameplay = sc.variant === 'system-scope';
     const boot = await page.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `try { localStorage.clear(); localStorage.setItem('vuretro.settingsTab', ${JSON.stringify(viaGameplay ? 'gameplay' : sc.tab)}); ${sc.kind === 'home' && sc.variant === 'rail' ? "localStorage.setItem('vuretro.sidebarFolded', '1');" : ''} } catch (e) {}${sc.kind === 'page' ? ` ${RENDERER_DEFAULT}` : ''}`,
+      source: `try { localStorage.clear(); localStorage.setItem('vuretro.settingsTab', ${JSON.stringify(viaGameplay ? 'gameplay' : sc.tab)}); ${sc.kind === 'home' && sc.variant === 'rail' ? "localStorage.setItem('vuretro.sidebarFolded', '1');" : ''} } catch (e) {}`,
     });
     // from a blank page: a navigation that differs only in the #hash (the previous scenario left `/#update`) keeps the old document
     await page.send('Page.navigate', { url: 'about:blank' });
@@ -229,8 +229,8 @@ async function runScenario(page, sc, base, size) {
     else if (sc.kind === 'home') note = await runHomeMenuBottom(page, size, waitFor, base);
     else if (sc.kind === 'library') {
       // Select a Windows game of the mock library and press Remove, like a person
-      await waitFor(page, `[...document.querySelectorAll('.card')].some((c) => c.textContent.includes('Mega Man X8'))`, 'the Windows game in the library');
-      await page.evaluate(`[...document.querySelectorAll('.card')].find((c) => c.textContent.includes('Mega Man X8')).click()`);
+      await waitFor(page, `[...document.querySelectorAll('.card')].some((c) => c.textContent.includes('Sample Runner'))`, 'the Windows game in the library');
+      await page.evaluate(`[...document.querySelectorAll('.card')].find((c) => c.textContent.includes('Sample Runner')).click()`);
       await waitFor(page, `[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Remove from library')`, 'the Remove button of the details');
       await page.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Remove from library').click()`);
       await waitFor(page, `!!document.querySelector('[role=alertdialog]')`, 'the confirmation box');
@@ -240,7 +240,7 @@ async function runScenario(page, sc, base, size) {
       await waitFor(page, `!!document.querySelector('#spanel-data .gd')`, 'the group of folders left behind');
       await page.evaluate(`[...document.querySelectorAll('#spanel-data h2.group')].find((h) => h.textContent.trim() === 'Disk space').scrollIntoView({ block: 'start' })`);
       if (sc.variant === 'confirm-clean') {
-        await page.evaluate(`[...document.querySelectorAll('#spanel-data .row.item')].find((r) => r.textContent.includes('megaman-x8')).querySelector('button').click()`);
+        await page.evaluate(`[...document.querySelectorAll('#spanel-data .row.item')].find((r) => r.textContent.includes('sample-runner')).querySelector('button').click()`);
         await waitFor(page, `!!document.querySelector('[role=alertdialog]')`, 'the confirmation box');
       }
       note = sc.variant === 'leftover' ? ' (Data scrolled to Disk space)' : ' (Clean pressed on a folder left behind)';

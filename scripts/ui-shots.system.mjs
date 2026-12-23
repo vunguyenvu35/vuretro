@@ -211,14 +211,14 @@ export async function runHomeSystem(page, size, waitFor, base) {
   // a typed search narrows within the system together (REQ-UI40-07)
   await ev(`document.querySelector('[data-tab="games"]').click()`); await sleep(300);
   await key(page, '/'); await sleep(150);
-  for (const c of 'sam') await key(page, c);
+  for (const c of 'er') await key(page, c);
   await sleep(250);
-  expect('"sam" within PC (Windows)', (await state()).tiles, 1);
+  expect('"er" within PC (Windows)', (await state()).tiles, 1);
   await focusButton();
   await chooseByKeys(0);
   s = await state();
   expect('All again: the button', s.button, 'System: All');
-  expect('All again: the typed text stays and narrows', `${s.field}/${s.tiles}`, 'sam/11');
+  expect('All again: the typed text stays and narrows', `${s.field}/${s.tiles}`, 'er/7');
   await key(page, 'Escape'); await sleep(100); // clears the text
   await key(page, 'Escape'); await sleep(200); // closes the field
 
