@@ -1,8 +1,8 @@
 // Source of screen-map-home.svg. Run: node docs/assets/diagrams/screen-map-home.mjs
-// Content: SCREEN-INVENTORY section 3, map 2 of 5 (what opens from Home). Style: docs/03-design/DIAGRAM-STYLE.md
+// Content: SCREEN-INVENTORY section 3, map 2 of 6 (what opens from Home). Style: docs/03-design/DIAGRAM-STYLE.md
 import { Diagram } from './diagram-kit.mjs';
 import { writeFileSync } from 'node:fs';
-const T = 'Screen map 2 of 5: what opens from Home';
+const T = 'Screen map 2 of 6: what opens from Home';
 const d = new Diagram(0, 0, T,
   'Home leads to the Library, to Settings (Esc returns to Home), to the game window when Play is pressed, to the system menu, the game menu, the rename box and the remove confirmation. With no games Home shows its Welcome state, which starts the Windows install wizard. An update notice may appear as a toast.');
 d.heading(T);
