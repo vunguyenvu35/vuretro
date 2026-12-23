@@ -3,7 +3,7 @@ id: SECURITY-PRIVACY
 status: draft
 date: 2026-12-21
 author-role: engineer
-sources: crates/library/src/{adapters/installer.rs,adapters/wine_installer.rs,adapters/engines.rs,adapters/native_installer.rs,adapters/screenscraper.rs,adapters/art.rs,adapters/gptk.rs,archive/extract.rs,archive/staging.rs,archive/plan.rs,unpack.rs}; crates/core/src/{model.rs,service.rs,backup.rs,links.rs}; crates/runner/src/core.rs; src-tauri/{tauri.conf.json,capabilities/default.json,src/commands/update.rs}; ui/src/lib/update.svelte.js; SECURITY.md
+sources: crates/library/src/{adapters/installer.rs,adapters/wine_installer.rs,adapters/engines.rs,adapters/native_installer.rs,adapters/screenscraper.rs,adapters/art.rs,adapters/gptk.rs,archive/extract.rs,archive/staging.rs,archive/plan.rs,unpack.rs}; crates/core/src/{model.rs,service.rs,backup.rs,links.rs}; crates/runner/src/core.rs; crates/library/src/adapters/steam/{engine_copy.rs,command.rs,client.rs} and vendor/wine-winemac/SOURCE.md (STEAM-TRAY-1, 2026-12-23); src-tauri/{tauri.conf.json,capabilities/default.json,src/commands/update.rs}; ui/src/lib/update.svelte.js; SECURITY.md
 links: SECURITY.md, THIRD-PARTY-NOTICES.md, docs/02-architecture/adr/ADR-008-steam-shared-setup-and-supervisor.md, docs/02-architecture/adr/ADR-009-steam-installer-fetch.md, docs/03-design/STEAM-1/tech-design.md (Steam parts added by the TA on 2026-12-21, accepted, not built), docs/02-architecture/ARCHITECTURE.md, docs/02-architecture/DATA-DICTIONARY.md, docs/04-wbs/backlog.md (DOC-16.9)
 ---
 Role: engineer
@@ -37,6 +37,7 @@ Steam (STEAM-1, ADR-008/009/010, accepted 2026-12-21, not built; added by the TA
    - the Road Rash native port is cloned from GitHub (shallow clone of the default branch, later `git pull --ff-only`, **no commit pin, no hash**) and **built and run natively** with git, cmake and a compiler (`lib/adapters/native_installer.rs:10`, `:484-499`). This is the weakest trust point in the app (open question Q1).
 5. **Opening links.** The UI can open only the project's GitHub and Ko-fi addresses and paths below them (`crates/core/src/links.rs:7-21`, used at `src-tauri/src/commands/library.rs:185-191`).
 6. **Steam client (macOS; accepted 2026-12-21, not built).** Valve's `SteamSetup.exe` runs only inside Wine, in the Steam prefix `<data>/native/steam/prefix`, after its SHA-256 matched the pinned list (ADR-009). The client and its games run in that prefix, which has no `z:` drive (`sandbox_prefix`); Wine is still not a sandbox, so they keep the user's file access through Unix paths. Steam updates itself from Valve after installation; those updates are under Valve's checks, not vuretro's. vuretro starts Steam processes only through one command builder with the engine's absolute `bin/wine` and a closed set of arguments; it never sends keystrokes, clicks or Accessibility calls to Steam's window.
+   Steam's engine (STEAM-TRAY-1, ADR-012, CD-038; on `feature/STEAM-TRAY-1`, not merged yet): the Steam prefix runs on vuretro's own copy of the Sikarugir engine, `<data>/native/steam-engine/sikarugir-10.0-<first 12 hex of the patched build>/`, an APFS clone (`clonefile(2)`, links not followed) of the pinned, SHA-checked engine in which only `winemac.so` is replaced by the patched Wine Mac driver embedded in the app (section 8). The copy is made without the network and only while no process of the Steam prefix runs; when it cannot be made or checked, Steam runs on the stock engine. The stock engine is never written. Before each cold start of Steam, vuretro writes two Mac Driver values into the Steam prefix's registry with `wine reg add` (closed arguments, section 6).
 7. **Environment overrides.** `VURETRO_RUNNER` and `VURETRO_CORES_DIR` choose which executable and cores start; treat them like `PATH` (SECURITY.md). `VURETRO_SS_DEVID` / `VURETRO_SS_DEVPASSWORD` supply ScreenScraper developer credentials at run time and are not stored (`lib/adapters/screenscraper.rs:24-35`).
 
 ## 3. Untrusted archives: path-safety, caps, staging
@@ -97,13 +98,14 @@ All data is in the per-user data folder (macOS `~/Library/Application Support/de
 | backups | a zip the user asks for; includes `settings.json` and so the password (`crates/core/src/backup.rs:14-21`, `:45`) |
 | the update-check preference | browser `localStorage` key `vuretro.checkUpdates` (`ui/src/lib/update.svelte.js:6`) |
 | Steam setup (macOS; accepted 2026-12-21, not built) | `native/steam/state.json` holds only setup marks and the installer hash. Steam's own files in `native/steam/prefix` hold the person's saved Steam login, written by Steam, never read by vuretro; "Remove Steam" deletes them with the client, the Steam games and the saves kept in the prefix |
+| Steam's engine copy (macOS; STEAM-TRAY-1, not merged yet) | `native/steam-engine/sikarugir-10.0-<sha12>/`: an APFS clone of the engine (it shares the stock engine's disk blocks) with the patched `winemac.so` and an empty mark file `.winemac-<SHA-256>`. In the Steam prefix's registry, under `HKCU\Software\Wine\AppDefaults\steam.exe\Mac Driver`, two values `ShowInDock` = `n` and `ShowTrayIcon` = `n`, written before each cold start of Steam. Nothing else: no account data, no network, no file outside the data folder; `user.reg` is changed only through `wine reg add`, never opened by vuretro (section 7). "Remove Steam" deletes the copy with the prefix; the stock engine is not touched |
 
 What leaves the machine, and only through the table in section 5:
 
 - a request to a download host reveals the machine's IP address and the file asked for (any HTTPS download does);
 - cover art: **game names** to libretro-thumbnails and ScreenScraper (opt-in; `model.rs:16`), and the user's ScreenScraper name and password to `api.screenscraper.fr` as query parameters of an HTTPS request (`screenscraper.rs:102-103`);
 - update check: a request for `latest.json` (a standard GitHub request; the app sends no identifier of its own in the code I read, see Q4);
-- Steam (accepted 2026-12-21, not built): vuretro itself sends only the installer download above. The Steam client, once the person uses it, talks to Valve (login, store, downloads, cloud saves) as Steam does on any computer; vuretro adds nothing to that traffic and reads none of it;
+- Steam (accepted 2026-12-21, not built): vuretro itself sends only the installer download above (the engine copy and the Mac Driver values of STEAM-TRAY-1 need no network and send nothing). The Steam client, once the person uses it, talks to Valve (login, store, downloads, cloud saves) as Steam does on any computer; vuretro adds nothing to that traffic and reads none of it;
 - nothing else. ROMs, BIOS files, saves, library contents and play history are never uploaded (no upload code was found: all network calls are `GET` by `ureq::get` or `git clone`).
 
 ## 7. Credentials
@@ -130,6 +132,7 @@ Verified in code, one by one:
 | libretro system data (blueMSX) | **no** | `installer.rs:223-262` |
 | Road Rash port source | **no** | `native_installer.rs:484-499` |
 | Valve `SteamSetup.exe` (ADR-009, accepted 2026-12-21, not built) | yes, against a list of pinned values (first: 2,380,800 bytes, `7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb`, Valve Corp. signature checked off-line by the Domain expert); a new value is pinned only after its signature is checked off-line | `adapters/steam/setup.rs` (planned) |
+| Patched Wine Mac driver `winemac.so` for Steam's engine copy (STEAM-TRAY-1, ADR-012; not merged yet) | not downloaded: embedded in the macOS app from `vendor/wine-winemac/` (SHA-256 `09d3028268fe…a404`, source and rebuild check in `vendor/wine-winemac/SOURCE.md`). The copy is used only when the stock engine's `winemac.so` matches the paired stock SHA-256 and the written file matches the patched SHA-256; otherwise Steam runs on the stock engine | `adapters/steam/engine_copy.rs`, `adapters/engines.rs` (`STEAM_WINEMAC`) |
 | Steam client updates | **not vuretro's**: the client updates itself under Valve's checks | n/a |
 | App updates | not SHA-256: a minisign-style signature against the key in `tauri.conf.json` | `update.rs:1-5` |
 
