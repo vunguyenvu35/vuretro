@@ -1,0 +1,45 @@
+// DEF-GAME-SETTINGS: "Settings for this game" in the Library details panel (docs/03-design/SET-13/screen-spec.md, section 9).
+// Library is drawn on the server side of Vite (no DOM), so the rows themselves, which wait for the loaded values, and the
+// measures are checked on a render of the real page (scripts/ui-shots.mjs library:game-settings).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+
+const system = (id, more = {}) => ({ id, name: id, core: 'x', core_choices: [], extensions: [], bios: [], ...more });
+const game = (sys, path, more = {}) => ({ system: sys, title: `Title of ${path}`, original_title: path, path, size: 1, last_played: 0, play_secs: 0, favorite: false, blocked: null, imported: true, added: 0, tags: [], ...more });
+const overview = {
+  systems: [system('snes'), system('neogeo', { coin_op: true }), system('windows')],
+  games: [game('snes', '/r/a.sfc'), game('neogeo', '/r/b.zip'), game('windows', '/r/c.zip'), game('windows', 'steam:1', { source: 'steam', imported: false })],
+};
+
+async function panels(paths) {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+  try {
+    const { render } = await vite.ssrLoadModule('svelte/server');
+    const { app } = await vite.ssrLoadModule('/src/lib/store.svelte.js');
+    const Library = (await vite.ssrLoadModule('/src/components/Library.svelte')).default;
+    app.overview = overview;
+    return paths.map((p) => {
+      app.selected = p;
+      const html = render(Library, { props: {} }).body;
+      return html.slice(html.indexOf('<aside class="detail'));
+    });
+  } finally {
+    await vite.close();
+  }
+}
+
+const count = (html, s) => html.split(s).length - 1;
+
+test('T-GSET-12 / T-GSET-13a: a console game has the closed section once; a Windows game and a Steam game have none', async () => {
+  const [snes, neogeo, windows, steam] = await panels(overview.games.map((g) => g.path));
+  for (const html of [snes, neogeo, windows, steam]) assert.match(html, /^<aside class="detail/, 'the panel is drawn');
+  for (const html of [snes, neogeo]) {
+    assert.equal(count(html, 'Settings for this game'), 1);
+    assert.match(html, /<details class="gset[^"]*"(?![^>]*\bopen\b)[^>]*>/);
+  }
+  for (const html of [windows, steam]) {
+    assert.equal(count(html, 'Settings for this game'), 0);
+    assert.equal(count(html, 'class="gset'), 0);
+  }
+});
