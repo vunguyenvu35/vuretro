@@ -24,6 +24,8 @@ mod client;
 #[cfg(target_os = "macos")]
 pub mod command;
 #[cfg(target_os = "macos")]
+pub mod engine_copy;
+#[cfg(target_os = "macos")]
 mod log;
 #[cfg(target_os = "macos")]
 mod matching;
@@ -57,6 +59,8 @@ pub use registry::parse_active_user;
 
 #[cfg(target_os = "macos")]
 use command::Built;
+#[cfg(target_os = "macos")]
+pub use engine_copy::EngineChoice;
 #[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
@@ -233,6 +237,15 @@ pub trait SteamSys: Send + Sync {
     /// `path` with every link and `.`/`..` resolved; `None` when it does not exist.
     fn canonical(&self, path: &Path) -> Option<PathBuf> {
         std::fs::canonicalize(path).ok()
+    }
+    /// Steam's engine (STEAM-TRAY-1): make or reuse Steam's patched copy of the engine whose Wine
+    /// is `stock`, only while no process of the Steam prefix runs. By default the stock engine.
+    fn steam_engine_ensure(&self, stock: &Path) -> EngineChoice {
+        EngineChoice::stock(stock, "no-copy-on-this-machine")
+    }
+    /// Steam's engine, read only (processes of the prefix run): the copy when it is there.
+    fn steam_engine_look(&self, stock: &Path) -> EngineChoice {
+        EngineChoice::stock(stock, "no-copy-on-this-machine")
     }
     /// Add one of the app's own lines to `log` (`steam.log`, kept under its cap): never a value
     /// read from Steam.

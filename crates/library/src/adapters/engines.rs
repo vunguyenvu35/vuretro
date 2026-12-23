@@ -28,6 +28,28 @@ const SIKARUGIR_URL: &str =
     "https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir10.0_3.tar.xz";
 const SIKARUGIR_SHA256: &str = "c6a6d9ca1a697af5e91858c81e267e87cc90097873feabce603e2e64f42fadde";
 const SIKARUGIR_BYTES: u64 = 166_273_852;
+
+/// The patched Wine Mac driver that Steam's copy of the Sikarugir engine gets (STEAM-TRAY-1,
+/// ADR-012): which engine it was built and checked against, and the build itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WinemacPairing {
+    /// Must equal `SIKARUGIR_SHA256`: a new pin without a rebuild fails a test.
+    pub engine_sha256: &'static str,
+    /// The engine's own `winemac.so` the patch was built and checked against.
+    pub stock_winemac_sha256: &'static str,
+    /// The patched build (`PATCHED_WINEMAC` on macOS).
+    pub patched_sha256: &'static str,
+    pub patched_bytes: u64,
+    /// Where the file is in the engine's folder.
+    pub rel_path: &'static str,
+}
+
+/// The patched build for the current Sikarugir pin; `None`: Steam runs on the stock engine.
+pub const STEAM_WINEMAC: Option<WinemacPairing> = None;
+
+/// The bytes of the patched build, vendored in `vendor/wine-winemac/` (macOS only).
+#[cfg(target_os = "macos")]
+pub const PATCHED_WINEMAC: &[u8] = &[];
 /// The libraries it needs (SDL, FreeType, GnuTLS, MoltenVK, GStreamer…): those of the Wineskin
 /// wrapper that Porting Kit builds games from (github.com/vitor251093/porting-kit-wrappers).
 const FRAMEWORKS_URL: &str =
@@ -685,6 +707,44 @@ mod tests {
         let p = at.join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, "x").unwrap();
+    }
+
+    fn hex64(s: &str) -> bool {
+        s.len() == 64 && s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+    }
+
+    // STEAM-TRAY-1 U-01: the bytes the app writes are the trialled build
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_embedded_winemac_is_the_pinned_build() {
+        use sha2::{Digest, Sha256};
+        let p = STEAM_WINEMAC.expect("a patched build for this pin");
+        let sha: String = Sha256::digest(PATCHED_WINEMAC)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(sha, p.patched_sha256);
+        assert_eq!(PATCHED_WINEMAC.len() as u64, p.patched_bytes);
+        assert_eq!(
+            p.patched_sha256,
+            "09d3028268fe65ca87c713f318362f77f32504ed9d74f794feb6311b0403a404"
+        );
+        assert_eq!(p.patched_bytes, 535_008);
+    }
+
+    // STEAM-TRAY-1 U-02: a new Sikarugir pin without a rebuild is caught here
+    #[test]
+    fn the_patched_winemac_is_paired_with_the_current_sikarugir_pin() {
+        let p = STEAM_WINEMAC.expect("a patched build for this pin");
+        assert_eq!(p.engine_sha256, SIKARUGIR_SHA256);
+        for s in [p.engine_sha256, p.stock_winemac_sha256, p.patched_sha256] {
+            assert!(hex64(s), "{s}");
+        }
+        assert_eq!(
+            p.stock_winemac_sha256,
+            "e55ad44ff97c94921ee52810a817741f35d2b42100a0fd851f92b7f5f21981d9"
+        );
+        assert_eq!(p.rel_path, "wswine.bundle/lib/wine/x86_64-unix/winemac.so");
     }
 
     #[test]

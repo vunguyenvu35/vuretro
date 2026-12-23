@@ -46,6 +46,13 @@ impl SteamAdapter {
         probe
     }
 
+    /// The engine of every process run in the Steam prefix (STEAM-TRAY-1, tech design 5.1): the
+    /// copy is made or reused only when nothing of the prefix runs, else only looked at.
+    pub(super) fn prefix_wine(&self) -> Option<super::EngineChoice> {
+        let stock = self.sys.engine_wine()?;
+        Some(super::EngineChoice::stock(&stock, "not-built"))
+    }
+
     /// Start `steam.exe` with `arg`. When Steam does not run yet its log starts anew, the one before
     /// kept as `steam.log.1`. Only a
     /// start of Steam itself (`Silent`, `Plain`) is followed as the app's `steam.exe`; a
