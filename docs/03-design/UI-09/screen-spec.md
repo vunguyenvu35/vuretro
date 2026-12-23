@@ -1,12 +1,14 @@
 ---
 id: SCREEN-UI-09
-status: approved-for-build
+status: approved-for-build (revision 2, the user, 2026-12-08, CD-002); built, the Home screen (W3c) on main in a56c41a on 2026-12-09 (Tester PASS r3), the UI-39 numbers in 8e5dfb6 on 2026-12-11; not built, the seventh Settings tab "Home" (5.6, V72); the mockup PNGs are superseded (see the status note under the heading); status updated under DOCREF-DSPEC-1, 2026-12-23
 date: 2026-12-23
 author-role: designer
 sources: docs/01-business-analysis/spec/ui-09-home.md (rev 4, 79 requirements, sections 10 and 14), docs/06-governance/decisions/CD-001.md, docs/03-design/UI.md, ui/src/app.css (tokens), ui/src/components/Library.svelte, Sidebar.svelte, SaveSlots.svelte, Welcome.svelte, PlayingBanner.svelte, ContextMenu.svelte, Icon.svelte, ui/src/lib/systems.js (formatAgo, formatPlaytime, colorOf), gamepadNav.js, settingsTabs.js, docs/03-design/UI-03/screen-spec.md (format and rail rules), src-tauri/tauri.conf.json (minimum window 1000 x 640)
 links: UI-31, CD-007, UI-09 (docs/04-wbs/backlog.md), docs/01-business-analysis/spec/ui-09-home.md, mockup.html, mockup/*.png
 ---
 Role: designer
+
+> **Status note (2026-12-23, DOCREF-DSPEC-1).** Built: the Home screen (W3c) is on `main` in a56c41a (2026-12-09, Tester PASS r3) and the UI-39 numbers in 8e5dfb6 (2026-12-11); the sentence of the paragraph "Saved in ..." below that says the screen is not built is history. **Not built: the seventh Settings tab "Home" (5.6, V72, the copy row "Settings" in section 10).** Evidence: `SETTINGS_TABS` in `ui/src/lib/settingsTabs.js` (line 23) lists six tabs and `settingsTabs.test.js` (line 17) pins those six ids; `docs/03-design/UI.md` ("Home", "Settings") says the tab is not built and Settings keeps six tabs; the preference `vuretro.homeBlur` and its setter `setBlurSetting` exist in `ui/src/lib/motion.svelte.js`, but no component calls the setter, so the blur runs on Auto. Decision D5 itself (where the setting would live) is unchanged. **Superseded mockups:** the PNGs in `mockup/` were drawn before UI-39 at tile 216 and `u` 0.85, with a ring on the current tile (the Revision 4 note below; for example home-1920/1280/1000x640/640x400, home-moved, home-mouse-hover, states-1920, tiles-1920, windows-*, menu-*, search-*, blocked-*, loading-*); wherever they show a tile, the shelf or a Home px value they are superseded by the numbers of section 7 and by `docs/03-design/UI-39/screen-spec.md` (tile 184, floor 0.70, the fixed selection frame, VF1-VF19); the mockups of `docs/03-design/UI-40/` show the current scale. `mockup/settings-1280.png` shows the unbuilt tab. The images are not redrawn here: the redraw is DOCREF-REDRAW-1 (from the image audit DOCREF-IMAGES-1).
 
 > **Revision 4 (2026-12-11, UI-39, CD-016): numbers recomputed.** Sections 3.1-3.4, 3.5 (last paragraph), 5.1, 5.3, 6 (narrow window), 7 (table and V1, V14-V19, V22, V25, V30, V50, V52, V73, V74, V99, V100, V109, V112), 15.1-15.5 and decisions D1 and D9 now carry the UI-39 values: floor 0.70, tile 184, pitch 212, shelf band 224, caption top `sy` + 320, title block bottom `sy` + 404, open band 440 at 1080p, and one fixed selection frame instead of the per-tile ring (criteria VF1-VF19 of `docs/03-design/UI-39/screen-spec.md`, which win on any conflict about the frame, the 78 % dimming and the drag). Recomputed by hand from UI-39 rev 6 section 6 (formula: design px x `u`); the Tester's run is the proof. Not recomputed and still old: the PNGs in `mockup/` and `real/` (drawn at tile 216, u 0.85; regenerate with the scripts after the build, the UI-40 mockup is drawn at the new scale), the revision-2 and 2b change tables (history), and sections 8 onward that quote no Home px.
 
@@ -280,6 +282,8 @@ Animations never block or queue input: a new key press retargets the running tra
 
 ### 5.6 Settings: where the blur setting goes (R29)
 
+**Not built (2026-12-23, DOCREF-DSPEC-1):** Settings has six tabs in the built app (`ui/src/lib/settingsTabs.js` line 23, pinned by `settingsTabs.test.js` line 17; `docs/03-design/UI.md` "Settings"); `setBlurSetting` in `ui/src/lib/motion.svelte.js` has no caller in a component, so the blur runs on Auto. The design below (D5) is kept unchanged as decided; it applies if the tab is ever built.
+
 A seventh tab **Home** at the end of the Settings tab strip (after Help), kind `app` (like Data, Shortcuts, Help): no scope bar, no "Saved" pill, no "Reset". One card: "Home background blur", a three-option segmented control `Auto` (default) / `On` / `Off` (a `radiogroup`), one sentence of explanation. Applies on Home at once (mockup/settings-1280.png). It is a tab and not a group inside Display because Display is a game-settings tab with the scope bar ("Applies to: all games / a system / a game"), and an app preference under it would read as a per-game setting and be wiped by its Reset. Section 9 asks the user.
 
 ### 5.7 The way in (R2)
@@ -438,7 +442,7 @@ Method for the Tester. Open the built UI (or the real app) at each window size o
 ### 7.10 The way in
 
 - **V71** Sidebar expanded: "Home screen" is the first row of the list, row height 36 px, icon 20 px, a 1 px `#1c2130` hairline below it inset 8 px (9 px separator block, see section 14). Rail: the same row first, 52 px wide row (as the other rail rows), icon centre on x 32 (+/- 1), `aria-label` = tooltip text (see section 14), tooltip "Home screen · ⌘⇧H" by the UI-05 rules (400 ms after rest, at once on keyboard focus).
-- **V72** Settings: the tab strip has 7 tabs, "Home" last; on it no scope bar, no "Saved" pill, no "Reset"; one `radiogroup` "Home background blur" with Auto, On, Off, Auto selected by default; choosing changes Home without a restart (Look).
+- **V72** (not built, 2026-12-23: not checkable until the tab of 5.6 is built; the built strip has six tabs) Settings: the tab strip has 7 tabs, "Home" last; on it no scope bar, no "Saved" pill, no "Reset"; one `radiogroup` "Home background blur" with Auto, On, Off, Auto selected by default; choosing changes Home without a restart (Look).
 
 - **V73** Shelf position: shelf viewport top = top bar bottom + 24u (+/- 1); box top of the current tile = shelf viewport top + 8.96u and its ring top = viewport top + 1.96u (+/- 1); no element other than the hero lies between the top bar bottom and the shelf top.
 - **V74** Open band: from the title block bottom to the Play top its height is 440 / 347.6 / 203.6 / 94 px at the four windows (+/- 1; = Play top - title block bottom) and at least 202 px at 1000x640 (was 96). No box of a control, text, chip or panel intersects the band, except the running banner and the open "..." menu (V58, V67).

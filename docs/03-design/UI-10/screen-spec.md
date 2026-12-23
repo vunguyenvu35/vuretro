@@ -1,6 +1,6 @@
 ---
 id: SCREEN-UI-10
-status: draft
+status: built (merged to main in a4139ad on 2026-12-08, Tester PASS r2); the value was approved by the user (option B at 8 %, 2026-12-08, backlog UI-10); approval of this screen spec as a document not recorded; status set under DOCREF-DSPEC-1, 2026-12-23
 date: 2026-12-08
 author-role: designer
 sources: Designer's comparison page and screenshot (scratchpad, 2026-12-08: hover-fill/compare.png, index.html); UI-06 section 8; ui/src/components/Sidebar.svelte; ui/src/app.css; the user's approval of option B at 8% (2026-12-08)

@@ -1,6 +1,6 @@
 ---
 id: SCREEN-UI-06
-status: draft (rev 2, 2026-12-08)
+status: built (merged to main in 53aa661 on 2026-12-08, Tester PASS 2026-12-08); the design choice was made by the user (option A, 2026-12-08, backlog UI-06); approval of this screen spec as a document not recorded; text rev 2, 2026-12-08; status set under DOCREF-DSPEC-1, 2026-12-23
 date: 2026-12-08
 author-role: designer
 sources: the user's decision 2026-12-08 (UI-06 option A); UI-03 r2 finding D1; ui/src/components/Sidebar.svelte line 469 (`nav button:not(.label):hover { transform: translateX(2px) }`)

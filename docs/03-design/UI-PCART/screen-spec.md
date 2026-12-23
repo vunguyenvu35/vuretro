@@ -1,6 +1,6 @@
 ---
 id: SCREEN-UI-PCART
-status: draft (stakeholder approved the direction "theo khuyến nghị, duyệt hết" on 2026-12-14; the pixel numbers below are the Designer's and are not yet seen on a real screen; options table in section 9 for the one thing that goes past the approval)
+status: built (all steps merged to main, the UI step in e34f434 on 2026-12-15, Tester PASS r2; not Done until the stakeholder sees the real app, backlog UI-PCART; status updated under DOCREF-DSPEC-1, 2026-12-23); was draft (stakeholder approved the direction "theo khuyến nghị, duyệt hết" on 2026-12-14; the pixel numbers below are the Designer's and are not yet seen on a real screen; options table in section 9 for the one thing that goes past the approval)
 date: 2026-12-14
 author-role: designer
 sources: docs/01-business-analysis/spec/pc-tile-art.md (requirements, Q-01, Q-02, Q-03, Q-09); docs/03-design/UI-PCART/tech-design.md (sections 1-8); docs/06-governance/decisions/CD-018.md; ui/src/components/home/Tile.svelte, ui/src/components/home/Shelf.svelte, ui/src/components/home/Hero.svelte, ui/src/components/Library.svelte, ui/src/lib/homeLayout.js, ui/src/lib/imageKind.js, ui/src/app.css; docs/03-design/UI-39/screen-spec.md (tile, focus, dimming numbers); Domain-expert facts on the icons of this machine (BBCF 128 px round 32-bit BMP, GGST square 256 px 24-bit no alpha, NFS13 square 256 px PNG; others 16-48 px). No reference product was used.

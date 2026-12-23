@@ -1,6 +1,6 @@
 ---
 id: SCREEN-UI-LAUNCHCARD-TEXT
-status: draft
+status: built (merged to main in 3b41d24 on 2026-12-14, Tester PASS headless, 2 minor defects); approval of this screen spec not recorded (level 1 item); the footnote row is superseded by BASE-RETRY; status set under DOCREF-DSPEC-1, 2026-12-23
 date: 2026-12-14
 author-role: designer
 sources: stakeholder screenshot of the BlazBlue first launch (2026-12-14); Domain-expert findings passed in the task; ui/src/components/DownloadBanner.svelte; crates/library/src/adapters/wine_installer.rs log lines. No reference product.

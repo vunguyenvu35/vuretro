@@ -1,5 +1,3 @@
-Role: designer
-
 ---
 id: REVIEW-PLAY-WHILE-PLAYING-2026-12-23
 status: answered 2026-12-23 (option B, with F-2 and F-3 folded into PLAY-LOCK-01; recorded in docs/03-design/PLAY-LOCK-01/screen-spec.md section 3 D0)
@@ -16,6 +14,7 @@ sources: >
   No reference product was used.
 links: PLAY-LOCK-01 and STEAM-1 (docs/04-wbs/backlog.md); mockup docs/03-design/PLAY-LOCK-01/mockup-while-playing.html and mockup/while-playing-{before,a,b,b-other,b-confirm,c}.png
 ---
+Role: designer
 
 # Review: the Play button while a game is open (and the Dock note)
 
