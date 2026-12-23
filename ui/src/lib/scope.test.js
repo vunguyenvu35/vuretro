@@ -38,3 +38,8 @@ test('T-SCP-4: on Settings a Windows choice reads as All games, any other choice
   for (const s of ['', 'snes', gameScope('/r/a.sfc')]) assert.equal(settingsScope(s, overview), s, s);
   assert.deepEqual(parseScope(settingsScope('windows', overview)), { kind: 'all', id: '' });
 });
+
+test('T-SCP-9: the list shows systems, so a library with only Windows games changes nothing in it', () => {
+  const only = { ...overview, games: overview.games.filter((g) => g.system === 'windows') };
+  assert.deepEqual(scopeOptions(only, 'windows', hasGameSettings).map((o) => o.label), ['All games', 'Neo Geo', 'Super Nintendo']);
+});
