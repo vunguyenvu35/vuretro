@@ -1,6 +1,6 @@
 ---
 id: SCREEN-PLAY-LOCK-01
-status: draft (every stakeholder decision P-01 to P-09 decided 2026-12-23, CD-036; the Designer marks it approved)
+status: approved (design and stakeholder, 2026-12-23; stakeholder: "theo khuyến nghị, cài bison, tải wine-10.0, duyệt PLAY-LOCK-01"; every decision P-01 to P-09 in CD-036, Q-07 = A in the CD-036 addendum; no point open), ready for build
 date: 2026-12-23
 author-role: designer
 sources: docs/04-wbs/backlog.md (PLAY-LOCK-01 row); the real UI read in ui/src (store.svelte.js play(), app.playing / app.preparing / app.preparingPath; Library.svelte; Home.svelte; home/Actions.svelte; lib/homeInfo.js playAction; lib/gameMenu.js; components/ContextMenu.svelte, PlayingBanner.svelte, SaveSlots.svelte, PcWizard.svelte, ConfirmDialog.svelte with lib/ui.svelte.js confirmDialog; app.css tokens); docs/03-design/BASE-RETRY/screen-spec.md; stakeholder message of 2026-12-15 (the Home Play button must show a "Playing" state); stakeholder feedback of 2026-12-23 on a running Steam game ("Có game đang chạy nút play vẫn sáng hoặc chuyển thành stop game đang play theo kiểu force") and his decision of 2026-12-23 ("theo khuyến nghị, chọn nút Stop game ở Home, gộp F-2 F-3"); docs/03-design/reports/designer/2026-12-23-review-play-button-while-playing.md (options A/B/C, findings F-1 to F-4, criteria WP-*); docs/01-business-analysis/spec/play-lock.md (REQ-LOCK-05, REQ-LOCK-11, Q-06); docs/06-governance/PENDING-DECISIONS.md (P-01 to P-09); docs/03-design/STEAM-1/screen-spec.md 2.7 and 2.8; docs/03-design/UI-09/screen-spec.md (V33, `--u`); backlog UI-PLAYBANNER-CUT. No reference product used.
@@ -18,6 +18,9 @@ No new screen and no new component file. Existing controls get one shared "locke
 | 2026-12-15 | First draft | backlog PLAY-LOCK-01 |
 | 2026-12-23 | Section 4 rewritten for case (a). On Home the open game's pill reads `Stop game` and asks first. In the Library its buttons read `Playing` (inert). The Home banner loses its Stop button. A press on the open game's own Play never reaches the backend (F-2, VST-62h). The banner's second line becomes the stop keys only (F-3; closes UI-PLAYBANNER-CUT). Sections 2, 3, 5 (C5), 6, 7 (S12-S18), 8, 9, 10, 11 and 12 follow. New criteria are in 11.2 (WP-1 to WP-9, WP-B1 to WP-B14, VST-62h, WP-N1 to WP-N3). VW-PL-11, 19, 21, 23 and 37 are amended. Mockup sheet `b-library` added; sheet `b` now shows the shelf frame on the open game's tile | Stakeholder decision 2026-12-23: P-05, with F-2 and F-3 folded in |
 | 2026-12-23 | PM: rows D1-D4 (section 3) and the section 10 table marked decided, with the stakeholder's words; the "open" notes in 4.1 (c), 4.5, C1 and S3 follow. No design change | Stakeholder decision 2026-12-23 "theo khuyến nghị, duyệt hết 8 câu PLAY-LOCK-01" (CD-036) |
+| 2026-12-23 | 4.2: the Designer's own open gap closed. When the open game is not on the current shelf, the press widens the shelf in one step to the first of: Games tab (same search and system), then no search, then System All, and focuses the open game; on no shelf at all, one S3 toast. Pinning the game into the row was rejected. Criteria WP-R1 to WP-R10 added (11.2). Section 10's open point closed. Status set to approved-by-design, ready for build | PM request after CD-036; the design follows CD-036 D3 ("Home moves the focus to the open game") |
+| 2026-12-23 | 4.6 added for the TA's tech design R1 and R4. R1: on Home the banner keeps its `Stop` (no confirm) only when the open game has no Home tile (the demo, a system turned off), and the demo's title is `Demo` (S19). R4 accepted: the card shows no time, and a restored Steam wait card appears at once in state W2b until the next line. Criteria WP-D1 to WP-D6 and WP-W1 to WP-W5 | PM request; `tech-design.md` section 5 |
+| 2026-12-23 | PM: approved by the stakeholder; Q-07 decided A (the 4.2 shelf widening stands; play-lock.md REQ-LOCK-01 aligned). No design change | Stakeholder 2026-12-23 "theo khuyến nghị, cài bison, tải wine-10.0, duyệt PLAY-LOCK-01"; CD-036 addendum |
 
 ## 1. Purpose
 While one game is open or being started:
@@ -74,7 +77,16 @@ The round "..." button beside the Home pill is **unchanged and enabled**. Its me
   - no backend call and no toast.
   The pill then reads `Stop game`. Stop is therefore at most two presses away anywhere on Home, never zero.
 - **The open game's own tile:** A, Enter or double click moves the focus to its pill and does nothing else. It neither opens the confirm nor reaches the backend. Reason: A on a tile means "play" on Home, and turning it into "stop" would put a destructive action on the one-press path.
-- If the open game is not on the current shelf (for example the person is on Favourites and the game is not a favourite), the press does nothing visible. Stop is still on the keys, and the banner tells the person what is open. A Home that is changed to show the game is not designed here (open point, section 10).
+- **The open game is not on the current shelf (decided by design 2026-12-23).** Home's one shelf is narrowed by three things: the tab (Games, Recent, Favorites, Recently added), the search text and the System filter (UI-40). The open game can be outside it, for example on Favorites when the game is not a favourite, under a search that does not match it, or under another system. The same press (on another game's locked pill, or A / Enter / double click on its tile) then **widens the shelf just enough to hold the open game, in one step, and focuses it**. The target is the first of these that lists the open game:
+  1. the current shelf as it is (the case above: nothing changes but the focus);
+  2. the **Games** tab, with the same search text and system;
+  3. the Games tab, with the search text cleared (the search closes as when the person clears it);
+  4. the Games tab, no search, System **All**.
+
+  Games is the superset of every other tab, so step 2 always beats a pick between tabs. The shelf goes straight to the target: the tab, the search and the system each change at most once, with the existing tab-change motion, and no in-between list is drawn. The top bar shows the result as it already does (the selected tab, the empty search, "System: All"), so the move is visible without a toast. Then the focus, the scroll and the memory are as in the case above. The tile that was focused on the tab the person left stays in that tab's last-focus memory (R78), so going back to that tab lands on it again. After Stop, Home stays where the press brought it; nothing is put back.
+  - **The open game is on no Home shelf** (its system is turned off in Settings, or it is not a library game): no step lists it. The focus, the tab, the search and the system do not change. One S3 info toast shows (not shown again while one is on screen), because a silent press reads as broken; this is the D3 = A answer, used on Home only in this case. Stop is on the keys and, since this game has no Home tile, on the Home banner's own `Stop` (4.6).
+  - **Not chosen: pinning the open game into the current row.** It would put a non-favourite on Favorites and a non-match under a search, so the row would no longer mean what its tab and filters say, and the list would change under the person without a visible cause. Jumping to a shelf that truly holds the game keeps every shelf honest.
+  - For the Engineer (a suggestion; the TA decides the shape): one tested pure function next to `homeShelf` that takes the overview, the current tab, search and system, and the open game's key, and returns the target tab, search and system, or nothing.
 
 ### 4.3 The Stop confirm (Home pill only)
 The existing `ConfirmDialog` (`confirmDialog({...})` in `lib/ui.svelte.js`) with `danger: true`:
@@ -100,7 +112,23 @@ After `stopGame` and `game-exited`, the pill reads `Play Game` or `Resume` again
   - The clause "Runs in wine (the Dock shows “wine”)" is removed. It is false for some games: the Dock shows Pentasma's own icon, and the app rewrites a Windows game's exe icon for the Dock (UI-PCART).
   - `playingNote` then has no reader; whether to remove it is the Engineer's call.
   - The shorter line fits without an ellipsis at every size in 11.2, which closes **UI-PLAYBANNER-CUT**: its wanted outcome, "the shortcut is fully visible", is met without wrapping to two lines.
-- **On Home the banner has no button** (D0): it holds the status and the keys only, and its width shrinks to its text. **Off Home** it keeps its one `Stop` button, with no confirm.
+- **On Home the banner has no button** (D0): it holds the status and the keys only, and its width shrinks to its text. The one exception is an open game with no Home tile (4.6, R1). **Off Home** it keeps its one `Stop` button, with no confirm.
+
+### 4.6 A game with no Home tile, and the page after a reload (TA tech design R1, R4; added 2026-12-23)
+**R1: the open game has no Home tile (the demo, and any game on no Home shelf).**
+- The rule: on Home, the banner keeps its one `Stop` button only when the open game **has no tile on any Home shelf**. This is the same test as WP-R8: the game is listed by no tab with no search and System All.
+  - The cases: the demo (it has no library entry, key `null`), a game whose system is turned off in Settings, and any running game that is not in the library.
+  - The button is then the view's only Stop, because no pill can be the open game's. "One Stop per view" holds (WP-B6).
+  - Every game with a Home tile keeps the 2026-12-23 rule: no button on the Home banner, and the pill is the Stop.
+- The button is the off-Home one: the same label `Stop`, no confirm (it is small, off to the side and never the default focus), the same `stopGame` call. On Home it takes the size it had there before 2026-12-23 (the real `home:keys` shot at bffab5c shows it).
+- Reach: pointer and Tab. It is not a pad stop: the demo is played on the keyboard (arrow keys, Esc quits), and adding a stop above Play would put Stop on the pad's Down path from the shelf. ⌘⌥Q works as everywhere.
+- **The demo's title is `Demo` (S19)** wherever a title is shown: the banner (`Playing Demo`), the locked label (`Demo is open`), the S3 toast and the menu note. It reads the same after a Play press and after a page reload. It is never the file stem `demo`. Who supplies it (the backend's `name`, or the page for key `null`) is the TA's choice.
+
+**R4: a Steam wait restored after a reload. Accepted, with two rules.**
+- The wait card shows no time (STEAM-1 2.7: no countdown, no minutes in any string). The time limits run in the backend from the press. So "from the reload" changes only the page's own 1 s "appear late" delay, and nothing the person sees.
+- Rule 1: a restored wait card appears **at once** when the first overview after the reload is applied. There is no 1 s delay: the press is already more than 1 s in the past, and a second blank second would read as "nothing is happening".
+- Rule 2: the page has lost the last `pc-preparing` line, so the state is unknown. The card shows **W2b** (`Waiting for Steam…`, with W2b's body, which also covers a sign-in) with `Open Steam` · `Stop waiting`, until the next line arrives. Then it maps the line as usual (W1, W2, W3). It never guesses W1 or W3.
+- Everything else is as STEAM-1 2.7: the same place, the same Stop waiting, and the Play pill reads `Starting…`.
 
 ### 4.5 What is not designed (and why)
 - "Bring the game window forward": P-05 C was not chosen. No command exists for it, and it would be a separate item if wanted (P-09 a).
@@ -146,6 +174,7 @@ After `stopGame` and `game-exited`, the pill reads `Play Game` or `Resume` again
 | S16 | Stop dialog cancel (default focus) | `Keep playing` |
 | S17 | banner second line, every game | `⌘⌥Q stops it from anywhere` (macOS) / `Ctrl+Alt+Q stops it from anywhere` (other systems) |
 | S18 | accessible name of the Home Stop pill | `Stop {title}` |
+| S19 | the demo's title wherever a title is shown (4.6) | `Demo` |
 
 Titles longer than the room end in an ellipsis; the full text is in `title` and `aria-label`.
 
@@ -203,7 +232,12 @@ Titles longer than the room end in an ellipsis; the full text is in `title` and 
 - While it runs, the game's window is in front of the app, so the person sees the lock mostly when switching back.
 - Gamepad and screen-reader behaviour not tried on a device.
 - The Home "..." menu was not mocked; it is the same list as `menu.png` in Home's larger rows.
-- 4.2, when the open game is not on the current shelf: nothing is designed beyond the keys and the banner. If the Tester or the stakeholder finds this a real gap, the next step is to switch the shelf to the one that holds the game (a new design, not in this item).
+- 4.2, when the open game is not on the current shelf: closed by design 2026-12-23 (the shelf widens to the first of Games / no search / System All that holds the game; checks WP-R1 to WP-R10). No new mockup sheet: every element of the end state is an existing state (sheet `b`, `while-playing-b.png`, plus the top bar's existing tab, search and System looks). Not mocked as a sequence and not tried on the real app.
+
+**Design status:** no design point is open. The spec/design difference below was settled on 2026-12-23: the stakeholder chose Q-07 = A (4.2's shelf widening stands) and approved the spec and this screen spec (CD-036 addendum); play-lock.md REQ-LOCK-01 is aligned. Kept for the record:
+- `play-lock.md` (BA, being updated on 2026-12-23) REQ-LOCK-01's Home scenario says "If A is not on the current shelf, nothing visible happens (see Q-07)". Its Q-07 recommends accepting that, and says a shelf switch "would be a new design and needs the user's choice".
+- 4.2 now widens the shelf. I read CD-036 D3 ("Home moves the focus to the open game") as covering this: the rule only says how the focus reaches the game when a filter hides it. It adds no control, no setting and no new state.
+- The PM decides: either the BA aligns REQ-LOCK-01 and Q-07 to 4.2 (my recommendation), or the PM asks the user. If the user prefers "nothing visible", 4.2's last bullet goes back to the 2026-12-15 text, WP-R1 to WP-R4, R6, R7 and R10 are dropped, and WP-R8 applies to every off-shelf case.
 
 ## 11. Measurable criteria (Tester; dark only)
 "Locked" means `app.playing` is set. "Open game" means the game whose key equals `app.playingPath`.
@@ -277,7 +311,7 @@ Titles longer than the room end in an ellipsis; the full text is in `title` and 
 | WP-B1 | Home pill, open game | text; leading square; outline | `Stop game`; a square of 20u (14 px) with a 4u (2.8 px) corner radius, fill `--bad` `#ff7a7a`; outline 2 px `--bad` | exact; +/- 1 px |
 | WP-B2 | Home pill outline | contrast of `--bad` to the pill fill `#131724` | at least 3:1 (about 7.1:1) | not below 3 |
 | WP-B3 | Home pill, pad or keyboard focus | focus ring; scale | the existing ring (`--gap` + `--ring`, `--accent`); scale 1.04 | as the Play pill today, +/- 1 px; +/- 0.01 |
-| WP-B4 | Playing banner on Home | buttons in it | 0 | exact |
+| WP-B4 | Playing banner on Home | buttons in it | 0 (except an open game with no Home tile: WP-D1, WP-D2) | exact |
 | WP-B5 | Playing banner off Home (Library, Settings, …) | buttons; a press | 1 (`Stop`, unchanged); a press calls `stopGame` once, with no dialog | exact |
 | WP-B6 | any one view | visible buttons named `Stop` or `Stop game` (the dialog excluded) | at most 1 on Home; exactly 1 off Home | exact |
 | WP-B7 | a press on the Home Stop pill (click, Enter, A) | dialog | the existing `ConfirmDialog`, danger tone; icon not the trash glyph (the warning glyph); title S13; message S14; note S15 **only** for a Steam game; buttons `Keep playing` (left) and `Stop game` (right) | exact |
@@ -288,6 +322,41 @@ Titles longer than the room end in an ellipsis; the full text is in `title` and 
 | WP-B12 | a press on that locked pill, or A / Enter / double click on that game's tile | focus; calls; toasts | `document.activeElement` is the open game's tile, scrolled into view (its box fully inside the shelf's visible area); its pill then reads `Stop game`; 0 backend calls; 0 toasts | exact |
 | WP-B13 | Library details button and Continue card button of the open game | text; `aria-disabled`; `disabled` | `Playing` (as VW-PL-9); `true`; absent | exact |
 | WP-B14 | reduced motion on | the label swap; the dialog | no animation of the pill (`transition` and `animation` none on the label change); the dialog keeps its existing reduced-motion behaviour | exact |
+
+**Home: the open game is not on the current shelf (WP-R1 to WP-R10, 4.2; added 2026-12-23)**
+
+"The press" is any of: a click, Enter or pad A on another game's locked pill; A, Enter or a double click on another game's tile. "Tab", "search" and "system" are what the top bar shows (the tab with `aria-selected="true"`, the search input's value, the System pill's text). Run each row with a libretro game and a Steam game (mock) as the open game, at 1280x800 and 1920x1080.
+
+| Id | Element | Property | Expected | Tolerance |
+|---|---|---|---|---|
+| WP-R1 | Home on **Favorites**, the open game not a favourite, no search, System All; the press | tab; `document.activeElement`; pill text | tab `Games`; the open game's tile, its box fully inside the shelf's visible area; the pill reads `Stop game` | exact |
+| WP-R2 | Home on **Games**, a search text that does not match the open game; the press | search; tab; system | search value `""` (the search closed as by its own clear); tab still `Games`; system unchanged; focus as WP-R1 | exact |
+| WP-R3 | Home on **Favorites**, a search text that matches the open game's title, the game not a favourite; the press | tab; search | tab `Games`; the search value unchanged (character for character); focus as WP-R1 | exact |
+| WP-R4 | Home with **System** set to a system that is not the open game's, any tab, any search; the press | system; tab; search | the System pill reads `System: All`; tab `Games`; search `""`; focus as WP-R1 | exact |
+| WP-R5 | Home where the current shelf already lists the open game (any tab, search, system); the press | tab; search; system | all three unchanged; focus as WP-R1 (the WP-B12 case) | exact |
+| WP-R6 | any of WP-R1 to WP-R4 | number of changes per press | `home.tab`, the search text and the system each change at most once; no frame shows a list other than the start list and the target list (screen frames every 16 ms over 400 ms) | exact |
+| WP-R7 | after WP-R1, the person chooses the tab they came from in the top bar | focused tile | the tile that was focused on that tab before the press (same game key) | exact |
+| WP-R8 | the open game on no Home shelf (its system turned off, or not a library game); the press | focus; tab; search; system; toasts; backend calls | focus, tab, search and system unchanged; exactly 1 S3 toast, kind info, and none added by a second press while it is on screen; 0 calls to `launchGame`, `play_steam_game`, `stopGame` | exact |
+| WP-R9 | any of WP-R1 to WP-R4, with WP-R8 | backend calls; toasts | 0 backend calls; 0 toasts (WP-R8 excepted) | exact |
+| WP-R10 | any of WP-R1 to WP-R4 | layout and time | the tile is in view and focused within 250 ms of the press (the existing 220 ms shelf slide); under reduced motion the move is instant (no `transition` or `animation` on the shelf); a pad Down sent 50 ms after the press reaches the `Stop game` pill (input never queued or dropped); the pill keeps WP-5 (left 64 px, bottom gap 79.2 px at 1280x800); the top bar's tab boxes keep their position and size | 250 ms max; exact; +/- 1 px |
+
+**No Home tile, and the reload (WP-D1 to WP-D6, WP-W1 to WP-W5; 4.6, TA R1 and R4; added 2026-12-23)**
+
+The reload is the mock route `#playing=<key>` or `#playing=starting-<key>` (tech design 2.4), or a real page reload. The demo has key `null`.
+
+| Id | Element | Property | Expected | Tolerance |
+|---|---|---|---|---|
+| WP-D1 | Home, the demo open | buttons in the Playing banner; their label; a press | 1; `Stop`; `stopGame` called once, no dialog | exact |
+| WP-D2 | Home, a library game open whose system is turned off (on no Home shelf) | buttons in the banner | 1 (`Stop`), as WP-D1 | exact |
+| WP-D3 | Home, an open game that has a tile on any Home shelf, including one not on the current shelf | buttons in the banner | 0 (WP-B4 holds) | exact |
+| WP-D4 | Home, WP-D1 and WP-D2 | visible `Stop` or `Stop game` controls (dialogs excluded); `Stop game` pill | exactly 1; none on any pill | exact |
+| WP-D5 | the banner's Stop on Home (WP-D1) | box; reach | height and width equal the banner button in the real `home:keys` shot at bffab5c (before its removal); the banner's right edge at least 5vw from the window's right edge and no overlap with the info panel (WP-N2); reached by Tab; not reached by any pad direction from the shelf, Play or "…" | +/- 1 px; exact |
+| WP-D6 | the demo, after a Play press and after a reload, in every view | the banner's first line; S1 label; S3 toast; menu note | `Playing Demo`; `Demo is open`; `Demo is open. Close it to play another game.`; `Demo is open`. No text node anywhere equals or starts with lowercase `demo` | exact |
+| WP-W1 | a reload during a Steam wait (`#playing=starting-steam:<appid>`) | the wait card | in the DOM within 100 ms after the first overview is applied (no 1 s delay) | +100 ms |
+| WP-W2 | that card before any new `pc-preparing` line | title; body; buttons | `Waiting for Steam…`; the W2b body (STEAM-1 section 7); `Open Steam` · `Stop waiting` | exact |
+| WP-W3 | that card when the next line L1 / L2 / L3 arrives | state | W1 / W2 / W3 (VST-62c) | exact |
+| WP-W4 | the restored card | place; text; Play pill | as VST-34 (off Home) and VST-42 (Home); contains no duration or countdown (no digits other than those in `{title}`); the Home pill reads `Starting…` | +/- 1 px; exact |
+| WP-W5 | `Stop waiting` on the restored card | `stopGame` calls; card; lock | 1; removed at once; every Play is unlocked within 6 s (the next 5 s refresh plus its answer) | exact; 6 s max |
 
 **F-2 (folded in from STEAM-1 2.8)**
 
