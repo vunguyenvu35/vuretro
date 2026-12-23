@@ -1,5 +1,5 @@
 ---
-id: HANDOFF-STEAM-1-S3-r8
+id: HANDOFF-STEAM-1-S3-r9
 status: draft
 date: 2026-12-23
 author-role: engineer
@@ -7,6 +7,81 @@ sources: docs/01-business-analysis/spec/steam.md (REQ-STEAM-15..20, -26); docs/0
 links: plan docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice3.md; STEAM-1; r2 inputs: docs/03-design/reports/designer/2026-12-22-review-steam1-slice3.md, docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice3.md, docs/05-quality/reports/tester/2026-12-22-DEF-STEAM3-01..04
 ---
 Role: engineer
+
+# Handoff — STEAM-1 slice 3 (Play through Steam) r9 (first real Play: "Steam did not start" while Steam ran)
+- Inputs: DE report `docs/01-business-analysis/reports/domain-expert/2026-12-23-steam-handoff-app-prefix.md` (sections 3, 7); TA ruling tech-design "Revision 2026-12-23" (items 1-7) and the ADR-011 note. I read both from the main checkout, where they are not committed yet.
+- Commits on top of `43f09ed`:
+  - `6a96615`: red tests. Like `f01b5b5`, they are red because they do not compile against the old API (new walk, child and look types).
+  - `1d60646`: the code.
+  - The head commit: this report.
+- Expected values changed by the ruling, nothing else:
+  - The Uninstall arguments are `[steam.exe, "--", "steam://uninstall/<id>"]` (builder test and uninstall test).
+  - The bound tests now check `REGION_LIFETIME_CALLS` = 65,536 and `WALK_BUDGET` = 6 ms. The 4096-call / 10 ms per-walk bound is dropped.
+  - "a walk past its bound is not ours" is replaced by the cursor, settled and lifetime-cap tests.
+  - The storage-service test now expects "other" not to be walked once Steam's UI is tied (31 calls, 1 walk; before: 35 calls, 2 walks). A second case checks that "other" is walked when nothing else is tied.
+  - The end-of-game line is now `Play end tie: N processes; walks: H tied, P partial (cursor), F not tied`.
+  - The real-machine tests (ignored) loop the probe until Steam and the game are tied, then until a probe makes no walk.
+- Changes in `1d60646` to tests I wrote this round, before any hand-off:
+  - Two new "child exits" tests now say nobody is signed in. Without that, the default "signed in" let the game start.
+  - One core bound was corrected from 40 s to 38 s: the last look that saw the prefix was at 28 s.
+  - One type alias was added for clippy.
+- What changed (by ruling):
+  1. **Tie.** `Tie` keeps one entry per (PID, start time, server): `Ours`, `NotOurs`, or `Walking{cursor, calls}`.
+     - A walk cut by the budget keeps its cursor and is not a verdict.
+     - "Not ours" is kept only after a whole walk or a failed call on a process at least 5 s old, or at the lifetime cap of 65,536 calls.
+     - A young process that ends its walk without a hit is walked again from 0. The ruling's text names the 5 s age only for a failed call; I applied it to a complete walk too, as before (r4).
+     - `tie_macos::region_paths(pid, from, max_calls, budget, hit)` resumes from the cursor and requires the address to increase.
+  2. **Walk order.** Processes are classified by program before the tie. Walk order: Steam, then the followed game, then Helper. "Other" is walked only when `others` is set (the probe's `any` and Play's `prefix_seen`) and nothing of Steam, the game or the UI is tied. All walks of one look share 6 ms.
+  3. **Spawned child.** `SteamSys::spawn` returns a `Spawned` (pid, `try_wait`, `detach`).
+     - `start()` follows the child only for `Silent` and `Plain`. Hand-offs are detached, and `AppLaunch`, `Shutdown` and `reg query` never go through `spawn` as Steam.
+     - While the child runs with the same PID and start time (the start time is taken at the first look that lists it), it counts as Steam in `probe()` (`steam` and `any`) and in Play.
+     - It is kept in memory only.
+  4. **Did-not-start rule.** `core::steam_play` has a new `SteamChild` and two `LaunchOps` methods with default bodies, `child()` and `prefix_seen()`.
+     - Play waits while the child runs.
+     - Otherwise `steamDidNotStart` comes only after `EARLY_END` with nothing of the prefix seen (a tied process, the prefix's wineserver, or the child). The 10 s count starts at the later of the last sighting and the child's exit.
+     - `READY` stays the bound (`notReady`). A failed spawn is still `steamDidNotStart` at once.
+  5. **Failure line.** Every Play failure except `cancelled` writes one `steam.log` line with numbers only, counted since this Play began. This includes a refused folder and a missing engine. Example: `Play failure tie: N processes; walks: H tied, P partial (cursor), F not tied; spawned child alive: yes|no, exit code: <n>|none`.
+  6. **One environment.** A test builds all 10 `Action`s on 4 machine shapes and asserts the same environment for each, and Steam's folder as the working folder for every Steam command. Uninstall uses the `--` form.
+- Not changed: stored formats, INTERFACE-SPEC contracts, UI, src-tauri, dependencies.
+- Self-check (not a PASS confirmation). Clean `git archive` extract of `1d60646`, own targets `steam3` / `steam3-tauri`:
+  - `cargo fmt --all --check`: ok. `cargo clippy --workspace --all-targets -- -D warnings`: ok.
+  - `cargo test -p vuretro-core -p vuretro-library -p vuretro-play -p vuretro-runner`: all ok.
+    - core: 129 (1 ignored) + 4 + 160.
+    - library: 636 (18 ignored).
+    - play: 107.
+    - runner: 72 (1 ignored).
+  - `src-tauri`: `cargo fmt --check` ok, `cargo clippy --all-targets -- -D warnings` ok, `cargo test` 20 passed.
+  - `cargo test --release -p vuretro-library --lib -- --ignored --exact --nocapture adapters::steam::tests::play::real_probe_timing`: ok. No Steam ran. The default G-1 prefix was read: stat only, nothing started.
+    - 669 processes, 1 tied.
+    - Cold probe 18.4 ms: 1 walk partial, 1 hit.
+    - Warm probes 14.7 ms (the partial walk completed) and 8.4 ms (no walk).
+    - The warm budget of 20 ms holds.
+  - Skipped: npm test/build and ui-shots (no UI file changed).
+- App bundle, built from `1d60646` (worktree clean), x86_64, same method as r8:
+  - Path: `/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target/app-s3/release/bundle/macos/Vuretro.app`.
+  - The sidecar was built with `cargo build --release -p vuretro-runner` and copied by hand to `src-tauri/binaries/vuretro-runner-x86_64-apple-darwin` (gitignored).
+  - The app was built with `node_modules/.bin/tauri build --config src-tauri/tauri.bundle.conf.json --config '{"bundle":{"createUpdaterArtifacts":false}}' --bundles app`.
+- Commands for the Tester (scoped, CD-006):
+```
+export CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1" CARGO_TARGET_DIR=<tester target>
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
+cargo test -p vuretro-core -p vuretro-library -p vuretro-play -p vuretro-runner
+(cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test)
+cargo test -p vuretro-core --lib steam_play
+cargo test -p vuretro-library --lib adapters::steam
+cargo test --release -p vuretro-library --lib -- --ignored --exact --nocapture adapters::steam::tests::play::real_probe_timing
+```
+  Real Play, run with the stakeholder (DE section 7, "What the Tester should check"):
+  - Play cold (the app starts Steam) and warm, 3 times each.
+  - Each time, check `steam.log`: on a failure, a `Play failure tie:` line; at the end of a game, `Play end tie:`.
+  - With a game running, the r8 commands with `VURETRO_TEST_STEAM_PREFIX` / `VURETRO_TEST_GAME_DIR`.
+- Spec gaps and risks for the TA/PM:
+  - While the child runs it counts as Steam, so the sign-in check (`reg query`) starts at once. Steam writes `ActiveUser` only after about 50 s (G-1), so the page may show "Waiting for Steam sign-in" early during a cold start. This was already possible once Steam was tied early. Not changed; the TA should say whether that is acceptable.
+  - "Nothing of the prefix" uses the wineserver only through its descriptors. In r6, with no Steam running, 0 wineservers were seen holding the directory; in r8, with Steam running, 1 was. If a wineserver holds the directory only as its working folder, it is not seen. Then (a) can fail 10 s after a self-update's child exits if nothing else is tied yet. Not verified on a real self-update.
+  - When the adapter is dropped (app quit), a followed child that is still running is not reaped. This is harmless at exit; any child that ends earlier is reaped by `try_wait` at the next look.
+- Not verified: no Play was run on a real Steam (cold or warm) and no real self-update was tried. The cursor walk was measured only on the G-1 prefix, with no Steam running. Not run on Intel or under another load.
+
+---
 
 # Handoff — STEAM-1 slice 3 (Play through Steam) r8 (real tests on a chosen prefix)
 - On top of `8da2a28`, one commit (test code and this report). No product code changed; no new dependency.
