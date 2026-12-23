@@ -213,7 +213,7 @@ Not compared (below the first screen, the screenshots are the viewport only): th
 
 ## 9. Settings for one game or system: the Library details panel, and Windows games (DEF-015, branch DEF-GAME-SETTINGS)
 
-9.1 is the details panel; 9.2 is the Settings page; 9.3 is key bindings and macros (DEF-019: Controls, the details panel, Macros).
+9.1 is the details panel; 9.2 is the Settings page; 9.3 is key bindings and macros (DEF-019: Controls, the details panel, Macros); 9.4 is a chosen game that is no longer in the library (DEF-021).
 
 ### 9.1 "Settings for this game" in the Library details panel
 
@@ -398,3 +398,36 @@ Expected wrap. On Controls the list takes the full row, as on Settings, so the h
 Controls: measured on the built page of a5af7a3 in headless Chrome (corrected 2026-12-23: the first figures, 88 to 106 and 59 to 88 px, came from a scratch page that left out the list's full width). Macros: measured on that scratch page (real font, styles copied from `Macros.svelte` and `Select.svelte`, 8 px scrollbar); the Engineer's measures on the built page match.
 
 **Found, not changed here.** The gamepad checkbox says "Windows games", but it is applied only when a game is prepared from a disc, a folder or an archive; no code applies it to Steam's Windows, and on a Windows computer there is no Wine for it to set. Its wording is a matter for the backlog.
+
+### 9.4 The chosen game is no longer in the library (DEF-021)
+
+Selected by the stakeholder on 2026-12-23: "Sửa luôn DEF-021". Today the removed game stays the choice: "Applies to" shows "Choose…", the rows are those of its file path, and a change is saved for it.
+
+**Rule.** A chosen game counts only while the library lists it. When it does not, the page reads and saves "All games" (Macros: "Every game"). The stored choice is not rewritten, as in T-SCP-5.
+
+**Why not "removed" as such.** The app cannot tell a removed game from one on a drive that is not connected: the scan (`scan_all`, `scan.rs`) skips a folder it cannot read, so both are just missing from `overview.games`. With this rule it does not have to: nothing is deleted or forgotten, and when the drive is back and the library is refreshed, the choice is back too. A library that is loading is different and can be told apart: until the new list arrives, or when reading it fails, the page keeps the old list (`refresh` in `store.svelte.js`); before the first list there is no choice yet, because the choice is not kept between runs.
+
+"Gone" below means not in the library list, for a console game, a Windows game or a Steam game.
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-GONE-1 | Settings (Display, Gameplay, Sound), the chosen game gone | card; rows | "All games"; the All games rows with their Reset link; no "customised" tag, no message | exact |
+| T-GONE-2 | Controls, the same | card; note; bindings | "All games"; no note about own bindings; the general bindings; the hint of T-CWN-24 | exact |
+| T-GONE-3 | both pages, card and list | "Choose…"; a file path or `steam:` key; the gone game | none, at any moment | exact (count 0) |
+| T-GONE-4 | a row or a button changed in that state | what is saved | the value for All games, as the card says; nothing for the gone game: no new or changed entry in `config/overrides.json`, no file in `config/controls/games/` | exact |
+| T-GONE-5 | the game goes while Settings or Controls is open | the page | changes to T-GONE-1 or T-GONE-2 when the new list arrives, without leaving the page; an answer for the gone game that comes later does not replace the All games values | exact |
+| T-GONE-6 | the same, while Controls or Macros waits for a key or button, or Macros records a sequence | the waiting or recording | ends; nothing is saved from it | exact |
+| T-GONE-7 | several games removed at once | the choice | the chosen game among them: as T-GONE-1 and 2; not among them, or its removal failed: unchanged | exact |
+| T-GONE-8 | library being refreshed, or the refresh fails | the choice, card and rows | unchanged; no flash of "All games" | exact |
+| T-GONE-9 | the game is listed again in the same run (drive connected again, or the same file imported again) and nothing else was chosen meanwhile | the choice | that game again, with its own values | exact |
+| T-GONE-10 | the same, but the person chose an entry meanwhile, "All games" included | the choice | what the person chose | exact |
+| T-GONE-11 | a chosen system; a chosen game that is only renamed | the choice | unchanged; the card shows the new name | exact |
+| T-GONE-12 | Macros, "Macros for": the chosen game gone, or a chosen "All <system> games" whose last game is gone | list; parts below; a macro added | "Every game", its macros, no Profile row; the macro is saved for every game. No "Choose…", no file name | exact |
+| T-GONE-13 | Macros, the chosen game gone but another console game with the same file name is still listed | the list | stays on that entry, with the remaining game's title (macros are stored under the file name) | exact |
+| T-GONE-14 | saved data of the gone game | `overrides.json`, `controls/games/<game>.json`, `macros.json`, `cheats/<game>.cht` | kept as they are, as today | exact |
+
+**Saved data today (code reading, `remove_one` in `service.rs`).** Removing a game deletes its library file, play history, preview and, for a Windows game, its Windows. It does not delete its settings, key bindings, macros or cheats. They are stored under the file name, so they apply again if the game is imported again. This stays.
+
+**Macros has the same fault** when the game goes while the page is open: it keeps its own choice and shows "Choose…" and the file name. Opened afterwards it is already right ("Every game").
+
+How: let `editedScope` in `scope.js` give "" for a game that is not in the list, and give Macros the same kind of derived choice, checked against its own list. No layout or wording change.
