@@ -1,12 +1,61 @@
 ---
-id: HANDOFF-STEAM-1-S3-r5
+id: HANDOFF-STEAM-1-S3-r6
 status: draft
-date: 2026-12-22
+date: 2026-12-23
 author-role: engineer
 sources: docs/01-business-analysis/spec/steam.md (REQ-STEAM-15..20, -26); docs/03-design/STEAM-1/tech-design.md (6, 6.5, 7, revision 2026-12-22: D4, 4.4 sign-in watch, 4.2 guard); docs/03-design/STEAM-1/screen-spec.md (2.7-2.9, 4.3, 4.4, 7, 9.1); docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice2.md (seams 4, 5, install_dir); ADR-010, ADR-007
 links: plan docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice3.md; STEAM-1; r2 inputs: docs/03-design/reports/designer/2026-12-22-review-steam1-slice3.md, docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice3.md, docs/05-quality/reports/tester/2026-12-22-DEF-STEAM3-01..04
 ---
 Role: engineer
+
+# Handoff — STEAM-1 slice 3 (Play through Steam) r6 (reconciled with slices 1 and 2, seams folded)
+- Code commit checked: `9fec8b4` (head = it plus this report). `git status --porcelain` empty: yes. No new dependency; no stored format changed; contracts as INTERFACE-SPEC 2.8 / ADR-007, except the one addition asked for below (uninstall `busy`).
+- Merge commits (no rebase): `1d78f89` slice 2 at `649aa9c` (with slice 1); `a10f9cc` slice 2's follow-up at `38e4dd0`; `9fec8b4` `main` at `d971e81`. Seam work: `f01b5b5` tests (red), `ab17ca8` code.
+
+## r6.1 Seams folded (TA conformance slice 3, sections 3 and 7)
+- 1: `core::steam_play` keeps only the lines, `PlayLimits`, `Clock`, `LaunchOps`, `wait_and_launch`, `Follow`, `SignInWatch`. Issues from `core::steam`; key from `steam_library::{key, parse_key, is_key}`. `core::steam::limits` gains `POLL`, `FOLLOW_PROBE`, `END_DEBOUNCE`, `STOP_GRACE`, and `HAND_OFF` (30 s) and `SIGN_IN_CHECK` (5 s), carried in `PlayLimits.hand_off` / `.sign_in_check`.
+- 2: `SteamHost` gains `signed_in()` and `launch(&SteamGame, stop, log)` (defaults: `None` / `notMac`). `SteamPlayHost`, `PlayGame`, `App.steam_play`, `with_steam_play` deleted. The use case reads `status().state` (`notSetUp`/`incomplete`/`unavailable` -> `notSetUp`), the claim (`busy`), and the game from `games()`; `installed == false` -> `busy`.
+- 3: `PendingSource`, `PlaySource`, `SteamPlayAdapter` deleted; `adapters/steam_play/` is gone. Under `adapters/steam/` (macOS): `matching.rs`, `play.rs` (launch, `SteamGameProcess`), `registry.rs`, `tie_macos.rs`. `SteamAdapter` implements `launch` and `signed_in`. `main.rs` has only `with_steam(SteamAdapter)`.
+- 4: through slice 1's builder: `Steam(Silent)` via `spawn`; `Steam(AppLaunch(id))` via `run`, bounded 30 s; new `Action::RegQueryActiveUser` via new `SteamSys::query` = `real::run_query` (stdout piped into memory, 5 s, killed when it hangs; stderr to `steam.log`; `WINEDEBUG=-all` and the engine env from the builder). Stub test: `bc614e` in neither `steam.log` nor the notes, `signed_in() == Some(true)`.
+- 5: one `ProcInfo {pid, cmd, start_time}`; `RealSys` keeps its one persistent table: `refresh_kind()` = cmd and user `OnlyIfNotSet`, environment `Never` (tested). It fails closed when the app's own user is unknown. On a start-time change `sysinfo` 0.33 replaces the entry, so the command line is read again (read in its source, `update_process`); the tie verdict is keyed by start time; the class is not cached. `probe::classify` uses the tie (`tied_to`), so a running Steam is `starting`/`signedOut`/`ready` (STEAM-STATE-1). `only_prefix` and the environment rule are gone.
+- 6-9: `steam_claimed()` (slice 1's `CLAIM`). `setup_steam` opens the watch on `Ok(signedOut)` only. `steam_tick` feeds its own look to `steam_sign_in_tick` (running = starting/signedOut/ready; stopping/settingUp left alone) and reports `ready` at once. `steam_status` turns `signedOut` into `ready` while "signed in seen", and clears it once Steam is gone. `remove_steam` -> `busy` on `steam_game_in_slot()`; `steam_uninstall_game` -> `busy` on `steam_game_open(key)`.
+- 10: Play notes go through `SteamSys::note`, whose default (the real one) is slice 1's `log::cap` + `log::line`.
+- Page: `playSteam`'s `settingUp` = `steam.running || steam.status?.state === 'settingUp'`. F-2 (one Open Steam) was done in `1d78f89`.
+
+## r6.2 Added on request
+- Uninstall `busy` while the Steam setup runs (checked before anything else; it never starts `steam.exe`). Uninstall and Open Steam both answer `notSetUp` on `notSetUp` and `incomplete`. Test: `uninstall_and_open_steam_both_answer_not_set_up_on_an_incomplete_setup`. **For the TA:** INTERFACE-SPEC 2.8's `steam_uninstall_game` entry should list `busy` (setup running, or this game starting or running).
+- DEF-STEAM2-02: `sources_under(root)`; the test `the_scan_finds_a_forbidden_read_in_a_subfolder_and_skips_only_fixtures` builds a temp tree (`deep/er/sneaky.rs` with `fs::read_to_string(`, `fixtures/data.rs` with `fs::read(`) and checks only the first is caught. My Play code passes the tightened scan; the pipe read uses `read(&mut buf)`, not `read_to_string`.
+- Timing tests: `real_probe_timing` asserts the warm probe is at most 20 ms in release (60 ms in debug) and prints it.
+
+## r6.3 Choices to rule on (TA)
+- **The quit hook's `any` and a lone wineserver.** T1 ties Windows-form programs only. `probe::classify` also counts a `.../wineserver` whose descriptors hold the prefix's server directory. On the G-1 machine it found **0** such wineservers, so the rule may never match (unverified). A prefix where only the server is left then shows no process. The server ends by itself after its last client.
+- `file_name` in `matching::classify` also splits on `/` (Windows accepts it). Slice 1's helper fixture `Steam\bin/cef/...steamwebhelper.exe` needs it.
+- Play refuses `unavailable` as `notSetUp`; uninstall does not check `unavailable` (slice 2's fake host has no status).
+
+## r6.4 Test expectations changed by the design (not to make code pass)
+- Slice 1 `tests.rs`: the fake now has `server_dir`/`descriptor_paths`, and `steam_proc` marks another prefix's process by start time. The probe test was rewritten for the tie: the Unix-form row is gone and a blind prefix ties nothing. `only_the_wineprefix_of_a_process_environment_is_kept` was replaced by `a_look_at_the_processes_reads_no_environment_and_each_process_once`. The builder test lists `RegQueryActiveUser`.
+- My Play tests moved into `adapters/steam/tests.rs` as `mod play` (only `tests.rs` is exempt from the scans). They use the fake `SteamSys`. `a_build_without_slices_1_and_2_is_never_set_up` became `without_the_engine_play_is_not_set_up_and_nothing_runs`. `real_sysinfo_environ_has_wineprefix` was deleted (it read other processes' environments; answered in r5).
+- The new core tests were written together with the code and committed first (`f01b5b5`). I did not watch them fail before the code.
+
+## r6.5 Self-check (not a PASS confirmation), clean `git archive 9fec8b4` extract, own targets
+| Check | Result |
+|---|---|
+| `cargo fmt --all --check`; `cd src-tauri && cargo fmt --check` | ok |
+| `cargo clippy -p vuretro-core -p vuretro-library -p vuretro-play -p vuretro-runner --all-targets -- -D warnings` | ok |
+| `cargo test -p vuretro-core -p vuretro-library -p vuretro-play -p vuretro-runner` | core 124 (1 ignored) + 4 + 160; library 626 (18 ignored); play 107; runner 72 (1 ignored): all ok |
+| `cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test` | ok, 20 tests |
+| `npm test` (root) | 736/736. The first run in the extract hung and was stopped (my process). Each file then passed alone, and a second full run passed in 3.7 s. Cause not found |
+| `npm run build` | ok |
+| `node scripts/ui-shots.mjs --item STEAM-1 home:open home:pad home:steam-game home:steam-updating home:steam-wait library:details:steam-game library:details:steam-updating library:menu:steam-game library:menu:steam-open library:menu:steam-setup library:menu:steam-updating library:quick-exit:steam library:quick-exit:steam-game library:steam-failed library:steam-wait:w1 library:steam-wait:w2 library:steam-wait:w3 settings:data:steam settings:data:steam-confirm steam:engine steam:failed steam:intro steam:ready steam:signin steam:working` | 25/25 ok, no page error |
+| `cargo test --release -p vuretro-library --lib -- --ignored --exact --nocapture adapters::steam::tests::play::real_probe_timing` | **not the required run:** Steam had been closed in the G-1 prefix. Baseline: 672 processes, 1 tied (a Wine process of G-1 still runs, tied by the region pass), warm 9.3 ms, release, 0 wineservers tied |
+
+Extract set-up: `git archive 9fec8b4 | tar -x -C <dir>`, with `<dir>/node_modules` linked to the main checkout's. Cargo prefix: `CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1" CARGO_TARGET_DIR=.claude/cargo-target/steam3` (`steam3-tauri` for src-tauri).
+
+## r6.6 Not verified / waiting
+- **Needs Steam and Spacewar running in the G-1 prefix** (the stakeholder starts them; I start nothing): the release `real_probe_timing` above, the in-game CPU (<= 1 % of a core), and `real_tie_classifies_the_running_game` with `VURETRO_TEST_GAME_DIR=<G-1 prefix>/drive_c/Program Files (x86)/Steam/steamapps/common/Spacewar` (`--exact adapters::steam::tests::play::real_tie_classifies_the_running_game`).
+- Not tried for real: Play through the real app, the `reg query` against real Wine, `-applaunch` 30 s bound, the wineserver part of `any`, arm64 native toolchain (x86_64 here).
+
+---
 
 # Handoff — STEAM-1 slice 3 (Play through Steam) r5 (mapped-region pass)
 - Code commit checked: `20c044f` (head = it plus this report). Since r4 (`489f9b5`): `c536e97` red tests, `20c044f` code (and the timing test now uses the G-1 server when that prefix exists). `git status --porcelain` empty: yes. No new dependency.
