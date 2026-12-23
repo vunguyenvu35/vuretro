@@ -1,6 +1,6 @@
 ---
 id: SCREEN-UI-03
-status: reviewed
+status: built (on main in f4c3269 on 2026-12-08, Tester PASS r2); option A of section 2 was adopted without a recorded decision; approval of this screen spec not recorded (was `reviewed`); status set under DOCREF-DSPEC-1, 2026-12-23
 date: 2026-12-08
 author-role: designer
 sources: the user's screenshot of the rail (2026-12-08): a bare "32" at the right of the column above a yellow icon; the user's request for a tooltip on rail icons; ui/src/components/Sidebar.svelte; docs/03-design/DES-17/screen-spec.md

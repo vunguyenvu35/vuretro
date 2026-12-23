@@ -1,8 +1,6 @@
-Role: designer
-
 ---
 id: REVIEW-STEAM-1-slice2-r1
-status: draft
+status: final (review complete; slice 2 merged to main in 5e3f3fc on 2026-12-23; status set from draft under DOCREF-DSPEC-1, 2026-12-23)
 date: 2026-12-22
 author-role: designer
 sources: >
@@ -15,6 +13,7 @@ sources: >
   720x800 shots re-made by the Designer from a `git archive` copy of ba5c515 in the scratchpad (`npm run build`, `node scripts/ui-shots.mjs --item STEAM-1 --size 720x800 --out <scratchpad>`), not kept in the repo.
 links: STEAM-1; branch feature/STEAM-1-slice2-library; CD-029
 ---
+Role: designer
 
 # Design review: STEAM-1 slice 2 (Steam games in the library), r1
 

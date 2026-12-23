@@ -1,8 +1,6 @@
-Role: designer
-
 ---
 id: REVIEW-STEAM-1-slice3-r1
-status: draft
+status: final (review complete; its must-fix F-1 went into the slice 3 r2 round, slice 3 passed (Tester r10) and merged to main in 35150c3 on 2026-12-23; status set from draft under DOCREF-DSPEC-1, 2026-12-23)
 date: 2026-12-22
 author-role: designer
 sources: >
@@ -18,6 +16,7 @@ sources: >
   library:steam-wait:w2, home:steam-wait, library:steam-failed, library:quick-exit:steam-game at 1280x800, 720x800, 1000x640; home:steam-wait at 1920x1080. All `ok`. Not kept in the repo.
 links: STEAM-1; branch feature/STEAM-1-slice3-play; CD-029, CD-030
 ---
+Role: designer
 
 # Design review: STEAM-1 slice 3 (Play through Steam), r1
 

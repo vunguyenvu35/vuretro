@@ -1,9 +1,9 @@
 ---
 id: SPEC-UI-40
-status: approved (2026-12-11, by the stakeholder vuvn, in his own words: "duyệt theo gợi ý của bạn là chuyên gia trong lĩnh vực này" (approve per your expert recommendation), in answer to "do you approve the UI-40 spec (BA spec and Designer screen spec)?"; content is revision 2, unchanged)
-date: 2026-12-11
+status: approved (2026-12-11, by the stakeholder vuvn, in his own words: "duyệt theo gợi ý của bạn là chuyên gia trong lĩnh vực này" (approve per your expert recommendation), in answer to "do you approve the UI-40 spec (BA spec and Designer screen spec)?"; content is revision 2, unchanged; built: merged to main 55d0f22 on 2026-12-14 per the backlog row UI-40, not Done until the user looks at it on a real screen)
+date: 2026-12-23
 author-role: ba
-sources: docs/03-design/UI-40/screen-spec.md (rev 2, approved-for-build, section 11: Designer's decisions delegated by the stakeholder 2026-12-11); CD-017 (answered by the user on 2026-12-11, recorded in the file: Q1 = B, Q2 = A, Q3 = C, Q4 = A, Q5 = A); the user's delegation of this spec's Q-01 and Q-02 to the team's recommendation (2026-12-11); docs/04-wbs/backlog.md (UI-40); ui/src/lib/homeShelf.js, ui/src/lib/library.js (visibleGames, heroFor), ui/src/lib/layout.js (filterSystems), ui/src/components/Home.svelte, ui/src/components/Sidebar.svelte, ui/src/lib/store.svelte.js; docs/01-business-analysis/spec/ui-09-home.md (R10, R15, R21, R41-R43, R47-R51, R62, R78, R79)
+sources: DOCREF-SPECFIX-1 of 2026-12-23 (BA: status note and proposed priorities only; no requirement changed); docs/03-design/UI-40/screen-spec.md (rev 2, approved-for-build, section 11: Designer's decisions delegated by the stakeholder 2026-12-11); CD-017 (answered by the user on 2026-12-11, recorded in the file: Q1 = B, Q2 = A, Q3 = C, Q4 = A, Q5 = A); the user's delegation of this spec's Q-01 and Q-02 to the team's recommendation (2026-12-11); docs/04-wbs/backlog.md (UI-40); ui/src/lib/homeShelf.js, ui/src/lib/library.js (visibleGames, heroFor), ui/src/lib/layout.js (filterSystems), ui/src/components/Home.svelte, ui/src/components/Sidebar.svelte, ui/src/lib/store.svelte.js; docs/01-business-analysis/spec/ui-09-home.md (R10, R15, R21, R41-R43, R47-R51, R62, R78, R79)
 links: UI-40 and UI-39 (docs/04-wbs/backlog.md), docs/06-governance/decisions/CD-017.md, docs/06-governance/decisions/CD-016.md, docs/01-business-analysis/spec/ui-09-home.md, docs/01-business-analysis/spec/ui-09-home-shelf-drag.md
 ---
 # Home: filter the shelf by system (UI-40)
@@ -98,6 +98,16 @@ Source "CD-017 Qn" = the user's decision as relayed by the PM; "BA" = derived fr
 | REQ-UI40-27 | The Library is unchanged: `visibleGames` returns the same lists for the same arguments, `heroFor` and the sidebar's system filter behave as before. Home's other behaviour (tabs, search, drag, focus memory, Play, UI-39) is unchanged when no system is chosen. | BA | Unit: the existing `library.test.js`, `homeShelf` tests and sidebar/layout tests pass unchanged. Read: the diff of `library.js` only adds, if anything. |
 | REQ-UI40-28 | Choosing a system causes no backend call and no network request, and with 1000 games the shelf updates without a visible hitch (same bar as UI-09-R54/R57; the number is the TA's). | UI-09-R23, R54 | Read: no new `api` call. Measure: with 1000 games, choose a system, input to next paint within the TA's number. |
 | REQ-UI40-29 | Tests expected (spec, tests and code land together): (a) Unit, extend `homeShelf.test.js`: system x tab x query, null system equals today, Continue after filter (REQ-UI40-05..09); (b) Unit, the menu-list function and the validity function (REQ-UI40-02, 14, 15, 16); (c) Unit, `keepFocus` / `restoreFocus` on filtered lists (REQ-UI40-21); (d) component or Look tests of the control with mouse, keyboard and gamepad (REQ-UI40-22..24); (e) Look at 1000x640 (the tight case), 1280x800 and 1920x1080 (REQ-UI40-01, 19, 20), with the strings of REQ-UI40-17; (f) `npm run build`. Per CD-006 only the UI checks of the touched files run. | process.md (CD-006) | The Tester lists each as run (result) or skipped (reason). |
+
+### 3.9 Proposed priority (awaiting stakeholder)
+Added 2026-12-23 (DOCREF-SPECFIX-1). This spec had no M/S/C priority. The BA's proposal only; not decided, and the approval of 2026-12-11 is not changed by it.
+
+| Requirement | Proposed | Reason |
+|---|---|---|
+| REQ-UI40-01..26 | M | The user's request and CD-017's answers: one control, one system, filter on every tab, search and Continue, empty states, focus, mouse, keyboard and gamepad, top-bar placement |
+| REQ-UI40-27 | M | No regression of the Library or of Home with no system chosen |
+| REQ-UI40-28 | M | No backend call; same performance bar as UI-09 |
+| REQ-UI40-29 | M | Tests land with the change (process) |
 
 ## 4. Why the architecture does not change
 

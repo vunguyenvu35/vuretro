@@ -1,6 +1,6 @@
 ---
 id: SCREEN-BASE-RETRY
-status: draft
+status: built (merged to main in fb41290 on 2026-12-15, Tester PASS r2 on 9ea4864); behaviour decided in CD-024; approval of this screen spec not recorded; the item is not Done (real launch pending, backlog BASE-RETRY); status set under DOCREF-DSPEC-1, 2026-12-23
 date: 2026-12-15
 author-role: designer
 sources: docs/03-design/BASE-RETRY/tech-design.md (TA; sections 3.1, 5.1, Linux note; follow-up of 2026-12-15); docs/01-business-analysis/spec/base-runtimes-retry.md (REQ-BASE-03, -04, -08, scenarios 1-9); docs/06-governance/decisions/CD-024.md (Q-02 menu item, Q-04 non-blocking notice); real components read: ui/src/lib/gameMenu.js, ui/src/components/ContextMenu.svelte, ui/src/components/DownloadBanner.svelte, ui/src/components/Toasts.svelte, ui/src/lib/launchcard.js (+ launchcard.test.js line 72), ui/src/lib/ui.svelte.js, ui/src/app.css tokens; docs/03-design/UI-LAUNCHCARD/screen-spec.md. No reference product used.

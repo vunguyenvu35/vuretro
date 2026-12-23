@@ -1,8 +1,8 @@
 // Source of screen-map-app.svg. Run: node docs/assets/diagrams/screen-map-app.mjs
-// Content: SCREEN-INVENTORY section 3, map 1 of 5 (the nine places a player can be). Style: docs/03-design/DIAGRAM-STYLE.md
+// Content: SCREEN-INVENTORY section 3, map 1 of 6 (the nine places a player can be). Style: docs/03-design/DIAGRAM-STYLE.md
 import { Diagram } from './diagram-kit.mjs';
 import { writeFileSync } from 'node:fs';
-const T = 'Screen map 1 of 5: the full screens and how they connect';
+const T = 'Screen map 1 of 6: the full screens and how they connect';
 const d = new Diagram(0, 0, T,
   'The app opens on Home. Home and the Library lead to each other. From the Library the sidebar leads to Programs, Cores and BIOS, Controls, Macros and Settings. Settings opened from Home returns to Home. Play from Home or the Library opens a game window that is not a vuretro screen.');
 d.heading(T);

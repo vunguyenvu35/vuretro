@@ -1,7 +1,8 @@
 ---
 id: SPEC-STEAM
-status: approved
-date: 2026-12-21
+status: approved (built in part, per the backlog row STEAM-1: slices 1-3 merged to main as 8ceb5d5, 5e3f3fc and 35150c3; slice 4 and S2 parts such as REQ-STEAM-21 not built)
+date: 2026-12-23
+revised: 2026-12-23, DOCREF-SPECFIX-1 (BA): REQ-STEAM-05 open-number note, REQ-STEAM-10a placement note, REQ-STEAM-21 build state from correction C-06 of docs/02-architecture/reports/ta/2026-12-23-docref-engine-facts-1.md, section 11.5 proposed priorities; no requirement meaning changed
 approved: 2026-12-21, by the stakeholder (vuvn), "theo khuyến nghị, duyệt hết" (relayed by the PM); Q-01..Q-08 closed with the recommended options
 author-role: ba
 sources: >
@@ -115,6 +116,7 @@ Every requirement that depends on these is gated by G-1 (section 8).
   - The Steam setup ignores the person's default engine and renderer settings, because Steam must not run on Staging 11.21 (RULE-WINE-09). No setting changes Steam's engine in this feature. An override, if one is ever wanted, is a later item.
 - **REQ-STEAM-05** (decision; source: ARCHITECTURE.md "Free space"): Before setup starts, free space is checked against the size the setup needs. The figure is Q-24; E1's prefix was 2.2 GB after the first update (observation).
   - With too little space the setup does not start, and the message says how much is needed and how much is free.
+  - Open number (listed 2026-12-23, DOCREF-SPECFIX-1): the threshold this criterion checks against is not set in this spec. The Domain expert proposed 4 GB free, plus 1 GB when the engine must be fetched (docs/01-business-analysis/reports/domain-expert/2026-12-21-steam-answers-g1-plan.md, Q-24; a proposal, not a decision). It is not written into the criterion here: the TA confirms the figure the build uses (slice 1 is merged; the BA did not read which figure the code uses), then the BA folds it in. Q-24 stays open until then.
   - An unreadable free-space value does not block, as today.
 - **REQ-STEAM-06** (decision; source: UI-LAUNCHCARD-TEXT, PC-QUICKEXIT REQ-QEXIT-10): During setup the person sees progress in plain words: the steps of REQ-STEAM-04, with wording and look from the Designer.
   - The person never sees raw Wine, winetricks or Steam output.
@@ -132,7 +134,7 @@ Every requirement that depends on these is gated by G-1 (section 8).
   - Check (review + test): no code path builds a Steam command line with `-login`. With a fixture Steam setup that contains token files, vuretro's logs and stored data hold none of their content.
   - Check (review): there is no text input for credentials in any vuretro screen of this feature.
 - **REQ-STEAM-09** (hypothesis, Q-14): vuretro can tell whether Steam is Ready (running and logged in) without reading credentials. Play uses this to wait for Steam or to tell the person to sign in. The method is the TA's.
-- **REQ-STEAM-10a** (decision; source: D-LOGIN): Logging out, switching account and Steam Guard settings are done in Steam itself. vuretro offers no account controls beyond "Open Steam" (REQ-STEAM-14). vuretro has no "Link Steam account" in this feature (D-LOGIN; possible later slice S4).
+- **REQ-STEAM-10a** (decision; source: D-LOGIN; numbering note 2026-12-23, DOCREF-SPECFIX-1: the id keeps its letter and its place in section 5.3, where it belongs by topic, although it reads before REQ-STEAM-10 of section 5.4; it is not renumbered so that existing references stay valid): Logging out, switching account and Steam Guard settings are done in Steam itself. vuretro offers no account controls beyond "Open Steam" (REQ-STEAM-14). vuretro has no "Link Steam account" in this feature (D-LOGIN; possible later slice S4).
 
 ### 5.4 Where Steam lives
 - **REQ-STEAM-10** (decision, D-Q01; technical form open, Q-09 TA; RULE-WINE-14): What the person sees is **one shared Steam setup per Mac user**. They log in once, Steam's client is downloaded once, and every game Steam installs is reachable from that one Steam.
@@ -175,6 +177,7 @@ Every requirement that depends on these is gated by G-1 (section 8).
   - When the app has just started the game through a running Steam, the card's text must not tell the person to start the Steam client. The wording is the Designer's (Q-18). The cause rules are otherwise unchanged.
 - **REQ-STEAM-21** (hypothesis, Q-16 TA, Q-22 DE): A Steam game gets the same automatic choices as an imported Windows game, where the Steam architecture allows it: the renderer chosen from the game's program, and known fixes from `game_fixes.json`.
   - Where the architecture does not allow it, the MVP runs the game with the Steam engine's default, and the spec records which games were tried.
+  - Build state (2026-12-23, correction C-06 of the TA report docs/02-architecture/reports/ta/2026-12-23-docref-engine-facts-1.md, read from the code on `main`): **not built** (slice S2); today Steam games get no renderer choice and no `game_fixes.json` fix.
 
 ### 5.7 Updates, space, removal, failures
 - **REQ-STEAM-22** (decision; source: RULE-WINE-20, observation of the bootstrap update): Steam updates itself, as Steam does. vuretro neither pins nor blocks Steam's client updates. Engine updates stay vuretro's existing pinned engine updates.
@@ -416,6 +419,18 @@ Recommendation: A.
 - Q-25: How can kernel anti-cheat games be recognised, and should the person be told before Play?
 - Q-26: RULE-WINE-07..11 each have two meanings (the quick-exit answers vs the diagnosis and spike). Renumber them when creating `spec/domain-wine.md`, and add RULE-WINE-18 as revised by CD-027 and D-LOGIN.
 - Q-27: Do SteamStub-wrapped owned games start normally under Wine when they are launched through a logged-in Steam, with no extra step?
+
+### 11.5 Proposed priority (awaiting stakeholder)
+Added 2026-12-23 (DOCREF-SPECFIX-1). This spec had no M/S/C priority. The BA's proposal only; not decided, and the approval of 2026-12-21 is not changed by it. The slices of section 7 already fix the order of delivery.
+
+| Requirement | Proposed | Reason |
+|---|---|---|
+| REQ-STEAM-01..08, 10, 11, 13..20, 24..26 | M | The approved MVP (S1, D-Q02): setup, login in Steam's window, one shared setup, library, Remove, Play, Stop, lock, play time, failures, Steam closed on quit; and the non-negotiables (no Steam file shipped, no crack, no credentials) |
+| REQ-STEAM-09, 12 | M | Needed by Play and the library; their method is the TA's (hypotheses Q-13, Q-14) |
+| REQ-STEAM-10a | M | Follows D-LOGIN (no account controls in vuretro) |
+| REQ-STEAM-21 | S | Placed in slice S2 by section 7; not built (C-06) |
+| REQ-STEAM-22, 23 | S | Steam updates itself (nothing to build) and a space line (Designer) |
+| REQ-STEAM-27 | M | Docs change with the feature (slice 4) |
 
 ## 12. Licences
 - The Steam client is Valve's proprietary software. The person's machine downloads it from Valve. It is never shipped or stored in the repository (REQ-STEAM-02). The person accepts the Steam Subscriber Agreement in Steam itself.

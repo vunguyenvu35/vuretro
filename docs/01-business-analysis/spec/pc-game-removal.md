@@ -1,9 +1,9 @@
 ---
 id: SPEC-PC-REMOVE
-status: draft
-date: 2026-12-07
+status: draft (built: DEF-012 and STO-18 each had Tester PASS r1 on 2026-12-07, and the STO-18 text "Left behind by a removed game" is in ui/src/components/Storage.svelte on this branch; the backlog rows still read "awaiting the Tester"; merge commits not checked; not adopted by the BA, not approved)
+date: 2026-12-23
 author-role: engineer
-sources: the user's report (2026-12-07: "megaman-x8" removed but Settings > Data still lists it); the user's decisions of 2026-12-07 (Q1 = b, Q2 = a); docs/09-user-guide/PC-INSTALL.md; crates/core/src/service.rs `remove_one`; crates/library/src/adapters/wine_installer.rs `remove_installed`; crates/library/src/adapters/storage.rs
+sources: DOCREF-SPECFIX-1 of 2026-12-23 (BA: status note, open points Q-01..Q-03, proposed priorities; no requirement changed); docs/05-quality/reports/tester/2026-12-07-test-DEF-012-r1.md; docs/05-quality/reports/tester/2026-12-07-test-STO-18-r1.md; the user's report (2026-12-07: "megaman-x8" removed but Settings > Data still lists it); the user's decisions of 2026-12-07 (Q1 = b, Q2 = a); docs/09-user-guide/PC-INSTALL.md; crates/core/src/service.rs `remove_one`; crates/library/src/adapters/wine_installer.rs `remove_installed`; crates/library/src/adapters/storage.rs
 links: DEF-012, STO-18 (docs/04-wbs/backlog.md); docs/03-design/STO-18/screen-spec.md
 ---
 # Removing a Windows game removes everything it keeps
@@ -39,7 +39,7 @@ Folders of games that were removed before REQ-RM-01 existed (for example `megama
 ## Acceptance criteria (each is checked by a test or a screenshot)
 | ID | Check |
 |---|---|
-| REQ-RM-01..04 | existing tests (wine_installer, core service) stay green |
+| REQ-RM-01..04 | existing tests (wine_installer, core service) stay green (weak: no test named per requirement; open point Q-01) |
 | REQ-RM-08 | test: hostile names `..`, `a/b`, ``, `/etc/passwd`, `../../x`, `C:\x`, a very long name give an id of `[a-z0-9-]+`; `remove_installed` with such an entry deletes only a direct child of `native/pc` and a sibling folder outside it (and the `native` folder) survives |
 | REQ-RM-05..07 | UI unit test of the wording (`removeCopy` in `library.js`); screenshot `confirm-remove` of the real page (mock backend) |
 | REQ-LO-01, 02, 04 | storage test: report with three folders (one used, one left behind, one installing); core test: the list of library Windows games reaches the adapter |
@@ -48,8 +48,27 @@ Folders of games that were removed before REQ-RM-01 existed (for example `megama
 | REQ-LO-06 | storage tests: `..`, `a/b`, `/`, an empty name, `UPPER`, a name with a dot, a folder a library game uses, a link to a folder outside, a file, a folder with a running program (a process that holds its path) are all refused and nothing outside is touched |
 | REQ-LO-07 | storage test: the folder is gone, the size is returned, a link inside it is removed and its target is intact; a second Clean of the same name returns 0 |
 
+## Open points (added 2026-12-23 by the BA, DOCREF-SPECFIX-1)
+The BA has not adopted this Engineer-written spec yet: the points below must be settled first. No criterion was invented here.
+
+| ID | Point | Source | Who answers |
+|---|---|---|---|
+| Q-01 | The criterion of REQ-RM-01..04 is only "existing tests (wine_installer, core service) stay green". That is weak: it does not name a test per requirement, nor say what each test checks (folder deleted for each kind of entry; nothing deleted when the library file stays or for another system; the error reported per game; no error for a game with no folder). The Tester's DEF-012 r1 report (docs/05-quality/reports/tester/2026-12-07-test-DEF-012-r1.md) is the likely source of the test names; the BA has not read it for this purpose. | observation (this file) | BA writes the criteria from the named tests, the PM confirms; Tester checks they exist |
+| Q-02 | Adoption: the file says "the PM or BA confirms it" and `author-role` is `engineer` in the BA's folder. The BA adopts it (author-role becomes `ba`) only after Q-01 is closed and the PM agrees. | observation (this file); DOC-REF-1 register X-08 | BA and PM |
+| Q-03 | Approval: the user made the decisions Q1 = b and Q2 = a on 2026-12-07, but no approval of the spec text is recorded. | observation | the user (via the PM) |
+
+## Proposed priority (awaiting stakeholder)
+This spec had no M/S/C priority. The BA's proposal only; not decided.
+
+| Requirement | Proposed | Reason |
+|---|---|---|
+| REQ-RM-01..04, 08 | M | The defect fix (DEF-012) and the path-safety rule |
+| REQ-RM-05..07 | M | The user's decision Q1 = b (say that saves are lost, Cancel by default) |
+| REQ-LO-01..08 | M | The user's decision Q2 = a; REQ-LO-03, 04, 06 guard against deleting a game in use |
+| REQ-LO-09 | M | No regression of the other Disk space rows |
+
 ## Not decided here
-Nothing is open. The Engineer chose: no ADR (no stored format or API changes: the two Tauri commands keep their names and arguments; the list the app builds from the library is passed inside the app, between the core and the adapter).
+Nothing was open when the Engineer wrote this; see "Open points" above for what the BA added on 2026-12-23. The Engineer chose: no ADR (no stored format or API changes: the two Tauri commands keep their names and arguments; the list the app builds from the library is passed inside the app, between the core and the adapter).
 
 ## Known limit
 Detecting "running" is by the command lines of processes (`ps`), like the engine copies. A game of a removed folder that was started in another way and holds no path of the folder in any command line is not seen; the person is also told in the question to close games first.

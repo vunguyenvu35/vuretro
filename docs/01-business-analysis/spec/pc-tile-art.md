@@ -1,9 +1,9 @@
 ---
 id: SPEC-PCART
 status: approved
-date: 2026-12-14
+date: 2026-12-23
 author-role: ba
-sources: stakeholder decision of 2026-12-14 ("theo khuyến nghị D, chọn UI-PCART"); docs/06-governance/decisions/CD-018.md; docs/04-wbs/backlog.md (UI-PCART); ui/src/components/home/Tile.svelte (placeholder, backdrop, pixel-art rule); crates/library/src/pe_icon.rs (reads the biggest icon, `mac_style_icon`, `set_icon`: both rewrite an exe); src-tauri/src/commands/covers.rs (get_covers, generate_covers); crates/library/src/adapters/art.rs; crates/core/data/systems.json (no `thumbnails` for "pc"); AGENT.md (automatic first, manual only as override; nothing shipped)
+sources: DOCREF-SPECFIX-1 of 2026-12-23 (BA: section 8a lists the criteria that wait on open numbers; no requirement changed; approval unchanged); stakeholder decision of 2026-12-14 ("theo khuyến nghị D, chọn UI-PCART"); docs/06-governance/decisions/CD-018.md; docs/04-wbs/backlog.md (UI-PCART); ui/src/components/home/Tile.svelte (placeholder, backdrop, pixel-art rule); crates/library/src/pe_icon.rs (reads the biggest icon, `mac_style_icon`, `set_icon`: both rewrite an exe); src-tauri/src/commands/covers.rs (get_covers, generate_covers); crates/library/src/adapters/art.rs; crates/core/data/systems.json (no `thumbnails` for "pc"); AGENT.md (automatic first, manual only as override; nothing shipped)
 links: docs/04-wbs/backlog.md (UI-PCART), docs/06-governance/decisions/CD-018.md, docs/06-governance/decisions/CD-019.md
 ---
 # PC game tile art (UI-PCART)
@@ -149,6 +149,18 @@ Owners: S = stakeholder (through the PM), D = Designer, T = TA, DE = Domain-expe
 **Q-10 (DE): Wine, macOS and game rules.** Which of the five example exes carry a usable icon; whether Unreal and Unity games usually carry one in the root stub; whether a launcher exe's icon is misleading often enough to prefer another; whether a protected or packed exe (some anti-cheat wrappers) can be read at all. Recommendation: ask the Domain-expert (through the PM) for a one-page note and a count from the stakeholder's library, without modifying any file. Until then RULE-PCART-02 and -06 are hypotheses. The AT-PCART tests that name games must be re-read against the answer.
 
 **[CLOSED 2026-12-14, CD-019: A, no refresh button]** **Q-11 (S): Does the stakeholder want a "refresh" action** to redo a picture by hand (for example after updating a game)? Recommendation: no; the automatic change check of REQ-PCART-24 is enough, and the manual cover is the override.
+
+### 8a. Criteria that still wait on an open number (listed 2026-12-23, DOCREF-SPECFIX-1)
+No number is set or invented here; each row says who must answer. The UI-PCART build may already use figures (the BA did not read the code for this list).
+
+| Requirement | Number that is open | Question | Who answers |
+|---|---|---|---|
+| REQ-PCART-13 | share of transparent pixels and colour spread that make an icon "unusable" | Q-02 | TA (spike measurement), Designer |
+| REQ-PCART-22 | the time after a tile first appears (proposal: 2 s per tile, not measured) | Q-06 (closed for "when"; the number stays a hypothesis) | TA (spike measurement) |
+| REQ-PCART-23 | the budget the background extraction must respect | Q-07 | TA |
+| REQ-PCART-28 | the stored picture size and cache bound | Q-03 | TA, Designer |
+| REQ-PCART-32 | the acceptable share of colour collisions | Q-02 | TA, Designer |
+| REQ-PCART-50 | frame-rate, memory and start-up budgets for 1000 tiles | Q-07 | TA; stakeholder only if a budget trades against a visible default |
 
 ## 9. Decision log
 | Date | Decision | By | Source |

@@ -1,12 +1,16 @@
 ---
 id: SCREEN-DES-17
-status: draft
+status: built (merged to main in 0bc201f on 2026-12-08, Tester PASS r7); placement and scrollbar decided by the user (r6 option A, r7, recorded in sections 1 and 3); approval of this screen spec as a document not recorded; status set under DOCREF-DSPEC-1, 2026-12-23
 date: 2026-12-08
-author-role: engineer
+author-role: designer
 sources: user screenshots of the fold button; the user's reference icon (panel, left divider, chevron in the right pane); the user's correction of 2026-12-08 (brand row and rail row are right)
 links: DES-17 (docs/04-wbs/backlog.md), mockup/glyphs.png (mockup-glyphs.html), mockup/placement.png (mockup-edge.html, rejected), real/before-r5/, real/after/
 ---
+Role: designer
+
 # Screen spec — DES-17 Sidebar fold button (r6)
+
+> **Adopted by the Designer, 2026-12-23 (DOCREF-DSPEC-1).** Written by the Engineer on 2026-12-07 and 2026-12-08, before the Designer role owned screen specs (front matter was `author-role: engineer`). Reviewed against `docs/03-design/templates/screen-spec.md`: front matter, sections 1 to 8, mockups and real shots are present, and section 7 already has measured checks with tolerances (3 to 8 px gap, 1 px centre line). Added on adoption: the `Role:` line and this note. Kept as open points, not blockers: the pressed and focus-visible states have no shot (section 2); the 720 px window case of the template does not apply (the button's place depends on the sidebar width, 180 to 224 px and the 64 px rail, not on the window); `mockup/fold-button.png` (`mockup.html`) is not named in this spec and shows the early study (button hidden when the pointer is away, the old glyph), superseded by r5 to r7 and the real shots in `real/after/`; it is kept as history and not redrawn (the image audit DOCREF-IMAGES-1 classes it as historical).
 
 ## 1. Purpose
 Fold the sidebar to an icon rail and open it again with the pointer (`Ctrl/⌘ B`, the `aria-label` and the `title` do not change). History: r0 a 22 px circle on the edge collided with the page's rounded top-left corner (the defect); r1-r3 moved it into the sidebar; r4 tried the middle of the edge (rejected by the user); r5 = the r3 placement with the user's reference glyph; r6 (stakeholder decision, option A, the edge tab B dropped again) = r5 with the button flush against the sidebar's right border (4 px clear, never touching it) and the rail column aligned.

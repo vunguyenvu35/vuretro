@@ -27,6 +27,7 @@ import { runQuickExit } from './ui-shots.quickexit.mjs';
 import { runSteamPlay, runSteamOpen } from './ui-shots.steamplay.mjs';
 import { runSteamDetails, runHomeSteam } from './ui-shots.steamgames.mjs';
 import { runSteam } from './ui-shots.steam.mjs';
+import { RENDERER_DEFAULT, runHomeEmpty, runPage } from './ui-shots.screens.mjs';
 import { steamHash } from './ui-shots.lib.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -197,13 +198,15 @@ async function runScenario(page, sc, base, size) {
     // Fresh state each time: only the remembered tab is set, then the app starts.
     const viaGameplay = sc.variant === 'system-scope';
     const boot = await page.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `try { localStorage.clear(); localStorage.setItem('vuretro.settingsTab', ${JSON.stringify(viaGameplay ? 'gameplay' : sc.tab)}); ${sc.kind === 'home' && sc.variant === 'rail' ? "localStorage.setItem('vuretro.sidebarFolded', '1');" : ''} } catch (e) {}`,
+      source: `try { localStorage.clear(); localStorage.setItem('vuretro.settingsTab', ${JSON.stringify(viaGameplay ? 'gameplay' : sc.tab)}); ${sc.kind === 'home' && sc.variant === 'rail' ? "localStorage.setItem('vuretro.sidebarFolded', '1');" : ''} } catch (e) {}${sc.kind === 'page' ? ` ${RENDERER_DEFAULT}` : ''}`,
     });
     // from a blank page: a navigation that differs only in the #hash (the previous scenario left `/#update`) keeps the old document
     await page.send('Page.navigate', { url: 'about:blank' });
     await waitFor(page, `location.href === 'about:blank'`, 'a blank page');
     await page.send('Page.navigate', { url: bootUrl(base, sc) });
-    if (steamHash(sc)) note = await runSteam(page, sc, waitFor, openSettings);
+    if (sc.kind === 'page') note = await runPage(page, sc, size, waitFor);
+    else if (sc.kind === 'home' && sc.tab === 'empty') note = await runHomeEmpty(page, size, waitFor);
+    else if (steamHash(sc)) note = await runSteam(page, sc, waitFor, openSettings);
     else if (sc.tab === 'quick-exit') note = await runQuickExit(page, sc, size, waitFor);
     else if (sc.tab === 'steam-wait' || sc.tab === 'steam-failed') note = await runSteamPlay(page, sc, size, waitFor);
     else if (sc.tab === 'steam-open') note = await runSteamOpen(page, sc, size, waitFor);
@@ -271,7 +274,7 @@ async function main() {
   if (args.help) return console.log(HELP);
   const plan = expandScenarios(args.scenarios);
   if (plan.error) fail(plan.error);
-  const needsDist = plan.list.some((s) => ['settings', 'sidebar', 'library', 'home', 'steam'].includes(s.kind));
+  const needsDist = plan.list.some((s) => ['settings', 'sidebar', 'library', 'home', 'steam', 'page'].includes(s.kind));
   if (needsDist && !existsSync(join(DIST, 'index.html'))) fail('ui/dist is missing: run `npm run build` first (this script builds nothing).');
   const browser = pickBrowser({ env: process.env, exists: existsSync });
   if (!browser) fail(process.env.CHROME ? `CHROME=${process.env.CHROME} does not exist.` : 'no browser found. Install Google Chrome or Brave, or set CHROME=/path/to/chrome.');

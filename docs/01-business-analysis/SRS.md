@@ -3,12 +3,12 @@ id: SRS
 status: draft
 date: 2026-12-23
 author-role: ba
-sources: AGENT.md, docs/00-overview/CHARTER.md, docs/00-overview/PLAN.md, docs/02-architecture/ARCHITECTURE.md, docs/02-architecture/adr/ADR-001-date-added-field.md, docs/02-architecture/adr/ADR-002-native-games-on-home.md, docs/02-architecture/adr/ADR-003-torrent-engine.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md, docs/06-governance/risks.md, docs/06-governance/decisions/CD-020.md, docs/06-governance/decisions/CD-027.md, docs/06-governance/decisions/CD-035.md, docs/01-business-analysis/spec/*.md (14 specs, including base-runtimes-retry, keyfocus, play-lock, pc-quickexit, steam added 2026-12-23 by DOCREF-SRS-1), docs/01-business-analysis/GLOSSARY.md (Q-06, Q-07), docs/04-wbs/backlog.md (rows DOCREF-SRS-1, DOCREF-ENGINE-FACTS-1), docs/01-business-analysis/reports/ba/2026-12-23-reference-ch2-requirements.md, docs/05-quality/reports/tester/2026-12-23-reference-ch6-quality.md, docs/06-governance/reports/pm/2026-12-23-reference-appendix-a.md
+sources: AGENT.md, docs/00-overview/CHARTER.md, docs/00-overview/PLAN.md, docs/02-architecture/ARCHITECTURE.md, docs/02-architecture/adr/ADR-001-date-added-field.md, docs/02-architecture/adr/ADR-002-native-games-on-home.md, docs/02-architecture/adr/ADR-003-torrent-engine.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md, docs/06-governance/risks.md, docs/06-governance/decisions/CD-020.md, docs/06-governance/decisions/CD-027.md, docs/06-governance/decisions/CD-035.md, docs/01-business-analysis/spec/*.md (15 specs, including base-runtimes-retry, keyfocus, play-lock, pc-quickexit, steam added 2026-12-23 by DOCREF-SRS-1, and steam-engine-patch added 2026-12-23 by DOCREF-SRS-2), docs/01-business-analysis/GLOSSARY.md (Q-06, Q-07), docs/04-wbs/backlog.md (rows DOCREF-SRS-1, DOCREF-SRS-2, DOCREF-ENGINE-FACTS-1, STEAM-TRAY-1), docs/02-architecture/reports/ta/2026-12-23-docref-engine-facts-1.md (answers OQ-10 to OQ-12), docs/01-business-analysis/reports/ba/2026-12-23-reference-ch2-requirements.md, docs/05-quality/reports/tester/2026-12-23-reference-ch6-quality.md, docs/06-governance/reports/pm/2026-12-23-reference-appendix-a.md
 links: docs/README.md, docs/00-overview/CHARTER.md, docs/01-business-analysis/GLOSSARY.md, docs/01-business-analysis/USE-CASES.md, docs/04-wbs/backlog.md
 ---
 # vuretro software requirements specification (SRS)
 
-Tailored-light ISO/IEC/IEEE 29148 (CD-020 Q2). Status: draft; only the stakeholder approves it. DOC-16.3; brought up to the specs added after it by DOCREF-SRS-1 (2026-12-23). This page is an index and a frame: it does not restate, renumber or invent functional requirements. Each functional requirement lives in its spec under [spec](./spec/wiz-archive.md) and keeps its id.
+Tailored-light ISO/IEC/IEEE 29148 (CD-020 Q2). Status: draft; only the stakeholder approves it. DOC-16.3; brought up to the specs added after it by DOCREF-SRS-1 and DOCREF-SRS-2 (2026-12-23). This page is an index and a frame: it does not restate, renumber or invent functional requirements. Each functional requirement lives in its spec under [spec](./spec/wiz-archive.md) and keeps its id.
 
 ## 1. Purpose and scope
 **Purpose.** One place that says what vuretro must do and how well, and where each requirement is written.
@@ -44,7 +44,7 @@ Source: CHARTER section 10 (decided 2026-12-15); no other user study exists.
 - Verified so far: Wine on one machine only (R-02), CI is switched off (R-01); see [risks](../06-governance/risks.md).
 
 ## 6. Functional requirements (index)
-Index of the REQ ids written in the specs, by capability area. One row per section of a spec (id range, one-line statement taken from the section heading or, where a spec has no sub-headings, from its requirement titles); the full text, source and criterion of each id are in the spec. The ids are not changed here. Counts are of distinct REQ ids found in the files: the first seven specs on 2026-12-15 by reading; the five specs added on 2026-12-23 (DOCREF-SRS-1) by pattern search of the spec files and reading of each requirement.
+Index of the REQ ids written in the specs, by capability area. One row per section of a spec (id range, one-line statement taken from the section heading or, where a spec has no sub-headings, from its requirement titles); the full text, source and criterion of each id are in the spec. The ids are not changed here. Counts are of distinct REQ ids found in the files: the first seven specs on 2026-12-15 by reading; the five specs added on 2026-12-23 (DOCREF-SRS-1) and steam-engine-patch (DOCREF-SRS-2, same day) by pattern search of the spec files and reading of each requirement.
 
 ### 6.0 Specs indexed and their status
 Status as each spec's front matter states it on 2026-12-23. "approved" is the stakeholder's; this page does not change any status.
@@ -64,8 +64,7 @@ Status as each spec's front matter states it on 2026-12-23. "approved" is the st
 | [steam](./spec/steam.md) | approved (2026-12-21) | REQ-STEAM |
 | [play-lock](./spec/play-lock.md) | approved (2026-12-23) | REQ-LOCK |
 | [keyfocus](./spec/keyfocus.md) | approved (2026-12-23) | REQ-KEYFOCUS |
-
-Not indexed: `spec/steam-engine-patch.md` exists only as an uncommitted file in another working tree on 2026-12-23; it is not on `main` and is left out until it is committed.
+| [steam-engine-patch](./spec/steam-engine-patch.md) | draft (on `main` since 0a05bdf; build in progress, not merged, per the backlog row STEAM-TRAY-1) | REQ-STEAMPATCH |
 
 ### 6.1 Windows games (Wine)
 | Ids | Statement | Spec |
@@ -168,6 +167,19 @@ Domain rules (not REQ ids): DR-LOCK-01 to 03 in play-lock.
 
 REQ-STEAM-10a is an id of its own (it sits before REQ-STEAM-10 in the spec). Domain rules (not REQ ids): RULE-WINE-01, 07, 09, 11 to 15, 17, 19 to 21 in steam section 4, numbered as in the reports they come from (OQ-13).
 
+Steam on its own engine copy (STEAM-TRAY-1; spec draft, build in progress and not merged). The spec adds to steam and does not change it:
+| Ids | Statement | Spec |
+|---|---|---|
+| REQ-STEAMPATCH-01 to 05 | What the person sees: at most one Steam Dock icon, no Steam menu-bar item, Steam reached through Open Steam, lifecycle unchanged, Steam and its games behave as before | [steam-engine-patch](./spec/steam-engine-patch.md) 5.1 |
+| REQ-STEAMPATCH-06 to 09 | Automatic, and only for vuretro's Steam: the two Dock values written into the Steam prefix only, nothing else changed, the engine copy made by itself (clone or nothing), stored engine name unchanged | [steam-engine-patch](./spec/steam-engine-patch.md) 5.2 |
+| REQ-STEAMPATCH-10 to 12 | Fallback to the stock engine with no error shown, no engine switch under a running Steam, an existing Steam setup moves over by itself | [steam-engine-patch](./spec/steam-engine-patch.md) 5.3 |
+| REQ-STEAMPATCH-13 to 15 | Engine updates (one patched build per pin), Steam updates not blocked, no Metal renderer on the Steam engine copy | [steam-engine-patch](./spec/steam-engine-patch.md) 5.4 |
+| REQ-STEAMPATCH-16, 17 | Removal: Remove Steam removes the copy; deleting the data folder leaves nothing | [steam-engine-patch](./spec/steam-engine-patch.md) 5.5 |
+| REQ-STEAMPATCH-18, 19 | Licence and provenance: the patched build ships with its LGPL source; upstream offer in parallel | [steam-engine-patch](./spec/steam-engine-patch.md) 5.6 |
+| REQ-STEAMPATCH-20 | Gate: nothing merged before the trial result, the stakeholder's go, the spec's approval and the Tester's PASS | [steam-engine-patch](./spec/steam-engine-patch.md) 5.7 |
+
+Domain rules (not REQ ids): RULE-WINE-53, 54, 58 (corrected), 59 to 61, 63 to 66 and the spec-local RULE-STP-01 to 05 in steam-engine-patch section 4 (RULE-STP-04 = RULE-WINE-64); their renumbering is the domain expert's (steam-engine-patch Q-10, OQ-13).
+
 ### 6.7 Counts
 | Spec | Distinct REQ ids |
 |---|---|
@@ -183,8 +195,9 @@ REQ-STEAM-10a is an id of its own (it sits before REQ-STEAM-10 in the spec). Dom
 | play-lock | 14 |
 | pc-quickexit | 17 |
 | steam (01 to 27 and 10a) | 28 |
-| Total REQ ids | 314 (235 before DOCREF-SRS-1, plus 79) |
-Rows with other id schemes: ui-09-home 89, ui-09-home-shelf-drag 29 (not counted as REQ). The Tester's chapter 6 of the reference document counted 313; the difference of one is most likely REQ-STEAM-10a (hypothesis, not checked with the Tester).
+| steam-engine-patch (01 to 20) | 20 |
+| Total REQ ids | 334 (235 before DOCREF-SRS-1, plus 79, plus 20 in DOCREF-SRS-2) |
+Rows with other id schemes: ui-09-home 89, ui-09-home-shelf-drag 29 (not counted as REQ). The Tester's chapter 6 of the reference document counted 313, before steam-engine-patch; the difference of one is most likely REQ-STEAM-10a (hypothesis, not checked with the Tester).
 
 ### 6.8 Capabilities with no written spec
 These parts of the product are described in [USAGE](../09-user-guide/USAGE.md), [PC-INSTALL](../09-user-guide/PC-INSTALL.md) and PLAN.md, but no spec with REQ ids exists in the spec folder: console play through cores (the one-game lock is now covered by play-lock), the core installer, BIOS check and import, save slots and rewind, controls and macros, cheats, library scan and DAT identification, cover art, backup and restore, recipes and game fixes, renderers. Not invented here; see OQ-03.
@@ -240,7 +253,7 @@ No numeric target exists in the repository for any item below unless a number is
 ## 9. Assumptions
 - A-01: Most features are verified by tests with fakes; real-game checks are limited (PLAN, 2026-11-18; CHARTER section 5).
 - A-02: The stakeholder is the first and for now the main user (CHARTER section 10). Hypothesis.
-- A-03: The documents named in "sources" are current. Known conflicts between them: see OQ-10 to OQ-14.
+- A-03: The documents named in "sources" are current. Known conflicts between them: see OQ-13 and OQ-14 (OQ-10 to OQ-12 were answered by the TA on 2026-12-23).
 - A-04: M5 (RetroAchievements, hardware-render cores, netplay) is not a commitment; no M5 requirement is in this SRS (CHARTER section 10).
 
 ## 10. Open questions
@@ -255,18 +268,20 @@ No numeric target exists in the repository for any item below unless a number is
 | OQ-07 | Resolved 2026-12-15 (user decision, recorded in GLOSSARY Q-06 and Q-07): save states have 10 slots, and "Insert a coin when Start is pressed" is off by default; USAGE.md was corrected. Kept for the record. | GLOSSARY Q-06, Q-07 |
 | OQ-08 | ADR-003 (torrent engine) is "Proposed": NFR-PRIV-02 and NFR-LIC-03 depend on it. | ADR-003 |
 | OQ-09 | PLAN.md says 20 systems; the registry has 32 (CHARTER section 3). Which number belongs in a requirement? | CHARTER section 3 |
-| OQ-10 | Which Wine engine is the app's default today? GLOSSARY ("Engine") and USE-CASES UC-13 say the fetched Sikarugir Wine 10.0 (`default`); the steam spec section 4 (RULE-WINE-09 line) calls Wine Staging 11.21 "the app's default engine". Not settled here: a fact for the TA to read from the code (DOCREF-ENGINE-FACTS-1 (a)); if it turns out to be a choice, it is the stakeholder's. | Observation of the documents (Ch2 #6) |
-| OQ-11 | Which games does `game_fixes.json` apply to? GLOSSARY ("Fix"): Windows games (Rosetta stutter); pc-game-window (REQ-WIN-12 data note): native macOS games, not Wine games; REQ-STEAM-21 and UC-13: Wine games. Not settled here (DOCREF-ENGINE-FACTS-1 (b), TA). | Observation of the documents (Ch2 #7) |
-| OQ-12 | Does a folder game marked `preinstalled` get the base runtimes? REQ-WIZA-58 says the runtimes rule covers the pre-installed-folder branch; REQ-BASE-06 says today's rule `preinstalled` as `nobase` (BASE-PREINST) stays. Not settled here (DOCREF-ENGINE-FACTS-1 (c), TA; a choice goes to the stakeholder). | Observation of the documents (Ch2 #18) |
-| OQ-13 | Domain rule ids: RULE-WINE-07 to 11 mean different things in pc-quickexit and steam (steam spec Q-26); `spec/domain-wine.md`, where pc-quickexit, steam and keyfocus say their rules are to move, does not exist; the base-runtimes-retry domain answer (Q-06) has no rule id. Owner: the domain expert (RULE-WINE-RENUM-1, DOCREF-DOMRULES-1). | Observation of the specs (Ch2 #9, #10, #19) |
+| OQ-10 | Which Wine engine is the app's default today? GLOSSARY ("Engine") and USE-CASES UC-13 say the fetched Sikarugir Wine 10.0 (`default`); the steam spec section 4 (RULE-WINE-09 line) calls Wine Staging 11.21 "the app's default engine". Not settled here: a fact for the TA to read from the code (DOCREF-ENGINE-FACTS-1 (a)); if it turns out to be a choice, it is the stakeholder's. **Answered 2026-12-23 (a fact, no stakeholder decision needed)** by the [TA ruling](../02-architecture/reports/ta/2026-12-23-docref-engine-facts-1.md) section 1: the default (`default`) is the Wine the app fetches, Wine Staging 11.21 from Gcenx, or a Wine already on the Mac; Sikarugir 10.0 only for a game whose profile asks for DXMT with no engine (at Play) and for Steam. GLOSSARY "Engine" and UC-13 corrected (DOCREF-SRS-2). | Observation of the documents (Ch2 #6) |
+| OQ-11 | Which games does `game_fixes.json` apply to? GLOSSARY ("Fix"): Windows games (Rosetta stutter); pc-game-window (REQ-WIN-12 data note): native macOS games, not Wine games; REQ-STEAM-21 and UC-13: Wine games. Not settled here (DOCREF-ENGINE-FACTS-1 (b), TA). **Answered 2026-12-23 (a fact)** by the [TA ruling](../02-architecture/reports/ta/2026-12-23-docref-engine-facts-1.md) section 2: Windows games of the library and the wizard (one prefix each), applied only when the app runs translated by Rosetta; not Steam games (REQ-STEAM-21 is not built), native macOS games or a Windows host. GLOSSARY "Fix" and UC-13 corrected (DOCREF-SRS-2); the REQ-WIN-12 note belongs to DOCREF-SPECFIX-1; the Rosetta test is the defect DEF-014. | Observation of the documents (Ch2 #7) |
+| OQ-12 | Does a folder game marked `preinstalled` get the base runtimes? REQ-WIZA-58 says the runtimes rule covers the pre-installed-folder branch; REQ-BASE-06 says today's rule `preinstalled` as `nobase` (BASE-PREINST) stays. Not settled here (DOCREF-ENGINE-FACTS-1 (c), TA; a choice goes to the stakeholder). **Answered 2026-12-23 (a fact)** by the [TA ruling](../02-architecture/reports/ta/2026-12-23-docref-engine-facts-1.md) section 3: a game added from a folder (`preinstalled`), or an archive's installed game, gets the base runtimes (REQ-WIZA-58, built); only a game an installer installed is `nobase`. BASE-PREINST (make `preinstalled` games `nobase`) is not built and stays a pending stakeholder choice (P-12). The REQ-BASE-06 wording belongs to DOCREF-SPECFIX-1. | Observation of the documents (Ch2 #18) |
+| OQ-13 | Domain rule ids: RULE-WINE-07 to 11 mean different things in pc-quickexit and steam (steam spec Q-26); the Wine domain-rules file (domain-wine.md in the spec folder; planned, not yet written), where pc-quickexit, steam, keyfocus and steam-engine-patch say their rules are to move, does not exist; the base-runtimes-retry domain answer (Q-06) has no rule id. Owner: the domain expert (RULE-WINE-RENUM-1, DOCREF-DOMRULES-1). | Observation of the specs (Ch2 #9, #10, #19) |
 | OQ-14 | torrent-download section 2 cites REQ-TOR-58, which is not defined (REQ-TOR-55 to 59 do not exist). Which requirement was meant? Spec fix by the BA under DOCREF-SPECFIX-1. | Observation of the spec |
 | OQ-15 | STEAM-1's in-game CPU budget (at most 1 % of one core, measured by the Tester at 0.87 % in slice 3 r10) is written in the TA's tech design, not in any spec or NFR. Should it become an NFR? A performance target is the stakeholder's (see OQ-04). | Ch6 (PERF-04 row); STEAM-1 tech design |
 | OQ-16 | Spec status lags the code: base-runtimes-retry is still "review" though BASE-RETRY was merged (fb41290); REQ-STEAM-09, 12, 15, 18 and 21 are still marked hypotheses though STEAM-1 slices 1 to 3 are merged with the TA's designs. Updating a spec is DOCREF-SPECFIX-1; approving one is the stakeholder's. This SRS shows the status the specs state. | Observation of the specs and the backlog |
+| OQ-17 | steam-engine-patch (draft) holds requirements of a non-functional kind: nothing changed outside vuretro's data folder or the Steam prefix (REQ-STEAMPATCH-07, 17), a SHA-256 check of the patched build before use (REQ-STEAMPATCH-10, 13), and the LGPL source shipped with a Wine-derived binary (REQ-STEAMPATCH-18). Section 7 was not extended for them in DOCREF-SRS-2 because the spec is still a draft. Should NFR-SEC-05, NFR-SEC-07 and the NFR-LIC rows cite them once the stakeholder approves the spec? Owner: the BA, through the PM; no requirement's meaning changes either way. | Observation of the spec (DOCREF-SRS-2) |
 
 ## 11. What was not verified
 - The product-perspective diagram is a generated SVG (rendered once in headless Chrome by the Designer, 2026-12-15); not checked on GitHub dark mode or in other renderers. It does not show the Steam client, the shared Steam setup or Valve's host; a new picture is the Designer's (not requested by this item).
 - The REQ ids and counts were read from the spec files (search by pattern and reading), not extracted by a program; one-line statements are section headings or grouped requirement titles, not summaries of every requirement. For the five specs added on 2026-12-23 every requirement was read once; their acceptance criteria were not re-checked against the code.
 - The NFR sources were read in PLAN.md, ARCHITECTURE.md, the ADR titles and decisions, the charter, the five newer specs, CD-027 and CD-035; the code was not read, so a statement about code behaviour rests on documents.
 - Build and merge states quoted in section 10 come from backlog rows, not from git.
-- `scripts/docs-linkcheck.mjs` was not run for this page (no way to run commands in this session); links were written by hand.
+- `scripts/docs-linkcheck.mjs` was not run for this page by the BA (no way to run commands in the DOCREF-SRS-1 and DOCREF-SRS-2 sessions); links were written by hand, and the two paths the PM's run reported were rewritten by reading the checker's rules (DOCREF-SRS-2).
+- The answers to OQ-10 to OQ-12 restate the TA's ruling; the BA did not read the code for them. The steam-engine-patch rows were read from the spec only; whether any REQ-STEAMPATCH is built was not checked (the backlog row says the build is in progress).
 - No reference source with a restricted licence was used.

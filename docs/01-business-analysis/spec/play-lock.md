@@ -3,7 +3,7 @@ id: SPEC-PLAY-LOCK
 status: approved (2026-12-23, stakeholder)
 date: 2026-12-23
 author-role: ba
-sources: backlog row PLAY-LOCK-01 (stakeholder report 2026-12-15); stakeholder message 2026-12-15 (Home Play button must show a Playing state); stakeholder feedback 2026-12-23 on a running Steam game; stakeholder decisions 2026-12-23 recorded in docs/06-governance/decisions/CD-036.md (P-01 to P-09, F-2, F-3); docs/03-design/PLAY-LOCK-01/screen-spec.md (revision 2026-12-23, sections 3, 4, 7, 10, 11.2); BA read of the code at head 7795817 (not run); crates/core/src/service.rs begin() ~2290; src-tauri/src/commands/launch.rs; ui/src/lib/store.svelte.js; ui/src/App.svelte; ui/src/components/*.svelte
+sources: DOCREF-SPECFIX-1 of 2026-12-23 (BA: DR prefix note and proposed priorities only; no requirement changed; status unchanged: approved, not built per the backlog row PLAY-LOCK-01); backlog row PLAY-LOCK-01 (stakeholder report 2026-12-15); stakeholder message 2026-12-15 (Home Play button must show a Playing state); stakeholder feedback 2026-12-23 on a running Steam game; stakeholder decisions 2026-12-23 recorded in docs/06-governance/decisions/CD-036.md (P-01 to P-09, F-2, F-3); docs/03-design/PLAY-LOCK-01/screen-spec.md (revision 2026-12-23, sections 3, 4, 7, 10, 11.2); BA read of the code at head 7795817 (not run); crates/core/src/service.rs begin() ~2290; src-tauri/src/commands/launch.rs; ui/src/lib/store.svelte.js; ui/src/App.svelte; ui/src/components/*.svelte
 links: PLAY-LOCK-01 (docs/04-wbs/backlog.md, level 2 since CD-036), docs/06-governance/decisions/CD-036.md, docs/03-design/PLAY-LOCK-01/screen-spec.md, UI-PLAYBANNER-CUT (closed by REQ-LOCK-13), STEAM-1 screen spec 2.8 (F-2, folded into REQ-LOCK-12)
 ---
 # While a game is open or starting, no other game can be started
@@ -106,10 +106,20 @@ The user plays game A, goes back to the app, picks game B and presses Play. The 
   - (c) Whether the installers ("Run the disc's installer", `run_pc_installer`, the wizard install step) are refused while a game runs: the TA checks the code first; a choice goes back to the user only if the answer widens the scope (hypothesis, Q-08).
 
 ## Domain rules (Wine / macOS / games)
+ID note (2026-12-23, DOCREF-SPECFIX-1): `DR-` prefixes are unique per spec. This spec owns `DR-LOCK-`; ui-09-home.md owns `DR-UI09-` (its rules were bare `DR-1`..`DR-13` before 2026-12-23); `DR-WIN-` is reserved for pc-game-window.md. The ids below are unchanged.
 - DR-LOCK-01 (documentation; source: STEAM-1 tech design 6, already built; screen spec 4.1): Stopping a Steam game ends the game's own processes and leaves the Steam client running. The confirm says so ("Steam stays open.") only for Steam games.
 - DR-LOCK-02 (observation; source: backlog rule in `begin()`): One game at a time, for every kind, because games share sound, pad and saves. Unchanged.
 - DR-LOCK-03 (decision; source: screen spec 4.4, F-3; stakeholder decision CD-036): The Dock does not reliably show "wine" for a Windows game (some games show their own icon; the app sets a Windows game's icon for the Dock, UI-PCART), so the app does not tell the person what the Dock shows.
 - I did not run a new domain-expert consultation for this revision: the rules above come from built and documented work. If the PM wants DR-LOCK-01 confirmed for Steam games that start helper processes (launchers, anti-cheat), the domain expert is the one to ask (Q-09).
+
+## Proposed priority (awaiting stakeholder)
+Added 2026-12-23 (DOCREF-SPECFIX-1). This spec had no M/S/C priority. The BA's proposal only; not decided, and the approval of 2026-12-23 is not changed by it.
+
+| Requirement | Proposed | Reason |
+|---|---|---|
+| REQ-LOCK-01..12 | M | The reported defect and the decisions of CD-036 (lock, what stays free, Stop always reachable, lift at once, no jargon, backend safety net, reload, no setting, button state, no-op on the open game's Play) |
+| REQ-LOCK-13 | S | Banner wording (F-3); closes UI-PLAYBANNER-CUT but does not change the lock |
+| REQ-LOCK-14 | M | Scope limits (P-09) |
 
 ## Scenarios (Given/When/Then)
 1. Library grid, A open: When B is double clicked, or Enter, or the side Play button is pressed, Then B does not start, the button reads "A is open", one S3 info toast shows, no toast of kind error.

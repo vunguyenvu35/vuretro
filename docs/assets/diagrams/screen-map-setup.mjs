@@ -1,8 +1,8 @@
 // Source of screen-map-setup.svg. Run: node docs/assets/diagrams/screen-map-setup.mjs
-// Content: SCREEN-INVENTORY section 3, map 5 of 5 (Cores, Controls, Macros, Programs and what they open). Style: docs/03-design/DIAGRAM-STYLE.md
+// Content: SCREEN-INVENTORY section 3, map 5 of 6 (Cores, Controls, Macros, Programs and what they open). Style: docs/03-design/DIAGRAM-STYLE.md
 import { Diagram } from './diagram-kit.mjs';
 import { writeFileSync } from 'node:fs';
-const T = 'Screen map 5 of 5: the setup screens';
+const T = 'Screen map 5 of 6: the setup screens';
 const d = new Diagram(0, 0, T,
   'Cores and BIOS opens the core options box and takes BIOS files dropped on it. Controls records a key or pad button in place. Programs asks which program starts the game when the folder holds several. Macros opens from the sidebar and from a game in the Library details panel.');
 d.heading(T);

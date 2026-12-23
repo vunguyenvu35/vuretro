@@ -10,7 +10,7 @@ sources: >
   BASE-ALLGAMES); docs/01-business-analysis/reports/ba/2026-12-23-reference-ch2-requirements.md (#6, #7, #18, Q-02, Q-03);
   docs/01-business-analysis/reports/domain-expert/2026-12-23-reference-ch3-domain.md (#16, lines 75-94, 325);
   docs/06-governance/reports/pm/2026-12-23-reference-appendix-a.md (X-09, Q-A07, Q-A08); GLOSSARY.md; USE-CASES.md UC-13;
-  spec/steam.md, spec/pc-game-window.md, spec/wiz-archive.md, spec/base-runtimes-retry.md; docs/09-user-guide/PC-INSTALL.md,
+  docs/01-business-analysis/spec/steam.md, docs/01-business-analysis/spec/pc-game-window.md, docs/01-business-analysis/spec/wiz-archive.md, docs/01-business-analysis/spec/base-runtimes-retry.md; docs/09-user-guide/PC-INSTALL.md,
   USAGE.md; docs/02-architecture/ARCHITECTURE.md, DATA-DICTIONARY.md; docs/08-implementation/DEVELOPMENT.md;
   docs/02-architecture/reports/ta/2026-12-23-winemac-metal-table-ruling.md; docs/06-governance/PENDING-DECISIONS.md (P-12).
   No Wine, game or Steam was started; nothing was built; no cargo or npm (docs only, CD-006).
@@ -49,7 +49,7 @@ Evidence:
 
 Documents:
 - **Agree:**
-  - `spec/steam.md:73, 115, 264`: "Wine Staging 11.21, the app's default engine".
+  - `docs/01-business-analysis/spec/steam.md:73, 115, 264`: "Wine Staging 11.21, the app's default engine".
   - `docs/08-implementation/DEVELOPMENT.md:155`.
   - `docs/09-user-guide/PC-INSTALL.md:35, 221`.
   - `docs/09-user-guide/USAGE.md:48`: "an existing Wine on the computer is used instead".
@@ -84,8 +84,8 @@ Documents:
   - `GLOSSARY.md:58` (Fix): "one Windows game … to stop stutter under Rosetta". It should add "Wine games of the library and the wizard; not Steam games".
   - `USE-CASES.md:188` UC-13 step 4: correct for wizard and library games.
   - `DATA-DICTIONARY.md:473-477`.
-- **Disagree:** `spec/pc-game-window.md:37` (REQ-WIN-12): "`game_fixes.json` is for Rosetta fixes of native macOS games, not Wine games". This is wrong. It is the reverse.
-- **Not a contradiction but easily misread:** `spec/steam.md:176` REQ-STEAM-21 asks for fixes from `game_fixes.json` for Steam games. It is a **hypothesis requirement for slice S2, not built**. Today Steam games get no fix. The spec should say "not built; S2" so a reader does not take it as current behaviour.
+- **Disagree:** `docs/01-business-analysis/spec/pc-game-window.md:37` (REQ-WIN-12): "`game_fixes.json` is for Rosetta fixes of native macOS games, not Wine games". This is wrong. It is the reverse.
+- **Not a contradiction but easily misread:** `docs/01-business-analysis/spec/steam.md:176` REQ-STEAM-21 asks for fixes from `game_fixes.json` for Steam games. It is a **hypothesis requirement for slice S2, not built**. Today Steam games get no fix. The spec should say "not built; S2" so a reader does not take it as current behaviour.
 
 Verdict: **a fact. The documents must follow it.**
 
@@ -108,13 +108,13 @@ Evidence:
 
 Documents:
 - **Agree:**
-  - `spec/wiz-archive.md:138` REQ-WIZA-58.
+  - `docs/01-business-analysis/spec/wiz-archive.md:138` REQ-WIZA-58.
   - `docs/03-design/WIZ-ARCHIVE/tech-design.md:13, 32, 282`.
   - `PC-INSTALL.md:42`, for the installer half.
   - `USE-CASES.md:150` UC-09.
-- **Read as a contradiction because of its wording:** `spec/base-runtimes-retry.md:54` REQ-BASE-06: "BASE-PREINST: `preinstalled` as `nobase`; today's rule and its tests stay as they are". It means "this item does not do BASE-PREINST; today's rule (REQ-WIZA-58: preinstalled gets the base set) stays". It reads as if `preinstalled` were `nobase` today.
+- **Read as a contradiction because of its wording:** `docs/01-business-analysis/spec/base-runtimes-retry.md:54` REQ-BASE-06: "BASE-PREINST: `preinstalled` as `nobase`; today's rule and its tests stay as they are". It means "this item does not do BASE-PREINST; today's rule (REQ-WIZA-58: preinstalled gets the base set) stays". It reads as if `preinstalled` were `nobase` today.
 - **Stale:**
-  - `spec/wiz-archive.md:52` RULE-WIZA-17: "`install_game` marks every game `installed` and `nobase` … about 2957". This was true before REQ-WIZA-58.
+  - `docs/01-business-analysis/spec/wiz-archive.md:52` RULE-WIZA-17: "`install_game` marks every game `installed` and `nobase` … about 2957". This was true before REQ-WIZA-58.
   - Backlog BASE-PREINST: the line references "~3091-3092, tests ~6046-6060, 6115" are now `3929-3936` and `6974-6990`, `7246-7251`.
 - **Incomplete:** `PC-INSTALL.md:42` should add that a game added from a folder or an archive's installed game gets the base set (REQ-WIZA-58).
 
@@ -152,11 +152,11 @@ None of these was applied by me. The owners apply them in the named items.
 | C-02 | `GLOSSARY.md:58` (Fix) | Add scope: "applied to Windows games of the library and the wizard (one prefix each), when the app runs translated by Rosetta; not to Steam games or native macOS games" | BA, DOCREF-SRS-1 |
 | C-03 | `docs/01-business-analysis/USE-CASES.md:188` UC-13 step 2 | "engine (the default, Wine Staging 11.21, or Sikarugir Wine 10.0, or one added)"; step 4: add "for games of the library and the wizard, not Steam games" | BA, DOCREF-SRS-1 |
 | C-04 | `USE-CASES.md:190` UC-13 E1 | Add that the wizard installs on the default engine and the game is then played on Sikarugir (P1), until D-1 is decided | BA, DOCREF-SRS-1 |
-| C-05 | `spec/pc-game-window.md:37` REQ-WIN-12 | Replace "for Rosetta fixes of native macOS games, not Wine games" with "for Rosetta fixes of Windows games run through Wine (library and wizard games); not for this item because it holds ini settings, not window modes" | BA, DOCREF-SPECFIX-1 |
-| C-06 | `spec/steam.md:176` REQ-STEAM-21 | Mark "not built (S2); today Steam games get no renderer choice and no `game_fixes.json` fix" | BA, DOCREF-SPECFIX-1 |
-| C-07 | `spec/base-runtimes-retry.md:54` REQ-BASE-06 | Reword: "This item does not change which games get the base set: today an installer game is `nobase` and a game added from a folder or an archive's installed game gets the base set (REQ-WIZA-58). BASE-PREINST, which would make `preinstalled` games `nobase`, is a pending stakeholder choice (P-12) and is not done here" | BA, DOCREF-SPECFIX-1 |
-| C-08 | `spec/wiz-archive.md:52` RULE-WIZA-17 | Mark the sentence "`install_game` marks every game `installed` and `nobase`" as the state before REQ-WIZA-58, with the current code reference `wine_installer.rs` `base_marks` | BA, DOCREF-SPECFIX-1 (Domain expert confirms the rule text, DOCREF-DOMRULES-1) |
-| C-09 | `reports/domain-expert/2026-12-23-reference-ch3-domain.md:75, 78, 94, 325` and the Wine domain rules (`spec/domain-wine.md`, which RULE-WINE-RENUM-1 is to create; it does not exist on `main` yet) where they state the engine rule | Rule: "named engine wins; at Play a profile renderer `dxmt` with no engine gives Sikarugir; the wizard install, the disc installer and the Wine tools use the default; a recipe renderer is not considered" (P1, P2, P4). Line 325 (WINE-STAGING-METAL-1): name P1 and P2 | Domain expert, DOCREF-DOMRULES-1 |
+| C-05 | `docs/01-business-analysis/spec/pc-game-window.md:37` REQ-WIN-12 | Replace "for Rosetta fixes of native macOS games, not Wine games" with "for Rosetta fixes of Windows games run through Wine (library and wizard games); not for this item because it holds ini settings, not window modes" | BA, DOCREF-SPECFIX-1 |
+| C-06 | `docs/01-business-analysis/spec/steam.md:176` REQ-STEAM-21 | Mark "not built (S2); today Steam games get no renderer choice and no `game_fixes.json` fix" | BA, DOCREF-SPECFIX-1 |
+| C-07 | `docs/01-business-analysis/spec/base-runtimes-retry.md:54` REQ-BASE-06 | Reword: "This item does not change which games get the base set: today an installer game is `nobase` and a game added from a folder or an archive's installed game gets the base set (REQ-WIZA-58). BASE-PREINST, which would make `preinstalled` games `nobase`, is a pending stakeholder choice (P-12) and is not done here" | BA, DOCREF-SPECFIX-1 |
+| C-08 | `docs/01-business-analysis/spec/wiz-archive.md:52` RULE-WIZA-17 | Mark the sentence "`install_game` marks every game `installed` and `nobase`" as the state before REQ-WIZA-58, with the current code reference `wine_installer.rs` `base_marks` | BA, DOCREF-SPECFIX-1 (Domain expert confirms the rule text, DOCREF-DOMRULES-1) |
+| C-09 | `reports/domain-expert/2026-12-23-reference-ch3-domain.md:75, 78, 94, 325` and the Wine domain rules (`docs/01-business-analysis/spec/domain-wine.md`, which RULE-WINE-RENUM-1 is to create; it does not exist on `main` yet) where they state the engine rule | Rule: "named engine wins; at Play a profile renderer `dxmt` with no engine gives Sikarugir; the wizard install, the disc installer and the Wine tools use the default; a recipe renderer is not considered" (P1, P2, P4). Line 325 (WINE-STAGING-METAL-1): name P1 and P2 | Domain expert, DOCREF-DOMRULES-1 |
 | C-10 | `docs/09-user-guide/PC-INSTALL.md:221` | After "names no engine is therefore run by the engine of Sikarugir", add "(at Play; the install itself runs on the default Wine)" | DOCREF-USERGUIDE-1 owner (Engineer; renderer facts checked by the Domain expert) |
 | C-11 | `PC-INSTALL.md:42` | Add: "A game added from a folder, or found installed in an archive, does get them (REQ-WIZA-58)" | same as C-10 |
 | C-12 | `docs/02-architecture/DATA-DICTIONARY.md:308` | "null is the default engine (the Wine the app fetches, Staging 11.21, or a Wine found on the Mac); for a DXMT profile at Play, Sikarugir" | TA, DOCREF-IFDD-1 |

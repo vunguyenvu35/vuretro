@@ -1,6 +1,6 @@
 ---
 id: SCREEN-UI-40
-status: approved-for-build (rev 2, 2026-12-11; stakeholder decision CD-017: Q1 B, Q2 A, Q3 C, Q4 A, Q5 A, all as the PM recommended; the three open points of rev 1 are decided by the Designer, delegated by the stakeholder 2026-12-11, section 11; stakeholder approval of the BA spec and this screen spec recorded 2026-12-11, in his words: "duyệt theo gợi ý của bạn là chuyên gia trong lĩnh vực này" (approve per your expert recommendation))
+status: approved-for-build (rev 2, 2026-12-11; stakeholder decision CD-017: Q1 B, Q2 A, Q3 C, Q4 A, Q5 A, all as the PM recommended; the three open points of rev 1 are decided by the Designer, delegated by the stakeholder 2026-12-11, section 11; stakeholder approval of the BA spec and this screen spec recorded 2026-12-11, in his words: "duyệt theo gợi ý của bạn là chuyên gia trong lĩnh vực này" (approve per your expert recommendation)); built, merged to main in 55d0f22 (Tester PASS, headless only; follow-up c1dcf81); status updated under DOCREF-DSPEC-1, 2026-12-23
 date: 2026-12-11
 author-role: designer
 sources: the user's request 2026-12-11; docs/06-governance/decisions/CD-017.md; docs/03-design/UI-39/screen-spec.md (scale 0.70, tile 184, selection frame); docs/03-design/UI-09/screen-spec.md (3.2 top bar, the "..." menu rules, R19, R51, V50, V54, D19); ui/src/components/home/TopBar.svelte, ui/src/lib/homeFocus.js, homeShelf.js (read). No reference product is used. Not seen running (mockup only).

@@ -1,6 +1,6 @@
 ---
 id: SCREEN-STEAM-1
-status: approved-for-build
+status: approved-for-build (the stakeholder, 2026-12-21, CD-028); built, slices 1-3 merged to main in 8ceb5d5 (2026-12-22), 5e3f3fc and 35150c3 (2026-12-23); slice 4 not merged; status updated under DOCREF-DSPEC-1, 2026-12-23
 date: 2026-12-21
 author-role: designer
 sources: >
@@ -14,6 +14,8 @@ links: STEAM-1 (docs/04-wbs/backlog.md); spec docs/01-business-analysis/spec/ste
 Role: designer
 
 # Screen spec — STEAM-1 Steam: setup, Open Steam, Steam games, Play through Steam, Remove Steam
+
+Update 2026-12-23 (DOCREF-DSPEC-1): slices 1-3 are built and on `main` (8ceb5d5 on 2026-12-22, 5e3f3fc and 35150c3 on 2026-12-23); slice 4 is not merged; the line below is the status at approval.
 
 Status: **approved for build, 2026-12-21; not built.** The stakeholder (vuvn), in his own words "theo khuyến nghị, duyệt spec màn hình Steam" (relayed by the PM), approved this screen spec as recommended, including the new Steam dialog (design gate). Saved in `docs/03-design/STEAM-1/`: this spec, `mockup.html` (hand-written), `mockup/<state>.png` (rendered from it by `render-mockup.sh`: Chrome headless; change the HTML and re-run, never edit a PNG), `before/` (the real UI today, made with `node scripts/ui-shots.mjs --item STEAM-1 --out docs/03-design/STEAM-1/before ...`, mock data; the mockups draw the new parts over these). The real-page screenshots go to `real/` once built (section 11).
 

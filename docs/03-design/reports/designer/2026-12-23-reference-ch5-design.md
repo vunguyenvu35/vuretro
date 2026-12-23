@@ -175,7 +175,7 @@ Vị trí đã có trong mã và spec nhưng chưa có trong SCREEN-INVENTORY (x
 | Thông báo lỗi base step trong setup card | Lý do thêm thành phần Windows thất bại và cách thử lại | Setup thất bại | BASE-RETRY | Merged fb41290 |
 | Hộp xác nhận Stop game (Home) | Hỏi trước khi dừng game đang mở | Pill "Stop game" | PLAY-LOCK-01 | Đã duyệt, chưa build |
 
-![Home với kệ đã tải (mock data, 1280 x 800, chụp 2026-12-15)](docs/03-design/SCREEN-INVENTORY/real/home-open.png)
+![Home với kệ đã tải (mock data, 1280 x 800, chụp 2026-12-23)](docs/03-design/SCREEN-INVENTORY/real/home-open.png)
 
 ![Library với menu game đang mở (mock data, 1280 x 800)](docs/03-design/SCREEN-INVENTORY/real/library-menu-normal.png)
 

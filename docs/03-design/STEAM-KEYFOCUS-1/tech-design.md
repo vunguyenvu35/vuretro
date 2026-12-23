@@ -1,6 +1,6 @@
 ---
 id: TD-STEAM-KEYFOCUS-1
-status: ready
+status: implemented (merged 4c46fcb, Tester PASS at code level; not yet accepted by the stakeholder on a build from main)
 date: 2026-12-23
 author-role: ta
 sources: >
@@ -13,13 +13,13 @@ sources: >
   crates/core/tests/service.rs;
   Apple AppKit API names (doc/knowledge, not re-read): -[NSApplication yieldActivationToApplicationWithBundleIdentifier:],
   -[NSApplication isActive], -[NSObject respondsToSelector:] (macOS 14+ for the yield)
-links: STEAM-KEYFOCUS-1; CD-035; SPEC-KEYFOCUS; STEAM-1; STEAM-TRAY-1; PLAY-LOCK-01 (TD-PLAY-LOCK-01); ADR-012 (Proposed)
+links: STEAM-KEYFOCUS-1; CD-035; SPEC-KEYFOCUS; STEAM-1; STEAM-TRAY-1; PLAY-LOCK-01 (TD-PLAY-LOCK-01); ADR-012 (Accepted 2026-12-23, CD-038); DOCREF-SAD-2 (status line)
 ---
 Role: ta
 
 # Tech design: a Wine game gets the keyboard without a click (STEAM-KEYFOCUS-1, path K1)
 
-Level 2. Status: **ready for build** (STEAM-1 slice 3 is merged, CD-035 condition met). It implements the approved spec [keyfocus.md](../../01-business-analysis/spec/keyfocus.md). Line numbers are on `main` 6e20cfb (code identical to 35150c3). Nothing here is built or run.
+Level 2. Status: **implemented** (merged into `main` in 4c46fcb on 2026-12-23, `front.rs` `Activation`, `yield_to_wine`, `yield_to_wine_now`; Tester PASS at code level; real runs and the stakeholder's acceptance on a build from `main` are pending; status line updated by DOCREF-SAD-2, checked with `git merge-base --is-ancestor 4c46fcb main`). Was: ready for build (STEAM-1 slice 3 is merged, CD-035 condition met). It implements the approved spec [keyfocus.md](../../01-business-analysis/spec/keyfocus.md). Line numbers are on `main` 6e20cfb (code identical to 35150c3). Nothing was built or run when this design was written.
 
 Revision 2026-12-23 (after the slice 3 merge): line references moved to `main`; four mismatches with the merged code resolved (section 9); the Engineer's red tests listed (section 6); interaction with PLAY-LOCK-01 and the build order (section 10).
 

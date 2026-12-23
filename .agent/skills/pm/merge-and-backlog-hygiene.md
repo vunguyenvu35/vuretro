@@ -18,7 +18,7 @@ After a Tester PASS on a level 1 or 2 branch, after any merge, and when closing 
 3. On `main`, run the decision-table checks for the merged diff only (e.g. fmt, clippy and tests of the changed crates, `cargo check src-tauri`). The full suite only when the user says "test all". If a check fails, stop all other merges (process.md line 61).
 4. Push to `main` without `--force`; fix mistakes with a new commit, never rewrite handed-over history (PRO-22). Never push before PASS. CI is off by the user's choice: say so, do not claim a CI result.
 5. Update the backlog, PLAN and CHANGELOG in the same session (see below).
-6. Remove merged worktrees with `git worktree remove <path>` without `--force`; keep branches and worktrees that hold unmerged work (not tried in this session; rule from the PM's brief).
+6. Clean up the item's worktrees and merged branch by process.md PRO-36, before reporting the item done. Read-only checks first: `git worktree list --porcelain` (lock), `git -C <path> status --porcelain --ignored`, `git merge-base --is-ancestor <head> main`, `lsof` and `ps` for the path. Then `git worktree remove <path>` and `git branch -d <branch>`. List what is kept and why.
 
 ## Backlog hygiene
 - Partly merged is not Done: WIN-41 stayed "In progress: partly merged" with open points listed; WIN-42 "In progress, NOT Done" after two merges.
@@ -42,5 +42,4 @@ Merge message with the verdict; check results for the merged diff named as run o
 - Setting a New defect to Selected yourself.
 
 ## Not verified
-- Worktree cleanup steps were not run for this skill.
 - The check set differs by changed paths; look up the current table, do not copy the list above.
