@@ -1,4 +1,5 @@
-// DEF-015: "Settings for this game" in the Library details panel; DEF-018: "Applies to" on Settings (docs/03-design/SET-13/screen-spec.md, section 9).
+// DEF-015: "Settings for this game" in the Library details panel; DEF-018, DEF-019: "Applies to" on Settings and Controls,
+// and no key bindings, macros or cheats in the details of a Windows game (docs/03-design/SET-13/screen-spec.md, section 9).
 // Library is drawn on the server side of Vite (no DOM), so the rows themselves, which wait for the loaded values, and the
 // measures are checked on a render of the real page.
 import test from 'node:test';
@@ -44,7 +45,15 @@ test('T-GSET-12 / T-GSET-13 / T-GSET-13a: a console game has the closed section 
   }
 });
 
-test('T-SCP-4 / T-SCP-5 / T-SCP-11: with a Windows choice Settings reads "All games" and leaves the choice alone; Controls still shows it', async () => {
+test('T-CWN-10 / T-CWN-11 / T-CWN-13: key bindings, macros and cheats are in the details of a console game once, and not in those of a Windows or Steam game', async () => {
+  const [snes, neogeo, windows, steam] = await panels(overview.games.map((g) => g.path));
+  for (const s of ['Key bindings for this game…', '>Macros</div>', 'Macros for this game…', '>Cheats']) {
+    for (const html of [snes, neogeo]) assert.equal(count(html, s), 1, s);
+    for (const html of [windows, steam]) assert.equal(count(html, s), 0, s);
+  }
+});
+
+test('T-SCP-4 / T-SCP-5 / T-SCP-11 / T-CWN-3: with a Windows choice Settings and Controls read "All games", without a note, and leave the choice alone', async () => {
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
   try {
     const { render } = await vite.ssrLoadModule('svelte/server');
@@ -53,18 +62,22 @@ test('T-SCP-4 / T-SCP-5 / T-SCP-11: with a Windows choice Settings reads "All ga
     const Controls = (await vite.ssrLoadModule('/src/components/Controls.svelte')).default;
     app.overview = overview;
     const choice = (C) => render(C, { props: {} }).body.match(/aria-label="Settings apply to"[^>]*>[\s\S]*?<span class="val[^>]*>([^<]*)</)?.[1];
+    const note = () => render(Controls, { props: {} }).body.includes('class="scopenote');
     for (const tab of ['display', 'gameplay', 'sound']) {
       app.settingsTab = tab;
-      for (const [scope, label] of [['windows', 'windows'], ['game:/r/c.zip', 'Title of /r/c.zip'], ['game:steam:1', 'Title of steam:1']]) {
+      for (const scope of ['windows', 'game:/r/c.zip', 'game:steam:1']) {
         app.scope = scope;
         assert.equal(choice(Settings), 'All games', `${tab}, ${scope}`);
-        assert.equal(app.scope, scope, 'opening Settings does not change the choice');
-        assert.equal(choice(Controls), label);
+        assert.equal(choice(Controls), 'All games', scope);
+        assert.equal(note(), false, `no note on Controls, ${scope}`);
+        assert.equal(app.scope, scope, 'opening a page does not change the choice');
       }
-      app.scope = 'snes';
-      assert.equal(choice(Settings), 'snes');
-      app.scope = 'game:/r/a.sfc';
-      assert.equal(choice(Settings), 'Title of /r/a.sfc');
+      for (const [scope, label] of [['snes', 'snes'], ['game:/r/a.sfc', 'Title of /r/a.sfc']]) {
+        app.scope = scope;
+        assert.equal(choice(Settings), label);
+        assert.equal(choice(Controls), label);
+        assert.equal(note(), true, 'T-CWN-6: a console choice keeps its note');
+      }
     }
   } finally {
     await vite.close();
