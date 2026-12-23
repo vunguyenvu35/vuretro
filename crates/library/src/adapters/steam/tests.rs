@@ -3375,22 +3375,27 @@ mod play {
 
     /// The real machine, read-only (ADR-011 validation; TD 9, ruling 2026-12-22): one probe of this
     /// Mac's processes through the app's own persistent table and tie, cold and warm. The warm probe
-    /// must take at most 20 ms in a release build (3x that in a debug build). Run by exact name:
+    /// must take at most 20 ms in a release build (3x that in a debug build). The prefix is
+    /// `VURETRO_TEST_STEAM_PREFIX` when set, otherwise the G-1 prefix. Run by exact name:
     /// `cargo test --release -p vuretro-library --lib -- --ignored --exact --nocapture adapters::steam::tests::play::real_probe_timing`.
     #[test]
     #[ignore]
     fn real_probe_timing() {
-        // the G-1 prefix's server when it is there (read-only), so a running Steam is tied with the
-        // region pass; otherwise the fake prefix (nothing tied)
-        let home = std::env::var("HOME").unwrap();
-        let g1 = PathBuf::from(home)
-            .join("Library/Application Support/dev.vuvn.vuretro-steamtest/e1-sikarugir");
+        // the chosen prefix's server when it is there (read-only), so a running Steam is tied with
+        // the region pass; otherwise the fake prefix (nothing tied)
+        let real = test_prefix();
+        // a prefix asked for by name must be there: never measure the fake one instead
+        assert!(
+            std::env::var_os("VURETRO_TEST_STEAM_PREFIX").is_none_or(|p| p.is_empty())
+                || real.is_dir(),
+            "VURETRO_TEST_STEAM_PREFIX is not a folder"
+        );
         // a data folder that is never written: nothing is noted here
         let sys = RealSys::new(Paths::new(
             std::env::temp_dir().join("vuretro-g1-read-only"),
         ));
-        let prefix = if g1.is_dir() {
-            g1
+        let prefix = if real.is_dir() {
+            real
         } else {
             PathBuf::from(PREFIX)
         };
@@ -3716,13 +3721,14 @@ mod play {
         assert_eq!(sys.region_walk(u32::MAX - 1, &|_| true), WalkEnd::Failed);
     }
 
-    /// G-1 prefix, read-only, with Steam and a game running (the Domain expert starts them): the tie
-    /// finds the game under `VURETRO_TEST_GAME_DIR` (its Mac install folder). Run by exact name:
+    /// A real prefix, read-only, with Steam and a game running (started by a person, never by the
+    /// test): the tie finds the game under `VURETRO_TEST_GAME_DIR` (its Mac install folder). The
+    /// prefix is `VURETRO_TEST_STEAM_PREFIX` when set, otherwise the G-1 prefix. Run by exact name:
     /// `cargo test -p vuretro-library --lib -- --ignored --exact --nocapture adapters::steam::tests::play::real_tie_classifies_the_running_game`
     #[test]
     #[ignore]
     fn real_tie_classifies_the_running_game() {
-        let (sys, prefix, server) = g1();
+        let (sys, prefix, server) = real_at(test_prefix());
         let dir =
             PathBuf::from(std::env::var("VURETRO_TEST_GAME_DIR").expect("VURETRO_TEST_GAME_DIR"));
         let procs = sys.processes();
@@ -3773,15 +3779,36 @@ mod play {
         }
     }
 
-    fn g1() -> (RealSys, PathBuf, ServerDir) {
+    /// The G-1 test prefix.
+    fn g1_prefix() -> PathBuf {
         let home = std::env::var("HOME").unwrap();
-        let prefix = PathBuf::from(home)
-            .join("Library/Application Support/dev.vuvn.vuretro-steamtest/e1-sikarugir");
+        PathBuf::from(home)
+            .join("Library/Application Support/dev.vuvn.vuretro-steamtest/e1-sikarugir")
+    }
+
+    /// The prefix of the real-machine Play tests: `VURETRO_TEST_STEAM_PREFIX` when set and not
+    /// empty (for example the app's own `<data>/native/steam/prefix` while a person plays through
+    /// the app), otherwise the G-1 prefix.
+    fn test_prefix() -> PathBuf {
+        match std::env::var_os("VURETRO_TEST_STEAM_PREFIX") {
+            Some(p) if !p.is_empty() => PathBuf::from(p),
+            _ => g1_prefix(),
+        }
+    }
+
+    fn g1() -> (RealSys, PathBuf, ServerDir) {
+        real_at(g1_prefix())
+    }
+
+    /// The real machine on `prefix`, read-only.
+    fn real_at(prefix: PathBuf) -> (RealSys, PathBuf, ServerDir) {
         // a data folder that is never written: these tests note nothing
         let sys = RealSys::new(Paths::new(
             std::env::temp_dir().join("vuretro-g1-read-only"),
         ));
-        let server = sys.server_dir(&prefix).expect("the G-1 prefix");
+        let server = sys
+            .server_dir(&prefix)
+            .unwrap_or_else(|| panic!("no Wine server directory for the prefix under test"));
         (sys, prefix, server)
     }
 

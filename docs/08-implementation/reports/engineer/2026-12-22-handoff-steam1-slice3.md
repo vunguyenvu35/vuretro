@@ -1,5 +1,5 @@
 ---
-id: HANDOFF-STEAM-1-S3-r7
+id: HANDOFF-STEAM-1-S3-r8
 status: draft
 date: 2026-12-23
 author-role: engineer
@@ -7,6 +7,30 @@ sources: docs/01-business-analysis/spec/steam.md (REQ-STEAM-15..20, -26); docs/0
 links: plan docs/08-implementation/reports/engineer/2026-12-22-plan-STEAM-1-slice3.md; STEAM-1; r2 inputs: docs/03-design/reports/designer/2026-12-22-review-steam1-slice3.md, docs/02-architecture/reports/ta/2026-12-22-conformance-steam1-slice3.md, docs/05-quality/reports/tester/2026-12-22-DEF-STEAM3-01..04
 ---
 Role: engineer
+
+# Handoff — STEAM-1 slice 3 (Play through Steam) r8 (real tests on a chosen prefix)
+- On top of `8da2a28`, one commit (test code and this report). No product code changed; no new dependency.
+- `real_probe_timing` and `real_tie_classifies_the_running_game` take the prefix from `VURETRO_TEST_STEAM_PREFIX` when it is set and not empty; unset, they read the G-1 prefix as before. `real_probe_timing` fails when the variable names a missing folder, instead of quietly measuring the fake prefix. Other real tests (`g1()`, `real_tie_on_the_g1_prefix`) are unchanged.
+- Self-check (not a PASS confirmation), worktree, own target `.claude/cargo-target/app-s3`:
+  - `cargo fmt --all --check`: ok. `cargo clippy -p vuretro-library --all-targets -- -D warnings`: ok.
+  - `cargo test -p vuretro-library --lib adapters::steam`: 116 passed, 5 ignored.
+  - `cargo test --release -p vuretro-library --lib --no-run`: ok.
+  - Read-only release runs. The app's Steam was already running in the app's prefix, without a game:
+    - `real_probe_timing`, unset (G-1): **failed**, warm 21.9 ms > 20 ms. 1 tied, and each warm round hit the region time bound (`time_bound` 1 -> 2 -> 3). r6 measured 9.3 ms. Logged for the PM below.
+    - `real_probe_timing`, app prefix: ok, warm 10.8 ms. 9 tied, 1 wineserver holding the directory.
+    - `real_probe_timing`, missing folder: fails with "VURETRO_TEST_STEAM_PREFIX is not a folder" (as intended).
+    - `real_tie_classifies_the_running_game`, app prefix: Steam and Helper were tied. It failed on "the game", as expected with no game running.
+- For the PM (not fixed): with G-1 and its one Wine process, the warm probe walked regions again each round and hit the time bound. The r6 baseline did not. Cause not looked into; it may be the machine's load at the time.
+- The Tester's commands while the stakeholder plays Spacewar through the app:
+```
+P="$HOME/Library/Application Support/dev.vuvn.vuretro/native/steam/prefix"
+export CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1" CARGO_TARGET_DIR=<tester target>
+VURETRO_TEST_STEAM_PREFIX="$P" cargo test --release -p vuretro-library --lib -- --ignored --exact --nocapture adapters::steam::tests::play::real_probe_timing
+VURETRO_TEST_STEAM_PREFIX="$P" VURETRO_TEST_GAME_DIR="$P/drive_c/Program Files (x86)/Steam/steamapps/common/Spacewar" cargo test --release -p vuretro-library --lib -- --ignored --exact --nocapture adapters::steam::tests::play::real_tie_classifies_the_running_game
+```
+- Not verified: both tests with Spacewar running (no game ran).
+
+---
 
 # Handoff — STEAM-1 slice 3 (Play through Steam) r7 (DEF-STEAM3-06)
 - Code commit checked: `c70f01a` (head = it plus this report). Since r6 (`402da04`): `0d9584c` red tests, `c70f01a` fix. `git status --porcelain` empty: yes. UI and ui-shots scripts only; no Rust changed.
