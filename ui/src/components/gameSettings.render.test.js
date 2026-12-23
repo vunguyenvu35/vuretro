@@ -45,7 +45,7 @@ test('T-GSET-12 / T-GSET-13 / T-GSET-13a: a console game has the closed section 
   }
 });
 
-test('T-CWN-10 / T-CWN-11 / T-CWN-13: key bindings, macros and cheats are in the details of a console game once, and not in those of a Windows or Steam game', async () => {
+test('T-CWN-10 / T-CWN-11 / T-CWN-13 / T-CWN-21: key bindings, macros and cheats are in the details of a console game once, and not in those of a Windows or Steam game', async () => {
   const [snes, neogeo, windows, steam] = await panels(overview.games.map((g) => g.path));
   for (const s of ['Key bindings for this game…', '>Macros</div>', 'Macros for this game…', '>Cheats']) {
     for (const html of [snes, neogeo]) assert.equal(count(html, s), 1, s);
@@ -53,7 +53,7 @@ test('T-CWN-10 / T-CWN-11 / T-CWN-13: key bindings, macros and cheats are in the
   }
 });
 
-test('T-SCP-4 / T-SCP-5 / T-SCP-11 / T-CWN-3: with a Windows choice Settings and Controls read "All games", without a note, and leave the choice alone', async () => {
+test('T-SCP-4 / T-SCP-5 / T-SCP-11 / T-CWN-3 / T-CWN-24 / T-CWN-26: with a Windows choice Settings and Controls read "All games", without a note, and leave the choice alone', async () => {
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
   try {
     const { render } = await vite.ssrLoadModule('svelte/server');
@@ -63,6 +63,20 @@ test('T-SCP-4 / T-SCP-5 / T-SCP-11 / T-CWN-3: with a Windows choice Settings and
     app.overview = overview;
     const choice = (C) => render(C, { props: {} }).body.match(/aria-label="Settings apply to"[^>]*>[\s\S]*?<span class="val[^>]*>([^<]*)</)?.[1];
     const note = () => render(Controls, { props: {} }).body.includes('class="scopenote');
+    const NOTE = 'Windows games use the controls set inside the game.';
+    const hint = () => render(Controls, { props: {} }).body.match(/<span class="hint[^>]*>([^<]*)</)?.[1];
+    for (const scope of ['', 'windows', 'game:steam:1']) {
+      app.scope = scope;
+      assert.equal(hint(), `Each system can have its own buttons: a NES pad and a PlayStation pad are not alike. ${NOTE}`, `T-CWN-24, "${scope}"`);
+      for (const tab of ['display', 'gameplay', 'sound']) {
+        app.settingsTab = tab;
+        assert.equal(count(render(Settings, { props: {} }).body, NOTE), 0, 'T-CWN-26: never on Settings');
+      }
+    }
+    for (const scope of ['snes', 'game:/r/a.sfc']) {
+      app.scope = scope;
+      assert.equal(hint(), 'Each system can have its own buttons: a NES pad and a PlayStation pad are not alike.', scope);
+    }
     for (const tab of ['display', 'gameplay', 'sound']) {
       app.settingsTab = tab;
       for (const scope of ['windows', 'game:/r/c.zip', 'game:steam:1']) {
