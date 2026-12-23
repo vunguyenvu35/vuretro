@@ -4,9 +4,9 @@ const GB = 1_000_000_000;
 const MB = 1_000_000;
 
 export const PLAN_BIG = {
-  file: '/Downloads/BlazBlue Centralfiction.zip',
+  file: '/Downloads/Sample Arena Tournament.zip',
   format: 'zip',
-  name: 'BlazBlue Centralfiction',
+  name: 'Sample Arena Tournament',
   entries: 18773,
   unpacked_bytes: 17.6 * GB,
   size_assumed: false,
@@ -22,7 +22,7 @@ export const PLAN_ASSUMED = { ...PLAN_BIG, size_assumed: true, unpacked_bytes: 9
 export const PLAN_MOVED = { ...PLAN_BIG, moved_staging: true };
 
 const info = { file: 'Setup.exe', name: 'Installer Pack', kind: 'inno', silent: true, size: 12 * MB, preinstalled: false };
-export const OUT_GAME = { kind: 'game', job: 'a1b2c3d4e5f60718', root_rel: '', program_rel: 'BBCF.exe', name: 'BlazBlue Centralfiction' };
+export const OUT_GAME = { kind: 'game', job: 'a1b2c3d4e5f60718', root_rel: '', program_rel: 'SampleArena.exe', name: 'Sample Arena Tournament' };
 export const OUT_INSTALLER = { kind: 'installer', job: 'a1b2c3d4e5f60718', rel: 'Installer Pack/Setup.exe', info };
 export const OUT_DISC = { kind: 'disc', job: 'a1b2c3d4e5f60718', rel: 'game.iso', info: { ...info, file: 'game.iso', kind: 'unknown', silent: false } };
 export const OUT_ASK = { kind: 'ask', job: 'a1b2c3d4e5f60718', choices: [{ rel: 'a/Setup.exe', what: 'installer', preselected: true }] };

@@ -285,7 +285,7 @@ const homeThumb = (path, slot) => (path === '/roms/snes/adventure.sfc' ? art(256
 
 let mockNative = [];
 // "#archive=<name>" in the address gives the wizard an archive to take (WIZ-ARCHIVE step 5a); "#archive" alone is
-// "blazblue". Names: blazblue (a 17.6 GB installed game), small (100 MB, 7z), rar (17.6 GB rar), installer,
+// "arena". Names: arena (a 17.6 GB installed game), small (100 MB, 7z), rar (17.6 GB rar), installer,
 // disc, tight (an installer with little room left), assumed (size unknown), moved (staging beside the library),
 // nobytes (no byte counts), fail-<kind> (an issue of the table of screen-spec 6, e.g. fail-disk_full), and the
 // extra word "hold" (stays at a third until Cancel) or "rtfail" (the runtimes could not be added).
@@ -293,11 +293,11 @@ const MOCK_INSPECT_KINDS = ['not_readable', 'protected', 'split', 'nested', 'no_
 function pickArchiveScenario(hash) {
   const m = /archive(?:=([\w-]+))?/.exec(hash);
   if (!m) return null;
-  const name = m[1] ?? 'blazblue';
+  const name = m[1] ?? 'arena';
   const hold = /hold/.test(hash);
   const base = { hold, runtimesFailed: /rtfail/.test(hash), file: '/Downloads/' + F.PLAN_BIG.file.split('/').pop() };
   const sc = {
-    blazblue: { plan: F.PLAN_BIG, outcome: F.OUT_GAME },
+    arena: { plan: F.PLAN_BIG, outcome: F.OUT_GAME },
     small: { plan: F.PLAN_SMALL, outcome: { ...F.OUT_GAME, name: 'Small Game', program_rel: 'game.exe' } },
     rar: { plan: F.PLAN_RAR, outcome: F.OUT_GAME },
     installer: { plan: F.PLAN_BIG, outcome: F.OUT_INSTALLER },
@@ -439,7 +439,7 @@ const mock = {
     };
   },
   cancel_pc_install: async () => {},
-  // WIZ-ARCHIVE (step 5a): the scenario comes from the address, "#archive=blazblue" and so on (see archiveScenario)
+  // WIZ-ARCHIVE (step 5a): the scenario comes from the address, "#archive=arena" and so on (see archiveScenario)
   pick_installer_file: async () => (archiveScenario ? archiveScenario.file : '/Downloads/setup.exe'),
   inspect_pc_archive: async ({ file }) => {
     const sc = archiveScenario;
