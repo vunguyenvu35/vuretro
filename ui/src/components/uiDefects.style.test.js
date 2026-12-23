@@ -1,4 +1,4 @@
-// DEF-DSPEC-01, 02 and 04: the style rules behind the targets of docs/03-design/SET-13/screen-spec.md 7c and
+// DEF-DSPEC-01, 02, 04 and DEF-RESHOOT-03, 04: the style rules behind the targets of docs/03-design/SET-13/screen-spec.md 7c and
 // docs/03-design/STO-18/screen-spec.md 7c. Read from the parsed <style> of each component (no DOM here);
 // the pixels, the scrolling and the ellipsis itself are measured on a render.
 import test from 'node:test';
@@ -77,4 +77,16 @@ test('DEF-DSPEC-04: the fixed labels of "Can be cleaned" wrap and are never cut;
 
 test('DEF-DSPEC-04: the confirmation box wraps a name without spaces (T-STO-14)', () => {
   assert.equal(style('ConfirmDialog', 'h2')['overflow-wrap'], 'anywhere');
+});
+
+// Targets: docs/03-design/SET-13/screen-spec.md 7d
+test('DEF-RESHOOT-03: the preview glow fades on every side; its box and colour stay (T-SET-13..17)', () => {
+  const glow = style('Settings', '.glow');
+  assert.equal(glow.background, 'radial-gradient(50% 30% at 50% 21%, color-mix(in srgb, var(--brand-magenta) 28%, transparent), transparent 70%)');
+  assert.deepEqual([glow.position, glow.inset, glow.height], ['absolute', 'auto 0 -40% 0', '70%']);
+});
+
+test('DEF-RESHOOT-04: "Applies to" starts 26 px under the Controls intro; the card Settings shares is unchanged (T-CTL-1..3)', () => {
+  assert.equal(style('Controls', '.head')['margin-bottom'], '26px');
+  assert.equal(style('ScopeBar', '.scope').margin, '4px 0 20px');
 });
