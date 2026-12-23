@@ -1,10 +1,12 @@
 ---
 id: TD-STEAM-TRAY-1
-status: draft
+status: ready
 date: 2026-12-23
 author-role: ta
 sources: >
-  docs/02-architecture/adr/ADR-012-patched-winemac-for-steam-dock-and-tray.md (Proposed, with "Revision 2026-12-23");
+  docs/02-architecture/adr/ADR-012-patched-winemac-for-steam-dock-and-tray.md (Accepted 2026-12-23, CD-038; with "Revision 2026-12-23" and "(b)");
+  docs/06-governance/decisions/CD-038.md (go, Q-A = R2, the acceptance gate);
+  docs/02-architecture/reports/ta/2026-12-23-conformance-steam-tray-1.md (r1 conformance; the accepted departures are written into this design);
   docs/02-architecture/reports/ta/2026-12-23-winemac-metal-table-ruling.md; docs/06-governance/decisions/CD-037.md;
   docs/08-implementation/reports/engineer/2026-12-23-spike-winemac.md (r2; build.sh appendix A and C; SHA table r2);
   docs/01-business-analysis/spec/steam-engine-patch.md (draft, read 2026-12-23 at the end of this design);
@@ -17,13 +19,13 @@ sources: >
   .gitignore; src-tauri/tauri.conf.json; ls of the installed data folder and the spike's out/ (read only).
   Wine behaviour cited from knowledge of the Wine source (not re-read): server directory from stat of WINEPREFIX; prefix update check
   against the mtime of share/wine/wine.inf; desktop explorer.exe started by the first process that needs it
-links: STEAM-TRAY-1; ADR-012; CD-035; CD-037; ADR-006; ADR-011; STEAM-1; STEAM-KEYFOCUS-1; SPEC-STEAM-ENGINE-PATCH
+links: STEAM-TRAY-1; ADR-012; CD-035; CD-037; CD-038; ADR-006; ADR-011; STEAM-1; STEAM-KEYFOCUS-1; SPEC-STEAM-ENGINE-PATCH
 ---
 Role: ta
 
 # Tech design: Steam runs on a patched copy of the Sikarugir engine (STEAM-TRAY-1, adopting ADR-012)
 
-Level 2. Status: **draft until the trial result**. It becomes "ready" when the stakeholder says go after the trial, which also accepts ADR-012. The Engineer may build now on a branch (the stakeholder: "vừa thử vừa làm song song"). Nothing merges before the go, the approved spec and the Tester's PASS (spec REQ-STEAMPATCH-20).
+Level 2. Status: **ready** (2026-12-23). The stakeholder said go after the trial and accepted ADR-012 with Q-A = R2 (CD-038). The text matches the r1 build on `feature/STEAM-TRAY-1` (`a662676`), with the departures the TA accepted in the conformance review (section 15). Nothing merges before the approved spec, the five acceptance checks of CD-038 on the packaged build (section 9.4), M-01, S3 and the Tester's PASS (spec REQ-STEAMPATCH-20).
 
 Scope chosen in CD-037: D1 (`steam.exe` gets no Dock icon) + P-a2 (Steam's tray icon gets no menu-bar item); T1/T2 dropped; constraint C-1 (no DXMT or D3DMetal on the copy); Steam keeps running until vuretro quits (D-Q05, REQ-STEAM-26 unchanged). The binary is the r2 spike build, SHA-256 `09d3028268fe65ca87c713f318362f77f32504ed9d74f794feb6311b0403a404`, 535,008 bytes.
 
@@ -31,9 +33,9 @@ Scope chosen in CD-037: D1 (`steam.exe` gets no Dock icon) + P-a2 (Steam's tray 
 
 | Question | Decision in this design |
 |---|---|
-| 1. Where `winemac.so` comes from | **R2 (proposed, changes ADR-012):** the trialled binary is committed in `vendor/wine-winemac/` beside its patch, build script and `SOURCE.md`, and embedded in the macOS app (`include_bytes!`). No release asset and no download. Stakeholder question Q-A (section 12) |
+| 1. Where `winemac.so` comes from | **R2 (accepted, CD-038; changes ADR-012 by revision (b)):** the trialled binary is committed in `vendor/wine-winemac/` beside its patch, build script and `SOURCE.md`, and embedded in the macOS app (`include_bytes!`). No release asset and no download. Q-A decided R2 (section 12) |
 | 2. The engine copy | APFS clone of the stock `sikarugir-10.0` with `clonefile(2)` into `<data>/native/steam-engine/<key>/`, **not** `engine-copies/` (the DXMT cleanup would delete it). Only `winemac.so` replaced. The stock file's SHA is checked before, the new file's SHA after. Atomic rename, mark file, idempotent. Clone or nothing: never a 1 GB full copy. Any failure means the stock engine plus one log line |
-| 3. The two values | `ShowInDock=n` and `ShowTrayIcon=n` under `HKCU\Software\Wine\AppDefaults\steam.exe\Mac Driver`, written with `wine reg add … /f` through the one Steam command builder (two new closed `Action` variants), before every start of `steam.exe` itself; not before a hand-off to a running Steam |
+| 3. The two values | `ShowInDock=n` and `ShowTrayIcon=n` under `HKCU\Software\Wine\AppDefaults\steam.exe\Mac Driver`, written with `wine reg add … /f` through the one Steam command builder (one closed `Action::SetAppDefault(AppExe, AppDefault)` variant, pairs from one const table), before every start of `steam.exe` itself; not before a hand-off to a running Steam |
 | 4. Command builder and ADR-011 | One resolver gives the wine of the copy (or the stock wine) to every process run in the Steam prefix. The environment-equality test stays and gains the new actions. The ADR-011 tie does not depend on the engine path: the server directory comes from the prefix's device and inode |
 | 5. Migration | Nothing stored changes. The first cold Steam start after the update makes the copy (a one-off of about a second, to be measured) and runs on it. A Steam already running on the stock engine keeps running untouched; the copy is made at the next cold start |
 | 6. Tests | 22 unit tests (U-01..U-22), run on macOS with no Wine; 3 real-machine `#[ignore]` tests (R-01..R-03); 1 manual rebuild check (M-01); the acceptance on the app build is derived from the trial (section 9.4) |
@@ -43,16 +45,16 @@ Scope chosen in CD-037: D1 (`steam.exe` gets no Dock icon) + P-a2 (Steam's tray 
 
 | Component | Where | New or changed |
 |---|---|---|
-| `vendor/wine-winemac/` | repository root | **new**: `SOURCE.md`, `0001-vuretro-winemac-dock-hidetray.patch` (the r2 patch, SHA `26199827…413e`), `build.sh` (r2, with the tarball path as an argument and no write into the repository other than its output folder), `winemac.so` (the r2 binary), `COPYING.LIB` (LGPL-2.1 text). The T1/T2 variant patch is not vendored (not built, not shipped; it stays in the spike report) |
+| `vendor/wine-winemac/` | repository root | **new**: `SOURCE.md`, `patches/winemac-dock-hidetray.patch` (the r2 patch under its spike name, SHA `26199827…413e`, the only patch `build.sh` applies), `patches/winemac-tray-t1t2.patch` (the dropped T1/T2 variant, SHA `08871e38…8fcc`, kept for the record and marked **not applied, not built, not shipped** in `SOURCE.md`, the patch header and `build.sh`), `build.sh` (r2, `build.sh [--unpatched] TARBALL OUTDIR`, work folder `$TMPDIR/vuretro-winemac-build`, nothing written into the repository), `winemac.so` (the r2 binary), `SHA256SUMS.txt` (the spike's list, verbatim, paths relative to the spike folder), `COPYING.LIB` (LGPL-2.1 text) |
 | `.gitignore` | root | add `!/vendor/wine-winemac/winemac.so` after the `*.so` line |
 | Pairing constant | `crates/library/src/adapters/engines.rs`, next to the Sikarugir pin | **new** `STEAM_WINEMAC: Option<WinemacPairing>` (contract below) |
 | Embedded bytes | the same file, `#[cfg(target_os = "macos")]` | **new** `PATCHED_WINEMAC: &[u8] = include_bytes!(<vendor path>)` |
 | Engine copy | `crates/library/src/adapters/steam/engine_copy.rs`, macOS only | **new**: `ensure`, `look`, `prune`, `remove`, plus the `EngineChoice` type |
 | `SteamSys` | `steam/mod.rs` | **changed**: two methods with default bodies (`steam_engine_ensure`, `steam_engine_look`) that return the stock wine, so existing fakes stay valid. `engine_wine()` keeps its meaning: the **stock** wine |
 | Resolver | `SteamAdapter::prefix_wine()` in `steam/client.rs` | **new**: the only place that chooses the wine for processes in the Steam prefix |
-| Command builder | `steam/command.rs` | **changed**: `Action::SetAppDefault(AppDefault)`, `enum AppDefault { ShowInDock, ShowTrayIcon }`, a const `APPDEFAULT_EXES: &[&str] = &["steam.exe"]` |
+| Command builder | `steam/command.rs` | **changed**: `Action::SetAppDefault(AppExe, AppDefault)`, closed `enum AppExe { Steam }` (`"steam.exe"`), `enum AppDefault { ShowInDock, ShowTrayIcon }`, the const table `APPDEFAULTS: &[(AppExe, AppDefault)]` (written in its order) and `APPDEFAULTS_KEY`. No string from outside reaches `reg` |
 | Start | `SteamAdapter::start` | **changed**: write the values before spawning `steam.exe` when Steam itself is not running; one engine log line per cold start |
-| Remove Steam | `SteamHost::remove` and `steam/remove.rs` | **changed**: the copy folder is set aside and deleted with the Steam folder |
+| Remove Steam | `SteamHost::remove`, `engine_copy::remove` | **changed**: the app's copies in `native/steam-engine/` are set aside one by one and deleted with the Steam folder (section 3.4) |
 | Storage, DXMT cleanup | `storage.rs`, `wine_installer.rs` | **unchanged** (the copy is outside `engine-copies/`), pinned by regression tests |
 | Real machine | `steam/real.rs` | **changed**: `RealSys` implements the two methods through `engine_copy`, and reads the support override `VURETRO_STEAM_ENGINE=stock` |
 
@@ -82,10 +84,10 @@ pub const STEAM_WINEMAC: Option<WinemacPairing> = Some(WinemacPairing {
 
 ### 1.2 Contract: the values (load-bearing; names fixed by the spec, REQ-STEAMPATCH-06)
 
-`wine reg add "HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver" /v <ShowInDock|ShowTrayIcon> /t REG_SZ /d n /f`, for each `<exe>` in `APPDEFAULT_EXES`.
+`wine reg add "HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver" /v <ShowInDock|ShowTrayIcon> /t REG_SZ /d n /f`, for each `(exe, value)` pair of `APPDEFAULTS`, in order.
 
 - The names are a contract between the patch and the app. U-03 reads the vendored patch text and checks that it reads exactly these names under `AppDefaults`.
-- The trial's no-click part (DE, 2026-12-23, DC1 and DC2 traces) found the tray icon's owner is `steam.exe` (spec Q-05 settled), so `steam.exe` alone is right for both values. The Engineer still takes `(exe, AppDefault)` pairs from one const table, so a future Steam change is a constant.
+- The trial's no-click part (DE, 2026-12-23, DC1 and DC2 traces) found the tray icon's owner is `steam.exe` (spec Q-05 settled), so `steam.exe` alone is right for both values. The builder takes `(AppExe, AppDefault)` pairs from the one const table `APPDEFAULTS`, so a future Steam change is a new `AppExe` variant and a table row.
 
 ## 2. Q1: where `winemac.so` comes from at run time
 
@@ -145,7 +147,7 @@ The copy is not shown on the Storage page. Its real cost is a few MB, and `size_
 2. Resolve the stock root from `stock_wine` (canonical path, two levels up from `bin/wine`, as `dxmt_engine` does). It must be `engines_dir/sikarugir-10.0`, a real directory and not a link (the id is reserved, so it is always the app's).
 3. **Already there?** `<key>/` exists, holds the mark for `patched_sha256`, `program_in(<key>/sikarugir-10.0)` exists, and the SHA-256 of `<key>/sikarugir-10.0/<rel_path>` equals `patched_sha256`. Then prune and return the copy. The hash costs about 1-2 ms for 535 KB. A copy that fails this check is removed and made again.
 4. **Stock check.** The SHA-256 of `<stock root>/<rel_path>` must equal `stock_winemac_sha256`, otherwise return stock with reason `stock-winemac-differs`. This guards against an engine that is not the one the patch was built and checked against (A1-A3, A5).
-5. **Clone.** Remove any `.work-*`. Then `clonefile(2)` (`libc::clonefile`, `CLONE_NOFOLLOW`; `libc` is already a direct dependency, ADR-011) of the stock root into `.work-<pid>/sikarugir-10.0`, one call for the whole tree.
+5. **Clone.** Remove any `.work-*`. Then `clonefile(2)` (`libc::clonefile`, present in the pinned `libc` 0.2.191; `CLONE_NOFOLLOW` = `0x0001` from `<sys/clonefile.h>` is defined in `engine_copy.rs` because that crate version lacks the constant; `libc` is already a direct dependency, ADR-011) of the stock root into `.work-<pid>/sikarugir-10.0`, one call for the whole tree.
    - It preserves mtimes, which matters (risk K1, section 10). It copies symlinks as symlinks, so the framework link loops seen in the spike are not followed.
    - `ENOTSUP`, `EXDEV` or any error: remove `.work-<pid>`, return stock with reason `clone-failed (<errno>)`. **No full copy is made**, so `ENGINE_NEEDS` and the setup's space check do not change.
    - The data folder is in `~/Library/Application Support`, on the APFS system volume of every supported macOS, so this fallback is an edge case.
@@ -155,9 +157,9 @@ The copy is not shown on the Storage page. Its real cost is a few MB, and `size_
    - Writing a new file rather than in place keeps the stock engine's blocks untouched by construction.
    - The bytes keep their embedded ad-hoc signature. Wine processes are not hardened, so library validation does not apply (spike: `codesign -v` OK). The file is written by the app, so it has no quarantine attribute.
 7. **Commit.** Write the mark `.winemac-<patched_sha256>` into `.work-<pid>/`, then `rename(.work-<pid>, <key>)`. The rename is atomic on one volume. A crash at any earlier point leaves only `.work-*`, which the next `ensure` removes. Return the copy.
-8. **Prune** (after 1, 3 or 7). In `steam-engine/`, delete every real directory other than `<key>` whose name is `.work-*` or holds a `.winemac-*` mark. Anything else is left alone and noted once in the log. Nothing outside `steam-engine/` is touched.
+8. **Prune** (after 1, 3 or 7). In `steam-engine/`, delete every real directory other than `<key>` whose name is `.work-*` or holds a `.winemac-*` mark. Anything else is left alone and noted in the app log (`log::info!`, not `steam.log`). Nothing outside `steam-engine/` is touched.
 
-`EngineChoice { wine: PathBuf, patched: bool, reason: Option<String> }`. One mutex in the adapter serialises `ensure`, so two starts never race on `.work-*`.
+`EngineChoice { wine: PathBuf, patched: bool, reason: Option<String>, build: Option<String>, made_ms: Option<u128> }`; `build` and `made_ms` only feed the log line (section 6). It is internal to the Steam adapter: no IPC, event or stored format carries it. One mutex in the adapter serialises `ensure`, so two starts never race on `.work-*`.
 
 ### 3.3 `look(paths, stock_wine, pairing) -> EngineChoice` (while processes of the Steam prefix run)
 
@@ -165,7 +167,7 @@ Read only: step 3 without the hash (mark plus program exist), else stock. It nev
 
 ### 3.4 `remove(paths)` (Remove Steam, after the shutdown)
 
-Rename `native/steam-engine` to `native/.steam-del-engine-<time>`. The existing `remove::sweep` (prefix `.steam-del-`) already deletes such folders at the next setup or remove after a crash. Then delete it with `remove::delete`. The path is checked exactly as `check_removable` checks `native/steam`: exact path, real directory, not a link. Its children are deleted only if they carry a mark or are `.work-*` (spec REQ-STEAMPATCH-16). Deleting the data folder removes everything (REQ-STEAMPATCH-17).
+`native/steam-engine` must be a real directory, not a link (otherwise refused, nothing followed). Each child that is a real directory and carries a mark or is named `.work-*` is renamed to `native/.steam-del-engine-<time>-<n>` and deleted with `remove::delete`. The existing `remove::sweep` (prefix `.steam-del-`) deletes such folders at the next setup or remove after a crash. Anything else in the folder is left, and the folder itself is removed only when empty. Renaming the whole folder instead would hand any foreign content in it to a later sweep (spec REQ-STEAMPATCH-16: only the app's copies are deleted). A failure is one `steam.log` line and Remove Steam still succeeds; the leftover costs a few MB and the next `ensure` prunes or reuses it. Deleting the data folder removes everything (REQ-STEAMPATCH-17).
 
 ### 3.5 When the copy is made (answers spec Q-08)
 
@@ -185,7 +187,7 @@ Rename `native/steam-engine` to `native/.steam-del-engine-<time>`. The existing 
   - This refines spec REQ-STEAMPATCH-06 and AC-01: "before every start of `steam.exe`", which covers Open Steam, Play and the end of setup whenever Steam is stopped. See section 11, A-3.
   - "When `steam.exe` is not running" rather than "when no process runs" is deliberate. A server lingering for a few seconds after a shutdown or a `reg query` still gets the values, because `explorer.exe` reads `ShowTrayIcon` at each `NIM_ADD`.
 - **How.** Through the one builder (`command::build`, same program, environment and `WINEPREFIX` as every Steam command; RULE-WINE-50). Arguments come from the closed enum: no free text can reach `reg`. Working folder `prefix/drive_c`, like `RegQueryActiveUser`.
-- **Bound.** New `limits::APPDEFAULT_WRITE = 5 s` per write. On a cold prefix the first `reg` also starts the wineserver, which `steam.exe` then reuses.
+- **Bound.** New `APPDEFAULT_WRITE = 5 s` per write, a constant of the adapter (`steam/client.rs`), since nothing in `vuretro-core` changes (section 1). On a cold prefix the first `reg` also starts the wineserver, which `steam.exe` then reuses.
   - A failure or timeout writes one `steam.log` line ("Steam's Dock settings could not be written: …") and the start goes on (REQ-STEAMPATCH-06). The defects come back for that run.
   - During setup's `firstStart`, a Stop pressed during the writes waits at most 10 s. Today's bound for that row is 2 s; the slower bound is accepted as rare and noted for the Tester.
 - **Idempotent.** `reg add … /f` overwrites with the same data.
@@ -251,8 +253,8 @@ Why no in-memory "engine of the running server":
 
 ## 6. Logging
 
-- One line in `steam.log` per cold start, written after the rotation: `Steam's engine: the patched copy (sikarugir-10.0, winemac 09d30282fe65)` or `Steam's engine: the stock engine (<reason>)`.
-- The reason is a fixed word plus at most an errno. It never contains raw tool output and never reaches the UI (REQ-STEAM-24).
+- One line in `steam.log` per cold start, written after the rotation: `Steam's engine: the patched copy (sikarugir-10.0, winemac 09d3028268fe)` (the first 12 hex of `patched_sha256`, the same as the folder key) or `Steam's engine: the stock engine (<reason>)`.
+- The reason is a fixed word plus at most an errno: `override`, `no-pairing`, `stock-not-found`, `stock-winemac-differs`, `clone-failed (errno N)`, `write-failed (errno N)`, `patched-sha-mismatch`, `rename-failed (errno N)`, `no-copy` (from `look`), and `no-copy-on-this-machine` (the trait's default, never on the real machine). It never contains raw tool output and never reaches the UI (REQ-STEAM-24).
 - No line on hand-offs. A copy made for the first time adds `made in <ms> ms`, which feeds the budget (section 8).
 - `ensure` called from setup writes the same line to `steam-setup.log`.
 
@@ -337,6 +339,8 @@ On macOS: U-01..U-22 (U-04..U-09 need APFS temporary folders, which macOS runner
 
 ### 9.4 Acceptance on the app build, derived from the trial
 
+**Merge gate (CD-038):** on the packaged build with the stakeholder's own Steam: (1) signed in, the library, the store and a game install work; (2) 5 starts of Steam; (3) vuretro's Open Steam; (4) 5 minutes of a game in fullscreen; (5) one D3D11 game started through Steam. Each is reported as run (result) or not run; the merge waits for all five. A-1..A-7 below are run in the same session where they apply.
+
 These run after the spike trial passes (spec 6.2, AC-T1..T9), on the app built from the branch, with the stakeholder's own Steam setup. The stakeholder only clicks and looks; the team reads logs and `ps`. They refine the spec's AC-A1..A4.
 
 | ID | Check | Spec |
@@ -392,6 +396,8 @@ The spec's Q-01 (no automatic retry on stock): technically agreed, **A**. Q-02 a
 
 Recommendation: **R2**. It ships the tested bytes, removes a failure path and needs no publication to merge.
 
+**Decided 2026-12-23 (CD-038): R2.** The tarball mirror with the first app release that ships the copy is a release act, asked when a release is decided.
+
 ## 13. Slices (one branch, one merge after the go; slices for review order)
 
 | Slice | Content | Tests |
@@ -412,9 +418,25 @@ Checks for the merge (decision table): `cargo fmt --all --check`, clippy `-D war
 ## Not verified
 
 - Nothing was built or run for this design. No Wine, Steam or game was started. The r2 binary, its SHA and its ABI results are the Engineer's records; I read the spike's `out/` folder listing (535,008 bytes) and did not re-hash it.
-- That `clonefile(2)` clones the whole engine tree in one call, keeps mtimes and returns `ENOTSUP` rather than copying on a non-APFS volume is doc/knowledge, to be shown by U-04, U-08 and R-01. That the pinned `libc` crate exposes `clonefile` was not checked.
+- That `clonefile(2)` clones the whole engine tree in one call, keeps mtimes and returns `ENOTSUP` rather than copying on a non-APFS volume is doc/knowledge, to be shown by U-04, U-08 and R-01. The Engineer checked that the pinned `libc` 0.2.191 exposes `clonefile` but not `CLONE_NOFOLLOW` (handoff r1).
 - Wine's prefix-update check against the `wine.inf` mtime, and the desktop `explorer.exe` taking the engine of the process that starts it, are from my knowledge of Wine's source, not re-read. K1 and K2 depend on them; A-5 and A-1 test them.
 - That mixing stock and copy processes in one server works at run time rests on the binaries being identical except `winemac.so` (the spike manifest). It was not run (A-6 partly covers it).
 - The time and disk figures in section 8 are budgets, not measurements.
 - The licence reading is mine, not legal advice. Whether the repository and its release assets are publicly downloadable is not known.
 - One Mac, one engine pin, one Steam build.
+
+## 15. As built (r1, `a662676`): departures accepted in the conformance review
+
+Ruled in docs/02-architecture/reports/ta/2026-12-23-conformance-steam-tray-1.md; the sections above already say what was built.
+
+| # | Departure | Ruling |
+|---|---|---|
+| 1 | Patch under its spike name; T1/T2 variant vendored, marked not applied; `SHA256SUMS.txt` verbatim from the spike | accepted (PM instruction; `build.sh` applies only the main patch; the shipped binary's source is unambiguous) |
+| 2 | `build.sh` work folder `$TMPDIR/vuretro-winemac-build` | accepted on condition that M-01 reproduces the committed SHA from the new folder |
+| 3 | `SetAppDefault(AppExe, AppDefault)` with the `APPDEFAULTS` table | accepted: it is what section 1.2 asked for; the old section 1 text was wrong |
+| 4 | `APPDEFAULT_WRITE` in the adapter | accepted: the old section 4 text contradicted section 1 |
+| 5 | `EngineChoice.build`, `made_ms` | accepted: adapter-internal, log only |
+| 6 | Log hash `09d3028268fe` | accepted: the old `09d30282fe65` in section 6 was a typo |
+| 7 | Remove Steam sets aside only the app's children | accepted: it meets REQ-STEAMPATCH-16, which the old whole-folder rename did not |
+| 8 | Local `CLONE_NOFOLLOW = 0x0001` | accepted: the value matches `<sys/clonefile.h>`; use the `libc` constant when a pinned version has it |
+| 9-13 | Foreign entries in the app log; extra reason words; the override prunes; test-code changes; U-03's WCHAR spelling | accepted (9-11 as written above; 12-13 are for the Tester's review) |
