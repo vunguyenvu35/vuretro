@@ -156,10 +156,18 @@ pub async fn launch_game(
                 },
             );
         }
-        prepared?;
-        core.launch_game(path, slot)
+        // a Windows game asks for the front when its window shows: the app lets Wine have it
+        // (macOS 14+, only while the app is in front)
+        let windows_game = matches!(prepared, Ok(true));
+        launch_after_prepare(
+            prepared,
+            || crate::front::yield_to_wine_now(&events),
+            || core.launch_game(path, slot),
+        )
+        .map(|running| (running, windows_game))
     })
     .await??;
+    let (running, windows_game) = running;
     let started = running.is_some();
     let zoom = running.as_ref().is_some_and(|r| r.zoom());
     watch(&app, &shell, running);
@@ -171,13 +179,39 @@ pub async fn launch_game(
             .app_data_dir()
             .ok()
             .map(|d| d.join("accessibility-asked"));
-        std::thread::spawn(move || crate::front::raise_wine_game(asked));
+        let yielder = app.clone();
+        let renew = renewal_for(windows_game, move || {
+            crate::front::yield_to_wine_now(&yielder)
+        });
+        std::thread::spawn(move || crate::front::raise_wine_game(asked, renew));
     }
     if zoom {
         // a game that takes the whole display for its window is zoomed to what the screen holds
         std::thread::spawn(crate::front::zoom_wine_window);
     }
     Ok(())
+}
+
+/// The steps after a game was prepared: a failed preparation is given back as it is (nothing is
+/// yielded or launched); a Windows game made ready (`Ok(true)`) yields the front to Wine, then is
+/// launched; any other game is only launched.
+pub fn launch_after_prepare<T>(
+    prepared: Result<bool, String>,
+    yield_now: impl FnOnce(),
+    launch: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    if prepared? {
+        yield_now();
+    }
+    launch()
+}
+
+/// The renewal of the yield the raise is given: only for a Windows game.
+pub fn renewal_for(
+    windows_game: bool,
+    renew: impl Fn() + Send + 'static,
+) -> Option<crate::front::Renewal> {
+    windows_game.then(|| Box::new(renew) as crate::front::Renewal)
 }
 
 /// Run the installer of a Windows game's disc. The user follows it in its window; the program it
@@ -392,6 +426,65 @@ mod tests {
         ] {
             assert!(!is_base_step_line(other), "{other}");
         }
+    }
+
+    // ---- STEAM-KEYFOCUS-1 (tech design 6, T4-T7) ----
+
+    use std::cell::RefCell;
+
+    fn steps(prepared: Result<bool, String>) -> (Result<u8, String>, Vec<&'static str>) {
+        let done = RefCell::new(Vec::new());
+        let result = launch_after_prepare(
+            prepared,
+            || done.borrow_mut().push("yield"),
+            || {
+                done.borrow_mut().push("launch");
+                Ok(7)
+            },
+        );
+        (result, done.into_inner())
+    }
+
+    // T4 (REQ-KEYFOCUS-01, -09)
+    #[test]
+    fn a_windows_game_yields_before_it_is_launched() {
+        let (result, done) = steps(Ok(true));
+        assert_eq!(result, Ok(7));
+        assert_eq!(done, vec!["yield", "launch"]);
+    }
+
+    // T5 (REQ-KEYFOCUS-04, -09)
+    #[test]
+    fn a_game_that_is_not_a_windows_game_does_not_yield() {
+        let (result, done) = steps(Ok(false));
+        assert_eq!(result, Ok(7));
+        assert_eq!(done, vec!["launch"]);
+    }
+
+    // T6 (REQ-KEYFOCUS-09)
+    #[test]
+    fn a_failed_prepare_neither_yields_nor_launches() {
+        for error in [vuretro_core::service::PC_BUSY.to_string(), "x".to_string()] {
+            let (result, done) = steps(Err(error.clone()));
+            assert_eq!(result, Err(error));
+            assert!(done.is_empty());
+        }
+    }
+
+    // T7 (REQ-KEYFOCUS-01, -04)
+    #[test]
+    fn the_raise_renews_the_yield_only_for_a_windows_game() {
+        assert!(renewal_for(true, || ()).is_some());
+        assert!(renewal_for(false, || ()).is_none());
+        // the renewal given is the one passed in
+        let called = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = called.clone();
+        let renew = renewal_for(true, move || {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst)
+        })
+        .unwrap();
+        renew();
+        assert!(called.load(std::sync::atomic::Ordering::SeqCst));
     }
 
     // ---- PC-QUICKEXIT-1 (ADR-007, tech design 4 and 10 rows 9-10) ----

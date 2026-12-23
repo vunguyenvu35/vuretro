@@ -3204,6 +3204,18 @@ fn a_windows_game_is_prepared_ahead_of_play_with_what_it_does_told_and_other_gam
     assert!(!app.prepare_pc("/roms/psx/a.cue", |_| {}).unwrap());
 }
 
+// STEAM-KEYFOCUS-1 (tech design 9 M1, T10): the shell yields the front to Wine only when
+// `prepare_pc` says `true`, which it does for a Windows game each time Wine is ready
+#[test]
+fn preparing_a_windows_game_says_true_each_time_wine_is_ready() {
+    let (app, _, _) = pc_world(false);
+    let rom = "/roms/pc/roadrash.iso";
+    app.install_core("wine", |_| {}).unwrap();
+    assert!(app.prepare_pc(rom, |_| {}).unwrap());
+    assert!(app.prepare_pc(rom, |_| {}).unwrap());
+    assert!(!app.prepare_pc("/roms/psx/a.cue", |_| {}).unwrap());
+}
+
 // BASE-RETRY: the retry is refused with PC_BUSY, and says nothing, while a game runs or this game
 // is being set up; only Windows games have one
 #[test]
