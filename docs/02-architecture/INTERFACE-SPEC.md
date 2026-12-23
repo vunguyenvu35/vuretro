@@ -1,10 +1,10 @@
 ---
 id: INTERFACE-SPEC
 status: draft
-date: 2026-12-21
+date: 2026-12-23
 author-role: ta
-sources: src-tauri/src/main.rs, commands/*.rs, gamepad.rs, menu.rs, state.rs; crates/core/src/ports.rs, protocol.rs, service.rs, pcprofile.rs, model.rs; crates/play/src/ports.rs; crates/runner/src/main.rs, frontend.rs, core.rs, events.rs; crates/library/src/adapters/launcher.rs, installer.rs, art.rs, screenscraper.rs, native_installer.rs; crates/library/src/archive/*.rs; ui/src/lib/api.js, pcarchive.js; src-tauri/tauri.conf.json, capabilities/default.json
-links: docs/02-architecture/ARCHITECTURE.md, docs/02-architecture/DATA-DICTIONARY.md, docs/02-architecture/SECURITY-PRIVACY.md, docs/03-design/WIZ-ARCHIVE/tech-design.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md, docs/02-architecture/adr/ADR-007-game-exited-quick-exit.md, docs/03-design/PC-QUICKEXIT-1/tech-design.md, docs/02-architecture/adr/ADR-008-steam-shared-setup-and-supervisor.md, docs/02-architecture/adr/ADR-009-steam-installer-fetch.md, docs/02-architecture/adr/ADR-010-steam-games-library-and-play.md, docs/03-design/STEAM-1/tech-design.md, docs/06-governance/decisions/CD-020.md, docs/04-wbs/backlog.md (DOC-16.7)
+sources: src-tauri/src/main.rs, commands/*.rs (incl. steam.rs, steam_play.rs, steam_library.rs), front.rs, gamepad.rs, menu.rs, state.rs; crates/core/src/ports.rs, protocol.rs, service.rs, service/, pcprofile.rs, model.rs, steam.rs, steam_library.rs; crates/play/src/ports.rs; crates/runner/src/main.rs, frontend.rs, core.rs, events.rs; crates/library/src/adapters/launcher.rs, installer.rs, art.rs, screenscraper.rs, native_installer.rs, wine_installer.rs, cabextract.rs, steam/; crates/library/src/archive/*.rs; ui/src/lib/api.js, mock.js, pcarchive.js; src-tauri/tauri.conf.json, capabilities/default.json
+links: docs/02-architecture/ARCHITECTURE.md, docs/02-architecture/DATA-DICTIONARY.md, docs/02-architecture/SECURITY-PRIVACY.md, docs/03-design/WIZ-ARCHIVE/tech-design.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md, docs/02-architecture/adr/ADR-007-game-exited-quick-exit.md, docs/03-design/PC-QUICKEXIT-1/tech-design.md, docs/02-architecture/adr/ADR-008-steam-shared-setup-and-supervisor.md, docs/02-architecture/adr/ADR-009-steam-installer-fetch.md, docs/02-architecture/adr/ADR-010-steam-games-library-and-play.md, docs/03-design/STEAM-1/tech-design.md, docs/02-architecture/adr/ADR-005-base-failure-record-and-log.md, docs/02-architecture/adr/ADR-011-steam-process-tie-by-wine-server-dir.md, docs/03-design/BASE-RETRY/tech-design.md, docs/03-design/STEAM-KEYFOCUS-1/tech-design.md, docs/06-governance/decisions/CD-020.md, docs/04-wbs/backlog.md (DOC-16.7, DOCREF-IFDD-1)
 ---
 Role: ta
 
@@ -12,28 +12,29 @@ Role: ta
 
 Every interface of vuretro that a second component depends on: the Tauri commands and events between the page and the Rust shell, the JSON-lines protocol and command line of the game runner, the Rust port traits between the core and its adapters, the libretro C API as the runner uses it, and the network and file interfaces. Method (CD-020): tailored-light ISO/IEC/IEEE 29148 (interface requirements) and 42010 (viewpoints); the structure is in [ARCHITECTURE](ARCHITECTURE.md), the stored formats are in [DATA-DICTIONARY](DATA-DICTIONARY.md), the network table and threat model are in [SECURITY-PRIVACY](SECURITY-PRIVACY.md).
 
-How this was made: derived from the code of `main` by reading it; the facts are as of commit `61526d7` (2026-12-15, after the UI-PCART step 6 merge `e34f434`; the merge changed only `ui/`, so the Rust facts are unchanged from before it) (no program was run for this document). Counts were taken by grep and cross-checked (105 `#[tauri::command]` functions, 105 names in `generate_handler!`; 18 distinct `emit` names). Where a statement cannot be derived from the code it is listed in section 10, "Not verified".
+How this was made: derived from the code of `main` by reading it (no program was run for this document). First written from commit `61526d7` (2026-12-15); brought up to date on 2026-12-23 at commit `82836a3` (DOCREF-IFDD-1) for the work merged since: BASE-RETRY (ADR-005, `fb41290`), STEAM-1 slices 1 to 3 (ADR-008 to ADR-011) and STEAM-KEYFOCUS-1. Counts were taken again by grep at `82836a3` and cross-checked: 115 `#[tauri::command]` functions, 115 names in `generate_handler!` (`src-tauri/src/main.rs:135`); 21 distinct event names emitted; 12 core port traits with 114 methods. Rows not touched by those merges were not re-read line by line in 2026-12-23. Where a statement cannot be derived from the code it is listed in section 10, "Not verified".
 
-Status words. "As built" is on `main`. **Designed, in test, not merged** is code that exists only in an unmerged branch (WIZ-ARCHIVE step 3b), as in the SAD; nothing in this document describes it as available. **Accepted, not built** is a contract the stakeholder accepted in an ADR that has no code yet (STEAM-1, section 2.8); the counts of section 1 and 2 do not include it.
+Status words. "As built" is on `main`. **Designed, in test, not merged** is code that exists only in an unmerged branch (WIZ-ARCHIVE step 3b), as in the SAD; nothing in this document describes it as available. **Accepted, not built** is a contract the stakeholder accepted in an ADR that has no code yet; since the Steam merges (slice 3 merged at `35150c3`) no contract in this document is in that state. Steam (section 2.8) is as built and counted in sections 1 and 2.
 
 ## 1. Interfaces at a glance
 
-![The Svelte UI invokes 105 Tauri commands and listens to 17 of the 18 events. The command layer calls core::App, which uses 11 ports implemented by the vuretro-library adapters. The adapters read and write local files, call external servers over HTTPS and spawn vuretro-runner with the events flag. The runner answers with JSON lines on its standard output and calls the libretro core. A gamepad thread and the menu send events to the UI directly.](../assets/diagrams/interface-command-event-map.svg)
+![The Svelte UI invokes 115 Tauri commands and listens to 20 of the 21 events. The command layer calls core::App, which uses 12 ports implemented by the vuretro-library adapters. The adapters read and write local files, call external servers over HTTPS and spawn vuretro-runner with the events flag. The runner answers with JSON lines on its standard output and calls the libretro core. A gamepad thread and the menu send events to the UI directly.](../assets/diagrams/interface-command-event-map.svg)
 
 *Figure 1, the interfaces between the page, the shell, the core and the runner. Source: `docs/assets/diagrams/interface-command-event-map.mjs`.*
 
 | Id | Interface | Between | Style | Contract in |
 |---|---|---|---|---|
-| I-1 | Tauri commands | Svelte UI to `src-tauri` | request and reply, JSON over the Tauri IPC, 105 commands | section 2 |
-| I-2 | Tauri events | `src-tauri` to the UI | one-way push, 18 event names | section 2.4 |
+| I-1 | Tauri commands | Svelte UI to `src-tauri` | request and reply, JSON over the Tauri IPC, 115 commands | section 2 |
+| I-2 | Tauri events | `src-tauri` to the UI | one-way push, 21 event names | section 2.4 |
 | I-3 | Runner command line | `ProcessLauncher` to `vuretro-runner` | process arguments | section 3.1 |
 | I-4 | Runner event lines | `vuretro-runner` to `ProcessLauncher` | JSON lines on stdout, `vuretro` version 1, 6 event kinds | section 3.2 |
-| I-5 | Core ports | `vuretro-core` to adapters | Rust traits, 11 | section 4.1 |
+| I-5 | Core ports | `vuretro-core` to adapters | Rust traits, 12 | section 4.1 |
 | I-6 | Play ports | `vuretro-play` to the runner | Rust traits, 7 | section 4.2 |
 | I-7 | libretro C API | `vuretro-runner` to a core library | C ABI, `RETRO_API_VERSION` 1 | section 6.1 |
 | I-8 | Files | all components | JSON and other files | section 5 |
 | I-9 | Network | adapters and the updater to servers | HTTPS | section 6.2 |
 | I-10 | Menu and shortcut | operating system to the shell | native menu item ids, one global shortcut | section 2.7 |
+| I-11 | Window activation (macOS) | the shell to AppKit | in-process Rust trait `Activation` over Objective-C messages; no IPC | section 2.9 |
 
 ## 2. Commands and events between the page and the shell
 
@@ -42,17 +43,17 @@ Status words. "As built" is on `main`. **Designed, in test, not merged** is code
 - **Transport.** `invoke(name, args)` of `@tauri-apps/api`, wrapped once by `call()` in `ui/src/lib/api.js`; outside Tauri (browser dev, tests) `call()` uses `ui/src/lib/mock.js` instead. Events are subscribed with `listen` through `on()` in the same file. Every command is registered in one list, `generate_handler!` in `src-tauri/src/main.rs`.
 - **Argument names.** The Rust parameter `include_off` is `includeOff` in JavaScript (Tauri's default camelCase conversion; confirmed by `api.js`). The tables give the Rust names.
 - **Serialisation.** Arguments are `serde::Deserialize`, replies `serde::Serialize`; reply structs are `snake_case` fields unless noted. `Option<T>` is `null`. Images are passed as `data:` URLs (base64 text), never as file paths the page opens.
-- **Success and error.** A command returns `T` (cannot fail) or `Result<T, E>`. On `Err` the page's promise rejects with the serialised `E`. Of the 105 commands, 57 return `Result<_, String>` (an English sentence meant to be shown), 45 cannot fail (they return a value or nothing), and 3 use structured errors for the archive wizard (section 7): `inspect_pc_archive` and `unpack_pc_archive` (`ArchiveIssue`), `install_pc_archive` (`PcInstallError`).
-- **Threads.** 27 commands are `async fn`; most run their work through `commands::blocking()` (`spawn_blocking`) so the UI thread is not held. 78 are plain `fn`. `generate_covers`, `fetch_art` and `generate_pc_icons` are plain `fn` that start a detached `std::thread` and return at once; their progress is events. Tauri documents plain commands as running on the main thread; I did not re-verify that in the Tauri source (section 10).
+- **Success and error.** A command returns `T` (cannot fail) or `Result<T, E>`. On `Err` the page's promise rejects with the serialised `E`. Of the 115 commands, 60 return `Result<_, String>` (an English sentence meant to be shown; for `steam_status` and `steam_space` only a failed thread join), 47 cannot fail (they return a value or nothing), 3 use structured errors for the archive wizard (section 7): `inspect_pc_archive` and `unpack_pc_archive` (`ArchiveIssue`), `install_pc_archive` (`PcInstallError`), and 5 reject with a `SteamIssue` (section 2.8): `setup_steam`, `open_steam`, `remove_steam`, `play_steam_game`, `steam_uninstall_game`.
+- **Threads.** 35 commands are `async fn`; most run their work through `commands::blocking()` (`spawn_blocking`) so the UI thread is not held. 80 are plain `fn`. `generate_covers`, `fetch_art` and `generate_pc_icons` are plain `fn` that start a detached `std::thread` and return at once; their progress is events. Tauri documents plain commands as running on the main thread; I did not re-verify that in the Tauri source (section 10).
 - **Where the logic lives.** Command bodies unwrap arguments, call `App` (`vuretro_core::service::App`, in `crates/core/src/service.rs`) and shape the reply. The exceptions are listed in section 9 (observations).
-- **Permissions.** `src-tauri/capabilities/default.json` grants the `main` window only `core:default` and `dialog:default`. The app's own commands carry no per-command permission in the repository (no `build.rs` app manifest: `build.rs` only calls `tauri_build::build()`), so any code running in the webview can call all 105. See SECURITY-PRIVACY section 4.
+- **Permissions.** `src-tauri/capabilities/default.json` grants the `main` window only `core:default` and `dialog:default`. The app's own commands carry no per-command permission in the repository (no `build.rs` app manifest: `build.rs` only calls `tauri_build::build()`), so any code running in the webview can call all 115. See SECURITY-PRIVACY section 4.
 - **One game at a time, one job at a time.** `App` holds the playing slot (`playing`) and a busy set (`installing`). A second `launch_*` fails with a String; a second PC prepare, installer or archive job fails with `PC_BUSY` (String) or `ArchiveIssue::Busy`.
 
 In the tables: "App::x" is a method of `vuretro_core::service::App`; "(Port)" names the port that does the I/O (section 4); "shell" means the logic is in the command file itself; "async" means `async fn`. DD = DATA-DICTIONARY.
 
-### 2.2 Commands as built (105)
+### 2.2 Commands as built (115)
 
-The 8 Steam commands (accepted 2026-12-21, not built) are in section 2.8, not counted here.
+The 8 Steam commands (`commands/steam.rs` 6, `commands/steam_play.rs` 1, `commands/steam_library.rs` 1) are as built and counted here; their contract is in section 2.8.
 
 #### Library (`commands/library.rs`, 23)
 
@@ -82,15 +83,17 @@ The 8 Steam commands (accepted 2026-12-21, not built) are in section 2.8, not co
 | `set_cheats` | `path`, `text: String` | `()` (`String`) | App::set_cheats (Store) | |
 | `open_url` | `url: String` | `()` (`String`) | shell: `core::links::url_allowed`, `platform::open_external` | refuses anything not on the project's allow-list with `"this link is not allowed"` |
 
-#### Launch, native games and Windows games' run side (`commands/launch.rs`, 17)
+#### Launch, native games and Windows games' run side (`commands/launch.rs`, 19)
 
 | Command | Arguments | Returns (error) | Implemented by | Notes and side effects |
 |---|---|---|---|---|
-| `launch_game` | `path: String`, `slot: Option<u8>` | `()` (`String`) | App::core_to_install, install_core, prepare_pc, launch_game (Locator, Launcher, CoreInstaller, NativeInstaller) | async, long. May download a core, may set up a Windows game (minutes). Emits `core-downloading`, `core-progress`, `pc-preparing`, `pc-prepared`, then via the watcher thread `game-event` and `game-exited` (figure 2). Registers the global shortcut `CommandOrControl+Alt+Q` while the game is open. On macOS raises the Wine game's window and may ask for the accessibility permission once |
+| `launch_game` | `path: String`, `slot: Option<u8>` | `()` (`String`) | App::core_to_install, install_core, prepare_pc, launch_game (Locator, Launcher, CoreInstaller, NativeInstaller) | async, long. May download a core, may set up a Windows game (minutes). Emits `core-downloading`, `core-progress`, `pc-preparing`, `pc-prepared` (`{baseStep}`), then via the watcher thread `game-event` and `game-exited` (figure 2). Refuses a `steam:` path with `"A Steam game is played through Steam, not started from its file."` before anything else (the page routes those to `play_steam_game`). For a Windows game made ready, yields the front to Wine on macOS 14+ before the game starts (section 2.9). Registers the global shortcut `CommandOrControl+Alt+Q` while the game is open. On macOS raises the Wine game's window and may ask for the accessibility permission once |
 | `launch_demo` | none | `()` (`String`) | App::launch_demo (Store, Launcher) | async. Runs the fake core on a generated demo ROM; same watcher |
 | `launch_native` | `id: String` | `()` (`String`) | App::launch_native (Launcher.spawn_native) | async. Starts a native program with no protocol; same watcher |
 | `stop_game` | none | `bool` | App::stop_game | `false` when no game is open; the watcher thread does the stop within about 100 ms |
-| `run_pc_installer` | `path: String` | `String` (name of the program the installer left; `String` error) | App::run_pc_installer (NativeInstaller) | async, as long as the installer. Emits `pc-preparing` lines then `pc-prepared`. One at a time per game (`PC_BUSY`) |
+| `run_pc_installer` | `path: String` | `String` (name of the program the installer left; `String` error) | App::run_pc_installer (NativeInstaller) | async, as long as the installer. Emits `pc-preparing` lines then `pc-prepared` (`baseStep: false`). One at a time per game (`PC_BUSY`) |
+| `retry_pc_base` | `path: String` | `()` (`String`) | App::retry_pc_base (NativeInstaller.retry_pc_base) | async, long (BASE-RETRY, ADR-005). Tries again now the base Windows components of the game that failed, only those; the game is not started. Emits `pc-preparing` lines as a launch does (no `Starting` line; the retry says `Trying the Windows components again`) then `pc-prepared` with `baseStep: true` when something was retried, `false` when nothing had failed. Refused with `PC_BUSY`, and no event, while a game is open or this game is being set up; `"this is not a Windows game"` for any other path |
+| `pc_base_status` | `path: String` | `PcBaseStatus {failed: [{verb, cause}], log: bool}` | App::pc_base_status (NativeInstaller.pc_base_status) | read only, from the game's `ready` marks (DD section 12.3); `cause` is `tool-download`, `tool-refused`, `verb` or `timeout`; `log` is true when something failed and `winetricks.out` exists; empty for a game that is not a Windows game |
 | `run_pc_tool` | `path`, `tool: String` | `()` (`String`) | App::run_pc_tool (NativeInstaller) | opens a Wine tool (`registry`, `config`, `console`, `tasks`) in its own window |
 | `pc_drives` | `path` | `Vec<String>` | App::pc_drives | lower-case drive letters besides `C:` |
 | `open_pc_folder` | `path`, `which: String` | `()` (`String`) | shell + App::pc_folder, `platform::open_external` | `which`: `c-drive`, `game`, `data`; error text when the folder is not there |
@@ -196,7 +199,7 @@ The 8 Steam commands (accepted 2026-12-21, not built) are in section 2.8, not co
 | `check_update` | none | `Option<UpdateInfo {version, current, notes}>` (`String`) | shell: `tauri_plugin_updater` | async; HTTPS to the GitHub release `latest.json`; `None`: up to date |
 | `install_update` | none | `()` (`String`) | shell: `tauri_plugin_updater` | async, long; checks again, downloads, verifies the package signature against the public key in `tauri.conf.json`, installs, restarts the app. Emits `update-progress {done, total}` |
 
-Totals: library 23, pc 22, config 20, launch 17, covers 10, cores 7, backup 4, update 2 = 105.
+Totals: library 23, pc 22, config 20, launch 19, covers 10, cores 7, steam 6, backup 4, update 2, steam_play 1, steam_library 1 = 115 (the Steam commands are in section 2.8).
 
 ### 2.3 Commands designed, in test, not merged (WIZ-ARCHIVE step 3b)
 
@@ -210,16 +213,16 @@ Not on `main`; the contract is from `docs/03-design/WIZ-ARCHIVE/tech-design.md` 
 
 Also in that step: a lock file and a start-up sweep of leftover staging folders (a process-level behaviour, no IPC), see DD section 13.2. On `main` the type `ArchiveOutcome::Ask` exists but no code produces it, and `archive_job_running()` exists in `App` but nothing calls it yet.
 
-### 2.4 Events (18 as built)
+### 2.4 Events (21 as built)
 
-All are emitted with `AppHandle::emit` (broadcast to every window; there is one). Three Steam events are accepted, not built, and listed in section 2.8, not here. Payload types are serialised as JSON. The page subscribes in `api.js` (`on(...)`), except where noted.
+All are emitted with `AppHandle::emit` (broadcast to every window; there is one). The three Steam events (`steam-setup-progress`, `steam-state`, `steam-games-changed`) are as built and counted here; their payloads are in section 2.8. Payload types are serialised as JSON. The page subscribes in `api.js` (`on(...)`), except where noted.
 
 | Event | Payload | Emitted by (when) | Throttling and ordering | Page listener |
 |---|---|---|---|---|
 | `core-downloading` | `string`: core stem | `launch_game`, before downloading a missing core | once per launch | yes |
 | `core-progress` | `{core: string, percent: u8}` | `install_core`; `launch_game` during its download | whenever the installer reports (about 0, 50, a few steps up to 95, 100); not rate limited | yes |
-| `pc-preparing` | `string`: a line of progress, trimmed; first line is `"Starting"` | `launch_game` and `run_pc_installer`, around `prepare_pc` and the installer | one per log line; sent for **every** `launch_game`, also console games (`prepare_pc` then returns at once) | yes |
-| `pc-prepared` | `()` (null) | the same two commands, when the work ended | once per command; not sent when the result is `PC_BUSY` (an earlier press is still setting the game up) | yes |
+| `pc-preparing` | `string`: a line of progress, trimmed; for `launch_game` the first line is `"Starting"` | `launch_game` and `run_pc_installer` (around `prepare_pc` and the installer), `retry_pc_base` (around the retry), `play_steam_game` (the waits for Steam, section 2.8) | one per log line; sent for **every** `launch_game`, also console games (`prepare_pc` then returns at once) | yes |
+| `pc-prepared` | `Prepared {baseStep: boolean}` (struct `Prepared`, `src-tauri/src/commands/launch.rs:11-17`, camelCase; ADR-005). `baseStep` is true when a base step (the Windows runtimes) was tried in this run: for `launch_game` when a `pc-preparing` line was a base-step line (`is_base_step_line`: `Adding the Windows runtimes the game needs`, `Trying the Windows components again`, or a line starting `Skipping the Windows components`); for `retry_pc_base` when something was retried; always false for `run_pc_installer` and `play_steam_game`. The page shows the base-failure notice only when it is true; a listener that ignores the payload keeps working | the same four commands, when the work ended | once per command; not sent when the result is `PC_BUSY` (an earlier press is still setting the game up) | yes (`App.svelte:54`, `api.onPcPrepared`) |
 | `game-event` | a runner `Event` object (section 3.2) without the `vuretro` field, e.g. `{"event":"state","action":"saved","slot":1}` | the watcher thread of `launch_game`, `launch_demo`, `launch_native` | forwards every runner event in order; first the ones seen during the 1.5 s start-up watch (`pending`), then every 100 ms poll. Native programs send none | yes |
 | `game-exited` | as built (ADR-007, PC-QUICKEXIT-1, merge 8cb013c; struct `Exited` in `src-tauri/src/commands/launch.rs`, built from `core::service::Ended`): `{quickExit: null \| {game: string, runSecs: integer 0..14, cause: "onlineFix" \| "steamClient" \| "unknown", files: string[], log: string, logShown: string}}` (`files` is empty unless `cause` is `"onlineFix"`; `logShown` is `log` with the home folder written `~`); the key `quickExit` is always present, `null` for every libretro, native and demo game and for a Windows game that ran 15 s or more or was stopped by the person; no exit code and no log line is ever in it. Field meanings: PC-QUICKEXIT-1 tech design section 4 | the watcher thread, after the process ended and play time was stored (for a quick exit also after the `[vuretro]` line was appended to `native.log`) | once per game | yes (`App.svelte`; reads `payload?.quickExit`) |
 | `native-install-log` | `string`: one line of the installer or build | `install_native_tools`, `install_road_rash` | per line, unthrottled | yes |
@@ -234,6 +237,9 @@ All are emitted with `AppHandle::emit` (broadcast to every window; there is one)
 | `pad-button` | `{id, name, button}` where `button` is the `gilrs` button name (`"South"`, `"DPadUp"`...) | gamepad thread, for each new press | loop of 8 ms; presses only, no repeats | yes |
 | `dongle-waiting` | `bool` | gamepad thread, when a 2.4 GHz receiver with no awake pad appears or goes | on change | yes |
 | `menu` | `string`: the menu item id | the shell for every menu item not handled natively | per click; ids in section 2.7 | yes |
+| `steam-setup-progress` | `SetupProgress {step, percent}` (section 2.8) | `setup_steam`, at the start of each step | at most 4 per second (`ProgressGate`) | yes (`lib/steam.svelte.js:40`) |
+| `steam-state` | `SteamStatus` (section 2.8) | the Steam supervisor thread (`commands/steam.rs`, `watch`) when the state changed | on change only | yes (`lib/steam.svelte.js:36`) |
+| `steam-games-changed` | `null` | the Steam supervisor thread, when Steam's manifests changed | on change only | yes (`App.svelte:56`) |
 
 Designed, in test, not merged: `pc-archive-close-asked` (section 2.3).
 
@@ -256,7 +262,7 @@ Contract points the page relies on:
 
 `ArchiveOutcome` is tagged: `{"kind": "installer"|"game"|"disc"|"ask", "job": ..., ...}`. `PcInstallError` is untagged: the page receives either an object with `kind` (an `ArchiveIssue`) or a plain string.
 
-Accepted, not built: `SteamStatus`, `SteamIssue` and the `GameView` fields `source` and `steam` (section 2.8).
+Steam types (as built, section 2.8): `SteamStatus`, `SteamIssue`, `SetupProgress` in `crates/core/src/steam.rs`; the `GameView` fields `source` and `steam` (`SteamEntry`, `crates/core/src/steam_library.rs`) in `model.rs`. BASE-RETRY: `PcBaseStatus`, `BaseFailure` in `pcprofile.rs`; `Prepared` (the `pc-prepared` payload) in `src-tauri/src/commands/launch.rs`.
 
 ### 2.7 Menu and shortcut
 
@@ -264,24 +270,24 @@ The native menu is built in `menu.rs`. Ids handled in the shell (not sent to the
 
 The global shortcut `CommandOrControl+Alt+Q` (`STOP_KEYS` in `launch.rs`) is registered while a game is open and calls `App::stop_game`; if another program holds the keys the registration fails silently and the Stop button remains.
 
-### 2.8 Steam (macOS; ADR-008, ADR-009, ADR-010, accepted 2026-12-21, not built)
+### 2.8 Steam (macOS; ADR-008, ADR-009, ADR-010, ADR-011; as built)
 
-Contract from `docs/03-design/STEAM-1/tech-design.md` section 7; the strings the page shows for each state and `SteamIssue.kind` are the Designer's (`docs/03-design/STEAM-1/screen-spec.md`). Not on `main`; not counted in section 1. Every command exists on every build and answers `available: false` / `notMac` off macOS. Points that depend on gate G-1 are marked **[G-1]**.
+Contract from `docs/03-design/STEAM-1/tech-design.md` section 7; the strings the page shows for each state and `SteamIssue.kind` are the Designer's (`docs/03-design/STEAM-1/screen-spec.md`). As built on `main` (slices 1 and 2 merged into slice 3, merged at `35150c3`, recorded at `6e20cfb`): `src-tauri/src/commands/steam.rs` (6 commands, the supervisor thread `watch`, the quit hook's decision `quit_step`), `commands/steam_play.rs` (`play_steam_game`), `commands/steam_library.rs` (`steam_uninstall_game`, the event name `GAMES_CHANGED`); the rules in `crates/core/src/steam.rs`, `steam_library.rs`, `steam_play.rs` and `crates/core/src/service/`; the adapter `SteamAdapter` in `crates/library/src/adapters/steam/`. Counted in sections 1 and 2. Every command exists on every build and answers `available: false` / `notMac` off macOS (`SteamAdapter` is wired in `main.rs` only on macOS). Points that depended on gate G-1 are marked **[G-1]**; process detection follows ADR-011 (the prefix's Wine server directory), which amends the `WINEPREFIX` probe of ADR-008.
 
-Commands (8, new; `launch_game` keeps its signature and payload, and refuses a `steam:` path with a plain error before any detection, since a Steam game is played only through `play_steam_game`; TA-REVIEW-STEAM-1-S3, M4):
+Commands (8; `launch_game` keeps its signature and payload, and refuses a `steam:` path with a plain error before any detection, since a Steam game is played only through `play_steam_game`; TA-REVIEW-STEAM-1-S3, M4; as built in `App::launch_game`, `crates/core/src/service.rs`):
 
 | Command | Arguments | Returns | Notes |
 |---|---|---|---|
-| `steam_status` | none | `SteamStatus` | fast: one process probe, no Wine process started |
+| `steam_status` | none | `SteamStatus` (`String` only when the worker thread fails to join) | async; fast: one process probe, no Wine process started |
 | `setup_steam` | none | `SteamStatus`, error `SteamIssue` | long, off the UI thread; emits `steam-setup-progress`; resumes from the marks of a failed run; a second call while one runs gets `busy`; resolves after the first start with state `signedOut` (or `ready` if a login was already saved) |
 | `cancel_steam_setup` | none | `()` | returns at once; the running `setup_steam` then rejects `cancelled` (never a download kind): ≤ 1 s inside a download or an unpack (checked per chunk), ≤ 2 s inside the `windows10` and `install` Wine steps (the Steam prefix's `wineserver -k`) and in the first-start wait, and when the `prefix` step returns (that step is not cut midway); nothing partial is left; what was done stays (tech-design 3.1, revision 2026-12-22 D1) |
 | `open_steam` | none | `()`, error `SteamIssue` | starts Steam (main window), or asks the running one to show it; no keystroke or Accessibility call |
-| `steam_space` | none | `{bytes: number}` | walks the folder: on a thread |
+| `steam_space` | none | `{bytes: number}` (`String` only on a failed join) | walks the folder: on a thread |
 | `remove_steam` | none | `{freed: number}`, error `SteamIssue` | refused (`busy`) while setup runs or a Steam game is starting or running; deletes the client, its saved login, every Steam game and the saves kept in the prefix; play time stays |
 | `play_steam_game` | `key: string` (`steam:<appid>`) | `()`, error `SteamIssue` | the page never calls it directly: `api.launchGame(path)` routes a `steam:` path to it, so every Play button works unchanged. Takes the playing slot at once (including the wait for Steam); then the same flow as a Windows game: `pc-preparing` lines, `pc-prepared`, `game-exited` (unchanged payload, ADR-007). Launch by `-applaunch <appid>` **[G-1 item 4]** |
 | `steam_uninstall_game` | `key: string` | `()`, error `SteamIssue` | starts Steam if needed and hands `steam://uninstall/<appid>` to it; Steam asks the person (D-Q04). Refused, before anything starts: `busy` while the Steam setup runs or this game is starting or running; `notSetUp` when Steam is not set up or its setup is incomplete; `notInstalled` when Steam no longer lists the game; `steamDidNotStart` (with the log) when Steam could not be started (TA-REVIEW-STEAM-1-S3, r6) |
 
-Events (3, new):
+Events (3; counted in section 2.4):
 
 | Event | Payload | When | Throttling |
 |---|---|---|---|
@@ -289,7 +295,9 @@ Events (3, new):
 | `steam-state` | `SteamStatus` | the supervisor thread saw the state change | on change only (probe every 10 s while Steam or setup runs, 60 s otherwise) |
 | `steam-games-changed` | `null` | the Steam manifests changed (count or newest modification time); the page calls `get_overview` again | on change only |
 
-Reused for Play: `pc-preparing` with three new constant lines (Steam starting, sign in in Steam's window, launching; text is the Designer's), `pc-prepared`, `game-exited`. A Steam game's quick exit has `game = "steam:<appid>"`.
+The supervisor (`watch` in `commands/steam.rs`) is started only when the build has Steam; it is woken by `setup_steam`, `open_steam`, `play_steam_game` and `steam_uninstall_game` so the next look comes within 10 s. On quit, when a process of the Steam prefix runs, the app hides its windows, closes Steam on a thread and then quits (`quit_step`, `on_run_event` in `main.rs`); no event is sent for it.
+
+Reused for Play: `pc-preparing` with three new constant lines (Steam starting, sign in in Steam's window, launching; text is the Designer's), `pc-prepared` (always `baseStep: false`), `game-exited`. A Steam game's quick exit has `game = "steam:<appid>"`. When the game was seen running, `play_steam_game` yields the front to Wine on macOS 14+ before it sends `pc-prepared` (section 2.9).
 
 Payload types (camelCase, like `Exited` and `Prepared`):
 
@@ -314,7 +322,20 @@ No raw Wine, Steam or MoltenVK line, exit code, hash or account value is ever in
 
 `GameView` (in `get_overview`) gains two additive fields, snake_case like the rest of `GameView`: `source: "steam" | null` and `steam: {app_id: number, playable: boolean} | null`. A Steam game has `system: "windows"`, `path: "steam:<appid>"`, title from Steam's manifest (or the person's custom name), `size` from the manifest, `imported: false`. A game still downloading for the first time is not listed; an installed game Steam is updating has `playable: false` and must not start. Listeners and code that ignore the fields keep working; code that opens `path` as a file must skip `steam:` keys.
 
-Mock routes (proposed in tech-design section 10, final list with the screen spec): `#steam=notSetUp|settingUp|signedOut|ready|issue-<kind>` in `ui/src/lib/mock.js`, following the `#quickexit=` precedent of section 8.
+Mock routes as built in `ui/src/lib/mock.js` (they differ from the list first proposed in tech-design section 10): `#steam=notSetUp|signedOut|ready|failed-<kind>|incomplete|stopped|working|engine40|nonmac` (the Steam status and what "Set up Steam" does), `#steamgames` (Steam set up with two sample games), `#steamplay=w1|w2|w3|fast|issue-<kind>` (the waits and the answer of Play on a sample Steam game) and `#quickexit=steamgame`, following the `#quickexit=` precedent of section 8.
+
+### 2.9 Window activation: yielding the front to Wine (macOS 14+; STEAM-KEYFOCUS-1, as built)
+
+Shell-only platform glue in `src-tauri/src/front.rs`, merged with STEAM-KEYFOCUS-1 (`02ae336`). No command, event, payload, stored file or setting is added (tech design STEAM-KEYFOCUS-1 section 3: no ADR, no contract between modules changes); it is listed here because it is a new in-process seam of the shell that the launch commands depend on.
+
+| Element | Contract |
+|---|---|
+| `trait Activation` (`front.rs:26-33`) | `supported() -> bool` (this macOS has the cooperative yield, macOS 14 and later); `we_are_active() -> bool` (the app is the active one now); `yield_to(bundle: &str)` (let the app of that bundle id take the front when it asks). Real implementation `AppKitActivation` (macOS only, Objective-C messages `respondsToSelector:`, `isActive`, `yieldActivationToApplicationWithBundleIdentifier:`); tests use fakes on every OS |
+| `yield_to_wine(&dyn Activation) -> bool` (`front.rs:39-46`) | yields to `WINE_BUNDLE_ID` = `org.winehq.wine` only when `supported()` and `we_are_active()`; returns whether it did. If the person moved to another app, nothing is taken from them |
+| `yield_to_wine_now(&AppHandle)` (`front.rs:152`) | macOS: runs the yield on the main thread (`run_on_main_thread`, inside an autorelease pool) and waits for it at most 250 ms; Play goes on without it after that. Must not be called from the main thread. Off macOS: does nothing |
+| Callers | `launch_game`: after `pc-prepared`, only when `prepare_pc` returned `Ok(true)` (a Windows game made ready), before the game starts (`launch_after_prepare`); then once more as the renewal given to `raise_wine_game` for a Windows game (`renewal_for`). `play_steam_game`: once, only when the game was seen running (`yield_if_seen`, `Ok(Some(_))`), before `pc-prepared`; never during Steam's own waits, on a failure or on a cancel. Never for console, native or demo games |
+
+Not observable by the page; a failure or a timeout of the yield is silent (debug builds print the time taken). Verified on a real Mac only as far as the STEAM-KEYFOCUS-1 records state.
 
 ## 3. The game runner
 
@@ -372,23 +393,24 @@ A Windows or native game is not started through the runner: `Launcher::spawn_nat
 
 All ports are synchronous, return `String` errors (except the archive ones) and are `Send + Sync` (except `GameProcess: Send`). Methods with a default body are optional; a build or adapter that omits them gives "this build cannot ...". Fakes of every core port are in `crates/core/tests/service.rs`.
 
-### 4.1 Core ports (`crates/core/src/ports.rs`, 11 traits, 99 methods)
+### 4.1 Core ports (`crates/core/src/ports.rs`, 12 traits, 114 methods)
 
 | Port | Methods | Real implementation (in `vuretro-library`) | Purpose |
 |---|---|---|---|
 | `Store` | 34 | `JsonStore` (`adapters/store.rs`) | settings, library meta, controls, macros, overrides, game settings, save slots, cover and art files, cheats, core options, demo ROM |
 | `Catalog` | 12 | `FsCatalog` (`adapters/catalog.rs`) | scan, BIOS status and import, ROM import and removal, patching, DAT identify |
 | `Locator` | 3 | `FsLocator` (`adapters/locator.rs`) | where the runner, a core and the test core are (`VURETRO_RUNNER`, `VURETRO_CORES_DIR`) |
-| `GameProcess` | 4 (`poll`, `wait`, `stop`, `events`) | `Runner` (private, `adapters/launcher.rs`) | a running game or program |
+| `GameProcess` | 5 (`poll`, `wait`, `stop`, `events`, `ran_for`) | `Runner` (private, `adapters/launcher.rs`); the Steam game process of `adapters/steam/play.rs` | a running game or program |
 | `Launcher` | 4 (`spawn`, `spawn_native`, `capture_cover`, `list_core_options`) | `ProcessLauncher` | starts runner processes and native programs |
 | `PcArt` | 2 (`kept`, `make`) | `PcArtFiles` (`adapters/pc_art.rs`) | the icon of a Windows game's program |
-| `NativeInstaller` | 31 | `RoadRashInstaller` (`adapters/native_installer.rs`, which delegates to `wine_installer.rs`, `engines.rs`, `gptk.rs`, `pc_profile.rs` and the archive module) | Road Rash build, Wine runtime, Windows game prepare, install, profile, engines, archive wizard, storage |
+| `NativeInstaller` | 33 (incl. `retry_pc_base`, `pc_base_status`, BASE-RETRY, both with a default body) | `RoadRashInstaller` (`adapters/native_installer.rs`, which delegates to `wine_installer.rs`, `engines.rs`, `gptk.rs`, `pc_profile.rs` and the archive module) | Road Rash build, Wine runtime, Windows game prepare, install, profile, engines, archive wizard, storage |
 | `Machine` | 1 (`info`) | `SysMachine` | measures the computer |
 | `ArtSource` | 2 (`id`, `boxart`) | `ThumbnailsArt`, `ScreenScraperArt` | box art download |
 | `CoreInstaller` | 2 (`install`, `update_available`) | `BuildbotInstaller` (`adapters/installer.rs`) | core download and update check |
 | `Archive` | 4 | `ZipBackup` (`adapters/archive.rs`) | backup zip, manifest, restore, CSV text |
+| `SteamHost` | 12 (`status`, `setup`, `open`, `space`, `remove`, `shutdown`, `has_processes`, `games`, `games_stamp`, `uninstall`, `signed_in`, `launch`) | `SteamAdapter` (`adapters/steam/mod.rs`, macOS only) | Steam's setup, state, library and Play (ADR-008, ADR-010, ADR-011) |
 
-Accepted, not built (ADR-008, ADR-010, 2026-12-21): a twelfth port `SteamHost` (`status`, `setup`, `open`, `games`, `games_stamp`, `launch`, `uninstall`, `space`, `remove`, `shutdown`; every method has a default "this build has no Steam" body; real implementation `SteamAdapter` in `adapters/steam/`, macOS only; wired with `App::with_steam` in `main.rs` on macOS only; signatures in tech-design STEAM-1 section 7.3), and one additive method on `GameProcess`: `fn ran_for(&self) -> Option<Duration> { None }`. When a process returns `Some`, `App::watch` uses it for the quick-exit run time and `finish` for play time; every other process keeps `started.elapsed()`. Neither is IPC; existing adapters and fakes compile unchanged.
+`SteamHost` (as built): every method has a default "this build has no Steam" body; it is wired with `App::with_steam` in `main.rs` on macOS only. The as-built trait has two methods more than the list of tech-design STEAM-1 section 7.3 (`has_processes`, used by the quit hook, and `signed_in`); `ports.rs` is the contract. `GameProcess::ran_for(&self) -> Option<Duration>` (default `None`): when a process returns `Some`, `App::watch` uses it for the quick-exit run time and `finish` for play time; every other process keeps `started.elapsed()`. Neither is IPC.
 
 Wiring: `build_app()` in `src-tauri/src/main.rs` boxes each adapter into `App` with `with_*` builders; `ScreenScraperArt` is added only when `VURETRO_SS_DEVID` and `VURETRO_SS_DEVPASSWORD` are set at run time (the developer credentials issued to the project), otherwise only `ThumbnailsArt` is there. Method lists are in `ports.rs`; they are not repeated here because that file is the contract and is documented method by method.
 
@@ -428,7 +450,8 @@ Not repeated here; see [DATA-DICTIONARY](DATA-DICTIONARY.md). The files that two
 | `saves/`, states, SRAM, screenshots | `vuretro-runner` | the runner; `App` lists slots | 11 |
 | covers, `.icon` files | `App` (runs the runner headless; adapters) | the page via `get_covers`, `get_pc_icons` | 10 |
 | `native/pc/<id>/`, `.pcgame`, `profile.json`, `ready` | `NativeInstaller` | `NativeInstaller`, `App` | 12 |
-| `native/steam/state.json` (v1; ADR-008, accepted 2026-12-21, not built); Steam's `steamapps/libraryfolders.vdf` and `appmanifest_*.acf` (written by Steam, read only) | `SteamAdapter` (state); the Steam client (manifests) | `SteamAdapter` | 12.6 |
+| `native/steam/state.json` (v1; ADR-008, as built); Steam's `steamapps/libraryfolders.vdf` and `appmanifest_*.acf` (written by Steam, read only) | `SteamAdapter` (state); the Steam client (manifests) | `SteamAdapter` | 12.6 |
+| `native/pc/<id>/ready` failure marks `winetricks-failed:...` and `native/pc/<id>/winetricks.out` (ADR-005, as built) | `NativeInstaller` (`wine_installer.rs`) | `NativeInstaller`; the page through `pc_base_status` | 12.2, 12.3 |
 | `native/pc/.arc-<job>/marker.json` (staging) | `library::archive::staging` | the same; the sweep is designed, not merged | 13 |
 | backup zip | `ZipBackup` | `ZipBackup` | 14 |
 | `systems.json`, `pc_games.json`, `game_fixes.json`, `game_windows.json`, `game_desktops.json` | shipped in the app | `App`, adapters | 15 to 17 |
@@ -468,8 +491,9 @@ Hosts, integrity checks and when each runs are in [SECURITY-PRIVACY](SECURITY-PR
 | box art | `ArtSource` / `ScreenScraperArt` | GET `https://api.screenscraper.fr/api2/jeuInfos.php` with the project's developer id and password (environment) and the user's own login | 8 MB cap per image; active only when the developer credentials are present |
 | app update | Tauri updater plugin through `check_update`, `install_update` | GET `https://github.com/vunguyenvu35/vuretro/releases/latest/download/latest.json`, then the package | signature checked against the public key in `tauri.conf.json` |
 | Windows runtime | `NativeInstaller` / `wine_installer.rs`, `engines.rs` | GitHub releases (Wine, DXVK, DXMT, cnc-ddraw, engines), winetricks script | SHA-256 pinned, size caps |
+| `cabextract` for winetricks (macOS; ADR-006, as built, merged `fb41290`) | `NativeInstaller` / `adapters/cabextract.rs` | GET the project's own release asset `github.com/vunguyenvu35/vuretro/releases/download/tools-cabextract-1.12/cabextract-1.12-macos-universal` (`CABEXTRACT_PIN`), once per `winetricks` pass, before its verbs run, when the pinned file is not already in `native/wine/tools/bin` | SHA-256 pinned, cap 512 KiB (never above 4 MiB); a mismatch is refused and nothing is kept; when the fetch fails and the computer has its own `cabextract`, that one is used (not pinned) |
 | Road Rash | `NativeInstaller` / `native_installer.rs` | `git` clone from GitHub, `cmake`, `brew` | no pin |
-| Steam installer (ADR-009, accepted 2026-12-21, not built) | `SteamHost` / `adapters/steam/setup.rs` | GET `https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe`, only when the person sets Steam up | size cap 8 MiB; run only if the SHA-256 is on the pinned list; a mismatch is `installerUnverified` and nothing runs. The Steam client's own traffic to Valve is not vuretro's interface |
+| Steam installer (ADR-009, as built) | `SteamHost` / `adapters/steam/setup.rs` (the URL, the cap and the pinned list are constants in `adapters/steam/mod.rs`: `INSTALLER_URL`, `INSTALLER_MAX`, `INSTALLER_PINS`) | GET `https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe`, only when the person sets Steam up | size cap 8 MiB; run only if the SHA-256 is on the pinned list; a mismatch is `installerUnverified` and nothing runs. The Steam client's own traffic to Valve is not vuretro's interface |
 
 Cover-art downloads and the update check are the two requests the user can see as settings; the page controls them with `set_fetch_art` (default off) and the update setting (SECURITY-PRIVACY section 5). A torrent interface does not exist (ADR-003 is Proposed). Nothing in play needs the network.
 
@@ -512,7 +536,7 @@ Twenty kinds; the page handles all of them (`not_readable` and `corrupt` share t
 - The runner line format is versioned (`vuretro: 1`); a reader ignores what it does not know. Add an event or a field freely; change the meaning of an existing one only with a new version.
 - The IPC is not versioned: the page and the shell ship together. A change to a command's arguments or reply, or to an event payload, needs the UI and its mock (`ui/src/lib/mock.js`) updated in the same change, and an ADR when it changes a contract between modules (process.md).
 - Mock routes for event payloads: outside Tauri `api.js` uses the mock for an event only where `mock.js` exports a listener for it (precedent `onPcArchiveProgress`). `game-exited` (PC-QUICKEXIT-1): `onGameExited` calls `mockGameExitedListen` outside Tauri; the page hash `#quickexit=onlinefix|steam|unknown|long` sends one `{quickExit: {...}}` 600 ms after the page subscribed (`onlinefix`: two OnlineFix files; `steam`: `steamClient`; `unknown`: no cause; `long`: three files, a long log path and the Windows game given a 95-character title); `logShown` is derived as the shell does (`/Users/me/` written `~/`). Without the hash the mock sends no `game-exited`. The payloads are `MOCK_QUICK_EXITS` in `mock.js`; the ui-shots scenarios of `scripts/ui-shots.quickexit.mjs` use these routes. Inside Tauri the call is unchanged (`on('game-exited', fn)`).
-- Mock routes for Steam (STEAM-1, accepted, not built): `#steam=...` as in section 2.8; `onSteamState`, `onSteamSetupProgress` and `onSteamGamesChanged` follow the `onGameExited` pattern (mock listener outside Tauri only).
+- Mock routes for Steam (STEAM-1, as built): `#steam=...`, `#steamgames`, `#steamplay=...` as in section 2.8; `onSteamState` and `onSteamSetupProgress` follow the `onGameExited` pattern (mock listener outside Tauri only); `onSteamGamesChanged` subscribes with `on()` directly. `onPcPrepared` has a mock listener too (`mockPreparedListen`).
 - A port change is a compile-time break for every adapter and fake; give new methods a default body when an adapter should be allowed to lack them (as `NativeInstaller` does).
 - The three diagrams and this file are documentation of `main`; a new command, event, port method or `ArchiveIssue` kind updates the counts in section 1 and section 2.
 
@@ -523,9 +547,9 @@ Twenty kinds; the page handles all of them (`not_readable` and `corrupt` share t
 | O-1 | `pc-preparing "Starting"` and `pc-prepared` are emitted on every `launch_game`, also for console games, where `prepare_pc` returns `Ok(false)` at once | the page gets two events per launch that mean nothing for a console game; a listener must not assume a Windows game | Engineer (low); document only if kept |
 | O-2 | The event `icons-done` has no subscriber in `ui/src` (`api.onIconsDone` is defined, never called); `get_pc_icons`, `generate_pc_icons` and `icons-updated` are used since UI-PCART step 6 | the page needs no end signal: it reloads each icon on `icons-updated`; harmless | none |
 | O-3 | `reset_mame_inputs` does file I/O in the command file (one of several commands with logic in the command file, see the `shell` rows); `native_covers`, `get_covers` and `get_pc_icons` read and base64-encode images in plain `fn` commands | breaks "no rules in `commands/`" (`commands/mod.rs` header) and may run on the main thread | Engineer, backlog candidate |
-| O-4 | 78 commands are plain `fn`; Tauri runs them on the main thread, and some do disk work (`set_*` writes, `remove_roms`, `get_covers`) | a slow disk can stall the UI thread; not measured | TA to measure if a freeze is reported |
+| O-4 | 80 commands are plain `fn`; Tauri runs them on the main thread, and some do disk work (`set_*` writes, `remove_roms`, `get_covers`) | a slow disk can stall the UI thread; not measured | TA to measure if a freeze is reported |
 | O-5 | `ArchiveOutcome::Ask` and `archive_job_running()` exist but nothing on `main` produces `Ask` or calls `archive_job_running()` outside tests (`PcOptions::archive_formats` is live since 5a: filled by the adapter, read by the wizard) | they belong to steps 4b and 3b; no harm, but a reader of the types would think they are live | none |
-| O-6 | No per-command permission: all 105 commands are callable by any script in the webview (`"csp": null`) | consistent with SECURITY-PRIVACY Q3 and Q5; the page loads only bundled files | TA, with SECURITY-PRIVACY Q3 |
+| O-6 | No per-command permission: all 115 commands are callable by any script in the webview (`"csp": null`) | consistent with SECURITY-PRIVACY Q3 and Q5; the page loads only bundled files | TA, with SECURITY-PRIVACY Q3 |
 | O-7 | The menu event is an untyped string id with no list shared between `menu.rs` and the page | a renamed id is silently ignored by the page | Engineer (low) |
 
 ## 10. Not verified
@@ -537,5 +561,7 @@ Twenty kinds; the page handles all of them (`not_readable` and `corrupt` share t
 - The meaning of libretro environment command numbers and the existence of commands not listed (VFS, core options v2) are from my knowledge of the libretro header; the table lists only what `environment_cb` names.
 - The designed, not merged commands (`resolve_pc_archive`, `pc_archive_status`, `pc-archive-close-asked`) are taken from the tech-design, not from the 3b branch in `.claude/worktrees/`; their final shape may differ.
 - `handleMenu` is in `ui/src/lib/store.svelte.js` (App.svelte only registers it with `api.onMenu`); it acts on every id the shell sends as the `menu` event (section 2.7).
-- The count of port methods (99) was made by counting `fn` declarations at the trait's indentation; it includes default-bodied methods.
+- The count of port methods (114 at `82836a3`; 99 at `61526d7`) was made by counting `fn` declarations at the trait's indentation; it includes default-bodied methods.
+- The 2026-12-23 update (DOCREF-IFDD-1) re-read only the BASE-RETRY, Steam and STEAM-KEYFOCUS-1 parts and the counts; the other rows are as of `61526d7` and were not re-read line by line. Figure 1 was regenerated with the new counts; figure 2 (the launch flow) was not redrawn and does not show the yield of section 2.9 or the `pc-prepared` payload.
+- The yield of section 2.9 and the Steam commands were not run for this document; what was seen on a real Mac is in the STEAM-1 and STEAM-KEYFOCUS-1 test reports, not re-checked here.
 - Windows and Linux behaviour of the interfaces (the menu, `reveal`, the shortcut, the runner window) was not examined beyond the `cfg` branches visible in `platform.rs`.

@@ -1,16 +1,16 @@
 ---
 id: DATA-DICTIONARY
 status: draft
-date: 2026-12-21
+date: 2026-12-23
 author-role: ta
-sources: crates/core/src/paths.rs, model.rs, pcprofile.rs, registry.rs, backup.rs; crates/settings/src/lib.rs, scoped.rs; crates/controls/src/lib.rs, macros.rs; crates/library/src/adapters/{store,dirs,pc_profile,pc_recipes,game_fixes,pc_art,wine_installer}.rs, scan.rs, archive/staging.rs; crates/runner/src/main.rs; crates/play/src/session.rs; crates/library/data/*.json; crates/core/data/systems.json
-links: docs/02-architecture/ARCHITECTURE.md, docs/03-design/WIZ-ARCHIVE/tech-design.md, docs/03-design/STEAM-1/tech-design.md, docs/02-architecture/adr/ADR-008-steam-shared-setup-and-supervisor.md, docs/02-architecture/adr/ADR-010-steam-games-library-and-play.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md, docs/04-wbs/backlog.md (DOC-16.6)
+sources: crates/core/src/paths.rs, model.rs, pcprofile.rs, registry.rs, backup.rs; crates/settings/src/lib.rs, scoped.rs; crates/controls/src/lib.rs, macros.rs; crates/library/src/adapters/{store,dirs,pc_profile,pc_recipes,game_fixes,pc_art,wine_installer,cabextract,gptk}.rs, adapters/steam/{mod,setup,client,log,library,remove}.rs, scan.rs, archive/staging.rs; crates/core/src/steam.rs, steam_library.rs; crates/runner/src/main.rs; crates/play/src/session.rs; crates/library/data/*.json; crates/core/data/systems.json
+links: docs/02-architecture/ARCHITECTURE.md, docs/03-design/WIZ-ARCHIVE/tech-design.md, docs/03-design/STEAM-1/tech-design.md, docs/02-architecture/adr/ADR-008-steam-shared-setup-and-supervisor.md, docs/02-architecture/adr/ADR-010-steam-games-library-and-play.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md, docs/02-architecture/adr/ADR-005-base-failure-record-and-log.md, docs/02-architecture/adr/ADR-006-cabextract-provisioning.md, docs/03-design/BASE-RETRY/tech-design.md, docs/04-wbs/backlog.md (DOC-16.6, DOCREF-IFDD-1)
 ---
 Role: ta
 
 # Data dictionary
 
-What vuretro writes to disk and reads from disk: where, in what format, who owns it, every field. Derived from the serde types and the path builders in the code (read-only, on the date above), not from memory. Paths are built in one place, `Paths` (`crates/core/src/paths.rs`); the adapters create the folders. Anything not derivable from the code is an open question in section 19.
+What vuretro writes to disk and reads from disk: where, in what format, who owns it, every field. Derived from the serde types and the path builders in the code (read-only), not from memory: first written from the tree of 2026-12-15; on 2026-12-23 (DOCREF-IFDD-1, commit `82836a3`) the BASE-RETRY (ADR-005, ADR-006) and Steam (ADR-008 to ADR-011) parts were re-read and brought up to what is merged; the other sections were not re-read. Paths are built in one place, `Paths` (`crates/core/src/paths.rs`); the adapters create the folders. Anything not derivable from the code is an open question in section 19.
 
 Conventions. "Required" for a JSON field means serde fails without it; a file that fails to parse is treated as absent (the loader returns the default) unless stated. "Default" is what serde or the loader supplies. All examples are synthetic.
 
@@ -50,22 +50,24 @@ Layout (builders in `Paths` unless noted):
   cores/                   libretro cores installed by the user or fetched
   dats/                    DAT files the user added
   native/
-    pc/<id>/               one Windows game (section 12)
+    pc/<id>/               one Windows game (section 12); holds winetricks.out (12.2)
     pc/.arc-<job>/ .del-<job>/ .iso-<id>/   temporary (section 13)
     pc/.staging.lock       designed, not yet in the code (section 13)
     engines/ engine-copies/ wine/   Wine engines (section 12.4)
+    wine/winetricks-cache/ what winetricks downloads (W_CACHE; ADR-005, section 12.4)
+    wine/tools/bin/        pinned helper tools, today cabextract (macOS; ADR-006, section 12.4)
     road-rash/ road-rash-src/       native Road Rash build (not documented here, Q-7)
-    steam/                 shared Steam setup, macOS only (section 12.6; ADR-008, accepted 2026-12-21, not built)
+    steam/                 shared Steam setup, macOS only (section 12.6; ADR-008, as built)
       state.json           setup marks, version 1
       prefix/              Steam's Wine prefix (client, its saved login, Steam games, their saves)
     .steam-del-<time>/     temporary, while Remove Steam deletes (12.6)
   runner/Vuretro.app       macOS bundle the runner starts from (generated, section 9)
   logs/runner.log logs/native.log
-  logs/steam.log logs/steam-setup.log   Steam client output and setup lines, capped (12.6; accepted 2026-12-21, not built)
+  logs/steam.log logs/steam.log.1 logs/steam-setup.log   Steam client output (and the run before) and setup lines, capped (12.6; as built)
   demo.test                demo ROM made on demand
 ```
 
-Read-only data embedded in the binary (`include_str!`, not in the data dir): `systems.json`, `pc_games.json`, `game_fixes.json`, `game_windows.json`, `game_desktops.json` (sections 15 to 17). Accepted, not built (STEAM-1 slice 2): `steam_hidden.json`, a list of Steam app IDs that are not games (redistributables, SteamVR, runtimes), contents from the Domain expert's answer Q-21, to be confirmed on real manifests at G-1.
+Read-only data embedded in the binary (`include_str!`, not in the data dir): `systems.json`, `pc_games.json`, `game_fixes.json`, `game_windows.json`, `game_desktops.json` (sections 15 to 17), and `steam_hidden.json` (STEAM-1 slice 2, as built; section 17).
 
 ## 2. `settings.json`
 
@@ -114,7 +116,7 @@ Read-only data embedded in the binary (`include_str!`, not in the data dir): `sy
 | Location | `<data>/library.json` |
 | Format | one JSON object: key (string) to `GameMeta` |
 | Owner | `GameMeta` (`model.rs`); `JsonStore::load_meta` / `save_meta` |
-| Key | the game's path as a string (`path.to_string_lossy()`), or `native:<NativeGame.id>` for a native game, or (ADR-010, accepted 2026-12-21, not built) `steam:<appid>` for a game installed through Steam (app ID in decimal, `1..=u32::MAX`, no leading zero or space; the record stays when the game is removed in Steam or Steam is removed, so play time is kept). No migration: the key is a new meaning of the existing string key. ROM entries are files; a Windows game's key is the path of its `.pcgame` entry |
+| Key | the game's path as a string (`path.to_string_lossy()`), or `native:<NativeGame.id>` for a native game, or (ADR-010, as built) `steam:<appid>` for a game installed through Steam (app ID in decimal, `1..=u32::MAX`, no leading zero or space; the record stays when the game is removed in Steam or Steam is removed, so play time is kept). No migration: the key is a new meaning of the existing string key. ROM entries are files; a Windows game's key is the path of its `.pcgame` entry |
 | Versioning | none. Missing optional fields default; a test keeps files from before `custom_name` loading. The three base fields have no serde default (an entry without them fails the whole file, which then reads as empty: Q-4). Not atomic |
 | Who | the app writes (on play, favorite, rename, tag, import); read to build the library view. The library list itself (which games exist) is not stored: it is found by scanning the ROM folders (`scan.rs`), so this file is bookkeeping only |
 
@@ -222,7 +224,7 @@ Neither has a version. Field-level grammar is in `crates/settings/src/{core_opti
 
 ## 10. Covers cache and `.icon` files
 
-All under `<data>/covers/`, named from the ROM or entry file name with every character outside alphanumeric and `.-_` replaced by `_` (`Paths::cover_file`). A native game uses the pseudo path `native:<id>` as the key; a Steam game (ADR-010, accepted 2026-12-21, not built) uses `steam:<appid>`, giving `covers/steam_<appid>.png` (`:` maps to `_`; `.art` and `.icon` follow; Steam games get no exe icon). A ROM literally named `steam_<digits>` would share the files.
+All under `<data>/covers/`, named from the ROM or entry file name with every character outside alphanumeric and `.-_` replaced by `_` (`Paths::cover_file`). A native game uses the pseudo path `native:<id>` as the key; a Steam game (ADR-010, as built) uses `steam:<appid>`, giving `covers/steam_<appid>.png` (`:` maps to `_`; `.art` and `.icon` follow; Steam games get no exe icon). A ROM literally named `steam_<digits>` would share the files.
 
 | File | Builder | Content | Written by / read by |
 |---|---|---|---|
@@ -265,13 +267,31 @@ The id is `game_id(entry)`: the entry file stem lower-cased, runs of non-`[a-z0-
 | `game/` | copy of the game's files (games with a recipe, or unpacked archives) |
 | `ready` | text marker (section 12.3) |
 | `profile.json` | the person's choices (section 12.5) |
-| `calls.log` | present in tests only; not a stable file (Q-12) |
+| `winetricks.out` | the log of the game's `winetricks` runs (BASE-RETRY, ADR-005, as built; `wine_installer.rs`, `winetricks_log`, `append_run_log`). Plain text, one block per run: a line `=== <UTC time> <verb or verbs> engine <engine-key> app <version> ===`, the run's output (or the reason it was not run), a line `=== ended: <result> ===`. The home folder is written `~` and the data folder `<data>` (`Redact`). Each run keeps at most 128 KiB (the first 16 KiB and the last 112 KiB, the middle replaced by a `... N bytes left out ...` line); the whole file never passes 256 KiB: whole old runs are dropped from the top first. Mode `0600` on Unix. Written only by the app, never read back except for `pc_base_status.log` (whether it exists). Not versioned |
+| `calls.log` | not a production file: written only by the fake `wine` of the unit tests (`wine_installer.rs` test module) (Q-12, answered) |
 
 One folder per game; a game is never shared. Deleting the entry does not delete the folder: the storage cleaner removes leftovers (`storage.rs`, `clean_leftover`: only direct children whose name passes `is_game_id`, not used by any library game).
 
 ### 12.3 `ready`
 
-Plain text, lines (`Ready` in `wine_installer.rs`): 1 program (a path on `C:` or the CD drive), 2 screen size `WxH`, 3 mode (`framed` or `desktop`; may be absent), 4 and later marks, one per line: `recipe:<recipe id>`, `rev-<n>` (recipe revision it was set up with), legacy `patched-3` (Road Rash revision 3), plus fix marks (ids of `game_fixes.json`) and others not enumerated (Q-13). Versioning: the marks `rev-<n>` against `Recipe.revision`: a game set up with an older revision is set up again where it matters. Read with `Ready::read` (needs lines 1 and 2, else absent).
+Plain text, lines (`Ready` in `wine_installer.rs`): 1 program (a path on `C:` or the CD drive), 2 screen size `WxH`, 3 mode (`framed` or `desktop`; may be absent), 4 and later marks, one per line. Versioning: the marks `rev-<n>` against `Recipe.revision`: a game set up with an older revision is set up again where it matters. Read with `Ready::read` (needs lines 1 and 2, else absent); an unknown mark is kept and ignored.
+
+Marks written on `main` at `82836a3` (found by reading the writers in `wine_installer.rs`, `game_fixes.rs` and `gptk.rs`; Q-13):
+
+| Mark | Meaning |
+|---|---|
+| `recipe:<recipe id>`, `rev-<n>` | the recipe and its revision the game was set up with |
+| `patched-3` | legacy (Road Rash revision 3) |
+| `installed` | the game came from an installer run in its Windows |
+| `nobase` | no base verbs are added for this game (an installed game brought what it needs) |
+| `windows:<version>` | the Windows version set in the prefix |
+| `dxvk`, `dxvk9`, `dxmt` | that renderer's files are set up in the prefix |
+| `d3dmetal` | Game Porting Toolkit's D3DMetal files are in place (`gptk::MARK`) |
+| `gamepad-sdl`, `gamepad-raw` | how Windows games see gamepads (one of the two) |
+| `setup:<program>` | a recipe `setup` program was run once |
+| `winetricks:<verb>` | a `winetricks` verb succeeded |
+| `winetricks-failed:<verb>:<cause>:<engine-key>:<app-version>` | a base verb failed (BASE-RETRY, ADR-005, as built). `<cause>` is `tool-download`, `tool-refused`, `verb` or `timeout`; `<engine-key>` is the first 12 hex characters of SHA-256 over the Wine binary's path and modification time; `<app-version>` is written, never read back. At most one per verb: each try of a base verb first removes its old failure mark, then a success adds `winetricks:<verb>` and a failure a new failure mark. Read tolerantly: too few parts or an unknown cause counts as a failure with no engine key (never retried automatically); extra parts are ignored. A failure is retried automatically once when the engine key changes, else only by `retry_pc_base`. `pc_base_status` reports these marks to the page |
+| the `id` of a `game_fixes.json` entry (by convention `fix:<name>`) | that known fix was applied once (section 17) |
 
 ```
 C:\Program Files\Demo\demo.exe
@@ -284,6 +304,13 @@ rev-3
 ### 12.4 Engines
 
 `native/engines/` (engines added or fetched; one folder each, the id is the folder name), `native/engine-copies/`, `native/wine/` (the Wine fetched when the computer has none, pinned by version and SHA-256 in `wine_installer.rs`). Format: a Wine tree; an engine is recognised by a `bin/wine` or `bin/wine64` (also under `wswine.bundle/`, `wine/`), see `engines.rs`. `.sikarugir-work/` is temporary.
+
+Also under `native/wine/` (as built, merged `fb41290`):
+
+| Item | Meaning |
+|---|---|
+| `winetricks-cache/` | what `winetricks` downloads (fonts, runtimes): the app sets `W_CACHE` to this folder for every `winetricks` it runs, so nothing is written to the person's own cache and a retry knows what to clear (ADR-005; `wine_installer.rs`, `winetricks_cache`). Contents are `winetricks`' own layout; a cache, can be deleted |
+| `tools/bin/cabextract` | the pinned `cabextract` 1.12 universal macOS executable (ADR-006; `adapters/cabextract.rs`, `tools_bin`, `CABEXTRACT_PIN`), written through `.cabextract.part` then renamed, mode `0755`. Kept only while its SHA-256 matches the pin (a file that does not match is deleted and fetched again). The folder is first on the `PATH` of the `winetricks` child only. Nothing is pinned off macOS (Linux uses the system tool) |
 
 ### 12.5 `profile.json` (what a person chose for a game)
 
@@ -305,7 +332,7 @@ rev-3
 | `dependencies` | string[] | `[]` | ids: `vcrun2015`, `directx9`, `openal`, `lavfilters` (verbs: `vcrun2015`, `d3dx9`, `openal`, `lavfilters`) |
 | `overrides` | string[] | `[]` | `WINEDLLOVERRIDES` entries, `name=mode[,mode]` |
 | `env` | map string to string | `{}` | extra environment; name `[A-Z0-9_]`, value one line |
-| `engine` | string or null | null | id of an engine (section 12.4); null is the default engine |
+| `engine` | string or null | null | id of an engine (section 12.4); null is the default engine: the Wine found by `locate_wine` (`wine_installer.rs:369-380`, in this order: `VURETRO_WINE`, the Wine the app fetched into `native/wine` (Wine Staging 11.21, `WINE_URL`, `wine_installer.rs:32`), a `wine`/`wine64` on the `PATH`, CrossOver's), fetched when none is found. Exception: a profile whose `renderer` is `dxmt` and that names no engine runs on the Sikarugir engine (`engines.rs:145-151`, `engine_for`). The Steam setup always uses Sikarugir 10.0 (section 12.6) |
 | `size` | string or null | null | `WxH`, each 320 to 7680 |
 | `keep_aspect` | bool or null | null | null means yes |
 | `scaling` | string or null | null | `smooth` or `basic` |
@@ -337,7 +364,7 @@ rev-3
 
 (The other types in `pcprofile.rs`, `PcInstalled`, `ArchivePlan`, `ArchiveOutcome`, `ArchiveProgress`, are IPC shapes, not stored; `ArchiveIssue` derives `Deserialize` but is not persisted.)
 
-### 12.6 Steam setup `<data>/native/steam/` (macOS only; ADR-008, accepted 2026-12-21, not built)
+### 12.6 Steam setup `<data>/native/steam/` (macOS only; ADR-008, ADR-011; as built)
 
 One shared setup per Mac user, outside `native/pc/` so no per-game rule, leftover sweep or storage "leftover" detection applies to it. The storage view lists it as one item, group `steam`, not cleanable (removal is `remove_steam`).
 
@@ -350,25 +377,33 @@ One shared setup per Mac user, outside `native/pc/` so no per-game rule, leftove
 
 | | |
 |---|---|
-| Owner | `adapters/steam/setup.rs` (planned) |
-| Format | one JSON object, written to `.tmp` then renamed (atomic) |
+| Owner | type `SetupRecord` (`crates/core/src/steam.rs`, `STATE_VERSION` = 1); read and written by `SteamAdapter` (`crates/library/src/adapters/steam/mod.rs`, `state_file`); the steps that add marks are in `adapters/steam/setup.rs` |
+| Format | one JSON object, written to `state.json.tmp` then renamed (atomic) |
 | Versioning | `version` (1). A missing or unreadable file reads as "not set up". A `version` other than 1 is never deleted or rewritten; the setup reports `incomplete`, so an older app does not destroy a newer app's setup. Unknown fields are ignored |
 
 | Field | Type | Req. | Default | Meaning |
 |---|---|---|---|---|
 | `version` | u32 | yes | | 1 |
 | `engine` | string | yes | | the engine the prefix was made with (`sikarugir-10.0`); a later pinned engine reuses the prefix (Wine updates it at start) |
-| `done` | string[] | yes | `[]` | setup steps completed, in order: `engine`, `prefix`, `windows10`, `installer`, `client`; also `winetricks:<verb>` only if G-1 shows a verb is needed (none planned) |
-| `installer_sha256` | string or null | opt | null | the pinned value the installer matched (ADR-009), lower-case hex |
+| `done` | string[] | opt | `[]` | setup steps completed, in order: `engine`, `prefix`, `windows10`, `installer`, `client` (`ALL_MARKS`; the setup is complete when all five are there and `version` is 1); also `winetricks:<verb>` for a verb of `WINETRICKS_VERBS`, which is empty as built |
+| `installer_sha256` | string or null | opt | null | the pinned value the installer matched (ADR-009; pins in `INSTALLER_PINS`, `adapters/steam/mod.rs`), lower-case hex |
 | `created` | u64 | opt | 0 | unix seconds when the setup started |
 
 ```json
 {"version":1,"engine":"sikarugir-10.0","done":["engine","prefix","windows10","installer","client"],"installer_sha256":"7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb","created":1797800000}
 ```
 
-Never stored by vuretro, here or anywhere: a Steam credential, account name, Steam ID or the `ActiveUser` value. Files of Steam that vuretro reads: `steamapps/libraryfolders.vdf`, `steamapps/appmanifest_*.acf` (fields `appid`, `name`, `installdir`, `StateFlags`, `SizeOnDisk`, `BytesToDownload`, `BytesDownloaded`; text KeyValues, at most 64 levels and 1 MiB per file, malformed files skipped; format from documentation, confirmed on real files at G-1 B0) and one line of `prefix/system.reg` at setup. Files it never opens: everything under `Steam/config/`, `Steam/userdata/`, `ssfn*`, Steam's `logs/`.
+Never stored by vuretro, here or anywhere: a Steam credential, account name, Steam ID or the `ActiveUser` value. Files of Steam that vuretro reads: `steamapps/libraryfolders.vdf`, `steamapps/appmanifest_*.acf` (fields `appid`, `name`, `installdir`, `StateFlags`, `SizeOnDisk`, `BytesToDownload`, `BytesDownloaded`; text KeyValues, at most 64 levels and 1 MiB per file (`vdf.rs`, `MAX_DEPTH`, `MAX_BYTES`), malformed files skipped; format from documentation, confirmed on real files at G-1 B0) and one line of `prefix/system.reg` at setup (files read through `guard.rs`: no link, at most 16 MiB). Files it never opens: everything under `Steam/config/`, `Steam/userdata/`, `ssfn*`, Steam's `logs/`.
 
-Logs: `logs/steam.log` (truncated when Steam starts, capped at 1 MiB), `logs/steam-setup.log` (capped at 256 KiB, as `winetricks.out`). Removal: the folder is renamed to `native/.steam-del-<unix time>` and deleted on a thread; a leftover from a crash is deleted at the next removal or setup. `library.json` is not touched.
+Logs (as built; `adapters/steam/log.rs`, `client.rs`):
+
+| File | Content | Size and life |
+|---|---|---|
+| `logs/steam.log` | the app's own Steam lines (`[<unix time>] <text>`, steps and plain reasons only) and the standard output and error of the Steam processes the app starts | capped at 1 MiB (`STEAM_CAP`): a bigger file is emptied when the app next writes a line of its own to it or reads Steam's status. When the app starts Steam and Steam is not running, the file is first rotated: the previous one is kept as `steam.log.1` (replacing an older one), and `steam.log` starts empty (DEF-STEAM3-07, `bb3174a`) |
+| `logs/steam.log.1` | the `steam.log` of the run before | written only by the rotation, capped at 1 MiB before it is moved |
+| `logs/steam-setup.log` | the setup's steps and reasons | capped at 256 KiB (`SETUP_CAP`, as `winetricks.out`): emptied when bigger at the start of a setup |
+
+None of the three is versioned or read back by the app; the page only gets their path in `SteamIssue.log`. Removal: the folder is renamed to `native/.steam-del-<unix time>` and deleted on a thread; a leftover from a crash is deleted at the next removal or setup (`remove.rs`, `sweep`). `library.json` is not touched.
 
 ## 13. Archive staging (temporary)
 
@@ -470,9 +505,9 @@ Location `crates/library/data/pc_games.json`, embedded (`pc_recipes.rs`); a JSON
   "registry": [{ "key": "Software\\Demo\\Game", "hives": ["HKCU"], "values": [{ "name": "Path", "type": "REG_SZ", "data": "{install}" }] }] }
 ```
 
-## 17. `game_fixes.json`, `game_windows.json`, `game_desktops.json`
+## 17. `game_fixes.json`, `game_windows.json`, `game_desktops.json`, `steam_hidden.json`
 
-All three in `crates/library/data/`, embedded, JSON arrays, read-only, loaded by `game_fixes.rs`; no version.
+The first three in `crates/library/data/`, embedded, JSON arrays, read-only, loaded by `game_fixes.rs`; no version. `steam_hidden.json` is described at the end of this section.
 
 `game_fixes.json` (`Fix`, all fields required): `id` (unique, also the mark kept in `ready`, e.g. `fix:nfs13-reverb`), `game`, `program` (file name, any case), `file` (relative to a Windows `Documents` folder, any case), `section`, `key`, `value` (the setting to set in an ini-like file), `why`. `program`, `file`, `section`, `key` must be non-blank; duplicate `id` is an error. Done once per game, so the person can turn the setting back on.
 
@@ -481,6 +516,12 @@ All three in `crates/library/data/`, embedded, JSON arrays, read-only, loaded by
 ```
 
 `game_windows.json` and `game_desktops.json` (`OwnWindow`): `game` (string, req.), `program` (string, req., non-blank, file name any case), `args` (string[], default `[]`; used in `game_windows.json`), `why` (string, req.). `game_windows.json`: the game starts in a window of its own and the app fits it. `game_desktops.json`: the game must run on the Wine virtual desktop even if it was set up framed.
+
+`steam_hidden.json` (STEAM-1 slice 2, as built): `crates/library/data/steam_hidden.json`, embedded with `include_str!` in `adapters/steam/library.rs` (`hidden_ids`); read-only; no version. A JSON object: `about` (string, a note for people; not read by the code) and `apps` (array of `{id: u32, name: string}`; only `id` is read, `name` is for people). A Steam app whose ID is listed is never shown in the library (REQ-STEAM-12; `is_not_a_game` in `crates/core/src/steam_library.rs` also hides any app whose name says "Redistributable", "Dedicated Server" or the word "SDK"). A file that does not parse gives an empty list (nothing hidden by ID). Six entries at `82836a3` (Steamworks Common Redistributables, SteamVR, Proton Experimental, three Steam Linux Runtimes); contents from the Domain expert's answer Q-21, documentation, not yet confirmed on real manifests.
+
+```json
+{ "about": "Steam app IDs that are not games ...", "apps": [ { "id": 228980, "name": "Steamworks Common Redistributables" } ] }
+```
 
 ## 18. Entity relationships
 
@@ -514,9 +555,9 @@ Embedded read-only entities (`SYSTEM`, `BIOS_SPEC`, `RECIPE`, `FIX`) live in the
 | Q-9 | Defaults of `Macro` (`impl Default`) not listed. |
 | Q-10 | Grammar of `.cfg` and `.cht` files not expanded. |
 | Q-11 | Two ROMs with the same stem in different folders share one save, state and override. Intended? |
-| Q-12 | `calls.log` appeared only in tests; confirm it is not written in production. |
-| Q-13 | The full set of marks that can appear in `ready` lines 4+ (fix marks, others) is not enumerated. |
-| Q-14 | `.arc-<job>.ptr`, `.staging.lock`, the sweep and the `.iso-<id>` staging are designed (WIZ-ARCHIVE, ADR-004) but not found in the committed code (step 3b). Re-verify after 3b. |
-| Q-15 | Name of the manifest file inside the backup zip, and whether `native/` should ever be backed up. |
-| Q-16 | Not listed under `native/`: other installer work folders (`.sikarugir-work`, caches of `winetricks`, downloaded Wine tarballs), `gptk` import folders, `installer.rs` offline dirs. |
+| Q-12 | **Answered 2026-12-23** (code): `calls.log` is written only by the fake `wine` script of the unit tests (`crates/library/src/adapters/wine_installer.rs`, inside `mod tests`); no production code writes it (section 12.2). |
+| Q-13 | **Answered 2026-12-23** (code, with a limit): the marks written at `82836a3` are listed in section 12.3, from the writers in `wine_installer.rs`, `game_fixes.rs` and `gptk.rs`, including the BASE-RETRY `winetricks-failed:` mark (ADR-005). A mark written elsewhere that the grep missed is possible; a new mark kind should be added to that table. |
+| Q-14 | Still open, re-checked 2026-12-23 at `82836a3`: `.arc-<job>.ptr`, `.staging.lock`, the sweep and the `.iso-<id>` staging are designed (WIZ-ARCHIVE, ADR-004) but not found in the committed code (step 3b; `archive/job.rs:329` says `resolve_pc_archive` is not built). Re-verify after 3b. |
+| Q-15 | Half answered 2026-12-23 (code): the manifest is `manifest.json` at the root of the zip, not under `data/` (`crates/library/src/adapters/archive.rs:8`, `MANIFEST`). Still open: whether `native/` should ever be backed up (a stakeholder question). |
+| Q-16 | Partly answered 2026-12-23 (code): the `winetricks` cache is `native/wine/winetricks-cache/` and the pinned tools folder is `native/wine/tools/bin/` (section 12.4). Still not listed under `native/`: `.sikarugir-work`, `native/templates/` (the Windows made once per engine and its logs, `wine_installer.rs`), downloaded Wine tarballs, `gptk` import folders, `installer.rs` offline dirs. |
 | Q-17 | Tauri/UI-side stored data (window state, UI preferences in browser storage, updater state in `src-tauri/src/commands/update.rs`, `gamepad.rs` mappings): not derived; the `Serialize` types there are IPC shapes as far as read. |
