@@ -743,6 +743,16 @@ mod tests {
         assert_eq!(p.patched_bytes, 535_008);
     }
 
+    // STEAM-DOCK-2 U-28 (AC-16): red until the swap commit
+    #[test]
+    #[ignore = "STEAM-DOCK-2: remove this line in the commit that swaps the Mac driver build"]
+    fn the_embedded_winemac_is_not_the_r2_build() {
+        let p = STEAM_WINEMAC.expect("a patched build for this pin");
+        assert!(!p.patched_sha256.starts_with("09d3028268fe"));
+        let key = super::super::steam::engine_copy::key(&p);
+        assert!(key.ends_with(&p.patched_sha256[..12]), "{key}");
+    }
+
     // STEAM-TRAY-1 U-02: a new Sikarugir pin without a rebuild is caught here
     #[test]
     fn the_patched_winemac_is_paired_with_the_current_sikarugir_pin() {

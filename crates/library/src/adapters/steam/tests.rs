@@ -74,6 +74,8 @@ struct World {
     copy_ready: bool,
     /// Writing a Mac Driver value fails.
     appdefault_fails: bool,
+    /// Writing this one Mac Driver value fails (STEAM-DOCK-2).
+    appdefault_fails_on: Option<&'static str>,
     /// Everything in order: `ensure`, `look`, `appdefault <name>`, the run labels, `start <label>`,
     /// `query`.
     seq: Vec<String>,
@@ -264,7 +266,8 @@ impl SteamSys for Fake {
         if l.starts_with("appdefault ") {
             // STEAM-TRAY-1: the values are kept apart from the other commands' order and limits
             w.limits.push((l.clone(), limit));
-            return if w.appdefault_fails {
+            let this_one = w.appdefault_fails_on == l.strip_prefix("appdefault ");
+            return if w.appdefault_fails || this_one {
                 Err("timed out".into())
             } else {
                 Ok(())
@@ -497,6 +500,7 @@ fn every_steam_command_runs_the_engines_own_wine_with_its_environment_and_never_
         // STEAM-TRAY-1 U-12
         Action::SetAppDefault(AppExe::Steam, AppDefault::ShowInDock),
         Action::SetAppDefault(AppExe::Steam, AppDefault::ShowTrayIcon),
+        Action::SetAppDefault(AppExe::SteamWebHelper, AppDefault::DockWhileWindow),
     ];
     let bin = wine.parent().unwrap().to_path_buf();
     for action in actions {
@@ -605,7 +609,9 @@ fn every_steam_command_runs_the_engines_own_wine_with_its_environment_and_never_
         APPDEFAULTS,
         [
             (AppExe::Steam, AppDefault::ShowInDock),
-            (AppExe::Steam, AppDefault::ShowTrayIcon)
+            (AppExe::Steam, AppDefault::ShowTrayIcon),
+            // STEAM-DOCK-2 U-23: the third row, last
+            (AppExe::SteamWebHelper, AppDefault::DockWhileWindow),
         ]
     );
     let server = build(&bed.paths, &wine, (false, false), Action::ServerKill);
@@ -640,6 +646,7 @@ fn every_steam_command_carries_the_same_environment() {
         // STEAM-TRAY-1 U-12
         Action::SetAppDefault(AppExe::Steam, AppDefault::ShowInDock),
         Action::SetAppDefault(AppExe::Steam, AppDefault::ShowTrayIcon),
+        Action::SetAppDefault(AppExe::SteamWebHelper, AppDefault::DockWhileWindow),
     ];
     for machine in [(true, false), (true, true), (false, false), (false, true)] {
         let first = build(&bed.paths, &wine, machine, actions[0]).env;
@@ -2194,7 +2201,12 @@ fn the_vendored_patch_and_source_record_match_the_app() {
         "AppDefaults"
     );
     for (exe, value) in APPDEFAULTS {
-        assert_eq!(exe.name(), "steam.exe");
+        assert!(["steam.exe", "steamwebhelper.exe"].contains(&exe.name()));
+        if *value == AppDefault::DockWhileWindow {
+            // read by the second patch of the series (U-27); this one ignores it (inert on r2)
+            assert!(!patch.contains(value.name()));
+            continue;
+        }
         // read as a C string or as a WCHAR array ({'S','h','o','w',...})
         let wide: Vec<String> = value.name().chars().map(|c| format!("'{c}'")).collect();
         assert!(
@@ -2213,6 +2225,169 @@ fn the_vendored_patch_and_source_record_match_the_app() {
     let licence = std::fs::read_to_string(vendor.join("COPYING.LIB")).unwrap();
     assert!(licence.contains("GNU LESSER GENERAL PUBLIC LICENSE"));
     assert!(licence.contains("Version 2.1"));
+}
+
+// ---- STEAM-DOCK-2: the helper is in the Dock only while it has a window (tech design 16) ----
+
+// U-23 (AC-12)
+#[test]
+fn the_helper_gets_the_dock_only_with_windows_value() {
+    let bed = Bed::new("dock-value");
+    let wine = bed.fake.engine.clone();
+    let action = Action::SetAppDefault(AppExe::SteamWebHelper, AppDefault::DockWhileWindow);
+    assert_eq!(APPDEFAULTS.len(), 3);
+    for machine in [(true, false), (true, true), (false, false), (false, true)] {
+        let b = build(&bed.paths, &wine, machine, action);
+        assert_eq!(
+            b.args,
+            [
+                "reg",
+                "add",
+                r"HKCU\Software\Wine\AppDefaults\steamwebhelper.exe\Mac Driver",
+                "/v",
+                "DockWhileWindow",
+                "/t",
+                "REG_SZ",
+                "/d",
+                "y",
+                "/f"
+            ]
+        );
+        assert_eq!(b.program, wine, "the engine's own wine");
+        let steam = build(&bed.paths, &wine, machine, Action::Steam(SteamArg::Plain));
+        assert_eq!(b.env, steam.env, "{machine:?}");
+        assert_eq!(prefix_env(&b), command::prefix_of(&bed.paths));
+    }
+    bed.done();
+}
+
+// U-24 (AC-13): on a driver that does not know the value, the helper keeps its icon
+#[test]
+fn the_dock_value_for_the_helper_is_fail_safe() {
+    let bed = Bed::new("dock-safe");
+    let wine = bed.fake.engine.clone();
+    let mut helper = 0;
+    for (exe, value) in APPDEFAULTS {
+        let b = build(
+            &bed.paths,
+            &wine,
+            (true, false),
+            Action::SetAppDefault(*exe, *value),
+        );
+        let (key, name, data) = (&b.args[2], &b.args[4], &b.args[8]);
+        if key.contains("steamwebhelper.exe") {
+            helper += 1;
+            assert_ne!(name, "ShowInDock");
+            assert_eq!(name, "DockWhileWindow");
+            assert!(data.starts_with('y'), "{data}");
+        } else {
+            assert!(key.contains(r"\steam.exe\"), "{key}");
+            assert_eq!(data, "n", "{name}");
+        }
+    }
+    assert_eq!(helper, 1);
+    bed.done();
+}
+
+// U-26 (AC-15)
+#[test]
+fn one_failed_value_write_of_three_is_logged_once_and_steam_starts() {
+    let (bed, _copy) = copy_bed("dock-write-fails");
+    bed.w().engine_on_mac = true;
+    bed.w().appdefault_fails_on = Some("DockWhileWindow");
+    let a = bed.adapter();
+    set_up(&a);
+    a.open().unwrap();
+    assert_eq!(
+        seq(&bed),
+        [
+            "ensure",
+            "appdefault ShowInDock",
+            "appdefault ShowTrayIcon",
+            "appdefault DockWhileWindow",
+            "start steam"
+        ]
+    );
+    let log = std::fs::read_to_string(a.steam_log()).unwrap();
+    assert_eq!(
+        log.matches("Steam's Dock settings could not be written")
+            .count(),
+        1,
+        "{log}"
+    );
+    drop(a);
+    bed.done();
+}
+
+// U-27 (AC-16): red until the swap commit vendors the second patch and its build
+#[test]
+#[ignore = "STEAM-DOCK-2: remove this line in the commit that swaps the Mac driver build"]
+fn the_vendored_patch_series_and_source_record_match_the_app() {
+    let vendor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/wine-winemac");
+    let read = |p: &str| std::fs::read_to_string(vendor.join(p)).unwrap();
+    let series = [
+        "patches/winemac-dock-hidetray.patch",
+        "patches/winemac-dock-dynamic.patch",
+    ];
+    // the script's own lines, without its comments: both patches in order, never the variant
+    let script: String = read("build.sh")
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let at = |name: &str| {
+        let file = name.trim_start_matches("patches/");
+        script
+            .find(file)
+            .unwrap_or_else(|| panic!("{file} is not applied by build.sh"))
+    };
+    assert!(at(series[0]) < at(series[1]));
+    assert!(!script.contains("winemac-tray-t1t2.patch"));
+    assert!(!script.contains("*.patch"), "a list, not a glob");
+    let source = read("SOURCE.md");
+    for p in series {
+        assert!(source.contains(p), "{p}");
+        assert!(source.contains(&sha(read(p).as_bytes())), "the SHA of {p}");
+    }
+    let pairing = super::super::engines::STEAM_WINEMAC.expect("a patched build");
+    assert!(source.contains(pairing.patched_sha256));
+    let patches = series.map(read).concat();
+    for (_, value) in APPDEFAULTS {
+        let wide: Vec<String> = value.name().chars().map(|c| format!("'{c}'")).collect();
+        assert!(
+            patches.contains(&format!("\"{}\"", value.name())) || patches.contains(&wide.join(",")),
+            "{} is read by the series",
+            value.name()
+        );
+    }
+}
+
+// U-30 (AC-14): the values are built and written by the Steam path only
+#[test]
+fn pc_games_never_get_the_helper_value() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = 0;
+    for root in [
+        crates.join("library/src"),
+        crates.join("core/src"),
+        crates.join("../src-tauri/src"),
+    ] {
+        for (name, path) in sources_under(&root) {
+            if path.components().any(|c| c.as_os_str() == "steam") || !name.ends_with(".rs") {
+                continue;
+            }
+            files += 1;
+            let text = std::fs::read_to_string(&path).unwrap();
+            for word in [
+                "SetAppDefault",
+                "DockWhileWindow",
+                "steamwebhelper.exe\\Mac",
+            ] {
+                assert!(!text.contains(word), "{name} has {word}");
+            }
+        }
+    }
+    assert!(files > 20, "{files} files read");
 }
 
 // U-10 (the adapter's half)
@@ -2239,9 +2414,9 @@ fn nothing_is_made_or_removed_while_the_prefix_runs() {
     bed.done();
 }
 
-// U-13
+// U-13, U-25 (AC-12)
 #[test]
-fn a_cold_start_writes_both_values_then_starts_steam_on_the_same_engine() {
+fn a_cold_start_writes_three_values_then_starts_steam_on_the_same_engine() {
     let (bed, copy) = copy_bed("tray-cold");
     bed.w().engine_on_mac = true;
     let a = bed.adapter();
@@ -2253,6 +2428,7 @@ fn a_cold_start_writes_both_values_then_starts_steam_on_the_same_engine() {
             "ensure",
             "appdefault ShowInDock",
             "appdefault ShowTrayIcon",
+            "appdefault DockWhileWindow",
             "start steam"
         ]
     );
@@ -2285,6 +2461,7 @@ fn a_cold_start_writes_both_values_then_starts_steam_on_the_same_engine() {
             "look",
             "appdefault ShowInDock",
             "appdefault ShowTrayIcon",
+            "appdefault DockWhileWindow",
             "start steam"
         ]
     );
@@ -2454,6 +2631,7 @@ fn no_metal_renderer_on_the_steam_path() {
         Action::RegQueryActiveUser,
         Action::SetAppDefault(AppExe::Steam, AppDefault::ShowInDock),
         Action::SetAppDefault(AppExe::Steam, AppDefault::ShowTrayIcon),
+        Action::SetAppDefault(AppExe::SteamWebHelper, AppDefault::DockWhileWindow),
     ];
     for action in actions {
         let b = build(&bed.paths, &copy, (true, false), action);
@@ -3534,7 +3712,7 @@ mod play {
         }
     }
 
-    // STEAM-TRAY-1 U-13/U-14 for Play: the cold start writes both values, then every command of
+    // STEAM-TRAY-1 U-13/U-14 for Play: the cold start writes the three values, then every command of
     // the run comes from the resolved engine
     #[test]
     fn play_runs_steam_and_the_hand_off_on_the_resolved_engine() {
@@ -3559,7 +3737,10 @@ mod play {
         let a = adapter(sys.clone(), clock);
         let stop = AtomicBool::new(false);
         assert!(a.launch(&dota(), &stop, &|_| {}).is_ok());
-        assert_eq!(*sys.writes.lock().unwrap(), ["ShowInDock", "ShowTrayIcon"]);
+        assert_eq!(
+            *sys.writes.lock().unwrap(),
+            ["ShowInDock", "ShowTrayIcon", "DockWhileWindow"]
+        );
         let calls = sys.calls.lock().unwrap().clone();
         assert_eq!(calls.first().map(String::as_str), Some("start -silent"));
         assert!(calls.contains(&"-applaunch 570".to_string()));

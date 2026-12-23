@@ -702,6 +702,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    // STEAM-DOCK-2 U-29: a regression pin (the general prune already does it, so not red first)
+    #[test]
+    fn an_r2_copy_is_pruned_after_the_swap() {
+        let root = temp("r2");
+        let paths = Paths::new(root.join("data").to_str().unwrap());
+        let stock_wine = fake_engine(&paths);
+        let d = dir(&paths);
+        let r2 = d.join("sikarugir-10.0-09d3028268fe");
+        std::fs::create_dir_all(r2.join("sikarugir-10.0/wswine.bundle/bin")).unwrap();
+        std::fs::write(
+            r2.join(".winemac-09d3028268fe65ca87c713f318362f77f32504ed9d74f794feb6311b0403a404"),
+            b"",
+        )
+        .unwrap();
+        std::fs::create_dir_all(d.join("foreign")).unwrap();
+        let p = pairing_for(STOCK, PATCHED);
+        assert!(ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false).patched);
+        assert_eq!(names_in(&d), ["foreign", key(&p).as_str()]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     // U-10 (the module's half): a look never makes, replaces or prunes anything
     #[test]
     fn a_look_changes_nothing_and_finds_a_ready_copy() {

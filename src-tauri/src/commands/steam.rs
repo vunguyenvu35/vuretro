@@ -227,6 +227,31 @@ mod tests {
         assert_eq!(watch_gap(SteamState::NotSetUp).as_secs(), 60);
     }
 
+    // STEAM-DOCK-2, K24 (REQ-STEAMPATCH-24): the front is given up before Steam is asked, and
+    // kept on offer only when Steam was started or asked
+    #[test]
+    fn open_steam_yields_the_front_first_and_renews_it_only_when_steam_opens() {
+        let steps = |opened: Result<(), SteamIssue>| {
+            let seen = std::cell::RefCell::new(Vec::new());
+            let done = open_in_front(
+                || seen.borrow_mut().push("yield"),
+                || {
+                    seen.borrow_mut().push("open");
+                    opened
+                },
+                || seen.borrow_mut().push("renew"),
+            );
+            (done.is_ok(), seen.into_inner())
+        };
+        assert_eq!(steps(Ok(())), (true, vec!["yield", "open", "renew"]));
+        for kind in [IssueKind::NotSetUp, IssueKind::SteamDidNotStart] {
+            assert_eq!(
+                steps(Err(SteamIssue::new(kind))),
+                (false, vec!["yield", "open"])
+            );
+        }
+    }
+
     // TA conformance should-fix 4: a setup that starts is looked at within 10 s, not 60 s
     #[test]
     fn the_supervisor_wakes_when_a_setup_or_a_start_begins() {

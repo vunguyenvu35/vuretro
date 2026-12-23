@@ -753,4 +753,57 @@ mod tests {
         assert!(!yield_to_wine(&fake));
         assert!(fake.yields.borrow().is_empty());
     }
+
+    // ---- STEAM-DOCK-2, K24: Open Steam keeps the yield alive while Steam gets ready ----
+
+    /// Run `keep_yielding` on a fake whose app is in front for the first `active_for` waits.
+    fn keep(supported: bool, active_for: u32, rounds: u32) -> (u32, usize) {
+        let fake = RefCell::new(Fake::new(supported, true));
+        let waits = std::cell::Cell::new(0);
+        keep_yielding(
+            rounds,
+            || {
+                waits.set(waits.get() + 1);
+                fake.borrow_mut().active = waits.get() <= active_for;
+            },
+            || Some(yield_to_wine(&*fake.borrow())),
+        );
+        let yields = fake.borrow().yields.borrow().len();
+        (waits.get(), yields)
+    }
+
+    // K-1 (REQ-STEAMPATCH-24): a slow cold start
+    #[test]
+    fn the_yield_is_renewed_while_the_app_waits_in_front_for_steam() {
+        assert_eq!(keep(true, 7, 120), (8, 7));
+    }
+
+    // K-2 (REQ-STEAMPATCH-24): Steam took the front, or the person went elsewhere
+    #[test]
+    fn the_renewal_ends_when_the_app_is_no_longer_in_front() {
+        assert_eq!(keep(true, 0, 120), (1, 0));
+    }
+
+    // K-3: it never runs on for ever, and not at all where macOS has no yield
+    #[test]
+    fn the_renewal_is_bounded_and_ends_where_the_call_is_missing() {
+        assert_eq!(keep(true, u32::MAX, 5), (5, 5));
+        assert_eq!(keep(false, u32::MAX, 5), (1, 0));
+    }
+
+    // K-4: a main thread too busy to answer in time says nothing, so the renewal goes on
+    #[test]
+    fn a_late_answer_does_not_end_the_renewal() {
+        let mut answers = vec![None, Some(true), None, Some(false), Some(true)].into_iter();
+        let mut asked = 0;
+        keep_yielding(
+            120,
+            || {},
+            || {
+                asked += 1;
+                answers.next().unwrap()
+            },
+        );
+        assert_eq!(asked, 4);
+    }
 }
