@@ -3,6 +3,7 @@
   import { openSteam } from '../lib/steam.svelte.js';
   import { isSteam, isOpen, sourceWords, showsFileRow, showsCoresButton, closeFirst } from '../lib/steamGames.js';
 import { gameScope } from '../lib/scope.js';
+import { hasGameSettings } from '../lib/settingsTabs.js';
 import { lazyCover } from '../lib/lazyCovers.js';
 import { gameMenuItems, insertRetryItem } from '../lib/gameMenu.js';
 import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, applyPatch, covers, icons, setLayout, pinCovers, pickRomFiles, pickRomFolder, clearRecent, setSort } from '../lib/store.svelte.js';
@@ -465,6 +466,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
       <button class="btn wide" title="MAME saves keys changed in its own menu and they win over the ones above. Close the game first." onclick={() => resetMameInputs(selected)}>Reset MAME key changes</button>
     {/if}
 
+    {#if hasGameSettings(selected.system)}
     <details class="gset">
       <summary class="label">Settings for this game</summary>
       {#key selected.path}
@@ -477,6 +479,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
         />
       {/key}
     </details>
+    {/if}
 
     <SaveSlots game={selected} version={ov?.games.map((g) => g.last_played).join()} />
 

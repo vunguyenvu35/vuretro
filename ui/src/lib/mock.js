@@ -2,6 +2,7 @@
 // `api.js` falls back to these handlers, which mirror the Tauri commands one to one.
 
 import * as F from './pcarchive.fixtures.js';
+import { OVERRIDABLE_FIELDS } from './settingsTabs.js';
 
 const mockBios = (system, file, required, note, state = 'missing') => ({ system, file, required, note, state });
 const emptyMock = typeof location !== "undefined" && location.hash.includes("empty");
@@ -606,15 +607,16 @@ mock.remove_steam = async () => {
 };
 
 // per-system overrides and key bindings, kept in memory for browser development
+const NO_OVERRIDE = Object.fromEntries(OVERRIDABLE_FIELDS.map((f) => [f, null]));
 const mockOverrides = {};
 const mockSystemControls = {};
 const scoped = (system) => {
   const ov = mockOverrides[system] ?? {};
   const eff = { ...mockGame };
-  for (const k of ['window_scale', 'crt', 'rewind']) if (ov[k] != null) eff[k] = ov[k];
-  return { effective: eff, inherited: { ...mockGame }, overridden: { window_scale: null, crt: null, rewind: null, ...ov }, recommended: { integer_scale: true, crt: false, lcd: true } };
+  for (const k of OVERRIDABLE_FIELDS) if (ov[k] != null) eff[k] = ov[k];
+  return { effective: eff, inherited: { ...mockGame }, overridden: { ...NO_OVERRIDE, ...ov }, recommended: { integer_scale: true, crt: false, lcd: true } };
 };
-mock.get_scoped_settings = async ({ system }) => (system ? scoped(system) : { effective: { ...mockGame }, inherited: { ...mockGame }, overridden: { window_scale: null, crt: null, rewind: null } });
+mock.get_scoped_settings = async ({ system }) => (system ? scoped(system) : { effective: { ...mockGame }, inherited: { ...mockGame }, overridden: { ...NO_OVERRIDE } });
 mock.set_system_override = async ({ system, overrides }) => {
   const clean = Object.fromEntries(Object.entries(overrides).filter(([, v]) => v != null));
   if (Object.keys(clean).length) mockOverrides[system] = clean;
@@ -625,8 +627,8 @@ const mockGameOv = {};
 mock.get_game_override = async ({ path }) => {
   const ov = mockGameOv[path] ?? {};
   const eff = { ...mockGame };
-  for (const k of ['window_scale', 'crt', 'rewind']) if (ov[k] != null) eff[k] = ov[k];
-  return { effective: eff, inherited: { ...mockGame }, overridden: { window_scale: null, crt: null, rewind: null, ...ov } };
+  for (const k of OVERRIDABLE_FIELDS) if (ov[k] != null) eff[k] = ov[k];
+  return { effective: eff, inherited: { ...mockGame }, overridden: { ...NO_OVERRIDE, ...ov } };
 };
 mock.set_game_override = async ({ path, overrides }) => {
   const clean = Object.fromEntries(Object.entries(overrides).filter(([, v]) => v != null));

@@ -1,6 +1,6 @@
 // DEF-GAME-SETTINGS: "Settings for this game" in the Library details panel (docs/03-design/SET-13/screen-spec.md, section 9).
 // Library is drawn on the server side of Vite (no DOM), so the rows themselves, which wait for the loaded values, and the
-// measures are checked on a render of the real page (scripts/ui-shots.mjs library:game-settings).
+// measures are checked on a render of the real page.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
