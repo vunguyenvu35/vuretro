@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- **Settings:** the bar under the chosen tab has its full 2 px, switches, the preview and confirmation boxes no longer move when the system asks for reduced motion, and long folder names in Disk space end in "…" instead of running under the size (DEF-DSPEC-01, 02, 04). Checked with automated tests and measured in headless Chrome with sample data only; not yet seen in the real app.
 - **PC games and Steam (Mac):** a Windows game or a Steam game opened from vuretro now takes keyboard input at once, without a click on its window, on macOS 14 and later (STEAM-KEYFOCUS-1). Checked with automated tests at code level only; not yet tried on a real game (the stakeholder checks it on a build from `main`).
 - **App:** gamepad navigation, the game menu, cover updates and download progress work again; a missing import stopped them at start. Checked with automated tests and headless screenshots of the page with the mock and a fake gamepad only; not yet tried in the real app or with a real gamepad.
 - **PC games (Mac):** making the Windows for an engine such as Sikarugir 10.0 now stops Wine's server with the engine's own libraries, waits up to 10 seconds for the new Windows to be saved, and a failed install log now also holds the output of that step. Checked with automated tests on fake engines only; the effect on the real Dragon Ball install is not yet verified (the cause is a hypothesis from otool and logs).
