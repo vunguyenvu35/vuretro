@@ -475,7 +475,8 @@
   .saved.show { opacity: 1; transform: none; }
 
   /* ---- the tab strip: game settings on the left, app tabs after a gap ---- */
-  .tabs { display: flex; gap: 2px; margin-top: 22px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+  /* the line is drawn inside the padding box: overflow-x clips at a border, and the chosen tab's bar covers the line */
+  .tabs { display: flex; gap: 2px; margin-top: 22px; padding-bottom: 1px; box-shadow: inset 0 -1px var(--border); overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
   .tabs button { flex: none; position: relative; background: none; border: 0; padding: 10px 16px 12px; font: 600 14px var(--font-body); color: var(--muted); border-radius: 8px 8px 0 0; transition: color .15s, background .15s; }
   .tabs button.first-app { margin-left: 22px; }
@@ -492,7 +493,7 @@
   .preview { position: relative; height: 320px; padding: 16px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; overflow: hidden;
     background: radial-gradient(70% 90% at 50% 0%, #1c2236 0%, #0d101a 70%); border-bottom: 1px solid var(--border); }
   .glow { position: absolute; inset: auto 0 -40% 0; height: 70%; background: radial-gradient(50% 60% at 50% 0%, color-mix(in srgb, var(--brand-magenta) 28%, transparent), transparent 70%); pointer-events: none; }
-  .monitor { position: relative; padding: 10px; border-radius: 12px; background: linear-gradient(180deg, #1b2030, #0b0e16); box-shadow: 0 0 0 1px rgba(255,255,255,.07), 0 24px 50px rgba(0,0,0,.55); transition: width .3s cubic-bezier(.3,.8,.2,1); }
+  .monitor { position: relative; padding: 10px; border-radius: 12px; background: linear-gradient(180deg, #1b2030, #0b0e16); box-shadow: 0 0 0 1px rgba(255,255,255,.07), 0 24px 50px rgba(0,0,0,.55); transition: width .25s cubic-bezier(.3,.8,.2,1); }
   .game { display: block; width: 100%; height: auto; border-radius: 5px; aspect-ratio: 304 / 224; }
   .scan { position: absolute; inset: 10px; border-radius: 5px; background: repeating-linear-gradient(0deg, rgba(0,0,0,.2) 0 1px, transparent 1px 3px); pointer-events: none; }
   .dim { position: relative; font-size: 12px; color: var(--muted); background: rgba(255,255,255,.05); border: 1px solid var(--border); padding: 4px 12px; border-radius: 999px; }
@@ -531,6 +532,8 @@
   .switch span { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--muted); box-shadow: 0 1px 4px rgba(0,0,0,.5); transition: transform .22s cubic-bezier(.3,.8,.2,1), background .2s; }
   .switch.on { background: var(--accent); border-color: var(--accent); }
   .switch.on span { transform: translateX(22px); background: #fff; }
+
+  @media (prefers-reduced-motion: reduce) { .monitor, .thumb, .seg button, .switch, .switch span { transition: none; } }
 
   /* ---- slider ---- */
   .slider { display: flex; align-items: center; gap: 12px; color: var(--faint); flex: none; width: 360px; }

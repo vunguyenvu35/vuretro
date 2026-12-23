@@ -175,6 +175,7 @@
   .switch span { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
   .switch.on { background: color-mix(in srgb, var(--accent) 30%, var(--bg)); border-color: var(--accent); }
   .switch.on span { transform: translateX(18px); background: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { .switch span { transition: none; } }
   /* in the narrow details panel the rows stack: text on top, controls below */
   @container (max-width: 440px) {
     .row { flex-wrap: wrap; padding: 12px 14px; gap: 10px; }
