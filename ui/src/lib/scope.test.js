@@ -40,3 +40,22 @@ test('T-SCP-9: the list shows systems, so a library with only Windows games chan
   const only = { ...overview, games: overview.games.filter((g) => g.system === 'windows') };
   assert.deepEqual(scopeOptions(only, 'windows').map((o) => o.label), ['All games', 'Neo Geo', 'Super Nintendo']);
 });
+
+// DEF-021 (screen-spec.md 9.4): a chosen game counts only while the library lists it
+const without = (path) => ({ ...overview, games: overview.games.filter((g) => g.path !== path) });
+
+test('T-GONE-1 / T-GONE-3 / T-GONE-7: a game that is not in the list reads as All games and is not offered; another one leaving changes nothing', () => {
+  for (const { path } of overview.games) {
+    assert.equal(editedScope(gameScope(path), without(path)), '', path);
+    assert.deepEqual(scopeOptions(without(path), gameScope(path)).map((o) => o.label), ['All games', 'Neo Geo', 'Super Nintendo'], path);
+  }
+  assert.equal(editedScope(gameScope('/r/a.sfc'), without('/r/c.zip')), gameScope('/r/a.sfc'));
+  assert.equal(editedScope(gameScope('/r/a.sfc'), null), '', 'no list yet');
+});
+
+test('T-GONE-9 / T-GONE-11: listed again it is the choice again; a system is not checked against the games, and a renamed game shows its new name', () => {
+  assert.equal(editedScope(gameScope('/r/a.sfc'), overview), gameScope('/r/a.sfc'));
+  assert.equal(editedScope('snes', { ...overview, games: [] }), 'snes');
+  const renamed = { ...overview, games: overview.games.map((g) => (g.path === '/r/a.sfc' ? { ...g, title: 'New Name' } : g)) };
+  assert.equal(scopeOptions(renamed, editedScope(gameScope('/r/a.sfc'), renamed)).at(-1).label, 'New Name');
+});

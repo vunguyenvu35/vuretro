@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { gameKey, profilesOf, consoleGames, macroScopes, openingScope } from './macros.js';
+import { gameKey, profilesOf, consoleGames, macroScopes, openingScope, editedMacroScope, macroHint } from './macros.js';
 
 test('a game is found by its file name without extension, lower case, on any OS', () => {
   assert.equal(gameKey('/roms/neogeo/FSwords.zip'), 'fswords');
@@ -59,4 +59,24 @@ test('T-CWN-20: with only Windows games the list is "Every game"', () => {
   const only = { systems: library.systems.filter((s) => s.id === 'windows'), games: library.games.filter((g) => g.system === 'windows') };
   assert.deepEqual(macroScopes(only).map((o) => o.label), ['Every game']);
   assert.deepEqual(macroScopes(null).map((o) => o.label), ['Every game']);
+});
+
+test('T-GONE-12: a chosen game, or a chosen system without games, that is no longer in the list reads as every game', () => {
+  const choice = (overview, c) => editedMacroScope(macroScopes(overview), c);
+  for (const c of ['', 'sys:snes', 'alpha', 'twin']) assert.equal(choice(library, c), c, `"${c}" is listed`);
+  const gone = { systems: library.systems.map((s) => ({ ...s, game_count: s.id === 'snes' ? 0 : s.game_count })), games: library.games.filter((g) => g.system !== 'snes') };
+  for (const c of ['sys:snes', 'alpha', 'twin']) assert.equal(choice(gone, c), '', c);
+});
+
+test('T-GONE-13: another console game with the same file name keeps the entry, with its own title', () => {
+  const two = { ...library, games: [...library.games, { system: 'psx', title: 'Alpha Again', path: '/r/psx/alpha.chd' }] };
+  const one = { ...two, games: two.games.filter((g) => g.path !== '/r/snes/alpha.sfc') };
+  assert.equal(editedMacroScope(macroScopes(one), 'alpha'), 'alpha');
+  assert.equal(macroScopes(one).find((o) => o.value === 'alpha').label, 'Alpha Again');
+});
+
+test('T-CWN-25 / T-CWN-26: the hint says what the choice covers, and speaks of Windows games with every game only', () => {
+  assert.equal(macroHint('', ''), 'Available in all console games. Windows games use the controls set inside the game.');
+  assert.equal(macroHint('sys:snes', 'Super Nintendo'), 'Played in every Super Nintendo game, together with the macros for every game.');
+  assert.equal(macroHint('alpha', ''), 'Played together with the macros of its system and for every game.');
 });

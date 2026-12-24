@@ -53,7 +53,7 @@ test('T-CWN-10 / T-CWN-11 / T-CWN-13 / T-CWN-21: key bindings, macros and cheats
   }
 });
 
-test('T-SCP-4 / T-SCP-5 / T-SCP-11 / T-CWN-3 / T-CWN-24 / T-CWN-26: with a Windows choice Settings and Controls read "All games", without a note, and leave the choice alone', async () => {
+test('T-SCP-4 / T-SCP-5 / T-SCP-11 / T-CWN-3 / T-CWN-24 / T-CWN-26 / T-GONE-1 / T-GONE-2: with a Windows choice, or a game that is gone, Settings and Controls read "All games", without a note, and leave the choice alone', async () => {
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
   try {
     const { render } = await vite.ssrLoadModule('svelte/server');
@@ -65,7 +65,7 @@ test('T-SCP-4 / T-SCP-5 / T-SCP-11 / T-CWN-3 / T-CWN-24 / T-CWN-26: with a Windo
     const note = () => render(Controls, { props: {} }).body.includes('class="scopenote');
     const NOTE = 'Windows games use the controls set inside the game.';
     const hint = () => render(Controls, { props: {} }).body.match(/<span class="hint[^>]*>([^<]*)</)?.[1];
-    for (const scope of ['', 'windows', 'game:steam:1']) {
+    for (const scope of ['', 'windows', 'game:steam:1', 'game:/r/gone.sfc']) {
       app.scope = scope;
       assert.equal(hint(), `Each system can have its own buttons: a NES pad and a PlayStation pad are not alike. ${NOTE}`, `T-CWN-24, "${scope}"`);
       for (const tab of ['display', 'gameplay', 'sound']) {
@@ -79,9 +79,12 @@ test('T-SCP-4 / T-SCP-5 / T-SCP-11 / T-CWN-3 / T-CWN-24 / T-CWN-26: with a Windo
     }
     for (const tab of ['display', 'gameplay', 'sound']) {
       app.settingsTab = tab;
-      for (const scope of ['windows', 'game:/r/c.zip', 'game:steam:1']) {
+      // the editor of one system or game says "Loading…" until its values are there, which is all the time here
+      const scoped = () => render(Settings, { props: {} }).body.includes('Loading…');
+      for (const scope of ['windows', 'game:/r/c.zip', 'game:steam:1', 'game:/r/gone.sfc', 'game:steam:404']) {
         app.scope = scope;
         assert.equal(choice(Settings), 'All games', `${tab}, ${scope}`);
+        assert.equal(scoped(), false, `the rows are those of All games too, ${tab}, ${scope}`);
         assert.equal(choice(Controls), 'All games', scope);
         assert.equal(note(), false, `no note on Controls, ${scope}`);
         assert.equal(app.scope, scope, 'opening a page does not change the choice');
@@ -89,6 +92,7 @@ test('T-SCP-4 / T-SCP-5 / T-SCP-11 / T-CWN-3 / T-CWN-24 / T-CWN-26: with a Windo
       for (const [scope, label] of [['snes', 'snes'], ['game:/r/a.sfc', 'Title of /r/a.sfc']]) {
         app.scope = scope;
         assert.equal(choice(Settings), label);
+        assert.equal(scoped(), true, `the rows are those of ${label}`);
         assert.equal(choice(Controls), label);
         assert.equal(note(), true, 'T-CWN-6: a console choice keeps its note');
       }
