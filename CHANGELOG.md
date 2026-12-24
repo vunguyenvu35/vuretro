@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- **Macros:** Macros of games with a dot in their name (such as Dr. Mario) are now kept and shown. Macros made for such a game before this version have to be made again; some may show up under another game with a shorter name, where you can delete them. Macros of games with accented capitals in their name (such as POKÉMON) now play (DEF-024, DEF-025). Checked with automated tests on real files in a temporary folder only; not yet tried in the real app.
 - **Settings and Controls:** the pink light under the Display preview fades softly instead of starting with a hard line through the size label, and "Applies to" on Controls no longer sits against the text above it (DEF-RESHOOT-03, 04). Checked with automated tests and measured in headless Chrome with sample data only; not yet seen in the real app.
 - **Settings:** the bar under the chosen tab has its full 2 px, switches, the preview and confirmation boxes no longer move when the system asks for reduced motion, and long folder names in Disk space end in "…" instead of running under the size (DEF-DSPEC-01, 02, 04). Checked with automated tests and measured in headless Chrome with sample data only; not yet seen in the real app.
 - **PC games and Steam (Mac):** a Windows game or a Steam game opened from vuretro now takes keyboard input at once, without a click on its window, on macOS 14 and later (STEAM-KEYFOCUS-1). Checked with automated tests at code level only; not yet tried on a real game (the stakeholder checks it on a build from `main`).

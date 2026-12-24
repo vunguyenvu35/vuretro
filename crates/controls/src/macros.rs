@@ -111,11 +111,18 @@ pub struct MacroConfig {
     pub active: BTreeMap<String, String>,
 }
 
-/// The key a game's macros are stored under: its file name without extension, lower case.
+/// The key a game's macros are stored under: its file name without extension, lower case. Give
+/// it a path or a file name with its extension, never a key or a name already cut: the extension
+/// is cut once (DEF-024). `gameKey` of the page (`ui/src/lib/macros.js`) follows the same rule.
 pub fn game_key(rom: &str) -> String {
     let name = rom.rsplit(['/', '\\']).next().unwrap_or(rom);
-    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
-    stem.to_ascii_lowercase()
+    // a name whose only dot comes first (`.hidden`) has no extension
+    let stem = match name.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem,
+        _ => name,
+    };
+    // accented capitals too, as the page does (DEF-025)
+    stem.to_lowercase()
 }
 
 fn clean_actions(list: &mut Vec<String>) {
@@ -162,6 +169,8 @@ impl Macro {
 }
 
 impl MacroConfig {
+    /// The rules of what is stored. The keys of games are only lower-cased: they were cut when
+    /// they were made, and a dot in them belongs to the name (DEF-024).
     pub fn sanitized(mut self) -> Self {
         let fix = |v: Vec<Macro>| -> Vec<Macro> { v.into_iter().map(Macro::sanitized).collect() };
         self.global = fix(self.global);
@@ -174,7 +183,7 @@ impl MacroConfig {
         self.games = self
             .games
             .into_iter()
-            .map(|(k, v)| (game_key(&k), fix(v)))
+            .map(|(k, v)| (k.to_lowercase(), fix(v)))
             .filter(|(_, v)| !v.is_empty())
             .collect();
         self.profiles = self
@@ -197,7 +206,7 @@ impl MacroConfig {
                         ..p
                     })
                     .collect();
-                (game_key(&k), list)
+                (k.to_lowercase(), list)
             })
             .filter(|(_, list)| !list.is_empty())
             .collect();
@@ -206,7 +215,7 @@ impl MacroConfig {
         self.active = self
             .active
             .into_iter()
-            .map(|(k, id)| (game_key(&k), id))
+            .map(|(k, id)| (k.to_lowercase(), id))
             .filter(|(k, id)| {
                 profiles
                     .get(k)
@@ -216,13 +225,9 @@ impl MacroConfig {
         self
     }
 
-    /// The macros the runner plays for the ROM it was started with.
+    /// The macros the runner plays for the ROM it was started with (its path, uncut).
     pub fn for_rom(&self, rom: &Path, system: &str) -> Vec<Macro> {
-        let name = rom
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        self.for_game(&game_key(&name), system)
+        self.for_game(&game_key(&rom.to_string_lossy()), system)
     }
 
     /// The macros active in a game: those of its system, its own (shared by every character),
