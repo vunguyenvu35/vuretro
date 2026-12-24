@@ -97,3 +97,43 @@ Run on 2026-12-23 with this same `winemac.so`, Steam signed in, in the test pref
 If the icon stays after a close, note the time. The app runs Steam with Wine's messages off, so `steam.log` will not say why. By reading (not tried), starting vuretro with `VURETRO_WINEDEBUG=err+all,trace+dockpresence` puts the driver's reasons there.
 
 Limits: one Mac and one Steam build; the packaged app was not built; nothing ran on Linux or Windows.
+
+---
+
+# Addendum for the handoff report
+
+## Team checks on r3.1, 2026-12-24, 08:01 to 08:12
+G-1 test prefix, all three values set and read back, Steam signed in by itself. The `winemac.so` used is `84012d62…`, byte-identical to the vendored file on the branch.
+
+**AC-T11: five new cold starts, 5 of 5.** These are counted apart from the soak's 32 closes and yesterday's two starts.
+
+| Point | Result, the same in all five |
+|---|---|
+| Steam processes in the Dock | exactly one, the helper; never more than one at any look during startup (about one look per second) |
+| One close by command | icon gone 1.50 to 1.58 s after the window |
+| One reopen by command | icon and window back |
+| Retries, lost timers, mac driver errors, crash reports | none |
+
+- One misread happened, in start 2 while the window was shown. The driver repaired it within 2 ms and the icon stayed.
+- Steam was again in the background at every close. **Closing with the X while Steam is active is still untested**, and stays the user's first check.
+
+**AC-T20: one start on the stock engine, as expected.** Two Steam processes were in the Dock (`steam.exe` and the helper). Both were still there 4 s and 14 s after the close, and after the reopen.
+
+**Menu-bar item: not verified by these runs.** `lsappinfo` does not show menu-bar items. My window listing found none on r3.1, but also none on stock, where one is expected, so it proves nothing. The remaining evidence is older: the r2 trial, and the user seeing no Steam item on r3. The user should look again.
+
+**Wine's messages for a stuck icon.** Start 5 used a shorter setting than the one in the handoff. It logged every step of the driver's decision, in about a third of the log size (172 KB against 514 KB). To use it, quit vuretro (which also stops Steam), then run this with the real path of the app:
+
+```sh
+open --env VURETRO_WINEDEBUG=-all,err+all,trace+dockpresence /path/to/Vuretro.app
+```
+
+Then use Open Steam. The lines to look for in `steam.log` contain `dockpresence`. I tried the setting with the trial scripts only. That the app passes it on to Steam is from reading the code, and the `open` command itself is untried. It only helps if set before Steam starts, so an icon that is already stuck has to be reproduced.
+
+**Updater and toasts.** No updater window or toast was identified. In every start a second 700x440 window appeared briefly after the main one and closed by itself, without affecting the icon. I don't know what it is; the logs are kept.
+
+**Correction to the handoff, section 5:** AC-T11 and AC-T20 move from "did not finish" to done, except for what only the eye can check.
+
+# State afterwards
+- Steam is stopped and the three values are deleted.
+- Nothing of mine is running. `winedevice.exe` 5821 is still there, untouched.
+- The new script (`60-starts.sh`) and all logs are in `/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target/wine-spike-r31-20261223-backup/trial-r3/`.
