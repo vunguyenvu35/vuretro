@@ -8,13 +8,64 @@ links: STEAM-DOCK-2; STEAM-TRAY-1; ADR-012
 ---
 Role: engineer
 
-# WIP: handoff, STEAM-DOCK-2 app side (not finished, work held on 2026-12-23)
+# Handoff: STEAM-DOCK-2, app side, r1
 
-The code is complete at `093a894`; this report is not. Still to write: the results and limits sections.
+- Branch: `feature/STEAM-TRAY-1`. Code head: `093a894`; this report is on top of it (docs only). Environment: one Mac, macOS arm64.
+- Clean handoff (PRO-34): the worktree is clean except the BA's open edit of `docs/01-business-analysis/spec/steam-engine-patch.md`, which is not mine. The scoped tests ran on a clean `git archive` extract of `4d38f95`: green. `093a894` merges a later `main` on top; `git diff 4d38f95 093a894 -- crates src-tauri vendor` is empty, so the tests were not run again.
+- Not a PASS. The driver swap is not in this handoff.
 
-## The driver swap (r3.1), rehearsed in a scratch extract only
+## 1. Done
 
-One commit, only after the trial of r3.1. Files:
+| Commit | What |
+|---|---|
+| `352d16d`, `093a894` | `main` merged in, up to `0952f42`; conflicts in the changelog and SECURITY-PRIVACY |
+| `f5ba3ea` | tests first; they did not compile before the code |
+| `f27e389` | the code, and the third value in SECURITY-PRIVACY |
+| `4d38f95` | the changelog entry for Open Steam |
+
+- **The value (REQ-STEAMPATCH-29, AC-12 to AC-15).** `DockWhileWindow` = `y` is written for `steamwebhelper.exe`, in the Steam prefix only, before every cold start and not on a hand-off. A failed write is one line in `steam.log`; Steam still starts. No `ShowInDock` is written for the helper. The r2 driver ignores the value.
+- **Open Steam (REQ-STEAMPATCH-24, K24).** vuretro yields the front before it opens Steam, then renews the yield every 0.5 s for at most a minute. It stops when vuretro is no longer in front, or when macOS has no yield. Play's renewal (`raise_wine_game`) was not reused: it also activates and moves the window. Play is unchanged.
+
+## 2. How to check
+
+```sh
+cargo fmt --all --check && (cd src-tauri && cargo fmt --check)
+cargo clippy -p vuretro-library -p vuretro-runner --all-targets -- -D warnings
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test -p vuretro-library
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+Use the `CARGO_TARGET_DIR` and `CXXFLAGS` prefix of process.md (PRO-32).
+
+## 3. Self-check results (not a PASS confirmation)
+
+| Check | Result |
+|---|---|
+| fmt, root and src-tauri (extract) | clean |
+| library tests (extract) | 675 passed, 0 failed, 23 ignored |
+| src-tauri tests (extract) | 34 passed, 0 failed |
+| clippy: library, runner, src-tauri (worktree) | clean |
+| runner tests | not run: its code and the API it uses did not change |
+| UI tests | not run: no UI file changed here; those in the diff come from `main` |
+| docs-linkcheck at `4d38f95` | 142 problems, none in CHANGELOG or SECURITY-PRIVACY; not compared with `main` |
+
+## 4. Tests that changed, and departures from the design
+
+- Tests that listed two values now list three (tech design 16.2). U-03 skips the new value, which the r2 patch does not read; U-27 covers it after the swap.
+- U-27 and U-28 are `#[ignore]`d so that the branch stays green until the swap. The design had them red. Run by name, both fail today, as intended.
+- U-29 passed from the start: it is a regression pin, as the design says.
+- Tech design 16.1 says nothing in `src-tauri` changes; K24 does change it (`front.rs`, `commands/steam.rs`).
+
+## 5. Not verified, limits
+
+- Nothing ran with Wine, Steam or the app: the value in a real registry, Steam in front and its keys are not tried (AC-A6). The call from `open_steam` to the tested steps was checked by reading.
+- If another Steam window (for example its updater) takes the front first, the renewal ends, and a later sign-in window could open behind vuretro.
+- Out of scope, by reading: first-time setup and "Uninstall in Steam" also open Steam, without a yield.
+
+## 6. The driver swap (r3.1), rehearsed in a scratch extract only
+
+The 178 Steam and engine tests of the library passed there, with U-27 and U-28 running; nothing else was run on it. One commit, only after the trial of r3.1. Files:
 
 1. `vendor/wine-winemac/winemac.so`: the r3.1 build, SHA-256 `84012d6271213eb48478732e34de73732e67bc92141b77c18741ea1749263983`, 545,344 bytes.
 2. `vendor/wine-winemac/patches/winemac-dock-dynamic.patch`: new, SHA-256 `dcb9d6dca61c432fb264bc561cff5ab0d26ff9e8eee25a8cb94aaae2350d2784`.
