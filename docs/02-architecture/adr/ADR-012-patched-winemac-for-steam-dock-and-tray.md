@@ -21,7 +21,7 @@ Role: ta
 
 # ADR-012: Steam runs on a copy of the Sikarugir engine whose `winemac.so` is rebuilt from wine-10.0 plus a small vuretro patch (one Dock icon, a tray menu that closes) — spike first
 
-- Status: Accepted (2026-12-23, [CD-038](../../06-governance/decisions/CD-038.md), "theo khuyến nghị, duyệt ADR-012 và tắt winedevice còn sót"; option A of the [trial report](../../01-business-analysis/reports/domain-expert/2026-12-23-winemac-trial.md)). Scope as chosen by CD-037 (D1 + P-a2, C-1) and delivery R2 (the binary embedded in the app, Q-A = R2). The open trial checks are acceptance tests of STEAM-TRAY-1 on the packaged build; CD-038 put them before the merge, CD-041 section 7 moved them to after it. Built on `feature/STEAM-TRAY-1`, not merged. (Was Proposed; the spike was approved by CD-035.) Revision (c), 2026-12-23 (STEAM-DOCK-2, CD-041 = A): patch r3 adds D3, the helper's Dock icon only while a Steam window is shown or minimized; it is adopted behind the team's soak and checks, with the stakeholder's trial after the merge (CD-041 section 7) and no new ADR vote (section "Revision 2026-12-23 (c)").
+- Status: Accepted (2026-12-23, [CD-038](../../06-governance/decisions/CD-038.md), "theo khuyến nghị, duyệt ADR-012 và tắt winedevice còn sót"; option A of the [trial report](../../01-business-analysis/reports/domain-expert/2026-12-23-winemac-trial.md)). Scope as chosen by CD-037 (D1 + P-a2, C-1) and delivery R2 (the binary embedded in the app, Q-A = R2). The open trial checks are acceptance tests of STEAM-TRAY-1 on the packaged build; CD-038 put them before the merge, CD-041 section 7 moved them to after it. Built on `main` since cdc92fc (2026-12-24). (Was Proposed; the spike was approved by CD-035.) Revision (c), 2026-12-23 (STEAM-DOCK-2, CD-041 = A): patch r3 adds D3, the helper's Dock icon only while a Steam window is shown or minimized; it is adopted behind the team's soak and checks, with the stakeholder's trial after the merge (CD-041 section 7) and no new ADR vote (section "Revision 2026-12-23 (c)").
 - Date: 2026-12-23. Proposed by: TA. Decided by: the user, 2026-12-23 (CD-038). Links: STEAM-TRAY-1, CD-035, CD-037, CD-038.
 
 ## Context
@@ -369,7 +369,7 @@ Sources: [CD-041](../../06-governance/decisions/CD-041.md) (Q1 = A, D-Q03 revers
 **The vendored binary is replaced.** After the soak and the other conditions of TD 16.6b, on the STEAM-TRAY-1 branch (TD-STEAM-TRAY-1 section 16):
 - `vendor/wine-winemac/winemac.so` becomes the r3 build; the r3 patch is added beside the r2 patch as a second, applied patch; `SOURCE.md`, `SHA256SUMS.txt` and the patch headers name both patches, their order and the r3 SHA; `THIRD-PARTY-NOTICES.md`'s change summary gains the r3 files and date (LGPL §2(a)).
 - `STEAM_WINEMAC.patched_sha256` and `patched_bytes` take the r3 values; `engine_sha256` and `stock_winemac_sha256` stay (same pin, same stock file).
-- The copy's folder key takes the new first 12 hex, so a copy made from r2 is pruned by `ensure` at the next cold start. The r2 binary never shipped (STEAM-TRAY-1 is not merged), so only test machines hold such a copy.
+- The copy's folder key takes the new first 12 hex, so a copy made from r2 is pruned by `ensure` at the next cold start. The r2 binary never shipped (the merge cdc92fc brought r3.1 to `main`), so only test machines hold such a copy.
 - The r2 binary stays in git history only; the app embeds one build.
 
 **Gate.** Changed by CD-041 section 7: steps 1 and 1a block the swap; steps 2 to 4 are done by the stakeholder on a build of `main` after the merge.

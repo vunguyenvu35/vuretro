@@ -1,0 +1,51 @@
+---
+id: TRIAL-STEAM-USER-ROUND
+status: draft
+date: 2026-12-24
+author-role: pm
+language: Vietnamese, an exception to the English rule for documents, because only the user reads and fills in this list
+sources: docs/05-quality/reports/tester/2026-12-24-test-report-steam-tray-1-dock-2-r1.md (section 5); docs/08-implementation/reports/engineer/2026-12-24-handoff-steam-tray-1-steam-dock-2-r1.md (addendum); docs/06-governance/decisions/CD-038.md; docs/06-governance/decisions/CD-041.md (section 7)
+links: docs/04-wbs/backlog.md (STEAM-TRAY-1, STEAM-DOCK-2)
+---
+Role: pm
+
+# Danh sách thử Steam trên bản mới
+
+Đây là những việc nhóm chưa chạy, vì cần Steam thật và tay của bạn. Làm theo đúng thứ tự. Với mỗi mục, ghi "được" hoặc "lỗi" kèm giờ xảy ra.
+
+## Trước khi bắt đầu
+- **Thoát hẳn vuretro cũ trước** (Cmd+Q). Steam sẽ tắt theo. Nếu còn Steam cũ đang chạy, lần mở đầu tiên sẽ dùng bản Wine gốc và bạn lại thấy hai icon.
+- Mở bản vuretro mới. Bản này chưa build khi viết danh sách; bạn sẽ được báo đường dẫn khi có.
+
+## Các bước
+
+| # | Bạn làm | Kết quả đúng | Kết quả của bạn |
+|---|---|---|---|
+| 1 | Bấm **Open Steam** trong vuretro | Không phải cài lại, không phải đăng nhập, không có cửa sổ "Wine configuration is being updated", game vẫn còn. Dock có **một** icon Steam, thanh menu **không** có mục Steam. Cửa sổ Steam nằm trên cùng, gõ được ngay không cần bấm vào | |
+| 1b | Mở file `~/Library/Application Support/dev.vuvn.vuretro/logs/steam.log` | Có dòng `the patched copy (sikarugir-10.0, winemac 84012d627121)`. **Nếu thấy `the stock engine`: chép lại lý do trong ngoặc và dừng ở đây**, vì các bước sau sẽ thử nhầm bản | |
+| 2 | Đang dùng Steam thì đóng cửa sổ bằng nút **X**, rồi bấm Open Steam. Làm **3 lần** | Icon mất sau khoảng 2 giây, Steam không còn trong Cmd-Tab, thanh menu là của app khác. Mở lại thì Steam nằm trên cùng và gõ được ngay | |
+| 3 | Đóng cửa sổ Steam, chơi một game Steam từ vuretro, rồi bấm **Stop** | Chỉ có icon của game, phím dùng được ngay không cần bấm chuột. Sau Stop không có icon Steam. Nếu có thông báo của Steam hiện lên, xem game có còn nhận phím không | |
+| 4 | Thu nhỏ cửa sổ Steam, rồi bấm icon Steam | Icon vẫn còn, cửa sổ hiện lại | |
+| 5 | Ẩn Steam bằng Cmd+H (nếu không ẩn thì chọn Hide trong menu), chờ ít nhất 5 giây, rồi bấm icon | Icon vẫn còn, Steam hiện lại. Ghi lại Cmd+H có ẩn được Steam không | |
+| 6 | Bấm icon Steam rồi chuyển qua lại với app khác 3 lần, thêm 1 lần khi Steam ở Space khác | Icon không mất | |
+| 7 | Để Steam toàn màn hình 30 giây, rồi đóng cửa sổ | Icon còn trong lúc toàn màn hình. Đóng xong không còn Space trống | |
+| 8 | Đóng cửa sổ Steam, rồi thoát vuretro. Mở Activity Monitor | Không còn tiến trình nào của Steam | |
+| 9 | Chơi một game Windows đã thêm từ trước (không phải game Steam) | Chạy như trước | |
+| 10 | Các việc còn lại đã hẹn: mở cửa hàng và cài một game; mở Steam 5 lần; chơi 5 phút toàn màn hình; chơi một game Direct3D 11 trên Steam | Đều chạy được | |
+| 11 | **Làm cuối cùng, vì phải đăng xuất:** đăng nhập lại cho tới cửa sổ chính, rồi vào và ra Big Picture | Icon không chớp tắt | |
+
+Bước 2 là quan trọng nhất: đóng bằng nút X khi đang dùng Steam chưa từng được chạy trên bản này, và bản trước đã lỗi ở một lần đóng thật.
+
+## Nếu icon không mất sau khi đóng cửa sổ
+1. Chờ thêm khoảng 3 giây. Trường hợp hiếm có thể mất gần 5 giây.
+2. Ghi lại giờ, rồi bấm vào icon hoặc chuyển sang app khác. Icon sẽ tự mất.
+3. Nếu lỗi lặp lại, bật log của Wine để nhóm tìm nguyên nhân. **Lệnh này chưa được thử.** Thoát vuretro trước, thay bằng đường dẫn thật của app, rồi chạy trong Terminal:
+
+```sh
+open --env VURETRO_WINEDEBUG=-all,err+all,trace+dockpresence /path/to/Vuretro.app
+```
+
+Sau đó bấm Open Steam và làm lại cho tới khi lỗi. Các dòng cần xem trong `steam.log` có chữ `dockpresence`. Phải bật trước khi Steam chạy, nên icon đã kẹt từ trước sẽ không có log.
+
+## Sau khi thử
+Gửi lại kết quả từng bước. Hai mục STEAM-TRAY-1 và STEAM-DOCK-2 chỉ được coi là xong sau danh sách này. Nếu lỗi nặng, có thể quay lại bản trước: Steam vẫn chạy, nhưng icon sẽ ở lại sau khi đóng cửa sổ.
