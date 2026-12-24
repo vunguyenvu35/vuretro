@@ -32,7 +32,7 @@ Suggested file: `docs/05-quality/reports/tester/2026-12-23-test-report-def-019-r
 | `npm run build` | run: ok |
 | My target checks on the built page, after | run: 84 of 84 pass, no page errors |
 | The same checks on the code before the fix | run: 27 of 84 fail, as they should |
-| Data safety: pressing everything at random | run: 28 runs, no unshared Windows data changed (section 3.2) |
+| Data safety: pressing everything at random | run: 36 runs, no unshared Windows data changed (section 3.2) |
 | 18 single edits against the committed tests | run: 13 caught, 5 not (section 4) |
 | 7 ui-shots scenarios from the handoff | run: 7 ok |
 | `app-controls.png` against my own shot | run: 0 pixels differ |
@@ -70,7 +70,7 @@ The stand-in backend names files and macro keys like the Rust code. I saved bind
 - a console and a Windows game both called "Twin"
 
 **After the fix**
-- I pressed the controls of Controls and Macros at random, 120 times per run, for 14 starting choices with two random sequences each. This covered adding, editing, deleting, resetting, swapping, profiles and confirmation boxes.
+- I pressed the controls of Controls and Macros at random, 120 times per run, for 18 starting choices with two random sequences each. This covered adding, editing, deleting, resetting, swapping, profiles and confirmation boxes.
 - Nothing saved for Windows changed, except the "Twin" entries when I edited the console Twin itself.
 
 **Before the fix**
@@ -133,3 +133,50 @@ My suspicion about macro keys with a dot is now DEF-024. It is older than this c
 - DEF-021 changes the same function in `scope.js`. After it is merged with this branch, rerun `scope.test.js`, `gameSettings.render.test.js` and T-CWN-3, 4.
 
 No project file was changed. My Chrome is closed and no process of mine is running. The scripts are in `/private/tmp/claude-501/s/837890841234/scratchpad/d019/tool`.
+
+---
+
+# Addendum to the DEF-019 test report (r1): T-CWN-3, 4 and T-SCP-4, 5 after the merge with DEF-021
+Date: 2026-12-24. For `docs/05-quality/reports/tester/2026-12-23-test-report-def-019-r1.md`.
+
+## Verdict
+**PASS for all four targets on merged main.** No defects found. The PASS of DEF-019 stands after the merge.
+
+- **Build tested:** a clean `git archive` extract of origin/main at 034436c, which contains 4735dc9. Main moved to 15eac09 while I tested; that commit changes only docs.
+- **Environment:** macOS, Node 23, headless Chrome, a stand-in backend with seeded data.
+
+## Why the rerun was needed
+Since 7798bde, DEF-021 changed `editedScope` in `ui/src/lib/scope.js`, and the load and save code of `Controls.svelte` and `Macros.svelte`. Controls now drops a save when the bindings on screen belong to an earlier choice. I therefore also checked that normal saves with a Windows choice still go through; they do.
+
+## Targets
+Each was checked with four stored choices, all still in the library: PC (Windows), a Windows game that shares its file name with a console game, another Windows game, and a Steam game.
+
+| Target | Result |
+|---|---|
+| T-CWN-3 | Controls reads "All games", has no note and shows the general bindings (dead zone 35%, not the saved Windows values). The stored choice is kept |
+| T-CWN-4 | Removing one key sends one `set_controls`, the general save, and nothing for Windows or the game. The key is still gone when Controls is opened again |
+| T-SCP-4 | Display, Gameplay and Sound read "All games", with no "customised" tag |
+| T-SCP-5 | The stored choice is unchanged after opening Settings, changing a switch there and going back to Controls. The switch sends only `set_game_settings`, the general save |
+
+## Checks
+
+| Check | Result |
+|---|---|
+| Focused check of the four targets | run: 4 of 4 choices pass |
+| My full DEF-019 target checks on this build | run: 84 of 84 pass, no page errors |
+| Random-press data safety, one sequence, 18 starting choices, 120 presses each | run: 18 of 18 pass |
+| `scope.test.js`, `macros.test.js`, `gameSettings.render.test.js` | run: 18 of 18 pass |
+| `npm run build` | run: ok |
+| Full UI test suite | skipped: not asked for in this rerun |
+| cargo | skipped: no Rust changed since 7798bde |
+| docs-linkcheck | skipped: no docs in this check |
+
+In the random-press run, nothing saved for Windows changed. The only exception is the entries a console game and a Windows game share because of the same file name, and only when the console game itself was edited. That is the known limit in section 3.2 of the report.
+
+## Correction to the report already filed
+Sections 2 and 3.2 give the wrong number of random-press runs. Please change "28 runs" to **36 runs** and "14 starting choices" to **18 starting choices**, with two sequences each. All 36 passed, so the conclusion does not change.
+
+## Still not proven
+As in section 6 of the report: the real backend writing real files, the packaged app and WebKit, and a real Windows or Steam game.
+
+No project file was changed, and my Chrome is closed.
