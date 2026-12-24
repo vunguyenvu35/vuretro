@@ -122,4 +122,7 @@ Every character has different moves. Under **Macros for** there is a **Profile**
   about 8 for a link). A game with a strict window may need them changed: use **Edit steps by hand**
   and lengthen the steps.
 - Super moves need their gauge full: a macro does not change that.
+- **The macros of a game with a dot in its name are gone** (such as Dr. Mario or Super Mario Bros. 3):
+  versions up to 0.1.7 kept them under a shortened name. Make them again; they stay now. Old ones may
+  show under another game with that shorter name, where you can delete them.
 - Pressing the trigger while a move is playing does nothing; it plays once per press.

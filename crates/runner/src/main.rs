@@ -281,8 +281,7 @@ fn run() -> Result<()> {
             paths.controls_file()
         }
     });
-    let game_macros = vuretro_controls::macros::load(&paths.macros_file())
-        .for_game(&vuretro_controls::macros::game_key(&rom_name), &system);
+    let game_macros = vuretro_controls::macros::load(&paths.macros_file()).for_rom(&rom, &system);
 
     real::open(real::Params {
         core,

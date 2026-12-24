@@ -1006,7 +1006,7 @@ impl App {
     }
 
     /// Choose which macro profile of a game plays (`None`: only the shared ones). `game` is
-    /// the game's path or name; profiles are told apart by file name like the macros.
+    /// the game's path; profiles are told apart by file name like the macros.
     pub fn set_active_macro_profile(
         &self,
         game: &str,

@@ -111,11 +111,18 @@ pub struct MacroConfig {
     pub active: BTreeMap<String, String>,
 }
 
-/// The key a game's macros are stored under: its file name without extension, lower case.
+/// The key a game's macros are stored under: its file name without extension, lower case. Give
+/// it a path or a file name with its extension, never a key or a name already cut: the extension
+/// is cut once (DEF-024). `gameKey` of the page (`ui/src/lib/macros.js`) follows the same rule.
 pub fn game_key(rom: &str) -> String {
     let name = rom.rsplit(['/', '\\']).next().unwrap_or(rom);
-    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
-    stem.to_ascii_lowercase()
+    // a name whose only dot comes first (`.hidden`) has no extension
+    let stem = match name.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem,
+        _ => name,
+    };
+    // accented capitals too, as the page does (DEF-025)
+    stem.to_lowercase()
 }
 
 fn clean_actions(list: &mut Vec<String>) {
@@ -162,6 +169,8 @@ impl Macro {
 }
 
 impl MacroConfig {
+    /// The rules of what is stored. The keys of games are only lower-cased: they were cut when
+    /// they were made, and a dot in them belongs to the name (DEF-024).
     pub fn sanitized(mut self) -> Self {
         let fix = |v: Vec<Macro>| -> Vec<Macro> { v.into_iter().map(Macro::sanitized).collect() };
         self.global = fix(self.global);
@@ -174,7 +183,7 @@ impl MacroConfig {
         self.games = self
             .games
             .into_iter()
-            .map(|(k, v)| (game_key(&k), fix(v)))
+            .map(|(k, v)| (k.to_lowercase(), fix(v)))
             .filter(|(_, v)| !v.is_empty())
             .collect();
         self.profiles = self
@@ -197,7 +206,7 @@ impl MacroConfig {
                         ..p
                     })
                     .collect();
-                (game_key(&k), list)
+                (k.to_lowercase(), list)
             })
             .filter(|(_, list)| !list.is_empty())
             .collect();
@@ -206,7 +215,7 @@ impl MacroConfig {
         self.active = self
             .active
             .into_iter()
-            .map(|(k, id)| (game_key(&k), id))
+            .map(|(k, id)| (k.to_lowercase(), id))
             .filter(|(k, id)| {
                 profiles
                     .get(k)
@@ -214,6 +223,11 @@ impl MacroConfig {
             })
             .collect();
         self
+    }
+
+    /// The macros the runner plays for the ROM it was started with (its path, uncut).
+    pub fn for_rom(&self, rom: &Path, system: &str) -> Vec<Macro> {
+        self.for_game(&game_key(&rom.to_string_lossy()), system)
     }
 
     /// The macros active in a game: those of its system, its own (shared by every character),
@@ -631,13 +645,13 @@ mod tests {
         cfg.active.insert("fswords".into(), "gone".into());
         cfg.active.insert("fswords.zip".into(), "b".into());
         let cfg = cfg.sanitized();
-        let list = &cfg.profiles["fswords"];
+        let list = &cfg.profiles["fswords.zip"];
         assert_eq!(list.len(), 2, "one id once, and one without an id dropped");
         assert_eq!(list[0].name, "Haohmaru");
         assert_eq!(list[1].name.chars().count(), 40);
         assert!(!cfg.profiles.contains_key("empty"));
         assert_eq!(
-            cfg.active["fswords"], "b",
+            cfg.active["fswords.zip"], "b",
             "the profile in use exists; stale ones go"
         );
         // too many profiles are cut
@@ -768,11 +782,12 @@ mod tests {
         });
         cfg.games.insert("MSlug2.zip".into(), vec![m.clone()]);
         let cfg = cfg.sanitized();
-        assert!(cfg.games.contains_key("mslug2"));
+        // a stored key is only lower-cased (REQ-MACROKEY-02)
+        assert!(cfg.games.contains_key("mslug2.zip"));
         assert_eq!(cfg.global[0].rate_hz, 30);
-        assert_eq!(cfg.games["mslug2"][0].actions, a(&["b"]));
+        assert_eq!(cfg.games["mslug2.zip"][0].actions, a(&["b"]));
         // a game's own macros come first, then the global ones
-        let list = cfg.for_game("mslug2", "");
+        let list = cfg.for_game("mslug2.zip", "");
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].player, 1);
         assert_eq!(cfg.for_game("aof", "").len(), 1);
@@ -822,5 +837,77 @@ mod tests {
         assert_eq!(load(&path), cfg);
         std::fs::write(&path, "{ nope").unwrap();
         assert_eq!(load(&path), MacroConfig::default());
+    }
+
+    // ---- DEF-024: a stored key is never cut again ----
+
+    /// The same names as in `ui/src/lib/macros.test.js`: the page and the app agree on the key.
+    const KEYS: [(&str, &str); 11] = [
+        ("/roms/Dr. Mario (U).nes", "dr. mario (u)"),
+        (
+            "/roms/Super Mario Bros. 3 (U).nes",
+            "super mario bros. 3 (u)",
+        ),
+        (
+            "/roms/S.T.U.N. Runner (U) (v1.1).lnx",
+            "s.t.u.n. runner (u) (v1.1)",
+        ),
+        (r"C:\Games\Mr. Do!.zip", "mr. do!"),
+        ("/roms/v1.2/FSwords.zip", "fswords"),
+        ("mslug2.zip", "mslug2"),
+        ("plain", "plain"),
+        ("/roms/.hidden", ".hidden"),
+        ("/roms/game.", "game"),
+        ("/roms/POKÉMON.gb", "pokémon"),
+        ("/roms/ΑΓΩΝΑΣ Ñ.gb", "αγωνας ñ"),
+    ];
+
+    #[test]
+    fn the_key_of_a_game_is_its_file_name_without_the_extension() {
+        for (path, key) in KEYS {
+            assert_eq!(game_key(path), key, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_stored_key_stays_as_it_is_however_often_it_is_saved() {
+        for (_, key) in KEYS {
+            let mut cfg = MacroConfig::default();
+            cfg.games.insert(key.into(), vec![mac(Kind::Combo)]);
+            cfg.profiles
+                .insert(key.into(), vec![profile("p", "P", "X")]);
+            cfg.active.insert(key.into(), "p".into());
+            for round in 1..=3 {
+                cfg = cfg.sanitized();
+                assert!(cfg.games.contains_key(key), "{key}, save {round}");
+                assert!(cfg.profiles.contains_key(key), "{key}, save {round}");
+                assert_eq!(cfg.active.get(key).map(String::as_str), Some("p"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_rom_plays_its_own_macros_whatever_the_dots_in_its_name() {
+        for (path, key) in KEYS {
+            if path.contains('\\') && !cfg!(windows) {
+                continue; // a path of Windows, which only Windows hands to the runner
+            }
+            let mut cfg = MacroConfig::default();
+            let named = |id: &str| Macro {
+                id: id.into(),
+                key: Some("X".into()),
+                ..mac(Kind::Combo)
+            };
+            cfg.games.insert(key.into(), vec![named("own")]);
+            cfg.games.insert("dr".into(), vec![named("cut")]);
+            cfg.games
+                .insert("super mario bros".into(), vec![named("cut")]);
+            let ids: Vec<_> = cfg
+                .for_rom(Path::new(path), "")
+                .into_iter()
+                .map(|m| m.id)
+                .collect();
+            assert_eq!(ids, ["own"], "{path}");
+        }
     }
 }
