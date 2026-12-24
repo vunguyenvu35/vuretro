@@ -11,6 +11,7 @@ Role: engineer
 # Handoff — <ID> r<N>
 - Branch:   Commit (head hash, all work committed):   Environment run on:
 - Clean handoff (PRO-34): `git status --porcelain` empty: yes/no; scoped tests run on a clean `git archive` extract of the head above: result:
+- Estimate and actual time (PRO-37):   Parts done by child agents:   Context note updated: yes/no
 ## 1. Done (by requirement/task)
 ## 2. How to build, run and check (copy-pasteable commands)
 ## 3. Self-check results: tests, fmt, clippy — not a PASS confirmation
