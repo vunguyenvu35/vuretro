@@ -1,25 +1,17 @@
 <script>
   import { app } from '../lib/store.svelte.js';
   import Select from './Select.svelte';
-  import { parseScope } from '../lib/scope.js';
+  import { scopeOptions, editedScope } from '../lib/scope.js';
 
-  /** What the screen below is about: every game, or one system. */
+  /** What the screen below is about: every game, or one system. A Windows choice, or a game that is gone, reads as every game; only a press changes the choice. */
   let { hint = '' } = $props();
 
-  const game = $derived.by(() => {
-    const p = parseScope(app.scope);
-    return p.kind === 'game' ? app.overview?.games.find((g) => g.path === p.id) : null;
-  });
-  const options = $derived([
-    { value: '', label: 'All games', hint: 'general' },
-    ...(app.overview?.systems ?? []).map((s) => ({ value: s.id, label: s.name })),
-    ...(game ? [{ value: app.scope, label: game.title, hint: 'this game' }] : []),
-  ]);
+  const options = $derived(scopeOptions(app.overview, app.scope));
 </script>
 
 <div class="scope">
   <span class="lab">Applies to</span>
-  <Select bind:value={app.scope} {options} searchable ariaLabel="Settings apply to" minWidth={230} />
+  <Select bind:value={() => editedScope(app.scope, app.overview), (v) => (app.scope = v)} {options} searchable ariaLabel="Settings apply to" minWidth={230} />
   {#if hint}<span class="hint">{hint}</span>{/if}
 </div>
 

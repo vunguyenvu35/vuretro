@@ -8,9 +8,11 @@
   import Storage from './Storage.svelte';
   import ScopeBar from './ScopeBar.svelte';
   import ScopedSettingsEditor from './ScopedSettingsEditor.svelte';
-  import { parseScope } from '../lib/scope.js';
+  import { parseScope, editedScope } from '../lib/scope.js';
   import { SETTINGS_TABS, tabById, withDefaults, showsScopeBar, showsReset, resetTabFields, moveTab } from '../lib/settingsTabs.js';
-  const scope = $derived(parseScope(app.scope));
+  /** What this page edits; `app.scope` itself is shared with Controls and is not rewritten. */
+  const scopeId = $derived(editedScope(app.scope, app.overview));
+  const scope = $derived(parseScope(scopeId));
   const tab = $derived(app.settingsTab);
   const info = $derived(tabById(tab));
   const SCOPE_HINTS = {
@@ -156,7 +158,7 @@
         {/if}
 
         {#if showsScopeBar(tab) && scope.kind === 'system'}
-          {#key app.scope}
+          {#key scopeId}
             <ScopedSettingsEditor
               {tab}
               name={app.overview?.systems.find((x) => x.id === scope.id)?.name ?? scope.id}
@@ -167,7 +169,7 @@
             />
           {/key}
         {:else if showsScopeBar(tab) && scope.kind === 'game'}
-          {#key app.scope}
+          {#key scopeId}
             <ScopedSettingsEditor
               {tab}
               name={app.overview?.games.find((g) => g.path === scope.id)?.title ?? scope.id}

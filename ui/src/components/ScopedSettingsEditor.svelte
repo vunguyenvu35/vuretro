@@ -7,7 +7,7 @@
    * Window size, picture look, rewind, fast-forward speed and carrying on for one system or one game. `load()` and `save(override)` talk
    * to the backend for that scope (both give { effective, inherited, overridden });
    * `follows` names what everything not changed here is inherited from. `tab` (display | gameplay | sound) limits it to
-   * the settings that belong to that tab of the Settings page (see settingsTabs.js).
+   * the settings that belong to that tab of the Settings page (see settingsTabs.js); without it all of them are listed.
    */
   let { name, load, save, follows = 'the general settings', coinOp = false, tab } = $props();
 

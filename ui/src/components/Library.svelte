@@ -3,6 +3,7 @@
   import { openSteam } from '../lib/steam.svelte.js';
   import { isSteam, isOpen, sourceWords, showsFileRow, showsCoresButton, closeFirst } from '../lib/steamGames.js';
 import { gameScope } from '../lib/scope.js';
+import { hasGameSettings } from '../lib/settingsTabs.js';
 import { lazyCover } from '../lib/lazyCovers.js';
 import { gameMenuItems, insertRetryItem } from '../lib/gameMenu.js';
 import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, applyPatch, covers, icons, setLayout, pinCovers, pickRomFiles, pickRomFolder, clearRecent, setSort } from '../lib/store.svelte.js';
@@ -455,6 +456,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
 
     <GameCore game={selected} />
 
+    {#if hasGameSettings(selected.system)}
     <Cheats game={selected} />
 
     <MacroProfile game={selected} />
@@ -477,6 +479,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
         />
       {/key}
     </details>
+    {/if}
 
     <SaveSlots game={selected} version={ov?.games.map((g) => g.last_played).join()} />
 
