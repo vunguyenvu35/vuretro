@@ -6264,6 +6264,141 @@ exit 0
         }
     }
 
+    /// Lines of `autorun.inf` and the installer they name on the disc of [`AUTORUN_DISC`]. A line
+    /// that names none leaves the usual name, `SETUP.EXE`.
+    const AUTORUN_LINES: [(&str, &str); 18] = [
+        // these worked before
+        ("open=inst.exe /setup", "inst.exe"),
+        ("OPEN=INSTALLER.EXE", "installer.exe"),
+        ("open=installer.exe /s", "installer.exe"),
+        ("open=Tools\\Setup.exe", "Tools/Setup.exe"),
+        ("open=\\Tools\\Setup.exe -a", "Tools/Setup.exe"),
+        ("open=Été/setup.exe é", "Été/setup.exe"),
+        // spaces and tabs around the value
+        ("open = installer.exe", "installer.exe"),
+        ("open= installer.exe", "installer.exe"),
+        ("\topen\t=\t installer.exe \t", "installer.exe"),
+        ("open = installer.exe /s", "installer.exe"),
+        ("open = Tools\\Setup.exe", "Tools/Setup.exe"),
+        ("open =  Été\\setup.exe é", "Été/setup.exe"),
+        ("open =  setupé.exe é", "setupé.exe"),
+        // a path in quotes
+        (
+            "open=\"My Tools\\my setup.exe\" /s",
+            "My Tools/my setup.exe",
+        ),
+        ("open = \"My Tools\\my setup.exe\"", "My Tools/my setup.exe"),
+        // no program
+        ("open = setup", "SETUP.EXE"),
+        ("open =", "SETUP.EXE"),
+        ("open = missing setup.exe", "SETUP.EXE"),
+    ];
+
+    const AUTORUN_DISC: [&str; 7] = [
+        "SETUP.EXE",
+        "inst.exe",
+        "installer.exe",
+        "setupé.exe",
+        "Tools/Setup.exe",
+        "Été/setup.exe",
+        "My Tools/my setup.exe",
+    ];
+
+    /// The files of `autorun.inf` tried for a line: with either line end, and as the last line.
+    fn autoruns(line: &str) -> [String; 3] {
+        [
+            format!("[autorun]\r\n{line}\r\nicon=a.ico\r\n"),
+            format!("[autorun]\n{line}\nicon=a.ico\n"),
+            format!("[autorun]\r\n{line}"),
+        ]
+    }
+
+    #[test]
+    fn the_installer_autorun_names_is_found_however_the_line_is_written() {
+        let game = temp("autorun-lines");
+        for file in AUTORUN_DISC {
+            let file = game.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "x").unwrap();
+        }
+        for (line, want) in AUTORUN_LINES {
+            for text in autoruns(line) {
+                std::fs::write(game.join("autorun.inf"), &text).unwrap();
+                assert_eq!(
+                    find_installer(&game, &Recipe::generic()),
+                    Some(format!("D:\\{}", want.replace('/', "\\"))),
+                    "{text:?}"
+                );
+            }
+        }
+        std::fs::remove_dir_all(game).unwrap();
+    }
+
+    /// A small ISO 9660 image: [`AUTORUN_DISC`] (each file one byte) and this `autorun.inf`.
+    fn autorun_image(autorun: &str) -> Vec<u8> {
+        const SECTOR: usize = 2048;
+        const ROOT: usize = 17;
+        fn record(name: &[u8], sector: usize, size: usize, folder: bool) -> Vec<u8> {
+            let mut r = vec![0u8; (33 + name.len()).next_multiple_of(2)];
+            r[0] = r.len() as u8;
+            r[2..6].copy_from_slice(&(sector as u32).to_le_bytes());
+            r[10..14].copy_from_slice(&(size as u32).to_le_bytes());
+            r[25] = if folder { 2 } else { 0 };
+            r[32] = name.len() as u8;
+            r[33..33 + name.len()].copy_from_slice(name);
+            r
+        }
+        let mut disc = vec![0u8; (ROOT + 1) * SECTOR];
+        disc[16 * SECTOR] = 1;
+        disc[16 * SECTOR + 1..16 * SECTOR + 6].copy_from_slice(b"CD001");
+        disc[16 * SECTOR + 156..16 * SECTOR + 190].copy_from_slice(&record(
+            &[0],
+            ROOT,
+            SECTOR,
+            true,
+        ));
+        let mut add = |data: &[u8]| {
+            let at = disc.len() / SECTOR;
+            disc.extend_from_slice(data);
+            disc.resize((at + 1) * SECTOR, 0);
+            at
+        };
+        let mut root = record(
+            b"AUTORUN.INF;1",
+            add(autorun.as_bytes()),
+            autorun.len(),
+            false,
+        );
+        for file in AUTORUN_DISC {
+            let data = add(b"x");
+            match file.split_once('/') {
+                Some((folder, name)) => {
+                    let inside = add(&record(name.as_bytes(), data, 1, false));
+                    root.extend(record(folder.as_bytes(), inside, SECTOR, true));
+                }
+                None => root.extend(record(file.as_bytes(), data, 1, false)),
+            }
+        }
+        disc[ROOT * SECTOR..ROOT * SECTOR + root.len()].copy_from_slice(&root);
+        disc
+    }
+
+    #[test]
+    fn the_installer_autorun_names_in_a_disc_image_is_found_however_the_line_is_written() {
+        let dir = temp("autorun-image");
+        let image = dir.join("disc.iso");
+        for (line, want) in AUTORUN_LINES {
+            for text in autoruns(line) {
+                std::fs::write(&image, autorun_image(&text)).unwrap();
+                let iso = Iso::open(&image).unwrap();
+                // spelled as autorun.inf has it, so letter case is not compared
+                let found = installer_in_iso(&iso).unwrap();
+                assert!(found.eq_ignore_ascii_case(want), "{text:?}: {found}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     fn programs(list: &[(&str, u64)]) -> std::collections::BTreeMap<PathBuf, u64> {
         list.iter().map(|(p, n)| (PathBuf::from(p), *n)).collect()
     }
