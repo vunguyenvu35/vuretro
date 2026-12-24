@@ -95,6 +95,8 @@ pub struct Profile {
 /// Most profiles a game can have, and the longest name.
 pub const MAX_PROFILES: usize = 50;
 const MAX_PROFILE_NAME: usize = 40;
+/// The longest name of a macro, in characters.
+const MAX_MACRO_NAME: usize = 60;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -161,7 +163,8 @@ impl Macro {
             s.ms = s.ms.clamp(10, 10_000);
         }
         self.steps.truncate(200);
-        self.name.truncate(60);
+        // by characters: a cut by bytes inside an accented letter panics, and nothing is saved
+        self.name = self.name.chars().take(MAX_MACRO_NAME).collect();
         self.key = self.key.filter(|k| !k.is_empty());
         self.pad = self.pad.filter(|k| !k.is_empty());
         self
