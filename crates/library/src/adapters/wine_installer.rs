@@ -3096,6 +3096,22 @@ const INSTALLER_NAMES: [&str; 6] = [
     "INSTALL/SETUP.EXE",
 ];
 
+/// The path that a line of `autorun.inf` opens (`open = "Tools\Setup.exe" /s`), without its
+/// arguments, when it looks like an installer.
+fn autorun_installer(line: &str) -> Option<&str> {
+    let (key, value) = line.split_once('=')?;
+    // cut before the search, so that the place of ".exe" is a place in what is returned
+    let value = value.trim().trim_start_matches('"');
+    let lower = value.to_ascii_lowercase();
+    if !key.trim().eq_ignore_ascii_case("open")
+        || !(lower.contains("setup") || lower.contains("install"))
+    {
+        return None;
+    }
+    let end = lower.find(".exe")? + ".exe".len();
+    Some(&value[..end])
+}
+
 /// The installer of a disc (a path on the CD drive): the one the recipe names, else the one that
 /// `autorun.inf` names if it looks like an installer, else a program with a usual name.
 fn find_installer(game: &Path, recipe: &Recipe) -> Option<String> {
@@ -3117,19 +3133,9 @@ fn find_installer(game: &Path, recipe: &Recipe) -> Option<String> {
         let text = std::fs::read(game.join(autorun.join("/")))
             .map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_default();
-        for line in text.lines() {
-            let Some((key, value)) = line.split_once('=') else {
-                continue;
-            };
-            let lower = value.to_ascii_lowercase();
-            if key.trim().eq_ignore_ascii_case("open")
-                && (lower.contains("setup") || lower.contains("install"))
-            {
-                if let Some(end) = lower.find(".exe").map(|i| i + 4) {
-                    if let Some(found) = in_game(&value.trim()[..end]) {
-                        return Some(on_drive(found));
-                    }
-                }
+        for path in text.lines().filter_map(autorun_installer) {
+            if let Some(found) = in_game(path) {
+                return Some(on_drive(found));
             }
         }
     }
@@ -3590,23 +3596,11 @@ fn is_iso(file: &Path) -> bool {
 fn installer_in_iso(iso: &Iso) -> Option<String> {
     if let Ok(autorun) = iso.read("autorun.inf") {
         let text = String::from_utf8_lossy(&autorun).into_owned();
-        for line in text.lines() {
-            let Some((key, value)) = line.split_once('=') else {
-                continue;
-            };
-            let lower = value.to_ascii_lowercase();
-            if key.trim().eq_ignore_ascii_case("open")
-                && (lower.contains("setup") || lower.contains("install"))
-            {
-                if let Some(end) = lower.find(".exe").map(|i| i + 4) {
-                    let path = value.trim()[..end].replace('\\', "/");
-                    if iso
-                        .find(path.trim_start_matches('/'))
-                        .is_ok_and(|e| !e.folder)
-                    {
-                        return Some(path.trim_start_matches('/').to_string());
-                    }
-                }
+        for path in text.lines().filter_map(autorun_installer) {
+            let path = path.replace('\\', "/");
+            let path = path.trim_start_matches('/');
+            if iso.find(path).is_ok_and(|e| !e.folder) {
+                return Some(path.to_string());
             }
         }
     }
