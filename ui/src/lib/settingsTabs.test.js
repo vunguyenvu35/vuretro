@@ -7,6 +7,7 @@ import {
   tabById,
   tabFields,
   overridableFields,
+  hasGameSettings,
   showsScopeBar,
   showsReset,
   resetTabFields,
@@ -76,6 +77,16 @@ test('REQ-SET-09: every field a system or game can override belongs to a game ta
   assert.deepEqual([...overridableFields('gameplay')].sort(), ['auto_coin', 'fast_forward', 'resume', 'rewind']);
   assert.deepEqual(overridableFields('sound'), ['sound']);
   assert.deepEqual(overridableFields('data'), []);
+});
+
+test('DEF-GAME-SETTINGS: with no tab (the Library details panel) every setting a game can override is offered', () => {
+  assert.deepEqual([...overridableFields()].sort(), [...OVERRIDABLE_FIELDS].sort());
+  assert.deepEqual(overridableFields('nope'), [], 'an unknown tab still has none');
+});
+
+test('DEF-GAME-SETTINGS: only the console runner reads these settings, so a Windows game has none', () => {
+  assert.equal(hasGameSettings('windows'), false);
+  for (const id of ['snes', 'neogeo', 'arcade', 'psx']) assert.equal(hasGameSettings(id), true, id);
 });
 
 test('REQ-SET-11: reset restores only the fields of its tab', () => {

@@ -6,7 +6,7 @@
   import { modKey } from '../lib/systems.js';
   import Select from './Select.svelte';
   import ScopeBar from './ScopeBar.svelte';
-  import { parseScope } from '../lib/scope.js';
+  import { parseScope, editedScope, WINDOWS_CONTROLS_NOTE } from '../lib/scope.js';
   import PsGlyph from './PsGlyph.svelte';
   import Icon from './Icon.svelte';
   import { ACTIONS, DIAGONALS, HOTKEYS, PAD_HOTKEYS, RESERVED, PLAYSTATION_NAMES, nameOf, swapButtons, useArcadeKeys, keyName, keyLabel, padLabel, deviceValue, parseDevice } from '../lib/controls.js';
@@ -70,11 +70,19 @@
     }
   }
 
-  const scope = $derived(parseScope(app.scope));
+  /** What this page edits; `app.scope` itself is shared with Settings and is not rewritten. */
+  const scopeId = $derived(editedScope(app.scope, app.overview));
+  const scope = $derived(parseScope(scopeId));
+
+  /** The scope `cfg` belongs to: the page can be about another one before that one's bindings have come. */
+  let cfgScope = null;
 
   async function load() {
-    const v = scope.kind === 'game' ? await api.controlsForGame(scope.id) : await api.controlsFor(app.scope);
+    const id = scopeId;
+    const v = scope.kind === 'game' ? await api.controlsForGame(scope.id) : await api.controlsFor(id);
+    if (id !== scopeId) return; // a late answer
     cfg = v.config;
+    cfgScope = id;
     pads = v.pads;
     dongleWaiting = !!v.dongle_waiting;
     custom = !!v.custom;
@@ -82,15 +90,19 @@
 
   // the screen shows the bindings of whatever the scope bar says
   $effect(() => {
-    void app.scope;
+    void scopeId;
+    capture = null; // a key that is awaited is for what the page was about
     load();
   });
 
   async function useGeneral() {
+    const id = scopeId;
+    const done = `${scopeName} follows ${scope.kind === 'game' ? "its system's" : "the general"} key bindings again`;
     const v = scope.kind === 'game' ? await api.resetControlsForGame(scope.id) : await api.resetControlsFor(scope.id);
+    toast(done);
+    if (id !== scopeId) return;
     cfg = v.config;
     custom = false;
-    toast(`${scopeName} follows ${scope.kind === 'game' ? "its system's" : "the general"} key bindings again`);
   }
   const scopeName = $derived(
     scope.kind === 'game'
@@ -100,14 +112,19 @@
 
   let saveTimer;
   async function save() {
+    const id = scopeId;
+    if (cfgScope !== id) return; // these are the bindings of what the page was about before
     try {
       if (scope.kind !== 'all') {
         const snap = $state.snapshot(cfg);
         const v = scope.kind === 'game' ? await api.setControlsForGame(scope.id, snap) : await api.setControlsFor(scope.id, snap);
+        if (id !== scopeId) return;
         cfg = v.config;
         custom = true;
       } else {
-        cfg = await api.setControls($state.snapshot(cfg));
+        const v = await api.setControls($state.snapshot(cfg));
+        if (id !== scopeId) return;
+        cfg = v;
       }
       saved = true;
       clearTimeout(saveTimer);
@@ -161,7 +178,9 @@
     save();
   }
   async function resetPlayer(i) {
+    const id = scopeId;
     const defaults = await api.defaultControls();
+    if (id !== scopeId) return;
     cfg.players[i] = defaults.players[i];
     await save();
     toast(`Player ${i + 1} reset to defaults`);
@@ -233,7 +252,7 @@
     <span class="saved" class:show={saved}>✓ Saved</span>
   </header>
 
-  <ScopeBar hint="Each system can have its own buttons: a NES pad and a PlayStation pad are not alike." />
+  <ScopeBar hint={`Each system can have its own buttons: a NES pad and a PlayStation pad are not alike.${scope.kind === 'all' ? ` ${WINDOWS_CONTROLS_NOTE}` : ''}`} />
   {#if scope.kind !== 'all'}
     {@const parent = scope.kind === 'game' ? "its system's (or the general)" : 'the general'}
     <p class="scopenote">
