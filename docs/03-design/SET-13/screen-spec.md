@@ -210,3 +210,224 @@ Not compared (below the first screen, the screenshots are the viewport only): th
 8.9. **Reduced motion (found 2026-12-23, code reading):** only the tab colour transition is switched off under `prefers-reduced-motion`; the switch knob (220 ms), the segment thumb (250 ms) and the Display preview's monitor width (300 ms, also over the 250 ms ceiling of the design rules) still move. Logged as DEF-DSPEC-02; targets in 7c.
 
 8.10. **The chosen tab's bar shows 1 px, not 2 (found 2026-12-23, pixel reading of `real/display.png`):** at x 360 the accent is on y 170 only and the strip line below it (y 171) stays `--border`. The bar is 2 px high at `bottom: -1px`, and `overflow-x: auto` on `.tabs` clips the part over the border. Section 3 asks for a 2 px bar on the border line. Logged as DEF-DSPEC-01; targets in 7c; the design intent of section 3 stays.
+
+## 9. Settings for one game or system: the Library details panel, and Windows games (DEF-015, branch DEF-GAME-SETTINGS)
+
+9.1 is the details panel; 9.2 is the Settings page; 9.3 is key bindings and macros (DEF-019: Controls, the details panel, Macros); 9.4 is a chosen game that is no longer in the library (DEF-021).
+
+### 9.1 "Settings for this game" in the Library details panel
+
+Added 2026-12-23. The stakeholder asked for the fix the same day ("Sửa luôn"), so **a failure here is a FAIL of the defect**.
+
+**What is wrong.** The section shows only "Nothing on this tab can differ for <game>." and no control. The panel uses the same editor as the Settings page (`ScopedSettingsEditor.svelte`) but has no tabs and passes no `tab`; since the six tabs came (088506b, 2026-12-07) the editor then lists no field.
+
+**What was intended.** `docs/09-user-guide/USAGE.md` ("Settings per game"): the settings that can be set for a system can be set for that one game, in its details. Until 088506b the panel listed all of them in one card. REQ-SET-09 splits the rows by tab on the Settings page only and says nothing about the panel; REQ-SET-03 says nothing is dropped. So the full list comes back. Nothing is redesigned: rows, wording and styles are those of the editor today.
+
+Conditions: windows 1000 x 800 and 1280 x 800, dark theme, one game selected, the section opened. The panel is 290 px wide at both sizes, so the values are the same at both.
+
+**Console game** (every system except PC (Windows))
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-GSET-1 | rows of the section | which, in this order | 1 Window size, 2 Fast-forward speed, 3 Sound, 4 Whole-number scaling, 5 Smooth when enlarged (bilinear), 6 CRT scanlines, 7 LCD pixel grid, 8 Smooth pixels (Scale2x), 9 Rewind, 10 Carry on where I left off, 11 Insert a coin when Start is pressed | exact |
+| T-GSET-2 | row 11 | presence | only for a coin-operated system (`coin_op`: Neo Geo and Arcade): 11 rows there, 10 rows elsewhere | exact |
+| T-GSET-3 | grouping | cards, headings | one card, no headings, no tabs, no "Recommended look" card (that is for a system) | exact |
+| T-GSET-4 | controls | kind | rows 1 and 2: segmented control (1x to 6x; 2x, 3x, 4x, 8x) with exactly one segment chosen; the others: one switch each | exact |
+| T-GSET-5 | changing any one row | effect | the control moves; "customised" and "Inherit" appear on that row only; the choice is still there after another game is selected and this one again; "Inherit" takes it back | exact |
+| T-GSET-6 | "Follow its system's settings again" | presence; effect | only when at least one row is customised; clears every row of the list, then goes away | exact |
+| T-GSET-7 | the text "Nothing on this tab can differ" | presence in the panel | never, for any game (a Windows game has no section at all, T-GSET-13) | exact (count 0) |
+
+**Fit in the panel**
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-GSET-8 | card | left edge from the panel body's left edge; width | 16 px; 257 px (249 px when the 8 px scrollbar takes room) | +/- 1 px |
+| T-GSET-9 | every row | layout | text on top at full width, the control under it, left edge 14 px inside the card's border | +/- 1 px |
+| T-GSET-10 | everything in the card, with every row customised | sideways overflow; cut text | none: each control, tag and link ends inside the card, at least 14 px from its inner right edge; the panel does not scroll sideways | +/- 1 px |
+| T-GSET-11 | Window size control | width; lines | about 212 px, on one line, all six choices visible | +/- 6 px; exact |
+| T-GSET-12 | section closed | the panel | as today: closed when the panel opens (T-GSET-13c and T-GSET-13d say what happens on a change of game), only the line "Settings for this game" | exact |
+
+No style change is needed: the editor already stacks its rows in a narrow panel. The open section is long (about 1,540 px with 11 rows); it is closed by default and the panel scrolls, as before 088506b.
+
+**Windows game** (system PC (Windows): games from a disc, a folder or an archive, and Steam games)
+
+**The section is not shown.** Decided by the stakeholder on 2026-12-23: "Ẩn mục này" (hide this section), option A. Reason: none of the 11 settings has any effect, because a Windows game is started by Wine or through Steam, and only the console runner reads them. The settings a Windows game does have are in its menu, "Program and Windows settings…" (Steam games have no such entry).
+
+Not chosen: B, the line stays and opens to one sentence saying the settings are for console games; C, all rows as before 088506b, which did nothing for these games.
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-GSET-13 | panel of a Windows game that is not from Steam | "Settings for this game" line and its content | not in the DOM; no text in its place | exact (count 0) |
+| T-GSET-13a | panel of a Steam game | the same | the same | exact (count 0) |
+| T-GSET-13b | the same panels | the parts above and below the section | same order, wording and sizes as before; the space between them is the panel's normal 8 px gap plus their own margins, with no empty block | +/- 1 px |
+| T-GSET-13c | section open on a console game, then a Windows game is selected, then the console game again | the section | gone on the Windows game; back on the console game, closed, and when opened it shows that game's own values | exact |
+| T-GSET-13d | section open on a console game, then another console game is selected | the section | stays open, as today, with the new game's values | exact |
+
+The closed state in T-GSET-13c is accepted on purpose: nothing has to be remembered for it.
+
+**Settings page, console systems and games unchanged** (T-GSET-14, exact): with a console system or a console game under "Applies to", Display, Gameplay and Sound show the same rows as before this fix (REQ-SET-09).
+
+For the Engineer: the sample data (`mock.js`, `get_game_override`) applies only window size, CRT and rewind, so T-GSET-5 cannot be seen on the other rows until it applies all of them.
+
+Left alone on purpose: the intro sentence "Sound and the other habits stay general", which contradicts the Sound row. It is logged as DEF-011 (backlog SET-15).
+
+### 9.2 The Settings page: "Applies to" does not offer Windows games
+
+Decided by the stakeholder on 2026-12-23: "Sửa luôn cả trang Settings cho game Windows" (fix the Settings page for Windows games too), with the choice of 9.1 as the guide: what has no effect is hidden.
+
+**Checked field by field in the code (reading, 2026-12-23).** The three tabs with the card offer 11 fields for a system or a game. Each is read only by the console runner, which never starts a Windows game (`launch_game` hands these to `launch_pc`, which starts Wine with the values of the game's own recipe; Steam games go through Steam).
+
+| Tab | Fields | Where they take effect | Windows game |
+|---|---|---|---|
+| Display | window size, whole-number scaling, smooth when enlarged | `crates/runner/src/real.rs` | none |
+| Display | CRT scanlines, LCD pixel grid, Scale2x | `crates/play/src/session.rs` | none |
+| Gameplay | rewind, fast-forward speed, carry on | `crates/play/src/session.rs` | none |
+| Gameplay | insert a coin | `crates/runner/src/real.rs`; coin-operated systems only | none |
+| Sound | sound | `crates/play/src/session.rs` | none |
+
+No field reaches a Windows game, so nothing useful is lost.
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-SCP-1 | "Applies to" list on Display, Gameplay and Sound | entries | "All games", then every system as today, in the same order, except PC (Windows); then the game being edited, as today, only if it is a console game | exact |
+| T-SCP-2 | the same list | PC (Windows), a Windows game or a Steam game | none, whatever was chosen before | exact (count 0) |
+| T-SCP-3 | search in the list | "windows" typed; the count line | "No match", and "0 of N"; N counts only the entries of T-SCP-1 (since DEF-019 the same N as on Controls) | exact |
+| T-SCP-4 | Settings opened while PC (Windows), a Windows game or a Steam game is the current choice (since DEF-019 no control sets such a choice, so a test sets it) | the card and the rows | the card reads "All games" and the tab shows the All games rows with its Reset link; no "customised" tag, no message, no empty card | exact |
+| T-SCP-5 | the same, then Controls is opened without choosing anything on Settings | the choice; Controls | the stored choice is not rewritten: opening a page changes nothing by itself (REQ-SET-08). Controls shows "All games" too (T-CWN-3; changed by DEF-019, it showed the Windows choice before) | exact |
+| T-SCP-6 | the same, then a system is chosen on Settings | Settings and Controls | both on that system, as today | exact |
+| T-SCP-7 | a row changed in the state of T-SCP-4 | what is saved | the setting for All games, as the card says; nothing for PC (Windows) or the game | exact |
+| T-SCP-8 | values already saved for PC (Windows) or a Windows game | `config/overrides.json` | kept as they are: not deleted, not moved, not shown. They had no effect before and have none now. Changing or resetting All games does not touch them | exact |
+| T-SCP-9 | a library with only Windows games | the card | still there, with "All games" and the console systems: the list shows systems, not games, so it does not depend on what is in the library | exact |
+| T-SCP-10 | card, hint line, gaps | sizes and wording | unchanged (C-SET-14 to C-SET-17) | +/- 1 px |
+| T-SCP-11 | Controls page | "Applies to" list | the same entries as T-SCP-1 (T-CWN-1; changed by DEF-019: PC (Windows) and a Windows game stayed in it before) | exact |
+
+What the person sees: PC (Windows) is gone from the list on the Settings page. The current choice is not remembered after the app restarts (it starts on "All games"), so there is no old choice to repair.
+
+How: give the shared `ScopeBar.svelte` a way for its page to leave entries out, and let the page treat a Windows choice as "All games" for what it shows and saves, without writing `app.scope`.
+
+Key bindings and macros have the same fault; 9.3 covers them.
+
+### 9.3 Key bindings and macros are not offered for Windows games (DEF-019)
+
+Asked by the stakeholder on 2026-12-23: "sửa luôn cả trang Controls cho game Windows" (fix the Controls page for Windows games too). Read by the team as in 9.1 and 9.2, hide what has no effect, not as "make it work". "Windows game" below means every game of PC (Windows), Steam games included (they have the same system id).
+
+**Checked field by field in the code (reading, 2026-12-23; not tried on a game).** A Windows game is started by Wine or through Steam, never by the console runner.
+
+| Where | What | Read by | Windows game | Decision |
+|---|---|---|---|---|
+| Controls, scoped by "Applies to" | per player: device, stick dead zone, left stick as D-pad, keyboard keys, gamepad buttons, diagonal keys (with Swap, Arcade keys and Reset, which only write these) | `crates/runner/src/main.rs` picks the file, the runner applies it | none | not offered for PC (Windows) or a Windows game |
+| Macros | combo, turbo, sequence, move; per game, per system, for every game; profiles and the one in use | `crates/runner/src/main.rs` (`macros::load`, `for_game`) | none | not offered for PC (Windows) or a Windows game; "Every game" stays, for console games |
+| Library details, "Cheats" | cheat codes of one game | `crates/runner/src/main.rs` | none | not offered for a Windows game |
+| Controls, "Hotkeys in a game", "Gamepad shortcuts in a game" (Esc and Select + Start to quit, and the rest) | fixed lists, nothing to set, not scoped | the console runner | none | stay: general help for console games |
+| Controls, connected gamepads and their names | general, not scoped | the app itself | not a game setting | stay |
+| Controls, "Windows games: read gamepads as Xbox-style pads" | general, not scoped | `prepare_pc` in `crates/core/src/service.rs`, then `apply_gamepad` in `wine_installer.rs` | **works** for games from a disc, a folder or an archive under Wine; not for Steam games (see "Found") | stays |
+| Ctrl+Alt+Q (Cmd+Option+Q on macOS), stop the open game | fixed, not on Controls or Macros | `src-tauri/src/commands/launch.rs` | works | untouched |
+
+Nothing that is hidden reaches a Windows game.
+
+**Controls page**
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-CWN-1 | "Applies to" list | entries | those of T-SCP-1: "All games", every system in today's order except PC (Windows), then the game being edited if it is a console game | exact |
+| T-CWN-2 | search in the list | "windows" typed; the count line | "No match"; "0 of N", N as in T-SCP-3 | exact |
+| T-CWN-3 | Controls opened while the stored choice is PC (Windows), a Windows game or a Steam game (set by a test) | card, note under it, bindings | card "All games"; no "has its own key bindings" or "uses … key bindings" note; the general bindings are shown; the stored choice is not rewritten | exact |
+| T-CWN-4 | a button changed in the state of T-CWN-3 | what is saved | the general `config/controls.json`; no file for `windows` or for the game is made or changed | exact |
+| T-CWN-5 | bindings already saved for PC (Windows) or a Windows game | `config/controls/windows.json`, `config/controls/games/<game>.json` | kept byte for byte: not deleted, moved or shown | exact |
+| T-CWN-6 | a console system or a console game chosen | the page | unchanged: note, bindings, Reset, PlayStation names | exact |
+| T-CWN-7 | "Windows games: read gamepads as Xbox-style pads" | presence; place | exactly once for every choice in "Applies to", with or without a gamepad connected; after "Connected gamepads", before "Button mapping" | exact |
+| T-CWN-8 | the same checkbox | wording, default, effect of a press | unchanged: ticked by default; a press changes the general setting only, never a binding | exact |
+| T-CWN-9 | card, hint line, gaps | sizes and wording | unchanged when a system or a console game is chosen; with "All games", T-CWN-24 to T-CWN-28 | +/- 1 px |
+
+The checkbox makes sense where it stands: it is about the gamepads listed right above it, it names Windows games itself, and it never depended on the list.
+
+**Library details panel of a Windows game**
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-CWN-10 | "Key bindings for this game…" | presence | not in the DOM, for a Windows game and for a Steam game | exact (count 0) |
+| T-CWN-11 | macros part: label "Macros", "Profile in use", its note, "Macros for this game…" | presence | not in the DOM, for both, also when macros or profiles are saved for that game | exact (count 0) |
+| T-CWN-12 | the parts above and below | order, wording, sizes; space between them | as before; the panel's 8 px gap plus their own margins, no empty block | +/- 1 px |
+| T-CWN-13 | a console game selected, before and after a Windows game | both parts | present once each, as today, with that game's own values | exact |
+
+| T-CWN-21 | "Cheats" (line, text box, "Save cheats", its note) | presence | not in the DOM, for a Windows game and for a Steam game, also when cheats are saved for it. The details panel is the only way in | exact (count 0) |
+| T-CWN-22 | cheats already saved for a Windows game | `config/cheats/<game>.cht` | kept byte for byte: not deleted, moved or shown | exact |
+| T-CWN-23 | "Cheats" of a console game, before and after a Windows game is selected | presence; text | present once, as today, with that game's own codes | exact |
+
+**Macros page**
+
+It has its own list, "Macros for", which does not follow "Applies to". Today it offers "All PC (Windows) games" and every Windows game, and it opens on the game selected in the Library, a Windows game too.
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-CWN-14 | "Macros for" list | entries | "Every game", then "All <system> games" for each system with games except PC (Windows), then every console game; today's order | exact |
+| T-CWN-15 | the same list | "All PC (Windows) games", a Windows game, a Steam game | none | exact (count 0) |
+| T-CWN-16 | the page opened from the sidebar while a Windows or Steam game is selected in the Library | the list; the parts below | "Every game"; its macros; no Profile row | exact |
+| T-CWN-17 | the page opened while a console game is selected | the list | on that game, as today | exact |
+| T-CWN-18 | a console game and a Windows game with the same file name without extension (macros are stored under that name) | the list; the button names | one entry, with the console game's title and its system's button names; selecting the Windows game in the Library still opens "Every game" | exact |
+| T-CWN-19 | macros, profiles and the profile in use already saved for PC (Windows) or a Windows game | `config/macros.json` after another macro is added, changed or deleted | those entries keep their values (the page saves the whole file, so they must stay in what it sends) | exact |
+| T-CWN-20 | a library with only Windows games | the list; the page | only "Every game"; the page works as today | exact |
+
+**Other ways in, checked: none.** The game menus (Library cards and rows, Home), Home itself, the sidebar and the app menu open no bindings or macros for one game; the sidebar and the app menu open the pages without a game.
+
+How: one rule for "this system is played by the console runner" (today `hasGameSettings` in `settingsTabs.js`), used by the panel, Settings, Controls and Macros. Tests that state the old behaviour change with it: T-SCP-11 in `scope.test.js`, and T-SCP-5 / T-SCP-11 in `gameSettings.render.test.js`. `docs/09-user-guide/USAGE.md` needs the same note for controls and macros as it has for settings.
+
+**The sentence about Windows games, on Controls and Macros**
+
+Decided by the stakeholder on 2026-12-23: "Làm cả hai" (do both): hide "Cheats" for Windows games (T-CWN-21 to 23), and add this sentence. Not chosen: leaving "Cheats", and leaving the wording as it was.
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-CWN-24 | Controls, hint in the "Applies to" card, with "All games" (also when a Windows choice reads as "All games", T-CWN-3) | text | "Each system can have its own buttons: a NES pad and a PlayStation pad are not alike. Windows games use the controls set inside the game." | exact |
+| T-CWN-25 | Macros, text after the "Macros for" list, with "Every game" | text | "Available in all console games. Windows games use the controls set inside the game." (the first sentence was "Available in all games."; "console" added so that the two do not contradict each other) | exact |
+| T-CWN-26 | the sentence | place; when | last, in the same text element as the present hint, after one space; same size and colour, no icon, no link. Once on each page; not there when a system or a console game is chosen, and never on Settings | exact |
+| T-CWN-27 | the hint | lines | see the table below; nothing cut, no sideways scroll | exact |
+| T-CWN-28 | the card | height, text position | see the table below | +/- 2 px |
+
+It shows only with "All games" / "Every game" because only that choice could be taken to include Windows games.
+
+Expected wrap. On Controls the list takes the full row, as on Settings, so the hint is already on a row of its own under it, from the card's left padding; only its length changes. On Macros the longer text no longer fits beside the list, so the card's own wrapping puts it on a row under it. No style change is needed.
+
+| Page | Window, sidebar | Hint | Card height, before and after |
+|---|---|---|---|
+| Controls | 1000 px, open (224 px) | under the list, 2 lines (it was 1) | 117.6 to 135.0 px |
+| Controls | 1000 px, rail; 1280 px, open or rail | under the list, 1 line, as before | 117.6 px, no change |
+| Macros | 1000 px, open (224 px) | under the list, 1 line; the "Buttons" choice on a third row, at the right | 104 to 135 px |
+| Macros | 1000 px, rail; 1280 px, open or rail | under the list, 1 line; the "Buttons" choice on that same row, at the right | 63 to 104 px |
+
+Controls: measured on the built page of a5af7a3 in headless Chrome (corrected 2026-12-23: the first figures, 88 to 106 and 59 to 88 px, came from a scratch page that left out the list's full width). Macros: measured on that scratch page (real font, styles copied from `Macros.svelte` and `Select.svelte`, 8 px scrollbar); the Engineer's measures on the built page match.
+
+**Found, not changed here.** The gamepad checkbox says "Windows games", but it is applied only when a game is prepared from a disc, a folder or an archive; no code applies it to Steam's Windows, and on a Windows computer there is no Wine for it to set. Its wording is a matter for the backlog.
+
+### 9.4 The chosen game is no longer in the library (DEF-021)
+
+Selected by the stakeholder on 2026-12-23: "Sửa luôn DEF-021". Today the removed game stays the choice: "Applies to" shows "Choose…", the rows are those of its file path, and a change is saved for it.
+
+**Rule.** A chosen game counts only while the library lists it. When it does not, the page reads and saves "All games" (Macros: "Every game"). The stored choice is not rewritten, as in T-SCP-5.
+
+**Why not "removed" as such.** The app cannot tell a removed game from one on a drive that is not connected: the scan (`scan_all`, `scan.rs`) skips a folder it cannot read, so both are just missing from `overview.games`. With this rule it does not have to: nothing is deleted or forgotten, and when the drive is back and the library is refreshed, the choice is back too. A library that is loading is different and can be told apart: until the new list arrives, or when reading it fails, the page keeps the old list (`refresh` in `store.svelte.js`); before the first list there is no choice yet, because the choice is not kept between runs.
+
+"Gone" below means not in the library list, for a console game, a Windows game or a Steam game.
+
+| # | Element | Property | Expected value | Tolerance |
+|---|---|---|---|---|
+| T-GONE-1 | Settings (Display, Gameplay, Sound), the chosen game gone | card; rows | "All games"; the All games rows with their Reset link; no "customised" tag, no message | exact |
+| T-GONE-2 | Controls, the same | card; note; bindings | "All games"; no note about own bindings; the general bindings; the hint of T-CWN-24 | exact |
+| T-GONE-3 | both pages, card and list | "Choose…"; a file path or `steam:` key; the gone game | none, at any moment | exact (count 0) |
+| T-GONE-4 | a row or a button changed in that state | what is saved | the value for All games, as the card says; nothing for the gone game: no new or changed entry in `config/overrides.json`, no file in `config/controls/games/` | exact |
+| T-GONE-5 | the game goes while Settings or Controls is open | the page | changes to T-GONE-1 or T-GONE-2 when the new list arrives, without leaving the page; an answer for the gone game that comes later does not replace the All games values | exact |
+| T-GONE-6 | the same, while Controls or Macros waits for a key or button, or Macros records a sequence | the waiting or recording | ends; nothing is saved from it | exact |
+| T-GONE-7 | several games removed at once | the choice | the chosen game among them: as T-GONE-1 and 2; not among them, or its removal failed: unchanged | exact |
+| T-GONE-8 | library being refreshed, or the refresh fails | the choice, card and rows | unchanged; no flash of "All games" | exact |
+| T-GONE-9 | the game is listed again in the same run (drive connected again, or the same file imported again) and nothing else was chosen meanwhile | the choice | that game again, with its own values | exact |
+| T-GONE-10 | the same, but the person chose an entry meanwhile, "All games" included | the choice | what the person chose | exact |
+| T-GONE-11 | a chosen system; a chosen game that is only renamed | the choice | unchanged; the card shows the new name | exact |
+| T-GONE-12 | Macros, "Macros for": the chosen game gone, or a chosen "All <system> games" whose last game is gone | list; parts below; a macro added | "Every game", its macros, no Profile row; the macro is saved for every game. No "Choose…", no file name | exact |
+| T-GONE-13 | Macros, the chosen game gone but another console game with the same file name is still listed | the list | stays on that entry, with the remaining game's title (macros are stored under the file name) | exact |
+| T-GONE-14 | saved data of the gone game | `overrides.json`, `controls/games/<game>.json`, `macros.json`, `cheats/<game>.cht` | kept as they are, as today | exact |
+
+**Saved data today (code reading, `remove_one` in `service.rs`).** Removing a game deletes its library file, play history, preview and, for a Windows game, its Windows. It does not delete its settings, key bindings, macros or cheats. They are stored under the file name, so they apply again if the game is imported again. This stays.
+
+**Macros has the same fault** when the game goes while the page is open: it keeps its own choice and shows "Choose…" and the file name. Opened afterwards it is already right ("Every game").
+
+How: let `editedScope` in `scope.js` give "" for a game that is not in the list, and give Macros the same kind of derived choice, checked against its own list. No layout or wording change.

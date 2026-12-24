@@ -1,6 +1,6 @@
 <script>
   import { onMount, untrack } from 'svelte';
-  import { gameKey, profilesOf } from '../lib/macros.js';
+  import { profilesOf, consoleGames, macroScopes, openingScope, editedMacroScope, macroHint } from '../lib/macros.js';
   import { api } from '../lib/api.js';
   import { app } from '../lib/store.svelte.js';
   import { toast, confirmDialog } from '../lib/ui.svelte.js';
@@ -9,10 +9,12 @@
 
   let cfg = $state(null);
   let controls = $state(null);
-  let scope = $state(''); // '' = every game, 'sys:<id>' = every game of a system, else a game key
+  let choice = $state(''); // '' = every game, 'sys:<id>' = every game of a system, else a game key
+  const scopes = $derived(macroScopes(app.overview));
+  const scope = $derived(editedMacroScope(scopes, choice)); // what the page is about: the choice while the list has it
   let saved = $state(false);
   let capture = $state(null); // { id, kind: 'key' | 'pad' }
-  let rec = $state(null); // { id, down: { [key code]: string[] }, last: number, started: boolean }
+  let rec = $state(null); // { id, steps, down: { [key code]: string[] }, last: number, started: boolean }; the macro gets `steps` at the end
   let saveTimer;
   let savedTimer;
 
@@ -79,7 +81,7 @@
   }
   const sysScope = $derived(scope.startsWith('sys:') ? scope.slice(4) : '');
   const gameScope = $derived(sysScope ? '' : scope); // the game key, when a game is chosen
-  const scopeSystem = $derived(sysScope || (app.overview?.games.find((g) => gameKey(g.path) === gameScope)?.system ?? ''));
+  const scopeSystem = $derived(sysScope || (games.find((g) => g.key === gameScope)?.system ?? ''));
   // Moves are written with Neo Geo buttons, so only Neo Geo macros can be one.
   const kinds = $derived(KINDS.filter((k) => k.id !== 'move' || scopeSystem === 'neogeo'));
   const neo = $derived(namesPref === 'neogeo' || (namesPref === '' && scopeSystem === 'neogeo'));
@@ -95,11 +97,7 @@
       .join(' · ');
   };
 
-  const games = $derived.by(() => {
-    const seen = new Map();
-    for (const g of app.overview?.games ?? []) seen.set(gameKey(g.path), g.title);
-    return [...seen].map(([key, title]) => ({ key, title })).sort((a, b) => a.title.localeCompare(b.title));
-  });
+  const games = $derived(consoleGames(app.overview));
   // Only reads: Svelte forbids changing state inside a $derived, and choosing a game that has no
   // macros yet used to do exactly that, which broke the whole screen.
   const NONE = [];
@@ -129,7 +127,6 @@
     }
   });
   const systemName = (id) => app.overview?.systems.find((x) => x.id === id)?.name ?? id;
-  const systemsWithGames = $derived((app.overview?.systems ?? []).filter((x) => x.game_count > 0));
   const scopeName = $derived(
     sysScope ? `every ${systemName(sysScope)} game` : gameScope ? (games.find((g) => g.key === gameScope)?.title ?? gameScope) : 'every game',
   );
@@ -143,8 +140,7 @@
     (async () => {
       cfg = await api.macros();
       controls = (await api.controls()).config;
-      const sel = app.overview?.games.find((g) => g.path === app.selected);
-      if (sel) scope = gameKey(sel.path);
+      choice = openingScope(app.overview, app.selected);
     })();
     let off = () => {};
     api.onPadButton((p) => {
@@ -244,14 +240,15 @@
   }
   async function deleteProfile() {
     if (!profile) return;
+    const id = profile.id;
     const yes = await confirmDialog({
       title: `Delete “${profile.name}”?`,
       message: `Its ${profile.macros.length} macro${profile.macros.length === 1 ? '' : 's'} are deleted with it.`,
       confirmLabel: 'Delete profile',
       danger: true,
     });
-    if (!yes) return;
-    const id = profile.id;
+    if (!yes || profile?.id !== id) return; // the game went meanwhile
+
     cfg.profiles[gameScope] = cfg.profiles[gameScope].filter((p) => p.id !== id);
     if (!cfg.profiles[gameScope].length) delete cfg.profiles[gameScope];
     if (cfg.active?.[gameScope] === id) delete cfg.active[gameScope];
@@ -296,10 +293,20 @@
   }
   function removeStep(m, i) {
     openSteps = {};
-    m.steps.splice(i, 1);
+    stepsOf(m).splice(i, 1);
     save();
   }
-  const totalMs = (m) => m.steps.reduce((t, s) => t + (+s.ms || 0), 0);
+  const totalMs = (m) => stepsOf(m).reduce((t, s) => t + (+s.ms || 0), 0);
+
+  /** The steps to show: those of a running recording are not the macro's yet. */
+  const stepsOf = (m) => (rec?.id === m.id ? rec.steps : m.steps);
+
+  // A key that is awaited, or a recording, is for a macro of what the page was about: it ends with it, and nothing is kept of it.
+  $effect(() => {
+    void scope;
+    capture = null;
+    rec = null;
+  });
 
   // ---- recording a sequence from the keyboard (uses the player's own key bindings) ----
   /** The buttons a key presses for this player: its action, or both directions of a diagonal key. */
@@ -315,21 +322,21 @@
   function startRec(m) {
     openSteps = {};
     capture = null; // recording a move and choosing a trigger key are different things
-    m.steps = [];
-    rec = { id: m.id, down: {}, last: performance.now(), started: false };
+    rec = { id: m.id, steps: [], down: {}, last: performance.now(), started: false };
   }
-  function pushStep(m, now) {
+  function pushStep(now) {
     if (!rec.started) return;
     const ms = Math.max(10, Math.round(now - rec.last));
-    m.steps.push({ actions: heldNow(), ms });
+    rec.steps.push({ actions: heldNow(), ms });
     rec.last = now;
   }
   function stopRec() {
     const m = list.find((x) => x.id === rec?.id);
-    if (m && rec.started) {
-      pushStep(m, performance.now());
+    if (m) {
+      pushStep(performance.now());
       // drop a trailing pause
-      while (m.steps.length && !m.steps.at(-1).actions.length) m.steps.pop();
+      while (rec.steps.length && !rec.steps.at(-1).actions.length) rec.steps.pop();
+      m.steps = $state.snapshot(rec.steps);
     }
     rec = null;
     save();
@@ -343,7 +350,7 @@
       const as = m ? actionsOf(e.code, m.player) : [];
       if (!as.length || rec.down[e.code]) return; // not a game key, or a key that is already down
       const now = performance.now();
-      pushStep(m, now);
+      pushStep(now);
       rec.down[e.code] = as;
       rec.started = true;
       rec.last = now;
@@ -365,7 +372,7 @@
     const m = list.find((x) => x.id === rec.id);
     if (!m || !rec.down[e.code]) return;
     const now = performance.now();
-    pushStep(m, now);
+    pushStep(now);
     delete rec.down[e.code];
     rec.last = now;
   }
@@ -387,9 +394,9 @@
       <div class="scope">
         <span class="slabel">Macros for</span>
         <div class="scopesel">
-          <Select bind:value={scope} searchable ariaLabel="Macros for" options={[{ value: '', label: 'Every game', hint: 'global' }, ...systemsWithGames.map((x) => ({ value: `sys:${x.id}`, label: `All ${x.name} games`, hint: 'system' })), ...games.map((g) => ({ value: g.key, label: g.title }))]} />
+          <Select bind:value={() => scope, (v) => (choice = v)} searchable ariaLabel="Macros for" options={scopes} />
         </div>
-        <span class="muted">{sysScope ? `Played in every ${systemName(sysScope)} game, together with the macros for every game.` : scope ? 'Played together with the macros of its system and for every game.' : 'Available in all games.'}</span>
+        <span class="muted">{macroHint(scope, systemName(sysScope))}</span>
         <span class="names" role="radiogroup" aria-label="How the buttons are named">
           <small>Buttons</small>
           <button role="radio" aria-checked={neo} class:on={neo} onclick={() => setNames('neogeo')} title="A B C D, as on a Neo Geo">Neo Geo</button>
@@ -523,7 +530,7 @@
           {:else}
             <div class="steps">
               <div class="shead">
-                <span class="lbl">Steps <small>{m.steps.length} · {(totalMs(m) / 1000).toFixed(2)} s</small></span>
+                <span class="lbl">Steps <small>{stepsOf(m).length} · {(totalMs(m) / 1000).toFixed(2)} s</small></span>
                 <span class="srow">
                   {#if rec?.id === m.id}
                     <span class="recnote">● Recording… play the move with your keys <small>Esc stops</small></span>
@@ -536,7 +543,7 @@
                   {/if}
                 </span>
               </div>
-              {#each m.steps as st, i (i)}
+              {#each stepsOf(m) as st, i (i)}
                 {#if isWait(m, st, i)}
                   <div class="step wait">
                     <span class="n mono">{i + 1}</span>

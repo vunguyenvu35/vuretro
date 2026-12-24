@@ -40,8 +40,14 @@ export const tabById = (id) => SETTINGS_TABS.find((t) => t.id === id);
 /** The game-setting keys shown on a tab (none for app tabs and unknown ids). */
 export const tabFields = (id) => tabById(id)?.fields ?? [];
 
-/** The fields of a tab that a system or a game can override. */
-export const overridableFields = (id) => tabFields(id).filter((f) => OVERRIDABLE_FIELDS.includes(f));
+/** The fields of a tab that a system or a game can override; with no tab (the Library details panel) all of them. */
+export const overridableFields = (id) => (id === undefined ? OVERRIDABLE_FIELDS : tabFields(id).filter((f) => OVERRIDABLE_FIELDS.includes(f)));
+
+/**
+ * Whether games of this system are played by the console runner. Only it reads these settings, the key bindings, the macros
+ * and the cheats; Wine or Steam starts a Windows game, so none of them is offered there.
+ */
+export const hasGameSettings = (system) => system !== 'windows';
 
 export const showsScopeBar = (id) => tabById(id)?.kind === 'game';
 export const showsReset = (id) => tabById(id)?.kind === 'game';
