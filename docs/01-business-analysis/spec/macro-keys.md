@@ -1,6 +1,6 @@
 ---
 id: SPEC-MACRO-KEYS
-status: review
+status: approved (stakeholder, 2026-12-24: "Duyệt cả hai", relayed by the coordinator)
 date: 2026-12-24
 author-role: ba
 sources: defect DEF-MACRO-KEYS (called DEF-024 in the tests), confirmed and described by the coordinator 2026-12-24; stakeholder decision 2026-12-24 to fix it now ("Sửa luôn", relayed by the coordinator); BA read of the code on branch defect/DEF-MACRO-KEYS (nothing was run) - crates/controls/src/macros.rs, crates/runner/src/main.rs, crates/core/src/service.rs, ui/src/lib/macros.js, ui/src/components/Macros.svelte, ui/src/components/MacroProfile.svelte
@@ -35,6 +35,7 @@ A macro belongs to **the game's file name without its last extension, the extens
 | REQ-MACROKEY-04 | A running game plays its own macros and those of its profile in use, plus the system's and the global ones as today; never those of a game with another key | decision |
 | REQ-MACROKEY-05 | Entries already stored under a cut key stay in the file. They are not moved to a guessed owner, and the app does not say whose they were | decision (the user was told; see "Existing files") |
 | REQ-MACROKEY-06 | Nothing changes for games whose names have no dot before the extension, nor for the other cleaning rules (empty lists dropped, at most 50 profiles, a profile in use must exist) | decision; cleaning rules: observation |
+| REQ-MACROKEY-07 | (DEF-025) Letter case is ignored for accented and other non-English letters too, by the same rule in the page and in the app: "POKÉMON.gb" has the key "pokémon", and macros already saved for it are found again. This replaces the "Accented capitals" line under "Unchanged, and out of scope" | decision ("Duyệt cả hai", 2026-12-24) |
 
 ## Acceptance criteria
 Each is checked on a real macros file in a temporary folder, with the app's data read again after the save.
