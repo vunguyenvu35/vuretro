@@ -2319,9 +2319,8 @@ fn one_failed_value_write_of_three_is_logged_once_and_steam_starts() {
     bed.done();
 }
 
-// U-27 (AC-16): red until the swap commit vendors the second patch and its build
+// U-27 (AC-16)
 #[test]
-#[ignore = "STEAM-DOCK-2: remove this line in the commit that swaps the Mac driver build"]
 fn the_vendored_patch_series_and_source_record_match_the_app() {
     let vendor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/wine-winemac");
     let read = |p: &str| std::fs::read_to_string(vendor.join(p)).unwrap();

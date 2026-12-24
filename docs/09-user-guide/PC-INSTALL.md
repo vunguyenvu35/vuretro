@@ -259,9 +259,9 @@ The current button "Run the disc's installer…" stays; it opens the wizard at s
 
 vuretro runs Steam with a small change to Wine's macOS part, made for vuretro's Steam only. It is set up automatically the first time Steam starts after the update; there is nothing to install or switch on, and nothing else on your Mac changes. Your other PC games are not affected.
 
-- **One Steam icon in the Dock** once Steam's window has been shown. It stays until Steam quits, even after you close the window. Before Steam shows a window (for example when Play starts Steam with a saved sign-in) there may be no Steam icon at all.
+- **One Steam icon in the Dock while a Steam window is shown or minimized, or Steam is hidden.** About two seconds after you close Steam's last window the icon goes, and Steam leaves the Cmd-Tab list; Steam itself keeps running. Before Steam shows a window (for example when Play starts Steam with a saved sign-in) there is no Steam icon.
 - **No Steam item in the menu bar**, at any time, also while a game runs.
-- **To open Steam**, use **Open Steam** in vuretro (or the Steam icon in the Dock when it is there).
+- **To open Steam**, also after you closed its window, use **Open Steam** in vuretro. While the Steam icon is in the Dock, you can click that instead.
 - **To quit Steam**, use **Exit** in Steam's own window menu, or quit vuretro, which closes Steam too (this also stops a Steam game that is running).
 
 The old known issue "Steam's menu-bar menu does not close" no longer happens in vuretro's Steam, because Steam has no menu-bar item to open.

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Reproducible build of winemac.so (x86_64) from the wine-10.0 release tarball,
-# with or without the vuretro patch (ADR-012 spike).
+# with or without the vuretro patches (ADR-012 spike).
 #
 #   ./build.sh [--unpatched] TARBALL OUTDIR
 #
@@ -11,14 +11,15 @@
 # bison >= 3 (keg-only Homebrew bison at /opt/homebrew/opt/bison/bin).
 # Writes only to OUTDIR and to a fixed work folder under $TMPDIR
 # (vuretro-winemac-build); nothing in the repository. Never touches any installed
-# Wine engine. Vendored from the ADR-012 spike r2 (STEAM-TRAY-1); only the
+# Wine engine. Vendored from the ADR-012 spike r3.1 (STEAM-TRAY-1, STEAM-DOCK-2); only the
 # argument handling and the work folder changed, the build steps are the same.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 TARBALL_SHA256=c5e0b3f5f7efafb30e9cd4d9c624b85c583171d33549d933cd3402f341ac3601
 # r2 (2026-12-23): D1 + P-a2. The T1/T2 variant (patches/winemac-tray-t1t2.patch) is not applied.
-PATCH="$HERE/patches/winemac-dock-hidetray.patch"
+# r3.1 (2026-12-23): DockWhileWindow, on top of r2. A list in this order, not a glob.
+PATCHES="winemac-dock-hidetray.patch winemac-dock-dynamic.patch"
 BISON_DIR=/opt/homebrew/opt/bison/bin
 
 PATCHED=1
@@ -37,7 +38,9 @@ rm -rf "${WORK:?}"
 mkdir -p "$WORK/src" "$WORK/build"
 tar -xJf "$TARBALL" -C "$WORK/src"
 if [ "$PATCHED" = 1 ]; then
-    patch -p1 -d "$WORK/src/wine-10.0" < "$PATCH"
+    for P in $PATCHES; do
+        patch -p1 -d "$WORK/src/wine-10.0" < "$HERE/patches/$P"
+    done
 fi
 
 # 3. Configure x86_64 under Rosetta, no PE cross-compiler, no optional libraries.

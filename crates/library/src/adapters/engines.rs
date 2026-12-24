@@ -47,13 +47,13 @@ pub struct WinemacPairing {
 }
 
 /// The patched build for the current Sikarugir pin; `None`: Steam runs on the stock engine.
-/// The r2 build of ADR-012's spike (D1 + P-a2), trialled on this pin.
+/// The r3.1 build of ADR-012's spike (D1 + P-a2 + D3), checked and soaked on this pin.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const STEAM_WINEMAC: Option<WinemacPairing> = Some(WinemacPairing {
     engine_sha256: "c6a6d9ca1a697af5e91858c81e267e87cc90097873feabce603e2e64f42fadde",
     stock_winemac_sha256: "e55ad44ff97c94921ee52810a817741f35d2b42100a0fd851f92b7f5f21981d9",
-    patched_sha256: "09d3028268fe65ca87c713f318362f77f32504ed9d74f794feb6311b0403a404",
-    patched_bytes: 535_008,
+    patched_sha256: "84012d6271213eb48478732e34de73732e67bc92141b77c18741ea1749263983",
+    patched_bytes: 545_344,
     rel_path: "wswine.bundle/lib/wine/x86_64-unix/winemac.so",
 });
 
@@ -738,14 +738,13 @@ mod tests {
         assert_eq!(PATCHED_WINEMAC.len() as u64, p.patched_bytes);
         assert_eq!(
             p.patched_sha256,
-            "09d3028268fe65ca87c713f318362f77f32504ed9d74f794feb6311b0403a404"
+            "84012d6271213eb48478732e34de73732e67bc92141b77c18741ea1749263983"
         );
-        assert_eq!(p.patched_bytes, 535_008);
+        assert_eq!(p.patched_bytes, 545_344);
     }
 
-    // STEAM-DOCK-2 U-28 (AC-16): red until the swap commit
+    // STEAM-DOCK-2 U-28 (AC-16)
     #[test]
-    #[ignore = "STEAM-DOCK-2: remove this line in the commit that swaps the Mac driver build"]
     fn the_embedded_winemac_is_not_the_r2_build() {
         let p = STEAM_WINEMAC.expect("a patched build for this pin");
         assert!(!p.patched_sha256.starts_with("09d3028268fe"));
