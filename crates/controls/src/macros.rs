@@ -910,4 +910,69 @@ mod tests {
             assert_eq!(ids, ["own"], "{path}");
         }
     }
+
+    // ---- the name of a macro: at most 60 characters, never cut inside a letter ----
+
+    /// Saves a macro with this name between two others and gives back the name on the disk.
+    fn saved_name(name: &str) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("macros.json");
+        let named = |id: &str, name: &str| Macro {
+            id: id.into(),
+            name: name.into(),
+            ..mac(Kind::Combo)
+        };
+        let cfg = MacroConfig {
+            global: vec![named("1", "before"), named("2", name), named("3", "after")],
+            ..MacroConfig::default()
+        };
+        save(&path, &cfg).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut stored = serde_json::from_str::<MacroConfig>(&text).unwrap().global;
+        assert_eq!(load(&path).global, stored, "loading changes nothing");
+        assert_eq!(stored.len(), 3, "{name}");
+        assert_eq!(stored[0], cfg.global[0], "{name}");
+        assert_eq!(stored[2], cfg.global[2], "{name}");
+        stored.remove(1).name
+    }
+
+    /// 60 characters, 84 bytes; byte 60 is inside a letter.
+    const VIETNAMESE_60: &str = "Tuyệt chiêu cuối của nhân vật áo đỏ: nhảy, đấm rồi đá xoáy!!";
+
+    #[test]
+    fn a_macro_name_of_up_to_60_characters_is_kept_whole() {
+        assert_eq!(VIETNAMESE_60.chars().count(), 60);
+        assert!(!VIETNAMESE_60.is_char_boundary(60));
+        let accents = format!("a{}", "é".repeat(40));
+        let emoji = format!("{}🎮", "x".repeat(59));
+        let ascii = "x".repeat(60);
+        for name in ["", " spaced ", &accents, VIETNAMESE_60, &emoji, &ascii] {
+            assert_eq!(saved_name(name), name);
+        }
+    }
+
+    #[test]
+    fn a_longer_macro_name_is_cut_to_60_characters() {
+        let x60 = "x".repeat(60);
+        assert_eq!(saved_name(&"x".repeat(61)), x60);
+        assert_eq!(saved_name(&format!("{VIETNAMESE_60}é")), VIETNAMESE_60);
+        assert_eq!(saved_name(&format!("{x60}🎮")), x60);
+        assert_eq!(saved_name(&"🎮".repeat(61)), "🎮".repeat(60));
+    }
+
+    #[test]
+    fn a_macros_file_with_a_long_accented_name_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("macros.json");
+        let name = format!("a{}", "é".repeat(40));
+        let text = format!(
+            r#"{{"games":{{"aof":[{{"id":"1","name":"{name}"}},{{"id":"2","name":"other"}}]}}}}"#
+        );
+        std::fs::write(&path, text).unwrap();
+        let cfg = load(&path);
+        let names: Vec<_> = cfg.games["aof"].iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, [name.as_str(), "other"]);
+        save(&path, &cfg).unwrap();
+        assert_eq!(load(&path), cfg);
+    }
 }
