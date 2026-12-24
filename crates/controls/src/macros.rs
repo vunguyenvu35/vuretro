@@ -216,6 +216,15 @@ impl MacroConfig {
         self
     }
 
+    /// The macros the runner plays for the ROM it was started with.
+    pub fn for_rom(&self, rom: &Path, system: &str) -> Vec<Macro> {
+        let name = rom
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.for_game(&game_key(&name), system)
+    }
+
     /// The macros active in a game: those of its system, its own (shared by every character),
     /// then the ones of the profile in use, then the global ones.
     pub fn for_game(&self, key: &str, system: &str) -> Vec<Macro> {
