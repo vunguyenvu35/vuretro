@@ -94,8 +94,11 @@ function mockSteamPlay() {
     } else timers.push(say('Starting the game through Steam', 50), setTimeout(() => end(null), 800));
   });
 }
+// see "#gonegames" at the end of this file
+const goneMock = typeof location !== "undefined" && location.hash.includes("gonegames") ? {} : null;
 /** The `game-exited` listener of the page: outside Tauri it gets the `#quickexit=` payload once, 600 ms after it subscribed. */
 export function mockGameExitedListen(fn) {
+  if (goneMock) goneMock.exited = fn;
   const q = quickExitKind ? MOCK_QUICK_EXITS[quickExitKind] : null;
   if (!q) return () => {};
   const t = setTimeout(() => fn({ quickExit: { ...q, logShown: q.log.replace(/^\/Users\/me\//, '~/') } }), 600);
@@ -144,6 +147,13 @@ const steamSet = (state) => {
 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** The games that were removed (or, with "#gonegames", are away): they leave the list and the count of their system. */
+const goneGames = new Set();
+const withoutGone = (o) => ({
+  ...o,
+  games: o.games.filter((g) => !goneGames.has(g.path)),
+  systems: o.systems.map((s) => ({ ...s, game_count: s.game_count - o.games.filter((g) => g.system === s.id && goneGames.has(g.path)).length })),
+});
 const mockOverview = () => {
   if (emptyMock) return { ...fullMock(), rom_dir: null, games: [], systems: fullMock().systems.map((s) => ({ ...s, game_count: 0 })) };
   let o = fullMock();
@@ -339,7 +349,7 @@ const mock = {
   launch_native: async () => {},
   get_overview: async () => {
     if (lateLoad) await new Promise((r) => setTimeout(r, lateLoad));
-    return mockOverview();
+    return withoutGone(mockOverview());
   },
   set_rom_dir: async () => {},
   set_system_enabled: async () => {},
@@ -518,8 +528,8 @@ const DEFAULT_GAME = {
 let mockGame = { ...DEFAULT_GAME };
 mock.import_roms = async () => [];
 mock.apply_patch = async ({ rom }) => ({ source: rom, ok: true, message: 'added to gba as Sample [patch].gba' });
-mock.remove_rom = async () => {};
-mock.remove_roms = async ({ paths }) => paths.map((p) => ({ source: p, ok: true, message: 'removed' }));
+mock.remove_rom = async ({ path }) => void goneGames.add(path);
+mock.remove_roms = async ({ paths }) => paths.map((p) => (goneGames.add(p), p)).map((p) => ({ source: p, ok: true, message: 'removed' }));
 mock.get_game_settings = async () => ({ ...mockGame });
 mock.set_game_settings = async ({ settings }) => ((mockGame = { ...settings }), { ...mockGame });
 
@@ -665,5 +675,20 @@ mock.create_backup = async ({ dest }) => ({ path: dest, files: 12, bytes: 480000
 mock.inspect_backup = async () => ({ format: 1, app_version: '0.1.3', created: Math.floor(Date.now() / 1000) - 86400, includes: ['settings.json', 'library.json', 'config', 'dats', 'saves'] });
 mock.restore_backup = async ({ src }) => ({ path: src, files: 12, bytes: 480000 });
 mock.export_library = async () => 5;
+
+// "#gonegames" (ui-shots library:gone-*, DEF-021): the page's `mockGone` takes a game out of the list and puts it back while a page is open.
+// `refresh()` reloads the list as after a game was closed (`fail`: the reload fails), `slow` delays the answers about key bindings and one game (ms), and
+// `writes` holds everything the page asked to save, in order.
+if (goneMock) {
+  Object.assign(goneMock, { fail: false, slow: 0, writes: [], drop: (p) => goneGames.add(p), restore: (p) => goneGames.delete(p), refresh: () => goneMock.exited(null) });
+  globalThis.mockGone = goneMock;
+  const wrap = (cmd, before) => {
+    const real = mock[cmd];
+    mock[cmd] = async (a) => (await before(a), real(a));
+  };
+  wrap('get_overview', () => { if (goneMock.fail) throw 'the library cannot be read'; });
+  for (const cmd of ['get_controls_for', 'get_controls_for_game', 'default_controls', 'get_game_override']) wrap(cmd, () => goneMock.slow && new Promise((r) => setTimeout(r, goneMock.slow)));
+  for (const cmd of ['set_controls', 'set_controls_for', 'set_controls_for_game', 'set_game_settings', 'set_system_override', 'set_game_override', 'set_macros']) wrap(cmd, (a) => void goneMock.writes.push({ cmd, ...structuredClone(a) }));
+}
 
 export { mock, DEFAULT_GAME };
