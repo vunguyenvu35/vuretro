@@ -1,6 +1,6 @@
 ---
 id: SPEC-STEAM-ENGINE-PATCH
-status: draft
+status: approved
 date: 2026-12-23
 author-role: ba
 sources: >
@@ -23,15 +23,28 @@ sources: >
   docs/01-business-analysis/spec/steam.md (approved; REQ-STEAM-04, -05, -14, -19, -21, -22, -23, -24, -25, -26);
   docs/03-design/STEAM-1/tech-design.md (sections 2.3, 3.1, 3.2, 3.3, 4.3, 4.5);
   docs/09-user-guide/PC-INSTALL.md section "Steam"; docs/04-wbs/backlog.md row STEAM-TRAY-1; ADR-006 (release precedent).
+  Addendum STEAM-DOCK-2 (section 14): CD-041 (the stakeholder, 2026-12-23: "tôi muốn thoát luôn icon này", then "theo khuyến nghị"
+  after the trial of option B; Q1 = A, D-Q03 reversed); the stakeholder, 2026-12-23, relayed by the coordinator: "ưu tiên sửa con
+  bug này trước" (priority only, not the merge order); the stakeholder in chat, 2026-12-23, relayed by the coordinator, for CD-041:
+  "giữ icon khi Cmd+H" (closes Q-17) and "Gộp chung một lần" (one merge, one acceptance round; amends CD-041 Q2, closes Q-11);
+  CD-041 section 7 and CD-038 section 5 (the stakeholder, 2026-12-23, relayed by the main session: "Làm xong hãy merge vào main rồi
+  mai tôi thử. Nếu có bug thì sẽ tiếp tục fix và cải tién"; their checks move to after the merge);
+  docs/03-design/STEAM-TRAY-1/tech-design.md section 16 (16.2a; 16.6a, r3.1 rules S1-S8);
+  docs/08-implementation/reports/engineer/2026-12-23-spike-winemac-r3.md (r3 failure, r3.1, soak plan, close by command);
+  docs/04-wbs/backlog.md row STEAM-DOCK-2 (draft criteria 1-7 and 2b);
+  docs/01-business-analysis/reports/domain-expert/2026-12-23-steam-helper-dock-icon.md (option (a), sections 2, 5, 6, 9;
+  RULE-WINE-72..80).
   Nothing was run by the BA. No reference source with a restricted licence was read (nothing to log in CLEANROOM-LOG.md).
-links: STEAM-TRAY-1; STEAM-1; CD-035; CD-037; ADR-012; ADR-006; ADR-011; docs/01-business-analysis/spec/steam.md;
-  docs/03-design/STEAM-1/tech-design.md; docs/09-user-guide/PC-INSTALL.md
+links: STEAM-TRAY-1; STEAM-DOCK-2; STEAM-TOOLTIP-1; STEAM-1; CD-035; CD-037; CD-038; CD-041; ADR-012; ADR-006; ADR-011;
+  docs/01-business-analysis/spec/steam.md; docs/03-design/STEAM-1/tech-design.md; docs/09-user-guide/PC-INSTALL.md
 ---
 Role: ba
 
 # Steam on its own engine copy: one Dock icon, no menu-bar item (STEAM-TRAY-1, adopting ADR-012)
 
-Status: **draft**. The stakeholder approves it; the BA does not. Backlog item: [STEAM-TRAY-1](../../04-wbs/backlog.md), level 2. This spec adds to the approved [steam.md](steam.md) and does not change it. Where a requirement here touches a REQ-STEAM-NN, it says so.
+Status: **approved** by the stakeholder, 2026-12-23, "Duyệt" (in chat, relayed by the coordinator), with the addendum of section 14. They approved on a summary and a link to this file while the merge order and r3.1 were still being written in; what the final text adds to that summary is reported to them through the PM. Backlog item: [STEAM-TRAY-1](../../04-wbs/backlog.md), level 2. This spec adds to the approved [steam.md](steam.md) and does not change it. Where a requirement here touches a REQ-STEAM-NN, it says so.
+
+**Addendum 2026-12-23 (STEAM-DOCK-2, CD-041):** section 14 adds REQ-STEAMPATCH-21..31. It reverses D-Q03: Steam's Dock icon shows only while a Steam window is shown or minimized, or Steam is hidden. STEAM-TRAY-1 and STEAM-DOCK-2 merge together (D-07). The binary to ship is patch **r3.1**; r3 failed its trial and is not used. The stakeholder's own checks come after the merge (D-05, D-07). Where sections 1-13 still describe the D-Q03 behaviour, section 14 wins.
 
 Sourcing labels:
 - **decision**: the stakeholder's choice, quoted.
@@ -63,10 +76,12 @@ What the stakeholder chose (decision, CD-037):
 | D-02 | Hide Steam's menu-bar icon in vuretro's Steam (D1 + P-a2). T1 and T2 are dropped. | CD-037 Q1 = A, "theo khuyến nghị, ẩn icon Steam, giữ Steam chạy nền" |
 | D-03 | Steam keeps running until vuretro quits. D-Q05 and REQ-STEAM-26 are unchanged. | CD-037 Q2 = A |
 | D-04 | Rule C-1: no DXMT or D3DMetal on the Steam engine copy. The missing Metal table (d1) is written only when REQ-STEAM-21 needs a Metal renderer. | CD-037 Q3 = A, taken by the recommendation and not named explicitly; the user can change it |
-| D-05 | The build runs in parallel with the trial. Nothing is merged before the stakeholder has seen the trial result. | the stakeholder, 2026-12-23, "theo khuyến nghị, vừa thử vừa làm song song" (relayed by the main session) |
+| D-05 | The build runs in parallel with the trial. ~~Nothing is merged before the stakeholder has seen the trial result.~~ **Changed the same day:** the stakeholder's go on the trial and their acceptance round come **after** the merge, on a build of `main`, planned 2026-12-24; bugs found are fixed afterwards. The checks are moved, not waived, and the item is not Done before them. | the stakeholder, 2026-12-23, "theo khuyến nghị, vừa thử vừa làm song song"; changed by CD-041 section 7 and CD-038 section 5, "Làm xong hãy merge vào main rồi mai tôi thử. Nếu có bug thì sẽ tiếp tục fix và cải tién" (both relayed by the main session). That these words cover both checks is the main session's and the PM's reading (CD-041 section 7) |
 | D-Q01 | Q-01 = A: no automatic retry on the stock engine. A Steam that fails to start on the copy gets the existing failure message (REQ-STEAM-24). | the stakeholder, 2026-12-23, "theo khuyến nghị, duyệt hết 4 câu spec" (relayed by the coordinator) |
 | D-Q02 | Q-02 = A: no "Quit Steam" action in this item. Steam quits with vuretro, or from Steam's own window menu. | same message |
-| D-Q03 | Q-03 = A: accepted that the helper's Dock icon stays after Steam's window is closed, until Steam quits with vuretro. | same message |
+| D-Q03 | Q-03 = A: accepted that the helper's Dock icon stays after Steam's window is closed, until Steam quits with vuretro. **Reversed by CD-041 (2026-12-23)**: the icon must go when Steam's window is closed; see D-06 and section 14. | same message; reversal: CD-041 Q1 = A |
+| D-06 | Steam's Dock icon (main `steamwebhelper.exe`) shows only while a Steam window is shown or minimized, and goes within about 2 s after the window is closed, while Steam keeps running (D-03 unchanged). **Steam hidden** (the stakeholder named Cmd+H; any way of hiding the app counts): the icon stays, as when minimized, and a click on it shows Steam again. Built as option (a) of the DE study: patch r3.1 of `winemac.so` (r3 failed its trial), decided per process, no polling. The tooltip rename (option D) is deferred to STEAM-TOOLTIP-1. Option B (never an icon) was a trial only and is not kept. | CD-041 Q1 = A, "theo khuyến nghị" (after the trial of B); Cmd+H: CD-041, the stakeholder, 2026-12-23, "giữ icon khi Cmd+H" |
+| D-07 | STEAM-TRAY-1 and STEAM-DOCK-2 **merge together**, with **one acceptance round** on real Steam (REQ-STEAMPATCH-31). This amends CD-041 Q2, which had STEAM-TRAY-1 merge first. If r3.1 fails the checks before the merge, STEAM-TRAY-1 can still merge with r2. The stakeholder's go on the trial and the acceptance round come after the merge (D-05), so the binary is swapped before that go. | CD-041 section 6: the stakeholder, 2026-12-23, "Gộp chung một lần" (relayed by the coordinator); timing: CD-041 section 7 |
 | D-Q04 | Q-04 = A: the PM may publish a tools release (patched `winemac.so`, the patch, `SOURCE.md`, the mirrored wine-10.0 tarball, with the ADR-006 source-offer wording), after the trial go and before the merge. **Note (2026-12-23):** the TA's design then raised Q-A, how the binary reaches the app (R2 embedded, recommended; R1 tools release; R2 with a written offer only). The answer to Q-04 stays recorded as given, and is **superseded by D-QA** (R2): no tools release is used. | same message |
 | D-QA | Q-A = R2: the trialled `winemac.so` is built into the macOS app (no download). The wine-10.0 source tarball is attached to the first app release that ships it. Supersedes D-Q04. | the stakeholder, 2026-12-23, "theo khuyến nghị, đóng gói sẵn winemac.so trong app" (relayed by the coordinator) |
 
@@ -108,7 +123,7 @@ The RULE-WINE IDs are those of the named Domain-expert reports; `spec/domain-win
   - The icon that stays belongs to Steam's window process (`steamwebhelper.exe`). Clicking it brings Steam's window forward (ADR-012 D1, observation).
   - Games started by Steam keep their own Dock icon, as today. That icon is the game's, not Steam's.
   - Before Steam shows any window (for example a Play with `-silent` and a saved login), there may be no Steam Dock icon at all. That is accepted (CD-037: Steam is reached through Open Steam).
-  - The helper's Dock icon stays after the person closes Steam's window, until Steam quits (RULE-WINE-53). Accepted (D-Q03). What a click on it does then is **hypothesis**, Q-06.
+  - ~~The helper's Dock icon stays after the person closes Steam's window, until Steam quits (RULE-WINE-53). Accepted (D-Q03).~~ **Superseded by REQ-STEAMPATCH-21..24** (CD-041, D-Q03 reversed): the icon shows only while a Steam window is shown or minimized, or Steam is hidden. On the r2 build, and on any fallback of REQ-STEAMPATCH-10, the old behaviour applies. What a click on a left-over icon does is answered from source by RULE-WINE-72 (nothing; Q-06).
 - **REQ-STEAMPATCH-02** (decision; source: CD-037 Q1): vuretro's Steam never puts an item in the macOS menu bar: not at start, not while Steam's window is open, not while a game runs, and not while Steam sits in the background.
   - The stuck Steam tray menu (STEAM-TRAY-1's first defect) can no longer happen, because there is no Steam menu-bar item to open.
   - Tray icons of other programs in the Steam prefix (for example a game's launcher) still show, with stock behaviour (P-a2 is per owner program; P-a1 not chosen, TA ruling).
@@ -134,7 +149,7 @@ The RULE-WINE IDs are those of the named Domain-expert reports; `spec/domain-win
   - The names are fixed by this spec. They match the r2 build and are vuretro's own, not upstream (Engineer r2, G-D; the DE's list form `HideTrayFor` is not used: a per-program value needs no parsing and matches D1).
   - They are written before every start of `steam.exe` while Steam is not running (a cold start by Open Steam, Play, Uninstall in Steam, or the end of setup). They are not written on a hand-off to a Steam that already runs: P-a2 reads its value only when the icon is added (RULE-STP-02), so a write then would do nothing (TA design, alignment A-3). Writing them again when they are already set changes nothing.
   - They go through the one command builder of the Steam path, with the Steam environment (tech design 3.2).
-  - The trial confirmed that `steam.exe` owns Steam's tray icon (RULE-WINE-64, Q-05 answered), so no value is written for `steamwebhelper.exe`. If a later Steam build moves the icon, REQ-STEAMPATCH-14 applies.
+  - The trial confirmed that `steam.exe` owns Steam's tray icon (RULE-WINE-64, Q-05 answered), so neither of these two values is written for `steamwebhelper.exe`. If a later Steam build moves the icon, REQ-STEAMPATCH-14 applies. **Addendum (STEAM-DOCK-2):** one third value is written for `steamwebhelper.exe`, by the same rules; see REQ-STEAMPATCH-29.
   - A failure to write them is logged in `steam.log` and does not stop Steam from starting (the defects come back for that run; nothing breaks).
 - **REQ-STEAMPATCH-07** (decision; source: CD-035 "no change to the user's system", ADR-012): The patched part reaches vuretro's Steam only.
   - The stock engine folder is never written.
@@ -215,13 +230,15 @@ The RULE-WINE IDs are those of the named Domain-expert reports; `spec/domain-win
 
 ### 5.7 Gate
 
-- **REQ-STEAMPATCH-20** (decision; source: D-05, CD-035, CD-037; AGENT.md hard rules): Nothing of this item is merged into `main` before **all** of these hold:
-  1. the trial has run, and its result has been shown to the stakeholder;
-  2. the stakeholder has said go (which also accepts ADR-012);
-  3. the stakeholder has approved this spec;
-  4. the Tester has declared PASS.
+- **REQ-STEAMPATCH-20** (decision; source: D-05, CD-035, CD-037, CD-038 section 5, CD-041 section 7; AGENT.md hard rules): Nothing of this item is merged into `main` before **all** of these hold:
+  1. the TA has re-read the patch that ships;
+  2. the team's own checks have passed: the reproducible build, the ABI checks, the automated tests, and the trial checks that need no user (section 14.4.4);
+  3. the stakeholder has approved this spec (given 2026-12-23);
+  4. the Tester has declared PASS on everything that needs no user, and has listed what only the user can check as **not run**.
 
-  The build may go on in parallel before 1-3 (D-05). If the trial fails a criterion of section 6.2, the item goes back to the stakeholder with the result, and ADR-012's no-go path applies (E5 guide text, E3 upstream).
+  **After the merge**, on a build of `main` (planned 2026-12-24), the stakeholder gives their go on the trial and runs the acceptance round: the five CD-038 checks and sections 6.3 and 14.4.3. Each check is reported as run (result) or not run. The item is not Done before that. ADR-012 is already accepted (CD-038).
+
+  If a check fails after the merge, the bug is fixed, or the PM takes a way back of CD-041 section 7: the r2 binary (the icon stays after close) or the stock engine (two icons and the menu-bar item).
 
 ## 6. Acceptance criteria
 
@@ -243,7 +260,7 @@ The RULE-WINE IDs are those of the named Domain-expert reports; `spec/domain-win
 
 ### 6.2 Trial (on the stakeholder's Mac; the team runs the commands, the stakeholder only clicks and looks)
 
-Source: ADR-012 exit criteria as amended on 2026-12-23; Engineer r2 trial steps. The spike trial runs on the scratch copy and the **G-1 test prefix**, never the person's Steam prefix.
+Source: ADR-012 exit criteria as amended on 2026-12-23; Engineer r2 trial steps. The spike trial runs on the scratch copy and the **G-1 test prefix**, never the person's Steam prefix. The parts marked open that need the stakeholder are done after the merge, on a build of `main` with their own Steam (D-05).
 
 | ID | ADR criterion | Given / When / Then | Pass |
 |---|---|---|---|
@@ -257,7 +274,7 @@ Source: ADR-012 exit criteria as amended on 2026-12-23; Engineer r2 trial steps.
 | AC-T8 | A4 | Across all runs, no new crash report for `wine*` or `steam*` in `~/Library/Logs/DiagnosticReports` | none |
 | AC-T9 | (observations; recorded, not pass/fail) | Record: who owns the tray icon (the `owner … exe …` trace line, Q-05: **recorded, `steam.exe`**, RULE-WINE-64); what a click on the helper's Dock icon does after Steam's window is closed (Q-06); Cmd-Tab order with `steam.exe` as an accessory; whether Steam's splash and updater windows still show and can be clicked | recorded in the trial report |
 
-### 6.3 Acceptance on the app build (after the stakeholder's go and the Tester's PASS; the stakeholder on their Mac, their own Steam setup)
+### 6.3 Acceptance on the app build (after the Tester's PASS and the merge, on a build of `main`; the stakeholder on their Mac, their own Steam setup)
 
 | ID | Covers | Given / When / Then |
 |---|---|---|
@@ -302,7 +319,7 @@ The architecture **changes**. The change is the one ADR-012 describes, as detail
 - Steam runs on an APFS clone of the stock engine in `native/steam-engine/<pin>-<sha12>/`, outside `engine-copies/` (clone or nothing);
 - a support environment variable (`VURETRO_STEAM_ENGINE=stock`) for diagnosis.
 
-No stored format, IPC command, event, `GameView` field or setting is added (ADR-012 "IPC and API"; REQ-STEAMPATCH-09). ADR-012 is **Proposed**. It becomes Accepted with the stakeholder's go after the trial (REQ-STEAMPATCH-20). Follow-ups for the TA, from ADR-012: SAD section 5 (Steam runs on an engine copy), SECURITY-PRIVACY (an embedded or downloaded, SHA-checked Wine part; values written into the Steam prefix only), and the SAD's data-directory entry for `native/steam-engine/`. All are listed in slice S3 of the TA's design.
+No stored format, IPC command, event, `GameView` field or setting is added (ADR-012 "IPC and API"; REQ-STEAMPATCH-09). ADR-012 is **Accepted** (CD-038, 2026-12-23). Follow-ups for the TA, from ADR-012: SAD section 5 (Steam runs on an engine copy), SECURITY-PRIVACY (an embedded or downloaded, SHA-checked Wine part; values written into the Steam prefix only), and the SAD's data-directory entry for `native/steam-engine/`. All are listed in slice S3 of the TA's design.
 
 ## 10. Open questions
 
@@ -325,7 +342,7 @@ All four were answered on 2026-12-23 with "theo khuyến nghị, duyệt hết 4
 |---|---|---|
 | Q-01 | A | No auto-retry on stock; existing failure message (D-Q01) |
 | Q-02 | A | No Quit Steam action in this item (D-Q02) |
-| Q-03 | A | The helper's Dock icon stays until Steam quits (D-Q03) |
+| Q-03 | A, **reversed by CD-041** | The helper's Dock icon stays until Steam quits (D-Q03). Reversed 2026-12-23: the icon shows only while a Steam window is shown or minimized, or Steam is hidden (D-06, section 14). Option B of the table below ("hide it when no window is visible") is what CD-041 chose, built per process with no polling (DE study, option (a)), not with the polling the table assumed |
 | Q-04 | A | The PM publishes the tools release after the go, before the merge (D-Q04). **Superseded** by Q-A = R2 (D-QA): no tools release |
 
 **Q-01. If Steam fails to start on the copy, should vuretro retry on the stock engine by itself?**
@@ -367,7 +384,7 @@ Recommendation: **A**, as ADR-012 proposes.
 ### 10.2 For the trial (Domain expert and Tester; settled by observation)
 
 - Q-05: **Answered 2026-12-23** (DE trial, `trace+systray`, 2 of 2): `steam.exe` owns Steam's tray icon (RULE-WINE-64). REQ-STEAMPATCH-06 stands as written.
-- Q-06: With `steam.exe` an accessory and Steam's window closed, what does a click on the helper's Dock icon do (nothing, reopen the window, or something else)? What does the Dock "Quit" on the helper icon do? Recorded in AC-T9; it only changes the user-guide text.
+- Q-06: With `steam.exe` an accessory and Steam's window closed, what does a click on the helper's Dock icon do (nothing, reopen the window, or something else)? What does the Dock "Quit" on the helper icon do? Recorded in AC-T9; it only changes the user-guide text. **Update 2026-12-23:** the first half is answered from source (RULE-WINE-72: nothing; only a minimized window is restored), not by run. Under STEAM-DOCK-2 the icon is gone in that state, so it matters only on a fallback. The Dock "Quit" half is still open.
 - Q-07: Confirm RULE-STP-01 (the values are inert on the stock engine; AC-T7) and that Steam's updates never remove values under `HKCU\Software\Wine\AppDefaults` (REQ-STEAMPATCH-14).
 
 ### 10.3 For the TA
@@ -400,3 +417,215 @@ Recommendation: **A**, as ADR-012 proposes.
 - The Dock-icon click behaviour (Q-06) and the inert values on stock (Q-07) are open until the clicked part of the trial.
 - I could not ask the Domain expert directly in this task. The rules in section 4 come from the DE's, TA's and Engineer's reports of 2026-12-23. RULE-STP-01..05 need the DE's confirmation (Q-10).
 - The stakeholder's words for CD-037 and D-05 are as relayed by the PM and the main session. I did not see the messages myself.
+
+## 14. Addendum: Steam's Dock icon follows its window (STEAM-DOCK-2, CD-041)
+
+Status: **approved** with the rest of this spec, 2026-12-23 ("Duyệt"). Backlog item: [STEAM-DOCK-2](../../04-wbs/backlog.md), level 2, Selected by CD-041. Top priority from the stakeholder on 2026-12-23 ("ưu tiên sửa con bug này trước", with a screenshot of the remaining Steam Dock icon whose tooltip says "wine").
+
+### 14.1 Problem and decision
+
+- On the STEAM-TRAY-1 build (r2), Steam has one Dock icon, from the main `steamwebhelper.exe`. When the person closes Steam's window, Steam keeps running (D-03) and the icon stays until vuretro quits. A click on it does nothing, and its tooltip says "wine" (RULE-WINE-72, -78, -80). D-Q03 had accepted this.
+- The stakeholder does not want it: "tôi muốn thoát luôn icon này" (CD-041). After trying option B (never a Steam icon) on the G-1 test prefix, they chose **option A** ("theo khuyến nghị"): **the icon shows only while a Steam window is shown or minimized, and goes within about 2 s after the window is closed.** D-Q03 is reversed (D-06).
+- Added the same day (CD-041, "giữ icon khi Cmd+H"): when Steam is hidden with Cmd+H, its icon stays, as when minimized, and a click on it shows Steam again (REQ-STEAMPATCH-22).
+- Merge order, decided the same day (CD-041 Q2 amended, "Gộp chung một lần"): this item and STEAM-TRAY-1 merge together, with one acceptance round on real Steam (D-07, REQ-STEAMPATCH-31).
+- How (DE study, option (a); ADR-012 revision by the TA): patch **r3.1** of the same `winemac.so`. Each process decides from its own windows, with no polling of other processes (RULE-WINE-73, -74). Switched on per program by one new value that vuretro writes for `steamwebhelper.exe` only.
+- **r3 failed, r3.1 replaces it.** In the trial of 2026-12-23, at the second close of the first start, the window was gone and the icon stayed; clicks on it did nothing (AC-T13 failed). macOS can report a wrong Dock state for some milliseconds while other programs start or end, and r3 trusted that report (the misread was reproduced by the Engineer; that it caused this failure is inferred). r3.1 keeps its own record, retries, and repairs a missed removal (tech design 16.6a, S1-S8). r3.1 has not run with Steam yet.
+- Not in this addendum: the tooltip rename "wine" to "Steam" (STEAM-TOOLTIP-1, deferred by CD-041); quitting Steam when its window closes (option C, not chosen; D-03 stands).
+
+### 14.2 Domain rules used (from the DE study, section 6; IDs follow RULE-WINE-71)
+
+| ID | Rule | Status and source |
+|---|---|---|
+| RULE-WINE-72 | A click on the Dock icon of a Wine process with no visible window only restores a **minimized** window. A window the program hid is not shown, and Windows is not told. So the r2 helper icon does nothing after Steam's window is closed. | confirmed in source; not run (DE study) |
+| RULE-WINE-73 | A hidden Wine window is ordered out, and an off-screen or zero-size window never counts as visible content. So a process can tell from its own windows whether it has a visible or minimized window. | confirmed in source (DE study) |
+| RULE-WINE-74 | Every Wine path that shows or focuses a window promotes the process to a regular Dock app and rebuilds its menu and Dock image. A process that was demoted gets its icon back on its next window through the stock path. | confirmed in source (DE study) |
+| RULE-WINE-75 | Wine keeps a window out of the window cycle when it is owned, or has `WS_EX_TOOLWINDOW` / `WS_EX_NOACTIVATE` without `WS_EX_APPWINDOW`. That is the filter for "windows that earn a Dock icon". | confirmed in source. **That Steam's toasts carry these styles is hypothesis**, Q-14 |
+| RULE-WINE-76 | The r2 `ShowInDock` value counts as "yes" only when its first letter is y, t or 1; any other value, "auto" included, means "no Dock icon". A new Dock mode needs a new value name, which older drivers ignore. | confirmed in source and in the r2 patch (DE study) |
+| RULE-WINE-77 | A Wine loader started under another file name passes that name to its whole process tree, games started by Steam included. | confirmed in source; effect on the Dock name is hypothesis (DE study). Used only by STEAM-TOOLTIP-1 |
+| RULE-WINE-78 | The Dock tooltip of a Wine app reads "wine" (lowercase), most likely the executable's file name, not `CFBundleName`. | observation (the stakeholder) plus source; mechanism is hypothesis. Used only by STEAM-TOOLTIP-1 |
+| RULE-WINE-79 | An Accessory (UIElement) app has no Dock icon, is not in Cmd-Tab, and shows no menu of its own. It can still become active and own the key window. | documentation; **confirmed by run** in the B trial for "no Dock icon, no menu-bar item, not in Cmd-Tab, a click on the window gives keys" (one Mac, one start) |
+| RULE-WINE-80 | Closing Steam's window on Wine hides it and leaves Steam, its helper and the helper's Dock icon running until vuretro quits. | observation (the stakeholder on the r2 build; `ps` in the B trial) |
+| RULE-STP-06 | A reopen handed to a running Steam from the background (not from the active app) brings Steam's window back **behind** the active app, not activated. | observation (DE B trial, agent capture, one run, scripts' hand-off with an Accessory helper). Whether vuretro's own Open Steam does better is open (Q-13) |
+
+### 14.3 Requirements
+
+Words used below:
+- **Steam window**: a window of the main `steamwebhelper.exe` that takes part in the window cycle (RULE-WINE-75): the sign-in window, the main window (library, store), Big Picture, and Steam's other ordinary windows (for example friends or settings). Toasts, pop-up menus, tooltips, and windows that Steam itself keeps hidden or off-screen are not Steam windows (Q-14).
+- **Shown**: on screen, not minimized, with visible content (RULE-WINE-73). **Minimized**: in the Dock as a window tile. Any window of the main helper that Steam shows and that is minimized counts, also one outside the window cycle, because only the Dock or an activation restores it.
+- **Hidden**: macOS has hidden the whole Steam app, by whatever means, while a Steam window was shown or minimized. The stakeholder named Cmd+H; every other way to the same macOS state (Hide in the app menu or the Dock menu, Hide Others from another app) is treated the same (tech design 16.2a). This is not "closed". Whether the Cmd+H keys themselves hide Steam is open (Q-18).
+- **Closed**: no Steam window is shown, no window of the main helper is minimized, and Steam is not hidden, while Steam still runs (the person pressed the window's close button, or Steam itself hid its last window).
+
+- **REQ-STEAMPATCH-21** (decision; source: CD-041 Q1 = A; backlog STEAM-DOCK-2 criterion 1): **Window shown.** While at least one Steam window is shown, the Dock shows exactly one Steam icon (the helper's) and Steam is in the Cmd-Tab switcher. `steam.exe` still has no icon (REQ-STEAMPATCH-06), and there is still no Steam menu-bar item (REQ-STEAMPATCH-02).
+- **REQ-STEAMPATCH-22** (decision; source: CD-041 Q1 = A and "giữ icon khi Cmd+H"; backlog criteria 2 and 2b; RULE-WINE-72): **Window minimized, or Steam hidden.**
+  - **Minimized.** While a window of the main helper is minimized (as defined above) and no Steam window is shown, the Steam icon stays and Steam stays in Cmd-Tab. A click on the Steam icon, or on the window's tile, brings the window back (restored, shown, in front).
+  - **Hidden.** While Steam is hidden, by whatever means (Cmd+H, Hide in the app menu, or another macOS way), the Steam icon stays for as long as Steam is hidden (the removal of REQ-STEAMPATCH-23 does not apply) and Steam stays in Cmd-Tab. A click on the Steam icon shows Steam again: the windows that were shown before come back, in front.
+  - If Steam's last window is closed while Steam is hidden, the icon stays until Steam is shown again, then goes after the quiet period (REQ-STEAMPATCH-23). Decided by the stakeholder with the approval of this spec, 2026-12-23 ("Duyệt"); design: tech design 16.2a, H4.
+  - That r3.1 does all this is **hypothesis** until AC-T22: the TA designed it from the Wine 10.0 source (tech design 16.2a; ADR-012 (c)), and it was not run with Steam.
+- **REQ-STEAMPATCH-23** (decision; source: CD-041 Q1 = A; backlog criterion 3): **Window closed.** When Steam's windows become closed, the Steam icon leaves the Dock within about 2 s, and Steam leaves Cmd-Tab.
+  - Steam keeps running in the background (D-03, REQ-STEAMPATCH-04); downloads and games go on.
+  - Pass mark: the patch's own trace shows the change no later than **2.0 s** after the last Steam window was ordered out, and the stakeholder sees the icon go (the Dock's own animation not counted). The exact quiet period, between 1 s and 2 s, is set from the trial (Q-12; a technical choice, not the stakeholder's, as long as it stays within about 2 s). This is the normal case.
+  - **When a retry is needed** (tech design 16.6a, S5). If macOS refuses the removal, Steam tries again 1.5 s later, at most 3 tries in all, so the icon can go as late as about 4.5 s after the close. After a removal that macOS accepted, it is checked 0.5 s later and repeated if it did not take, at most 3 times. No timer runs on after that. In the trial, a close later than 2.0 s still fails AC-T13, also when a retry caused it (the TA's pass mark, 16.6a).
+  - **A missed removal repairs itself** (tech design 16.6a, S7). If the icon is ever left behind with Steam's windows closed, it goes within about 2 s after Steam next becomes active or inactive, or after a click on the icon. That click opens no window: the way back to Steam is Open Steam. The repair never removes the icon while a Steam window is shown or minimized, or while Steam is hidden (AC-T23). It is a safety net: an icon left behind after a close is still a fail of AC-T13 and AC-A6.
+  - If Steam was the active app at that moment, another app becomes active (the next visible app, else Finder). The menu bar is never left empty or showing Wine's menu with nothing on screen (DE study, 2.2 "Demoting while active"; the hand-off is hypothesis until AC-T19).
+- **REQ-STEAMPATCH-24** (decision; source: CD-041 Q1 = A; backlog criterion 7; REQ-STEAMPATCH-03; REQ-STEAM-14): **Reopen.** With Steam running and its windows closed, the person uses vuretro's **Open Steam**. Then:
+  - Steam's window comes back, and the Steam icon returns to the Dock (and to Cmd-Tab);
+  - the window is **in front of every other app**, and it **takes typing without a click** (for example, letters typed right away reach Steam's focused field or search).
+  - This is stated as the expectation on purpose. The B trial showed a reopen handed over from the background comes up **behind** the active app (RULE-STP-06). That was with an Accessory helper and a script, not with vuretro's Open Steam, where vuretro is the active app (RULE-WINE-57). Whether r3.1 meets this is **hypothesis**, Q-13. If vuretro's own Open Steam (AC-A6, or AC-T14 when the trial can use it) leaves the window behind, or keys do not arrive without a click, the criterion **fails**, and the result goes to the PM and the stakeholder. With the trial scripts' hand-off, front and keys are an observation, reported to the PM and shown to the stakeholder with the trial result. Neither is accepted silently, and no workaround is chosen by the team.
+  - The same holds when Open Steam starts Steam cold (no Steam running): one icon, window in front, typing works (REQ-STEAMPATCH-21).
+- **REQ-STEAMPATCH-25** (decision; source: backlog criterion 4; DE study 2.2 "Steam's toasts", "Flicker"): **No flicker.**
+  - A toast, notification, pop-up menu or hidden helper window that Steam shows while its windows are closed does not bring the Steam icon into the Dock, not even briefly.
+  - When Steam swaps one window for another (sign-in to main window, entering or leaving Big Picture), the Steam icon does not leave and come back: a hide followed by a show within the quiet period leaves no change in the Dock.
+  - On each close the person sees at most one removal; on each reopen at most one add.
+  - That Steam's toasts are excluded by RULE-WINE-75 is **hypothesis**, Q-14.
+- **REQ-STEAMPATCH-26** (decision; source: backlog criterion 5; DE study 2.2 "Fullscreen"): **Fullscreen.** The Steam icon is never removed while any Steam window is in macOS fullscreen, or entering or leaving it. The check is made again once fullscreen has ended. Closing a Steam window that is in fullscreen leaves no empty or stuck fullscreen Space, and the icon goes after fullscreen has ended (within about 2 s of that, REQ-STEAMPATCH-23). For a **game** in fullscreen, see REQ-STEAMPATCH-27.
+- **REQ-STEAMPATCH-27** (decision; source: CD-041; backlog criterion 5; REQ-STEAMPATCH-05; STEAM-KEYFOCUS-1): **Games are unaffected.**
+  - A game started by Steam keeps its own Dock icon, its keyboard input (without a click, STEAM-KEYFOCUS-1), its drawing and its fullscreen, exactly as on r2.
+  - A game started while Steam's windows are closed shows only the game's icon, no Steam icon. While both a Steam window and a game are shown, there are two icons, Steam's and the game's.
+  - The Steam icon leaving the Dock (when the person closes Steam's window while a game runs) does not move the game out of its fullscreen Space, does not take focus from the game, and does not pause or minimize it.
+  - The new value is written for `steamwebhelper.exe` only; no game reads it (REQ-STEAMPATCH-29).
+- **REQ-STEAMPATCH-28** (decision; source: CD-041; backlog criterion 6; RULE-WINE-76; REQ-STEAMPATCH-07, -10, -12): **Stock engine and older drivers.**
+  - Only the Steam engine copy carries r3.1. The stock engine and regular PC games are unchanged (REQ-STEAMPATCH-07).
+  - The new value is inert on the stock `winemac.so` and on the r2 driver: a Steam on the stock engine (any fallback of REQ-STEAMPATCH-10, or a downgraded vuretro) looks as it did before (two icons and the menu-bar item on stock; one icon that stays after close on r2). Hypothesis until AC-T20 (it extends RULE-STP-01, Q-07).
+- **REQ-STEAMPATCH-29** (decision; source: CD-041; DE study 2.1 "Scope"; REQ-STEAMPATCH-06): **The value.** vuretro writes one more value into the **Steam prefix** and nowhere else:
+
+  | Key | Value name | Data |
+  |---|---|---|
+  | `HKCU\Software\Wine\AppDefaults\steamwebhelper.exe\Mac Driver` | `DockWhileWindow` | `y` (REG_SZ) |
+
+  - The name is fixed by this spec (Q-16, a technical choice). The r3.1 patch and the app must use exactly this string (ADR-012 (c), tech design 16.2). It is vuretro's own, not upstream.
+  - It is written exactly as `ShowInDock` and `ShowTrayIcon` are (REQ-STEAMPATCH-06): before every cold start of `steam.exe`, through the one Steam command builder with the Steam environment, not on a hand-off to a running Steam, harmless when already set.
+  - It must **not** reuse `ShowInDock` (no `ShowInDock` value of any kind is written for `steamwebhelper.exe`): on the r2 driver, "auto" or any value not starting with y/t/1 would mean "never in the Dock" (RULE-WINE-76), which is option B, not chosen.
+  - A failure to write it is logged in `steam.log` and does not stop Steam from starting. For that run the icon stays after close (the D-Q03 behaviour); nothing breaks.
+  - The value is read when the helper process starts (tech design 16.2; the r3.1 patch text reads it there; not run). A value written while Steam runs takes effect at the next Steam start.
+  - Remove Steam and uninstalling vuretro leave nothing of it elsewhere (it lives in the Steam prefix: REQ-STEAMPATCH-16, -17).
+- **REQ-STEAMPATCH-30** (decision; source: ADR-012 "Update", REQ-STEAMPATCH-13, -18; backlog STEAM-DOCK-2 "Needs"): **r3.1 replaces r2.** r3 is never shipped.
+  - The r3.1 build passes A1, A2, A3 and A5 again, and is reproducible (two clean builds give the same SHA-256, AC-T1).
+  - The pairing constant moves to r3.1's SHA-256. The old r2 copy in `native/steam-engine/` is pruned and a new copy is made, as for any patched-SHA change (REQ-STEAMPATCH-13). The fallback rules of REQ-STEAMPATCH-10 are unchanged.
+  - `vendor/wine-winemac/` (`SOURCE.md`, the whole patch, the build script, the binary) and `THIRD-PARTY-NOTICES.md` describe r3.1 (REQ-STEAMPATCH-18).
+  - D1 for `steam.exe` (`ShowInDock=n`) and P-a2 behave exactly as in r2. r3.1 changes only the helper's Dock presence, and only when the new value is set.
+  - The r2 binary is swapped for r3.1 (`winemac.so` and the pairing constant) after the TA's re-read and the team's own checks (section 14.4.4), and before the stakeholder's go (CD-041 section 7). The swap is one commit, so it can be reverted to r2 if their check fails.
+  - The ADR-012 revision for r3.1 is the TA's. The stakeholder's go on the trial, now after the merge, also accepts it; ADR-012 (c) asks for no separate vote.
+- **REQ-STEAMPATCH-31** (decision; source: D-05, D-07, CD-041 sections 6 and 7; REQ-STEAMPATCH-20; CD-038 section 5): **One merge, then one acceptance round.** STEAM-TRAY-1 and STEAM-DOCK-2 merge into `main` together. The gate of REQ-STEAMPATCH-20 applies to the combined change, which merges only when **all** of these hold:
+  1. the TA has re-read r3.1;
+  2. the team's checks of section 14.4.4 have passed on r3.1, and each one that could not be run is named as not run;
+  3. the stakeholder has approved this spec **including this addendum** (given 2026-12-23);
+  4. the Tester has declared PASS on the combined diff, for everything that needs no user.
+
+  **After the merge**, on a build of `main` that carries r3.1 and with the stakeholder's own Steam, one round covers their go on the trial (the stakeholder's part of section 14.4.4), the five CD-038 checks, AC-A1..A4 and AC-A5..A9. Neither item is Done before it.
+
+  **If r3.1 fails a check before the merge:** it is not swapped in, and STEAM-TRAY-1 can still merge alone with r2, under REQ-STEAMPATCH-20; the five CD-038 checks then run on that build after the merge. **If it fails the stakeholder's round after the merge:** it is fixed, or the swap is reverted to r2 (REQ-STEAMPATCH-20). On an r2 build the icon stays after Steam's window is closed (the D-Q03 behaviour) until STEAM-DOCK-2, which stays open as its own item, is delivered, and REQ-STEAMPATCH-21..30 and AC-A5..A9 do not apply.
+
+### 14.4 Acceptance criteria
+
+#### 14.4.1 Automated (no Wine, no Steam, no network)
+
+| ID | Covers | Check |
+|---|---|---|
+| AC-12 | REQ-STEAMPATCH-29 | Every cold start of `steam.exe` writes the new value `= y` under `AppDefaults\steamwebhelper.exe\Mac Driver` **before** it starts `steam.exe`, together with the two `steam.exe` values, through the Steam command builder with the Steam `WINEPREFIX`. A hand-off to a running Steam writes nothing. |
+| AC-13 | REQ-STEAMPATCH-29 | No command writes any `ShowInDock` value under `AppDefaults\steamwebhelper.exe`. The value name in the code equals the name fixed in this spec. |
+| AC-14 | REQ-STEAMPATCH-29, -07 | No command built for an imported game's prefix, and no other code path, writes the new value. |
+| AC-15 | REQ-STEAMPATCH-29 | A failure to write the new value is logged in `steam.log` and the start goes on (Steam starts). |
+| AC-16 | REQ-STEAMPATCH-30 | The pairing test of AC-08 passes with r3.1's SHA; the SHA in `SOURCE.md` equals the app's constant and the SHA of the embedded file; the old copy is pruned on the SHA change (reading review for `SOURCE.md` and the notices, as AC-11). |
+
+The Dock behaviour itself lives in the native patch and is checked by the trial, not by Rust tests. If the TA's design adds native or trace-based checks, they are listed there.
+
+#### 14.4.2 Trial of r3.1 (the team's part before the merge, the stakeholder's part after it; section 14.4.4 says which is which)
+
+- **The team's part:** on the G-1 test prefix, never the person's own Steam prefix. The patch's trace lines record each decision: windows counted, minimized, fullscreen, result, time.
+- **The stakeholder's part:** on a build of `main`, with their own Steam, signed in. They click and look.
+- r3's results do not carry over. AC-T13 failed on r3 (1 of 2 closes).
+
+| ID | Covers | Given / When / Then | Pass |
+|---|---|---|---|
+| AC-T10 | REQ-STEAMPATCH-30 | Given the r3.1 build script, When it runs twice from a clean tree and the A1-A3, A5 checks run, Then both SHA-256 match and every check passes as for r2 | all pass |
+| AC-T11 | REQ-STEAMPATCH-21 | Given Steam started on the r3.1 copy with all three values, When the main window is shown, Then `lsappinfo` shows exactly one Foreground Steam process (the helper), the stakeholder sees one Steam icon and no Steam menu-bar item, and Cmd-Tab lists Steam | 5 of 5 starts |
+| AC-T12 | REQ-STEAMPATCH-22 | Given Steam's window shown, When the stakeholder minimizes it, Then the icon stays and Cmd-Tab lists Steam; When they click the Steam icon (and, in a second run, the window tile), Then the window comes back in front | pass |
+| AC-T13 | REQ-STEAMPATCH-23 | Given Steam's window shown and Steam active, When the stakeholder closes it with the close button, Then the trace shows the change ≤ 2.0 s after the window was ordered out, `lsappinfo` shows the helper UIElement, the stakeholder sees the icon go, Cmd-Tab no longer lists Steam, `steam.exe` and the helper are still running (`ps`), and another app is active with its own menu bar (AC-T19) | **16 of 16** closes, at least 10 of them while other programs start and end (the load the TA believes made r3 fail; tech design 16.6a). Closes by command count for the trace, `lsappinfo` and `ps` points if Q-19 is answered yes. The close button and what the eye sees are the stakeholder's (AC-A6) |
+| AC-T14 | REQ-STEAMPATCH-24 | Given Steam running with its window closed and another app active, When Steam is reopened, Then (a) the icon returns and the window is shown; (b) the window is **in front**, and text typed right away (no click) appears in Steam | **With the scripts' hand-off:** (a) is pass/fail, at every reopen of AC-T13; (b) is recorded and reported to the PM, and is not a fail of AC-T14. **With vuretro's own Open Steam:** (a) and (b) are both pass/fail, 3 of 3 (as AC-A6). The report says which was used |
+| AC-T15 | REQ-STEAMPATCH-25 | Given Steam signed out or at sign-in, When it swaps the sign-in window for the main window, and when the stakeholder enters and leaves Big Picture, Then the icon never leaves and returns (trace: no change during the swap; the stakeholder sees no Dock animation) | pass |
+| AC-T16 | REQ-STEAMPATCH-25 | Given Steam's window closed, When Steam shows a toast (a finished download or a friend online, if one can be arranged), Then no Steam icon appears in the Dock, not even briefly | pass; if no toast can be arranged, recorded as **not verified** |
+| AC-T17 | REQ-STEAMPATCH-26 | Given Steam's window in macOS fullscreen, When time passes (30 s), Then the icon stays; When the stakeholder closes the window from fullscreen, Then no empty or stuck Space is left and the icon goes within about 2 s after fullscreen has ended | pass |
+| AC-T18 | REQ-STEAMPATCH-27 | Given Steam's window closed, When Spacewar is started with `-applaunch 480` and played 1 minute in fullscreen, Then the Dock shows only the game's icon and the game stays in fullscreen, and whether it takes keys without a click is noted; Given Steam's window open while the game runs windowed, When the stakeholder closes Steam's window, Then the game keeps focus and is not moved or minimized | **pass/fail**: only the game's icon; the game is not disturbed (fullscreen, focus, not moved or minimized). **Recorded only** when the scripts start the game: keys without a click, because vuretro's focus hand-over (STEAM-KEYFOCUS-1) is not in play; that point is pass/fail at AC-A8 |
+| AC-T19 | REQ-STEAMPATCH-23 | Given Steam active with its window shown, When the window is closed, Then another app becomes active (next visible app, else Finder) and the menu bar is that app's, not an empty or Wine menu | pass (in each AC-T13 close) |
+| AC-T20 | REQ-STEAMPATCH-28 | Given the same prefix with all three values, When Steam runs on the **stock** engine, Then it looks as before the change (two icons, the menu-bar item, the icon stays after close); When it runs on the **r2** copy (if still at hand), Then one icon that stays after close | pass (stock required; r2 optional, recorded) |
+| AC-T21 | all | Across all r3.1 runs, no new crash report for `wine*` or `steam*` in `~/Library/Logs/DiagnosticReports` | none |
+| AC-T22 | REQ-STEAMPATCH-22 | Given Steam active with its main window shown, When the stakeholder presses Cmd+H and waits at least 5 s (longer than any quiet period of Q-12), Then Steam's window is off the screen, the Steam icon is still in the Dock and never left it, `lsappinfo` still shows the helper as Foreground, and Cmd-Tab lists Steam; When they then click the Steam icon once, Then Steam's window is shown again, in front, and the icon is still there. If Cmd+H does not hide Steam, run the same steps with Hide in the app menu. The report records which of the two hid Steam (Q-18) | **pass/fail**: pass only if every point holds. Fail if the icon goes at any time while Steam is hidden, or the click does not show Steam. A pass reached only through the menu is reported as such, with Q-18, never as "Cmd+H works". Recorded only, not pass/fail: whether Cmd-Tab and Open Steam also bring Steam back |
+| AC-T23 | REQ-STEAMPATCH-21, -23 | Given Steam's window shown, When the stakeholder clicks the Steam icon, switches to another app and back, 3 times, Then the icon never leaves (the repair must not remove a valid icon; tech design D2-11) | pass |
+| AC-T24 | REQ-STEAMPATCH-23 | Given the join and leave code of r3.1 in the Engineer's test program (no Wine), When the Dock state is misread, a removal is refused, or its timer is lost, Then the icon goes by a retry or at the next event, and no timer runs on | all cases pass. The Engineer reports 0 failures (7 on r3); not re-run by the BA |
+
+#### 14.4.3 Acceptance on the app build (after the Tester's PASS and the merge, on a build of `main` that carries r3.1; the stakeholder on their Mac, their own Steam setup)
+
+| ID | Covers | Given / When / Then |
+|---|---|---|
+| AC-A5 | REQ-STEAMPATCH-21, -24 | Given vuretro updated and Steam not running, When the stakeholder uses Open Steam, Then Steam's window is in front and takes typing without a click, the Dock shows one Steam icon, Cmd-Tab lists Steam, and the menu bar has no Steam item |
+| AC-A6 | REQ-STEAMPATCH-23, -24 | Given Steam's window shown, When the stakeholder closes it, Then the Steam icon is gone within about 2 s and Cmd-Tab has no Steam; When they then use Open Steam in vuretro, Then the icon returns and the window is in front and takes typing without a click (done 3 times) |
+| AC-A7 | REQ-STEAMPATCH-22 | Given Steam's window shown, When the stakeholder minimizes it and clicks the Steam icon, Then the window comes back; When they press Cmd+H (or Hide in the app menu, if AC-T22 showed that Cmd+H does not hide Steam) and wait at least 5 s, Then the Steam icon is still in the Dock, and a click on it shows Steam again |
+| AC-A8 | REQ-STEAMPATCH-27 | Given Steam's window closed, When the stakeholder plays a Steam game from vuretro and presses Stop, Then only the game's icon shows while it runs, the game takes keys without a click, and after Stop there is no Steam icon until Open Steam |
+| AC-A9 | REQ-STEAMPATCH-04 | Given Steam in the background with no icon, When vuretro quits, Then no Steam or Wine process of the Steam setup remains (as AC-A3) |
+
+AC-A1..A4 still apply, and are run in the same single round as AC-A5..A9 and the five CD-038 checks (REQ-STEAMPATCH-31). In AC-A1, "one Steam icon" is checked while Steam's window is shown.
+
+#### 14.4.4 Who checks what, and when
+
+| Criterion | The team, before the merge (no user) | The stakeholder, after the merge |
+|---|---|---|
+| AC-T10, AC-T24 | all of it | - |
+| AC-T11 | which Steam process is a Dock app (`lsappinfo`), 5 starts | one icon, no menu-bar item, Cmd-Tab, by eye |
+| AC-T13 | only if Q-19 is answered yes: trace time, `lsappinfo`, `ps`, 16 of 16 or more | the close button, the icon seen to go, Cmd-Tab (AC-A6). If Q-19 is answered no: all of AC-T13 |
+| AC-T14 | (a) reopen by command, with the closes above (if Q-19 is answered yes) | front and keys with vuretro's own Open Steam (AC-A6) |
+| AC-T19 | only if Q-19 is answered yes: which app is active after a close | the menu bar, by eye |
+| AC-T20 | the process types on the stock engine | two icons and the menu-bar item, by eye (optional: it means running Steam on the stock engine once) |
+| AC-T21 | after every team run | after their runs (the team reads the folder) |
+| AC-T12, -T15, -T16, -T17, -T18, -T22, -T23 | none: they need clicks, keys, a sign-in, a toast or a game played. Reported as **not run** at the merge | all of it (AC-A7 and AC-A8 cover part) |
+| AC-A1..A9 and the five CD-038 checks | none | all of it |
+
+- **Close by command (Q-19).** Reopening by command worked in the r3 trial. Closing by command (Wine's `taskkill` without force, which asks the windows to close) is likely but not tried (Engineer's report, section 6). It drives no other app's interface. The Engineer's prepared run has 32 closes, 16 of them under load.
+- **If Q-19 is answered no**, no close of r3.1 is checked with Steam before the merge. The Tester's report says so in plain words, because that is the check r3 failed.
+
+### 14.5 Edge cases
+
+| Case | Expected | Requirement |
+|---|---|---|
+| Steam started with `-silent` (Play with a saved login), no window ever shown | no Steam icon at all (as REQ-STEAMPATCH-01 already allows) | REQ-STEAMPATCH-21, -23 |
+| Steam hides one window and shows another (sign-in to main, Big Picture) | no Dock change | REQ-STEAMPATCH-25 |
+| Two Steam windows (main and friends), one closed | the icon stays while the other is shown or minimized | REQ-STEAMPATCH-21 |
+| Steam's window closed while it is in fullscreen | no stuck Space; icon goes after fullscreen ends | REQ-STEAMPATCH-26 |
+| Steam's window closed while a game is in fullscreen | the icon goes; the game is not disturbed | REQ-STEAMPATCH-27 |
+| A toast while the window is closed | no icon flash | REQ-STEAMPATCH-25; Q-14 |
+| The person hides Steam (Cmd+H, Hide in the app menu, or another macOS way) | the icon stays, as when minimized; a click on it shows Steam again | REQ-STEAMPATCH-22; AC-T22 |
+| Steam's last window is closed while Steam is hidden | the icon stays until Steam is shown again (a click then shows no window), then goes after the quiet period, within about 2 s | REQ-STEAMPATCH-22, -23 |
+| macOS refuses the removal of the icon | tried again every 1.5 s, at most 3 tries in all | REQ-STEAMPATCH-23 |
+| An icon is left behind after a close | it goes within about 2 s after Steam becomes active or inactive, or after a click on it; the click opens no window | REQ-STEAMPATCH-23 |
+| r3.1 fails a check before the merge | it is not swapped in; STEAM-TRAY-1 can merge with r2; the icon stays after close | REQ-STEAMPATCH-31 |
+| r3.1 fails the stakeholder's round after the merge | fixed, or the swap is reverted to r2 | REQ-STEAMPATCH-20, -31 |
+| The new value could not be written | Steam starts; the icon stays after close for that run; one log line | REQ-STEAMPATCH-29 |
+| Steam on the stock engine (fallback) or a downgraded vuretro | the value is ignored; old behaviour | REQ-STEAMPATCH-28 |
+| Steam update renames `steamwebhelper.exe` | the value no longer matches; the icon stays after close (fails open, as REQ-STEAMPATCH-14); fixed by revising REQ-STEAMPATCH-29 | REQ-STEAMPATCH-14, -29 |
+| vuretro quits | Steam and its processes end as today | REQ-STEAMPATCH-04 |
+
+### 14.6 Architecture
+
+The architecture **changes only inside ADR-012's existing decision**: the same patched `winemac.so` on the same Steam engine copy, at a new revision (r3.1) and a new SHA, plus one more per-program value in the Steam prefix. No new component, stored format, IPC command, event, `GameView` field or setting; `state.json` is unchanged (REQ-STEAMPATCH-09). The TA records it as an ADR-012 revision (patch r3.1: per-process Dock presence, its own record of the Dock state, a delayed check with bounded retries and self-repair, the activation hand-off on demotion), which the stakeholder accepts (REQ-STEAMPATCH-30). The fallback, pairing, provenance and LGPL duties are those of ADR-012 as accepted under CD-038.
+
+### 14.7 Open questions
+
+| ID | Question | For | Recommendation |
+|---|---|---|---|
+| Q-11 | Do STEAM-TRAY-1 and STEAM-DOCK-2 merge together, and on which build do the CD-038 checks run? | **Closed 2026-12-23** by the stakeholder: "Gộp chung một lần" (CD-041 Q2 amended) | One merge, then one acceptance round on a build of `main` that carries r3.1 (timing: CD-041 section 7); r2 alone only if r3.1 fails (D-07, REQ-STEAMPATCH-31) |
+| Q-12 | The exact quiet period before the icon goes (between 1 s and 2 s). | Engineer and TA, set from the trial | Start at 1.5 s; lower it only if the trial shows no flicker on swaps |
+| Q-13 | Does vuretro's Open Steam bring the r3.1 window in front with keys, after a demote-and-promote cycle? The B trial (Accessory helper, script hand-off) brought it up behind (RULE-STP-06). | the stakeholder's round after the merge (AC-A6); TA | Check it with vuretro's own Open Steam; if it comes up behind, return to the PM with the result before any workaround |
+| Q-14 | Do Steam's toasts and pop-ups carry the styles that keep them out of the window cycle (RULE-WINE-75)? | DE (trial: patch trace or a read-only window listing) | Add the trace of `excluded_by_cycle` per window to r3 so the trial answers it |
+| Q-15 | Backlog criterion 5 read "not removed while a Steam window **or game** is in fullscreen", which contradicted CD-041 (the icon follows Steam's windows only). | **Closed 2026-12-23**: the PM corrected the backlog (`c1c0b36`) | It now names Steam's own window only. A game in fullscreen is not disturbed (REQ-STEAMPATCH-27) |
+| Q-16 | The new value's name, and when it is read. | **Closed 2026-12-23**, technical (Engineer's r3 draft, TA's design) | `DockWhileWindow` = `y`, for `steamwebhelper.exe` only, read at the helper's start (REQ-STEAMPATCH-29) |
+| Q-17 | When the person hides Steam with Cmd+H, should the icon stay, as for a minimized window? | **Closed 2026-12-23** by the stakeholder: "giữ icon khi Cmd+H" (CD-041) | Yes: the icon stays and a click on it shows Steam again (REQ-STEAMPATCH-22). Whether r3.1 does it is checked by AC-T22 (pass/fail) and AC-A7 |
+| Q-18 | Do the Cmd+H keys hide Steam at all? The TA read in the Wine 10.0 source that the app menu's Hide item has no keyboard shortcut (tech design 16.2a), so Cmd+H may go to Steam as a key press. **Only if the trial shows that Cmd+H does not hide Steam:** should vuretro add the shortcut? | DE (trial, AC-T22) first; then the stakeholder, through the PM | Ask only after the trial. Adding it takes Alt+H (Cmd+H on the Mac keyboard) away from the Windows programs on the Steam engine copy, and needs a new build and trial. Without it, Hide in the app menu still works by the same rule |
+| Q-19 | Can the team close Steam's window by command, with the same result as the close button (Steam hides the window and keeps running)? | Engineer, before the merge | Try it in the first round of the prepared run. If yes, run all its closes before the merge; if no, say so in the Tester's report (section 14.4.4) |
+
+### 14.8 Not verified
+
+- The BA ran nothing. The facts are from CD-041, the backlog row and the DE study (Wine 10.0 source read by the DE; the B trial on the G-1 test prefix, one Mac, one start, with the stakeholder's checks relayed by the coordinator).
+- r3 ran with Steam for one start and two closes: one passed, one failed. r3.1 is built and passed the Engineer's test program without Wine; it has not run with Steam (Engineer's report). Every behaviour in REQ-STEAMPATCH-21..28 is expected on r3.1, not seen. At the merge, that stays so for everything in the right-hand column of section 14.4.4.
+- Not known: Steam's toast styles (Q-14); the quiet period (Q-12); keys and front after a reopen (Q-13); whether a minimized window's tile restores under r3.1 (the B trial left "restore from the Dock tile" unanswered); whether r3.1 keeps the icon while Steam is hidden, and whether a click then shows Steam (decided in REQ-STEAMPATCH-22; designed by the TA from source, not run; AC-T22); whether the Cmd+H keys hide Steam at all (Q-18).
+- The stakeholder's words "giữ icon khi Cmd+H" and "Gộp chung một lần" are as relayed by the coordinator.
+- I could not ask the Domain expert directly in this task. RULE-WINE-72..80 are copied from the DE study as written; RULE-STP-06 is my wording of the DE's B-trial observation and needs the DE's confirmation (Q-10).
+- No reference source with a restricted licence was read. Nothing to log in `CLEANROOM-LOG.md`.
