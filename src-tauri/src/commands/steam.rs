@@ -73,16 +73,36 @@ pub fn cancel_steam_setup(shell: State<'_, Shell>) {
     shell.app.cancel_steam_setup();
 }
 
-/// Open Steam: start it with its window, or ask the running one to show it.
+/// Open Steam: start it with its window, or ask the running one to show it. On macOS 14 and later
+/// its window can only come in front of the app when the app yields to it, as Play does.
 #[tauri::command]
 pub async fn open_steam(app: AppHandle, shell: State<'_, Shell>) -> Result<(), SteamIssue> {
     let core = shell.app.clone();
     let home = home(&app);
     WATCH.wake();
-    blocking(move || core.open_steam())
-        .await
-        .map_err(joined)?
-        .map_err(|i| for_page(i, home.as_deref()))
+    blocking(move || {
+        open_in_front(
+            || crate::front::yield_to_wine_now(&app),
+            || core.open_steam(),
+            || crate::front::keep_yielding_to_wine(app.clone()),
+        )
+    })
+    .await
+    .map_err(joined)?
+    .map_err(|i| for_page(i, home.as_deref()))
+}
+
+/// The steps of Open Steam: yield the front (a running Steam asks for it at once), open, then
+/// keep the yield alive for a Steam that takes longer; not when it could not be opened.
+pub fn open_in_front<E>(
+    yield_now: impl FnOnce(),
+    open: impl FnOnce() -> Result<(), E>,
+    renew: impl FnOnce(),
+) -> Result<(), E> {
+    yield_now();
+    open()?;
+    renew();
+    Ok(())
 }
 
 /// The space the Steam setup takes, with its games.
@@ -225,6 +245,31 @@ mod tests {
         assert_eq!(watch_gap(SteamState::SettingUp).as_secs(), 10);
         assert_eq!(watch_gap(SteamState::Stopped).as_secs(), 60);
         assert_eq!(watch_gap(SteamState::NotSetUp).as_secs(), 60);
+    }
+
+    // STEAM-DOCK-2, K24 (REQ-STEAMPATCH-24): the front is given up before Steam is asked, and
+    // kept on offer only when Steam was started or asked
+    #[test]
+    fn open_steam_yields_the_front_first_and_renews_it_only_when_steam_opens() {
+        let steps = |opened: Result<(), SteamIssue>| {
+            let seen = std::cell::RefCell::new(Vec::new());
+            let done = open_in_front(
+                || seen.borrow_mut().push("yield"),
+                || {
+                    seen.borrow_mut().push("open");
+                    opened
+                },
+                || seen.borrow_mut().push("renew"),
+            );
+            (done.is_ok(), seen.into_inner())
+        };
+        assert_eq!(steps(Ok(())), (true, vec!["yield", "open", "renew"]));
+        for kind in [IssueKind::NotSetUp, IssueKind::SteamDidNotStart] {
+            assert_eq!(
+                steps(Err(SteamIssue::new(kind))),
+                (false, vec!["yield", "open"])
+            );
+        }
     }
 
     // TA conformance should-fix 4: a setup that starts is looked at within 10 s, not 60 s

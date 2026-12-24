@@ -22,6 +22,8 @@ use vuretro_core::steam_play::{wait_and_launch, Clock, Follow, LaunchOps, PlayLi
 /// One launch's view of the machine, for `wait_and_launch`.
 struct PlayOps<'a> {
     a: &'a SteamAdapter,
+    /// The engine of the Steam prefix (STEAM-TRAY-1), and its Wine.
+    engine: &'a super::EngineChoice,
     wine: &'a Path,
     /// `None` for the probe of Steam alone: nothing is the game then.
     install_dir: Option<&'a Path>,
@@ -85,7 +87,7 @@ impl LaunchOps for PlayOps<'_> {
     // a failure's own text goes to steam.log, never to the page (TA conformance slice 3, S4)
     fn start_steam(&self) -> Result<(), String> {
         self.a
-            .start(self.wine, SteamArg::Silent)
+            .start(self.engine, SteamArg::Silent)
             .inspect(|()| {
                 // the log started anew with Steam: Play's line goes in it again (TA r9 ruling 3)
                 self.a.note(&format!("Play: app {}", self.app_id));
@@ -232,14 +234,15 @@ impl SteamAdapter {
             self.note_failure(before);
             return Err(SteamIssue::new(IssueKind::Other));
         };
-        let Some(wine) = self.sys.engine_wine() else {
+        let Some(engine) = self.prefix_wine() else {
             self.note_failure(before);
             return Err(SteamIssue::new(IssueKind::NotSetUp));
         };
         let drives = self.drives();
         let ops = PlayOps {
             a: self,
-            wine: &wine,
+            engine: &engine,
+            wine: &engine.wine,
             install_dir: Some(&install_dir),
             drives: drives.clone(),
             app_id: game.app_id,

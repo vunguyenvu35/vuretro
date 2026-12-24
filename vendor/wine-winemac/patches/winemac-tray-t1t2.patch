@@ -1,0 +1,145 @@
+vuretro: winemac.drv: tray menu that closes, T1/T2 (ADR-012 spike variant; NOT applied)
+
+Applies on top of winemac-dock-hidetray.patch. Kept as a recorded variant (ADR-012
+revision 2026-12-23): brought back only if a run shows a stuck tray menu of another
+program in the Steam prefix.
+Licence: LGPL-2.1-or-later. Original work for vuretro, 2026-12-23.
+
+T1  A mouse-down on a status item also posts WM_MACDRV_ACTIVATE_ON_FOLLOWING_FOCUS to
+    one top-level window of every other thread on the desktop (the same prefix).
+T2  When a window is given the Windows focus while the app is not active, a global
+    mouse-down monitor (no Accessibility permission) is armed; the first click outside
+    the app is reported as applicationDidResignActive (APP_DEACTIVATED).
+
+--- a/dlls/winemac.drv/cocoa_app.h
++++ b/dlls/winemac.drv/cocoa_app.h
+@@ -129,6 +129,8 @@
+ 
+     NSMutableSet* windowsBeingDragged;
+     BOOL useDragNotifications;
++
++    id outsideClickMonitor;
+ }
+ 
+ @property (nonatomic) CGEventSourceKeyboardType keyboardType;
+@@ -142,6 +144,7 @@
+ 
+     - (void) transformProcessToForeground:(BOOL)activateIfTransformed;
+     - (void) tryToActivateIgnoringOtherApps:(BOOL)ignore;
++    - (void) armOutsideClickMonitor;
+ 
+     - (BOOL) registerEventQueue:(WineEventQueue*)queue;
+     - (void) unregisterEventQueue:(WineEventQueue*)queue;
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -2047,6 +2047,34 @@
+         [NSApp yieldActivationToApplication:otherApp];
+         [otherApp activateFromApplication:[NSRunningApplication currentApplication]
+                                   options:0];
++    }
++
++    /* vuretro: while this process holds the Windows foreground but its app is not
++       active, macOS never sends it applicationDidResignActive:, so a click outside
++       (for example away from an open tray menu) would go unnoticed.  A global
++       mouse-down monitor (no Accessibility permission needed) reports that click
++       as a deactivation, once. */
++    - (void) armOutsideClickMonitor
++    {
++        if (outsideClickMonitor || [NSApp isActive]) return;
++
++        outsideClickMonitor = [[NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown |
++                                                                              NSEventMaskRightMouseDown |
++                                                                              NSEventMaskOtherMouseDown
++                                                                      handler:^(NSEvent* event){
++            [self disarmOutsideClickMonitor];
++            if (![NSApp isActive])
++                [self applicationDidResignActive:[NSNotification notificationWithName:NSApplicationDidResignActiveNotification
++                                                                                object:NSApp]];
++        }] retain];
++    }
++
++    - (void) disarmOutsideClickMonitor
++    {
++        if (!outsideClickMonitor) return;
++        [NSEvent removeMonitor:outsideClickMonitor];
++        [outsideClickMonitor release];
++        outsideClickMonitor = nil;
+     }
+ 
+     - (void) tryToActivateIgnoringOtherApps:(BOOL)ignore
+@@ -2217,6 +2245,8 @@
+     {
+         NSNumber* displayID;
+         NSDictionary* modesToRealize = [latentDisplayModes autorelease];
++
++        [self disarmOutsideClickMonitor];
+ 
+         latentDisplayModes = [[NSMutableDictionary alloc] init];
+         for (displayID in modesToRealize)
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -2130,6 +2130,9 @@
+         [self makeKeyWindow];
+         causing_becomeKeyWindow = nil;
+ 
++        if (![NSApp isActive])
++            [[WineApplicationController sharedController] armOutsideClickMonitor];
++
+         [queue discardEventsMatchingMask:event_mask_for_type(WINDOW_GOT_FOCUS) |
+                                          event_mask_for_type(WINDOW_LOST_FOCUS)
+                                forWindow:self];
+--- a/dlls/winemac.drv/systray.c
++++ b/dlls/winemac.drv/systray.c
+@@ -368,6 +368,43 @@
+ }
+ 
+ /***********************************************************************
++ *              arm_activate_on_following_focus_in_prefix
++ *
++ * vuretro: a tray menu may belong to another process of the same prefix
++ * (for example Steam's steamwebhelper.exe).  Arm "activate on following
++ * focus" in every other thread that owns a top-level window on this desktop,
++ * so the process that shows the menu can activate its app.
++ */
++static void arm_activate_on_following_focus_in_prefix(void)
++{
++    DWORD our_pid = GetCurrentProcessId(), pid, tid, tids[64];
++    unsigned int ntids = 0, n;
++    ULONG size = 128, i;
++    HWND *list = NULL;
++    NTSTATUS status;
++
++    for (;;)
++    {
++        if (!(list = malloc(size * sizeof(*list)))) return;
++        status = NtUserBuildHwndList(0, NtUserGetDesktopWindow(), FALSE, TRUE, 0, size, list, &size);
++        if (status != STATUS_BUFFER_TOO_SMALL) break;
++        free(list);
++    }
++    if (status) { free(list); return; }
++
++    for (i = 0; i + 1 < size && ntids < ARRAY_SIZE(tids); i++)
++    {
++        if (!(tid = NtUserGetWindowThread(list[i], &pid)) || pid == our_pid) continue;
++        for (n = 0; n < ntids && tids[n] != tid; n++) ;
++        if (n < ntids) continue;
++        tids[ntids++] = tid;
++        NtUserPostMessage(list[i], WM_MACDRV_ACTIVATE_ON_FOLLOWING_FOCUS, 0, 0);
++    }
++    TRACE("armed %u thread(s) of other processes\n", ntids);
++    free(list);
++}
++
++/***********************************************************************
+  *              macdrv_status_item_mouse_button
+  *
+  * Handle STATUS_ITEM_MOUSE_BUTTON events.
+@@ -403,6 +440,8 @@
+                 msg += WM_LBUTTONDBLCLK - WM_LBUTTONDOWN;
+ 
+             send_message(icon->owner, WM_MACDRV_ACTIVATE_ON_FOLLOWING_FOCUS, 0, 0);
++            if (event->status_item_mouse_button.down)
++                arm_activate_on_following_focus_in_prefix();
+ 
+             if (!notify_owner(icon, msg, event->status_item_mouse_button.x, event->status_item_mouse_button.y))
+                 return;

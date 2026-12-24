@@ -46,7 +46,69 @@ pub enum Action {
     /// whether someone is signed in. Its output is the account's ID: it is read into memory only
     /// (`SteamSys::query`), never into a log.
     RegQueryActiveUser,
+    /// `wine reg add "HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver" /v <value> /t REG_SZ /d <data> /f`
+    /// (STEAM-TRAY-1, STEAM-DOCK-2, ADR-012): read by the app's patched Mac driver; the stock driver ignores it.
+    SetAppDefault(AppExe, AppDefault),
 }
+
+/// The programs a Mac Driver value is written for (the closed list).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppExe {
+    /// `steam.exe`: Steam's own process, which owns its tray icon (DE trial traces).
+    Steam,
+    /// `steamwebhelper.exe`: the program that shows Steam's windows and owns its Dock icon.
+    SteamWebHelper,
+}
+
+impl AppExe {
+    pub fn name(self) -> &'static str {
+        match self {
+            AppExe::Steam => "steam.exe",
+            AppExe::SteamWebHelper => "steamwebhelper.exe",
+        }
+    }
+}
+
+/// The Mac Driver values of the patched `winemac.so`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppDefault {
+    /// No Dock icon for the program (D1).
+    ShowInDock,
+    /// No menu-bar item for the program's tray icons (P-a2).
+    ShowTrayIcon,
+    /// In the Dock only while the program has a window (STEAM-DOCK-2, D3). A driver that does not
+    /// know the name ignores it, and the icon stays; `ShowInDock` is never written for the helper.
+    DockWhileWindow,
+}
+
+impl AppDefault {
+    pub fn name(self) -> &'static str {
+        match self {
+            AppDefault::ShowInDock => "ShowInDock",
+            AppDefault::ShowTrayIcon => "ShowTrayIcon",
+            AppDefault::DockWhileWindow => "DockWhileWindow",
+        }
+    }
+
+    /// The data written: `n` turns something off, `y` opts in.
+    pub fn data(self) -> &'static str {
+        match self {
+            AppDefault::ShowInDock | AppDefault::ShowTrayIcon => "n",
+            AppDefault::DockWhileWindow => "y",
+        }
+    }
+}
+
+/// What is written before every start of `steam.exe`, in this order: one constant to change if a
+/// later Steam moves its tray icon to another program.
+pub const APPDEFAULTS: &[(AppExe, AppDefault)] = &[
+    (AppExe::Steam, AppDefault::ShowInDock),
+    (AppExe::Steam, AppDefault::ShowTrayIcon),
+    (AppExe::SteamWebHelper, AppDefault::DockWhileWindow),
+];
+
+/// Wine's per-program settings, under which the Mac Driver values are written (STEAM-TRAY-1).
+pub const APPDEFAULTS_KEY: &str = r"HKCU\Software\Wine\AppDefaults";
 
 /// The registry key Steam keeps its running state in, and the value that names the account.
 pub const ACTIVE_PROCESS_KEY: &str = r"HKCU\Software\Valve\Steam\ActiveProcess";
@@ -124,6 +186,22 @@ pub fn build(paths: &Paths, wine: &Path, machine: (bool, bool), action: Action) 
         Action::RegQueryActiveUser => (
             wine.to_path_buf(),
             strings(&["reg", "query", ACTIVE_PROCESS_KEY, "/v", "ActiveUser"]),
+            prefix.join("drive_c"),
+        ),
+        Action::SetAppDefault(exe, value) => (
+            wine.to_path_buf(),
+            vec![
+                "reg".into(),
+                "add".into(),
+                format!(r"{APPDEFAULTS_KEY}\{}\Mac Driver", exe.name()),
+                "/v".into(),
+                value.name().into(),
+                "/t".into(),
+                "REG_SZ".into(),
+                "/d".into(),
+                value.data().into(),
+                "/f".into(),
+            ],
             prefix.join("drive_c"),
         ),
         Action::ServerKill => (

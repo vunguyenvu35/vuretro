@@ -17,15 +17,18 @@ sources: >
   remove.rs, matching.rs 50-60, probe.rs 65-105, tests.rs 417-560}; crates/core/src/steam.rs (STEAM_ENGINE, ENGINE_NEEDS, limits);
   docs/01-business-analysis/reports/domain-expert/2026-12-23-winemac-trial.md (no-click part of the trial, read at the end);
   .gitignore; src-tauri/tauri.conf.json; ls of the installed data folder and the spike's out/ (read only).
+  Section 16 (STEAM-DOCK-2): docs/06-governance/decisions/CD-041.md; ADR-012 revision (c);
+  docs/01-business-analysis/reports/domain-expert/2026-12-23-steam-helper-dock-icon.md; branch code at 3569cf4 (steam/command.rs,
+  steam/client.rs, engines.rs, steam/engine_copy.rs, steam/tests.rs U-03), read only.
   Wine behaviour cited from knowledge of the Wine source (not re-read): server directory from stat of WINEPREFIX; prefix update check
   against the mtime of share/wine/wine.inf; desktop explorer.exe started by the first process that needs it
-links: STEAM-TRAY-1; ADR-012; CD-035; CD-037; CD-038; ADR-006; ADR-011; STEAM-1; STEAM-KEYFOCUS-1; SPEC-STEAM-ENGINE-PATCH
+links: STEAM-TRAY-1; STEAM-DOCK-2; ADR-012; CD-035; CD-037; CD-038; CD-041; ADR-006; ADR-011; STEAM-1; STEAM-KEYFOCUS-1; SPEC-STEAM-ENGINE-PATCH
 ---
 Role: ta
 
 # Tech design: Steam runs on a patched copy of the Sikarugir engine (STEAM-TRAY-1, adopting ADR-012)
 
-Level 2. Status: **ready** (2026-12-23). The stakeholder said go after the trial and accepted ADR-012 with Q-A = R2 (CD-038). The text matches the r1 build on `feature/STEAM-TRAY-1` (`a662676`), with the departures the TA accepted in the conformance review (section 15). Nothing merges before the approved spec, the five acceptance checks of CD-038 on the packaged build (section 9.4), M-01, S3 and the Tester's PASS (spec REQ-STEAMPATCH-20).
+Level 2. Status: **ready** (2026-12-23). The stakeholder said go after the trial and accepted ADR-012 with Q-A = R2 (CD-038). The text matches the r1 build on `feature/STEAM-TRAY-1` (`a662676`), with the departures the TA accepted in the conformance review (section 15). Nothing merges before the approved spec, M-01, S3, the conditions of 16.6b and the Tester's PASS. The five acceptance checks of CD-038 (section 9.4) moved to after the merge (CD-041 section 7). **2026-12-23: STEAM-DOCK-2 (patch r3) is folded into this branch; section 16 is draft and adds a soak before the swap, a binary swap and one shared acceptance round after the merge (16.6b to 16.8).**
 
 Scope chosen in CD-037: D1 (`steam.exe` gets no Dock icon) + P-a2 (Steam's tray icon gets no menu-bar item); T1/T2 dropped; constraint C-1 (no DXMT or D3DMetal on the copy); Steam keeps running until vuretro quits (D-Q05, REQ-STEAM-26 unchanged). The binary is the r2 spike build, SHA-256 `09d3028268fe65ca87c713f318362f77f32504ed9d74f794feb6311b0403a404`, 535,008 bytes.
 
@@ -440,3 +443,267 @@ Ruled in docs/02-architecture/reports/ta/2026-12-23-conformance-steam-tray-1.md;
 | 7 | Remove Steam sets aside only the app's children | accepted: it meets REQ-STEAMPATCH-16, which the old whole-folder rename did not |
 | 8 | Local `CLONE_NOFOLLOW = 0x0001` | accepted: the value matches `<sys/clonefile.h>`; use the `libc` constant when a pinned version has it |
 | 9-13 | Foreign entries in the app log; extra reason words; the override prunes; test-code changes; U-03's WCHAR spelling | accepted (9-11 as written above; 12-13 are for the Tester's review) |
+
+## 16. STEAM-DOCK-2: the helper's Dock icon only while a Steam window is shown, minimized or hidden with the app (patch r3, folded into this branch)
+
+Added 2026-12-23. Source: [CD-041](../../06-governance/decisions/CD-041.md) (Q1 = A; D-Q03 reversed; section 5: the icon stays on Cmd+H; section 6: one merge with STEAM-TRAY-1), [ADR-012 revision (c)](../../02-architecture/adr/ADR-012-patched-winemac-for-steam-dock-and-tray.md), the [DE helper Dock icon study](../../01-business-analysis/reports/domain-expert/2026-12-23-steam-helper-dock-icon.md) (sections 2 and 5), and the branch code at `3569cf4` (`steam/command.rs` `APPDEFAULTS`, `steam/client.rs` `write_app_defaults`, `engines.rs` `STEAM_WINEMAC`, `steam/engine_copy.rs` `key`, `steam/tests.rs` U-03). Status: draft, for the Engineer's plan; the spec addendum (BA, `steam-engine-patch.md`) and patch r3 (Engineer) were in progress when this was written. Sections 1-15 stay valid; this section lists only what changes.
+
+### 16.1 Components
+
+| Component | Where | Change |
+|---|---|---|
+| Patch r3 (D3) | `vendor/wine-winemac/patches/winemac-dock-dynamic.patch`, **new**, applied **after** `winemac-dock-hidetray.patch` | the dynamic Dock policy of ADR-012 (c); the r2 patch stays unchanged in the folder and in the series |
+| `build.sh` | `vendor/wine-winemac/` | applies the two patches in that order (an explicit ordered list, not a glob, so the dropped T1/T2 variant is never applied) |
+| `SOURCE.md`, `SHA256SUMS.txt`, patch headers | `vendor/wine-winemac/` | name both patches, their order and SHA-256, and the r3 binary's SHA-256 and size; keep the "T1/T2 not applied" note |
+| `winemac.so` | `vendor/wine-winemac/` | **replaced** by the r3.1 build, only after the soak and the team runs (16.6b, passed) |
+| Pairing constant | `engines.rs` `STEAM_WINEMAC` | `patched_sha256` and `patched_bytes` take the r3 values; `engine_sha256`, `stock_winemac_sha256` and `rel_path` unchanged (same pin, same stock file) |
+| Command builder | `steam/command.rs` | `AppExe` gains `SteamWebHelper` (`"steamwebhelper.exe"`); `AppDefault` gains `DockWhileWindow` (the string the Engineer's r3 draft reads; the spec fixes it); `AppDefault::data()` gives the written data per value (`"n"` for `ShowInDock` and `ShowTrayIcon`, `"y"` for `DockWhileWindow`); `APPDEFAULTS` gets a third row |
+| Start | `steam/client.rs` `write_app_defaults` | unchanged logic: it already loops over `APPDEFAULTS`; it now passes `value.data()` instead of a fixed `n`; one log line on any failure, as today |
+| `THIRD-PARTY-NOTICES.md` | root | the Wine (modified `winemac.so`) change summary gains the r3 files and date |
+| Docs | spec (BA), user guide `PC-INSTALL.md` "Steam", changelog | the icon goes when Steam's window closes; D-Q03 reversed |
+
+In `src-tauri`, only Open Steam changes: it yields the front to Wine (`front.rs`, `commands/steam.rs`; K24). Nothing in `vuretro-core`, `ui/`, IPC, events, settings or `state.json` changes. `engine_copy` code does not change: the new key follows from the new `patched_sha256`.
+
+### 16.2 Contract: the third value (load-bearing)
+
+```rust
+pub const APPDEFAULTS: &[(AppExe, AppDefault)] = &[
+    (AppExe::Steam, AppDefault::ShowInDock),                        // /d n
+    (AppExe::Steam, AppDefault::ShowTrayIcon),                      // /d n
+    (AppExe::SteamWebHelper, AppDefault::DockWhileWindow),  // /d y
+];
+```
+
+Built command for the new row: `wine reg add "HKCU\Software\Wine\AppDefaults\steamwebhelper.exe\Mac Driver" /v DockWhileWindow /t REG_SZ /d y /f`, through `command::build` with the same program, environment and `WINEPREFIX` as every Steam command (RULE-WINE-50).
+
+- **Fail-safe name and data (RULE-WINE-76).** A new name, never `ShowInDock` with a new data word; a positive opt-in read with `IS_OPTION_TRUE`. On the stock and r2 drivers the name is unknown and ignored, so the helper keeps its icon (today's behaviour). On r3, a missing or mistyped value also keeps it. `ShowInDock` is **never** written for `steamwebhelper.exe` (that would be option B, which CD-041 did not keep).
+- **Order and precedence.** The rows are written in order. In the driver, `ShowInDock="n"` wins over the new value, so `steam.exe` stays Accessory whatever else is set.
+- **When.** As for the two values today (section 4): before each cold start of `steam.exe`, never on a hand-off. D3 reads its value in `setup_options` at the helper's process start, and the helper is always a child of the `steam.exe` started after the writes.
+- **The name is a contract between the r3 patch, the spec and the app.** U-03 (extended) reads it from the vendored patch text.
+
+### 16.2a Contract: a hidden app keeps its icon (CD-041 section 5)
+
+"Hidden" means the whole app is hidden (`[NSApp isHidden]`): Cmd+H, Hide in the app menu or the Dock menu, or Hide Others from another app. A Steam window that Steam itself closes is not "hidden" in this sense.
+
+- **H1, counting.** A window counts when Wine shows it and it is minimized, or it is in the window cycle with visible content and `wouldBeVisible` is true. Never test a bare `isVisible` for this: for a hidden app `wouldBeVisible` returns the visibility saved just before the hide.
+- **H2, no demotion while hidden.** The process never goes to Accessory while `[NSApp isHidden]`, whatever the count is. The test sits in the delayed check itself, right before the policy change, so it also covers a quiet period that was already running when the app was hidden. While hidden, no check is re-armed (no polling).
+- **H3, unhide.** The controller's `applicationDidUnhide:` calls the presence check after its existing `adjustWindowLevels`. If a window counts, nothing changes; if none does, a quiet period starts (or one already running continues) and the icon goes at its end.
+- **H4, a window closed while hidden.** It stops counting at once (its order-out clears its shown state, as today). If it was the last one, the icon still stays until the app is shown again (H2), then goes by H3. A click then shows no window and the icon goes about 1.5 s later.
+- **H5, a window shown while hidden.** Stock path, unchanged: `orderBelow:` unhides the app (`cocoa_window.m:1754-1755`), then H3 runs.
+- **H6, hide.** No action on hide itself: no promotion and no demotion. From r3.1 on, losing active status may start one quiet period, which ends without a change (16.6a, S7). D3 does not unhide or activate by itself. When H2 keeps the icon, the check writes one trace line saying "hidden".
+
+| Event | Hook | Result |
+|---|---|---|
+| Hide | none needed (`applicationWillHide`, `cocoa_window.m:2869-2872`, already saves each window's visibility) | icon stays |
+| Quiet period ends while hidden | the delayed check, H2 | icon stays, no re-arm |
+| Last window closed while hidden | end of `doOrderOut` | icon stays until unhide |
+| Dock click, Cmd-Tab or Open Steam | macOS unhides the app; `applicationDidUnhide:` (`cocoa_app.m:2260-2263`), H3 | window back and icon stays; or no window left and the icon goes after the quiet period |
+
+**Read in the wine-10.0 source:** `wouldBeVisible` and its comment ("would be visible if the app were not hidden"), the save on `NSApplicationWillHideNotification`, the clear in `doOrderOut` (`:1908`), the unhide in `orderBelow:`, and that Wine's reopen handler does not unhide (it relies on macOS). **Needs the trial:** that AppKit posts will-hide while the windows still read visible; that `isMiniaturized` stays true for a hidden app; the order of `isHidden` and `isVisible` changes around unhide (H2 and the quiet period are there so that this order does not matter); that a Dock click unhides the helper with its window in front; that Open Steam unhides it when its window was already shown (Wine then only activates, `makeFocused:`).
+
+**Cmd+H itself is not certain.** The app menu's Hide item has an empty key equivalent (`cocoa_app.m:277`); only Hide Others has one (Cmd+Option+H, `:281-282`). By reading, Cmd+H with Steam in front goes to Steam as a key press and does not hide it. The rule above holds for any way of hiding. Adding the shortcut would take Cmd+H (Alt+H in Windows) away from the Windows program: not in r3 unless the stakeholder asks after the trial.
+
+### 16.3 The binary swap and the copy key
+
+- The swap is one commit: `winemac.so`, the r3 patch, `build.sh`, `SOURCE.md`, `SHA256SUMS.txt` and the `STEAM_WINEMAC` constant together, so U-01 and U-03 never see a half-swapped tree.
+- `engine_copy::key` = `sikarugir-10.0-` + the first 12 hex of the r3 `patched_sha256`. At the first cold start after the update, `ensure` finds no folder with the new key, makes it (≤ 3 s, section 8), and prunes `sikarugir-10.0-09d3028268fe/` (it holds a `.winemac-` mark of another SHA; section 3.2 step 8). While a Steam from the r2 copy still runs, `look` answers "no copy" for the new key and the commands run on the stock engine (section 5.3: one pin, identical server); the next cold start moves over.
+- No user holds an r2 copy (STEAM-TRAY-1 never merged); test machines do, and the prune covers them.
+- The log line names the new 12 hex (section 6).
+
+### 16.4 Performance budget (changes only)
+
+| Item | Budget | How it is measured |
+|---|---|---|
+| Value writes per cold start | ≤ 2.5 s for the three writes (was ≤ 2 s for two); 0 on a hand-off | `steam.log` timestamps around the writes, five cold starts, median (A-1). Over budget: the TA rules (one `reg import` from a file in `drive_c`, K12) |
+| D3 at run time | no timer or polling while nothing changes; one check, 1.5 s after the last counted window let go. Accepted exception: a re-check every 1.5 s while only a fullscreen transition or an emptied fullscreen Space holds the icon | the D3 trace channel: no decision lines ("keeping", "joining", "leaving", "no window holds") while Steam sits idle for 2 minutes with its window open and with it closed (trial); in-game CPU ≤ 1 % of one core with Steam's window closed (A-2 method) |
+| Icon removal after close | within about 2 s (quiet period about 1.5 s plus the Dock's animation) | stakeholder's look and the trace line's timestamp against the close (trial check D2-2) |
+| Disk, first copy | unchanged (≤ 10 MB real, ≤ 3 s, once per patched SHA) | R-01 re-run on the r3 bytes |
+| App size | unchanged within about ±0.05 MB (the r3 file replaces the r2 file) | release binary size, before and after |
+
+### 16.5 Risks added (numbering continues section 10)
+
+| ID | Risk | Likelihood / impact | Mitigation |
+|---|---|---|---|
+| K13 | A Steam toast counts as a window and the icon flickers while the window is closed | medium (Steam's toast styles unknown) / medium | cycle-membership filter (ADR-012 (c)); trial check 6; no swap if it flickers |
+| K14 | A demotion during fullscreen strands a Space or closes the window | low / high | never demote in fullscreen or a transition; trial check 7; CD-038 gate (4) on r3 |
+| K15 | After a demote-promote cycle the re-opened window shows without keys (STEAM-KEYFOCUS-1 interplay) | medium / medium | stock promotion path; D3 never activates by itself; trial checks 3 and 8; A-2 |
+| K16 | A demotion while active leaves a bare menu bar | medium / low | hand activation on (ADR-012 (c)); trial check 2 |
+| K17 | The fold delays STEAM-TRAY-1 if r3 fails its trial | medium / medium | r3 work is a separate, revertable commit range on top of `3569cf4`; the value commit is inert on r2 (16.7) |
+| K18 | `steamwebhelper.exe` is renamed or Steam moves its windows to another exe | low / low | the window stays; the icon behaves as today (the value is simply unread); a new `AppExe` row and a spec revision |
+| K19 | The icon goes, or a click does not bring Steam back, when Steam is hidden | low / medium | 16.2a (H1-H3); trial check D2-9 |
+| K20 | A visible window parked off-screen, in the window cycle, holds the icon after the close: the patch does not test the position (`presentsVisibleContent` tests size and shape only) | low / medium (fails safe: the icon stays) | trial check D2-2; the trace names each window shown; a position test would be a new r3.x |
+| K22 | macOS returns a wrong activation policy while other processes register or end (happened in the r3 trial: the icon stayed after a close) | high on a busy Mac / medium (safe, but breaks the item's purpose) | r3.1 rules S1-S8 (16.6a); 10 closes under load in the trial |
+| K23 | From r3.1 on, every app switch runs the check, so a wrong "visible" answer for a window on another Space would remove a valid icon | low / medium | `isVisible` is documented for ordered-in windows and does not depend on the Space (not run); D2-11 and the Space check in 16.7 |
+| K24 | Open Steam does not yield the front to Wine (`open_steam` has no call to `yield_to_wine_now`; Play has), so on macOS 14 and later Steam may come back behind vuretro after it left the Dock | unknown / medium | by reading only; the reopen behind in the r3 trial used the scripts' hand-off. AC-A5 and AC-A6 decide. `f27e389` (reviewed by reading, accepted): Open Steam yields before it opens Steam, then every 0.5 s for at most a minute, only while vuretro is in front; not tried with a real Steam. Accepted limits: if Steam's updater window takes the front first, the renewal ends and the main window may open behind vuretro on a cold start; first-time setup and "Uninstall in Steam" do not yield, as before this change. In each case a click on Steam's icon brings it to the front |
+| K21 | Open Steam brings the re-opened window up behind, found only at AC-A6, after the binary swap | medium / medium | the trial records front and keys (observation); a fail at AC-A6 goes to the PM and the stakeholder, and the swap commit can be reverted (r2 fallback, 16.8) |
+
+### 16.6 Tests
+
+**Red first** (they fail on `3569cf4` before the code; IDs continue section 9.1):
+
+| ID | Test (suggested name) | Asserts | Fails before the code because |
+|---|---|---|---|
+| U-23 | `the_helper_gets_the_dock_only_with_windows_value` | `APPDEFAULTS` is exactly the three rows of 16.2, in order; the built third command is the exact `reg add … steamwebhelper.exe\Mac Driver /v DockWhileWindow /t REG_SZ /d y /f` with the same environment as every action on the four machines | no `SteamWebHelper` row |
+| U-24 | `the_dock_value_for_the_helper_is_fail_safe` | the helper's value name is not `ShowInDock`; its data starts with `y`; no row writes `ShowInDock` for `steamwebhelper.exe`; every `ShowInDock`/`ShowTrayIcon` row writes `n` | no `data()` and no helper row |
+| U-25 | `a_cold_start_writes_three_values_then_starts_steam` (extends U-13) | ensure, then the three writes in table order, then `steam.exe`, all from the copy's `bin/`; a hand-off writes none; a lingering server alone still gets all three | two writes only |
+| U-26 | `one_failed_value_write_of_three_is_logged_once_and_steam_starts` (extends U-15) | a failure on the third write only: exactly one `steam.log` line, `steam.exe` spawned, the first two still written | the third write does not exist |
+| U-27 | `the_vendored_patch_series_and_source_record_match_the_app` (extends U-03) | `build.sh` names the two patches in order and not the T1/T2 variant; the r3 patch reads every `AppDefault` name the app writes, as a C string or WCHAR array; `SOURCE.md` names both patch SHAs and the r3 `patched_sha256`; the `exe.name() == "steam.exe"` assertion of U-03 is replaced by "every `AppExe` name is a closed constant" | no r3 patch in `vendor/`; U-03 asserts `steam.exe` only |
+| U-28 | `the_embedded_winemac_is_not_the_r2_build` | `STEAM_WINEMAC.patched_sha256 != "09d30282…a404"` and `key()` ends with its first 12 hex (U-01 then pins the bytes) | the r2 constant |
+| U-29 | `an_r2_copy_is_pruned_after_the_swap` | fake tree with `sikarugir-10.0-09d3028268fe/` and its mark: `ensure` with the r3 test pairing makes the new key, removes the r2 folder, leaves a foreign folder | written with the r3 pairing fixture; red only until U-28's constant lands (it may pass early on the generic prune: acceptable, it is a regression pin) |
+| U-30 | `pc_games_never_get_the_helper_value` (extends U-12, AC-02) | no PC-game code path can build `SetAppDefault`; the builder always sets the Steam `WINEPREFIX` | the variant is new |
+
+U-01, U-02, U-04..U-22 stay and must stay green after the swap. U-29 is the one exception to "red first" and is labelled so in the test commit.
+
+**Real machine (`#[ignore]`, by exact name, read only, start no Wine):** R-01 (the copy on the installed engine, now with the r3 bytes), R-02 (A5: the only export difference is `_macdrv_functions`), R-03 (A1 on the r3 build). **M-01** on the two-patch series: two clean `build.sh` runs equal the committed r3 SHA.
+
+**Trial (planned before the swap; since CD-041 section 7 it is part of the round after the merge, 16.7; ADR-012 (c) gate step 2), DE and Engineer reading, stakeholder clicking, G-1 test prefix and a scratch copy:** D2-1 window open: one icon, in Cmd-Tab; D2-2 window closed: icon gone within about 2 s; D2-3 Open Steam (or `steam://open/main`): icon back, window in front, typing with no click; D2-4 minimize: icon stays, a click restores; D2-5 Cmd-Tab absent after close; D2-6 a toast while closed: no Dock flash (or recorded as not verified); D2-7 Steam window fullscreen then closed: no stuck Space; D2-8 a game started with the window closed: only the game's icon, keys with no click; D2-9 Steam's window open, then hidden: the icon stays for at least 5 s (longer than the quiet period), and a click on it brings the window back with the icon still there. For D2-9 the stakeholder presses Cmd+H first; if Steam does not hide, record that and use Hide in the app menu. Then repeat once, coming back through Open Steam. The case "last window closed while hidden" (H4) is hard to produce by hand: checked by reading, recorded as not run unless it happens. D2-10 (AC-T15) window swaps: the sign-in window gives way to the main window, and Big Picture is entered and left: the icon never leaves and returns (no "leaving the Dock" trace line during a swap, no Dock animation seen). Run D2-10 last: it needs Steam signed out, and only the stakeholder signs in; a part not run is recorded as not run. If a swap takes longer than the quiet period, the figure is revised before the swap of the binary. 5 starts for the counts; one stock-engine run with the value written: inert. A1, A3, A5 and the reproducible build come first.
+
+### 16.6a Conformance review of the final r3, and the trial's pass/fail
+
+Reviewed by reading on 2026-12-23: patch `fc244452…`, `winemac.so` `c1ea0e81…` ([Engineer's report](../../08-implementation/reports/engineer/2026-12-23-spike-winemac-r3.md)). H1-H6 are met, and so is ADR-012 (c) as corrected. No patch change was required before the trial; the trial then failed on D2-2, see r3.1 below. This is not a PASS.
+
+**Rulings on the report's section 4:** (1) quiet period from the last let-go, (2) hand-off to the app in front, (3) no resettable static, (4) any minimized window counts, (6) 260 lines: all accepted, documents corrected. (5) With the scripts' hand-off, only the icon's return is pass/fail in check 3; front and keys are an observation, because vuretro's Open Steam starts from the active app and the scripts do not. The same holds for "keys without a click" in check 8. The passes are AC-A6 and AC-A8 on the packaged build.
+
+| Check | Pass | Fail (stop and report) |
+|---|---|---|
+| D2-1, D2-5 | 5 of 5 starts: one Steam icon, no menu-bar item, only the main helper Foreground, Steam in Cmd-Tab; absent from Cmd-Tab after the close | any start differs |
+| D2-2 | 5 of 5 closes: "leaving the Dock" at most 2.0 s after the last window let go, the icon is seen to go, another app's menu bar shows, `steam.exe` still runs | later, or the icon stays, or an empty or Wine menu bar |
+| D2-3 | 3 of 3: the icon returns ("joining the Dock") and the window is shown. Front and keys: recorded | no icon or no window. Behind or no keys: record, tell the PM, **go on** |
+| D2-4 | the icon stays; the icon and the tile each restore the window | the icon goes, or a click does not restore |
+| D2-6 | no "joining the Dock" line and no flash during a toast | any join. No toast: "not verified" |
+| D2-7 | the icon stays 30 s in fullscreen; no empty Space is left; the icon goes within about 2 s after the Space is gone, by eye (the script's figure does not apply: this path starts no "let go" line) | the icon goes in fullscreen, a stuck Space, or "keeping" lines that never end |
+| D2-8 | with Steam's windows closed only the game's icon shows; closing Steam's window does not move, pause or unfocus the game. A Steam launch dialog may show the icon while it is up. Keys: recorded | a Steam icon with no Steam window, or the game disturbed |
+| D2-9 | the icon stays 5 s or more and the helper stays Foreground; a click brings the window back in front. What hid Steam, and the return through the scripts, are recorded | the icon goes while hidden, or a click does not bring Steam back |
+| D2-10 | no "leaving the Dock" line inside a swap, and the icon is not seen to go. A "joining" line with no "leaving" line before it is recorded, not failed | a "leaving" line inside a swap: the quiet period is revised, which is a new build. Or the Dock's system log or the stakeholder shows the icon going, with or without a trace line: stop and report |
+| Idle | no decision line in 2 + 2 minutes; lines for windows Steam itself opens or hides are recorded, not failed | a repeated "keeping" line |
+| Stock run | as before the change: two icons and the menu-bar item, and the icons stay after the close | any difference |
+| All runs | no crash report, no version mismatch, no `err:` line from the mac driver, no macOS permission prompt | any of these |
+
+**Changes to the report's steps** (no rebuild): start S1 with errors on, `WINEDEBUG=err+all,trace+dockpresence ENGINE=copy ./10-start.sh S1`, because the scripts' default `-all` hides "version mismatch" and `err:` lines. After S1 opens, confirm that its log holds `dockpresence` lines from the main helper's pid; if not, stop, since checks 2, 6 and 10 cannot be measured. The report's stop line for "behind or without keys" becomes record and go on.
+
+**r3 failed check D2-2 in the trial (S1, second close, 2026-12-23): r3 is not swapped in; r3.1 below replaces it.**
+
+What the evidence shows. The window was ordered out at 22:34:53.047 and the quiet period started at .050. No line followed, the helper stayed Foreground, and later clicks on the icon changed nothing.
+- By reading, only one exit of `checkDockPresence` that can happen here is silent: "the policy does not read Regular". The silent cancel in `dockPresenceMayHaveChanged` needs a counted window, and the trace shows every window of the helper hidden. No other code in the driver cancels this timer. The main thread went on handling Dock clicks at 22:35:23 and 22:36:01, so a merely delayed timer would have fired by then.
+- The macOS log shows why the read can be wrong. Another job on this Mac (a test run) was registering and ending dozens of short-lived processes: 53 check-ins in the 3 s after the close, one at 54.549, when the check was due at 54.550. At 53.915 and again at 22:35:23.812 a macOS agent logged that the **running** helper was "no longer in shared memory and so has likely quit". So macOS's shared app table gives wrong answers while it is being changed. The S1 misread at 22:29:22.936 also fell on a check-in.
+- So the race is not rare: it follows process activity on the Mac. That the policy read itself was wrong at 54.55 is inferred, not logged.
+- Why clicks did not heal it: activation, deactivation and reopen do not run the presence check in r3.
+
+**r3.1: exact rules** (in the `DockWhileWindow` mode only; everything else stays as r3; main thread only)
+
+| ID | Rule |
+|---|---|
+| S1 own record | `dockJoined` (starts false) says whether the patch put the process in the Dock. **No decision to leave, to skip or to start a quiet period reads `[NSApp activationPolicy]`.** |
+| S2 join | `transformProcessToForeground:` with `dockJoined` false: always set Regular and run the stock block (menu, icon, activation). Set `dockJoined` true only if `setActivationPolicy:` returned YES. |
+| S3 repair | With `dockJoined` true, a window counted, and the policy not reading Regular: only set Regular again and trace "repair". No menu rebuild and no activation, because the read may be wrong. |
+| S4 leave | The delayed check, in this order: `dockJoined` false: trace, stop. Hidden: trace, stop (H2). Something counts: trace, keep (re-arm only for the fullscreen-only case). Otherwise hand activation on if active, set Accessory, and set `dockJoined` false only if the call returned YES. |
+| S5 bounded retry | If a policy call returns NO, try again after 1.5 s, at most 3 tries in all, then trace "giving up"; the next event starts afresh. After a successful leave, one confirm check 0.5 s later: if nothing counts and the policy reads Regular, set Accessory again and trace it; at most 3 times. A join, or a window that counts, cancels retries and confirms. No timer is left running afterwards. |
+| S6 no stale "pending" | Keep the deadline (system uptime) with `dockLeavePending`. If an event finds the pending flag set more than 1 s past the deadline, the timer is treated as lost: trace it and start a new quiet period. |
+| S7 self-healing | `applicationDidBecomeActive:` (after its stock work), `applicationDidResignActive:` and `applicationShouldHandleReopen:` (after `unminimizeWindowIfNoneVisible`) call `dockPresenceMayHaveChanged`. If a removal was ever missed, a click on the icon, or leaving the app, removes it after one quiet period. |
+| S8 trace | Every exit of the delayed check writes one line. The event function writes a line when it starts, cancels or restarts a quiet period, joins or repairs. Every policy call logs its result. When the policy reads differently from `dockJoined`, log both values. Repeated events that change nothing stay silent. |
+
+- **Timer mode:** keep the default run-loop mode. While a menu is open or a window is being resized the check waits, then runs; it is not lost, and the policy should not change in the middle of menu tracking.
+- **H1-H5 stand.** H6 changes: hiding may resign active, and S7 may then start one quiet period; it ends with the "hidden" line and no re-arm. H3 already covers unhide.
+- **Known limit:** the hand-off reads other apps' policy and can also be misread. The worst case is that the next app or the Finder comes to the front instead; the trace names the pid.
+- **Checks before the trial:** two reproducible builds, A1, A3, A5, a TA re-read. Suggested first, with no Wine and no clicks: a small scratch Cocoa program that reads its own `activationPolicy` in a loop while short-lived processes register, to confirm the misread on this Mac.
+
+**Trial on r3.1** (who does what and when changed with CD-041 section 7: see "Closes by command" at the end of this section). Results of r3 do not carry over, because the join and leave paths change; only S1 had been run. So it is the planned trial once, on the new binary, with more closes:
+- **5 starts, 16 closes and reopens:** 2 in each of S1, S3 and S5, and 5 in each of S2 and S4. **Pass: 16 of 16.** (r3 failed 1 of 2. A fault that hits one close in five would slip through 16 closes about 3 times in 100; a rarer one could still pass.)
+- **S2 and S4 run under load:** during the closes the team runs a bounded loop of short-lived processes that register with macOS, as in the failure. The trace should show at least one line where the policy read differs from `dockJoined` and the icon still behaves. If no such line appears, record that the race was not provoked.
+- D2-3 is covered by the reopens. Once each: D2-4, D2-6, D2-7, D2-8, D2-9, D2-10, idle, the stock run.
+- **New check D2-11:** with Steam's window open and no other change, click the icon and switch to another app and back, 3 times: the icon stays, and no "leaving" line appears (S7 must not remove a valid icon).
+- The stakeholder tries the r3.1 binary itself. By CD-041 section 7 this comes **after** the merge, on a build of `main` (16.6b).
+- **Closes by command count.** The 16 closes are done by the team, by command, inside the soak of 32 (16 under load). The stakeholder closes with the X 3 times, after the merge (AC-A6). The two are reported apart, because they are not the same path:
+  - *Same, by trace:* in a first run of 2 rounds on r3.1 (K0, 2026-12-23) the command hid the same main window, Steam kept running, and the icon left after 1.58 s and 1.50 s.
+  - *Different:* the X leaves Steam **active**, so the patch first hands the front to another app (r3, S1: "active 1", then "handing activation"). In K0 Steam was **not active** at either close, so that step did not run. The removal follows whether or not the hand-off works.
+  - So the soak proves the timer, the leave and the return, not the hand-off. Three closes would miss a fault that hits one close in three about 3 times in 10; the stakeholder is asked to report any later icon that stays.
+
+### 16.6b r3.1: conformance, and what may merge before the stakeholder's trial
+
+**Conformance (by reading, 2026-12-23; not a PASS).** Patch `dcb9d6dc…`, `winemac.so` `84012d62…`, two identical builds. S1-S8 and H1-H6 are met. Every exit of the delayed check, the confirm check, the join retry and the event function was followed: each exit of the three delayed functions writes a line; the event function is silent only when nothing changes.
+- **Accepted: a refused leave counts as a running quiet period until its retry.** Events in between then cannot reset the three tries, and S6 still covers a lost retry timer.
+- **Accepted: the confirm check reads the policy.** It only runs after macOS reported the leave as done. A wrong read there ends the confirmation early; the icon could stay only if macOS had also reported a leave it did not make. In that double fault the icon stays until the next open and close.
+- **Size:** 427 added lines.
+
+**About the cause.** The misread is reproduced outside Wine, but it covers only about 0.2 to 0.4 % of the time under load. One hit on a single check is therefore unlikely, though the elimination above leaves no other silent exit in r3. The cause of the S1 failure stays *inferred*. r3.1 does not depend on it: it also covers a lost timer and a refused call, heals on the next click or app switch, and logs every exit.
+
+**Result of the soak and the team runs (2026-12-23, 22:55 to 23:12, G-1 test prefix, Steam signed in; the TA read the logs).** Details: section 7 of the [Engineer's r3 report](../../08-implementation/reports/engineer/2026-12-23-spike-winemac-r3.md).
+
+| Run | Result |
+|---|---|
+| Soak | **32 of 32**; the icon's owner left 1.501 to 1.505 s after the window let go, the last 16 rounds under load. With the 2 probe rounds and the idle close: 35 closes, 35 leaves confirmed, no retry, no lost timer |
+| Misreads | 2, neither at a delayed check: one traced with nothing to do, one 4 ms before a close, repaired |
+| Without the value | after a close the helper stays in the Dock, no decision line: as r2 |
+| Idle | no line in 2 minutes open and 2 minutes closed |
+| Errors | no crash report, no version mismatch, no `err:` line from the mac driver |
+
+Not covered: Steam was in the background at all 35 closes, so the hand-off of the front never ran on r3.1; no close by the X; no toast (none could be produced by command). The script's own count of leaves in the macOS log (4) is not usable, because that log dropped lines; the patch's trace and the Dock's tile lines are complete.
+
+**What the soak shows.** 32 of 32 good closes would make a fault rate of 10 % or more unlikely (about 3 in 100 to pass by luck), whatever the cause. It did **not** hit the misread at the deciding moment; that protection rests on the test outside Wine (r3: 7 failures, r3.1: 0).
+
+**Not tried by a person before the merge** (CD-041 section 7):
+
+| Area | Worst thing for the user | Fails safe? |
+|---|---|---|
+| Close | the icon stays, as on r2; a click or an app switch starts a new check | yes |
+| Minimized | the icon and the window's tile go; Steam comes back only through Open Steam (expected, not tried) or a restart of vuretro | recoverable, nothing lost |
+| Hidden | the icon goes while Steam is hidden; the way back is the same | recoverable, nothing lost |
+| Fullscreen, or a window on another Space | an empty Space is left, or the icon goes while the window is still open there | recoverable; quitting vuretro ends Steam |
+| Toasts, icon | the icon flashes in the Dock | cosmetic |
+| Toasts, focus (new with r3; r2 does not do it) | a toast that counts as a normal window, shown while Steam is out of the Dock, makes Steam join **and ask for the front**. A game from Steam's own prefix gives way to that request and loses the keyboard | **no**; nothing is lost, a click on the game gives it back |
+| Window swaps | the icon goes and comes back | cosmetic |
+| Games | when Steam is the active app as its icon goes, another app than the game comes to the front; the person clicks the game | recoverable |
+
+**The toast focus case.** On macOS 14 and later Wine's request is answered only by Wine apps of the same prefix, so by reading it reaches games started from Steam, not other apps or games in other prefixes. It needs a toast that takes part in the window cycle and does not refuse activation; that Steam's toasts do neither is a hypothesis (RULE-WINE-75). The same path serves any normal Steam window that opens by itself during a game.
+- **Possible rule (r3.2, not in r3.1):** when the process *re*joins the Dock and the app in front is another Regular Wine app, join without asking for the front. The first join of a process is unchanged, and so is an explicit request from Wine itself.
+- **Not the wider rule** "never ask while another app is active": at Open Steam vuretro is that other app, so Steam could stay behind it.
+- **Decision proposed by the TA:** not before the merge. Build it only if the stakeholder sees focus lost, with a new build, A1/A3/A5, the soak and a re-read.
+
+None of these touches Steam's files, sign-in or downloads, and no other game or engine carries the patch. **Technically acceptable** for a merge that is followed by the stakeholder's own trial; not for a release before that trial.
+
+**Switching it off.** By reading, r3.1 without the value behaves as r2 (every hook returns at once, the stock policy test is used). There is no switch for the user, and two traps:
+- vuretro writes the value before each cold start, so deleting it by hand does not last;
+- the value stays in the prefix, so a build that merely stops writing it still has it on. Going back means **reverting the swap commit** (r2 ignores the value) or writing `n`.
+- For support, `VURETRO_STEAM_ENGINE=stock` gives the stock engine: two icons and the menu-bar item.
+
+**Before the merge, all of these:**
+1. **Met.** The soak: 32 of 32, no crash report, no version mismatch, no `err:` line from the mac driver. If the close command turns out not to work, the soak counts as **not run**, not as passed, and the PM decides with the stakeholder.
+2. **Met.** By the team, no user needed: one start of r3.1 **without** the value (after a close the icon stays, no decision lines), and the idle check (2 + 2 minutes).
+3. The swap as in 16.3 with the r3.1 bytes; U-01..U-30 green; M-01 and R-01..R-03 on r3.1.
+4. The stakeholder's approval of the spec with its addendum: **given** (2026-12-23, CD-041 section 8). REQ-STEAMPATCH-30 and -31 brought in line with CD-041 section 7 (by the BA in the spec's text; to be committed); a difference from the summary the stakeholder saw is reported to them, the approval does not cover it.
+5. The Tester's PASS, listing every check above that only the user can do as not run.
+
+
+### 16.7 Acceptance on the packaged build (one round for both items; after the merge, CD-041 section 7)
+
+Run on the app built from `main` after the merge, with the stakeholder's own Steam, in one session:
+- **first: close with the X while Steam is the active app.** Click Steam's window, then its X, 3 times, reopening with Open Steam each time. The icon goes within about 2 s and another app's menu bar shows. This is first because the soak could not cover it (16.6b);
+- **second: the toast focus case.** Play a game started from Steam with Steam's window closed; no notification takes the keyboard from the game (not verified if none appears);
+- the **CD-038 gate**, on the r3 build: (1) signed in, library, store, a game install; (2) 5 starts; (3) vuretro's Open Steam; (4) 5 minutes of a game in fullscreen, Steam's window closed; (5) one D3D11 game through Steam;
+- A-1..A-7 of section 9.4 (A-1 now expects the icon only while the window is shown, and the three-write median ≤ 2.5 s; A-6 with `VURETRO_STEAM_ENGINE=stock` expects two icons that stay after close);
+- the STEAM-DOCK-2 criteria of the backlog: (1) window open: one Steam icon and Steam in Cmd-Tab; (2) minimized: the icon stays, a click restores; (2b) hidden with Cmd+H (or Hide in the app menu, if D2-9 showed that Cmd+H does not hide): the icon stays, a click shows Steam again; (3) closed: gone within about 2 s while Steam keeps running (D-Q05); (4) no Dock flicker on a toast; (5) not removed while a Steam window is in fullscreen or entering or leaving it (REQ-STEAMPATCH-26); a game's fullscreen does not hold Steam's icon: with Steam's window closed only the game's icon shows, and the icon leaving does not disturb the game (REQ-STEAMPATCH-27); (6) the stock engine unchanged (A-4); (7) after Open Steam the window takes keys;
+- each check reported as run (result) or not run; M-01, R-01..R-03, the Tester's PASS and the spec approval come before the merge (16.6b). Neither item is Done until this round is in; a failure is fixed forward or the swap is reverted. This round includes D2-4 and D2-6 to D2-11, and one more: leave Steam's window on another Space, switch apps, and the icon stays.
+
+### 16.8 Sequencing on `feature/STEAM-TRAY-1` (fold)
+
+Precondition: **met**. The stakeholder amended CD-041 Q2 on 2026-12-23 ("Gộp chung một lần", CD-041 section 6): both items merge together, with one acceptance round. The stakeholder's own trial moved to after the merge (CD-041 section 7), so it no longer blocks the swap; 16.6b lists what does. In this section and in 16.1 to 16.5 "r3" means the r3.1 build.
+
+Before the branch work, on `main` (docs only, as for sections 1-15; no conflict, the branch does not touch these files): the spec addendum (BA), ADR-012 (c) and this section (TA).
+
+Then on the branch, on top of `3569cf4`, as one contiguous range:
+
+1. **Red tests** U-23..U-28, U-30 (and U-29 labelled as a regression pin): one test commit, failing.
+2. **The third value** (`AppExe::SteamWebHelper`, `AppDefault::DockWhileWindow`, `data()`, the table row). Inert on the r2 binary (the r2 driver ignores the name). U-23..U-26, U-30 go green; U-27, U-28 stay red.
+3. In parallel with 1-2, off the branch: the r3.1 build, A1/A3/A5, the TA's re-read, and the soak with the two team runs (16.6b).
+4. **The swap** (16.3), one commit. U-27, U-28, U-29 green; U-01..U-22 green. Between steps 2 and 4, U-27 (the rewritten U-03) and U-28 are red by design; nobody declares the branch green in between.
+5. **Docs slice** (notices, user guide, changelog, handoff), then the Tester's PASS, then the PM's merge, then a local build of `main` and the one acceptance round (16.7).
+
+If the soak fails and no revision passes in its time box: drop step 4 and revert steps 1 and 2 (U-03 goes back to its r2 form; an inert row would be dead configuration), and STEAM-TRAY-1 goes to its gate with r2 as built (the fallback kept in CD-041 section 6). STEAM-DOCK-2 then continues as its own item. Reverting rather than rewriting keeps handed-over history intact.
+
+### 16.9 Not verified (section 16)
+
+- The final patch r3 was reviewed by reading only (16.6a); the TA built and ran nothing. The TA missed the silent exit on a wrong policy read in that review. r3.1 was then reviewed by reading only (16.6b). Its first run under Wine was the Engineer's 2-round soak K0 (2026-12-23, passed), followed by the full soak and the two team runs (16.6b, passed). No close by the X, and no close with Steam active, has been made on r3.1.
+- Hide and unhide (16.2a) come from reading the wine-10.0 source; nothing was run.
+- Steam's toast window styles, keys after a demote-promote cycle without a click, and fullscreen behaviour are hypotheses (DE study, RULE-WINE-75, RULE-WINE-79).
+- The three-write budget is a budget, not a measurement.
+- One Mac, one pin, one Steam build.

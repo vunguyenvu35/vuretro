@@ -1,7 +1,9 @@
 //! STEAM-1 slice 1 with a fake machine: no Wine, no Steam, no installer, no network. Every test
 //! works in a folder of its own under the OS temp folder, never in the person's data folder.
 
-use super::command::{self, build, Action, SteamArg, INSTALLER_EXE, STEAM_EXE};
+use super::command::{
+    self, build, Action, AppDefault, AppExe, SteamArg, APPDEFAULTS, INSTALLER_EXE, STEAM_EXE,
+};
 use super::*;
 use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,6 +68,19 @@ struct World {
     limits: Vec<(String, Duration)>,
     /// The environment the prefix was made with.
     prefix_made_env: Vec<(String, String)>,
+    /// STEAM-TRAY-1: the `bin/wine` of Steam's engine copy; `None`: no pairing (stock).
+    copy: Option<PathBuf>,
+    /// The copy is on the disk (an ensure made it).
+    copy_ready: bool,
+    /// Writing a Mac Driver value fails.
+    appdefault_fails: bool,
+    /// Writing this one Mac Driver value fails (STEAM-DOCK-2).
+    appdefault_fails_on: Option<&'static str>,
+    /// Everything in order: `ensure`, `look`, `appdefault <name>`, the run labels, `start <label>`,
+    /// `query`.
+    seq: Vec<String>,
+    /// Every command built and run, started or queried (the values too).
+    all: Vec<Built>,
 }
 
 #[derive(Clone)]
@@ -104,6 +119,9 @@ fn label(b: &Built) -> String {
     match b.args.first().map(String::as_str) {
         Some("winecfg") => "win10".into(),
         Some(INSTALLER_EXE) => "install".into(),
+        Some("reg") if b.args.get(1).map(String::as_str) == Some("add") => {
+            format!("appdefault {}", b.args.get(4).cloned().unwrap_or_default())
+        }
         Some(STEAM_EXE) => format!(
             "steam{}",
             b.args[1..]
@@ -243,6 +261,18 @@ impl SteamSys for Fake {
     ) -> Result<(), String> {
         let l = label(cmd);
         let mut w = self.w.lock().unwrap();
+        w.seq.push(l.clone());
+        w.all.push(cmd.clone());
+        if l.starts_with("appdefault ") {
+            // STEAM-TRAY-1: the values are kept apart from the other commands' order and limits
+            w.limits.push((l.clone(), limit));
+            let this_one = w.appdefault_fails_on == l.strip_prefix("appdefault ");
+            return if w.appdefault_fails || this_one {
+                Err("timed out".into())
+            } else {
+                Ok(())
+            };
+        }
         w.limits.push((l.clone(), limit));
         w.calls.push(l.clone());
         w.built.push(cmd.clone());
@@ -286,6 +316,8 @@ impl SteamSys for Fake {
     fn spawn(&self, cmd: &Built, log: &Path) -> Result<Box<dyn Spawned>, String> {
         let l = label(cmd);
         let mut w = self.w.lock().unwrap();
+        w.seq.push(format!("start {l}"));
+        w.all.push(cmd.clone());
         w.calls.push(format!("start {l}"));
         w.built.push(cmd.clone());
         if w.spawn_fails {
@@ -321,6 +353,42 @@ impl SteamSys for Fake {
                 }
             }),
         }))
+    }
+    fn query(&self, cmd: &Built, _limit: Duration, _log: &Path) -> Result<String, String> {
+        let mut w = self.w.lock().unwrap();
+        w.seq.push("query".into());
+        w.all.push(cmd.clone());
+        Err("this machine cannot run a query".into())
+    }
+    fn steam_engine_ensure(&self, stock: &Path) -> EngineChoice {
+        let mut w = self.w.lock().unwrap();
+        w.seq.push("ensure".into());
+        match w.copy.clone() {
+            Some(copy) => {
+                w.copy_ready = true;
+                fake_copy_choice(&copy)
+            }
+            None => EngineChoice::stock(stock, "no-pairing"),
+        }
+    }
+    fn steam_engine_look(&self, stock: &Path) -> EngineChoice {
+        let mut w = self.w.lock().unwrap();
+        w.seq.push("look".into());
+        match w.copy.clone() {
+            Some(copy) if w.copy_ready => fake_copy_choice(&copy),
+            _ => EngineChoice::stock(stock, "no-copy"),
+        }
+    }
+}
+
+/// The fake's patched copy.
+fn fake_copy_choice(copy: &Path) -> EngineChoice {
+    EngineChoice {
+        wine: copy.to_path_buf(),
+        patched: true,
+        reason: None,
+        build: Some("sikarugir-10.0, winemac 0123456789ab".into()),
+        made_ms: None,
     }
 }
 
@@ -429,6 +497,10 @@ fn every_steam_command_runs_the_engines_own_wine_with_its_environment_and_never_
         Action::ServerKill,
         Action::ServerWait,
         Action::RegQueryActiveUser,
+        // STEAM-TRAY-1 U-12
+        Action::SetAppDefault(AppExe::Steam, AppDefault::ShowInDock),
+        Action::SetAppDefault(AppExe::Steam, AppDefault::ShowTrayIcon),
+        Action::SetAppDefault(AppExe::SteamWebHelper, AppDefault::DockWhileWindow),
     ];
     let bin = wine.parent().unwrap().to_path_buf();
     for action in actions {
@@ -504,6 +576,44 @@ fn every_steam_command_runs_the_engines_own_wine_with_its_environment_and_never_
     );
     assert_eq!(args(Action::ServerKill), ["-k"]);
     assert_eq!(args(Action::ServerWait), ["-w"]);
+    // STEAM-TRAY-1 U-12: the two values, exactly, for steam.exe only, in the prefix's C:
+    for (value, name) in [
+        (AppDefault::ShowInDock, "ShowInDock"),
+        (AppDefault::ShowTrayIcon, "ShowTrayIcon"),
+    ] {
+        let b = build(
+            &bed.paths,
+            &wine,
+            (true, false),
+            Action::SetAppDefault(AppExe::Steam, value),
+        );
+        assert_eq!(
+            b.args,
+            [
+                "reg",
+                "add",
+                r"HKCU\Software\Wine\AppDefaults\steam.exe\Mac Driver",
+                "/v",
+                name,
+                "/t",
+                "REG_SZ",
+                "/d",
+                "n",
+                "/f"
+            ]
+        );
+        assert_eq!(b.program, wine, "the engine's own wine");
+        assert_eq!(b.cwd, prefix.join("drive_c"));
+    }
+    assert_eq!(
+        APPDEFAULTS,
+        [
+            (AppExe::Steam, AppDefault::ShowInDock),
+            (AppExe::Steam, AppDefault::ShowTrayIcon),
+            // STEAM-DOCK-2 U-23: the third row, last
+            (AppExe::SteamWebHelper, AppDefault::DockWhileWindow),
+        ]
+    );
     let server = build(&bed.paths, &wine, (false, false), Action::ServerKill);
     assert_eq!(server.program, bin.join("wineserver"));
     assert!(
@@ -533,6 +643,10 @@ fn every_steam_command_carries_the_same_environment() {
         Action::RegQueryActiveUser,
         Action::SetWindows10,
         Action::Install,
+        // STEAM-TRAY-1 U-12
+        Action::SetAppDefault(AppExe::Steam, AppDefault::ShowInDock),
+        Action::SetAppDefault(AppExe::Steam, AppDefault::ShowTrayIcon),
+        Action::SetAppDefault(AppExe::SteamWebHelper, AppDefault::DockWhileWindow),
     ];
     for machine in [(true, false), (true, true), (false, false), (false, true)] {
         let first = build(&bed.paths, &wine, machine, actions[0]).env;
@@ -1908,6 +2022,12 @@ fn the_helpers_outside_the_steam_folder_are_the_known_ones() {
         "engines::locate_or_fetch_stoppable",
         "engines::SIKARUGIR",
         "engines::CANCELLED",
+        // STEAM-TRAY-1: the pairing constants, the embedded build and the engines folder's path
+        // (engine_copy.rs, real.rs); they read nothing under the Steam prefix
+        "engines::WinemacPairing",
+        "engines::STEAM_WINEMAC",
+        "engines::PATCHED_WINEMAC",
+        "engines::engines_dir",
         "machine::graphics",
         "machine::translated",
     ];
@@ -2047,6 +2167,541 @@ fn a_look_at_the_processes_reads_no_environment_and_each_process_once() {
 }
 
 // ---- STEAM-1 slice 3: Play through Steam on the one adapter ----
+
+// ---- STEAM-TRAY-1: Steam on its patched copy of the engine (tech design 3-6, 9.1) ----
+
+/// A bed whose fake machine has Steam's engine copy (its `bin/wine` and libraries).
+fn copy_bed(name: &str) -> (Bed, PathBuf) {
+    let bed = Bed::new(name);
+    let bundle = bed
+        .paths
+        .native_dir()
+        .join("steam-engine/sikarugir-10.0-0123456789ab/sikarugir-10.0/wswine.bundle");
+    std::fs::create_dir_all(bundle.join("bin")).unwrap();
+    std::fs::create_dir_all(bundle.join("lib/external")).unwrap();
+    std::fs::write(bundle.join("bin/wine"), b"#!").unwrap();
+    std::fs::write(bundle.join("bin/wineserver"), b"#!").unwrap();
+    let wine = bundle.join("bin/wine");
+    bed.w().copy = Some(wine.clone());
+    (bed, wine)
+}
+
+fn seq(bed: &Bed) -> Vec<String> {
+    bed.w().seq.clone()
+}
+
+// U-03
+#[test]
+fn the_vendored_patch_and_source_record_match_the_app() {
+    let vendor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/wine-winemac");
+    let patch =
+        std::fs::read_to_string(vendor.join("patches/winemac-dock-hidetray.patch")).unwrap();
+    assert!(
+        patch.contains(r"Software\\Wine\\AppDefaults"),
+        "AppDefaults"
+    );
+    for (exe, value) in APPDEFAULTS {
+        assert!(["steam.exe", "steamwebhelper.exe"].contains(&exe.name()));
+        if *value == AppDefault::DockWhileWindow {
+            // read by the second patch of the series (U-27); this one ignores it (inert on r2)
+            assert!(!patch.contains(value.name()));
+            continue;
+        }
+        // read as a C string or as a WCHAR array ({'S','h','o','w',...})
+        let wide: Vec<String> = value.name().chars().map(|c| format!("'{c}'")).collect();
+        assert!(
+            patch.contains(&format!("\"{}\"", value.name())) || patch.contains(&wide.join(",")),
+            "{} is read by the patch",
+            value.name()
+        );
+    }
+    assert_eq!(AppDefault::ShowInDock.name(), "ShowInDock");
+    assert_eq!(AppDefault::ShowTrayIcon.name(), "ShowTrayIcon");
+    let source = std::fs::read_to_string(vendor.join("SOURCE.md")).unwrap();
+    let pairing = super::super::engines::STEAM_WINEMAC.expect("a patched build");
+    assert!(source.contains(pairing.patched_sha256));
+    assert!(source.contains("c5e0b3f5f7efafb30e9cd4d9c624b85c583171d33549d933cd3402f341ac3601"));
+    assert!(source.contains("LGPL-2.1-or-later"));
+    let licence = std::fs::read_to_string(vendor.join("COPYING.LIB")).unwrap();
+    assert!(licence.contains("GNU LESSER GENERAL PUBLIC LICENSE"));
+    assert!(licence.contains("Version 2.1"));
+}
+
+// ---- STEAM-DOCK-2: the helper is in the Dock only while it has a window (tech design 16) ----
+
+// U-23 (AC-12)
+#[test]
+fn the_helper_gets_the_dock_only_with_windows_value() {
+    let bed = Bed::new("dock-value");
+    let wine = bed.fake.engine.clone();
+    let action = Action::SetAppDefault(AppExe::SteamWebHelper, AppDefault::DockWhileWindow);
+    assert_eq!(APPDEFAULTS.len(), 3);
+    for machine in [(true, false), (true, true), (false, false), (false, true)] {
+        let b = build(&bed.paths, &wine, machine, action);
+        assert_eq!(
+            b.args,
+            [
+                "reg",
+                "add",
+                r"HKCU\Software\Wine\AppDefaults\steamwebhelper.exe\Mac Driver",
+                "/v",
+                "DockWhileWindow",
+                "/t",
+                "REG_SZ",
+                "/d",
+                "y",
+                "/f"
+            ]
+        );
+        assert_eq!(b.program, wine, "the engine's own wine");
+        let steam = build(&bed.paths, &wine, machine, Action::Steam(SteamArg::Plain));
+        assert_eq!(b.env, steam.env, "{machine:?}");
+        assert_eq!(prefix_env(&b), command::prefix_of(&bed.paths));
+    }
+    bed.done();
+}
+
+// U-24 (AC-13): on a driver that does not know the value, the helper keeps its icon
+#[test]
+fn the_dock_value_for_the_helper_is_fail_safe() {
+    let bed = Bed::new("dock-safe");
+    let wine = bed.fake.engine.clone();
+    let mut helper = 0;
+    for (exe, value) in APPDEFAULTS {
+        let b = build(
+            &bed.paths,
+            &wine,
+            (true, false),
+            Action::SetAppDefault(*exe, *value),
+        );
+        let (key, name, data) = (&b.args[2], &b.args[4], &b.args[8]);
+        if key.contains("steamwebhelper.exe") {
+            helper += 1;
+            assert_ne!(name, "ShowInDock");
+            assert_eq!(name, "DockWhileWindow");
+            assert!(data.starts_with('y'), "{data}");
+        } else {
+            assert!(key.contains(r"\steam.exe\"), "{key}");
+            assert_eq!(data, "n", "{name}");
+        }
+    }
+    assert_eq!(helper, 1);
+    bed.done();
+}
+
+// U-26 (AC-15)
+#[test]
+fn one_failed_value_write_of_three_is_logged_once_and_steam_starts() {
+    let (bed, _copy) = copy_bed("dock-write-fails");
+    bed.w().engine_on_mac = true;
+    bed.w().appdefault_fails_on = Some("DockWhileWindow");
+    let a = bed.adapter();
+    set_up(&a);
+    a.open().unwrap();
+    assert_eq!(
+        seq(&bed),
+        [
+            "ensure",
+            "appdefault ShowInDock",
+            "appdefault ShowTrayIcon",
+            "appdefault DockWhileWindow",
+            "start steam"
+        ]
+    );
+    let log = std::fs::read_to_string(a.steam_log()).unwrap();
+    assert_eq!(
+        log.matches("Steam's Dock settings could not be written")
+            .count(),
+        1,
+        "{log}"
+    );
+    drop(a);
+    bed.done();
+}
+
+// U-27 (AC-16)
+#[test]
+fn the_vendored_patch_series_and_source_record_match_the_app() {
+    let vendor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/wine-winemac");
+    let read = |p: &str| std::fs::read_to_string(vendor.join(p)).unwrap();
+    let series = [
+        "patches/winemac-dock-hidetray.patch",
+        "patches/winemac-dock-dynamic.patch",
+    ];
+    // the script's own lines, without its comments: both patches in order, never the variant
+    let script: String = read("build.sh")
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let at = |name: &str| {
+        let file = name.trim_start_matches("patches/");
+        script
+            .find(file)
+            .unwrap_or_else(|| panic!("{file} is not applied by build.sh"))
+    };
+    assert!(at(series[0]) < at(series[1]));
+    assert!(!script.contains("winemac-tray-t1t2.patch"));
+    assert!(!script.contains("*.patch"), "a list, not a glob");
+    let source = read("SOURCE.md");
+    for p in series {
+        assert!(source.contains(p), "{p}");
+        assert!(source.contains(&sha(read(p).as_bytes())), "the SHA of {p}");
+    }
+    let pairing = super::super::engines::STEAM_WINEMAC.expect("a patched build");
+    assert!(source.contains(pairing.patched_sha256));
+    let patches = series.map(read).concat();
+    for (_, value) in APPDEFAULTS {
+        let wide: Vec<String> = value.name().chars().map(|c| format!("'{c}'")).collect();
+        assert!(
+            patches.contains(&format!("\"{}\"", value.name())) || patches.contains(&wide.join(",")),
+            "{} is read by the series",
+            value.name()
+        );
+    }
+}
+
+// U-30 (AC-14): the values are built and written by the Steam path only
+#[test]
+fn pc_games_never_get_the_helper_value() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = 0;
+    for root in [
+        crates.join("library/src"),
+        crates.join("core/src"),
+        crates.join("../src-tauri/src"),
+    ] {
+        for (name, path) in sources_under(&root) {
+            if path.components().any(|c| c.as_os_str() == "steam") || !name.ends_with(".rs") {
+                continue;
+            }
+            files += 1;
+            let text = std::fs::read_to_string(&path).unwrap();
+            for word in [
+                "SetAppDefault",
+                "DockWhileWindow",
+                "steamwebhelper.exe\\Mac",
+            ] {
+                assert!(!text.contains(word), "{name} has {word}");
+            }
+        }
+    }
+    assert!(files > 20, "{files} files read");
+}
+
+// U-10 (the adapter's half)
+#[test]
+fn nothing_is_made_or_removed_while_the_prefix_runs() {
+    let (bed, _copy) = copy_bed("tray-running");
+    bed.w().engine_on_mac = true;
+    let a = bed.adapter();
+    set_up(&a);
+    let prefix = a.prefix();
+    bed.w().procs.push(steam_proc(&prefix, 500, "steam.exe"));
+    a.open().unwrap();
+    assert_eq!(a.signed_in(), None);
+    a.shutdown();
+    let s = seq(&bed);
+    assert!(!s.contains(&"ensure".to_string()), "{s:?}");
+    assert!(s.contains(&"look".to_string()), "{s:?}");
+    // no copy yet: every command is on the stock engine
+    let stock_bin = bed.fake.engine.parent().unwrap().to_path_buf();
+    for b in bed.w().all.iter() {
+        assert_eq!(b.program.parent().unwrap(), stock_bin, "{b:?}");
+    }
+    drop(a);
+    bed.done();
+}
+
+// U-13, U-25 (AC-12)
+#[test]
+fn a_cold_start_writes_three_values_then_starts_steam_on_the_same_engine() {
+    let (bed, copy) = copy_bed("tray-cold");
+    bed.w().engine_on_mac = true;
+    let a = bed.adapter();
+    set_up(&a);
+    a.open().unwrap();
+    assert_eq!(
+        seq(&bed),
+        [
+            "ensure",
+            "appdefault ShowInDock",
+            "appdefault ShowTrayIcon",
+            "appdefault DockWhileWindow",
+            "start steam"
+        ]
+    );
+    let bin = copy.parent().unwrap().to_path_buf();
+    for b in bed.w().all.iter() {
+        assert_eq!(b.program.parent().unwrap(), bin, "{b:?}");
+    }
+    // each write is bounded
+    assert!(bed
+        .w()
+        .limits
+        .iter()
+        .filter(|(l, _)| l.starts_with("appdefault"))
+        .all(|(_, d)| *d == Duration::from_secs(5)));
+    // a hand-off to the running Steam writes nothing
+    bed.w().seq.clear();
+    a.open().unwrap();
+    assert_eq!(seq(&bed), ["look", "start steam"]);
+    // only a lingering server: Steam itself starts, so the values are written again
+    bed.w().procs = vec![ProcInfo {
+        pid: 502,
+        cmd: vec![bin.join("wineserver").to_string_lossy().into_owned()],
+        start_time: 0,
+    }];
+    bed.w().seq.clear();
+    a.open().unwrap();
+    assert_eq!(
+        seq(&bed),
+        [
+            "look",
+            "appdefault ShowInDock",
+            "appdefault ShowTrayIcon",
+            "appdefault DockWhileWindow",
+            "start steam"
+        ]
+    );
+    drop(a);
+    bed.done();
+}
+
+// U-14
+#[test]
+fn every_process_in_the_steam_prefix_uses_the_resolved_engine() {
+    let (bed, copy) = copy_bed("tray-every");
+    let a = bed.adapter();
+    let (r, _) = setup(&a);
+    assert!(r.is_ok(), "{r:?}");
+    let s = seq(&bed);
+    let ensure_at = s.iter().position(|l| l == "ensure").expect("ensured");
+    let win10_at = s.iter().position(|l| l == "win10").expect("win10");
+    assert!(ensure_at < win10_at, "{s:?}");
+    // the template prefix is made from the stock engine (no second template)
+    assert_eq!(bed.w().prefix_wine, std::slice::from_ref(&bed.fake.engine));
+    a.open().unwrap();
+    a.uninstall(570).unwrap();
+    let _ = a.signed_in();
+    a.shutdown();
+    let s = seq(&bed);
+    for want in [
+        "win10",
+        "install",
+        "query",
+        "steam -shutdown",
+        "server -k",
+        "server -w",
+    ] {
+        assert!(s.iter().any(|l| l == want), "{want} in {s:?}");
+    }
+    let bin = copy.parent().unwrap().to_path_buf();
+    let all = bed.w().all.clone();
+    assert!(!all.is_empty());
+    for b in &all {
+        assert_eq!(b.program.parent().unwrap(), bin, "{}", label(b));
+        let dyld = b
+            .env
+            .iter()
+            .find(|(k, _)| k == "DYLD_FALLBACK_LIBRARY_PATH")
+            .map(|(_, v)| v.clone())
+            .unwrap_or_default();
+        assert!(
+            dyld.starts_with(&bin.parent().unwrap().display().to_string()),
+            "{dyld}"
+        );
+    }
+    drop(a);
+    bed.done();
+}
+
+// U-15
+#[test]
+fn a_failed_value_write_is_logged_and_steam_still_starts() {
+    let (bed, _copy) = copy_bed("tray-write-fails");
+    bed.w().engine_on_mac = true;
+    bed.w().appdefault_fails = true;
+    let a = bed.adapter();
+    set_up(&a);
+    a.open().unwrap();
+    assert_eq!(seq(&bed).last().map(String::as_str), Some("start steam"));
+    let log = std::fs::read_to_string(a.steam_log()).unwrap();
+    assert_eq!(
+        log.matches("Steam's Dock settings could not be written")
+            .count(),
+        1,
+        "{log}"
+    );
+    drop(a);
+    bed.done();
+}
+
+// U-16
+#[test]
+fn one_engine_line_per_cold_start_and_none_on_hand_off() {
+    let (bed, _copy) = copy_bed("tray-line");
+    bed.w().engine_on_mac = true;
+    let a = bed.adapter();
+    set_up(&a);
+    a.open().unwrap();
+    a.open().unwrap();
+    let log = std::fs::read_to_string(a.steam_log()).unwrap();
+    let lines: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("Steam's engine:"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{log}");
+    assert!(
+        lines[0]
+            .ends_with("Steam's engine: the patched copy (sikarugir-10.0, winemac 0123456789ab)"),
+        "{log}"
+    );
+    // the stock engine names its reason
+    bed.w().procs.clear();
+    bed.w().copy = None;
+    a.open().unwrap();
+    let log = std::fs::read_to_string(a.steam_log()).unwrap();
+    assert!(
+        log.lines()
+            .any(|l| l.ends_with("Steam's engine: the stock engine (no-pairing)")),
+        "{log}"
+    );
+    // a failed start says nothing of the engine on the page
+    bed.w().procs.clear();
+    bed.w().spawn_fails = true;
+    let e = a.open().unwrap_err();
+    let shown = format!("{e:?}");
+    assert!(
+        !shown.contains("winemac") && !shown.contains("engine:"),
+        "{shown}"
+    );
+    drop(a);
+    bed.done();
+}
+
+// U-17 (the adapter's half)
+#[test]
+fn remove_steam_removes_the_copy_and_sweeps_a_leftover() {
+    let bed = Bed::new("tray-remove");
+    bed.w().engine_on_mac = true;
+    let a = bed.adapter();
+    set_up(&a);
+    let native = bed.paths.native_dir();
+    let copy = native.join("steam-engine/sikarugir-10.0-0123456789ab");
+    std::fs::create_dir_all(copy.join("sikarugir-10.0/wswine.bundle/bin")).unwrap();
+    std::fs::write(copy.join(format!(".winemac-{}", "0".repeat(64))), b"").unwrap();
+    std::fs::create_dir_all(native.join(".steam-del-engine-5/x")).unwrap();
+    a.remove().unwrap();
+    assert!(!native.join("steam-engine").exists());
+    let left: Vec<String> = std::fs::read_dir(&native)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".steam-del-"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    assert!(native
+        .join("engines/sikarugir-10.0/wswine.bundle/bin/wine")
+        .is_file());
+    drop(a);
+    bed.done();
+}
+
+// U-19 (the adapter's half)
+#[test]
+fn no_metal_renderer_on_the_steam_path() {
+    for (name, path) in steam_sources() {
+        if name == "tests.rs" {
+            continue;
+        }
+        let text = code_of(&name, &std::fs::read_to_string(&path).unwrap());
+        for call in ["dxmt_engine", "gptk::", "install_dxmt", "D3DM", "DXMT_"] {
+            assert!(!text.contains(call), "{name} has {call}");
+        }
+    }
+    let (bed, copy) = copy_bed("tray-metal");
+    let actions = [
+        Action::SetWindows10,
+        Action::Install,
+        Action::Steam(SteamArg::Plain),
+        Action::Steam(SteamArg::Silent),
+        Action::ServerKill,
+        Action::RegQueryActiveUser,
+        Action::SetAppDefault(AppExe::Steam, AppDefault::ShowInDock),
+        Action::SetAppDefault(AppExe::Steam, AppDefault::ShowTrayIcon),
+        Action::SetAppDefault(AppExe::SteamWebHelper, AppDefault::DockWhileWindow),
+    ];
+    for action in actions {
+        let b = build(&bed.paths, &copy, (true, false), action);
+        for (k, v) in &b.env {
+            let up = k.to_uppercase();
+            assert!(
+                !up.contains("DXMT") && !up.contains("D3DM"),
+                "{action:?}: {k}"
+            );
+            if k == "WINEDLLOVERRIDES" {
+                assert_eq!(v, "mscoree,mshtml=", "{action:?}");
+            }
+        }
+    }
+    bed.done();
+}
+
+// U-20
+#[test]
+fn the_stored_setup_is_not_rewritten_by_a_start_on_the_copy() {
+    let (bed, _copy) = copy_bed("tray-state");
+    bed.w().engine_on_mac = true;
+    let a = bed.adapter();
+    set_up(&a);
+    let before = std::fs::read(a.state_file()).unwrap();
+    a.open().unwrap();
+    a.shutdown();
+    assert_eq!(std::fs::read(a.state_file()).unwrap(), before);
+    assert_eq!(vuretro_core::steam::STEAM_ENGINE, "sikarugir-10.0");
+    assert_eq!(SetupRecord::new(0).engine, "sikarugir-10.0");
+    drop(a);
+    bed.done();
+}
+
+// U-21
+#[test]
+fn the_prefix_tie_does_not_depend_on_the_engine_path() {
+    let (bed, copy) = copy_bed("tray-tie");
+    let a = bed.adapter();
+    let prefix = a.prefix();
+    let stock_bin = bed.fake.engine.parent().unwrap().to_path_buf();
+    let copy_bin = copy.parent().unwrap().to_path_buf();
+    let procs = |bin: &Path| {
+        vec![
+            steam_proc(&prefix, 500, "steam.exe"),
+            steam_proc(&prefix, 501, "bin/cef/steamwebhelper.exe"),
+            ProcInfo {
+                pid: 502,
+                cmd: vec![bin.join("wineserver").to_string_lossy().into_owned()],
+                start_time: 0,
+            },
+            ProcInfo {
+                pid: 503,
+                cmd: vec![bin.join("wine64-preloader").to_string_lossy().into_owned()],
+                start_time: 0,
+            },
+        ]
+    };
+    bed.w().procs = procs(&stock_bin);
+    let on_stock = a.probe();
+    bed.w().procs = procs(&copy_bin);
+    let on_copy = a.probe();
+    assert_eq!(on_copy, on_stock);
+    assert!(on_copy.steam && on_copy.helper && on_copy.any);
+    // only the copy's server left: still the prefix's
+    bed.w().procs = vec![procs(&copy_bin).remove(2)];
+    assert!(a.probe().any);
+    assert!(needs_reread(&[copy.to_string_lossy().into_owned()]));
+    drop(a);
+    bed.done();
+}
 
 mod play {
     // STEAM-1 slice 3, the machine side of Play, with a fake machine and a fake clock: no Wine, no
@@ -2635,6 +3290,11 @@ mod play {
         child_life: ChildLife,
         /// How many liveness checks of known PIDs were made (the steady follow, r10 L1).
         alive_checks: Mutex<usize>,
+        /// STEAM-TRAY-1: the Mac Driver values written (kept apart from `calls`), the program of
+        /// every command, and the `bin/wine` of Steam's engine copy (`None`: stock).
+        writes: Mutex<Vec<String>>,
+        programs: Mutex<Vec<PathBuf>>,
+        copy: Option<PathBuf>,
     }
 
     type ChildLife = Arc<dyn Fn(f64) -> ChildNow + Send + Sync>;
@@ -2660,6 +3320,9 @@ mod play {
                 child_pid: 300,
                 child_life: Arc::new(|_| ChildNow::Running),
                 alive_checks: Mutex::new(0),
+                writes: Mutex::new(Vec::new()),
+                programs: Mutex::new(Vec::new()),
+                copy: None,
             }
         }
         fn t(&self) -> f64 {
@@ -2711,6 +3374,16 @@ mod play {
             _log: &Path,
             _stop: Option<(&AtomicBool, &command::Built)>,
         ) -> Result<(), String> {
+            self.programs.lock().unwrap().push(cmd.program.clone());
+            if cmd.args.first().map(String::as_str) == Some("reg")
+                && cmd.args.get(1).map(String::as_str) == Some("add")
+            {
+                self.writes
+                    .lock()
+                    .unwrap()
+                    .push(cmd.args.get(4).cloned().unwrap_or_default());
+                return Ok(());
+            }
             // only the hand-off is run and waited for in Play
             let label = cmd.args[1..].join(" ");
             self.limits.lock().unwrap().push((label.clone(), limit));
@@ -2718,6 +3391,7 @@ mod play {
             Ok(())
         }
         fn spawn(&self, cmd: &command::Built, _log: &Path) -> Result<Box<dyn Spawned>, String> {
+            self.programs.lock().unwrap().push(cmd.program.clone());
             // Play starts Steam `-silent`
             self.calls
                 .lock()
@@ -2741,6 +3415,7 @@ mod play {
             limit: Duration,
             log: &Path,
         ) -> Result<String, String> {
+            self.programs.lock().unwrap().push(cmd.program.clone());
             self.calls.lock().unwrap().push("reg query".into());
             self.limits
                 .lock()
@@ -2773,6 +3448,15 @@ mod play {
         }
         fn drive_links(&self, _prefix: &Path) -> Vec<(char, PathBuf)> {
             self.drives.clone()
+        }
+        fn steam_engine_ensure(&self, stock: &Path) -> EngineChoice {
+            match &self.copy {
+                Some(c) => super::fake_copy_choice(c),
+                None => EngineChoice::stock(stock, "no-pairing"),
+            }
+        }
+        fn steam_engine_look(&self, stock: &Path) -> EngineChoice {
+            self.steam_engine_ensure(stock)
         }
         fn alive(&self, pid: u32, start_time: u64) -> bool {
             *self.alive_checks.lock().unwrap() += 1;
@@ -3027,6 +3711,48 @@ mod play {
         }
     }
 
+    // STEAM-TRAY-1 U-13/U-14 for Play: the cold start writes the three values, then every command of
+    // the run comes from the resolved engine
+    #[test]
+    fn play_runs_steam_and_the_hand_off_on_the_resolved_engine() {
+        let clock = Arc::new(FakeClock::default());
+        let mut sys = FakeSys::new(
+            clock.clone(),
+            Box::new(|t| {
+                let mut v = Vec::new();
+                if t >= 4.0 {
+                    v.extend(steam_procs());
+                }
+                if t >= 70.0 {
+                    v.push(game_proc(200));
+                }
+                v
+            }),
+        );
+        sys.copy = Some(PathBuf::from(
+            "/data/native/steam-engine/k/sikarugir-10.0/bin/wine",
+        ));
+        let sys = Arc::new(sys);
+        let a = adapter(sys.clone(), clock);
+        let stop = AtomicBool::new(false);
+        assert!(a.launch(&dota(), &stop, &|_| {}).is_ok());
+        assert_eq!(
+            *sys.writes.lock().unwrap(),
+            ["ShowInDock", "ShowTrayIcon", "DockWhileWindow"]
+        );
+        let calls = sys.calls.lock().unwrap().clone();
+        assert_eq!(calls.first().map(String::as_str), Some("start -silent"));
+        assert!(calls.contains(&"-applaunch 570".to_string()));
+        let programs = sys.programs.lock().unwrap().clone();
+        assert!(programs.len() >= 4, "{programs:?}");
+        for p in programs {
+            assert_eq!(
+                p,
+                PathBuf::from("/data/native/steam-engine/k/sikarugir-10.0/bin/wine")
+            );
+        }
+    }
+
     #[test]
     fn a_steam_that_is_ready_is_not_started_again() {
         let clock = Arc::new(FakeClock::default());
@@ -3204,7 +3930,8 @@ mod play {
         });
         let sys = Arc::new(sys);
         let a = adapter(sys.clone(), clock.clone());
-        let wine = PathBuf::from("/x/bin/wine");
+        // STEAM-TRAY-1: a start takes the resolved engine
+        let wine = EngineChoice::stock(Path::new("/x/bin/wine"), "stock");
         assert!(!a.probe().steam);
         a.start(&wine, command::SteamArg::Silent).unwrap();
         let first = a.probe();
@@ -3225,7 +3952,8 @@ mod play {
         let clock = Arc::new(FakeClock::default());
         let sys = Arc::new(FakeSys::new(clock.clone(), Box::new(|_| Vec::new())));
         let a = adapter(sys.clone(), clock);
-        let wine = PathBuf::from("/x/bin/wine");
+        // STEAM-TRAY-1: a start takes the resolved engine
+        let wine = EngineChoice::stock(Path::new("/x/bin/wine"), "stock");
         a.start(&wine, command::SteamArg::Uninstall(570)).unwrap();
         assert!(!a.probe().steam, "the uninstall hand-off");
         a.start(&wine, command::SteamArg::Shutdown).unwrap();

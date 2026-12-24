@@ -24,6 +24,8 @@ mod client;
 #[cfg(target_os = "macos")]
 pub mod command;
 #[cfg(target_os = "macos")]
+pub mod engine_copy;
+#[cfg(target_os = "macos")]
 mod log;
 #[cfg(target_os = "macos")]
 mod matching;
@@ -57,6 +59,8 @@ pub use registry::parse_active_user;
 
 #[cfg(target_os = "macos")]
 use command::Built;
+#[cfg(target_os = "macos")]
+pub use engine_copy::EngineChoice;
 #[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
@@ -234,6 +238,15 @@ pub trait SteamSys: Send + Sync {
     fn canonical(&self, path: &Path) -> Option<PathBuf> {
         std::fs::canonicalize(path).ok()
     }
+    /// Steam's engine (STEAM-TRAY-1): make or reuse Steam's patched copy of the engine whose Wine
+    /// is `stock`, only while no process of the Steam prefix runs. By default the stock engine.
+    fn steam_engine_ensure(&self, stock: &Path) -> EngineChoice {
+        EngineChoice::stock(stock, "no-copy-on-this-machine")
+    }
+    /// Steam's engine, read only (processes of the prefix run): the copy when it is there.
+    fn steam_engine_look(&self, stock: &Path) -> EngineChoice {
+        EngineChoice::stock(stock, "no-copy-on-this-machine")
+    }
     /// Add one of the app's own lines to `log` (`steam.log`, kept under its cap): never a value
     /// read from Steam.
     fn note(&self, log: &Path, line: &str) {
@@ -301,6 +314,8 @@ pub struct SteamAdapter {
     /// The last full look of the game being followed (clock time, processes): the supervisor's
     /// tick uses it instead of a look of its own (TA r9 test result ruling 1, L2).
     shared_look: SharedLook,
+    /// One making of Steam's engine copy at a time (STEAM-TRAY-1, tech design 3.2).
+    engine_lock: std::sync::Mutex<()>,
 }
 
 #[cfg(target_os = "macos")]
@@ -334,6 +349,7 @@ impl SteamAdapter {
             play_limits: PlayLimits::default(),
             child: std::sync::Mutex::new(None),
             shared_look: SharedLook::default(),
+            engine_lock: std::sync::Mutex::new(()),
         }
     }
 
@@ -552,7 +568,8 @@ impl SteamHost for SteamAdapter {
             a: self,
             record,
             cancel,
-            wine: None,
+            choice: None,
+            stock: None,
         };
         match run_plan(&plan, &mut work, cancel, progress) {
             Ok(()) => {
@@ -591,6 +608,13 @@ impl SteamHost for SteamAdapter {
         let aside = remove::set_aside(&native, &dir, Self::now()).map_err(refuse)?;
         log::line(&self.steam_log(), "Steam was removed");
         remove::delete(aside, self.delete_now);
+        // Steam's engine copy goes with it (STEAM-TRAY-1, tech design 3.4)
+        if let Err(e) = engine_copy::remove(&self.paths, Self::now(), self.delete_now) {
+            log::line(
+                &self.steam_log(),
+                &format!("Steam's engine copy was left as it is: {e}"),
+            );
+        }
         remove::sweep(&native, self.delete_now);
         Ok(freed)
     }
@@ -617,7 +641,7 @@ impl SteamHost for SteamAdapter {
     }
 
     fn signed_in(&self) -> Option<bool> {
-        let wine = self.sys.engine_wine()?;
+        let wine = self.prefix_wine()?.wine;
         self.ask_signed_in(&wine)
     }
 
