@@ -640,13 +640,13 @@ mod tests {
         cfg.active.insert("fswords".into(), "gone".into());
         cfg.active.insert("fswords.zip".into(), "b".into());
         let cfg = cfg.sanitized();
-        let list = &cfg.profiles["fswords"];
+        let list = &cfg.profiles["fswords.zip"];
         assert_eq!(list.len(), 2, "one id once, and one without an id dropped");
         assert_eq!(list[0].name, "Haohmaru");
         assert_eq!(list[1].name.chars().count(), 40);
         assert!(!cfg.profiles.contains_key("empty"));
         assert_eq!(
-            cfg.active["fswords"], "b",
+            cfg.active["fswords.zip"], "b",
             "the profile in use exists; stale ones go"
         );
         // too many profiles are cut
@@ -777,11 +777,12 @@ mod tests {
         });
         cfg.games.insert("MSlug2.zip".into(), vec![m.clone()]);
         let cfg = cfg.sanitized();
-        assert!(cfg.games.contains_key("mslug2"));
+        // a stored key is only lower-cased (REQ-MACROKEY-02)
+        assert!(cfg.games.contains_key("mslug2.zip"));
         assert_eq!(cfg.global[0].rate_hz, 30);
-        assert_eq!(cfg.games["mslug2"][0].actions, a(&["b"]));
+        assert_eq!(cfg.games["mslug2.zip"][0].actions, a(&["b"]));
         // a game's own macros come first, then the global ones
-        let list = cfg.for_game("mslug2", "");
+        let list = cfg.for_game("mslug2.zip", "");
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].player, 1);
         assert_eq!(cfg.for_game("aof", "").len(), 1);
@@ -831,5 +832,77 @@ mod tests {
         assert_eq!(load(&path), cfg);
         std::fs::write(&path, "{ nope").unwrap();
         assert_eq!(load(&path), MacroConfig::default());
+    }
+
+    // ---- DEF-024: a stored key is never cut again ----
+
+    /// The same names as in `ui/src/lib/macros.test.js`: the page and the app agree on the key.
+    const KEYS: [(&str, &str); 11] = [
+        ("/roms/Dr. Mario (U).nes", "dr. mario (u)"),
+        (
+            "/roms/Super Mario Bros. 3 (U).nes",
+            "super mario bros. 3 (u)",
+        ),
+        (
+            "/roms/S.T.U.N. Runner (U) (v1.1).lnx",
+            "s.t.u.n. runner (u) (v1.1)",
+        ),
+        (r"C:\Games\Mr. Do!.zip", "mr. do!"),
+        ("/roms/v1.2/FSwords.zip", "fswords"),
+        ("mslug2.zip", "mslug2"),
+        ("plain", "plain"),
+        ("/roms/.hidden", ".hidden"),
+        ("/roms/game.", "game"),
+        ("/roms/POKÉMON.gb", "pokémon"),
+        ("/roms/ΑΓΩΝΑΣ Ñ.gb", "αγωνας ñ"),
+    ];
+
+    #[test]
+    fn the_key_of_a_game_is_its_file_name_without_the_extension() {
+        for (path, key) in KEYS {
+            assert_eq!(game_key(path), key, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_stored_key_stays_as_it_is_however_often_it_is_saved() {
+        for (_, key) in KEYS {
+            let mut cfg = MacroConfig::default();
+            cfg.games.insert(key.into(), vec![mac(Kind::Combo)]);
+            cfg.profiles
+                .insert(key.into(), vec![profile("p", "P", "X")]);
+            cfg.active.insert(key.into(), "p".into());
+            for round in 1..=3 {
+                cfg = cfg.sanitized();
+                assert!(cfg.games.contains_key(key), "{key}, save {round}");
+                assert!(cfg.profiles.contains_key(key), "{key}, save {round}");
+                assert_eq!(cfg.active.get(key).map(String::as_str), Some("p"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_rom_plays_its_own_macros_whatever_the_dots_in_its_name() {
+        for (path, key) in KEYS {
+            if path.contains('\\') && !cfg!(windows) {
+                continue; // a path of Windows, which only Windows hands to the runner
+            }
+            let mut cfg = MacroConfig::default();
+            let named = |id: &str| Macro {
+                id: id.into(),
+                key: Some("X".into()),
+                ..mac(Kind::Combo)
+            };
+            cfg.games.insert(key.into(), vec![named("own")]);
+            cfg.games.insert("dr".into(), vec![named("cut")]);
+            cfg.games
+                .insert("super mario bros".into(), vec![named("cut")]);
+            let ids: Vec<_> = cfg
+                .for_rom(Path::new(path), "")
+                .into_iter()
+                .map(|m| m.id)
+                .collect();
+            assert_eq!(ids, ["own"], "{path}");
+        }
     }
 }
