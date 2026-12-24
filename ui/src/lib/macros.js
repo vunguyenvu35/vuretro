@@ -1,5 +1,6 @@
 // Helpers shared by the screens that deal with macros.
 import { hasGameSettings } from './settingsTabs.js';
+import { WINDOWS_CONTROLS_NOTE } from './scope.js';
 
 /** The key a game's macros are stored under: its file name without extension, lower case. */
 export function gameKey(path) {
@@ -36,4 +37,14 @@ export function macroScopes(overview) {
 export function openingScope(overview, selected) {
   const game = overview?.games.find((g) => g.path === selected);
   return game && hasGameSettings(game.system) ? gameKey(game.path) : '';
+}
+
+/** What the Macros page edits when `choice` is the choice: every game when `scopes` (see `macroScopes`) does not have it any more. The choice itself is kept. */
+export const editedMacroScope = (scopes, choice) => (scopes.some((o) => o.value === choice) ? choice : '');
+
+/** The text beside "Macros for"; `systemName` is that of a chosen system. */
+export function macroHint(scope, systemName) {
+  if (scope.startsWith('sys:')) return `Played in every ${systemName} game, together with the macros for every game.`;
+  if (scope) return 'Played together with the macros of its system and for every game.';
+  return `Available in all console games. ${WINDOWS_CONTROLS_NOTE}`;
 }

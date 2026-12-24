@@ -3,7 +3,7 @@
   import Select from './Select.svelte';
   import { scopeOptions, editedScope } from '../lib/scope.js';
 
-  /** What the screen below is about: every game, or one system. A Windows choice reads as every game; only a press changes the choice. */
+  /** What the screen below is about: every game, or one system. A Windows choice, or a game that is gone, reads as every game; only a press changes the choice. */
   let { hint = '' } = $props();
 
   const options = $derived(scopeOptions(app.overview, app.scope));

@@ -30,10 +30,13 @@ export function scopeOptions(overview, scope) {
   ];
 }
 
-/** What the page edits when `scope` is the choice: nothing here reaches a Windows system or game, so that reads as all games. */
+/**
+ * What the page edits when `scope` is the choice. Two choices read as all games: a Windows system or game, which nothing here
+ * reaches, and a game the library does not list. The choice itself is kept, so a game that is listed again is the choice again.
+ */
 export function editedScope(scope, overview) {
-  const system = scopeGame(scope, overview)?.system ?? scope;
-  return hasGameSettings(system) ? scope : '';
+  const system = parseScope(scope).kind === 'game' ? scopeGame(scope, overview)?.system : scope;
+  return system !== undefined && hasGameSettings(system) ? scope : '';
 }
 
 /** Said where a person sets keys or macros for all games. */
