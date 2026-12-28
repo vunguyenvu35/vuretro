@@ -58,6 +58,7 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 36 | **[ngày 2026-12-29, chưa duyệt]** STEAM-1 (REQ-STEAM-27): quy tắc về phạm vi Steam lấy từ báo cáo của chuyên gia Wine ngày 2026-12-21, thay cho file `spec/domain-wine.md` mà bản bạn duyệt có nhắc tới. File đó chưa có và sẽ làm riêng (RULE-WINE-RENUM-1) | Chỉ ảnh hưởng tài liệu, app không khác gì | Làm file đó ngay, trước khi đóng tính năng Steam | |
 | 37 | **[ngày 2026-12-29, chưa duyệt]** STEAM-STARTING-1 (R8): khi hết thời gian chờ, nếu Steam đã tắt và chỉ còn tiến trình nền của Wine, app báo Steam **đã đóng**. Nếu lần kiểm tra cuối của app bị lỗi, thẻ "Opening Steam…" mất đi mà **không báo gì** | App không nói Steam đang chạy khi không chắc. Đổi lại, ở trường hợp hiếm thứ hai bạn không được báo lý do | Thêm một câu báo chung; cần sửa code | |
 | 38 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3 bước 2 (REQ-DATA-21): khi bạn liên kết một thư mục game mà app không lưu được cài đặt, nhóm nghiêng về **giữ lại** các game Windows trong đó, không mời dọn | File save không bị xóa nhầm. Đổi lại, một thư mục thật sự bỏ đi lúc đó có thể không còn được mời dọn, phải tự xóa | Mời dọn như bây giờ; có thể mất file save nếu bấm nhầm | |
+| 39 | **[ngày 2026-12-29, chưa duyệt]** REN-04, ADR-017 (quyết định kiến trúc, còn ở trạng thái đề xuất): nếu không đổi được renderer của game, app nói điều đó trên thẻ báo **sau khi game đóng**, và chỉ cho đúng game đó | Câu báo luôn đúng và không nhầm game. Nếu bạn thoát vuretro khi đang chơi thì không thấy câu này; log vẫn có | Báo ngay lúc bấm Play; có thể báo nhầm khi hai game cùng được cài đặt | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
@@ -70,6 +71,14 @@ PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 - 2026-12-28, "Thôi mời dọn": khi bạn bỏ liên kết thư mục game, app không mời dọn game Windows trong đó nữa ([CD-047](../../decisions/CD-047.md)). Nhóm hiểu là đổi sang thư mục khác cũng vậy; câu hỏi lúc đó không nói rõ điểm này.
 - 2026-12-28, "Cho phép": app thôi lưu mật khẩu ScreenScraper và xóa mật khẩu cũ khỏi file của vuretro ([CD-048](../../decisions/CD-048.md)). Bản sao lưu bạn cất ở nơi khác và Time Machine không được dọn; nếu từng nhập mật khẩu, nên đổi nó trên trang ScreenScraper.
 - 2026-12-28, "Thêm cả ba": ba việc mới vào danh sách, nên danh sách là 37 mục ([CD-046](../../decisions/CD-046.md), phần 7): lưu file save của game an toàn (DATA-SAFE-SAVES-1); không coi game là đã xóa khi app không đọc được thư mục (SCAN-UNREADABLE-1); khung "Setting the game up…" không bị kẹt khi bấm Play (PANIC-CARD-1).
+
+### Hai câu hỏi cho bạn
+Không câu nào chặn việc đang làm. Nếu bạn chưa trả lời, nhóm giữ nguyên như bây giờ.
+
+| Câu hỏi | Bây giờ | Các lựa chọn | Khuyến nghị | Ý bạn |
+|---|---|---|---|---|
+| Bản sao lưu nên chứa những gì? | Có save của game máy console. **Không** có save của game Windows và Steam, và theo tài liệu thì không có thẻ nhớ của Dreamcast và PS2. Hộp "Back up…" không nói điều này; hướng dẫn đã nói phần game Windows và Steam | A: chỉ sửa câu chữ trong hộp. B: A, và thêm thẻ nhớ Dreamcast, PS2. C: thêm cả save của game Windows và Steam (bản sao lưu có thể rất lớn, cần thiết kế) | B: ít việc, và giữ được save dễ mất. Đây là ý kiến, chưa đo dung lượng | |
+| Hướng dẫn có nên khuyên dùng "bản có sẵn trình giả lập Steam" khi thấy file OnlineFix không? | Có, trong phần xử lý sự cố; không nêu nguồn nào | A: bỏ lời khuyên, chỉ nói bản này không chạy được ở đây và game mua trên Steam có thể cài qua Steam. B: giữ nguyên | A: hợp với quy tắc bạn đã duyệt là app không chỉ đường tới bản crack | |
 
 ### Đề nghị thêm vào danh sách, cần bạn chọn
 Nhóm **chưa làm** việc này, vì danh sách 37 mục là cố định.
@@ -96,8 +105,10 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 
 **Xong khi đủ ba việc:**
 1. Sửa xong lỗi Dock có thể hiện hai icon ở lần mở Steam đầu tiên (DEF-035), đã kiểm tra và đã vào `main`. **Xong ngày 2026-12-29**, nhưng bản thử `2026-12-29-ef01b77` chưa có bản sửa này. Việc của bạn: ở lần mở Steam đầu tiên trên một bản build mới hơn, Dock chỉ có một icon Steam (bước 7).
-2. Phần cuối của STEAM-1: cập nhật hướng dẫn, tài liệu giao tiếp, và dọn code theo một danh sách chốt trước. Không thêm gì mới.
+2. Phần cuối của STEAM-1: cập nhật hướng dẫn, tài liệu giao tiếp, và dọn code theo một danh sách chốt trước. Không thêm gì mới. **Xong ngày 2026-12-29.**
 3. Bạn trả lời các bước Steam (Phần 1 của `THU-NGHIEM.md` cạnh bản thử), và lỗi nặng nào gặp ở đó được sửa xong.
+
+**Phần của nhóm đã xong. Chỉ còn việc 3, là của bạn.**
 
 **Sau đó chỉ làm tiếp khi:** Steam không mở hoặc game Steam không chạy; mất game, file save hoặc cài đặt; còn tiến trình sót sau khi thoát; phím không vào game; hoặc vuretro nói sai về Steam. Mọi thứ khác chỉ được ghi lại, không làm nếu bạn chưa nói.
 
