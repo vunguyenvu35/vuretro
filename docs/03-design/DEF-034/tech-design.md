@@ -48,9 +48,9 @@ New file `adapters/steam/leftover.rs`, pure over `SteamSys`. `prefix_look()` ret
 - it holds *this prefix's* server directory, `server-<dev>-<ino>`, open or mapped (ADR-011 T1). The name comes from the prefix folder's own device and inode, so another prefix never matches, whatever the program is called or engine it uses. The working folder and engine path are not used as proof;
 - this is proven **now**: a fresh `Tie` with no kept verdicts and "other" processes walked. The walk budget is 500 ms in all, not the probe's 6 ms. A walk that is cut short proves nothing.
 
-**Server state.** `Yes`: a `wineserver` holds that directory. `Unknown`: some `wineserver` of this user has unreadable descriptors, or the prefix cannot be read. `Unknown` is treated as `Yes`. (Today's `server_seen` reads this case as "no server", which is safe for a probe but not for a kill.)
+**Server state.** `Yes`: a `wineserver` holds that directory. `Unknown`: some `wineserver` of this user has unreadable descriptors, or the prefix cannot be read. A prefix that is not there yet is `No`; one that is there but cannot be read is `Unknown`. `Unknown` is treated as `Yes`. (Today's `server_seen` reads this case as "no server", which is safe for a probe but not for a kill.)
 
-**Services**: `winedevice`, `services`, `plugplay`, `svchost`, `rpcss`, `explorer`, `conhost` (`.exe`), under `C:\windows\` only. Anything else that is tied, Steam's web helper included, is a *program*.
+**Services**: `winedevice`, `services`, `plugplay`, `svchost`, `rpcss`, `explorer`, `conhost` (`.exe`), directly in `C:\windows`, `system32` or `syswow64` only. Anything else that is tied, Steam's web helper included, is a *program*.
 
 | Found | Live? | Cold start | Quit (after `-k`, `-w`) |
 |---|---|---|---|
@@ -65,13 +65,13 @@ New file `adapters/steam/leftover.rs`, pure over `SteamSys`. `prefix_look()` ret
 
 Why an orphan is safe to end: a Wine process cannot work without its server (each server call ends the thread, `ntdll/unix/server.c`), and a new server does not take it back. The registry is saved by the server, not by this process.
 
-**Why the copy may be made beside a dead program or a young service** (Q-22, Q-23). With server `No`, nothing in the prefix can still work, so no running Steam is switched. Making the copy only adds a folder. It is safe even if `No` were wrong, on one condition: **`ensure` prunes other copies only when the look was complete and nothing is tied any more**. A live process we misjudged would otherwise lose files it has yet to load. New argument: `steam_engine_ensure(stock, prune)`. The next cold start with nothing left prunes. A program is not signalled, because a wrong guess there could cost a saved game; a service has nothing to lose. The 5 s age limits the signal only, never the copy.
+**Why the copy may be made beside a dead program or a young service** (Q-22, Q-23). With server `No`, nothing in the prefix can still work, so no running Steam is switched. Making the copy only adds a folder. It is safe even if `No` were wrong, on one condition: **`ensure` prunes other copies only when the look was complete and nothing is tied any more**. A live process we misjudged would otherwise lose files it has yet to load. New argument: `steam_engine_ensure(stock, prune)`. The next cold start with nothing left prunes. Two things are deleted all the same, because no process can lose by it: unfinished `.work-*` folders (nothing ever ran from one), and a damaged copy of the current build, which is made again in the same place with the same files. A program is not signalled, because a wrong guess there could cost a saved game; a service has nothing to lose. The 5 s age limits the signal only, never the copy.
 
 ## 4. When and how
 
 **Cold start** (`start_with` for Open Steam and Uninstall; `play` when Steam does not run; once at the start of `setup`). New `prepare_engine()`, all under `engine_lock`:
 1. `prefix_look()`. If `steam.exe` or the child is there: `look`, as today.
-2. Server `Yes`/`Unknown`: if `look` gives the patched copy, use it. If a program is there, `look`, with no wait. With services only, wait for the server to leave, at most 6 s, looking every 250 ms and at Play's `stop`. An idle server ends by itself after about 5.5 s in upstream Wine (3 s idle, 2 s after it asks the services to end, 0.5 s to end them). Still there: `look`.
+2. Server `Yes`/`Unknown`: if `look` gives the patched copy, use it. If a program is there, `look`, with no wait. With services only, and only when `look` says `no-copy`, wait for the server to leave, at most 6 s, looking every 250 ms and at Play's `stop`. An idle server ends by itself after about 5.5 s in upstream Wine (3 s idle, 2 s after it asks the services to end, 0.5 s to end them). Still there: `look`.
 3. Server `No`: end the orphans (services at least 5 s old), then `ensure`, **whatever is still there**: an orphan that would not die, a younger service or a dead program.
 
 `engine_for` stays for `signed_in`, `shut_down` and setup steps, with the new rule (`ensure` only when not live). It never waits or signals.
@@ -88,7 +88,8 @@ Why an orphan is safe to end: a Wine process cannot work without its server (eac
 - Whoever waited for it looks again. If Steam is there now (the app's child counts), it is not a cold start: no clearing, no values, no log rotation. A waiting Open Steam whose first start was also Open Steam is then done, with nothing sent. Any other request is handed to the running Steam as today (Open Steam after Play's silent start, Uninstall, `-applaunch`).
 - If the first start failed, the one that waited makes its own attempt.
 - Play's `stop` ends its wait for the lock.
-- Quit: `shut_down` sets `stopping` before its first look, and a start checks it just before the spawn and gives up as `cancelled` (the page shows nothing for that). Otherwise a start still under way could spawn Steam after the quit had closed it.
+- A cold start by Uninstall in Steam is followed as the app's child too (`start` detaches it today), else the next press does not see that Steam is starting.
+- A start under way when vuretro quits or Steam is removed gives up: section 5.
 
 **Other races.** A Steam started elsewhere always has its server before its first service, so a service with no server is never a start in progress. The 5 s age is a second guard for the signal.
 
@@ -117,6 +118,15 @@ Smallest change: in `shut_down`, after `ServerWait`, every process still tied to
 - A quit with only an orphan already takes this path, because `has_processes` stays `any`. Remove Steam uses it too.
 - The wineserver itself is not sent SIGKILL: it saves the registry. If it is still there, the log says so.
 - A crash, a force quit or Ctrl+C in `make dev` never runs this path. The cold start covers those.
+
+**A start under way at quit or Remove Steam** (ruling of 2026-12-28, run 1). A start can now take up to 10 s before `steam.exe`, and it runs Wine commands in that time. A quit must not wait for all of it, and nothing may start after the clean-up.
+- **`shut_down` only looks for the engine** (`steam_engine_look`), never `engine_for`: a quit makes and deletes no copy. It does not take `engine_lock`.
+- **A counter, `closings`**, goes up at the very start of `shut_down`, before its first look. A start notes it at the press and gives up as `cancelled` once it has changed. It checks while it waits (for the lock or the server), after `prepare_engine`, before each registry write and right before the spawn. A counter and not the flag `stopping`: the flag is cleared at the end, and a start still waiting would then go on.
+- **Then `shut_down` waits for `starting`, at most 5 s**, and only then takes its first look. A copy being made is not interrupted (1.065 s measured). After 5 s it goes on: the start does nothing more by then, and `wineserver -k` ends a registry write that still runs.
+- What it waited is taken off Steam's own 13 s, so the total stays 35 s.
+- **`has_processes` is also true while a start is under way.** Otherwise a quit in the first seconds sees no process, skips `shut_down`, and leaves a Wine command running.
+
+**Play after a start that failed:** `prefix_seen` (`play.rs`) counts Steam, the app's child, the server and programs, not services alone. A leftover that cannot be ended would otherwise keep Play waiting for 210 s instead of 10 s.
 
 ## 6. What the user sees
 
@@ -167,7 +177,8 @@ Change the fake first: `server -k` ends only processes marked as reached by the 
 | T10 | Two real processes started by the test (its own binary, `arg0` = `C:\windows\system32\winedevice.exe`, SIGTERM ignored), each holding a file in its own temporary `server-<dev>-<ino>`: only the one of our temporary prefix ends | real, no Wine, macOS |
 | T12 | Two Open Steam at once, the first held in its first registry write: one engine line, three writes, one spawn, one log rotation; both answer Ok. **Fails before the fix** | fake, two threads |
 | T13 | Open Steam during Play's cold start: one cold start, then one hand-off. The first start fails: the second tries itself. Play's Stop ends its wait for the lock | fake, two threads |
-| T14 | Quit during a cold start: no `steam.exe` is spawned afterwards | fake, two threads |
+| T14 | Quit and Remove Steam during a cold start, once in each step (waiting for the lock, for the server, in the copy, in a registry write): no Wine command and no `steam.exe` is started afterwards; `shut_down` goes on after at most 5 s; the waits still add up to 35 s; a quit with only a leftover makes and deletes no copy | fake, two threads |
+| T15 | An unkillable leftover and a Steam that ends at once: Play fails after 10 s, not 210 s | fake clock |
 | T11 | The notice: `stockEngine` per reason, once per run, nothing for the override | core and UI unit tests |
 
 **Only with a real Steam (the user, one round):** quit with Steam open, then no `winedevice.exe` whose folder is Steam's; `steam.log` says `the patched copy` on the next start. A real orphan cannot be made on demand without killing a wineserver, so its end on a real one stays unverified until it recurs.
