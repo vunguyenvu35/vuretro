@@ -634,7 +634,7 @@ async function dialog(d, page, bad) {
   };
   const D1 = { callout: DT1, bar: true, live: true, left: 'Opening Steam…' };
   const press = async (what) => {
-    const { took } = await d.timed(`window.__left = ${LEFT}; __left.focus(); __left.click()`, `document.querySelector('.callout [role=progressbar]')`);
+    const { took } = await d.timed(`window.__left = ${LEFT}; __left.click()`, `document.querySelector('.callout [role=progressbar]')`);
     if (took === null) bad.push(`${what}: no sign within 90 ms`);
   };
   const boot = async (c, o) => (await d.load(`library,steam=signedOut,steamopen=${c}`, o), await d.signIn());

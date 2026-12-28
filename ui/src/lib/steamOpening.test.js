@@ -525,7 +525,7 @@ test('B after Play: not in the first second before Play’s card is drawn, not b
   const h = page();
   h.c.context({ home: true, playing: true });
   h.c.status(status({ state: 'ready', engineNotice: 'leftover' }));
-  assert.equal(h.note(), null, 'on Home the Playing banner has the place');
+  assert.deepEqual(h.note(), { text: B0, more: B2 }, 'on Home too, above the Playing banner (section 6.1)');
   h.c.context({ playing: false });
   assert.deepEqual(h.note(), { text: B0, more: B1 });
 });

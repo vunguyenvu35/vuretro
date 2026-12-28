@@ -5,9 +5,10 @@
   import { OPENING_HIDE, NOTICE_DISMISS } from '../lib/steamOpening.js';
 
   /** `side`: the sidebar's width in px; `moving`: it is folding; `onhold(true|false)`: the pointer or the
-   * focus is in the notice; `onfocuslost()`: the X that had the focus went with its card. */
-  let { opening = null, notice = null, side = 0, moving = false, home = false, onhide, ondismiss, onhold, onfocuslost } = $props();
+   * focus is in the notice; `above`: on Home, the height of the Playing banner it stands on; `lift`: off Home, px above its usual place; `onfocuslost()`: the X that had the focus went with its card. */
+  let { opening = null, notice = null, side = 0, moving = false, home = false, above = null, lift = 0, onhide, ondismiss, onhold, onfocuslost } = $props();
 
+  const over = $derived(!home ? `${lift}px` : above === null ? '0px' : `calc(${above}px + 12 * var(--home-u, 1px))`);
   let pointer = false;
   let focus = false;
   const hold = (p, f) => {
@@ -36,7 +37,7 @@
 </script>
 
 {#if opening}
-  <div class={['so', { home, moving }]} style="--side: {side}px" role="status" aria-live="polite" data-no-pad>
+  <div class={['so', { home, moving }]} style="--side: {side}px; --over: {over}" role="status" aria-live="polite" data-no-pad>
     <div class="head">
       <strong class="title">{opening.title}</strong>
       <button class="x" onclick={onhide} aria-label={OPENING_HIDE}>✕</button>
@@ -49,7 +50,7 @@
   <!-- a status card, not a control: the listeners only hold its time and let Esc close it from inside; the button is the X -->
   <div
     class={['so', 'note', { home, moving }]}
-    style="--side: {side}px"
+    style="--side: {side}px; --over: {over}"
     role="status"
     aria-live="polite"
     data-no-pad
@@ -67,7 +68,7 @@
 
 <style>
   .so {
-    position: fixed; left: calc(var(--side) + 20px); bottom: 20px; z-index: 40; box-sizing: border-box; width: min(350px, calc(100vw - var(--side) - 40px));
+    position: fixed; left: calc(var(--side) + 20px); bottom: calc(20px + var(--over)); z-index: 40; box-sizing: border-box; width: min(350px, calc(100vw - var(--side) - 40px));
     display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border);
     background: var(--surface); box-shadow: 0 8px 28px rgba(0, 0, 0, .35); color: var(--text); animation: so-in .2s ease-out;
   }
@@ -91,8 +92,8 @@
   /* on Home: the banner slot, scaled by Home's --u (as SteamWaitCard's .sw.sh) */
   .so.home {
     --u: var(--home-u, 1px); --gap: max(2px, calc(3 * var(--u))); --ring: max(3px, calc(4 * var(--u)));
-    left: 5vw; bottom: calc(5vh + 152 * var(--u)); z-index: 4; width: var(--home-slot, calc(760 * var(--u))); gap: calc(12 * var(--u));
-    max-height: calc(90vh - 463.04 * var(--u) - var(--gap) - var(--ring)); overflow-y: auto;
+    left: 5vw; bottom: calc(5vh + 152 * var(--u) + var(--over)); z-index: 4; width: var(--home-slot, calc(760 * var(--u))); gap: calc(12 * var(--u));
+    max-height: calc(90vh - 463.04 * var(--u) - var(--gap) - var(--ring) - var(--over)); overflow-y: auto;
     padding: calc(16 * var(--u)) calc(16 * var(--u)) calc(20 * var(--u)) calc(24 * var(--u));
     border: 0; border-radius: calc(20 * var(--u)); box-shadow: inset 0 0 0 1px var(--border), 0 8px 28px rgba(0, 0, 0, .35);
   }
