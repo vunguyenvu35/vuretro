@@ -35,6 +35,8 @@ struct P {
     /// What the process table still says, when that is not the truth.
     stale: Option<&'static str>,
     held: Held,
+    /// The processor time it has used (ms), by the time since Play. By default it is busy.
+    cpu: fn(u64) -> Option<u64>,
 }
 
 fn p(pid: u32, start: i64, cmd: &str) -> P {
@@ -44,6 +46,7 @@ fn p(pid: u32, start: i64, cmd: &str) -> P {
         cmd: cmd.into(),
         stale: None,
         held: Held::Ours,
+        cpu: Some,
     }
 }
 
@@ -57,6 +60,7 @@ struct Mac {
     /// Looks at some processes only.
     asked: Mutex<usize>,
     checks: Mutex<usize>,
+    signals: Mutex<usize>,
 }
 
 impl Mac {
@@ -68,6 +72,7 @@ impl Mac {
             looks: Mutex::new(0),
             asked: Mutex::new(0),
             checks: Mutex::new(0),
+            signals: Mutex::new(0),
         }
     }
     fn at(&self) -> u64 {
@@ -167,6 +172,14 @@ impl ProcSys for Mac {
         let at = self.at();
         (WALL + (at / 1000) as i64 + (self.shift)(at)) as u64
     }
+    fn cpu_time(&self, pid: u32, _: u64) -> Option<Duration> {
+        let p = self.there().into_iter().find(|p| p.pid == pid)?;
+        (p.cpu)(self.at()).map(Duration::from_millis)
+    }
+    fn signal_if(&self, _: u32, _: u64, _: bool) -> bool {
+        *self.signals.lock().unwrap() += 1;
+        true
+    }
     fn alive(&self, pid: u32, start_time: u64) -> bool {
         *self.checks.lock().unwrap() += 1;
         self.there()
@@ -188,10 +201,11 @@ fn play(mac: Mac) -> (Arc<Mac>, Handoff) {
     play_until(mac, ENDED)
 }
 
-/// Ask every 100 ms, as the watch does, until the session is over: when that was. At most an hour.
+/// Ask every 100 ms, as the watch does, until the session is over: when that was. At most four
+/// hours.
 fn over_at(mac: &Mac, handoff: &mut Handoff) -> u64 {
     while !handoff.is_over() {
-        assert!(mac.at() < 3_700_000, "never over");
+        assert!(mac.at() < 14_400_000, "never over");
         mac.sleep(Duration::from_millis(100));
     }
     mac.at()
@@ -565,4 +579,150 @@ fn a_wall_clock_set_back_makes_no_game_older_than_play() {
     let (mac, mut h) = play_until(mac, 10_000);
     between(over_at(&mac, &mut h), 60_000, 60_600);
     assert!(h.ends_prefix());
+}
+
+// ---- option B, section 9: a program that never did any work is let go ----
+
+const MINUTE: u64 = 60_000;
+/// A program is first seen when the launcher ended, and its first minute does not count.
+const LET_GO: u64 = ENDED + 11 * MINUTE;
+
+fn quiet(pid: u32, start: i64) -> P {
+    let mut p = p(pid, start, r"C:\Game\tray.exe");
+    p.cpu = |_| Some(300);
+    p
+}
+
+/// Like `quiet`, with this use of the processor.
+fn using(cpu: fn(u64) -> Option<u64>) -> P {
+    P {
+        cpu,
+        ..quiet(200, 1)
+    }
+}
+
+/// The session lasts until its program ends at three hours, and is not let go.
+fn is_kept(ended: u64, program: P) {
+    let (mac, mut h) = play_until(game_between(1_000, 180 * MINUTE, program), ended);
+    between(over_at(&mac, &mut h), 180 * MINUTE, 180 * MINUTE + 600);
+    assert!(!h.let_go() && h.ends_prefix());
+}
+
+// I1
+#[test]
+fn a_program_that_never_did_any_work_is_let_go_and_left_alone() {
+    let (mac, mut h) = play(game_between(1_000, u64::MAX, quiet(200, 1)));
+    // not a moment earlier: `over_at` asks every 100 ms
+    assert_eq!(over_at(&mac, &mut h), LET_GO);
+    assert!(h.let_go());
+    assert!(!h.ends_prefix(), "`wineserver -k` does not run");
+    assert_eq!(*mac.signals.lock().unwrap(), 0);
+    assert_eq!(h.ran_for(), ms(ENDED + MINUTE), "without the ten minutes");
+    assert_eq!(
+        h.take_notes().last().unwrap(),
+        "the session ended: 1 quiet programs were left alone"
+    );
+    assert!(h.is_over() && h.let_go(), "it stays so");
+}
+
+// I2: paused, minimised or in a menu for three hours, after a little play
+#[test]
+fn a_game_that_was_played_is_never_let_go() {
+    // 1 % of a core for one minute is enough, also when it is the last one before the end
+    is_kept(ENDED, using(|t| Some(t.clamp(120_000, 200_000) / 100)));
+    is_kept(ENDED, using(|t| Some(t.clamp(540_000, 660_000) / 100)));
+    // a game that always stays at 1 %
+    is_kept(ENDED, using(|t| Some(t / 100)));
+    // one that a quiet program stays beside
+    let (mac, mut h) = play(Mac::new(|t| {
+        let mut v = vec![quiet(201, 1)];
+        if t < 180 * MINUTE {
+            v.push(using(|t| Some(t.min(200_000) / 50)));
+        }
+        v
+    }));
+    assert!(over_at(&mac, &mut h) >= 180 * MINUTE);
+}
+
+// I3
+#[test]
+fn after_the_game_a_quiet_program_is_let_go_ten_minutes_later() {
+    let (mac, mut h) = play(Mac::new(|t| {
+        let mut v = vec![quiet(201, 1)];
+        if t < 60 * MINUTE {
+            v.push(p(200, 1, GAME));
+        }
+        v
+    }));
+    between(over_at(&mac, &mut h), 70 * MINUTE, 70 * MINUTE + 600);
+    let ran = h.ran_for().unwrap().as_millis() as u64;
+    between(ran, 60 * MINUTE, 60 * MINUTE + 600);
+    assert!(h.let_go());
+}
+
+// I4
+#[test]
+fn work_in_the_first_minute_does_not_count_but_much_work_before_the_first_look_does() {
+    let (mac, mut h) = play(game_between(
+        1_000,
+        u64::MAX,
+        using(|t| Some(t.min(50_000))),
+    ));
+    assert_eq!(over_at(&mac, &mut h), LET_GO);
+    // played while its launcher was still open
+    is_kept(90_000, using(|_| Some(61_000)));
+    // a light game: little in all, but 1 % of the time since Play
+    is_kept(20 * MINUTE, using(|_| Some(13_000)));
+    let ended = 20 * MINUTE;
+    let (mac, mut h) = play_until(game_between(1_000, u64::MAX, using(|_| Some(5_000))), ended);
+    assert_eq!(over_at(&mac, &mut h), ended + 11 * MINUTE);
+}
+
+// I5
+#[test]
+fn a_new_program_or_an_unreadable_time_starts_the_count_again() {
+    let (mac, mut h) = play(Mac::new(|t| {
+        let mut v = vec![quiet(200, 1)];
+        if t >= 300_000 {
+            v.push(quiet(201, 300));
+        }
+        v
+    }));
+    between(over_at(&mac, &mut h), 960_000, 1_022_000);
+    assert_eq!(
+        h.take_notes().last().unwrap(),
+        "the session ended: 2 quiet programs were left alone"
+    );
+    let gap = |t: u64| (!(300_000..310_000).contains(&t)).then_some(300);
+    let (mac, mut h) = play(game_between(1_000, u64::MAX, using(gap)));
+    between(over_at(&mac, &mut h), 900_000, 1_022_000);
+    is_kept(ENDED, using(|_| None));
+    // the game itself comes after nine quiet minutes
+    let (mac, mut h) = play(Mac::new(|t| {
+        let mut v = vec![quiet(200, 1)];
+        if (600_000..180 * MINUTE).contains(&t) {
+            v.push(p(201, 600, GAME));
+        }
+        v
+    }));
+    assert!(over_at(&mac, &mut h) >= 180 * MINUTE);
+}
+
+// I6
+#[test]
+fn while_the_started_process_runs_nothing_is_counted() {
+    let ended = 180 * MINUTE;
+    let (mac, mut h) = play_until(game_between(1_000, u64::MAX, quiet(200, 1)), ended);
+    assert_eq!(over_at(&mac, &mut h), ended + 11 * MINUTE);
+}
+
+// I9
+#[test]
+fn sleep_is_no_part_of_the_ten_minutes() {
+    let mut mac = game_between(1_000, u64::MAX, quiet(200, 1));
+    // an hour of sleep a minute before the end
+    mac.shift = |t| if t < LET_GO - MINUTE { 0 } else { 3_600 };
+    let (mac, mut h) = play(mac);
+    assert_eq!(over_at(&mac, &mut h), LET_GO);
+    assert_eq!(h.ran_for(), ms(ENDED + MINUTE));
 }

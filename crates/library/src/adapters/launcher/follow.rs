@@ -3,12 +3,15 @@
 //! Windows program is this test's own binary under a Windows name, which maps a file of the prefix's
 //! server folder and closes it, as real Wine processes do.
 
-use super::super::wine_procs::tie_macos;
-use super::ProcessLauncher;
+use super::super::handoff::Handoff;
+use super::super::wine_procs::{matching::Rule, real::RealProcs, tie_macos};
+use super::{ProcessLauncher, Runner, LIMITS};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::{Exit, GameProcess, Launcher, NativeSpec};
+use vuretro_core::steam_play::Clock;
 
 const MAPS: &str = "VURETRO_TEST_FOLLOW_MAPS";
 const GAME: &str = r"C:\Game\game.exe";
@@ -354,4 +357,64 @@ fn an_ordinary_game_ends_without_a_wait() {
         println!("(start, poll, poll and wait) followed: {now:?}");
         assert!(now.2 < Duration::from_secs(1), "{now:?}");
     }
+}
+
+/// A clock on which 200 seconds pass in one.
+struct Fast(Instant);
+impl Clock for Fast {
+    fn now(&self) -> Duration {
+        self.0.elapsed() * 200
+    }
+    fn sleep(&self, d: Duration) {
+        std::thread::sleep(d / 200);
+    }
+}
+
+// I10, the launcher's half: eleven minutes pass in some three seconds
+#[test]
+fn after_letting_go_nothing_is_ended_and_the_log_says_so() {
+    let bed = Bed::new();
+    let spec = bed.spec(&(bed.game() + "exit 0"), &bed.reaches("game"));
+    let log = bed.dir.path().join("native.log");
+    std::fs::write(&log, "what Wine said\n").unwrap();
+    let follow = Handoff::new(
+        Arc::new(RealProcs::new(Rule::Games)),
+        Arc::new(Fast(Instant::now())),
+        &bed.prefix,
+    );
+    let (_to, reports) = std::sync::mpsc::channel();
+    let mut p = Runner {
+        child: std::process::Command::new(&spec.exe)
+            .args(&spec.args)
+            .spawn()
+            .unwrap(),
+        requests: None,
+        asked: None,
+        limits: LIMITS,
+        left: Arc::default(),
+        log: log.clone(),
+        reports,
+        passed: Vec::new(),
+        reader: None,
+        stop: spec.stop.clone().map(|argv| (argv, spec.env.clone())),
+        follow: Some(follow),
+    };
+    let start = Instant::now();
+    let answer = loop {
+        match p.poll() {
+            Ok(None) => std::thread::sleep(Duration::from_millis(2)),
+            other => break other,
+        }
+        assert!(start.elapsed() < Duration::from_secs(30), "never let go");
+    };
+    assert!(answer.is_err(), "over, but it did not end: {answer:?}");
+    p.wait();
+    assert!(p.poll().is_err());
+    assert!(bed.alive("game"));
+    assert_eq!(bed.server_stops(), 0);
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        text.ends_with("\n[vuretro] the session ended: 1 quiet programs were left alone\n"),
+        "{text}"
+    );
 }

@@ -293,12 +293,32 @@ fn a_young_process_first_seen_by_a_look_at_some_processes_is_read_again_too() {
 
 const STAND_IN: &str = "VURETRO_TEST_WINE_PROCS_STAND_IN";
 
-/// Not a test of its own: a process that waits, at most 60 s.
+/// Not a test of its own: a process that works for two seconds of processor time when it is told
+/// to, and then waits, at most 60 s.
 #[test]
 fn stand_in_with_a_short_name() {
-    if std::env::var_os(STAND_IN).is_some() {
-        std::thread::sleep(Duration::from_secs(60));
+    let Some(what) = std::env::var_os(STAND_IN) else {
+        return;
+    };
+    if what == "works" {
+        while own_time() < Duration::from_secs(2) {
+            std::hint::black_box((0..10_000u64).sum::<u64>());
+        }
+        println!("worked");
     }
+    std::thread::sleep(Duration::from_secs(60));
+}
+
+/// The processor time of this process, as the system tells it to itself.
+fn own_time() -> Duration {
+    // SAFETY: an all-zero struct of plain integers is valid, and the call fills it.
+    let used = unsafe {
+        let mut used: libc::rusage = std::mem::zeroed();
+        assert_eq!(libc::getrusage(libc::RUSAGE_SELF, &mut used), 0);
+        used
+    };
+    let time = |t: libc::timeval| Duration::new(t.tv_sec as u64, t.tv_usec as u32 * 1_000);
+    time(used.ru_utime) + time(used.ru_stime)
 }
 
 /// A stand-in, ended and reaped whatever the test does.
@@ -362,4 +382,33 @@ fn a_real_process_is_known_by_the_short_name_of_wines_loader() {
     let loaders = vec![true, true, false, false];
     assert_eq!(seen[..3], [loaders.clone(), loaders.clone(), loaders]);
     assert_eq!(seen[3], [false; 4], "Steam's rule reads no short name");
+}
+
+// I8: the kernel counts in ticks, which are no nanoseconds on Apple silicon
+#[test]
+fn the_processor_time_of_a_real_process_is_read_in_seconds() {
+    use std::io::BufRead;
+    let mut child = Child(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "--nocapture",
+                "adapters::wine_procs::tests::stand_in_with_a_short_name",
+            ])
+            .env(STAND_IN, "works")
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let out = std::io::BufReader::new(child.0.stdout.take().unwrap());
+    assert!(out.lines().any(|l| l.unwrap().contains("worked")));
+    let sys = RealProcs::new(Rule::Games);
+    let pid = child.0.id();
+    let start = sys.processes_of(&[pid])[0].start_time;
+    let used = sys.cpu_time(pid, start).expect("it can be read");
+    assert!(
+        used >= Duration::from_millis(1_600) && used <= Duration::from_millis(2_400),
+        "{used:?}"
+    );
+    assert_eq!(sys.cpu_time(pid, start + 1), None, "another process");
 }

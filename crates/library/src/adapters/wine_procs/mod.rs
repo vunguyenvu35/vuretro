@@ -65,6 +65,11 @@ pub trait ProcSys: Send + Sync {
             .filter(|p| pids.contains(&p.pid))
             .collect()
     }
+    /// The processor time (user and system) that process `pid`, still the one that started at
+    /// `start_time`, has used. `None`: it cannot be read.
+    fn cpu_time(&self, _pid: u32, _start_time: u64) -> Option<Duration> {
+        None
+    }
     /// Send SIGTERM or SIGKILL (`kill`) to process `pid`, only while it is still the one that
     /// started at `start_time` (checked right before the signal). Whether it was sent.
     fn signal_if(&self, _pid: u32, _start_time: u64, _kill: bool) -> bool {

@@ -191,6 +191,11 @@ impl Handoff {
         self.stopped || !self.older_lives
     }
 
+    /// Whether the session is over only because what runs on never did any work: it is left alone.
+    pub fn let_go(&self) -> bool {
+        false
+    }
+
     /// The new lines for the log.
     pub fn take_notes(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notes)
