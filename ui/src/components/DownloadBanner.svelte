@@ -4,11 +4,17 @@
   import { isSteamLine } from '../lib/steamPlay.js';
   import { REASON_TEXT, NOTICE_TITLE, NOTICE_HOWTO, FOOTNOTE, FOOTNOTE_AGAIN, NOTICE_MS } from '../lib/baseRetry.js';
 
+  /** STEAM-STARTING-1 6. `hideNotice`: another card wins over the components notice; it waits, and its time with it. `drawn`: the setup or download card is there. */
+  let { hideNotice = false, drawn = $bindable(false) } = $props();
+
   /** Shown while Play fetches a core the game needs, so the wait is never a silent one. */
   const d = $derived(app.downloading);
   const name = $derived(d ? d.core.replace(/_libretro$/, '') : '');
   // the lines of a Play through Steam belong to the Steam wait card (STEAM-1 2.7)
   const preparing = $derived(!!app.preparing && !d && app.preparing !== 'Starting' && !isSteamLine(app.preparing));
+  $effect(() => {
+    drawn = preparing || !!d;
+  });
   const notice = $derived(!preparing && !d ? app.baseNotice : null);
   const reason = $derived(notice ? (REASON_TEXT[notice.reason] ?? REASON_TEXT.component) : '');
 
@@ -16,13 +22,16 @@
   let held = $state(false);
   let left = NOTICE_MS;
   $effect(() => {
-    if (!notice || held) return;
+    if (!notice || held || hideNotice) return;
     const from = Date.now();
     const t = setTimeout(() => (app.baseNotice = null), left);
     return () => {
       clearTimeout(t);
       left = Math.max(0, left - (Date.now() - from));
     };
+  });
+  $effect(() => {
+    if (hideNotice) held = false; // a card that is gone sends no "pointer left"
   });
   $effect(() => {
     if (!notice) left = NOTICE_MS;
@@ -39,7 +48,7 @@
   </div>
 {/if}
 
-{#if notice}
+{#if notice && !hideNotice}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <!-- a status card, not a control: the listeners only pause the 12 s timer and let Esc close it from inside; the button is the X -->
   <div

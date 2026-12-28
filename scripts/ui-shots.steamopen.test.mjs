@@ -7,7 +7,7 @@ import { STEAM_OPENING_SCENARIOS, openingProblems } from './ui-shots.steamopen.m
 test('the scenarios are registered, and each boots on its mock route', () => {
   for (const n of STEAM_OPENING_SCENARIOS) assert.ok(listScenarios().includes(n), n);
   const { list } = expandScenarios(['library:steam-opening', 'home:steam-opening', 'library:steam-opening:notice']);
-  assert.deepEqual(list.map((s) => bootUrl('http://x', s)), ['http://x/#library,steamopen=cold', 'http://x/#home,steamgames,steamopen=cold', 'http://x/#library,steamopen=cold,leftover']);
+  assert.deepEqual(list.map((s) => bootUrl('http://x', s)), ['http://x/#library,steamopen=cold', 'http://x/#home,steamplay=w1,steamopen=cold', 'http://x/#library,steamopen=cold,leftover']);
 });
 
 const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });

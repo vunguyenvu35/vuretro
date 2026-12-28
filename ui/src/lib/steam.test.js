@@ -150,8 +150,8 @@ test('the Disk space row and the Remove Steam confirmation by number of games (S
   assert.equal(removeConfirm(1, 0, formatBytes).warn, '');
 });
 
-test('the toasts are the screen spec’s strings (T1, T4-T11)', () => {
-  assert.equal(T.started, 'Starting Steam. Its window opens in a moment.');
+test('the toasts are the screen spec’s strings (T4-T11); T1 is the card of STEAM-STARTING-1 now', () => {
+  assert.equal(T.started, undefined);
   assert.equal(T.busy, 'Steam is already being set up.');
   assert.equal(T.removeWhileSetup, 'Steam is being set up. Stop the setup first, then remove Steam.');
   assert.equal(T.removed('2.3 GB'), 'Steam was removed. Gave back 2.3 GB.');

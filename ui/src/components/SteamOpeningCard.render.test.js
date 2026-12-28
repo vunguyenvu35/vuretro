@@ -67,5 +67,5 @@ test('Open Steam and Uninstall in Steam go through the opening; no toast T1 or T
 
 test('the menu rows say Opening Steam… from the view', () => {
   assert.match(src('./Sidebar.svelte'), /openRowLabel\(steam\.status, steamView\.now\)/);
-  for (const f of ['./Library.svelte', './Home.svelte']) assert.match(src(f), /steamOpening: steamView\.now\.row/);
+  for (const f of ['./Library.svelte', './Home.svelte']) assert.match(src(f), /steamOpening: \(\) => steamView\.now\.row/);
 });

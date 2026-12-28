@@ -19,6 +19,7 @@ export const STEAM_OPEN_CASES = {
   selfpatchlong: cold(SLOW, [900_000, { end: 'noWindow' }]), // and without end
   untold: cold([50_000, { end: 'unknown', state: 'signedOut' }]), // Steam's UI came up at 20 s, its window cannot be told
   closed: { ...cold([2_000, { end: 'closed', state: 'stopped', notice: 'none' }]), refuse: { at: 2_000, kind: 'steamDidNotStart' } },
+  closedfast: { ...cold([200, { end: 'closed', state: 'stopped', notice: 'none' }]), refuse: { at: 200, kind: 'steamDidNotStart' } },
   closedlog: { ...cold([2_000, { end: 'closed', state: 'stopped', notice: 'none', log: true }]), refuse: { at: 2_000, kind: 'steamDidNotStart' } },
   stops: cold(window(10_000), [81_000, { state: 'stopped', notice: 'none' }]), // Steam was closed at 70 s
   notsetup: { state: 'stopped', steps: [[30, { stage: 'opening' }], [100, { stage: null, state: 'notSetUp' }]], refuse: { at: 100, kind: 'notSetUp' } },

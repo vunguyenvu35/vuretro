@@ -20,6 +20,7 @@ const F2B = ' If that does not help, quit and reopen Vuretro.';
 const F3 = ' The log below may say more.';
 const T2 = 'Confirm the uninstall in Steam’s window.';
 const T4 = 'Steam is already being set up.';
+const T10 = 'Steam could not be started. Try again; if it keeps failing, remove Steam and set it up again.';
 const T13 = 'Steam is not set up any more. Set it up from the Add games menu.';
 
 const status = (o = {}) => ({ available: true, state: 'stopped', games: 0, opening: null, openEnd: null, engineNotice: 'none', ...o });
@@ -239,15 +240,68 @@ test('A6: X before the backend has answered the press holds when it does', () =>
   assert.equal(p.text(), null);
 });
 
-test('the answer of a press: other failures come from the status, and no toast T1 or T10', () => {
+test('the answer of a press: the failures of the backend come from the status, without toast T1 or T10', () => {
   for (const action of ['open', 'uninstall']) {
-    for (const e of [{ kind: 'steamDidNotStart' }, { kind: 'other' }, { kind: 'noWindow' }, 'a plain error']) {
+    for (const e of [{ kind: 'steamDidNotStart' }, { kind: 'other' }, { kind: 'noWindow' }]) {
       const p = page();
       assert.equal(p.c.answered(p.c.press(action).token, e), null);
     }
   }
   const p = page();
   assert.equal(p.c.answered(p.c.press('open').token), null);
+});
+
+test('C8: a call that never reached the backend gives one T10, unless an opening is known', () => {
+  for (const action of ['open', 'uninstall']) {
+    for (const e of ['a plain error', new Error('x')]) {
+      const p = page();
+      assert.deepEqual(p.c.answered(p.c.press(action).token, e), { text: T10, kind: 'error' });
+      p.c.status(status());
+      assert.equal(p.text(), null);
+      assert.equal(p.c.view.failure, null);
+      const q = page();
+      const { token } = q.c.press(action);
+      q.c.status(opening('opening', { action }));
+      assert.equal(q.c.answered(token, e), null);
+    }
+  }
+});
+
+test('C3: Uninstall answered notInstalled: no toast, no failure, no card, before and after the status was heard', () => {
+  for (const heard of [false, true]) {
+    const p = page();
+    const { token } = p.c.press('uninstall');
+    if (heard) p.c.status(opening('opening', { action: 'uninstall' }));
+    assert.equal(p.c.answered(token, { kind: 'notInstalled' }), null);
+    p.c.status(status());
+    assert.equal(p.text(), null);
+    assert.equal(p.c.view.failure, null);
+  }
+  const joined = page(opening());
+  joined.c.answered(joined.c.press('uninstall').token, { kind: 'notInstalled' });
+  joined.c.status(opening());
+  assert.equal(joined.text(), S2, 'the Open Steam it joined goes on');
+});
+
+test('C6: a status with a smaller seq than the last one is dropped', () => {
+  const p = page(status({ seq: 1 }));
+  p.c.press('open');
+  p.c.status({ ...opening(), seq: 3 });
+  p.c.status(status({ seq: 2 })); // an answer made before the press
+  assert.equal(p.text(), S2);
+  p.c.status({ ...opening('slow'), seq: 4 });
+  assert.equal(p.text(), S4);
+
+  const q = page(ended('window', { engineNotice: 'other', seq: 5 }));
+  assert.ok(q.note());
+  q.c.status(ended('window', { engineNotice: 'shown', seq: 7 }));
+  q.c.dismissNotice();
+  q.c.status(ended('window', { engineNotice: 'other', seq: 6 }));
+  assert.equal(q.note(), null, 'the notice does not come a second time');
+  assert.equal(q.calls.length, 1);
+  q.c.status(status({ seq: 7 }));
+  q.c.status(status({ seq: 8, engineNotice: 'other' }));
+  assert.ok(q.note(), 'the same or a larger number counts');
 });
 
 test('Uninstall in Steam: T2 only when Steam already ran', () => {

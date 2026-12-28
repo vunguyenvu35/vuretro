@@ -115,7 +115,7 @@ export const api = {
   importGptk: (source) => call('import_gptk', { source }),
   removePcEngine: (id) => call('remove_pc_engine', { id }),
   storageReport: () => call('storage_report'),
-  // STEAM-1 (INTERFACE-SPEC 2.8): `SteamStatus` = {available, state, games, and ADR-013's opening, openEnd, engineNotice}; errors are `SteamIssue` = {kind, needed?, free?, log, logShown}
+  // STEAM-1 (INTERFACE-SPEC 2.8): `SteamStatus` = {available, state, games, and ADR-013's seq, opening, openEnd, engineNotice}; errors are `SteamIssue` = {kind, needed?, free?, log, logShown}
   steamStatus: () => call('steam_status'),
   setupSteam: () => call('setup_steam'),
   cancelSteamSetup: () => call('cancel_steam_setup'),
