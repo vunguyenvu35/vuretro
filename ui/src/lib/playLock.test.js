@@ -1,6 +1,6 @@
 // PLAY-LOCK-01: while a game is open or starting no other can be started. The rules (playLock.js), and the store with a
 // backend of the test behind `api`, loaded on the server side of Vite. What each control shows is tested with the control.
-import test, { after, before, beforeEach } from 'node:test';
+import test, { after, before, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 
@@ -22,6 +22,7 @@ before(async () => {
   ({ api } = await vite.ssrLoadModule('/src/lib/api.js'));
   app = store.app;
   const overview = await api.overview();
+  mock.timers.enable({ apis: ['setTimeout'] }); // the store asks again in 1 s and in 5 s: no test waits for it, or leaves it behind
   const launch = (name) => (key) => {
     calls.push([name, key ?? null]);
     return new Promise((ok, no) => (waiting = { ok, no }));
@@ -33,10 +34,10 @@ before(async () => {
     launchDemo: launch('demo'),
   });
 });
-after(() => vite.close());
+after(() => (mock.timers.reset(), vite.close()));
 beforeEach(() => {
   [calls, backend, waiting] = [[], null, null];
-  Object.assign(app, { launching: null, steamWait: null, playing: null, playingPath: null, playingNote: '', overview: null });
+  Object.assign(app, { launching: null, steamWait: null, playing: null, playingPath: null, overview: null });
   ui.toasts.length = 0;
 });
 
@@ -129,8 +130,7 @@ test('after a reload the page knows the open game, by the name the person sees',
   }
 });
 
-test('after a reload during a start the lock is back, for Steam with its card, until the start ends', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('after a reload during a start the lock is back, for Steam with its card, until the start ends', async () => {
   backend = starting(S.path, 'Steam says');
   await store.refresh();
   assert.deepEqual(lock.busy(app), { kind: 'starting', key: S.path, title: S.title });
@@ -140,7 +140,7 @@ test('after a reload during a start the lock is back, for Steam with its card, u
   assert.deepEqual(calls, []);
   // no answer will come to this page: it asks again
   backend = open(S.path, 'Steam says');
-  t.mock.timers.tick(5000);
+  mock.timers.tick(5000);
   await settle();
   assert.deepEqual(lock.busy(app), { kind: 'open', key: S.path, title: S.title });
   assert.deepEqual([app.launching, app.steamWait], [null, null]);
@@ -151,7 +151,7 @@ test('after a reload during a start the lock is back, for Steam with its card, u
   assert.equal(lock.busy(app).kind, 'starting');
   assert.equal(app.steamWait, null, 'the wait card is for Steam only');
   backend = null; // it failed
-  t.mock.timers.tick(5000);
+  mock.timers.tick(5000);
   await settle();
   assert.equal(lock.busy(app), null);
 });
@@ -199,19 +199,17 @@ test('an old answer about the open game never beats a newer one', async () => {
   }
 });
 
-test('the end of a set-up that this page did not ask for makes it look again', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('the end of a set-up that this page did not ask for makes it look again', async () => {
   await store.onPrepared({ baseStep: false }); // the page was reloaded while a Windows game was set up
   await settle();
   assert.equal(lock.busy(app), null, 'the game is not started yet');
   backend = open(B.path);
-  t.mock.timers.tick(5000);
+  mock.timers.tick(5000);
   await settle();
   assert.deepEqual(lock.busy(app), { kind: 'open', key: B.path, title: B.title });
 });
 
-test('a Windows game that is set up shows as starting after a reload, and its start is found a second after the set-up', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('a Windows game that is set up shows as starting after a reload, and its start is found a second after the set-up', async () => {
   backend = starting(B.path);
   await store.refresh();
   assert.deepEqual(lock.busy(app), { kind: 'starting', key: B.path, title: B.title });
@@ -220,7 +218,7 @@ test('a Windows game that is set up shows as starting after a reload, and its st
   await settle();
   assert.equal(lock.busy(app), null);
   backend = open(B.path);
-  t.mock.timers.tick(1000);
+  mock.timers.tick(1000);
   await settle();
   assert.deepEqual(lock.busy(app), { kind: 'open', key: B.path, title: B.title });
 });
