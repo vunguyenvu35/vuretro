@@ -505,8 +505,13 @@ export function onPreparing(line) {
 /** `pc-prepared`: the card goes; the notice is read once if this run showed the card and ran a base step. */
 export async function onPrepared(payload) {
   const [cardShown, path] = [app.cardShown, app.preparingPath];
-  // after a reload no press waits for this set-up: its game may open now or in a moment
-  if (!app.retrying && (!app.launching || app.launching.restored)) refresh().then(recheckPlaying);
+  // after a reload no press waits for this set-up: its game opens now or in a moment
+  if (!app.retrying && (!app.launching || app.launching.restored)) {
+    refresh().then(() => {
+      setTimeout(refresh, 1000);
+      recheckPlaying();
+    });
+  }
   app.preparing = null;
   app.retrying = false;
   app.cardShown = false;

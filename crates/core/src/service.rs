@@ -77,6 +77,10 @@ mod steam_play;
 /// What setting a game up says when it is being set up already (by an earlier press of Play).
 pub const PC_BUSY: &str = "this game is already being set up: wait for it to finish";
 
+/// What the claim of a set-up for Play starts with; the path of the game follows. Trying the
+/// components again and the installer of a disc do not make it.
+const PLAY_CLAIM: &str = "play:";
+
 /// A claim on something that only one thing at a time may do (setting a game up, getting a
 /// core): given back when it is dropped, however the work ended.
 struct Busy<'a> {
@@ -802,6 +806,7 @@ impl App {
         games.extend(crate::steam_library::steam_views(&steam, &systems, &meta));
         // asked last: the scan above can take longer than a game
         let playing = self.playing.lock().unwrap().as_ref().map(PlayingView::from);
+        let playing = playing.or_else(|| self.set_up_for_play());
 
         Overview {
             data_dir: self.paths.data_dir().to_string_lossy().into_owned(),
@@ -822,6 +827,19 @@ impl App {
             collections,
             playing,
         }
+    }
+
+    /// The Windows game that Play is setting up (`prepare_pc`), which takes minutes before the game
+    /// has the playing slot: for the page it is starting (PLAY-LOCK-01).
+    fn set_up_for_play(&self) -> Option<PlayingView> {
+        let claims = self.installing.lock().unwrap();
+        let path = claims.iter().find_map(|k| k.strip_prefix(PLAY_CLAIM))?;
+        let title = Path::new(path).file_stem()?.to_string_lossy().into_owned();
+        Some(PlayingView {
+            title,
+            key: Some(path.to_string()),
+            open: false,
+        })
     }
 
     // ---------- settings and favorites ----------
@@ -1786,6 +1804,7 @@ impl App {
         let Some(_busy) = Busy::claim(&self.installing, &format!("pc:{path}")) else {
             return Err(PC_BUSY.into());
         };
+        let _starting = Busy::claim(&self.installing, &format!("{PLAY_CLAIM}{path}"));
         installer.set_pc_raw_gamepads(self.settings.lock().unwrap().pc_raw_gamepads);
         installer
             .prepare_pc_game(Path::new(path), &log)
