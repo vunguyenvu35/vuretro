@@ -1025,4 +1025,21 @@ mod tests {
         let file: serde_json::Value = serde_json::from_str(&file).unwrap_or_default();
         assert_eq!(made, file, "see the comment of this test");
     }
+
+    // R28: the command needs a running app, so only its source shows that it hands the sentence on
+    #[test]
+    fn play_gives_the_sentence_of_both_preparations_to_the_end_of_the_game() {
+        let source = include_str!("launch.rs");
+        let source = source.split_once("#[cfg(test)]").unwrap().0;
+        let play = source.split_once("pub async fn launch_game(").unwrap().1;
+        let play = play.split_once("\n}\n").unwrap().0;
+        for step in [
+            "let (prepared, held) = prepare_step(",
+            ".map_or(&[][..], Running::setup_lines);",
+            "graphics_of(&path, held, last)",
+            "watch(&app, &shell, running, graphics);",
+        ] {
+            assert!(play.contains(step), "{step}");
+        }
+    }
 }

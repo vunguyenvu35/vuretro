@@ -50,14 +50,20 @@ All in `crates/library/src/adapters/`.
 - T3 is `NO_DXMT`, said when `dxmt_engine` fails, and (2c) when DXMT is chosen and Sikarugir cannot be fetched.
 - Tests: `DiscGame` is the whole way of Play with a made-up engine. `NO_RENDERER` refuses every fetch of a renderer in tests, and `auto_import` finds nothing in tests: neither the network nor the person's folders.
 
-## Run 2c (engineer, 2026-12-29), and the contract with the page for 2d
+## Run 2c (engineer, 2026-12-29)
 - The lines are constants in `wine_installer.rs`, exported from `adapters` as the `LINE_BASE_*` are: `LINE_DXVK_NOT_ADDED` (T1), `LINE_PARTS_NOT_CHANGED` (T2), `LINE_PARTS_LEFT` (T2b), compared whole; `LINE_PUTTING_BACK` (T4) is a beginning, ` (before: DXMT)` or ` (before: DXVK, DXMT)` follows. The rules stand above them.
-- Order in one Play, all as plain strings of `pc-preparing`: T4 (0 or 1), "Getting the renderer ..." (0 or 1), one of T1, T2, T2b (0 or 1), "Starting the game with the renderer: ..." (last), then `pc-prepared`.
-- **Which game:** `pc-preparing` has no path and two games can be set up at once. Answered (ta, design rev 7, 3a; ADR-017 proposed): the sentence comes with `game-exited`, not as a line.
+- Order in one preparation: T4 (0 or 1), "Getting the renderer ..." (0 or 1), one of T1, T2, T2b (0 or 1), "Starting the game with the renderer: ..." (last).
 - One Play prepares twice: `prepare_pc`, then `launch_pc` with a log that drops its lines. So a fetch that fails is tried twice, and `renderer.log` has two entries (accepted). T2b is said in the first.
 - A link that was left is forgotten when that change could not be finished and another renderer is then chosen: `renderer:part-left` is written only at the end. Accepted as a limit.
 
+## Run 2d (engineer, 2026-12-29): the page says it at the end (ADR-017, proposed)
+- `launch.rs`: `prepare_step` holds T1, T2, T2b back (`HELD_BACK`); `graphics_of` chooses by the last preparation (`Running::setup_lines`); `Exited.graphics` is `{game, text}` or null, always there.
+- `quickExit.js`: alone it is the card `{game, graphics}`; with a quick exit `alsoGraphics` adds the first sentence. `launchcard.js` has T4. The card itself is not changed.
+- `gameExited.contract.json`, made by Rust: `nothing`, `dxvk`, `parts`, `partsLeft`, `dxvkAndQuickExit`. In 2e the mock's payloads must be among them; the mock's quick exits have no key `graphics` yet. `launch_game` needs a running app: its wiring is tested by its source only.
+- `install_note`: at an install, D3DMetal that is not there gives the sentence of `gptk::check` in place of T2.
+
 ## Commands and results
+- `src-tauri` is a workspace of its own: `cargo test --manifest-path src-tauri/Cargo.toml --bins commands::launch`; with `VURETRO_WRITE_CONTRACT=1` and the filter `game_exited_contract` it writes the contract.
 - `cargo test -p vuretro-library --lib`; a made-up game for tests: `Renderers` in the tests of `wine_installer.rs`.
 
 ## Do not read again
@@ -70,6 +76,5 @@ All in `crates/library/src/adapters/`.
 - The four questions after 2a are answered (ta, design rev 5, section 3): texts T1 to T4, not on the set-up card, which is gone at `pc-prepared` before anyone can read it.
 - `dxmt_engine` gives only "download failed: ..." today: T3 names DXMT.
 - Screen spec (designer): T1 and T2 on the message card after the game, T3 reworded. Q-04 answered (ta, design rev 6, section 3): `renderer:part-left` remembers a link or folder that was left; DXMT gets the same words. Q-05 confirmed by reading: a row of its own.
-- **2d, 45 min, Engineer:** Rust, then the words of the card (design, sections 3a and 6): R24, R28 to R30, V8, V11. T1, T2 and T2b are no longer lines of `pc-preparing`; `store.svelte.js` and `App.svelte` do not change.
 - **2e, 25 min, Engineer:** `mock.js`, three `ui-shots` scenarios, changelog, handoff.
 - **Not to be merged before 2e.** Then the test, 40 min, Tester.
