@@ -80,7 +80,12 @@ Each system card shows **Ready**, **BIOS missing**, **Core missing** or **Off**,
 
 Select a game and press **Play** (or double-click it, or press `Enter`). If **Play** is locked, the reason is shown: a missing BIOS or core, or the system is switched off.
 
-**One game at a time.** While a game is open, pressing **Play** on another one shows "<game> is already open" instead of opening a second window. Close the game first (`Esc`, then `Esc` again to confirm).
+**One game at a time.** From the moment you press **Play** until the game has ended, no other game can be started. You can still browse, search and use the **...** menu.
+
+- The Play buttons of the other games show a lock and say which game it is: "<game> is open", or "Starting <game>…". In the library their covers are dimmed, and the open game has a **Playing** badge.
+- **To stop the game**, close it in its own window, press `⌘⌥Q` (`Ctrl+Alt+Q` on Windows and Linux) from anywhere, or press **Stop** in the "Playing" notice at the bottom of the library. These stop it at once.
+- **On Home** the game's own button reads **Stop game** and asks before it stops: anything the game has not saved is lost. Pressing Play on another game takes you to the open one. The demo has no picture on Home, so its **Stop** is in the "Playing" notice.
+- After **Stop** the buttons unlock when the game is really gone, which can take a few seconds.
 
 The Library has **All games**, **Recently played** and **Favorites**, plus one entry per system. Search with `⌘K` / `Ctrl+K` (or `⌘F`). Sort by recent, A–Z or size, and switch between grid and list. **Pictures.** A game shows the picture it already has: cover art you chose or downloaded, or a preview made before. Only a game with none gets a preview made, by running it for a short while in the background, and only while its card is on screen (or about to be): scroll to other games and those are made next, the ones you scrolled past are dropped. Closing a game does **not** replace its picture with the last frame.
 
