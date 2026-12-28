@@ -1,6 +1,6 @@
 ---
 id: SPEC-STEAM-ENGINE-PATCH
-status: approved (sections 1-14 on 2026-12-23; section 15 and every line marked "DEF-034" on 2026-12-28)
+status: approved (sections 1-14 on 2026-12-23; section 15 and every line marked "DEF-034" on 2026-12-28; REQ-STEAMPATCH-39 and AC-26..28 by a second approval the same day)
 date: 2026-12-23
 revised: 2026-12-28, DEF-034 (BA): section 15 added; lines marked "DEF-034" added to REQ-STEAMPATCH-04, -08, -10, -11, AC-06 and section 7. Same day (TA): the lines marked "TA ruling" in section 15 (Q-22, Q-23, Q-24), checked by the BA. Same day (BA): approval recorded, notice = option B, lines marked "with slice B" added to REQ-STEAMPATCH-10 and AC-05
 author-role: ba
@@ -708,6 +708,14 @@ This is slice A. It does not depend on the notice of section 15.4 (slice B).
   - Making the copy (at most 3 s, once per version of the fix) comes on top. **(TA ruling, Q-24)** The other waits share one limit of 7 s, so the longest possible addition is 10 s, copy included.
   - **(TA ruling, Q-24)** During Play, the existing "Starting Steam…" card also covers these waits, once they last longer than 1 s. Its Stop waiting ends the wait and gives up that Play with no message, as today: the game is not started and Play works again.
   - Quit takes at most 35 s in all, as today. Within that, Steam gets 13 s instead of 15 s to close by itself. Closing took 7 s when it was seen (backlog STEAM-TRAY-1).
+- **REQ-STEAMPATCH-39** (decision, **approved 2026-12-28**: the stakeholder, "Duyệt" (in chat, relayed by the coordinator), to "Thêm quy tắc "mỗi lúc chỉ một lần khởi động Steam" vào DEF-034 chứ?"; added after the approval of the rest of section 15; source: TA design 4, "One start at a time"; observation: two starts 8 s apart in `steam.log` of 2026-12-28, and the stakeholder's "Có bấm lại", both as relayed): **One start at a time.** While vuretro is starting Steam, another Open Steam, Play or Uninstall in Steam does not start Steam a second time. It waits for the first start.
+  - If the first start worked:
+    - an Open Steam that waited for another Open Steam needs nothing more;
+    - Play and Uninstall in Steam go on with the Steam that was started;
+    - an Open Steam pressed during the start of a Play or an Uninstall in Steam is passed on to that Steam, so that Steam's window shows.
+  - If the first start failed, the waiting one tries once itself.
+  - Stop waiting ends a Play that waits here, as in REQ-STEAMPATCH-37.
+  - If vuretro quits meanwhile, Steam is not started, and no message shows.
 
 ### 15.3 Acceptance criteria of the main fix
 
@@ -723,6 +731,9 @@ Automated, with stand-in processes (no Wine, no Steam). The stand-in for Wine's 
 | AC-22 | REQ-STEAMPATCH-36, -37 | Given a process of Steam's Windows that survives Wine's stop and ignores a normal request, When vuretro quits, Then it is gone, Steam was asked to close first, and all waits add up to at most 35 s. The same for Remove Steam |
 | AC-23 | REQ-STEAMPATCH-33 | Given other processes in the list (another prefix, another app), When Steam is started and when vuretro quits, Then all of them are still there |
 | AC-24 | REQ-STEAMPATCH-32, -33 | Given two real test processes named like `winedevice.exe` that ignore a normal request, one tied to a temporary prefix of the test and one to another, When the first prefix is cleared, Then only the first process ends (macOS, no Wine) |
+| AC-26 | REQ-STEAMPATCH-39 (approved 2026-12-28, "Duyệt"; T12) | Given an Open Steam that is still starting Steam, When Open Steam is pressed again, Then Steam is started once, the log has one engine line and is renewed once, the three Dock values (REQ-STEAMPATCH-06, -29) are written once, and both presses end without an error. This fails on the code before the fix |
+| AC-27 | REQ-STEAMPATCH-39 (approved 2026-12-28, "Duyệt"; T13) | Given a Play that is still starting Steam, When Open Steam is pressed, Then Steam is started once, and the Open Steam is then passed on to it once. Given an Open Steam that is still starting Steam, When Play is pressed, Then Steam is started once, and the game starts after that. Given a first start that fails, Then the waiting one makes one attempt of its own. Given a Play that waits for another start, When Stop waiting is pressed, Then its wait ends and the game is not started |
+| AC-28 | REQ-STEAMPATCH-39, -36 (approved 2026-12-28, "Duyệt"; T14) | Given vuretro is starting Steam and `steam.exe` is not there yet, When vuretro quits, Then `steam.exe` is not started afterwards and no message shows |
 
 On the stakeholder's Mac:
 
