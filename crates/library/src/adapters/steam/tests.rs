@@ -5357,7 +5357,9 @@ mod play {
     fn the_region_reader_finds_a_file_this_process_only_maps() {
         use std::os::unix::io::AsRawFd;
         let dir = tempfile::tempdir().unwrap();
-        let server = dir.path().join(".wine-501").join("server-1000011-26fec6b");
+        // a server of its own: another test of this process holds a file of `our_server()` open
+        let name = ServerDir::new(501, 0x1000011, 0x26f_0003);
+        let server = dir.path().join(name.uid_dir()).join(name.server());
         std::fs::create_dir_all(&server).unwrap();
         let file = server.join("tmpmap-99c6590f");
         std::fs::write(&file, vec![7u8; 4096]).unwrap();
@@ -5378,10 +5380,10 @@ mod play {
         let sys = RealSys::new(Paths::new(dir.path().join("data")));
         let me = std::process::id();
         let fds = sys.descriptor_paths(me).unwrap();
-        assert!(!our_server().held_by(&fds), "no descriptor left");
+        assert!(!name.held_by(&fds), "no descriptor left");
         let at = std::time::Instant::now();
         // the whole walk, resumed from its cursor until it ends (at most the lifetime cap)
-        let hit = |path: &Path| our_server().held_by(&[path.to_path_buf()]);
+        let hit = |path: &Path| name.held_by(&[path.to_path_buf()]);
         let mut from = 0;
         let mut used = 0;
         let end = loop {
@@ -6865,15 +6867,17 @@ mod leftover {
 
     #[test]
     fn a_setup_that_is_not_stopped_still_makes_its_first_start() {
-        let c = case("setup-goes-on");
-        c.before_first_start();
-        c.setup().unwrap();
-        c.one_cold_start_of_setup();
-        // its Steam is seen, and the turn was given back
-        c.a.open().unwrap();
-        assert_eq!(c.starts(), ["start steam", "start steam"]);
-        c.one_cold_start_of_setup();
-        c.done();
+        in_time(|| {
+            let c = case("setup-goes-on");
+            c.before_first_start();
+            c.setup().unwrap();
+            c.one_cold_start_of_setup();
+            // its Steam is seen, and the turn was given back
+            c.a.open().unwrap();
+            assert_eq!(c.starts(), ["start steam", "start steam"]);
+            c.one_cold_start_of_setup();
+            c.done();
+        });
     }
 
     impl Case {
