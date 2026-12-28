@@ -10,6 +10,7 @@ sources: >
   docs/05-quality/reports/tester/2026-12-23-test-steam-tray-1-r1.md 119-122;
   docs/01-business-analysis/reports/domain-expert/2026-12-23-{winemac-trial,steam-helper-dock-icon,steam-handoff-app-prefix}.md;
   facts of 2026-12-28 relayed by the main session (ps, lsof, steam.log). No process was started or signalled
+revised: 2026-12-28, after the BA's spec section 15 (Q-22, Q-23, Q-24, the notice text) and the user's first start on r3.1 (steam.log figures relayed by the main session)
 links: DEF-034; STEAM-TRAY-1; STEAM-DOCK-2; ADR-008; ADR-011; ADR-012; CD-038; SPEC-STEAM-ENGINE-PATCH; docs/04-wbs/context/DEF-034.md
 ---
 Role: ta
@@ -34,13 +35,13 @@ The design therefore does not depend on who left the process.
 
 ## 2. Design in short
 
-- **Fix 1, the rule.** The copy is made unless the prefix is *live*. An orphan does not make it live. This alone cures the defect, even when the orphan cannot be ended.
+- **Fix 1, the rule.** The copy is made unless the prefix is *live*: its wineserver runs or may run, or `steam.exe` or the app's own child is there. Nothing else makes it live. This alone cures the defect, even when a leftover cannot be ended.
 - **Fix 2, hygiene.** Orphans are ended before a cold start, and at quit.
 - **Fix 3, the notice.** The user is told when Steam still runs on the stock engine (separate slice, section 6).
 
 ## 3. What counts as a leftover
 
-New file `adapters/steam/leftover.rs`, pure over `SteamSys`. `prefix_look()` returns `{ server: Yes | No | Unknown, steam, helper, programs, services: Vec<ProcInfo> }`.
+New file `adapters/steam/leftover.rs`, pure over `SteamSys`. `prefix_look()` returns `{ server: Yes | No | Unknown, steam, programs, services: Vec<ProcInfo>, complete }`. `complete` is false when a walk was cut short.
 
 **Ours for certain** (all of them, else the process is not touched):
 - it belongs to this user, and its first argument is a Windows path (`is_candidate`);
@@ -49,36 +50,40 @@ New file `adapters/steam/leftover.rs`, pure over `SteamSys`. `prefix_look()` ret
 
 **Server state.** `Yes`: a `wineserver` holds that directory. `Unknown`: some `wineserver` of this user has unreadable descriptors, or the prefix cannot be read. `Unknown` is treated as `Yes`. (Today's `server_seen` reads this case as "no server", which is safe for a probe but not for a kill.)
 
-**Services**: `winedevice`, `services`, `plugplay`, `svchost`, `rpcss`, `explorer`, `conhost` (`.exe`), under `C:\windows\` only. Anything else that is tied is a *program*.
+**Services**: `winedevice`, `services`, `plugplay`, `svchost`, `rpcss`, `explorer`, `conhost` (`.exe`), under `C:\windows\` only. Anything else that is tied, Steam's web helper included, is a *program*.
 
 | Found | Live? | Cold start | Quit (after `-k`, `-w`) |
 |---|---|---|---|
 | Service, server `No`, at least 5 s old (**orphan**) | no | SIGKILL, then `ensure` | SIGKILL |
+| Service, server `No`, under 5 s old | no | never signalled; `ensure` | SIGKILL |
+| Game, web helper or other program, server `No` (dead, for example `reg.exe`) | no | never signalled; `ensure` | SIGKILL |
 | Service, server `Yes` or `Unknown` | yes | wait (section 4), never signalled | SIGKILL |
-| `steam.exe`, web helper, the app's own child | yes | as today: `look` | SIGKILL if still there |
-| A game or other program, with or without a server | yes | never signalled: `look` | SIGKILL if still there |
+| `steam.exe` or the app's own child, any server state | yes | as today: `look` | SIGKILL if still there |
+| Game, web helper or other program, server `Yes` or `Unknown` | yes | never signalled; `look`, no wait | SIGKILL if still there |
 | A leftover wineserver alone | yes | wait; it ends by itself | `-k`, `-w` as today |
 | Not tied, other user, unreadable | not ours | never signalled | never signalled |
 
 Why an orphan is safe to end: a Wine process cannot work without its server (each server call ends the thread, `ntdll/unix/server.c`), and a new server does not take it back. The registry is saved by the server, not by this process.
 
+**Why the copy may be made beside a dead program or a young service** (Q-22, Q-23). With server `No`, nothing in the prefix can still work, so no running Steam is switched. Making the copy only adds a folder. It is safe even if `No` were wrong, on one condition: **`ensure` prunes other copies only when the look was complete and nothing is tied any more**. A live process we misjudged would otherwise lose files it has yet to load. New argument: `steam_engine_ensure(stock, prune)`. The next cold start with nothing left prunes. A program is not signalled, because a wrong guess there could cost a saved game; a service has nothing to lose. The 5 s age limits the signal only, never the copy.
+
 ## 4. When and how
 
 **Cold start** (`start_with` for Open Steam and Uninstall; `play` when Steam does not run; once at the start of `setup`). New `prepare_engine()`, all under `engine_lock`:
-1. `prefix_look()`. If Steam, the helper, the child or a program is there: `look`, as today.
-2. Server `Yes`/`Unknown` with services only: if `look` gives the patched copy, use it. Otherwise wait for the server to leave, at most 8 s, looking every 250 ms. Wine ends an idle server by itself after a few seconds. Still there: `look`.
-3. Server `No`: end the orphans, then `ensure`, **also when an orphan would not die**.
+1. `prefix_look()`. If `steam.exe` or the child is there: `look`, as today.
+2. Server `Yes`/`Unknown`: if `look` gives the patched copy, use it. If a program is there, `look`, with no wait. With services only, wait for the server to leave, at most 6 s, looking every 250 ms and at Play's `stop`. An idle server ends by itself after about 5.5 s in upstream Wine (3 s idle, 2 s after it asks the services to end, 0.5 s to end them). Still there: `look`.
+3. Server `No`: end the orphans (services at least 5 s old), then `ensure`, **whatever is still there**: an orphan that would not die, a younger service or a dead program.
 
 `engine_for` stays for `signed_in`, `shut_down` and setup steps, with the new rule (`ensure` only when not live). It never waits or signals.
 
 **Ending one process.** New `SteamSys::signal_if(pid, start_time, kill) -> bool`: `tie_macos::alive(pid, start_time)`, then `libc::kill` at once. Just before it, the caller repeats the tie for that PID and the server check.
 - SIGKILL directly. SIGTERM was ignored every time it was tried here (six processes), and an orphan has nothing to save.
-- Then `alive` every 50 ms, at most 2 s for all of them together. One attempt per start, no loop.
+- Then `alive` every 50 ms, at most 0.5 s for all of them together (2 s at quit). A longer wait gains nothing, since the copy does not depend on it. One attempt per start, no loop.
 - One `steam.log` line: `ended N leftover processes of Steam's Windows`, or `N leftover processes could not be ended`. No path and no command line.
 
 **PID reuse.** PID and start time (seconds) are checked right before the signal. What remains is a reuse within microseconds: accepted.
 
-**Races.** `engine_lock` covers two starts inside the app. A Steam started elsewhere always has its server before its first service, so a service with no server is never a start in progress. The 5 s age is a second guard.
+**Races.** `engine_lock` covers two starts inside the app. A Steam started elsewhere always has its server before its first service, so a service with no server is never a start in progress. The 5 s age is a second guard for the signal.
 
 **At vuretro start: nothing.** The app may be adopting a live Steam (ADR-008), and the next cold start clears orphans anyway.
 
@@ -88,9 +93,15 @@ Why an orphan is safe to end: a Wine process cannot work without its server (eac
 |---|---|---|
 | No Wine process on the Mac | at most 20 ms | log line, real Mac |
 | Other Wine programs running | at most 500 ms (walk cap) | same |
-| Orphans that die | at most 1 s | same |
-| An orphan that will not die | at most 2.5 s | fake clock |
-| Idle live server and no copy yet | at most 8 s, in practice only on the first start after an update | fake clock |
+| Orphans, whether they die or not | at most 1 s, the look included | same; fake clock |
+| Idle live server and no copy yet | at most 6 s, in practice only on the first start after an update | fake clock |
+| **All of these together** | **at most 7 s, one shared deadline**, so at most 10 s with the copy | fake clock |
+
+The copy's budget is 3 s, once per build; it took 1.065 s on the user's Mac on 2026-12-28.
+
+**What shows meanwhile** (Q-24, read from the code)
+- **Play:** the wait card needs a line, and the first line is sent after the engine is chosen, so nothing shows during these waits. `play` therefore sends the existing line "Starting Steam" before `prepare_engine` when Steam does not run. The existing card then shows after 1 s, and its Stop works. No new design.
+- **Open Steam:** nothing shows until `steam.exe` was started; then one toast for 4.2 s; then nothing until Steam's own window (`steam.svelte.js:119`; the menu row reads "Open Steam" throughout). The user's first start on r3.1 had no leftover: `steam.exe` came about 14 s after the copy was made and the window about a minute after the click, and the user took it for a failure. This gap is there without DEF-034, and a toast moved to the press would not cover a minute. It needs a Designer and **a backlog item of its own**. DEF-034 changes nothing here.
 
 ## 5. Quit path
 
@@ -104,17 +115,19 @@ Smallest change: in `shut_down`, after `ServerWait`, every process still tied to
 
 Nothing when it works. When a cold start ends on the stock engine, one toast, once per Steam run, in place of "Starting Steam. Its window opens in a moment." (after Play, a toast of its own):
 
-> Steam is running without Vuretro's Dock and menu bar fix. To get it back, quit Vuretro, then open Steam again.
+- Always: "Steam is running without Vuretro's fix for the Dock and menu bar."
+- Then, only for `leftover`, after Open Steam: "To bring the fix back, quit and reopen Vuretro, then open Steam."
+- Then, only for `leftover`, after Play: "To bring the fix back, finish your game, then quit and reopen Vuretro." Quitting stops the game, so the notice must not ask for it at once.
 
-The second sentence shows only for `no-copy` (something still ran), where quitting does help. For other reasons (the disk cannot clone, no patched build) only the first shows. The override `VURETRO_STEAM_ENGINE=stock` shows nothing. Final words: Designer and BA.
+`leftover` means that no copy could be made because the prefix was live. The page knows which action was used and picks the sentence. For other reasons (the disk cannot clone, no patched build) only the first shows. The override `VURETRO_STEAM_ENGINE=stock` shows nothing. The texts are the BA's (REQ-STEAMPATCH-38).
 
 Contract: `SteamStatus` gets `stockEngine: "none" | "leftover" | "other"`, in memory only, set at a cold start and back to `none` when Steam stops. It travels with `steam_status` and `steam-state`, so Open Steam and Play share it. Additive: an older page ignores it. No stored format changes.
 
 ## 7. The old copy (r2) and disk use
 
 - The copies have different folders (`sikarugir-10.0-<sha12>`), so r3.1 is made beside r2.
-- `ensure` prunes r2 in the same call, unchanged. Orphans are ended first. If one survives, deleting its files is still safe on macOS: a mapped file stays until its last user ends.
-- Disk: about 10 MB more while both exist (the copies are clones), freed when the orphan ends or the Mac restarts.
+- `ensure` prunes r2 in the same call only when nothing is tied any more (section 3). Otherwise r2 stays until a later cold start.
+- Disk: about 10 MB more while both exist (the copies are clones).
 
 ## 8. Risks
 
@@ -122,9 +135,10 @@ Contract: `SteamStatus` gets `stockEngine: "none" | "leftover" | "other"`, in me
 |---|---|---|---|
 | R1 | A live Steam or game is taken for an orphan | unsaved game progress | only services are signalled, only with server `No`; `Unknown` counts as live |
 | R2 | Another prefix's process is hit | that game stops | the server directory tie, repeated just before the signal |
-| R3 | The copy is made or pruned under a live server we did not see | Steam may miss files of the old copy | same live check; Steam, helper, child and programs are each enough |
-| R4 | An orphan `steam.exe` with no server | Open Steam hands off to a dead client, as today | not signalled; not seen so far; log it separately if it is |
+| R3 | The copy is made under a live server we did not see | none expected: a folder is added, and both engines are the same Wine build | no pruning while anything is tied or a walk was cut |
+| R4 | A dead `steam.exe` with no server | as today: the app takes it for a running Steam, so no copy is made until quit | not signalled; not seen so far. The one leftover that criterion 2 does not cover |
 | R5 | macOS changes what `proc_pidinfo` gives | orphans are not recognised | nothing is ended; Fix 1 still makes the copy |
+| R6 | A dead process of the very game that is played | Play may follow it as the game, as today | not changed here; not seen |
 
 **Way back:** revert the commit. There is no stored data. `VURETRO_STEAM_ENGINE=stock` still works.
 
@@ -136,9 +150,9 @@ Change the fake first: `server -k` ends only processes marked as reached by the 
 |---|---|---|
 | T1 | Orphan `winedevice.exe`, no server, copy missing: Open Steam ends it and starts on the patched copy. **Fails before the fix** | fake |
 | T2 | Same for Play, and for Uninstall in Steam | fake |
-| T3 | The orphan survives SIGKILL: Steam still starts on the copy, within 2.5 s | fake clock |
-| T4 | Never signalled: another prefix's `winedevice.exe`, an unreadable one, one under 5 s old, a cut walk, a game, `reg.exe` | fake |
-| T5 | Server `Yes` or `Unknown`: no signal; waits at most 8 s; then `look` | fake clock |
+| T3 | The orphan survives SIGKILL: Steam still starts on the copy, within 1 s; r2 is not pruned | fake clock |
+| T4 | Never signalled: another prefix's `winedevice.exe`, an unreadable one, one under 5 s old, a cut walk, a dead game, a dead `reg.exe`. With no server and no Steam, each still gets the patched copy; r2 is not pruned while one of ours is left or the walk was cut | fake |
+| T5 | Server `Yes` or `Unknown`: no signal; waits at most 6 s, or not at all with a program or a ready copy; then `look`; Play's Stop ends the wait; the shared 7 s holds | fake clock |
 | T6 | PID reused with another start time: no signal | fake |
 | T7 | Quit: a survivor of `-k` that ignores SIGTERM is gone afterwards; the waits still add up to at most 35 s | fake; `limits` test |
 | T8 | Quit and cold start leave every other process of the list alone | fake |
@@ -152,7 +166,7 @@ Change the fake first: `server -k` ends only processes marked as reached by the 
 
 - **Slice A (Fix 1, Fix 2): no ADR.** ADR-008 (nothing left after quit), ADR-011 (the tie, signals by PID) and ADR-012 stand. This replaces "only when no process of the Steam prefix runs" in STEAM-TRAY-1 sections 3.2 and 5.1 by "only when the prefix is not live".
 - **Slice B (Fix 3): a short ADR-013**, because the page's contract gets a field. The TA writes it once the user has chosen.
-- **Spec (BA):** REQ-STEAMPATCH-11 (an orphan is not a running Steam), REQ-STEAMPATCH-10 and AC-05 (they say "no message to the person"; changed by the choice below), REQ-STEAM-26 (also a process that ignores a normal request), and new lines for sections 3, 4 and 6.
+- **Spec (BA):** REQ-STEAMPATCH-11 (a leftover is not a running Steam), REQ-STEAMPATCH-10 and AC-05 (they say "no message to the person"; changed by the choice below), REQ-STEAM-26 (also a process that ignores a normal request), and new lines for sections 3, 4 and 6.
 
 **For the user: when is the notice shown?**
 
@@ -162,10 +176,12 @@ Change the fake first: `server -k` ends only processes marked as reached by the 
 | **B. Every time Steam runs without the fix, except the support override (recommended)** | the user always knows; a trial round is not wasted again | a Mac that can never make the copy shows it at each Steam start |
 | C. Never, log only | no screen work, no ADR | misses criterion 3 of DEF-034 |
 
-Decided by the TA: SIGKILL without SIGTERM; no signal while a server lives; nothing at vuretro start; the limits above.
+Decided by the TA: SIGKILL without SIGTERM; no signal while a server lives; nothing at vuretro start; the copy is made whenever no server and no Steam is there (Q-22, Q-23); one shared limit of 7 s (Q-24).
+
+**Not part of DEF-034, each for a row of its own:** the missing sign while Steam starts (section 4), and a Mac Driver value that is not written within `APPDEFAULT_WRITE` (5 s; seen once on 2026-12-28, on the first start of the new copy). That one has another cause and another fix, and it leaves a prefix without the values with the wrong Dock state for one start.
 
 ## 11. Not verified
 
 - What ended the wineserver on 23 December, and whether a normal quit can leave an orphan.
 - That Sikarugir's build behaves like upstream Wine 10.0 in the parts cited.
-- All time budgets: none was measured. Nothing was run.
+- The time budgets of this design: none was measured. Only the making of the copy was (1.065 s, one Mac, relayed). I ran nothing.
