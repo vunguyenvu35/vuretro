@@ -279,6 +279,10 @@ struct Current {
     cold: bool,
     /// Since when a request is with Steam: only looks from then on can end the opening.
     handed: Option<Duration>,
+    /// The presses without an answer: no failure while there is one (ruling R3).
+    waiting: u32,
+    /// A press failed, not refused or cancelled: the log of the first one that did.
+    broke: Option<Option<String>>,
     next: Duration,
     helper_since: Option<Duration>,
     odd_since: Option<Duration>,
@@ -332,6 +336,9 @@ impl Current {
         let blind = look.there == WindowThere::CannotTell;
         if look.there == WindowThere::Yes {
             return Some(OpenResult::Window);
+        }
+        if self.waiting > 0 {
+            return None;
         }
         if lasts(self.gone_since, limits::GONE) {
             return Some(OpenResult::Closed);
@@ -456,6 +463,8 @@ impl SteamSigns {
                 uninstalls: 0,
                 cold: stopped,
                 handed: None,
+                waiting: 0,
+                broke: None,
                 next: now,
                 helper_since: None,
                 odd_since: None,
@@ -464,6 +473,9 @@ impl SteamSigns {
                 updating: false,
                 updated: Duration::ZERO,
             });
+        }
+        if let Some(c) = &mut self.current {
+            c.waiting += 1;
         }
         Press {
             id: self.last_id,
@@ -494,6 +506,7 @@ impl SteamSigns {
     /// Steam has the request of the press.
     pub fn handed_over(&mut self, now: Duration, press: &Press, started: Started) {
         if let Some(c) = self.current_of(press.id) {
+            c.waiting = c.waiting.saturating_sub(1);
             if started.cold {
                 // what was seen before was not this Steam
                 c.found_cold();
@@ -507,21 +520,27 @@ impl SteamSigns {
         self.started(now, started, true);
     }
 
-    /// The press was refused, cancelled or failed. Only the press that began the opening ends it;
-    /// a refusal or a cancelled start leaves no end.
+    /// The press was refused, cancelled or failed. The opening ends with it only if no press
+    /// waits for its answer and none went well (R3): `closed` if any of them failed, without an
+    /// end if all were refused or cancelled.
     pub fn failed(&mut self, press: &Press, kind: IssueKind, log: Option<String>) {
+        use IssueKind::*;
         let Some(c) = self.current_of(press.id) else {
             return;
         };
-        if press.joined {
-            if press.counted {
-                c.uninstalls -= 1;
-            }
+        c.waiting = c.waiting.saturating_sub(1);
+        if press.counted {
+            c.uninstalls -= 1;
+        }
+        if !matches!(kind, NotSetUp | Busy | NotInstalled | Cancelled) {
+            c.broke.get_or_insert(log);
+        }
+        if c.waiting > 0 || c.handed.is_some() {
             return;
         }
+        let broke = c.broke.take();
         self.current = None;
-        use IssueKind::*;
-        if !matches!(kind, NotSetUp | Busy | NotInstalled | Cancelled) {
+        if let Some(log) = broke {
             self.finish(press.id, OpenResult::Closed, log);
             self.late = None;
         }
@@ -673,9 +692,11 @@ impl SteamSigns {
         }
     }
 
-    /// vuretro itself closes Steam: the opening is over without an end, and so is the run.
+    /// vuretro itself closes Steam: the opening is over without an end, and so is the run. An old
+    /// failure goes too: it would speak of a Steam that is no more (R6).
     pub fn closing(&mut self) {
         self.current = None;
+        self.end = None;
         self.late = None;
         self.run = None;
     }
