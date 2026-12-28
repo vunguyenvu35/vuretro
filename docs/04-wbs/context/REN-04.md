@@ -59,7 +59,7 @@ All in `crates/library/src/adapters/`.
 ## Run 2d (engineer, 2026-12-29): the page says it at the end (ADR-017, proposed)
 - `launch.rs`: `prepare_step` holds T1, T2, T2b back (`HELD_BACK`); `graphics_of` chooses by the last preparation (`Running::setup_lines`); `Exited.graphics` is `{game, text}` or null, always there.
 - `quickExit.js`: alone it is the card `{game, graphics}`; with a quick exit `alsoGraphics` adds the first sentence. `launchcard.js` has T4. The card itself is not changed.
-- `gameExited.contract.json`, made by Rust: `nothing`, `dxvk`, `parts`, `partsLeft`, `dxvkAndQuickExit`. In 2e the mock's payloads must be among them; the mock's quick exits have no key `graphics` yet. `launch_game` needs a running app: its wiring is tested by its source only.
+- `gameExited.contract.json`, made by Rust: `nothing`, `dxvk`, `parts`, `partsLeft`, `dxvkAndQuickExit`. The mock's payloads are compared with it. `launch_game` needs a running app: its wiring is tested by its source only.
 - `install_note`: at an install, D3DMetal that is not there gives the sentence of `gptk::check` in place of T2.
 
 ## Commands and results
@@ -76,5 +76,4 @@ All in `crates/library/src/adapters/`.
 - The four questions after 2a are answered (ta, design rev 5, section 3): texts T1 to T4, not on the set-up card, which is gone at `pc-prepared` before anyone can read it.
 - `dxmt_engine` gives only "download failed: ..." today: T3 names DXMT.
 - Screen spec (designer): T1 and T2 on the message card after the game, T3 reworded. Q-04 answered (ta, design rev 6, section 3): `renderer:part-left` remembers a link or folder that was left; DXMT gets the same words. Q-05 confirmed by reading: a row of its own.
-- **2e, 25 min, Engineer:** `mock.js`, three `ui-shots` scenarios, changelog, handoff.
-- **Not to be merged before 2e.** Then the test, 40 min, Tester.
+- 2e is done (`#quickexit=dxvk|parts` in `mock.js`, `runGraphicsParts` in `ui-shots.quickexit.mjs`, pictures in `docs/03-design/REN-04/real`). Handoff: `reports/engineer/2026-12-29-handoff-REN-04.md`. Next: the test, 40 min, Tester.

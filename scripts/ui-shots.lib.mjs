@@ -144,6 +144,10 @@ export function listScenarios() {
     'home:quick-exit:long',
     'home:quick-exit:esc',
     'library:quick-exit:steam-game',
+    // REN-04: a game whose graphics parts could not be changed
+    'library:quick-exit:dxvk',
+    'library:quick-exit:parts',
+    'home:quick-exit:dxvk',
     ...STEAM_PLAY_SCENARIOS,
     ...STEAM_OPEN_SCENARIOS,
     ...STEAM_OPENING_SCENARIOS,
@@ -194,7 +198,7 @@ export function bootUrl(base, sc) {
 /** The mock's `#quickexit=` value a quick-exit scenario boots with (see ui/src/lib/mock.js), or null for any other scenario. */
 export function quickExitHash(sc) {
   if (sc?.tab !== 'quick-exit') return null;
-  return `quickexit=${{ generic: 'unknown', steam: 'steam', long: 'long', 'steam-game': 'steamgame' }[sc.variant] ?? 'onlinefix'}`;
+  return `quickexit=${{ generic: 'unknown', steam: 'steam', long: 'long', 'steam-game': 'steamgame', dxvk: 'dxvk', parts: 'parts' }[sc.variant] ?? 'onlinefix'}`;
 }
 
 /**
@@ -229,9 +233,22 @@ export function quickExitProblems(m) {
   return bad;
 }
 
-/** see the test */
-export function graphicsCardProblems() {
-  return [];
+/**
+ * Problems of the card about a game's graphics parts (REN-04 screen spec 3: V2, V5, V6), besides those of quickExitProblems.
+ * `m`: { cards, after (ms from the end of the game), title, body, buttons (names), rows (log rows, paths, Open Steam), cut
+ * (hidden height of the texts and of the card), sameFocus }; `want`: { title, body }.
+ */
+export function graphicsCardProblems(m, want) {
+  const bad = [];
+  if (m.cards !== 1) bad.push(`${m.cards} cards are shown (wanted 1, V2)`);
+  if (m.after > 1000) bad.push(`the card came ${m.after} ms after the end of the game (wanted 1000 at most, V2)`);
+  if (m.title !== want.title) bad.push(`the title is "${m.title}" (wanted "${want.title}", V2)`);
+  if (m.body !== want.body) bad.push(`the body is "${m.body}" (wanted "${want.body}", V2)`);
+  if (m.buttons.join() !== 'Dismiss') bad.push(`the buttons are ${m.buttons.join(', ')} (wanted Dismiss alone, V5)`);
+  if (m.rows) bad.push('the card has a log row, a path or Open Steam (V5)');
+  if (m.cut.some((x) => x > 0)) bad.push(`a text of the card is cut (${m.cut.join(', ')} px, V5)`);
+  if (!m.sameFocus) bad.push('the focus is not where it was before the card came (V6)');
+  return bad;
 }
 
 /**
