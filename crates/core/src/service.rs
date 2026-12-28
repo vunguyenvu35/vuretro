@@ -2094,8 +2094,11 @@ impl App {
             .unwrap_or_else(|| path.to_string());
         let zoom = std::cell::Cell::new(false);
         let dir = std::cell::RefCell::new(None);
+        let said = std::cell::RefCell::new(Vec::new());
         let mut running = self.begin(title, Some(path.to_string()), false, || {
-            let spec = installer.prepare_pc_game(Path::new(path), &|_| {})?;
+            let spec = installer.prepare_pc_game(Path::new(path), &|line| {
+                said.borrow_mut().push(line.to_string())
+            })?;
             zoom.set(spec.zoom);
             // the folder it is started in: the one asked for, else the program's own (as spawn_native)
             *dir.borrow_mut() = spec
@@ -2107,6 +2110,7 @@ impl App {
         if let Some(r) = running.as_mut() {
             r.zoom = zoom.get();
             r.program_dir = dir.into_inner();
+            r.setup_lines = said.into_inner();
         }
         Ok(running)
     }

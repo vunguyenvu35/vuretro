@@ -3268,21 +3268,21 @@ fn a_windows_game_is_prepared_ahead_of_play_with_what_it_does_told_and_other_gam
 // REN-04 (R28, ADR-017): one Play prepares twice, and the game that runs has what the last one said
 #[test]
 fn a_running_windows_game_has_the_lines_of_its_last_preparation_and_a_console_game_has_none() {
-    let (app, _, _) = pc_world(false);
-    app.install_core("wine", |_| {}).unwrap();
+    let (pc, _, _) = pc_world(false);
+    pc.install_core("wine", |_| {}).unwrap();
     let rom = "/roms/pc/counted.iso";
     let told = Mutex::new(Vec::new());
-    app.prepare_pc(rom, |l| told.lock().unwrap().push(l.to_string()))
+    pc.prepare_pc(rom, |l| told.lock().unwrap().push(l.to_string()))
         .unwrap();
     assert_eq!(told.lock().unwrap()[1], "preparation 1");
-    let running = app.launch_game(rom.into(), None).unwrap().expect("it runs");
+    let running = pc.launch_game(rom.into(), None).unwrap().expect("it runs");
     assert_eq!(
         running.setup_lines(),
         ["copying the game", "preparation 2"],
         "the last preparation, and only that one"
     );
-    app.wait_for_exit(running);
-    let demo = app.launch_demo().unwrap().expect("it runs");
+    pc.wait_for_exit(running);
+    let demo = app(&ready_world()).launch_demo().unwrap().unwrap();
     assert!(demo.setup_lines().is_empty());
 }
 

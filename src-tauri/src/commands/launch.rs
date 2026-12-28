@@ -276,7 +276,7 @@ fn prepare_step(
 
 /// The sentence about the graphics parts that `line` is, when it is one.
 fn held_back(line: &str) -> Option<&'static str> {
-    HELD_BACK.into_iter().find(|_| line.is_empty()) // the rule follows
+    HELD_BACK.into_iter().find(|said| *said == line)
 }
 
 /// What the end of the game at `path` says about its graphics parts. One Play prepares twice, and

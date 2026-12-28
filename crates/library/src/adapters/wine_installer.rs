@@ -1204,7 +1204,7 @@ fn install_note(
     check: impl FnOnce() -> Result<(), String>,
 ) -> Option<String> {
     let said = said?;
-    if said.is_empty() && renderer == gptk::RENDERER {
+    if said == LINE_PARTS_NOT_CHANGED && renderer == gptk::RENDERER {
         if let Err(why) = check() {
             return Some(why);
         }
