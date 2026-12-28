@@ -1,6 +1,8 @@
 //! Writing a data file so that it is always one whole version, the old or the new (SEC-AUDIT-1.2),
 //! and keeping a copy of one that was not understood (SEC-AUDIT-1.3).
 //! Knows nothing of the content.
+use std::borrow::Cow;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -48,12 +50,14 @@ pub fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> 
     done
 }
 
-/// Removes what a stopped save of `path` left behind: our own exact names, older than a day.
+/// Removes what a stopped save of `path` left behind: our own exact names, older than a day. Files
+/// whose long names begin alike share these names; at that age no save of any of them is running.
 pub fn sweep_tmp(path: &Path) {
     let Ok(target) = real_path(path) else { return };
     let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
         return;
     };
+    let name = part_for_tmp(name);
     let (Some(name), Ok(entries)) = (name.to_str(), fs::read_dir(dir)) else {
         return;
     };
@@ -85,11 +89,29 @@ fn real_path(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
-/// A new file `.<name>.<pid>-<n>.tmp` beside `target`. `private`: only for this account until it
+/// The longest name that a disk takes: 255 bytes on Linux, 255 UTF-16 units, which are never more
+/// than the bytes, on macOS and Windows.
+const LONGEST_NAME: usize = 255;
+/// `.`, and `.<pid>-<n>.tmp` with the largest numbers.
+const AROUND_NAME: usize = 1 + 1 + 10 + 1 + 20 + 4;
+
+/// What a temporary file of `name` has of that name: all of it, or of a long name as many whole
+/// letters from its start as leave room for the rest.
+fn part_for_tmp(name: &OsStr) -> Cow<'_, OsStr> {
+    const ROOM: usize = LONGEST_NAME - AROUND_NAME;
+    if name.len() <= ROOM {
+        return name.into();
+    }
+    let name = name.to_string_lossy();
+    let end = name.floor_char_boundary(ROOM);
+    OsString::from(&name[..end]).into()
+}
+
+/// A new file `.<name>.<pid>-<n>.tmp` beside `target`; a long name is cut. `private`: only for this account until it
 /// gets the mode of the file it replaces.
 fn create_tmp(target: &Path, private: bool) -> io::Result<(PathBuf, File)> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
-    let name = target.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let name = part_for_tmp(target.file_name().ok_or(io::ErrorKind::InvalidInput)?);
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -100,8 +122,8 @@ fn create_tmp(target: &Path, private: bool) -> io::Result<(PathBuf, File)> {
     let _ = private;
     loop {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let mut tmp = std::ffi::OsString::from(".");
-        tmp.push(name);
+        let mut tmp = OsString::from(".");
+        tmp.push(&name);
         tmp.push(format!(".{}-{n}.tmp", std::process::id()));
         let tmp = target.with_file_name(tmp);
         match options.open(&tmp) {
