@@ -12,7 +12,7 @@ Role: pm
 
 The user chose it on 2026-12-28: "A: bản hoàn chỉnh Mac". The list of 34 is fixed (CD-046 section 5). The backlog holds the states; this file holds only the order. The PM updates it after each merge.
 
-**No stops until the final review** (the user, 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt"; reading and limits: CD-046 section 6). A choice with an expert recommendation follows it and goes into the [final review](final-review-option-a.md). In the table below, "approval by the user before code" now stops work only for what CD-046 section 6 keeps with the user: here the ADR of SEC-AUDIT-1.1, anything that deletes the user's files (WIZ-ARCHIVE-CRASH), and "test all".
+**No stops until the final review** (the user, 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt"; reading and limits: CD-046 section 6). A choice with an expert recommendation follows it and goes into the [final review](final-review-option-a.md). In the table below, "approval by the user before code" now stops work only for what CD-046 section 6 keeps with the user: here anything that deletes the user's files (WIZ-ARCHIVE-CRASH), and "test all".
 
 **Rules for every wave**
 - One run is 45 minutes or less, one role (PRO-37). At most **two Rust builds at a time** on this Mac: a Tester or PM build counts too. Docs-only runs (BA, TA, Designer) do not count.
@@ -39,13 +39,13 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | SEC-AUDIT-1.3 with 1.2, step 2 (the notices, ADR-014) | TA1 D1 E2 T1 | STEAM-STARTING-1 merged; not beside PLAY-LOCK-01 (same page files) | none (on recommendation) |
 | | PC-HANDOFF-1, code | E3 T1 | DEF-034 slice A **and** STEAM-STARTING-1 merged; spec and Wine Staging check done; not beside DEF-035 (same Steam folder) | none (on recommendation) |
 | | DEF-035 | E1 T1 | STEAM-STARTING-1 merged | none |
-| | SEC-AUDIT-1.1, design | TA1 | **ready** (eea9b6d) | **ADR-015 is with the user, not answered** |
+| | SEC-AUDIT-1.1, design | TA1 | **ready** (eea9b6d) | ADR-015 accepted by the user (CD-048) |
 | **4** | WIZ-ARCHIVE 3b (rebase, new test round), then 4b | E4 T3 | wave 2 repeat; PLAY-LOCK-01 merged | none (spec and screens approved) |
 | | REN-04, code | E2 T1 | PC-HANDOFF-1 merged (same file) | only if the design changes what the user sees |
 | | WIN-41, the open part (centring, guide note) | TA1 E2 T1 | nothing (P-25 = A on recommendation) | none |
 | **5** | WIZ-ARCHIVE step 2, then 5b | E3 D1 T2 | 4b and REN-04 merged | none |
 | | WIZ-ARCHIVE-CRASH, code | E1 T1 | 3b and step 2 merged | as wave 2 |
-| | SEC-AUDIT-1.1, code | E4 T1 | ADR-015 accepted; SEC-AUDIT-1.3 step 1 and 4b merged | ADR-015 |
+| | SEC-AUDIT-1.1, code | E4 T1 | SEC-AUDIT-1.3 step 1 and 4b merged | none (CD-048) |
 | | STEAM-1 slice 4 (guide, contracts, clean-up) | TA1 E1 T1 | all Steam items merged | none |
 | **Build 2** | final build, the user's last tries, full suite | PM1 T1 | all above | **"test all"** and the user's final yes |
 
@@ -110,7 +110,7 @@ So 7 items can be covered but for hardware or the real screen (SET-13, UI-39, UI
 | 5 | PLAY-LOCK-01 adds one field to the data the page reads. Is a line in the interface document enough, without an ADR? | Yes (also the TA's proposal: additive, already decided in CD-036) | PLAY-LOCK-01 |
 | 6 | ZIP-ZSTD: may the compile check on Windows and Linux be left out? | Yes: A is for the Mac only; the check comes back with option C or a release for those systems | closing ZIP-ZSTD |
 
-Later, when the design is there: the ADR of SEC-AUDIT-1.1, WIZ-ARCHIVE-CRASH if it removes anything, and "test all" at the end. **Not needed for A:** P-10, P-12 to P-24, P-26 to P-30. P-22 (how leftovers of an unpack show in Disk space) belongs to WIZ-ARCHIVE-STORAGE, which is not one of the 34.
+Later, when the design is there: WIZ-ARCHIVE-CRASH if it removes anything, and "test all" at the end. **Not needed for A:** P-10, P-12 to P-24, P-26 to P-30. P-22 (how leftovers of an unpack show in Disk space) belongs to WIZ-ARCHIVE-STORAGE, which is not one of the 34.
 
 ## 6. States
 Corrected on 2026-12-28 where the records settle them: 14 merged items now say Awaiting test (three of them had no state column), the items in work say In progress, and WIZ-ARCHIVE-5B3B says Selected. WIZ-PICKER-TEXT is Done.

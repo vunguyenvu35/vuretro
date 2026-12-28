@@ -41,9 +41,7 @@ PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
 ### Bạn đã tự quyết định, không cần duyệt lại
 - 2026-12-28, "Thôi mời dọn": khi bạn bỏ liên kết thư mục game, app không mời dọn game Windows trong đó nữa ([CD-047](../../decisions/CD-047.md)). Nhóm hiểu là đổi sang thư mục khác cũng vậy; câu hỏi lúc đó không nói rõ điểm này.
-
-### Đang chờ bạn trả lời riêng
-- ADR-015: app có thôi lưu mật khẩu ScreenScraper không. Đây là thay đổi bảo mật nên nhóm không tự quyết.
+- 2026-12-28, "Cho phép": app thôi lưu mật khẩu ScreenScraper và xóa mật khẩu cũ khỏi file của vuretro ([CD-048](../../decisions/CD-048.md)). Bản sao lưu bạn cất ở nơi khác và Time Machine không được dọn; nếu từng nhập mật khẩu, nên đổi nó trên trang ScreenScraper.
 
 ### Đề nghị thêm vào danh sách, cần bạn chọn
 Nhóm **chưa làm** ba việc này, vì danh sách 34 mục là cố định.
