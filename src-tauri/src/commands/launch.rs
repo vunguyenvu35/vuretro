@@ -244,7 +244,7 @@ struct Windows {
 
 /// Only a game with a prefix of its own has a window to look for: a console game has none.
 fn windows_of(prefix: Option<&Path>, zoom: bool) -> Windows {
-    let prefix = Some(prefix.unwrap_or(Path::new("")).to_path_buf());
+    let prefix = prefix.map(Path::to_path_buf);
     Windows {
         zoom: prefix.clone().filter(|_| zoom),
         raise: prefix,
@@ -270,7 +270,10 @@ const LINE_NOT_PROVEN: &str =
 /// Run the search for the game's window; when nothing was proven in all its time, the log of that
 /// start says so, unless it is another game's by now (`newest` is false).
 fn raise_and_tell(search: impl FnOnce() -> Round, newest: impl FnOnce() -> bool, log: &Path) {
-    let _ = (search(), newest, log, LINE_NOT_PROVEN);
+    if search() == Round::Wait && newest() {
+        // a log that cannot be written changes nothing for the game
+        let _ = vuretro_core::quickexit::append_line(log, LINE_NOT_PROVEN);
+    }
 }
 
 /// Do a step that shows the "Setting the game up" card (`work`), then say once that it ended

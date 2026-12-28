@@ -2102,6 +2102,7 @@ impl App {
             .unwrap_or_else(|| path.to_string());
         let zoom = std::cell::Cell::new(false);
         let dir = std::cell::RefCell::new(None);
+        let prefix = std::cell::RefCell::new(None);
         let said = std::cell::RefCell::new(Vec::new());
         let mut running = self.begin(title, Some(path.to_string()), false, || {
             let spec = installer.prepare_pc_game(Path::new(path), &|line| {
@@ -2113,11 +2114,14 @@ impl App {
                 .cwd
                 .clone()
                 .or_else(|| spec.exe.parent().map(Path::to_path_buf));
+            let own = spec.env.iter().find(|(name, _)| name == "WINEPREFIX");
+            *prefix.borrow_mut() = own.map(|(_, path)| PathBuf::from(path));
             self.launcher.spawn_native(&spec)
         })?;
         if let Some(r) = running.as_mut() {
             r.zoom = zoom.get();
             r.program_dir = dir.into_inner();
+            r.wine_prefix = prefix.into_inner();
             r.setup_lines = said.into_inner();
         }
         Ok(running)

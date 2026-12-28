@@ -318,27 +318,39 @@ pub fn choose(
     apps: &[u32],
     ours: impl FnOnce(&[u32]) -> Vec<u32>,
 ) -> Round {
-    let _ = ours;
     if front != Some(me) {
         return Round::Elsewhere;
     }
-    apps.first().map_or(Round::Wait, |pid| Round::Raise(*pid))
+    of_the_game(apps, ours)
+        .first()
+        .map_or(Round::Wait, |pid| Round::Raise(*pid))
 }
 
 /// Whether the front may still be handed to `game`: the proof took a moment, in which the person can
 /// have gone to another program. The game may have taken the front itself.
 // used by the macOS raise and by the tests on every OS
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn still_free(_front: Option<u32>, _me: u32, _game: u32) -> bool {
-    true
+pub fn still_free(front: Option<u32>, me: u32, game: u32) -> bool {
+    front.is_some_and(|pid| pid == me || pid == game)
 }
 
-/// The app whose window is zoomed: the last of `apps`.
+/// The app whose window is zoomed: the last of `apps` that is the game's.
 // used by the macOS zoom and by the tests on every OS
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn choose_for_zoom(apps: &[u32], ours: impl FnOnce(&[u32]) -> Vec<u32>) -> Option<u32> {
-    let _ = ours;
-    apps.last().copied()
+    of_the_game(apps, ours).last().copied()
+}
+
+/// Those of `apps` that are the game's, in the order of `apps`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn of_the_game(apps: &[u32], ours: impl FnOnce(&[u32]) -> Vec<u32>) -> Vec<u32> {
+    if apps.is_empty() {
+        return Vec::new();
+    }
+    let ours = ours(apps);
+    let mut own = apps.to_vec();
+    own.retain(|pid| ours.contains(pid));
+    own
 }
 
 /// Look again after each `wait`, at most `rounds` times, while the answer is [`Round::Wait`]. Gives
@@ -356,8 +368,8 @@ pub fn search(rounds: u32, mut wait: impl FnMut(), mut look: impl FnMut() -> Rou
     Round::Wait
 }
 
-/// Wait for the game's app to appear and hand it the front, renewing the yield to Wine first
-/// when `renew` is given (a Windows game). Slow: run it on a thread.
+/// Wait for an app that is proven to be the game's (`ours`) and hand it the front, renewing the
+/// yield to Wine first when `renew` is given (a Windows game). Gives how the search ended. Slow: run it on a thread.
 #[cfg(target_os = "macos")]
 pub fn raise_wine_game(
     asked: Option<std::path::PathBuf>,
@@ -460,13 +472,19 @@ pub fn raise_wine_game(
                     "runningApplicationWithProcessIdentifier:",
                     game as i32,
                 );
-                if !app.is_null() {
+                let there = !app.is_null();
+                if there {
                     // all windows, ignoring the other apps
                     msg_opts(app, "activateWithOptions:", 3);
                 }
                 objc_autoreleasePoolPop(pool);
+                if there {
+                    round
+                } else {
+                    // it ended meanwhile: another program of the game may come
+                    Round::Wait
+                }
             }
-            round
         },
     );
     if let Round::Raise(game) = found {
@@ -647,7 +665,7 @@ fn center_window(pid: i32, asked: Option<&std::path::Path>) {
     }
 }
 
-/// Make the window of the Wine game as big as the screen allows, as a double click on its title bar
+/// Make the window of the Wine game (an app that is proven to be the game's, `ours`) as big as the screen allows, as a double click on its title bar
 /// does (the zoom button of the window). The game takes the size of the whole display for its
 /// window, which on a Retina Mac is more than the screen holds. A window that fits on the screen
 /// already (a game set to 1024 × 768 in its own settings) is left as it is: zoomed, the picture

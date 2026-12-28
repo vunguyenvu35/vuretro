@@ -2,8 +2,10 @@
 //! to the front, centred or zoomed after a start. Proven by the tie of ADR-011, never by a name.
 
 use super::matching::{Rule, Tie};
+use super::prefix::tied_with;
 use super::real::RealProcs;
 use super::ProcSys;
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -33,8 +35,13 @@ impl PrefixApps {
     /// Those of `pids` that are proven to be the prefix's now. One that is missing may only not be
     /// proven yet: ask again.
     pub fn of(&self, pids: &[u32]) -> Vec<u32> {
-        let _ = (pids, &self.sys, &self.prefix, &self.tie, WALK);
-        Vec::new()
+        let Some(server) = self.sys.server_dir(&self.prefix) else {
+            return Vec::new();
+        };
+        let procs = self.sys.processes_of(pids);
+        let (sys, walk) = (self.sys.as_ref(), Cell::new(WALK));
+        let (tied, _) = tied_with(sys, &self.tie, &server, &procs, &walk, sys.now_secs());
+        tied.into_iter().map(|p| p.pid).collect()
     }
 }
 
