@@ -1,6 +1,6 @@
 ---
 id: TD-REN-04
-status: draft, revision 7 (how the sentence reaches the page: sections 3a, 5 and 6; answers Q-01 to Q-05 of docs/01-business-analysis/spec/renderer-change.md)
+status: draft, revision 8 (after the test r1: section 2c, and what it changes in 2, 2a, 3, 5 to 7; answers Q-01 to Q-05 of docs/01-business-analysis/spec/renderer-change.md)
 date: 2026-12-28
 author-role: ta
 sources: >
@@ -40,7 +40,7 @@ No recipe we ship names a renderer, so only a renderer in a game's profile leads
 1. **Settled** means: the renderer marks in `ready` are exactly the wanted one (none for Wine's own) and there is no `renderer:changing`. Then nothing is done.
 2. If not settled, at Play: add `renderer:changing` to `ready`, then **put back**: go through the names of every marked renderer, each only in the folders that renderer uses (D3DMetal: `system32` only), by the table in 2a.
 3. **An old mark goes only when each of its libraries is done** (Q-03): put back, removed, not there, or left on purpose by the table. If one failed, that mark and its record lines stay, so the next Play finishes it, also when the person changes nothing. The wanted renderer is still tried.
-   Then fetch the wanted renderer. **Only then** write its mark and the record (2a), and copy it. So a renderer that was never had leaves no mark.
+   Then fetch the wanted renderer. **Only then** write its mark and the record (2a), and copy it. So a renderer that was never had leaves no mark, **except DXMT**: its mark is written before the fetch (2c).
 4. Whole: remove `renderer:changing`. Anything failed: it stays, the person is told (section 3), the log says it, and the next Play goes on from there. The game still starts, except where DXMT or D3DMetal cannot be had at all.
 
 **Games that are wrong today are cured at their next Play:** several marks, or one that is not wanted, is "not settled". No migration.
@@ -52,7 +52,7 @@ No recipe we ship names a renderer, so only a renderer in a game's profile leads
 A file is **known** when its bytes are the same as one of these, for that name and that folder:
 - **the record**: the SHA-256 of each library vuretro is about to copy, a line each in `ready` (`lib:system32/dxgi.dll=<sha256>`), written before the copy. A name may have two lines while a change is not finished;
 - **a release** vuretro has on this disk: `native/wine/<release>` of the pinned releases, `native/gptk`;
-- **the engine** the game is about to use: `lib/wine/x86_64-windows` for `system32`, `i386-windows` for `syswow64`. For DXMT's copy of an engine, also the engine it was copied from.
+- **the engine** the game is about to use: `lib/wine/x86_64-windows` for `system32`, `i386-windows` for `syswow64`. For DXMT, "the engine" is the one its copy was made from, here and in the table; the files of the copy are only known, never put back (2c).
 
 A 64-bit file is only compared with 64-bit ones, a 32-bit file with 32-bit ones.
 
@@ -82,12 +82,26 @@ A 64-bit file is only compared with 64-bit ones, a 32-bit file with 32-bit ones.
 | # | Question | Rule |
 |---|---|---|
 | 1 | Sikarugir's `atidxx64.dll` and `nvapi64.dll`, "Wine placeholder DLL", which its engine folder does not have | **No special rule.** Unknown: kept beside at the first D3DMetal, and not put back. A placeholder holds no code of its own, so a game should not miss it (knowledge of Wine, not tried). The copy stays, so nothing is lost |
-| 2 | The engine that DXMT's copy was made from | Known, as built |
+| 2 | The engine that DXMT's copy was made from | It is the engine; the copy is known (2c, after the test) |
 | 3 | A kept copy with the same bytes is there already | Used again, as built. Else every failed Play would add one |
 | 4 | A file that is called `<name>.vuretro-new` already | **Nothing is removed or written over by its name.** The unfinished copy is made with "only if not there" (`create_new`); a taken name means the next one, `-2`, `-3`. The app deletes only the one it made itself in this very step. What a crash leaves stays: at most one library for each crash, gone with the game |
 | 5 | P5 | whole in run 2a |
 
 **The Unix library of DXMT (found while reading).** At an install, the engine is the plain one, not DXMT's copy, and `install_unix_lib` writes `winemetal.so` over whatever that engine has, also an engine the person added. That breaks the limit. It is not needed: `dxmt_engine` puts all of DXMT's Unix libraries in its copy, and Play uses the copy whenever a profile names DXMT. **So `install_unix_lib` goes**, with its part of the test `dxmt_overrides_dxgi_too...`. A recipe that names DXMT with no profile would run without the copy; none exists, and `resolve_wine` must look at the recipe before one is added. An engine that was already written over is not repaired.
+
+### 2c. Rulings after the test r1
+
+**The rule behind D1:** at every moment, a file under one of the names is Wine's own, or someone else's, or a mark in `ready` says whose it may be.
+
+| # | Defect | Rule |
+|---|---|---|
+| D1 a | Wine's own was taken from DXMT's engine copy, which holds DXMT's | `library_folders`: when `wine` is in a copy, `Folder.engine` is the engine it was made from (`copied_engine`), and the folder of the copy goes to `known`. If that engine is not found, `engine` is a folder that does not exist: putting back fails and the old mark stays. It never falls back to the copy |
+| D1 b | Between the second and the third write of `ready` no mark was there | With (a) only Wine's own is in the folder then, so for DXVK and D3DMetal the order was right already: their mark is on the disk before the first copy. **DXMT is different:** if its fetch fails, the game still runs in the engine copy, and Wine itself may put that engine's libraries in the game's Windows. So `settle_renderer` adds the mark `dxmt` in the second write, before the fetch. The third write adds the record |
+| D2 | T1 and "Wine's own" while a link is in the place of `d3d11.dll` | **T2 is the true sentence**, and the start line is `DXVK, not all parts changed`. In the second and in the last write, `renderer:part-left` is set new from the disk: is there a link or a folder under a name of the marks before or of the wanted renderer? `Parts::of` gives `NoDxvk` only without that mark |
+| D3 | An empty `.vuretro-kept` after a kill | The same rule as for `.vuretro-new`: `keep` writes the copy under a free `.vuretro-new` name, then gives it a free `.vuretro-kept` name. Not by `rename`, which would write over a file that came there meanwhile, but by `hard_link`, which refuses a taken name (then the next one), and the first name is removed. If it fails for another reason, the step has failed and the library is not changed |
+| D4 | The comment above `const DXMT` | "`winemetal.so` is only in the copy of the engine that `dxmt_engine` makes, never in the engine itself." |
+
+**Games with no mark at all are not cured by this** (an older vuretro that was stopped between the copy and `ready`, then another renderer was chosen). (a) and (b) work only in a change, and such a game counts as settled, so no file is read. Finding it would need a look at the bytes once for every game, and a mark that it was done. Rare, nothing is lost, and there is a way out: choose the renderer that is left behind, press Play, then choose the wanted one again. Named as a limit; a row in the backlog is the PM's choice.
 
 ## 3. What the person sees
 No new screen and no new setting. While it works, the set-up card says that Wine's own parts are put back (T4).
@@ -106,20 +120,20 @@ No new screen and no new setting. While it works, the set-up card says that Wine
 
 | # | Said when |
 |---|---|
-| T1 | DXVK is wanted, and `ready` has no mark of it and no old mark |
+| T1 | DXVK is wanted, and `ready` has no mark of it, no old mark and no `renderer:part-left` |
 | T2 | any other change that is not finished (`renderer:changing` is there) |
 | T2b | a change that is finished, but a link or a folder was left in the place of a library. **Once**, at that change: `Some graphics parts could not be changed. The game may not run as it should.` This is T2 without the part that would not be true: nothing is tried again. The Designer confirms it |
 
 T1, T2 and T2b are constants in Rust only. They come out of the preparation as lines, but the page gets them with the end of the game (section 3a).
 
-**A part that was left (Q-04 a).** It counts as done, so nothing is tried again, but `ready` gets the mark `renderer:part-left`. It is written with the end of the change and goes at the start of the next one. It is only for a link or a folder: a foreign library that Wine does not have, left under its own name, takes no part's place. It is not a renderer mark, so rule 1 does not look at it.
+**A part that was left (Q-04 a).** It counts as done, so nothing is tried again, but `ready` gets the mark `renderer:part-left`. It is set new from the disk in the second and the last write of a change (2c). It is only for a link or a folder: a foreign library that Wine does not have, left under its own name, takes no part's place. It is not a renderer mark, so rule 1 does not look at it.
 
 **The start line** names what the marks prove:
 
 | `ready` | Line |
 |---|---|
 | the change is whole | the renderer |
-| DXVK wanted, no mark of it, no old mark | `Wine's own (DXVK could not be added)` |
+| DXVK wanted, no mark of it, no old mark, no `renderer:part-left` | `Wine's own (DXVK could not be added)` |
 | any other `renderer:changing`, or `renderer:part-left` | the renderer, then `, not all parts changed` |
 
 The same for every renderer, **DXMT included (Q-04 b)**. DXMT may well work without its files in the game's Windows: a comment on `dxmt_engine` says that Wine loads it from the engine copy. That is not shown by a run, and a foreign library left there would come first, so it gets the same words. `Launch` and `WINEDLLOVERRIDES` stay as they are: with `n,b` and Wine's files there, Wine uses its own, as today.
@@ -207,6 +221,18 @@ All with a made-up engine, releases and prefix in a temporary folder; each file 
 | R27 | `d3d11.dll` is a link, DXVK is put in: `renderer:part-left` is there, T2b comes once, the second start says nothing and writes nothing, and its line still says "not all parts changed". The next change without the link: the mark is gone |
 | R17 | `a_log_over_256_kib_is_emptied_before_the_next_line`: `renderer.log` of 256 KiB and one byte, then one line: only that line is there. At exactly 256 KiB the line is added |
 
+**After the test r1** (all in `wine_installer.rs`, but R35). R31, R33 and R35 are committed failing first.
+
+| ID | Case |
+|---|---|
+| R31 | The Tester's test of D1, for each next renderer: Wine's own, DXVK not to be had, DXVK for Direct3D 9, D3DMetal. After it no file has DXMT's text, also in `syswow64`, and what is said is true |
+| R32 | `settle_renderer` to DXMT with a made-up engine copy, from Wine's own, DXVK, D3DMetal and DXMT unfinished. In `fetch` the test looks at the disk: under every name is Wine's own, and `ready` has `dxmt` and `renderer:changing`. Then `fetch` fails; DXMT's files are written in by hand (as Wine may); the next change to Wine's own takes them all out |
+| R33 | D2: a link for `d3d11.dll`, DXMT, then DXVK that cannot be had: T2 and `DXVK, not all parts changed`, at two Plays. The link gone: T1 and `Wine's own (DXVK could not be added)` |
+| R34 | The engine that the copy was made from is not found: nothing is put back, the old mark stays, no file has DXMT's text through putting back |
+| R35 | `renderer_files.rs`: a kill while the copy beside is made (the process of P2's kill test) leaves no `.vuretro-kept` name, and the library is whole. A `.vuretro-kept` that is a foreign file, a link or a folder is as before, and the next name is used |
+
+R6 and R22 stay; where they or others compare all marks after a DXMT that failed, `dxmt` is now among them.
+
 **The BA's tests P1 to P8 are accepted**, with these precisions:
 
 | ID | Precision |
@@ -236,9 +262,11 @@ Checks: `cargo fmt --all --check`; clippy and tests of `vuretro-library` and its
 | 2c | Engineer | 40 | Rust: what is true is known. New `renderer_log.rs` (a line in `mod.rs`); `wine_installer.rs`: `renderer:part-left` in `settle_renderer`, the start line, T1, T2 and T2b as lines and in the install's notes; `renderer_files.rs`: one constant for "a link or a folder". R17, R22, R23, R25 to R27, 06b |
 | 2d | Engineer | 45 | Rust first: `service.rs` (`setup_lines`), `launch.rs` (hold back, which sentence, payload), `steam_play.rs` (one argument), `wine_installer.rs` (the D3DMetal note): R28 to R30. Then the page: `launchcard.js` (T4), `quickExit.js` (the card's words, the added sentence), the comment in `api.js`, `gameExited.contract.json` and its test: R24, V8, V11. Commit |
 | 2e | Engineer | 25 | `mock.js` and three `ui-shots` scenarios (V1 to V7); `CHANGELOG.md`, handoff |
-| 3 | Tester | 40 | on a clean extract; tries to make the app lose a foreign file |
+| 3 | Tester | done | r1, FAIL: `docs/05-quality/reports/tester/2026-12-29-test-REN-04-r1.md` |
+| 4 | Engineer | 40 | section 2c. `wine_installer.rs`: `library_folders`, `settle_renderer` (second and last write), `Parts::of`, the comment on `DXMT`; `renderer_files.rs`: `keep`, and whether a name is a link or a folder. R31 to R35. `launch.rs` and the page do not change |
+| 5 | Tester | 30 | r2: a real kill between the writes with DXMT's engine copy, the random Plays again, the tests of `library`. Not the page |
 
-Runs 1 and 2a to 2e share one merge; none is merged alone. 1 to 2c are built (15f34b6).
+Runs 1, 2a to 2e and 4 share one merge; none is merged alone. 1 to 2e are built (aad998e).
 
 **Cut:** the scenario `library:quick-exit:dxvk-closed` is not made; V8 is a unit test. V9 and V10 hold because of the payload: V9 is `launch_after_prepare` as tested today (a failed start watches nothing), V10 is the `game` in R29. No change in `store.svelte.js` or `App.svelte`.
 
@@ -248,6 +276,8 @@ Runs 1 and 2a to 2e share one merge; none is merged alone. 1 to 2c are built (15
 
 ## 7. Not verified, and choices
 - Wine updates a game's Windows when the engine changes, and DXMT changes it. Libraries of the other engine are then unknown: kept beside for nothing, never lost. Not seen.
+- At a change to DXMT, `prepare_with` may run small Windows programs in the engine copy (gamepad, Windows version, runtimes) before `settle_renderer`. If Wine updates the game's Windows there and vuretro is stopped right then, no mark says DXMT. Going back to another engine should make Wine update it again. By reading only.
+- Games with no mark at all from an older version: section 2c.
 - What each wrong mix does to a real game. DXMT's files may be read by Wine as its own kind and replaced by the engine's when loaded (a code comment on `dxmt_engine` says so); then the row's case may do no harm while F2 still starts DXVK without DXVK. D3DMetal was never tried with a real toolkit.
 - Q-05, by reading only: D3DMetal's libraries go into `system32` alone, the import has no 32-bit ones, and nothing looks at the kind of the program: not `with_d3dmetal`, not `pe_info::suggest`, which proposes D3DMetal for any Direct3D 12 program. No 32-bit game was started with it.
 - A real game after the change: for the user's last try, optional (a Direct3D 11 game: DXMT, Wine's own, DXMT).

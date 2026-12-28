@@ -76,4 +76,5 @@ All in `crates/library/src/adapters/`.
 - The four questions after 2a are answered (ta, design rev 5, section 3): texts T1 to T4, not on the set-up card, which is gone at `pc-prepared` before anyone can read it.
 - `dxmt_engine` gives only "download failed: ..." today: T3 names DXMT.
 - Screen spec (designer): T1 and T2 on the message card after the game, T3 reworded. Q-04 answered (ta, design rev 6, section 3): `renderer:part-left` remembers a link or folder that was left; DXMT gets the same words. Q-05 confirmed by reading: a row of its own.
-- 2e is done (`#quickexit=dxvk|parts` in `mock.js`, `runGraphicsParts` in `ui-shots.quickexit.mjs`, pictures in `docs/03-design/REN-04/real`). Handoff: `reports/engineer/2026-12-29-handoff-REN-04.md`. Next: the test, 40 min, Tester.
+- 2e is done (`#quickexit=dxvk|parts` in `mock.js`, `runGraphicsParts` in `ui-shots.quickexit.mjs`, pictures in `docs/03-design/REN-04/real`). Handoff: `reports/engineer/2026-12-29-handoff-REN-04.md`.
+- **Test r1: FAIL** (D1). Answered (ta, design rev 8, 2c): Wine's own comes only from the engine that DXMT's copy was made from; the mark `dxmt` is written before the fetch; a link in the place gives T2, not T1; `keep` makes its copy under `.vuretro-new` first. Games with no mark at all are a named limit. **Next: run 4, 40 min, Engineer (R31 to R35), then r2, 30 min, Tester.**
