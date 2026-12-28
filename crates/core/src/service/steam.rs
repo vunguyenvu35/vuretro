@@ -4,6 +4,7 @@
 use super::{App, Busy};
 use crate::ports::SteamHost;
 use crate::steam::{IssueKind, SetupStep, SteamIssue, SteamState, SteamStatus};
+use crate::steam_opening::{OpeningTick, SteamPageStatus, SteamSign};
 use crate::steam_play::WatchStep;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -39,7 +40,21 @@ impl App {
     }
 
     /// The state of Steam now (one look at its processes).
-    pub fn steam_status(&self) -> SteamStatus {
+    pub fn steam_status(&self) -> SteamPageStatus {
+        self.steam_page_status(self.steam_look())
+    }
+
+    fn steam_page_status(&self, steam: SteamStatus) -> SteamPageStatus {
+        SteamPageStatus {
+            steam,
+            seq: 0,
+            opening: None,
+            open_end: None,
+            engine_notice: Default::default(),
+        }
+    }
+
+    fn steam_look(&self) -> SteamStatus {
         let Ok(host) = self.steam_host() else {
             return SteamStatus::unavailable();
         };
@@ -68,7 +83,7 @@ impl App {
     pub fn setup_steam(
         &self,
         progress: &(dyn Fn(SetupStep, Option<u8>) + Sync),
-    ) -> Result<SteamStatus, SteamIssue> {
+    ) -> Result<SteamPageStatus, SteamIssue> {
         let host = self.steam_host()?;
         let Some(_busy) = Busy::claim(&self.installing, CLAIM) else {
             return Err(SteamIssue::new(IssueKind::Busy));
@@ -84,7 +99,7 @@ impl App {
         {
             self.open_sign_in_watch();
         }
-        done
+        done.map(|steam| self.steam_page_status(steam))
     }
 
     /// Stop the setup that runs at the next step boundary (what was done stays).
@@ -153,7 +168,7 @@ impl App {
     /// The supervisor's look: the status when it changed since the last look, else `None`. The
     /// same look drives the sign-in watch (one probe per look, seam 8 b): when it sees the
     /// sign-in, the status is `ready` at once.
-    pub fn steam_tick(&self) -> Option<SteamStatus> {
+    pub fn steam_tick(&self) -> Option<SteamPageStatus> {
         self.steam.as_ref()?;
         let mut now = self.steam_status();
         let runs = match now.state {
@@ -166,7 +181,7 @@ impl App {
             if self.steam_sign_in_tick(runs) == WatchStep::Ready
                 && now.state == SteamState::SignedOut
             {
-                now.state = SteamState::Ready;
+                now.steam.state = SteamState::Ready;
             }
         }
         let mut last = self.steam_last.lock().unwrap();
@@ -176,4 +191,15 @@ impl App {
         *last = Some(now.clone());
         Some(now)
     }
+
+    /// One step of the watch over an opening and over a Steam that runs without the fix.
+    pub fn steam_opening_tick(&self) -> OpeningTick {
+        OpeningTick {
+            changed: false,
+            next: None,
+        }
+    }
+
+    /// The page says that a sign was drawn (the notice), or closed or replaced (a failure).
+    pub fn steam_sign_shown(&self, _sign: SteamSign, _id: Option<u64>) {}
 }

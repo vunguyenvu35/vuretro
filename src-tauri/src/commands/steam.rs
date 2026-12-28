@@ -10,8 +10,9 @@ use std::sync::Mutex;
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, State};
 use vuretro_core::steam::{
-    IssueKind, ProgressGate, SetupProgress, SteamIssue, SteamState, SteamStatus,
+    IssueKind, ProgressGate, SetupProgress, SteamIssue, SteamState,
 };
+use vuretro_core::steam_opening::SteamPageStatus;
 
 /// `steam_space`'s reply.
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -36,7 +37,7 @@ fn joined(_: String) -> SteamIssue {
 
 /// The state of Steam now (one look at its processes; no Wine process is started).
 #[tauri::command]
-pub async fn steam_status(shell: State<'_, Shell>) -> Result<SteamStatus, String> {
+pub async fn steam_status(shell: State<'_, Shell>) -> Result<SteamPageStatus, String> {
     let core = shell.app.clone();
     blocking(move || core.steam_status()).await
 }
@@ -47,7 +48,7 @@ pub async fn steam_status(shell: State<'_, Shell>) -> Result<SteamStatus, String
 pub async fn setup_steam(
     app: AppHandle,
     shell: State<'_, Shell>,
-) -> Result<SteamStatus, SteamIssue> {
+) -> Result<SteamPageStatus, SteamIssue> {
     let core = shell.app.clone();
     let page = app.clone();
     WATCH.wake();

@@ -313,7 +313,7 @@ pub struct App {
     /// The stop flag of the Steam setup that runs, if one does.
     steam_cancel: Mutex<Option<Arc<AtomicBool>>>,
     /// The Steam status the supervisor last reported (`steam_tick`).
-    steam_last: Mutex<Option<crate::steam::SteamStatus>>,
+    steam_last: Mutex<Option<crate::steam_opening::SteamPageStatus>>,
 }
 
 impl App {
