@@ -296,6 +296,38 @@ mod tests {
         assert_eq!(names(&dest), ["data/covers/zelda.png", "manifest.json"]);
     }
 
+    // DATA-SAFE-SAVES-1, B14 (03c)
+    #[test]
+    fn a_backup_carries_a_save_with_its_earlier_copies_and_no_leftover_of_a_killed_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a");
+        data(&src);
+        let saves = [
+            ("saves/zelda.srm.bak", "one"),
+            ("saves/zelda.srm.bak2", "two"),
+            ("saves/zelda.stateauto", "state"),
+            ("saves/.my.12-3.tmpx", "mine"), // not one of ours
+        ];
+        for (name, body) in saves {
+            std::fs::write(src.join(name), body).unwrap();
+        }
+        for left in ["saves/.zelda.srm.12-3.tmp", "saves/.zelda.state1.9-1.tmp"] {
+            std::fs::write(src.join(left), "ha").unwrap();
+        }
+        let dest = dir.path().join("b.zip");
+        ZipBackup::new(Paths::new(&src))
+            .create_backup(&dest, &["saves"], "1", 1)
+            .unwrap();
+        let fresh = dir.path().join("fresh");
+        let s = ZipBackup::new(Paths::new(&fresh))
+            .restore_backup(&dest)
+            .unwrap();
+        assert_eq!(s.files, 5, "{:?}", names(&dest));
+        for (name, body) in saves.into_iter().chain([("saves/zelda.srm", "sram")]) {
+            assert_eq!(std::fs::read_to_string(fresh.join(name)).unwrap(), body);
+        }
+    }
+
     #[test]
     fn restoring_into_another_data_folder_brings_the_files_back() {
         let dir = tempfile::tempdir().unwrap();

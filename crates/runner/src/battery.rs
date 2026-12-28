@@ -5,7 +5,9 @@
 use anyhow::{Context, Result};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 use vuretro_library::{safe_file, saves};
+use vuretro_play::ports::Autosave;
 
 pub struct Battery {
     path: PathBuf,
@@ -110,6 +112,11 @@ impl Battery {
         Ok(bytes.len())
     }
 
+    /// Look at the memory (S2).
+    pub fn look(&mut self, memory: &[u8], _now: Instant) -> io::Result<Autosave> {
+        self.save(memory).map(|_| Autosave::Saved)
+    }
+
     /// Make `save` the first copy; the one before becomes the second, unless it is blank or the
     /// second is longer. There is always a whole copy of what was there.
     fn keep(&self, save: &[u8]) -> io::Result<()> {
@@ -169,6 +176,7 @@ pub(crate) mod tests {
     use std::cell::Cell;
     use std::fs;
     use std::process::Command;
+    use std::time::Duration;
 
     thread_local! {
         /// How many more steps of the writes are done before this process kills itself.
@@ -502,6 +510,217 @@ pub(crate) mod tests {
         assert_eq!(battery.save(B).unwrap(), 0);
         assert_eq!(s.names(), ["game.srm"]);
         assert_eq!(s.srm(), some(A));
+    }
+
+    // ---- when it is written
+
+    /// A game that is looked at every 2 s of a made-up clock.
+    struct Looks {
+        battery: Battery,
+        clock: Instant,
+        secs: u64,
+    }
+
+    impl Looks {
+        fn start(s: &Saves) -> (Looks, Vec<u8>) {
+            let (battery, memory) = s.start(ZERO);
+            let clock = Instant::now();
+            let looks = Looks {
+                battery,
+                clock,
+                secs: 0,
+            };
+            (looks, memory)
+        }
+        fn next(&mut self, memory: &[u8]) -> io::Result<Autosave> {
+            self.secs += 2;
+            let now = self.clock + Duration::from_secs(self.secs);
+            self.battery.look(memory, now)
+        }
+    }
+
+    // B3 (02c)
+    #[test]
+    fn unchanged_memory_is_not_written_in_ten_minutes() {
+        for files in [&[("game.srm", A)][..], &[]] {
+            let s = Saves::with(files);
+            let (mut looks, memory) = Looks::start(&s);
+            // a file written again would be a new one with this time gone
+            let before = s.names();
+            for _ in 0..300 {
+                assert_eq!(looks.next(&memory).unwrap(), Autosave::Saved);
+            }
+            assert_eq!(s.names(), before);
+        }
+        // and not again after it was written
+        let s = Saves::with(&[("game.srm", A)]);
+        let (mut looks, _) = Looks::start(&s);
+        looks.next(B).unwrap();
+        looks.next(B).unwrap();
+        fs::write(s.at("game.srm"), "marked").unwrap();
+        for _ in 0..300 {
+            assert_eq!(looks.next(B).unwrap(), Autosave::Saved);
+        }
+        assert_eq!(s.srm(), some(b"marked"));
+    }
+
+    // B4 (02a)
+    #[test]
+    fn one_change_is_written_once_it_rests_for_one_look() {
+        let s = Saves::with(&[("game.srm", A)]);
+        let (mut looks, _) = Looks::start(&s);
+        looks.next(A).unwrap();
+        assert_eq!(looks.next(B).unwrap(), Autosave::Waiting);
+        assert_eq!(s.srm(), some(A), "the game may still be saving");
+        assert_eq!(looks.next(C).unwrap(), Autosave::Waiting);
+        assert_eq!(s.srm(), some(A));
+        assert_eq!(looks.next(C).unwrap(), Autosave::Saved);
+        assert_eq!((s.srm(), s.bak()), (some(C), some(A)));
+        // a change that comes much later waits for its rest again
+        for _ in 0..60 {
+            looks.next(C).unwrap();
+        }
+        assert_eq!(looks.next(D).unwrap(), Autosave::Waiting);
+        assert_eq!(s.srm(), some(C));
+        assert_eq!(looks.next(D).unwrap(), Autosave::Saved);
+        assert_eq!(s.srm(), some(D));
+    }
+
+    // S2: changed and changed back before it was written
+    #[test]
+    fn a_change_that_is_taken_back_is_not_written() {
+        let s = Saves::with(&[("game.srm", A)]);
+        let (mut looks, _) = Looks::start(&s);
+        assert_eq!(looks.next(B).unwrap(), Autosave::Waiting);
+        assert_eq!(looks.next(A).unwrap(), Autosave::Saved);
+        assert_eq!(looks.next(B).unwrap(), Autosave::Waiting);
+        assert_eq!(s.names(), ["game.srm"]);
+    }
+
+    // B4 (02b)
+    #[test]
+    fn memory_that_never_rests_is_written_every_thirty_seconds() {
+        let s = Saves::with(&[("game.srm", A)]);
+        let (mut looks, _) = Looks::start(&s);
+        let mut written = Vec::new();
+        for n in 0..60u8 {
+            let memory = [n + 100; 64];
+            if looks.next(&memory).unwrap() == Autosave::Saved {
+                assert_eq!(s.srm(), some(&memory));
+                written.push(looks.secs);
+            }
+        }
+        // the first change was seen after 2 s
+        assert_eq!(written, [32, 62, 92]);
+        assert_eq!(s.bak(), some(A), "still the save of the start");
+    }
+
+    // B26 with looks: 0xFF that is left out at the end does not count as movement either
+    #[test]
+    fn a_missing_end_of_ff_does_not_keep_the_memory_from_resting() {
+        let s = Saves::new();
+        let (battery, _) = s.start(FF);
+        let mut looks = Looks {
+            battery,
+            clock: Instant::now(),
+            secs: 0,
+        };
+        let mut save = B[..20].to_vec();
+        save.extend([0xFF; 44]);
+        assert_eq!(looks.next(&save).unwrap(), Autosave::Waiting);
+        assert_eq!(looks.next(&save[..20]).unwrap(), Autosave::Saved);
+        assert_eq!(s.srm(), some(&save[..20]));
+    }
+
+    // B24 (08c)
+    #[test]
+    fn a_failed_save_is_tried_again_every_thirty_seconds_without_a_new_change() {
+        let s = Saves::with(&[("game.srm", A)]);
+        let (mut looks, _) = Looks::start(&s);
+        // something is in the way of the save
+        fs::remove_file(s.at("game.srm")).unwrap();
+        fs::create_dir(s.at("game.srm")).unwrap();
+        looks.next(B).unwrap();
+        looks.next(B).unwrap_err();
+        for _ in 0..14 {
+            assert_eq!(looks.next(B).unwrap(), Autosave::Waiting);
+        }
+        looks.next(B).unwrap_err();
+        fs::remove_dir(s.at("game.srm")).unwrap();
+        for _ in 0..14 {
+            assert_eq!(looks.next(B).unwrap(), Autosave::Waiting);
+            assert_eq!(s.srm(), None);
+        }
+        assert_eq!(looks.next(B).unwrap(), Autosave::Saved);
+        assert_eq!(s.srm(), some(B));
+        // the next change does not wait for the 30 s of the failure
+        looks.next(C).unwrap();
+        assert_eq!(looks.next(C).unwrap(), Autosave::Saved);
+    }
+
+    // B24 (08c): at the end it is tried at once
+    #[test]
+    fn a_failed_save_is_tried_again_at_the_end() {
+        let s = Saves::new();
+        let (mut looks, _) = Looks::start(&s);
+        fs::create_dir(s.at("game.srm")).unwrap();
+        looks.next(B).unwrap();
+        looks.next(B).unwrap_err();
+        fs::remove_dir(s.at("game.srm")).unwrap();
+        assert_eq!(looks.battery.save(B).unwrap(), 64);
+        assert_eq!(s.srm(), some(B));
+    }
+
+    // the game went back to what is in the file: nothing is missing any more
+    #[test]
+    fn a_failed_save_that_is_no_longer_wanted_is_over() {
+        let s = Saves::with(&[("game.srm", A)]);
+        fs::create_dir(s.at("game.srm.bak")).unwrap();
+        let (mut looks, _) = Looks::start(&s);
+        looks.next(ZERO).unwrap();
+        looks.next(ZERO).unwrap_err();
+        assert_eq!(looks.next(A).unwrap(), Autosave::Saved);
+    }
+
+    /// What one look costs, and one write (09a). `cargo test --release ... -- --ignored
+    /// --nocapture what_a_look_costs`
+    #[test]
+    #[ignore = "a measurement"]
+    fn what_a_look_costs() {
+        for size in [32 << 10, 128 << 10, 1 << 20, 16 << 20] {
+            let s = Saves::new();
+            let mut memory: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
+            fs::write(s.at("game.srm"), &memory).unwrap();
+            let (mut battery, _) = start(s.0.path(), &memory);
+            let clock = Instant::now();
+            let mut secs = 0;
+            let mut timed = |change: bool, looks: usize| {
+                let mut took: Vec<Duration> = (0..100)
+                    .map(|n| {
+                        if change {
+                            memory[size - 1] = n;
+                        }
+                        // the last look is timed: of an unchanged save, of a new change (1) or
+                        // of one that rested and is written (2)
+                        for _ in 1..looks {
+                            secs += 2;
+                            let _ = battery.look(&memory, clock + Duration::from_secs(secs));
+                        }
+                        secs += 2;
+                        let now = clock + Duration::from_secs(secs);
+                        let start = Instant::now();
+                        let _ = std::hint::black_box(battery.look(&memory, now));
+                        start.elapsed()
+                    })
+                    .collect();
+                took.sort();
+                (took[50], took[95])
+            };
+            let same = timed(false, 1);
+            let write = timed(true, 2);
+            let change = timed(true, 1);
+            println!("{size} bytes, median and p95: unchanged {same:?}, changed {change:?}, written {write:?}");
+        }
     }
 
     // ---- processes that are killed, and a disk that fills up

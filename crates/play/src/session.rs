@@ -28,7 +28,8 @@ const SCALE2X_MAX_PIXELS: usize = 640 * 480;
 
 const REWIND_EVERY: u64 = 2;
 const REWIND_BYTES: usize = 64 * 1024 * 1024;
-const SRAM_AUTOSAVE: Duration = Duration::from_secs(30);
+/// How often the game's save memory is looked at.
+pub const SAVE_LOOK: Duration = Duration::from_secs(2);
 /// How often the play time so far is reported.
 const PROGRESS_EVERY: Duration = Duration::from_secs(30);
 
@@ -115,7 +116,10 @@ pub struct Session {
 
     frame_time: Duration,
     deadline: Instant,
-    last_sram_save: Instant,
+    /// When the save memory is looked at next.
+    next_save_look: Instant,
+    /// Why the last battery save failed, until one works.
+    save_failed: Option<String>,
 
     rewind: Option<Rewind>,
     perf: PerfMonitor,
@@ -198,7 +202,8 @@ impl Session {
             // and the audio then underruns.
             frame_time: Duration::from_secs_f64(1.0 / cfg.fps),
             deadline: Instant::now(),
-            last_sram_save: Instant::now(),
+            next_save_look: Instant::now() + Duration::from_secs(30),
+            save_failed: None,
             rewind,
             frames_run: 0,
             perf: PerfMonitor::new(Duration::from_secs_f64(1.0 / cfg.fps), perf::WINDOW),
@@ -719,8 +724,9 @@ impl Session {
     }
 
     fn autosave_sram(&mut self) {
-        if self.last_sram_save.elapsed() >= SRAM_AUTOSAVE {
-            self.last_sram_save = Instant::now();
+        let now = Instant::now();
+        if now >= self.next_save_look {
+            self.next_save_look = now + Duration::from_secs(30);
             if let Err(e) = self.emulator.save_sram(&self.sram_path) {
                 log::warn!("autosave failed: {e}");
             }
@@ -971,7 +977,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ports::{Hotkeys, Keyboard};
+    use crate::ports::{Autosave, Hotkeys, Keyboard};
     use std::cell::RefCell;
     use std::collections::{HashSet, VecDeque};
     use std::rc::Rc;
@@ -1022,6 +1028,9 @@ mod tests {
         resets: usize,
         state: Option<Vec<u8>>,
         sram_saves: usize,
+        /// Looks at the save memory, and what the next ones answer.
+        looks_at_save: usize,
+        save_answers: VecDeque<Result<Autosave>>,
         polls: usize,
         new_frame: Option<Frame>,
     }
@@ -1127,6 +1136,11 @@ mod tests {
         fn save_sram(&self, _: &std::path::Path) -> Result<usize> {
             self.0.borrow_mut().sram_saves += 1;
             Ok(0)
+        }
+        fn autosave_sram(&self, _: &std::path::Path, _: Instant) -> Result<Autosave> {
+            let mut l = self.0.borrow_mut();
+            l.looks_at_save += 1;
+            l.save_answers.pop_front().unwrap_or(Ok(Autosave::Saved))
         }
     }
 
@@ -1948,6 +1962,116 @@ mod tests {
             assert!(r.dir.path().join("game.stateauto").exists(), "{key:?}");
             assert!(matches!(log.told.last(), Some(Event::Exit { .. })));
         }
+    }
+
+    /// Frames in which the next look at the save memory is due and answers `answer`; the last
+    /// frame shows the title that came of it.
+    fn look(s: &mut Session, r: &Rig, answer: Result<Autosave>) {
+        r.log.borrow_mut().save_answers.push_back(answer);
+        s.next_save_look = Instant::now();
+        s.frame().unwrap();
+        s.next_save_look = Instant::now() + SAVE_LOOK;
+        s.frame().unwrap();
+        assert!(
+            r.log.borrow().save_answers.is_empty(),
+            "the memory was looked at"
+        );
+    }
+
+    fn full() -> Result<Autosave> {
+        use anyhow::Context;
+        let e = std::io::Error::from(std::io::ErrorKind::StorageFull);
+        Err(e).context("cannot write game.srm")
+    }
+
+    const FAILED: &str = "the game's save could not be written: the disk is full";
+
+    // DATA-SAFE-SAVES-1, S2
+    #[test]
+    fn the_save_memory_is_looked_at_every_two_seconds_also_while_the_game_stands_still() {
+        let (mut s, r) = rig(100);
+        let looks = || r.log.borrow().looks_at_save;
+        s.next_save_look = Instant::now(); // before the first frame: nothing to look at
+        s.frame().unwrap();
+        assert_eq!(looks(), 0);
+        s.frame().unwrap();
+        assert_eq!(looks(), 1);
+        let wait = s.next_save_look - Instant::now();
+        assert!(wait <= SAVE_LOOK && wait > SAVE_LOOK / 2, "{wait:?}");
+        s.frame().unwrap();
+        assert_eq!(looks(), 1, "not in every frame");
+        for key in [Key::P, Key::Escape] {
+            r.log.borrow_mut().pressed.insert(key);
+            s.frame().unwrap();
+            assert!(s.holding);
+            let before = looks();
+            s.next_save_look = Instant::now();
+            s.frame().unwrap();
+            assert_eq!(looks(), before + 1, "{key:?}");
+        }
+        assert_eq!(r.log.borrow().sram_saves, 0, "only looked at");
+    }
+
+    // B13 (08a)
+    #[test]
+    fn ten_failed_saves_are_told_once_and_a_new_failure_after_a_good_one_again() {
+        let (mut s, r) = rig(100);
+        s.frame().unwrap();
+        let told = || {
+            let l = r.log.borrow();
+            l.titles.iter().filter(|t| t.contains(FAILED)).count()
+        };
+        for _ in 0..10 {
+            look(&mut s, &r, full());
+            look(&mut s, &r, Ok(Autosave::Waiting));
+            assert!(s.shown_title.contains(FAILED), "{}", s.shown_title);
+        }
+        assert_eq!(told(), 1);
+        look(&mut s, &r, Ok(Autosave::Saved));
+        assert!(!s.shown_title.contains("could not"), "{}", s.shown_title);
+        look(&mut s, &r, full());
+        assert_eq!(told(), 2);
+    }
+
+    // B24 (08a): it stays, also in the title of a new window (after full screen)
+    #[test]
+    fn a_failed_save_stays_in_the_title_beside_other_notices_and_in_a_new_window() {
+        let (mut s, r) = rig(100);
+        s.frame().unwrap();
+        look(&mut s, &r, full());
+        s.notice = Some(("CRT effect on".into(), Instant::now()));
+        s.frame().unwrap();
+        assert!(s.shown_title.contains(FAILED) && s.shown_title.contains("CRT effect on"));
+        for _ in 0..2 {
+            // into full screen and out of it
+            s.apply(Act::Fullscreen).unwrap();
+            r.log.borrow_mut().titles.clear();
+            s.frame().unwrap();
+            let l = r.log.borrow();
+            assert!(l.titles.last().is_some_and(|t| t.contains(FAILED)));
+        }
+    }
+
+    // S10: the words
+    #[test]
+    fn the_title_says_why_a_save_failed() {
+        use std::io::ErrorKind::*;
+        for (kind, why) in [
+            (StorageFull, "the disk is full"),
+            (QuotaExceeded, "the disk is full"),
+            (PermissionDenied, "no permission"),
+            (ReadOnlyFilesystem, "no permission"),
+        ] {
+            let (mut s, r) = rig(100);
+            s.frame().unwrap();
+            look(&mut s, &r, Err(std::io::Error::from(kind).into()));
+            let text = format!("the game's save could not be written: {why}");
+            assert!(s.shown_title.contains(&text), "{}", s.shown_title);
+        }
+        let (mut s, r) = rig(100);
+        s.frame().unwrap();
+        look(&mut s, &r, Err(std::io::Error::other("gone").into()));
+        assert!(s.shown_title.contains("could not be written: gone"));
     }
 
     #[test]

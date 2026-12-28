@@ -49,7 +49,10 @@ mod support;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{audio::AudioFeed, core::Core, files::DiskFiles, frontend, real::CoreFrames};
+    use crate::{
+        audio::AudioFeed, battery::Battery, core::Core, files::DiskFiles, frontend,
+        real::CoreFrames,
+    };
     use anyhow::Result;
     use std::io::Write;
     use std::path::{Path, PathBuf};
@@ -119,6 +122,7 @@ mod tests {
         let mut core = Core::load(Path::new(&core)).unwrap();
         listen();
         core.load_game(&dir.join("game.test")).unwrap();
+        core.load_sram(Battery::open(&dir.join("game.srm"), "game").unwrap());
         Session::new(
             Parts {
                 screen: Box::new(NoWindow),
@@ -192,5 +196,39 @@ mod tests {
         let frame = u64::from_le_bytes(state[..8].try_into().unwrap());
         assert!(frame >= 30);
         assert_eq!(battery[0] as u64, frame % 256, "both of the moment of Stop");
+    }
+
+    // DATA-SAFE-SAVES-1, B4 with the whole session: a save made in the game is in the file soon
+    // after, so a game that is killed has lost nothing
+    #[test]
+    fn what_was_saved_in_the_game_is_there_a_few_seconds_later_even_if_it_is_killed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("game.test"), "test").unwrap();
+        let mut game = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--ignored"])
+            .arg("close::tests::the_game_of_the_test_below")
+            .env(DIR, dir)
+            .env(CORE, support::test_core())
+            .env("VURETRO_TEST_MARK", dir.join("playing"))
+            .env("VURETRO_TEST_TRIMMED_SAVE", "1")
+            .env("VURETRO_TEST_SAVE_AT", "20")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let wait_for = |file: &str, secs| {
+            let start = Instant::now();
+            while !dir.join(file).exists() && start.elapsed() < Duration::from_secs(secs) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            start.elapsed()
+        };
+        wait_for("playing", 60); // frame 30: it has saved
+        let took = wait_for("game.srm", 15);
+        let _ = game.kill();
+        let _ = game.wait();
+        let save = std::fs::read(dir.join("game.srm")).expect("the battery save");
+        assert_eq!(save, [1, 2, 3, 4], "after {took:?}");
     }
 }
