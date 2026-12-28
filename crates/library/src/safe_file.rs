@@ -407,8 +407,16 @@ mod tests {
             let (tmp, _) = create_tmp(&dir.path().join(name), false).unwrap();
             tmp.file_name().unwrap().to_str().unwrap().to_owned()
         };
-        for name in ["library.json", "ready", "Pokémon 日本.srm"] {
+        let longest = "a".repeat(218);
+        for name in ["library.json", "ready", "Pokémon 日本.srm", &longest] {
             assert!(tmp(name).starts_with(&format!(".{name}.")), "{name}");
+        }
+        // cut between two letters: what is left is the start of the name
+        for name in long_names().iter().filter(|name| name.len() > 218) {
+            let tmp = tmp(name);
+            let part = tmp[1..].rsplitn(3, '.').last().unwrap();
+            assert!(name.starts_with(part), "{name}: {tmp}");
+            assert!(part.len() > 214, "{name}: {tmp}");
         }
         let long = "a".repeat(240);
         assert!(!is_tmp_of(
