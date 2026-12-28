@@ -33,7 +33,7 @@ The other thread, `zoom_wine_window`, waits up to 90 s for a window **with a zoo
 | `crates/library/data/game_windows.json` | `"centre": true` for GGST only. `OwnWindow` gets `centre` with a serde default of `false`. Embedded data without a version: no migration |
 | `game_fixes.rs`, `wine_installer.rs` `spec` | `centres_window(program)`; `NativeSpec.centre` is set when the game starts in its own window through that list |
 | `crates/core/src/ports.rs`, `service.rs` | `NativeSpec.centre: bool` beside `zoom`; `Running` carries it as it carries `zoom` |
-| `src-tauri/src/commands/launch.rs` | reads the work area of the main display once, before the thread: `primary_monitor()` and `work_area()` of Tauri (position and size divided by the scale). With `centre`, the raise is told not to centre, so that two threads never move the same window |
+| `src-tauri/src/commands/launch.rs` | reads the work area of the main display once, before the thread: `primary_monitor()` and `work_area()` of Tauri (position and size divided by the scale); without a main display nothing is moved. With `centre`, the raise is told not to centre, so that two threads never move the same window |
 | `src-tauri/src/front.rs` | in `zoom_wine_window`, in the branch "it fits": place the window. The place comes from a pure function |
 
 **The rule**

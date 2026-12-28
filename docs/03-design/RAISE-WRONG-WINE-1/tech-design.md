@@ -4,7 +4,7 @@ status: ready (build after PC-HANDOFF-1 is merged)
 date: 2026-12-29
 author-role: ta
 sources: main at e8e4520 (src-tauri/src/front.rs, src-tauri/src/commands/launch.rs, crates/core/src/service.rs, crates/core/src/ports.rs, crates/library/src/adapters/wine_installer.rs); design/PC-HANDOFF-1 at 8361a4d (crates/library/src/adapters/wine_procs/); feat/PLAY-LOCK-01 at f0a34a6; all read only
-links: docs/04-wbs/backlog.md (RAISE-WRONG-WINE-1), docs/02-architecture/adr/ADR-011-steam-prefix-process-tie.md, docs/03-design/STEAM-KEYFOCUS-1/tech-design.md, docs/03-design/WIN-41/tech-design.md
+links: docs/04-wbs/backlog.md (RAISE-WRONG-WINE-1), docs/02-architecture/adr/ADR-011-steam-process-tie-by-wine-server-dir.md, docs/03-design/STEAM-KEYFOCUS-1/tech-design.md, docs/03-design/WIN-41/tech-design.md
 ---
 
 Role: ta
