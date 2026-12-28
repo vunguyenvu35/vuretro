@@ -61,7 +61,7 @@ test('nothing is locked at the start; a press locks at once, before the backend 
   await store.playNative(NATIVE);
   await store.runDemo();
   assert.deepEqual(calls, [['game', A.path]], 'only the first press reached the backend');
-  assert.deepEqual(said(), [[`Starting ${A.title}…`, 'info']], 'one plain line, not three');
+  assert.deepEqual(said(), [[`${A.title} is still starting. Only one game can be open.`, 'info']], 'one plain line, not three');
   waiting.ok();
   await done;
 });
