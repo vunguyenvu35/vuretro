@@ -450,23 +450,83 @@ fn an_older_program_does_not_hold_and_is_not_ended() {
 
 // ---- H11: a look that was cut short ----
 
+fn undecided(start: i64, looks: u64) -> P {
+    let mut game = p(200, start, GAME);
+    game.held = Held::After(looks);
+    game
+}
+
 #[test]
-fn a_look_that_was_cut_short_goes_on_and_is_given_five_seconds() {
-    let slow = |looks| {
-        let mut game = p(200, 1, GAME);
-        game.held = Held::After(looks);
-        game_between(1_000, 60_000, game)
-    };
-    let (mac, mut h) = play(slow(20));
+fn a_look_that_was_cut_short_goes_on_at_the_next() {
+    let (mac, mut h) = play(game_between(1_000, 60_000, undecided(1, 20)));
+    between(over_at(&mac, &mut h), 60_000, 60_600);
+}
+
+#[test]
+fn a_new_program_that_stays_undecided_holds_the_session() {
+    let (mac, mut h) = play(game_between(1_000, 60_000, undecided(1, u64::MAX)));
+    between(over_at(&mac, &mut h), 60_000, 60_600);
+    between(h.ran_for().unwrap().as_millis() as u64, 60_000, 60_600);
+    assert!(h.ends_prefix() && h.handed_off());
+    // a look every 250 ms for 5 s, then every 2 s
+    assert!(*mac.looks.lock().unwrap() <= 52, "{:?}", mac.looks);
+
+    // also after a program that was the prefix's for sure
+    let (mac, mut h) = play(Mac::new(|t| {
+        let mut v = vec![undecided(1, u64::MAX)];
+        if t < 8_000 {
+            v.push(p(201, 1, GAME));
+        }
+        v.retain(|_| t < 60_000);
+        v
+    }));
     between(over_at(&mac, &mut h), 60_000, 60_600);
 
-    let (mac, mut h) = play(slow(u64::MAX));
+    let (mac, mut h) = play(game_between(1_000, u64::MAX, undecided(1, u64::MAX)));
+    while mac.at() < 30_000 {
+        assert!(!h.is_over());
+        mac.sleep(Duration::from_millis(100));
+    }
+    h.stop();
+    assert!(h.is_over() && h.ends_prefix(), "Stop frees it");
+    assert_eq!(h.ran_for(), ms(30_000));
+}
+
+#[test]
+fn a_program_that_proves_to_be_another_prefixs_was_no_play_time() {
+    let (mac, mut h) = play(Mac::new(|t| {
+        let mut other = undecided(1, u64::MAX);
+        if t > 20_000 {
+            other.held = Held::Other;
+        }
+        vec![other]
+    }));
+    between(over_at(&mac, &mut h), 20_000, 22_600);
+    assert_eq!(h.ran_for(), ms(ENDED));
+}
+
+#[test]
+fn an_undecided_program_from_before_play_does_not_hold_and_is_not_ended() {
+    let (mac, mut h) = play(game_between(0, u64::MAX, undecided(-900, u64::MAX)));
     assert_eq!(over_at(&mac, &mut h), ENDED + 5_000);
-    assert!(h.ends_prefix());
+    assert!(!h.ends_prefix());
     assert_eq!(
         h.take_notes(),
         ["the session ended: the look was cut short"]
     );
+}
+
+#[test]
+fn while_waiting_a_look_is_taken_every_quarter_of_a_second() {
+    let reporter = p(200, 1, r"C:\Game\crashpad_handler.exe");
+    let (mac, mut h) = play(game_between(1_000, u64::MAX, reporter));
+    let before = *mac.looks.lock().unwrap();
+    while !h.is_over() {
+        mac.sleep(Duration::from_millis(50));
+    }
+    assert_eq!(mac.at(), ENDED + 5_000);
+    let looks = *mac.looks.lock().unwrap() - before;
+    between(looks as u64, 15, 21);
 }
 
 // ---- H21, H22: the clocks ----
