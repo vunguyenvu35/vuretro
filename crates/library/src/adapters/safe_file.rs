@@ -1,7 +1,8 @@
-//! Writing a data file so that it is always one whole version, the old or the new (SEC-AUDIT-1.2).
+//! Writing a data file so that it is always one whole version, the old or the new (SEC-AUDIT-1.2),
+//! and keeping a copy of one that was not understood (SEC-AUDIT-1.3).
 //! Knows nothing of the content.
 use std::fs::{self, File, OpenOptions};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
@@ -114,6 +115,94 @@ fn create_tmp(target: &Path, private: bool) -> io::Result<(PathBuf, File)> {
     }
 }
 
+/// So many copies of one file and kind are kept: the oldest and the newest ones.
+const COPIES: usize = 5;
+
+/// Keeps `bytes`, a file that was not understood, as `<dir>/<stem>-<unix seconds>.json` and
+/// returns the name. Bytes equal to those of the newest copy are not copied again. Only this
+/// account can open the folder and the copy.
+pub(super) fn keep_copy(
+    bytes: &[u8],
+    dir: &Path,
+    stem: &str,
+    now: SystemTime,
+) -> io::Result<String> {
+    make_private_dir(dir)?;
+    let before = copies(dir, stem)?;
+    let mut at = (
+        now.duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs()),
+        1,
+    );
+    if let Some((newest, name)) = before.last() {
+        if fs::read(dir.join(name)).is_ok_and(|b| b == bytes) {
+            return Ok(name.clone());
+        }
+        // also with a clock that was set back, the new copy comes after the others: they are
+        // sorted by name, and the one just made must not be the one to go
+        if at <= *newest {
+            at = (newest.0, newest.1.saturating_add(1));
+        }
+    }
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let (name, mut file) = loop {
+        let name = match at {
+            (secs, 1) => format!("{stem}-{secs}.json"),
+            (secs, n) => format!("{stem}-{secs}-{n}.json"),
+        };
+        match options.open(dir.join(&name)) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => at.1 += 1,
+            opened => break (name, opened?),
+        }
+    };
+    if let Err(e) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = fs::remove_file(dir.join(&name));
+        return Err(e);
+    }
+    // with the new one there is one more than `before`
+    let too_many = (before.len() + 1).saturating_sub(COPIES);
+    for (_, old) in before.iter().skip(1).take(too_many) {
+        let _ = fs::remove_file(dir.join(old));
+    }
+    Ok(name)
+}
+
+fn make_private_dir(dir: &Path) -> io::Result<()> {
+    if !dir.is_dir() {
+        fs::create_dir_all(dir)?;
+    }
+    #[cfg(unix)]
+    fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    Ok(())
+}
+
+/// The copies with exactly our names, the oldest first, each with its time and number.
+fn copies(dir: &Path, stem: &str) -> io::Result<Vec<((u64, u64), String)>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir)?.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let at = name
+            .strip_prefix(stem)
+            .and_then(|n| n.strip_prefix('-'))
+            .and_then(|n| n.strip_suffix(".json"))
+            .and_then(|n| match n.split_once('-') {
+                Some((secs, n)) => Some((secs.parse().ok()?, n.parse().ok()?)),
+                None => Some((n.parse().ok()?, 1)),
+            });
+        if let (Some(at), true) = (at, entry.file_type().is_ok_and(|t| t.is_file())) {
+            found.push((at, name));
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
 fn is_tmp_of(name: &str, candidate: &str) -> bool {
     let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     candidate
@@ -128,7 +217,6 @@ fn is_tmp_of(name: &str, candidate: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
 
     fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
         replace(path, |f| f.write_all(bytes))

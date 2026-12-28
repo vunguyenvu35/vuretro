@@ -12,6 +12,7 @@ mod gptk;
 mod installer;
 mod installer_kind;
 mod launcher;
+mod lenient;
 mod locator;
 mod machine;
 mod native_installer;

@@ -1,10 +1,14 @@
+use super::lenient::{self, Found};
 use super::safe_file;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
+use std::time::SystemTime;
 use vuretro_controls::{macros, macros::MacroConfig, ControlsConfig};
 use vuretro_core::model::{GameMeta, Settings, SlotInfo, SAVE_SLOTS};
 use vuretro_core::paths::Paths;
@@ -15,59 +19,236 @@ use vuretro_settings::GameSettings;
 /// Keeps the app's data as JSON files (and preview images) under the data folder.
 pub struct JsonStore {
     paths: Paths,
-    /// Saves of the library and the settings follow one another (R13).
-    saving: Mutex<()>,
+    /// Loads and saves of the library and the settings follow one another (R13).
+    files: Mutex<Files>,
+}
+
+/// What is known about the two files between a load and the next save.
+#[derive(Default)]
+struct Files {
+    settings: State,
+    library: State,
+    /// Lines that `data.log` could not take, for example because the disk is full.
+    unlogged: Vec<String>,
+}
+
+/// Whether a save may write over the file.
+#[derive(Default, Clone, Copy)]
+enum State {
+    /// Not looked at by this store.
+    #[default]
+    NotLoaded,
+    /// Understood, copied or not there.
+    Clean,
+    /// Not understood, and there is no copy of it yet: no copy, no save (R4).
+    CopyDue { newer: bool },
+    /// There but not read, so what is in memory is not what was in it: no save until a load works
+    /// or the file is gone (R6).
+    Unreadable(io::ErrorKind),
+}
+
+/// One of the two files that are read part by part and never written over without a copy.
+trait DataFile: Serialize + Default {
+    /// The first part of the names of its copies.
+    const STEM: &'static str;
+    fn path(paths: &Paths) -> PathBuf;
+    fn state(files: &mut Files) -> &mut State;
+    /// `None`: nothing of it can be used.
+    fn read(raw: &Value) -> (Option<Self>, Found);
+}
+
+impl DataFile for Settings {
+    const STEM: &'static str = "settings";
+    fn path(paths: &Paths) -> PathBuf {
+        paths.settings_file()
+    }
+    fn state(files: &mut Files) -> &mut State {
+        &mut files.settings
+    }
+    fn read(raw: &Value) -> (Option<Self>, Found) {
+        lenient::read(raw)
+    }
+}
+
+impl DataFile for HashMap<String, GameMeta> {
+    const STEM: &'static str = "library";
+    fn path(paths: &Paths) -> PathBuf {
+        paths.library_file()
+    }
+    fn state(files: &mut Files) -> &mut State {
+        &mut files.library
+    }
+    fn read(raw: &Value) -> (Option<Self>, Found) {
+        let mut all = Found::default();
+        let Some(entries) = raw.as_object() else {
+            return (None, all);
+        };
+        let mut games = HashMap::with_capacity(entries.len());
+        for (path, entry) in entries {
+            let (game, found) = lenient::read(entry);
+            all.bad += found.bad;
+            all.unknown += found.unknown;
+            games.extend(game.map(|g| (path.clone(), g)));
+        }
+        (Some(games), all)
+    }
 }
 
 /// `logs/data.log` is emptied before the next line when it is larger than this.
 const LOG_LIMIT: u64 = 256 * 1024;
+/// So many lines wait at most for a log that cannot be written.
+const UNLOGGED_LIMIT: usize = 8;
 
 impl JsonStore {
     pub fn new(paths: Paths) -> Self {
         JsonStore {
             paths,
-            saving: Mutex::new(()),
+            files: Mutex::default(),
         }
     }
 
-    fn save<T: Serialize>(&self, path: &Path, value: &T) {
-        self.save_with(path, value, |f, bytes| f.write_all(bytes));
+    fn files(&self) -> MutexGuard<'_, Files> {
+        // a lock that a panic left behind is taken over: a save must not stop the app
+        self.files.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn load<T: DataFile>(&self) -> T {
+        self.look::<T>(&mut self.files())
+    }
+
+    /// Reads the file and learns whether a save may write over it. What was not understood is
+    /// copied first (R4).
+    fn look<T: DataFile>(&self, files: &mut Files) -> T {
+        let path = T::path(&self.paths);
+        safe_file::sweep_tmp(&path);
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                *T::state(files) = State::Clean;
+                return T::default();
+            }
+            Err(e) => {
+                *T::state(files) = State::Unreadable(e.kind());
+                self.log(files, &path, &format!("unreadable, {}", error_kind(&e)));
+                return T::default();
+            }
+        };
+        let (value, found) = parse::<T>(&bytes);
+        *T::state(files) = State::Clean;
+        let newer = value.is_some() && found.bad == 0;
+        let what = match &value {
+            None => "damaged, whole file".to_string(),
+            Some(_) if found == Found::default() => return value.unwrap_or_default(),
+            Some(_) if newer => format!("newer, {} unknown", found.unknown),
+            Some(_) => format!("damaged, {} bad, {} unknown", found.bad, found.unknown),
+        };
+        let copy = match self.copy::<T>(&bytes, newer) {
+            Ok(name) => format!("copy {name}"),
+            Err(e) => {
+                *T::state(files) = State::CopyDue { newer };
+                format!("no copy, {}", error_kind(&e))
+            }
+        };
+        self.log(files, &path, &format!("{what}, {copy}"));
+        value.unwrap_or_default()
+    }
+
+    fn copy<T: DataFile>(&self, bytes: &[u8], newer: bool) -> io::Result<String> {
+        let kind = if newer { "-newer" } else { "" };
+        let dir = self.paths.data_dir().join("damaged");
+        safe_file::keep_copy(
+            bytes,
+            &dir,
+            &format!("{}{kind}", T::STEM),
+            SystemTime::now(),
+        )
+    }
+
+    fn save<T: DataFile>(&self, value: &T) {
+        self.save_with(value, |f, bytes| f.write_all(bytes));
     }
 
     /// `write` puts the bytes in the file; the tests pass one that fails.
-    fn save_with<T: Serialize>(
+    fn save_with<T: DataFile>(
         &self,
-        path: &Path,
         value: &T,
         write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
     ) {
-        // a lock that a panic left behind is taken over: a save must not stop the app
-        let _one = self.saving.lock().unwrap_or_else(|e| e.into_inner());
-        let saved = serde_json::to_vec_pretty(value)
-            .map_err(io::Error::from)
-            .and_then(|bytes| safe_file::replace(path, |f| write(f, &bytes)));
-        if let Err(e) = saved {
-            self.log(path, &format!("not saved, {}", error_kind(&e)));
+        let mut files = self.files();
+        let files = &mut *files;
+        let path = T::path(&self.paths);
+        let saved = self
+            .may_write_over::<T>(files, &path)
+            .and_then(|()| Ok(serde_json::to_vec_pretty(value)?))
+            .and_then(|bytes| safe_file::replace(&path, |f| write(f, &bytes)));
+        match saved {
+            Ok(()) => self.write_log(files),
+            Err(e) => self.log(files, &path, &format!("not saved, {}", error_kind(&e))),
         }
+    }
+
+    fn may_write_over<T: DataFile>(&self, files: &mut Files, path: &Path) -> io::Result<()> {
+        if let State::NotLoaded = T::state(files) {
+            self.look::<T>(files);
+        }
+        match *T::state(files) {
+            State::NotLoaded | State::Clean => {}
+            State::CopyDue { newer } => match std::fs::read(path) {
+                Ok(bytes) => {
+                    let name = self.copy::<T>(&bytes, newer)?;
+                    let kind = if newer { "newer" } else { "damaged" };
+                    self.log(files, path, &format!("{kind}, copy {name}"));
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            },
+            State::Unreadable(kind) => match std::fs::symlink_metadata(path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                _ => return Err(kind.into()),
+            },
+        }
+        *T::state(files) = State::Clean;
+        Ok(())
     }
 
     /// One line in `logs/data.log`: the app has no other log. `what` never holds a key or a value
     /// of the file, nor the text of a parser's error, which can quote them (R9).
-    fn log(&self, file: &Path, what: &str) {
-        let path = self.paths.logs_dir().join("data.log");
-        let full = std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_LIMIT);
+    fn log(&self, files: &mut Files, file: &Path, what: &str) {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
-        let time = httpdate::fmt_http_date(std::time::SystemTime::now());
-        let _ = std::fs::create_dir_all(self.paths.logs_dir());
-        let mut options = std::fs::OpenOptions::new();
-        if full {
-            options.write(true).truncate(true);
-        } else {
-            options.append(true).create(true);
+        let line = format!(" {name}: {what}\n");
+        // a line that waits already is not repeated: a failing save comes with every change
+        let waits = files.unlogged.iter().any(|l| l.ends_with(&line));
+        if !waits && files.unlogged.len() < UNLOGGED_LIMIT {
+            let time = httpdate::fmt_http_date(SystemTime::now());
+            files.unlogged.push(time + &line);
         }
-        let _ = options
-            .open(&path)
-            .and_then(|mut f| f.write_all(format!("{time} {name}: {what}\n").as_bytes()));
+        self.write_log(files);
+    }
+
+    /// Writes the lines that wait. When the log cannot take them, they wait for the next line or
+    /// the next save that works.
+    fn write_log(&self, files: &mut Files) {
+        if files.unlogged.is_empty() {
+            return;
+        }
+        let write = || -> io::Result<()> {
+            std::fs::create_dir_all(self.paths.logs_dir())?;
+            let mut log = OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(self.paths.logs_dir().join("data.log"))?;
+            let mut size = log.metadata()?.len();
+            if size > LOG_LIMIT {
+                log.set_len(0)?;
+                size = 0;
+            }
+            log.write_all(files.unlogged.concat().as_bytes())
+                // no half line: they are all written again later
+                .inspect_err(|_| drop(log.set_len(size)))
+        };
+        if write().is_ok() {
+            files.unlogged.clear();
+        }
     }
 }
 
@@ -79,26 +260,34 @@ fn error_kind(e: &io::Error) -> String {
     }
 }
 
-fn read_json<T: for<'a> Deserialize<'a> + Default>(path: &Path) -> T {
-    safe_file::sweep_tmp(path);
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+/// `None`: not JSON, or not a record at the top. An invalid byte inside a text is replaced and
+/// counts as damage; a byte-order mark at the start does not (R3).
+fn parse<T: DataFile>(bytes: &[u8]) -> (Option<T>, Found) {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let text = String::from_utf8_lossy(bytes);
+    let replaced = usize::from(matches!(text, Cow::Owned(_)));
+    match serde_json::from_str(&text) {
+        Ok(raw) => {
+            let (value, mut found) = T::read(&raw);
+            found.bad += replaced;
+            (value, found)
+        }
+        Err(_) => (None, Found::default()),
+    }
 }
 
 impl Store for JsonStore {
     fn load_settings(&self) -> Settings {
-        read_json(&self.paths.settings_file())
+        self.load()
     }
     fn save_settings(&self, settings: &Settings) {
-        self.save(&self.paths.settings_file(), settings);
+        self.save(settings);
     }
     fn load_meta(&self) -> HashMap<String, GameMeta> {
-        read_json(&self.paths.library_file())
+        self.load()
     }
     fn save_meta(&self, meta: &HashMap<String, GameMeta>) {
-        self.save(&self.paths.library_file(), meta);
+        self.save(meta);
     }
     fn load_controls(&self) -> ControlsConfig {
         vuretro_controls::load(&self.paths.controls_file())
@@ -506,7 +695,7 @@ mod tests {
         store.save_meta(&played(3, 1));
         assert_eq!(log_of(&paths), "", "a good save writes no line");
 
-        store.save_with(&paths.library_file(), &played(3, 2), |f, bytes| {
+        store.save_with(&played(3, 2), |f, bytes| {
             f.write_all(&bytes[..bytes.len() / 2])?;
             Err(io::ErrorKind::StorageFull.into())
         });
@@ -567,8 +756,10 @@ mod tests {
             let mut old = "x".repeat(size - 1);
             old.push('\n');
             std::fs::write(paths.logs_dir().join("data.log"), old).unwrap();
+            let store = JsonStore::new(paths.clone());
+            store.load_meta(); // no file yet: the only line is that of the save
             std::fs::create_dir(paths.library_file()).unwrap();
-            JsonStore::new(paths.clone()).save_meta(&played(1, 1));
+            store.save_meta(&played(1, 1));
             let log = log_of(&paths);
             assert_eq!(log.lines().count(), lines, "{size}");
             assert!(log.lines().last().unwrap().contains("not saved"));
