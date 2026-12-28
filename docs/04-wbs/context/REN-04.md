@@ -47,8 +47,15 @@ All in `crates/library/src/adapters/`.
 ## Run 2b (engineer, 2026-12-29)
 - `change_renderer` (`settle_renderer` with the real `renderer_source`) is called at Play for every game, at the first set-up and at an install; always after `ready` is there and after `with_d3dmetal`. It drops the outcomes: 2c reads them there.
 - `install_dxvk`, `gptk::install` and `install_unix_lib` are gone. `Ready::write` goes through `safe_file::replace`.
-- T3 is `NO_DXMT`, said when `dxmt_engine` fails. When Sikarugir itself, fetched because of DXMT, cannot be had, the error is still the plain one of the fetch.
+- T3 is `NO_DXMT`, said when `dxmt_engine` fails, and (2c) when DXMT is chosen and Sikarugir cannot be fetched.
 - Tests: `DiscGame` is the whole way of Play with a made-up engine. `NO_RENDERER` refuses every fetch of a renderer in tests, and `auto_import` finds nothing in tests: neither the network nor the person's folders.
+
+## Run 2c (engineer, 2026-12-29), and the contract with the page for 2d
+- The lines are constants in `wine_installer.rs`, exported from `adapters` as the `LINE_BASE_*` are: `LINE_DXVK_NOT_ADDED` (T1), `LINE_PARTS_NOT_CHANGED` (T2), `LINE_PARTS_LEFT` (T2b), compared whole; `LINE_PUTTING_BACK` (T4) is a beginning, ` (before: DXMT)` or ` (before: DXVK, DXMT)` follows. The rules stand above them.
+- Order in one Play, all as plain strings of `pc-preparing`: T4 (0 or 1), "Getting the renderer ..." (0 or 1), one of T1, T2, T2b (0 or 1), "Starting the game with the renderer: ..." (last), then `pc-prepared`.
+- **Which game:** the event has no path, and the lock on setting up is one for each game (`service.rs`, `Busy`), so two games can be set up at once and their lines mix. `app.preparingPath` is then the later one. `launch.rs` knows the path where it sends the line. For the TA: an added event or field, or accept it.
+- One Play prepares twice: `prepare_pc`, then `launch_pc` with a log that drops its lines. So a fetch that fails is tried twice, and `renderer.log` has two entries. T2b is said in the first.
+- A link that was left is forgotten when that change could not be finished and another renderer is then chosen: `renderer:part-left` is written only at the end (design). Rare.
 
 ## Commands and results
 - `cargo test -p vuretro-library --lib`; a made-up game for tests: `Renderers` in the tests of `wine_installer.rs`.
@@ -63,6 +70,5 @@ All in `crates/library/src/adapters/`.
 - The four questions after 2a are answered (ta, design rev 5, section 3): texts T1 to T4, not on the set-up card, which is gone at `pc-prepared` before anyone can read it.
 - `dxmt_engine` gives only "download failed: ..." today: T3 names DXMT.
 - Screen spec (designer): T1 and T2 on the message card after the game, T3 reworded. Q-04 answered (ta, design rev 6, section 3): `renderer:part-left` remembers a link or folder that was left; DXMT gets the same words. Q-05 confirmed by reading: a row of its own.
-- **2c, 40 min, Engineer (Rust):** `renderer_log.rs`, the part that was left, the start line, T1, T2, T2b; R17, R22, R23, R25 to R27, 06b.
 - **2d, 45 min, Engineer (page):** `launchcard.js`, `quickExit.js`, `store.svelte.js`, `mock.js`, three `ui-shots` scenarios; R24, V8 to V11; handoff.
 - **Not to be merged before 2d.** Then the test, 40 min, Tester.
