@@ -40,6 +40,18 @@ Only an app with a Dock icon is a "normal app". Since STEAM-DOCK-2 Steam is one 
 - **The person is in another program:** nothing, as today.
 - **On other systems:** the stubs only change their parameters. `wine_procs` is macOS only, so `launch.rs` must not name it outside `cfg(target_os = "macos")`.
 
+**When no window was proven in 60 s**, one line goes to `logs/native.log`, the log of that game's start, with `quickexit::append_line`:
+
+> `[vuretro] after 60 s no window was proven to be this game's, so none was brought to the front`
+
+- It is written only when the search ran its full time in `Wait`; never when the person was in another program, and never for a console game.
+- It is not written when another game was started meanwhile (a counter that each start raises), because the log is that game's then.
+- Not `renderer.log`: that is for changes of the graphics parts. No message on the screen: the game runs, and its window is one click away.
+
+**The line for `TROUBLESHOOTING.md`, section 3 (the BA's file):**
+
+> | A Windows game runs but you do not see its window (Mac) | vuretro brings a window to the front only when it is sure that it is the game's. If it is not sure, or if you went to another program meanwhile, the window can stay behind | Click the game's icon in the Dock. If it happens at every start, look for "no window was proven to be this game's" in `logs/native.log` and report it (section 5) | `front.rs` |
+
 **No new native call and no macOS permission.** The proof reads which files the user's own processes have open, as Steam's does today. The window list of PC-HANDOFF-1 is **not** used: "a normal app" already tells what is needed, and the list would add nothing to the choice.
 
 **Level 1 stays.** No command, event, stored format or dependency changes. No ADR: this is the proof of ADR-011 used in one more place.
@@ -59,6 +71,7 @@ Commit the seam first, with today's choice inside, so the tests compile and fail
 | R5 | The person in another program: `Elsewhere`; our app in front and nothing there yet: `Wait` | `front.rs` | no, guard |
 | R6 | A Windows game's `Running` names its prefix; console, native and demo games have none | `crates/core/tests/service.rs` | yes (new field) |
 | R7 | `PrefixApps`: a process tied to the prefix is given back, one of another prefix is not, a cut walk ends at a later call, a prefix that is not there gives nothing | `wine_procs/apps.rs`, with the fakes of `wine_procs/tests.rs` | yes |
+| R8 | The search ends without a proof: the line is in the log once. It is not there when a game was raised, the person was elsewhere, or another game was started | `launch.rs`, with a stand-in for the search | yes |
 
 T7 of STEAM-KEYFOCUS-1 (`the_raise_renews_the_yield_only_for_a_windows_game`) stays unchanged.
 
@@ -67,7 +80,7 @@ T7 of STEAM-KEYFOCUS-1 (`the_raise_renews_the_yield_only_for_a_windows_game`) st
 | Run | Minutes | Content |
 |---|---|---|
 | E1 | 40 | core field, `apps.rs`, R6 and R7 |
-| E2 | 40 | `choose`, both callers, `launch.rs`, R1 to R5; changelog, handoff |
+| E2 | 45 | `choose`, both callers, `launch.rs`, R1 to R5, R8; changelog, handoff |
 | T | 30 | fmt; clippy and tests of core, library and the app crate, and what depends on them |
 
 - **After PC-HANDOFF-1**, which brings `wine_procs/`. Do not copy the proof to start earlier.
@@ -83,7 +96,7 @@ T7 of STEAM-KEYFOCUS-1 (`the_raise_renews_the_yield_only_for_a_windows_game`) st
 
 | Risk | Guard |
 |---|---|
-| A game is never proven, so it is not raised and stays behind vuretro's window | a click on its Dock icon, as before the feature existed; the yield still lets the game take the front itself. PC-HANDOFF-1 saw the proof work on both engines (Staging 11.21, Sikarugir 10.0) |
+| A game is never proven, so it is not raised and stays behind vuretro's window | a line in `native.log` and one in the guide (section 2); a click on its Dock icon, as before the feature existed; the yield still lets the game take the front itself. PC-HANDOFF-1 saw the proof work on both engines (Staging 11.21, Sikarugir 10.0) |
 | A leftover window of an earlier run of the **same** game is raised | accepted: it is that game |
 | The proof is slow for a game with many mapped files | the walk goes on at the next round; only the raise comes later |
 
@@ -100,3 +113,7 @@ These are the user's tries; agents start no Wine or Steam for this. The fault it
 ## 7. Found beside it, not part of this item
 
 **The raise can end before it did its work.** If the game takes the front by itself (which STEAM-KEYFOCUS-1 made possible) before the loop looks, the loop reads "the person is in another program" and stops. The window then gets neither the flip that gives it its frame nor the centring. This is from reading; how often it happens is not known. For GGST the design of WIN-41 does not depend on it. For the other games it is a row of its own for the PM (New): changing it would make the front flip at more starts, which a person sees.
+
+## 8. For the BA
+
+REQ-FRONT-05: "No message tells the person" stays true for the screen; add that one line in `native.log` says it, with test R8, and that the guide has the line of section 2. Limit: without the proof, a window that is too big or not centred stays so; only the log says why.

@@ -33,13 +33,16 @@ The other thread, `zoom_wine_window`, waits up to 90 s for a window **with a zoo
 | `crates/library/data/game_windows.json` | `"centre": true` for GGST only. `OwnWindow` gets `centre` with a serde default of `false`. Embedded data without a version: no migration |
 | `game_fixes.rs`, `wine_installer.rs` `spec` | `centres_window(program)`; `NativeSpec.centre` is set when the game starts in its own window through that list |
 | `crates/core/src/ports.rs`, `service.rs` | `NativeSpec.centre: bool` beside `zoom`; `Running` carries it as it carries `zoom` |
-| `src-tauri/src/commands/launch.rs` | reads the work area of the main display once, before the thread: `primary_monitor()` and `work_area()` of Tauri (position and size divided by the scale); without a main display nothing is moved. With `centre`, the raise is told not to centre, so that two threads never move the same window |
+| `src-tauri/src/commands/launch.rs` | reads every display once, before the thread: `available_monitors()` of Tauri, each with its place, size and `work_area()`, divided by its own scale. With `centre`, the raise is told not to centre, so that two threads never move the same window |
 | `src-tauri/src/front.rs` | in `zoom_wine_window`, in the branch "it fits": place the window. The place comes from a pure function |
 
 **The rule**
-1. Wait for the window as the zoom does today (the game's own app, with a zoom button, settled 2 s).
-2. It does not fit: zoom it, as today. No centring.
-3. It fits: `place(work, at, size) -> Option<Point>` gives the middle of the work area, or `None` when the window is within 10 points of it already or is bigger than the work area.
+1. Wait for the window as the zoom does today (the game's own app, with a zoom button, settled 2 s). With `centre` the wait is **10 minutes** instead of 90 s: every half second for the first 90 s, then every 2 s. It ends at the first such window, or when another game is started (a counter that each start raises).
+2. The display is the one that holds the middle of the window. When none does (a display was unplugged meanwhile), nothing is moved.
+3. `place(display, at, size) -> Place`, for a `centre` game only; the old limit of "the screen less 120 points" stays for every other game:
+   - it fits in the work area: the middle of the work area (`Stay` when it is within 10 points already);
+   - it fits only below the menu bar, not above the Dock: the middle from left to right, its top just below the menu bar. Its lower edge is then behind the Dock;
+   - it does not fit below the menu bar either: zoomed once, as today, and not centred.
 4. Look once more 5 s later. If the window is back **exactly** where it was before the move, the game put it there: place it once more, and stop. If it is anywhere else, the person or the game wants it there: leave it.
 
 At the start nobody has moved the window yet, so the "corner only" condition is not needed for this game.
@@ -56,12 +59,13 @@ At the start nobody has moved the window yet, so the "corner only" condition is 
 
 | # | Test | Where |
 |---|---|---|
-| W1 | `place`: 1280 x 828 in a work area of 1512 x 944 at y 38 gives the middle; with a Dock at the side or below, the middle of what is left; already there within 10 points, or too big: `None` | `front.rs`, pure |
+| W1 | `place`, 1280 x 828 on 1440 x 900: with the Dock hidden the middle, with a Dock of 70 points below just under the menu bar, never the zoom; a window of 1440 x 928 is zoomed. 1280 x 828 in a work area of 1512 x 944 at y 38 gives the middle; with a Dock at the side or below, the middle of what is left; already there within 10 points: `Stay` | `front.rs`, pure |
 | W2 | The second look: back at the old place gives one more move and no third; moved elsewhere gives none | same, pure |
 | W3 | GGST's `NativeSpec` has `centre`; KC Ultimate Masters, Sparking ZERO, an NFS recipe and a `zoom` recipe do not, and their arguments are as before | `wine_installer.rs` |
 | W4 | The data file is read with and without `centre`; exactly one game has it | `game_fixes.rs` |
 | W5 | With `centre` the raise does not centre; without it, as today | `launch.rs` |
-| W6 | A Tauri work area with scale 2 becomes points | `launch.rs`, pure |
+| W6 | Displays with scales 2 and 1 become points; a window on the second display stays on it, also one to the left of the main display (negative place); on no display: not moved | `launch.rs`, `front.rs`, pure |
+| W7 | The wait: 10 minutes with `centre`, 90 s without; it ends when another game is started | `front.rs`, with a stand-in for the clock |
 
 The calls to the window itself cannot be tested without a game.
 
@@ -76,7 +80,12 @@ In `docs/09-user-guide/PC-INSTALL.md`, a short part after "The wizard":
 
 One line in `TROUBLESHOOTING.md:64` points to it. "Not yet checked on a real run" stands in the changelog until the user has seen it. The list `game_windows.json` is the record of the recipe.
 
-**For the BA (10 minutes, before the code):** REQ-WIN-02 also counts from the moment the window has settled, not from its first frame, and holds with Accessibility given; REQ-WIN-03 allows this one move at the start; REQ-WIN-07 = A; Q-07 closed by the note and the data entry; Q-02 closed by P-25. Without Windowed chosen in the game the requirements do not apply.
+**For the BA, second round (after its reading of 2026-12-29):**
+- REQ-WIN-02: the display is the one the window is on, not the main one; "90 s" becomes "10 minutes"; add: a window that fits below the menu bar but not above the Dock is centred from left to right, with its top just below the menu bar.
+- Q-04: for GGST "too big" means that it does not fit below the menu bar. So 1280 x 800 on 1440 x 900 is not too big and is not zoomed. For the other games the limit of 120 points stays.
+- REQ-WIN-07 stays; it now holds for that window too.
+
+**For the BA, first round (done in 4cdc2e4):** REQ-WIN-02 also counts from the moment the window has settled, not from its first frame, and holds with Accessibility given; REQ-WIN-03 allows this one move at the start; REQ-WIN-07 = A; Q-07 closed by the note and the data entry; Q-02 closed by P-25. Without Windowed chosen in the game the requirements do not apply.
 
 ## 5. Runs, order and overlaps
 
@@ -84,7 +93,7 @@ One line in `TROUBLESHOOTING.md:64` points to it. "Not yet checked on a real run
 |---|---|---|
 | BA | 10 | the spec lines above |
 | E1 | 35 | data, `NativeSpec`, `Running`; W3, W4 |
-| E2 | 40 | `place`, the second look, `launch.rs`; W1, W2, W5, W6; guide, changelog, handoff |
+| E2 | 45 | `place`, the second look, `launch.rs`; W1, W2, W5, W6, W7; guide, changelog, handoff |
 | T | 30 | fmt; clippy and tests of core, library, runner and the app crate; the guide by reading |
 
 - **Order: PC-HANDOFF-1, then RAISE-WRONG-WINE-1, then this.** Both change `zoom_wine_window`, `raise_wine_game` and the same lines of `launch.rs`; the PID must be the right one before a window is moved.
@@ -98,8 +107,9 @@ One line in `TROUBLESHOOTING.md:64` points to it. "Not yet checked on a real run
 |---|---|
 | A person sees the window jump once, about 2 to 3 s after it opens | accepted: macOS gives no way to place another program's window before it is shown |
 | The game moves its window again later (the jump the user saw; its cause was never captured, and it was seen on the old virtual desktop) | one correction, then left. More would fight the game |
-| The window opens on a second display | it is moved to the main one, as the centring does today |
-| The person chooses Windowed in the middle of a run, later than 90 s | centred from the next start; the guide says so |
+| The window opens on a second display | it is centred there. The other Wine games keep today's rule, which is written for the main display |
+| How long GGST's first start with its shader work takes is not known | the wait of 10 minutes; a window that comes later is centred at the next start. About 0.5 to 2 looks a second meanwhile, each a read of the running apps |
+| The person chooses Windowed in the middle of a run | within 10 minutes of the start it is centred at once, later from the next start. The guide's "from the next start" stays true as the promise |
 | A new build of the app loses the Accessibility permission | macOS asks again; the window stays uncentred meanwhile |
 
 ## 7. What only the real game shows
