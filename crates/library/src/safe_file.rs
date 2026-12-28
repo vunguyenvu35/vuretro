@@ -325,6 +325,77 @@ mod tests {
         assert_eq!(names(dir.path()), left);
     }
 
+    /// Games with long names, in letters of one to four bytes, up to the longest name that a disk
+    /// of 255 bytes takes. `é` here is two characters.
+    fn long_names() -> Vec<String> {
+        let mut names = Vec::new();
+        for letter in ["a", "ế", "e\u{301}", "日", "😀"] {
+            for bytes in [200, 214, 215, 225, 235, 240, 251] {
+                names.push(format!("{}.srm", letter.repeat(bytes / letter.len())));
+            }
+        }
+        names
+    }
+
+    // DATA-SAFE-SAVES-1, C1: the temporary name is longer than the name itself
+    #[test]
+    fn a_file_with_a_long_name_is_replaced_through_a_name_that_every_disk_takes() {
+        for name in long_names() {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join(&name);
+            for bytes in [b"old", b"new"] {
+                replace(&file, |f| {
+                    let mut all = names(dir.path());
+                    all.retain(|n| *n != name);
+                    assert_eq!(all.len(), 1, "{name}");
+                    assert!(all[0].len() <= 255, "{name}: {}", all[0]);
+                    assert!(is_tmp(&all[0]), "{name}: {}", all[0]);
+                    f.write_all(bytes)
+                })
+                .unwrap_or_else(|e| panic!("{} bytes, {name}: {e}", name.len()));
+                assert_eq!(fs::read(&file).unwrap(), bytes);
+                assert_eq!(names(dir.path()), [name.as_str()]);
+            }
+        }
+    }
+
+    // C1, B14
+    #[test]
+    fn what_a_stopped_save_of_a_long_name_left_is_swept_and_a_fresh_one_is_not() {
+        for name in long_names() {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join(&name);
+            let left = |age: u64| {
+                let (tmp, f) = create_tmp(&file, false).unwrap();
+                f.set_modified(SystemTime::now() - Duration::from_secs(age * 3600))
+                    .unwrap();
+                tmp.file_name().unwrap().to_str().unwrap().to_owned()
+            };
+            let (_, fresh) = (left(25), left(1));
+            sweep_tmp(&file);
+            assert_eq!(names(dir.path()), [fresh], "{name}");
+        }
+    }
+
+    // C1: a leftover of another game stays, and short names are used whole
+    #[test]
+    fn only_a_long_name_is_cut_and_only_its_own_leftovers_match() {
+        let tmp = |name: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let (tmp, _) = create_tmp(&dir.path().join(name), false).unwrap();
+            tmp.file_name().unwrap().to_str().unwrap().to_owned()
+        };
+        for name in ["library.json", "ready", "Pokémon 日本.srm"] {
+            assert!(tmp(name).starts_with(&format!(".{name}.")), "{name}");
+        }
+        let long = "a".repeat(240);
+        assert!(!is_tmp_of(
+            &format!("b{long}.srm"),
+            &tmp(&format!("{long}.srm"))
+        ));
+        assert!(!is_tmp_of("a.srm", &tmp(&format!("{long}.srm"))));
+    }
+
     #[cfg(unix)]
     mod unix {
         use super::*;

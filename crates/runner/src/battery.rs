@@ -628,6 +628,47 @@ pub(crate) mod tests {
         assert_eq!(s.start(ZERO).1, FF);
     }
 
+    // 04g: as long as the memory was at the start, not as the save was last
+    #[test]
+    fn a_save_erased_to_no_bytes_is_as_long_as_the_memory_at_the_start() {
+        let s = Saves::with(&[("game.srm", A)]);
+        let (mut battery, _) = s.start(ZERO);
+        battery.save(&[5, 6, 7]).unwrap(); // the core leaves out the end
+        assert_eq!(battery.save(&[]).unwrap(), 64);
+        assert_eq!(s.srm(), some(FF));
+        assert_eq!(s.bak(), some(&[5, 6, 7]));
+    }
+
+    // C1: a name so long that the save fits on the disk and its copies do not
+    #[test]
+    fn a_game_with_a_very_long_name_saves_and_what_cannot_be_copied_is_not_erased() {
+        for letters in [225, 235, 241, 245, 246, 247, 250, 251] {
+            let s = Saves::new();
+            let game = "a".repeat(letters);
+            let path = s.at(&format!("{game}.srm"));
+            for (n, save) in [A, B, C].into_iter().enumerate() {
+                let mut battery = Battery::open(&path, "Game").unwrap();
+                let before = [None, Some(A), Some(B)][n];
+                assert_eq!(battery.to_load().as_deref(), before, "{letters}");
+                battery.loaded(before.unwrap_or(ZERO));
+                battery.save(save).unwrap();
+                assert_eq!(fs::read(&path).unwrap(), save, "{letters}");
+            }
+            let mut battery = Battery::open(&path, "Game").unwrap();
+            battery.loaded(C);
+            let erased = battery.save(ZERO);
+            let copies = letters + ".srm.bak2".len() <= 255;
+            assert_eq!(erased.is_ok(), copies, "{letters}");
+            assert_eq!(fs::read(&path).unwrap(), if copies { ZERO } else { C });
+            // and the game goes on
+            battery.save(D).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), D, "{letters}");
+            if copies {
+                assert_eq!(s.read(&format!("{game}.srm.bak")).as_deref(), Some(C));
+            }
+        }
+    }
+
     // B30 (03a): an ordinary save whose end becomes 0xFF and changes back
     #[test]
     fn a_save_that_ends_in_ff_for_a_while_makes_no_more_copies() {
@@ -1182,6 +1223,22 @@ pub(crate) mod tests {
                 assert!(ran, "it never saved");
                 check_whole(&s, &format!("kill {n}"));
                 assert!(s.srm().is_some() && s.bak().or(s.bak2()).is_some());
+            }
+        }
+
+        // B1, 03: the new first copy is whole before the older ones move
+        #[test]
+        fn a_copy_that_stops_halfway_leaves_both_copies() {
+            for limit in ["error", "kill"] {
+                let s = Saves::with(&[
+                    ("game.srm", &whole(1)),
+                    ("game.srm.bak", &whole(2)),
+                    ("game.srm.bak2", &whole(3)),
+                ]);
+                let status = process(s.0.path(), "full", limit).status().unwrap();
+                assert_eq!(status.success(), limit == "error", "{status}");
+                let all = [s.srm(), s.bak(), s.bak2()];
+                assert!(all == [1, 2, 3].map(|n| Some(whole(n))), "{limit}");
             }
         }
 
