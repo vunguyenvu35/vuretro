@@ -162,6 +162,9 @@ fn nothing_but_the_window_ends_it_while_a_press_waits() {
         (signs.opening().map(|o| o.id), signs.end()),
         (Some(id), None)
     );
+    look(&mut signs, id, 60, &WINDOW);
+    assert_eq!(signs.end().unwrap().result, OpenResult::Window);
+    assert_eq!(signs.notice(), EngineNotice::Other, "due after the gap");
 
     let (mut signs, _joined, id) = begin();
     look(&mut signs, id, 900, &UP);

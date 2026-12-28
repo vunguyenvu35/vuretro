@@ -7405,6 +7405,26 @@ mod window {
     }
 
     #[test]
+    fn the_steam_the_app_started_counts_before_it_is_in_the_list() {
+        let bed = Bed::new("child-first");
+        let a = bed.adapter();
+        bed.w().windows = Some(vec![]);
+        let runs = Arc::new(AtomicBool::new(true));
+        let now = runs.clone();
+        a.follow_child(Box::new(FakeChild {
+            pid: 300,
+            now: Box::new(move || match now.load(Ordering::SeqCst) {
+                true => ChildNow::Running,
+                false => ChildNow::Exited(Some(0)),
+            }),
+        }));
+        assert!(a.window_look(&ask(1, 1.0)).steam && a.steam_there());
+        runs.store(false, Ordering::SeqCst);
+        assert!(!a.window_look(&ask(2, 1.0)).steam && !a.steam_there());
+        bed.done();
+    }
+
+    #[test]
     fn a_failure_points_at_steams_log_only_when_there_is_one() {
         let bed = Bed::new("log-path");
         let a = bed.adapter();

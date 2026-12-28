@@ -756,6 +756,24 @@ test('R1: a failure on Home waits behind Play’s card and comes back after it; 
   }
 });
 
+test('T6: Steam closes after its window was seen, and the press that still waits starts it again: the card is there again, then the notice', () => {
+  const p = page(status({ state: 'ready' }));
+  p.c.press('open');
+  const { token } = p.c.press('open');
+  p.c.status(opening('quiet'));
+  p.at(1000);
+  p.c.status(ended('window'));
+  assert.equal(p.text(), null);
+  p.c.status(opening('opening', { id: 2 }));
+  assert.equal(p.text(), S2);
+  assert.equal(p.c.answered(token), null);
+  assert.equal(p.text(), S2, 'the answer of the press ends nothing');
+  p.at(20_000);
+  p.c.status(ended('window', { engineNotice: 'leftover' }, { id: 2 }));
+  assert.equal(p.text(), null);
+  assert.ok(p.note());
+});
+
 test('H: with a game open A and B show on Home too (they stand above its banner), and a toast hides neither nor stops B', () => {
   const p = page(status());
   p.c.context({ home: true, playing: true, toast: true });
