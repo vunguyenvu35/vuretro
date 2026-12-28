@@ -454,7 +454,7 @@ async function focus(d, page, bad) {
   // VSS-18
   const still = {
     'the window in the background': [() => page.evaluate(`window.dispatchEvent(new Event('blur'))`), () => page.evaluate(`window.dispatchEvent(new Event('focus'))`)],
-    'the pointer in it': [() => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: 740 }), () => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 300 })],
+    'the pointer in it': [async () => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...(await page.evaluate(`(() => { const r = document.querySelector('.so').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`)) }), () => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 200 })],
     'the focus in it': [x, () => page.evaluate(`document.querySelector('aside .more').focus()`)],
   };
   await d.load(L + 'at-notice');
