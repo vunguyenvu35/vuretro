@@ -7,13 +7,13 @@ import { anchorFor } from './menuAnchor.js';
  * answers at once instead of waiting (the dialog plugin makes it asynchronous), so a
  * "Remove?" question would run its action before anyone had a chance to say no.
  */
-export const dlg = $state({ open: false, title: '', message: '', warn: '', note: '', confirmLabel: 'OK', cancelLabel: 'Cancel', danger: false });
+export const dlg = $state({ open: false, title: '', message: '', warn: '', note: '', confirmLabel: 'OK', cancelLabel: 'Cancel', danger: false, glyph: null });
 let dlgResolve = null;
 
-/** Ask a yes/no question; resolves to true only when the user confirms. */
+/** Ask a yes/no question (`glyph: 'warn'`: a danger that deletes nothing, so no bin); resolves to true only when the user confirms. */
 export function confirmDialog(opts) {
   dlgResolve?.(false);
-  Object.assign(dlg, { warn: '', note: '', confirmLabel: 'OK', cancelLabel: 'Cancel', danger: false, ...opts, open: true });
+  Object.assign(dlg, { warn: '', note: '', confirmLabel: 'OK', cancelLabel: 'Cancel', danger: false, glyph: null, ...opts, open: true });
   return new Promise((resolve) => (dlgResolve = resolve));
 }
 export function answerDialog(yes) {

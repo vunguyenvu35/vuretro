@@ -149,7 +149,7 @@
   .menu.above { transform-origin: bottom left; }
   @keyframes pop { from { opacity: 0; transform: scale(.97); } }
   .mtitle { padding: 6px 10px 8px; color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .07em; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mnote { padding: 4px 10px 6px; color: var(--muted); font-size: 12px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mnote { padding: 4px 10px 6px; color: var(--muted); font-size: 12px; line-height: 1.4; max-width: 280px; overflow-wrap: anywhere; } /* a long title wraps: cut, it would lose "is open" */
   button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 18px; background: none; border: 0; border-radius: 8px; padding: 7px 10px; color: var(--text); font-size: 13px; text-align: left; }
   button:hover:not(:disabled), button:focus-visible { background: color-mix(in srgb, var(--accent) 16%, transparent); outline: none; }
   button.danger { color: var(--bad); }

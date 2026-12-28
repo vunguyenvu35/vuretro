@@ -37,6 +37,18 @@ export function playLook(state, key) {
   return { self: true, kind, label: line && line !== 'Starting' && !isSteamLine(line) ? 'Setting up…' : 'Starting…', icon: null };
 }
 
+/**
+ * Home's pill for `game` while a game is open or starting (screen spec 4.1), or null: it is the usual Play. `words` are what
+ * stands before the title, the title (it gives way when it is long) and what stands after it; `name` is for a screen reader.
+ */
+export function homePill(state, game) {
+  const look = playLook(state, game.path);
+  if (!look) return null;
+  if (look.self) return look.kind === 'open' ? { kind: 'stop', words: ['', '', 'Stop game'], name: `Stop ${game.title}` } : { kind: 'starting', words: ['', '', look.label], name: null };
+  const { title } = busy(state);
+  return { kind: 'locked', words: look.kind === 'open' ? ['', title, ' is open'] : ['Starting ', title, '…'], name: null };
+}
+
 /** The reason in the game menu and on what has no words of its own (a save slot, a cover); null when nothing is locked. */
 export function lockNote(state, key) {
   const look = playLook(state, key);

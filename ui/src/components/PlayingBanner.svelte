@@ -2,6 +2,7 @@
   import { app } from '../lib/store.svelte.js';
   import { toast, toasts } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';
+  import { shelfHolding } from '../lib/homeShelf.js';
 
   /** `size`: its {width, height} in px while a game is open, else null; the cards that would meet it stand above it. */
   let { size = $bindable(null) } = $props();
@@ -18,6 +19,9 @@
   const note = `${keys} stops it from anywhere`;
   const full = $derived(`Playing ${app.playing}. ${note}`);
 
+  // on Home the open game's pill is the Stop; only a game with no tile there keeps this one (PLAY-LOCK-01 4.6)
+  const canStop = $derived(app.view !== 'home' || !shelfHolding(app.overview, { tab: 'games', query: '', system: null }, app.playingPath));
+
   async function stop() {
     try {
       await api.stopGame();
@@ -33,7 +37,7 @@
     <span class="name"
       ><span class="t" title="Playing {app.playing}"><strong>Playing</strong> {app.playing}</span><small title={note}>{note}</small></span
     >
-    <button class="stop" onclick={stop}>Stop</button>
+    {#if canStop}<button class="stop" onclick={stop}>Stop</button>{/if}
   </div>
 {/if}
 
