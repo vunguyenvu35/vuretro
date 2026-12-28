@@ -553,6 +553,7 @@ impl SteamHost for SteamAdapter {
         cancel: &AtomicBool,
         progress: &(dyn Fn(SetupStep, Option<u8>) + Sync),
     ) -> Result<SteamStatus, SteamIssue> {
+        let noted = self.closings();
         let setup_log = self.setup_log();
         log::cap(&setup_log, log::SETUP_CAP);
         remove::sweep(&self.paths.native_dir(), self.delete_now);
@@ -591,12 +592,14 @@ impl SteamHost for SteamAdapter {
         );
         // what a dead session left is cleared first (DEF-034); without the engine there is none
         if let Some(stock) = self.sys.engine_wine() {
-            self.prepare_engine(&stock, &|| cancel.load(Ordering::SeqCst));
+            let stopped = || cancel.load(Ordering::SeqCst) || self.closed_since(noted);
+            self.prepare_engine(&stock, &stopped);
         }
         let mut work = setup::Setup {
             a: self,
             record,
             cancel,
+            noted,
             choice: None,
             stock: None,
         };

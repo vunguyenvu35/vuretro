@@ -94,18 +94,19 @@ impl SteamAdapter {
         }
     }
 
-    /// Start `steam.exe` with `arg`. When Steam does not run yet its log starts anew, the one before
-    /// kept as `steam.log.1`. Only a start of Steam itself (`Silent`, `Plain`,
-    /// `Uninstall`) is followed as the app's `steam.exe`; a hand-off is let go.
-    /// When Steam itself starts, its engine is named in the log and the Mac driver's values are
-    /// written first (STEAM-TRAY-1); a hand-off writes nothing. Whether it was
-    /// such a cold start. The caller holds the turn (`turn_to_start`).
+    /// `start_unless` that is never given up (tests).
+    #[cfg(test)]
     pub(super) fn start(&self, engine: &EngineChoice, arg: SteamArg) -> Result<bool, String> {
         self.start_unless(engine, arg, &|| false)
     }
 
-    /// `start`, which runs no further Wine command and starts no Steam once it is `given_up`: an
-    /// error then.
+    /// Start `steam.exe` with `arg`. When Steam does not run yet its log starts anew, the one before
+    /// kept as `steam.log.1`. Only a start of Steam itself (`Silent`, `Plain`, `Uninstall`) is
+    /// followed as the app's `steam.exe`; a hand-off is let go.
+    /// When Steam itself starts, its engine is named in the log and the Mac driver's values are
+    /// written first (STEAM-TRAY-1); a hand-off writes nothing. Whether it was such a cold start.
+    /// Once it is `given_up` no further Wine command runs and no Steam is started: an error then.
+    /// The caller holds the turn (`turn_to_start`).
     pub(super) fn start_unless(
         &self,
         engine: &EngineChoice,
@@ -205,6 +206,8 @@ impl SteamAdapter {
             }
         });
         started.map_err(|e| {
+            // given up before Steam was started: what was cleared is still told
+            self.write_cold_notes();
             if given_up() {
                 return SteamIssue::new(IssueKind::Cancelled);
             }
@@ -223,7 +226,7 @@ impl SteamAdapter {
     pub(super) fn shut_down(&self, server_wait: Duration) {
         let t = self.timing;
         let began = Instant::now();
-        self.stop_starts(t.shutdown_start);
+        let _closing = self.stop_starts(t.shutdown_start);
         // the time it took is Steam's own: the whole stays within ADR-008's 35 s
         let steam_wait = t.shutdown_steam.saturating_sub(began.elapsed());
         let first = self.probe();

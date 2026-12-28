@@ -32,6 +32,9 @@ fn sha(bytes: &[u8]) -> String {
 
 const FAKE_INSTALLER: &[u8] = b"MZ fake SteamSetup.exe for tests";
 
+/// Something that happens on the fake machine.
+type Change = fn(&mut World);
+
 #[derive(Default)]
 struct World {
     procs: Vec<ProcInfo>,
@@ -100,9 +103,9 @@ struct World {
     /// The same for the next wait for the server's end, at a quit.
     hold_server_wait: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
     /// What happens on the machine right before the n-th look at the processes from now.
-    at_look: Option<(usize, fn(&mut World))>,
+    at_look: Option<(usize, Change)>,
     /// The same, counted from the server's end at a quit.
-    at_look_after_stop: Option<(usize, fn(&mut World))>,
+    at_look_after_stop: Option<(usize, Change)>,
     /// The same for the next making of the copy.
     hold_ensure: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
     /// The same for the next sign-in check.
@@ -6941,7 +6944,7 @@ mod leftover {
     }
 
     /// Changes of the machine between the look and the signal, after which `ORPHAN` is no leftover.
-    const CHANGES: [(&str, fn(&mut World)); 4] = [
+    const CHANGES: [(&str, Change); 4] = [
         ("unreadable", |w| w.unreadable.push(ORPHAN)),
         ("other-prefix", |w| w.procs[0].start_time = OTHER_PREFIX),
         ("program", |w| w.procs[0].cmd = vec![GAME.into()]),

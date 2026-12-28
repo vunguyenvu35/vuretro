@@ -3,7 +3,6 @@
 //! until the started `steam.exe` is followed, or the start failed. A second press waits here.
 
 use super::SteamAdapter;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -15,9 +14,27 @@ const STOP_POLL: Duration = Duration::from_millis(100);
 pub(super) struct Starting {
     state: Mutex<State>,
     freed: Condvar,
-    /// How often Steam was closed (quit, Remove Steam). A start that sees it change gives up; a
-    /// counter, since a flag would be cleared before a waiting start looks.
-    closings: AtomicU64,
+    closings: Mutex<Closings>,
+}
+
+/// The closings of Steam (quit, Remove Steam). A start that sees the count change gives up; a
+/// count, since a flag would be cleared before a waiting start looks. It goes up when a close
+/// begins and when it ends, so a start that comes in between gives up too.
+#[derive(Default)]
+struct Closings {
+    count: u64,
+    running: u32,
+}
+
+/// Steam is being closed, until this is dropped.
+pub(super) struct Closing<'a>(&'a Starting);
+
+impl Drop for Closing<'_> {
+    fn drop(&mut self) {
+        let mut c = self.0.closings();
+        c.count += 1;
+        c.running -= 1;
+    }
 }
 
 #[derive(Default)]
@@ -31,6 +48,10 @@ struct State {
 impl Starting {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn closings(&self) -> MutexGuard<'_, Closings> {
+        self.closings.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -62,24 +83,31 @@ impl Drop for Turn<'_> {
 
 impl SteamAdapter {
     /// Noted by a request to start Steam when it comes: `closed_since` then says whether Steam
-    /// was closed after it, so it must give up.
+    /// was closed after it, or is being closed, so it must give up.
     pub(super) fn closings(&self) -> u64 {
-        self.starting.closings.load(Ordering::SeqCst)
+        self.starting.closings().count
     }
 
     pub(super) fn closed_since(&self, noted: u64) -> bool {
-        self.closings() != noted
+        let c = self.starting.closings();
+        c.running > 0 || c.count != noted
     }
 
-    /// Steam is being closed: every start under way gives up, and is given `limit` for it.
-    pub(super) fn stop_starts(&self, limit: Duration) {
-        self.starting.closings.fetch_add(1, Ordering::SeqCst);
+    /// Steam is being closed, until the answer is dropped: every start under way gives up, and is
+    /// given `limit` for it; none begins.
+    pub(super) fn stop_starts(&self, limit: Duration) -> Closing<'_> {
+        {
+            let mut c = self.starting.closings();
+            c.count += 1;
+            c.running += 1;
+        }
+        let closing = Closing(&self.starting);
         let end = Instant::now() + limit;
         let mut state = self.starting.state();
         while state.taken {
             let left = end.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return;
+                break;
             }
             state = self
                 .starting
@@ -88,6 +116,7 @@ impl SteamAdapter {
                 .unwrap_or_else(|e| e.into_inner())
                 .0;
         }
+        closing
     }
 
     /// Whether a start of Steam is under way.
