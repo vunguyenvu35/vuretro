@@ -92,7 +92,7 @@ Added in revision 2 (from the Domain expert's answers of 2026-12-21; same move t
   - Review check: no window, Accessibility or screen-capture check takes part in the decision.
 
 ### How long a session lasts (revision 3, PC-HANDOFF-1; decided on recommendation, for the final review)
-A session is the time the app shows "Playing" for a PC game on macOS. "The game's Windows" is the prefix of that library entry. The exact classes and names are in the table of TD-PC-HANDOFF-1 section 2, how the processes are seen is in its section 3; neither is repeated here. H1 to H20 are the tests of its section 8, I1 to I8 those of its section 9. Source of all of these, unless said otherwise: that design (code reading, and the Domain expert's runs with Wine's own programs; no real launcher game run).
+A session is the time the app shows "Playing" for a PC game on macOS. "The game's Windows" is the prefix of that library entry. The exact classes and names are in the table of TD-PC-HANDOFF-1 section 2, how the processes are seen is in its section 3; neither is repeated here. H1 to H22 are the tests of its section 8, I1 to I10 those of its section 9. Source of all of these, unless said otherwise: that design (code reading, and the Domain expert's runs with Wine's own programs; no real launcher game run).
 
 - REQ-QEXIT-18 (session rule): While the process Play started runs, nothing changes. Once it has ended, the session lasts until no program of the game's Windows that was started since Play is left, or Stop.
   - Given the launcher has ended and the game runs, Then "Playing" stays, Stop works, Play of other games stays locked, and `wineserver -k` has not run (H1).
@@ -108,7 +108,9 @@ A session is the time the app shows "Playing" for a PC game on macOS. "The game'
   - Given only a crash reporter is left, Then the session is still open just before 5 s, is over at 5 s, and the reporter is ended (H6).
   - Given an updater that runs before the game, Then the session is held; given it is still there after the game, Then it is over after 5 s (H7).
   - Given a game program named `CrashBandicoot.exe`, `Patchwork.exe` or `GameConfig.exe`, Then it holds the session like any game (H12).
-  - Given the list of processes could not be read completely, Then the app tries again for at most 5 s, then ends the session as before and says so in the log (H11).
+  - Given the list of processes could not be read completely, Then a program started since Play that may be the game holds the session, also past 5 s, until it is decided, ends or Stop is pressed, and its time counts as play time. With no such program the app tries again for at most 5 s, then ends the session and says so in the log; if a program from before Play is still undecided, `wineserver -k` does not run (H11).
+  - Limit: such a program can keep "Playing" on although it is not the game. Stop frees it, and REQ-QEXIT-25 applies to it like to any other.
+  - Limit: a game that still cannot be tied to its Windows after 65,536 reading steps, or whose memory list cannot be read, is taken for not ours and can still be stopped, as before (TD-PC-HANDOFF-1, R1; not seen on a real game).
 - REQ-QEXIT-20 (Stop): Stop, by the button or the stop keys, ends every program of the game's Windows, also after a hand-off and also a program that ignores the first request. It touches no other prefix.
   - Given a game that was handed off and ignores a normal end, When Stop is pressed, Then the game is gone within 3 s more than Stop takes today, and a process of another prefix still runs (H3).
   - Given Stop after a hand-off, Then no quick-exit message is shown, whatever the time (REQ-QEXIT-02).
@@ -125,6 +127,7 @@ A session is the time the app shows "Playing" for a PC game on macOS. "The game'
   - Given vuretro was quit during a game and Play is pressed again, When the new session ends by itself, Then the older program still runs and `wineserver -k` has not run (H10).
   - Given the same, When Stop is pressed, Then both are ended (H10).
   - Given only an older service is left, Then `wineserver -k` runs as usual (H10).
+  - Given the Mac's clock is set back an hour during the session, Then a program started after Play is not taken for an older one (H22).
 - REQ-QEXIT-25 (option B of TD-PC-HANDOFF-1 section 9, taken on the TA's recommendation; the limits are chosen, not measured: hypothesis): When, after the launcher ended, only programs that never did any work hold a session for 10 minutes, the app ends the session and leaves them alone. A game that was really played is never let go, however long it is paused.
   - **Busy** is judged for each program by itself, in minutes counted from the end of the launcher. A program is busy, for the rest of its life, once it used 1 % of one core or more (0.6 s of processor time, user and system) in one minute. The first minute after its own start does not count. A program that had used more than 60 s at the first look is busy too.
   - Given every program that holds the session was there for 10 minutes in a row, past its own first minute, and never busy, Then the session ends at 10 min and not at 9 min 59 s (I1).
@@ -132,9 +135,9 @@ A session is the time the app shows "Playing" for a PC game on macOS. "The game'
   - Given a game played for an hour ends and a quiet program stays, Then the session ends 10 min later, and the play time runs to the end of the game (I3).
   - Given a program that worked only in its first minute, Then it is still let go. Given one with more than 60 s of processor time at the first look, Then never (I4).
   - Given a new program, or one whose processor time cannot be read, Then the 10 minutes start again (I5).
-  - Given the Mac slept for an hour with the game open, Then that hour ends nothing (reading; no test in the design).
+  - Given the Mac slept for an hour with the game open, Then that hour ends nothing, does not count towards the 10 minutes and is not in the play time (H21, I9).
   - Given the process Play started still runs, Then this rule never applies: a game with no hand-off can stay paused for ever (I6).
-  - Given the session ended this way, Then no program was ended or signalled, not even a service, and `wineserver -k` did not run (I1); Play is unlocked, and the log has a line that says why (reading; no test in the design names them).
+  - Given the session ended this way, Then no program was ended or signalled, not even a service, and `wineserver -k` did not run (I1); another game can be started at once, and the last line of the log says how many quiet programs were left alone, with no path (I10).
   - Given the same, Then no quick-exit message is shown, whatever the counted time, because the program has not closed (I7).
   - Given the same, Then the 10 quiet minutes are not in the play time; the time before them is (I3, I7).
   - The processor time is measured right: a program that works for 2 s is measured as 2 s, within 20 % (I8).
@@ -182,8 +185,8 @@ Each requirement above is covered by at least one automated test, without Wine a
 7. Message mapping (REQ-QEXIT-07, -08, -10): each cause (none, OnlineFix, Steam marker) maps to its Designer string and the log path; the raw-line fixture of REQ-QEXIT-10 never appears in it; the Steam-marker-only text has no emulator sentence and the OnlineFix text has it (REQ-QEXIT-07, QX4 ruling).
 8. Log line (REQ-QEXIT-09): after a fake quick exit the log's last line holds the seconds, the status and the cause; after a normal run the log is unchanged.
 9. UI (REQ-QEXIT-07, -11): a component test that, given the quick-exit data from the backend, the message renders with the path, is reachable by role or live region, and that Play is not disabled by it.
-10. Session rule (REQ-QEXIT-06, -18 to -24): H1 to H15 and H17 to H20 of TD-PC-HANDOFF-1 section 8, as named at each criterion. H1 is seen failing first. H13 and H16 protect how the processes are seen and Steam; they belong to no single requirement.
-11. Quiet programs (REQ-QEXIT-25): I1 to I8 of its section 9, as named at each criterion.
+10. Session rule (REQ-QEXIT-06, -18 to -24): H1 to H15 and H17 to H22 of TD-PC-HANDOFF-1 section 8, as named at each criterion. H1 is seen failing first. H13 and H16 protect how the processes are seen and Steam; they belong to no single requirement.
+11. Quiet programs (REQ-QEXIT-25): I1 to I10 of its section 9, as named at each criterion.
 Scope of checks follows CD-006 (the changed crates and their dependents, the touched components, `npm run build`).
 
 ## Out of scope
