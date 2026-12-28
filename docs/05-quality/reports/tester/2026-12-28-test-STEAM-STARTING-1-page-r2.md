@@ -12,7 +12,9 @@ Role: tester
 - Tested: head `0501339`, code `6d00022`, in clean `git archive` extracts. The worktree was clean and the head as handed over.
 - One Mac, macOS arm64, headless Chrome. Estimate 30 minutes, actual about 15. No child agents.
 
-## 1. Verdict: PASS for the page
+- **Not covered: the code that came after it.** While this test ran, six commits landed on the branch (`dc98fee` to `7ade213`): Open Steam now shows its card above the setup card and the core download card (Q-05). That code changes the same files and was not tested here. The verdict below is for `6d00022` only, not for the head of the branch.
+
+## 1. Verdict: PASS for the page at `6d00022`
 No blocker or major defect is left; P1 to P6 are fixed. One minor defect is open (R1). **The item is not passed:** it must not be merged before the backend is joined and tested.
 
 ## 2. Checks
@@ -47,7 +49,7 @@ No blocker or major defect is left; P1 to P6 are fixed. One minor defect is open
 - Suggest: on Home the message card waits while Play's card is drawn, as it already does behind A.
 
 ## 4. Is there still a press that shows nothing?
-Not found, apart from what is accepted (A0, Q-05). Tried: the Add games menu in the Library and on Settings, Cores, Controls and Macros; a Steam game's menu; Home with and without a game; the dialog; the opening's failure card; the card of a failed Play; under one and two toasts; while Play waits; with the wide sidebar.
+Not found, apart from what was accepted for this round (A0, Q-05). Tried: the Add games menu in the Library and on Settings, Cores, Controls and Macros; a Steam game's menu; Home with and without a game; the dialog; the opening's failure card; the card of a failed Play; under one and two toasts; while Play waits; with the wide sidebar.
 
 Three cases to know:
 - **A failed Play's card** ("Steam was not ready") has Open Steam too. With Steam running, nothing changes for up to 3 s. This is A0, because the exception P3 names only the opening's own failure. A person will not see the difference between the two cards. For the Designer.
