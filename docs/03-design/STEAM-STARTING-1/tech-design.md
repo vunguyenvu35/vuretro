@@ -79,12 +79,13 @@ New pure module `crates/core/src/steam_opening.rs`: a state machine fed with loo
 - **A Steam that restarts itself** (its own update): the 10 s of "gone" cover the gap, as in Play. A leftover service does **not** count as Steam here; only the three named above do.
 - **Steam's update window on screen:** the 300 s stand still, for at most 15 minutes, because a slow download is not a failure. The text S4 still comes at 120 s.
 - **A sleeping Mac:** the backend's clock (`SystemClock`, Rust's `Instant`) does not count sleep on macOS. All limits live there, so no failure appears on waking. The page never compares wall-clock times.
-- `notSetUp` and `busy` are not an opening that failed: `opening` is emptied and the existing messages stay.
+- `notSetUp` and `busy` are not an opening that failed: `opening` is emptied and one toast shows. A card the page had already drawn goes at once; its 1 s minimum does not hold here (VSS-28).
 
 ## 4. The notice (DEF-034 slice B)
 - Set in the cold branch of `start`, from the engine that was chosen: patched or `override` gives `none`; `NO_COPY` gives `leftover`; any other reason gives `other`. A hand-off or a joined press never sets it. A Steam found running at vuretro's start gives nothing (Q-25).
-- **Per Steam run:** a run begins at a cold start and ends when Steam was gone for 10 s. The page reports when it **draws** the notice, and the field is then `none`. So a reload does not repeat it.
-- Until it is drawn, and for 15 s after, the supervisor looks every 2 s, so that the card can go when Steam stops.
+- **Per Steam run:** a run begins at a cold start and ends when `steam.exe` and the app's child were gone for 10 s, counted from the first look without them. The Wine server does not count here (it lingers for some seconds), unlike in section 3.
+- The page reports when it **draws** the notice; the field is then `shown` until the run ends, then `none`. A reload that finds `shown` draws nothing. A drawn notice goes when the field becomes `none`, or a due value again (a new run).
+- **Steam is watched for the whole run while the field is not `none`** (Designer's request, 2026-12-28), so also for as long as the notice stays on screen. It costs next to nothing: every 2 s one `alive(pid, start time)` call on the known `steam.exe`. Only when that fails are the processes looked at, every 1 s, until Steam is back or the 10 s are over. So the notice goes 10 to 13 s after Steam stopped, and a gap of 9 s leaves it (VSS-20).
 - **B1 or B2 by "is a game open now": agreed.** It is safer than the button: Open Steam during a game must not say "quit" either. The page knows it already (`app.playing`). One limit stays under both rules: a game started from Steam's own window is unknown to vuretro, so B1 may show while it runs.
 
 ## 5. Contract (ADR-013)
@@ -92,11 +93,11 @@ New pure module `crates/core/src/steam_opening.rs`: a state machine fed with loo
 type SteamStatus = { /* as today */
   opening: null | { id: number; action: "open" | "uninstall"; stage: "quiet" | "opening" | "slow" };
   openEnd: null | { id: number; result: "window" | "closed" | "noWindow"; log: string | null; logShown: string | null };
-  engineNotice: "none" | "leftover" | "other";   // due and not shown yet
+  engineNotice: "none" | "leftover" | "other" | "shown";   // leftover, other: due; shown: drawn in this run
 };
 steam_sign_shown({ sign: "notice" | "failure", id: number | null }): void
 ```
-- `openEnd` stays until the next opening, or until the page says that its failure card was closed. A failure therefore comes back after a reload.
+- `openEnd` stays until the next opening, or until the page says that its failure card was closed **or replaced by another message**. A failure therefore comes back after a reload (VSS-29).
 - For Open Steam and Uninstall the page takes the result from the status, not from the rejected call, except `notSetUp` and `busy`.
 - On other systems the fields are `null`, `null`, `none`.
 
@@ -140,7 +141,7 @@ Privacy: owners and sizes of other apps' windows pass through memory and are dro
 |---|---|---|---|
 | 0 | `window_macos.rs`, the ignored read-only test and the log lines | S1: the rule on given lists (sign-in, main, update by `steam.exe`, toast, minimised, other Space, another prefix, unreadable). S2, ignored: prints the kinds of windows on this Mac | 40 |
 | | *The user opens Steam once with that build; sizes and owner are read from the log* | | 5 (user) |
-| 1 | state machine, fields, run and notice | S3: every row of section 3 with a fake clock (2.9 s, 3 s, 120 s, 300 s, a 9 s gap, a 10 s gap, late window, update window, `CannotTell`). S4: the notice per reason, once per run, not on a hand-off, kept through a restart gap | 45 |
+| 1 | state machine, fields, run and notice | S3: every row of section 3 with a fake clock (2.9 s, 3 s, 120 s, 300 s, a 9 s gap, a 10 s gap, late window, update window, `CannotTell`). S4: the notice per reason, once per run, not on a hand-off, kept through a gap of 9 s, ended after 10 s, also long after it was drawn | 45 |
 | 2 | adapter and shell: `Started`, thread, `publish`, command | S5: begin is sent before the engine is chosen; a joined press keeps its number; a quit empties it; order of states | 40 |
 | 3 | `steamOpening.js`, mock scripts | S6: `node --test`: each row of the screen spec's sections 3, 5, 6; a reload in every stage; B1 and B2 | 35 |
 | 4 | the card, both places, failure card | VSS-1 to 13, 15 to 17, 19 to 21, 25, headless | 45 |

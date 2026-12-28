@@ -24,7 +24,9 @@ Two signs need facts that the page does not get today: "Steam is opening" (STEAM
 | C. The page keeps it all | no contract change | cannot see the window, the cause or a cold start; forgets on a reload | does not meet the screen spec |
 
 ## Decision (one sentence)
-Option A: `SteamStatus` gets `opening`, `openEnd` and `engineNotice` (the `stockEngine` of the DEF-034 design, now empty once the notice was shown), all in memory only, and the command `steam_sign_shown` tells the backend that a sign was shown or closed.
+Option A: `SteamStatus` gets `opening`, `openEnd` and `engineNotice` (the `stockEngine` of the DEF-034 design, with the value `shown` once the notice was drawn), all in memory only, and the command `steam_sign_shown` tells the backend that a sign was shown or closed.
+
+*Clarified 2026-12-28 (TA), after the acceptance: `engineNotice` reads `shown`, not empty, once the notice was drawn, so that the page can tell when that Steam run ends. Fields and command are as accepted.*
 
 ## Consequences (good, bad, follow-up work, remaining risks)
 - Good: the times and the causes are decided in one place and tested without a page. A page that ignores the fields works as before.
