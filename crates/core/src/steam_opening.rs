@@ -20,9 +20,12 @@ pub mod limits {
     pub const LONGEST: Duration = Duration::from_secs(900);
     /// Steam is gone when it was not seen for this long; a shorter gap is a restart.
     pub const GONE: Duration = Duration::from_secs(10);
-    /// Steam's window cannot be told: the card goes this long after its UI process was first
-    /// seen, or after an odd window was on screen without a break.
+    /// Steam's window cannot be told: the card goes after an odd window was on screen for this
+    /// long without a break.
     pub const CANNOT_TELL: Duration = Duration::from_secs(30);
+    /// The list of windows cannot be read: the card goes this long after Steam's UI process was
+    /// first seen (its window came 39 s after it in the one measured start; ruling W3).
+    pub const UNREADABLE: Duration = Duration::from_secs(60);
     /// How long the window is still looked for after `noWindow`.
     pub const LATE: Duration = Duration::from_secs(30 * 60);
     /// Between two looks for the window during an opening, and after `noWindow`.
@@ -334,13 +337,13 @@ impl Current {
             return Some(OpenResult::Closed);
         }
         if lasts(self.odd_since, limits::CANNOT_TELL)
-            || blind && lasts(self.helper_since, limits::CANNOT_TELL)
+            || blind && lasts(self.helper_since, limits::UNREADABLE)
         {
             return Some(OpenResult::Unknown);
         }
         let waited = at.saturating_sub(self.began);
         let too_long = if blind {
-            // an update cannot be seen; with the UI process there, only the 30 s apply
+            // an update cannot be seen; with the UI process there, only the 60 s apply
             self.helper_since.is_none() && waited >= limits::LONGEST
         } else {
             waited.saturating_sub(self.updated) >= limits::NO_WINDOW || waited >= limits::LONGEST
