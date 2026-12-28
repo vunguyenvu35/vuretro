@@ -13,7 +13,9 @@
 //! client, probe, command builder and removal (slice 1) are macOS only, and so is Play (slice 3):
 //! which processes are the prefix's (`matching`, ADR-011: they hold its Wine server directory
 //! open, read by `tie_macos`), whether someone is signed in (`registry`), and the game started
-//! through Steam and followed by its own processes (`play`).
+//! through Steam and followed by its own processes (`play`). `starting` guards a start under way,
+//! `leftover` ends what an earlier Steam left running, `window` looks for Steam's window, and
+//! `engine_copy` makes Steam's own patched copy of the engine.
 
 pub mod guard;
 pub mod library;

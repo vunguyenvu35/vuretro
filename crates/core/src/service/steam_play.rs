@@ -68,7 +68,7 @@ impl App {
     /// One supervisor tick of the sign-in watch, with the supervisor's own probe result (one probe
     /// per tick): while it is open and Steam runs, ask whether someone signed in (the bounded
     /// `ActiveUser` check; its value never leaves the adapter). `Ready`: the state is `ready` now
-    /// and `steam-state` is to be emitted. `steam_tick` calls it every look with that look's
+    /// and `steam-state` is to be emitted. `steam_watched_look` calls it with every look's
     /// "steam.exe runs" and reports `ready` on `WatchStep::Ready` (seam 8 b).
     pub fn steam_sign_in_tick(&self, steam_running: bool) -> WatchStep {
         if !steam_running {

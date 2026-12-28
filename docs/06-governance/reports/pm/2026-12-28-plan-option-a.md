@@ -24,8 +24,8 @@ The user approved tonight's recommendations in advance and expects a report on 2
 1. **STEAM-STARTING-1 with DEF-034 slice B: merged 2026-12-29 (1174783)**; it is in the local build for the user, `vuretro-builds/2026-12-29-ef01b77/`. The folder `crates/library/src/adapters/steam/` is free again.
 2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** RAISE-WRONG-WINE-1 (same file) may start now.
 3. **SEC-AUDIT-1.3 step 1: merged 2026-12-29 (ef01b77)**, in the same build. DATA-SAFE-SAVES-1 E1 to E3 and SCAN-UNREADABLE-1 may start.
-4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** E1 to E3 wait for number 3.
-5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **May start now:** STEAM-1 slice 4 or the code of PC-HANDOFF-1 (not both at once, same Steam folder), PLAY-LOCK-01. SEC-AUDIT-1.3 step 2 may start too, but not beside PLAY-LOCK-01 (same page files). SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
+4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** E1 to E3 are in test; E3 went first on `launcher.rs`.
+5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **May start now:** PC-HANDOFF-1 run 1b, PLAY-LOCK-01. SEC-AUDIT-1.3 step 2 may start too, but not beside PLAY-LOCK-01 (same page files). SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
 
 Rust builds take turns, Steam first (the coordinator, same evening: start one only when fewer than three run).
 
@@ -34,7 +34,7 @@ The user, 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc t
 
 **1. Finished when these three are done:**
 - (a) DEF-035 has the Tester's PASS and is merged. **Done 2026-12-29 (5d47cbf).**
-- (b) STEAM-1 slice 4: the guide brought up to date, the contracts, and a clean-up list that the TA fixes **before** the run. One Engineer run, one Tester run, no new behaviour.
+- (b) STEAM-1 slice 4: the guide brought up to date, the contracts, and a clean-up list that the TA fixes **before** the run. One Engineer run, one Tester run, no new behaviour. **Done 2026-12-29 (367cc1a).** With (a) and (b) the team's part is finished; only (c) is left.
 - (c) The user's Steam tries (part 1 of `THU-NGHIEM.md` beside the build of 2026-12-29) are answered, and what fails there and is of a kind named in point 2 is cured. This closes STEAM-STARTING-1, DEF-034, STEAM-TRAY-1 and STEAM-DOCK-2, and STEAM-KEYFOCUS-1 with the key step of try 4.
 
 **2. After that only these reopen it:** Steam does not open, or a Steam game does not start; a game, a save or a setting is lost; a process stays behind after quitting; keys do not reach a game; vuretro says something false about Steam. Everything else is logged as New and not worked on without the user's word.
@@ -52,40 +52,41 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | DEF-033 with PANIC-CARD-1 | done | **merged 2026-12-28 (8862822)** | none |
 | | DATA-SAFE-SAVES-1 and SCAN-UNREADABLE-1, design and specs | TA1 BA1 | **done**, on `main` (62ea62f), with ADR-016 | none (on recommendation) |
 | | SEC-AUDIT-1.3 with 1.2, design | TA1 | **ready** (11e99ea): level 2, two steps | none |
-| | PC-HANDOFF-1, design | TA1 | **ready** (28cc905): level 1 | none |
-| | PC-HANDOFF-1, spec and Wine Staging check | BA1, Domain expert 1 | the design; the check uses an engine and a prefix of the team's own | none |
+| | PC-HANDOFF-1, design | TA1 | **ready** (9f4ebb3): level 2 by its size | none |
+| | PC-HANDOFF-1, spec and Wine Staging check | done | on `design/PC-HANDOFF-1` | none |
 | **2** | STEAM-STARTING-1 with DEF-034 slice B | done | **merged 2026-12-29 (1174783)**, TEST-STEAM-UNSTEADY-1 with it | none |
 | | SEC-AUDIT-1.3 with 1.2, step 1 (safe reading and saving) | done | **merged 2026-12-29 (ef01b77)** | none |
 | | DATA-SAFE-SAVES-1 R1 (Stop closes a console game properly) | done | **merged 2026-12-28 (62ea62f)** | none |
-| | DATA-SAFE-SAVES-1 (three runs, E1 to E3) and SCAN-UNREADABLE-1 (one), code | E4 T1 | SEC-AUDIT-1.3 step 1 merged; E3 also after PC-HANDOFF-1 and REN-04 (`launcher.rs`) if they are started first (they use its safe-file part and its check in `native_installer.rs`); one test round for both | none (on recommendation) |
+| | DATA-SAFE-SAVES-1 (three runs, E1 to E3) and SCAN-UNREADABLE-1 (one), code | E4 T1 | SEC-AUDIT-1.3 step 1 merged; in test; E3 went first on `launcher.rs`, before PC-HANDOFF-1; one test round for both | none (on recommendation) |
 | | RAISE-WRONG-WINE-1 | E2 T1 | **may start now** (DEF-033 with PANIC-CARD-1 is merged) | none, unless it needs a new native call |
 | | REN-04 and WIZ-ARCHIVE-CRASH, designs | TA2 | nothing | CRASH: yes, if anything is removed without asking |
 | | WIZ-ARCHIVE 3b, repeat of the flaky test | T1 | a quiet Mac: **no other build for 30 min**; P-11 | P-11 |
 | **Tester round** | what the team can cover of the 18 tries (section 4) | T4 | STEAM-STARTING-1 and slice B merged for the Steam part; the rest can start when a build slot is free | none |
 | **3** | PLAY-LOCK-01 | E5 D1 T2 | STEAM-STARTING-1 merged | spec and screens approved; question 5 of section 5 |
 | | SEC-AUDIT-1.3 with 1.2, step 2 (the notices, ADR-014) | TA1 D1 E2 T1 | STEAM-STARTING-1 merged; not beside PLAY-LOCK-01 (same page files) | none (on recommendation) |
-| | PC-HANDOFF-1, code | E3 T1 | DEF-034 slice A **and** STEAM-STARTING-1 merged; spec and Wine Staging check done; not beside DEF-035 (same Steam folder) | none (on recommendation) |
+| | PC-HANDOFF-1, code | E6 TA1 T1 | **run 1b may start now**; runs 1a, 2c and 3 after DATA-SAFE-SAVES-1 is merged (`launcher.rs`); the TA checks the short plan | none (on recommendation) |
 | | DEF-035 | done | **merged 2026-12-29 (5d47cbf)** | none |
 | | SEC-AUDIT-1.1, design, spec and words | TA1 BA1 D1 | design revision 3 and spec **ready** (bfa1c77) | ADR-015 accepted by the user (CD-048) |
 | **4** | WIZ-ARCHIVE 3b (rebase, new test round), then 4b | E4 T3 | wave 2 repeat; PLAY-LOCK-01 merged | none (spec and screens approved) |
-| | REN-04, code | E2 T1 | PC-HANDOFF-1 merged (same file) | only if the design changes what the user sees |
+| | REN-04, code | in work | nothing: it does not touch `launcher.rs`, so it does **not** wait for PC-HANDOFF-1 (corrected 2026-12-29) | none; ADR-017 applied on recommendation, Proposed, final review |
 | | WIN-41, the open part (centring, guide note) | TA1 E2 T1 | nothing (P-25 = A on recommendation) | none |
 | **5** | WIZ-ARCHIVE step 2, then 5b | E3 D1 T2 | 4b and REN-04 merged | none |
 | | WIZ-ARCHIVE-CRASH, code | E1 T1 | 3b and step 2 merged | as wave 2 |
 | | SEC-AUDIT-1.1, code | E3 T1 | SEC-AUDIT-1.3 step 1 and 4b merged | none (CD-048) |
-| | STEAM-1 slice 4 (guide, contracts, clean-up by the TA's list; no new behaviour) | E1 T1 | **may start now**; the TA's closed list and the spec lines are ready (`feature/STEAM-1-slice4`); the last code of the Steam feature (section 0a) | none |
-| **Build 2** | final build, the user's last tries, full suite | PM1 T1 | all above | **"test all"** and the user's final yes |
+| | STEAM-1 slice 4 (guide, contracts, clean-up by the TA's list) | done | **merged 2026-12-29 (367cc1a)** | none |
+| **Build 2** | final build, the user's last tries, full suite | PM1 T1 | all above; and before **any** next build DATA-SAFE-SAVES-1 is merged, or the guide gets its exception for the memory cards of Dreamcast and PS2 by itself | **"test all"** and the user's final yes |
 
-The rows add up to about 93 runs. The designs of 2026-12-28 added 15: 8 for SEC-AUDIT-1.3, 4 for PC-HANDOFF-1 and 3 for SEC-AUDIT-1.1. The three added items are 7 more. With merges and about one repeat in five it is about 120, against the 90 of CD-046. Faults found in the user's tries are not in it.
+The rows add up to about 93 runs. The designs of 2026-12-28 added 15: 8 for SEC-AUDIT-1.3, 4 for PC-HANDOFF-1 and 3 for SEC-AUDIT-1.1. The three added items are 7 more. With merges and about one repeat in five it is about 120, against the 90 of CD-046. Faults found in the user's tries are not in it. PC-HANDOFF-1 is six Engineer runs and a TA check since 2026-12-29, four runs more.
 
 ## 2. Files that several items touch: never in parallel
 
 | Files | Items, in this order |
 |---|---|
-| `crates/library/src/adapters/steam/` | DEF-034 A, STEAM-STARTING-1 with B, DEF-035, PC-HANDOFF-1 (moves the look at processes to a folder of its own), STEAM-1 slice 4 |
+| `crates/library/src/adapters/steam/` | DEF-034 A, STEAM-STARTING-1 with B, DEF-035, STEAM-1 slice 4 (all merged), then PC-HANDOFF-1 (run 1b moves the look at processes to a folder of its own) |
 | `crates/core/src/service.rs`, `ports.rs`, `model.rs` | STEAM-STARTING-1 (`ports.rs`, `service/steam.rs`), PLAY-LOCK-01, WIZ-ARCHIVE 3b, 4b, SEC-AUDIT-1.1 |
 | `crates/library/src/adapters/store.rs` | SEC-AUDIT-1.3 with 1.2 (one change), then SEC-AUDIT-1.1 |
-| `crates/library/src/adapters/wine_installer.rs`, `launcher.rs` | PC-HANDOFF-1, REN-04, WIN-41, WIZ-ARCHIVE step 2, WIZ-ARCHIVE-CRASH |
+| `crates/library/src/adapters/launcher.rs` | DATA-SAFE-SAVES-1 E3, then PC-HANDOFF-1 runs 1a, 2c, 3 |
+| `crates/library/src/adapters/wine_installer.rs` | REN-04, PC-HANDOFF-1, WIN-41, WIZ-ARCHIVE step 2, WIZ-ARCHIVE-CRASH: one at a time |
 | `src-tauri/src/commands/launch.rs`, `front.rs` | DEF-033 with PANIC-CARD-1, RAISE-WRONG-WINE-1, WIN-41 |
 | `src-tauri/src/main.rs` | STEAM-STARTING-1, SEC-AUDIT-1.3 step 2, WIZ-ARCHIVE 3b (its branch already conflicts here), SEC-AUDIT-1.1 |
 | `ui/src/App.svelte`, `lib/mock.js`, `lib/store.svelte.js` | STEAM-STARTING-1, then PLAY-LOCK-01 and SEC-AUDIT-1.3 step 2 one after the other, WIZ-ARCHIVE 5b |
@@ -145,7 +146,6 @@ Corrected on 2026-12-28 where the records settle them: 14 merged items now say A
 Still in doubt, nothing changed:
 - **WIZ-ARCHIVE-5B3B:** its name leaves out 4b and step 2, which the parent row still owes; this plan counts them.
 - **BASE-RETRY:** no approval of its spec text is recorded. GFX-09 and POS-10 have no Tester report that this pass found.
-- **STEAM-1:** slice 4 says "cleanup" without a list; the TA names it before the run.
 
 ## 7. Not verified
 Nothing was built or run. File overlaps come from designs, branch file lists and reading; an item without a design may touch more. That DEF-034 round 2 stays in its files is from its branch today.
