@@ -712,12 +712,54 @@ pub(crate) mod tests {
         assert_eq!((s.bak(), s.bak2()), (some(&[13; 64]), some(&[12; 64])));
     }
 
+    // B15, B25 (07c, 07g): whoever writes the save sets an older state aside first
+    #[test]
+    fn a_state_from_before_the_save_is_set_aside_when_the_save_is_written() {
+        let s = Saves::with(&[("game.srm", A), ("game.stateauto", b"state")]);
+        let (mut battery, memory) = s.start(ZERO);
+        battery.save(&memory).unwrap();
+        assert_eq!(s.names(), ["game.srm", "game.stateauto"], "nothing changed");
+        battery.save(B).unwrap();
+        assert_eq!(s.read("game.stateauto"), None);
+        assert_eq!(s.read("game.stateauto.old"), some(b"state"));
+        battery.save(C).unwrap(); // nothing to set aside: the older one stays
+        assert_eq!(s.read("game.stateauto.old"), some(b"state"));
+    }
+
+    // S11: the save is worth more than the order of the two files
+    #[test]
+    fn a_state_that_cannot_be_set_aside_does_not_stop_the_save() {
+        let s = Saves::with(&[("game.srm", A), ("game.stateauto", b"state")]);
+        fs::create_dir_all(s.at("game.stateauto.old/in the way")).unwrap();
+        s.session(&[B]);
+        assert_eq!(s.srm(), some(B));
+        assert_eq!(s.read("game.stateauto"), some(b"state"));
+    }
+
+    // B28 (03d): the core writes the file after the end of the session
+    #[test]
+    fn the_save_of_a_core_that_writes_it_itself_is_copied_before_the_core_is_unloaded() {
+        let s = Saves::with(&[("game.srm", A)]);
+        for (n, now) in [B, C, D].into_iter().enumerate() {
+            let (mut battery, _) = s.start(&[]);
+            assert_eq!(battery.look(&[], Instant::now()).unwrap(), Autosave::Saved);
+            assert_eq!(battery.save(&[]).unwrap(), 0);
+            assert_eq!(s.bak(), some([A, B, C][n]));
+            fs::write(s.at("game.srm"), now).unwrap();
+        }
+        assert_eq!((s.srm(), s.bak(), s.bak2()), (some(D), some(C), some(B)));
+        // a blank one makes no copy
+        fs::write(s.at("game.srm"), ZERO).unwrap();
+        s.start(&[]).0.save(&[]).unwrap();
+        assert_eq!((s.srm(), s.bak(), s.bak2()), (some(ZERO), some(C), some(B)));
+    }
+
     // a core that never offers save memory has a file of its own (S14)
     #[test]
     fn without_save_memory_nothing_is_ever_written() {
         let s = Saves::with(&[("game.srm", A)]);
         let (mut battery, _) = s.start(&[]);
-        assert_eq!(battery.save(&[]).unwrap(), 0);
+        assert_eq!(battery.look(&[], Instant::now()).unwrap(), Autosave::Saved);
         assert_eq!(s.names(), ["game.srm"]);
         assert_eq!(s.srm(), some(A));
     }
@@ -1036,11 +1078,17 @@ pub(crate) mod tests {
                     ("game.srm", &whole(1)),
                     ("game.srm.bak", &whole(2)),
                     ("game.srm.bak2", &whole(3)),
+                    ("game.stateauto", &whole(9)),
                 ]);
                 let what = format!("{session} {steps} {saves}");
                 let status = process(s.0.path(), &what, "").status().unwrap();
                 check_whole(&s, &what);
                 assert!(s.srm().is_some(), "{what}: there is a save");
+                // S11: never a state beside a save that is newer; and it is not lost
+                let states = [s.read("game.stateauto"), s.read("game.stateauto.old")];
+                let newer = s.srm() != Some(whole(1));
+                assert!(!(newer && states[0].is_some()), "{what}");
+                assert!(states.contains(&Some(whole(9))), "{what}");
                 // the save that was replaced last is whole in a copy
                 match s.srm().unwrap()[0] {
                     1 => {}

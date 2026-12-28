@@ -16,6 +16,9 @@ impl Files for DiskFiles {
         safe_file::sweep_tmp(path);
         safe_file::replace(path, |f| f.write_all(data))
     }
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        std::fs::rename(from, to)
+    }
     fn modified(&self, path: &Path) -> Option<std::time::SystemTime> {
         std::fs::metadata(path).ok()?.modified().ok()
     }

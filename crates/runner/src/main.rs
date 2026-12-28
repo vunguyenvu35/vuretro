@@ -310,6 +310,7 @@ fn run() -> Result<()> {
         settings_path,
         overrides_path,
         system,
+        carries_on: core::carries_on(&core_stem),
         controls: vuretro_controls::load(&controls_path),
         macros: game_macros,
         scale: args.scale,

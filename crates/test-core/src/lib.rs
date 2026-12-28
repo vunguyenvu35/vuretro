@@ -180,7 +180,11 @@ pub extern "C" fn retro_unload_game() {
         };
         if known && !dir.is_null() {
             let dir = unsafe { std::ffi::CStr::from_ptr(dir) }.to_string_lossy();
-            let file = std::path::Path::new(dir.as_ref()).join("own.sav");
+            // `VURETRO_TEST_UNLOAD_NAME`: another name, like the core for Saturn, which writes the
+            // file that the frontend uses for others
+            let name = std::env::var("VURETRO_TEST_UNLOAD_NAME");
+            let name = name.unwrap_or_else(|_| "own.sav".into());
+            let file = std::path::Path::new(dir.as_ref()).join(name);
             let _ = std::fs::write(file, frame.to_string());
         }
     }

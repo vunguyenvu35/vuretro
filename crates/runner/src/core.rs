@@ -59,6 +59,11 @@ pub struct Core {
     _lib: Library,
 }
 
+/// Whether a game of this core may carry on from where it was left (S11).
+pub fn carries_on(_core_stem: &str) -> bool {
+    true
+}
+
 unsafe fn sym<T: Copy>(lib: &Library, name: &str) -> Result<T> {
     let s: libloading::Symbol<T> = lib
         .get(name.as_bytes())
@@ -295,6 +300,20 @@ impl Drop for Core {
                 (self.retro_unload_game)();
             }
             (self.retro_deinit)();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // B27 (07i)
+    #[test]
+    fn dreamcast_and_gamecube_never_carry_on() {
+        for core in ["flycast_libretro", "dolphin_libretro"] {
+            assert!(!super::carries_on(core), "{core}");
+        }
+        for core in ["snes9x_libretro", "yabause_libretro", ""] {
+            assert!(super::carries_on(core), "{core}");
         }
     }
 }

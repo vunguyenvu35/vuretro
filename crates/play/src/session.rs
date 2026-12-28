@@ -63,6 +63,8 @@ pub struct Config {
     pub overrides_path: PathBuf,
     /// Id of the system being played (empty when unknown).
     pub system: String,
+    /// Whether games of this core may carry on from where they were left.
+    pub carries_on: bool,
     /// Where to save a preview image when the window closes.
     pub cover: Option<PathBuf>,
     pub base_w: usize,
@@ -100,6 +102,7 @@ pub struct Session {
     settings_path: PathBuf,
     overrides_path: PathBuf,
     system: String,
+    carries_on: bool,
     rom_name: String,
     save_dir: PathBuf,
     sram_path: PathBuf,
@@ -186,6 +189,7 @@ impl Session {
             settings_path: cfg.settings_path,
             overrides_path: cfg.overrides_path,
             system: cfg.system,
+            carries_on: cfg.carries_on,
             rom_name: cfg.rom_name,
             save_dir: cfg.save_dir,
             sram_path: cfg.sram_path,
@@ -240,6 +244,16 @@ impl Session {
 
     /// Play until the window closes, then save.
     pub fn run(mut self) -> Result<()> {
+        self.begin()?;
+        while self.screen.is_open() && !self.quit {
+            self.frame()?;
+        }
+        self.finish();
+        Ok(())
+    }
+
+    /// Load the chosen slot, or carry on from where the game was left.
+    fn begin(&mut self) -> Result<()> {
         if let Some(n) = self.start_slot.take() {
             self.slot = n;
             let note = self.apply(Act::LoadState)?;
@@ -252,10 +266,6 @@ impl Session {
             };
             self.notice = Some((note.to_string(), Instant::now()));
         }
-        while self.screen.is_open() && !self.quit {
-            self.frame()?;
-        }
-        self.finish();
         Ok(())
     }
 
@@ -1062,6 +1072,9 @@ mod tests {
         sram_saves: usize,
         /// Looks at the save memory, and what the next ones answer.
         looks_at_save: usize,
+        /// The core does not take the states it is given.
+        rejects: bool,
+        no_save_memory: bool,
         save_answers: VecDeque<Result<Autosave>>,
         polls: usize,
         new_frame: Option<Frame>,
@@ -1162,8 +1175,14 @@ mod tests {
             Some(vec![7, 7])
         }
         fn load_state(&self, data: &[u8]) -> bool {
-            self.0.borrow_mut().state = Some(data.to_vec());
-            true
+            let mut l = self.0.borrow_mut();
+            if !l.rejects {
+                l.state = Some(data.to_vec());
+            }
+            !l.rejects
+        }
+        fn has_save_memory(&self) -> bool {
+            !self.0.borrow().no_save_memory
         }
         fn save_sram(&self, _: &std::path::Path) -> Result<usize> {
             self.0.borrow_mut().sram_saves += 1;
@@ -1244,6 +1263,9 @@ mod tests {
         fn write(&self, path: &Path, data: &[u8]) -> std::io::Result<()> {
             std::fs::write(path, data)
         }
+        fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+            std::fs::rename(from, to)
+        }
         fn modified(&self, path: &Path) -> Option<std::time::SystemTime> {
             std::fs::metadata(path).ok()?.modified().ok()
         }
@@ -1292,6 +1314,7 @@ mod tests {
                 settings_path: dir.path().join("game.json"),
                 overrides_path: dir.path().join("overrides.json"),
                 system: "snes".into(),
+                carries_on: true,
                 cover: None,
                 base_w: 2,
                 base_h: 2,
@@ -2124,6 +2147,218 @@ mod tests {
             vec![9, 9],
             "and left alone"
         );
+    }
+
+    /// The `saves` folder of a session with the state 9 to carry on from.
+    struct Carry {
+        session: Option<Session>,
+        rig: Rig,
+    }
+
+    impl Carry {
+        fn new(frames: u32, resume: bool) -> Carry {
+            let (session, rig) = rig_with(frames, settings_with(|s| s.resume = resume));
+            let c = Carry {
+                session: Some(session),
+                rig,
+            };
+            c.put("", 9);
+            c
+        }
+        fn at(&self, end: &str) -> PathBuf {
+            self.rig.dir.path().join(format!("game.stateauto{end}"))
+        }
+        fn put(&self, end: &str, n: u8) {
+            std::fs::write(self.at(end), [n]).unwrap();
+        }
+        /// What is in the state, and in the files it is set aside to.
+        fn files(&self) -> [Option<Vec<u8>>; 3] {
+            ["", ".old", ".bak"].map(|end| std::fs::read(self.at(end)).ok())
+        }
+        fn play(&mut self) {
+            self.session.take().unwrap().run().unwrap();
+        }
+        /// Play for some frames, then the process is killed.
+        fn play_and_kill(&mut self) {
+            let mut s = self.session.take().unwrap();
+            s.begin().unwrap();
+            for _ in 0..3 {
+                s.frame().unwrap();
+            }
+        }
+        fn loaded(&self) -> Option<Vec<u8>> {
+            self.rig.log.borrow().state.clone()
+        }
+        fn said_own_save(&self) -> bool {
+            let text = "started from the game's own last save, not from where you left off";
+            let l = self.rig.log.borrow();
+            l.titles.iter().any(|t| t.contains(text))
+        }
+    }
+    const NEW: &[u8] = &[7, 7]; // the states of the made-up core
+
+    // B12 (07a)
+    #[test]
+    fn a_rejected_state_is_kept_when_the_game_is_closed() {
+        let mut c = Carry::new(3, true);
+        c.rig.log.borrow_mut().rejects = true;
+        c.play();
+        assert_eq!(c.files(), [Some(NEW.to_vec()), None, Some(vec![9])]);
+    }
+
+    // B23 (07b)
+    #[cfg(unix)]
+    #[test]
+    fn a_state_that_cannot_be_read_is_kept() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut c = Carry::new(3, true);
+        let chmod = |path: PathBuf, m| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(m)).unwrap()
+        };
+        chmod(c.at(""), 0o000);
+        c.play();
+        assert_eq!(c.loaded(), None);
+        chmod(c.at(".bak"), 0o600);
+        assert_eq!(c.files(), [Some(NEW.to_vec()), None, Some(vec![9])]);
+    }
+
+    // B23 (07b), S9: it cannot be renamed
+    #[test]
+    fn a_rejected_state_that_cannot_be_set_aside_is_not_written_over() {
+        let mut c = Carry::new(3, true);
+        std::fs::create_dir_all(c.at(".bak").join("in the way")).unwrap();
+        c.rig.log.borrow_mut().rejects = true;
+        c.play();
+        assert_eq!(c.files(), [Some(vec![9]), None, None]);
+    }
+
+    // B15 (07c): what a killed session that had saved leaves behind
+    #[test]
+    fn after_a_crash_the_game_starts_from_its_own_save_and_says_so() {
+        let mut c = Carry::new(3, true);
+        std::fs::rename(c.at(""), c.at(".old")).unwrap();
+        c.play_and_kill();
+        assert_eq!(c.loaded(), None);
+        assert!(c.said_own_save());
+        assert_eq!(c.files(), [None, Some(vec![9]), None]);
+        // with nothing to carry on from ever, there is nothing to say
+        let mut c = Carry::new(3, true);
+        std::fs::remove_file(c.at("")).unwrap();
+        c.play();
+        assert!(!c.said_own_save());
+        // nor when it is switched off
+        let mut c = Carry::new(3, false);
+        std::fs::rename(c.at(""), c.at(".old")).unwrap();
+        c.play();
+        assert!(!c.said_own_save());
+    }
+
+    // B16 (07d, 07e)
+    #[test]
+    fn a_state_with_nothing_saved_after_it_stays_until_the_game_is_closed() {
+        let mut c = Carry::new(3, true);
+        c.play_and_kill();
+        assert_eq!(c.loaded(), Some(vec![9]));
+        assert!(!c.said_own_save());
+        assert_eq!(c.files(), [Some(vec![9]), None, None]);
+    }
+
+    // B17 (07f)
+    #[test]
+    fn a_save_much_newer_than_the_state_wins() {
+        for (newer_by, carries_on) in [(60, false), (5, true), (-60, true)] {
+            let mut c = Carry::new(3, true);
+            let at = |secs: i64| {
+                let day = std::time::SystemTime::now() - Duration::from_secs(86_400);
+                day + Duration::from_secs((1000 + secs) as u64)
+            };
+            let srm = std::fs::File::create(c.rig.dir.path().join("game.srm")).unwrap();
+            srm.set_modified(at(newer_by)).unwrap();
+            let state = std::fs::File::options().write(true).open(c.at("")).unwrap();
+            state.set_modified(at(0)).unwrap();
+            c.play_and_kill();
+            assert_eq!(c.loaded(), carries_on.then(|| vec![9]), "{newer_by}");
+            assert_eq!(c.said_own_save(), !carries_on, "{newer_by}");
+            let (state, old) = if carries_on {
+                (Some(vec![9]), None)
+            } else {
+                (None, Some(vec![9]))
+            };
+            assert_eq!(c.files(), [state, old, None], "{newer_by}");
+        }
+    }
+
+    // B27 (07h)
+    #[test]
+    fn without_save_memory_the_state_is_used_once() {
+        for resume in [true, false] {
+            let mut c = Carry::new(3, resume);
+            c.rig.log.borrow_mut().no_save_memory = true;
+            c.play_and_kill();
+            assert_eq!(c.loaded(), resume.then(|| vec![9]));
+            assert_eq!(c.files(), [None, Some(vec![9]), None]);
+        }
+        // closed properly there is a new one
+        let mut c = Carry::new(3, true);
+        c.rig.log.borrow_mut().no_save_memory = true;
+        c.play();
+        assert_eq!(c.files(), [Some(NEW.to_vec()), Some(vec![9]), None]);
+    }
+
+    // S11: a state that could not be set aside is tried again, at the latest at the end
+    #[test]
+    fn a_state_that_could_not_be_set_aside_is_tried_again() {
+        let mut c = Carry::new(3, false);
+        c.rig.log.borrow_mut().no_save_memory = true;
+        let in_the_way = c.at(".old").join("in the way");
+        std::fs::create_dir_all(&in_the_way).unwrap();
+        let mut s = c.session.take().unwrap();
+        s.begin().unwrap();
+        s.frame().unwrap();
+        assert_eq!(c.files(), [Some(vec![9]), None, None]);
+        std::fs::remove_dir_all(c.at(".old")).unwrap();
+        s.finish();
+        assert_eq!(c.files(), [None, Some(vec![9]), None]);
+    }
+
+    // B27 (07i)
+    #[test]
+    fn a_core_that_never_carries_on_neither_loads_nor_writes_a_state() {
+        for resume in [true, false] {
+            let mut c = Carry::new(3, resume);
+            c.session.as_mut().unwrap().carries_on = false;
+            c.play();
+            assert_eq!(c.loaded(), None);
+            assert_eq!(c.files(), [None, Some(vec![9]), None]);
+            assert_eq!(c.said_own_save(), resume);
+        }
+        // the next time there is nothing to say
+        let mut c = Carry::new(3, true);
+        std::fs::rename(c.at(""), c.at(".old")).unwrap();
+        c.session.as_mut().unwrap().carries_on = false;
+        c.play();
+        assert!(!c.said_own_save());
+        assert_eq!(c.files(), [None, Some(vec![9]), None]);
+    }
+
+    // 10g: a Stop before the first frame changes nothing, whatever the core and the state
+    #[test]
+    fn before_the_first_frame_no_state_is_set_aside() {
+        for case in 0..4 {
+            let mut c = Carry::new(0, true);
+            c.rig.log.borrow_mut().no_save_memory = case == 0;
+            c.rig.log.borrow_mut().rejects = case == 1;
+            c.session.as_mut().unwrap().carries_on = case != 2;
+            if case == 3 {
+                std::fs::write(c.rig.dir.path().join("game.srm"), "new").unwrap();
+                let state = std::fs::File::options().write(true).open(c.at("")).unwrap();
+                state
+                    .set_modified(std::time::SystemTime::now() - Duration::from_secs(60))
+                    .unwrap();
+            }
+            c.play();
+            assert_eq!(c.files(), [Some(vec![9]), None, None], "case {case}");
+        }
     }
 
     #[test]

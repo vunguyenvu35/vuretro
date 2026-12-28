@@ -93,6 +93,8 @@ pub struct Params {
     pub settings_path: PathBuf,
     pub overrides_path: PathBuf,
     pub system: String,
+    /// Whether games of this core may carry on from where they were left.
+    pub carries_on: bool,
     pub controls: ControlsConfig,
     pub macros: Vec<Macro>,
     /// Window scale from the command line, overriding the saved setting.
@@ -224,6 +226,7 @@ pub fn open(p: Params) -> Result<Session> {
             settings_path: p.settings_path,
             overrides_path: p.overrides_path,
             system: p.system,
+            carries_on: p.carries_on,
             cover: p.cover,
             base_w,
             base_h,

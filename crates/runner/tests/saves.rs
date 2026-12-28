@@ -161,3 +161,21 @@ fn memory_that_the_core_offers_late_is_written_after_the_old_save_is_copied() {
     assert_eq!(rig.read("game.srm")[0], 10, "the game did not get the save");
     assert_eq!(rig.read("game.srm.bak"), [7; 64]);
 }
+
+// B28: a core like the one for Saturn
+#[test]
+fn a_save_that_the_core_writes_itself_is_copied_first() {
+    let rig = Rig::new(&[("game.srm", b"from the start")]);
+    let saturn = [
+        ("VURETRO_TEST_SAVE_RAM_FROM", "1000000"),
+        ("VURETRO_TEST_UNLOAD_SAVE", "1"),
+        ("VURETRO_TEST_UNLOAD_NAME", "game.srm"),
+    ];
+    ok(rig.play(10, &saturn));
+    assert_eq!(rig.read("game.srm"), b"10");
+    assert_eq!(rig.read("game.srm.bak"), b"from the start");
+    ok(rig.play(12, &saturn));
+    assert_eq!(rig.read("game.srm"), b"12");
+    assert_eq!(rig.read("game.srm.bak"), b"10");
+    assert_eq!(rig.read("game.srm.bak2"), b"from the start");
+}

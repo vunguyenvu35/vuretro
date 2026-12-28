@@ -118,6 +118,11 @@ pub trait Emulator {
     fn autosave_sram(&self, path: &Path, _now: Instant) -> Result<Autosave> {
         self.save_sram(path).map(|_| Autosave::Saved)
     }
+    /// Whether the core lets the session save for it. One that does not may write files of its own,
+    /// unseen. Asked before the first frame.
+    fn has_save_memory(&self) -> bool {
+        true
+    }
     /// Insert the next disc of a multi-disc game; the text says what happened.
     /// `None` when the core has no disc control.
     fn next_disc(&self) -> Option<String> {
@@ -172,6 +177,8 @@ impl Events for NoEvents {
 pub trait Files {
     fn read(&self, path: &Path) -> std::io::Result<Vec<u8>>;
     fn write(&self, path: &Path, data: &[u8]) -> std::io::Result<()>;
+    /// Give a file another name; a file that has that name already is replaced.
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()>;
     /// When the file was last written, `None` when it does not exist (or the adapter cannot
     /// tell). The State menu shows which slots hold a save with it.
     fn modified(&self, _path: &Path) -> Option<std::time::SystemTime> {
