@@ -759,6 +759,19 @@ fn while_a_program_is_undecided_a_quiet_one_is_not_let_go() {
     assert!(over_at(&mac, &mut h) >= 180 * MINUTE);
 }
 
+// I5: also one that holds nothing by itself, such as a service: something is being started
+#[test]
+fn any_new_process_of_the_prefix_starts_the_count_again() {
+    let (mac, mut h) = play(Mac::new(|t| {
+        let mut v = vec![quiet(200, 1)];
+        if t >= 300_000 {
+            v.push(p(201, 300, r"C:\windows\system32\winedevice.exe"));
+        }
+        v
+    }));
+    assert_eq!(over_at(&mac, &mut h), ENDED + 15 * MINUTE);
+}
+
 // I5: Steam beside the game starts and ends its helpers all the time
 #[test]
 fn new_processes_of_another_prefix_do_not_start_the_count_again() {
