@@ -31,9 +31,9 @@ One wrong value in the library file makes the app start with an empty library fi
 ## What the person keeps
 | What happens | What the person keeps |
 |---|---|
-| One value is damaged | Everything else, and a copy of the damaged file |
+| One value is damaged | Everything else, and a copy of the damaged file. Three rare kinds count as "the whole file" (03d) |
 | The whole file is damaged | A copy of the damaged file. The app starts from standard values |
-| The file cannot be opened | The file, untouched |
+| The file cannot be opened, or was not there at the start and is there later | The file, untouched. Changes made until the next start are not kept |
 | A save fails | The last good file. The new changes stay until the app closes |
 | The app or the computer stops during a save | One whole version, the old or the new |
 | The linked folder is lost from the settings, or the person unlinks it | The Windows games' folders with their saves: the app never offers them for cleaning |
@@ -80,6 +80,7 @@ Source: documentation.
 | 03a | Given a file that is empty, cut in the middle, not JSON, or a list instead of a record, When it loads, Then the app uses standard values and a copy is kept | T5 |
 | 03b | Given one invalid byte in one name, When the file loads, Then the other games load and a copy is kept | T6 |
 | 03c | Given a good file that starts with a UTF-8 byte-order mark (some editors add one), When it loads, Then all of it loads and no copy is made | N18 |
+| 03d | A number too large (`1e999`), half a character (`"\ud800"`) or nesting deeper than about 125 levels makes the whole file unreadable: 03a holds, with a copy (accepted; TA, design section 13, D5) | tried by the Tester (r1, D5) |
 
 ### REQ-DATA-04: Copy first, write after (R4)
 Source: documentation; SEC-AUDIT-1.3 ("backed up before any overwrite").
@@ -105,6 +106,8 @@ Source: documentation.
 | ID | Criterion | Test |
 |---|---|---|
 | 06a | Given the file is there but cannot be opened, When the app loads and then saves, Then it runs with standard values, the save fails, and the file is unchanged | T10 |
+| 06b | Given the file is a link to a disk that is away at the start, When the disk comes back and the app saves, Then the save fails, the file is unchanged, and it loads at the next start | N23 |
+| 06c | Given there was no file at the start and another program put one there, When the app saves, Then the save fails and that file is unchanged | N24 |
 
 ### REQ-DATA-07: A save is whole or not at all (R7)
 Source: documentation; SEC-AUDIT-1.2.
@@ -192,6 +195,9 @@ Source: documentation (R14; design, section 2a); choices 4 and 5; observation: c
 | 19g | Given good settings and a game folder without a mark that no game uses, When the person opens Disk space, Then it is offered and can be cleaned as today | N16 |
 | 19h | Given a game folder with the mark, When the person removes that game from the library and confirms, Then its folder is deleted as today, mark included | N20 |
 | 19i | Given a settings file from a newer version without a linked folder that this version can read, When the app loads and saves its settings, Then the game folders were marked first. With a linked folder it can read, no marks are made (Q-08) | N22 |
+| 19j | Given a linked folder, and a backup whose settings do not name it, When restoring it fails halfway, Then the settings and library files are the old ones, and after a new start no game of the linked folder is offered for cleaning | N25 |
+| 19k | Given a backup as in 19j and a mark that cannot be made, When the person restores it, Then nothing is restored and a message says why | N26 |
+| 19l | Given no mark could be made and the person links a folder inside the linked one, When they open Disk space, Then nothing is offered | N27 |
 
 What this costs the person: every game folder that exists at that moment is marked, also one that really was left behind. It then stays under "Windows games" with no Clean button, and takes room until the person deletes it by hand. The app never removes a mark.
 
@@ -241,7 +247,8 @@ Source: documentation (R8; design, section 4, outline); choice 6. A forced quit 
 - After a power cut the last change may be gone, but the file is whole.
 - An import of 1,000 games takes about 4 seconds longer (estimate, not measured).
 - A person who never saved a setting is offered no left-behind folders until the first save.
-- If a restore drops the linked folder and no mark can be made, the offer to clean can still come. The TA calls this unlikely (design, section 2a).
+- The name of a marked folder cannot be used for a new game. The message says where the folder is; the person can choose another name or delete the folder by hand. A way to free it in the app is for part 2 (design, section 13, D4).
+- A file that loaded well and is then changed by another program is written over at the next save, as before.
 - **Not covered:** a linked folder, or the app's own games folder, that is there but cannot be listed (macOS refused access) looks empty, so its games can look removed. It can cost saves by the same click. Proposed as its own backlog row (design, section 7, row 5).
 
 ## Architecture

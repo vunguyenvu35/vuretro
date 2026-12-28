@@ -47,16 +47,14 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - `Read` says how much was understood: `Whole`, `Newer`, `Lost`; `known_link` turns it into "the link is certain or not", for the store and for the second check
 - `storage.rs`: `protect_all`, `is_kept`. `native_installer.rs`: `if_complete` is the second check
 - Tests, public API only: `data_files.rs` (R1 to R13), `kept_games.rs` (R14)
-## For the TA: add to the design
-- **R9, accepted by the coordinator 2026-12-28:** a full disk can also refuse the log line. It then waits in memory (8 lines at most, the first ones; a line that waits already is not repeated) and is written with the next line or the next save that works. It keeps the time of the failure
-- **R10:** a new copy is always named after the newest one, also when the clock was set back; else the next copy would push it out before older ones
-- **R6:** a file that can be read again is still not written over before it is loaded again: memory holds defaults, not its content
-- R9's "state kept in the store" (the result of the last save) comes with E4: nothing reads it before
-- **R14, when:** the marks are made at the load already, as the copies are, not only before the next save: a restored file is good and may never be saved. A failed try is logged and made again before the next save
+## After the first test (FAIL r1: D1, D2 major)
+- The four additions of the handoff are in the design (R6, R9, R10, 2a) (ta)
+- Rules for D1 to D5, how to build them and the restore order: tech-design 13 and 2a; tests N23 to N29 in 6. No `service.rs` (ta)
+- `archive.rs` is new in this item; SEC-AUDIT-1.1 E3 changes the restore too and is built on this
 ## Do not read again
 - `~/Library/Application Support/dev.vuvn.vuretro`: never open it for this item
 - the callers in `service.rs`: they do not change in step 1
 ## Left to do
 - S0b BA done: spec takes in tech-design 12 (REQ-DATA-19 in step 1, REQ-DATA-20 new); exception in REQ-LO-01 of `pc-game-removal.md`
-- E1, E2, E3 and their handoff done; one merge after V1. V1 Tester 45, C1 TA 20
+- E1, E2, E3 and their handoff done; V1 r1 FAIL. E3b Engineer 45 (N23 to N29), V1b Tester 25, then one merge; C1 TA 15 (conformance done)
 - Step 2 after STEAM-STARTING-1: A1 15, D1 35, E4 45, E5 40, V2 40

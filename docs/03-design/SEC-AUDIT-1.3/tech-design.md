@@ -37,18 +37,19 @@ Two more facts shape the rule:
 |---|---|
 | R1 | **A missing file** gives the defaults. A missing field takes its default. Neither is damage: no copy, no notice. |
 | R2 | **A bad part does not take the rest with it.** An entry with a wrong value keeps every field that can be read; only the bad field takes its default. In a list or map (tags, cores, added programs), only the bad element goes. An entry that is not an object, or that has fields but none we know, is not loaded. An empty entry `{}` is only missing values (R1): it loads with defaults. |
-| R3 | **A file that is not JSON at all**, or whose top level is not an object, gives the defaults. An invalid byte inside a text is replaced, and the rest is read (counts as damage). A UTF-8 byte-order mark at the start is skipped and is not damage. |
+| R3 | **A file that is not JSON at all**, or one that the reader refuses as a whole (a number too large such as `1e999`, half a character such as `"\ud800"`, nesting deeper than about 125 levels), or whose top level is not an object, gives the defaults. An invalid byte inside a text is replaced, and the rest is read (counts as damage). A UTF-8 byte-order mark at the start is skipped and is not damage. |
 | R4 | **Copy first.** If anything in the file was not understood, the file is copied byte for byte to `<data>/damaged/` when it is loaded. If that fails, it is tried again before the next save, and **without a copy nothing is written over the file**. |
 | R5 | **A file from a newer version**: unknown fields are ignored as today, but count as "not understood", so R4 keeps a copy before they are dropped. It is logged as `newer`, not as damage, and never shown to the person. |
-| R6 | **A file that is there but cannot be read** (permission, disk error) is left alone: until a load succeeds or the file is gone, every save of it fails and is reported. |
+| R6 | **A file that is there but cannot be read** (permission, disk error) is left alone: until a load succeeds or the file is gone, every save of it fails and is reported. A file that can be read again is still not written over before it is loaded again: memory holds defaults, not its content. **The same holds for a file that was not there at the load and is there at the save**, and for a link that led nowhere: a link that is there is never "no file". A first save that failed does not end this. Section 13, D1. |
 | R7 | **A save is whole or not at all**: write a temporary file in the same folder, `sync_all`, rename. On any error the old file is untouched and the temporary file is removed. |
 | R8 | **The next save tries again** by itself. What was changed stays in memory until the app closes. (step 2) Closing the app tries once more. |
-| R9 | **A failed save is reported**: one line in `logs/data.log` and the state kept in the store (step 1); a message (step 2). |
-| R10 | **At most 5 damaged copies per file**: the oldest and the 4 newest. Copies of `newer` files are counted apart, with the same limit, so they never push out a damaged one. A file equal to its newest copy of that kind is not copied again. |
+| R9 | **A failed save is reported**: one line in `logs/data.log` (step 1); the result kept in the store and a message (step 2, E4). A line that the log cannot take, for example on a full disk, waits in memory (the first 8; one that waits already is not repeated) and is written with the next line or the next save that works. Marks that fail at a load are logged as `games not marked, <kind>`. |
+| R10 | **At most 5 damaged copies per file**: the oldest and the 4 newest. Copies of `newer` files are counted apart, with the same limit, so they never push out a damaged one. A file equal to its newest copy of that kind is not copied again. A new copy is always named after the newest one, also when the clock was set back. |
 | R11 | **Permissions**: the new file keeps the mode of the old one. A file marked read-only is not replaced: the save fails and is reported. A link is followed, and the file it points to is replaced; a link that leads nowhere fails the save. |
 | R12 | **Copies are private**: folder 0700, files 0600 on macOS and Linux. |
 | R13 | **Two saves at once**: saves in one process follow one another (a lock in the store); each temporary file has its own name, so the file is always one whole version. |
 | R14 | **Our own clean-up never offers a game whose linked folder we lost.** When the linked folder is no longer known, every game folder that exists in `native/pc` at that moment gets a mark, the file `kept`. A marked folder is never called left behind and never cleaned, in this run or a later one. Section 2a. |
+| R15 | **Clean checks first.** Before anything in a left-behind folder is deleted, the whole of it is walked, links not followed: every folder in it can be listed and changed, and on macOS no file in it is locked. If not, nothing is deleted and the message says so. |
 
 **Names.** Copies: `damaged/library-<unix seconds>.json` and `damaged/settings-<unix seconds>.json`; `-2`, `-3` when the name is taken; `library-newer-<unix seconds>.json` for a newer file. Temporary: `.library.json.<pid>-<n>.tmp`. Leftover temporary files of that exact pattern, older than one day, are removed at load.
 
@@ -64,20 +65,28 @@ Two more facts shape the rule:
 
 **The path, read again and confirmed.** `scan_all` adds the linked folder only when `rom_dir` is set (`service.rs:672`). `library_windows_games` returns "unknown" only when a folder is named but absent (`:688-691`); with no folder named it returns a list that looks complete. `storage::report` then calls each unlisted folder left behind (`storage.rs:78-86`), and `clean_leftover` deletes it with its saves (`storage.rs:220`). Any disc image or `.pcgame` in the linked folder is such a game.
 
-**When the marks are set** (by `JsonStore`, before the settings are written):
+**When the marks are set:** by `JsonStore` at the load already, because a restored file is good and may never be saved; a try that failed is made again before the next save. By the restore, before it writes anything (below).
 
 | Moment | Why |
 |---|---|
 | `settings.json` was damaged, could not be read, or is missing while game folders exist | the linked folder may have been in it |
 | `settings.json` is from a newer version and has no linked folder that we can read (Q-08) | the newer version may keep it under another name. A newer file with a readable linked folder sets no marks |
-| a load after a restore gives another linked folder than before | the restored file is good, but the old link is gone |
+| a backup is restored whose settings do not name for certain the same linked folder as the file on the disk (none if that file says for certain that no folder is linked) | the restored file is good, but the old link is gone |
 | a save changes or removes the linked folder | the person unlinked a folder; they did not remove its games. Approved by the user (choice 5) |
 
-**Order:** copy, marks, write. If a mark cannot be made, the settings are not saved (R9), so the next start sees the same old file and tries again.
+**A restore, in this order** (`archive.rs`; `service.rs` does not change):
+1. Read `settings.json` from the backup. If it cannot be read, nothing is restored.
+2. Marks, if due. If one cannot be made, **nothing is restored** and the message says why.
+3. All other files, as today.
+4. `library.json`, then `settings.json` last, both by the safe write (R7).
+
+So a restore that fails or is killed halfway leaves the old settings, which still name the link; and if it stops right after step 4, the marks are there.
+
+**Order of a save:** copy, marks, write. If a mark cannot be made, the settings are not saved (R9), so the next start sees the same old file and tries again.
 
 **A second check, for the run in which marking failed** (a full disk is just when a person opens Disk space). `native_installer.rs:425-437` hands `library_pc` to `storage.rs`; it passes "unknown" instead when:
 - `settings.json` is missing, unreadable or damaged on disk, or newer without a readable linked folder; or
-- the file names a linked folder that is not there, or whose Windows games are not in `library_pc`. The folder is scanned for this only when `library_pc` has no file below it.
+- the file names a linked folder that is not there, or that has **any** Windows game that is not in `library_pc`. The folder is scanned for this each time: one game below it proves nothing about the others (section 13, D3).
 
 "Unknown" already means: nothing is left behind and nothing is cleaned (REQ-LO-03). So a person who never saved a setting is offered no leftovers until the first save; agreeing to install a Windows game is such a save.
 
@@ -85,7 +94,7 @@ Two more facts shape the rule:
 
 **The marks are never removed by the app.** Seeing the game again would be the moment, but that makes a report write, and one wrong removal costs saves. The price: a folder that really was left behind before the event stays under "Windows games" with no Clean button, and takes room until the person deletes it by hand. "Remove from library" of a game deletes its folder, mark included, as today.
 
-**Remaining gap:** a restore that drops the link while not even an empty file can be made. The settings stay unsaved by us, but the restored file on disk is good, so the offer can come. The restore has just written files to the same disk, so this is unlikely.
+**The gap of a restore without marks is closed:** no marks, no restore.
 
 **Not covered, for the backlog:** a linked folder or `roms/` that is there but cannot be listed (macOS refused access) scans as empty, and its games look removed. No settings are lost there; the cure is in `scan.rs` and `service.rs` (section 7, row 5).
 
@@ -100,6 +109,8 @@ Two more facts shape the rule:
 | `native_installer.rs` | the second check of 2a, in its two storage methods |
 | `adapters/mod.rs` | two `mod` lines |
 
+Added after the first test (section 13): `archive.rs` (the restore) and the text of one message in `wine_installer.rs`.
+
 Not touched: `ports.rs`, `service.rs`, `model.rs`, `src-tauri`, the page, `Cargo.toml`. No new dependency.
 
 ```
@@ -108,6 +119,7 @@ save:  state? -> Clean: replace()
               -> CopyDue: copy, then replace(); no copy = no save
               -> settings, link not known or changed: marks, then replace(); no marks = no save
               -> Unreadable: fail, report
+              -> not there at the load: still not there? replace(); there now: fail, report
               -> not loaded yet: load first to learn the state
 ```
 
@@ -143,7 +155,7 @@ The app speaks English. "Show folder" opens `damaged/`.
 "A copy was kept" shows only when it is true. The start notice shows only when this start made a new copy, or could make none: that is "once per damaged file" (16f) with nothing more to store. The save notice shows once, until a save works again.
 
 ### Step 2, outline
-`JsonStore::health()` returns a shared handle taken in `main.rs` before the store goes into `App`; command `data_notices` for the page at start; event `data-notice` when a save fails or works again. The handle also keeps the last bytes that could not be saved, and `retry()` writes them by R4 to R7; `on_run_event` in `main.rs` calls it at `ExitRequested`, once, and never holds up the quit (Q-04). A forced quit or a crash is not covered. `ports.rs` and `service.rs` stay as they are. Touches `main.rs`, `state.rs`, a new command file, `App.svelte` and `mock.js`, so it goes after STEAM-STARTING-1, one writer at a time with PLAY-LOCK-01. Rejected: `Store::save_*` returning `Result`; about 25 call sites and several commands would change for the same message.
+`JsonStore::health()` returns a shared handle taken in `main.rs` before the store goes into `App`; command `data_notices` for the page at start; event `data-notice` when a save fails or works again. The handle also keeps the last bytes that could not be saved, and `retry()` writes them by R4 to R7; `on_run_event` in `main.rs` calls it at `ExitRequested`, once, and never holds up the quit (Q-04). A forced quit or a crash is not covered. `ports.rs` and `service.rs` stay as they are. Touches `main.rs`, `state.rs`, a new command file, `App.svelte` and `mock.js`, so it goes after STEAM-STARTING-1, one writer at a time with PLAY-LOCK-01. **Also for step 2 (D4):** a way to free a marked folder from the page. It deletes saves, so it asks by name and needs the user's yes to the idea first. Rejected: `Store::save_*` returning `Result`; about 25 call sites and several commands would change for the same message.
 
 ## 5. Budget and platforms
 
@@ -211,7 +223,19 @@ Temporary folders and made-up data only. No app, no Wine. All in `vuretro-librar
 | N21 | The last `retry()` fails: it returns, once, with no wait and no panic, and the quit step still says "go on". Real closing is checked by the Tester in V2 | E4 | R8 (20c) |
 | N22 | Newer settings without a readable linked folder: marked, and unknown until saved. Newer with a linked folder: no marks | E3 | R14 (Q-08) |
 
-The existing tests of `store.rs` and `storage.rs` stay green unchanged. **Real machine:** none for step 1. A real full disk and a power cut are not tried; T11 stands for the first.
+**After the first test (run E3b), all seen red first:**
+
+| # | Test | Where | Rule |
+|---|---|---|---|
+| N23 | Unix: `library.json`, then `settings.json`, is a link to a file that is away at the load and back at the save: the file is byte for byte the same, one line `unreadable, NotFound` at the load, one `not saved`; after a new load saving works | `data_files.rs` | R6 |
+| N24 | No file at the load, one there at the save: unchanged, `not saved, AlreadyExists`; the file gone again: the save works. Also when a first save had failed in between (writer that fails) | `data_files.rs`; the last part in `store.rs` | R6 |
+| N25 | A backup without the link and with a damaged entry: the restore fails, `settings.json` and `library.json` are byte for byte the old ones, and after a new start nothing is offered. The same with the entry `settings.json` damaged: no file changed at all | `kept_games.rs` | R14 |
+| N26 | A backup without the link and a mark that cannot be made: the restore is refused and no file changed. With the same link it works | `kept_games.rs` | R14 |
+| N27 | No mark can be made, then the folder `sub` inside the linked one is linked: nothing is offered, Clean is refused | `kept_games.rs` | 2a |
+| N28 | Unix: a left-behind folder with a save and, deeper, a folder of mode 0555; on macOS also a locked file: Clean is refused and every file is there. Unlocked: cleaned | `storage.rs` | R15 |
+| N29 | A game folder with no entry in the library: installing a game of that name is refused with the new text, and the folder is unchanged | `wine_installer.rs` | D4 |
+
+The existing tests of `store.rs`, `storage.rs` and `archive.rs` stay green unchanged. **Real machine:** none for step 1. A real full disk and a power cut are not tried; T11 stands for the first.
 
 ## 7. Other files saved the same way (listed, not in this item)
 
@@ -226,7 +250,7 @@ The existing tests of `store.rs` and `storage.rs` stay green unchanged. **Real m
 | `config/pad_names.json` | `crates/controls/src/padnames.rs:46,61` | defaults, then overwritten | returned |
 | cheats, core options, art | `store.rs:159,184,124` | empty or no picture | returned |
 | DAT and BIOS imports | `catalog.rs:101`, `bios.rs:102` | the person's source file still exists | returned |
-| restoring a backup | `archive.rs:153` | a safety zip is made first | returned |
+| restoring a backup, all but the two files of this item | `archive.rs:153` | a safety zip is made first | returned |
 
 Already safe (temporary, then rename): `pc_profile.rs`, the program icons, Steam's `state.json`, cores.
 
@@ -255,6 +279,8 @@ Already safe (temporary, then rename): `pc_profile.rs`, the program icons, Steam
 | E1 | Engineer | Short plan. T11, T12, T14, T15, T17, N2, N3 red, then `safe_file.rs`, saving through it, `data.log` | 45 |
 | E2 | Engineer | T1 to T10, T13, T16, T18 to T20, N1, N17, N18 red, then `lenient.rs`, copies, states; timing | 45 |
 | E3 | Engineer | N10 to N16, N20, N22 (N10, N11, N14, N22 red first), then the marks and the second check; handoff | 45 |
+| **E3b** | Engineer | After the FAIL of V1: N23 to N29 red, then the fixes of section 13; handoff r2 | 45 |
+| V1b | Tester | r2: N23 to N29, `data_files`, `kept_games`, the scoped checks | 25 |
 | V1 | Tester | fmt; clippy and tests of `vuretro-library`; build and tests of its dependent `src-tauri`; two or three rules broken on purpose, R14 among them | 45 |
 | C1 | TA | Conformance; DATA-DICTIONARY 1 to 3, Q-2, Q-4; TROUBLESHOOTING lines for its owner | 20 |
 | | | **Step 2, after STEAM-STARTING-1 is merged; ADR-014 needs the user** | |
@@ -270,7 +296,7 @@ Step 1 changes `store.rs`, `storage.rs`, `native_installer.rs`, `adapters/mod.rs
 
 ## 10. Choices
 
-**Choice 5 is approved by the user**, in chat, 2026-12-28: "Thôi mời dọn", to the question "Khi bạn bỏ liên kết thư mục game, app thôi mời dọn game Windows trong đó chứ?". They were told: the clean-up button can then not lose saves; folders that really were left behind at that time must be deleted by hand; "Remove from library" still deletes a game. This changes their decision of 2026-12-07 (Q2 = a, REQ-LO-01). For an unlinked folder that holds. For every case it is too strong: the two gaps named at the end of 2a stay open (a folder that cannot be listed; a restore when no mark can be made). The other five are taken on recommendation, for the user's final review.
+**Choice 5 is approved by the user**, in chat, 2026-12-28: "Thôi mời dọn", to the question "Khi bạn bỏ liên kết thư mục game, app thôi mời dọn game Windows trong đó chứ?". They were told: the clean-up button can then not lose saves; folders that really were left behind at that time must be deleted by hand; "Remove from library" still deletes a game. This changes their decision of 2026-12-07 (Q2 = a, REQ-LO-01). For an unlinked folder that holds. For every case it is too strong: the gap named at the end of 2a stays open (a folder that cannot be listed: SCAN-UNREADABLE-1); the one of a restore is closed since E3b. The other five are taken on recommendation, for the user's final review.
 
 | # | Choice | Taken | The other way |
 |---|---|---|---|
@@ -301,3 +327,27 @@ Step 1 changes `store.rs`, `storage.rs`, `native_installer.rs`, `adapters/mod.rs
 | Q-06 | `{}` is not damage and loads with defaults; the byte-order mark is skipped, no copy (R2, R3) |
 | Q-07 | Step 1 may be merged alone; a build handed over with it needs the sentence of section 4; the final build needs step 2 |
 | Q-08 | Yes, as the BA recommends: a newer settings file with no linked folder that we can read sets the marks (2a, N22). The only cost is that of every mark: a real leftover of that moment is no longer offered |
+
+## 13. After the first test (FAIL, `2026-12-28-test-SEC-AUDIT-1.3-step1-r1.md`)
+
+Each rule leans to keeping. Taken on recommendation, for the final review.
+
+| Defect | Rule | Why this one |
+|---|---|---|
+| D1 | A file that was not loaded is never written over: not there at the load and there at the save = refuse (R6) | Copying it first and then writing would keep the bytes, but the app would show an empty library at every start. The price: the changes of this session are lost, and until step 2 only the log says so |
+| D2 | Both: marks before the restore writes anything, and `settings.json` last and whole (2a). No `service.rs` | The order alone leaves a gap between the last file and the load; the marks alone leave a cut settings file |
+| D3 | The second check asks for every Windows game of the linked folder (2a), and Clean checks before it deletes (R15) | Either one stops this case; R15 also covers every other locked folder. The price: one more scan of the linked folder when Disk space is opened |
+| D4 | No freeing by itself. The message says where the folder is; a way to free it is for step 2 (section 4) | It may hold saves |
+| D5 | Accepted, written in R3: a copy is kept | Reading around it needs a reader of our own |
+
+**The message of D4**, when the folder is there and the entry is not: `The folder of an earlier game named "{name}" is still there and may hold its saves: native/pc/{id} in the data folder. Choose another name`. When the entry is there, today's text stays.
+
+**How, where it is not obvious**
+- D1: in `read_and_copy`, `NotFound` becomes `Unreadable(AlreadyExists)` when `symlink_metadata` finds nothing (no log line, as R1 asks), else `Unreadable(NotFound)` with the line. `may_write_over` already does the rest. It must no longer set `Clean` for these two: `save_with` sets it after the write has worked.
+- D2: `store.rs` gets one function for `archive.rs`: the bytes of the new settings in, marks made if due. The size limits stay for every entry. Compare the path from `restore_target` as a path, not as text.
+- R15: `libc::access` on macOS (already a dependency there), the mode bits on other Unix systems; `st_flags` for locked files. Listing only on Windows. An access list that forbids only deleting is not seen: then the error says that a part may be gone.
+- **SEC-AUDIT-1.1 (its run E3) also changes the restore**: it takes the password out of the bytes of step 1. It is built on this one.
+
+**Still open after this:** a file that was loaded well and is then changed by another program is written over, as today (the last save wins).
+
+**Conformance of E1 to E3:** conforms, by reading `store.rs`, `safe_file.rs` and the changes in `storage.rs` and `native_installer.rs`; `lenient.rs` was not read line by line. The four additions of the handoff (section 4) are accepted and written into R6, R9, R10 and 2a. D1 to D3 are faults of this design, not of the code: it did what was asked. Not a PASS.
