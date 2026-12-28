@@ -25,7 +25,7 @@ The user approved tonight's recommendations in advance and expects a report on 2
 2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** RAISE-WRONG-WINE-1 (same file) may start now.
 3. **SEC-AUDIT-1.3 step 1: merged 2026-12-29 (ef01b77)**, in the same build. DATA-SAFE-SAVES-1 E1 to E3 and SCAN-UNREADABLE-1 may start.
 4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** E1 to E3 wait for number 3.
-5. Then the rest, by the table below. **May start now:** DEF-035 or the code of PC-HANDOFF-1 (not both at once, same Steam folder), PLAY-LOCK-01. SEC-AUDIT-1.3 step 2 may start too, but not beside PLAY-LOCK-01 (same page files). SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
+5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **May start now:** STEAM-1 slice 4 or the code of PC-HANDOFF-1 (not both at once, same Steam folder), PLAY-LOCK-01. SEC-AUDIT-1.3 step 2 may start too, but not beside PLAY-LOCK-01 (same page files). SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
 
 Rust builds take turns, Steam first (the coordinator, same evening: start one only when fewer than three run).
 
@@ -33,7 +33,7 @@ Rust builds take turns, Steam first (the coordinator, same evening: start one on
 The user, 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc tính năng steam feature phải co điểm dừng". **Decided by the user** the same day, after the coordinator told them the stopping point: "Đồng ý, cứ làm tiếp tới khi xong" ([CD-046](../../decisions/CD-046.md) section 9). The fixed list of 37 does not change, and option A goes on in the order of this plan.
 
 **1. Finished when these three are done:**
-- (a) DEF-035 has the Tester's PASS and is merged.
+- (a) DEF-035 has the Tester's PASS and is merged. **Done 2026-12-29 (5d47cbf).**
 - (b) STEAM-1 slice 4: the guide brought up to date, the contracts, and a clean-up list that the TA fixes **before** the run. One Engineer run, one Tester run, no new behaviour.
 - (c) The user's Steam tries (part 1 of `THU-NGHIEM.md` beside the build of 2026-12-29) are answered, and what fails there and is of a kind named in point 2 is cured. This closes STEAM-STARTING-1, DEF-034, STEAM-TRAY-1 and STEAM-DOCK-2, and STEAM-KEYFOCUS-1 with the key step of try 4.
 
@@ -65,7 +65,7 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | **3** | PLAY-LOCK-01 | E5 D1 T2 | STEAM-STARTING-1 merged | spec and screens approved; question 5 of section 5 |
 | | SEC-AUDIT-1.3 with 1.2, step 2 (the notices, ADR-014) | TA1 D1 E2 T1 | STEAM-STARTING-1 merged; not beside PLAY-LOCK-01 (same page files) | none (on recommendation) |
 | | PC-HANDOFF-1, code | E3 T1 | DEF-034 slice A **and** STEAM-STARTING-1 merged; spec and Wine Staging check done; not beside DEF-035 (same Steam folder) | none (on recommendation) |
-| | DEF-035 | E1 T1 | STEAM-STARTING-1 merged | none |
+| | DEF-035 | done | **merged 2026-12-29 (5d47cbf)** | none |
 | | SEC-AUDIT-1.1, design, spec and words | TA1 BA1 D1 | design revision 3 and spec **ready** (bfa1c77) | ADR-015 accepted by the user (CD-048) |
 | **4** | WIZ-ARCHIVE 3b (rebase, new test round), then 4b | E4 T3 | wave 2 repeat; PLAY-LOCK-01 merged | none (spec and screens approved) |
 | | REN-04, code | E2 T1 | PC-HANDOFF-1 merged (same file) | only if the design changes what the user sees |
@@ -73,7 +73,7 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | **5** | WIZ-ARCHIVE step 2, then 5b | E3 D1 T2 | 4b and REN-04 merged | none |
 | | WIZ-ARCHIVE-CRASH, code | E1 T1 | 3b and step 2 merged | as wave 2 |
 | | SEC-AUDIT-1.1, code | E3 T1 | SEC-AUDIT-1.3 step 1 and 4b merged | none (CD-048) |
-| | STEAM-1 slice 4 (guide, contracts, clean-up by the TA's list; no new behaviour) | TA1 E1 T1 | DEF-035 merged; the last code of the Steam feature (section 0a) | none |
+| | STEAM-1 slice 4 (guide, contracts, clean-up by the TA's list; no new behaviour) | E1 T1 | **may start now**; the TA's closed list and the spec lines are ready (`feature/STEAM-1-slice4`); the last code of the Steam feature (section 0a) | none |
 | **Build 2** | final build, the user's last tries, full suite | PM1 T1 | all above | **"test all"** and the user's final yes |
 
 The rows add up to about 93 runs. The designs of 2026-12-28 added 15: 8 for SEC-AUDIT-1.3, 4 for PC-HANDOFF-1 and 3 for SEC-AUDIT-1.1. The three added items are 7 more. With merges and about one repeat in five it is about 120, against the 90 of CD-046. Faults found in the user's tries are not in it.
