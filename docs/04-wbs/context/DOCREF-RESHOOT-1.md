@@ -20,7 +20,7 @@ Context note of DOCREF-RESHOOT-1 (criterion 4) and DOC-EXPORT-1 (process.md, PRO
 - No new screenshots: `app-controls.png` was retaken with DEF-019 (5892815), and later changes of `Controls.svelte` and `ScopeBar.svelte` are logic and comments (PM, diff read).
 - Docs only: no Tester, no cargo, no npm.
 ## Commands and results
-Run in the worktree; nothing below has been run yet on this branch.
+Run in the worktree; all of it was run on 2026-12-28 (results under "Learned in the rebuild").
 ```sh
 cd /Users/vunguyenvu/Projects/myapp/vuretro/.claude/worktrees/eng-docrebuild
 git status --porcelain                              # must be empty
@@ -43,6 +43,11 @@ node scripts/docs-linkcheck.mjs                     # 142 problems on main, exit
 - The user's Steam round is open; a fix after it may need one more export.
 ## Do not read again
 - The r1 report of DOC-EXPORT-1, the scripts beyond the lines named here, the exported Markdown: the build reads them.
+## Learned in the rebuild (engineer, 2026-12-28)
+- Both parts are built and committed: reference file 0c5feec, export 18de5b5 (its index names 0c5feec). The builds take 2 s and 32 s; the whole run fits in 20 min.
+- Reference file against the last build: 3 pictures, one caption date (2026-12-15 to 2026-12-23) and the style order; no other text.
+- Export: 32 files, 32 index rows, 15 known warnings, lowest 5.2 pt. New: `macro-keys`. Text changed in `steam-engine-patch`, the five DOCREF-IFDD-2 documents, `SCREEN-INVENTORY`, `UI` and `process`; elsewhere only the cover's build lines. New pictures only in `UI` (4) and `DEVELOPMENT` (1); all diagrams are byte-identical.
+- `/opt/homebrew/bin/soffice` exists since 2026-12-24, but it is a wrapper that starts LibreOffice.app, so it was not used ("start no app"). With permission, `soffice --headless --convert-to pdf` could show real page breaks.
+- Pages were seen with `qlmanage -t` (Quick Look, first page only, no window). For a later page, make a scratch copy whose body starts at that block. Quick Look clips landscape figures and draws page breaks as a small box; both come from the viewer. The figure sizes were checked in the XML instead: 66 figures, none larger than its text area.
 ## Left to do
-- Part 1, reference file: 10 to 15 min, engineer. Part 2, export: 20 to 25 min, engineer. Two commits, each with its outputs named, then a short handoff `2026-12-28-handoff-doc-rebuild.md` in the Engineer reports folder. If part 1 takes over 20 min, hand back after it.
 - Then the PM: review, merge, close both rows, delete this note, remove the worktree (10 min).
