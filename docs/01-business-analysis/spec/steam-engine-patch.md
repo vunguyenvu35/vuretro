@@ -716,6 +716,7 @@ This is slice A. It does not depend on the notice of section 15.4 (slice B).
   - If the first start failed, the waiting one tries once itself.
   - Stop waiting ends a Play that waits here, as in REQ-STEAMPATCH-37.
   - If vuretro quits meanwhile, Steam is not started, and no message shows.
+    - **Clarification (TA ruling, 2026-12-28; not part of the stakeholder's approval):** the same holds when Remove Steam runs meanwhile: the start under way is given up, and Steam is not started (TA design 5).
 
 ### 15.3 Acceptance criteria of the main fix
 
@@ -733,7 +734,7 @@ Automated, with stand-in processes (no Wine, no Steam). The stand-in for Wine's 
 | AC-24 | REQ-STEAMPATCH-32, -33 | Given two real test processes named like `winedevice.exe` that ignore a normal request, one tied to a temporary prefix of the test and one to another, When the first prefix is cleared, Then only the first process ends (macOS, no Wine) |
 | AC-26 | REQ-STEAMPATCH-39 (approved 2026-12-28, "Duyệt"; T12) | Given an Open Steam that is still starting Steam, When Open Steam is pressed again, Then Steam is started once, the log has one engine line and is renewed once, the three Dock values (REQ-STEAMPATCH-06, -29) are written once, and both presses end without an error. This fails on the code before the fix |
 | AC-27 | REQ-STEAMPATCH-39 (approved 2026-12-28, "Duyệt"; T13) | Given a Play that is still starting Steam, When Open Steam is pressed, Then Steam is started once, and the Open Steam is then passed on to it once. Given an Open Steam that is still starting Steam, When Play is pressed, Then Steam is started once, and the game starts after that. Given a first start that fails, Then the waiting one makes one attempt of its own. Given a Play that waits for another start, When Stop waiting is pressed, Then its wait ends and the game is not started |
-| AC-28 | REQ-STEAMPATCH-39, -36 (approved 2026-12-28, "Duyệt"; T14) | Given vuretro is starting Steam and `steam.exe` is not there yet, When vuretro quits, Then `steam.exe` is not started afterwards and no message shows |
+| AC-28 | REQ-STEAMPATCH-39, -36 (approved 2026-12-28, "Duyệt"; T14) | Given vuretro is starting Steam and `steam.exe` is not there yet, When vuretro quits, Then `steam.exe` is not started afterwards and no message shows. **Clarification (TA ruling, 2026-12-28; not part of the stakeholder's approval):** the same when Remove Steam runs instead of a quit; the start that was given up shows no message, and Remove Steam's own messages stay as today |
 
 On the stakeholder's Mac:
 
