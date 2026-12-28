@@ -24,7 +24,8 @@ pub(super) struct Folder {
     pub name: &'static str,
     /// The folder in the game's Windows.
     pub target: PathBuf,
-    /// Wine's own libraries of this kind, in the engine the game is about to use.
+    /// Wine's own libraries of this kind, in the engine the game is about to use. Never those of
+    /// DXMT's copy of an engine. When it is not there, nothing is put back.
     pub engine: PathBuf,
     /// More folders with libraries that are known: the releases on this disk.
     pub known: Vec<PathBuf>,
@@ -199,6 +200,11 @@ enum Now {
     NotAFile,
 }
 
+/// Whether something that is no plain file, as a link or a folder, has this name.
+pub(super) fn is_not_a_file(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| !m.is_file())
+}
+
 fn look(folder: &Folder, name: &str, record: &Record) -> Result<Now, String> {
     let path = folder.target.join(name);
     match fs::symlink_metadata(&path) {
@@ -248,21 +254,14 @@ fn beside(path: &Path, end: &str, n: u32) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Write `bytes` to the first name beside `path` that is free or that is `enough`, and give it.
-/// What has a name already is not touched, whatever it is.
-fn write_beside(
-    path: &Path,
-    end: &str,
-    bytes: &[u8],
-    mode: Option<&fs::Permissions>,
-    enough: impl Fn(&Path) -> bool,
-) -> io::Result<PathBuf> {
+/// Write `bytes` to the first free name `<file>.vuretro-new` beside `path`, and give it. What has
+/// a name already is not touched, whatever it is.
+fn write_beside(path: &Path, bytes: &[u8], mode: Option<&fs::Permissions>) -> io::Result<PathBuf> {
     let mut n = 1;
     loop {
-        let file = beside(path, end, n);
+        let file = beside(path, NEW, n);
         n += 1;
         match fs::symlink_metadata(&file) {
-            Ok(m) if m.is_file() && enough(&file) => return Ok(file),
             Ok(_) => continue,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
@@ -277,11 +276,36 @@ fn write_beside(
 /// Copy `bytes`, the content of `path`, beside it, and give the name of the copy. A copy that is
 /// there is never written over; one with the same bytes is enough (a step that fails after the
 /// copy and is tried at every start must not make a new one each time).
+///
+/// A copy that is cut never has the name of a kept one: it gets it when it is whole. By a link and
+/// not by `rename`, which would write over what took the name meanwhile.
 fn keep(path: &Path, bytes: &[u8]) -> io::Result<String> {
-    let same = |file: &Path| fs::read(file).is_ok_and(|b| b == bytes);
-    let copy = write_beside(path, KEPT, bytes, None, same)?;
-    let name = copy.file_name().unwrap_or_default();
-    Ok(name.to_string_lossy().into_owned())
+    let named = |file: &Path| {
+        let name = file.file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    };
+    for file in (1..).map(|n| beside(path, KEPT, n)) {
+        match fs::symlink_metadata(&file) {
+            Ok(m) if m.is_file() && fs::read(&file).is_ok_and(|b| b == bytes) => {
+                return Ok(named(&file));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+            Err(e) => return Err(e),
+        }
+    }
+    let new = write_beside(path, bytes, None)?;
+    let mut names = (1..).map(|n| beside(path, KEPT, n));
+    let kept = loop {
+        let file = names.next().expect("there is always a next name");
+        match fs::hard_link(&new, &file) {
+            Ok(()) => break Ok(named(&file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => break Err(e),
+        }
+    };
+    let _ = fs::remove_file(&new);
+    kept
 }
 
 /// Give `path` the content `bytes` in one step, with the mode of `source`: a copy that is cut
@@ -289,7 +313,7 @@ fn keep(path: &Path, bytes: &[u8]) -> io::Result<String> {
 /// is ours.
 fn replace(path: &Path, bytes: &[u8], source: &Path) -> io::Result<()> {
     let mode = fs::metadata(source)?.permissions();
-    let new = write_beside(path, NEW, bytes, Some(&mode), |_| false)?;
+    let new = write_beside(path, bytes, Some(&mode))?;
     fs::rename(&new, path).inspect_err(|_| {
         let _ = fs::remove_file(&new);
     })

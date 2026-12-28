@@ -803,8 +803,8 @@ const DXVK9: DxvkRelease = DxvkRelease {
 /// Intel Macs are experimental); and the engine's `winemac.drv` has to export the symbols DXMT
 /// calls, which the stock Wine builds do not do (CrossOver 24+ built from source does). With an
 /// engine that does not, Wine says so in the log and the game fails to start or has no picture.
-/// It does not draw Direct3D 9 or older. `winemetal.so` is put into the engine's folder, so it is
-/// shared by every game that uses that engine.
+/// It does not draw Direct3D 9 or older. `winemetal.so` is only in the copy of the engine that
+/// `dxmt_engine` makes, never in the engine itself.
 const DXMT: DxvkRelease = DxvkRelease {
     url: "https://github.com/3Shain/dxmt/releases/download/v0.80/dxmt-v0.80-builtin.tar.gz",
     sha256: "8f260e36b5739e68f3bad613381441385c4dc7b85b78ba8de653d5a6a264529d",
@@ -864,8 +864,16 @@ fn library_folders(paths: &Paths, wine: &Path, prefix: &Path) -> Vec<Folder> {
             .map(|root| root.join("lib/wine"))
             .unwrap_or_default()
     };
-    let engine = libs(wine);
-    let copied = copied_engine(paths, wine).map(|w| libs(&w));
+    // Wine's own are never taken from DXMT's copy of an engine: that one holds DXMT's. Without the
+    // engine it was made from, the folder is one that is not there, and putting back fails
+    let copies = engines::copies_dir(paths);
+    let (engine, copied) = if wine.starts_with(&copies) {
+        let made_from = copied_engine(paths, wine).map(|w| libs(&w));
+        let engine = made_from.unwrap_or_else(|| copies.join("no-engine"));
+        (engine, Some(libs(wine)))
+    } else {
+        (libs(wine), None)
+    };
     let releases = paths.native_dir().join("wine");
     let toolkit = gptk::libraries(paths);
     let windows = prefix.join("drive_c").join("windows");
@@ -963,15 +971,15 @@ pub const LINE_PUTTING_BACK: &str = "Putting back Wine's own Direct3D libraries"
 
 /// The mark in `ready` of a change of renderer that is not finished.
 const CHANGING: &str = "renderer:changing";
-/// The mark in `ready` of a change that is finished, but for a link or a folder that was left in
-/// the place of a library. It is written with the end of the change and goes with the next one.
+/// The mark in `ready` of a link or a folder that was left in the place of a library. A change
+/// sets it new from the disk; alone it says that the change is finished but for that part.
 const PART_LEFT: &str = "renderer:part-left";
 
 /// How much of the renderer a game is to use is in its Windows, by the marks in `ready`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Parts {
     Whole,
-    /// Nothing of DXVK: Wine's own libraries are there.
+    /// Nothing of DXVK: Wine's own libraries are there, each of them.
     NoDxvk,
     /// The change is not finished: it goes on at the next start.
     Unfinished,
@@ -984,7 +992,7 @@ impl Parts {
         let has = |mark: &str| marks.iter().any(|m| m == mark);
         let dxvk = ["dxvk", "dxvk9"].contains(&wanted);
         if has(CHANGING) {
-            if dxvk && !marks.iter().any(|m| libraries_of(m).is_some()) {
+            if dxvk && !has(PART_LEFT) && !marks.iter().any(|m| libraries_of(m).is_some()) {
                 Parts::NoDxvk
             } else {
                 Parts::Unfinished
@@ -1016,6 +1024,19 @@ struct RendererSource {
     names: Vec<&'static str>,
 }
 
+/// Set the mark `PART_LEFT` new from the disk: whether a link or a folder has the name of one of
+/// `files` (`system32/dxgi.dll`).
+fn mark_part_left(folders: &[Folder], files: &[String], ready: &mut Ready) {
+    ready.marks.retain(|m| m != PART_LEFT);
+    let left = files.iter().filter_map(|f| f.split_once('/'));
+    if left.into_iter().any(|(folder, name)| {
+        let mut here = folders.iter().filter(|f| f.name == folder);
+        here.any(|f| renderer_files::is_not_a_file(&f.target.join(name)))
+    }) {
+        ready.marks.push(PART_LEFT.into());
+    }
+}
+
 /// Make the Windows of a game have the libraries of the renderer `wanted` and of no other, unless
 /// it has them already (then nothing is read). `ready` is written to `done` before each step that
 /// it must know of: a change that is cut or that fails keeps the mark `CHANGING`, and the next
@@ -1042,7 +1063,6 @@ fn settle_renderer(
     let mut outcomes = Vec::new();
     let result = (|| {
         if !ready.marks.iter().any(|m| m == CHANGING) {
-            ready.marks.retain(|m| m != PART_LEFT);
             ready.marks.push(CHANGING.into());
             ready.write(done)?;
         }
@@ -1075,6 +1095,14 @@ fn settle_renderer(
             let gone = before.contains(&m.as_str()) && !old.contains(&m.as_str());
             !gone && !Record::is_about(m, &forget)
         });
+        // DXMT's may come before its fetch: the game runs in DXMT's copy of the engine also when
+        // the fetch fails, and Wine itself may put the libraries of that copy in the Windows
+        if wanted == Some("dxmt") && !ready.marks.iter().any(|m| m == "dxmt") {
+            ready.marks.push("dxmt".into());
+        }
+        let mut files: Vec<String> = before.iter().flat_map(|m| files_of(m)).collect();
+        files.extend(wanted.iter().flat_map(|m| files_of(m)));
+        mark_part_left(folders, &files, ready);
         ready.write(done)?;
 
         // then the wanted one: its mark and the record are on the disk before the first copy
@@ -1096,10 +1124,7 @@ fn settle_renderer(
         }
         if renderer_files::failure(&outcomes).is_none() {
             ready.marks.retain(|m| m != CHANGING);
-            let left = |o: &Outcome| o.what == What::Left(renderer_files::NOT_A_FILE);
-            if outcomes.iter().any(left) {
-                ready.marks.push(PART_LEFT.into());
-            }
+            mark_part_left(folders, &files, ready);
             ready.write(done)?;
         }
         Ok(())
@@ -7404,6 +7429,51 @@ exit 0
             let real = "Wine's own (DXVK could not be added)".to_string();
             assert_eq!(game.says(), (Some(T1), real));
         }
+    }
+
+    /// REN-04: a part that is left is looked for on the disk, under the names of the renderer before
+    /// and of the wanted one, also when it came while the libraries were fetched.
+    #[cfg(unix)]
+    #[test]
+    fn a_part_that_is_left_is_looked_for_on_the_disk() {
+        let mut game = Renderers::new("ren-left");
+        let left = |game: &Renderers| game.marks().contains(&"renderer:part-left".to_string());
+        let link = game.windows("system32").join("d3d11.dll");
+        game.settle("dxvk", |sources| {
+            std::fs::remove_file(&link).unwrap();
+            std::os::unix::fs::symlink("nowhere", &link).unwrap();
+            Ok(sources)
+        });
+        assert!(left(&game), "it came during the change");
+        game.change("wined3d");
+        assert!(left(&game), "a name of the renderer before");
+        std::fs::remove_file(&link).unwrap();
+        game.change("dxvk");
+        assert!(!left(&game), "the link is gone");
+        let winemetal = game.windows("syswow64").join("winemetal.dll");
+        std::fs::create_dir(&winemetal).unwrap();
+        game.change("dxvk9");
+        assert!(!left(&game), "not a name of either");
+        game.change("dxmt");
+        assert!(left(&game), "a name of the wanted one");
+    }
+
+    /// REN-04: what Wine itself put in from DXMT's copy of the engine is known by that copy, also
+    /// when the release is gone: it is not kept beside for nothing.
+    #[test]
+    fn the_libraries_of_dxmts_engine_copy_are_known() {
+        let mut game = Renderers::new("ren-known");
+        let (_, copy) = game.with_a_copy_for_dxmt();
+        game.env.wine = copy;
+        std::fs::remove_dir_all(game.paths.native_dir().join("wine")).unwrap();
+        for folder in ["system32", "syswow64"] {
+            game.fill(&game.windows(folder), DXMT.dlls, "dxmt");
+        }
+        game.ready.marks = vec!["dxmt".into(), "renderer:changing".into()];
+        let (outcomes, _) = game.settle("dxmt", |_| Err("no network".into()));
+        assert_eq!(renderer_files::failure(&outcomes), None);
+        game.is("d3d11.dll", "wine");
+        assert_eq!(game.extra(), [""; 0]);
     }
 
     /// REN-04, R34: the copy is never taken for the engine it was made from.
