@@ -2,8 +2,11 @@
   import { app, pickRomFiles, pickRomFolder, openPcWizard, runDemo, refresh } from '../lib/store.svelte.js';
   import logo from '../lib/logo-mark.svg';
   import { WELCOME } from '../lib/welcome.js';
+  import { playLook } from '../lib/playLock.js';
+  import LockLabel from './LockLabel.svelte';
 
   const ov = $derived(app.overview);
+  const look = $derived(playLook(app, null)); // the demo
   const noFolder = $derived(!ov?.rom_dir && !(ov?.games.length));
   const linkedEmpty = $derived(!!ov?.rom_dir);
 </script>
@@ -40,7 +43,7 @@
       <button class="btn" onclick={pickRomFolder}>{WELCOME.importFolder}</button>
       <button class="btn" onclick={openPcWizard}>{WELCOME.addWindows}</button>
       {#if linkedEmpty}<button class="btn" onclick={refresh}>Rescan</button>{/if}
-      {#if ov?.demo_available}<button class="btn" onclick={runDemo}>Try the demo</button>{/if}
+      {#if ov?.demo_available}<button class="btn" class:held={look} class:self={look?.self} class:starting={look?.self && look.kind === 'starting'} aria-disabled={look ? 'true' : undefined} title={look?.label} onclick={runDemo}>{#if look}<LockLabel {look} />{:else}Try the demo{/if}</button>{/if}
     </div>
 
     {#if ov && !ov.runner_found}

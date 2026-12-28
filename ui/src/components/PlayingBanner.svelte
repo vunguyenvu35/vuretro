@@ -14,8 +14,8 @@
   // the keys that stop the game from anywhere (registered by the app while a game is open)
   const keys = /Mac/i.test(navigator.platform) ? '⌘⌥Q' : 'Ctrl+Alt+Q';
 
-  // the stop keys line (and, for a Windows game, where it runs); the whole text is also the title of the banner and of its lines, which are cut at their end
-  const note = $derived(`${app.playingNote ? `Runs in ${app.playingNote} (the Dock shows “${app.playingNote}”). ` : ''}${keys} stops it from anywhere`);
+  // the whole text is also the title of the banner and of its lines
+  const note = `${keys} stops it from anywhere`;
   const full = $derived(`Playing ${app.playing}. ${note}`);
 
   async function stop() {

@@ -1,7 +1,7 @@
 // PLAY-LOCK-01: one game at a time. What is open or starting, why a press cannot play, and how the page takes in what the
 // backend says (`overview.playing`). `state` is the store's `app`: `playing`, `playingPath`, `launching`, `steamWait`,
 // `playEpoch`. Every control asks `busy`; none reads those fields on its own.
-import { isSteamKey } from './steamPlay.js';
+import { isSteamKey, isSteamLine } from './steamPlay.js';
 
 /** The demo has no key and no library entry (S19). */
 export const DEMO = 'Demo';
@@ -20,7 +20,27 @@ export function refusal(state, key) {
   const b = busy(state);
   if (!b) return null;
   if (b.key === key) return { line: null };
-  return { line: b.kind === 'open' ? `${b.title} is open. Close it to play another game.` : `Starting ${b.title}…` };
+  return { line: b.kind === 'open' ? `${b.title} is open. Close it to play another game.` : `${b.title} is still starting. Only one game can be open.` };
+}
+
+/**
+ * What a Play control of the game of `key` shows instead of Play (screen spec 4.1), or null when the game may play:
+ * `self` is the busy game's own control; `icon` is 'lock', 'dot' or null. The words are the state, the icon goes with them.
+ */
+export function playLook(state, key) {
+  const b = busy(state);
+  if (!b) return null;
+  const { kind } = b;
+  if (b.key !== key) return { self: false, kind, label: kind === 'open' ? `${b.title} is open` : `Starting ${b.title}…`, icon: 'lock' };
+  if (kind === 'open') return { self: true, kind, label: 'Playing', icon: 'dot' };
+  const line = state.preparingPath === key ? state.preparing : null;
+  return { self: true, kind, label: line && line !== 'Starting' && !isSteamLine(line) ? 'Setting up…' : 'Starting…', icon: null };
+}
+
+/** The reason in the game menu and on what has no words of its own (a save slot, a cover); null when nothing is locked. */
+export function lockNote(state, key) {
+  const look = playLook(state, key);
+  return look?.self && look.kind === 'open' ? 'This game is open' : (look?.label ?? null);
 }
 
 /** The backend's "<title> is already open...", not its "already being set up". */

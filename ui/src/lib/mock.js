@@ -362,7 +362,7 @@ const homeSlots = (path) => {
 };
 const homeThumb = (path, slot) => (path === '/roms/snes/adventure.sfc' ? art(256, 224, 1, 'black') : art(256, 192, 11 * slot, 'scene'));
 
-let mockNative = [];
+let mockNative = playingRoute ? [{ id: 'sample-native', name: 'Sample Native Game', exe: '/games/sample/play', args: [], cover: null }] : []; // PLAY-LOCK-01
 // "#archive=<name>" in the address gives the wizard an archive to take (WIZ-ARCHIVE step 5a); "#archive" alone is
 // "arena". Names: arena (a 17.6 GB installed game), small (100 MB, 7z), rar (17.6 GB rar), installer,
 // disc, tight (an installer with little room left), assumed (size unknown), moved (staging beside the library),
@@ -770,6 +770,12 @@ if (goneMock) {
 if (playingRoute) {
   const key = decodeURIComponent(playingRoute[2]);
   mockOpen(key === 'demo' ? null : key, key === 'demo' ? 'demo' : undefined, !playingRoute[1]);
+  // ui-shots: what was asked of the backend about playing, and the game ending by itself
+  const lockMock = (globalThis.mockLock = { calls: [], end: () => gameExitedFn(gameExited(null)) });
+  for (const cmd of ['launch_game', 'play_steam_game', 'launch_native', 'launch_demo', 'stop_game']) {
+    const real = mock[cmd];
+    mock[cmd] = (a) => (lockMock.calls.push(cmd), real(a));
+  }
 }
 
 export { mock, DEFAULT_GAME };

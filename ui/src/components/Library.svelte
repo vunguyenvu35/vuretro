@@ -17,6 +17,8 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
   import Icon from './Icon.svelte';
   import ArtPlate from './ArtPlate.svelte';
   import SaveSlots from './SaveSlots.svelte';
+  import LockLabel from './LockLabel.svelte';
+  import { busy, lockNote, playLook } from '../lib/playLock.js';
   import Cheats from './Cheats.svelte';
   import MacroProfile from './MacroProfile.svelte';
   import { removeCopy } from '../lib/removal.js';
@@ -68,6 +70,17 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
   $effect(() => pinCovers([hero?.path, selected?.path]));
   const sel = $derived(selected ? ov.systems.find((s) => s.id === selected.system) : null);
   const heading = $derived(headingFor(ov, app));
+  // PLAY-LOCK-01: the game that is open or starting. The covers dim only after 300 ms: a quick start does not flash the grid
+  const now = $derived(busy(app));
+  const held = $derived(!!now);
+  let dim = $state(false);
+  $effect(() => {
+    if (!held) return void (dim = false);
+    const t = setTimeout(() => (dim = true), 300);
+    return () => clearTimeout(t);
+  });
+  /** Why the cover or row of `g` does not start it; the open game's own says it with its badge. */
+  const whyNot = (g) => (held && now.key !== g.path ? lockNote(app, g.path) : '');
   /** The columns of the list that can be sorted: key, heading, and whether the column is right aligned. */
   const SORT_COLUMNS = [['az', 'Game', ''], ['system', 'System', ''], ['size', 'Size', 'r'], ['recent', 'Last played', ''], ['played', 'Time played', 'r']];
 
@@ -234,7 +247,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
       ], `${pickedGames.length} selected`);
     }
     if (!app.selecting) app.selected = g.path;
-    openMenu(e, gameMenuItems(g, menuActions, { baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing, open: isOpen(app, g), steamOpening: () => steamView.now.row }), g.title);
+    openMenu(e, gameMenuItems(g, menuActions, { baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing, lock: () => lockNote(app, g.path), open: isOpen(app, g), steamOpening: () => steamView.now.row }), g.title);
     if (g.system === 'windows' && !isSteam(g)) addDriveEntries(g), addRetryEntry(g);
   }
 
@@ -281,6 +294,15 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
 
 <svelte:window onkeydown={onkey} />
 
+{#snippet playButton(g, free, blocked, wide)}
+  {@const look = playLook(app, g.path)}
+  {#if look && (look.self || !g.blocked)}
+    <button class="btn held" class:self={look.self} class:starting={look.self && look.kind === 'starting'} class:wide aria-disabled="true" title={look.self ? undefined : look.label} onclick={() => play(g)}><LockLabel {look} /></button>
+  {:else}
+    <button class="btn primary" class:wide disabled={!!g.blocked} onclick={() => play(g)}>{g.blocked ? blocked : free}</button>
+  {/if}
+{/snippet}
+
 {#if !ov || ov.games.length === 0}
   <Welcome />
 {:else}
@@ -294,7 +316,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
             <h2>{hero.title}</h2>
             <p class="muted">{sysName(hero.system)} · {formatPlaytime(hero.play_secs)} played · {formatAgo(hero.last_played)}</p>
             <div class="row">
-              <button class="btn primary" disabled={!!hero.blocked} onclick={() => play(hero)}>▶ Resume</button>
+              {@render playButton(hero, '▶ Resume', '▶ Resume', false)}
               <button class="btn" onclick={() => (app.selected = hero.path)}>Details</button>
             </div>
           </div>
@@ -351,7 +373,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
           {#if app.status}<button type="button" class="linkbtn" onclick={() => (app.status = '')}>Show every status</button>{/if}
         </p>
       {:else if app.layout === 'list'}
-        <div class="list" class:selecting={app.selecting} class:lt700={gw < 700} class:lt600={gw < 600} class:lt500={gw < 500} class:lt400={gw < 400} class:lt300={gw < 300} role="list">
+        <div class="list" class:dim class:selecting={app.selecting} class:lt700={gw < 700} class:lt600={gw < 600} class:lt500={gw < 500} class:lt400={gw < 400} class:lt300={gw < 300} role="list">
           <div class="lhead">
             {#if app.selecting}
               <button class="hcheck" class:on={allPicked} class:part={pickedGames.length > 0 && !allPicked} onclick={toggleAll} aria-label={allPicked ? 'Clear selection' : 'Select all'}>
@@ -382,31 +404,32 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
             <span></span>
           </div>
           {#each visible as g (g.path)}
-            <button use:lazyCover={g.path} class="card lrow" class:sel={app.selected === g.path && !app.selecting} class:picked={app.picked.includes(g.path)} class:locked={app.selecting && !g.imported} title={app.selecting && !g.imported ? 'Games read from a linked folder cannot be removed here' : ''} onclick={(e) => cardClick(g, e)} oncontextmenu={(e) => gameMenu(e, g)} ondblclick={() => !app.selecting && play(g)}>
+            <button use:lazyCover={g.path} class="card lrow" class:now={now?.key === g.path} class:sel={app.selected === g.path && !app.selecting} class:picked={app.picked.includes(g.path)} class:locked={app.selecting && !g.imported} title={app.selecting && !g.imported ? 'Games read from a linked folder cannot be removed here' : whyNot(g)} onclick={(e) => cardClick(g, e)} oncontextmenu={(e) => gameMenu(e, g)} ondblclick={() => !app.selecting && play(g)}>
               {#if app.selecting}
                 <span class="rtick" class:on={app.picked.includes(g.path)} class:off={!g.imported} aria-hidden="true">{#if app.picked.includes(g.path)}<svg viewBox="0 0 16 16" width="11" height="11"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}</span>
               {/if}
               <span class="thumb cover scan" style="--c:{colorOf(g.system)}">{#if covers[g.path]}<img src={covers[g.path]} alt="" loading="lazy" />{:else if g.system === 'windows'}<i class="pw"><ArtPlate title={g.title} icon={icons[g.path]} /></i>{:else}<img class="nologo" src={logo} alt="" />{/if}</span>
-              <span class="rname"><b>{g.title}</b>{#if g.favorite}<i class="rstar" title="Favorite">★</i>{/if}{#if g.blocked}<i class="rlock" title={g.blocked}>🔒</i>{/if}</span>
+              <span class="rname"><b>{g.title}</b>{#if now?.kind === 'open' && now.key === g.path}<i class="playing"><i></i>Playing</i>{/if}{#if g.favorite}<i class="rstar" title="Favorite">★</i>{/if}{#if g.blocked}<i class="rlock" title={g.blocked}>🔒</i>{/if}</span>
               <span class="rsys col-system"><span class="sico" style="color:{colorOf(g.system)}"><Icon name={g.system} size={16} /></span><span class="sname">{sysName(g.system)}</span></span>
               <span class="r muted2 col-size">{formatSize(g.size)}</span>
               <span class="muted2 col-recent">{g.last_played ? formatAgo(g.last_played) : '—'}</span>
               <span class="r muted2 col-played">{g.play_secs ? formatPlaytime(g.play_secs) : '—'}</span>
-              <span class="rplay" class:off={app.selecting || !!g.blocked} role="button" tabindex="-1" aria-label="Play {g.title}" title={g.blocked ? g.blocked : 'Play'} onclick={(e) => { e.stopPropagation(); if (!app.selecting) play(g); }} onkeydown={() => {}}>
+              <span class="rplay" class:off={app.selecting || !!g.blocked || held} role="button" tabindex="-1" aria-label="Play {g.title}" title={g.blocked ? g.blocked : 'Play'} onclick={(e) => { e.stopPropagation(); if (!app.selecting) play(g); }} onkeydown={() => {}}>
                 <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4.5 2.8v10.4L13 8z" fill="currentColor" /></svg>
               </span>
             </button>
           {/each}
         </div>
       {:else}
-        <div class="grid">
+        <div class="grid" class:dim>
           {#each visible as g (g.path)}
-            <button use:lazyCover={g.path} class="card" class:sel={app.selected === g.path && !app.selecting} class:picked={app.picked.includes(g.path)} class:locked={app.selecting && !g.imported} title={app.selecting && !g.imported ? 'Games read from a linked folder cannot be removed here' : ''} onclick={(e) => cardClick(g, e)} oncontextmenu={(e) => gameMenu(e, g)} ondblclick={() => !app.selecting && play(g)}>
+            <button use:lazyCover={g.path} class="card" class:now={now?.key === g.path} class:sel={app.selected === g.path && !app.selecting} class:picked={app.picked.includes(g.path)} class:locked={app.selecting && !g.imported} title={app.selecting && !g.imported ? 'Games read from a linked folder cannot be removed here' : whyNot(g)} onclick={(e) => cardClick(g, e)} oncontextmenu={(e) => gameMenu(e, g)} ondblclick={() => !app.selecting && play(g)}>
               <div class="cover scan" style="--c:{colorOf(g.system)}">
                 {#if app.selecting && g.imported}<span class="tick" aria-hidden="true">{#if app.picked.includes(g.path)}<svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}</span>{/if}
                 {#if covers[g.path]}<img src={covers[g.path]} alt="" loading="lazy" />{:else if g.system === 'windows'}<i class="pw"><ArtPlate title={g.title} icon={icons[g.path]} /></i>{:else}<span class="nocover"><img class="nologo" src={logo} alt="" /><em>{g.title.slice(0, 40)}</em></span>{/if}
                 {#if g.favorite}<b class="star">★</b>{/if}
                 {#if g.blocked}<b class="lock" title={g.blocked}>🔒</b>{/if}
+                {#if now?.kind === 'open' && now.key === g.path}<i class="playing"><i></i>Playing</i>{/if}
               </div>
               <div class="title">{g.title}</div>
               <div class="sub">{sysName(g.system)}{sourceWords(g)}</div>
@@ -484,9 +507,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
 
     <SaveSlots game={selected} version={ov?.games.map((g) => g.last_played).join()} />
 
-    <button class="btn primary wide" disabled={!!selected.blocked} onclick={() => play(selected)}>
-      {selected.blocked ? `🔒 ${selected.blocked}` : '▶ Play'}
-    </button>
+    {@render playButton(selected, '▶ Play', `🔒 ${selected.blocked}`, true)}
     {#if selected.system === 'windows' && !isSteam(selected)}
       <button class="btn wide" onclick={() => runInstaller(selected)}>Run the disc’s installer…</button>
     {/if}
@@ -630,6 +651,13 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
   .card.picked .tick { background: var(--accent); border-color: var(--accent); }
   .card.picked:not(.lrow) .cover { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
   .card.locked { opacity: .35; }
+  /* PLAY-LOCK-01: a game is open or starting; the others can be looked at, not played */
+  .card .cover { transition: transform .12s, border-color .12s, opacity .15s; }
+  .dim .card:not(.sel, .now) .cover { opacity: .6; }
+  .playing { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border: 1px solid var(--accent); border-radius: 999px; background: rgba(9, 11, 16, .85); color: var(--text); font: 600 11px/14px var(--font-body); }
+  .playing i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .cover .playing { position: absolute; left: 6px; bottom: 6px; z-index: 2; }
+  @media (prefers-reduced-motion: reduce) { .card .cover { transition: none; } }
   .layout { display: flex; gap: 2px; margin-left: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 2px; }
   .layout button { background: none; border: 0; color: var(--faint); padding: 5px 8px; border-radius: 7px; display: grid; place-items: center; }
   .layout button:hover { color: var(--text); }

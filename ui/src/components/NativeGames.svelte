@@ -2,6 +2,8 @@
   import { app, addNative, removeNative, playNative, installRoadRash, installTools } from '../lib/store.svelte.js';
   import { toast } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';
+  import { playLook } from '../lib/playLock.js';
+  import LockLabel from './LockLabel.svelte';
 
   const manifestExample = '{"name": "My game", "exe": "play", "args": ["--data", "{dir}/data"]}';
   const addFound = (g) => addNative(g.name, g.exe, g.args, g.cover ?? null);
@@ -93,6 +95,7 @@
   {#if app.native.length}
     <ul>
       {#each app.native as g (g.id)}
+        {@const look = playLook(app, `native:${g.id}`)}
         <li>
           {#if app.nativeCovers[g.id]}
             <img class="cover" src={app.nativeCovers[g.id]} alt="" width="96" height="72" />
@@ -101,7 +104,11 @@
             <div class="nm">{g.name}</div>
             <div class="path mono" title={g.exe}>{g.exe}</div>
           </div>
-          <button class="btn primary" onclick={() => playNative(g)}>Play</button>
+          {#if look}
+            <button class="btn held" class:self={look.self} class:starting={look.self && look.kind === 'starting'} aria-disabled="true" title={look.label} onclick={() => playNative(g)}><LockLabel {look} /></button>
+          {:else}
+            <button class="btn primary" onclick={() => playNative(g)}>Play</button>
+          {/if}
           <button class="btn" onclick={() => removeNative(g)}>Remove</button>
         </li>
       {/each}

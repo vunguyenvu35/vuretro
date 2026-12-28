@@ -3,6 +3,7 @@
 import { extname } from 'node:path';
 import { homeScale, TILE, PITCH, CAPTION_TOP, FOCUS_SCALE } from '../ui/src/lib/homeLayout.js';
 import { STEAM_OPENING_SCENARIOS, steamOpeningHash } from './ui-shots.steamopen.mjs';
+import { PLAY_LOCK_SCENARIOS, playLockHash } from './ui-shots.playlock.mjs';
 import { STEAM_PLAY_SCENARIOS, STEAM_OPEN_SCENARIOS, steamPlayHash } from './ui-shots.steamplay.mjs';
 
 export const SIDEBAR_STATES = ['expanded', 'expanded-hover', 'expanded-narrow', 'expanded-narrow-hover', 'rail', 'rail-hover', 'rail-short', 'rail-short-bar15', 'expanded-short', 'rail-tip-hover', 'rail-tip-focus', 'rail-short-tip', 'rail-hover-column', 'rail-short-hover-column'];
@@ -148,6 +149,7 @@ export function listScenarios() {
     'library:quick-exit:dxvk',
     'library:quick-exit:parts',
     'home:quick-exit:dxvk',
+    ...PLAY_LOCK_SCENARIOS,
     ...STEAM_PLAY_SCENARIOS,
     ...STEAM_OPEN_SCENARIOS,
     ...STEAM_OPENING_SCENARIOS,
@@ -179,6 +181,8 @@ export function bootUrl(base, sc) {
   if (sc.kind === 'home' && sc.tab === 'empty') return `${base}/#home,empty`;
   // DEF-RESHOOT-01: the blocked game is one whose required BIOS is missing; every other scenario has all it needs
   if (sc.kind === 'library' && sc.tab === 'menu' && sc.variant === 'blocked') return `${base}/#library,nobios`;
+  const pl = playLockHash(sc);
+  if (pl) return `${base}/#${pl}`;
   const so = steamOpeningHash(sc);
   if (so) return `${base}/#${so}`;
   const st = steamHash(sc);

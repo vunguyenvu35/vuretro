@@ -2,13 +2,16 @@
   import { toasts, dismissToast } from '../lib/ui.svelte.js';
   import { app } from '../lib/store.svelte.js';
 
+  /** `above`: the height of the Playing banner while a game is open; off Home the toasts stand on it, so its Stop is never covered (PLAY-LOCK-01). */
+  let { above = null } = $props();
+
   // "✓ 3 games added" style lines: the symbol becomes a proper icon instead.
   const lines = (text) => text.split('\n');
   const strip = (l) => l.replace(/^[✓✕]\s*/, '');
   const mark = (l) => (l.startsWith('✓') ? 'ok' : l.startsWith('✕') ? 'bad' : '');
 </script>
 
-<div class="stack" class:onhome={app.view === 'home'} role="region" aria-label="Notifications" aria-live="polite">
+<div class="stack" class:onhome={app.view === 'home'} class:over={above !== null} style:--over={above === null ? null : `${above + 10}px`} role="region" aria-label="Notifications" aria-live="polite">
   {#each toasts as t (t.id)}
     <div class="toast {t.kind}" role={t.kind === 'error' ? 'alert' : 'status'} title={t.text.replace(/^[✓✕]\s*/gm, '').replace(/\n/g, ' · ')}>
       <span class="ico" aria-hidden="true">
@@ -36,6 +39,7 @@
     position: fixed; right: 20px; bottom: calc(20px + var(--qx-lift, 0px)); z-index: 120; display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
     width: min(380px, calc(100vw - 40px)); pointer-events: none;
   }
+  .stack.over { bottom: calc(20px + max(var(--qx-lift, 0px), var(--over))); }
   /* on Home a toast uses the slot of the "Playing" banner (screen-spec V105): left at the safe margin, its bottom 24u above Play, as wide as the
      room left of the panel, one line with an ellipsis, 56u at most. Several toasts lie on one another (the newest on top) so the slot never grows into the title block. */
   .stack.onhome { --u: var(--home-u, 1px); left: 5vw; right: auto; bottom: calc(5vh + 152 * var(--u)); width: var(--home-slot, calc(760 * var(--u))); height: 0; display: block; }

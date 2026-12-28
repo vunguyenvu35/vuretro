@@ -138,3 +138,9 @@ h1, h2, h3 { font-family: var(--font-head); margin: 0; letter-spacing: -0.01em; 
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #090b10; font-weight: 700; }
 .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
 .btn:disabled { opacity: .55; }
+/* PLAY-LOCK-01: a Play button that cannot start a game now; its words say why, and it can still be reached */
+.btn.held { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; max-width: 420px; background: var(--surface-2); color: var(--text-2); cursor: not-allowed; }
+.btn.held.wide { max-width: none; }
+.btn.held.self { border-color: var(--accent); color: var(--text); }
+.btn.held.starting { background: color-mix(in srgb, var(--accent) 42%, var(--surface-2)); border-color: transparent; }
+.btn.held.self:hover { border-color: var(--faint); }

@@ -152,7 +152,7 @@
       </svelte:boundary>
     {/key}
   {/if}
-  <Toasts />
+  <Toasts above={playingBox?.height ?? null} />
   <DownloadBanner hideNotice={steamView.now.hideComponents} bind:drawn={setupDrawn} bind:size={setupBox} />
   <PlayingBanner bind:size={playingBox} />
   <QuickExitCard qx={steamView.now.hideMessage ? null : app.quickExit}

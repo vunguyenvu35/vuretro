@@ -27,6 +27,7 @@ import { runQuickExit } from './ui-shots.quickexit.mjs';
 import { runSteamPlay, runSteamOpen } from './ui-shots.steamplay.mjs';
 import { runSteamDetails, runHomeSteam } from './ui-shots.steamgames.mjs';
 import { runSteamOpening } from './ui-shots.steamopen.mjs';
+import { runPlayLock } from './ui-shots.playlock.mjs';
 import { runGone } from './ui-shots.gone.mjs';
 import { runWindowsMacros } from './ui-shots.windows.mjs';
 import { runSteam } from './ui-shots.steam.mjs';
@@ -209,6 +210,7 @@ async function runScenario(page, sc, base, size) {
     await page.send('Page.navigate', { url: bootUrl(base, sc) });
     if (sc.kind === 'page') note = await runPage(page, sc, size, waitFor);
     else if (sc.kind === 'home' && sc.tab === 'empty') note = await runHomeEmpty(page, size, waitFor);
+    else if (sc.tab === 'play-lock') note = await runPlayLock(page, sc, size, waitFor);
     else if (sc.tab === 'steam-opening') note = await runSteamOpening(page, sc, size, waitFor, base);
     else if (steamHash(sc)) note = await runSteam(page, sc, waitFor, openSettings);
     else if (sc.tab === 'quick-exit') note = await runQuickExit(page, sc, size, waitFor);

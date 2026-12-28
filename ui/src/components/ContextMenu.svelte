@@ -77,7 +77,7 @@
       if (inSub) {
         const i = sub.index;
         sub = null;
-        el.querySelectorAll('button')[ctx.items.slice(0, i).filter((x) => !x.separator).length]?.focus();
+        el.querySelectorAll('button')[ctx.items.slice(0, i).filter((x) => !x.separator && !('note' in x)).length]?.focus();
         return;
       }
       return closeMenu();
@@ -105,6 +105,8 @@
     {#each ctx.items as it, i (i)}
       {#if it.separator}
         <div class="sep" role="separator"></div>
+      {:else if 'note' in it}
+        {#if it.note}<div class="mnote" role="presentation">{it.note}</div>{/if}
       {:else}
         <button
           role="menuitem" class:danger={it.danger} class:open={sub?.index === i} disabled={it.disabled}
@@ -147,6 +149,7 @@
   .menu.above { transform-origin: bottom left; }
   @keyframes pop { from { opacity: 0; transform: scale(.97); } }
   .mtitle { padding: 6px 10px 8px; color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .07em; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mnote { padding: 4px 10px 6px; color: var(--muted); font-size: 12px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 18px; background: none; border: 0; border-radius: 8px; padding: 7px 10px; color: var(--text); font-size: 13px; text-align: left; }
   button:hover:not(:disabled), button:focus-visible { background: color-mix(in srgb, var(--accent) 16%, transparent); outline: none; }
   button.danger { color: var(--bad); }
@@ -171,6 +174,7 @@
   .menu.home { scroll-padding-top: calc(52 * var(--u)); scroll-padding-bottom: calc(8 * var(--u)); scrollbar-width: thin; }
   .menu.home .mtitle { position: sticky; top: 0; z-index: 2; background: var(--surface-2); box-shadow: 0 calc(-8 * var(--u)) 0 var(--surface-2); }
   .menu.home .mtitle { height: calc(44 * var(--u)); padding: 0 calc(12 * var(--u)); display: flex; align-items: center; max-width: none; font-size: calc(20 * var(--u)); letter-spacing: 0; text-transform: none; color: var(--text-2); }
+  .menu.home .mnote { max-width: none; padding: calc(4 * var(--u)) calc(12 * var(--u)) calc(10 * var(--u)); font-size: max(12px, calc(20 * var(--u))); }
   .menu.home button { height: calc(56 * var(--u)); padding: 0 calc(12 * var(--u)); border-radius: calc(12 * var(--u)); font-size: calc(24 * var(--u)); gap: calc(18 * var(--u)); }
   .menu.home kbd { font: 500 calc(20 * var(--u)) var(--font-body); color: var(--text-2); }
   .menu.home .chev { font-size: calc(28 * var(--u)); color: var(--text-2); }
