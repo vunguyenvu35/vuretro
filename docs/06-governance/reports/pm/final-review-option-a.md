@@ -52,6 +52,9 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 30 | **[duyệt trước]** STEAM-STARTING-1: dữ liệu trạng thái Steam có thêm trường thứ tư `seq` (một số tăng dần), ngoài ba trường của ADR-013 mà bạn đã duyệt | Tránh việc thẻ "Opening Steam…" bị mất hoặc thông báo hiện hai lần. Bạn không thấy gì khác | Bỏ đi; lỗi hiếm đó có thể xảy ra | |
 | 31 | **[duyệt trước]** STEAM-STARTING-1: nếu máy không cho đọc danh sách cửa sổ, thẻ "Opening Steam…" tự mất sau 60 giây, không phải khoảng 30 giây như đã nói với bạn | Lần mở thật đầu tiên, cửa sổ hiện sau 39 giây, nên 30 giây là quá sớm | Đổi con số | |
 | 32 | **[duyệt trước]** STEAM-STARTING-1 (D-04), sau khi thử trang: bấm Open Steam từ thẻ báo lỗi hoặc từ hộp "Sign in to Steam" thì thấy dấu hiệu ngay; hộp đó không nói cửa sổ Steam đã mở khi chưa biết; thẻ không che nút Stop của game đang mở; không nói Steam đang chạy khi nó đã đóng | Bấm Open Steam ở đâu cũng có phản hồi trong 3 giây | Đổi từng điểm | |
+| 33 | **[duyệt trước]** SEC-AUDIT-1.3: khôi phục bản sao lưu bị **từ chối**, không đổi gì, khi app không đánh dấu giữ lại được các thư mục game Windows đang có | Không có file save nào bị mời dọn nhầm sau khi khôi phục. Bạn phải sửa quyền của thư mục đó rồi khôi phục lại | Vẫn khôi phục và chỉ cảnh báo; có thể mất file save nếu bấm dọn nhầm | |
+| 34 | **[duyệt trước]** SEC-AUDIT-1.3: file thư viện hoặc file cài đặt không có lúc mở app mà xuất hiện sau đó (ví dụ ổ đĩa được cắm lại) thì app **không ghi đè**. Thay đổi của lần chạy đó bị mất | Dữ liệu cũ của bạn còn nguyên. Tạm thời app chưa báo trên màn hình, chỉ ghi vào `logs/data.log` | Ghi đè bằng dữ liệu mới; có thể mất cả thư viện cũ | |
+| 35 | **[duyệt trước]** SEC-AUDIT-1.3: thư mục được giữ lại vẫn chiếm tên của game. Cài lại game cùng tên thì app từ chối và nói thư mục cũ nằm ở đâu | File save trong đó không bị đụng tới. Tạm thời phải chọn tên khác; cách giải phóng tên sẽ làm ở bước 2 | Dùng lại thư mục cũ, hoặc hỏi bạn có xóa không | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
@@ -83,7 +86,7 @@ Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn 
 - STEAM-PREP-PANIC-1, STEAM-SIGNIN-TEXT-1, và hai việc của nhóm: TEST-HOMEPAD-1, SMOKE-DATA-1.
 
 ## B. Buổi thử cuối, chỉ bạn làm được (khoảng 35 phút, nghỉ giữa chừng được)
-**Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau.
+**Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau. **Bản thử ngày 2026-12-29** (chưa phải bản cuối; có thẻ "Opening Steam…" và SEC-AUDIT-1.3 bước 1, chưa có bước 2): `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-ef01b77/Vuretro.app`. Các bước thử của bản này nằm trong `THU-NGHIEM.md` cạnh app; bước nào đã đạt ở đó và không có thay đổi sau đó thì không phải làm lại.
 
 **Trước khi mở vuretro (1 phút)**
 
@@ -128,6 +131,7 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - Windows, Linux, Mac chip Intel, và một Mac chưa từng cài vuretro. Tất cả chỉ chạy trên một máy.
 - Trình đọc màn hình và tay cầm thật trong app.
 - Khôi phục bản sao lưu trên dữ liệu thật.
+- SEC-AUDIT-1.3 bước 1 (đọc và lưu thư viện an toàn): mới chạy với dữ liệu giả, chưa chạy trong app hoặc với thư viện thật. Lưu bị lỗi hiện chỉ thấy trong `logs/data.log`.
 - File save mà 11 bộ giả lập mặc định tự ghi (có Saturn, DS, Dreamcast, GameCube, PS2, PSP, 3DS): mới biết qua đọc code và tài liệu, và vuretro chưa bảo vệ đủ.
 - Stop đóng game máy console đúng cách: mới chạy với một bộ giả lập giả, chưa thử với game thật (bước 6a đến 6c).
 - Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.
