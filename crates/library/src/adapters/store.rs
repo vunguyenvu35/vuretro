@@ -338,25 +338,30 @@ impl JsonStore {
         if files.unlogged.is_empty() {
             return;
         }
-        let write = || -> io::Result<()> {
-            std::fs::create_dir_all(self.paths.logs_dir())?;
-            let mut log = OpenOptions::new()
-                .append(true)
-                .create(true)
-                .open(self.paths.logs_dir().join("data.log"))?;
-            let mut size = log.metadata()?.len();
-            if size > LOG_LIMIT {
-                log.set_len(0)?;
-                size = 0;
-            }
-            log.write_all(files.unlogged.concat().as_bytes())
-                // no half line: they are all written again later
-                .inspect_err(|_| drop(log.set_len(size)))
-        };
-        if write().is_ok() {
+        if append_log(&self.paths, &files.unlogged.concat()).is_ok() {
             files.unlogged.clear();
         }
     }
+}
+
+/// Adds whole lines to `logs/data.log`, all of them or none.
+pub(super) fn append_log(paths: &Paths, lines: &str) -> io::Result<()> {
+    // one at a time: a line that did not fit is cut off again
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    std::fs::create_dir_all(paths.logs_dir())?;
+    let mut log = OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(paths.logs_dir().join("data.log"))?;
+    let mut size = log.metadata()?.len();
+    if size > LOG_LIMIT {
+        log.set_len(0)?;
+        size = 0;
+    }
+    log.write_all(lines.as_bytes())
+        // no half line: they are all written again later
+        .inspect_err(|_| drop(log.set_len(size)))
 }
 
 /// Whether there is nothing under this name. A link that leads nowhere is something.
@@ -365,7 +370,7 @@ fn nothing_at(path: &Path) -> bool {
 }
 
 /// The system's kind and number of an error, never its text.
-fn error_kind(e: &io::Error) -> String {
+pub(super) fn error_kind(e: &io::Error) -> String {
     match e.raw_os_error() {
         Some(n) => format!("{:?} (os error {n})", e.kind()),
         None => format!("{:?}", e.kind()),

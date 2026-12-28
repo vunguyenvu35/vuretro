@@ -2,7 +2,7 @@
 //! but cannot be read (REQ-SAVE-05).
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The bytes of a save, `None` when there is no such file. A link that leads nowhere is an error,
 /// not a missing file: the disk with the save may only be unplugged.
@@ -16,12 +16,16 @@ pub fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
+/// `path` as it is shown: with `~` for the home folder.
+pub(crate) fn from_home(path: &Path) -> PathBuf {
+    directories::BaseDirs::new()
+        .and_then(|home| path.strip_prefix(home.home_dir()).ok())
+        .map_or_else(|| path.to_path_buf(), |rest| Path::new("~").join(rest))
+}
+
 /// Why the game `title` was not started, with the way out, for a save at `path`.
 pub fn unreadable(title: &str, path: &Path) -> String {
-    let home = directories::BaseDirs::new();
-    let file = home
-        .and_then(|home| path.strip_prefix(home.home_dir()).ok())
-        .map_or_else(|| path.to_path_buf(), |rest| Path::new("~").join(rest));
+    let file = from_home(path);
     let game = path.file_stem().unwrap_or_default().to_string_lossy();
     format!(
         "vuretro cannot open the saved game of {title}, so the game was not started. Nothing was \
