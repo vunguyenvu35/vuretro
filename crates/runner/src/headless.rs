@@ -2,6 +2,7 @@
 
 use crate::{core, frontend};
 use anyhow::Result;
+use vuretro_core::protocol::Event;
 use vuretro_play::cover;
 
 pub fn run_headless(
@@ -14,8 +15,13 @@ pub fn run_headless(
     let start = std::time::Instant::now();
     let mut best = cover::Best::default();
     let mut candidate: Option<Vec<u32>> = None;
+    let mut ran = 0;
     for i in 0..frames {
+        if crate::close::requested() {
+            break;
+        }
         core.run();
+        ran += 1;
         // Boot screens are dull (and some games show memory as coloured tiles for a few seconds
         // while they start): look for the most colourful frame in the later part. A
         // frame counts once the next one has shown that it lasted (a glitch does not).
@@ -26,6 +32,14 @@ pub fn run_headless(
             candidate = Some(frontend::with(|fe| fe.frame.clone()));
         }
     }
+    let elapsed = start.elapsed();
+    // the game was left: the app now waits longer for the end
+    crate::events::emit(&Event::Exit {
+        played_secs: elapsed.as_secs(),
+    });
+    if ran == 0 && crate::close::requested() {
+        return Ok(()); // closed before its first frame: nothing to save
+    }
     if let Some(path) = cover {
         if let Some((buf, w, h)) = best.frame() {
             crate::files::write_png(path, buf, w, h)?;
@@ -34,10 +48,10 @@ pub fn run_headless(
             log::warn!("cover: no colourful frame found");
         }
     }
-    let elapsed = start.elapsed().as_secs_f64();
+    let elapsed = elapsed.as_secs_f64();
     log::info!(
-        "ran {frames} frames in {elapsed:.2}s ({:.0} fps)",
-        frames as f64 / elapsed.max(1e-9)
+        "ran {ran} frames in {elapsed:.2}s ({:.0} fps)",
+        ran as f64 / elapsed.max(1e-9)
     );
 
     let (buf, w, h) = frontend::with(|fe| (fe.frame.clone(), fe.width, fe.height));

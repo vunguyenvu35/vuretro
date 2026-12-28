@@ -173,7 +173,9 @@ pub trait GameProcess: Send {
     fn poll(&mut self) -> Result<Option<Exit>, String>;
     /// Block until it ends. Whatever it reported is available from `events` afterwards.
     fn wait(&mut self);
-    /// End the game now (the user asked to stop it). A process that cannot be asked ignores it.
+    /// End the game (the user asked to stop it). A console game is asked to close and may take a
+    /// moment to save: `poll` says when it is gone, and ends one that does not answer. A process
+    /// that cannot be stopped ignores it.
     fn stop(&mut self) {}
     /// What the game has reported since the last call (see [`crate::protocol`]), oldest first.
     /// A process that reports nothing gives an empty list.

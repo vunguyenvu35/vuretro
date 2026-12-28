@@ -1,13 +1,16 @@
 use super::bundle;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 use vuretro_core::model::CoreOptionDef;
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::{CoverJob, Exit, GameProcess, LaunchSpec, Launcher, NativeSpec};
-use vuretro_core::protocol::{self, Event};
+use vuretro_core::protocol::{self, Event, Request};
 
 /// Starts `vuretro-runner` as a child process, so a crashing core never takes the UI down.
 pub struct ProcessLauncher {
@@ -23,12 +26,39 @@ impl ProcessLauncher {
 /// A command (program and arguments) and the environment to run it in.
 type StopCommand = (Vec<String>, Vec<(String, String)>);
 
+/// How often a game that was asked to close is looked at while the app waits for its end.
+const CLOSE_POLL: Duration = Duration::from_millis(20);
+
+/// How long a game that was asked to close may take, counted from the first request.
+#[derive(Clone, Copy)]
+struct Limits {
+    /// Until it says that it left the game.
+    leave: Duration,
+    /// Until its process has ended.
+    end: Duration,
+}
+
+const LIMITS: Limits = Limits {
+    leave: Duration::from_secs(3),
+    end: Duration::from_secs(10),
+};
+
 struct Runner {
     child: Child,
+    /// Where the runner is asked to close. `None` for a program of its own (a Windows or a
+    /// native game): it takes no requests and is killed.
+    requests: Option<ChildStdin>,
+    /// When it was asked to close, the first time.
+    asked: Option<Instant>,
+    limits: Limits,
+    /// It said that the game was left (its `exit` event). Set by the thread that reads.
+    left: Arc<AtomicBool>,
     log: PathBuf,
     /// What the runner reported, read from its standard output by a thread of its own: the
     /// runner must never wait for the app to read it.
     reports: Receiver<Event>,
+    /// Reports that were passed over while looking for the reason of a failure.
+    passed: Vec<Event>,
     reader: Option<JoinHandle<()>>,
     /// What ends the program's own helpers (see `NativeSpec::stop`), with the environment to run
     /// it in.
@@ -36,11 +66,19 @@ struct Runner {
 }
 
 /// Read the runner's output line by line and pass on the events among them. Everything else
-/// (what a core prints) is skipped. Ends when the output does.
-fn read_events(output: impl Read, to: Sender<Event>) {
+/// (what a core prints, text or not) is skipped. Ends when the output does. `left` is set once
+/// the game was left.
+fn read_events(output: impl Read, to: Sender<Event>, left: &AtomicBool) {
     for line in BufReader::new(output).lines() {
-        let Ok(line) = line else { break };
+        let line = match line {
+            Ok(line) => line,
+            Err(e) if e.kind() == ErrorKind::InvalidData => continue,
+            Err(_) => break,
+        };
         if let Some(event) = protocol::parse(&line) {
+            if matches!(event, Event::Exit { .. }) {
+                left.store(true, Ordering::Relaxed);
+            }
             if to.send(event).is_err() {
                 break;
             }
@@ -51,6 +89,7 @@ fn read_events(output: impl Read, to: Sender<Event>) {
 impl GameProcess for Runner {
     fn poll(&mut self) -> Result<Option<Exit>, String> {
         let Some(status) = self.child.try_wait().map_err(|e| e.to_string())? else {
+            self.end_if_overdue();
             return Ok(None);
         };
         let detail = if status.success() {
@@ -76,10 +115,27 @@ impl GameProcess for Runner {
 
     fn stop(&mut self) {
         self.cleanup();
-        let _ = self.child.kill();
+        let Some(requests) = &mut self.requests else {
+            let _ = self.child.kill();
+            return;
+        };
+        if self.asked.is_some() {
+            return; // pressed again: it may be saving, and the limits decide
+        }
+        self.asked = Some(Instant::now());
+        let line = format!("{}\n", protocol::encode_request(Request::Close));
+        if let Err(e) = requests.write_all(line.as_bytes()) {
+            log::info!("the game cannot be asked to close ({e}): ending it");
+            let _ = self.child.kill();
+        }
     }
 
     fn wait(&mut self) {
+        // one that was asked to close is not waited for longer than its limits
+        while self.asked.is_some() && matches!(self.child.try_wait(), Ok(None)) {
+            self.end_if_overdue();
+            std::thread::sleep(CLOSE_POLL);
+        }
         let _ = self.child.wait();
         // what the program started besides itself (Wine's server, a mounted disc image) is
         // ended with it, however it ended
@@ -91,11 +147,29 @@ impl GameProcess for Runner {
     }
 
     fn events(&mut self) -> Vec<Event> {
-        self.reports.try_iter().collect()
+        let mut events = std::mem::take(&mut self.passed);
+        events.extend(self.reports.try_iter());
+        events
     }
 }
 
 impl Runner {
+    /// Kill the game when it was asked to close and has passed a limit: it did not leave the
+    /// game (it hangs, still loads, or is an older runner that knows no requests), or it left
+    /// and its core does not finish.
+    fn end_if_overdue(&mut self) {
+        let Some(asked) = self.asked else { return };
+        let limit = if self.left.load(Ordering::Relaxed) {
+            self.limits.end
+        } else {
+            self.limits.leave
+        };
+        if asked.elapsed() >= limit {
+            log::warn!("the game did not close within {limit:?}: ending it");
+            let _ = self.child.kill();
+        }
+    }
+
     /// Run the command that ends what the program started besides itself, once.
     fn cleanup(&mut self) {
         let Some((argv, env)) = self.stop.take() else {
@@ -113,15 +187,20 @@ impl Runner {
     }
 
     /// The reason the runner gave for failing, if it gave one. The reader may still be
-    /// finishing when the process has just ended, so it is waited for.
+    /// finishing when the process has just ended, so it is waited for. What else it reported
+    /// stays for `events`: the play time of a game whose core crashed as it was unloaded counts.
     fn reported_error(&mut self) -> Option<String> {
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();
         }
-        self.reports.try_iter().find_map(|e| match e {
-            Event::Error { message } => Some(message),
-            _ => None,
-        })
+        let mut reason = None;
+        for event in self.reports.try_iter() {
+            match event {
+                Event::Error { message } => reason = reason.or(Some(message)),
+                other => self.passed.push(other),
+            }
+        }
+        reason
     }
 }
 
@@ -167,20 +246,26 @@ impl Launcher for ProcessLauncher {
                     .flat_map(|n| ["--load-slot".to_string(), n.to_string()]),
             )
             .arg("--events")
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(log)
             .spawn()
             .map_err(|e| format!("cannot start runner: {e}"))?;
         let (to, reports) = channel();
-        let reader = child
-            .stdout
-            .take()
-            .map(|out| std::thread::spawn(move || read_events(out, to)));
+        let left = Arc::new(AtomicBool::new(false));
+        let reader = child.stdout.take().map(|out| {
+            let left = left.clone();
+            std::thread::spawn(move || read_events(out, to, &left))
+        });
         Ok(Box::new(Runner {
+            requests: child.stdin.take(),
             child,
+            left,
+            asked: None,
+            limits: LIMITS,
             log: log_path,
             reports,
+            passed: Vec::new(),
             reader,
             stop: None,
         }))
@@ -214,8 +299,13 @@ impl Launcher for ProcessLauncher {
         let (_to, reports) = channel();
         Ok(Box::new(Runner {
             child,
+            requests: None,
+            asked: None,
+            left: Arc::default(),
+            limits: LIMITS,
             log: log_path,
             reports,
+            passed: Vec::new(),
             reader: None,
             stop: spec.stop.clone().map(|argv| (argv, spec.env.clone())),
         }))
@@ -295,7 +385,7 @@ mod tests {
             line(&Event::Progress { played_secs: 30 }), // on the end of a half line: lost
         );
         let (to, from) = channel();
-        read_events(text.as_bytes(), to);
+        read_events(text.as_bytes(), to, &AtomicBool::new(false));
         assert_eq!(from.try_iter().collect::<Vec<_>>(), vec![ready, saved]);
     }
 
@@ -304,27 +394,50 @@ mod tests {
         let (to, from) = channel();
         drop(from);
         let many = line(&Event::Progress { played_secs: 1 }).repeat(1000);
-        read_events(many.as_bytes(), to); // returns instead of reading on for nothing
+        read_events(many.as_bytes(), to, &AtomicBool::new(false)); // returns instead of reading on for nothing
     }
 
     /// A real process that says things and fails, run through the same code as the runner.
     #[cfg(unix)]
     fn process(script: &str) -> Runner {
+        process_with(script, Stdio::null())
+    }
+
+    /// The same with a pipe on its standard input, so that it can be asked to close.
+    #[cfg(unix)]
+    fn asked_process(script: &str, leave_ms: u64, end_ms: u64) -> Runner {
+        let mut r = process_with(script, Stdio::piped());
+        r.limits = Limits {
+            leave: Duration::from_millis(leave_ms),
+            end: Duration::from_millis(end_ms),
+        };
+        r
+    }
+
+    #[cfg(unix)]
+    fn process_with(script: &str, stdin: Stdio) -> Runner {
         let mut child = Command::new("sh")
             .arg("-c")
             .arg(script)
-            .stdin(Stdio::null())
+            .stdin(stdin)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
         let (to, reports) = channel();
         let out = child.stdout.take().unwrap();
+        let left = Arc::new(AtomicBool::new(false));
+        let seen = left.clone();
         Runner {
+            left,
+            requests: child.stdin.take(),
+            asked: None,
+            limits: LIMITS,
             child,
             log: PathBuf::from("/nonexistent/runner.log"),
             reports,
-            reader: Some(std::thread::spawn(move || read_events(out, to))),
+            passed: Vec::new(),
+            reader: Some(std::thread::spawn(move || read_events(out, to, &seen))),
             stop: None,
         }
     }
@@ -359,6 +472,161 @@ mod tests {
         let exit = finished(&mut r);
         assert!(!exit.success);
         assert!(exit.detail.contains("exited with"), "{}", exit.detail);
+    }
+
+    /// Wait until the process has said `n` things, and give them.
+    #[cfg(unix)]
+    fn heard(r: &mut Runner, n: usize) -> Vec<Event> {
+        let start = Instant::now();
+        let mut all = Vec::new();
+        while all.len() < n {
+            assert!(start.elapsed() < Duration::from_secs(20), "{all:?}");
+            all.extend(r.events());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        all
+    }
+
+    /// The time from now until the process has ended, looked at as the app does.
+    #[cfg(unix)]
+    fn time_to_end(r: &mut Runner) -> (Duration, Exit) {
+        let start = Instant::now();
+        loop {
+            if let Some(exit) = r.poll().unwrap() {
+                return (start.elapsed(), exit);
+            }
+            assert!(start.elapsed() < Duration::from_secs(25), "it never ended");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_game_has_three_seconds_to_leave_and_ten_to_end() {
+        assert_eq!(LIMITS.leave, Duration::from_secs(3));
+        assert_eq!(LIMITS.end, Duration::from_secs(10));
+    }
+
+    // DATA-SAFE-SAVES-1, A3: also what happens to an older runner, which knows no requests
+    #[cfg(unix)]
+    #[test]
+    fn a_process_that_does_not_answer_lives_until_the_first_limit_and_not_longer() {
+        let mut r = asked_process("exec sleep 30", 700, 20_000);
+        r.stop();
+        let (took, exit) = time_to_end(&mut r);
+        assert!(took >= Duration::from_millis(690), "{took:?}");
+        assert!(took < Duration::from_secs(10), "{took:?}");
+        assert_eq!(exit.code, None, "it was killed");
+    }
+
+    // A4
+    #[cfg(unix)]
+    #[test]
+    fn a_process_that_left_the_game_and_then_hangs_lives_until_the_second_limit() {
+        let left = protocol::encode(&Event::Exit { played_secs: 12 });
+        let script = format!("read line; echo '{left}'; exec sleep 30");
+        let mut r = asked_process(&script, 1500, 3000);
+        r.stop();
+        let (took, _) = time_to_end(&mut r);
+        assert!(took >= Duration::from_millis(2990), "{took:?}");
+        r.wait();
+        assert_eq!(r.events(), vec![Event::Exit { played_secs: 12 }]);
+    }
+
+    // A5
+    #[cfg(unix)]
+    #[test]
+    fn stop_pressed_again_asks_nothing_kills_nothing_and_moves_no_limit() {
+        let got = protocol::encode(&Event::Progress { played_secs: 1 });
+        let left = protocol::encode(&Event::Exit { played_secs: 12 });
+        // it says each line it gets, and that it left after the first
+        let script = format!("read a; echo '{got}'; echo '{left}'; while read b; do echo '{got}'; done; exec sleep 30");
+        let mut r = asked_process(&script, 60_000, 2500);
+        let start = Instant::now();
+        r.stop();
+        r.stop(); // before it answered
+        let first = r.asked.expect("asked");
+        assert!(r.poll().unwrap().is_none(), "not killed");
+        let mut said = heard(&mut r, 2);
+        std::thread::sleep(Duration::from_millis(300));
+        r.stop(); // and after
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(r.poll().unwrap().is_none(), "not killed");
+        assert_eq!(r.asked, Some(first), "the limits count from the first Stop");
+        time_to_end(&mut r);
+        assert!(start.elapsed() >= Duration::from_millis(2490));
+        r.wait();
+        said.extend(r.events());
+        assert_eq!(said.len(), 2, "one line was written: {said:?}");
+    }
+
+    // A9
+    #[cfg(unix)]
+    #[test]
+    fn stopping_a_game_that_is_gone_already_changes_nothing() {
+        let mut r = asked_process("exit 0", 60_000, 60_000);
+        std::thread::sleep(Duration::from_millis(300)); // gone, and nobody has looked yet
+        r.stop();
+        r.wait();
+        let exit = finished(&mut r);
+        assert!(exit.success, "{}", exit.detail);
+        r.stop();
+    }
+
+    // A9
+    #[cfg(unix)]
+    #[test]
+    fn a_game_that_cannot_be_asked_any_more_is_killed_at_once() {
+        let closed = protocol::encode(&Event::Progress { played_secs: 1 });
+        let script = format!("exec 0<&-; echo '{closed}'; exec sleep 30");
+        let mut r = asked_process(&script, 60_000, 60_000);
+        heard(&mut r, 1);
+        r.stop();
+        assert_eq!(time_to_end(&mut r).1.code, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn waiting_for_a_game_that_was_asked_to_close_keeps_the_limits() {
+        let mut r = asked_process("exec sleep 30", 500, 20_000);
+        let start = Instant::now();
+        r.stop();
+        r.wait();
+        assert!(start.elapsed() >= Duration::from_millis(490));
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    // A8: a Windows or native game is not asked; it is killed at once, as before
+    #[cfg(unix)]
+    #[test]
+    fn a_native_game_is_still_killed_at_once() {
+        let dir = std::env::temp_dir().join(format!("vuretro-kill-{}", std::process::id()));
+        let launcher = ProcessLauncher::new(Paths::new(&dir));
+        let mut p = launcher
+            .spawn_native(&NativeSpec {
+                exe: "/bin/sleep".into(),
+                args: vec!["30".into()],
+                cwd: None,
+                env: Vec::new(),
+                zoom: false,
+                stop: None,
+            })
+            .unwrap();
+        let start = Instant::now();
+        p.stop();
+        p.wait();
+        assert!(start.elapsed() < Duration::from_millis(2500), "at once");
+        assert_eq!(p.poll().unwrap().unwrap().code, None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn output_that_is_not_text_does_not_hide_the_events_after_it() {
+        let left = Event::Exit { played_secs: 5 };
+        let mut out = b"\xff\xfe from a core\n".to_vec();
+        out.extend(line(&left).bytes());
+        let (to, from) = channel();
+        read_events(&out[..], to, &AtomicBool::new(false));
+        assert_eq!(from.try_iter().collect::<Vec<_>>(), vec![left]);
     }
 
     // PC-QUICKEXIT-1 (tech design 6): the exit code is the status's code, never its text, so a
