@@ -1,6 +1,6 @@
 ---
 id: TD-REN-04
-status: draft, revision 5 (after run 2a: sections 3 to 7; answers Q-01 to Q-03 of docs/01-business-analysis/spec/renderer-change.md)
+status: draft, revision 6 (with the screen spec: sections 3, 5 and 6; answers Q-01 to Q-05 of docs/01-business-analysis/spec/renderer-change.md)
 date: 2026-12-28
 author-role: ta
 sources: >
@@ -101,18 +101,29 @@ No new screen and no new setting. While it works, the set-up card says that Wine
 | D3DMetal | Play stops (`with_d3dmetal`), as today | the messages of `gptk::check`, unchanged: they say what to do |
 | any, when a library could not be put back or copied | the game starts; the next Play goes on | T2 |
 
-**Why T1 and T2 are a toast and not a line of the card.** The card goes at `pc-prepared`, which follows within moments, and the start line replaces the sentence before that: nobody could read it. `onPreparing` in `store.svelte.js` gives it to the toast that exists, 9 seconds, as the "No gamepad is connected" one. The game's window may come in front of it; the log keeps it.
+**The words and the place are the Designer's** ([screen spec](./screen-spec.md), sections 1 and 2): T1 and T2 on the message card once the game has ended, not a toast, because the game's window would hide it; T3 the error toast of Play; T4 the set-up card. At an install, the whole text is in the notes of the result.
 
-| # | Exact text | Where |
-|---|---|---|
-| T1 | `DXVK could not be added. The game starts with Wine's own graphics. vuretro tries again the next time you press Play.` | toast; at an install, a line of the notes on the result page |
-| T2 | `The graphics parts of this game could not all be changed. vuretro tries again the next time you press Play.` | the same |
-| T3 | `DXMT could not be set up, so the game was not started: (reason)` | the error toast of Play |
-| T4 | `Putting Wine's own graphics parts back` | status line of the set-up card |
+| # | Said when |
+|---|---|
+| T1 | DXVK is wanted, and `ready` has no mark of it and no old mark |
+| T2 | any other change that is not finished (`renderer:changing` is there) |
+| T2b | a change that is finished, but a link or a folder was left in the place of a library. **Once**, at that change: `Some graphics parts could not be changed. The game may not run as it should.` This is T2 without the part that would not be true: nothing is tried again. The Designer confirms it |
 
-T1 is said only when it is true: DXVK is wanted, `ready` has no mark of it and no old mark. Every other unfinished change says T2. T1 and T2 are constants in Rust and in `launchcard.js`, compared whole; the page shows no other raw line.
+T1, T2 and T2b are lines of `pc-preparing`, constants in Rust and in the page, compared whole. The page shows no other raw line.
 
-**The start line** names what the marks prove, not what was asked for: `DXVK`; `Wine's own (DXVK could not be added)`; `DXVK, not all parts changed`. DXMT is always named as DXMT: its libraries come from the engine copy. `Launch` and `WINEDLLOVERRIDES` stay as they are: with `n,b` and Wine's files there, Wine uses its own, as today.
+**A part that was left (Q-04 a).** It counts as done, so nothing is tried again, but `ready` gets the mark `renderer:part-left`. It is written with the end of the change and goes at the start of the next one. It is only for a link or a folder: a foreign library that Wine does not have, left under its own name, takes no part's place. It is not a renderer mark, so rule 1 does not look at it.
+
+**The start line** names what the marks prove:
+
+| `ready` | Line |
+|---|---|
+| the change is whole | the renderer |
+| DXVK wanted, no mark of it, no old mark | `Wine's own (DXVK could not be added)` |
+| any other `renderer:changing`, or `renderer:part-left` | the renderer, then `, not all parts changed` |
+
+The same for every renderer, **DXMT included (Q-04 b)**. DXMT may well work without its files in the game's Windows: a comment on `dxmt_engine` says that Wine loads it from the engine copy. That is not shown by a run, and a foreign library left there would come first, so it gets the same words. `Launch` and `WINEDLLOVERRIDES` stay as they are: with `n,b` and Wine's files there, Wine uses its own, as today.
+
+**One case stays untrue (Q-05, a row of its own).** For a 32-bit game with D3DMetal the line says D3DMetal, and nothing of it is in the folder such a game uses.
 
 **A library of someone else.** With a name Wine has, the game gets the library of the renderer the person chose; the old file is beside it. With a name Wine lacks, the game goes on with it, exactly as before the change. There is no message on the page for either: nothing is lost and there is nothing to decide.
 
@@ -130,9 +141,9 @@ T1 is said only when it is true: DXVK is wanted, `ready` has no mark of it and n
 | `adapters/renderer_log.rs` (new, small) | one function: the lines for some outcomes, added to `logs/renderer.log` |
 | `Ready::write` | through `safe_file::replace`, which is on main since SEC-AUDIT-1.3. This item adds writes at a moment when a crash would cost the whole record |
 
-- `launcher.rs`, `spec()`, the ports, the events and `Launch` do not change. The page changes in two small places (`launchcard.js`, `store.svelte.js`).
-- Stored format: new lines in `ready` (`renderer:changing`, `lib:...`). Older versions ignore marks they do not know, and keep them. **No ADR.**
-- **Level: 1 proposed** (the row says 2): one adapter, no contract, four sentences in places that exist. The PM decides.
+- `launcher.rs`, `spec()`, the ports, the events and `Launch` do not change. The page changes in the files of run 2d.
+- Stored format: new lines in `ready` (`renderer:changing`, `renderer:part-left`, `lib:...`). Older versions ignore marks they do not know, and keep them. **No ADR.**
+- **Level: 1 proposed** (the row says 2): one adapter, no contract, a few sentences in places that exist. The PM decides.
 - Performance: settled costs a comparison of strings; no file is read. A change reads and copies at most about 13 names in two folders; budget 2 s without the download, measured from the log times.
 - Other systems: Linux uses the same paths. On Windows `prepare_with` returns before this code.
 
@@ -161,10 +172,12 @@ All with a made-up engine, releases and prefix in a temporary folder; each file 
 | R19 | An install with DXMT: `winemetal.so` of the plain engine has the same bytes as before |
 | R20 | First set-up of a made-up disc game, DXVK cannot be had: it is set up, `ready` is there with `renderer:changing` and no mark, a start is given. With D3DMetal: an error, `ready` is there, no library changed |
 | R21 | A game set up already, D3DMetal chosen and not to be had: Play gives the error, and the libraries and marks are as before. DXMT: the error is T3 |
-| R22 | Which sentence: DXVK without a mark gives T1; an old mark left, or a copy that failed, gives T2; a whole change gives none |
-| R23 | The start line in the three cases of section 3, and with DXMT |
-| R24 | Page: T4 for the raw line `Putting back Wine's own Direct3D libraries (before: DXMT)`; T1 and T2 become one toast each, any other line none; the constants are the same in `wine_installer.rs` and `launchcard.js` (the test reads both) |
+| R22 | Which sentence: DXVK without a mark gives T1; an old mark left, or a copy that failed, gives T2, also with DXMT; a whole change gives none |
+| R23 | The start line in every row of its table in section 3, with DXVK, DXMT and Wine's own |
+| R24 | Page: T4 for the raw line `Putting back Wine's own Direct3D libraries (before: DXMT)`; T1, T2 and T2b are kept for the message card and do not open the set-up card; any other line is not kept; the card's title and body are those of the screen spec; the constants are the same in `wine_installer.rs` and `launchcard.js` (the test reads both) |
 | R25 | An install with DXVK that cannot be had: T1 is in the notes of the result |
+| R26 | The engine's folder is gone, DXMT was in, DXVK is wanted (04c): DXVK's libraries are in, `winemetal.dll` is still there, the marks are `dxmt`, `dxvk` and `renderer:changing`; the folder back, the next call: only DXVK |
+| R27 | `d3d11.dll` is a link, DXVK is put in: `renderer:part-left` is there, T2b comes once, the second start says nothing and writes nothing, and its line still says "not all parts changed". The next change without the link: the mark is gone |
 | R17 | `a_log_over_256_kib_is_emptied_before_the_next_line`: `renderer.log` of 256 KiB and one byte, then one line: only that line is there. At exactly 256 KiB the line is added |
 
 **The BA's tests P1 to P8 are accepted**, with these precisions:
@@ -193,10 +206,13 @@ Checks: `cargo fmt --all --check`; clippy and tests of `vuretro-library` and its
 | 1 | Engineer | 45 | the comparison of section 5; R1, R2 and P3 committed failing; `renderer_files.rs` (table 2a, record): P1 to P5, P7 (the files), R3, R10, R11, R13 to R15 |
 | 2a | Engineer | 45 | `renderer_files.rs`: the unfinished copy (2b), P2, R18 (in place of the two tests about `.vuretro-new`). `wine_installer.rs`: `settle_renderer` with the fetch as an argument, called by the tests only. R1, R2 (no longer ignored), R4 to R9, R12, P5, P7 (settled), P8 |
 | 2b | Engineer | 45 | Play uses the rule. `wine_installer.rs`: `renderer_source`; the calls in `prepare_with` (two) and `install_into`; the renderer blocks of `apply_profile` and `apply_recipe` go, and `install_unix_lib` with them; `with_d3dmetal` before the change; T3; `Ready::write` through `safe_file::replace`, **first of all**. R16, R19, R20, R21, P6 |
-| 2c | Engineer | 45 | The person is told. New `renderer_log.rs` (a line in `mod.rs`); T1, T2 and the start line in `wine_installer.rs`; `launchcard.js` (T4, T1 and T2), `store.svelte.js` (the toast). R17, R22 to R25, 06b; `CHANGELOG.md`, handoff |
+| 2c | Engineer | 40 | Rust: what is true is known. New `renderer_log.rs` (a line in `mod.rs`); `wine_installer.rs`: `renderer:part-left` in `settle_renderer`, the start line, T1, T2 and T2b as lines and in the install's notes; `renderer_files.rs`: one constant for "a link or a folder". R17, R22, R23, R25 to R27, 06b |
+| 2d | Engineer | 45 | The page: `launchcard.js` (T4, the three constants), `quickExit.js` (the card's words, the added sentence), `store.svelte.js` (`onPreparing`, `play`), `App.svelte` only if the order at `game-exited` asks for it, `mock.js`, `scripts/ui-shots` (three scenarios). R24, V9 to V11 and V8 as unit tests; `CHANGELOG.md`, handoff |
 | 3 | Tester | 40 | on a clean extract; tries to make the app lose a foreign file |
 
-Runs 1, 2a, 2b and 2c share one merge; none is merged alone. 1 and 2a are built (842c6f0, 3026a36). With the messages, 2b no longer fits 45 minutes.
+Runs 1 and 2a to 2d share one merge; none is merged alone. 1 and 2a are built (842c6f0, 3026a36), 2b is at work and none of this changes it.
+
+**Cut, so that it fits:** the scenario `library:quick-exit:dxvk-closed` is not made; V8 is a unit test of the words, and the card itself has its pictures already. If 2d still runs out of time, the pictures go to a run of 20 minutes, not the unit tests.
 
 **Shared files:** only `wine_installer.rs` and `gptk.rs`.
 - TD-PC-HANDOFF-1 changes `launcher.rs` and `adapters/steam/`, not the functions above. DATA-SAFE-SAVES-1 changes `ProcessLauncher::spawn`. **So REN-04 does not need to wait for either.** The plan's "same file" does not hold for this design.
@@ -205,7 +221,7 @@ Runs 1, 2a, 2b and 2c share one merge; none is merged alone. 1 and 2a are built 
 ## 7. Not verified, and choices
 - Wine updates a game's Windows when the engine changes, and DXMT changes it. Libraries of the other engine are then unknown: kept beside for nothing, never lost. Not seen.
 - What each wrong mix does to a real game. DXMT's files may be read by Wine as its own kind and replaced by the engine's when loaded (a code comment on `dxmt_engine` says so); then the row's case may do no harm while F2 still starts DXVK without DXVK. D3DMetal was never tried with a real toolkit.
-- That the toast is seen when the game's window opens at once in front of it: not tried.
+- Q-05, by reading only: D3DMetal's libraries go into `system32` alone, the import has no 32-bit ones, and nothing looks at the kind of the program: not `with_d3dmetal`, not `pe_info::suggest`, which proposes D3DMetal for any Direct3D 12 program. No 32-bit game was started with it.
 - A real game after the change: for the user's last try, optional (a Direct3D 11 game: DXMT, Wine's own, DXMT).
 - A library that a `winetricks` verb or an installer put under one of these names is kept beside, but the game then runs without it. No such game is known.
 

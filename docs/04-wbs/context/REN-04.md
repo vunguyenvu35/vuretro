@@ -55,8 +55,10 @@ All in `crates/library/src/adapters/`.
 - Read against the design: `renderer_files.rs` conforms to table 2a, except that `replace` deleted a plain file by its name; cured in run 2a.
 - Placeholders: no special rule. The engine a copy was made from, and a kept copy used again: accepted.
 - `install_unix_lib` writes over the plain engine's `winemetal.so` at an install, and is not needed: it goes in run 2b.
-- The four questions after 2a are answered (ta, design rev 5, section 3): texts T1 to T4; T1 and T2 are a toast, because the card is gone at `pc-prepared` before anyone can read it. The BA confirms the criteria marked "(proposal)".
+- The four questions after 2a are answered (ta, design rev 5, section 3): texts T1 to T4, not on the set-up card, which is gone at `pc-prepared` before anyone can read it.
 - `dxmt_engine` gives only "download failed: ..." today: T3 names DXMT.
 - **2b, 45 min, Engineer:** `Ready::write` through `safe_file::replace` first; the calls; the old blocks and `install_unix_lib` go; `with_d3dmetal` before the change; T3; R16, R19, R20, R21, P6.
-- **2c, 45 min, Engineer:** `renderer_log.rs`, T1, T2, the start line, the page (`launchcard.js`, `store.svelte.js`); R17, R22 to R25, 06b; handoff.
-- **Not to be merged before 2c.** Then the test, 40 min, Tester.
+- Screen spec (designer): T1 and T2 on the message card after the game, T3 reworded. Q-04 answered (ta, design rev 6, section 3): `renderer:part-left` remembers a link or folder that was left; DXMT gets the same words. Q-05 confirmed by reading: a row of its own.
+- **2c, 40 min, Engineer (Rust):** `renderer_log.rs`, the part that was left, the start line, T1, T2, T2b; R17, R22, R23, R25 to R27, 06b.
+- **2d, 45 min, Engineer (page):** `launchcard.js`, `quickExit.js`, `store.svelte.js`, `mock.js`, three `ui-shots` scenarios; R24, V8 to V11; handoff.
+- **Not to be merged before 2d.** Then the test, 40 min, Tester.
