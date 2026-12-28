@@ -118,7 +118,12 @@ const COPIES: usize = 5;
 /// Keeps `bytes`, a file that was not understood, as `<dir>/<stem>-<unix seconds>.json` and
 /// returns the name. Bytes equal to those of the newest copy are not copied again. Only this
 /// account can open the folder and the copy.
-pub fn keep_copy(bytes: &[u8], dir: &Path, stem: &str, now: SystemTime) -> io::Result<String> {
+pub(crate) fn keep_copy(
+    bytes: &[u8],
+    dir: &Path,
+    stem: &str,
+    now: SystemTime,
+) -> io::Result<String> {
     make_private_dir(dir)?;
     let before = copies(dir, stem)?;
     let mut at = (

@@ -436,11 +436,11 @@ pub(crate) mod tests {
 
     // B9 (04c, 04d)
     #[test]
-    fn without_a_copy_a_normal_save_is_written_and_a_blank_or_shorter_one_is_not() {
+    fn without_a_copy_a_normal_save_is_written_and_a_blank_one_is_not() {
         let s = Saves::with(&[("game.srm", A)]);
         fs::create_dir(s.at("game.srm.bak")).unwrap(); // no copy can be made
         let (mut battery, _) = s.start(ZERO);
-        for bad in [ZERO, FF, &A[..32], &[]] {
+        for bad in [ZERO, FF, &[]] {
             battery.save(bad).unwrap_err();
             assert_eq!(s.srm(), some(A));
         }
@@ -501,7 +501,7 @@ pub(crate) mod tests {
     // B19 (04c)
     #[test]
     fn a_save_made_and_erased_in_one_session_is_in_the_copy() {
-        for blank in [ZERO, FF, &B[..10], &[]] {
+        for blank in [ZERO, FF, &[]] {
             let s = Saves::with(&[("game.srm", A)]);
             s.session(&[B, blank]);
             assert_eq!((s.bak(), s.bak2()), (some(B), some(A)));
@@ -547,13 +547,151 @@ pub(crate) mod tests {
         assert_eq!((s.srm(), s.bak()), (some(&B[..20]), some(short)));
     }
 
-    // a core that offered no save memory at the start has a file of its own (S14)
+    // B9 with S6: too little room for the save that is there
     #[test]
-    fn without_save_memory_at_the_start_nothing_is_ever_written() {
+    fn without_a_copy_a_save_that_is_too_long_for_the_core_is_not_cut() {
+        let s = Saves::with(&[("game.srm", A)]);
+        fs::create_dir(s.at("game.srm.bak")).unwrap();
+        let (mut battery, _) = s.start(&[0; 32]);
+        battery.save(&B[..32]).unwrap_err();
+        assert_eq!(s.srm(), some(A));
+        fs::remove_dir(s.at("game.srm.bak")).unwrap();
+        battery.save(&B[..32]).unwrap();
+        assert_eq!((s.srm(), s.bak()), (some(&B[..32]), some(A)));
+    }
+
+    // B29 (04g)
+    #[test]
+    fn a_save_erased_to_no_bytes_stays_erased_at_the_next_start() {
+        let s = Saves::with(&[("game.srm", &A[..20])]);
+        let (mut battery, _) = s.start(FF);
+        assert_eq!(battery.save(&[]).unwrap(), 64);
+        assert_eq!((s.srm(), s.bak()), (some(FF), some(&A[..20])));
+        assert_eq!(s.start(ZERO).1, FF);
+    }
+
+    // B30 (03a): an ordinary save whose end becomes 0xFF and changes back
+    #[test]
+    fn a_save_that_ends_in_ff_for_a_while_makes_no_more_copies() {
+        let mut short = C.to_vec();
+        short[10..].fill(0xFF);
+        for ends_in_ff in [&short[..], &short[..10]] {
+            let s = Saves::with(&[("game.srm", A), ("game.srm.bak", D)]);
+            let (mut battery, _) = s.start(FF);
+            for save in [B, ends_in_ff, B, ends_in_ff] {
+                battery.save(save).unwrap();
+                assert_eq!(s.srm(), some(save));
+                assert_eq!((s.bak(), s.bak2()), (some(A), some(D)));
+            }
+        }
+    }
+
+    // B30 (03e)
+    #[test]
+    fn a_copy_with_more_ff_at_its_end_moves_on() {
+        let with_end = |byte: u8, ff: usize| {
+            let mut save = vec![byte; 64];
+            save[64 - ff..].fill(0xFF);
+            save
+        };
+        let (older, old, new) = (with_end(1, 0), with_end(2, 8), with_end(3, 0));
+        let s = Saves::with(&[
+            ("game.srm", &new),
+            ("game.srm.bak", &old),
+            ("game.srm.bak2", &older),
+        ]);
+        s.session(&[D]);
+        assert_eq!(
+            (s.srm(), s.bak(), s.bak2()),
+            (some(D), Some(new), Some(old))
+        );
+    }
+
+    // B31 (04i)
+    #[test]
+    fn late_memory_is_written_after_the_save_from_the_start_is_in_the_copy() {
+        for save in [B, &B[..10]] {
+            let s = Saves::with(&[("game.srm", A)]);
+            let (mut battery, _) = s.start(&[]);
+            for blank in [&[][..], ZERO, FF] {
+                assert_eq!(battery.save(blank).unwrap(), 0);
+            }
+            assert_eq!((s.srm(), s.names()), (some(A), vec!["game.srm".into()]));
+            battery.save(save).unwrap();
+            battery.save(C).unwrap();
+            battery.save(save).unwrap();
+            assert_eq!((s.srm(), s.bak(), s.bak2()), (some(save), some(A), None));
+        }
+    }
+
+    // B31, S6: memory that came late and is then erased
+    #[test]
+    fn late_memory_that_is_erased_leaves_the_good_save_in_the_copy() {
+        for blank in [ZERO, FF, &[]] {
+            let s = Saves::with(&[("game.srm", A)]);
+            let (mut battery, _) = s.start(&[]);
+            battery.save(B).unwrap();
+            battery.save(blank).unwrap();
+            let written = if blank.is_empty() { FF } else { blank };
+            assert_eq!(
+                (s.srm(), s.bak(), s.bak2()),
+                (some(written), some(B), some(A))
+            );
+        }
+    }
+
+    // B31 (04i): no copy, no write; told by the error
+    #[test]
+    fn late_memory_is_not_written_when_the_good_save_cannot_be_copied() {
+        let s = Saves::with(&[("game.srm", A)]);
+        fs::create_dir(s.at("game.srm.bak")).unwrap();
+        let (mut battery, _) = s.start(&[]);
+        for save in [B, C] {
+            battery.save(save).unwrap_err();
+            assert_eq!(s.srm(), some(A));
+        }
+        fs::remove_dir(s.at("game.srm.bak")).unwrap();
+        battery.save(C).unwrap();
+        assert_eq!((s.srm(), s.bak()), (some(C), some(A)));
+    }
+
+    // B31 (04i)
+    #[test]
+    fn late_memory_over_a_blank_or_missing_save_needs_no_copy() {
+        for before in [None, Some(ZERO), Some(FF), Some(&[][..])] {
+            let s = Saves::new();
+            fs::create_dir(s.at("game.srm.bak")).unwrap(); // none can be made
+            if let Some(before) = before {
+                fs::write(s.at("game.srm"), before).unwrap();
+            }
+            let (mut battery, _) = s.start(&[]);
+            battery.save(B).unwrap();
+            assert_eq!(s.srm(), some(B));
+        }
+    }
+
+    // B31 (04i): each session of such a core starts without its save
+    #[test]
+    fn with_late_memory_the_second_copy_keeps_the_oldest_good_save() {
+        let s = Saves::with(&[("game.srm", A)]);
+        for n in 10..14 {
+            let (mut battery, _) = s.start(&[]);
+            battery.save(&[n; 64]).unwrap();
+        }
+        assert_eq!(s.srm(), some(&[13; 64]));
+        assert_eq!((s.bak(), s.bak2()), (some(&[12; 64]), some(A)));
+        // a blank second copy is not worth keeping
+        fs::write(s.at("game.srm.bak2"), ZERO).unwrap();
+        s.start(&[]).0.save(B).unwrap();
+        assert_eq!((s.bak(), s.bak2()), (some(&[13; 64]), some(&[12; 64])));
+    }
+
+    // a core that never offers save memory has a file of its own (S14)
+    #[test]
+    fn without_save_memory_nothing_is_ever_written() {
         let s = Saves::with(&[("game.srm", A)]);
         let (mut battery, _) = s.start(&[]);
         assert_eq!(battery.save(&[]).unwrap(), 0);
-        assert_eq!(battery.save(B).unwrap(), 0);
         assert_eq!(s.names(), ["game.srm"]);
         assert_eq!(s.srm(), some(A));
     }
@@ -798,6 +936,12 @@ pub(crate) mod tests {
                     battery.save(&whole(save.parse().unwrap())).unwrap();
                 }
             }
+            // the same with memory that comes after the start
+            "late" => {
+                let (mut battery, _) = start(dir, &[]);
+                STEPS_LEFT.set(Some(number(1)));
+                battery.save(&whole(5)).unwrap();
+            }
             // session after session, for ever; every save is another one
             "loop" => {
                 for n in (1..=250u8).cycle() {
@@ -859,7 +1003,7 @@ pub(crate) mod tests {
         }
 
         // B2 (01b): at each step of a session that writes `saves` over 1, with 2 and 3 as copies
-        fn kill_at_each_step(saves: &str) {
+        fn kill_at_each_step(session: &str, saves: &str) {
             let mut steps = 0;
             loop {
                 let s = Saves::with(&[
@@ -867,7 +1011,7 @@ pub(crate) mod tests {
                     ("game.srm.bak", &whole(2)),
                     ("game.srm.bak2", &whole(3)),
                 ]);
-                let what = format!("steps {steps} {saves}");
+                let what = format!("{session} {steps} {saves}");
                 let status = process(s.0.path(), &what, "").status().unwrap();
                 check_whole(&s, &what);
                 assert!(s.srm().is_some(), "{what}: there is a save");
@@ -896,12 +1040,18 @@ pub(crate) mod tests {
 
         #[test]
         fn at_each_step_of_an_ordinary_save_one_whole_save_is_left() {
-            kill_at_each_step("5");
+            kill_at_each_step("steps", "5");
         }
 
         #[test]
         fn at_each_step_of_erasing_a_save_the_good_one_is_left() {
-            kill_at_each_step("5 0");
+            kill_at_each_step("steps", "5 0");
+        }
+
+        // S15
+        #[test]
+        fn at_each_step_of_writing_late_memory_one_whole_save_is_left() {
+            kill_at_each_step("late", "");
         }
 
         // B2 (01b): at any moment

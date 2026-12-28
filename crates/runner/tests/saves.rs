@@ -133,3 +133,31 @@ fn a_core_that_reports_less_memory_after_the_first_frame_writes_only_a_real_chan
     assert_eq!(rig.read("game.srm"), played);
     assert_eq!(rig.read("game.srm.bak"), save);
 }
+
+// B29: 0 bytes with a pointer is an erased save, 0 bytes without one says nothing
+#[test]
+fn an_erased_save_is_written_and_memory_that_goes_away_is_not() {
+    let trimmed = ("VURETRO_TEST_TRIMMED_SAVE", "1");
+    let rig = Rig::new(&[("game.srm", &[7; 20])]);
+    ok(rig.play(10, &[trimmed, ("VURETRO_TEST_SAVE_RAM_UNTIL", "5")]));
+    assert_eq!(rig.names(), ["game.srm"]);
+    assert_eq!(rig.read("game.srm"), [7; 20]);
+
+    ok(rig.play(10, &[trimmed, ("VURETRO_TEST_ERASE_AT", "5")]));
+    assert_eq!(rig.read("game.srm"), [0xFF; 64]);
+    assert_eq!(rig.read("game.srm.bak"), [7; 20]);
+    // the next start gets the erased save: nothing changes, and the copy does not come back
+    ok(rig.play(10, &[trimmed]));
+    assert_eq!(rig.read("game.srm"), [0xFF; 64]);
+}
+
+// B31
+#[test]
+fn memory_that_the_core_offers_late_is_written_after_the_old_save_is_copied() {
+    let rig = Rig::new(&[("game.srm", &[7; 64])]);
+    ok(rig.play(4, &[("VURETRO_TEST_SAVE_RAM_FROM", "5")]));
+    assert_eq!(rig.names(), ["game.srm"], "it never came");
+    ok(rig.play(10, &[("VURETRO_TEST_SAVE_RAM_FROM", "5")]));
+    assert_eq!(rig.read("game.srm")[0], 10, "the game did not get the save");
+    assert_eq!(rig.read("game.srm.bak"), [7; 64]);
+}

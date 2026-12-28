@@ -140,9 +140,17 @@ fn env_number(name: &str) -> Option<u64> {
 
 /// `VURETRO_TEST_TRIMMED_SAVE=1`: save RAM as `genesis_plus_gx` has it. It is all 0xFF at first
 /// and all of it is reported; once a frame has run, only up to the last byte that is not 0xFF. The
-/// game saves only at the frame `VURETRO_TEST_SAVE_AT`.
+/// game saves only at the frame `VURETRO_TEST_SAVE_AT`, and erases its save at
+/// `VURETRO_TEST_ERASE_AT`.
 fn trimmed_save_ram() -> bool {
     std::env::var_os("VURETRO_TEST_TRIMMED_SAVE").is_some()
+}
+
+/// Whether the core says at this frame where its save RAM is: from the frame
+/// `VURETRO_TEST_SAVE_RAM_FROM` on, and until `VURETRO_TEST_SAVE_RAM_UNTIL`.
+fn has_save_ram(frame: u64) -> bool {
+    env_number("VURETRO_TEST_SAVE_RAM_FROM").is_none_or(|from| frame >= from)
+        && env_number("VURETRO_TEST_SAVE_RAM_UNTIL").is_none_or(|until| frame < until)
 }
 
 /// Do nothing for the milliseconds that the variable `name` says, like a slow core.
@@ -329,6 +337,8 @@ pub unsafe extern "C" fn retro_run() {
         s.sram[..2].copy_from_slice(&count.to_le_bytes());
     } else if env_number("VURETRO_TEST_SAVE_AT") == Some(s.frame) {
         s.sram[..4].copy_from_slice(&[1, 2, 3, 4]);
+    } else if env_number("VURETRO_TEST_ERASE_AT") == Some(s.frame) {
+        s.sram.fill(0xFF);
     }
     let sq = s.square;
     s.x = (s.x + dx * 2).clamp(0, W as i32 - 20);
@@ -403,8 +413,9 @@ pub unsafe extern "C" fn retro_run() {
 
 #[no_mangle]
 pub extern "C" fn retro_get_memory_data(id: c_uint) -> *mut c_void {
-    if id == RETRO_MEMORY_SAVE_RAM {
-        S.lock().unwrap().sram.as_mut_ptr() as *mut c_void
+    let mut s = S.lock().unwrap();
+    if id == RETRO_MEMORY_SAVE_RAM && has_save_ram(s.frame) {
+        s.sram.as_mut_ptr() as *mut c_void
     } else {
         std::ptr::null_mut()
     }
@@ -412,14 +423,13 @@ pub extern "C" fn retro_get_memory_data(id: c_uint) -> *mut c_void {
 
 #[no_mangle]
 pub extern "C" fn retro_get_memory_size(id: c_uint) -> usize {
-    if id == RETRO_MEMORY_SAVE_RAM {
-        let s = S.lock().unwrap();
-        if trimmed_save_ram() && s.frame > 0 {
-            return s.sram.iter().rposition(|b| *b != 0xFF).map_or(0, |i| i + 1);
-        }
-        s.sram.len()
-    } else {
+    let s = S.lock().unwrap();
+    if id != RETRO_MEMORY_SAVE_RAM || !has_save_ram(s.frame) {
         0
+    } else if trimmed_save_ram() && s.frame > 0 {
+        s.sram.iter().rposition(|b| *b != 0xFF).map_or(0, |i| i + 1)
+    } else {
+        s.sram.len()
     }
 }
 
