@@ -43,9 +43,9 @@ beforeEach(() => {
 const said = () => ui.toasts.map((t) => [t.text, t.kind]);
 const settle = () => new Promise((r) => setImmediate(() => setImmediate(r)));
 /** Press Play and let the backend say that the game is open. */
-async function opened(press, key) {
+async function opened(press, key, name) {
   const done = press();
-  backend = open(key);
+  backend = open(key, name);
   waiting.ok();
   await done;
   await settle();
@@ -74,7 +74,8 @@ for (const [what, press, key, title] of [
   ['the demo', () => store.runDemo(), null, 'Demo'],
 ]) {
   test(`${what} that is open locks every other way to play, and its own press does nothing`, async () => {
-    await opened(press, key);
+    // the program added as a native game is named once: the backend has the name the person sees
+    await opened(press, key, key === 'native:one' ? NATIVE.name : undefined);
     assert.deepEqual(lock.busy(app), { kind: 'open', key, title }, 'with the name the page shows, also after the reload of the list');
     assert.equal(app.launching, null);
     calls = [];

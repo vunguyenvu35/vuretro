@@ -1,0 +1,75 @@
+// PLAY-LOCK-01: one game at a time. What is open or starting, why a press cannot play, and how the page takes in what the
+// backend says (`overview.playing`). `state` is the store's `app`: `playing`, `playingPath`, `launching`, `steamWait`,
+// `playEpoch`. Every control asks `busy`; none reads those fields on its own.
+import { isSteamKey } from './steamPlay.js';
+
+/** The demo has no key and no library entry (S19). */
+export const DEMO = 'Demo';
+/** The backend refused, and the page did not know why (S7). */
+export const RACE_LINE = 'A game is already open. Close it to play another one.';
+
+/** The game that keeps the others from being played: `{ kind: 'open' | 'starting', key, title }`, or null. */
+export function busy(state) {
+  if (state.playing) return { kind: 'open', key: state.playingPath, title: state.playing };
+  if (state.launching) return { kind: 'starting', key: state.launching.path, title: state.launching.title };
+  return null;
+}
+
+/** Why a press of Play on the game of `key` does nothing: `{ line }` (null for the busy game itself), or null: it may play. */
+export function refusal(state, key) {
+  const b = busy(state);
+  if (!b) return null;
+  if (b.key === key) return { line: null };
+  return { line: b.kind === 'open' ? `${b.title} is open. Close it to play another game.` : `Starting ${b.title}…` };
+}
+
+/** The backend's "<title> is already open...", not its "already being set up". */
+export const alreadyOpen = (error) => /is already open\. Close it before you open another game\.$/.test(String(error));
+
+/** Play was pressed: everything is locked from here. Gives the number that `endPress` takes. */
+export function startPress(state, path, title) {
+  const id = ++state.playEpoch;
+  state.launching = { id, path, title };
+  return id;
+}
+
+/** The answer of the press `id`: the game is open, or (`opened` false) it did not start. */
+export function endPress(state, id, opened) {
+  state.playEpoch++;
+  const press = state.launching;
+  if (press?.id !== id) return;
+  state.launching = null;
+  if (opened) [state.playing, state.playingPath] = [press.title, press.path];
+}
+
+/** The name the person sees: the backend has the name of the file, the list has the name they gave the game. */
+function titleOf(overview, { key, title }) {
+  if (key === null) return DEMO;
+  return overview.games?.find((g) => g.path === key)?.title ?? title;
+}
+
+/**
+ * Take in `overview.playing` (tech design 2.3), so that a reload of the page forgets nothing. `epoch` is `playEpoch` as it
+ * was when the overview was asked for: after a press, an answer or a newer question, this one is old and is dropped.
+ * A start that this page did not ask for is `restored`: no answer will end it, so the store asks again while it lasts.
+ */
+export function applyPlaying(state, overview, epoch) {
+  if (epoch !== state.playEpoch) return;
+  const now = overview.playing ?? null;
+  const pressed = !!state.launching && !state.launching.restored;
+  if (now && !now.open) {
+    if (pressed) return;
+    const title = titleOf(overview, now);
+    [state.playing, state.playingPath, state.playingNote] = [null, null, ''];
+    if (state.launching?.path === now.key) return;
+    state.launching = { path: now.key, title, restored: true };
+    // `since: 0`: the wait card is there at once (screen spec 4.6, R4)
+    state.steamWait = now.key && isSteamKey(now.key) ? { path: now.key, title, since: 0, restored: true } : null;
+    return;
+  }
+  if (state.launching?.restored) state.launching = null;
+  if (state.steamWait?.restored) state.steamWait = null;
+  if (now?.key !== state.playingPath || !now) state.playingNote = '';
+  state.playing = now && titleOf(overview, now);
+  state.playingPath = now && now.key;
+}
