@@ -2,6 +2,7 @@
 //! and what it is told never goes back (C6, C8 of the tech design). The fake Steam of `service`.
 
 use super::*;
+use std::sync::atomic::Ordering;
 
 /// What the shell would send, in order; it is asked for as soon as the core has news.
 fn told(bed: &Bed) -> Arc<Mutex<Vec<SteamPageStatus>>> {
@@ -129,4 +130,17 @@ fn a_look_older_than_an_answer_is_made_again() {
     let told = bed.a().steam_news_of(seen).expect("ready is news");
     assert_eq!(told.state, SteamState::Ready);
     assert!(told.seq > answer.seq);
+}
+
+// C8: also a panic while the page is told of the press ends the opening
+#[test]
+fn a_panic_while_the_press_is_told_is_a_closed_opening() {
+    let bed = Bed::new();
+    let first = AtomicBool::new(true);
+    bed.a().on_steam_news(move || {
+        assert!(!first.swap(false, Ordering::SeqCst), "a bug in the shell");
+    });
+    let press = std::panic::AssertUnwindSafe(|| bed.a().open_steam());
+    assert!(std::panic::catch_unwind(press).is_err());
+    assert_eq!(bed.result(), Some(OpenResult::Closed));
 }

@@ -176,13 +176,17 @@ impl App {
         let stopped = self.steam_last_state() == Some(SteamState::Stopped);
         let now = self.steam_now();
         let mut begun = None;
-        self.change_and_tell(|s| begun = Some(s.begin(now, action, stopped)));
+        let news = self.change_signs(|s| begun = Some(s.begin(now, action, stopped)));
         let mut pressed = Pressed {
             app: self,
             press: begun.expect("a press was begun"),
             log: None,
             answered: false,
         };
+        // from here on a panic ends the opening
+        if news {
+            self.tell_news();
+        }
         pressed.log = host.log_path();
         let asked = checks().and_then(|(state, what)| {
             let stopped = state == SteamState::Stopped;
@@ -282,9 +286,13 @@ impl App {
     /// Change the signs, and tell it when the page has news.
     pub(super) fn change_and_tell(&self, change: impl FnOnce(&mut SteamSigns)) {
         if self.change_signs(change) {
-            if let Some(tell) = self.steam_news.get() {
-                tell();
-            }
+            self.tell_news();
+        }
+    }
+
+    fn tell_news(&self) {
+        if let Some(tell) = self.steam_news.get() {
+            tell();
         }
     }
 
