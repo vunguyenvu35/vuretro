@@ -62,3 +62,19 @@ The other page tests and the scenarios: section 2 of the page's handoff. In an e
 - **The app was not started; no Steam, no Wine.** Tauri's own delivery (events, answers, their order), `watch_openings` in the running app and the app's web view are untested. The contract test calls `App` and the shell's step, not the Tauri command itself; it only checks that the command is registered.
 - From the list of page test r2: a real reload, the real first setup, the notice's 12 s when Steam comes to the front, V-M1 and V-M2, a sleeping Mac.
 - Linux and Windows.
+
+## 6. Addendum, same day: the TA's R8 and R8b, and R2 of page test r3
+Code head `ad1e583`; only this addendum comes on top. Sections 1 to 5 describe `d6793c3`. The first ruling in section 4 (T8) is replaced by R8, and the TA has brought the ADR index up to date.
+
+| What | Now | Seen failing first |
+|---|---|---|
+| R8, core | At the limit: the look failed, `unknown`; Steam is not there although its Wine server is, `closed`; else `noWindow`. New value `WindowThere::Failed` | 2 tests |
+| R8b, shell | A telling that panics no longer ends the thread, and is tried again after at most 1 s | 1 test |
+| R2, page | `initSteam` waits for its listeners, then reads the status; also when registering fails | 1 of 2 tests in `ui/src/lib/steam.start.test.js` (the other guards the failing listener and passed before, with an unhandled error) |
+| REQ-STEAMSTART-06 | One line for the case `closed` at the limit; for the BA to check | |
+
+- **Expected value changed, by R8:** `an_opening_whose_looks_always_panic_still_keeps_its_limits` wants `Unknown` at 900 s, not `NoWindow`. The contract JSON did not change.
+- Clean extract of `31e3a23` (all the Rust code): fmt and clippy `-D warnings` of the five crates clean; core 131, 4, 233, library 765, 16, src-tauri 51 passed, 0 failed. Only page files, `package.json` and the Tester's report changed after it.
+- Clean extract of `ad1e583`: `npm run build` without a warning; 318 page tests pass, 0 fail, the contract among them; 10 scenarios at both sizes, 20 ok.
+- Skipped: play and runner tests (not changed; clippy compiled them), the other page tests and scenarios (CD-006).
+- **Not verified:** the gap of R2 on a real page load in the app. If registering a listener never answers at all, the status is not read. An end that is lost in another way still leaves the card until the next status or press (page test r3 suggests reading now and then; not built).
