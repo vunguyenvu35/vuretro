@@ -117,3 +117,39 @@ These are the user's tries; agents start no Wine or Steam for this. The fault it
 ## 8. For the BA
 
 REQ-FRONT-05: "No message tells the person" stays true for the screen; add that one line in `native.log` says it, with test R8, and that the guide has the line of section 2. Limit: without the proof, a window that is too big or not centred stays so; only the log says why.
+
+## 9. Conformance of the build (58cd833, read 2026-12-29, nothing run)
+
+The build follows the design. Rulings:
+
+| Point | Ruling |
+|---|---|
+| `choose_for_zoom` of its own | Accepted. The old zoom never looked at who is in front either; one function for both would have changed it |
+| `still_free` | Accepted: the proof takes a moment, and the person's choice comes first. **One correction (C1)** |
+| Activation by PID | **As strong as before.** The old code sent `activateWithOptions:` (3) to the `NSRunningApplication` from the list; the new one sends the same message to the object of the same kind for that PID. macOS judges by who asks and by the yield, not by how the object was found. The yield still comes just before it. The frame step always looked the app up by PID. **One correction (C2)** |
+| A game that ended within the 60 s gets the log line | Untrue for the person who reads it; cured by **C3** |
+| The line in the next game's log | Closed by C3 as well, but for the instant between the end of the game and the count: the next game can start only after this one ended |
+
+**To change in code before the merge**
+
+| # | Where | Change |
+|---|---|---|
+| C1 | `src-tauri/src/front.rs:333-335`, test `:1026` | When macOS names no app in front for a moment (it can happen while the front changes hands, just after the yield), `still_free` is `true`. Today it ends the search for good, where the old code would have raised the game |
+| C2 | `front.rs:122-124` (`number`), used for `processIdentifier` in `front_pid` and `wine_pids` | Read the PID with its real type, a 32-bit `i32`, in a function of its own. It is read as 64 bits now, whose upper half the calling convention does not promise, and `u32::try_from` would then drop the app without a word. The old code read the front app the same way, but cut the game's PID to 32 bits. Not seen to happen; a precaution, because the fault would be silent. `activationPolicy` and `count` stay `isize` |
+| C3 | `src-tauri/src/commands/launch.rs`: `watch`, after `core.watch(..)` returns (`:131-133`); `launch_game`, `:205` and `:218` | Raise `STARTS` once more when the game has ended. Take `let start = STARTS.load(..) + 1;` **before** `watch(..)`, not after it, so that a game that ends at once is not missed. The comment of `STARTS` says "starts and ends" |
+
+Tests: C1 changes one line of `the_front_is_looked_at_again_after_the_proof`; C3 is covered by R8 for its rule, and by reading for the two places. C2 cannot be tested without an app.
+
+**Is there a start that was raised before and is not now?**
+
+| Start | Answer (by reading) |
+|---|---|
+| The game's app in another process tree (a launcher, `start.exe`) | proven: the tie does not use parents |
+| Virtual desktop | the window belongs to the prefix's `explorer.exe`; it is tied like any other, and services are not left out here |
+| Sikarugir with DXMT or D3DMetal | the same engine and Wine server; the graphics parts change only libraries. The tie was seen on Sikarugir 10.0 and Staging 11.21, **not** with a D3DMetal game |
+| An engine whose program is `wine64` | not raised before either (the filter `/wine` is the old one) |
+| A game whose regions cannot be read once, or need more than 65 536 calls | **not raised, unlike before.** Rare, not seen; the log line says it. The game can still take the front itself through the yield |
+| The game takes the front by itself before it is proven (one app, or the other of two) | keys reach it, but the search ends (`Elsewhere`), so the frame step and the centring are left out. The same happened before when the game was quicker than the first look; a proof that needs a second round makes that time longer. Accepted as a limit: look at the frame in the user's try |
+| Every start | later by the time of the proof: normally within the same round, at most the next ones of 500 ms |
+
+No agent has seen a real game come to the front with this build: that is the user's try (section 6), and it should include one D3DMetal game.
