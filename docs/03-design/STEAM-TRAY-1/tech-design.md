@@ -146,6 +146,8 @@ The copy is not shown on the Storage page. Its real cost is a few MB, and `size_
 
 ### 3.2 `ensure(paths, stock_wine, pairing, bytes) -> EngineChoice` (only when no process of the Steam prefix runs)
 
+> DEF-034 (design of 2026-12-28, not built yet) replaces this condition, here and in 5.1, by "only when the prefix is not live": [DEF-034 design](../DEF-034/tech-design.md).
+
 1. Without a pairing, or with the override `VURETRO_STEAM_ENGINE=stock`: prune (step 8), then return stock with reason `no-pairing` or `override`.
 2. Resolve the stock root from `stock_wine` (canonical path, two levels up from `bin/wine`, as `dxmt_engine` does). It must be `engines_dir/sikarugir-10.0`, a real directory and not a link (the id is reserved, so it is always the app's).
 3. **Already there?** `<key>/` exists, holds the mark for `patched_sha256`, `program_in(<key>/sikarugir-10.0)` exists, and the SHA-256 of `<key>/sikarugir-10.0/<rel_path>` equals `patched_sha256`. Then prune and return the copy. The hash costs about 1-2 ms for 535 KB. A copy that fails this check is removed and made again.

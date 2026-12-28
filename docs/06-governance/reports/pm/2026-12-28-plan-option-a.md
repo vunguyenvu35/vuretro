@@ -1,0 +1,135 @@
+---
+id: PLAN-OPTION-A
+status: in force
+date: 2026-12-28
+author-role: pm
+sources: docs/06-governance/decisions/CD-046.md (option A); docs/04-wbs/backlog.md (the 34 rows, read in full); docs/06-governance/PENDING-DECISIONS.md; tech designs of STEAM-STARTING-1 (branch, 25642ac), PLAY-LOCK-01 and WIZ-ARCHIVE; file lists of defect/DEF-034 (60d4495) and wiz-archive-step3b (48137f1); code of main at 63aa192, read only
+links: docs/00-overview/PLAN.md, docs/06-governance/process.md, docs/06-governance/reports/pm/2026-12-28-trial-option-a.md
+---
+Role: pm
+
+# Working plan for option A: a finished version for the Mac
+
+The user chose it on 2026-12-28: "A: bản hoàn chỉnh Mac". The list is fixed: 34 items, and 3 the user added the same day, "Thêm cả ba" (CD-046 sections 5 and 7), so 37. The backlog holds the states; this file holds only the order. The PM updates it after each merge.
+
+**No stops until the final review** (the user, 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt"; reading and limits: CD-046 section 6). A choice with an expert recommendation follows it and goes into the [final review](final-review-option-a.md). In the table below, "approval by the user before code" now stops work only for what CD-046 section 6 keeps with the user: here anything that deletes the user's files (WIZ-ARCHIVE-CRASH), and "test all".
+
+**Rules for every wave**
+- One run is 45 minutes or less, one role (PRO-37). At most **two Rust builds at a time** on this Mac: a Tester or PM build counts too. Docs-only runs (BA, TA, Designer) do not count.
+- One writer per set of files (section 2). One merge at a time; `CHANGELOG.md` is joined at the merge.
+- Each code item: Engineer, Tester PASS, PM merge and clean-up.
+
+## 0. The evening of 2026-12-28: order, and what may start
+The user approved tonight's recommendations in advance and expects a report on 2026-12-29 (CD-046 section 8). The order is the coordinator's.
+1. **STEAM-STARTING-1 with DEF-034 slice B: may start now**, first of all; then a local build. The branch `feature/STEAM-STARTING-1` first takes in `main`. No other item may work in `crates/library/src/adapters/steam/` meanwhile.
+2. **Beside it: DEF-033 with PANIC-CARD-1**, in work on `defect/DEF-033` (`launch.rs` only), then one test for both.
+3. **Beside it: SEC-AUDIT-1.3 step 1**, in work on `design/SEC-AUDIT-1.3` (the storage adapter only).
+4. Then the rest, by the table below. Still waiting for STEAM-STARTING-1: DEF-035, the code of PC-HANDOFF-1, PLAY-LOCK-01, SEC-AUDIT-1.3 step 2.
+
+Three items that build Rust are more than the two builds allowed at a time: their runs take turns, Steam first.
+
+## 1. Waves
+E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), without repeats.
+
+| Wave | Item | Runs | Depends on | Approval by the user before code |
+|---|---|---|---|---|
+| **1, now** | DEF-034 slice A | done | **merged 2026-12-28 (9ed4553)** | none (approved) |
+| | DEF-033 with PANIC-CARD-1 | E2 T1 | DEF-033 **built** (6818ed8); PANIC-CARD-1 on the same branch, then one test for both | none |
+| | DATA-SAFE-SAVES-1 and SCAN-UNREADABLE-1, design and specs | TA1 BA1 | design **ready** (1b0446c), no ADR; a BA writes the specs | none (on recommendation) |
+| | SEC-AUDIT-1.3 with 1.2, design | TA1 | **ready** (11e99ea): level 2, two steps | none |
+| | PC-HANDOFF-1, design | TA1 | **ready** (28cc905): level 1 | none |
+| | PC-HANDOFF-1, spec and Wine Staging check | BA1, Domain expert 1 | the design; the check uses an engine and a prefix of the team's own | none |
+| **2** | STEAM-STARTING-1 with DEF-034 slice B | E6 D1 T2 | **may start now** (slice A is merged). The first run also fixes TEST-STEAM-UNSTEADY-1. **Run 0 ends with one Steam start by the Engineer in the team's test prefix (section 4); run 4 waits for its log** | none for the screens (approved); Q-25 (P-32) for slice B |
+| | SEC-AUDIT-1.3 with 1.2, step 1 (safe reading and saving) | BA1 E3 T1 TA1 | spec and design ready (8bdac15); the three Engineer runs share one merge | none (the clean-up offer: decided by the user, CD-047; the rest on recommendation) |
+| | DATA-SAFE-SAVES-1 (E2) and SCAN-UNREADABLE-1 (E1), code | E3 T1 | specs; SEC-AUDIT-1.3 step 1 merged (they use its safe-file part and its check in `native_installer.rs`); one test round for both | none (on recommendation) |
+| | RAISE-WRONG-WINE-1 | E2 T1 | DEF-033 with PANIC-CARD-1 merged (same file) | none, unless it needs a new native call |
+| | REN-04 and WIZ-ARCHIVE-CRASH, designs | TA2 | nothing | CRASH: yes, if anything is removed without asking |
+| | WIZ-ARCHIVE 3b, repeat of the flaky test | T1 | a quiet Mac: **no other build for 30 min**; P-11 | P-11 |
+| **Tester round** | what the team can cover of the 18 tries (section 4) | T4 | STEAM-STARTING-1 and slice B merged for the Steam part; the rest can start when a build slot is free | none |
+| **3** | PLAY-LOCK-01 | E5 D1 T2 | STEAM-STARTING-1 merged | spec and screens approved; question 5 of section 5 |
+| | SEC-AUDIT-1.3 with 1.2, step 2 (the notices, ADR-014) | TA1 D1 E2 T1 | STEAM-STARTING-1 merged; not beside PLAY-LOCK-01 (same page files) | none (on recommendation) |
+| | PC-HANDOFF-1, code | E3 T1 | DEF-034 slice A **and** STEAM-STARTING-1 merged; spec and Wine Staging check done; not beside DEF-035 (same Steam folder) | none (on recommendation) |
+| | DEF-035 | E1 T1 | STEAM-STARTING-1 merged | none |
+| | SEC-AUDIT-1.1, design, spec and words | TA1 BA1 D1 | design revision 3 and spec **ready** (bfa1c77) | ADR-015 accepted by the user (CD-048) |
+| **4** | WIZ-ARCHIVE 3b (rebase, new test round), then 4b | E4 T3 | wave 2 repeat; PLAY-LOCK-01 merged | none (spec and screens approved) |
+| | REN-04, code | E2 T1 | PC-HANDOFF-1 merged (same file) | only if the design changes what the user sees |
+| | WIN-41, the open part (centring, guide note) | TA1 E2 T1 | nothing (P-25 = A on recommendation) | none |
+| **5** | WIZ-ARCHIVE step 2, then 5b | E3 D1 T2 | 4b and REN-04 merged | none |
+| | WIZ-ARCHIVE-CRASH, code | E1 T1 | 3b and step 2 merged | as wave 2 |
+| | SEC-AUDIT-1.1, code | E3 T1 | SEC-AUDIT-1.3 step 1 and 4b merged | none (CD-048) |
+| | STEAM-1 slice 4 (guide, contracts, clean-up) | TA1 E1 T1 | all Steam items merged | none |
+| **Build 2** | final build, the user's last tries, full suite | PM1 T1 | all above | **"test all"** and the user's final yes |
+
+The rows add up to about 93 runs. The designs of 2026-12-28 added 15: 8 for SEC-AUDIT-1.3, 4 for PC-HANDOFF-1 and 3 for SEC-AUDIT-1.1. The three added items are 7 more. With merges and about one repeat in five it is about 120, against the 90 of CD-046. Faults found in the user's tries are not in it.
+
+## 2. Files that several items touch: never in parallel
+
+| Files | Items, in this order |
+|---|---|
+| `crates/library/src/adapters/steam/` | DEF-034 A, STEAM-STARTING-1 with B, DEF-035, PC-HANDOFF-1 (moves the look at processes to a folder of its own), STEAM-1 slice 4 |
+| `crates/core/src/service.rs`, `ports.rs`, `model.rs` | STEAM-STARTING-1 (`ports.rs`, `service/steam.rs`), PLAY-LOCK-01, WIZ-ARCHIVE 3b, 4b, SEC-AUDIT-1.1 |
+| `crates/library/src/adapters/store.rs` | SEC-AUDIT-1.3 with 1.2 (one change), then SEC-AUDIT-1.1 |
+| `crates/library/src/adapters/wine_installer.rs`, `launcher.rs` | PC-HANDOFF-1, REN-04, WIN-41, WIZ-ARCHIVE step 2, WIZ-ARCHIVE-CRASH |
+| `src-tauri/src/commands/launch.rs`, `front.rs` | DEF-033 with PANIC-CARD-1, RAISE-WRONG-WINE-1, WIN-41 |
+| `src-tauri/src/main.rs` | STEAM-STARTING-1, SEC-AUDIT-1.3 step 2, WIZ-ARCHIVE 3b (its branch already conflicts here), SEC-AUDIT-1.1 |
+| `ui/src/App.svelte`, `lib/mock.js`, `lib/store.svelte.js` | STEAM-STARTING-1, then PLAY-LOCK-01 and SEC-AUDIT-1.3 step 2 one after the other, WIZ-ARCHIVE 5b |
+
+SEC-AUDIT-1.3 step 1 stays inside the storage adapter (`store.rs`, `storage.rs`, two new files and two `mod` lines), so it can run beside STEAM-STARTING-1. Step 2 also needs one check in `service.rs`.
+
+## 3. Start now, beside DEF-034 and STEAM-STARTING-1
+Both Steam items stay in `adapters/steam/`, `core/src/steam*.rs`, `ports.rs`, `commands/steam.rs` and the page. None of the three below touches those. DEF-033 is the second Rust build; the two TA runs build nothing. Each delegation adds the opening sentence, the estimate and the cargo prefix of `delegation-prompts.md`.
+
+1. **DEF-033, Engineer** (level 1, about 35 min, branch `defect/DEF-033`, own worktree). When "Run the installer" of a disc fails by a panic, the card "Setting the game up" stays for ever, because `run_pc_installer` in `src-tauri/src/commands/launch.rs` (about line 220) sends `pc-prepared` only after a normal return. First a failing test with a forced panic, then the fix: after every end, a panic included, `pc-prepared` is sent once and the person gets a plain message, never "task ... panicked". The busy answer (`PC_BUSY`) still sends nothing. Look whether `prepare_pc` and `retry_pc_base` in the same file have the same gap and report it; do not fix it silently. Only `launch.rs`. Checks: the Tauri row (fmt, clippy, tests of `launch`), on a clean extract. Hand over to a Tester.
+2. **SEC-AUDIT-1.3 with 1.2, TA: done, 11e99ea.** The brief was (docs only, about 35 min): One bad entry in `library.json` makes the whole library read as empty, and the next save can overwrite it (`read_json`, `write_json` in `crates/library/src/adapters/store.rs`). Write a short rule the Engineer can test: a bad entry is kept aside and the rest loads; the damaged file is copied before any overwrite (name, how many copies); a whole file that cannot be read; the same for `settings.json`; write to a temporary file, then rename; how a failed write is reported without changing `ports.rs` or `service.rs` in the first step. Say whether the person must be told, whether an ADR or level 2 is needed, and split the code into runs of 45 minutes. Use made-up files only; never open the user's data folder.
+3. **PC-HANDOFF-1, TA: done, 28cc905.** The brief was (docs only, about 30 min): A launcher that starts the game and then ends makes the app stop the whole Windows of that game (`wineserver -k`; `spec()` in `wine_installer.rs`, `Runner::cleanup` in `launcher.rs`). Read the row, the Domain expert's answer Q-05 (`2026-12-21-quickexit-answers.md`) and ADR-007. Decide how the app sees that other programs of the same prefix still run, what it waits for and how long, that Stop still ends everything, and what happens to the quick-exit card and the play time. Rule on level 1 or 2 and on REQ-QEXIT-06, which describes today's behaviour. Name the failing test with a stand-in `wine`. Nothing is run with real Wine.
+
+## 4. The 18 tries: what the Tester can cover
+Session 1 was done on 2026-12-28 ("Đều được"; [record](2026-12-28-trial-option-a.md)). The team covers what it can with made-up data and its own folders; the rest is one session in the [final review](final-review-option-a.md). The app itself always opens the user's data folder, and clicking in it for the user is not allowed. So the Tester uses headless Chrome with sample data, tests in temporary folders, and the backend with a data folder of its own (`VURETRO_DATA`, existing ignored tests).
+
+| Item | The Tester can cover | Cannot, and why |
+|---|---|---|
+| WIZ-PICKER-TEXT | Done | nothing |
+| SET-13, UI-39, UI-40 | the "Look" cases left, in headless Chrome: sizes, narrow window, light theme, forced colours, keyboard, mouse drag, simulated gamepad; backup and restore in a temporary folder | real gamepad and trackpad, native menu: hardware and the real app |
+| UI-PCART | list, details, Continue card; the icon taken from a sample program | a real new game in the real app |
+| UI-LAUNCHCARD-TEXT | the card with real winetricks lines and a long string | a real first launch seen on the screen |
+| ZIP-PROGRESS | the texts for 17 GB | what the user saw on 14 December |
+| ZIP-SPACE | a real unpack onto a small disk image that is too small (to be tried) | nothing more, if that works |
+| ZIP-ZSTD | nothing left on the Mac | Windows and Linux compile check: no machine, CI is off |
+| BASE-RETRY, BASE-CABEXTRACT | the real tools in a new prefix with a stand-in game; the second start installs nothing | playing BlazBlue (the user's game); an Intel Mac |
+| PC-QUICKEXIT-1 | a small Windows program that ends within 15 s, through the backend; the card in headless Chrome | both together in the real app |
+| STEAM-TRAY-1, STEAM-DOCK-2 | in the test prefix: engine line, one Dock icon by `lsappinfo`, close by command, reopen, nothing left after a stop | the X while Steam is in front, minimize, Cmd+H, Spaces, full screen, the menu bar, a game's keys: need a person's hand and eye |
+| STEAM-KEYFOCUS-1 | nothing beyond the tests that exist | needs a real key press in a real game |
+| WIN-42, GFX-09, POS-10 | nothing | the user's own games; POS-10 also needs the Accessibility permission |
+
+So 7 items can be covered but for hardware or the real screen (SET-13, UI-39, UI-40, UI-PCART, UI-LAUNCHCARD-TEXT, ZIP-PROGRESS, ZIP-SPACE), 5 in part, 4 not at all; ZIP-ZSTD has nothing left on the Mac and WIZ-PICKER-TEXT is Done. A Tester PASS on a part does not close the row; the final review does.
+
+**The Steam start of STEAM-STARTING-1 run 0: by the Engineer, in the team's test prefix.** The records show it is possible: the [handoff of 2026-12-24](../../../08-implementation/reports/engineer/2026-12-24-handoff-steam-tray-1-steam-dock-2-r1.md), addendum "Team checks on r3.1", has five cold starts there without the user, "Steam signed in by itself", with scripts `60-starts.sh` and those of the r3 spike. The prefix is `dev.vuvn.vuretro-steamtest/e1-sikarugir`, a folder of its own beside the app's ([trial](../../../01-business-analysis/reports/domain-expert/2026-12-23-winemac-trial.md)). Limits:
+- That Steam is signed in with **the user's account**. Start, read the window list, stop; no store, install, purchase or setting, and no account name in a log.
+- Only when the user's own vuretro and Steam are not running. Never stop a process the Engineer did not start.
+- It shows the main window, and maybe the small 700 x 440 one seen on 2026-12-24. The sign-in window, Steam's update window and the uninstall question will probably not come; they stay unverified, and the design's fallback covers them.
+- Whether the prefix is still there was not checked by the PM. If it is gone or signed out, stop and report; do not sign in.
+
+## 5. Questions that A needs
+**Rows 1 to 6: decided on recommendation 2026-12-28, for the final review.** The user has not approved them.
+
+| # | Question | Recommendation (PM; opinion unless said) | Needed before |
+|---|---|---|---|
+| 1 | P-32: after a crash of vuretro, the notice about the missing Dock fix shows only at the next start of Steam. Fine? | Yes: rare, no harm, more code otherwise | DEF-034 slice B |
+| 2 | P-11: repeat the flaky archive test on a quiet Mac (30 min, the team pauses), rather than install another toolchain | A, repeat first: it changes nothing on the Mac | WIZ-ARCHIVE 3b |
+| 3 | P-25: the look of the GGST window | A: centred, normal title bar, the green button does not change the size. The game cannot be set to Windowed automatically, so it stays one choice in the game's own options | WIN-41 |
+| 4 | T-02, T-03 and a full disk: may they stay "not tried" for A? (`cabextract` downloaded outside the app, an Intel Mac, an archive on a full disk) | Yes: A is for this Mac; the app fetched its own copy and it ran here on 2026-12-15 | closing BASE-CABEXTRACT, BASE-RETRY, ZIP-SPACE |
+| 5 | PLAY-LOCK-01 adds one field to the data the page reads. Is a line in the interface document enough, without an ADR? | Yes (also the TA's proposal: additive, already decided in CD-036) | PLAY-LOCK-01 |
+| 6 | ZIP-ZSTD: may the compile check on Windows and Linux be left out? | Yes: A is for the Mac only; the check comes back with option C or a release for those systems | closing ZIP-ZSTD |
+
+Later, when the design is there: WIZ-ARCHIVE-CRASH if it removes anything, and "test all" at the end. **Not needed for A:** P-10, P-12 to P-24, P-26 to P-30. P-22 (how leftovers of an unpack show in Disk space) belongs to WIZ-ARCHIVE-STORAGE, which is not on the list.
+
+## 6. States
+Corrected on 2026-12-28 where the records settle them: 14 merged items now say Awaiting test (three of them had no state column), the items in work say In progress, and WIZ-ARCHIVE-5B3B says Selected. WIZ-PICKER-TEXT is Done.
+
+Still in doubt, nothing changed:
+- **WIZ-ARCHIVE-5B3B:** its name leaves out 4b and step 2, which the parent row still owes; this plan counts them.
+- **BASE-RETRY:** no approval of its spec text is recorded. GFX-09 and POS-10 have no Tester report that this pass found.
+- **STEAM-1:** slice 4 says "cleanup" without a list; the TA names it before the run.
+
+## 7. Not verified
+Nothing was built or run. File overlaps come from designs, branch file lists and reading; an item without a design may touch more. That DEF-034 round 2 stays in its files is from its branch today.
