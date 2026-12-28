@@ -1,7 +1,7 @@
 ---
 id: SPEC-PC-QUICKEXIT
 status: >
-  review for revision 3 (REQ-QEXIT-06 and REQ-QEXIT-18..25, item PC-HANDOFF-1, not built): decided on recommendation, under the stakeholder's word of 2026-12-28 that approves the recommendations of that evening in advance (CD-046, section 8); the stakeholder has not seen this text, so it stays in the final review.
+  review for revision 3 (REQ-QEXIT-06 and REQ-QEXIT-18..25, item PC-HANDOFF-1; built: merged to main as 6283a17 on 2026-12-29 after Tester PASS r2): decided on recommendation, under the stakeholder's word of 2026-12-28 that approves the recommendations of that evening in advance (CD-046, section 8); the stakeholder has not seen this text, so it stays in the final review.
   Revision 2, everything else: approved (built: merged to main as 8cb013c on 2026-12-21 after Tester PASS r2, per the backlog row PC-QUICKEXIT-1; not Done until the stakeholder sees the card on a real quick exit)
 date: 2026-12-28
 revised: 2026-12-23, DOCREF-SPECFIX-1 (BA): status note and proposed priorities only; no requirement changed
