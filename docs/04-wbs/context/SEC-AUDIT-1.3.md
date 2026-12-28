@@ -40,6 +40,7 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - **Timing of section 5 not measured:** the Mac had a load of 35 to 80. The test is there: `cargo test --release -p vuretro-library --test data_files -- --ignored --nocapture budget`
 - E3 (engineer, 2026-12-28), tests a3f4fcf: 10 of 11 new tests red (N16 held already). `kept_games.rs`; one line of N13 was corrected in the code commit: after a new start a healthy file names the link again, so a folder that no game uses may be offered
 - The checks of E1 and E2 ran in the shared `cargo-target/root`; they were repeated with E3 in `cargo-target/sec-audit-13`
+- E3 at 75b2f22, own target folder: clippy clean (library, runner). Breaks of the code: 2 of 10 done, both caught. **Left for the handoff run:** the other 8, `vuretro-runner` tests, `cargo check` in src-tauri, the clean extract, the timing (only with a load under 15)
 ## How step 1 is built (for the Tester, the TA and E4)
 - `store.rs`: one lock `files` holds a `State` per file, the linked folder of the file, `marks_due` and the lines the log could not take. It is not re-entrant
 - Load: `look` = `read_and_copy`, then `looked` (settings: decides if marks are due and makes them at once). Save: `may_write_over`, `before_write` (marks), `safe_file::replace`, `written`
