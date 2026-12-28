@@ -65,6 +65,8 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 43 | **[ngày 2026-12-29, chưa duyệt]** REN-04: khi không có được **DXVK**, game vẫn mở bằng thư viện của Wine, và app báo trên thẻ sau khi game đóng. Lần cài đầu từ đĩa cũng không bị dừng vì thiếu DXVK nữa. Dòng này **đổi dòng 27**, vốn ghi rằng chỉ log nói điều đó | Bạn biết vì sao hình chậm hoặc lỗi, và vẫn chơi được. App thử lại ở lần Play sau | Không mở game khi thiếu DXVK, hoặc chỉ ghi log như dòng 27 | |
 | 44 | **[ngày 2026-12-29, chưa duyệt]** REN-04: khi không có được **DXMT** hoặc **D3DMetal**, bấm Play thì game **không mở** và app nói lý do | Game đã chọn hai renderer này không chạy đúng nếu thiếu chúng | Mở bằng thư viện của Wine rồi báo, như với DXVK | |
 | 45 | **[ngày 2026-12-29, chưa duyệt]** REN-04: nếu chỗ của một thư viện là một liên kết hoặc thư mục, app để nguyên và chỉ báo **một lần**, ở lần đổi renderer đó | Không đụng vào thứ bạn tự đặt, không báo lặp lại mỗi lần Play. Game có thể chạy không đúng | Báo ở mọi lần Play | |
+| 46 | **[ngày 2026-12-29, chưa duyệt]** SCAN-UNREADABLE-1 (nói rõ thêm dòng 20): nếu bạn chỉ liên kết một thư mục và chưa từng thêm hoặc cài game nào vào vuretro, thì Disk space không mời dọn thư mục game nào | App chưa có thư mục `roms` nên không chắc đã thấy hết game. Chỉ tốn dung lượng, không mất save, và ít người gặp | Coi như không có game riêng và vẫn mời dọn | |
+| 47 | **[ngày 2026-12-29, chưa duyệt]** SCAN-UNREADABLE-1, giới hạn: ổ rời đã rút mà thư mục gắn ổ còn một file thường, thì game trên ổ đó vẫn trông như đã xóa và có thể được mời dọn | App không phân biệt được với một thư mục bình thường. Clean vẫn hỏi lại trước khi xóa | Nhớ ổ nào chứa game và không mời dọn khi thiếu ổ (tốn thêm công) | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
@@ -97,7 +99,7 @@ Nhóm **chưa làm** việc này, vì danh sách 37 mục là cố định.
 | SAVE-NAME-CLASH-1: hai game trùng tên file ở hai hệ máy phải có file save riêng | Hiện chúng dùng chung file save và các ô save, nên ghi đè lên nhau và có thể mất save. Thấy khi đọc code, chưa chạy thử | lớn hơn các việc trước: phải chuyển các file save đang có, cần thiết kế riêng | Thêm vào, ưu tiên cao | |
 
 ### Việc tìm thấy thêm, không nằm trong danh sách
-Đã ghi vào danh sách chờ, nhóm không đề nghị thêm: LIB-UNREADABLE-MSG-1 (báo rõ hơn khi không đọc được thư mục game), CORE-OWN-SAVES-1 (11 bộ giả lập mặc định tự ghi file save riêng; vuretro chưa bảo vệ đủ các file đó), SS-ENV-1, DOC-LEFTBEHIND-1, DATA-SAFE-CONFIG-1, SINGLE-INSTANCE-1, IMPORT-SAVE-1, QUIT-PLAYTIME-1 (thoát vuretro khi đang chơi game Windows thì mất thời gian chơi của lần đó).
+Đã ghi vào danh sách chờ, nhóm không đề nghị thêm: LIB-UNREADABLE-MSG-1 (báo rõ hơn khi không đọc được thư mục game; người kiểm tra thấy đáng làm, vì chỉ một liên kết hỏng cũng dừng mọi lời mời dọn mà chỉ log nói lý do), CORE-OWN-SAVES-1 (11 bộ giả lập mặc định tự ghi file save riêng; vuretro chưa bảo vệ đủ các file đó), SS-ENV-1, DOC-LEFTBEHIND-1, DATA-SAFE-CONFIG-1, SINGLE-INSTANCE-1, IMPORT-SAVE-1, QUIT-PLAYTIME-1 (thoát vuretro khi đang chơi game Windows thì mất thời gian chơi của lần đó).
 
 Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn mục đầu có thể làm mất save hoặc file nên đáng xem trước:
 - BACKUP-SYSTEM-1: bản sao lưu không có thẻ nhớ chung của Dreamcast và PS2 (theo tài liệu, chưa thử).
@@ -150,6 +152,7 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 | 6e | Mở một game Mega Drive, Master System hoặc Game Gear, nếu bạn có | Game có mở lên không, hay tắt ngay? | GENESIS-CRASH-1 |
 | 6f | Với một game Windows dùng Direct3D 11: chọn renderer DXMT rồi Play; đổi sang renderer của Wine rồi Play; đổi lại DXMT rồi Play | Cả ba lần game có lên hình không? Có thẻ báo nào không? Gửi nhóm `~/Library/Application Support/dev.vuvn.vuretro/logs/renderer.log` | REN-04 |
 | 6g | Chỉ khi máy chưa từng tải DXVK: tắt mạng, chọn DXVK cho một game Windows rồi Play, sau đó thoát game và bật mạng lại | Game có vẫn mở không? Sau khi thoát, thẻ có nói "DXVK could not be added" và đọc có dễ hiểu không? | REN-04 |
+| 6h | Nếu muốn: liên kết một thư mục game nằm trong Documents. Khi macOS hỏi quyền thì từ chối. Mở Settings, Data, Disk space, nhưng **đừng bấm Clean**. Sau đó cho phép lại trong System Settings | Có mục "Left behind by a removed game" nào không? (không được có) | SCAN-UNREADABLE-1 |
 
 **Phần 2: Steam (khoảng 15 phút)**
 
@@ -176,6 +179,7 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - Khôi phục bản sao lưu trên dữ liệu thật.
 - SEC-AUDIT-1.3 bước 1 (đọc và lưu thư viện an toàn): mới chạy với dữ liệu giả, chưa chạy trong app hoặc với thư viện thật. Lưu bị lỗi hiện chỉ thấy trong `logs/data.log`.
 - File save mà 11 bộ giả lập mặc định tự ghi (có Saturn, DS, Dreamcast, GameCube, PS2, PSP, 3DS): mới biết qua đọc code và tài liệu, và vuretro chưa bảo vệ đủ.
+- Thư mục game không đọc được (SCAN-UNREADABLE-1): thử với thư mục thật và ảnh đĩa nhỏ. Chưa thử trong app, với ổ USB thật, ổ mạng, iCloud, hoặc khi chính macOS từ chối quyền (bước 6h).
 - Đổi renderer của game Windows (REN-04): thử với file tự làm, Wine thật ngoài app và trang thử với dữ liệu mẫu. Chưa thử trong app, với game thật, hoặc với DXVK, DXMT, D3DMetal thật (bước 6f, 6g). Game từng đổi renderer bằng bản cũ mà không còn dấu nào thì app không tự sửa được.
 - Stop đóng game máy console đúng cách, và ghi save an toàn với hai bản sao: mới chạy với bộ giả lập giả và, không có cửa sổ, với ba bộ thật (Game Boy, Game Boy Advance, và Mega Drive chỉ sau khi người kiểm tra tạm sửa lỗi GENESIS-CRASH-1 trong bản riêng), dùng game tự làm. Chưa thử trong app hoặc với game thật (bước 6a đến 6d).
 - Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.

@@ -24,7 +24,7 @@ The user approved tonight's recommendations in advance and expects a report on 2
 1. **STEAM-STARTING-1 with DEF-034 slice B: merged 2026-12-29 (1174783)**; it is in the local build for the user, `vuretro-builds/2026-12-29-ef01b77/`. The folder `crates/library/src/adapters/steam/` is free again.
 2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** RAISE-WRONG-WINE-1 (same file) may start now.
 3. **SEC-AUDIT-1.3 step 1: merged 2026-12-29 (ef01b77)**, in the same build. DATA-SAFE-SAVES-1 E1 to E3 and SCAN-UNREADABLE-1 may start.
-4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** **E1 to E3: merged 2026-12-29 (868a941).** SCAN-UNREADABLE-1 may start from `main`.
+4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** **E1 to E3: merged 2026-12-29 (868a941).** **SCAN-UNREADABLE-1: merged 2026-12-29 (9147dce).**
 5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **REN-04: merged 2026-12-29 (2707cff).** **May start now:** PC-HANDOFF-1 run 1b, PLAY-LOCK-01. SEC-AUDIT-1.3 step 2 may start too, but not beside PLAY-LOCK-01 (same page files). SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
 
 Rust builds take turns, Steam first (the coordinator, same evening: start one only when fewer than three run).
@@ -58,7 +58,7 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | SEC-AUDIT-1.3 with 1.2, step 1 (safe reading and saving) | done | **merged 2026-12-29 (ef01b77)** | none |
 | | DATA-SAFE-SAVES-1 R1 (Stop closes a console game properly) | done | **merged 2026-12-28 (62ea62f)** | none |
 | | DATA-SAFE-SAVES-1, E1 to E3 | done | **merged 2026-12-29 (868a941)**; E4 after option A | none |
-| | SCAN-UNREADABLE-1, code | E1 T1 | **may start now**, from `main` | none (on recommendation) |
+| | SCAN-UNREADABLE-1, code | done | **merged 2026-12-29 (9147dce)** | none |
 | | RAISE-WRONG-WINE-1 | E2 T1 | **may start now** (DEF-033 with PANIC-CARD-1 is merged) | none, unless it needs a new native call |
 | | REN-04 and WIZ-ARCHIVE-CRASH, designs | TA2 | nothing | CRASH: yes, if anything is removed without asking |
 | | WIZ-ARCHIVE 3b, repeat of the flaky test | T1 | a quiet Mac: **no other build for 30 min**; P-11 | P-11 |
