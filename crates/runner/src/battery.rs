@@ -1,5 +1,5 @@
 //! A console game's battery save on the disk (`saves/<game>.srm`) and its two earlier copies
-//! (`.srm.bak`, `.srm.bak2`): the rules S1 to S7 and S13 of DATA-SAFE-SAVES-1. Takes bytes and
+//! (`.srm.bak`, `.srm.bak2`): the rules S1 to S7, S13 and S15 of DATA-SAFE-SAVES-1. Takes bytes and
 //! knows no core.
 
 use anyhow::{Context, Result};
@@ -13,10 +13,13 @@ pub struct Battery {
     path: PathBuf,
     /// The save as it was when the game was started, until a copy of it is made.
     start: Option<Vec<u8>>,
-    /// The memory as it was loaded or last written. `None`: not known, so it counts as changed.
+    /// The memory as it was loaded or last written. `None`: nothing was loaded into it.
     seen: Option<Vec<u8>>,
-    /// How much save memory the core offered at the start. `None`: not known.
+    /// How much save memory the core offered at the start. `None`: not known. 0: none, so what it
+    /// offers later comes late, and the game started without its save.
     room: Option<usize>,
+    /// The log says once that the save was not loaded.
+    said_late: bool,
     /// A change that is not written yet.
     waiting: Option<Waiting>,
 }
@@ -46,6 +49,7 @@ impl Battery {
             start,
             seen: None,
             room: None,
+            said_late: false,
             waiting: None,
         };
         for file in [path, &battery.copy(1), &battery.copy(2)] {
@@ -82,10 +86,10 @@ impl Battery {
     }
 
     /// The core's save memory with the save in it, before the first frame. A core that offers none
-    /// may write this file by itself, so nothing is written for it.
+    /// may write this file by itself: nothing is written unless it offers some later.
     pub fn loaded(&mut self, memory: &[u8]) {
         self.room = Some(memory.len());
-        self.seen = Some(memory.to_vec());
+        self.seen = (!memory.is_empty()).then(|| memory.to_vec());
     }
 
     /// Write `memory` if the game changed it. Returns the bytes written. On an error the save on
@@ -98,20 +102,32 @@ impl Battery {
         // bring the copy back at the next start, so it is written out as what it is: all 0xFF.
         let erased;
         let bytes = if memory.is_empty() {
-            erased = vec![0xFF; self.room.unwrap_or(1)];
+            let seen = self.seen.as_ref().map_or(1, Vec::len);
+            erased = vec![0xFF; self.room.filter(|room| *room > 0).unwrap_or(seen)];
             &erased
         } else {
             memory
         };
+        let late = self.is_late();
         if let Some(start) = self.start.take_if(|start| !is_blank(start)) {
+            if late && !self.said_late {
+                log::warn!("the core offered its save memory too late to load the save into it");
+                self.said_late = true;
+            }
             if let Err(e) = self.keep(&start) {
+                if late {
+                    // the game never saw this save, so what it has is no progress on it
+                    self.start = Some(start);
+                    return Err(e);
+                }
                 // new progress is worth more than the copy; it is tried again at the next save
                 log::warn!("cannot keep a copy of the earlier save: {e}");
                 self.start = Some(start);
             }
         }
         if let Some(old) = saves::read(&self.path)? {
-            if worth(bytes) < worth(&old) {
+            let no_room = |room| !late && without_tail(&old).len() > room;
+            if !is_blank(&old) && (is_blank(bytes) || self.room.is_some_and(no_room)) {
                 self.keep(&old)?;
             }
         }
@@ -156,24 +172,38 @@ impl Battery {
 
     /// Whether the file needs nothing of `memory`.
     fn is_saved(&self, memory: &[u8]) -> bool {
-        self.room == Some(0) || self.seen.as_ref().is_some_and(|seen| same(seen, memory))
+        match &self.seen {
+            Some(seen) => same(seen, memory),
+            None => self.is_late() && is_blank(memory),
+        }
+    }
+
+    fn is_late(&self) -> bool {
+        self.room == Some(0)
     }
 
     /// Make `save` the first copy; the one before becomes the second, unless it is blank or the
-    /// second is longer. There is always a whole copy of what was there.
+    /// second is a good one that is longer. With late memory every session starts without its save,
+    /// so there a good second copy, the oldest, always stays. There is always a whole copy of what
+    /// was there.
     fn keep(&self, save: &[u8]) -> io::Result<()> {
         let (first, second) = (self.copy(1), self.copy(2));
         let before = saves::read(&first)?;
         if before.as_deref() == Some(save) {
             return Ok(());
         }
-        let before = before.as_deref().map_or(0, worth);
-        let oldest = saves::read(&second)?.as_deref().map_or(0, worth);
+        let oldest = saves::read(&second)?;
+        let moves = before.is_some_and(|before| {
+            !is_blank(&before)
+                && !oldest.is_some_and(|oldest| {
+                    !is_blank(&oldest) && (self.is_late() || is_longer(&oldest, &before))
+                })
+        });
         safe_file::replace(&first, |f| {
             step();
             f.write_all(save)?;
             // only now, so that a full disk costs no copy
-            if before > 0 && before >= oldest {
+            if moves {
                 f.sync_all()?;
                 step();
                 std::fs::rename(&first, &second)?;
@@ -202,13 +232,9 @@ fn is_blank(save: &[u8]) -> bool {
     without_tail(save).iter().all(|b| *b == 0)
 }
 
-/// How long a save is, 0 for a blank one: a save worth less than another is blank or shorter.
-fn worth(save: &[u8]) -> usize {
-    if is_blank(save) {
-        0
-    } else {
-        without_tail(save).len()
-    }
+/// Whether `a` is longer than `b`, both with and without the 0xFF at the end.
+fn is_longer(a: &[u8], b: &[u8]) -> bool {
+    a.len() > b.len() && without_tail(a).len() > without_tail(b).len()
 }
 
 /// Between two things done to the disk: a test can end the process here.

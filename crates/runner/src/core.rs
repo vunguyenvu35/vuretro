@@ -223,13 +223,11 @@ impl Core {
     }
 
     /// Battery-backed save RAM of the loaded game: where it is and its size, which can change
-    /// while the game runs. `None` when the core says nothing that can be used.
+    /// while the game runs: 0 bytes are an erased save. `None` when the core does not say where it
+    /// is, which says nothing about the save.
     fn sram(&self) -> Option<&[u8]> {
         unsafe {
             let size = (self.retro_get_memory_size)(RETRO_MEMORY_SAVE_RAM);
-            if size == 0 {
-                return Some(&[]);
-            }
             let ptr = (self.retro_get_memory_data)(RETRO_MEMORY_SAVE_RAM) as *const u8;
             // SAFETY: the core owns `size` valid bytes at `ptr` while the game is loaded, and it
             // does not run while they are read.
@@ -266,7 +264,7 @@ impl Core {
         })
     }
 
-    /// `act` with the core's save RAM, or `without` it when the core does not say where it is.
+    /// `act` with the core's save RAM, or `without` when it does not say where that is.
     fn with_battery<T>(
         &self,
         path: &Path,
