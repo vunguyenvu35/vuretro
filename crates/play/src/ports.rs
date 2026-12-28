@@ -6,6 +6,7 @@ use crate::keys::Key;
 use crate::window::Act;
 use anyhow::Result;
 use std::path::Path;
+use std::time::Instant;
 use vuretro_core::protocol::Event;
 
 /// A decoded video frame: 0RGB pixels, width, height.
@@ -95,13 +96,33 @@ pub trait Screen: Keyboard {
     }
 }
 
+/// What a look at the save memory found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Autosave {
+    /// The file holds what the game has saved.
+    Saved,
+    /// Something is not in the file yet; a later look writes it.
+    Waiting,
+}
+
 /// The libretro core.
 pub trait Emulator {
     fn run(&self);
     fn reset(&self);
     fn save_state(&self) -> Option<Vec<u8>>;
     fn load_state(&self, data: &[u8]) -> bool;
+    /// Write the game's save memory now, if it changed. Returns the bytes written.
     fn save_sram(&self, path: &Path) -> Result<usize>;
+    /// Look at the save memory, and write it when the game is done with it. Called every
+    /// [`SAVE_LOOK`](crate::session::SAVE_LOOK), also while the game is paused.
+    fn autosave_sram(&self, path: &Path, _now: Instant) -> Result<Autosave> {
+        self.save_sram(path).map(|_| Autosave::Saved)
+    }
+    /// Whether the core lets the session save for it. One that does not may write files of its own,
+    /// unseen. Asked before the first frame.
+    fn has_save_memory(&self) -> bool {
+        true
+    }
     /// Insert the next disc of a multi-disc game; the text says what happened.
     /// `None` when the core has no disc control.
     fn next_disc(&self) -> Option<String> {
@@ -156,6 +177,8 @@ impl Events for NoEvents {
 pub trait Files {
     fn read(&self, path: &Path) -> std::io::Result<Vec<u8>>;
     fn write(&self, path: &Path, data: &[u8]) -> std::io::Result<()>;
+    /// Give a file another name; a file that has that name already is replaced.
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()>;
     /// When the file was last written, `None` when it does not exist (or the adapter cannot
     /// tell). The State menu shows which slots hold a save with it.
     fn modified(&self, _path: &Path) -> Option<std::time::SystemTime> {

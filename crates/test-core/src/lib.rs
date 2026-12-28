@@ -138,6 +138,21 @@ fn env_number(name: &str) -> Option<u64> {
     std::env::var(name).ok()?.parse().ok()
 }
 
+/// `VURETRO_TEST_TRIMMED_SAVE=1`: save RAM as `genesis_plus_gx` has it. It is all 0xFF at first
+/// and all of it is reported; once a frame has run, only up to the last byte that is not 0xFF. The
+/// game saves only at the frame `VURETRO_TEST_SAVE_AT`, and erases its save at
+/// `VURETRO_TEST_ERASE_AT`.
+fn trimmed_save_ram() -> bool {
+    std::env::var_os("VURETRO_TEST_TRIMMED_SAVE").is_some()
+}
+
+/// Whether the core says at this frame where its save RAM is: from the frame
+/// `VURETRO_TEST_SAVE_RAM_FROM` on, and until `VURETRO_TEST_SAVE_RAM_UNTIL`.
+fn has_save_ram(frame: u64) -> bool {
+    env_number("VURETRO_TEST_SAVE_RAM_FROM").is_none_or(|from| frame >= from)
+        && env_number("VURETRO_TEST_SAVE_RAM_UNTIL").is_none_or(|until| frame < until)
+}
+
 /// Do nothing for the milliseconds that the variable `name` says, like a slow core.
 fn wait_as_told(name: &str) {
     if let Some(ms) = env_number(name) {
@@ -165,7 +180,11 @@ pub extern "C" fn retro_unload_game() {
         };
         if known && !dir.is_null() {
             let dir = unsafe { std::ffi::CStr::from_ptr(dir) }.to_string_lossy();
-            let file = std::path::Path::new(dir.as_ref()).join("own.sav");
+            // `VURETRO_TEST_UNLOAD_NAME`: another name, like the core for Saturn, which writes the
+            // file that the frontend uses for others
+            let name = std::env::var("VURETRO_TEST_UNLOAD_NAME");
+            let name = name.unwrap_or_else(|_| "own.sav".into());
+            let file = std::path::Path::new(dir.as_ref()).join(name);
             let _ = std::fs::write(file, frame.to_string());
         }
     }
@@ -201,6 +220,9 @@ pub unsafe extern "C" fn retro_get_system_av_info(info: *mut retro_system_av_inf
 #[no_mangle]
 pub unsafe extern "C" fn retro_load_game(_game: *const retro_game_info) -> bool {
     wait_as_told("VURETRO_TEST_LOAD_MS"); // like a core that takes its time to load a game
+    if trimmed_save_ram() {
+        S.lock().unwrap().sram = [0xFF; 64];
+    }
     let env = S.lock().unwrap().env;
     let large = env.is_some_and(|env| {
         let mut var = retro_variable {
@@ -313,7 +335,15 @@ pub unsafe extern "C" fn retro_run() {
 
     let mut s = S.lock().unwrap();
     s.frame += 1;
-    s.sram[0] = s.sram[0].wrapping_add(1); // proves save RAM round-trips
+    if !trimmed_save_ram() {
+        // proves save RAM round-trips: a count of the frames, low byte first
+        let count = u16::from_le_bytes([s.sram[0], s.sram[1]]).wrapping_add(1);
+        s.sram[..2].copy_from_slice(&count.to_le_bytes());
+    } else if env_number("VURETRO_TEST_SAVE_AT") == Some(s.frame) {
+        s.sram[..4].copy_from_slice(&[1, 2, 3, 4]);
+    } else if env_number("VURETRO_TEST_ERASE_AT") == Some(s.frame) {
+        s.sram.fill(0xFF);
+    }
     let sq = s.square;
     s.x = (s.x + dx * 2).clamp(0, W as i32 - 20);
     s.y = (s.y + dy * 2).clamp(0, H as i32 - 20);
@@ -387,8 +417,9 @@ pub unsafe extern "C" fn retro_run() {
 
 #[no_mangle]
 pub extern "C" fn retro_get_memory_data(id: c_uint) -> *mut c_void {
-    if id == RETRO_MEMORY_SAVE_RAM {
-        S.lock().unwrap().sram.as_mut_ptr() as *mut c_void
+    let mut s = S.lock().unwrap();
+    if id == RETRO_MEMORY_SAVE_RAM && has_save_ram(s.frame) {
+        s.sram.as_mut_ptr() as *mut c_void
     } else {
         std::ptr::null_mut()
     }
@@ -396,10 +427,13 @@ pub extern "C" fn retro_get_memory_data(id: c_uint) -> *mut c_void {
 
 #[no_mangle]
 pub extern "C" fn retro_get_memory_size(id: c_uint) -> usize {
-    if id == RETRO_MEMORY_SAVE_RAM {
-        64
-    } else {
+    let s = S.lock().unwrap();
+    if id != RETRO_MEMORY_SAVE_RAM || !has_save_ram(s.frame) {
         0
+    } else if trimmed_save_ram() && s.frame > 0 {
+        s.sram.iter().rposition(|b| *b != 0xFF).map_or(0, |i| i + 1)
+    } else {
+        s.sram.len()
     }
 }
 

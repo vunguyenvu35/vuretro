@@ -39,17 +39,18 @@ Read from the code, not run.
 | S1 | **Whole or not at all.** Battery saves and save states use the safe write of SEC-AUDIT-1.3 (temporary file, sync, rename). After a kill, a crash, a full disk or an error, the old file is there, whole. |
 | S2 | **Written only when the game changed it.** Every 2 s the memory is compared with what was last written. It is written once it has changed and then stayed the same for one check; if it never rests, every 30 s, as today. It is also checked while paused and at the end. |
 | S3 | **Two earlier copies.** `saves/<game>.srm.bak` is the save as it was when the game was started, made before the first write of a session. The `.bak` before it moves to `.srm.bak2`. A start save equal to `.bak` moves nothing. |
-| S4 | **A bad save does not push out a good copy.** A blank start save (no bytes, all 0x00 or all 0xFF) makes no copy. A `.bak2` that is longer than the `.bak` that would replace it stays. |
+| S4 | **A bad save does not push out a good copy.** A blank start save (no bytes, all 0x00 or all 0xFF) makes no copy. A `.bak2` that is longer than the `.bak` that would replace it stays; longer means both with and without the 0xFF at the end (section 12). |
 | S5 | **A save that is there but cannot be read stops the start of the game**, with a message. The app looks **before it starts the runner**, so the message always comes, however slow the core is. The runner looks once more before it loads the core. Nothing is written. A missing file is a new game, as today. |
-| S6 | **A blank or shorter memory over a good save** is written only when `.bak` is byte for byte the save being replaced. If it is not, that save is copied first (S3), also in the middle of a session. No copy: not written, and told (S10). In all other cases a failed copy is logged and the new save is still written: new progress is worth more than the copy. |
+| S6 | **A blank memory, or one with too little room, over a good save** is written only when `.bak` is byte for byte the save being replaced. If it is not, that save is copied first (S3), also in the middle of a session. "Too little room": the save being replaced, without the 0xFF at its end, is longer than the memory was at the start. No copy: not written, and told (S10). In all other cases a failed copy is logged and the new save is still written: new progress is worth more than the copy. |
 | S7 | **Only a file of 0 bytes loads the copy** (`.bak`, else `.bak2`), and it is logged. A file full of 0x00 or 0xFF is loaded as it is: a save erased on purpose stays erased. No file: a new game; the copies are not touched or loaded. |
 | S8 | **A save state keeps its exact bytes.** No header, no version, no conversion: states made earlier or by another core version are handed to the core as today, and the core decides. |
 | S9 | **A carry-on state that the core rejects or that cannot be read** is renamed to `.stateauto.bak` before a new one is written. If it cannot be renamed, no new one is written. |
 | S10 | **A failed battery save is told** in the title bar and stays there until a save works again, so it is seen at the latest when the person leaves full screen. It is tried again every 30 s and at the end, without a new change in the game. Each failure is logged. |
 | S11 | **Carrying on never puts an older state over a newer save**, whoever writes the save. Section 2a. |
 | S12 | **Stop closes the game properly, and kills it only when it does not answer.** Section 2b. |
-| S13 | **0xFF at the end does not count (F13).** For "changed", "blank" and "shorter", two saves are compared without the run of 0xFF at their end. What is written is still exactly what the core gives. |
-| S14 | **A core that writes `<game>.srm` itself** (`yabause`): vuretro never writes that file, so S1, S2 and S6 cannot hold. The bytes read before the core is loaded (S5) become `.bak` by S3 and S4 once the core is seen to offer no save memory. |
+| S13 | **0xFF at the end does not count (F13).** For "changed", "blank" and "shorter", two saves are compared without the run of 0xFF at their end. What is written is still exactly what the core gives, with one exception: a core that had save memory at the start and now gives 0 bytes **with** a pointer has an erased save, and it is written as 0xFF, as long as the memory was at the start; a file of 0 bytes would bring the copy back (S7). 0 bytes **without** a pointer says nothing: nothing is written. |
+| S14 | **A core that writes `<game>.srm` itself** (`yabause`): vuretro never writes that file, so S1, S2 and S6 cannot hold. The bytes read before the core is loaded (S5) become `.bak` by S3 and S4 at the end of the session, before the core is unloaded, if the core never offered save memory. |
+| S15 | **Save memory that a core offers only after the start** is written, as before this item, but never at the cost of what is there. While it is blank, nothing is written. Once it is not: a **good** save from the start must be in `.bak` first, whatever its length; no copy: not written, and told (S10). A blank or missing one needs no copy and is written over. For such a core a good `.bak2` stays: only `.bak` is replaced. The log says once that the save was not loaded. A core that never offers any is left alone (S14). |
 
 ## 2a. Carrying on (S11, Q-01)
 
@@ -59,7 +60,7 @@ Read from the code, not run.
 |---|---|
 | 1. Offers save memory | before the first battery write of the session |
 | 2. Offers none (it may write its own files, unseen) | once the first frame has run, whether it was loaded or not (a Stop before that changes nothing) |
-| 3. `flycast`, `dolphin` | at the start, **without loading it**; a close writes no new one |
+| 3. `flycast`, `dolphin` | once the first frame has run, **without loading it**; a close writes no new one |
 
 - This also happens when carry on is switched off (it may be switched on again later: 07g).
 - A normal close, and now Stop too (2b), writes the battery save first and then a new `.stateauto`. So 2 costs something only after a crash or a kill: the person starts from the game's last save, and the state is still there as `.stateauto.old`.
@@ -73,7 +74,7 @@ Read from the code, not run.
 - **Now:** the message of S5 and TROUBLESHOOTING say to move `<game>.stateauto` out too.
 - **After option A (run E4):** a close also keeps a plain copy of the save file beside the state, `<game>.stateauto.srm` (0 bytes: there was no save file). At the start the state is used only if `<game>.srm` equals that copy, or both say "none". No clock and no new format. Without a copy (older version) the second look decides. It does not help the cores of rows 2 and 3.
 
-**What the person gets instead:** the game starts from its own last save. The title bar says, once: "started from the game's own last save, not from where you left off". (Changed: "newer" is not known for rows 2 and 3.)
+**What the person gets instead:** the game starts from its own last save. The title bar says, at each start that finds a set-aside state and no newer one: "started from the game's own last save, not from where you left off". (Changed: "newer" is not known for rows 2 and 3.)
 
 **To put a set-aside state back** (for TROUBLESHOOTING): rename `<game>.stateauto.old` to a free slot, for example `<game>.state10`, start the game and load that slot. It brings back the save of that moment too, so copy `<game>.srm` first. Under its old name it may be set aside again.
 
@@ -109,7 +110,7 @@ Rejected: loading the state and then putting the battery memory back (the game m
 |---|---|---|
 | Stop | whole, up to the moment of Stop | whole: a new `.stateauto` if carry on is on |
 | The core crashes, or is killed at the limit | whole; at most about 4 s of changes missing (30 s if the memory never rests). The cores of F11 lose the session | whole: old or new |
-| Kill during a write | the old one; the leftover temporary file goes at the next start | the old one |
+| Kill during a write | the old one; the leftover temporary file goes at a later start once it is a day old (for a state: at the next save of that slot), and is never in a backup | the old one |
 | Full disk | the old one; title bar | the old one; "save failed", as today |
 | Power cut | old or new; if the file came out empty, the earlier copy (S7) | old or new |
 | Half-written file from an older version | loaded as far as it goes, as today; the first write keeps it as `.bak` | the core rejects it |
@@ -129,6 +130,7 @@ If the `config/` files are done later, `controls` and `settings` need it too; th
 | Part | Change |
 |---|---|
 | `crates/library/src/safe_file.rs` | moved, public. Its interface is E1's; adapted here if needed |
+| `crates/library/src/saves.rs` (new) | reading a save, and the words of S5, for the runner and the launcher |
 | `crates/runner/src/battery.rs` (new) | `Battery`: what was read, what was last written, the two checks, the copy. Takes bytes and a clock, knows no core: testable without one |
 | `crates/runner/src/core.rs` | `load_sram` and `save_sram` go through `Battery`; a read error is an error |
 | `crates/runner/src/files.rs` | `DiskFiles::write` calls `safe_file::replace` |
@@ -177,12 +179,12 @@ Made-up files in temporary folders. All can run in CI, except where said.
 | B11 | A state written before the change loads with the same bytes; what is written is exactly what the core gave | S8 |
 | B12 | `.stateauto` rejected: after closing, `.stateauto.bak` holds the old bytes. **Red today** | S9 |
 | B13 | Ten failed battery saves: one notice; one that works, then a failure: a second notice | S10 |
-| B14 | Backup and restore carry `.srm` and its copies | S3 |
+| B14 | Backup and restore carry `.srm` and its copies, and not a temporary file of the safe write that lies beside them | S3 |
 | B15 | Core with save memory: carry on, then a changed battery and a kill: no `.stateauto`, `.stateauto.old` holds it; the next start loads no state and shows the notice. **Red today** | S11 |
 | B16 | The same core, no battery change, a kill: the state is still there and is loaded. A normal close: the new state is written after the battery save and is loaded next time | S11 |
 | B17 | `.srm` 1 minute newer than `.stateauto`: not loaded, renamed. 5 s newer, or older: loaded | S11 |
 | B18 | `ProcessLauncher::spawn` with an unreadable `.srm` and a runner that would sleep: the error comes at once, names the file, no process was started; readable again: it starts. **Red today** | S5 |
-| B19 | Good save, one session writes a new one, then it is erased in the same session: `.bak` holds the one that was erased, `.bak2` the one before | S6 |
+| B19 | Good save, one session writes a new one, then it is erased (blank) in the same session: `.bak` holds the one that was erased, `.bak2` the one before | S6 |
 | B20 | `.bak` of another save is there and no new copy can be made; blank memory: not written, told | S6 |
 | B21 | `.srm` full of 0x00 or 0xFF beside a good copy: loaded as it is. `.srm` missing beside a copy: new game, copies unchanged | S7 |
 | B22 | Three sessions with three different saves: `.bak` and `.bak2` hold the last two starts; a session with no write, or with the same save, moves nothing | S3 |
@@ -192,6 +194,10 @@ Made-up files in temporary folders. All can run in CI, except where said.
 | B26 | Save memory of 64 KiB that shrinks after the first frame to its last byte that is not 0xFF, or to 0 when blank, with nothing played: no write, no copy, no message. One real change: written | S13 |
 | B27 | Core without save memory: the state is loaded and then set aside; a kill: next start loads none; a close: a new one is there. `flycast`, `dolphin`: never loaded, never written | S11 |
 | B28 | A core without save memory and a good `.srm` that it writes at unload: `.bak` holds the one from the start | S14 |
+
+| B29 | Save memory at the start, then 0 bytes with a pointer: 0xFF in the full length of the start, the good save in `.bak`, and the next start gives the erased save. 0 bytes with no pointer: nothing written, the save stays | S13 |
+| B30 | In one session an ordinary save ends in 0xFF, then not, then again, also with a core that leaves the 0xFF out: `.bak` is the start and `.bak2` the one before it, unchanged. Two starts whose saves have the same length and differ only in the 0xFF at the end: the copies move on | S4, S6 |
+| B31 | No memory at the start and a good `.srm`; it appears blank: nothing written. Then the game saves: written, the old save in `.bak`. No copy possible: not written, told. With a blank `.srm`, or none: written, no copy asked for. Four such sessions after a good save A, with no copies before: `.bak2` still holds A, `.bak` the save of the last start. **Red today** (nothing is written) | S15 |
 
 **Run R1 (Stop):**
 
@@ -229,11 +235,12 @@ Made-up files in temporary folders. All can run in CI, except where said.
 | V0 | Tester | R1: fmt; clippy and tests of `core`, `library`, `runner`, `play`; build of `src-tauri`; `make smoke` | 30 |
 | E1 | Engineer | Short plan; B1, B2, B5 to B11, B19 to B22, B26 red; `safe_file` made public, states, `battery.rs` | 45 |
 | E2 | Engineer | B3, B4, B13, B14, B24; `session.rs`: the checks, the notice, the tries | 40 |
+| **E2b** | Engineer | Section 12: B29, B30, B31 red, then `battery.rs` and `core.rs`; `keep_copy` back to `pub(crate)`. Right after E2, before E3 | 20 |
 | E3 | Engineer | B12, B15 to B18, B23, B25, B27, B28; carrying on, S14, S5 in the launcher, timing, handoff | 45 |
 | V1 | Tester | as V0, plus S1, S6 and S11 broken on purpose | 45 |
 | C1 | TA | Conformance, DATA-DICTIONARY, SAD, TROUBLESHOOTING lines (a copy or a state put back) | 15 |
 
-Four Engineer runs. E1 to E3 are one branch and one merge. **After option A:** E4, 30 min, Q-08 in the code. **If E1 or E3 does not fit,** these go to E4 first, in this order: the second copy `.srm.bak2` (S3), then S14.
+Four Engineer runs and the short E2b. E1 to E3 are one branch and one merge. **After option A:** E4, 30 min, Q-08 in the code. **If E1 or E3 does not fit,** these go to E4 first, in this order: the second copy `.srm.bak2` (S3), then S14.
 
 ## 8. Choices, taken on recommendation
 
@@ -281,3 +288,45 @@ Nothing of vuretro was built or run. The limits of 3 s and 10 s are estimates; n
 | 10b, 10i, 10k | A11, A9, A10 |
 | 07g | B25 |
 | Set-aside state | Text for the guide in 2a |
+
+## 12. Rulings after E1 (code ac7771b, by reading)
+
+Taken on recommendation, for the final review where the person can notice them.
+
+| Point | Ruling | Run |
+|---|---|---|
+| An erased save given as 0 bytes | **Confirmed**, narrowed to a core that still gives a pointer (S13). Without that, a core that only stops offering its memory would have a good save replaced by a blank one; before this item nothing was written then. That `genesis_plus_gx` keeps its pointer is from memory, not looked up; if it does not, the old save stays, as before this item | E2b |
+| "Shorter" when the last bytes become 0xFF | **Corrected.** In a session, "shorter" was meant for a core with less room, so that is what S6 asks now. S4 had the same fault: a `.bak` with a few more 0xFF at its end was dropped instead of moved on. The part of B19 that writes 10 bytes in a memory of 64 goes: that is an ordinary save now | E2b |
+| Leftover temporary files | **A day is right**: a younger one can belong to a game that is saving now. The old save is whole beside it, so nothing is lost by leaving it out of a backup: `archive.rs` skips the exact names of `safe_file` (one public function there). One of a state slot that is never saved again stays | E2, with B14 |
+| Memory that appears after the start | **Written again** (S15). No source in reach says that no core of the catalogue does so. The old save is not put into the memory late: a running game may have read it already. So, as before this item, each session of such a core starts without its save. `.bak2` then keeps the oldest good save and `.bak` the last one. If both copies were good already when such a core first ran, the save from before it is in `.bak` for one session only | E2b |
+
+**Conformance of E1:** conforms to S1, S3, S5 (the runner's part), S7, S8 and S14 (not writing), and to S4, S6 and S13 as they stood; the two faults above are of this design. Read: `battery.rs`, `saves.rs`, `files.rs` and the changes in `core.rs`, `main.rs` and `safe_file.rs`. Not run, not a PASS. The three deviations are accepted:
+- **B7 in the runner already:** right; the read error needed an answer. The look in the launcher stays in E3 (B18).
+- **`crates/library/src/saves.rs`:** right; launcher and runner must say the same words. It belongs in the table of section 3.
+- **The counter of the made-up core in two bytes:** right; with one byte, 256 frames looked like no change. The smoke test reads 200, which is the same in both.
+
+## 13. Rulings after E2, E2b and E3 (code 3080eb3, by reading)
+
+The numbers are those of the handoff `2026-12-29-handoff-DATA-SAFE-SAVES-1.md`, section 4. **No code change is required.**
+
+| # | Ruling |
+|---|---|
+| 1 | Accepted, better than the design: only the write knows that it comes. If the write then fails, the state is set aside all the same; it is kept, and nothing newer is lost |
+| 2 | Accepted: 10g goes before "at the start". Section 2a is corrected |
+| 3 | Accepted, S14 is corrected. Such a core writes at unload, which comes after the copy, also after a Stop. If the runner ends the session with an error of its own (the window fails), the core still writes and there is no copy: a limit |
+| 4 | **A named limit, no code.** A core with late memory whose session ends before that memory comes is taken for one that writes its own file, and the oldest copy can go. The save itself and the copy before it stay. No core is known to do this. The one-line cure (keep a good `.bak2` for every core without memory) would hit Saturn, a real default core: its second copy would stay at the oldest save for ever, and the save before an accidental new game would be gone one session earlier |
+| 5 | Accepted as built: with a core that leaves out the 0xFF at the end, `.bak2` can be older than "the last two starts". It is still a good save |
+| 6 | Accepted: after a second crash it is true again. Section 2a is corrected |
+| 7 | Accepted: a few frames over 4 s are not a loss, and when the memory is again what the file holds, nothing is unsaved |
+| 8 | Accepted: only the test command runs without a window and with the person's saves |
+
+**Conformance of E2, E2b and E3:** conforms to S2, S4, S6, S9 to S11 and S13 to S15 with the corrections above, and to S5 in the launcher. Read: `battery.rs`, the changes in `session.rs`, `core.rs`, `ports.rs`, `launcher.rs`, `archive.rs`, `safe_file.rs`. The tests were not judged, nothing was run, not a PASS.
+
+**After the Tester's r1: very long file names (C1, code 4737c09).** Accepted: the temporary name takes at most 218 bytes of the file's name. The names of the copies are **not** cut, because two games whose names begin alike would share one copy. The named limit, in letters of one byte without the ending:
+
+| Letters | What the player loses |
+|---|---|
+| 242 to 245 | a state cannot be set aside, so only the second look (10 s) keeps an older one from being used |
+| from 246 | no carrying on, as before this item |
+| from 247 | no earlier copies. Ordinary saves are written. What needs a copy first (S6, S15) is refused and told: the player cannot erase a save in the game, which was possible before, without a copy. The old save stays. Way out: a shorter file name |
+| from 252 | no save at all, as before this item |

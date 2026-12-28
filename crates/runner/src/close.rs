@@ -49,7 +49,10 @@ mod support;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{audio::AudioFeed, core::Core, files::DiskFiles, frontend, real::CoreFrames};
+    use crate::{
+        audio::AudioFeed, battery::Battery, core::Core, files::DiskFiles, frontend,
+        real::CoreFrames,
+    };
     use anyhow::Result;
     use std::io::Write;
     use std::path::{Path, PathBuf};
@@ -119,6 +122,7 @@ mod tests {
         let mut core = Core::load(Path::new(&core)).unwrap();
         listen();
         core.load_game(&dir.join("game.test")).unwrap();
+        core.load_sram(Battery::open(&dir.join("game.srm"), "game").unwrap());
         Session::new(
             Parts {
                 screen: Box::new(NoWindow),
@@ -143,6 +147,7 @@ mod tests {
                 settings_path: dir.join("game.json"),
                 overrides_path: dir.join("overrides.json"),
                 system: "snes".into(),
+                carries_on: true,
                 cover: None,
                 base_w: 320,
                 base_h: 224,
@@ -192,5 +197,111 @@ mod tests {
         let frame = u64::from_le_bytes(state[..8].try_into().unwrap());
         assert!(frame >= 30);
         assert_eq!(battery[0] as u64, frame % 256, "both of the moment of Stop");
+    }
+
+    // DATA-SAFE-SAVES-1, B4 with the whole session: a save made in the game is in the file soon
+    // after, so a game that is killed has lost nothing
+    #[test]
+    fn what_was_saved_in_the_game_is_there_a_few_seconds_later_even_if_it_is_killed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("game.test"), "test").unwrap();
+        let mut game = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--ignored"])
+            .arg("close::tests::the_game_of_the_test_below")
+            .env(DIR, dir)
+            .env(CORE, support::test_core())
+            .env("VURETRO_TEST_MARK", dir.join("playing"))
+            .env("VURETRO_TEST_TRIMMED_SAVE", "1")
+            .env("VURETRO_TEST_SAVE_AT", "20")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let wait_for = |file: &str, secs| {
+            let start = Instant::now();
+            while !dir.join(file).exists() && start.elapsed() < Duration::from_secs(secs) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            start.elapsed()
+        };
+        wait_for("playing", 60); // frame 30: it has saved
+        let took = wait_for("game.srm", 15);
+        let _ = game.kill();
+        let _ = game.wait();
+        let save = std::fs::read(dir.join("game.srm")).expect("the battery save");
+        assert_eq!(save, [1, 2, 3, 4], "after {took:?}");
+    }
+
+    /// Start the game above with these switches of the made-up core.
+    fn start_game(dir: &Path, switches: &[(&str, &str)]) -> std::process::Child {
+        std::fs::write(dir.join("game.test"), "test").unwrap();
+        let _ = std::fs::remove_file(dir.join("playing"));
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--ignored"])
+            .arg("close::tests::the_game_of_the_test_below")
+            .env(DIR, dir)
+            .env(CORE, support::test_core())
+            .env("VURETRO_TEST_MARK", dir.join("playing"))
+            .envs(switches.iter().copied())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    fn appears(file: PathBuf, secs: u64) -> bool {
+        let start = Instant::now();
+        while !file.exists() && start.elapsed() < Duration::from_secs(secs) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        file.exists()
+    }
+
+    // DATA-SAFE-SAVES-1, B15 and B16 with the whole session. The core makes its mark at its frame
+    // 30, so a game that carries on from a later one makes none.
+    #[test]
+    fn a_killed_game_carries_on_only_when_it_had_not_saved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let read = |name: &str| std::fs::read(dir.join(name)).ok();
+        let trimmed = ("VURETRO_TEST_TRIMMED_SAVE", "1");
+        let kill = |mut game: std::process::Child| {
+            let _ = game.kill();
+            let _ = game.wait();
+        };
+
+        // it saves and is closed properly
+        let mut game = start_game(dir, &[trimmed, ("VURETRO_TEST_SAVE_AT", "20")]);
+        assert!(appears(dir.join("playing"), 60));
+        let line = format!("{}\n", encode_request(Request::Close));
+        let _ = game.stdin.as_mut().unwrap().write_all(line.as_bytes());
+        let ended = game.wait().unwrap();
+        assert!(ended.success());
+        let state = read("game.stateauto").expect("the place to carry on from");
+        assert_eq!(read("game.srm"), Some(vec![1, 2, 3, 4]));
+
+        // killed without having saved: the state stays, and is still the right one
+        let game = start_game(dir, &[trimmed]);
+        let fresh = appears(dir.join("playing"), 3);
+        kill(game);
+        assert!(!fresh, "it carried on");
+        assert_eq!(read("game.stateauto").as_ref(), Some(&state));
+
+        // killed after the save changed
+        let game = start_game(dir, &[trimmed, ("VURETRO_TEST_ERASE_AT", "600")]);
+        assert!(appears(dir.join("game.srm.bak"), 60));
+        std::thread::sleep(Duration::from_millis(500));
+        kill(game);
+        assert_eq!(read("game.srm"), Some(vec![0xFF; 64]));
+        assert_eq!(read("game.stateauto"), None);
+        assert_eq!(read("game.stateauto.old"), Some(state));
+
+        // the next start is a fresh one with the game's own save
+        let game = start_game(dir, &[trimmed]);
+        let fresh = appears(dir.join("playing"), 60);
+        kill(game);
+        assert!(fresh);
+        assert_eq!(read("game.srm"), Some(vec![0xFF; 64]));
     }
 }

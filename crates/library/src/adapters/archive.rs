@@ -1,3 +1,4 @@
+use crate::safe_file;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -62,10 +63,11 @@ impl Archive for ZipBackup {
                     .into_iter()
                     .filter_map(Result::ok)
                     .filter(|e| e.file_type().is_file())
-                    // the icons of programs are read again from the programs when missing
+                    // the icons of programs are read again from the programs when missing; a
+                    // leftover of a killed save has the whole old file beside it
                     .filter(|e| {
                         let n = e.file_name().to_string_lossy();
-                        !(n.ends_with(".icon") || n.ends_with(".icon.tmp"))
+                        !(n.ends_with(".icon") || n.ends_with(".icon.tmp") || safe_file::is_tmp(&n))
                     })
                 {
                     let path = entry.path();
@@ -181,11 +183,11 @@ impl Archive for ZipBackup {
             let mut entry = zip.by_index(i).map_err(|e| e.to_string())?.take(MAX_ENTRY);
             let cannot_write = |e| err(&format!("cannot write {}", target.display()), e);
             if target == settings {
-                super::safe_file::replace(&settings, |f| f.write_all(&new_settings))
+                safe_file::replace(&settings, |f| f.write_all(&new_settings))
                     .map_err(cannot_write)?;
                 bytes += new_settings.len() as u64;
             } else if target == library {
-                super::safe_file::replace(&library, |f| {
+                safe_file::replace(&library, |f| {
                     bytes += std::io::copy(&mut entry, f)?;
                     Ok(())
                 })
@@ -294,6 +296,38 @@ mod tests {
             .create_backup(&dest, &["covers"], "1", 1)
             .unwrap();
         assert_eq!(names(&dest), ["data/covers/zelda.png", "manifest.json"]);
+    }
+
+    // DATA-SAFE-SAVES-1, B14 (03c)
+    #[test]
+    fn a_backup_carries_a_save_with_its_earlier_copies_and_no_leftover_of_a_killed_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a");
+        data(&src);
+        let saves = [
+            ("saves/zelda.srm.bak", "one"),
+            ("saves/zelda.srm.bak2", "two"),
+            ("saves/zelda.stateauto", "state"),
+            ("saves/.my.12-3.tmpx", "mine"), // not one of ours
+        ];
+        for (name, body) in saves {
+            std::fs::write(src.join(name), body).unwrap();
+        }
+        for left in ["saves/.zelda.srm.12-3.tmp", "saves/.zelda.state1.9-1.tmp"] {
+            std::fs::write(src.join(left), "ha").unwrap();
+        }
+        let dest = dir.path().join("b.zip");
+        ZipBackup::new(Paths::new(&src))
+            .create_backup(&dest, &["saves"], "1", 1)
+            .unwrap();
+        let fresh = dir.path().join("fresh");
+        let s = ZipBackup::new(Paths::new(&fresh))
+            .restore_backup(&dest)
+            .unwrap();
+        assert_eq!(s.files, 5, "{:?}", names(&dest));
+        for (name, body) in saves.into_iter().chain([("saves/zelda.srm", "sram")]) {
+            assert_eq!(std::fs::read_to_string(fresh.join(name)).unwrap(), body);
+        }
     }
 
     #[test]

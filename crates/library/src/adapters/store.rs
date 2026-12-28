@@ -1,5 +1,6 @@
 use super::lenient::{self, Found};
-use super::{safe_file, storage};
+use super::storage;
+use crate::safe_file;
 use serde::Serialize;
 use serde_json::Value;
 use std::borrow::Cow;

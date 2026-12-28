@@ -1,11 +1,15 @@
 //! Dynamic loading of a libretro core (.dylib / .dll / .so).
 
+use crate::battery::Battery;
 use anyhow::{bail, Context, Result};
 use libloading::Library;
 use libretro_sys::*;
+use std::cell::RefCell;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_uint, c_void};
 use std::path::Path;
+use std::time::Instant;
+use vuretro_play::ports::Autosave;
 
 type FnVoid = unsafe extern "C" fn();
 type FnApiVersion = unsafe extern "C" fn() -> c_uint;
@@ -47,10 +51,22 @@ pub struct Core {
     retro_cheat_set: Option<FnCheatSet>,
     pub info: SystemInfo,
     game_loaded: bool,
+    /// The saved game on the disk, once it was loaded or first written.
+    battery: RefCell<Option<Battery>>,
     // Keeps ROM bytes alive for cores that don't need a full path.
     _rom_data: Option<Vec<u8>>,
     _rom_path: Option<CString>,
     _lib: Library,
+}
+
+/// Whether a game of this core may carry on from where it was left (S11).
+///
+/// On Dreamcast all games share one memory card and a state holds the whole card, so an old state
+/// would bring back old saves of every game. Whether that is so for GameCube is not known.
+pub fn carries_on(core_stem: &str) -> bool {
+    !["flycast", "dolphin"]
+        .iter()
+        .any(|core| core_stem.starts_with(core))
 }
 
 unsafe fn sym<T: Copy>(lib: &Library, name: &str) -> Result<T> {
@@ -131,6 +147,7 @@ impl Core {
                 retro_cheat_set: sym(&lib, "retro_cheat_set").ok(),
                 info,
                 game_loaded: false,
+                battery: RefCell::new(None),
                 _rom_data: None,
                 _rom_path: None,
                 _lib: lib,
@@ -215,35 +232,74 @@ impl Core {
         }
     }
 
-    /// Battery-backed save RAM of the loaded game, if the core exposes any.
-    fn sram(&self) -> Option<(*mut u8, usize)> {
+    /// Battery-backed save RAM of the loaded game: where it is and its size, which can change
+    /// while the game runs: 0 bytes are an erased save. `None` when the core does not say where it
+    /// is, which says nothing about the save.
+    fn sram(&self) -> Option<&[u8]> {
         unsafe {
             let size = (self.retro_get_memory_size)(RETRO_MEMORY_SAVE_RAM);
-            let ptr = (self.retro_get_memory_data)(RETRO_MEMORY_SAVE_RAM) as *mut u8;
-            (size > 0 && !ptr.is_null()).then_some((ptr, size))
+            let ptr = (self.retro_get_memory_data)(RETRO_MEMORY_SAVE_RAM) as *const u8;
+            // SAFETY: the core owns `size` valid bytes at `ptr` while the game is loaded, and it
+            // does not run while they are read.
+            (!ptr.is_null()).then(|| std::slice::from_raw_parts(ptr, size))
         }
     }
 
-    /// Copy a `.srm` file into the core's save RAM. Returns bytes copied (0 if none).
-    pub fn load_sram(&self, path: &Path) -> Result<usize> {
-        let (Some((ptr, size)), Ok(data)) = (self.sram(), std::fs::read(path)) else {
-            return Ok(0);
-        };
-        let n = size.min(data.len());
-        // SAFETY: the core owns `size` valid bytes at `ptr` while the game is loaded.
-        unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, n) };
-        Ok(n)
+    /// Copy the saved game into the core's save RAM. Returns bytes copied (0 if none).
+    pub fn load_sram(&mut self, mut battery: Battery) -> usize {
+        let size = self.sram().map_or(0, <[u8]>::len);
+        let mut n = 0;
+        if let (Some(data), true) = (battery.to_load(), size > 0) {
+            n = size.min(data.len());
+            // SAFETY: see `sram`.
+            unsafe {
+                let ptr = (self.retro_get_memory_data)(RETRO_MEMORY_SAVE_RAM) as *mut u8;
+                std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, n);
+            }
+        }
+        battery.loaded(self.sram().unwrap_or_default());
+        self.battery = RefCell::new(Some(battery));
+        n
     }
 
-    /// Write the core's save RAM to `path`. Returns bytes written (0 if the core has none).
+    /// Write the core's save RAM to `path` if the game changed it. Returns bytes written.
     pub fn save_sram(&self, path: &Path) -> Result<usize> {
-        let Some((ptr, size)) = self.sram() else {
-            return Ok(0);
+        self.with_battery(path, 0, Battery::save)
+    }
+
+    /// Look at the core's save RAM, and write it to `path` when the game is done with it.
+    pub fn autosave_sram(&self, path: &Path, now: Instant) -> Result<Autosave> {
+        self.with_battery(path, Autosave::Waiting, |battery, ram| {
+            battery.look(ram, now)
+        })
+    }
+
+    /// `act` with the core's save RAM, or `without` when it does not say where that is.
+    fn with_battery<T>(
+        &self,
+        path: &Path,
+        without: T,
+        act: impl FnOnce(&mut Battery, &[u8]) -> std::io::Result<T>,
+    ) -> Result<T> {
+        let ram = self.sram();
+        let mut battery = self.battery.borrow_mut();
+        let battery = match &mut *battery {
+            Some(b) => b,
+            // nothing was loaded into this core: what it has now counts as changed
+            none => none.insert(Battery::open(path, &path.to_string_lossy())?),
         };
-        // SAFETY: see load_sram.
-        let ram = unsafe { std::slice::from_raw_parts(ptr, size) };
-        std::fs::write(path, ram).with_context(|| format!("cannot write {}", path.display()))?;
-        Ok(size)
+        let ram = match ram {
+            Some(ram) => ram,
+            // none now and none before: as if it were empty
+            None if battery.is_without_memory() => &[],
+            None => return Ok(without),
+        };
+        act(battery, ram).with_context(|| format!("cannot write {}", path.display()))
+    }
+
+    /// Whether the core lets us save for it, as far as is known at the start.
+    pub fn has_save_memory(&self) -> bool {
+        self.sram().is_some_and(|ram| !ram.is_empty())
     }
 
     pub fn load_state(&self, data: &[u8]) -> bool {
@@ -258,6 +314,20 @@ impl Drop for Core {
                 (self.retro_unload_game)();
             }
             (self.retro_deinit)();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // B27 (07i)
+    #[test]
+    fn dreamcast_and_gamecube_never_carry_on() {
+        for core in ["flycast_libretro", "dolphin_libretro"] {
+            assert!(!super::carries_on(core), "{core}");
+        }
+        for core in ["snes9x_libretro", "yabause_libretro", ""] {
+            assert!(super::carries_on(core), "{core}");
         }
     }
 }
