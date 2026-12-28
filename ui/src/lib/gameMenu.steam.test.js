@@ -59,8 +59,11 @@ test('the Steam rows call their actions with the game', () => {
 
 test('STEAM-STARTING-1: while Steam opens the row says so and stays enabled', () => {
   for (const home of [false, true]) {
-    const items = gameMenuItems(steam(), actions, { home, steamOpening: true });
+    let opening = true;
+    const items = gameMenuItems(steam(), actions, { home, steamOpening: () => opening });
     assert.equal(find(items, 'Open Steam'), undefined);
     assert.equal(find(items, 'Opening Steam…').disabled, false);
+    opening = false;
+    assert.ok(find(items, 'Open Steam'), 'a menu that is open follows');
   }
 });

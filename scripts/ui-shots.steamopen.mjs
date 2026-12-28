@@ -3,6 +3,9 @@
 // that can be moved on, so a wait of five minutes takes a moment: `__skip(ms)` runs every timer in its order. The picture
 // scenarios measure and are photographed; `:checks` and `:order` walk through the rows that need no picture.
 
+import { FAKE_PAD, hold } from './ui-shots.home.mjs';
+import { parseRgb, contrastRatio } from './ui-shots.lib.mjs';
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** variant -> the page's hash. */
@@ -18,6 +21,8 @@ const LIBRARY = {
   failed: 'steamopen=closedlog',
   checks: 'steamopen=cold',
   order: 'steamopen=cold',
+  focus: 'steamopen=cold',
+  access: 'steamopen=cold',
 };
 // on Home the Steam game of `steamplay=` is the one in front, so its "…" menu has the Open Steam row
 const HOME = { '': 'steamplay=w1,steamopen=cold', notice: 'steamplay=w1,steamopen=cold,leftover', failed: 'steamplay=w1,steamopen=closedlog' };
@@ -104,8 +109,8 @@ const ROW = `[...document.querySelectorAll('aside .menu [role=menuitem]')].find(
 /** One page of a scenario, with everything a person does to it. */
 function driver(page, waitFor, base, bad) {
   const d = {
-    async load(hash, { rail = false } = {}) {
-      const boot = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `${CLOCK}; try { localStorage.clear(); ${rail ? "localStorage.setItem('vuretro.sidebarFolded', '1');" : ''} } catch (e) {}` });
+    async load(hash, { rail = false, script = '' } = {}) {
+      const boot = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `${script}; ${CLOCK}; try { localStorage.clear(); ${rail ? "localStorage.setItem('vuretro.sidebarFolded', '1');" : ''} } catch (e) {}` });
       await page.send('Page.navigate', { url: 'about:blank' });
       await waitFor(page, `location.href === 'about:blank'`, 'a blank page');
       await page.send('Page.navigate', { url: `${base}/#${hash}` });
@@ -386,15 +391,176 @@ async function order(d, page, bad) {
   await d.expect('B on Home', { b: B1 });
 }
 
+const FOCUS = `(() => { const e = document.activeElement; return !e || e === document.body ? 'body' : e.matches('aside .more') ? 'more' : e.matches('aside .addbtn') ? 'add' : e.matches('[data-play]') ? 'play' : e.matches('.so .x') ? 'x' : e.tagName + '.' + e.className; })()`;
+
+/** VSS-14 (the focus), VSS-18 (B's time) and VSS-12 with a pad. */
+async function focus(d, page, bad) {
+  const L = 'library,steamopen=';
+  const at = async (what, wanted) => {
+    const f = await page.evaluate(FOCUS);
+    if (f !== wanted) bad.push(`${what}: the focus is on ${f} (wanted ${wanted})`);
+  };
+  // the focus stays through A1, A2, a failure, and B
+  await d.load(L + 'nowindow');
+  await d.open();
+  await at('VSS-14, after the press', 'more');
+  await d.skip(121_000);
+  await at('VSS-14, A2', 'more');
+  await d.skip(180_000);
+  await d.expect('VSS-14', { qx: /^Steam did not open/ });
+  await at('VSS-14, the failure', 'more');
+  const x = () => page.evaluate(`document.querySelector('.so .x').focus()`);
+  await d.load(L + 'cold,leftover');
+  await d.open();
+  await d.skip(5000);
+  await x();
+  await at('VSS-14, Tab to the X', 'x');
+  await d.skip(5300);
+  await d.expect('VSS-14', { b: B1 });
+  await at('VSS-14, A went with the focus on its X', 'more');
+  await x();
+  await d.key('Escape', 27);
+  await d.expect('VSS-14, Esc in B', { b: null });
+  await at('VSS-14, Esc in B', 'more');
+  await d.load(L + 'cold', { rail: true });
+  await d.open(); // the rail hides the "…" button: its menu is opened by script
+  await x();
+  await d.key('Enter', 13);
+  await d.expect('VSS-14, the rail', { a: null });
+  await at('VSS-14, the rail', 'add');
+  await d.load('home,steamplay=w1,steamopen=cold');
+  await d.openOnHome();
+  await x();
+  await d.skip(10_300);
+  await d.expect('VSS-14, Home', { a: null });
+  await at('VSS-14, Home', 'play');
+
+  // VSS-18
+  const still = {
+    'the window in the background': [() => page.evaluate(`window.dispatchEvent(new Event('blur'))`), () => page.evaluate(`window.dispatchEvent(new Event('focus'))`)],
+    'the pointer in it': [() => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: 740 }), () => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 300 })],
+    'the focus in it': [x, () => page.evaluate(`document.querySelector('aside .more').focus()`)],
+  };
+  await d.load(L + 'at-notice');
+  await d.skip(11_300);
+  await d.expect('VSS-18, before 12 s', { b: B1 });
+  await d.skip(900);
+  await d.expect('VSS-18, after 12 s', { b: null });
+  for (const [what, [stop, go]] of Object.entries(still)) {
+    await d.load(L + 'at-notice');
+    await d.skip(5000);
+    await stop();
+    await sleep(80);
+    await d.skip(30_000);
+    await d.expect(`VSS-18, ${what}`, { b: B1 });
+    await go();
+    await sleep(80);
+    await d.skip(6000);
+    await d.expect(`VSS-18, ${what}, its remaining time`, { b: B1 });
+    await d.skip(1200);
+    await d.expect(`VSS-18, ${what}, then gone`, { b: null });
+  }
+
+  // VSS-12, pad A on the row; and the card is no pad stop
+  await d.load(L + 'nowindow', { script: FAKE_PAD });
+  await d.open();
+  await d.menu();
+  await page.evaluate(`(${ROW}).focus()`);
+  await hold(page, 'a', 80);
+  await d.expect('VSS-12, pad A', { a: S2, calls: 1 });
+  await at('VSS-12, pad A', 'more');
+  for (const dir of ['right', 'down', 'right', 'up', 'left', 'down', 'right', 'down']) {
+    await hold(page, dir, 60);
+    if ((await page.evaluate(FOCUS)) === 'x') bad.push(`the pad moved to the X (${dir}); the card is no pad stop`);
+  }
+  // the label of a menu that is open when the opening ends
+  await d.load('library,steamgames,steamopen=cold');
+  await d.open();
+  await d.gameMenu('Sample Puzzle Lab');
+  await d.skip(10_300);
+  const label = await page.evaluate(`[...document.querySelectorAll('.menu button')].map((b) => b.textContent.trim()).find((t) => /Steam…?$/.test(t) && t.startsWith('Open'))`);
+  if (label !== 'Open Steam') bad.push(`VSS-11: the open menu still reads "${label}"`);
+}
+
+/** VSS-22 (contrast), 23 (screen reader), 24 (reduced motion). */
+async function access(d, page, bad) {
+  const notes = [];
+  const look = async (what) => {
+    const m = await page.evaluate(`(() => { const c = document.querySelector('.so'); const fg = (s) => { const e = c.querySelector(s); return e ? getComputedStyle(e).color : null; };
+      return { bg: getComputedStyle(c).backgroundColor, opacity: getComputedStyle(c).opacity, text: [fg('.title'), fg('.text'), fg('.text strong')], icon: [fg('.x'), fg('.ico')] }; })()`);
+    if (m.opacity !== '1') bad.push(`VSS-22, ${what}: the card is not opaque`);
+    for (const [kind, min] of [['text', 4.5], ['icon', 3]]) {
+      for (const c of m[kind].filter(Boolean)) {
+        const r = contrastRatio(parseRgb(c), parseRgb(m.bg));
+        notes.push(r);
+        if (r < min) bad.push(`VSS-22, ${what}: a ${kind} has ${r.toFixed(2)}:1 (wanted ${min}:1)`);
+      }
+    }
+  };
+  // every text that is put into the live region, in its order
+  const LISTEN = `addEventListener('DOMContentLoaded', () => { window.__read = []; let last = null;
+    new MutationObserver(() => { const e = document.querySelector('.so[role=status][aria-live=polite]'); const t = e ? e.querySelector('.text').textContent : null; if (t !== last || (e && e !== window.__card)) { if (t) window.__read.push(t); last = t; window.__card = e; } }).observe(document.body, { childList: true, subtree: true, characterData: true }); })`;
+  await d.load('library,steamopen=stops,leftover', { script: LISTEN });
+  await d.open();
+  await sleep(300);
+  await look('A');
+  const bar = await page.evaluate(`(() => { const b = document.querySelector('.so [role=progressbar]'); return { name: b.getAttribute('aria-label'), value: b.hasAttribute('aria-valuenow') }; })()`);
+  if (bar.name !== 'Opening Steam' || bar.value) bad.push(`VSS-23: the bar is named "${bar.name}", with a value: ${bar.value}`);
+  for (const tile of ['Settings', 'Cores']) {
+    await page.evaluate(`document.querySelector('.tile[title^="${tile}"]').click()`);
+    await sleep(80);
+  }
+  await page.evaluate(`document.querySelector('.homerow').click()`);
+  await sleep(400);
+  await d.expect('VSS-23, on Home', { a: S2 });
+  await look('A on Home');
+  await d.skip(10_300);
+  await sleep(300);
+  await look('B on Home');
+  const read = async (what, wanted) => {
+    const got = await page.evaluate(`window.__read`);
+    if (JSON.stringify(got) !== JSON.stringify(wanted.map((t) => t.replace(S1, '')))) bad.push(`VSS-23, ${what}: put into the live region: ${JSON.stringify(got)}`);
+  };
+  await read('A, three pages, B', [S2, B1]);
+  await d.load('library,steamopen=nowindow', { script: LISTEN });
+  await d.open();
+  await d.skip(125_000);
+  await d.skip(100_000);
+  await read('A1, A2', [S2, S4]);
+  // VSS-24
+  const moving = `(() => { const c = document.querySelector('.so'); return { running: c.getAnimations({ subtree: true }).length, fade: getComputedStyle(c).animationDuration }; })()`;
+  await d.load('library,steamopen=cold');
+  await d.open();
+  const m = await page.evaluate(moving);
+  if (m.fade !== '0.2s' || m.running < 1) bad.push(`the card fades in ${m.fade}, ${m.running} animations (wanted 0.2s, the bar moving)`);
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  try {
+    for (const c of ['at-opening', 'at-notice']) {
+      await d.load(`library,steamopen=${c}`);
+      const r = await page.evaluate(moving);
+      if (r.running) bad.push(`VSS-24, ${c}: ${r.running} animations with reduced motion`);
+    }
+  } finally {
+    await page.send('Emulation.setEmulatedMedia', { features: [] });
+  }
+  return `lowest contrast ${Math.min(...notes).toFixed(2)}:1`;
+}
+
 export async function runSteamOpening(page, sc, size, waitFor, base) {
   const bad = [];
   const v = sc.variant ?? '';
   const home = sc.kind === 'home';
   const d = driver(page, waitFor, base, bad);
   let note = '';
-  if (v === 'checks' || v === 'order') {
-    await (v === 'checks' ? checks : order)(d, page, bad);
-    note = v === 'checks' ? 'VSS-1, 2, 7 to 13, 15, 17, 19, 20, 26, 28 and a page loaded in each stage' : 'VSS-16, and VSS-21 with Play, setup and message cards';
+  const walks = {
+    checks: [checks, 'VSS-1, 2, 7 to 13, 15, 17, 19, 20, 26, 28 and a page loaded in each stage'],
+    order: [order, 'VSS-16, and VSS-21 with Play, setup and message cards'],
+    focus: [focus, 'VSS-14, 18, and 12 with a pad'],
+    access: [access, 'VSS-22, 23, 24'],
+  };
+  if (walks[v]) {
+    const more = await walks[v][0](d, page, bad);
+    note = `${walks[v][1]}${more ? `; ${more}` : ''}`;
   } else {
     await d.load(steamOpeningHash(sc), { rail: v === 'rail' });
     if (v === 'uninstall') await d.uninstall();
