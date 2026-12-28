@@ -44,6 +44,7 @@
   let front = $state(document.hasFocus());
   let winW = $state(0);
   let playingBox = $state(null);
+  let bannerStop = $state(true); // the Playing banner has its Stop: a message stands above it
   let messageBox = $state(null);
   let setupBox = $state(null);
   const side = $derived(app.sidebarFolded ? SIDEBAR_RAIL : app.sidebarW);
@@ -151,12 +152,12 @@
       </svelte:boundary>
     {/key}
   {/if}
-  <Toasts above={playingBox?.height ?? null} />
+  <Toasts above={bannerStop ? (playingBox?.height ?? null) : null} />
   <DownloadBanner hideNotice={steamView.now.hideComponents} bind:drawn={setupDrawn} bind:size={setupBox} />
-  <PlayingBanner bind:size={playingBox} />
+  <PlayingBanner bind:size={playingBox} bind:canStop={bannerStop} />
   <QuickExitCard qx={steamView.now.hideMessage ? null : app.quickExit}
     title={app.quickExit ? titleFor(app.quickExit, app.overview?.games) : null}
-    home={app.view === 'home'} covered={app.view === 'home' && toasts.length > 0 && !app.playing} above={playingBox?.height ?? null} bind:size={messageBox}
+    home={app.view === 'home'} covered={app.view === 'home' && toasts.length > 0 && (!app.playing || bannerStop)} above={playingBox?.height ?? null} bind:size={messageBox}
     ondismiss={() => (app.quickExit = null)} onreveal={() => api.reveal(app.quickExit.log)} onopensteam={openSteam}
   />
   <!-- STEAM-1 2.7: while Play waits for Steam; Stop waiting is the stop request the waits look at -->

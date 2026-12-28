@@ -115,6 +115,21 @@ test('the banner on Home has a Stop only for a game without a tile (WP-B4, WP-D1
   assert.equal(await stops(), 1);
 });
 
+test('a message on Home hides the banner only when the banner has no Stop (WP-D7, WP-D8)', async () => {
+  const covered = async () => /class="banner[^"]*covered/.test(await draw('PlayingBanner'));
+  ui.toasts.push({ id: 1, text: 'x', kind: 'info', ms: 1 });
+  try {
+    play(A);
+    assert.equal(await covered(), true);
+    Object.assign(app, { playing: 'Demo', playingPath: null });
+    assert.equal(await covered(), false);
+    assert.match(await draw('Toasts', { above: 56 }), /class="stack[^"]*onhome[^"]*over/);
+    assert.doesNotMatch(await draw('Toasts', { above: null }), /over/);
+  } finally {
+    ui.toasts.length = 0;
+  }
+});
+
 test('the question before Stop shows the warning glyph, a removal still the bin', async () => {
   const icon = async (opts) => {
     Object.assign(ui.dlg, { danger: true, glyph: null, title: 't', message: 'm', ...opts, open: true });

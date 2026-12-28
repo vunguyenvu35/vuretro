@@ -24,6 +24,7 @@ const ROUTES = {
   'home:play-lock:jump': `home,playing=${RACER}`,
   'home:play-lock:menu': `home,playing=${REALMS}`,
   'home:play-lock:demo': 'home,playing=demo',
+  'home:play-lock:demo-message': 'home,playing=demo',
   'home:play-lock:starting': `home,playing=starting-${SHOOTER}`,
   'home:play-lock:steam-wait': 'home,steamgames,playing=starting-steam:620',
 };
@@ -80,6 +81,7 @@ async function runLibrary({ page, bad, want, mouse, waitFor }, { variant }) {
     const at = await page.evaluate(`(() => { const p = document.querySelector('.cover .playing').getBoundingClientRect(), c = document.querySelector('.cover .playing').closest('.cover').getBoundingClientRect(); return [p.left - c.left, c.bottom - p.bottom]; })()`);
     if (!near(at[0], 6, 1.1) || !near(at[1], 6, 1.1)) bad.push(`badge at ${at} (VW-PL-5)`);
   }
+  if (variant === 'list') want('the open row', await page.evaluate(`(() => { const rows = [...document.querySelectorAll('.card')], h = rows.map((r) => r.offsetHeight), open = rows.find((r) => r.querySelector('.playing')); const b = open.querySelector('.rname b'); return [b.scrollWidth - b.clientWidth, Math.max(...h) - Math.min(...h) <= 1]; })()`), [0, true]); // VW-PL-7b
   if (variant === 'list') want('row Play buttons', await page.evaluate(`[...document.querySelectorAll('.rplay')].filter((r) => getComputedStyle(r).visibility !== 'hidden').length`), 0);
 
   // hover, press, keyboard: the reason, and never a call
@@ -184,7 +186,7 @@ const HOME = `(() => { const now = ${NOW}; const p = ${PILL}, s = getComputedSty
     square: sq && [sq.offsetWidth, sq.offsetHeight, sqs.borderTopLeftRadius, sqs.backgroundColor], icon: ic?.getBoundingClientRect().width ?? null, u: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--home-u')),
     focus: document.activeElement === p ? 'pill' : document.activeElement?.closest('[data-zone="shelf"]') ? 'tile' : document.activeElement?.tagName,
     bannerButtons: bn ? [...bn.querySelectorAll('button')].map((x) => x.textContent) : null, bannerGap: bb ? b.top - bb.bottom : null, bannerRight: bb ? innerWidth - bb.right : null, overPanel: bb && panel ? bb.right > panel.left && bb.bottom > panel.top : false,
-    bannerCut: bn ? bn.querySelector('small').scrollWidth - bn.querySelector('small').clientWidth : 0, system: document.querySelector('[data-system]')?.textContent.trim() ?? null, toasts: ${TOASTS}, calls: mockLock.calls, dialog: !!document.querySelector('[role=alertdialog]') }; })()`;
+    bannerPad: bn ? [getComputedStyle(bn).paddingLeft, getComputedStyle(bn).paddingRight].map(parseFloat) : null, bannerCut: bn ? bn.querySelector('small').scrollWidth - bn.querySelector('small').clientWidth : 0, system: document.querySelector('[data-system]')?.textContent.trim() ?? null, toasts: ${TOASTS}, calls: mockLock.calls, dialog: !!document.querySelector('[role=alertdialog]') }; })()`;
 
 async function runHome(t, { variant }) {
   const { page, bad, want, waitFor, size, mouse } = t;
@@ -198,6 +200,7 @@ async function runHome(t, { variant }) {
     if (!near(m.left, size.w * 0.05) || !near(m.gap, size.h * 0.05 + 56 * m.u)) bad.push(`${what}: the pill is at ${m.left}, ${m.gap} from the bottom (WP-5)`);
     if (!near(m.h, 72 * m.u) || m.w > 600 * m.u + 1 || m.w < 280 * m.u - 1) bad.push(`${what}: the pill is ${m.w} x ${m.h}, u ${m.u}`);
     want(`${what}: disabled, animation, overflow, "..." over the panel`, [m.disabled, m.animation, m.over, m.pillOver, m.moreOver], [false, 'none', 0, 0, false]);
+    if (m.bannerButtons?.length === 0 && !m.bannerPad.every((p) => near(p, 24 * m.u))) bad.push(`${what}: banner padding ${m.bannerPad} (WP-B4b)`);
     if (m.bannerButtons && (m.bannerGap < 8 * Math.min(1, m.u) || m.bannerRight < size.w * 0.05 - 1 || m.overPanel || m.bannerCut > 1)) bad.push(`${what}: banner gap ${m.bannerGap}, right ${m.bannerRight}, over the panel ${m.overPanel}, cut ${m.bannerCut}`);
   };
   const isStop = (m, title, what) => {
@@ -300,13 +303,16 @@ async function runHome(t, { variant }) {
     want('WP-R4, WP-R10', [m.focus, m.title, m.selected, /All/.test(m.system), m.calls], ['pill', 'Sample Racer', 'games', true, []]);
     return;
   }
-  if (variant === 'demo') {
+  if (variant.startsWith('demo')) {
     want('the demo', [m.text, m.aria, m.bannerButtons], ['Demo is open', 'true', ['Stop']]);
     place(m, 'the demo');
     await go('Enter');
     m = await go('Enter');
     want('WP-R8', [m.focus, m.title, m.toasts, m.calls], ['tile', 'Sample Shooter', ['Demo is open. Close it to play another game.'], []]);
-    want('its Stop takes a click', await page.evaluate(STOP_CLEAR.replace(`getComputedStyle(s.closest('.banner')).opacity === '1' && `, '')), true);
+    want('its Stop takes a click', await page.evaluate(STOP_CLEAR), true);
+    const gap = await page.evaluate(`(() => { const r = (q) => document.querySelector(q)?.getBoundingClientRect(), t = r('.toast'), b = r('.banner'), c = r('[data-caption]'), p = r('.panel'); return { gap: b.top - t.bottom, caption: c ? t.top < c.bottom : false, panel: p ? t.right > p.left && t.bottom > p.top : false }; })()`);
+    if (!near(gap.gap, 12 * m.u) || gap.caption || gap.panel) bad.push(`the message over the banner: ${JSON.stringify(gap)}, u ${m.u} (WP-D7)`);
+    if (variant === 'demo-message') return;
     await page.evaluate(`document.querySelector('.toast .x').click()`);
     await sleep(150);
     for (const k of ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowUp']) if ((await go(k)).name === 'Stop') bad.push('the pad reaches the banner (WP-D5)');

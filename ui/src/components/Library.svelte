@@ -409,7 +409,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
                 <span class="rtick" class:on={app.picked.includes(g.path)} class:off={!g.imported} aria-hidden="true">{#if app.picked.includes(g.path)}<svg viewBox="0 0 16 16" width="11" height="11"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}</span>
               {/if}
               <span class="thumb cover scan" style="--c:{colorOf(g.system)}">{#if covers[g.path]}<img src={covers[g.path]} alt="" loading="lazy" />{:else if g.system === 'windows'}<i class="pw"><ArtPlate title={g.title} icon={icons[g.path]} /></i>{:else}<img class="nologo" src={logo} alt="" />{/if}</span>
-              <span class="rname"><b>{g.title}</b>{#if now?.kind === 'open' && now.key === g.path}<i class="playing"><i></i>Playing</i>{/if}{#if g.favorite}<i class="rstar" title="Favorite">★</i>{/if}{#if g.blocked}<i class="rlock" title={g.blocked}>🔒</i>{/if}</span>
+              <span class="rname" class:wrap={now?.kind === 'open' && now.key === g.path}><b>{g.title}</b>{#if now?.kind === 'open' && now.key === g.path}<i class="playing"><i></i>Playing</i>{/if}{#if g.favorite}<i class="rstar" title="Favorite">★</i>{/if}{#if g.blocked}<i class="rlock" title={g.blocked}>🔒</i>{/if}</span>
               <span class="rsys col-system"><span class="sico" style="color:{colorOf(g.system)}"><Icon name={g.system} size={16} /></span><span class="sname">{sysName(g.system)}</span></span>
               <span class="r muted2 col-size">{formatSize(g.size)}</span>
               <span class="muted2 col-recent">{g.last_played ? formatAgo(g.last_played) : '—'}</span>
@@ -708,6 +708,8 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
   .rmeta i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
   .rmeta em { font-style: normal; color: var(--faint); }
   .rtick svg, .hcheck svg { display: block; flex: none; width: 11px; height: 11px; margin: 0; }
+  .rname.wrap { flex-wrap: wrap; row-gap: 4px; } /* the badge goes under the name before it would cut it */
+  .rname.wrap b { max-width: 100%; }
   .rname b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rstar { color: var(--accent); font-style: normal; font-size: 12px; }
   .rlock { font-style: normal; font-size: 12px; }
