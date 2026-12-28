@@ -24,7 +24,7 @@
     return () => clearTimeout(t);
   });
 
-  const c = $derived(wait && late ? waitCard(waitState(line), wait.title) : null);
+  const c = $derived(wait && late ? waitCard(waitState(line) ?? (wait.restored ? 'W2b' : null), wait.title) : null);
   $effect(() => {
     drawn = !!c;
   });

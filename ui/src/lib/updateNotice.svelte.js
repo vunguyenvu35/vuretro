@@ -7,6 +7,7 @@ import { toast, toasts, ctx, dlg } from './ui.svelte.js';
 import { update, notice } from './update.svelte.js';
 import { home, homeStatus } from './homeState.svelte.js';
 import { overlayOpen } from './shellNav.js';
+import { busy } from './playLock.js';
 import { shouldAnnounce, announceText } from './updateNotice.js';
 
 /** Start watching; returns the function that stops it (App.svelte calls it on unmount). */
@@ -23,7 +24,7 @@ export function startUpdateNotice() {
         view: app.view,
         homeState: homeStatus.state,
         firstFocusAgeMs: homeStatus.firstFocusAt ? performance.now() - homeStatus.firstFocusAt : -1,
-        playing: !!(app.playing || home.starting),
+        playing: !!busy(app),
         overlayOpen: overlayOpen({ menu: ctx.open, confirm: dlg.open, dialog: !!app.dialog, wizard: !!app.pcWizard, capturing: app.capturing, view: app.view, homeSearch: home.searchOpen, homeRename: !!home.renaming }),
         otherToast: toasts.length > 0,
       });

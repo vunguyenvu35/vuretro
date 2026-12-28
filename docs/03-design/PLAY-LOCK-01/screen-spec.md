@@ -21,6 +21,8 @@ No new screen and no new component file. Existing controls get one shared "locke
 | 2026-12-23 | 4.2: the Designer's own open gap closed. When the open game is not on the current shelf, the press widens the shelf in one step to the first of: Games tab (same search and system), then no search, then System All, and focuses the open game; on no shelf at all, one S3 toast. Pinning the game into the row was rejected. Criteria WP-R1 to WP-R10 added (11.2). Section 10's open point closed. Status set to approved-by-design, ready for build | PM request after CD-036; the design follows CD-036 D3 ("Home moves the focus to the open game") |
 | 2026-12-23 | 4.6 added for the TA's tech design R1 and R4. R1: on Home the banner keeps its `Stop` (no confirm) only when the open game has no Home tile (the demo, a system turned off), and the demo's title is `Demo` (S19). R4 accepted: the card shows no time, and a restored Steam wait card appears at once in state W2b until the next line. Criteria WP-D1 to WP-D6 and WP-W1 to WP-W5 | PM request; `tech-design.md` section 5 |
 | 2026-12-23 | PM: approved by the stakeholder; Q-07 decided A (the 4.2 shelf widening stands; play-lock.md REQ-LOCK-01 aligned). No design change | Stakeholder 2026-12-23 "theo khuyến nghị, cài bison, tải wine-10.0, duyệt PLAY-LOCK-01"; CD-036 addendum |
+| 2026-12-29 | S20 added: the toast for a press on another game's Play while a game is still starting; S6 also names the menu note; VW-PL-11 and section 8 follow. No new control | The Engineer found that S3 fits only an open game; wording by the Designer |
+| 2026-12-29 | Design review of the built page (82bc323), before the test. 4.6: on Home a message stands above a banner that has a Stop, and does not hide it (new WP-D7, WP-D8). C2: the badge in the list never shortens the game's name (new VW-PL-7b). Section 6: the menu note may wrap. VW-PL-18: 600u is a maximum, less in a narrow window. 4.4: equal side padding without a button (WP-B4b) | A Stop that cannot be seen is against this item's own aim; the list cut "Sample Shooter" to "Sample …" |
 
 ## 1. Purpose
 While one game is open or being started:
@@ -112,7 +114,7 @@ After `stopGame` and `game-exited`, the pill reads `Play Game` or `Resume` again
   - The clause "Runs in wine (the Dock shows “wine”)" is removed. It is false for some games: the Dock shows Pentasma's own icon, and the app rewrites a Windows game's exe icon for the Dock (UI-PCART).
   - `playingNote` then has no reader; whether to remove it is the Engineer's call.
   - The shorter line fits without an ellipsis at every size in 11.2, which closes **UI-PLAYBANNER-CUT**: its wanted outcome, "the shortcut is fully visible", is met without wrapping to two lines.
-- **On Home the banner has no button** (D0): it holds the status and the keys only, and its width shrinks to its text. The one exception is an open game with no Home tile (4.6, R1). **Off Home** it keeps its one `Stop` button, with no confirm.
+- **On Home the banner has no button** (D0): it holds the status and the keys only, and its width shrinks to its text, with the same 24u padding left and right. The one exception is an open game with no Home tile (4.6, R1). **Off Home** it keeps its one `Stop` button, with no confirm.
 
 ### 4.6 A game with no Home tile, and the page after a reload (TA tech design R1, R4; added 2026-12-23)
 **R1: the open game has no Home tile (the demo, and any game on no Home shelf).**
@@ -122,6 +124,7 @@ After `stopGame` and `game-exited`, the pill reads `Play Game` or `Resume` again
   - Every game with a Home tile keeps the 2026-12-23 rule: no button on the Home banner, and the pill is the Stop.
 - The button is the off-Home one: the same label `Stop`, no confirm (it is small, off to the side and never the default focus), the same `stopGame` call. On Home it takes the size it had there before 2026-12-23 (the real `home:keys` shot at bffab5c shows it).
 - Reach: pointer and Tab. It is not a pad stop: the demo is played on the keyboard (arrow keys, Esc quits), and adding a stop above Play would put Stop on the pad's Down path from the shelf. ⌘⌥Q works as everywhere.
+- **A message never hides this Stop (2026-12-29).** While the Home banner has its `Stop`, a toast on Home stands above the banner (its bottom 12u above the banner's top) and the banner stays drawn. A message card that would stand in that place is hidden for the toast's life, as it is today when no game is open. When the Home banner has no button, nothing changes: the toast takes the banner's place. On the first-run page in a low window the toast can lie over the Import buttons for its few seconds; it takes no click, so they still work.
 - **The demo's title is `Demo` (S19)** wherever a title is shown: the banner (`Playing Demo`), the locked label (`Demo is open`), the S3 toast and the menu note. It reads the same after a Play press and after a page reload. It is never the file stem `demo`. Who supplies it (the backend's `name`, or the page for key `null`) is the TA's choice.
 
 **R4: a Steam wait restored after a reload. Accepted, with two rules.**
@@ -139,7 +142,7 @@ After `stopGame` and `game-exited`, the pill reads `Play Game` or `Resume` again
 | Id | Place (mockup) | Locked look |
 |---|---|---|
 | C1 | Library grid (`library.png`, `while-playing-b-library.png`) | Every cover except the selected one and the open game's: the cover box at 60 % opacity, with a 150 ms fade (none under reduced motion). Titles stay at full `--text`; no icon. The open game's cover: full brightness plus a "Playing" badge: <ul><li>a dot plus the word, bottom-left of the cover, 6 px from the edges;</li><li>11 px / 600 text in `--text` on `rgba(9,11,16,.85)`;</li><li>a 1 px `--accent` border.</li></ul>The selected cover keeps the existing 2 px `--accent` selection ring and full brightness. (Dim: P-07 = A, decided 2026-12-23) |
-| C2 | Library list (`list.png`) | The thumbnails of the other rows at 60 %; names and columns unchanged. The open game's row has the same badge after its name. The round row Play button (shown on hover or select) is not drawn for any row while locked (`visibility: hidden`; the rule `.rplay.off` already exists) |
+| C2 | Library list (`list.png`) | The thumbnails of the other rows at 60 %; names and columns unchanged. The open game's row has the same badge after its name; when the two do not fit on one line, the badge (and the star after it) goes to a second line under the name, and the row keeps its height. The round row Play button (shown on hover or select) is not drawn for any row while locked (`visibility: hidden`; the rule `.rplay.off` already exists) |
 | C3 | Details panel (`library.png`, `while-playing-b-library.png`, right) | The big button is case (a-Library), (b) or (c). Save slot buttons: `aria-disabled`, 55 % opacity (the existing `.btn:disabled` value), and the "Continue from a save" label stays. The reason is not repeated, because the button under them carries it; each slot has a `title` with the reason |
 | C4 | Continue card (`list.png`) | "Resume" follows the same cases in the card's own button (the open game: `Playing`, inert); "Details" stays enabled |
 | C5 | Home (`home.png` for (a), (b) and (c), re-rendered 2026-12-23 to 4.4: case (a) "Stop game", the banner without a button; `while-playing-b.png`, `while-playing-b-other.png`, `while-playing-b-confirm.png` for the open game) | Tiles unchanged: they are already at 78 % brightness, and a second dim would be noise. Only the pill changes (section 4). The banner is the reason line, in the open band above Play. **Since 2026-12-23 it has no button on Home** (4.4) |
@@ -148,7 +151,7 @@ After `stopGame` and `game-exited`, the pill reads `Play Game` or `Resume` again
 | C8 | Welcome "Try the demo" and native games | The same button rule (case b); `title` = the reason |
 
 ## 6. The game menu (Library right-click and Home "...", shared `gameMenu.js`)
-- A single muted note row directly under the menu title: `<open title> is open` (12 px, `--muted`, not focusable, not a `menuitem`, `role="presentation"`). This is the only new element type: a `{ note }` item in `ContextMenu.svelte`. It is needed because tooltips do not exist on a pad, and the reason would otherwise repeat on three rows.
+- A single muted note row directly under the menu title: `<open title> is open` (12 px, `--muted`, not focusable, not a `menuitem`, `role="presentation"`). This is the only new element type: a `{ note }` item in `ContextMenu.svelte`. It is needed because tooltips do not exist on a pad, and the reason would otherwise repeat on three rows. A long title wraps and is not cut: cut, it would lose "is open".
 - `Play`, `Play from the start` and `Continue from slot N` are `disabled`, with the existing look: text `--faint`, no hover fill, and the arrow keys skip them. Labels do not change. The existing "Play (unavailable)" is for a game that cannot run at all, which is a different cause.
 - Everything else is enabled. "Retry Windows components" keeps its existing disabled rule (BASE-RETRY).
 - The open game's own menu: the same, with the note `This game is open`. It gets no Stop row (4.5).
@@ -161,7 +164,7 @@ After `stopGame` and `game-exited`, the pill reads `Play Game` or `Resume` again
 | S3 | toast when another game's locked Play is pressed in the Library or the menu (info, not error, not shown again while an identical one is on screen; D3 = A, decided 2026-12-23) | `<title> is open. Close it to play another game.` |
 | S4 | button, case (c), quick | `Starting…` (existing) |
 | S5 | button, case (c), first-time setup of a Windows game | `Setting up…` |
-| S6 | other games' button while one is starting | `Starting <title>…` |
+| S6 | other games' button, and the menu note, while one is starting | `Starting <title>…` |
 | S7 | the lost race (the backend still says a game is open, and the UI did not know the title) | `A game is already open. Close it to play another one.` (info toast). It replaces the raw `toast(String(e), 'error')` for that error only; the UI then sets the lock state if it can |
 | S8 | game menu note, the open game's own menu | `This game is open` |
 | S9 | wizard footer reason | `<title> is open` |
@@ -175,6 +178,9 @@ After `stopGame` and `game-exited`, the pill reads `Play Game` or `Resume` again
 | S17 | banner second line, every game | `⌘⌥Q stops it from anywhere` (macOS) / `Ctrl+Alt+Q stops it from anywhere` (other systems) |
 | S18 | accessible name of the Home Stop pill | `Stop {title}` |
 | S19 | the demo's title wherever a title is shown (4.6) | `Demo` |
+| S20 | the toast in place of S3 while the other game is only starting; same places, kind and "not twice at once" as S3 | `<title> is still starting. Only one game can be open.` |
+
+**S20 (2026-12-29).** `Starting <title>…` (S6) is a button's text: as the answer to a press on game B it reads as if A had just been started, and gives no reason. S20 names no action, because there is none for every game: "close it" is not possible yet, and cancelling a start is not in this item (P-04 A). The person can go on browsing and wait until the game opens (then Stop) or does not start (then Play works again). Only a Steam game's start can be given up, with `Stop waiting` on its card, which is on the screen already. A long title wraps in the Library toast, uncut. On Home the toast is one line with an ellipsis at its end (existing); the reason may be cut there, and the whole text is in its `title`.
 
 Titles longer than the room end in an ellipsis; the full text is in `title` and `aria-label`.
 
@@ -183,7 +189,7 @@ Titles longer than the room end in an ellipsis; the full text is in `title` and 
   - On Home, A on another game's tile or its pill moves the focus to the open game's tile (4.2). A on the open game's tile moves the focus to its pill. A on the pill opens the confirm.
   - B closes the confirm (= Keep playing); otherwise B is unchanged. X / the menu button opens the "..." menu as usual.
 - **Keyboard:** Enter on a selected cover or row, a double click, and any shortcut that starts a game all go through `play()`.
-  - For another game: the guard runs, S3 shows, and nothing starts.
+  - For another game: the guard runs, S3 shows (S20 while that game is only starting), and nothing starts.
   - For the open game: the guard runs silently. No call, no toast, no T14b (F-2).
   - Tab reaches the locked Library button, which uses `aria-disabled`, not `disabled`, so keyboard and screen-reader users can land on it and read the reason.
   - The Home pill never has `disabled`, in any case. This replaces the 2026-12-15 text "the Home pill keeps `disabled`", which contradicted the pad rule.
@@ -257,27 +263,28 @@ Titles longer than the room end in an ellipsis; the full text is in `title` and 
 | VW-PL-5 | the "Playing" badge | where it is; text; box | only on the open game; text `Playing`; left 6 px and bottom 6 px inside its cover; contains a 7 x 7 px round dot in `--accent`; 1 px `--accent` border | +/- 1 px |
 | VW-PL-6 | the badge | contrast of its text over its fill | at least 4.5:1 | computed |
 | VW-PL-7 | list rows | `.rplay` of every row while locked | not visible (`visibility: hidden`) | exact |
+| VW-PL-7b | list, the open game's row, details panel open, at 1280x800 and 1000x640 | the name's `scrollWidth - clientWidth` for a name that fits the column without the badge ("Sample Shooter"); row height | 0; the same as the other rows | 0; +/- 1 px |
 | VW-PL-8 | details Play button, case (b) | text; `aria-disabled`; icon | `<title> is open`; `true`; a 14 px lock icon before the text | exact; +/- 1 px |
 | VW-PL-9 | details Play button, case (a-Library) | text; dot | `Playing`; 8 x 8 px dot in `--accent`; 1 px `--accent` border | exact; +/- 1 px |
 | VW-PL-10 | details Play button, any locked case | box | the same width as the unlocked button (full panel width); 34 px high | +/- 1 px |
-| VW-PL-11 (amended) | Library locked button of **another** game, case (b) or (c) | click, Enter, double click | `launchGame` not called; one S3 toast; a second press during the toast's life adds no second toast. (The open game's own button: WP-8. Home: WP-B12) | exact |
+| VW-PL-11 (amended) | Library locked button of **another** game, case (b) or (c) | click, Enter, double click | `launchGame` not called; one toast, S3 in case (b), S20 in case (c); a second press during the toast's life adds no second toast. (The open game's own button: WP-8. Home: WP-B12) | exact |
 | VW-PL-12 | locked Library button | reachable by Tab; `disabled` attribute | focusable; the attribute is absent and `aria-disabled=true` is present | exact |
 | VW-PL-13 | locked button hover (Library) | cursor; border colour; fill | `not-allowed`; `--faint` `#737b94`; fill unchanged | exact |
 | VW-PL-14 | locked button pressed (mouse down) | transform; filter | none; none | exact |
 | VW-PL-15 | locked button focus (keyboard, Library) | outline | 2 px `--accent`, offset 2 px | +/- 1 px |
 | VW-PL-16 | save slot buttons while locked | `aria-disabled`; opacity; `title` | true; 0.55; the S1 text | +/- 0.02 |
 | VW-PL-17 | Home pill, case (b) | text; icon; fill; outline; height; min width | `<title> is open`; lock icon 28u (19.6 px); `#131724`; 1.5 px at 30 % `--text`; 72u (50.4 px); 280u (196 px) | +/- 1 px |
-| VW-PL-18 | Home pill, any case | max width; text overflow | 600u (420 px); a long title ends in an ellipsis, and `scrollWidth - clientWidth` of the pill is 0 | +/- 1 px; 0 |
+| VW-PL-18 | Home pill, any case | max width; text overflow | the smaller of 600u (420 px) and the room that leaves "…" left of the info panel (`--home-slot` - 88u); a long title ends in an ellipsis, and `scrollWidth - clientWidth` of the pill is 0 | +/- 1 px; 0 |
 | VW-PL-19 (amended) | Home pill, the open game | look | as WP-B1 (replaces the 2026-12-15 "Playing" pill on Home) | as WP-B1 |
 | VW-PL-20 | Home pill, case (c) | text; fill | `Starting…` or `Setting up…`; accent 42 % over `#131724` (the existing `starting` look); no `animation` | exact |
 | VW-PL-21 (amended) | Home pill and Library Play buttons | label while a game is open or being launched | never `Play Game` or `Resume` | exact |
 | VW-PL-22 | Home "..." button while locked | `disabled`; opens the menu; box | false; opens; 72u (50.4 px) round, the same box as unlocked | +/- 1 px |
 | VW-PL-23 (amended) | Home: everything else | tile boxes; banner left and bottom; pill left and bottom | unchanged versus unlocked: pill left 5vw, bottom as UI-09 V33; banner left and bottom unchanged. The banner's width shrinks by its removed button (WP-B4); only the pill's label and width change | +/- 1 px |
 | VW-PL-24 | Home: banner and pill | gap from the banner's bottom to the pill's top | at least 8 px (any overlap is a defect to report) | measured |
-| VW-PL-25 | game menu | rows while locked | exactly three Play rows disabled (`Play`, `Play from the start`, `Continue from slot N`); colour `--faint`; no hover fill; the arrow keys skip them | exact |
-| VW-PL-26 | game menu | note row | directly after the title row; text S1 (S8 in the open game's own menu); 12 px; colour `--muted`; not a `menuitem`; not focusable; present only while locked | exact; +/- 1 px |
+| VW-PL-25 | game menu | rows while locked | the Play rows that the menu has are disabled, and no other row because of the lock (`Play`, `Play from the start`, `Continue from slot N`); colour `--faint`; no hover fill; the arrow keys skip them | exact |
+| VW-PL-26 | game menu | note row | directly after the title row; text S1 (S8 in the open game's own menu); 12 px; colour `--muted`; not a `menuitem`; not focusable; present only while locked; a long title wraps, the whole text is visible | exact; +/- 1 px |
 | VW-PL-27 | game menu | other rows | enabled (Select, favourite, cover, remove); no `Stop` row in any menu | exact |
-| VW-PL-28 | game menu note | padding; menu width | its own padding 4 / 10 / 6 px; no change to the menu's width | +/- 1 px |
+| VW-PL-28 | game menu note | padding; menu width | its own padding 4 / 10 / 6 px in the Library, 4u / 12u / 10u on Home; no change to the menu's width | +/- 1 px |
 | VW-PL-29 | wizard result step | "Play now" and the footer | "Play now" disabled at opacity 0.45; `.why` shows S9; `Close` enabled | +/- 0.02 |
 | VW-PL-30 | unlock | after `game-exited` | every locked rule above is gone at once: opacity back to 1 within 150 ms; labels back to `Play` / `Resume`; no toast | 150 ms +/- 50 |
 | VW-PL-31 | the 300 ms rule | a start that resolves in under 300 ms | no cover is ever below opacity 1 during it; the pill changed its label at once | exact |
@@ -312,6 +319,7 @@ Titles longer than the room end in an ellipsis; the full text is in `title` and 
 | WP-B2 | Home pill outline | contrast of `--bad` to the pill fill `#131724` | at least 3:1 (about 7.1:1) | not below 3 |
 | WP-B3 | Home pill, pad or keyboard focus | focus ring; scale | the existing ring (`--gap` + `--ring`, `--accent`); scale 1.04 | as the Play pill today, +/- 1 px; +/- 0.01 |
 | WP-B4 | Playing banner on Home | buttons in it | 0 (except an open game with no Home tile: WP-D1, WP-D2) | exact |
+| WP-B4b | Playing banner on Home, without a button | padding left; right | 24u; 24u (16.8 px) | +/- 1 px |
 | WP-B5 | Playing banner off Home (Library, Settings, …) | buttons; a press | 1 (`Stop`, unchanged); a press calls `stopGame` once, with no dialog | exact |
 | WP-B6 | any one view | visible buttons named `Stop` or `Stop game` (the dialog excluded) | at most 1 on Home; exactly 1 off Home | exact |
 | WP-B7 | a press on the Home Stop pill (click, Enter, A) | dialog | the existing `ConfirmDialog`, danger tone; icon not the trash glyph (the warning glyph); title S13; message S14; note S15 **only** for a Steam game; buttons `Keep playing` (left) and `Stop game` (right) | exact |
@@ -352,6 +360,8 @@ The reload is the mock route `#playing=<key>` or `#playing=starting-<key>` (tech
 | WP-D4 | Home, WP-D1 and WP-D2 | visible `Stop` or `Stop game` controls (dialogs excluded); `Stop game` pill | exactly 1; none on any pill | exact |
 | WP-D5 | the banner's Stop on Home (WP-D1) | box; reach | height and width equal the banner button in the real `home:keys` shot at bffab5c (before its removal); the banner's right edge at least 5vw from the window's right edge and no overlap with the info panel (WP-N2); reached by Tab; not reached by any pad direction from the shelf, Play or "…" | +/- 1 px; exact |
 | WP-D6 | the demo, after a Play press and after a reload, in every view | the banner's first line; S1 label; S3 toast; menu note | `Playing Demo`; `Demo is open`; `Demo is open. Close it to play another game.`; `Demo is open`. No text node anywhere equals or starts with lowercase `demo` | exact |
+| WP-D7 | Home, WP-D1 or WP-D2, while a toast is on screen, at 1280x800, 1000x640 and 1920x1080 | banner `opacity`; gap from the toast's bottom to the banner's top; a click in the middle of `Stop`; toast against the title block and the info panel | 1; 12u (8.4 px at u 0.7); reaches `Stop`; no overlap | exact; +/- 1 px |
+| WP-D8 | Home, an open game with a Home tile, while a toast is on screen | banner `opacity`; toast place | 0; the banner's place, as before | exact |
 | WP-W1 | a reload during a Steam wait (`#playing=starting-steam:<appid>`) | the wait card | in the DOM within 100 ms after the first overview is applied (no 1 s delay) | +100 ms |
 | WP-W2 | that card before any new `pc-preparing` line | title; body; buttons | `Waiting for Steam…`; the W2b body (STEAM-1 section 7); `Open Steam` · `Stop waiting` | exact |
 | WP-W3 | that card when the next line L1 / L2 / L3 arrives | state | W1 / W2 / W3 (VST-62c) | exact |

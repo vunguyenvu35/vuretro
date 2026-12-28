@@ -7,7 +7,9 @@ use crate::model::{
     assess, CoreChoice, CoreOptionView, MachineInfo, NativeGame, NativeGameView, ScopedControls,
     ScopedSettings, SlotInfo,
 };
-use crate::model::{game_views, CompiledMove, GameMeta, Outcome, Overview, Settings, SystemView};
+use crate::model::{
+    game_views, CompiledMove, GameMeta, Outcome, Overview, PlayingView, Settings, SystemView,
+};
 use crate::paths::Paths;
 use crate::pcprofile::{
     ArchiveIssue, ArchiveOutcome, ArchivePlan, ArchiveProgress, PcEngine, PcInstallError,
@@ -74,6 +76,10 @@ mod steam_play;
 
 /// What setting a game up says when it is being set up already (by an earlier press of Play).
 pub const PC_BUSY: &str = "this game is already being set up: wait for it to finish";
+
+/// What the claim of a set-up for Play starts with; the path of the game follows. Trying the
+/// components again and the installer of a disc do not make it.
+const PLAY_CLAIM: &str = "play:";
 
 /// A claim on something that only one thing at a time may do (setting a game up, getting a
 /// core): given back when it is dropped, however the work ended.
@@ -291,8 +297,8 @@ pub struct App {
     art_missing: Mutex<HashSet<String>>,
     /// Cores being downloaded right now.
     installing: Mutex<HashSet<String>>,
-    /// The game that is open now (its name): only one can be at a time.
-    playing: Mutex<Option<String>>,
+    /// The game that is starting or open now: only one can be at a time.
+    playing: Mutex<Option<InSlot>>,
     /// The user asked to stop the game that is open; its watcher ends it.
     stop_requested: AtomicBool,
     /// The sign-in watch after a Steam setup (STEAM-1 slice 3).
@@ -330,6 +336,24 @@ pub struct App {
     steam_seq: Mutex<u64>,
     /// Called when a press, a Play or the page changed what the signs of Steam say.
     steam_news: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
+}
+
+/// The game in the one playing slot (PLAY-LOCK-01).
+struct InSlot {
+    title: String,
+    key: Option<String>,
+    /// Handed over as [`Running`]; `false` while it starts.
+    open: bool,
+}
+
+impl From<&InSlot> for PlayingView {
+    fn from(game: &InSlot) -> Self {
+        PlayingView {
+            title: game.title.clone(),
+            key: game.key.clone(),
+            open: game.open,
+        }
+    }
 }
 
 impl App {
@@ -780,6 +804,9 @@ impl App {
         collections.dedup();
         let mut games = game_views(scanned, &systems, &meta, &roms_dir);
         games.extend(crate::steam_library::steam_views(&steam, &systems, &meta));
+        // asked last: the scan above can take longer than a game
+        let playing = self.playing.lock().unwrap().as_ref().map(PlayingView::from);
+        let playing = playing.or_else(|| self.set_up_for_play());
 
         Overview {
             data_dir: self.paths.data_dir().to_string_lossy().into_owned(),
@@ -798,7 +825,21 @@ impl App {
             art_sources: self.art.iter().map(|a| a.id()).collect(),
             screenscraper_user: settings.screenscraper.as_ref().map(|l| l.user.clone()),
             collections,
+            playing,
         }
+    }
+
+    /// The Windows game that Play is setting up (`prepare_pc`), which takes minutes before the game
+    /// has the playing slot: for the page it is starting (PLAY-LOCK-01).
+    fn set_up_for_play(&self) -> Option<PlayingView> {
+        let claims = self.installing.lock().unwrap();
+        let path = claims.iter().find_map(|k| k.strip_prefix(PLAY_CLAIM))?;
+        let title = Path::new(path).file_stem()?.to_string_lossy().into_owned();
+        Some(PlayingView {
+            title,
+            key: Some(path.to_string()),
+            open: false,
+        })
     }
 
     // ---------- settings and favorites ----------
@@ -1763,6 +1804,7 @@ impl App {
         let Some(_busy) = Busy::claim(&self.installing, &format!("pc:{path}")) else {
             return Err(PC_BUSY.into());
         };
+        let _starting = Busy::claim(&self.installing, &format!("{PLAY_CLAIM}{path}"));
         installer.set_pc_raw_gamepads(self.settings.lock().unwrap().pc_raw_gamepads);
         installer
             .prepare_pc_game(Path::new(path), &log)
@@ -2387,15 +2429,20 @@ impl App {
             let mut playing = self.playing.lock().unwrap();
             if let Some(open) = playing.as_ref() {
                 return Err(format!(
-                    "{open} is already open. Close it before you open another game."
+                    "{} is already open. Close it before you open another game.",
+                    open.title
                 ));
             }
-            *playing = Some(name);
+            *playing = Some(InSlot {
+                title: name,
+                key: track.clone(),
+                open: false,
+            });
             self.stop_requested.store(false, Ordering::SeqCst);
         }
         // The place is given back on every way out, a panic included (TA conformance STEAM-1
         // slice 3, S5): only a game handed over as `Running` keeps it.
-        struct Slot<'a>(&'a Mutex<Option<String>>, bool);
+        struct Slot<'a>(&'a Mutex<Option<InSlot>>, bool);
         impl Drop for Slot<'_> {
             fn drop(&mut self) {
                 if self.1 {
@@ -2462,6 +2509,9 @@ impl App {
             running.note(event);
         }
         running.pending = early;
+        if let Some(game) = self.playing.lock().unwrap().as_mut() {
+            game.open = true;
+        }
         slot.1 = false;
         Ok(Some(running))
     }

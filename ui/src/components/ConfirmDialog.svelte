@@ -18,10 +18,11 @@
 <svelte:window {onkeydown} />
 
 {#if dlg.open}
-  <div class="scrim" role="presentation" onmousedown={() => answerDialog(false)}>
+  <!-- preventDefault: else the browser takes the focus away again after the dialog gave it back -->
+  <div class="scrim" role="presentation" onmousedown={(e) => (e.preventDefault(), answerDialog(false))}>
     <div class="dialog" class:danger={dlg.danger} role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-m" tabindex="-1" onmousedown={(e) => e.stopPropagation()}>
       <div class="icon" aria-hidden="true">
-        {#if dlg.danger}
+        {#if dlg.danger && dlg.glyph !== 'warn'}
           <svg viewBox="0 0 24 24" width="26" height="26"><path d="M4.5 7h15M9.5 7V5.2c0-.4.3-.7.7-.7h3.6c.4 0 .7.3.7.7V7M6.8 7l.8 11.2c0 .5.4.8.9.8h7c.5 0 .9-.3.9-.8L17.2 7M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
         {:else}
           <svg viewBox="0 0 24 24" width="26" height="26"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7" /><path d="M12 8v5m0 3v.01" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" /></svg>

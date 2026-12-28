@@ -36,6 +36,21 @@ export function homeShelf(overview, tab, query = '', now = Date.now() / 1000, sy
     .sort((a, b) => b.added_at - a.added_at || a.title.localeCompare(b.title));
 }
 
+/**
+ * Where Home goes to show the open game `key` (PLAY-LOCK-01, screen spec 4.2): the first of the shelf as it is, Games with the
+ * same search and system, Games with no search, Games with no search and no system that lists it, as { tab, query, system,
+ * index }. Null when no shelf does: the demo, a native game, a game whose system is turned off.
+ */
+export function shelfHolding(overview, { tab, query, system }, key, now = Date.now() / 1000) {
+  if (!overview || !key) return null;
+  const steps = [{ tab, query, system }, { tab: 'games', query, system }, { tab: 'games', query: '', system }, { tab: 'games', query: '', system: null }];
+  for (const at of steps) {
+    const index = homeShelf(overview, at.tab, at.query, now, at.system).findIndex((g) => g.path === key);
+    if (index >= 0) return { ...at, index };
+  }
+  return null;
+}
+
 const STEPS = {
   left: -1,
   arrowleft: -1,
