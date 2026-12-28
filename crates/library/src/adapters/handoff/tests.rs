@@ -671,6 +671,8 @@ fn work_in_the_first_minute_does_not_count_but_much_work_before_the_first_look_d
     assert_eq!(over_at(&mac, &mut h), LET_GO);
     // played while its launcher was still open
     is_kept(90_000, using(|_| Some(61_000)));
+    // also when that is less than 1 % of a long time
+    is_kept(110 * MINUTE, using(|_| Some(61_000)));
     // a light game: little in all, but 1 % of the time since Play
     is_kept(20 * MINUTE, using(|_| Some(13_000)));
     let ended = 20 * MINUTE;
@@ -719,6 +721,21 @@ fn a_game_that_only_just_started_is_not_overlooked_before_letting_go() {
             if t < COMES + 2_000 {
                 game.held = Held::Nothing;
             }
+            v.push(game);
+        }
+        v
+    }));
+    assert!(over_at(&mac, &mut h) >= 180 * MINUTE);
+}
+
+// I5 and H11: whether it is the prefix's takes more looks than there are minutes in the count
+#[test]
+fn while_a_program_is_undecided_a_quiet_one_is_not_let_go() {
+    let (mac, mut h) = play(Mac::new(|t| {
+        let mut v = vec![quiet(200, 1)];
+        if (300_000..180 * MINUTE).contains(&t) {
+            let mut game = undecided(300, 15);
+            game.pid = 201;
             v.push(game);
         }
         v
