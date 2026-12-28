@@ -11,7 +11,7 @@ Role: pm
 
 # Bản tổng duyệt cho bản hoàn chỉnh trên Mac
 
-Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Chưa cần làm gì bây giờ**: công việc còn đang chạy, nhóm sẽ báo khi có bản cuối.
+Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Từ 2026-12-29 công việc tạm dừng theo lời bạn** ("Làm xong phần hiện tại thif merge vào main và hold lại"): trong 37 mục có 4 mục xong, 26 mục chờ bạn thử, 7 mục chưa xong. Nhóm chỉ làm tiếp khi bạn nói. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
 
 Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 37 mục.
 
@@ -74,6 +74,7 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 52 | **[ngày 2026-12-29, chưa duyệt]** PLAY-LOCK-01: khi bạn bấm Play mà game Windows còn đang được cài đặt lần đầu (có thể vài phút), các game khác cũng bị khóa, kể cả sau khi trang của app tải lại | Không mở nhầm hai game. Trong lúc đó không có nút hủy | Chỉ khóa khi game đã mở | |
 | 53 | **[ngày 2026-12-29, chưa duyệt]** PLAY-LOCK-01, giới hạn: nếu trang của app tải lại đúng lúc đang tải bộ giả lập cho game A, các game khác chưa bị khóa tới khi A mở | Rất hiếm. Nếu bạn mở game B lúc đó thì B chạy, còn A không mở và không có thông báo | Cho app nhớ cả lúc đang tải (thêm việc) | |
 | 54 | **[ngày 2026-12-29, chưa duyệt]** PLAY-LOCK-01, giới hạn: với game Windows có trình khởi động riêng, sau khi bấm Stop các game khác còn khóa thêm khoảng 3 giây | App chờ phần còn lại của game tắt hẳn rồi mới mở khóa | Mở khóa ngay khi bấm Stop; có thể có hai game cùng chạy trong chốc lát | |
+| 55 | **[ngày 2026-12-29, chưa duyệt]** RAISE-WRONG-WINE-1: khi app không chắc cửa sổ nào là của game vừa mở, app **không đưa cửa sổ nào lên trước**. Game vẫn chạy nhưng có thể nằm sau vuretro; chỉ log và hướng dẫn nói điều này, màn hình không báo gì | Không bao giờ đưa nhầm Steam hay game khác lên. Nếu gặp, bấm icon của game trong Dock | Đưa cửa sổ có vẻ đúng nhất lên (có thể lại là Steam), hoặc hiện thông báo trên màn hình | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
@@ -84,6 +85,8 @@ PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 **Từ ngày 2026-12-29** lời duyệt trước đó không còn áp dụng. Dòng ghi **[ngày 2026-12-29, chưa duyệt]** là nhóm làm theo khuyến nghị dựa trên lời bạn "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt", và **còn chờ bạn xác nhận**.
 
 ### Bạn đã tự quyết định, không cần duyệt lại
+- 2026-12-29, "Làm xong phần hiện tại thif merge vào main và hold lại": xong PLAY-LOCK-01 và RAISE-WRONG-WINE-1 thì tạm dừng ([CD-046](../../decisions/CD-046.md), phần 10).
+- 2026-12-29, "Áp dụng": mỗi lúc chỉ chạy một lần build, ở mức ưu tiên thấp, để máy đỡ nóng ([quy trình](../../process.md), PRO-40).
 - 2026-12-29, "Đồng ý, cứ làm tiếp tới khi xong": điểm dừng của tính năng Steam (xem "Tính năng Steam dừng ở đâu" bên dưới), và nhóm làm tiếp danh sách 37 mục theo thứ tự trong kế hoạch. Phát hành, dữ liệu của bạn, thay đổi bảo mật ngoài ADR-015 và thêm việc vào danh sách vẫn phải hỏi bạn ([CD-046](../../decisions/CD-046.md), phần 9).
 - 2026-12-28, "Thôi mời dọn": khi bạn bỏ liên kết thư mục game, app không mời dọn game Windows trong đó nữa ([CD-047](../../decisions/CD-047.md)). Nhóm hiểu là đổi sang thư mục khác cũng vậy; câu hỏi lúc đó không nói rõ điểm này.
 - 2026-12-28, "Cho phép": app thôi lưu mật khẩu ScreenScraper và xóa mật khẩu cũ khỏi file của vuretro ([CD-048](../../decisions/CD-048.md)). Bản sao lưu bạn cất ở nơi khác và Time Machine không được dọn; nếu từng nhập mật khẩu, nên đổi nó trên trang ScreenScraper.
@@ -139,7 +142,7 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 **Không nằm trong phần này:** 13 mục nhỏ về Steam đã ghi lại (có trong [kế hoạch](2026-12-28-plan-option-a.md), phần 0a). STEAM-LGPL-REL-1 chỉ cần làm trước khi đưa bản build cho người khác. PC-HANDOFF-1 và RAISE-WRONG-WINE-1 vẫn làm trong danh sách 37, nhưng không giữ tính năng Steam mở.
 
 ## B. Buổi thử cuối, chỉ bạn làm được (khoảng 35 phút, nghỉ giữa chừng được)
-**Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau. **Bản thử mới nhất:** `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-6f9ce7a/`, có `THU-NGHIEM.md` bên cạnh (chưa ai mở app này). **Bản thử trước đó, ngày 2026-12-29** (chưa phải bản cuối; có thẻ "Opening Steam…" và SEC-AUDIT-1.3 bước 1, chưa có bước 2): `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-ef01b77/Vuretro.app`. Các bước thử của bản này nằm trong `THU-NGHIEM.md` cạnh app; bước nào đã đạt ở đó và không có thay đổi sau đó thì không phải làm lại. **Bước 6k đến 6n cần một bản build mới hơn** (PLAY-LOCK-01 vào `main` sau bản `2026-12-29-6f9ce7a`); PM chép chúng vào `THU-NGHIEM.md` của bản build kế tiếp.
+**Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau. **Bản thử mới nhất:** `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-6f9ce7a/`, có `THU-NGHIEM.md` bên cạnh (chưa ai mở app này). **Bản thử trước đó, ngày 2026-12-29** (chưa phải bản cuối; có thẻ "Opening Steam…" và SEC-AUDIT-1.3 bước 1, chưa có bước 2): `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-ef01b77/Vuretro.app`. Các bước thử của bản này nằm trong `THU-NGHIEM.md` cạnh app; bước nào đã đạt ở đó và không có thay đổi sau đó thì không phải làm lại. **Bước 6k đến 6o và 10a đến 10d cần một bản build mới hơn** (PLAY-LOCK-01 và RAISE-WRONG-WINE-1 vào `main` sau bản `2026-12-29-6f9ce7a`); PM chép chúng vào `THU-NGHIEM.md` của bản build kế tiếp.
 
 **Bắt đầu (2 phút)**
 
@@ -172,6 +175,7 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 | 6l | Tắt game đang mở bằng ba cách, mỗi lần một cách: nút "Stop game" ở Home (app hỏi lại trước), nút Stop trên thanh "Playing" ở Library, và phím `⌘⌥Q` | Game có tắt không? Các game khác có mở khóa ngay không? | PLAY-LOCK-01 |
 | 6m | Khi làm bước 6i (game có trình khởi động riêng), bấm Play một game khác sau khi trình khởi động đã đóng mà game còn chạy | Game khác có vẫn bị khóa tới khi game này tắt không? | PLAY-LOCK-01, PC-HANDOFF-1 |
 | 6n | Nếu muốn. Khôi phục sẽ thay file save và cài đặt bằng bản trong file sao lưu, nên: lưu và thoát mọi game, tạo **một bản sao lưu mới**, mở một game máy console nhưng **không lưu gì trong game**, rồi khôi phục đúng bản vừa tạo | Trang tải lại xong, app có còn nói game đó đang mở và còn nút Stop không? | PLAY-LOCK-01 |
+| 6o | Play một game Windows dùng D3DMetal, nếu bạn có | Game có tự lên trước không? Thanh tiêu đề và vị trí cửa sổ có đúng không? | RAISE-WRONG-WINE-1 |
 
 **Phần 2: Steam (khoảng 15 phút)**
 
@@ -182,6 +186,10 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 | 8 | Thu nhỏ Steam rồi bấm icon; nhấn Cmd+H, chờ 5 giây rồi bấm icon; chuyển qua lại app khác 3 lần, thêm 1 lần khi Steam ở Space khác | Icon có luôn còn và Steam có hiện lại không? Cmd+H có ẩn được Steam không? | STEAM-DOCK-2 |
 | 9 | Để Steam toàn màn hình 30 giây rồi đóng bằng nút X | Icon có mất sau khoảng 2 giây, không còn Space trống không? | STEAM-DOCK-2 |
 | 10 | Play một game Steam từ vuretro, bấm phím ngay, rồi bấm Stop | Chỉ có icon của game không? Phím có dùng được ngay không? | STEAM-KEYFOCUS-1, STEAM-DOCK-2 |
+| 10a | Để cửa sổ Steam mở, quay lại vuretro và Play một game Windows (không phải game Steam) | Game có lên trước và nhận phím ngay không? Cửa sổ Steam có đứng yên, không bị dời hay phóng to không? | RAISE-WRONG-WINE-1 |
+| 10b | Vẫn để cửa sổ Steam mở, Play một game máy console | Cửa sổ game có ở trước suốt không? Steam có nhảy lên không? (không được) | RAISE-WRONG-WINE-1 |
+| 10c | Vẫn để cửa sổ Steam mở, Play một game Windows mà app phóng to bằng màn hình, nếu bạn có | Game có được phóng to không, và cửa sổ Steam có giữ nguyên không? | RAISE-WRONG-WINE-1 |
+| 10d | Chỉ khi ở 6o hoặc 10a đến 10c game nằm sau vuretro: bấm icon của game trong Dock, rồi mở `~/Library/Application Support/dev.vuvn.vuretro/logs/native.log` | Có dòng "no window was proven to be this game's" không? Chép lại và gửi nhóm | RAISE-WRONG-WINE-1 |
 | 11 | Khi Steam đang mở và không có game nào chưa lưu, thoát vuretro bằng Cmd+Q và bấm giờ. Rồi chạy lại lệnh ở bước 0, và tìm `steam` trong Activity Monitor | Thoát có xong trong 35 giây không? Còn tiến trình nào của Steam không? (`winedevice.exe` của một game Windows khác có thể còn) | STEAM-TRAY-1, DEF-034 |
 | 11a | Mở lại vuretro, bấm Open Steam rồi bấm thêm lần nữa khi Steam đang mở lên (nếu nút còn bấm được). Xem lại `steam.log` | Có đúng một dòng `Steam's engine:`, và là `the patched copy` không? | DEF-034 |
 | 11b | Nếu muốn: thoát vuretro và chờ nó tắt hẳn, mở lại, bấm Open Steam rồi thoát vuretro ngay trong vài giây | Steam có tự hiện lên sau đó không? (không được hiện, và không có thông báo nào) | DEF-034 |
@@ -201,6 +209,7 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - Game Windows có trình khởi động riêng (PC-HANDOFF-1): thử với Wine thật và chương trình nhỏ tự làm. Chưa thử với game thật, game toàn màn hình, hoặc khi máy ngủ giữa chừng (bước 6i, 6j).
 - Thư mục game không đọc được (SCAN-UNREADABLE-1): thử với thư mục thật và ảnh đĩa nhỏ. Chưa thử trong app, với ổ USB thật, ổ mạng, iCloud, hoặc khi chính macOS từ chối quyền (bước 6h).
 - Khóa game khác khi một game đang mở (PLAY-LOCK-01): thử bằng bài kiểm tra tự động và trang thử với dữ liệu mẫu trong Chrome. Chưa thử trong app, với game thật, Steam, phím tắt Stop hoặc tay cầm thật (bước 6k đến 6n).
+- Chỉ đưa cửa sổ của đúng game vừa mở lên trước (RAISE-WRONG-WINE-1): thử bằng bài kiểm tra tự động và Wine thật không có cửa sổ. **Chưa ai thấy một game thật lên trước với bản này**, kể cả khi Steam đang mở (bước 6o, 10a đến 10d).
 - Đổi renderer của game Windows (REN-04): thử với file tự làm, Wine thật ngoài app và trang thử với dữ liệu mẫu. Chưa thử trong app, với game thật, hoặc với DXVK, DXMT, D3DMetal thật (bước 6f, 6g). Game từng đổi renderer bằng bản cũ mà không còn dấu nào thì app không tự sửa được.
 - Stop đóng game máy console đúng cách, và ghi save an toàn với hai bản sao: mới chạy với bộ giả lập giả và, không có cửa sổ, với ba bộ thật (Game Boy, Game Boy Advance, và Mega Drive chỉ sau khi người kiểm tra tạm sửa lỗi GENESIS-CRASH-1 trong bản riêng), dùng game tự làm. Chưa thử trong app hoặc với game thật (bước 6a đến 6d).
 - Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.

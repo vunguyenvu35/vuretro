@@ -14,20 +14,47 @@ The user chose it on 2026-12-28: "A: bản hoàn chỉnh Mac". The list is fixed
 
 **No stops until the final review** (the user, 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt"; reading and limits: CD-046 section 6). A choice with an expert recommendation follows it and goes into the [final review](final-review-option-a.md). In the table below, "approval by the user before code" now stops work only for what CD-046 section 6 keeps with the user: here anything that deletes the user's files (WIZ-ARCHIVE-CRASH), and "test all".
 
-**HOLD (the user, 2026-12-29: "Làm xong phần hiện tại thif merge vào main và hold lại"; [CD-046](../../decisions/CD-046.md) section 10).** PLAY-LOCK-01 (merged 2026-12-29, 5669f95) and RAISE-WRONG-WINE-1 are finished, tested and merged; then option A pauses. WIN-41, SEC-AUDIT-1.x and WIZ-ARCHIVE start only on the user's word, whatever the table below says.
-
 **Rules for every wave**
 - One run is 45 minutes or less, one role (PRO-37). One Rust build at a time (process.md, PRO-40).
 - One writer per set of files (section 2). One merge at a time; `CHANGELOG.md` is joined at the merge.
 - Each code item: Engineer, Tester PASS, PM merge and clean-up.
 
-## 0. The evening of 2026-12-28: order, and what may start
+## 0. ON HOLD since 2026-12-29: where to go on
+The user: "Làm xong phần hiện tại thif merge vào main và hold lại" ([CD-046](../../decisions/CD-046.md) section 10). Nothing is in work. **No item below starts without the user's word**, whatever the older sections say.
+
+**The 37 items: 4 done, 26 waiting for the user's try, 7 open.**
+- Done (4): WIZ-PICKER-TEXT, DEF-033, DEF-035, PANIC-CARD-1.
+- Merged, waiting for the user's try (26): the other 17 of the 18 tries (CD-046 section 3, part 2); DEF-034, STEAM-STARTING-1, STEAM-1, PLAY-LOCK-01, PC-HANDOFF-1, RAISE-WRONG-WINE-1, REN-04, DATA-SAFE-SAVES-1, SCAN-UNREADABLE-1.
+- Open (7): WIN-41, SEC-AUDIT-1.3, SEC-AUDIT-1.2, WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B, WIZ-ARCHIVE-CRASH, SEC-AUDIT-1.1.
+
+**On `main`, but not in the newest build `vuretro-builds/2026-12-29-6f9ce7a/`:** PLAY-LOCK-01 (5669f95) and RAISE-WRONG-WINE-1 (14be1c6). Their tries need the next build.
+
+**The order to go on in:**
+
+| # | Item | Where it stands | First step |
+|---|---|---|---|
+| 1 | WIN-41 | design and rules on `main` (`docs/03-design/WIN-41/`), no code; guide text in 52e1dc1, see `docs/04-wbs/context/WIN-41.md` | Engineer |
+| 2 | SEC-AUDIT-1.3 step 2, with 1.2 | step 1 on `main`; design on `main`; ADR-014 not written | TA: ADR-014 |
+| 3 | WIZ-ARCHIVE 3b | branch `wiz-archive-step3b` (48137f1), **only on this Mac, not pushed**; failed its test three times; behind `main`, conflicts in `main.rs` | repeat the flaky test on a quiet Mac (P-11), then rebase |
+| 4 | WIZ-ARCHIVE 4b, then 2, then 5b | designed, not built | after 3b |
+| 5 | WIZ-ARCHIVE-CRASH | design and rules on `main`; no code | after 3b and step 2; nothing is deleted without a click |
+| 6 | SEC-AUDIT-1.1 | design, rules and ADR-015 on branch `design/SEC-AUDIT-1.1` (7cda1d1), **only on this Mac, not pushed** | Engineer, after 4b |
+| 7 | Tester round on the 18 tries | what the team can cover: section 4 | Tester |
+| 8 | "test all" and the last build | needs the user's word "test all" | PM, Tester |
+
+**Waits for the user, also during the hold:**
+- the tries with the build (`THU-NGHIEM.md` beside it); the next build adds steps 6k to 6o and 10a to 10d of the [final review](final-review-option-a.md);
+- P-34 (what a backup holds), P-35 (the OnlineFix advice), P-36 (does GENESIS-CRASH-1 join the list): [PENDING-DECISIONS](../../PENDING-DECISIONS.md);
+- the final review, rows 1 to 55;
+- TOOLCHAIN-ARM64-1: may the Apple Silicon Rust toolchain be installed for a try?
+
+## 0b. The evening of 2026-12-28: the order then (history)
 The user approved tonight's recommendations in advance and expects a report on 2026-12-29 (CD-046 section 8). The order is the coordinator's.
 1. **STEAM-STARTING-1 with DEF-034 slice B: merged 2026-12-29 (1174783)**; it is in the local builds for the user, `vuretro-builds/2026-12-29-ef01b77/` and, with all merges up to PC-HANDOFF-1, `vuretro-builds/2026-12-29-6f9ce7a/` (not started by the team). The folder `crates/library/src/adapters/steam/` is free again.
-2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** RAISE-WRONG-WINE-1 (same file) is in progress on `design/RAISE-WIN41`; it is merged by itself before the hold.
+2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** **RAISE-WRONG-WINE-1 (same file): merged 2026-12-29 (14be1c6).**
 3. **SEC-AUDIT-1.3 step 1: merged 2026-12-29 (ef01b77)**, in the same build. DATA-SAFE-SAVES-1 E1 to E3 and SCAN-UNREADABLE-1 may start.
 4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** **E1 to E3: merged 2026-12-29 (868a941).** **SCAN-UNREADABLE-1: merged 2026-12-29 (9147dce).**
-5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **REN-04: merged 2026-12-29 (2707cff).** **PC-HANDOFF-1: merged 2026-12-29 (6283a17).** **PLAY-LOCK-01: merged 2026-12-29 (5669f95).** **In progress:** RAISE-WRONG-WINE-1; the rest is on hold. SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
+5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **REN-04: merged 2026-12-29 (2707cff).** **PC-HANDOFF-1: merged 2026-12-29 (6283a17).** **PLAY-LOCK-01: merged 2026-12-29 (5669f95).** The rest is on hold (section 0).
 
 ## 0a. Where the Steam feature stops
 The user, 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc tính năng steam feature phải co điểm dừng". **Decided by the user** the same day, after the coordinator told them the stopping point: "Đồng ý, cứ làm tiếp tới khi xong" ([CD-046](../../decisions/CD-046.md) section 9). The fixed list of 37 does not change, and option A goes on in the order of this plan.
@@ -59,7 +86,7 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | DATA-SAFE-SAVES-1 R1 (Stop closes a console game properly) | done | **merged 2026-12-28 (62ea62f)** | none |
 | | DATA-SAFE-SAVES-1, E1 to E3 | done | **merged 2026-12-29 (868a941)**; E4 after option A | none |
 | | SCAN-UNREADABLE-1, code | done | **merged 2026-12-29 (9147dce)** | none |
-| | RAISE-WRONG-WINE-1 | E2 T1 | **in progress** on `design/RAISE-WIN41`; merged by itself before the hold | none (level 1 stands, no new native call) |
+| | RAISE-WRONG-WINE-1 | done | **merged 2026-12-29 (14be1c6)** | none (level 1 stands, no new native call) |
 | | REN-04 and WIZ-ARCHIVE-CRASH, designs | TA2 | nothing | CRASH: yes, if anything is removed without asking |
 | | WIZ-ARCHIVE 3b, repeat of the flaky test | T1 | a quiet Mac: **no other build for 30 min**; P-11 | P-11 |
 | **Tester round** | what the team can cover of the 18 tries (section 4) | T4 | STEAM-STARTING-1 and slice B merged for the Steam part; the rest can start when a build slot is free | none |
@@ -83,7 +110,7 @@ The rows add up to about 93 runs. The designs of 2026-12-28 added 15: 8 for SEC-
 
 | Files | Items, in this order |
 |---|---|
-| `crates/library/src/adapters/steam/` | DEF-034 A, STEAM-STARTING-1 with B, DEF-035, STEAM-1 slice 4 PC-HANDOFF-1 (all merged; the look at the processes is in `adapters/wine_procs/` now) |
+| `crates/library/src/adapters/steam/` | DEF-034 A, STEAM-STARTING-1 with B, DEF-035, STEAM-1 slice 4, PC-HANDOFF-1 (all merged; the look at the processes is in `adapters/wine_procs/` now) |
 | `crates/core/src/service.rs`, `ports.rs`, `model.rs` | STEAM-STARTING-1 (`ports.rs`, `service/steam.rs`), PLAY-LOCK-01, WIZ-ARCHIVE 3b, 4b, SEC-AUDIT-1.1 |
 | `crates/library/src/adapters/store.rs` | SEC-AUDIT-1.3 with 1.2 (one change), then SEC-AUDIT-1.1 |
 | `crates/library/src/adapters/launcher.rs` | DATA-SAFE-SAVES-1 E3, PC-HANDOFF-1 (both merged) |

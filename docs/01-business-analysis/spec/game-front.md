@@ -1,6 +1,6 @@
 ---
 id: SPEC-GAME-FRONT
-status: review (criteria written on the TA's design, decided on recommendation, for the user's final review; not approved by the user; built, in test, not merged, 2026-12-29, except the 10 minutes for Guilty Gear -Strive- in REQ-FRONT-04, which belong to WIN-41)
+status: review (criteria written on the TA's design, decided on recommendation, for the user's final review; not approved by the user; built, 2026-12-29, Tester PASS r1, merged 14be1c6; not tried with a real game; except the 10 minutes for Guilty Gear -Strive- in REQ-FRONT-04, which belong to WIN-41)
 date: 2026-12-29
 author-role: ba
 sources: docs/04-wbs/backlog.md (RAISE-WRONG-WINE-1); docs/03-design/RAISE-WRONG-WINE-1/tech-design.md (f21d724, tests R1 to R8); docs/01-business-analysis/spec/keyfocus.md (REQ-KEYFOCUS-03, Q-03); BA read of src-tauri/src/front.rs and src-tauri/src/commands/launch.rs in this worktree, not run. No restricted reference source was read
@@ -48,4 +48,4 @@ From the Engineer's handoff r1 (docs/08-implementation/reports/engineer/2026-12-
 - That the start of a game hands over the right prefix was read in the code, not tested.
 - The log line of REQ-FRONT-05 could land in the log of the next game. Correction C3 of the design closes this, but for the instant between the end of the game and the moment vuretro counts it.
 - The changed stand-ins for Windows and Linux were not compiled there.
-- Closed 2026-12-29 (TA, design section 9, C3): a game that ended within the 60 s gets no log line; REQ-FRONT-05 now says so. The build of handoff r1 (58cd833) still wrote it; C3 is to be in the code before the merge.
+- Closed 2026-12-29 (TA, design section 9, C3): a game that ended within the 60 s gets no log line; REQ-FRONT-05 now says so. The build of handoff r1 (58cd833) still wrote it; C3 is in the code since dea9cf6, before the test and the merge.
