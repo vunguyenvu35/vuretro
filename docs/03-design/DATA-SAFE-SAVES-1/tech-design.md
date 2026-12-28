@@ -81,13 +81,13 @@ Rejected: loading the state and then putting the battery memory back (the game m
 
 **Cost:** only after a crash or a kill does a person with carry on switched on start from their last save in the game. After Stop they carry on from the moment of Stop.
 
-## 2b. Stop (S12, D1; ADR-016 Proposed)
+## 2b. Stop (S12, D1; ADR-016)
 
 1. The app starts a console game with a pipe on its standard input. Stop writes one line there, `{"vuretro":1,"command":"close"}`, and returns at once.
 2. A thread in the runner reads the lines and sets a flag. The session looks at it at every frame, where it looks whether the window is open. So it works while paused and while "Quit the game?" is open, and asks nothing.
 3. The game then closes as if its window was closed: play time, battery save, `.stateauto`, core unloaded.
 4. **Two limits, both in `Runner::poll`:** the `exit` event must come within **3 s** of Stop (the game loop was left), and the process must end within **10 s** of Stop. Otherwise it is killed, as today. A hung core costs 3 s; a slow core gets time to write.
-5. Stop pressed again more than 1 s later kills at once. A double click does not.
+5. **Stop pressed again does nothing** (Q-09): the two limits alone decide. Nothing on the screen says that the game is closing, so a second press is likely, and it must not cut a save that is being written.
 6. If the line cannot be written (the runner is gone), it is killed.
 
 | Case | What happens |
@@ -200,10 +200,13 @@ Made-up files in temporary folders. All can run in CI, except where said.
 | A2 | Stop: the battery save and, with carry on, `.stateauto` of that moment are there. **Red today** |
 | A3 | A process that ignores the line: alive at 2.9 s, killed at 3 s (made-up clock or short limits) (D7) |
 | A4 | A process that reports `exit` and then hangs: killed at 10 s, not at 3 s; its play time counts |
-| A5 | A second Stop after 1 s kills at once; within 1 s it does not |
+| A5 | A second and third Stop, before and after the `exit` event: no kill, no second line, and both limits still count from the first Stop |
 | A6 | The close request while paused and while the quit question is open: closes, asks nothing |
 | A7 | The close request before the first frame: nothing in `saves/` changes |
 | A8 | The pipe ends without a line: the game goes on. Other lines are skipped. A Windows game: `stop` as today (the existing tests stay) |
+| A9 | (10i) Stop when the process has gone already, and when the pipe is closed at the other end but the process lives: no panic, no error shown; the second is killed at once |
+| A10 | (10k) `App::watch` with a fake game that ends only some looks after Stop: until then the game counts as open and a second launch is refused; afterwards it is allowed |
+| A11 | (10b) An ordinary Stop: the play time added is the one of the `exit` event, not the time since the last half-minute report. **Red today** |
 
 `make smoke` (the fake core, two runs, the battery counts on) stays green unchanged.
 
@@ -212,7 +215,7 @@ Made-up files in temporary folders. All can run in CI, except where said.
 ## 6. Level, ADR, dependencies
 
 - **Level 2** (the backlog says 1; the PM records it): the criteria need more than three sentences, and S5 changes what the person sees. Kept lean: the BA turns S1 to S10 into a short spec.
-- **ADR-016 (Proposed) for S12 only:** a line from the app to the runner is a new contract between two modules. **The user decides it.** The rest needs none: formats unchanged, no dependency. `.srm.bak`, `.srm.bak2`, `.stateauto.bak` and `.stateauto.old` go into the DATA-DICTIONARY after the merge.
+- **ADR-016 for S12 only:** a line from the app to the runner is a new contract between two modules. Accepted on the main session's recommendation under the user's advance approval of the evening of 2026-12-28 (CD-046), listed in the final review. The rest needs none: formats unchanged, no dependency. `.srm.bak`, `.srm.bak2`, `.stateauto.bak` and `.stateauto.old` go into the DATA-DICTIONARY after the merge.
 - **R1 waits for no other item**: it needs no `safe_file`, and no open branch has changes in its files. E1 to E3 wait for SEC-AUDIT-1.3 step 1 (one merge).
 - **Order in `launcher.rs`: R1, then PC-HANDOFF-1 (its runs 2b and 3 change `Runner` too), REN-04, then E3** (only `spawn`). One writer at a time. If PC-HANDOFF-1 were to start first, R1 waits for its merge.
 
@@ -221,7 +224,7 @@ Made-up files in temporary folders. All can run in CI, except where said.
 | Run | Role | Work | Minutes |
 |---|---|---|---|
 | S0c | BA | Spec: a requirement for S12 first (10 min, before R1), then 02d, 07b to 07g, the limits and Q-06, Q-08 | 20 |
-| **R1** | Engineer | **Stop (S12): A1 to A8. Own branch, own merge. Can start tonight** once S0c has the requirement and the PM has recorded the decision on ADR-016 | 45 |
+| **R1** | Engineer | **Stop (S12): A1 to A11. Own branch, own merge. Can start tonight** (requirement: REQ-SAVE-10; ADR-016 accepted, see there) | 45 |
 | V0 | Tester | R1: fmt; clippy and tests of `core`, `library`, `runner`, `play`; build of `src-tauri`; `make smoke` | 30 |
 | E1 | Engineer | Short plan; B1, B2, B5 to B11, B19 to B22, B26 red; `safe_file` made public, states, `battery.rs` | 45 |
 | E2 | Engineer | B3, B4, B13, B14, B24; `session.rs`: the checks, the notice, the tries | 40 |
@@ -240,7 +243,7 @@ Four Engineer runs. E1 to E3 are one branch and one merge. **After option A:** E
 | 3 | When to save | Soon after the game saved (2 to 4 s) | Every 30 s as today: saving in the game and pressing Stop loses the save |
 | 4 | Carrying on after a crash or a kill | From the game's own last save, if it may have saved since. **Dreamcast and GameCube never carry on** | From the older place, as today: the newer save can be lost, on Dreamcast for all games |
 | 5 | A failed save in full screen | The text waits in the title bar until the person leaves full screen | A picture drawn over the game: a new part of the screen, its own item |
-| 6 | Stop | The game closes properly; killed after 3 s without an answer, 10 s in all | Killed at once, as today: five systems lose the whole session |
+| 6 | Stop | The game closes properly; killed after 3 s without an answer, 10 s in all; pressing Stop again changes nothing | Killed at once, as today: five systems lose the whole session |
 | 7 | Quitting vuretro during a console game | The game stays open, as today | It closes too: one more hook in `main.rs`, and a surprise for the person |
 
 ## 9. Limits, and one finding for the PM
@@ -273,5 +276,7 @@ Nothing of vuretro was built or run. The limits of 3 s and 10 s are estimates; n
 | Q-06 | Answered by the Domain expert; taken in as S11 (rows 2 and 3), S12, S13, S14. No core option is changed for the person |
 | Q-07 | Kept in the title bar, but it stays until a save works (S10) |
 | Q-08 | Right. The words and the guide name `<game>.stateauto` now; the code follows in E4 (2a) |
+| Q-09 | A second Stop never kills, also before the answer: a slow frame is not a hung game, and the wait is 3 s at most (2b, point 5). This replaces 10e of the spec |
+| 10b, 10i, 10k | A11, A9, A10 |
 | 07g | B25 |
 | Set-aside state | Text for the guide in 2a |
