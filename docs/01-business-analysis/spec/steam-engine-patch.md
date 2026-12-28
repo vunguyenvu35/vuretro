@@ -758,15 +758,15 @@ The stakeholder chose **B** on 2026-12-28: "Duyệt, có báo". It is built as a
 Requirement and check:
 
 - **REQ-STEAMPATCH-38** (decision, approved 2026-12-28, with slice B; source: "Duyệt, có báo"; TA design 6; backlog criterion 3): When vuretro starts Steam on the stock engine for any reason of REQ-STEAMPATCH-10 except the support override, it shows one short notice.
-  - It shows once per Steam run, after Open Steam or after Play. After Open Steam it replaces "Starting Steam. Its window opens in a moment."
+  - It shows once per Steam run, whichever way vuretro started Steam: Open Steam, Uninstall in Steam or Play. After Open Steam and Uninstall in Steam it comes when the card "Opening Steam…" has gone without a failure (REQ-STEAMSTART-04, -07). After Play it comes when Play's own card has gone. It is not shown again after a reload of the page. A start that failed gives no notice; if Steam's window still comes later, the notice follows then. It goes when Steam has been gone for 10 s. How long it stays and what goes before it: STEAM-STARTING-1 screen spec, sections 5 and 6.
   - It is information, not an error, and it stops nothing.
   - Text, first sentence, always: **"Steam is running without Vuretro's fix for the Dock and menu bar."**
-  - Second sentence, only when something still running prevented the copy:
-    - after Open Steam: **"To bring the fix back, quit and reopen Vuretro, then open Steam."**
-    - after Play: **"To bring the fix back, finish your game, then quit and reopen Vuretro."** Quitting vuretro stops the running game, so the notice must not ask for it at once.
+  - Second sentence, only when something still running prevented the copy. It is chosen by whether a game is open in vuretro **now**, not by the button that was used, and it changes if that changes while the notice shows (screens approved 2026-12-28, "Duyệt, hiện suốt"):
+    - no game open: **"To bring the fix back, quit and reopen Vuretro, then open Steam."**
+    - a game open: **"To bring the fix back, finish your game, then quit and reopen Vuretro."** Quitting vuretro stops the running game, so the notice must not ask for it at once. A game started from Steam's own window is not known to vuretro, so the first sentence may show then.
   - No reason code, path or engine name is shown. The Designer has the last word on length and place, and keeps the meaning.
-  - A Steam that already runs when vuretro starts (after a crash or a forced quit) gives no notice (TA design 6: set at a cold start only). The person is told at the next cold start that has no fix. This limit was not in the summary they approved; the PM reports it to them (Q-25).
-- **AC-25** (approved 2026-12-28, with slice B; covers REQ-STEAMPATCH-38, automated): each reason gives the first sentence once per Steam run; only "something still running" gives the second, in the form that fits Open Steam or Play; the override, a start on the copy, and a hand-off to a running Steam give nothing.
+  - A Steam that already runs when vuretro starts (after a crash or a forced quit) gives no notice (TA design 6: set at a cold start only). The person is told at the next cold start that has no fix. The stakeholder was told of this limit on 2026-12-28 and has not answered (Q-25).
+- **AC-25** (approved 2026-12-28, with slice B; the choice of the sentence and the reload added with STEAM-STARTING-1; covers REQ-STEAMPATCH-38, automated): Given a cold start by Open Steam, by Uninstall in Steam and by Play (one run each), When Steam runs without the fix, Then each reason gives the first sentence once per Steam run, after the opening card or Play's card has gone, and not again after a page reload. Only "something still running" gives the second sentence: the first form with no game open, the second form with a game open, also when that changes while the notice shows. The next Steam run without the fix gives it again. The override, a start on the copy, a failed start, a hand-off to a running Steam and a Steam found running when vuretro starts give nothing. VSS-17 to VSS-20 of STEAM-STARTING-1.
 
 These lines change with slice B, not with the main fix. Until slice B is merged, the old wording holds and is what the Tester checks:
 
@@ -774,12 +774,12 @@ These lines change with slice B, not with the main fix. Until slice B is merged,
 |---|---|---|
 | REQ-STEAMPATCH-10, "with no error shown to the person" | "with no error, and with the notice of REQ-STEAMPATCH-38" | written there, marked "with slice B" |
 | AC-05, "no message to the person" | "the notice of REQ-STEAMPATCH-38 (AC-25), and no message for the override" | written there, marked "with slice B" |
-| Sections 9 and 14.6, no IPC field is added | one field is added to the Steam status | ADR-013, to be written by the TA |
+| Sections 9 and 14.6, no IPC field is added | the Steam status gets the field for this notice (`engineNotice`), together with those for the opening card and one command | ADR-013 |
 | `PC-INSTALL.md`, "Steam in the Dock and the menu bar", "with no message" | names the notice and what to do | a hidden comment under that paragraph, marked "with slice B"; it replaces the paragraph's first sentence when slice B is merged |
 
 ### 15.5 Architecture
 
-The main fix changes no component, stored format or screen contract, and needs no ADR (TA design 10). The notice (slice B) adds one field to the Steam status, so it needs ADR-013.
+The main fix changes no component, stored format or screen contract, and needs no ADR (TA design 10). The notice (slice B) needs the field `engineNotice` in the Steam status and the command that reports it as shown (ADR-013).
 
 ### 15.6 Open questions
 
@@ -789,8 +789,8 @@ The main fix changes no component, stored format or screen contract, and needs n
 | Q-21 | When is the notice shown: A, B or C? | the stakeholder, through the PM | **Closed 2026-12-28: B**, "Duyệt, có báo" |
 | Q-22 | A dead game or other program without a Wine server is not a leftover as defined here. Can the copy be made in that case too, without ending the program? | TA | **Answered (TA ruling, 2026-12-28): yes.** The copy is made and nothing is ended (REQ-STEAMPATCH-35). One case stays: a dead `steam.exe` is still taken for a running Steam until vuretro quits (not seen so far) |
 | Q-23 | A background service younger than 5 s with no Wine server is not ended. Is the copy made then? TA design section 4 step 3 says yes; the table of section 3 can be read as no. | TA, before the tests | **Answered (TA ruling, 2026-12-28): yes, the copy is made**; the service is not ended (REQ-STEAMPATCH-32, -35) |
-| Q-24 | What does the person see during a wait of several seconds after Open Steam? | Designer, in an item of its own | **Answered for this change (TA ruling, 2026-12-28).** Play shows the existing card (REQ-STEAMPATCH-37). After Open Steam nothing shows until Steam was started, then one message for about 4 s, then nothing until Steam's window. This is so today without any leftover: about a minute on the stakeholder's Mac on 2026-12-28, taken for a failure. A sign that Steam is still starting is a separate item, not part of DEF-034 |
-| Q-25 | A Steam that kept running without the fix after vuretro crashed gives no notice when vuretro opens again. Is that acceptable? | the stakeholder, through the PM, before slice B is built | as REQ-STEAMPATCH-38: no notice until the next cold start without the fix. The main fix does not depend on it |
+| Q-24 | What does the person see during a wait of several seconds after Open Steam? | Designer, in an item of its own | **Answered for this change (TA ruling, 2026-12-28).** Play shows the existing card (REQ-STEAMPATCH-37). After Open Steam nothing shows until Steam was started, then one message for about 4 s, then nothing until Steam's window. This is so today without any leftover: about a minute on the stakeholder's Mac on 2026-12-28, taken for a failure. The sign that Steam is still starting is STEAM-STARTING-1 (steam-starting.md). |
+| Q-25 | A Steam that kept running without the fix after vuretro crashed gives no notice when vuretro opens again. Is that acceptable? | the stakeholder, through the PM, before slice B is built | **Not answered.** On 2026-12-28 the stakeholder was told that we recommend accepting it, and to say so if they disagree; they have not answered this point. Until they do: as REQ-STEAMPATCH-38, no notice until the next cold start without the fix |
 
 ### 15.7 Not verified
 
