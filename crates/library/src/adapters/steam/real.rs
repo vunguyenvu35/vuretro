@@ -323,7 +323,7 @@ impl SteamSys for RealSys {
     }
 
     fn windows(&self) -> Option<Vec<super::MacWindow>> {
-        super::window_macos::windows()
+        super::super::wine_procs::windows_macos::windows()
     }
 
     fn in_dock(&self, pid: u32) -> bool {

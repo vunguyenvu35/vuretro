@@ -12,6 +12,7 @@ pub mod real;
 #[cfg(test)]
 mod tests;
 pub mod tie_macos;
+pub mod windows_macos;
 
 pub use matching::{ProcInfo, ServerDir, WalkEnd, WalkStep};
 use std::path::{Path, PathBuf};
