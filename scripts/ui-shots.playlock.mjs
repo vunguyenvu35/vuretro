@@ -11,6 +11,7 @@ const RACER = '/roms/psx/racer.chd'; // never played, not a favourite
 const ROUTES = {
   'library:play-lock:grid': `library,playing=${SHOOTER}`,
   'library:play-lock:list': `library,playing=${SHOOTER}`,
+  'library:play-lock:list-end': `library,playing=${SHOOTER}`,
   'library:play-lock:menu': `library,playing=${SHOOTER}`,
   'library:play-lock:starting': `library,playing=starting-${SHOOTER}`,
   'library:play-lock:native': 'native,playing=demo',
@@ -52,7 +53,8 @@ export async function runPlayLock(page, sc, size, waitFor) {
   return ` (${size.w}x${size.h}: looks, reasons, presses and calls checked)`;
 }
 
-async function runLibrary({ page, bad, want, mouse, waitFor }, { variant }) {
+async function runLibrary({ page, bad, want, mouse, waitFor }, { variant: name }) {
+  const variant = name === 'list-end' ? 'list' : name;
   if (variant.startsWith('wizard')) return runWizard({ page, want, waitFor }, variant === 'wizard-end');
   if (variant === 'native') return runNative({ page, want, waitFor });
   await waitFor(page, `!!${card('Sample Racer')}`, 'the library');
@@ -120,7 +122,7 @@ async function runLibrary({ page, bad, want, mouse, waitFor }, { variant }) {
     want('note', await page.evaluate(`(() => { const n = document.querySelector('.menu .mtitle').nextElementSibling; return [n.className.split(' ')[0], n.textContent, getComputedStyle(n).fontSize]; })()`), ['mnote', reason, '12px']);
     want('rows off', await page.evaluate(`[...document.querySelectorAll('.menu button:disabled .l')].map((l) => l.textContent)`), ['Play', 'Select…', 'Remove from library…']); // the last two as always: it is in a linked folder
   }
-  if (variant === 'list') {
+  if (name === 'list-end') {
     // it ends by itself: everything is free at once
     await page.evaluate(`mockLock.end()`);
     await sleep(250);
