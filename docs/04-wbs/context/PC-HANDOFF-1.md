@@ -24,14 +24,15 @@ Adapters are in `crates/library/src/adapters/`.
 ## Findings and decisions
 - The defect is confirmed by reading, not by a run. A second path (launcher under 0.6 s) leaves the game running unseen; the same fix covers it.
 - Follow inside `poll`: no change to `NativeSpec`, `GameProcess`, `App`, events or stored files. Level 1, no ADR.
-- DEF-034's look is reused from a new `adapters/wine_procs/`; moved only when DEF-034 slice A and STEAM-STARTING-1 are merged.
+- DEF-034's look is reused from a new `adapters/wine_procs/`; moved in run 1b, after STEAM-1 slice 4. Checked against 082e88c on 2026-12-29: files and lines in design section 3. Steam keeps its own rule (its test counts how often arguments are read), so only games get the wider one.
 - Services never hold a session, so a `winedevice.exe` without a wineserver does not either.
 - Run 0 is written (ba, 2026-12-28): `docs/01-business-analysis/spec/pc-quickexit.md` revision 3, REQ-QEXIT-06 and -18 to -25, each criterion with its H test. UC-28 follows it.
 - Design section 9: option B taken on recommendation, under the user's word of 2026-12-28 (CD-046); stays in the final review (REQ-QEXIT-25).
-- Q-10 and Q-11 answered (ta, design section 9): only programs that were never busy are let go, judged per program; `poll` answers `Err`, which `App::watch` already takes as an end without a card. REQ-QEXIT-25 is corrected and both are closed (ba); bare names are in REQ-QEXIT-18 and -19. No test yet for sleep, nor for the log line and the unlocked Play after letting go.
+- Q-10 and Q-11 answered (ta, design section 9): only programs that were never busy are let go, judged per program; `poll` answers `Err`, which `App::watch` already takes as an end without a card. REQ-QEXIT-25 is corrected and both are closed (ba); bare names are in REQ-QEXIT-18 and -19. Sleep is tested by H21 and I9, the log line and the unlocked Play by I10 (ta, 2026-12-29).
 - Domain expert, 644ae78: a game can show a bare name (`game.exe`); the tie is a mapped file, not an open one; a new process can show its parent's arguments; up to five services stay when a server is killed. Design sections 3 and 8 follow it.
 - `remove_one` (`service.rs`) and `remove_installed` (`wine_installer.rs`) refuse nothing while a game or a leftover runs: a row of its own.
 - SIGTERM (DEF-034's open question): the only one in the code is Stop of a Steam game, by the game's PIDs (`steam/play.rs`). Wine's services and server call `setsid`, so a signal to a process group misses them.
+- `Instant::now` in the toolchain here asks for clock 8 (`CLOCK_UPTIME_RAW`): it stands still in sleep (`otool` on `libstd`, ta). Ages from `now_secs` do not: never use them for the 5 s.
 - H4 is to be tried with launcher status 0 and not 0 (REQ-QEXIT-23).
 - Setup steps can run `wineserver -k` on the game's prefix: `wine_installer.rs` `stop_prefix_server`, and the command runner near line 1839 when a command fails.
 - For the PM, a possible new row: the play time of a session is lost when vuretro is quit during a Windows game.
@@ -46,5 +47,5 @@ Adapters are in `crates/library/src/adapters/`.
 
 ## Left to do
 - Useful, not blocking: mapped files of one real game, read only, for the time of the walk (domain-expert, 5 min).
-- Runs 1, 2a, 2b, 3 and the test: design section 11.
+- Runs 1a, 1b, 2a, 2b, 2c, 3 and the test, with files and what may run beside them: design section 11. By size level 2 (PM).
 - After the merge: SAD, `wine_procs/` and the follow (ta, 15 min).
