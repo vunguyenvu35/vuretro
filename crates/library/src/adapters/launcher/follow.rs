@@ -288,6 +288,12 @@ fn stop_ends_a_game_that_was_handed_off_and_nothing_of_another_prefix() {
         };
         let mut p = bed.play(&bed.spec(&(start_game + "exit 0"), "true"));
         bed.wait_for("game");
+        // the launcher has ended by itself, however busy the Mac is
+        let start = Instant::now();
+        while !bed.log().contains("the launcher ended; following") {
+            assert!(start.elapsed() < Duration::from_secs(30), "no hand-off");
+            assert_eq!(watched(p.as_mut(), Duration::from_millis(100)), None);
+        }
         assert_eq!(watched(p.as_mut(), Duration::from_millis(500)), None);
         let start = Instant::now();
         p.stop();
