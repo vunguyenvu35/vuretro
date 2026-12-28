@@ -191,6 +191,32 @@ fn without_the_marks_the_settings_are_not_saved() {
     }
 }
 
+/// R14, R9: a restored file is good and may never be saved, so a mark that could not be made when it
+/// was loaded is told at once, not only by the next save.
+#[cfg(unix)]
+#[test]
+fn marks_that_cannot_be_made_at_a_load_are_logged() {
+    use std::os::unix::fs::PermissionsExt;
+    let b = Bed::with(DAMAGED[0]);
+    let chmod = |mode| {
+        fs::set_permissions(b.game("old-game"), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    chmod(0o555);
+    if fs::write(b.game("old-game").join("try"), "").is_ok() {
+        return; // root writes everywhere
+    }
+    let line = " settings.json: games not marked, PermissionDenied";
+    let store = JsonStore::new(b.paths.clone());
+    store.load_settings();
+    assert_eq!(b.log().matches(line).count(), 1, "{}", b.log());
+    assert!(!b.log().contains("not saved"));
+    assert!(!b.log().contains("old-game"), "no name of a game");
+    chmod(0o755);
+    store.load_settings();
+    b.both_marked(true);
+    assert_eq!(b.log().matches(line).count(), 1, "{}", b.log());
+}
+
 /// N14, REQ-DATA-19e
 #[test]
 fn a_linked_folder_that_is_changed_or_removed_marks_the_games_first() {
