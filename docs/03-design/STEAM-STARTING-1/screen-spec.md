@@ -54,9 +54,9 @@ Rejected: only a new label in the menu (the menu closes at the press); a dialog 
 | A1 opening [1][3] | Steam does not run: at once, at most 100 ms after `t0`. Steam runs but no window after 3 s: at 3 s | card, text S2 (Uninstall: S3 [6]) |
 | A2 longer than usual [5] | 120 s after `t0`, still no window | same card, the text becomes S4; nothing else moves |
 | A3 window there | the window is there | the card goes at most 1 s later, but never before it was visible for 1 s; no message |
-| A3b window cannot be told (TD) | macOS does not give the list of windows | the card goes 30 s after Steam's own interface process came up; no message and no failure. The one case where the card can go before the window |
+| A3b window cannot be told (TD) | Steam's own interface process runs, and either macOS does not give the list of windows, or a window of Steam that vuretro does not recognise is on screen | the card goes, with no message and no failure: 30 s after that process came up, or once that window was on screen for 30 s in a row. Only without the list can the card go before the window. B follows if it is due |
 | A4 failed [9] | the start fails, or Steam is gone for 10 s with no window seen, or no window 300 s after `t0` | the card goes; the message card shows F1 or F2 |
-| A4b Steam updates itself (TD) | Steam's update window is on screen | the 300 s stand still, for at most 15 minutes in all. The card stays, with S4 from 120 s on |
+| A4b Steam updates itself (TD) | Steam's update window is on screen | the 300 s stand still. F2 comes at the latest 15 minutes (900 s) after `t0`. The card stays, with S4 from 120 s on |
 | A4c not a failure (TD) | Steam is not set up any more, or its setup is running | the card goes at once, also before its 1 s; the existing toast shows: T13 (not set up), T4 (setup running; T5d for Uninstall in Steam). No failure card |
 | A5 vuretro quits | any time | nothing, no message |
 | A6 hidden | X was pressed | no card; the menu row still says "Opening Steam…"; A4 and B still show |
@@ -80,7 +80,7 @@ Rejected: only a new label in the menu (the menu closes at the press); a dialog 
 | Item | Rule |
 |---|---|
 | Due | once per Steam run, when that run started without the fix, except with the support override. Never for a Steam that vuretro found already running |
-| After Open Steam or Uninstall in Steam | when A has ended with the window there (at once if A was hidden) [4] |
+| After Open Steam or Uninstall in Steam | when A has ended with the window there or by A3b (at once if A was hidden) [4] |
 | After Play | when Play's own card has gone. Off Home it may show while the game is open; on Home the Playing banner has the slot, so B comes when the game ends |
 | Failed start | no B |
 | Stays | 12 s, counted only while vuretro is the front app, B is visible and nothing covers it. The count stands still while the pointer or the focus is in it |
@@ -142,7 +142,7 @@ The failure card has the existing Open Steam button, and the log row when there 
 
 ## 8. What the backend must tell the page
 
-Answered by the [TA's design](tech-design.md), sections 2 to 5; ADR-013 has the fields. One request is open: Steam has to be watched for as long as B is drawn, not only for 15 s after. B's 12 s stand still while another app is in front, so B can be on screen much longer, and would then say "Steam is running" about a Steam that has stopped.
+Answered by the [TA's design](tech-design.md), sections 2 to 5; ADR-013 has the fields. The request to watch Steam for as long as B is drawn is settled (78fa383; design section 4).
 
 In plain words, for the TA. Names and shapes are the TA's.
 
@@ -182,8 +182,8 @@ Headless page with the mock, 1280 x 800 unless stated, tolerance 1 px and, for t
 | VSS-23 | `role="status"` and polite; S2 and S4 are each put into the live region once; the bar has the name "Opening Steam" and no `aria-valuenow` |
 | VSS-24 | Reduced motion: no animation on the card or the bar |
 | VSS-25 | No text contains `.exe`, a path (except the log row), an engine name or a reason code |
-| VSS-26 | (TD) Window list not readable: the card is there 29 s after Steam's interface process came up and gone at 31 s; no failure card |
-| VSS-27 | (TD) Update window on screen from 60 s to 400 s: no failure card at 300 s; F2 comes 640 s after the press (+/- 3 s). Update window on screen without end: F2 comes at 900 s (+/- 3 s) |
+| VSS-26 | (TD) Window list not readable: the card is there 29 s after Steam's interface process came up and gone at 31 s. List readable, interface process running, an unrecognised Steam window on screen: the card is there after 29 s in a row and gone after 31 s; if that window goes at 20 s and comes back, the 30 s start again. Interface process running and no Steam window for 200 s: the card stays. No message and no failure card in any of these; B follows if it is due |
+| VSS-27 | (TD) Update window on screen from 60 s to 400 s: no failure card at 300 s; F2 comes 640 s after the press (+/- 3 s). Update window on screen without end: F2 comes 900 s after the press (+/- 3 s) |
 | VSS-28 | (TD) Not set up: T13. Setup running: T4, for Uninstall T5d. In each case one toast, no card 200 ms after the answer, no failure card, no T10 |
 | VSS-29 | (TD) Reload while a failure card shows: it is back with the same text and log row. Reload after it was closed or replaced: it is not. Window reported after F2: the card is gone within 3 s |
 
