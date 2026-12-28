@@ -33,11 +33,23 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 ## Commands and results
 - Python stand-in in the scratchpad, 60 saves: 4 ms median with full sync, 493 KiB (tech-design 5)
 - `node scripts/docs-linkcheck.mjs`: 142 problems before this change, all older
-- cargo, npm, the app: not run
+- npm, the app: not run
+- E1 (engineer, 2026-12-28), tests c702e63: 13 of 17 new tests red on the behaviour of before; code a23c98f. The other four guard what held already; mode, read-only and link were proved by breaking the code, 9 breaks, all caught
+- Really full small disk images (16 MB, HFS+ and ExFAT, removed again): old file whole, no temporary file, the next save works. **On HFS+ the line in `data.log` could not be written either: the same disk is full**
+## E1 is done; what E2 needs
+- `safe_file::replace(path, write)` and `sweep_tmp(path)`: both follow a link. `keep_copy` is not there yet; the copy half of T14 (0600 in 0700) goes with it
+- `store.rs`: all saves of the two files pass `save_with(path, value, write)`; tests give it a writer that fails. It holds `saving: Mutex<()>` (one lock for both files, taken over when poisoned): put the state per file in it, and let the loads take it too. The lock is not re-entrant: a save that loads first (T18) must do so inside
+- `log(file, what)` writes `<http date> library.json: <what>`; `error_kind(&e)` gives kind and number. Pass counts and names of copies only
+- `read_json` still gives defaults on any error and calls `sweep_tmp`; keep that call when it goes
+- Mode 000 and 0444 are refused by `replace` already. A file that can be written but not read (0200) is **not**: that is R6, in E2
+- The result of the last save is not kept in the store: nothing reads it before step 2, and clippy refuses a field nobody reads. E4 adds it
+- Integration test with the real `App`: `crates/library/tests/data_files.rs`
+## Open, for the TA
+- A full disk can also refuse the log line, so R9 is not met then until the message of step 2. Cheap cure: keep the line and write it with the next save that works
 ## Do not read again
 - `~/Library/Application Support/dev.vuvn.vuretro`: never open it for this item
 - the callers in `service.rs`: they do not change in step 1
 ## Left to do
 - S0b BA done: spec takes in tech-design 12 (REQ-DATA-19 in step 1, REQ-DATA-20 new); exception in REQ-LO-01 of `pc-game-removal.md`
-- E1 45 (can start), E2 45, E3 45, one merge; V1 Tester 45, C1 TA 20
+- E1 done; E2 45, E3 45, one merge (E1 is never merged alone); V1 Tester 45, C1 TA 20
 - Step 2 after STEAM-STARTING-1: A1 15, D1 35, E4 45, E5 40, V2 40
