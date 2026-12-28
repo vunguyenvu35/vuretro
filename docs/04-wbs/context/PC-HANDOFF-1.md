@@ -65,14 +65,15 @@ Adapters are in `crates/library/src/adapters/`.
 - Tests with real processes: `launcher/follow.rs` (`Bed`; the stand-in maps its file and closes it, ignores SIGTERM and ends when `<name>.end` is there).
 - `handed_off()` is taken back when a program in doubt proves to be another prefix's.
 - Added to an ordinary game, debug build, three runs: 11 to 16 ms at the start, about 45 ms at the end (one look before `-k`, one after). `an_ordinary_game_ends_without_a_wait` prints them.
-- For 3: letting go is an `Err` of `poll`, and then `wait` must do nothing: a third state beside `ends_prefix()`.
 
-## Commands and results
-- `ps`, read only, 2026-12-28: no Wine, Steam or vuretro process.
-- `node scripts/docs-linkcheck.mjs` before the documents: 142 problems; after: 142, none in the files of this item.
-- No cargo or npm was run; no process was started, stopped or signalled.
+## Run 3: letting go of what never worked (engineer, 2026-12-29)
+- `handoff/quiet.rs` `Quiet`: processor time of each held program once a minute, a full look before letting go. A new Wine process or a time that cannot be read starts the ten minutes again.
+- First seen when the launcher ends, a program's first minute is not judged: a quiet one is let go 11 minutes after the launcher. After a game the leftover is known already: 10 minutes.
+- Added to the design, on the side of "Playing": also busy when it had used 1 % of the time since Play at the first look.
+- `let_go()`: `poll` answers `Err`, `ends_prefix()` is false, so `wait` does nothing.
+- Under Rosetta `mach_timebase_info` says 1/1 while `proc_pid_rusage` still counts 24 MHz ticks (measured): `tie_macos::cpu_time` asks `hw.tbfrequency`.
 
 ## Left to do
 - Useful, not blocking: mapped files of one real game, read only, for the time of the walk (domain-expert, 5 min).
-- Run 3 and the test, with files and what may run beside them: design section 11. By size level 2 (PM).
+- The test, then the merge. Handoff: `docs/08-implementation/reports/engineer/2026-12-29-handoff-PC-HANDOFF-1.md`.
 - After the merge: SAD, `wine_procs/` and the follow (ta, 15 min).

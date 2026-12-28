@@ -112,6 +112,10 @@ impl GameProcess for Runner {
             if !self.is_over() {
                 return Ok(None);
             }
+            if self.follow.as_ref().is_some_and(Handoff::let_go) {
+                // over, but nothing ended: the app shows no card and stops nothing
+                return Err("what the launcher left behind runs on".into());
+            }
             if self.follow.as_ref().is_some_and(Handoff::handed_off) {
                 // the launcher's status says nothing about the game
                 return Ok(Some(Exit {
@@ -212,7 +216,7 @@ impl Runner {
     }
 
     /// Wait for the end of the session, then end what is left in the prefix. A program that was
-    /// there before Play is left alone, but for Stop.
+    /// there before Play is left alone, but for Stop; and after letting go nothing is ended.
     fn wait_for_the_followed(&mut self) {
         while !self.is_over() {
             std::thread::sleep(FOLLOW_POLL);

@@ -17,8 +17,11 @@ use std::sync::Arc;
 use std::time::Duration;
 use vuretro_core::steam_play::Clock;
 
+mod quiet;
 #[cfg(test)]
 mod tests;
+
+use quiet::Quiet;
 
 /// How long what is not the game is waited for, and how long a new process is given to show its name
 /// and its tie.
@@ -75,6 +78,7 @@ pub struct Handoff {
     held: Vec<Key>,
     /// What is held may be the prefix's or not: no look could be completed.
     in_doubt: bool,
+    quiet: Quiet,
     /// Another program than an updater was seen: updaters are only waited for now.
     program_seen: bool,
     /// When the started process or the last program was gone.
@@ -88,6 +92,7 @@ pub struct Handoff {
     sure: bool,
     stopped: bool,
     over: bool,
+    let_go: bool,
     notes: Vec<String>,
 }
 
@@ -115,6 +120,7 @@ impl Handoff {
             ended: false,
             held: Vec::new(),
             in_doubt: false,
+            quiet: Quiet::default(),
             program_seen: false,
             quiet_since: started,
             next_check: started,
@@ -125,6 +131,7 @@ impl Handoff {
             sure: false,
             stopped: false,
             over: false,
+            let_go: false,
             notes: Vec::new(),
         }
     }
@@ -155,8 +162,16 @@ impl Handoff {
             self.held.retain(|(pid, start)| sys.alive(*pid, *start));
             if self.held.is_empty() {
                 self.quiet_since = now;
-            } else if (self.program_seen && !self.in_doubt) || now < self.next_look {
-                return false;
+            } else {
+                if !self.quiet.knows(&self.held) {
+                    self.measure_anew(now);
+                } else if self.quiet.minute(self.sys.as_ref(), now) == Some(true) {
+                    // has something come that nobody knows yet?
+                    return self.look(now) || self.lets_go(now);
+                }
+                if (self.program_seen && !self.in_doubt) || now < self.next_look {
+                    return false;
+                }
             }
         } else if now < self.next_look {
             return false;
@@ -186,14 +201,14 @@ impl Handoff {
     }
 
     /// Whether what is left in the prefix is to be ended now: not while a program from before Play
-    /// runs there, but for Stop, which ends everything.
+    /// runs there, but for Stop, which ends everything; and not after letting go.
     pub fn ends_prefix(&self) -> bool {
-        self.stopped || !self.older_lives
+        !self.let_go && (self.stopped || !self.older_lives)
     }
 
     /// Whether the session is over only because what runs on never did any work: it is left alone.
     pub fn let_go(&self) -> bool {
-        false
+        self.let_go
     }
 
     /// The new lines for the log.
@@ -248,6 +263,24 @@ impl Handoff {
         true
     }
 
+    /// Whether everything that keeps the session open was quiet for so long that it is let go. The
+    /// quiet time is no play time.
+    fn lets_go(&mut self, now: Duration) -> bool {
+        let Some(since) = self.quiet.long_enough(now) else {
+            return false;
+        };
+        self.quiet_since = since;
+        self.let_go = true;
+        let left = self.held.len();
+        self.end(Some(&format!("{left} quiet programs were left alone")))
+    }
+
+    fn measure_anew(&mut self, now: Duration) {
+        let played = now.saturating_sub(self.started);
+        self.quiet
+            .restart(self.sys.as_ref(), &self.held, now, played);
+    }
+
     /// A full look: what keeps the session open now, or that it is over.
     fn look(&mut self, now: Duration) -> bool {
         let mut procs = self.sys.processes();
@@ -255,8 +288,12 @@ impl Handoff {
         let there: HashSet<Key> = procs.iter().map(key).collect();
         self.first_seen.retain(|k, _| there.contains(k));
         self.elsewhere.retain(|k| there.contains(k));
+        let mut newcomer = false;
         for k in &there {
-            self.first_seen.entry(*k).or_insert(now);
+            self.first_seen.entry(*k).or_insert_with(|| {
+                newcomer = true;
+                now
+            });
         }
         procs.retain(|p| !self.elsewhere.contains(&key(p)));
 
@@ -303,6 +340,10 @@ impl Handoff {
             self.held.append(&mut seen.updaters);
         }
         self.in_doubt = false;
+        let undecided = !complete
+            && untied
+                .iter()
+                .any(|p| !self.before.contains(&key(p)) && is_program(p));
         if !starting && self.held.is_empty() && self.ends(&seen, complete, now) {
             if !complete {
                 // doubt goes to the game: what no look could decide about keeps the session open
@@ -329,6 +370,12 @@ impl Handoff {
         };
         if !self.held.is_empty() {
             self.next_check = now + FOLLOW;
+            if !self.quiet.knows(&self.held) {
+                self.measure_anew(now);
+            } else if newcomer || (undecided && !self.in_doubt) {
+                // it may be the game
+                self.quiet.recount(now);
+            }
             self.handed_off = true;
             self.sure |= !self.in_doubt;
             if !self.followed {

@@ -211,6 +211,10 @@ impl ProcSys for RealProcs {
             .collect()
     }
 
+    fn cpu_time(&self, pid: u32, start_time: u64) -> Option<Duration> {
+        tie_macos::cpu_time(pid, start_time)
+    }
+
     fn signal_if(&self, pid: u32, start_time: u64, kill: bool) -> bool {
         tie_macos::signal_if(pid, start_time, kill)
     }

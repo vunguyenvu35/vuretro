@@ -18,6 +18,7 @@ use std::mem::size_of;
 use std::os::raw::{c_char, c_int, c_void};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// `PROC_PIDFDVNODEPATHINFO` of `<sys/proc_info.h>` (not in the `libc` crate).
 const PROC_PIDFDVNODEPATHINFO: c_int = 2;
@@ -233,6 +234,46 @@ pub(super) fn is_loader(pid: u32, start_time: u64) -> bool {
                 .iter()
                 .any(|l| name == l.as_bytes()[..l.len().min(info.pbi_comm.len() - 1)])
     })
+}
+
+/// The processor time (user and system) of process `pid`, still the one that started at `start_time`.
+/// The kernel counts it in ticks. How many make a second is asked of `hw.tbfrequency`, because
+/// `mach_timebase_info` tells a program under Rosetta that a tick is a nanosecond, which it is not.
+pub(super) fn cpu_time(pid: u32, start_time: u64) -> Option<Duration> {
+    let id = c_int::try_from(pid).ok()?;
+    // SAFETY: an all-zero struct of plain integers is valid.
+    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    // SAFETY: the flavour asks for exactly this struct, which the call fills.
+    let failed = unsafe {
+        libc::proc_pid_rusage(
+            id,
+            libc::RUSAGE_INFO_V2,
+            &mut info as *mut libc::rusage_info_v2 as *mut libc::rusage_info_t,
+        )
+    };
+    // asked after it: the time is of this process, and not of one that got its PID since
+    if failed != 0 || !alive(pid, start_time) {
+        return None;
+    }
+    let ticks = u128::from(info.ri_user_time) + u128::from(info.ri_system_time);
+    let nanos = ticks * 1_000_000_000 / u128::from(ticks_per_second()?);
+    Some(Duration::from_nanos(u64::try_from(nanos).ok()?))
+}
+
+fn ticks_per_second() -> Option<u64> {
+    let mut ticks: u64 = 0;
+    let mut size = size_of::<u64>();
+    // SAFETY: the name ends with a NUL, and `ticks` is `size` bytes; nothing is set.
+    let failed = unsafe {
+        libc::sysctlbyname(
+            c"hw.tbfrequency".as_ptr(),
+            &mut ticks as *mut u64 as *mut c_void,
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    (failed == 0 && size == size_of::<u64>() && ticks > 0).then_some(ticks)
 }
 
 /// Send SIGKILL (`kill`) or SIGTERM to process `pid`, only when it still runs and started at
