@@ -3,10 +3,8 @@
 import { api } from './api.js';
 import { toast, confirmDialog } from './ui.svelte.js';
 import { formatBytes } from './layout.js';
+import { openingStatus, pressSteam } from './steamOpening.svelte.js';
 import { rowAction, failedStepOf, phaseAfterSetup, phaseOnState, removeConfirm, T } from './steam.js';
-
-/** States in which Steam runs (Open Steam then needs no "starting" toast). */
-const RUNNING = ['starting', 'signedOut', 'ready', 'stopping'];
 
 export const steam = $state({
   /** the last `SteamStatus`; null until known */
@@ -29,27 +27,37 @@ export const steam = $state({
 let returnTo = null;
 let started = false;
 
-/** Read the status and listen to its changes (once). */
+/** Every status goes to the opening too (steamOpening.js), one by one: none may be missed. */
+function setStatus(st) {
+  if (st?.seq < steam.status?.seq) return; // an older one that arrived late (ADR-013)
+  steam.status = st;
+  openingStatus(st);
+}
+
+/** Listen to the changes of the status, then read it (once). */
 export async function initSteam() {
   if (started) return;
   started = true;
-  api.onSteamState((s) => {
-    steam.status = s;
-    steam.phase = phaseOnState(steam.phase, s);
-  });
-  api.onSteamSetupProgress((p) => {
-    if (!p) return;
-    steam.step = p.step;
-    steam.percent = typeof p.percent === 'number' ? p.percent : null;
-  });
+  const listening = [
+    api.onSteamState((s) => {
+      setStatus(s);
+      steam.phase = phaseOnState(steam.phase, s);
+    }),
+    api.onSteamSetupProgress((p) => {
+      if (!p) return;
+      steam.step = p.step;
+      steam.percent = typeof p.percent === 'number' ? p.percent : null;
+    }),
+  ];
+  await Promise.allSettled(listening); // a change between the reading and the listening would be lost
   await refreshSteam();
 }
 
 export async function refreshSteam() {
   try {
-    steam.status = await api.steamStatus();
+    setStatus(await api.steamStatus());
   } catch {
-    steam.status = null;
+    setStatus(null);
   }
 }
 
@@ -57,6 +65,7 @@ export async function refreshSteam() {
 export function steamRow(button) {
   if (rowAction(steam.status) === 'open') {
     openSteam();
+    button?.focus(); // the row that was pressed goes with its menu
     return;
   }
   returnTo = button ?? null;
@@ -79,10 +88,10 @@ export async function setupSteam() {
   steam.step = null;
   steam.percent = null;
   steam.phase = 'working';
-  if (steam.status) steam.status = { ...steam.status, state: 'settingUp' };
+  if (steam.status) setStatus({ ...steam.status, state: 'settingUp' });
   try {
     const status = await api.setupSteam();
-    steam.status = status;
+    setStatus(status);
     steam.phase = phaseAfterSetup(status);
     if (!steam.open) toast(T.signIn, 'ok');
   } catch (e) {
@@ -115,15 +124,9 @@ export async function stopSteamSetup() {
   toast(T.stopped);
 }
 
-/** Open Steam: start it, or bring its window forward. */
+/** Open Steam: start it, or bring its window forward. The card, the failure and the notice follow from the status. */
 export async function openSteam() {
-  const wasRunning = RUNNING.includes(steam.status?.state);
-  try {
-    await api.openSteam();
-    if (!wasRunning) toast(T.started);
-  } catch (e) {
-    if (e?.kind !== 'cancelled') toast(T.notStarted, 'error');
-  }
+  await pressSteam('open', () => api.openSteam());
   refreshSteam();
 }
 

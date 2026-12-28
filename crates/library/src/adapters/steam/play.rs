@@ -5,6 +5,7 @@
 //! two looks); `ran_for` is the game's own time; `stop` ends the game's PIDs only: SIGTERM, then
 //! SIGKILL to those still there after `stop_grace`. Steam and its wineserver are never touched.
 
+use super::client::started_with;
 use super::command::{self, Action, SteamArg};
 use super::leftover::is_service;
 use super::matching::{classify, Drives, Kind, ProcInfo, RegionStats, Tie};
@@ -20,6 +21,7 @@ use std::time::Duration;
 use vuretro_core::ports::{Exit, GameProcess};
 use vuretro_core::steam::{IssueKind, SteamIssue};
 use vuretro_core::steam_library::SteamGame;
+use vuretro_core::steam_opening::Started;
 use vuretro_core::steam_play::{
     wait_and_launch, Clock, Follow, LaunchOps, PlayLimits, SteamChild, LINE_STEAM_STARTING,
 };
@@ -38,6 +40,8 @@ struct PlayOps<'a> {
     turn: RefCell<Option<Turn<'a>>>,
     /// Stop waiting was pressed, or Steam was closed since (quit).
     stopped: &'a dyn Fn() -> bool,
+    /// Told as soon as Steam was started for this Play.
+    started: &'a dyn Fn(Started),
 }
 
 impl PlayOps<'_> {
@@ -110,6 +114,7 @@ impl LaunchOps for PlayOps<'_> {
             .map(|cold| {
                 if cold {
                     turn.started(false);
+                    (self.started)(started_with(cold, self.engine));
                 }
                 // the log started anew with Steam: Play's line goes in it again (TA r9 ruling 3)
                 self.a.note(&format!("Play: app {}", self.app_id));
@@ -250,6 +255,7 @@ impl SteamAdapter {
         game: &SteamGame,
         stop: &AtomicBool,
         log: &dyn Fn(&str),
+        started: &dyn Fn(Started),
     ) -> Result<Box<dyn GameProcess>, SteamIssue> {
         let before = self.tie.region_stats();
         let Some(install_dir) = self.inside_prefix(&game.install_dir) else {
@@ -291,6 +297,7 @@ impl SteamAdapter {
             app_id: game.app_id,
             turn: RefCell::new(Some(turn)),
             stopped: &stopped,
+            started,
         };
         self.note(&format!("Play: app {}", game.app_id));
         let first_seen = wait_and_launch(

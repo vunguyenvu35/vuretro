@@ -1,0 +1,75 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>STEAM-STARTING-1 board</title>
+<!-- Hand-written. mockup/board.png is a screenshot of this page made by render-mockup.sh; change this file and render again.
+     Backgrounds: real screenshots of STEAM-1/before (mock data). Colours: tokens of ui/src/app.css. Dark only, as the app. -->
+<style>
+:root{--bg:#090b10;--surface:#0f121a;--surface-2:#131724;--border:#1c2130;--text:#e8eaf0;--muted:#8b93a7;--text-2:#c4cad8;--accent:#ffb347}
+*{box-sizing:border-box}
+body{margin:0;width:1400px;height:1380px;background:var(--bg);color:var(--text);font:13px/1.45 Inter,system-ui,sans-serif;position:relative;overflow:hidden}
+h1{position:absolute;left:40px;top:28px;margin:0;font:600 24px/30px 'Space Grotesk',Inter,system-ui,sans-serif}
+.lab{position:absolute;font-size:15px;line-height:21px;color:var(--text-2)} .lab b{color:var(--text)}
+.scene{position:absolute;width:640px;height:400px;overflow:hidden;border:1px solid var(--border);border-radius:12px}
+.scene .page{position:absolute;width:1280px;height:800px;background-size:1280px 800px}
+.card{position:absolute;width:350px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;box-shadow:0 8px 28px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:8px}
+.head{display:flex;align-items:center;gap:8px;height:24px;font-size:13px;line-height:19px;font-weight:600}
+.head span{flex:1}.head i{font:400 11px/1 system-ui;font-style:normal;width:24px;height:24px;display:grid;place-items:center;color:var(--muted)}
+.head svg{width:18px;height:18px;color:var(--muted);flex:none}
+.track{height:6px;border-radius:99px;background:color-mix(in srgb,var(--text) 12%,transparent);overflow:hidden}
+.track u{display:block;height:100%;width:35%;margin-left:30%;background:var(--accent)}
+.txt{font-size:13px;line-height:19px;color:var(--text-2)}
+.home{--u:.7px;width:532px;border:0;border-radius:calc(20*var(--u));box-shadow:inset 0 0 0 1px var(--border),0 8px 28px rgba(0,0,0,.35);padding:calc(16*var(--u)) calc(16*var(--u)) calc(20*var(--u)) calc(24*var(--u));gap:calc(12*var(--u))}
+.home .head{height:calc(40*var(--u));font-size:calc(24*var(--u));line-height:calc(30*var(--u))}
+.home .head i{width:calc(40*var(--u));height:calc(40*var(--u))}
+.home .track{height:calc(8*var(--u))}.home .txt{font-size:calc(20*var(--u));line-height:calc(28*var(--u))}
+.menu{position:absolute;left:12px;bottom:88px;width:199px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:6px;box-shadow:0 12px 32px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:2px}
+.menu div{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;line-height:19px}
+.menu div.on{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+.menu svg{width:16px;height:16px;flex:none}
+.menu hr{width:100%;border:0;height:1px;background:var(--border);margin:4px 0}
+.fail{width:380px;display:grid;grid-template-columns:30px 1fr 24px;column-gap:12px;row-gap:0;padding:12px 12px 14px 14px}
+.chip{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,transparent)}
+.chip svg{width:18px;height:18px}
+.fail b{padding-top:5px;line-height:19px;font-weight:600}.fail>i{font:400 11px/24px system-ui;text-align:center;margin-top:3px;color:var(--muted)}
+.fail .txt,.fail .row,.fail .p{grid-column:2/4}.fail .txt{margin-top:6px}
+.btn{display:inline-block;height:28px;line-height:26px;padding:0 12px;border-radius:8px;border:1px solid var(--border);background:color-mix(in srgb,var(--text) 8%,transparent);font-size:12px;font-weight:500}
+.fail .row{margin-top:10px;display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:12px}
+.fail .p{margin-top:4px;font:12px/17px 'JetBrains Mono',ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+</style>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="info" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 9.2v4.2M10 6.5v.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="tri" viewBox="0 0 20 20"><path d="M10 3.2l7.2 12.6H2.8L10 3.2zM10 8.4v3.4m0 2.2v.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="store" viewBox="0 0 16 16"><path d="M3.2 5.5h9.6l-.7 8H3.9l-.7-8z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M5.8 7V4.6a2.2 2.2 0 014.4 0V7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+<symbol id="file" viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+<symbol id="win" viewBox="0 0 16 16"><path d="M2 3h12v8H2zM6 14h4" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+</defs></svg>
+<h1>Steam is opening, and the notice without the fix: one place, one card at a time</h1>
+
+<div class="lab" style="left:40px;top:80px"><b>1. Library, after Open Steam.</b> Beside the sidebar, so Add games stays free.</div>
+<div class="scene" style="left:40px;top:110px"><div class="page" style="left:0;bottom:0;background-image:url(../STEAM-1/before/sidebar-expanded.png)">
+ <div class="card" style="left:244px;bottom:20px"><div class="head"><span>Opening Steam…</span><i>✕</i></div><div class="track"><u></u></div><div class="txt">This can take a minute or more. Steam’s window opens by itself.</div></div></div></div>
+
+<div class="lab" style="left:720px;top:80px"><b>2. The menu meanwhile.</b> The row says it too; a press starts nothing twice.</div>
+<div class="scene" style="left:720px;top:110px"><div class="page" style="left:0;bottom:0;background-image:url(../STEAM-1/before/sidebar-expanded.png)">
+ <div class="menu"><div><svg><use href="#file"/></svg>Import ROM files…</div><div><svg><use href="#file"/></svg>Import a folder…</div><div><svg><use href="#win"/></svg>Install a Windows game…</div><div class="on"><svg><use href="#store"/></svg>Opening Steam…</div><hr><div><svg><use href="#file"/></svg>Data and backup…</div></div>
+ <div class="card" style="left:244px;bottom:20px"><div class="head"><span>Opening Steam…</span><i>✕</i></div><div class="track"><u></u></div><div class="txt">This can take a minute or more. Steam’s window opens by itself.</div></div></div></div>
+
+<div class="lab" style="left:40px;top:540px"><b>3. Home.</b> The slot above Play; Play and the shelf stay free.</div>
+<div class="scene" style="left:40px;top:570px"><div class="page" style="left:0;bottom:0;background-image:url(../STEAM-1/before/home-open.png)">
+ <div class="card home" style="left:64px;bottom:146.4px"><div class="head"><span>Opening Steam…</span><i>✕</i></div><div class="track"><u></u></div><div class="txt">This can take a minute or more. Steam’s window opens by itself.</div></div></div></div>
+
+<div class="lab" style="left:720px;top:540px"><b>4. After Steam’s window is there, only when it runs without the fix.</b></div>
+<div class="scene" style="left:720px;top:570px"><div class="page" style="left:0;bottom:0;background-image:url(../STEAM-1/before/sidebar-expanded.png)">
+ <div class="card" style="left:244px;bottom:20px"><div class="head" style="height:auto;align-items:flex-start;font-weight:400"><svg style="margin-top:3px"><use href="#info"/></svg><span class="txt" style="padding-top:2px"><b style="font-weight:600;color:var(--text)">Steam is running without Vuretro’s fix for the Dock and menu bar.</b> To bring the fix back, quit and reopen Vuretro, then open Steam.</span><i>✕</i></div></div></div></div>
+
+<div class="lab" style="left:40px;top:1006px"><b>5. Longer than usual</b> (after 2 minutes)</div>
+<div class="card" style="left:40px;top:1036px"><div class="head"><span>Opening Steam…</span><i>✕</i></div><div class="track"><u></u></div><div class="txt">This is taking longer than usual. Steam may be updating itself. You can keep using Vuretro.</div></div>
+<div class="lab" style="left:40px;top:1196px"><b>6. Uninstall in Steam</b>, Steam was closed</div>
+<div class="card" style="left:40px;top:1226px"><div class="head"><span>Opening Steam…</span><i>✕</i></div><div class="track"><u></u></div><div class="txt">This can take a minute or more. Then confirm the uninstall in Steam’s window.</div></div>
+
+<div class="lab" style="left:460px;top:1006px"><b>7. Notice, no cause to act on</b></div>
+<div class="card" style="left:460px;top:1036px"><div class="head" style="height:auto;align-items:flex-start;font-weight:400"><svg style="margin-top:3px"><use href="#info"/></svg><span class="txt" style="padding-top:2px"><b style="font-weight:600;color:var(--text)">Steam is running without Vuretro’s fix for the Dock and menu bar.</b></span><i>✕</i></div></div>
+<div class="lab" style="left:460px;top:1196px"><b>8. Notice while a game is open</b></div>
+<div class="card" style="left:460px;top:1226px"><div class="head" style="height:auto;align-items:flex-start;font-weight:400"><svg style="margin-top:3px"><use href="#info"/></svg><span class="txt" style="padding-top:2px"><b style="font-weight:600;color:var(--text)">Steam is running without Vuretro’s fix for the Dock and menu bar.</b> To bring the fix back, finish your game, then quit and reopen Vuretro.</span><i>✕</i></div></div>
+
+<div class="lab" style="left:880px;top:1006px"><b>9. It failed</b> (existing message card, bottom right)</div>
+<div class="card fail" style="left:880px;top:1036px"><span class="chip"><svg><use href="#tri"/></svg></span><b>Steam did not open</b><i>✕</i><div class="txt">Steam closed before its window appeared. Open Steam to try again. The log below may say more.</div><div class="row" style="justify-content:flex-start"><span class="btn" style="color:var(--text)">Open Steam</span></div><div class="row"><span>Log</span><span class="btn" style="color:var(--text)">Show in folder</span></div><div class="p">~/Library/Application Support/dev.vuvn.vuretro/logs/steam.log</div></div>
+</html>

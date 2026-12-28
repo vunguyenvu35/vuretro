@@ -1,5 +1,6 @@
 import { api } from './api.js';
-import { steam } from './steam.svelte.js';
+import { steam, refreshSteam } from './steam.svelte.js';
+import { pressSteam, steamView } from './steamOpening.svelte.js';
 import { iconWanted } from './pcIcons.js';
 import { isAgainLine, noticeAfterSetup, retryRefusedText } from './baseRetry.js';
 import { missingCovers, nextSorts, summarizeBios, summarizeImport, summarizeRemoval } from './library.js';
@@ -11,7 +12,7 @@ import { viewFromHash, escapeTarget, overlayOpen, inField, START_VIEW } from './
 import { home, homeInput } from './homeState.svelte.js';
 import { launchStarts, escapeClosesCard } from './quickExit.js';
 import { isSteamKey, createSteamPlays, pressSteamPlay, steamOpened } from './steamPlay.js';
-import { steamKeys, addedToast, uninstallToast } from './steamGames.js';
+import { steamKeys, addedToast } from './steamGames.js';
 
 function readLayout() {
   try {
@@ -142,7 +143,7 @@ export function escapeBack(e) {
     view: app.view, homeSearch: home.searchOpen, homeRename: !!home.renaming, homeSystem: home.systemOpen,
   });
   // the quick-exit card is a layer: the first Escape (or B) closes it and does nothing else (PC-QUICKEXIT-1, D-5 = A)
-  if (escapeClosesCard({ key: e.key, defaultPrevented: e.defaultPrevented, overlayOpen: overlay, inField: inField(t), shown: !!app.quickExit })) {
+  if (escapeClosesCard({ key: e.key, defaultPrevented: e.defaultPrevented, overlayOpen: overlay, inField: inField(t), shown: !!app.quickExit && !steamView.now.hideMessage })) {
     e.preventDefault();
     app.quickExit = null;
     return;
@@ -586,17 +587,14 @@ export async function steamGamesChanged() {
   if (text) toast(text);
 }
 
-/** "Uninstall in Steam…" (STEAM-1 2.6): Steam asks the person in its window (T2); vuretro deletes nothing. */
+/**
+ * "Uninstall in Steam…" (STEAM-1 2.6): Steam asks the person in its window; vuretro deletes nothing. A Steam that has to be
+ * started first shows the opening card (STEAM-STARTING-1), else the toast T2.
+ */
 export async function uninstallSteam(game) {
-  let issue = null;
-  try {
-    await api.steamUninstallGame(game.path);
-  } catch (e) {
-    issue = e && typeof e === 'object' ? e : { kind: 'other' };
-  }
   // VST-62g: the page's Steam state (slice 1), as the Add games row reads it
-  const said = uninstallToast(issue, { game, settingUp: steam.running || steam.status?.state === 'settingUp' });
-  if (said) toast(said.text, said.kind);
+  const issue = await pressSteam('uninstall', () => api.steamUninstallGame(game.path), () => ({ game, settingUp: steam.running || steam.status?.state === 'settingUp' }));
+  refreshSteam();
   // Steam does not list it any more: the library catches up
   if (issue?.kind === 'notInstalled') refresh();
 }

@@ -313,7 +313,15 @@ pub struct App {
     /// The stop flag of the Steam setup that runs, if one does.
     steam_cancel: Mutex<Option<Arc<AtomicBool>>>,
     /// The Steam status the supervisor last reported (`steam_tick`).
-    steam_last: Mutex<Option<crate::steam::SteamStatus>>,
+    steam_last: Mutex<Option<crate::steam_opening::SteamPageStatus>>,
+    /// The opening of Steam and the notice of its run (STEAM-STARTING-1, DEF-034). Never held
+    /// while the host is asked.
+    steam_signs: Mutex<crate::steam_opening::SteamSigns>,
+    /// The number of the last Steam status; held over the whole look, so that a status with a
+    /// greater number never tells something older.
+    steam_seq: Mutex<u64>,
+    /// Called when a press, a Play or the page changed what the signs of Steam say.
+    steam_news: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl App {
@@ -356,6 +364,9 @@ impl App {
             steam: None,
             steam_cancel: Mutex::new(None),
             steam_last: Mutex::new(None),
+            steam_signs: Default::default(),
+            steam_seq: Mutex::new(0),
+            steam_news: Default::default(),
         }
     }
 

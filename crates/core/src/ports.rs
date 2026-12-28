@@ -7,6 +7,7 @@ use crate::model::{
 };
 use crate::protocol::Event;
 use crate::registry::System;
+use crate::steam_opening::{Started, WindowAsk, WindowLook, WindowThere};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use vuretro_controls::{macros::MacroConfig, ControlsConfig};
@@ -517,5 +518,53 @@ pub trait SteamHost: Send + Sync {
         _log: &dyn Fn(&str),
     ) -> Result<Box<dyn GameProcess>, crate::steam::SteamIssue> {
         Err(no_steam())
+    }
+    // ---- STEAM-STARTING-1 and DEF-034 slice B (tech design section 6, ADR-013). The bodies below
+    // serve a host that does not tell more: no notice, and a window that cannot be told.
+
+    /// `open`, telling what it did.
+    fn open_started(&self) -> Result<Started, crate::steam::SteamIssue> {
+        self.open().map(|()| Started::HANDED_OVER)
+    }
+    /// `uninstall`, telling what it did.
+    fn uninstall_started(&self, app_id: u32) -> Result<Started, crate::steam::SteamIssue> {
+        self.uninstall(app_id).map(|()| Started::HANDED_OVER)
+    }
+    /// `launch`, telling `started` as soon as it has started Steam for the game (the launch may
+    /// still fail or be stopped after that).
+    fn launch_started(
+        &self,
+        game: &crate::steam_library::SteamGame,
+        stop: &std::sync::atomic::AtomicBool,
+        log: &dyn Fn(&str),
+        _started: &dyn Fn(Started),
+    ) -> Result<Box<dyn GameProcess>, crate::steam::SteamIssue> {
+        self.launch(game, stop, log)
+    }
+    /// One look for Steam's window and its processes, twice a second during an opening. Never a
+    /// title or a picture.
+    fn window_look(&self, _ask: &WindowAsk) -> WindowLook {
+        WindowLook {
+            there: WindowThere::CannotTell,
+            helper: false,
+            odd: false,
+            update: false,
+            steam: self.steam_there(),
+            server: self.has_processes(),
+        }
+    }
+    /// Whether the `steam.exe` seen last still runs (one call on its PID and start time); `false`
+    /// also when none is known: `steam_there` is asked then.
+    fn steam_alive(&self) -> bool {
+        false
+    }
+    /// Whether `steam.exe` or the app's own child runs (a look at the processes).
+    fn steam_there(&self) -> bool {
+        use crate::steam::SteamState::*;
+        matches!(self.status().state, Starting | SignedOut | Ready | Stopping)
+    }
+    /// The log a failed opening points at, when there is one.
+    fn log_path(&self) -> Option<String> {
+        None
     }
 }

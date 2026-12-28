@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { mock, DEFAULT_GAME, mockArchiveListen, mockGameExitedListen, mockSteamProgressListen, mockSteamStateListen, mockPreparingListen, mockPreparedListen } from './mock.js';
+import { mock, DEFAULT_GAME, mockArchiveListen, mockGameExitedListen, mockSteamProgressListen, mockSteamStateListen, mockPreparingListen, mockPreparedListen, mockCoreDownloadingListen } from './mock.js';
 import { launchCall } from './steamPlay.js';
 import { pickerOptions } from './pcarchive.js';
 import { withSteamLocks } from './steamGames.js';
@@ -115,11 +115,13 @@ export const api = {
   importGptk: (source) => call('import_gptk', { source }),
   removePcEngine: (id) => call('remove_pc_engine', { id }),
   storageReport: () => call('storage_report'),
-  // STEAM-1 (INTERFACE-SPEC 2.8): `SteamStatus` = {available, state, games}; errors are `SteamIssue` = {kind, needed?, free?, log, logShown}
+  // STEAM-1 (INTERFACE-SPEC 2.8): `SteamStatus` = {available, state, games, and ADR-013's seq, opening, openEnd, engineNotice}; errors are `SteamIssue` = {kind, needed?, free?, log, logShown}
   steamStatus: () => call('steam_status'),
   setupSteam: () => call('setup_steam'),
   cancelSteamSetup: () => call('cancel_steam_setup'),
   openSteam: () => call('open_steam'),
+  /** ADR-013: notice B was drawn (`'notice'`, null), or the failure card was closed or replaced (`'failure'`, the opening's id) */
+  steamSignShown: (sign, id) => call('steam_sign_shown', { sign, id }),
   /** {bytes} */
   steamSpace: () => call('steam_space'),
   /** {freed} */
@@ -239,7 +241,7 @@ export const api = {
   /** a 2.4G receiver is plugged in but its pad is asleep (true) or awake / gone (false) */
   onDongleWaiting: (fn) => on('dongle-waiting', fn),
   onCoreProgress: (fn) => on('core-progress', fn),
-  onCoreDownloading: (fn) => on('core-downloading', fn),
+  onCoreDownloading: (fn) => (inTauri ? on('core-downloading', fn) : Promise.resolve(mockCoreDownloadingListen(fn))),
   onPadButton: (fn) => on('pad-button', fn),
   onCoversUpdated: (fn) => on('covers-updated', fn),
   onCoversDone: (fn) => on('covers-done', fn),

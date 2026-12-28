@@ -20,6 +20,10 @@ use vuretro_settings::scoped::{Override, Overrides};
 use vuretro_settings::GameSettings;
 
 // STEAM-1 slice 3: Play through Steam (the fakes of this file are shared with it).
+#[path = "steam_opening/answers.rs"]
+mod steam_answers;
+#[path = "steam_opening/service.rs"]
+mod steam_opening;
 #[path = "steam_play/service.rs"]
 mod steam_play;
 
@@ -4306,7 +4310,7 @@ fn steam_app(steam: &FakeSteam) -> App {
 #[test]
 fn a_build_without_steam_says_so_and_refuses_every_steam_action() {
     let a = app(&ready_world());
-    assert_eq!(a.steam_status(), SteamStatus::unavailable());
+    assert_eq!(a.steam_status().steam, SteamStatus::unavailable());
     assert_eq!(
         a.setup_steam(&|_, _| {}).unwrap_err().kind,
         IssueKind::NotMac
@@ -4445,10 +4449,12 @@ fn the_supervisor_reports_a_state_only_when_it_changed() {
     let steam = FakeSteam::default();
     let a = steam_app(&steam);
     steam.0.lock().unwrap().state = Some(SteamState::Stopped);
-    assert_eq!(a.steam_tick(), Some(status_of(SteamState::Stopped)));
+    let told = a.steam_tick().map(|s| s.steam);
+    assert_eq!(told, Some(status_of(SteamState::Stopped)));
     assert_eq!(a.steam_tick(), None);
     steam.0.lock().unwrap().state = Some(SteamState::SignedOut);
-    assert_eq!(a.steam_tick(), Some(status_of(SteamState::SignedOut)));
+    let told = a.steam_tick().map(|s| s.steam);
+    assert_eq!(told, Some(status_of(SteamState::SignedOut)));
     assert_eq!(a.steam_tick(), None);
 }
 

@@ -9,6 +9,8 @@ pub mod launch;
 pub mod library;
 pub mod pc;
 pub mod steam;
+#[cfg(test)]
+mod steam_contract;
 pub mod steam_library;
 pub mod steam_play;
 pub mod update;

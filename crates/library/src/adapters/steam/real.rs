@@ -399,6 +399,14 @@ impl SteamSys for RealSys {
             .collect()
     }
 
+    fn windows(&self) -> Option<Vec<super::MacWindow>> {
+        super::window_macos::windows()
+    }
+
+    fn in_dock(&self, pid: u32) -> bool {
+        super::window_macos::in_dock(pid)
+    }
+
     fn signal_if(&self, pid: u32, start_time: u64, kill: bool) -> bool {
         super::tie_macos::signal_if(pid, start_time, kill)
     }
