@@ -101,6 +101,7 @@ How to set up and use Steam is in [PC-INSTALL, "Steam"](PC-INSTALL.md#steam). Wh
 |---|---|---|
 | "Steam did not open": "Steam closed before its window appeared. Open Steam to try again." | Steam started and ended again | Press **Open Steam** |
 | "Steam did not open": "Steam is running, but its window has not appeared. Open Steam to try again." | Steam runs, but you cannot see it yet | Press **Open Steam**. If that does not help, quit and reopen vuretro (finish your game first) |
+| "Steam did not open": "Steam’s window did not appear, and Steam is closed now. Open Steam to try again." | Steam ran without showing its window, and has closed since | Press **Open Steam** |
 
 **When you press Play on a Steam game**
 
@@ -141,7 +142,7 @@ Do not run two unpackings at once (PC-INSTALL, known limits).
 Your saves, games and BIOS live in `<data>`. **Do not delete the data folder**: it holds `saves/` and, for Windows games, each game's Windows with its saves (removing a Windows game deletes its saves; the box that asks says so and cannot be undone).
 
 1. Quit vuretro.
-2. Back up first: copy `<data>/saves/` somewhere else.
+2. Back up first: copy `<data>/saves/` somewhere else. It holds the saves of console games only; those of Windows and Steam games are in `native/pc/` and `native/steam/`, and **Back up…** leaves them out too ([USAGE](USAGE.md#backup-restore-and-export)).
 3. To reset one thing, **move it aside** (rename it, for example `settings.json` to `settings.json.old`) instead of deleting it:
    - `settings.json`: an unreadable or missing file gives the defaults, and the next save writes a new one (DATA-DICTIONARY section 2).
    - `config/controls.json`: general key bindings (section 6 of the data dictionary).
@@ -158,6 +159,7 @@ Use **Help ▸ Report an Issue…** in the app ([USAGE](USAGE.md) section 10). F
 - vuretro version, operating system and its version, Mac chip (Apple Silicon or Intel) or the GPU;
 - the game, its system, and for a Windows game how you added it (disc image, installer, archive);
 - the end of `logs/runner.log` (console game) or `logs/native.log` (Windows game), taken right after the failure, because the next launch replaces them;
+- for a problem with Steam (Mac): the end of `logs/steam.log` (opening Steam, or Play on a Steam game; `logs/steam.log.1` if Steam was started again since) or `logs/steam-setup.log` (setting it up);
 - for a "Some Windows components were not added" card, the game's `native/pc/<game>/winetricks.out`;
 - for developers, for a game problem: `logs/runner.log` after starting the app with `RUST_LOG=debug make dev` (not verified by running it); `RUST_LOG=debug make demo` uses the fake core and does not show problems with your game.
 

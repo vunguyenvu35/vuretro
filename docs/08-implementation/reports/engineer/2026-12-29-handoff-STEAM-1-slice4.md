@@ -72,6 +72,10 @@ None that stopped the work. No expected value of an existing test was changed.
 
 Not verified: the guide was checked against the code, not in the running app, and nobody new to Steam here has read it. No Steam, Wine or app was started. Windows and Linux were not run.
 
-## 6. Fix round
+## 6. Fix round (r2, after the Tester's r1, `b36d4ab`; documents only)
 
-None.
+- **D1:** USAGE ("Backup, restore and export", and the line under the table of section 9), PC-INSTALL ("See the space Steam takes, or remove it") and TROUBLESHOOTING (section 4, step 2) say that a backup leaves out the saves of Windows and Steam games, and what to do instead. True by `crates/core/src/backup.rs` (`includes`: `settings.json`, `library.json`, `config`, `dats`, `saves`, `covers`; nothing of `native/`), so native games are named too. Places named: **Open folder ▸ Game data** (`tool_folder`, "the folder that holds everything of it") and Steam's `native/steam/prefix/drive_c/`. The code knows no save folder of a single Steam game, and the guide says so.
+- **D2:** the third text of "Steam did not open" has its row. **D3:** the Steam logs are in section 5.
+- This closes points 2, 4 and 5 of section 5 above.
+- Re-check: read those lines; `node scripts/docs-linkcheck.mjs | grep 09-user-guide` prints nothing. Trial merge with `design/DATA-SAFE-SAVES-1`: result in the hand-back.
+- Not run: cargo and npm (documents only). Not tried: copying such a folder and putting it back.

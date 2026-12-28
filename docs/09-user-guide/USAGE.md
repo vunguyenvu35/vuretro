@@ -236,7 +236,7 @@ Everything lives in one data folder:
 | `native/steam/` | Steam for Windows, its games and the saves they keep on this Mac (Mac only; [PC-INSTALL, "Steam"](PC-INSTALL.md#steam)) |
 | `logs/runner.log` | Output of the last game (shown when a game fails to start) |
 
-**File ▸ Show Data Folder** and **Show BIOS Folder** open these in your file manager. Back up `saves/` to keep your progress.
+**File ▸ Show Data Folder** and **Show BIOS Folder** open these in your file manager. Back up `saves/` to keep your progress in console games; for Windows and Steam games see [Backup](#backup-restore-and-export).
 
 ## 10. Troubleshooting
 
@@ -288,7 +288,9 @@ On **Settings**, the **Data** tab (also **Data and backup…** in the Add games 
 
 On a Mac with Steam set up, Disk space also has a row for Steam and its games. **Remove Steam…** in that row deletes Steam, its games and the saves they keep on this Mac; saves that are only on this Mac are lost ([PC-INSTALL, "Steam"](PC-INSTALL.md#steam)).
 
-- **Back up…** saves one `.zip` file with your settings, favorites, collections, play time, controls, macros, cheats, core options, per-system and per-game choices and DAT files. Tick **Game saves and save states** to include saves (on by default) and **Cover pictures** to include previews and downloaded or chosen art (off by default: large, and previews can be made again). **Your games, BIOS files and cores are never included.**
+- **Back up…** saves one `.zip` file with your settings, favorites, collections, play time, controls, macros, cheats, core options, per-system and per-game choices and DAT files. Tick **Game saves and save states** to include saves (on by default) and **Cover pictures** to include previews and downloaded or chosen art (off by default: large, and previews can be made again). **Your games, BIOS files and cores are never included.** **The saves of Windows games, Steam games and native games are not included either:** only the saves of console games are.
+  - *Windows game:* close it, then right-click it, choose **Open folder ▸ Game data** and copy that folder to a safe place. It holds the whole game with its Windows and its saves, so it can be large.
+  - *Steam game:* use Steam Cloud if the game has it. If not, copy the game's own save folder before you remove Steam ([PC-INSTALL, "Steam"](PC-INSTALL.md#see-the-space-steam-takes-or-remove-it)).
 - **Restore…** brings a backup back, for example on a new computer. It shows what the file holds and asks first. Before anything is replaced, a copy of your current state is saved in the `backups` folder of the data folder (`before-restore-<time>.zip`). Games, BIOS and cores are not touched. The app reloads afterwards.
 - **Export…** writes the game list as a CSV spreadsheet: title, system, file, size, minutes played, last played, favorite, duplicate and collections.
 
