@@ -44,6 +44,8 @@ Bạn **chưa duyệt** các mục này. Nhóm làm theo khuyến nghị để k
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
+**Tối 2026-12-28** bạn viết: "Tôi duyệt mọi khuyến nghị của bạn trong tối nay. Mục tiêu là làm xong tính năng này xong mai report cho tôi" ([CD-046](../../decisions/CD-046.md), phần 8). Khuyến nghị đưa ra từ lúc đó tới hết tối vẫn được ghi vào bảng trên, với dấu "đã duyệt trước theo lời bạn ngày 2026-12-28", và bạn vẫn đổi lại được. Dòng 1 đến 21 có trước lời này nên chưa mang dấu đó.
+
 ### Bạn đã tự quyết định, không cần duyệt lại
 - 2026-12-28, "Thôi mời dọn": khi bạn bỏ liên kết thư mục game, app không mời dọn game Windows trong đó nữa ([CD-047](../../decisions/CD-047.md)). Nhóm hiểu là đổi sang thư mục khác cũng vậy; câu hỏi lúc đó không nói rõ điểm này.
 - 2026-12-28, "Cho phép": app thôi lưu mật khẩu ScreenScraper và xóa mật khẩu cũ khỏi file của vuretro ([CD-048](../../decisions/CD-048.md)). Bản sao lưu bạn cất ở nơi khác và Time Machine không được dọn; nếu từng nhập mật khẩu, nên đổi nó trên trang ScreenScraper.
@@ -62,6 +64,12 @@ Nhóm **chưa làm** việc này, vì danh sách 37 mục là cố định.
 ## B. Buổi thử cuối, chỉ bạn làm được (khoảng 30 phút, nghỉ giữa chừng được)
 **Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau.
 
+**Trước khi mở vuretro (1 phút)**
+
+| # | Bạn làm | Câu hỏi | Mục |
+|---|---|---|---|
+| 0 | Mở Terminal, chạy `ps -axo pid,lstart,command \| grep -i '[w]inedevice'`. Đừng tự tắt tiến trình nào | Có dòng nào hiện ra không? Nếu có, chép lại cho nhóm. Không có gì cũng là bình thường | DEF-034 |
+
 **Phần 1: game (khoảng 15 phút, chưa mở Steam)**
 
 | # | Bạn làm | Câu hỏi | Mục |
@@ -77,11 +85,14 @@ Nhóm **chưa làm** việc này, vì danh sách 37 mục là cố định.
 
 | # | Bạn làm | Câu hỏi | Mục |
 |---|---|---|---|
-| 7 | Bấm Open Steam, chờ cửa sổ | Có thẻ "Opening Steam…" cho tới khi cửa sổ hiện không? Có một icon trong Dock và không có mục Steam trên thanh menu không? | STEAM-STARTING-1, STEAM-TRAY-1 |
+| 7 | Bấm Open Steam **một lần**, chờ cửa sổ | Có thẻ "Opening Steam…" cho tới khi cửa sổ hiện không? Có một icon trong Dock và không có mục Steam trên thanh menu không? | STEAM-STARTING-1, STEAM-TRAY-1 |
+| 7a | Mở `~/Library/Application Support/dev.vuvn.vuretro/logs/steam.log`, gửi nhóm các dòng có `before the start of Steam:`, `leftover processes` và `Steam's engine:` | Có `the patched copy` không? Số ms thêm vào: tối đa 20 khi không có chương trình Windows nào chạy, khoảng 1000 khi có tiến trình sót. `ended … leftover processes` chỉ có khi bước 0 thấy tiến trình sót của Steam | DEF-034 |
 | 8 | Thu nhỏ Steam rồi bấm icon; nhấn Cmd+H, chờ 5 giây rồi bấm icon; chuyển qua lại app khác 3 lần, thêm 1 lần khi Steam ở Space khác | Icon có luôn còn và Steam có hiện lại không? Cmd+H có ẩn được Steam không? | STEAM-DOCK-2 |
 | 9 | Để Steam toàn màn hình 30 giây rồi đóng bằng nút X | Icon có mất sau khoảng 2 giây, không còn Space trống không? | STEAM-DOCK-2 |
 | 10 | Play một game Steam từ vuretro, bấm phím ngay, rồi bấm Stop | Chỉ có icon của game không? Phím có dùng được ngay không? | STEAM-KEYFOCUS-1, STEAM-DOCK-2 |
-| 11 | Thoát vuretro, mở Activity Monitor, tìm `steam` và `wine` | Còn tiến trình nào của Steam hoặc `winedevice.exe` không? | STEAM-TRAY-1, DEF-034 |
+| 11 | Khi Steam đang mở và không có game nào chưa lưu, thoát vuretro bằng Cmd+Q và bấm giờ. Rồi chạy lại lệnh ở bước 0, và tìm `steam` trong Activity Monitor | Thoát có xong trong 35 giây không? Còn tiến trình nào của Steam không? (`winedevice.exe` của một game Windows khác có thể còn) | STEAM-TRAY-1, DEF-034 |
+| 11a | Mở lại vuretro, bấm Open Steam rồi bấm thêm lần nữa khi Steam đang mở lên (nếu nút còn bấm được). Xem lại `steam.log` | Có đúng một dòng `Steam's engine:`, và là `the patched copy` không? | DEF-034 |
+| 11b | Nếu muốn: thoát vuretro và chờ nó tắt hẳn, mở lại, bấm Open Steam rồi thoát vuretro ngay trong vài giây | Steam có tự hiện lên sau đó không? (không được hiện, và không có thông báo nào) | DEF-034 |
 | 12 | Nếu muốn, không tính trong 30 phút: mở cửa hàng, cài một game nhỏ; chơi 5 phút toàn màn hình; chơi một game Direct3D 11 | Có chạy được không? | STEAM-TRAY-1 |
 
 ## C. Chưa bao giờ được kiểm tra
@@ -93,7 +104,7 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - Khôi phục bản sao lưu trên dữ liệu thật.
 - File save mà một số bộ giả lập tự ghi: chưa biết là những bộ nào, và vuretro chưa bảo vệ chúng.
 - Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.
-- Steam: đăng nhập lại và Big Picture (bạn đã cho bỏ qua), thông báo của Steam hiện lên khi đang chơi, cửa sổ Steam tự cập nhật, bản sửa DEF-034 trên một tiến trình Wine sót lại thật (hai lần gặp ngày 2026-12-28 đều được dừng bằng tay, theo lời bạn).
+- Steam: đăng nhập lại và Big Picture (bạn đã cho bỏ qua), thông báo của Steam hiện lên khi đang chơi, cửa sổ Steam tự cập nhật, bản sửa DEF-034 (phần A đã vào `main` ngày 2026-12-28, mới chạy trong bài kiểm tra tự động) trên một tiến trình Wine sót lại thật và trên Steam thật (hai lần gặp ngày 2026-12-28 đều được dừng bằng tay, theo lời bạn).
 - Nguyên nhân KC Ultimate Masters tự tắt (WIN-45, không nằm trong 37 mục).
 - Toàn bộ bộ kiểm tra tự động ("test all"): chưa chạy, cần bạn nói.
 
