@@ -81,6 +81,20 @@ struct World {
     seq: Vec<String>,
     /// Every command built and run, started or queried (the values too).
     all: Vec<Built>,
+    /// DEF-034: PIDs the prefix's server does not reach (`wineserver -k` leaves them, as seen on
+    /// the real Mac), PIDs that not even SIGKILL ends, and every signal sent.
+    unreached: Vec<u32>,
+    immortal: Vec<u32>,
+    signals: Vec<String>,
+    /// PIDs whose files cannot be read, and PIDs whose region walk never ends within its budget.
+    unreadable: Vec<u32>,
+    endless: Vec<u32>,
+    /// The prefix's server directory cannot be worked out.
+    no_server_dir: bool,
+    /// For each `ensure`: whether older copies may be deleted.
+    prunes: Vec<bool>,
+    /// The next signal finds that the PID now belongs to another process.
+    pid_reused: bool,
 }
 
 #[derive(Clone)]
@@ -172,10 +186,58 @@ impl SteamSys for Fake {
         self.w.lock().unwrap().procs.clone()
     }
     fn server_dir(&self, _prefix: &Path) -> Option<ServerDir> {
-        Some(fake_server())
+        (!self.w.lock().unwrap().no_server_dir).then(fake_server)
+    }
+    fn region_walk(
+        &self,
+        pid: u32,
+        from: u64,
+        _max_calls: u32,
+        budget: Duration,
+        _hit: &dyn Fn(&Path) -> bool,
+    ) -> WalkStep {
+        if !self.w.lock().unwrap().endless.contains(&pid) {
+            return WalkStep::failed(from);
+        }
+        WalkStep {
+            end: WalkEnd::TimeBound,
+            next: from + 1,
+            calls: 1,
+            spent: budget,
+        }
+    }
+    fn signal_if(&self, pid: u32, start_time: u64, kill: bool) -> bool {
+        let mut w = self.w.lock().unwrap();
+        if w.pid_reused {
+            for p in w.procs.iter_mut().filter(|p| p.pid == pid) {
+                p.start_time += 1;
+            }
+        }
+        if !w
+            .procs
+            .iter()
+            .any(|p| p.pid == pid && p.start_time == start_time)
+        {
+            return false;
+        }
+        w.signals.push(format!(
+            "{} {pid}",
+            if kill { "SIGKILL" } else { "SIGTERM" }
+        ));
+        // what the server does not reach ignores SIGTERM too
+        if (kill || !w.unreached.contains(&pid)) && !w.immortal.contains(&pid) {
+            w.procs.retain(|p| p.pid != pid);
+        }
+        true
     }
     fn descriptor_paths(&self, pid: u32) -> Option<Vec<PathBuf>> {
         let w = self.w.lock().unwrap();
+        if w.unreadable.contains(&pid) {
+            return None;
+        }
+        if w.endless.contains(&pid) {
+            return Some(Vec::new());
+        }
         let p = w.procs.iter().find(|p| p.pid == pid)?;
         let server = if p.start_time == OTHER_PREFIX {
             "server-1-99"
@@ -308,7 +370,12 @@ impl SteamSys for Fake {
                 w.procs
                     .retain(|p| !p.cmd[0].to_lowercase().contains("steam"));
             }
-            "server -k" => w.procs.clear(),
+            // only what the prefix's own server reaches (DEF-034)
+            "server -k" => {
+                let left = w.unreached.clone();
+                w.procs
+                    .retain(|p| left.contains(&p.pid) || p.start_time == OTHER_PREFIX);
+            }
             _ => {}
         }
         Ok(())
@@ -360,9 +427,10 @@ impl SteamSys for Fake {
         w.all.push(cmd.clone());
         Err("this machine cannot run a query".into())
     }
-    fn steam_engine_ensure(&self, stock: &Path) -> EngineChoice {
+    fn steam_engine_ensure(&self, stock: &Path, prune: bool) -> EngineChoice {
         let mut w = self.w.lock().unwrap();
         w.seq.push("ensure".into());
+        w.prunes.push(prune);
         match w.copy.clone() {
             Some(copy) => {
                 w.copy_ready = true;
@@ -3449,14 +3517,14 @@ mod play {
         fn drive_links(&self, _prefix: &Path) -> Vec<(char, PathBuf)> {
             self.drives.clone()
         }
-        fn steam_engine_ensure(&self, stock: &Path) -> EngineChoice {
+        fn steam_engine_ensure(&self, stock: &Path, _prune: bool) -> EngineChoice {
             match &self.copy {
                 Some(c) => super::fake_copy_choice(c),
                 None => EngineChoice::stock(stock, "no-pairing"),
             }
         }
         fn steam_engine_look(&self, stock: &Path) -> EngineChoice {
-            self.steam_engine_ensure(stock)
+            self.steam_engine_ensure(stock, false)
         }
         fn alive(&self, pid: u32, start_time: u64) -> bool {
             *self.alive_checks.lock().unwrap() += 1;
@@ -5388,5 +5456,438 @@ mod play {
             true,
             sys.now_secs(),
         )
+    }
+}
+
+mod leftover {
+    // DEF-034: what a dead session left in Steam's Windows, with the fake machine and a fake clock.
+    // No Wine, no Steam; nothing real is looked for or signalled.
+
+    use super::*;
+    use vuretro_core::steam_library::SteamGame;
+    use vuretro_core::steam_play::Clock;
+
+    const ORPHAN: u32 = 5821;
+    const SERVER: u32 = 502;
+    const WINEDEVICE: &str = r"C:\windows\system32\winedevice.exe";
+    const GAME: &str = r"C:\Program Files (x86)\Steam\steamapps\common\a game\game.exe";
+    const HELPER: &str = r"C:\Program Files (x86)\Steam\bin\cef\cef.win64\steamwebhelper.exe";
+
+    /// A clock that only moves when somebody sleeps, and what happens on the machine at a time.
+    struct Script {
+        now: Mutex<Duration>,
+        w: Arc<Mutex<World>>,
+        /// The Wine server ends by itself at this time.
+        server_ends: Option<Duration>,
+        /// Stop waiting is pressed at this time.
+        stop_at: Option<Duration>,
+        stop: Arc<AtomicBool>,
+    }
+
+    impl Clock for Script {
+        fn now(&self) -> Duration {
+            *self.now.lock().unwrap()
+        }
+        fn sleep(&self, d: Duration) {
+            let mut now = self.now.lock().unwrap();
+            *now += d;
+            if self.server_ends.is_some_and(|t| *now >= t) {
+                self.w.lock().unwrap().procs.retain(|p| p.pid != SERVER);
+            }
+            if self.stop_at.is_some_and(|t| *now >= t) {
+                self.stop.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
+    struct Case {
+        bed: Bed,
+        copy: PathBuf,
+        a: SteamAdapter,
+        clock: Arc<Script>,
+    }
+
+    fn case_at(name: &str, server_ends: Option<f64>, stop_at: Option<f64>) -> Case {
+        let (bed, copy) = copy_bed(&format!("left-{name}"));
+        bed.w().engine_on_mac = true;
+        let clock = Arc::new(Script {
+            now: Mutex::new(Duration::ZERO),
+            w: bed.fake.w.clone(),
+            server_ends: server_ends.map(Duration::from_secs_f64),
+            stop_at: stop_at.map(Duration::from_secs_f64),
+            stop: Arc::new(AtomicBool::new(false)),
+        });
+        let a = bed.adapter().with_clock(clock.clone());
+        set_up(&a);
+        Case {
+            bed,
+            copy,
+            a,
+            clock,
+        }
+    }
+
+    fn case(name: &str) -> Case {
+        case_at(name, None, None)
+    }
+
+    fn win(pid: u32, program: &str, start_time: u64) -> ProcInfo {
+        ProcInfo {
+            pid,
+            cmd: vec![program.into()],
+            start_time,
+        }
+    }
+
+    fn now_secs() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    }
+
+    impl Case {
+        fn put(&self, p: ProcInfo) {
+            self.bed.w().procs.push(p);
+        }
+        /// A service no server reaches, which ignores SIGTERM, as PID 5821 was.
+        fn orphan(&self) {
+            self.put(win(ORPHAN, WINEDEVICE, 0));
+            self.bed.w().unreached.push(ORPHAN);
+        }
+        fn server(&self) {
+            self.put(win(SERVER, "/x/wswine.bundle/bin/wineserver", 0));
+        }
+        fn listed(&self, pid: u32) -> bool {
+            self.bed.w().procs.iter().any(|p| p.pid == pid)
+        }
+        fn signals(&self) -> Vec<String> {
+            self.bed.w().signals.clone()
+        }
+        fn prunes(&self) -> Vec<bool> {
+            self.bed.w().prunes.clone()
+        }
+        fn log(&self) -> String {
+            std::fs::read_to_string(self.a.steam_log()).unwrap_or_default()
+        }
+        /// Whether Steam itself was last started from the copy's `bin`.
+        fn on_copy(&self) -> bool {
+            let w = self.bed.w();
+            let at = w.seq.iter().any(|l| l.starts_with("start steam"));
+            assert!(at, "Steam was started: {:?}", w.seq);
+            let b = w.all.iter().rev().find(|b| {
+                let l = label(b);
+                l.starts_with("steam") && l != "steam -shutdown"
+            });
+            b.unwrap().program.parent() == self.copy.parent()
+        }
+        fn waited(&self) -> f64 {
+            self.clock.now().as_secs_f64()
+        }
+        /// Play a game of the setup; nobody signs in, so it fails after Steam was started.
+        fn play(&self) -> (vuretro_core::steam::SteamIssue, Vec<String>) {
+            let dir = command::steam_dir(&self.a.prefix()).join("steamapps/common/a game");
+            std::fs::create_dir_all(&dir).unwrap();
+            let game = SteamGame {
+                app_id: 570,
+                name: "A game".into(),
+                install_dir: dir,
+                size: 1,
+                installed: true,
+            };
+            let lines = Mutex::new(Vec::new());
+            let e = self
+                .a
+                .launch(&game, &self.clock.stop, &|l| {
+                    lines.lock().unwrap().push(l.to_string())
+                })
+                .err()
+                .expect("nobody signs in");
+            (e, lines.into_inner().unwrap())
+        }
+        fn done(self) {
+            drop(self.a);
+            self.bed.done();
+        }
+    }
+
+    // T1, T2 (AC-17)
+    fn ended_and_on_the_copy(name: &str, start: impl Fn(&Case)) {
+        let c = case(name);
+        c.orphan();
+        start(&c);
+        assert_eq!(c.signals(), [format!("SIGKILL {ORPHAN}")]);
+        assert!(!c.listed(ORPHAN));
+        assert!(c.bed.w().copy_ready, "the copy was made");
+        assert!(c.on_copy());
+        assert_eq!(c.prunes().first(), Some(&true), "nothing is left");
+        let log = c.log();
+        let n = log.matches("ended 1 leftover processes of Steam's Windows");
+        assert_eq!(n.count(), 1, "{log}");
+        assert!(
+            !log.contains("winedevice") && !log.contains("5821"),
+            "{log}"
+        );
+        c.done();
+    }
+
+    #[test]
+    fn open_steam_ends_a_leftover_and_starts_on_the_copy() {
+        ended_and_on_the_copy("open", |c| c.a.open().unwrap());
+    }
+
+    #[test]
+    fn uninstall_in_steam_ends_a_leftover_and_starts_on_the_copy() {
+        ended_and_on_the_copy("uninstall", |c| c.a.uninstall(570).unwrap());
+    }
+
+    #[test]
+    fn play_ends_a_leftover_and_starts_on_the_copy() {
+        ended_and_on_the_copy("play", |c| {
+            c.play();
+        });
+    }
+
+    // the start of the setup clears leftovers too (design 4)
+    #[test]
+    fn the_setup_clears_a_leftover_at_its_start() {
+        let c = case("setup");
+        c.orphan();
+        let (r, _) = setup(&c.a);
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(c.signals(), [format!("SIGKILL {ORPHAN}")]);
+        assert!(c.log().contains("ended 1 leftover"), "{}", c.log());
+        c.done();
+    }
+
+    // T3 (AC-18)
+    #[test]
+    fn a_leftover_that_cannot_be_ended_costs_at_most_a_second_and_keeps_the_older_copy() {
+        let c = case("immortal");
+        c.orphan();
+        c.bed.w().immortal.push(ORPHAN);
+        c.a.open().unwrap();
+        assert!(c.on_copy());
+        assert!(c.waited() <= 1.0, "{}", c.waited());
+        assert_eq!(c.signals().len(), 1, "one attempt per start");
+        assert_eq!(c.prunes(), [false], "the older copy stays");
+        let log = c.log();
+        assert!(
+            log.contains("1 leftover processes could not be ended"),
+            "{log}"
+        );
+        // the next cold start that finds nothing deletes the older copy
+        c.bed.w().procs.clear();
+        c.a.open().unwrap();
+        assert_eq!(c.prunes(), [false, true]);
+        c.done();
+    }
+
+    /// T4, T6 (AC-19): `put` is there without a server: it is not ended, and Steam gets the copy.
+    /// `prune`: whether an older copy may go.
+    fn spared(name: &str, p: ProcInfo, prune: bool, more: impl Fn(&mut World)) {
+        let c = case(name);
+        let pid = p.pid;
+        c.put(p);
+        more(&mut c.bed.w());
+        c.a.open().unwrap();
+        assert_eq!(c.signals(), Vec::<String>::new(), "{name}");
+        assert!(c.listed(pid), "{name}");
+        assert!(c.on_copy(), "{name}");
+        assert_eq!(c.prunes(), [prune], "{name}");
+        assert!(c.waited() <= 1.0, "{name}: {}", c.waited());
+        c.done();
+    }
+
+    #[test]
+    fn a_process_not_proven_ours_is_never_ended() {
+        spared("other", win(9, WINEDEVICE, OTHER_PREFIX), true, |_| {});
+        let unreadable = win(9, WINEDEVICE, 0);
+        spared("unreadable", unreadable, true, |w| w.unreadable.push(9));
+        // a check that was cut short proves nothing, so the older copy stays too
+        spared("cut", win(9, WINEDEVICE, 0), false, |w| w.endless.push(9));
+    }
+
+    #[test]
+    fn a_young_service_or_any_other_program_is_never_ended() {
+        spared("young", win(9, WINEDEVICE, now_secs()), false, |_| {});
+        for (name, program) in [
+            ("game", GAME),
+            ("helper", HELPER),
+            ("reg", r"C:\windows\system32\reg.exe"),
+            // a service's name outside the system folder is any program
+            ("temp", r"C:\windows\temp\winedevice.exe"),
+            ("up", r"C:\windows\system32\..\..\x\winedevice.exe"),
+            ("drive-d", r"D:\windows\system32\winedevice.exe"),
+        ] {
+            spared(name, win(9, program, 0), false, |_| {});
+        }
+    }
+
+    #[test]
+    fn a_pid_that_was_reused_is_never_ended() {
+        // the number belongs to another process by the time of the signal
+        let c = case("reused");
+        c.put(win(9, WINEDEVICE, 0));
+        c.bed.w().pid_reused = true;
+        c.a.open().unwrap();
+        assert_eq!(c.signals(), Vec::<String>::new());
+        assert!(c.listed(9) && c.on_copy());
+        c.done();
+    }
+
+    // T8, the cold start half (AC-23)
+    #[test]
+    fn a_cold_start_leaves_every_other_process_alone() {
+        let c = case("others");
+        c.orphan();
+        c.put(win(901, WINEDEVICE, OTHER_PREFIX));
+        c.put(win(902, r"C:\Games\other\game.exe", OTHER_PREFIX));
+        c.put(win(903, "/x/wswine.bundle/bin/wineserver", OTHER_PREFIX));
+        c.put(win(904, "/Applications/Other.app/Contents/MacOS/Other", 0));
+        c.a.open().unwrap();
+        assert_eq!(c.signals(), [format!("SIGKILL {ORPHAN}")]);
+        assert!((901..=904).all(|pid| c.listed(pid)));
+        assert!(c.on_copy());
+        c.done();
+    }
+
+    // T5 (AC-20): the server runs, services only, no copy
+    #[test]
+    fn a_server_that_stays_is_waited_for_six_seconds_then_the_stock_engine_is_used() {
+        let c = case("server-stays");
+        c.orphan();
+        c.server();
+        c.a.open().unwrap();
+        assert_eq!(c.signals(), Vec::<String>::new());
+        assert!(!c.on_copy());
+        assert!((5.9..=6.0).contains(&c.waited()), "{}", c.waited());
+        assert!(c.log().contains("(no-copy)"), "{}", c.log());
+        c.done();
+        // one that cannot be read counts as running
+        let c = case("server-unknown");
+        c.orphan();
+        c.server();
+        c.bed.w().unreadable.push(SERVER);
+        c.a.open().unwrap();
+        assert_eq!(c.signals(), Vec::<String>::new());
+        assert!(!c.on_copy());
+        assert!((5.9..=6.0).contains(&c.waited()), "{}", c.waited());
+        c.done();
+    }
+
+    #[test]
+    fn a_server_that_ends_in_time_gives_the_copy_all_within_seven_seconds() {
+        let c = case_at("server-ends", Some(5.5), None);
+        c.server();
+        c.a.open().unwrap();
+        assert!(c.on_copy());
+        assert!((5.5..=6.0).contains(&c.waited()), "{}", c.waited());
+        c.done();
+        // and a leftover that then cannot be ended
+        let c = case_at("server-late", Some(5.9), None);
+        c.orphan();
+        c.server();
+        c.bed.w().immortal.push(ORPHAN);
+        c.a.open().unwrap();
+        assert!(c.on_copy());
+        assert_eq!(c.signals(), [format!("SIGKILL {ORPHAN}")]);
+        assert!((6.0..=7.0).contains(&c.waited()), "{}", c.waited());
+        assert_eq!(c.prunes(), [false]);
+        c.done();
+    }
+
+    // T5: no wait with a ready copy, or with a game or another program there
+    #[test]
+    fn there_is_no_wait_with_a_ready_copy_or_with_a_program_there() {
+        let c = case("ready");
+        c.orphan();
+        c.server();
+        c.bed.w().copy_ready = true;
+        c.a.open().unwrap();
+        assert!(c.on_copy());
+        assert_eq!((c.waited(), c.signals().len()), (0.0, 0));
+        assert_eq!(c.prunes(), Vec::<bool>::new(), "only looked at");
+        c.done();
+        for program in [GAME, HELPER] {
+            let c = case("program");
+            c.server();
+            c.put(win(900, program, 0));
+            c.a.open().unwrap();
+            assert!(!c.on_copy(), "the stock engine for this run");
+            assert_eq!((c.waited(), c.signals().len()), (0.0, 0));
+            c.done();
+        }
+    }
+
+    // T5: Stop waiting ends Play's wait, and nothing is started
+    #[test]
+    fn stop_waiting_ends_the_wait_for_the_server_without_starting_anything() {
+        let c = case_at("stop", None, Some(2.0));
+        c.server();
+        let (e, _) = c.play();
+        assert_eq!(e.kind, IssueKind::Cancelled);
+        assert!((2.0..=2.5).contains(&c.waited()), "{}", c.waited());
+        let s = seq(&c.bed);
+        assert!(!s.iter().any(|l| l.starts_with("start ")), "{s:?}");
+        assert_eq!(c.signals(), Vec::<String>::new());
+        c.done();
+    }
+
+    // T9 (AC-21)
+    #[test]
+    fn with_steam_running_nothing_is_ended_and_no_copy_is_made() {
+        let c = case("steam-runs");
+        // the app only starts: nothing is ended
+        c.orphan();
+        let _ = c.a.status();
+        assert_eq!(c.signals(), Vec::<String>::new());
+        c.put(steam_proc(&c.a.prefix(), 500, "steam.exe"));
+        c.a.open().unwrap();
+        assert_eq!(c.signals(), Vec::<String>::new());
+        assert_eq!(seq(&c.bed), ["look", "start steam"]);
+        assert_eq!(c.waited(), 0.0);
+        c.done();
+    }
+
+    // the prefix that is not made yet has no server; one that cannot be read may have one
+    #[test]
+    fn a_prefix_that_cannot_be_read_counts_as_live_and_a_missing_one_does_not() {
+        let c = case("no-stat");
+        c.bed.w().no_server_dir = true;
+        c.a.open().unwrap();
+        assert!(!c.on_copy());
+        assert_eq!(c.prunes(), Vec::<bool>::new());
+        c.done();
+        let (bed, copy) = copy_bed("left-no-prefix");
+        bed.w().no_server_dir = true;
+        let a = bed.adapter();
+        assert_eq!(a.engine_for(&bed.fake.engine).wine, copy);
+        assert_eq!(bed.w().prunes, [true]);
+        drop(a);
+        bed.done();
+    }
+
+    // AC-A11: the added time is in the log, in milliseconds, the copy not counted
+    #[test]
+    fn the_log_gives_the_time_a_cold_start_was_held_up() {
+        let c = case_at("time", Some(5.5), None);
+        c.server();
+        c.a.open().unwrap();
+        let log = c.log();
+        let ms: Vec<u64> = log
+            .lines()
+            .filter_map(|l| {
+                let (_, rest) = l.split_once("before the start of Steam: ")?;
+                let n = rest.strip_suffix(" ms added, the copy not counted")?;
+                n.parse().ok()
+            })
+            .collect();
+        assert_eq!(ms.len(), 1, "{log}");
+        assert!((5500..=6000).contains(&ms[0]), "{ms:?}");
+        // a hand-off to a running Steam is no cold start
+        c.a.open().unwrap();
+        assert_eq!(c.log().matches("ms added").count(), 1);
+        c.done();
     }
 }

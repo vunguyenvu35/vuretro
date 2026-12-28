@@ -248,7 +248,7 @@ impl SteamSys for RealSys {
         engines::locate(&self.paths, Some(engines::SIKARUGIR)).ok()
     }
 
-    fn steam_engine_ensure(&self, stock: &Path) -> EngineChoice {
+    fn steam_engine_ensure(&self, stock: &Path, prune: bool) -> EngineChoice {
         engine_copy::ensure(
             &self.paths,
             stock,
@@ -256,6 +256,7 @@ impl SteamSys for RealSys {
             engines::PATCHED_WINEMAC,
             engine_copy::clonefile,
             self.steam_engine_stock,
+            prune,
         )
     }
 

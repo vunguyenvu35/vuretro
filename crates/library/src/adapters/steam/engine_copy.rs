@@ -226,6 +226,7 @@ pub fn ensure(
     bytes: &[u8],
     clone: CloneFn,
     forced_stock: bool,
+    _prune_others: bool,
 ) -> EngineChoice {
     if forced_stock {
         prune(paths, None);
@@ -539,7 +540,15 @@ mod tests {
         let stock_root = engines::engines_dir(&paths).join(engines::SIKARUGIR);
         let before = manifest(&stock_root);
         let p = pairing_for(STOCK, PATCHED);
-        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false);
+        let c = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            clonefile,
+            false,
+            true,
+        );
         assert!(c.patched, "{c:?}");
         assert_eq!(c.reason, None);
         let copy_dir = dir(&paths).join(key(&p));
@@ -572,8 +581,24 @@ mod tests {
         let paths = Paths::new(root.join("data").to_str().unwrap());
         let stock_wine = fake_engine(&paths);
         let p = pairing_for(STOCK, PATCHED);
-        let first = ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false);
-        let second = ensure(&paths, &stock_wine, Some(&p), PATCHED, no_clone, false);
+        let first = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            clonefile,
+            false,
+            true,
+        );
+        let second = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            no_clone,
+            false,
+            true,
+        );
         assert!(second.patched);
         assert_eq!(second.wine, first.wine);
         assert_eq!(second.made_ms, None, "not made again");
@@ -581,7 +606,15 @@ mod tests {
         let copy_so = dir(&paths).join(key(&p)).join(engines::SIKARUGIR).join(REL);
         std::fs::remove_file(&copy_so).unwrap();
         std::fs::write(&copy_so, b"tampered").unwrap();
-        let third = ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false);
+        let third = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            clonefile,
+            false,
+            true,
+        );
         assert!(third.patched && third.made_ms.is_some(), "{third:?}");
         assert_eq!(std::fs::read(&copy_so).unwrap(), PATCHED);
         let _ = std::fs::remove_dir_all(root);
@@ -602,6 +635,7 @@ mod tests {
             PATCHED,
             clone_then_block,
             false,
+            true,
         );
         assert!(!c.patched);
         assert_eq!(c.wine, stock_wine);
@@ -618,6 +652,7 @@ mod tests {
             b"other bytes",
             clonefile,
             false,
+            true,
         );
         assert!(!c.patched);
         assert_eq!(c.reason.as_deref(), Some("patched-sha-mismatch"));
@@ -632,7 +667,15 @@ mod tests {
         let paths = Paths::new(root.join("data").to_str().unwrap());
         let stock_wine = fake_engine(&paths);
         let p = pairing_for(b"another engine's winemac.so", PATCHED);
-        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, no_clone, false);
+        let c = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            no_clone,
+            false,
+            true,
+        );
         assert!(!c.patched);
         assert_eq!(c.wine, stock_wine);
         assert_eq!(c.reason.as_deref(), Some("stock-winemac-differs"));
@@ -647,7 +690,15 @@ mod tests {
         let paths = Paths::new(root.join("data").to_str().unwrap());
         let stock_wine = fake_engine(&paths);
         let p = pairing_for(STOCK, PATCHED);
-        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, cannot_clone, false);
+        let c = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            cannot_clone,
+            false,
+            true,
+        );
         assert!(!c.patched);
         assert_eq!(c.wine, stock_wine);
         let reason = c.reason.unwrap();
@@ -686,7 +737,15 @@ mod tests {
         std::fs::write(native.join("steam/state.json"), b"{}").unwrap();
         let engines_before = manifest(&engines::engines_dir(&paths));
         let p = pairing_for(STOCK, PATCHED);
-        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false);
+        let c = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            clonefile,
+            false,
+            true,
+        );
         assert!(c.patched);
         assert_eq!(names_in(&d), ["foreign", "linked", key(&p).as_str()]);
         assert!(d.join("foreign/keep.txt").is_file());
@@ -695,7 +754,7 @@ mod tests {
         assert!(native.join("steam/state.json").is_file());
         assert_eq!(manifest(&engines::engines_dir(&paths)), engines_before);
         // without a pairing the copy itself goes, and only it
-        let c = ensure(&paths, &stock_wine, None, PATCHED, no_clone, false);
+        let c = ensure(&paths, &stock_wine, None, PATCHED, no_clone, false, true);
         assert_eq!(c.reason.as_deref(), Some("no-pairing"));
         assert_eq!(c.wine, stock_wine);
         assert_eq!(names_in(&d), ["foreign", "linked"]);
@@ -718,8 +777,75 @@ mod tests {
         .unwrap();
         std::fs::create_dir_all(d.join("foreign")).unwrap();
         let p = pairing_for(STOCK, PATCHED);
-        assert!(ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false).patched);
+        assert!(
+            ensure(
+                &paths,
+                &stock_wine,
+                Some(&p),
+                PATCHED,
+                clonefile,
+                false,
+                true
+            )
+            .patched
+        );
         assert_eq!(names_in(&d), ["foreign", key(&p).as_str()]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // DEF-034: while something of the prefix is left, the older copy stays (it may still be in use);
+    // unfinished work goes, no process runs from it
+    #[test]
+    fn an_older_copy_stays_until_nothing_of_the_prefix_is_left() {
+        let root = temp("keep-older");
+        let paths = Paths::new(root.join("data").to_str().unwrap());
+        let stock_wine = fake_engine(&paths);
+        let d = dir(&paths);
+        let r2 = d.join("sikarugir-10.0-09d3028268fe");
+        std::fs::create_dir_all(r2.join("sikarugir-10.0/wswine.bundle/bin")).unwrap();
+        std::fs::write(r2.join(format!(".winemac-{}", "0".repeat(64))), b"").unwrap();
+        std::fs::create_dir_all(d.join(".work-9")).unwrap();
+        let p = pairing_for(STOCK, PATCHED);
+        let k = key(&p);
+        let mut both = vec!["sikarugir-10.0-09d3028268fe", k.as_str()];
+        both.sort();
+        // made, then found ready
+        for _ in 0..2 {
+            let c = ensure(
+                &paths,
+                &stock_wine,
+                Some(&p),
+                PATCHED,
+                clonefile,
+                false,
+                false,
+            );
+            assert!(c.patched, "{c:?}");
+            assert_eq!(names_in(&d), both);
+        }
+        // the override and a missing pairing keep it too
+        ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            no_clone,
+            true,
+            false,
+        );
+        ensure(&paths, &stock_wine, None, PATCHED, no_clone, false, false);
+        assert_eq!(names_in(&d), both);
+        let c = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            no_clone,
+            false,
+            true,
+        );
+        assert!(c.patched);
+        assert_eq!(names_in(&d), [k.as_str()]);
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -736,7 +862,15 @@ mod tests {
         assert!(!c.patched);
         assert_eq!(c.wine, stock_wine);
         assert_eq!(names_in(&d), [".work-9"], "nothing made or pruned");
-        let made = ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false);
+        let made = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            clonefile,
+            false,
+            true,
+        );
         std::fs::create_dir_all(d.join(".work-9")).unwrap();
         let before = manifest(&d);
         let c = look(&paths, &stock_wine, Some(&p), false);
@@ -763,7 +897,18 @@ mod tests {
         let paths = Paths::new(root.join("data").to_str().unwrap());
         let stock_wine = fake_engine(&paths);
         let p = pairing_for(STOCK, PATCHED);
-        assert!(ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false).patched);
+        assert!(
+            ensure(
+                &paths,
+                &stock_wine,
+                Some(&p),
+                PATCHED,
+                clonefile,
+                false,
+                true
+            )
+            .patched
+        );
         let before = manifest(&dir(&paths));
         std::fs::create_dir_all(engines::copies_dir(&paths).join("stale-copy")).unwrap();
         super::super::super::wine_installer::prune_engine_copies(&paths);
@@ -782,7 +927,18 @@ mod tests {
         let paths = Paths::new(root.join("data").to_str().unwrap());
         let stock_wine = fake_engine(&paths);
         let p = pairing_for(STOCK, PATCHED);
-        assert!(ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false).patched);
+        assert!(
+            ensure(
+                &paths,
+                &stock_wine,
+                Some(&p),
+                PATCHED,
+                clonefile,
+                false,
+                true
+            )
+            .patched
+        );
         std::fs::create_dir_all(dir(&paths).join(".work-3")).unwrap();
         let engines_before = manifest(&engines::engines_dir(&paths));
         remove(&paths, 42, true).unwrap();
@@ -844,7 +1000,15 @@ mod tests {
         std::os::unix::fs::symlink(&outside, dir(&paths)).unwrap();
         let before = manifest(&outside);
         let engines_before = manifest(&engines::engines_dir(&paths));
-        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false);
+        let c = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            clonefile,
+            false,
+            true,
+        );
         assert!(!c.patched, "{c:?}");
         assert_eq!(c.wine, stock_wine);
         assert_eq!(c.reason.as_deref(), Some("steam-engine-not-a-folder"));
@@ -852,9 +1016,9 @@ mod tests {
         let c = look(&paths, &stock_wine, Some(&p), false);
         assert_eq!(c.reason.as_deref(), Some("steam-engine-not-a-folder"));
         // the paths that only prune do not follow it either
-        let c = ensure(&paths, &stock_wine, None, PATCHED, no_clone, false);
+        let c = ensure(&paths, &stock_wine, None, PATCHED, no_clone, false, true);
         assert_eq!(c.reason.as_deref(), Some("no-pairing"));
-        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, no_clone, true);
+        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, no_clone, true, true);
         assert_eq!(c.reason.as_deref(), Some("override"));
         prune(&paths, None);
         assert_eq!(manifest(&outside), before, "the link's target is untouched");
@@ -866,7 +1030,15 @@ mod tests {
         // a plain file in its place is refused too and left as it is
         std::fs::remove_file(dir(&paths)).unwrap();
         std::fs::write(dir(&paths), b"not a folder").unwrap();
-        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false);
+        let c = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            clonefile,
+            false,
+            true,
+        );
         assert_eq!(c.reason.as_deref(), Some("steam-engine-not-a-folder"));
         assert_eq!(std::fs::read(dir(&paths)).unwrap(), b"not a folder");
         let _ = std::fs::remove_dir_all(root);
@@ -883,7 +1055,7 @@ mod tests {
         let paths = Paths::new(root.join("data").to_str().unwrap());
         let stock_wine = fake_engine(&paths);
         let p = pairing_for(STOCK, PATCHED);
-        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, no_clone, true);
+        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, no_clone, true, true);
         assert!(!c.patched);
         assert_eq!(c.wine, stock_wine);
         assert_eq!(c.reason.as_deref(), Some("override"));
@@ -898,7 +1070,15 @@ mod tests {
         let paths = Paths::new(root.join("data").to_str().unwrap());
         let stock_wine = fake_engine(&paths);
         let p = pairing_for(STOCK, PATCHED);
-        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false);
+        let c = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            clonefile,
+            false,
+            true,
+        );
         assert!(c.patched);
         for (rel, _, _) in manifest(&dir(&paths)) {
             let low = rel.to_lowercase();
@@ -917,7 +1097,15 @@ mod tests {
         let paths = Paths::new(root.join("data").to_str().unwrap());
         let stock_wine = fake_engine(&paths);
         let p = pairing_for(STOCK, PATCHED);
-        let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false);
+        let c = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            clonefile,
+            false,
+            true,
+        );
         let short = &p.patched_sha256[..12];
         let line = c.log_line();
         assert!(
@@ -931,7 +1119,16 @@ mod tests {
             "{line}"
         );
         assert!(!line.contains(p.patched_sha256), "no full hash: {line}");
-        let again = ensure(&paths, &stock_wine, Some(&p), PATCHED, no_clone, false).log_line();
+        let again = ensure(
+            &paths,
+            &stock_wine,
+            Some(&p),
+            PATCHED,
+            no_clone,
+            false,
+            true,
+        )
+        .log_line();
         assert_eq!(
             again,
             format!("Steam's engine: the patched copy (sikarugir-10.0, winemac {short})")
@@ -969,7 +1166,18 @@ mod tests {
         };
         check(&paths);
         let p = pairing_for(STOCK, PATCHED);
-        assert!(ensure(&paths, &stock_wine, Some(&p), PATCHED, clonefile, false).patched);
+        assert!(
+            ensure(
+                &paths,
+                &stock_wine,
+                Some(&p),
+                PATCHED,
+                clonefile,
+                false,
+                true
+            )
+            .patched
+        );
         check(&paths);
         let _ = std::fs::remove_dir_all(root);
     }
@@ -1029,6 +1237,7 @@ mod tests {
             engines::PATCHED_WINEMAC,
             clonefile,
             false,
+            true,
         );
         let first = t.elapsed();
         let used = free_before.saturating_sub(free_bytes(&root));
@@ -1041,6 +1250,7 @@ mod tests {
             engines::PATCHED_WINEMAC,
             no_clone,
             false,
+            true,
         );
         let second = t.elapsed();
         assert!(again.patched);

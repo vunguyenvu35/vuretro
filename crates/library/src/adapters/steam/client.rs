@@ -63,7 +63,7 @@ impl SteamAdapter {
         if self.probe().any {
             self.sys.steam_engine_look(stock)
         } else {
-            self.sys.steam_engine_ensure(stock)
+            self.sys.steam_engine_ensure(stock, true)
         }
     }
 

@@ -234,13 +234,19 @@ pub trait SteamSys: Send + Sync {
     }
     /// Send SIGTERM (`kill` false) or SIGKILL (`kill` true) to one process, by its PID.
     fn signal(&self, _pid: u32, _kill: bool) {}
+    /// Send SIGTERM or SIGKILL (`kill`) to process `pid`, only while it is still the one that
+    /// started at `start_time` (checked right before the signal). Whether it was sent.
+    fn signal_if(&self, _pid: u32, _start_time: u64, _kill: bool) -> bool {
+        false
+    }
     /// `path` with every link and `.`/`..` resolved; `None` when it does not exist.
     fn canonical(&self, path: &Path) -> Option<PathBuf> {
         std::fs::canonicalize(path).ok()
     }
     /// Steam's engine (STEAM-TRAY-1): make or reuse Steam's patched copy of the engine whose Wine
-    /// is `stock`, only while no process of the Steam prefix runs. By default the stock engine.
-    fn steam_engine_ensure(&self, stock: &Path) -> EngineChoice {
+    /// is `stock`, only while the Steam prefix is not live (DEF-034). `prune`: also delete the
+    /// older copies; only when nothing of the prefix is left. By default the stock engine.
+    fn steam_engine_ensure(&self, stock: &Path, _prune: bool) -> EngineChoice {
         EngineChoice::stock(stock, "no-copy-on-this-machine")
     }
     /// Steam's engine, read only (processes of the prefix run): the copy when it is there.
