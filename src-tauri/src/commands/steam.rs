@@ -143,6 +143,7 @@ impl Publisher {
     }
 
     pub fn publish<S>(&self, news: impl FnOnce() -> Option<S>, send: impl FnOnce(S)) {
+        let _one = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(status) = news() {
             send(status);
         }
@@ -170,15 +171,23 @@ pub fn status_for_page(
     mut status: SteamPageStatus,
     home: Option<&std::path::Path>,
 ) -> SteamPageStatus {
-    let _ = (&mut status, home);
+    if let Some(end) = &mut status.open_end {
+        let shown = |log: &String| super::launch::shown_path(std::path::Path::new(log), home);
+        end.log_shown = end.log.as_ref().map(shown);
+    }
     status
 }
 
 /// Do a press. A panic in it ended the opening it began (`App` sees to that): `tell` lets the page
 /// know, then the panic goes on.
 pub fn pressed<T>(press: impl FnOnce() -> T, tell: impl FnOnce()) -> T {
-    let _ = tell;
-    press()
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(press)) {
+        Ok(done) => done,
+        Err(panic) => {
+            tell();
+            std::panic::resume_unwind(panic)
+        }
+    }
 }
 
 /// `pressed` for the app's own Steam.
@@ -213,8 +222,13 @@ pub fn follow_opening(
     tell: impl Fn(),
 ) {
     while let Some(done) = tick() {
-        let _ = (&tell, LOOK_PAUSE);
-        waker.wait(done.next.unwrap_or(NOTHING_TO_WATCH));
+        if done.changed {
+            tell();
+        }
+        // a wake does not cut this one short
+        std::thread::sleep(LOOK_PAUSE);
+        let next = done.next.unwrap_or(NOTHING_TO_WATCH);
+        waker.wait(next.saturating_sub(LOOK_PAUSE));
     }
 }
 
