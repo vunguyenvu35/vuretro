@@ -34,19 +34,22 @@ function setStatus(st) {
   openingStatus(st);
 }
 
-/** Read the status and listen to its changes (once). */
+/** Listen to the changes of the status, then read it (once). */
 export async function initSteam() {
   if (started) return;
   started = true;
-  api.onSteamState((s) => {
-    setStatus(s);
-    steam.phase = phaseOnState(steam.phase, s);
-  });
-  api.onSteamSetupProgress((p) => {
-    if (!p) return;
-    steam.step = p.step;
-    steam.percent = typeof p.percent === 'number' ? p.percent : null;
-  });
+  const listening = [
+    api.onSteamState((s) => {
+      setStatus(s);
+      steam.phase = phaseOnState(steam.phase, s);
+    }),
+    api.onSteamSetupProgress((p) => {
+      if (!p) return;
+      steam.step = p.step;
+      steam.percent = typeof p.percent === 'number' ? p.percent : null;
+    }),
+  ];
+  await Promise.allSettled(listening); // a change between the reading and the listening would be lost
   await refreshSteam();
 }
 
