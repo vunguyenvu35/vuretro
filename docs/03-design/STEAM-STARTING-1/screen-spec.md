@@ -63,7 +63,8 @@ Rejected: only a new label in the menu (the menu closes at the press); a dialog 
 
 - A window that comes up to 30 minutes after F2 closes that message card by itself (TD); B then follows if it is due.
 - An Uninstall in Steam pressed during an Open Steam joins it: the text becomes S3 (TD).
-- If the page is reloaded, A comes back in its true state and with its true time. A failure card that was not closed comes back too (TD). It is over when the person closes it, at the next opening, when the window comes, or when a newer message card replaces it.
+- The 1 s minimum holds only for A3 and A3b. A failure (A4) or a refusal (A4c) takes the card away at once, because a message takes its place.
+- If the page is reloaded, A comes back in its true state and with its true time. A failure card that was not closed comes back too (TD). It is over when the person closes it, at the next opening, when the person starts a game (as every message card today), when the window comes, or when a newer message card replaces it.
 - The person may change page or go to Home and back: the card follows to that page's place, with no new announcement and no restart of its time.
 - 120 s rests on one measured start (about 60 s). Adjust it when more starts are known.
 - "Steam does not run" is what the backend finds, not only what the page remembers. If the page believed that Steam runs but the backend starts it cold, A1 shows as soon as the backend says so.
@@ -166,7 +167,7 @@ Headless page with the mock, 1280 x 800 unless stated, tolerance 1 px and, for t
 | VSS-7 | Text at 119 s is S2, at 121 s S4; left, bottom and width do not change |
 | VSS-8 | Window reported at 10 s: card gone by 11 s, no toast. Window reported 200 ms after the card appeared: it goes between 1.0 and 1.2 s after it appeared |
 | VSS-9 | `steam.exe` reported running, no window: the card stays |
-| VSS-10 | Start fails: card gone, the message card shows F0 and F1, still there after 60 s. At 300 s with no window: F0 and F2. Log row only with a log. No T1 or T10 toast |
+| VSS-10 | Start fails, also 200 ms after the card appeared: card gone within 100 ms, the message card shows F0 and F1, still there after 60 s. At 300 s with no window: F0 and F2. Log row only with a log. No T1 or T10 toast |
 | VSS-11 | From A1 to the end the rows read S1 and are not disabled; after it "Open Steam" |
 | VSS-12 | A second press by mouse, Enter and pad A during A1: 0 further `open_steam` calls and one card. After X, a press shows the card again |
 | VSS-13 | X on A: card gone, no backend call; B or a failure still shows later |
@@ -185,7 +186,7 @@ Headless page with the mock, 1280 x 800 unless stated, tolerance 1 px and, for t
 | VSS-26 | (TD) Window list not readable: the card is there 29 s after Steam's interface process came up and gone at 31 s. List readable, interface process running, an unrecognised Steam window on screen: the card is there after 29 s in a row and gone after 31 s; if that window goes at 20 s and comes back, the 30 s start again. Interface process running and no Steam window for 200 s: the card stays. No message and no failure card in any of these; B follows if it is due |
 | VSS-27 | (TD) Update window on screen from 60 s to 400 s: no failure card at 300 s; F2 comes 640 s after the press (+/- 3 s). Update window on screen without end: F2 comes 900 s after the press (+/- 3 s) |
 | VSS-28 | (TD) Not set up: T13. Setup running: T4, for Uninstall T5d. In each case one toast, no card 200 ms after the answer, no failure card, no T10 |
-| VSS-29 | (TD) Reload while a failure card shows: it is back with the same text and log row. Reload after it was closed or replaced: it is not. Window reported after F2: the card is gone within 3 s |
+| VSS-29 | (TD) Reload while a failure card shows: it is back with the same text and log row. Reload after it was closed or replaced, or after a game was started: it is not. Starting a game while it shows: it goes at once. Window reported after F2: the card is gone within 3 s |
 
 On the user's Mac, by the user's own press: V-M1, the card is there from the press until Steam's window and goes at most about 1 s after it; V-M2, macOS asks for no permission.
 

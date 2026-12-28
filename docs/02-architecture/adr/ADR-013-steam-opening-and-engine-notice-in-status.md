@@ -30,6 +30,11 @@ Option A: `SteamStatus` gets `opening`, `openEnd` and `engineNotice` (the `stock
 
 *Clarified 2026-12-28 (TA), spec Q-04: `openEnd.result` has a fourth value, `unknown`: vuretro could not tell the window and the card went by the 30 s rule. It is not a failure, and the notice follows it. Same fields.*
 
+*Clarified 2026-12-28 (TA), before the backend is built ([design](../../03-design/STEAM-STARTING-1/tech-design.md), section 5.1):*
+- *`engineNotice` is due only once Steam's window was seen or could not be told, for a run that Open Steam or Uninstall started, or whose last opening failed. Until then it reads `none`.*
+- *A failed `openEnd` that the person closed is never sent again. A refused or cancelled press leaves no `openEnd`.*
+- ***One field is added to the accepted three:** `seq`, a number that grows with every status, so that the page can drop an answer that arrives after a newer event. Without it the opening card can be lost for the whole wait, or the notice can show twice. In memory only; the person sees nothing of it. Decided on recommendation, for the final review; not part of the user's "Duyệt" above.*
+
 ## Consequences (good, bad, follow-up work, remaining risks)
 - Good: the times and the causes are decided in one place and tested without a page. A page that ignores the fields works as before.
 - Good: no stored file changes, so there is no version and no migration. No new dependency.
