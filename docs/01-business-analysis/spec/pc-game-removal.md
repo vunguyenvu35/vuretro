@@ -3,7 +3,7 @@ id: SPEC-PC-REMOVE
 status: draft (built: DEF-012 and STO-18 each had Tester PASS r1 on 2026-12-07, and the STO-18 text "Left behind by a removed game" is in ui/src/components/Storage.svelte on this branch; the backlog rows still read "awaiting the Tester"; merge commits not checked; not adopted by the BA, not approved)
 date: 2026-12-23
 author-role: engineer
-sources: DOCREF-SPECFIX-1 of 2026-12-23 (BA: status note, open points Q-01..Q-03, proposed priorities; no requirement changed); docs/05-quality/reports/tester/2026-12-07-test-DEF-012-r1.md; docs/05-quality/reports/tester/2026-12-07-test-STO-18-r1.md; the user's report (2026-12-07: "megaman-x8" removed but Settings > Data still lists it); the user's decisions of 2026-12-07 (Q1 = b, Q2 = a); docs/09-user-guide/PC-INSTALL.md; crates/core/src/service.rs `remove_one`; crates/library/src/adapters/wine_installer.rs `remove_installed`; crates/library/src/adapters/storage.rs
+sources: WIZ-ARCHIVE-CRASH of 2026-12-28 (BA: part D, REQ-LO-10 to 18, a note in REQ-LO-04, Q-04 to Q-06; from docs/03-design/WIZ-ARCHIVE-CRASH/tech-design.md); DOCREF-SPECFIX-1 of 2026-12-23 (BA: status note, open points Q-01..Q-03, proposed priorities; no requirement changed); docs/05-quality/reports/tester/2026-12-07-test-DEF-012-r1.md; docs/05-quality/reports/tester/2026-12-07-test-STO-18-r1.md; the user's report (2026-12-07: "megaman-x8" removed but Settings > Data still lists it); the user's decisions of 2026-12-07 (Q1 = b, Q2 = a); docs/09-user-guide/PC-INSTALL.md; crates/core/src/service.rs `remove_one`; crates/library/src/adapters/wine_installer.rs `remove_installed`; crates/library/src/adapters/storage.rs
 links: DEF-012, STO-18 (docs/04-wbs/backlog.md); docs/03-design/STO-18/screen-spec.md
 ---
 # Removing a Windows game removes everything it keeps
@@ -29,12 +29,33 @@ Folders of games that were removed before REQ-RM-01 existed (for example `megama
 - REQ-LO-01: Settings > Data > Disk space lists a folder `native/pc/<id>` that no game of the library maps to (the id the library game's file name gives) in its own group, "Left behind by a removed game", with its size and a Clean button. It is no longer in the group "Windows games".
 - REQ-LO-02: A folder that a library game maps to is never listed as left behind (it stays in "Windows games", with no button). The library is the app's own library plus the folder the person linked, if any.
 - REQ-LO-03: When the library cannot be read completely (a linked folder that is not there, for example an unplugged drive), nothing is listed as left behind and nothing can be cleaned, because a game of that folder would look removed.
-- REQ-LO-04: A folder that an installer is working in (the file `installing` is in it) is not left behind.
+- REQ-LO-04: A folder that an installer is working in (the file `installing` is in it) is not left behind. (Changes with WIZ-ARCHIVE-CRASH, not built yet: "at work" then means that a running vuretro holds that file. A file nobody holds is an install that did not finish: part D.)
 - REQ-LO-05: Clean asks first. The question names the folder, says how much room it gives back, says that the game's files, its Windows and its saves are deleted, and that the game is not in the library. Cancel changes nothing.
 - REQ-LO-06: Clean accepts only a direct child of `native/pc` (a name of the letters a-z, digits and `-`; not a path, not `.` or `..`) that is a real folder (not a link), that no library game uses, with nothing running from it. Otherwise it is refused with a message and nothing is deleted. A game that is running from the folder (its path is in a process command line, as for the engine copies) refuses; when the processes cannot be listed, the answer is "running".
 - REQ-LO-07: Clean deletes the folder with a plain recursive delete; links inside it are removed as links, never followed. It reports the room given back. A folder that is already gone is not an error (0 bytes).
 - REQ-LO-08: A failure is told in a message (toast), and the list is measured again afterwards.
 - REQ-LO-09: The engine copies, templates and logs rows keep working as before.
+
+## D. Installs that did not finish (WIZ-ARCHIVE-CRASH, not built yet)
+Status of this part: written by the BA on 2026-12-28. Decided on recommendation, approved in advance by the user's word of the evening of 2026-12-28 (CD-046 section 8), and still in the final review. That word does not cover deleting the user's data, so REQ-LO-12 to 14 are firm limits, not choices. Source of all entries: [the design](../../03-design/WIZ-ARCHIVE-CRASH/tech-design.md), rules 1 to 5, tests C1 to C11; "E" tests are added here.
+
+**Problem (observation, by reading).** When vuretro stops in the middle of an install, the half-made folder stays for ever. It can take many GB, it is in no list with a button, and its name cannot be used again.
+
+| ID | Requirement and criterion | Test |
+|---|---|---|
+| REQ-LO-10 | An install at work and one that did not finish are told apart. (a) Given an install is running, Then its folder is not offered. (b) Given vuretro ended or crashed during it, Then it counts as not finished at once. (c) Given the disk cannot tell, Then it counts as at work | (a) C1; (b) C6, C7; (c) E1 |
+| REQ-LO-11 | Given an install that did not finish, When the person opens Settings > Data > Disk space, Then it is listed in its own group, "Installs that did not finish", with its size and Clean. It is not listed when the library is not known completely, when a library game uses the folder, or when the folder has the mark `kept` (SEC-AUDIT-1.3) | C1, C5 |
+| REQ-LO-12 | **Nothing is deleted without the person's click and yes.** (a) Given an install that did not finish, When vuretro starts, or Disk space is opened, Then no file is deleted. (b) Given Clean was pressed, When the person cancels the question, Then nothing is deleted | (a) C8; (b) E2 |
+| REQ-LO-13 | The question names the folder and the room it gives back. It says that the install did not finish, that the file or folder it was installed from is not touched, and that saves are deleted too if the game was already played from its installer. The words are the Designer's | C11 |
+| REQ-LO-14 | Clean refuses, deletes nothing and ends no program, (a) while an install holds the folder, (b) while a program of that Windows runs, or when this cannot be found out. The message says to close the installer first | C3, C4 |
+| REQ-LO-15 | Given the person said yes, Then only the folder of that install is deleted. The installer, disc image, archive or game folder it came from is untouched, and so is everything that a link inside the folder points to, the person's own folders included | C2 (link `i:`); E3 (a link to a folder of the person) |
+| REQ-LO-16 | Given an install under a name that such a folder has, Then the message says that an earlier install did not finish and where to clean it, or to choose another name, and the folder is unchanged. See Q-04 | C9 |
+| REQ-LO-17 | Given a game that is in the library and still has the old file `installing`, Then it is never offered and can be played as usual | C5 |
+| REQ-LO-18 | Cancel of a running install works as before | C10 |
+
+Tests to add: **E1** the lock cannot be asked for: at work, not offered. **E2** Cancel in the question calls nothing (page test). **E3** a link in the folder's Windows to a folder outside, with a file in it: the file is there after Clean.
+
+What it does not do: an install is not continued; it starts again from the beginning. Files that an installer with access to the whole computer wrote elsewhere stay.
 
 ## Acceptance criteria (each is checked by a test or a screenshot)
 | ID | Check |
@@ -56,6 +77,9 @@ The BA has not adopted this Engineer-written spec yet: the points below must be 
 | Q-01 | The criterion of REQ-RM-01..04 is only "existing tests (wine_installer, core service) stay green". That is weak: it does not name a test per requirement, nor say what each test checks (folder deleted for each kind of entry; nothing deleted when the library file stays or for another system; the error reported per game; no error for a game with no folder). The Tester's DEF-012 r1 report (docs/05-quality/reports/tester/2026-12-07-test-DEF-012-r1.md) is the likely source of the test names; the BA has not read it for this purpose. | observation (this file) | BA writes the criteria from the named tests, the PM confirms; Tester checks they exist |
 | Q-02 | Adoption: the file says "the PM or BA confirms it" and `author-role` is `engineer` in the BA's folder. The BA adopts it (author-role becomes `ba`) only after Q-01 is closed and the PM agrees. | observation (this file); DOC-REF-1 register X-08 | BA and PM |
 | Q-03 | Approval: the user made the decisions Q1 = b and Q2 = a on 2026-12-07, but no approval of the spec text is recorded. | observation | the user (via the PM) |
+| Q-04 | (Part D) The message of REQ-LO-16 sends the person to Disk space, but the folder may not be offered there: the library is not known, the folder has the mark `kept`, or the disk has no locks. Recommendation: name Disk space only when the folder is offered; otherwise say only "choose another name". | BA, reading the design | TA, before run 1 |
+| Q-05 | (Part D) Today an error when writing `installing` is ignored (`wine_installer.rs:3791`). Without the file, a running install looks like a folder "left behind by a removed game" and Clean is offered. Recommendation: an install that cannot make and hold its mark does not start, and says why. Where only the lock is not possible, it goes on (REQ-LO-10 c). | observation | TA, before run 1 |
+| Q-06 | (Part D) SEC-AUDIT-1.3 marks every game folder `kept` when the linked folder is lost or changed, unfinished installs too. Those are then never offered. Recommendation: accept; no save is at risk, only room. | BA, reading both designs | TA |
 
 ## Proposed priority (awaiting stakeholder)
 This spec had no M/S/C priority. The BA's proposal only; not decided.

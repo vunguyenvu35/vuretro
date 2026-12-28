@@ -1,6 +1,6 @@
 ---
 id: TD-REN-04
-status: draft
+status: draft, revision 2 (answers Q-01 of docs/01-business-analysis/spec/renderer-change.md)
 date: 2026-12-28
 author-role: ta
 sources: >
@@ -35,20 +35,50 @@ No recipe we ship names a renderer, so only a renderer in a game's profile leads
 
 ## 2. The rule
 
-1. **The marks say what is in the Windows now.** It is settled when the renderer marks are exactly the wanted one (or none, for Wine's own) and there is no mark `renderer:changing`. Then nothing is done.
-2. If not settled, at Play: write the old marks, the wanted mark and `renderer:changing` to `ready` first.
-3. **Put back** every library name of all marked renderers, from the engine the game is about to use: `<engine>/lib/wine/x86_64-windows` to `system32`, `i386-windows` to `syswow64`. A name that engine folder does not have (`winemetal.dll`) is removed from the game's Windows. If the engine folder itself is missing, nothing is changed and the log says so.
-4. Then fetch and copy the wanted renderer, if there is one.
-5. All went well: keep only the wanted mark. Anything failed: the log says it, the marks stay as in 2, and the next Play tries again. The game still starts, as today.
+**Limit (given with the item):** a library that vuretro did not put there is never removed, nor overwritten without being kept. **A mark starts the work; only the bytes prove whose a file is.**
+
+1. **Settled** means: the renderer marks in `ready` are exactly the wanted one (none for Wine's own) and there is no `renderer:changing`. Then nothing is done.
+2. If not settled, at Play: add `renderer:changing` to `ready`, then **put back**: go through the names of every marked renderer, each only in the folders that renderer uses (D3DMetal: `system32` only), by the table in 2a.
+3. Drop the old marks. Fetch the wanted renderer. **Only then** write its mark and the record (2a), and copy it. So a renderer that was never had leaves no mark.
+4. Whole: remove `renderer:changing`. Anything failed: it stays, the log says it, and the next Play goes on from there. The game still starts, as today.
 
 **Games that are wrong today are cured at their next Play:** several marks, or one that is not wanted, is "not settled". No migration.
 
-**Why the engine and not a backup copy:** games set up before this change have no backup, and a backup would be of the engine of that day. DXMT also changes the engine.
+**Why the engine and not a backup copy:** games set up before this change have no backup, and DXMT also changes the engine.
 
-**What is removed or overwritten:** only the names in the three `dlls` lists and in `gptk::DLLS`, only in those two folders, and only when a mark says the app put that renderer there. No game file and no save.
+### 2a. Whose file is it? (answer to Q-01)
+
+A file is **known** when its bytes are the same as one of these, for that name and that folder:
+- **the record**: the SHA-256 of each library vuretro is about to copy, a line each in `ready` (`lib:system32/dxgi.dll=<sha256>`), written before the copy;
+- **a release** vuretro has on this disk: `native/wine/<release>` of the pinned releases, `native/gptk`;
+- **the engine** the game is about to use: `lib/wine/x86_64-windows` for `system32`, `i386-windows` for `syswow64`.
+
+A 64-bit file is only compared with 64-bit ones, a 32-bit file with 32-bit ones.
+
+| The file there now | Put back, the engine has the name | Put back, the engine does not | Copy the wanted renderer |
+|---|---|---|---|
+| none | the engine's is copied | nothing | copied |
+| known | replaced by the engine's | **removed** | replaced |
+| anything else | **kept beside**, then the engine's | **left there**, logged | **kept beside**, then replaced |
+| a link, or a folder | left, logged | left, logged | left, logged |
+
+- **Kept beside** = a copy `<name>.vuretro-kept` in the same folder, then `-2`, `-3`: an earlier one is never written over. If it cannot be made, the file is not changed and the step has failed.
+- vuretro does not put a kept file back or delete it. It goes only when the person removes the game.
+- If the engine's folder of libraries is missing, no file is put back and the log says so.
+
+| Watched case | What happens |
+|---|---|
+| The release is no longer on the disk, or the toolkit was imported again in another version | the record still knows the file |
+| A game made by an older vuretro (no record), release still there | compared with the release |
+| The same, release gone or changed | not known: Wine's own names are kept beside and replaced, so the game is cured. A name the engine lacks (`winemetal.dll`, `nvapi64.dll`) stays, logged. Nothing is fetched just to compare |
+| Wine updated the game's Windows and replaced a file by itself | the same: kept or known, never lost |
 
 ## 3. What the person sees
-Nothing new on the page. One line in the set-up log: `Putting back Wine's own Direct3D libraries (before: DXMT)`. Changing a renderer needs no reinstall and no step by hand.
+Nothing new on the page. The set-up card shows, while it works: `Putting back Wine's own Direct3D libraries (before: DXMT)`.
+
+**A library of someone else.** With a name Wine has, the game gets the library of the renderer the person chose; the old file is beside it. With a name Wine lacks, the game goes on with it, exactly as before the change. There is no message on the page for either: nothing is lost and there is nothing to decide.
+
+**The log has to be made.** The lines at Play go only to the card and are gone after it (`launch.rs`, `pc-preparing`); the app writes them nowhere. So every "the log says so" here is a line in a new `logs/renderer.log`: time, game folder name, renderer before and after, and each file put back, removed, kept or left. Emptied when over 256 KiB.
 
 ## 4. Where it goes
 
@@ -58,12 +88,13 @@ Nothing new on the page. One line in the set-up log: `Putting back Wine's own Di
 | `prepare_with`, game already set up | calls it for **every** game, before `refresh`; today `apply_profile` runs only with a profile, so a game whose profile was reset would be missed |
 | `prepare_with`, first set-up, and `install_into` | call it once `ready` exists. At the first set-up of a disc a failure still stops the set-up, as today |
 | `apply_profile`, `apply_recipe` | their two renderer blocks each go: one place copies libraries |
-| `install_dxvk`, `gptk::install` | copy to `<name>.vuretro-new` beside the target, then rename, so a cut copy never carries the real name |
+| new file `adapters/renderer_files.rs` | the table of 2a and the copying, with no knowledge of games: names per folder, record, releases and engine come in as arguments. A copy goes to `<name>.vuretro-new`, then a rename, so a cut copy never carries the real name. `install_dxvk` and `gptk::install` use it |
+| `Ready::write` | writes `ready.new`, then renames. This item adds writes at a moment when a crash would cost the whole record |
 
 - `launcher.rs`, `spec()`, the ports, the page and `Launch` do not change.
-- Stored format: one new mark line in `ready`. Older versions ignore marks they do not know. **No ADR.**
+- Stored format: new lines in `ready` (`renderer:changing`, `lib:...`). Older versions ignore marks they do not know, and keep them. **No ADR.**
 - **Level: 1 proposed** (the row says 2): one adapter, no contract, nothing new to see. The PM decides.
-- Performance: settled costs a comparison of strings. A change copies at most about 13 names in two folders; budget 1 s without the download, measured from the log times.
+- Performance: settled costs a comparison of strings; no file is read. A change reads and copies at most about 13 names in two folders; budget 2 s without the download, measured from the log times.
 - Other systems: Linux uses the same paths. On Windows `prepare_with` returns before this code.
 
 ## 5. Tests
@@ -76,25 +107,42 @@ All with a made-up engine, releases and prefix in a temporary folder; each file 
 | R3 | D3DMetal, then DXVK: `nvapi64`, `atidxx64` gone when the engine has none; `d3d12` is the engine's |
 | R4 | An old `ready` with marks `dxvk` and `dxmt`, wanted DXVK: cured, one mark left |
 | R5 | Same renderer twice: the second time no file is written (file times) and `ready` is unchanged |
-| R6 | The fetch fails after a change: Wine's own files are there, `renderer:changing` is kept, the next call finishes |
-| R7 | `ready` with `renderer:changing` and the wanted mark (a crash): done again |
+| R6 | The fetch fails after a change: Wine's own files are there, no mark of the wanted one, `renderer:changing` is kept, the next call finishes |
+| R7 | `ready` with `renderer:changing`, with and without the wanted mark (a crash before and after rule 3): done to the end |
 | R8 | The engine has no `x86_64-windows`: no file changes, the log says so |
 | R9 | A profile that was reset (none), mark `dxmt`: put back |
 | R10 | A file of another name in `system32`, and a game's own `d3d9.dll` in its folder, are not touched |
 | R11 | No `syswow64`: only `system32` |
+| R12 | The release folder is deleted after DXMT was put in, then Wine's own: the record proves the files, `winemetal.dll` is gone, nothing is kept beside |
+| R13 | An old `ready` with no record, no release on the disk: `d3d11.dll` is the engine's and the old one is beside it; `winemetal.dll` stays; the log names both |
+| R14 | A second unknown file under the same name: `-kept` and `-kept-2` both hold their own text. The kept copy cannot be made: the file is unchanged, `renderer:changing` stays |
+| R15 | The 32-bit release file found in `system32` is not "known" there |
+| R16 | Writing `ready` fails: the old `ready` is whole |
+
+**The BA's tests P1 to P6 are accepted**, with these precisions:
+
+| ID | Precision |
+|---|---|
+| P1 | as written |
+| P2 | the copy fails because `<name>.vuretro-new` cannot be made (a folder has that name). A kill in the middle is not tested; the rename is what covers it |
+| P3 | (a) and (b) are unchanged under their own names; (c) is in `d3d11.dll.vuretro-kept` and `d3d11.dll` is the engine's. Add (d): the same `d3d11.dll` before a first DXVK: kept too |
+| P4, P5 | as written |
+| P6 | calls `settle_renderer` alone, with no Wine step; besides `ready`, only `logs/renderer.log` differs |
 
 Checks: `cargo fmt --all --check`; clippy and tests of `vuretro-library` and its direct dependents.
 
-**Real machine (no game needed):** the Engineer compares, in an engine and prefix of the team's own, `system32/dxgi.dll` and `syswow64/dxgi.dll` of a fresh prefix with the engine's files. They should be the same bytes (section 7). If not, stop and report before writing the code.
+**Real machine (no game needed):** the Engineer compares, in an engine and prefix of the team's own, `system32/dxgi.dll` and `syswow64/dxgi.dll` of a fresh prefix with the engine's files. They should be the same bytes (section 7). If not, stop and report before writing the code: nothing would be lost, but untouched files of Wine would count as unknown and be kept beside for nothing.
 
 ## 6. Order and runs
 
 | Run | Who | Minutes | Content |
 |---|---|---|---|
-| 1 | Engineer | 45 | the comparison above; R1 and R2 committed failing; the rule; R3 to R11 |
-| 2 | Tester | 35 | on a clean extract; tries to break rule 3 (other names, links, missing folders) |
+| 0 | BA | done | `renderer-change.md` |
+| 1 | Engineer | 45 | the comparison of section 5; R1, R2 and P3 committed failing; `renderer_files.rs` (table 2a, record): P1 to P5, R3, R10, R11, R13 to R15 |
+| 2 | Engineer | 45 | `settle_renderer` and its calls, `Ready::write`, the log: R1, R2, R4 to R9, R12, R16, P6; handoff |
+| 3 | Tester | 40 | on a clean extract; tries to make the app lose a foreign file |
 
-A short spec entry by the BA goes first (15 min): rule 1 to 5 as requirements.
+Runs 1 and 2 share one merge. **Run 1 can start** once these documents are merged and a build slot is free: Q-01 is answered. Its first step can still stop it (Q-02).
 
 **Shared files:** only `wine_installer.rs` and `gptk.rs`.
 - TD-PC-HANDOFF-1 changes `launcher.rs` and `adapters/steam/`, not the functions above. DATA-SAFE-SAVES-1 changes `ProcessLauncher::spawn`. **So REN-04 does not need to wait for either.** The plan's "same file" does not hold for this design.
@@ -104,13 +152,13 @@ A short spec entry by the BA goes first (15 min): rule 1 to 5 as requirements.
 - That a fresh prefix holds the same bytes as the engine's folder: knowledge of Wine, not checked here.
 - What each wrong mix does to a real game. DXMT's files may be read by Wine as its own kind and replaced by the engine's when loaded (a code comment on `dxmt_engine` says so); then the row's case may do no harm while F2 still starts DXVK without DXVK. D3DMetal was never tried with a real toolkit.
 - A real game after the change: for the user's last try, optional (a Direct3D 11 game: DXMT, Wine's own, DXMT).
-- A person can add `winetricks` verbs that replace the same names. Not covered.
+- A library that a `winetricks` verb or an installer put under one of these names is kept beside, but the game then runs without it. No such game is known.
 
 Choices taken on recommendation, for the final review:
 
 | # | Choice | Other way |
 |---|---|---|
 | 1 | Libraries come back from the engine, not from a backup | keep a backup from now on; does not cure today's games |
-| 2 | If the new renderer cannot be fetched, the game starts with Wine's own and the log says so | refuse to start |
-
-**Found, not part of this item:** `Ready::write` writes in place, so a crash in it can leave a game "not installed completely". The safe-file part of SEC-AUDIT-1.3 would cure it in one line.
+| 2 | If the new renderer cannot be fetched, the game starts with Wine's own; only the log says so | refuse to start, or a message on the page |
+| 3 | A library of someone else under one of Wine's names is kept beside and replaced by the chosen renderer's | leave it in place; the game may then not use the renderer the person chose |
+| 4 | A kept or left file is told only in `logs/renderer.log` | a message on the page |

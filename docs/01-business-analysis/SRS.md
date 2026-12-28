@@ -80,6 +80,8 @@ Status as each spec's front matter states it on 2026-12-23. "approved" is the st
 | REQ-RM-01 to 04, 08 | Removing a Windows game deletes its `native/pc/<id>` folder, only that folder | [pc-game-removal](./spec/pc-game-removal.md) A |
 | REQ-RM-05 to 07 | Remove asks first and says the saves inside the game's Windows are lost | [pc-game-removal](./spec/pc-game-removal.md) B |
 | REQ-LO-01 to 09 | Folders left behind are found and handled | [pc-game-removal](./spec/pc-game-removal.md) C |
+| REQ-LO-10 to 18 | Installs that did not finish are offered for cleaning, never cleaned by themselves (not built yet) | [pc-game-removal](./spec/pc-game-removal.md) D |
+| REQ-REN-01 to 06 | Changing the renderer leaves nothing of the old one, and touches only vuretro's own libraries (not built yet) | [renderer-change](./spec/renderer-change.md) |
 | REQ-WIN-01 to 12 | The window of a Windows game: centred, with a title bar and three buttons (REQ-WIN-12: data and docs) | [pc-game-window](./spec/pc-game-window.md) |
 | REQ-PCART-01 to 04 | Which picture wins on a PC tile | [pc-tile-art](./spec/pc-tile-art.md) 4.1 |
 | REQ-PCART-10 to 16 | Extracting the exe icon | [pc-tile-art](./spec/pc-tile-art.md) 4.2 |

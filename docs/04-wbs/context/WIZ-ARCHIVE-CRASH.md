@@ -21,6 +21,10 @@ Context note of WIZ-ARCHIVE-CRASH (process.md, PRO-37). At most 80 lines. Facts 
 - The mark becomes a lock held by the installing app; a mark nobody holds is offered in Disk space. Nothing is deleted without a click. No ADR; level 1.
 - Clean refuses while a program of that Windows runs (`wine_procs/` of PC-HANDOFF-1); it ends no process.
 
+- Spec: `docs/01-business-analysis/spec/pc-game-removal.md` part D, REQ-LO-10 to 18, note in REQ-LO-04, tests E1 to E3 to add, Q-04 to Q-06 (ba).
+- `wine_installer.rs:3791` ignores an error when it writes `installing`; without the file a running install is offered as "left behind" (ba, Q-05, by reading).
+- Q-04 to Q-06 answered (ta, design rev 2, rules 5 to 7): Disk space is named only where the folder can be listed; no mark, no install; `kept` wins. E1 to E3 accepted.
+
 ## Commands and results
 - none run (documents only)
 
@@ -28,4 +32,4 @@ Context note of WIZ-ARCHIVE-CRASH (process.md, PRO-37). At most 80 lines. Facts 
 - `launcher.rs`: not involved.
 
 ## Left to do
-- REQ-LO-04 and new entries, 15 min, BA; words, 10 min, Designer; code, 45 min, Engineer; test, 35 min, Tester. After SEC-AUDIT-1.3 step 1, PC-HANDOFF-1, REN-04, WIZ-ARCHIVE 3b and step 2.
+- REQ-LO-04 and new entries: done (ba). Words, 10 min, Designer; code, 45 and 25 min, Engineer; test, 35 min, Tester. After SEC-AUDIT-1.3 step 1, PC-HANDOFF-1, REN-04, WIZ-ARCHIVE 3b and step 2.

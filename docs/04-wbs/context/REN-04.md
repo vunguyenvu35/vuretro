@@ -20,8 +20,13 @@ All in `crates/library/src/adapters/`.
 
 ## Findings and decisions
 - Two faults: nothing is put back; going back to an earlier renderer copies nothing.
-- Libraries come back from the engine's `lib/wine/<arch>-windows`; marks mean "in there now"; `renderer:changing` covers a crash. No ADR; level 1 proposed.
+- Libraries come back from the engine's `lib/wine/<arch>-windows`; marks only start the work; `renderer:changing` covers a crash. No ADR; level 1 proposed.
 - Does not need PC-HANDOFF-1 or DATA-SAFE-SAVES-1 first. Not beside WIN-41 or WIZ-ARCHIVE step 2.
+
+- Spec: `docs/01-business-analysis/spec/renderer-change.md`, REQ-REN-01 to 06, tests P1 to P6 to add (ba).
+- A mark does not prove that a library is vuretro's own: `gptk.rs:364-368` copies only what the import has and only to `system32`; rule 2 writes the wanted mark before the copy; a file can be replaced later (ba, Q-01, by reading).
+- Q-01 answered (ta, design rev 2, section 2a): bytes prove it (record in `ready`, releases on the disk, engine). Unknown files are kept beside or left. P1 to P6 accepted.
+- The set-up lines at Play go only to the card (`src-tauri/src/commands/launch.rs`, `pc-preparing`), to no file: `logs/renderer.log` is new.
 
 ## Commands and results
 - none run (documents only)
@@ -30,4 +35,4 @@ All in `crates/library/src/adapters/`.
 - `launcher.rs`, the Steam adapter: not involved.
 
 ## Left to do
-- Spec entry, 15 min, BA. Code, 45 min, Engineer; first compare a fresh prefix with the engine's files (design, section 5). Test, 35 min, Tester.
+- Code: two runs of 45 min, Engineer; first compare a fresh prefix with the engine's files (design, section 5; Q-02). Test, 40 min, Tester. The BA sets Q-01 to answered in the spec.

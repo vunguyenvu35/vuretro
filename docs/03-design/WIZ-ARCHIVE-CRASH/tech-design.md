@@ -1,6 +1,6 @@
 ---
 id: TD-WIZ-ARCHIVE-CRASH
-status: draft
+status: draft, revision 2 (answers Q-04 to Q-06 of docs/01-business-analysis/spec/pc-game-removal.md, part D)
 date: 2026-12-28
 author-role: ta
 sources: >
@@ -29,7 +29,9 @@ Nothing is lost and nothing breaks. Room stays taken, possibly tens of GB, and t
 2. **`installing` that nobody holds is an unfinished install.** If the lock is held, or cannot be asked for (some disks), it counts as "at work", as today.
 3. **It is offered, never taken.** Settings > Data > Disk space lists it in its own group, with its size and Clean, under all the conditions of STO-18: the library is known whole, no game of it uses the folder, no `kept` mark (SEC-AUDIT-1.3), a plain name, a real folder.
 4. **Clean looks again first.** It refuses while the lock is held, or while a program of that Windows still runs: an installer can outlive the app. It ends no process.
-5. A new install under that name says what is there and where to clean it.
+5. A new install under that name says what is there, and names Disk space only where the folder can be listed there (Q-04, section 3).
+6. **No mark, no install (Q-05).** If `installing` cannot be made, written or held, the install does not start, says why, and takes back only the empty folder it just made. The one exception is a disk that has no locks: the install goes on and counts as "at work". Today the error is ignored (`wine_installer.rs:3791`), and a running install could be offered as "left behind".
+7. **`kept` wins (Q-06, accepted).** An unfinished install that SEC-AUDIT-1.3 marked `kept` is not offered. Only room is lost.
 
 **What is deleted, and when.** Only the folder `native/pc/<id>/` of that install, only after Clean and the question. In it: the Windows made for the game, the files installed or unpacked so far, the logs of the install. **Without a click nothing is deleted**, at start or later. The person's installer, disc image, archive or game folder is elsewhere; drive `I:` is a link, which is removed and not followed.
 
@@ -46,7 +48,11 @@ Words proposed; the Designer checks them (10 min). Same row and same question bo
 | Question | Clean "name"? · This install did not finish, so the game is not in the library. · Gives back about N. · Deletes what was installed so far. The file or folder you installed from is not touched. |
 | Warning in it | If you already played it from its installer, those saves are deleted too. |
 | Refused by rule 4 | The installer of this game is still running. Close its window, then try again. |
-| Wizard, name taken by such a folder | An earlier install of "X" did not finish. Clean it in Settings > Data > Disk space, or choose another name. |
+| Wizard, name taken by an unfinished install with no `kept` mark | An earlier install of "X" did not finish. Choose another name, or clean it in Settings > Data > Disk space if it is listed there. |
+| Wizard, name taken by any other folder with `installing` (held, no locks, or `kept`) | There is already a folder for "X". Choose another name. |
+| Wizard, rule 6 | The install could not start: vuretro cannot write in its data folder (reason). |
+
+"If it is listed there" stays in the first message because the installer does not know whether the library can be read whole; without that, nothing is listed. Passing it down would change a port for one sentence.
 
 No notice at start: nothing is urgent, and the row stays until it is cleaned.
 
@@ -55,7 +61,7 @@ No notice at start: nothing is urgent, and the row stays until it is cleaned.
 | Place | Change |
 |---|---|
 | `adapters/install_mark.rs` (new, small) | `hold(root, wine) -> Held`; `state(root) -> None, AtWork, Unfinished`. The one place that knows the file name; the two `const INSTALLING` go |
-| `wine_installer.rs` `install_game_logged` | uses `hold`; the message of rule 5. `cancel_install` still reads the Wine path from the file (the lock does not stop a read on macOS and Linux; Windows installs nothing here) |
+| `wine_installer.rs` `install_game_logged` | makes the folder with `create_dir` (a folder that is there already is an error), then `hold`, before anything else is written; the messages of rules 5 and 6. `cancel_install` still reads the Wine path from the file (the lock does not stop a read on macOS and Linux; Windows installs nothing here) |
 | `storage.rs` | group `unfinished`, clean name `leftover:<id>` as now; `clean_leftover` asks `state`, then looks for programs |
 | Look for programs | macOS: the shared look of PC-HANDOFF-1 (`adapters/wine_procs/`), for this prefix: refuse for any program that is not a Wine service, and when the look is not complete. Elsewhere: today's `copies_in_use` |
 | `ui/` `Storage.svelte`, `removal.js`, `mock.js` | the group and the words |
@@ -82,6 +88,16 @@ Temporary folders; no Wine.
 | C9 | Install under a name with an unfinished folder: the new message, the folder unchanged |
 | C10 | `cancel_install` still finds the Wine path while the mark is held |
 | C11 | Words of the group and the question (`removal.test.js`) |
+| C12 | `installing` cannot be made: the install does not start, Wine is not called, no folder is left |
+| C13 | Name taken by a folder that is held or has `kept`: the message does not name Disk space |
+
+**The BA's tests E1 to E3 are accepted:**
+
+| ID | Precision |
+|---|---|
+| E1 | the answer of the lock is an argument of the function that decides, so the test gives it "not supported" |
+| E2 | the ask-then-clean step moves from `Storage.svelte` to a function in `removal.js` that is given the question and the call, so it runs under `node --test` |
+| E3 | as written; it is beside the existing link test of `clean_leftover` |
 
 **Two existing tests change on purpose:** in `storage.rs`, `new-install/installing` and `busy/installing` are written with nobody holding them. They must hold the mark to stay "at work".
 
@@ -91,11 +107,10 @@ Checks: fmt; clippy and tests of `vuretro-library` and its direct dependents; th
 
 | Run | Who | Minutes | Content |
 |---|---|---|---|
-| 0 | BA, then Designer | 15 + 10 | REQ-LO-04 changes (today: the file alone means "at work"); new entries for rules 1 to 5; the words |
-| 1 | Engineer | 45 | C1 failing; `install_mark.rs`, storage, message, C2 to C10; page and C11 |
-| 2 | Tester | 35 | clean extract; a screenshot of the row and the question with the mock |
-
-If run 1 is too long, the page part and C11 become a run of 20 minutes.
+| 0 | BA (done), then Designer | 10 | the words of section 3 |
+| 1 | Engineer | 45 | C1 and C12 failing; `install_mark.rs`, storage, messages, C2 to C10, C13, E1, E3 |
+| 2 | Engineer | 25 | the page: group, words, C11, E2; handoff |
+| 3 | Tester | 35 | clean extract; a screenshot of the row and the question with the mock |
 
 **After:** SEC-AUDIT-1.3 step 1 (`storage.rs`, `kept`), PC-HANDOFF-1 (`wine_procs/`), REN-04 and WIZ-ARCHIVE 3b and step 2 (`wine_installer.rs`). This is the plan's wave 5. `launcher.rs` is not touched.
 
@@ -112,3 +127,5 @@ Choices taken on recommendation, for the final review. None deletes anything wit
 | 1 | Offer it in Disk space; never clean by itself | clean at start; not taken, it needs the user's own yes |
 | 2 | No notice at start | a notice once per folder |
 | 3 | Clean refuses while the installer runs, and does not end it | end that Windows after the click, as Cancel does |
+| 4 | An install that cannot write its mark does not start | go on without it; the folder could then be offered for cleaning while it is in use |
+| 5 | An unfinished install marked `kept` is never offered | offer it; needs a way to tell it from a real game |
