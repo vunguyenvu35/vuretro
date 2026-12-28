@@ -3779,9 +3779,14 @@ fn install_game_logged(
     let entry = entry_dir.join(format!("{name}.pcgame"));
     let id = game_id(&entry);
     let root = paths.native_dir().join("pc").join(&id);
-    if entry.exists() || root.exists() {
+    if entry.exists() {
         return Err(format!(
             "A game named \"{name}\" is there already: choose another name"
+        ));
+    }
+    if root.exists() {
+        return Err(format!(
+            "The folder of an earlier game named \"{name}\" is still there and may hold its saves: native/pc/{id} in the data folder. Choose another name"
         ));
     }
     // said first, so that the person and the log of a failure know which engine was asked for

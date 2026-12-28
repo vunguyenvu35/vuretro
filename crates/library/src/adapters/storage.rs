@@ -285,12 +285,77 @@ fn clean_leftover(paths: &Paths, id: &str, library_pc: Option<&[PathBuf]>) -> Re
     if copies_in_use(&path) {
         return Err("A game is running from this folder: close it first".into());
     }
+    check_deletable(&path)?;
     let before = size_of(&path);
     match std::fs::remove_dir_all(&path) {
         Ok(()) => Ok(before),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(before),
-        Err(e) => Err(format!("cannot delete {}: {e}", path.display())),
+        Err(e) => Err(format!(
+            "cannot delete all of {}, a part of it may be gone: {e}",
+            path.display()
+        )),
     }
+}
+
+/// Whether all of `folder` can be deleted, seen before anything of it is (R15): every folder in it
+/// can be listed and changed, and nothing in it is locked. Links are not followed.
+fn check_deletable(folder: &Path) -> Result<(), String> {
+    let refuse = |at: Option<&Path>| {
+        let at = at.unwrap_or(folder).display();
+        Err(format!(
+            "Nothing was deleted: {at} is locked or cannot be changed"
+        ))
+    };
+    if folder.parent().is_some_and(|d| !can_change(d)) {
+        return refuse(folder.parent());
+    }
+    for entry in walkdir::WalkDir::new(folder).follow_links(false) {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => return refuse(e.path()),
+        };
+        let locked = entry.metadata().map_or(true, |m| is_locked(&m));
+        if locked || (entry.file_type().is_dir() && !can_change(entry.path())) {
+            return refuse(Some(entry.path()));
+        }
+    }
+    Ok(())
+}
+
+/// Whether entries of `folder` can be listed and taken away. An access list that forbids only that
+/// is not seen.
+#[cfg(target_os = "macos")]
+fn can_change(folder: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(folder.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `path` is a C string that lives through the call; `access` only reads it
+    unsafe { libc::access(path.as_ptr(), libc::R_OK | libc::W_OK | libc::X_OK) == 0 }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn can_change(folder: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(folder).is_ok_and(|m| m.permissions().mode() & 0o700 == 0o700)
+}
+
+#[cfg(not(unix))]
+fn can_change(_folder: &Path) -> bool {
+    true
+}
+
+/// Locked in the Finder, or by the system: `chflags` uchg, uappnd, schg, sappnd, restricted, sunlnk.
+#[cfg(target_os = "macos")]
+fn is_locked(meta: &std::fs::Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    const LOCKS: u32 = 0x2 | 0x4 | 0x2_0000 | 0x4_0000 | 0x8_0000 | 0x10_0000;
+    meta.st_flags() & LOCKS != 0
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_locked(_meta: &std::fs::Metadata) -> bool {
+    false
 }
 
 #[cfg(test)]

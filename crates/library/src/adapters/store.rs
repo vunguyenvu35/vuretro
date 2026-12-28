@@ -42,12 +42,12 @@ enum State {
     /// Not looked at by this store.
     #[default]
     NotLoaded,
-    /// Understood, copied or not there.
+    /// Understood or copied, or written by us.
     Clean,
     /// Not understood, and there is no copy of it yet: no copy, no save (R4).
     CopyDue { newer: bool },
-    /// There but not read, so what is in memory is not what was in it: no save until a load works
-    /// or the file is gone (R6).
+    /// What is in memory is not what is in the file, if there is one: it could not be read, or it
+    /// was not there when we looked. No save until a load works or nothing is there (R6).
     Unreadable(io::ErrorKind),
 }
 
@@ -131,10 +131,24 @@ fn known_link(settings: &Settings, read: Read) -> Option<Option<String>> {
 
 /// The linked folder that the settings file on the disk names, as [`known_link`] says. Only reads.
 pub(super) fn linked_folder_on_disk(paths: &Paths) -> Option<Option<String>> {
-    let bytes = std::fs::read(paths.settings_file()).ok()?;
-    let (settings, found) = parse::<Settings>(&bytes);
+    linked_folder_in(&std::fs::read(paths.settings_file()).ok()?)
+}
+
+fn linked_folder_in(settings_file: &[u8]) -> Option<Option<String>> {
+    let (settings, found) = parse::<Settings>(settings_file);
     let read = how_read(&settings, found);
     known_link(&settings?, read)
+}
+
+/// Before the settings file is replaced by one with these bytes, as a restore does: marks the game
+/// folders, unless no folder is linked now or the new file names the same one. An error: they are
+/// not all marked, and the file must stay.
+pub(super) fn protect_before_new_settings(paths: &Paths, new: &[u8]) -> io::Result<()> {
+    match linked_folder_on_disk(paths) {
+        Some(None) => Ok(()),
+        now if now.is_some() && now == linked_folder_in(new) => Ok(()),
+        _ => storage::protect_all(paths),
+    }
 }
 
 fn how_read<T>(value: &Option<T>, found: Found) -> Read {
@@ -207,8 +221,9 @@ impl JsonStore {
         safe_file::sweep_tmp(&path);
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                *T::state(files) = State::Clean;
+            Err(e) if e.kind() == io::ErrorKind::NotFound && nothing_at(&path) => {
+                // a file that is there at the next save was put there by someone else
+                *T::state(files) = State::Unreadable(io::ErrorKind::AlreadyExists);
                 return (T::default(), Read::Lost);
             }
             Err(e) => {
@@ -269,6 +284,7 @@ impl JsonStore {
             .and_then(|bytes| safe_file::replace(&path, |f| write(f, &bytes)));
         match saved {
             Ok(()) => {
+                *T::state(files) = State::Clean;
                 value.written(files);
                 self.write_log(files);
             }
@@ -287,16 +303,17 @@ impl JsonStore {
                     let name = self.copy::<T>(&bytes, newer)?;
                     let kind = if newer { "newer" } else { "damaged" };
                     self.log(files, path, &format!("{kind}, copy {name}"));
+                    *T::state(files) = State::Clean;
                 }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(_) if nothing_at(path) => {
+                    *T::state(files) = State::Unreadable(io::ErrorKind::AlreadyExists);
+                }
                 Err(e) => return Err(e),
             },
-            State::Unreadable(kind) => match std::fs::symlink_metadata(path) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                _ => return Err(kind.into()),
-            },
+            // stays so until the file is written: a save that fails is no load
+            State::Unreadable(_) if nothing_at(path) => {}
+            State::Unreadable(kind) => return Err(kind.into()),
         }
-        *T::state(files) = State::Clean;
         Ok(())
     }
 
@@ -339,6 +356,11 @@ impl JsonStore {
             files.unlogged.clear();
         }
     }
+}
+
+/// Whether there is nothing under this name. A link that leads nowhere is something.
+fn nothing_at(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
 }
 
 /// The system's kind and number of an error, never its text.

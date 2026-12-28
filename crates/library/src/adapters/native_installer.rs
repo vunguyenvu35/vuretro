@@ -180,19 +180,19 @@ impl RoadRashInstaller {
     }
 
     /// The files of the Windows games of the library, or `None` ("not known completely") when the
-    /// settings file on the disk does not say for certain which folder is linked, or names one whose
-    /// Windows games are not among them: they would look removed (SEC-AUDIT-1.3, R14).
+    /// settings file on the disk does not say for certain which folder is linked, or names one that has
+    /// a Windows game that is not among them: it would look removed (SEC-AUDIT-1.3, R14).
     fn if_complete<'a>(&self, library_pc: Option<&'a [PathBuf]>) -> Option<&'a [PathBuf]> {
         let library = library_pc?;
         let Some(linked) = super::store::linked_folder_on_disk(&self.paths)? else {
             return Some(library);
         };
         let linked = Path::new(&linked);
+        let listed: std::collections::HashSet<&PathBuf> = library.iter().collect();
         let complete = linked.is_dir()
-            && (library.iter().any(|p| p.starts_with(linked))
-                || !crate::scan::scan(linked)
-                    .iter()
-                    .any(|g| g.system == "windows"));
+            && crate::scan::scan(linked)
+                .iter()
+                .all(|g| g.system != "windows" || listed.contains(&g.path));
         complete.then_some(library)
     }
 
