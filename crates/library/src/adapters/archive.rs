@@ -181,11 +181,11 @@ impl Archive for ZipBackup {
             let mut entry = zip.by_index(i).map_err(|e| e.to_string())?.take(MAX_ENTRY);
             let cannot_write = |e| err(&format!("cannot write {}", target.display()), e);
             if target == settings {
-                super::safe_file::replace(&settings, |f| f.write_all(&new_settings))
+                crate::safe_file::replace(&settings, |f| f.write_all(&new_settings))
                     .map_err(cannot_write)?;
                 bytes += new_settings.len() as u64;
             } else if target == library {
-                super::safe_file::replace(&library, |f| {
+                crate::safe_file::replace(&library, |f| {
                     bytes += std::io::copy(&mut entry, f)?;
                     Ok(())
                 })

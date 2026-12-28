@@ -8,6 +8,8 @@ pub mod dat;
 pub mod iso;
 pub mod pe_icon;
 pub mod roms;
+pub mod safe_file;
+pub mod saves;
 pub mod scan;
 pub mod tile_icon;
 pub mod unpack;

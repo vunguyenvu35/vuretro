@@ -1,0 +1,553 @@
+//! A console game's battery save on the disk (`saves/<game>.srm`) and its two earlier copies
+//! (`.srm.bak`, `.srm.bak2`). Takes bytes and knows no core.
+
+use anyhow::Result;
+use std::io;
+use std::path::{Path, PathBuf};
+
+pub struct Battery {
+    path: PathBuf,
+}
+
+impl Battery {
+    pub fn open(path: &Path, _title: &str) -> Result<Battery> {
+        Ok(Battery { path: path.into() })
+    }
+
+    pub fn to_load(&self) -> Option<Vec<u8>> {
+        std::fs::read(&self.path).ok()
+    }
+
+    pub fn loaded(&mut self, _memory: &[u8]) {}
+
+    pub fn save(&mut self, memory: &[u8]) -> io::Result<usize> {
+        if memory.is_empty() {
+            return Ok(0);
+        }
+        std::fs::write(&self.path, memory)?;
+        Ok(memory.len())
+    }
+}
+
+#[cfg(test)]
+fn step() {
+    tests::step();
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::fs;
+    use std::process::{Command, Stdio};
+
+    thread_local! {
+        /// How many more steps of the writes are done before this process kills itself.
+        static STEPS_LEFT: Cell<Option<u32>> = const { Cell::new(None) };
+    }
+
+    /// Called by the code between any two things it does to the disk.
+    pub(super) fn step() {
+        match STEPS_LEFT.get() {
+            Some(0) => {
+                let me = std::process::id().to_string();
+                let _ = Command::new("/bin/kill").args(["-9", &me]).status();
+                loop {
+                    std::thread::park(); // until the signal arrives
+                }
+            }
+            left => STEPS_LEFT.set(left.map(|n| n - 1)),
+        }
+    }
+
+    /// The folder `saves` with one game in it.
+    struct Saves(tempfile::TempDir);
+
+    impl Saves {
+        fn new() -> Saves {
+            Saves(tempfile::tempdir().unwrap())
+        }
+        fn with(files: &[(&str, &[u8])]) -> Saves {
+            let saves = Saves::new();
+            for (name, bytes) in files {
+                fs::write(saves.at(name), bytes).unwrap();
+            }
+            saves
+        }
+        fn at(&self, name: &str) -> PathBuf {
+            self.0.path().join(name)
+        }
+        fn read(&self, name: &str) -> Option<Vec<u8>> {
+            fs::read(self.at(name)).ok()
+        }
+        fn srm(&self) -> Option<Vec<u8>> {
+            self.read("game.srm")
+        }
+        fn bak(&self) -> Option<Vec<u8>> {
+            self.read("game.srm.bak")
+        }
+        fn bak2(&self) -> Option<Vec<u8>> {
+            self.read("game.srm.bak2")
+        }
+        fn names(&self) -> Vec<String> {
+            names(self.0.path())
+        }
+        /// Start the game with a core whose memory is `memory` before the save is put in it.
+        fn start(&self, memory: &[u8]) -> (Battery, Vec<u8>) {
+            start(self.0.path(), memory)
+        }
+        /// A whole session: start, then save each of `saves`.
+        fn session(&self, saves: &[&[u8]]) {
+            let (mut battery, _) = self.start(&[0; 64]);
+            for save in saves {
+                battery.save(save).unwrap();
+            }
+        }
+    }
+
+    pub(crate) fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn start(dir: &Path, memory: &[u8]) -> (Battery, Vec<u8>) {
+        let mut battery = Battery::open(&dir.join("game.srm"), "Game").unwrap();
+        let mut memory = memory.to_vec();
+        if let Some(data) = battery.to_load() {
+            let n = data.len().min(memory.len());
+            memory[..n].copy_from_slice(&data[..n]);
+        }
+        battery.loaded(&memory);
+        (battery, memory)
+    }
+
+    const A: &[u8] = &[1; 64];
+    const B: &[u8] = &[2; 64];
+    const C: &[u8] = &[3; 64];
+    const D: &[u8] = &[4; 64];
+    const ZERO: &[u8] = &[0; 64];
+    const FF: &[u8] = &[0xFF; 64];
+
+    fn some(bytes: &[u8]) -> Option<Vec<u8>> {
+        Some(bytes.to_vec())
+    }
+
+    // B5 (03a)
+    #[test]
+    fn the_first_write_keeps_the_save_from_the_start_and_later_ones_leave_the_copy() {
+        let s = Saves::with(&[("game.srm", A)]);
+        let (mut battery, memory) = s.start(ZERO);
+        assert_eq!(memory, A);
+        assert_eq!(battery.save(B).unwrap(), 64);
+        assert_eq!((s.srm(), s.bak(), s.bak2()), (some(B), some(A), None));
+        battery.save(C).unwrap();
+        assert_eq!((s.srm(), s.bak(), s.bak2()), (some(C), some(A), None));
+        drop(battery);
+        s.session(&[D]);
+        assert_eq!((s.srm(), s.bak(), s.bak2()), (some(D), some(C), some(A)));
+    }
+
+    // B22 (03b)
+    #[test]
+    fn the_copies_are_the_saves_of_the_last_two_starts() {
+        let s = Saves::with(&[("game.srm", A)]);
+        for save in [B, C, D] {
+            s.session(&[save]);
+        }
+        let all = || (s.srm(), s.bak(), s.bak2());
+        assert_eq!(all(), (some(D), some(C), some(B)));
+        s.session(&[]);
+        s.session(&[D]); // what it was at the start already
+        assert_eq!(all(), (some(D), some(C), some(B)));
+        // the start save equals the first copy
+        fs::write(s.at("game.srm"), C).unwrap();
+        s.session(&[A]);
+        assert_eq!(all(), (some(A), some(C), some(B)));
+    }
+
+    // a new game: the first save makes no copy, there is nothing to copy
+    #[test]
+    fn a_new_game_makes_only_its_save() {
+        let s = Saves::new();
+        s.session(&[A, B]);
+        assert_eq!(s.names(), ["game.srm"]);
+        assert_eq!(s.srm(), some(B));
+    }
+
+    // B6 (04a)
+    #[test]
+    fn an_erased_save_is_written_and_the_good_one_stays_in_the_copy() {
+        for blank in [ZERO, FF] {
+            let s = Saves::with(&[("game.srm", A)]);
+            s.session(&[blank]);
+            assert_eq!((s.srm(), s.bak()), (some(blank), some(A)));
+            // a second session that starts blank and ends blank
+            let other: &[u8] = if blank == ZERO { FF } else { ZERO };
+            s.session(&[other]);
+            assert_eq!((s.srm(), s.bak(), s.bak2()), (some(other), some(A), None));
+            // and one that begins again
+            s.session(&[B]);
+            assert_eq!((s.srm(), s.bak(), s.bak2()), (some(B), some(A), None));
+        }
+    }
+
+    // B6, B8 (04b)
+    #[test]
+    fn a_core_with_less_room_changes_nothing_until_the_game_saves_and_the_long_save_stays() {
+        let long: Vec<u8> = (0..128 * 1024).map(|i| (i % 251) as u8).collect();
+        let s = Saves::with(&[("game.srm", &long)]);
+        let small = vec![0; 32 * 1024];
+        let (mut battery, mut memory) = s.start(&small);
+        assert!(memory == long[..32 * 1024]);
+        assert_eq!(battery.save(&memory).unwrap(), 0);
+        assert_eq!(s.names(), ["game.srm"]);
+        assert!(s.srm().unwrap() == long);
+        memory[5] = 99;
+        battery.save(&memory).unwrap();
+        assert!((s.srm().unwrap(), s.bak().unwrap()) == (memory, long.clone()));
+        for n in 100..104 {
+            let (mut battery, mut memory) = s.start(&small);
+            let before = memory.clone();
+            memory[5] = n;
+            battery.save(&memory).unwrap();
+            assert!(s.srm().unwrap() == memory);
+            assert!(s.bak().unwrap() == before);
+            assert!(s.bak2().unwrap() == long, "the long one is not pushed out");
+        }
+    }
+
+    // B7 (05a)
+    #[test]
+    fn a_save_that_cannot_be_read_is_an_error_and_nothing_changes() {
+        let s = Saves::with(&[("game.srm.bak", A)]);
+        fs::create_dir(s.at("game.srm")).unwrap();
+        let e = Battery::open(&s.at("game.srm"), "Zelda")
+            .err()
+            .expect("an error");
+        let text = format!("{e:#}");
+        assert!(text.starts_with("vuretro cannot open the saved game of Zelda, so the game was not started. Nothing was changed."), "{text}");
+        assert!(text.contains("game.stateauto"), "{text}");
+        assert_eq!(s.names(), ["game.srm", "game.srm.bak"]);
+    }
+
+    // B7 (05a, 05f), unix
+    #[cfg(unix)]
+    #[test]
+    fn a_save_without_permission_is_an_error_until_it_can_be_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let s = Saves::with(&[("game.srm", A)]);
+        let chmod = |m| {
+            fs::set_permissions(s.at("game.srm"), fs::Permissions::from_mode(m)).unwrap();
+        };
+        chmod(0o000);
+        assert!(Battery::open(&s.at("game.srm"), "Game").is_err());
+        assert_eq!(s.names(), ["game.srm"]);
+        chmod(0o644);
+        assert_eq!(s.srm(), some(A));
+        assert_eq!(s.start(ZERO).1, A);
+    }
+
+    // B9 (04c, 04d)
+    #[test]
+    fn without_a_copy_a_normal_save_is_written_and_a_blank_or_shorter_one_is_not() {
+        let s = Saves::with(&[("game.srm", A)]);
+        fs::create_dir(s.at("game.srm.bak")).unwrap(); // no copy can be made
+        let (mut battery, _) = s.start(ZERO);
+        for bad in [ZERO, FF, &A[..32], &[]] {
+            battery.save(bad).unwrap_err();
+            assert_eq!(s.srm(), some(A));
+        }
+        battery.save(B).unwrap();
+        assert_eq!(s.srm(), some(B));
+        battery.save(ZERO).unwrap_err();
+        assert_eq!(s.srm(), some(B));
+        assert_eq!(s.names(), ["game.srm", "game.srm.bak"]);
+        // the cause is gone: the same save is written at the next try
+        fs::remove_dir(s.at("game.srm.bak")).unwrap();
+        battery.save(ZERO).unwrap();
+        assert_eq!((s.srm(), s.bak(), s.bak2()), (some(ZERO), some(B), some(A)));
+    }
+
+    // B10 (04e)
+    #[test]
+    fn an_empty_file_loads_the_first_good_copy() {
+        let load = |files: &[(&str, &[u8])]| {
+            let s = Saves::with(files);
+            let before = s.names();
+            let memory = s.start(FF).1;
+            assert_eq!(s.names(), before);
+            memory
+        };
+        let empty = ("game.srm", &[][..]);
+        let (bak, bak2) = ("game.srm.bak", "game.srm.bak2");
+        assert_eq!(load(&[empty, (bak, A), (bak2, B)]), A);
+        assert_eq!(load(&[empty, (bak2, B)]), B);
+        assert_eq!(load(&[empty, (bak, ZERO), (bak2, B)]), B);
+        assert_eq!(load(&[empty, (bak, &[]), (bak2, B)]), B);
+        assert_eq!(load(&[empty]), FF);
+        assert_eq!(load(&[]), FF);
+    }
+
+    // B10: the copy that was loaded is not pushed out by the empty file
+    #[test]
+    fn a_save_loaded_from_the_copy_is_written_only_when_it_changed() {
+        let s = Saves::with(&[("game.srm", &[]), ("game.srm.bak", A)]);
+        let (mut battery, memory) = s.start(ZERO);
+        assert_eq!(battery.save(&memory).unwrap(), 0);
+        battery.save(B).unwrap();
+        assert_eq!((s.srm(), s.bak(), s.bak2()), (some(B), some(A), None));
+    }
+
+    // B21 (04e, 04f)
+    #[test]
+    fn an_erased_save_stays_erased_and_a_missing_one_is_a_new_game() {
+        for blank in [ZERO, FF] {
+            let s = Saves::with(&[("game.srm", blank), ("game.srm.bak", A)]);
+            assert_eq!(s.start(&[7; 64]).1, blank);
+        }
+        let s = Saves::with(&[("game.srm.bak", A), ("game.srm.bak2", B)]);
+        assert_eq!(s.start(&[7; 64]).1, [7; 64]);
+        s.session(&[C]);
+        assert_eq!((s.srm(), s.bak(), s.bak2()), (some(C), some(A), some(B)));
+    }
+
+    // B19 (04c)
+    #[test]
+    fn a_save_made_and_erased_in_one_session_is_in_the_copy() {
+        for blank in [ZERO, FF, &B[..10], &[]] {
+            let s = Saves::with(&[("game.srm", A)]);
+            s.session(&[B, blank]);
+            assert_eq!((s.bak(), s.bak2()), (some(B), some(A)));
+            // the memory is gone (0 bytes): a file of 0 bytes would bring the copy back (04e)
+            let written = if blank.is_empty() { FF } else { blank };
+            assert_eq!(s.srm(), some(written));
+        }
+    }
+
+    // B20 (04c): a copy of another save is not enough
+    #[test]
+    fn a_copy_of_another_save_does_not_allow_a_blank_one() {
+        let s = Saves::with(&[("game.srm", B), ("game.srm.bak", A)]);
+        fs::create_dir(s.at("game.srm.bak2")).unwrap(); // the copy cannot move on
+        fs::write(s.at("game.srm.bak2/inside"), "x").unwrap();
+        let (mut battery, _) = s.start(ZERO);
+        battery.save(ZERO).unwrap_err();
+        assert_eq!((s.srm(), s.bak()), (some(B), some(A)));
+        assert_eq!(s.names(), ["game.srm", "game.srm.bak", "game.srm.bak2"]);
+    }
+
+    // B26 (02e)
+    #[test]
+    fn missing_ff_at_the_end_is_no_change() {
+        // a new game and an existing save, both in a memory of 64 bytes full of 0xFF
+        let s = Saves::new();
+        let (mut battery, _) = s.start(FF);
+        for same in [FF, &FF[..10], &[]] {
+            assert_eq!(battery.save(same).unwrap(), 0);
+        }
+        assert!(s.names().is_empty());
+
+        let short = &A[..20];
+        let s = Saves::with(&[("game.srm", short)]);
+        let (mut battery, memory) = s.start(FF);
+        assert_eq!(memory.len(), 64);
+        for same in [&memory[..], &memory[..30], short] {
+            assert_eq!(battery.save(same).unwrap(), 0);
+        }
+        assert_eq!(s.names(), ["game.srm"]);
+        // one real change: exactly what the core gives
+        assert_eq!(battery.save(&B[..20]).unwrap(), 20);
+        assert_eq!((s.srm(), s.bak()), (some(&B[..20]), some(short)));
+    }
+
+    // a core that offered no save memory at the start has a file of its own (S14)
+    #[test]
+    fn without_save_memory_at_the_start_nothing_is_ever_written() {
+        let s = Saves::with(&[("game.srm", A)]);
+        let (mut battery, _) = s.start(&[]);
+        assert_eq!(battery.save(&[]).unwrap(), 0);
+        assert_eq!(battery.save(B).unwrap(), 0);
+        assert_eq!(s.names(), ["game.srm"]);
+        assert_eq!(s.srm(), some(A));
+    }
+
+    // ---- processes that are killed, and a disk that fills up
+
+    const DIR: &str = "VURETRO_TEST_SAVES_DIR";
+    const DO: &str = "VURETRO_TEST_SAVES_DO";
+    const BIG: usize = 64 * 1024;
+
+    fn whole(n: u8) -> Vec<u8> {
+        vec![n; BIG]
+    }
+
+    /// What the tests below run in a process of its own.
+    #[test]
+    #[ignore = "started by the tests below"]
+    fn the_process_of_the_tests_below() {
+        let (Ok(dir), Ok(what)) = (std::env::var(DIR), std::env::var(DO)) else {
+            return;
+        };
+        let dir = Path::new(&dir);
+        let words: Vec<_> = what.split(' ').collect();
+        let number = |i: usize| words[i].parse::<u32>().unwrap();
+        match words[0] {
+            // one session that saves and is killed after so many steps
+            "steps" => {
+                let (mut battery, _) = start(dir, &whole(0));
+                STEPS_LEFT.set(Some(number(1)));
+                for save in &words[2..] {
+                    battery.save(&whole(save.parse().unwrap())).unwrap();
+                }
+            }
+            // session after session, for ever; every save is another one
+            "loop" => {
+                for n in (1..=250u8).cycle() {
+                    let (mut battery, _) = start(dir, &whole(0));
+                    battery.save(&whole(n)).unwrap();
+                    battery.save(&whole(n + 1)).unwrap();
+                    let _ = fs::write(dir.join("../running"), "");
+                }
+            }
+            // a save on a disk that is full before the end of it
+            "full" => {
+                let (mut battery, _) = start(dir, &whole(0));
+                battery.save(&whole(9)).unwrap_err();
+            }
+            "state" => {
+                use vuretro_play::ports::Files;
+                let path = dir.join("game.state1");
+                crate::files::DiskFiles.write(&path, &whole(9)).unwrap_err();
+            }
+            other => panic!("{other}"),
+        }
+    }
+
+    /// The test above in a process of its own. `limit`: no file can get longer than 4 KiB, and a
+    /// write that goes on fails ("error") or kills the process ("kill").
+    pub(crate) fn process(dir: &Path, what: &str, limit: &str) -> Command {
+        let limit = match limit {
+            "error" => "trap '' XFSZ; ulimit -f 8; ",
+            "kill" => "ulimit -c 0; ulimit -f 8; ",
+            _ => "",
+        };
+        let mut c = Command::new("/bin/sh");
+        c.arg("-c")
+            .arg(format!("{limit}exec \"$0\" \"$@\""))
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", "--ignored"])
+            .arg("battery::tests::the_process_of_the_tests_below")
+            .env(DIR, dir)
+            .env(DO, what)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        c
+    }
+
+    #[cfg(unix)]
+    mod killed {
+        use super::*;
+        use std::os::unix::process::ExitStatusExt;
+
+        /// Every file with a real name is one whole save.
+        fn check_whole(s: &Saves, when: &str) {
+            for name in s.names().iter().filter(|n| !n.starts_with('.')) {
+                let bytes = s.read(name).unwrap();
+                assert_eq!(bytes.len(), BIG, "{when}: {name}");
+                assert!(bytes.iter().all(|b| *b == bytes[0]), "{when}: {name}");
+            }
+        }
+
+        // B2 (01b): at each step of a session that writes `saves` over 1, with 2 and 3 as copies
+        fn kill_at_each_step(saves: &str) {
+            let mut steps = 0;
+            loop {
+                let s = Saves::with(&[
+                    ("game.srm", &whole(1)),
+                    ("game.srm.bak", &whole(2)),
+                    ("game.srm.bak2", &whole(3)),
+                ]);
+                let what = format!("steps {steps} {saves}");
+                let status = process(s.0.path(), &what, "").status().unwrap();
+                check_whole(&s, &what);
+                assert!(s.srm().is_some(), "{what}: there is a save");
+                // the save that was replaced last is whole in the first copy
+                match s.srm().unwrap()[0] {
+                    1 => {}
+                    5 => assert!(s.bak() == Some(whole(1)), "{what}"),
+                    0 => assert!(s.bak() == Some(whole(5)), "{what}"),
+                    other => panic!("{what}: {other}"),
+                }
+                // the next start loads what is there and goes on
+                let (mut battery, memory) = s.start(&whole(0));
+                assert!(Some(memory) == s.srm());
+                battery.save(&whole(77)).unwrap();
+                assert!(s.srm() == Some(whole(77)));
+                check_whole(&s, &what);
+                if status.success() {
+                    break;
+                }
+                assert_eq!(status.signal(), Some(9), "{what}");
+                steps += 1;
+            }
+            assert!(steps >= 6, "only {steps} steps were seen");
+        }
+
+        #[test]
+        fn at_each_step_of_an_ordinary_save_one_whole_save_is_left() {
+            kill_at_each_step("5");
+        }
+
+        #[test]
+        fn at_each_step_of_erasing_a_save_the_good_one_is_left() {
+            kill_at_each_step("5 0");
+        }
+
+        // B2 (01b): at any moment
+        #[test]
+        fn a_process_killed_fifty_times_while_it_saves_leaves_whole_saves() {
+            let dir = tempfile::tempdir().unwrap();
+            let s = Saves(tempfile::tempdir_in(dir.path()).unwrap());
+            fs::write(s.at("game.srm"), whole(1)).unwrap();
+            for n in 0..50u64 {
+                let running = dir.path().join("running");
+                let _ = fs::remove_file(&running);
+                let mut child = process(s.0.path(), "loop", "").spawn().unwrap();
+                let start = std::time::Instant::now();
+                while !running.exists() && start.elapsed().as_secs() < 60 {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                let ran = running.exists();
+                std::thread::sleep(std::time::Duration::from_micros(n * 997 % 40_000));
+                child.kill().unwrap();
+                child.wait().unwrap();
+                assert!(ran, "it never saved");
+                check_whole(&s, &format!("kill {n}"));
+                assert!(s.srm().is_some() && s.bak().or(s.bak2()).is_some());
+            }
+        }
+
+        // B1 (01a), and a kill in the middle of the bytes. Real writes that stop after 4 KiB; the
+        // Mac's own disk is not filled.
+        #[test]
+        fn a_write_that_stops_halfway_leaves_the_old_save() {
+            for (what, name) in [("full", "game.srm"), ("state", "game.state1")] {
+                let s = Saves::with(&[(name, &whole(1))]);
+                let status = process(s.0.path(), what, "error").status().unwrap();
+                assert!(status.success(), "{what}: the failure is reported");
+                assert!(s.read(name) == Some(whole(1)), "{what}");
+                assert_eq!(s.names(), [name], "{what}: nothing is left behind");
+
+                let status = process(s.0.path(), what, "kill").status().unwrap();
+                assert!(status.signal().is_some(), "{what}: {status}");
+                assert!(s.read(name) == Some(whole(1)), "{what}");
+                check_whole(&s, what);
+            }
+        }
+    }
+}

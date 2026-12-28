@@ -16,10 +16,7 @@ const LEFTOVER_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 ///
 /// The new file keeps the mode of the old one. A file that may not be written is refused: a rename
 /// asks only for the permission of the folder. A link is followed and stays a link.
-pub(super) fn replace(
-    path: &Path,
-    write: impl FnOnce(&mut File) -> io::Result<()>,
-) -> io::Result<()> {
+pub fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     let target = real_path(path)?;
     if let Some(dir) = target.parent() {
         fs::create_dir_all(dir)?;
@@ -52,7 +49,7 @@ pub(super) fn replace(
 }
 
 /// Removes what a stopped save of `path` left behind: our own exact names, older than a day.
-pub(super) fn sweep_tmp(path: &Path) {
+pub fn sweep_tmp(path: &Path) {
     let Ok(target) = real_path(path) else { return };
     let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
         return;
@@ -121,12 +118,7 @@ const COPIES: usize = 5;
 /// Keeps `bytes`, a file that was not understood, as `<dir>/<stem>-<unix seconds>.json` and
 /// returns the name. Bytes equal to those of the newest copy are not copied again. Only this
 /// account can open the folder and the copy.
-pub(super) fn keep_copy(
-    bytes: &[u8],
-    dir: &Path,
-    stem: &str,
-    now: SystemTime,
-) -> io::Result<String> {
+pub fn keep_copy(bytes: &[u8], dir: &Path, stem: &str, now: SystemTime) -> io::Result<String> {
     make_private_dir(dir)?;
     let before = copies(dir, stem)?;
     let mut at = (
