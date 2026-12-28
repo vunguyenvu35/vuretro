@@ -26,6 +26,9 @@ pub struct ProcInfo {
     pub cmd: Vec<String>,
     /// When it started (seconds since the epoch): with the PID, which process it is.
     pub start_time: u64,
+    /// Whether its short name is one of Wine's loaders. Read for games only: always false in a look
+    /// for Steam.
+    pub wine: bool,
 }
 
 /// The process table a look reads (sysinfo's on the real machine): a command line is read when

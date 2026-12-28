@@ -24,7 +24,7 @@ Adapters are in `crates/library/src/adapters/`.
 ## Findings and decisions
 - The defect is confirmed by reading, not by a run. A second path (launcher under 0.6 s) leaves the game running unseen; the same fix covers it.
 - Follow inside `poll`: no change to `NativeSpec`, `GameProcess`, `App`, events or stored files. Level 1, no ADR.
-- DEF-034's look is reused from a new `adapters/wine_procs/`; moved in run 1b, after STEAM-1 slice 4. Checked against 082e88c on 2026-12-29: files and lines in design section 3. Steam keeps its own rule (its test counts how often arguments are read), so only games get the wider one.
+- DEF-034's look is reused from `adapters/wine_procs/` (moved in run 1b, below). Steam keeps its own rule (its test counts how often arguments are read), so only games get the wider one.
 - Services never hold a session, so a `winedevice.exe` without a wineserver does not either.
 - Run 0 is written (ba, 2026-12-28): `docs/01-business-analysis/spec/pc-quickexit.md` revision 3, REQ-QEXIT-06 and -18 to -25, each criterion with its H test. UC-28 follows it.
 - Design section 9: option B taken on recommendation, under the user's word of 2026-12-28 (CD-046); stays in the final review (REQ-QEXIT-25).
@@ -37,6 +37,14 @@ Adapters are in `crates/library/src/adapters/`.
 - Setup steps can run `wineserver -k` on the game's prefix: `wine_installer.rs` `stop_prefix_server`, and the command runner near line 1839 when a command fails.
 - For the PM, a possible new row: the play time of a session is lost when vuretro is quit during a Windows game.
 
+## Run 1b: the move (engineer, 2026-12-29)
+- `wine_procs/`: `mod.rs` (trait `ProcSys`), `matching.rs`, `tie_macos.rs`, `real.rs` (`RealProcs`), `look.rs` (`Server`, `server_state`, `is_wineserver`, `is_service`, `tied_now`). `SteamSys: ProcSys`; `RealSys` holds a `RealProcs` and passes its seven calls on; `now_secs` is the trait's own in both.
+- `ProcInfo.wine` is there and always false (`Table::list` in `real.rs`).
+- Two names `look`: the module `wine_procs::look` and the function `matching::look`.
+- `steam/mod.rs` imports `matching` only: outside the tests nothing in Steam uses `tie_macos`, and the import would be a warning.
+- For 2a: `RealProcs::new()` takes no rule yet; `Tie::ours_with_regions` calls `is_candidate(&p.cmd)` itself, so the wider rule has to reach it without a change for Steam. Code that only 2c will call is dead code for `-D warnings`.
+- Order of runs: 2a, 2b, then 1a, 2c, 3 (plan: `docs/08-implementation/reports/engineer/2026-12-29-plan-PC-HANDOFF-1.md`).
+
 ## Commands and results
 - `ps`, read only, 2026-12-28: no Wine, Steam or vuretro process.
 - `node scripts/docs-linkcheck.mjs` before the documents: 142 problems; after: 142, none in the files of this item.
@@ -47,5 +55,5 @@ Adapters are in `crates/library/src/adapters/`.
 
 ## Left to do
 - Useful, not blocking: mapped files of one real game, read only, for the time of the walk (domain-expert, 5 min).
-- Runs 1a, 1b, 2a, 2b, 2c, 3 and the test, with files and what may run beside them: design section 11. By size level 2 (PM).
+- Runs 1a, 2a, 2b, 2c, 3 and the test, with files and what may run beside them: design section 11. By size level 2 (PM).
 - After the merge: SAD, `wine_procs/` and the follow (ta, 15 min).

@@ -4,9 +4,9 @@
 //! prefix's now: `matching::Tie` with nothing remembered, repeated right before the signal.
 //! Nothing here starts a process.
 
-use super::matching::{classify, is_candidate, program_of, Drives, Kind, Tie, WalkEnd, Walks};
-use super::probe::is_wineserver;
-use super::{ChildSeen, EngineChoice, ProcInfo, ServerDir, SteamAdapter, SteamSys};
+use super::super::wine_procs::look::{is_service, server_state, tied_now, Server};
+use super::matching::{classify, is_candidate, Drives, Kind};
+use super::{ChildSeen, EngineChoice, ProcInfo, SteamAdapter};
 use std::cell::Cell;
 use std::path::Path;
 use std::time::Duration;
@@ -24,14 +24,6 @@ const SERVER_POLL: Duration = Duration::from_millis(250);
 const END_WAIT: Duration = Duration::from_millis(500);
 const END_POLL: Duration = Duration::from_millis(50);
 
-/// Whether the prefix's Wine server runs. `Unknown` is treated as `Yes`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Server {
-    Yes,
-    No,
-    Unknown,
-}
-
 /// The processes proven the prefix's, now.
 struct PrefixLook {
     server: Server,
@@ -45,87 +37,11 @@ struct PrefixLook {
     complete: bool,
 }
 
-/// Windows' own background services, from the system folders only.
-pub(super) fn is_service(p: &ProcInfo) -> bool {
-    let Some(program) = program_of(&p.cmd) else {
-        return false;
-    };
-    let program = program.to_lowercase().replace('/', "\\");
-    let Some((dir, name)) = program.rsplit_once('\\') else {
-        return false;
-    };
-    matches!(
-        dir,
-        r"c:\windows" | r"c:\windows\system32" | r"c:\windows\syswow64"
-    ) && matches!(
-        name,
-        "winedevice.exe"
-            | "services.exe"
-            | "plugplay.exe"
-            | "svchost.exe"
-            | "rpcss.exe"
-            | "explorer.exe"
-            | "conhost.exe"
-    )
-}
-
-/// Those of `procs` that hold `server` now, with nothing remembered from an earlier look, and
-/// whether every walk came to its end. `walk` is the time left for walks.
-fn tied_now<'a>(
-    sys: &dyn SteamSys,
-    server: &ServerDir,
-    procs: &'a [ProcInfo],
-    walk: &Cell<Duration>,
-) -> (Vec<&'a ProcInfo>, bool) {
-    let cut = Cell::new(false);
-    let regions = |pid: u32, from: u64, max: u32, budget, hit: &dyn Fn(&Path) -> bool| {
-        let step = sys.region_walk(pid, from, max, budget, hit);
-        walk.set(walk.get().saturating_sub(step.spent));
-        if matches!(step.end, WalkEnd::TimeBound | WalkEnd::CallBound) {
-            cut.set(true);
-        }
-        step
-    };
-    let walks = Walks {
-        regions: &regions,
-        // one rank for all: every process is looked at, whatever else is tied
-        kind: &|_| Kind::Steam,
-        others: true,
-        budget: walk.get(),
-    };
-    let tied = Tie::default().ours_with_regions(
-        procs,
-        Some(server),
-        &|pid| sys.descriptor_paths(pid),
-        &walks,
-        false,
-        sys.now_secs(),
-    );
-    // without time left, a process may not have been walked at all
-    (tied, !cut.get() && !walk.get().is_zero())
-}
-
 impl SteamAdapter {
     /// Whether the prefix's Wine server is among `procs`. One whose files cannot be read, or a
     /// prefix that cannot be read, may be it; a prefix that is not there has none.
     pub(super) fn server_state(&self, procs: &[ProcInfo]) -> Server {
-        let prefix = self.prefix();
-        let Some(dir) = self.sys.server_dir(&prefix) else {
-            let missing = std::fs::symlink_metadata(&prefix)
-                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
-            return if missing { Server::No } else { Server::Unknown };
-        };
-        let mut state = Server::No;
-        for p in procs.iter().filter(|p| is_wineserver(p)) {
-            match self.sys.descriptor_paths(p.pid) {
-                Some(paths) if dir.held_by(&paths) => return Server::Yes,
-                Some(_) => {}
-                // it ended since the list was read
-                None if !self.sys.alive(p.pid, p.start_time) => {}
-                None => state = Server::Unknown,
-            }
-        }
-        state
+        server_state(self.sys.as_ref(), &self.prefix(), procs)
     }
 
     /// What of `procs` is the prefix's, proven now.

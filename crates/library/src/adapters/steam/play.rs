@@ -5,9 +5,9 @@
 //! two looks); `ran_for` is the game's own time; `stop` ends the game's PIDs only: SIGTERM, then
 //! SIGKILL to those still there after `stop_grace`. Steam and its wineserver are never touched.
 
+use super::super::wine_procs::look::is_service;
 use super::client::started_with;
 use super::command::{self, Action, SteamArg};
-use super::leftover::is_service;
 use super::matching::{classify, Drives, Kind, ProcInfo, RegionStats, Tie};
 use super::probe::{server_seen, tied, tied_to, Look};
 use super::registry::parse_active_user;

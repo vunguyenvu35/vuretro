@@ -230,7 +230,7 @@ pub(super) fn signal_if(pid: u32, start_time: u64, kill: bool) -> bool {
 }
 
 /// The Wine server directory of `prefix`: `stat` of the folder and this user's ID.
-pub(super) fn server_dir(prefix: &Path) -> Option<ServerDir> {
+pub(in crate::adapters) fn server_dir(prefix: &Path) -> Option<ServerDir> {
     let meta = std::fs::metadata(prefix).ok()?;
     // SAFETY: getuid has no preconditions and cannot fail.
     let uid = unsafe { libc::getuid() };

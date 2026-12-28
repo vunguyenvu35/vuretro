@@ -4,7 +4,7 @@
 //! pictures are never asked for. The rule is here, without the machine; the list itself comes from
 //! `window_macos`.
 
-use super::leftover::Server;
+use super::super::wine_procs::look::Server;
 use super::probe::{self, Look};
 use super::{ChildSeen, Drives, Kind, ProcInfo, SteamAdapter};
 use std::collections::{HashMap, HashSet};

@@ -3,6 +3,7 @@
 //! then classified by its Windows program only. The supervisor, Play and Stop use this one rule.
 //! No environment and no credential is read, and no Wine process is started.
 
+use super::super::wine_procs::look::is_wineserver;
 use super::matching::{
     classify as kind_of, Drives, Kind, ProcInfo, ServerDir, Tie, Walks, WALK_BUDGET,
 };
@@ -71,14 +72,6 @@ pub fn server_seen(sys: &dyn SteamSys, server: Option<&ServerDir>, procs: &[Proc
         sys.descriptor_paths(p.pid)
             .is_some_and(|paths| server.held_by(&paths))
     })
-}
-
-/// Whether `p` is a Wine server (`.../bin/wineserver`, a Mac program).
-pub(super) fn is_wineserver(p: &ProcInfo) -> bool {
-    p.cmd
-        .first()
-        .and_then(|a| a.rsplit('/').next())
-        .is_some_and(|name| name == "wineserver")
 }
 
 /// The probe of `procs` (the whole list) for the Steam prefix at `prefix`. `any` also counts the
