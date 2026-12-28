@@ -1,14 +1,16 @@
 use super::bundle;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use vuretro_core::model::CoreOptionDef;
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::{CoverJob, Exit, GameProcess, LaunchSpec, Launcher, NativeSpec};
-use vuretro_core::protocol::{self, Event};
+use vuretro_core::protocol::{self, Event, Request};
 
 /// Starts `vuretro-runner` as a child process, so a crashing core never takes the UI down.
 pub struct ProcessLauncher {
@@ -23,6 +25,9 @@ impl ProcessLauncher {
 
 /// A command (program and arguments) and the environment to run it in.
 type StopCommand = (Vec<String>, Vec<(String, String)>);
+
+/// How often a game that was asked to close is looked at while the app waits for its end.
+const CLOSE_POLL: Duration = Duration::from_millis(20);
 
 /// How long a game that was asked to close may take, counted from the first request.
 #[derive(Clone, Copy)]
@@ -46,10 +51,14 @@ struct Runner {
     /// When it was asked to close, the first time.
     asked: Option<Instant>,
     limits: Limits,
+    /// It said that the game was left (its `exit` event). Set by the thread that reads.
+    left: Arc<AtomicBool>,
     log: PathBuf,
     /// What the runner reported, read from its standard output by a thread of its own: the
     /// runner must never wait for the app to read it.
     reports: Receiver<Event>,
+    /// Reports that were passed over while looking for the reason of a failure.
+    passed: Vec<Event>,
     reader: Option<JoinHandle<()>>,
     /// What ends the program's own helpers (see `NativeSpec::stop`), with the environment to run
     /// it in.
@@ -57,11 +66,19 @@ struct Runner {
 }
 
 /// Read the runner's output line by line and pass on the events among them. Everything else
-/// (what a core prints) is skipped. Ends when the output does.
-fn read_events(output: impl Read, to: Sender<Event>) {
+/// (what a core prints, text or not) is skipped. Ends when the output does. `left` is set once
+/// the game was left.
+fn read_events(output: impl Read, to: Sender<Event>, left: &AtomicBool) {
     for line in BufReader::new(output).lines() {
-        let Ok(line) = line else { break };
+        let line = match line {
+            Ok(line) => line,
+            Err(e) if e.kind() == ErrorKind::InvalidData => continue,
+            Err(_) => break,
+        };
         if let Some(event) = protocol::parse(&line) {
+            if matches!(event, Event::Exit { .. }) {
+                left.store(true, Ordering::Relaxed);
+            }
             if to.send(event).is_err() {
                 break;
             }
@@ -72,6 +89,7 @@ fn read_events(output: impl Read, to: Sender<Event>) {
 impl GameProcess for Runner {
     fn poll(&mut self) -> Result<Option<Exit>, String> {
         let Some(status) = self.child.try_wait().map_err(|e| e.to_string())? else {
+            self.end_if_overdue();
             return Ok(None);
         };
         let detail = if status.success() {
@@ -97,10 +115,27 @@ impl GameProcess for Runner {
 
     fn stop(&mut self) {
         self.cleanup();
-        let _ = self.child.kill();
+        let Some(requests) = &mut self.requests else {
+            let _ = self.child.kill();
+            return;
+        };
+        if self.asked.is_some() {
+            return; // pressed again: it may be saving, and the limits decide
+        }
+        self.asked = Some(Instant::now());
+        let line = format!("{}\n", protocol::encode_request(Request::Close));
+        if let Err(e) = requests.write_all(line.as_bytes()) {
+            log::info!("the game cannot be asked to close ({e}): ending it");
+            let _ = self.child.kill();
+        }
     }
 
     fn wait(&mut self) {
+        // one that was asked to close is not waited for longer than its limits
+        while self.asked.is_some() && matches!(self.child.try_wait(), Ok(None)) {
+            self.end_if_overdue();
+            std::thread::sleep(CLOSE_POLL);
+        }
         let _ = self.child.wait();
         // what the program started besides itself (Wine's server, a mounted disc image) is
         // ended with it, however it ended
@@ -112,11 +147,29 @@ impl GameProcess for Runner {
     }
 
     fn events(&mut self) -> Vec<Event> {
-        self.reports.try_iter().collect()
+        let mut events = std::mem::take(&mut self.passed);
+        events.extend(self.reports.try_iter());
+        events
     }
 }
 
 impl Runner {
+    /// Kill the game when it was asked to close and has passed a limit: it did not leave the
+    /// game (it hangs, still loads, or is an older runner that knows no requests), or it left
+    /// and its core does not finish.
+    fn end_if_overdue(&mut self) {
+        let Some(asked) = self.asked else { return };
+        let limit = if self.left.load(Ordering::Relaxed) {
+            self.limits.end
+        } else {
+            self.limits.leave
+        };
+        if asked.elapsed() >= limit {
+            log::warn!("the game did not close within {limit:?}: ending it");
+            let _ = self.child.kill();
+        }
+    }
+
     /// Run the command that ends what the program started besides itself, once.
     fn cleanup(&mut self) {
         let Some((argv, env)) = self.stop.take() else {
@@ -134,15 +187,20 @@ impl Runner {
     }
 
     /// The reason the runner gave for failing, if it gave one. The reader may still be
-    /// finishing when the process has just ended, so it is waited for.
+    /// finishing when the process has just ended, so it is waited for. What else it reported
+    /// stays for `events`: the play time of a game whose core crashed as it was unloaded counts.
     fn reported_error(&mut self) -> Option<String> {
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();
         }
-        self.reports.try_iter().find_map(|e| match e {
-            Event::Error { message } => Some(message),
-            _ => None,
-        })
+        let mut reason = None;
+        for event in self.reports.try_iter() {
+            match event {
+                Event::Error { message } => reason = reason.or(Some(message)),
+                other => self.passed.push(other),
+            }
+        }
+        reason
     }
 }
 
@@ -188,23 +246,26 @@ impl Launcher for ProcessLauncher {
                     .flat_map(|n| ["--load-slot".to_string(), n.to_string()]),
             )
             .arg("--events")
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(log)
             .spawn()
             .map_err(|e| format!("cannot start runner: {e}"))?;
         let (to, reports) = channel();
-        let reader = child
-            .stdout
-            .take()
-            .map(|out| std::thread::spawn(move || read_events(out, to)));
+        let left = Arc::new(AtomicBool::new(false));
+        let reader = child.stdout.take().map(|out| {
+            let left = left.clone();
+            std::thread::spawn(move || read_events(out, to, &left))
+        });
         Ok(Box::new(Runner {
+            requests: child.stdin.take(),
             child,
-            requests: None,
+            left,
             asked: None,
             limits: LIMITS,
             log: log_path,
             reports,
+            passed: Vec::new(),
             reader,
             stop: None,
         }))
@@ -240,9 +301,11 @@ impl Launcher for ProcessLauncher {
             child,
             requests: None,
             asked: None,
+            left: Arc::default(),
             limits: LIMITS,
             log: log_path,
             reports,
+            passed: Vec::new(),
             reader: None,
             stop: spec.stop.clone().map(|argv| (argv, spec.env.clone())),
         }))
@@ -322,7 +385,7 @@ mod tests {
             line(&Event::Progress { played_secs: 30 }), // on the end of a half line: lost
         );
         let (to, from) = channel();
-        read_events(text.as_bytes(), to);
+        read_events(text.as_bytes(), to, &AtomicBool::new(false));
         assert_eq!(from.try_iter().collect::<Vec<_>>(), vec![ready, saved]);
     }
 
@@ -331,7 +394,7 @@ mod tests {
         let (to, from) = channel();
         drop(from);
         let many = line(&Event::Progress { played_secs: 1 }).repeat(1000);
-        read_events(many.as_bytes(), to); // returns instead of reading on for nothing
+        read_events(many.as_bytes(), to, &AtomicBool::new(false)); // returns instead of reading on for nothing
     }
 
     /// A real process that says things and fails, run through the same code as the runner.
@@ -363,14 +426,18 @@ mod tests {
             .unwrap();
         let (to, reports) = channel();
         let out = child.stdout.take().unwrap();
+        let left = Arc::new(AtomicBool::new(false));
+        let seen = left.clone();
         Runner {
+            left,
             requests: child.stdin.take(),
             asked: None,
             limits: LIMITS,
             child,
             log: PathBuf::from("/nonexistent/runner.log"),
             reports,
-            reader: Some(std::thread::spawn(move || read_events(out, to))),
+            passed: Vec::new(),
+            reader: Some(std::thread::spawn(move || read_events(out, to, &seen))),
             stop: None,
         }
     }
@@ -558,7 +625,7 @@ mod tests {
         let mut out = b"\xff\xfe from a core\n".to_vec();
         out.extend(line(&left).bytes());
         let (to, from) = channel();
-        read_events(&out[..], to);
+        read_events(&out[..], to, &AtomicBool::new(false));
         assert_eq!(from.try_iter().collect::<Vec<_>>(), vec![left]);
     }
 

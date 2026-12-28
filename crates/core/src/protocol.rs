@@ -1,13 +1,22 @@
-//! What the game runner tells the app while it plays.
+//! What the game runner tells the app while it plays, and what the app asks of it.
 //!
-//! The runner is a separate process, so the two talk through its standard output: one JSON
-//! object per line, started by `--events`. This is the shape of those lines, written by the
-//! runner and read by the app, so the two cannot drift apart.
+//! The runner is a separate process, so the two talk through its standard output and input: one
+//! JSON object per line, started by `--events`. This is the shape of those lines, with writer
+//! and reader side by side, so the two cannot drift apart.
+//!
+//! From the runner to the app ([`Event`]):
 //!
 //! ```text
 //! {"vuretro":1,"event":"ready","core":"snes9x","core_version":"1.62","width":256,...}
 //! {"vuretro":1,"event":"state","action":"saved","slot":1}
 //! {"vuretro":1,"event":"exit","played_secs":1832}
+//! ```
+//!
+//! From the app to the runner ([`Request`], ADR-016). The end of the input asks for nothing:
+//! when vuretro is quit the game stays open.
+//!
+//! ```text
+//! {"vuretro":1,"command":"close"}
 //! ```
 //!
 //! Cores are C code that may print to the same output, so a reader skips every line that is
@@ -94,14 +103,29 @@ pub enum Request {
     Close,
 }
 
-/// The text of one request, without a line break.
-pub fn encode_request(_request: Request) -> String {
-    String::new()
+/// A request as it is written, with the version beside it.
+#[derive(Serialize, Deserialize)]
+struct RequestLine {
+    vuretro: u32,
+    #[serde(flatten)]
+    request: Request,
 }
 
-/// The request on `line`, or `None` when the line is something else.
-pub fn parse_request(_line: &str) -> Option<Request> {
-    None
+/// The text of one request, without a line break.
+pub fn encode_request(request: Request) -> String {
+    // serializing plain data into a string cannot fail
+    serde_json::to_string(&RequestLine {
+        vuretro: VERSION,
+        request,
+    })
+    .unwrap_or_default()
+}
+
+/// The request on `line`, or `None` when the line is something else (a request or a version
+/// from the future among them).
+pub fn parse_request(line: &str) -> Option<Request> {
+    let parsed: RequestLine = serde_json::from_str(line.trim()).ok()?;
+    (parsed.vuretro == VERSION).then_some(parsed.request)
 }
 
 #[cfg(test)]

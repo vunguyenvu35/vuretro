@@ -180,6 +180,12 @@ fn a_game_stopped_before_its_first_frame_changes_nothing_in_the_saves() {
     std::fs::write(rig.at("saves/game.srm"), [9; 64]).unwrap();
     std::fs::write(rig.at("saves/game.stateauto"), [7; 16]).unwrap();
     let mut game = rig.launch();
+    // the 3 s of Stop are not to run out while a busy computer still starts the program: ask
+    // when the core is there and the game is being loaded
+    let log = Paths::new(rig.at("data")).runner_log();
+    until("the core is loaded", || {
+        std::fs::read_to_string(&log).is_ok_and(|text| text.contains("core: "))
+    });
     game.stop();
     let exit = ended(&mut *game);
     assert!(exit.success, "it closed by itself: {}", exit.detail);

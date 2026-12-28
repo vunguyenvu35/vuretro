@@ -1,12 +1,39 @@
 //! Being asked to close by the app (Stop), with a line on the standard input
 //! (see `vuretro_core::protocol::Request`).
 
+use std::io::{BufRead, ErrorKind};
+use std::sync::atomic::{AtomicBool, Ordering};
+use vuretro_core::protocol::{self, Request};
+
+static REQUESTED: AtomicBool = AtomicBool::new(false);
+
 /// Start to listen for requests, in a thread of its own.
-pub fn listen() {}
+pub fn listen() {
+    let listener = std::thread::Builder::new().name("requests".into());
+    if let Err(e) = listener.spawn(|| read_requests(std::io::stdin().lock(), &REQUESTED)) {
+        log::warn!("cannot listen to the app, Stop will end the game without saving: {e}");
+    }
+}
+
+/// Read lines until one asks to close, and set `requested` then. Other lines are skipped. The
+/// end of the input asks for nothing: vuretro was quit, and the game goes on.
+fn read_requests(input: impl BufRead, requested: &AtomicBool) {
+    for line in input.lines() {
+        match line {
+            Ok(line) if protocol::parse_request(&line) == Some(Request::Close) => {
+                requested.store(true, Ordering::Relaxed);
+                return;
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::InvalidData => {} // not text: a line to skip
+            Err(_) => return,
+        }
+    }
+}
 
 /// Whether the app has asked to close the game.
 pub fn requested() -> bool {
-    false
+    REQUESTED.load(Ordering::Relaxed)
 }
 
 /// Whether the game is to be left although nobody closed its window: the app asked for it, or
