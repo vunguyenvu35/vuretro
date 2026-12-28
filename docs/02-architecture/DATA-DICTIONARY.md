@@ -1,16 +1,16 @@
 ---
 id: DATA-DICTIONARY
 status: draft
-date: 2026-12-23
+date: 2026-12-28
 author-role: ta
-sources: crates/core/src/paths.rs, model.rs, pcprofile.rs, registry.rs, backup.rs; crates/settings/src/lib.rs, scoped.rs; crates/controls/src/lib.rs, macros.rs; crates/library/src/adapters/{store,dirs,pc_profile,pc_recipes,game_fixes,pc_art,wine_installer,cabextract,gptk}.rs, adapters/steam/{mod,setup,client,log,library,remove}.rs, scan.rs, archive/staging.rs; crates/core/src/steam.rs, steam_library.rs; crates/runner/src/main.rs; crates/play/src/session.rs; crates/library/data/*.json; crates/core/data/systems.json
-links: docs/02-architecture/ARCHITECTURE.md, docs/03-design/WIZ-ARCHIVE/tech-design.md, docs/03-design/STEAM-1/tech-design.md, docs/02-architecture/adr/ADR-008-steam-shared-setup-and-supervisor.md, docs/02-architecture/adr/ADR-010-steam-games-library-and-play.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md, docs/02-architecture/adr/ADR-005-base-failure-record-and-log.md, docs/02-architecture/adr/ADR-006-cabextract-provisioning.md, docs/03-design/BASE-RETRY/tech-design.md, docs/04-wbs/backlog.md (DOC-16.6, DOCREF-IFDD-1)
+sources: crates/core/src/paths.rs, model.rs, pcprofile.rs, registry.rs, backup.rs; crates/settings/src/lib.rs, scoped.rs; crates/controls/src/lib.rs, macros.rs; crates/library/src/adapters/{store,dirs,pc_profile,pc_recipes,game_fixes,pc_art,wine_installer,cabextract,gptk}.rs, adapters/steam/{mod,setup,client,command,engine_copy,log,library,remove}.rs, scan.rs, archive/staging.rs; crates/core/src/steam.rs, steam_library.rs; crates/runner/src/main.rs; crates/play/src/session.rs; crates/library/data/*.json; crates/core/data/systems.json
+links: docs/02-architecture/ARCHITECTURE.md, docs/03-design/WIZ-ARCHIVE/tech-design.md, docs/03-design/STEAM-1/tech-design.md, docs/02-architecture/adr/ADR-008-steam-shared-setup-and-supervisor.md, docs/02-architecture/adr/ADR-010-steam-games-library-and-play.md, docs/02-architecture/adr/ADR-004-archive-job-and-staging.md, docs/02-architecture/adr/ADR-005-base-failure-record-and-log.md, docs/02-architecture/adr/ADR-006-cabextract-provisioning.md, docs/03-design/BASE-RETRY/tech-design.md, docs/04-wbs/backlog.md (DOC-16.6, DOCREF-IFDD-1, DOCREF-IFDD-2), docs/02-architecture/adr/ADR-012-patched-winemac-for-steam-dock-and-tray.md, docs/03-design/DEF-024/tech-design.md
 ---
 Role: ta
 
 # Data dictionary
 
-What vuretro writes to disk and reads from disk: where, in what format, who owns it, every field. Derived from the serde types and the path builders in the code (read-only), not from memory: first written from the tree of 2026-12-15; on 2026-12-23 (DOCREF-IFDD-1, commit `82836a3`) the BASE-RETRY (ADR-005, ADR-006) and Steam (ADR-008 to ADR-011) parts were re-read and brought up to what is merged; the other sections were not re-read. Paths are built in one place, `Paths` (`crates/core/src/paths.rs`); the adapters create the folders. Anything not derivable from the code is an open question in section 19.
+What vuretro writes to disk and reads from disk: where, in what format, who owns it, every field. Derived from the serde types and the path builders in the code (read-only), not from memory: first written from the tree of 2026-12-15; on 2026-12-23 (DOCREF-IFDD-1, commit `82836a3`) the BASE-RETRY (ADR-005, ADR-006) and Steam (ADR-008 to ADR-011) parts were re-read and brought up to what is merged; the other sections were not re-read. On 2026-12-28 (DOCREF-IFDD-2, commit `eb94386`) Steam's engine copy (section 12.6; STEAM-TRAY-1, merged `cdc92fc`) and the macro keys and names (section 7; DEF-024, DEF-025, DEF-029) were brought up to what is merged. Paths are built in one place, `Paths` (`crates/core/src/paths.rs`); the adapters create the folders. Anything not derivable from the code is an open question in section 19.
 
 Conventions. "Required" for a JSON field means serde fails without it; a file that fails to parse is treated as absent (the loader returns the default) unless stated. "Default" is what serde or the loader supplies. All examples are synthetic.
 
@@ -60,7 +60,9 @@ Layout (builders in `Paths` unless noted):
     steam/                 shared Steam setup, macOS only (section 12.6; ADR-008, as built)
       state.json           setup marks, version 1
       prefix/              Steam's Wine prefix (client, its saved login, Steam games, their saves)
-    .steam-del-<time>/     temporary, while Remove Steam deletes (12.6)
+    steam-engine/          Steam's own copy of the Sikarugir engine, macOS only (section 12.6; ADR-012, as built)
+      sikarugir-10.0-<sha12>/   the copy: sikarugir-10.0/ and an empty mark file .winemac-<SHA-256>
+    .steam-del-<time>/ .steam-del-engine-<time>-<n>/   temporary, while Remove Steam deletes (12.6)
   runner/Vuretro.app       macOS bundle the runner starts from (generated, section 9)
   logs/runner.log logs/native.log
   logs/steam.log logs/steam.log.1 logs/steam-setup.log   Steam client output (and the run before) and setup lines, capped (12.6; as built)
@@ -199,7 +201,7 @@ Owner `vuretro_controls::ControlsConfig` (`crates/controls/src/lib.rs`); `vuretr
 
 ## 7. `config/macros.json`
 
-Owner `vuretro_controls::macros::MacroConfig` (`#[serde(default)]`); `macros::load` / `save`. Keys for games: `game_key()` = file name without extension, lower case.
+Owner `vuretro_controls::macros::MacroConfig` (`#[serde(default)]`); `macros::load` / `save`. Keys for games: `game_key()` = file name without extension, lower case (accented capitals too, `to_lowercase`). The extension is cut **once**, when the key is made from a path or a file name (`game_key` in `macros.rs`, `gameKey` in `ui/src/lib/macros.js`, the same rule); a name whose only dot comes first (`.hidden`) keeps it. A stored key is never cut again: `sanitized()`, run at every load and save, only lower-cases the keys of `games`, `profiles` and `active`, so a dot in a key belongs to the name (`dr. mario`) (DEF-024, DEF-025, merged `7bf4142`; [design](../03-design/DEF-024/tech-design.md)). Entries that older versions saved under a key cut too short stay where they are: nothing moves or renames them.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -209,7 +211,7 @@ Owner `vuretro_controls::macros::MacroConfig` (`#[serde(default)]`); `macros::lo
 | `profiles` | map game key to Profile[] | named macro sets per game; `Profile` = `{id, name, macros: Macro[]}` |
 | `active` | map game key to profile id | chosen profile per game |
 
-`Macro` (`#[serde(default)]`): `id`, `name` (strings), `enabled` (bool), `player` (usize), `key`, `pad` (string or null: trigger), `kind` (enum, snake_case, values in `macros.rs` line 20 region), `actions` (string[]), `rate_hz` (u32), `steps` (`{actions: string[], ms: u32}[]`), `repeat` (bool), `notation` (string or null), `mirror`, `auto_facing` (bool). Defaults come from `impl Default for Macro` (values not listed here: Q-9). Cleaned on save: unknown actions dropped, duplicates removed. Documented for users in `docs/09-user-guide/MACROS.md`.
+`Macro` (`#[serde(default)]`): `id`, `name` (strings), `enabled` (bool), `player` (usize), `key`, `pad` (string or null: trigger), `kind` (enum, snake_case, values in `macros.rs` line 20 region), `actions` (string[]), `rate_hz` (u32), `steps` (`{actions: string[], ms: u32}[]`), `repeat` (bool), `notation` (string or null), `mirror`, `auto_facing` (bool). Defaults come from `impl Default for Macro` (values not listed here: Q-9). Cleaned at every load and save (`Macro::sanitized`): unknown actions dropped, duplicate actions removed, `name` cut to 60 characters (`MAX_MACRO_NAME`; characters, not bytes, DEF-029, merged `b123398`). Documented for users in `docs/09-user-guide/MACROS.md`.
 
 ## 8. Core options and cheats
 
@@ -332,7 +334,7 @@ Also under `native/wine/` (as built, merged `fb41290`):
 | `dependencies` | string[] | `[]` | ids: `vcrun2015`, `directx9`, `openal`, `lavfilters` (verbs: `vcrun2015`, `d3dx9`, `openal`, `lavfilters`) |
 | `overrides` | string[] | `[]` | `WINEDLLOVERRIDES` entries, `name=mode[,mode]` |
 | `env` | map string to string | `{}` | extra environment; name `[A-Z0-9_]`, value one line |
-| `engine` | string or null | null | id of an engine (section 12.4); null is the default engine: the Wine found by `locate_wine` (`wine_installer.rs:369-380`, in this order: `VURETRO_WINE`, the Wine the app fetched into `native/wine` (Wine Staging 11.21, `WINE_URL`, `wine_installer.rs:32`), a `wine`/`wine64` on the `PATH`, CrossOver's), fetched when none is found. Exception: a profile whose `renderer` is `dxmt` and that names no engine runs on the Sikarugir engine (`engines.rs:145-151`, `engine_for`). The Steam setup always uses Sikarugir 10.0 (section 12.6) |
+| `engine` | string or null | null | id of an engine (section 12.4); null is the default engine: the Wine found by `locate_wine` (`wine_installer.rs:369-380`, in this order: `VURETRO_WINE`, the Wine the app fetched into `native/wine` (Wine Staging 11.21, `WINE_URL`, `wine_installer.rs:32`), a `wine`/`wine64` on the `PATH`, CrossOver's), fetched when none is found. Exception: a profile whose `renderer` is `dxmt` and that names no engine runs on the Sikarugir engine (`engines.rs`, `engine_for`). The Steam setup always uses Sikarugir 10.0 (section 12.6) |
 | `size` | string or null | null | `WxH`, each 320 to 7680 |
 | `keep_aspect` | bool or null | null | null means yes |
 | `scaling` | string or null | null | `smooth` or `basic` |
@@ -364,14 +366,14 @@ Also under `native/wine/` (as built, merged `fb41290`):
 
 (The other types in `pcprofile.rs`, `PcInstalled`, `ArchivePlan`, `ArchiveOutcome`, `ArchiveProgress`, are IPC shapes, not stored; `ArchiveIssue` derives `Deserialize` but is not persisted.)
 
-### 12.6 Steam setup `<data>/native/steam/` (macOS only; ADR-008, ADR-011; as built)
+### 12.6 Steam setup `<data>/native/steam/` and `<data>/native/steam-engine/` (macOS only; ADR-008, ADR-011, ADR-012; as built)
 
-One shared setup per Mac user, outside `native/pc/` so no per-game rule, leftover sweep or storage "leftover" detection applies to it. The storage view lists it as one item, group `steam`, not cleanable (removal is `remove_steam`).
+One shared setup per Mac user, outside `native/pc/` so no per-game rule, leftover sweep or storage "leftover" detection applies to it. The storage view lists it as one item, group `steam`, not cleanable (removal is `remove_steam`); the engine copy below is not in that item, it falls in the group `other` (`storage.rs`, `report`).
 
 | Item | Meaning |
 |---|---|
 | `state.json` | the setup marks (below); its presence marks the folder as vuretro's, and removal refuses a folder without it |
-| `prefix/` | Steam's Wine prefix on the Sikarugir 10.0 engine, Windows 10: `dosdevices/` with `c:` only (no `z:`), `drive_c/Program Files (x86)/Steam/` (the client, its config with Steam's saved login, logs, appcache), `.../Steam/steamapps/` (`libraryfolders.vdf`, `appmanifest_<appid>.acf`, `common/<installdir>/`: every Steam game), `drive_c/users/<user>/` (real folders: games' saves) |
+| `prefix/` | Steam's Wine prefix on the Sikarugir 10.0 engine (its processes run on Steam's copy of it, below; the prefix is made from the stock engine's template), Windows 10: `dosdevices/` with `c:` only (no `z:`), `drive_c/Program Files (x86)/Steam/` (the client, its config with Steam's saved login, logs, appcache), `.../Steam/steamapps/` (`libraryfolders.vdf`, `appmanifest_<appid>.acf`, `common/<installdir>/`: every Steam game), `drive_c/users/<user>/` (real folders: games' saves) |
 
 `state.json`:
 
@@ -384,7 +386,7 @@ One shared setup per Mac user, outside `native/pc/` so no per-game rule, leftove
 | Field | Type | Req. | Default | Meaning |
 |---|---|---|---|---|
 | `version` | u32 | yes | | 1 |
-| `engine` | string | yes | | the engine the prefix was made with (`sikarugir-10.0`); a later pinned engine reuses the prefix (Wine updates it at start) |
+| `engine` | string | yes | | the engine the prefix was made with (`sikarugir-10.0`, also when Steam runs on its copy: which of the two is used is not stored here); a later pinned engine reuses the prefix (Wine updates it at start) |
 | `done` | string[] | opt | `[]` | setup steps completed, in order: `engine`, `prefix`, `windows10`, `installer`, `client` (`ALL_MARKS`; the setup is complete when all five are there and `version` is 1); also `winetricks:<verb>` for a verb of `WINETRICKS_VERBS`, which is empty as built |
 | `installer_sha256` | string or null | opt | null | the pinned value the installer matched (ADR-009; pins in `INSTALLER_PINS`, `adapters/steam/mod.rs`), lower-case hex |
 | `created` | u64 | opt | 0 | unix seconds when the setup started |
@@ -393,17 +395,30 @@ One shared setup per Mac user, outside `native/pc/` so no per-game rule, leftove
 {"version":1,"engine":"sikarugir-10.0","done":["engine","prefix","windows10","installer","client"],"installer_sha256":"7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb","created":1797800000}
 ```
 
+Steam's engine copy, `native/steam-engine/` (STEAM-TRAY-1, STEAM-DOCK-2, ADR-012; merged `cdc92fc`, 2026-12-24, not released; `adapters/steam/engine_copy.rs`):
+
+| Item | Meaning |
+|---|---|
+| `sikarugir-10.0-<sha12>/` | one copy; `<sha12>` is the first 12 hex of the patched `winemac.so` (`84012d627121` today, r3.1; `STEAM_WINEMAC` in `engines.rs`), so a new build gets a new folder |
+| `sikarugir-10.0-<sha12>/sikarugir-10.0/` | an APFS clone (`clonefile`, never a full copy) of `native/engines/sikarugir-10.0`, in which only `wswine.bundle/lib/wine/x86_64-unix/winemac.so` is replaced by the build embedded in the app (`vendor/wine-winemac/`) |
+| `sikarugir-10.0-<sha12>/.winemac-<SHA-256>` | an empty file: the mark of a finished copy, with the full hash of the patched build |
+| `.work-<pid>/` | temporary, while a copy is made; renamed to its final name at the end |
+
+Life: made or checked (the hash of its `winemac.so`) only while no process of the Steam prefix runs: at the setup's `engine` step and before a start of Steam; otherwise only looked up. A copy that fails the check is made again, and copies of other builds are deleted. When it cannot be made (another stock `winemac.so`, a volume that cannot clone, a write error) Steam runs on the stock engine, which is never written. `VURETRO_STEAM_ENGINE=stock` (support only, read at app start) forces the stock engine. It is a cache: it can be deleted while Steam is closed, and is made again. Folders without a mark are left alone, and a link in place of `steam-engine/` is not followed.
+
+Written into the Steam prefix's registry with `wine reg add` before each start of Steam while it does not run (`command.rs`, `APPDEFAULTS`; REG_SZ, under `HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver`): `steam.exe` `ShowInDock` = `n` and `ShowTrayIcon` = `n`; `steamwebhelper.exe` `DockWhileWindow` = `y`. The stock driver ignores them.
+
 Never stored by vuretro, here or anywhere: a Steam credential, account name, Steam ID or the `ActiveUser` value. Files of Steam that vuretro reads: `steamapps/libraryfolders.vdf`, `steamapps/appmanifest_*.acf` (fields `appid`, `name`, `installdir`, `StateFlags`, `SizeOnDisk`, `BytesToDownload`, `BytesDownloaded`; text KeyValues, at most 64 levels and 1 MiB per file (`vdf.rs`, `MAX_DEPTH`, `MAX_BYTES`), malformed files skipped; format from documentation, confirmed on real files at G-1 B0) and one line of `prefix/system.reg` at setup (files read through `guard.rs`: no link, at most 16 MiB). Files it never opens: everything under `Steam/config/`, `Steam/userdata/`, `ssfn*`, Steam's `logs/`.
 
 Logs (as built; `adapters/steam/log.rs`, `client.rs`):
 
 | File | Content | Size and life |
 |---|---|---|
-| `logs/steam.log` | the app's own Steam lines (`[<unix time>] <text>`, steps and plain reasons only) and the standard output and error of the Steam processes the app starts | capped at 1 MiB (`STEAM_CAP`): a bigger file is emptied when the app next writes a line of its own to it or reads Steam's status. When the app starts Steam and Steam is not running, the file is first rotated: the previous one is kept as `steam.log.1` (replacing an older one), and `steam.log` starts empty (DEF-STEAM3-07, `bb3174a`) |
+| `logs/steam.log` | the app's own Steam lines (`[<unix time>] <text>`, steps and plain reasons only; at each cold start one line names the engine used, the patched copy or the stock one with the reason) and the standard output and error of the Steam processes the app starts | capped at 1 MiB (`STEAM_CAP`): a bigger file is emptied when the app next writes a line of its own to it or reads Steam's status. When the app starts Steam and Steam is not running, the file is first rotated: the previous one is kept as `steam.log.1` (replacing an older one), and `steam.log` starts empty (DEF-STEAM3-07, `bb3174a`) |
 | `logs/steam.log.1` | the `steam.log` of the run before | written only by the rotation, capped at 1 MiB before it is moved |
-| `logs/steam-setup.log` | the setup's steps and reasons | capped at 256 KiB (`SETUP_CAP`, as `winetricks.out`): emptied when bigger at the start of a setup |
+| `logs/steam-setup.log` | the setup's steps and reasons, with one line naming the engine used | capped at 256 KiB (`SETUP_CAP`, as `winetricks.out`): emptied when bigger at the start of a setup |
 
-None of the three is versioned or read back by the app; the page only gets their path in `SteamIssue.log`. Removal: the folder is renamed to `native/.steam-del-<unix time>` and deleted on a thread; a leftover from a crash is deleted at the next removal or setup (`remove.rs`, `sweep`). `library.json` is not touched.
+None of the three is versioned or read back by the app; the page only gets their path in `SteamIssue.log`. Removal: the folder is renamed to `native/.steam-del-<unix time>` and deleted on a thread; the engine copies go the same way, as `native/.steam-del-engine-<unix time>-<n>`; a leftover from a crash is deleted at the next removal or setup (`remove.rs`, `sweep`). `library.json` is not touched.
 
 ## 13. Archive staging (temporary)
 
