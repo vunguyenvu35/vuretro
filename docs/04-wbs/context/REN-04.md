@@ -42,8 +42,8 @@ All in `crates/library/src/adapters/`.
 - `settle_renderer` in `wine_installer.rs`, called by tests only (`Renderers::change` and `settle`; `play` still goes through `apply_profile` until 2b).
 - `ready` is written up to 4 times in a change: `renderer:changing`; the old marks and their record gone; the new mark and record; `changing` gone. When a write fails, it stops before the next copy.
 - A copy killed in the middle is tested (a process of our own, killed while the unfinished file is there). A kill while `ready` itself is written is not: `Ready::write` is still a plain write until 2b.
-- With the engine's folder gone and another renderer chosen, nothing is put back but the new renderer is still copied (rule 3); criterion 04c says "no library is changed". For the BA.
-- **Only DXVK starts with Wine's own when it cannot be had.** DXMT stops Play in `resolve_wine` (`dxmt_engine`, when its engine copy is not made yet), D3DMetal in `with_d3dmetal`; both give the person an error. For 2b and the BA.
+- With the engine's folder gone and another renderer chosen, nothing is put back but the new renderer is still copied (rule 3); criterion 04c says "no library is changed". Answered: rule 3 stands, 04c corrected.
+- **Only DXVK starts with Wine's own when it cannot be had.** DXMT stops Play in `resolve_wine` (`dxmt_engine`, when its engine copy is not made yet), D3DMetal in `with_d3dmetal`; both give the person an error. Kept so (design, section 3).
 
 ## Commands and results
 - `cargo test -p vuretro-library --lib`; a made-up game for tests: `Renderers` in the tests of `wine_installer.rs`.
@@ -55,5 +55,8 @@ All in `crates/library/src/adapters/`.
 - Read against the design: `renderer_files.rs` conforms to table 2a, except that `replace` deleted a plain file by its name; cured in run 2a.
 - Placeholders: no special rule. The engine a copy was made from, and a kept copy used again: accepted.
 - `install_unix_lib` writes over the plain engine's `winemetal.so` at an install, and is not needed: it goes in run 2b.
-- **2b, 45 min, Engineer:** the calls, the old blocks and `install_unix_lib` go, `Ready::write` through `safe_file::replace`, `renderer_log.rs`; R16, R17, R19, P6, 06a, 06b; handoff.
-- **Not to be merged before 2b.** Then the test, 40 min, Tester.
+- The four questions after 2a are answered (ta, design rev 5, section 3): texts T1 to T4; T1 and T2 are a toast, because the card is gone at `pc-prepared` before anyone can read it. The BA confirms the criteria marked "(proposal)".
+- `dxmt_engine` gives only "download failed: ..." today: T3 names DXMT.
+- **2b, 45 min, Engineer:** `Ready::write` through `safe_file::replace` first; the calls; the old blocks and `install_unix_lib` go; `with_d3dmetal` before the change; T3; R16, R19, R20, R21, P6.
+- **2c, 45 min, Engineer:** `renderer_log.rs`, T1, T2, the start line, the page (`launchcard.js`, `store.svelte.js`); R17, R22 to R25, 06b; handoff.
+- **Not to be merged before 2c.** Then the test, 40 min, Tester.

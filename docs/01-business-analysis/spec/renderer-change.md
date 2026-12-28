@@ -1,6 +1,6 @@
 ---
 id: SPEC-RENDERER-CHANGE
-status: review (decided on recommendation, approved in advance by the user's word of the evening of 2026-12-28, CD-046 section 8; still in the final review. Q-01 and Q-03 are answered; Q-02 is the first step of run 1)
+status: review (decided on recommendation, approved in advance by the user's word of the evening of 2026-12-28, CD-046 section 8; still in the final review. Q-01 and Q-03 are answered; Q-02 is the first step of run 1. 04a, 04a2, 04c, 06a, 06d and one limit are the TA's proposal of 2026-12-29, for the BA to confirm)
 date: 2026-12-28
 author-role: ba
 sources: docs/04-wbs/backlog.md (REN-04); docs/03-design/REN-04/tech-design.md (revision 2 at 5780a1f: rules 1 to 4, table 2a, tests R1 to R16); docs/04-wbs/context/REN-04.md; docs/06-governance/decisions/CD-046.md (section 8, on main); firm limits from the coordinator, 2026-12-28; BA read of the code in this worktree, not run (wine_installer.rs, gptk.rs)
@@ -58,9 +58,10 @@ Source: documentation (rules 2 to 4; section 4).
 
 | ID | Criterion | Test |
 |---|---|---|
-| 04a | Given the new renderer cannot be fetched, When the person presses Play, Then Wine's own libraries are there, the game is started, and the log says so. The next Play tries again | R6 |
+| 04a | (proposal) Given DXVK, for Direct3D 9 or for 10 and 11, cannot be had, When the person presses Play, also for the first time, Then Wine's own libraries are there, the game is started, and a message on the page and the log say so. The next Play tries again | R6, R20, R22, R24; at an install R25 |
+| 04a2 | (proposal) Given DXMT or D3DMetal cannot be had, When the person presses Play, Then the game is not started, no library is changed, and the message names the renderer and the reason | R20, R21 |
 | 04b | Given vuretro stopped in the middle of a change, When the game is started again, Then the change is done to the end | R7 |
-| 04c | Given the engine's folder of libraries is missing, Then no library is changed and the log says so | R8 |
+| 04c | (proposal) Given the engine's folder of libraries is missing, When the renderer changes, Then nothing is put back or removed and the log says so. The new renderer is still put in, and every library it replaces is kept beside unless it is known. The next Play tries again | R8 |
 | 04d | Given a copy fails, Then no library is left half written under its real name | P2 (a kill in the middle is not tested) |
 | 04e | Given the game's file `ready` cannot be written, Then the old one is whole | R16 |
 | 04f | Given Wine's own libraries could not all be put back, When the game is started again and the cause is gone, Then the rest is put back, also when the person did not change the renderer again | P8 (Q-03, answered: design rule 3) |
@@ -97,8 +98,9 @@ Source: documentation (section 3).
 
 | ID | Criterion | Test |
 |---|---|---|
-| 06a | Given the renderer was changed, When the person presses Play, Then there is no question and no reinstall, and the set-up card names the renderer that was there before | R2 (add: the line) |
+| 06a | Given the renderer was changed, When the person presses Play, (proposal) Then there is no question and no reinstall. The set-up card says that Wine's own graphics parts are put back; the log names the renderer that was there before | R24 (the card); R2 (add: the log) |
 | 06b | Given a change was made or failed, Then the log has the time, the game's folder name, the renderer before and after, and each library that was put back, removed, kept beside or left | R13 (kept and left); R2 and R6 (add: the rest) |
+| 06d | (proposal) Given the renderer that was asked for is not, or not wholly, in the game's Windows, When the game starts, Then the start line names what is there, not what was asked for | R23 |
 | 06c | Given a log over 256 KiB, When a line is written, Then the log is emptied first | R17 (run 2) |
 
 ## Tests that came from this spec
@@ -116,7 +118,7 @@ Made-up files in a temporary folder, as R1 to R16. The design makes P2, P3 and P
 | P8 (new) | DXMT, then Wine's own, while the engine's folder is missing (and once more: while a copy beside cannot be made); the cause gone, the next call: all of Wine's own libraries are back | 04f |
 
 ## Limits the person should know
-- If the new renderer cannot be had, the game starts with Wine's own and only the log says so (design, choice 2).
+- (proposal) If DXVK cannot be had, the game starts with Wine's own graphics and a message says so; the game's window may cover it. With DXMT or D3DMetal the game does not start, and the message says why (design, choice 2).
 - A foreign library that is kept beside is no longer used by the game. The person is not told on the page; only the log says so (design, choices 3 and 4). To use it again they rename it by hand.
 - A foreign library that Wine does not have goes on being used, as before the change.
 
