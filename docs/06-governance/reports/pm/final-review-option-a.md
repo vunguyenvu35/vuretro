@@ -28,8 +28,20 @@ Bạn **chưa duyệt** các mục này. Nhóm làm theo khuyến nghị để k
 | 6 | Ổ đĩa đầy khi giải nén: được để "chưa thử" nếu nhóm không giả lập được | App có kiểm tra chỗ trống, nhưng mới chỉ chạy trong bài kiểm tra tự động | Thử trên một ổ gần đầy | |
 | 7 | PLAY-LOCK-01: chỉ ghi dữ liệu mới vào tài liệu giao tiếp, không viết bản quyết định kiến trúc riêng | Chỉ ảnh hưởng tài liệu, app không khác gì | Viết thêm một tài liệu ngắn | |
 | 8 | ZIP-ZSTD: bỏ qua việc build thử trên Windows và Linux | Bản này chỉ dành cho Mac; chưa biết hai hệ kia có build được không | Bật lại hệ thống build tự động trên GitHub rồi sửa nếu lỗi | |
+| 9 | SEC-AUDIT-1.3: app báo cho bạn khi file thư viện hoặc file cài đặt bị hỏng, và khi không lưu được thay đổi | Hai loại thông báo mới, chỉ hiện khi có chuyện. Nếu không báo, bạn chỉ thấy mục yêu thích hoặc cài đặt biến mất mà không biết vì sao | Bỏ thông báo, chỉ ghi vào file log | |
+| 10 | SEC-AUDIT-1.3: giữ tối đa 5 bản sao cho mỗi file bị hỏng, bản cũ nhất luôn được giữ | App tạo thư mục `damaged` trong dữ liệu của nó. Bản sao file cài đặt có chứa mật khẩu ScreenScraper nếu bạn đã nhập; mục SEC-AUDIT-1.1 sẽ dọn chỗ này | Đổi số bản sao; chỉ sửa một con số | |
+| 11 | PC-HANDOFF-1: thoát game rồi mà còn một chương trình lạ của game chạy ngầm, app chờ tới khi nó gần như không làm gì trong 10 phút, rồi coi như bạn đã chơi xong và **không tắt nó** | Trong lúc chờ, app vẫn ghi "Playing" và chưa mở được game khác, trừ khi bạn bấm Stop. Chương trình đó có thể còn chạy tới khi tự tắt hoặc bạn khởi động lại máy | Chọn cách khác: chờ mãi tới khi bạn bấm Stop, hoặc tắt luôn chương trình đó (có thể mất tiến trình nếu bạn chỉ đang tạm dừng game) | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
+
+### Đề nghị thêm vào danh sách, cần bạn chọn
+Nhóm **chưa làm** việc này, vì danh sách 34 mục là cố định.
+
+| Việc | Vì sao | Cỡ | Khuyến nghị | Ý bạn |
+|---|---|---|---|---|
+| DATA-SAFE-SAVES-1: lưu file save của game một cách an toàn | Khi app bị tắt đột ngột, đầy ổ đĩa hoặc mất điện đúng lúc đang lưu, file save của game có thể hỏng. Đây là dữ liệu quý nhất. Thấy khi đọc code, chưa xảy ra thật | khoảng 2 lượt làm việc | Thêm vào | |
+
+Bốn việc khác tìm thấy cùng lúc đã ghi vào danh sách chờ, không đề nghị thêm: DATA-SAFE-CONFIG-1, SINGLE-INSTANCE-1, IMPORT-SAVE-1, QUIT-PLAYTIME-1 (thoát vuretro khi đang chơi game Windows thì mất thời gian chơi của lần đó).
 
 ## B. Buổi thử cuối, chỉ bạn làm được (khoảng 30 phút, nghỉ giữa chừng được)
 **Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau.
@@ -64,7 +76,7 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - Trình đọc màn hình và tay cầm thật trong app.
 - Khôi phục bản sao lưu trên dữ liệu thật.
 - Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.
-- Steam: đăng nhập lại và Big Picture (bạn đã cho bỏ qua), thông báo của Steam hiện lên khi đang chơi, cửa sổ Steam tự cập nhật, một tiến trình Wine sót lại thật.
+- Steam: đăng nhập lại và Big Picture (bạn đã cho bỏ qua), thông báo của Steam hiện lên khi đang chơi, cửa sổ Steam tự cập nhật, bản sửa DEF-034 trên một tiến trình Wine sót lại thật (hai lần gặp ngày 2026-12-28 đều được dừng bằng tay, theo lời bạn).
 - Nguyên nhân KC Ultimate Masters tự tắt (WIN-45, không nằm trong 34 mục).
 - Toàn bộ bộ kiểm tra tự động ("test all"): chưa chạy, cần bạn nói.
 
