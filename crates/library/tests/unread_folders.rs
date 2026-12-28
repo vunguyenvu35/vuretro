@@ -265,6 +265,10 @@ fn a_link_that_leads_nowhere_is_not_known_and_a_circle_does_not_count() {
     symlink(b.linked(), b.linked().join("pc/again")).unwrap();
     symlink(b.roms(), b.roms().join("again")).unwrap();
     b.known();
+    // links that only lead to one another lead nowhere
+    symlink(b.linked().join("y"), b.linked().join("x")).unwrap();
+    symlink(b.linked().join("x"), b.linked().join("y")).unwrap();
+    b.not_known();
 }
 
 /// L6, REQ-LO-03e
@@ -451,6 +455,20 @@ fn the_log_says_once_which_folder_it_is() {
     assert!(!log.contains(b.dir.path().to_str().unwrap()), "{log}");
 }
 
+/// L10: a line that the log could not take is written at a later look.
+#[test]
+fn a_log_that_cannot_be_written_is_tried_again() {
+    let b = Bed::new();
+    fs::remove_dir_all(b.linked()).unwrap();
+    let log = b.paths.logs_dir().join("data.log");
+    fs::create_dir_all(&log).unwrap();
+    let app = b.app();
+    assert_eq!(offered(&app), Vec::<String>::new());
+    fs::remove_dir(&log).unwrap();
+    assert_eq!(offered(&app), Vec::<String>::new());
+    assert_eq!(b.told().len(), 1, "{:?}", b.told());
+}
+
 /// A real drive, made from a small disk image, that is mounted on the linked folder and then gone:
 /// its folder is still there, and empty.
 #[cfg(target_os = "macos")]
@@ -501,4 +519,31 @@ fn a_drive_that_is_gone_takes_no_game_with_it() {
     assert_eq!(offered(&app), ["old-game"], "plugged in again");
     drop(drive);
     b.refused(&app);
+}
+
+/// The time budget of the design, section 4: at most twice the time of before for the Disk space
+/// page with 5,000 files, and the library page as before.
+#[test]
+#[ignore = "measures time; run it by name, in a release build"]
+fn what_a_look_costs() {
+    let b = Bed::new();
+    for i in 0..2500 {
+        write(&b.linked().join(format!("snes/{}/g{i}.sfc", i % 50)), "x");
+        write(&b.roms().join(format!("nes/g{i}.nes")), "x");
+    }
+    let app = b.app();
+    let median = |look: &dyn Fn()| {
+        let mut times: Vec<_> = (0..41)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                look();
+                start.elapsed()
+            })
+            .collect();
+        times.sort();
+        times[20]
+    };
+    let library = median(&|| drop(app.overview()));
+    let page = median(&|| drop(app.storage_report()));
+    println!("5,000 files, median of 41: library page {library:?}, Disk space {page:?}");
 }
