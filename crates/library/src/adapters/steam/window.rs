@@ -4,7 +4,7 @@
 //! pictures are never asked for. The rule is here, without the machine; the list itself comes from
 //! `window_macos`.
 
-use super::probe::Look;
+use super::probe::{self, Look};
 use super::{ChildSeen, Drives, Kind, ProcInfo, SteamAdapter};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -87,6 +87,11 @@ pub struct WindowWatch {
     told: HashSet<Shape>,
 }
 
+/// A window that can be seen: not fully transparent, of the layer of normal windows.
+fn normal(w: &MacWindow) -> bool {
+    w.layer == 0 && w.alpha > 0.0
+}
+
 impl WindowWatch {
     /// One look, `now` after the press. `windows`: the Mac's list (`None`: it could not be read);
     /// `owners`: Steam's processes of our prefix; `in_dock`: whether a process is a Dock app.
@@ -94,52 +99,137 @@ impl WindowWatch {
     /// Steam that already ran on the stock engine, which stays a Dock app for good).
     pub fn look(
         &mut self,
-        _now: Duration,
-        _windows: Option<&[MacWindow]>,
-        _owners: &HashMap<u32, WindowOwner>,
-        _wanted: WindowFor,
-        _off_screen_counts: bool,
-        _in_dock: &dyn Fn(u32) -> bool,
+        now: Duration,
+        windows: Option<&[MacWindow]>,
+        owners: &HashMap<u32, WindowOwner>,
+        wanted: WindowFor,
+        off_screen_counts: bool,
+        in_dock: &dyn Fn(u32) -> bool,
     ) -> WindowSeen {
-        let _ = (&self.off_screen, OFF_SCREEN_STAYS, WindowFor::least);
-        WindowSeen {
-            there: WindowThere::No,
-            helper: false,
+        let helper = owners.values().any(|o| *o == WindowOwner::Helper);
+        let mut seen = WindowSeen {
+            there: WindowThere::CannotTell,
+            helper,
             update: false,
             odd: false,
+        };
+        let Some(windows) = windows else {
+            self.off_screen.clear();
+            return seen;
+        };
+        seen.there = WindowThere::No;
+        let (width, height) = wanted.least();
+        let mut hidden = HashSet::new();
+        for w in windows.iter().filter(|w| normal(w)) {
+            let Some(owner) = owners.get(&w.pid) else {
+                continue;
+            };
+            let fits = *owner == WindowOwner::Helper && w.width >= width && w.height >= height;
+            match (fits, w.on_screen) {
+                (true, true) => seen.there = WindowThere::Yes,
+                (true, false) => {
+                    hidden.insert(w.pid);
+                }
+                (false, true) if helper => seen.odd = true,
+                (false, true) => seen.update = true,
+                (false, false) => {}
+            }
         }
+        hidden.retain(|pid| off_screen_counts && in_dock(*pid));
+        self.off_screen.retain(|pid, _| hidden.contains(pid));
+        for pid in hidden {
+            let since = *self.off_screen.entry(pid).or_insert(now);
+            if now.saturating_sub(since) >= OFF_SCREEN_STAYS {
+                seen.there = WindowThere::Yes;
+            }
+        }
+        seen
     }
 
     /// The lines for `steam.log`: each new kind of window of Steam, at most `WINDOW_LINES`.
     pub fn new_lines(
         &mut self,
-        _now: Duration,
-        _windows: &[MacWindow],
-        _owners: &HashMap<u32, WindowOwner>,
+        now: Duration,
+        windows: &[MacWindow],
+        owners: &HashMap<u32, WindowOwner>,
     ) -> Vec<String> {
-        let _ = &self.told;
-        Vec::new()
+        let mut lines = Vec::new();
+        for w in windows.iter().filter(|w| w.alpha > 0.0) {
+            let Some(owner) = owners.get(&w.pid) else {
+                continue;
+            };
+            let (width, height) = (w.width.round() as i64, w.height.round() as i64);
+            let shape = (*owner, width, height, w.layer, w.on_screen);
+            if self.told.len() >= WINDOW_LINES || !self.told.insert(shape) {
+                continue;
+            }
+            lines.push(format!(
+                "window of {}: {width} x {height}, layer {}, {}, {:.1} s after the press",
+                match owner {
+                    WindowOwner::Steam => "steam",
+                    WindowOwner::Helper => "helper",
+                },
+                w.layer,
+                if w.on_screen {
+                    "on screen"
+                } else {
+                    "not on screen"
+                },
+                now.as_secs_f64(),
+            ));
+        }
+        lines
     }
 }
 
 impl SteamAdapter {
+    /// Steam's processes of our prefix among `procs`, the one the app started included.
+    fn window_owners(&self, procs: &[ProcInfo]) -> HashMap<u32, WindowOwner> {
+        let prefix = self.prefix();
+        let drives = Drives::c_only(&prefix);
+        let look = Look {
+            drives: &drives,
+            game: None,
+            others: false,
+        };
+        let mut owners: HashMap<u32, WindowOwner> =
+            probe::tied(self.sys.as_ref(), &self.tie, &prefix, procs, true, &look)
+                .into_iter()
+                .filter_map(|p| match super::classify(p, &drives, None) {
+                    Kind::Steam => Some((p.pid, WindowOwner::Steam)),
+                    Kind::Helper => Some((p.pid, WindowOwner::Helper)),
+                    _ => None,
+                })
+                .collect();
+        if let ChildSeen::Running(pid) = self.child_seen(procs) {
+            owners.entry(pid).or_insert(WindowOwner::Steam);
+        }
+        owners
+    }
+
     /// One look for Steam's window, `since` the press, with `procs`, a look at this user's
     /// processes. New kinds of Steam's windows go to `steam.log`.
     pub fn window_look(
         &self,
         watch: &mut WindowWatch,
-        _procs: &[ProcInfo],
+        procs: &[ProcInfo],
         since: Duration,
         wanted: WindowFor,
         off_screen_counts: bool,
     ) -> WindowSeen {
+        let owners = self.window_owners(procs);
+        let windows = self.sys.windows();
+        for line in watch.new_lines(since, windows.as_deref().unwrap_or_default(), &owners) {
+            self.note(&line);
+        }
+        let in_dock = |pid| self.sys.in_dock(pid);
         watch.look(
             since,
-            None,
-            &HashMap::new(),
+            windows.as_deref(),
+            &owners,
             wanted,
             off_screen_counts,
-            &|_| false,
+            &in_dock,
         )
     }
 }
