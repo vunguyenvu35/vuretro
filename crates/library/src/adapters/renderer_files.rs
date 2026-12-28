@@ -64,6 +64,9 @@ impl Record {
     }
 }
 
+/// Why a library was left (`What::Left`): something that is no plain file has its name.
+pub(super) const NOT_A_FILE: &str = "a link or a folder";
+
 /// What was done with one library.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum What {
@@ -136,7 +139,7 @@ pub(super) fn put_back(folder: &Folder, names: &[&str], record: &Record) -> Vec<
             Err(e) => return Err(format!("the engine's own cannot be read: {e}")),
         };
         match (look(folder, name, record)?, own) {
-            (Now::NotAFile, _) => Ok((What::Left("a link or a folder"), None)),
+            (Now::NotAFile, _) => Ok((What::Left(NOT_A_FILE), None)),
             (Now::Absent, None) => Ok((What::Nothing, None)),
             (Now::Foreign(_), None) => Ok((What::Left("not a library of vuretro"), None)),
             (Now::Known(_), None) => {
@@ -160,7 +163,7 @@ pub(super) fn put_in(
         let source = from.join(name);
         let wanted = fs::read(&source).map_err(|e| format!("the renderer's: {e}"))?;
         match look(folder, name, record)? {
-            Now::NotAFile => Ok((What::Left("a link or a folder"), None)),
+            Now::NotAFile => Ok((What::Left(NOT_A_FILE), None)),
             now => take_place(path, now, &wanted, &source)
                 .map(|(new, kept)| (if new { What::PutIn } else { What::Nothing }, kept)),
         }
