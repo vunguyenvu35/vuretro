@@ -69,8 +69,11 @@ trait DataFile: Serialize + Default {
     fn state(files: &mut Files) -> &mut State;
     /// `None`: nothing of it can be used.
     fn read(raw: &Value) -> (Option<Self>, Found);
-    /// After each look at the file: `self` is what the app goes on with.
-    fn looked(&self, _read: Read, _files: &mut Files, _paths: &Paths) {}
+    /// After each look at the file: `self` is what the app goes on with. An error: the game folders
+    /// could not be marked.
+    fn looked(&self, _read: Read, _files: &mut Files, _paths: &Paths) -> io::Result<()> {
+        Ok(())
+    }
     /// What must be done before the file is written over; an error stops the save.
     fn before_write(&self, _files: &mut Files, _paths: &Paths) -> io::Result<()> {
         Ok(())
@@ -89,7 +92,7 @@ impl DataFile for Settings {
     fn read(raw: &Value) -> (Option<Self>, Found) {
         lenient::read(raw)
     }
-    fn looked(&self, read: Read, files: &mut Files, paths: &Paths) {
+    fn looked(&self, read: Read, files: &mut Files, paths: &Paths) -> io::Result<()> {
         let before = std::mem::replace(&mut files.linked, linked(self));
         let unlinked = before.is_some() && before != files.linked;
         if unlinked || known_link(self, read).is_none() {
@@ -97,7 +100,7 @@ impl DataFile for Settings {
         }
         // now, because a restored file is good and may never be saved; when it fails, the next
         // save tries again, and does not write without the marks
-        let _ = self.before_write(files, paths);
+        self.before_write(files, paths)
     }
     fn before_write(&self, files: &mut Files, paths: &Paths) -> io::Result<()> {
         let unlinked = files.linked.is_some() && files.linked != linked(self);
@@ -191,7 +194,10 @@ impl JsonStore {
     /// Reads the file and learns whether a save may write over it.
     fn look<T: DataFile>(&self, files: &mut Files) -> T {
         let (value, read) = self.read_and_copy::<T>(files);
-        value.looked(read, files, &self.paths);
+        if let Err(e) = value.looked(read, files, &self.paths) {
+            let what = format!("games not marked, {}", error_kind(&e));
+            self.log(files, &T::path(&self.paths), &what);
+        }
         value
     }
 
