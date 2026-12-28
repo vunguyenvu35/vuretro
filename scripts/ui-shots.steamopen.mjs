@@ -26,6 +26,7 @@ const LIBRARY = {
   dialog: 'steam=signedOut,steamopen=cold',
   lift: 'steamopen=closedlog',
   retry: 'steamopen=closed',
+  everywhere: 'steamopen=cold',
   'dialog-signin': 'steam=signedOut,steamopen=cold',
   'dialog-opening': 'steam=signedOut,steamopen=nowindow',
   'dialog-failed': 'steam=signedOut,steamopen=closedlog',
@@ -178,6 +179,14 @@ function driver(page, waitFor, base, bad) {
     },
     /** `click` (a JS expression) and then every frame for 90 ms: how many ms until `there` holds (null: never), and how many frames had neither `there` nor `before`. */
     timed: (click, there, before = 'true') => page.evaluate(`(async () => { const t = performance.now(); let took = null, none = 0; ${click}; await null; while (performance.now() - t < 90) { await new Promise((r) => requestAnimationFrame(r)); const is = !!(${there}); if (is && took === null) took = performance.now() - t; if (!is && !(${before})) none++; } return { took, none }; })()`),
+    /** From the next click on, on the page's own clock: when `sel` goes. Read it with `life()`. */
+    watch: (sel) => page.evaluate(`(() => { const l = (window.__life = { from: null, gone: null }); let was = false; window.addEventListener('click', () => (l.from = performance.now()), { capture: true, once: true });
+      new MutationObserver((_, o) => { const is = !!document.querySelector('${sel}'); if (was && !is) (l.gone = performance.now()), o.disconnect(); was = is; }).observe(document.body, { childList: true, subtree: true }); return true; })()`),
+    async life(what) {
+      const { from, gone } = await page.evaluate('window.__life');
+      const ms = from === null || gone === null ? null : gone - from;
+      if (ms === null || ms < 995 || ms > 1200) bad.push(`${what}: the sign was there for ${ms} ms (wanted 1000 to 1200)`);
+    },
     async noToast() {
       for (let i = 0; i < 100 && (await page.evaluate(`!!document.querySelector('.toast')`)); i++) await sleep(80);
     },
@@ -663,13 +672,12 @@ async function dialog(d, page, bad) {
   await boot('warmfast', { script: FAKE_PAD });
   for (const [how, act] of [['Enter', () => d.key('Enter', 13)], ['pad A', () => hold(page, 'a', 80)]]) {
     await page.evaluate(`(window.__left = ${LEFT}).focus()`);
-    const from = await page.evaluate(`(window.__openCalls = 0, performance.now())`);
+    await page.evaluate(`window.__openCalls = 0`);
+    await d.watch('.callout [role=progressbar]');
     await act();
-    await see(`VSS-30, ${how}`, { ...D1, focus: true });
     // the window came after 0.2 s; the sign stays its first second
-    await page.evaluate(`__skip(${from} + 950 - performance.now()).then(() => true)`);
-    await see(`VSS-30, ${how}, before 1 s`, { ...D1 });
-    await d.skip(320);
+    await d.skip(1300);
+    await d.life(`VSS-30, ${how}`);
     await see(`VSS-30, ${how}, after it`, { callout: DT0, left: 'Open Steam', focus: true });
     await d.expect(`VSS-30, ${how}`, { calls: 1, toasts: [] });
   }
@@ -797,10 +805,10 @@ async function retry(d, page, bad) {
   // the window after 0.2 s
   await d.load('library,steamopen=at-nowindow-warmfast');
   await d.expect('VSS-34, fast', { qx: /^Steam did not open/ });
-  const from = await page.evaluate(`(document.querySelector('.qx .opensteam').click(), performance.now())`);
-  await page.evaluate(`__skip(${from} + 950 - performance.now()).then(() => true)`);
-  await d.expect('VSS-34, fast, before 1 s', { a: S2 });
-  await d.skip(320);
+  await d.watch('.so');
+  await page.evaluate(`document.querySelector('.qx .opensteam').click()`);
+  await d.skip(1300);
+  await d.life('VSS-34, fast');
   await d.expect('VSS-34, fast, after it', { a: null, qx: null });
   // VSS-35
   await d.load('library,steamopen=quits');
@@ -811,6 +819,43 @@ async function retry(d, page, bad) {
   await d.expect('VSS-35, Steam closed', { qx: /^Steam did not open Steam’s window did not appear, and Steam is closed now\. Open Steam to try again\. The log below may say more\. Open Steam Log/ });
   await d.skip(20_000);
   await d.expect('VSS-35, Steam runs again', { qx: /^Steam did not open Steam is running/ });
+}
+
+/** AC-ST-14: every place with Open Steam, with and without a game open, Steam stopped and running without a window: a sign within 3 s. (The dialog: `dialog`.) */
+async function everywhere(d, page, bad) {
+  const button = (sel) => async () => {
+    const ok = await page.evaluate(`(() => { const b = [...document.querySelectorAll('${sel} button')].find((b) => b.textContent.trim() === 'Open Steam'); b?.click(); return !!b; })()`);
+    if (!ok) throw new Error(`no Open Steam in ${sel}`);
+  };
+  const places = {
+    'the Add games menu': [d.open],
+    'the Add games menu, on Settings': [async () => (await page.evaluate(`document.querySelector('.tile[title^="Settings"]').click()`), await sleep(120), d.open())],
+    'the menu of a game': [async () => (await d.gameMenu('Sample Puzzle Lab'), d.choose('Open Steam'))],
+    'the menu of a game, on Home': [d.openOnHome, true],
+    'a message card': [async () => (await d.other(`quickExit('steamgame')`), button('.qx')()), false, true],
+    'a message card, on Home': [async () => (await d.other(`quickExit('steamgame')`), button('.qx')()), true, true],
+  };
+  for (const c of ['nowindow', 'warm']) {
+    for (const game of [false, true]) {
+      for (const [what, [press, home, alone]] of Object.entries(places)) {
+        if (game && alone) continue; // that card comes when a game has ended
+        await d.load(home ? `home,steamplay=fast,steamopen=${c}` : `library,steamgames,steamopen=${c}`);
+        if (game && home) await page.evaluate(`document.querySelector('section.home [data-play]').click()`);
+        else if (game) await d.play('Sample Runner');
+        if (game) await d.skip(900);
+        await press();
+        await d.skip(3050);
+        await d.expect(`AC-ST-14, ${what}, ${c}`, { a: S2, playing: game ? 1 : 0, calls: 1 });
+      }
+    }
+  }
+  // Play's own card is the sign for its Open Steam button
+  await d.load('home,steamplay=w2,steamopen=warm');
+  await page.evaluate(`document.querySelector('section.home [data-play]').click()`);
+  await d.skip(1500);
+  await button('.sw')();
+  await d.skip(3050);
+  await d.expect('AC-ST-14, Play’s card', { play: /^Waiting for Steam sign-in/, calls: 1 });
 }
 
 export async function runSteamOpening(page, sc, size, waitFor, base) {
@@ -827,6 +872,7 @@ export async function runSteamOpening(page, sc, size, waitFor, base) {
     dialog: [dialog, 'VSS-30, 31, 31b'],
     lift: [lift, 'VSS-32, 33, 36'],
     retry: [retry, 'VSS-34, 35'],
+    everywhere: [everywhere, 'AC-ST-14'],
   };
   if (walks[v]) {
     const more = await walks[v][0](d, page, bad);
