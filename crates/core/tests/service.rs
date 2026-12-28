@@ -20,6 +20,8 @@ use vuretro_settings::scoped::{Override, Overrides};
 use vuretro_settings::GameSettings;
 
 // STEAM-1 slice 3: Play through Steam (the fakes of this file are shared with it).
+#[path = "steam_opening/answers.rs"]
+mod steam_answers;
 #[path = "steam_opening/service.rs"]
 mod steam_opening;
 #[path = "steam_play/service.rs"]
