@@ -79,6 +79,10 @@ struct World {
     appdefault_fails: bool,
     /// Writing this one Mac Driver value fails (STEAM-DOCK-2).
     appdefault_fails_on: Option<&'static str>,
+    /// DEF-035: so many of the next writes run out of time while the Wine server still starts.
+    cold_writes: usize,
+    /// The Mac Driver values that are in the prefix, in the order they were written.
+    written: Vec<String>,
     /// Everything in order: `ensure`, `look`, `appdefault <name>`, the run labels, `start <label>`,
     /// `query`.
     seq: Vec<String>,
@@ -398,11 +402,13 @@ impl SteamSys for Fake {
             // STEAM-TRAY-1: the values are kept apart from the other commands' order and limits
             w.limits.push((l.clone(), limit));
             let this_one = w.appdefault_fails_on == l.strip_prefix("appdefault ");
-            return if w.appdefault_fails || this_one {
-                Err("timed out".into())
-            } else {
-                Ok(())
-            };
+            let cold = w.cold_writes > 0;
+            w.cold_writes = w.cold_writes.saturating_sub(1);
+            if w.appdefault_fails || this_one || cold {
+                return Err("timed out".into());
+            }
+            w.written.push(l.replace("appdefault ", ""));
+            return Ok(());
         }
         w.limits.push((l.clone(), limit));
         w.calls.push(l.clone());
@@ -2698,6 +2704,125 @@ fn a_failed_value_write_is_logged_and_steam_still_starts() {
         1,
         "{log}"
     );
+    drop(a);
+    bed.done();
+}
+
+// ---- DEF-035: the first write of a cold prefix also starts the Wine server ----
+
+/// A set-up Steam on the patched copy, whose first `cold` writes run out of time.
+fn cold_bed(name: &str, cold: usize) -> (Bed, SteamAdapter) {
+    let (bed, _copy) = copy_bed(name);
+    bed.w().engine_on_mac = true;
+    bed.w().cold_writes = cold;
+    let a = bed.adapter();
+    set_up(&a);
+    (bed, a)
+}
+
+const NOT_WRITTEN: &str = "Steam's Dock settings could not be written";
+
+#[test]
+fn a_value_the_cold_server_held_up_is_there_before_steam_starts() {
+    for cold in [1, 2] {
+        let (bed, a) = cold_bed("cold-write", cold);
+        a.open().unwrap();
+        let mut written = bed.w().written.clone();
+        written.sort();
+        assert_eq!(
+            written,
+            ["DockWhileWindow", "ShowInDock", "ShowTrayIcon"],
+            "{cold}"
+        );
+        let s = seq(&bed);
+        // one more write for each that was held up, and Steam after all of them
+        assert_eq!(s.len(), 1 + 3 + cold + 1, "{s:?}");
+        assert_eq!(s.last().unwrap(), "start steam");
+        // no write may take longer: a quit waits 5 s for a start to give up (DEF-034)
+        assert!(bed
+            .w()
+            .limits
+            .iter()
+            .filter(|(l, _)| l.starts_with("appdefault"))
+            .all(|(_, d)| *d <= vuretro_core::steam::limits::SHUTDOWN_START));
+        let log = std::fs::read_to_string(a.steam_log()).unwrap();
+        assert!(!log.contains(NOT_WRITTEN), "{log}");
+        assert!(log.contains("ShowInDock was written at the second try"));
+        drop(a);
+        bed.done();
+    }
+}
+
+#[test]
+fn a_value_that_stays_missing_is_named_and_written_at_the_next_start() {
+    let (bed, a) = cold_bed("cold-missing", 0);
+    bed.w().appdefault_fails_on = Some("ShowInDock");
+    a.open().unwrap();
+    assert_eq!(bed.w().written, ["ShowTrayIcon", "DockWhileWindow"]);
+    let s = seq(&bed);
+    let tries = s.iter().filter(|l| *l == "appdefault ShowInDock").count();
+    assert_eq!(tries, 2, "{s:?}");
+    assert_eq!(s.last().unwrap(), "start steam");
+    let log = std::fs::read_to_string(a.steam_log()).unwrap();
+    let lines: Vec<&str> = log.lines().filter(|l| l.contains(NOT_WRITTEN)).collect();
+    assert_eq!(lines.len(), 1, "{log}");
+    assert!(lines[0].contains("steam.exe ShowInDock"), "{log}");
+    assert!(!lines[0].contains("ShowTrayIcon"), "{log}");
+    assert!(!lines[0].contains("DockWhileWindow"), "{log}");
+    // the next start of Steam
+    bed.w().procs.clear();
+    bed.w().appdefault_fails_on = None;
+    a.open().unwrap();
+    assert!(bed.w().written.contains(&"ShowInDock".to_string()));
+    drop(a);
+    bed.done();
+}
+
+#[test]
+fn no_second_try_when_no_write_works() {
+    let (bed, a) = cold_bed("cold-none", 3);
+    a.open().unwrap();
+    let s = seq(&bed);
+    // the press does not become slower: three bounded writes, as before
+    assert_eq!(s.len(), 1 + 3 + 1, "{s:?}");
+    let log = std::fs::read_to_string(a.steam_log()).unwrap();
+    let line = log.lines().find(|l| l.contains(NOT_WRITTEN)).unwrap();
+    for name in ["ShowInDock", "ShowTrayIcon", "DockWhileWindow"] {
+        assert!(line.contains(name), "{line}");
+    }
+    drop(a);
+    bed.done();
+}
+
+#[test]
+fn second_tries_end_at_the_first_that_fails() {
+    // two are held up; then the server hangs again: one more bounded write, not two
+    let (bed, a) = cold_bed("cold-again", 2);
+    bed.w().appdefault_fails_on = Some("ShowInDock");
+    a.open().unwrap();
+    let s = seq(&bed);
+    assert_eq!(s.len(), 1 + 3 + 1 + 1, "{s:?}");
+    let log = std::fs::read_to_string(a.steam_log()).unwrap();
+    let line = log.lines().find(|l| l.contains(NOT_WRITTEN)).unwrap();
+    assert!(line.contains("ShowInDock") && line.contains("ShowTrayIcon"));
+    drop(a);
+    bed.done();
+}
+
+#[test]
+fn a_start_given_up_before_the_second_try_writes_and_starts_nothing_more() {
+    let (bed, a) = cold_bed("cold-quit", 1);
+    let engine = a.prefix_wine().unwrap();
+    let writes = || {
+        let s = seq(&bed);
+        s.iter().filter(|l| l.starts_with("appdefault")).count()
+    };
+    let closed_after_three = || writes() >= 3;
+    assert!(a
+        .start_unless(&engine, SteamArg::Plain, &closed_after_three)
+        .is_err());
+    assert_eq!(writes(), 3);
+    assert!(!seq(&bed).contains(&"start steam".to_string()));
     drop(a);
     bed.done();
 }
