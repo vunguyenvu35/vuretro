@@ -432,13 +432,17 @@ fn the_log_says_once_which_folder_it_is() {
     look();
     assert_eq!(b.told().len(), 2, "{:?}", b.told());
     assert!(b.told()[1].starts_with(&format!("~/{bed}/data/roms, PermissionDenied")));
-    // all well, then the first reason again
+    // all well, then the same reason again
     drop(roms);
     assert_eq!(offered(&app), ["old-game"]);
     assert_eq!(b.told().len(), 2);
-    let _closed = Closed::new(&b.linked().join("pc"));
+    let roms = Closed::new(&b.roms());
     look();
     assert_eq!(b.told().len(), 3, "{:?}", b.told());
+    drop(roms);
+    let _closed = Closed::new(&b.linked().join("pc"));
+    look();
+    assert_eq!(b.told().len(), 4, "{:?}", b.told());
     // the logs are cleaned: the reason is told in the new one
     app.clean_storage("logs").unwrap();
     look();
