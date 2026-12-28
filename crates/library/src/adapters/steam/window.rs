@@ -61,6 +61,8 @@ const OFF_SCREEN_STAYS: Duration = Duration::from_secs(1);
 /// The size of a hidden window that macOS gives many apps, Wine's among them (seen 2026-12-28): off
 /// screen it says nothing about Steam.
 const APPS_OWN_HIDDEN: (f64, f64) = (500.0, 500.0);
+/// How long an opening uses one list of processes: reading it is what costs in a look (W4).
+const PROCESS_LIST_KEPT: Duration = Duration::from_secs(2);
 /// The most window lines one opening writes to `steam.log`.
 pub const WINDOW_LINES: usize = 20;
 
@@ -73,6 +75,15 @@ pub struct WindowWatch {
     /// Since when each process has had a fitting window off screen while being a Dock app.
     off_screen: HashMap<u32, Duration>,
     told: HashSet<Shape>,
+}
+
+/// The looks of one opening, by its number.
+#[derive(Default)]
+pub(super) struct OpeningLooks {
+    id: u64,
+    watch: WindowWatch,
+    /// The last list of processes, when it had Steam, and when after the press it was read.
+    procs: Option<(Duration, Vec<ProcInfo>)>,
 }
 
 /// A window that can be seen: not fully transparent, of the layer of normal windows.
@@ -226,29 +237,39 @@ impl SteamAdapter {
     /// One look of an opening: Steam's window, and what of Steam runs.
     pub(super) fn look_for_opening(&self, ask: &WindowAsk) -> WindowLook {
         let mut looks = self.opening_looks.lock().unwrap_or_else(|e| e.into_inner());
-        if looks.0 != ask.id {
-            *looks = (ask.id, WindowWatch::default());
+        if looks.id != ask.id {
+            *looks = OpeningLooks {
+                id: ask.id,
+                ..OpeningLooks::default()
+            };
         }
-        let procs = self.sys.processes();
+        let procs = match looks.procs.take() {
+            Some((at, procs)) if ask.since.saturating_sub(at) < PROCESS_LIST_KEPT => (at, procs),
+            _ => (ask.since, self.sys.processes()),
+        };
+        let (read_at, procs) = procs;
         let owners = self.window_owners(&procs);
         let steam = self.know_steam(&owners, &procs);
         // on the stock engine a Steam that ran before stays a Dock app for good
         let off_screen_counts = ask.cold || self.on_copy.load(Ordering::SeqCst);
         let seen = self.look_at_windows(
-            &mut looks.1,
+            &mut looks.watch,
             &owners,
             ask.since,
             ask.action,
             off_screen_counts,
         );
+        // one that may be the prefix's counts: no failure is claimed then
+        let server = self.server_state(&procs) != Server::No;
+        // without Steam the next look reads anew, so a gap never seems longer than it was
+        looks.procs = steam.then_some((read_at, procs));
         WindowLook {
             there: seen.there,
             helper: seen.helper,
             odd: seen.odd,
             update: seen.update,
             steam,
-            // one that may be the prefix's counts: no failure is claimed then
-            server: self.server_state(&procs) != Server::No,
+            server,
         }
     }
 

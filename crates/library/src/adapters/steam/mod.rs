@@ -359,8 +359,8 @@ pub struct SteamAdapter {
     /// Steam was last started on the patched copy (STEAM-STARTING-1). `false` also for a Steam
     /// that ran before the app did.
     on_copy: AtomicBool,
-    /// The looks for Steam's window of one opening, by its number.
-    opening_looks: std::sync::Mutex<(u64, window::WindowWatch)>,
+    /// The looks for Steam's window of one opening.
+    opening_looks: std::sync::Mutex<window::OpeningLooks>,
     /// The `steam.exe` seen last: PID and start time.
     steam_known: std::sync::Mutex<Option<(u32, u64)>>,
 }
