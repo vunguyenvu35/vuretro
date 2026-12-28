@@ -73,6 +73,9 @@ pub struct WindowSeen {
 
 /// How long a window that is not on screen has to be there before it counts.
 const OFF_SCREEN_STAYS: Duration = Duration::from_secs(1);
+/// The size of a hidden window that macOS gives many apps, Wine's among them (seen 2026-12-28): off
+/// screen it says nothing about Steam.
+const APPS_OWN_HIDDEN: (f64, f64) = (500.0, 500.0);
 /// The most window lines one opening writes to `steam.log`.
 pub const WINDOW_LINES: usize = 20;
 
@@ -127,12 +130,12 @@ impl WindowWatch {
             let fits = *owner == WindowOwner::Helper && w.width >= width && w.height >= height;
             match (fits, w.on_screen) {
                 (true, true) => seen.there = WindowThere::Yes,
-                (true, false) => {
+                (true, false) if (w.width, w.height) != APPS_OWN_HIDDEN => {
                     hidden.insert(w.pid);
                 }
                 (false, true) if helper => seen.odd = true,
                 (false, true) => seen.update = true,
-                (false, false) => {}
+                (_, false) => {}
             }
         }
         hidden.retain(|pid| off_screen_counts && in_dock(*pid));
