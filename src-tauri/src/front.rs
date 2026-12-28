@@ -1023,6 +1023,7 @@ mod tests {
         assert!(still_free(Some(ME), ME, GAME));
         assert!(still_free(Some(GAME), ME, GAME), "the game took it itself");
         assert!(!still_free(Some(99), ME, GAME));
-        assert!(!still_free(None, ME, GAME));
+        // the front is changing hands: macOS names no app for a moment
+        assert!(still_free(None, ME, GAME));
     }
 }
