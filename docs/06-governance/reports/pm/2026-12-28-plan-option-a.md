@@ -24,7 +24,7 @@ The user approved tonight's recommendations in advance and expects a report on 2
 1. **STEAM-STARTING-1 with DEF-034 slice B: merged 2026-12-29 (1174783)**; it is in the local build for the user, `vuretro-builds/2026-12-29-ef01b77/`. The folder `crates/library/src/adapters/steam/` is free again.
 2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** RAISE-WRONG-WINE-1 (same file) may start now.
 3. **SEC-AUDIT-1.3 step 1: merged 2026-12-29 (ef01b77)**, in the same build. DATA-SAFE-SAVES-1 E1 to E3 and SCAN-UNREADABLE-1 may start.
-4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** E1 to E3 are in test; E3 went first on `launcher.rs`.
+4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** **E1 to E3: merged 2026-12-29 (868a941).** SCAN-UNREADABLE-1 may start from `main`.
 5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **May start now:** PC-HANDOFF-1 run 1b, PLAY-LOCK-01. SEC-AUDIT-1.3 step 2 may start too, but not beside PLAY-LOCK-01 (same page files). SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
 
 Rust builds take turns, Steam first (the coordinator, same evening: start one only when fewer than three run).
@@ -57,14 +57,15 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | **2** | STEAM-STARTING-1 with DEF-034 slice B | done | **merged 2026-12-29 (1174783)**, TEST-STEAM-UNSTEADY-1 with it | none |
 | | SEC-AUDIT-1.3 with 1.2, step 1 (safe reading and saving) | done | **merged 2026-12-29 (ef01b77)** | none |
 | | DATA-SAFE-SAVES-1 R1 (Stop closes a console game properly) | done | **merged 2026-12-28 (62ea62f)** | none |
-| | DATA-SAFE-SAVES-1 (three runs, E1 to E3) and SCAN-UNREADABLE-1 (one), code | E4 T1 | SEC-AUDIT-1.3 step 1 merged; in test; E3 went first on `launcher.rs`, before PC-HANDOFF-1; one test round for both | none (on recommendation) |
+| | DATA-SAFE-SAVES-1, E1 to E3 | done | **merged 2026-12-29 (868a941)**; E4 after option A | none |
+| | SCAN-UNREADABLE-1, code | E1 T1 | **may start now**, from `main` | none (on recommendation) |
 | | RAISE-WRONG-WINE-1 | E2 T1 | **may start now** (DEF-033 with PANIC-CARD-1 is merged) | none, unless it needs a new native call |
 | | REN-04 and WIZ-ARCHIVE-CRASH, designs | TA2 | nothing | CRASH: yes, if anything is removed without asking |
 | | WIZ-ARCHIVE 3b, repeat of the flaky test | T1 | a quiet Mac: **no other build for 30 min**; P-11 | P-11 |
 | **Tester round** | what the team can cover of the 18 tries (section 4) | T4 | STEAM-STARTING-1 and slice B merged for the Steam part; the rest can start when a build slot is free | none |
 | **3** | PLAY-LOCK-01 | E5 D1 T2 | STEAM-STARTING-1 merged | spec and screens approved; question 5 of section 5 |
 | | SEC-AUDIT-1.3 with 1.2, step 2 (the notices, ADR-014) | TA1 D1 E2 T1 | STEAM-STARTING-1 merged; not beside PLAY-LOCK-01 (same page files) | none (on recommendation) |
-| | PC-HANDOFF-1, code | E6 TA1 T1 | **run 1b may start now**; runs 1a, 2c and 3 after DATA-SAFE-SAVES-1 is merged (`launcher.rs`); the TA checks the short plan | none (on recommendation) |
+| | PC-HANDOFF-1, code | E6 TA1 T1 | **started** (run 1b); `launcher.rs` is free since 868a941, so runs 1a, 2c and 3 may follow; the TA checks the short plan | none (on recommendation) |
 | | DEF-035 | done | **merged 2026-12-29 (5d47cbf)** | none |
 | | SEC-AUDIT-1.1, design, spec and words | TA1 BA1 D1 | design revision 3 and spec **ready** (bfa1c77) | ADR-015 accepted by the user (CD-048) |
 | **4** | WIZ-ARCHIVE 3b (rebase, new test round), then 4b | E4 T3 | wave 2 repeat; PLAY-LOCK-01 merged | none (spec and screens approved) |
@@ -74,7 +75,7 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | WIZ-ARCHIVE-CRASH, code | E1 T1 | 3b and step 2 merged | as wave 2 |
 | | SEC-AUDIT-1.1, code | E3 T1 | SEC-AUDIT-1.3 step 1 and 4b merged | none (CD-048) |
 | | STEAM-1 slice 4 (guide, contracts, clean-up by the TA's list) | done | **merged 2026-12-29 (367cc1a)** | none |
-| **Build 2** | final build, the user's last tries, full suite | PM1 T1 | all above; and before **any** next build DATA-SAFE-SAVES-1 is merged, or the guide gets its exception for the memory cards of Dreamcast and PS2 by itself | **"test all"** and the user's final yes |
+| **Build 2** | final build, the user's last tries, full suite | PM1 T1 | all above. The condition for any next build (DATA-SAFE-SAVES-1 with the guide's exception for the memory cards) is met: 868a941 | **"test all"** and the user's final yes |
 
 The rows add up to about 93 runs. The designs of 2026-12-28 added 15: 8 for SEC-AUDIT-1.3, 4 for PC-HANDOFF-1 and 3 for SEC-AUDIT-1.1. The three added items are 7 more. With merges and about one repeat in five it is about 120, against the 90 of CD-046. Faults found in the user's tries are not in it. PC-HANDOFF-1 is six Engineer runs and a TA check since 2026-12-29, four runs more.
 
@@ -85,7 +86,7 @@ The rows add up to about 93 runs. The designs of 2026-12-28 added 15: 8 for SEC-
 | `crates/library/src/adapters/steam/` | DEF-034 A, STEAM-STARTING-1 with B, DEF-035, STEAM-1 slice 4 (all merged), then PC-HANDOFF-1 (run 1b moves the look at processes to a folder of its own) |
 | `crates/core/src/service.rs`, `ports.rs`, `model.rs` | STEAM-STARTING-1 (`ports.rs`, `service/steam.rs`), PLAY-LOCK-01, WIZ-ARCHIVE 3b, 4b, SEC-AUDIT-1.1 |
 | `crates/library/src/adapters/store.rs` | SEC-AUDIT-1.3 with 1.2 (one change), then SEC-AUDIT-1.1 |
-| `crates/library/src/adapters/launcher.rs` | DATA-SAFE-SAVES-1 E3, then PC-HANDOFF-1 runs 1a, 2c, 3 |
+| `crates/library/src/adapters/launcher.rs` | DATA-SAFE-SAVES-1 E3 (merged), then PC-HANDOFF-1 runs 1a, 2c, 3 |
 | `crates/library/src/adapters/wine_installer.rs` | REN-04, PC-HANDOFF-1, WIN-41, WIZ-ARCHIVE step 2, WIZ-ARCHIVE-CRASH: one at a time |
 | `src-tauri/src/commands/launch.rs`, `front.rs` | DEF-033 with PANIC-CARD-1, RAISE-WRONG-WINE-1, WIN-41 |
 | `src-tauri/src/main.rs` | STEAM-STARTING-1, SEC-AUDIT-1.3 step 2, WIZ-ARCHIVE 3b (its branch already conflicts here), SEC-AUDIT-1.1 |

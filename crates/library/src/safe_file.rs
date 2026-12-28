@@ -1,6 +1,8 @@
 //! Writing a data file so that it is always one whole version, the old or the new (SEC-AUDIT-1.2),
 //! and keeping a copy of one that was not understood (SEC-AUDIT-1.3).
 //! Knows nothing of the content.
+use std::borrow::Cow;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -16,10 +18,7 @@ const LEFTOVER_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 ///
 /// The new file keeps the mode of the old one. A file that may not be written is refused: a rename
 /// asks only for the permission of the folder. A link is followed and stays a link.
-pub(super) fn replace(
-    path: &Path,
-    write: impl FnOnce(&mut File) -> io::Result<()>,
-) -> io::Result<()> {
+pub fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     let target = real_path(path)?;
     if let Some(dir) = target.parent() {
         fs::create_dir_all(dir)?;
@@ -51,12 +50,14 @@ pub(super) fn replace(
     done
 }
 
-/// Removes what a stopped save of `path` left behind: our own exact names, older than a day.
-pub(super) fn sweep_tmp(path: &Path) {
+/// Removes what a stopped save of `path` left behind: our own exact names, older than a day. Files
+/// whose long names begin alike share these names; at that age no save of any of them is running.
+pub fn sweep_tmp(path: &Path) {
     let Ok(target) = real_path(path) else { return };
     let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
         return;
     };
+    let name = part_for_tmp(name);
     let (Some(name), Ok(entries)) = (name.to_str(), fs::read_dir(dir)) else {
         return;
     };
@@ -88,11 +89,29 @@ fn real_path(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
-/// A new file `.<name>.<pid>-<n>.tmp` beside `target`. `private`: only for this account until it
+/// The longest name that a disk takes: 255 bytes on Linux, 255 UTF-16 units, which are never more
+/// than the bytes, on macOS and Windows.
+const LONGEST_NAME: usize = 255;
+/// `.`, and `.<pid>-<n>.tmp` with the largest numbers.
+const AROUND_NAME: usize = 1 + 1 + 10 + 1 + 20 + 4;
+
+/// What a temporary file of `name` has of that name: all of it, or of a long name as many whole
+/// letters from its start as leave room for the rest.
+fn part_for_tmp(name: &OsStr) -> Cow<'_, OsStr> {
+    const ROOM: usize = LONGEST_NAME - AROUND_NAME;
+    if name.len() <= ROOM {
+        return name.into();
+    }
+    let name = name.to_string_lossy();
+    let end = name.floor_char_boundary(ROOM);
+    OsString::from(&name[..end]).into()
+}
+
+/// A new file `.<name>.<pid>-<n>.tmp` beside `target`; a long name is cut. `private`: only for this account until it
 /// gets the mode of the file it replaces.
 fn create_tmp(target: &Path, private: bool) -> io::Result<(PathBuf, File)> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
-    let name = target.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let name = part_for_tmp(target.file_name().ok_or(io::ErrorKind::InvalidInput)?);
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -103,8 +122,8 @@ fn create_tmp(target: &Path, private: bool) -> io::Result<(PathBuf, File)> {
     let _ = private;
     loop {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let mut tmp = std::ffi::OsString::from(".");
-        tmp.push(name);
+        let mut tmp = OsString::from(".");
+        tmp.push(&name);
         tmp.push(format!(".{}-{n}.tmp", std::process::id()));
         let tmp = target.with_file_name(tmp);
         match options.open(&tmp) {
@@ -121,7 +140,7 @@ const COPIES: usize = 5;
 /// Keeps `bytes`, a file that was not understood, as `<dir>/<stem>-<unix seconds>.json` and
 /// returns the name. Bytes equal to those of the newest copy are not copied again. Only this
 /// account can open the folder and the copy.
-pub(super) fn keep_copy(
+pub(crate) fn keep_copy(
     bytes: &[u8],
     dir: &Path,
     stem: &str,
@@ -201,6 +220,13 @@ fn copies(dir: &Path, stem: &str) -> io::Result<Vec<((u64, u64), String)>> {
     }
     found.sort();
     Ok(found)
+}
+
+/// Whether `name` is one of our temporary files, of any file.
+pub fn is_tmp(name: &str) -> bool {
+    let of = name.strip_prefix('.').and_then(|n| n.strip_suffix(".tmp"));
+    of.and_then(|n| n.rsplit_once('.'))
+        .is_some_and(|(of, _)| !of.is_empty() && is_tmp_of(of, name))
 }
 
 fn is_tmp_of(name: &str, candidate: &str) -> bool {
@@ -319,6 +345,85 @@ mod tests {
         left.extend([".library.json.12-4.tmp", ".library.json.12-5.tmp"]);
         left.sort();
         assert_eq!(names(dir.path()), left);
+    }
+
+    /// Games with long names, in letters of one to four bytes, up to the longest name that a disk
+    /// of 255 bytes takes. `é` here is two characters.
+    fn long_names() -> Vec<String> {
+        let mut names = Vec::new();
+        for letter in ["a", "ế", "e\u{301}", "日", "😀"] {
+            for bytes in [200, 214, 215, 225, 235, 240, 251] {
+                names.push(format!("{}.srm", letter.repeat(bytes / letter.len())));
+            }
+        }
+        names
+    }
+
+    // DATA-SAFE-SAVES-1, C1: the temporary name is longer than the name itself
+    #[test]
+    fn a_file_with_a_long_name_is_replaced_through_a_name_that_every_disk_takes() {
+        for name in long_names() {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join(&name);
+            for bytes in [b"old", b"new"] {
+                replace(&file, |f| {
+                    let mut all = names(dir.path());
+                    all.retain(|n| *n != name);
+                    assert_eq!(all.len(), 1, "{name}");
+                    assert!(all[0].len() <= 255, "{name}: {}", all[0]);
+                    assert!(is_tmp(&all[0]), "{name}: {}", all[0]);
+                    f.write_all(bytes)
+                })
+                .unwrap_or_else(|e| panic!("{} bytes, {name}: {e}", name.len()));
+                assert_eq!(fs::read(&file).unwrap(), bytes);
+                assert_eq!(names(dir.path()), [name.as_str()]);
+            }
+        }
+    }
+
+    // C1, B14
+    #[test]
+    fn what_a_stopped_save_of_a_long_name_left_is_swept_and_a_fresh_one_is_not() {
+        for name in long_names() {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join(&name);
+            let left = |age: u64| {
+                let (tmp, f) = create_tmp(&file, false).unwrap();
+                f.set_modified(SystemTime::now() - Duration::from_secs(age * 3600))
+                    .unwrap();
+                tmp.file_name().unwrap().to_str().unwrap().to_owned()
+            };
+            let (_, fresh) = (left(25), left(1));
+            sweep_tmp(&file);
+            assert_eq!(names(dir.path()), [fresh], "{name}");
+        }
+    }
+
+    // C1: a leftover of another game stays, and short names are used whole
+    #[test]
+    fn only_a_long_name_is_cut_and_only_its_own_leftovers_match() {
+        let tmp = |name: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let (tmp, _) = create_tmp(&dir.path().join(name), false).unwrap();
+            tmp.file_name().unwrap().to_str().unwrap().to_owned()
+        };
+        let longest = "a".repeat(218);
+        for name in ["library.json", "ready", "Pokémon 日本.srm", &longest] {
+            assert!(tmp(name).starts_with(&format!(".{name}.")), "{name}");
+        }
+        // cut between two letters: what is left is the start of the name
+        for name in long_names().iter().filter(|name| name.len() > 218) {
+            let tmp = tmp(name);
+            let part = tmp[1..].rsplitn(3, '.').last().unwrap();
+            assert!(name.starts_with(part), "{name}: {tmp}");
+            assert!(part.len() > 214, "{name}: {tmp}");
+        }
+        let long = "a".repeat(240);
+        assert!(!is_tmp_of(
+            &format!("b{long}.srm"),
+            &tmp(&format!("{long}.srm"))
+        ));
+        assert!(!is_tmp_of("a.srm", &tmp(&format!("{long}.srm"))));
     }
 
     #[cfg(unix)]

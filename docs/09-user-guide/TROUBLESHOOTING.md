@@ -27,7 +27,7 @@ In the app, **File ▸ Show Data Folder** and **Show BIOS Folder** open them ([U
 |---|---|
 | `settings.json`, `library.json` | app settings; per-game bookkeeping |
 | `config/` | controls, macros, game settings, per-core options |
-| `saves/` | battery saves and save states (`<game>.state1` to `.state10`) |
+| `saves/` | saves of console games and save states (`<game>.state1` to `.state10`); every file is explained in section 3, "Saves of console games" |
 | `roms/`, `system/` | imported games; BIOS files |
 | `native/pc/<id>/` | one Windows game with its own Windows and its saves |
 | `native/pc/<id>/winetricks.out` | log of the last Windows-component runs of that game (section 3) |
@@ -136,6 +136,75 @@ From [PC-INSTALL](PC-INSTALL.md), "Archives in the wizard". Nothing is changed w
 | Ends with "not available in this build yet" when asked which program is the game | Known limit of this build |
 
 Do not run two unpackings at once (PC-INSTALL, known limits).
+
+### Saves of console games
+
+For games that run in a core; Windows and native games keep their own saves. The files are in `saves/` (**File ▸ Show Data Folder**). `<game>` is the name of the game's file without its ending: `Zelda.sfc` has `Zelda.srm`.
+
+| File | What it is |
+|---|---|
+| `<game>.srm` | the game's own save |
+| `<game>.srm.bak` | the save as it was at the last start of the game after which something was saved |
+| `<game>.srm.bak2` | an older one, from the start before that. It can be older still: a longer save stays here |
+| `<game>.state1` to `.state10` | the save slots, each with a picture (`.png`) |
+| `<game>.stateauto` | the place where you left the game, for **Carry on where I left off** |
+| `<game>.stateauto.old` | an earlier place, set aside because the game saved after it, or may have |
+| `<game>.stateauto.bak` | a place that the core did not accept, or that could not be read |
+
+DS, Dreamcast, GameCube, PS2, PSP, 3DS, Neo Geo Pocket, Lynx, Neo Geo and arcade games write their own save files under other names, so there is no `.srm.bak` for them (which systems: [USAGE, "Your saves"](USAGE.md#your-saves)).
+
+**What the messages mean**
+
+| Message | What it means | What to do |
+|---|---|---|
+| "vuretro cannot open the saved game of <game>, so the game was not started. Nothing was changed. …" (when you press Play) | The save is there, but the computer does not let vuretro read it: no permission, a disk that is not connected, or a cloud service that has not fetched it. The message names the file | See "The game does not start because of its save" below |
+| "the game's save could not be written: the disk is full" (title bar of the game) | What you saved is not in the file yet; the save from before is still there | Keep the game open, free some space. vuretro tries again every 30 seconds, and the text goes away when it worked |
+| "the game's save could not be written: no permission" | The same; your account may not write the file or the folder | Keep the game open, and allow your account to write in `saves/` |
+| "the game's save could not be written: …" with another reason | The same; the reason comes from the system | Keep the game open. If the text stays, save to a slot with `F5` as well, and report it (section 5) |
+| "started from the game's own last save, not from where you left off" (title bar, for a moment) | The game did not close properly last time, or its save is newer than the place where you left it. On Dreamcast and GameCube: they never carry on | Nothing. Load your save in the game's menu. The older place is kept: see below |
+| "carried on from where you left off" | The place where you left the game was loaded | Nothing |
+| "could not carry on from the last game: starting over" | The core did not accept the place (often after a core was updated or changed), or it could not be read | Load your save in the game's menu. The place is kept as `<game>.stateauto.bak`; the core that made it may still load it |
+
+In full screen you do not see the title bar. The text about a save that failed is still there when you leave full screen.
+
+#### The game does not start because of its save
+
+1. Look at the file that the message names. Connect the disk, let the cloud service finish, or allow your account to read the file (on a Mac: select it, **File ▸ Get Info**, **Sharing & Permissions**).
+2. Press Play again. The game starts with your save.
+
+To play without that save, move `<game>.srm` to another folder, and `<game>.stateauto` too if it is there. The game then starts new. The moved save is not changed, so you can put it back later. To use an earlier save instead, follow "Get an earlier save back" below.
+
+To put the moved save back after you played without it:
+
+1. Close the game.
+2. Move the `<game>.srm` that is in `saves` now to a second folder, and the `<game>.stateauto` too if there is one. They are the new game; keep them if you may want it again. Do not leave the `.stateauto` there: a game that carries on goes on from it, and writes the save of the new game over the one you put back.
+3. Move your `<game>.srm` back to `saves`, and its `<game>.stateauto` if you moved one.
+4. Start the game and load the save in its menu.
+
+#### Get an earlier save back
+
+1. Close the game. Do not start it again before you are done: the earlier saves move on when a game is started and saved.
+2. Open **File ▸ Show Data Folder**, then the folder `saves`.
+3. Copy every file whose name begins with the name of the game to another folder. If something goes wrong, you can put them back.
+4. Move `<game>.srm` out of `saves`. Move `<game>.stateauto` out too, if it is there: otherwise a game that carries on goes on from it, and brings the save back that you want to replace.
+5. Rename `<game>.srm.bak` to `<game>.srm`.
+6. Start the game and load the save in its menu.
+7. If that is not the save you are looking for, close the game and do step 4 again: the try has made a new `<game>.srm`, and maybe a new `<game>.stateauto`. Then copy `<game>.srm.bak2` from the folder of step 3 to `saves`, rename it to `<game>.srm`, and start the game. Take it from that folder, because the one in `saves` may have been written over.
+
+vuretro does not take an earlier save by itself, with one exception: when `<game>.srm` is completely empty (0 bytes). If neither file is the right one, look in your backups (**Settings ▸ Data ▸ Back up…** makes them; [USAGE](USAGE.md#backup-restore-and-export)).
+
+#### Go back to an older place you left
+
+`<game>.stateauto.old` is the place itself, not a save made in the game. It also holds the game's save of that moment, and loading it brings that older save back.
+
+1. Close the game, and copy `<game>.srm` to another folder.
+2. In `saves`, find a slot number that is free, for example 10: there is no `<game>.state10`.
+3. Rename `<game>.stateauto.old` to `<game>.state10`.
+4. Start the game, choose slot 10 (`F6` goes to the next slot, the title bar shows the number) and press `F7`.
+
+On Dreamcast this also brings back the memory card of that moment, for all games.
+
+Sources: `crates/library/src/saves.rs`, `crates/play/src/session.rs` (`carry_on`, `set_state_aside`, `autosave_sram`, `why_not_written`), `crates/runner/src/battery.rs`, `crates/runner/src/core.rs` (`carries_on`); [game-saves](../01-business-analysis/spec/game-saves.md). The messages are copied from the code; the steps to put a moved save back and to get an earlier save back were tried with a made-up core, with **Carry on where I left off** on; none was tried with a real game.
 
 ## 4. Reset safely
 

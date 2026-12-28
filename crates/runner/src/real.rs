@@ -6,9 +6,12 @@ use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU32;
 use std::sync::Arc;
+use std::time::Instant;
 use vuretro_controls::macros::Macro;
 use vuretro_controls::ControlsConfig;
-use vuretro_play::ports::{Controller, Emulator, Frame, FrameSource, Hotkeys, Screen, View};
+use vuretro_play::ports::{
+    Autosave, Controller, Emulator, Frame, FrameSource, Hotkeys, Screen, View,
+};
 use vuretro_play::session::{Config, Parts, Session};
 use vuretro_play::window::clamp_scale;
 use vuretro_settings::GameSettings;
@@ -28,6 +31,12 @@ impl Emulator for core::Core {
     }
     fn save_sram(&self, path: &Path) -> Result<usize> {
         core::Core::save_sram(self, path)
+    }
+    fn autosave_sram(&self, path: &Path, now: Instant) -> Result<Autosave> {
+        core::Core::autosave_sram(self, path, now)
+    }
+    fn has_save_memory(&self) -> bool {
+        core::Core::has_save_memory(self)
     }
     fn next_disc(&self) -> Option<String> {
         let cb = crate::frontend::with(|fe| fe.disk)?;
@@ -87,6 +96,8 @@ pub struct Params {
     pub settings_path: PathBuf,
     pub overrides_path: PathBuf,
     pub system: String,
+    /// Whether games of this core may carry on from where they were left.
+    pub carries_on: bool,
     pub controls: ControlsConfig,
     pub macros: Vec<Macro>,
     /// Window scale from the command line, overriding the saved setting.
@@ -218,6 +229,7 @@ pub fn open(p: Params) -> Result<Session> {
             settings_path: p.settings_path,
             overrides_path: p.overrides_path,
             system: p.system,
+            carries_on: p.carries_on,
             cover: p.cover,
             base_w,
             base_h,

@@ -1,4 +1,5 @@
 use super::bundle;
+use crate::saves;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -225,6 +226,14 @@ impl ProcessLauncher {
 
 impl Launcher for ProcessLauncher {
     fn spawn(&self, spec: &LaunchSpec) -> Result<Box<dyn GameProcess>, String> {
+        // Looked at here, so the reason comes at once, however slow the core is. The runner looks
+        // again and does not play over a save that it cannot read.
+        let game = spec.rom.file_stem().unwrap_or_default().to_string_lossy();
+        let save = self.paths.saves_dir().join(format!("{game}.srm"));
+        saves::read(&save).map_err(|e| {
+            log::error!("cannot read {}: {e}", save.display());
+            saves::unreadable(&game, &save)
+        })?;
         let log_path = self.paths.runner_log();
         if let Some(dir) = log_path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -746,5 +755,64 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(250));
         }
         assert!(p.poll().unwrap().is_some(), "the game ended");
+    }
+
+    // DATA-SAFE-SAVES-1, B18 (05a, 05c, 05f)
+    #[cfg(unix)]
+    #[test]
+    fn a_save_that_cannot_be_read_stops_the_start_before_the_runner_does() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().join("data"));
+        let started = dir.path().join("started");
+        let runner = dir.path().join("Runner.app/run"); // in an app: started where it is
+        std::fs::create_dir_all(runner.parent().unwrap()).unwrap();
+        let script = format!("#!/bin/sh\ntouch '{}'\nexec sleep 60\n", started.display());
+        std::fs::write(&runner, script).unwrap();
+        std::fs::set_permissions(&runner, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let save = paths.saves_dir().join("Zelda (E).srm");
+        std::fs::create_dir_all(paths.saves_dir()).unwrap();
+        std::fs::write(&save, "save").unwrap();
+        let readable = |m| {
+            std::fs::set_permissions(&save, std::fs::Permissions::from_mode(m)).unwrap();
+        };
+        let start = || {
+            ProcessLauncher::new(paths.clone()).spawn(&LaunchSpec {
+                runner: runner.clone(),
+                core: dir.path().join("core"),
+                rom: dir.path().join("Zelda (E).sfc"),
+                system_dir: dir.path().join("system"),
+                load_slot: None,
+                system: "snes".into(),
+            })
+        };
+
+        readable(0o000);
+        let asked = Instant::now();
+        let e = start().err().expect("the game does not start");
+        assert!(asked.elapsed() < Duration::from_secs(5));
+        assert!(
+            e.starts_with("vuretro cannot open the saved game of Zelda (E), so"),
+            "{e}"
+        );
+        assert!(
+            e.contains("saves/Zelda (E).srm") && e.contains("Zelda (E).stateauto"),
+            "{e}"
+        );
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!started.exists(), "no runner was started");
+        assert_eq!(std::fs::read_dir(paths.saves_dir()).unwrap().count(), 1);
+
+        readable(0o600);
+        let mut game = start().unwrap();
+        let from = Instant::now();
+        while !started.exists() && from.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        game.stop();
+        while game.poll().unwrap().is_none() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(started.exists());
     }
 }

@@ -46,9 +46,34 @@ Context note of DATA-SAFE-SAVES-1 (process.md, PRO-37). Branch `design/DATA-SAFE
 - The runner has no switch for its data folder: a test that starts it must set `HOME`, or it makes `config/` in the real one. `scripts/smoke.sh` does not set it
 - Not tried on Windows: a thread that reads the input pipe can hold up the loading of a library there
 - Build folder: `CARGO_TARGET_DIR=.claude/cargo-target/safe-saves` (absolute), never the shared `root`
+## E1 (whole saves, two copies): built, not merged alone, waits for E2 and E3
+- Plan: `docs/08-implementation/reports/engineer/2026-12-29-plan-DATA-SAFE-SAVES-1-E1.md`. Tests b50d8c5 (26 red), code ac7771b; 24 breaks of the code, all caught
+- `runner/src/battery.rs`: `Battery::open` (before the core is loaded), `to_load`, `loaded(memory)`, `save(memory)`. `save` writes only a change; after an error the next call tries again. No clock in it: E2 adds the 2 s checks and the 30 s limit
+- `Battery.start` holds the bytes of the start until their copy is made; `room == Some(0)` is a core without save memory at the start (`is_late`). E3 needs both for S14 and `has_save_memory`
+- `library/src/saves.rs`: `read` and `unreadable` (the words of S5), for the launcher in E3. A link that leads nowhere counts as unreadable
+- The runner already refuses to start with an unreadable save (E1 needed an answer to the error); the look in the launcher is E3
+- A leftover temporary file goes once it is a day old: at a start, for a state at the next save of its slot
+- Full disk in tests: `ulimit -f` in a process of its own, no disk is filled. Test core: `VURETRO_TEST_TRIMMED_SAVE`, `_SAVE_AT`; it counts frames in two bytes now
+## E2 (when to save, a failed save, the backup): built, not merged alone
+- Tests d1ff11a (13 red), code 589633b; 14 breaks, all caught
+- `Session::autosave_sram` asks every 2 s (`SAVE_LOOK`), also while paused, never before the first frame; two looks are never closer together, also after sleep, so a write comes about 4 s after the change. `Battery::look(memory, now)` holds the rules: same at two looks, 30 s at the latest, 30 s after an error
+- `ports::Autosave`: `Saved` (the file needs nothing) clears the title text, `Waiting` leaves it. A change taken back after a failure counts as `Saved`
+- The text is put after the game's name in the title, before "paused" and the notices
+- `safe_file::is_tmp`: the backup leaves out exactly our temporary files (ruling 3)
+- Cost, release, load 12 on the Mac, 128 KiB: a look 5 us, a look at a change 35 us, a write 4 ms median, 14 ms p95 (09a: 16). `what_a_look_costs` in `battery.rs` measures it again
+- `VURETRO_TEST_TRIMMED_SAVE` with `_SAVE_AT` gives a memory that rests: use it for E3's kills
+## E2b (rulings of design 12): built, not merged alone
+- Tests 18dad50 (10 red), code in the commit after it; 13 breaks, all caught
+- `Core::sram`: 0 bytes with a pointer is an erased save, no pointer says nothing. `Battery.seen` is `None` until late memory (S15) is first written
+- Test core: `VURETRO_TEST_SAVE_RAM_FROM`, `_UNTIL` (when it offers its memory), `_ERASE_AT`. For E3: `_FROM` with a frame never reached is a core without save memory
+## E3 (carrying on, S5 in the launcher, S14): built; E1 to E3 wait for the Tester
+- Tests 25d0f40 (17 red); 19 breaks, all caught. Handoff of E1 to E3: `docs/08-implementation/reports/engineer/2026-12-29-handoff-DATA-SAFE-SAVES-1.md`
+- `Battery::save` sets the state aside right before it writes the save; `Session::begin`, `carry_on` and `set_state_aside` do the rest, after the first frame (10g). S14 copies at the end, before the core is unloaded
+- `core::carries_on` holds the two cores that never carry on
+## r1 of the Tester (FAIL by guide step G1): fixed, waits for r2
+- Long names: `safe_file::part_for_tmp` cuts the temporary name at 218 bytes; writing and cleaning both use it. Copies are never cut: from 247 letters a save has none (handoff, section 6)
 ## Left to do
 - S0b, S0c done (ba): spec revision 3, REQ-SAVE-10 (Stop) for R1; Q-06, Q-08 closed. Q-09: a second Stop does nothing (10e corrected, ba)
-- User guide (C1): carry on does not work for Dreamcast and GameCube (07i)
 - V0 30 (test of R1; merge before PC-HANDOFF-1 run 2b starts on `launcher.rs`), then one sentence in the SAD (ta)
-- After SEC-AUDIT-1.3 step 1: E1 45, E2 40, E3 45 (after PC-HANDOFF-1 and REN-04), V1 45, C1 15. After option A: E4 30
+- E1 to E3 and C1 done (guide, TROUBLESHOOTING, DATA-DICTIONARY). V1 45. After option A: E4 30
 - After the merge (ba): NFR-REL-02 in SRS, "Save RAM" in GLOSSARY and UC-05 still say "every 30 seconds and on exit"

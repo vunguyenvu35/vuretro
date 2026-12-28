@@ -141,13 +141,37 @@ On Windows and Linux use `Ctrl` in place of `⌘`.
 
 **Speed.** While fast-forwarding, the sound is muted by default; turn on **Sound while fast-forwarding** in Settings to hear it faster and higher. The **Speed** menu of the game window (macOS and Windows) changes the fast-forward speed for next time.
 
-**Carry on where I left off.** Switch it on in Settings and vuretro saves the game when you close it, and loads it again the next time you start that game. Press `F2` to start over, or start from a save slot in the game's details. It needs a core with save states.
+**Carry on where I left off.** Switch it on in Settings and vuretro saves the place in the game when you close it, and loads it again the next time you start that game. Press `F2` to start over, or start from a save slot in the game's details. It needs a core with save states. Dreamcast and GameCube games never carry on; see "Your saves" below.
 
 **Sharper PlayStation (GPU).** PlayStation games are drawn by `pcsx_rearmed` on the processor, at the console's own 320×240. Two other cores draw with the graphics card and can render at 2× to 16× that size, which is much sharper: **Beetle PSX HW** (`mednafen_psx_hw`) and **SwanStation** (`swanstation`). In **Cores & BIOS** choose the core of PlayStation (or, in a game's details, **Runs on**) and install it, then open its **Options**: for Beetle PSX HW set **Renderer** to `hardware` and raise **Internal GPU Resolution** (2× is a good start); for SwanStation raise **Internal Resolution Scale**. Turn **Scale2x** off for PlayStation: it is skipped for large pictures anyway, but it works on the processor. A save state belongs to the core that made it, so states made with one PlayStation core do not load in another.
 
 Tested on a MacBook Pro (Intel Core i9, Intel UHD 630 and AMD Radeon Pro 5500M) with Road Rash: **Beetle PSX HW** drew the intro, menus and the race correctly. **SwanStation's OpenGL renderer** drew polygons that have a texture as white (washed-out menus and a white road and sky) while flat colours were right; set its **GPU Renderer** to `Software` to get the right picture from it (it ran at about 30 fps in busy scenes). Another Mac or graphics driver may behave differently.
 
 **Full screen** is a borderless window the size of your display. It is available on macOS and Windows; on Linux the game stays in a window for now. **Whole-number scaling** (Settings) enlarges the picture by 2×, 3× … only, with black borders, so pixels stay sharp. **Smooth when enlarged (bilinear)** (Settings, general or per system) does the opposite: it softens the picture instead of showing big square pixels, which suits 3D and video games such as PlayStation. It applies the next time a game starts.
+
+### Your saves
+
+This is about console games. Windows and native games keep their own saves.
+
+**Saving inside the game.** Save the way the game offers it. vuretro writes it to its file about 4 seconds later (up to 30 seconds in a game whose save memory changes all the time), and once more when you press **Stop** or close the window. If the computer crashes or the disk fills up while it is written, the save from before is still there, whole.
+
+**When a save fails,** the title bar of the game says so. In full screen you do not see the title bar, so leave full screen now and then if your disk is nearly full. If the last save fails when you press **Stop** or close the window, the window is gone and nothing tells you: it is only in `logs/runner.log` ("cannot save save RAM"), until you start the next game.
+
+**Two earlier saves.** Beside a save vuretro keeps up to two earlier ones, from the last starts of the game after which something was saved. They help when a game erased its save, or when you began a new game by mistake. How to get one back: [TROUBLESHOOTING, "Saves of console games"](TROUBLESHOOTING.md#saves-of-console-games).
+
+**Some systems write their own save files:** Saturn, Neo Geo Pocket, Lynx, Neo Geo and arcade, DS, Dreamcast, GameCube, PS2, PSP and 3DS. vuretro does not see those, so what is said above about a crash does not hold for them, and there are no earlier saves (Saturn has them). Always leave such a game with **Stop** or by closing its window: on some of these systems the save is written only then.
+
+**Which games carry on**, with **Carry on where I left off** switched on:
+
+| Game | After you closed it, or pressed Stop | After a crash |
+|---|---|---|
+| Most games that save on a cartridge or a memory card (SNES, Game Boy, Mega Drive, N64, PlayStation and others) | Carries on | Carries on if the game had not saved since; otherwise it starts from its own last save |
+| Games with no save of their own, and the systems that write their own save files (above) | Carries on | Starts as if you had just switched the console on. Load your save in the game's own menu, if it has one |
+| Dreamcast and GameCube | Never: load your save in the game's own menu | The same |
+
+Dreamcast and GameCube are left out because an old place in one game could bring back old saves of other games. The switch in Settings still shows on for them, but does nothing. Their ten save slots work. Take care on Dreamcast: loading a slot also brings back the memory card of that moment, for all games.
+
+When a game starts from its own last save instead of the place where you left it, the title bar says so, and the older place is kept in a file ([how to use it](TROUBLESHOOTING.md#go-back-to-an-older-place-you-left)).
 
 ### Gamepad shortcuts
 
@@ -229,7 +253,7 @@ Everything lives in one data folder:
 |---|---|
 | `roms/` | Your imported games |
 | `system/` | BIOS files |
-| `saves/` | Battery saves (`<game>.srm`) and save states (`<game>.state1` … `.state10`) |
+| `saves/` | Saves made in the game (`<game>.srm`, the two earlier ones `.srm.bak` and `.srm.bak2`) and save states (`<game>.state1` … `.state10`) |
 | `screenshots/` | Screenshots from `F12` |
 | `covers/` | Preview images |
 | `config/` | Controls, macros, game settings, per-core options |
@@ -295,6 +319,8 @@ On a Mac with Steam set up, Disk space also has a row for Steam and its games. *
 - **Export…** writes the game list as a CSV spreadsheet: title, system, file, size, minutes played, last played, favorite, duplicate and collections.
 
 Restoring only writes files of the kinds a backup holds, inside the data folder; anything else in the zip is ignored.
+
+**The memory cards of Dreamcast and PS2 are not in a backup:** all games of such a system share them, and by the documentation of the cores they lie in the `system` folder, with the BIOS files. To keep a copy, close the game, choose **File ▸ Show BIOS Folder** and copy the whole folder to a safe place. The cards are the files whose names begin with `vmu_save` (Dreamcast) and the folder `pcsx2/memcards` (PS2). To put them back, close the game and copy them to the same place.
 
 ## Neo Geo: BIOS mode and coins
 

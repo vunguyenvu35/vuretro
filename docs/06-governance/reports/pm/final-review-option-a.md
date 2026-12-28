@@ -59,10 +59,15 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 37 | **[ngày 2026-12-29, chưa duyệt]** STEAM-STARTING-1 (R8): khi hết thời gian chờ, nếu Steam đã tắt và chỉ còn tiến trình nền của Wine, app báo Steam **đã đóng**. Nếu lần kiểm tra cuối của app bị lỗi, thẻ "Opening Steam…" mất đi mà **không báo gì** | App không nói Steam đang chạy khi không chắc. Đổi lại, ở trường hợp hiếm thứ hai bạn không được báo lý do | Thêm một câu báo chung; cần sửa code | |
 | 38 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3 bước 2 (REQ-DATA-21): khi bạn liên kết một thư mục game mà app không lưu được cài đặt, nhóm nghiêng về **giữ lại** các game Windows trong đó, không mời dọn | File save không bị xóa nhầm. Đổi lại, một thư mục thật sự bỏ đi lúc đó có thể không còn được mời dọn, phải tự xóa | Mời dọn như bây giờ; có thể mất file save nếu bấm nhầm | |
 | 39 | **[ngày 2026-12-29, chưa duyệt]** REN-04, ADR-017 (quyết định kiến trúc, còn ở trạng thái đề xuất): nếu không đổi được renderer của game, app nói điều đó trên thẻ báo **sau khi game đóng**, và chỉ cho đúng game đó | Câu báo luôn đúng và không nhầm game. Nếu bạn thoát vuretro khi đang chơi thì không thấy câu này; log vẫn có | Báo ngay lúc bấm Play; có thể báo nhầm khi hai game cùng được cài đặt | |
+| 40 | **[ngày 2026-12-29, chưa duyệt]** DATA-SAFE-SAVES-1 (S15): nếu một bộ giả lập đưa bộ nhớ save ra muộn, sau khi game đã chạy, app **không** nạp save cũ vào nữa. App chỉ ghi save mới khi đã cất được save cũ sang bản sao | Mỗi lần chơi với bộ giả lập như vậy bắt đầu không có save, như trước đây, nhưng save cũ không bị mất. Chưa biết bộ nào như thế | Nạp save muộn; game có thể đã đọc bộ nhớ trống rồi | |
+| 41 | **[ngày 2026-12-29, chưa duyệt]** DATA-SAFE-SAVES-1 (S14, S15): bản sao thứ hai luôn giữ save tốt **cũ nhất**. Nếu lúc bộ giả lập như dòng 40 chạy lần đầu mà cả hai bản sao đã tốt, thì save ngay trước đó chỉ được giữ trong **một** lần chơi | Trường hợp rất hiếm; save cũ nhất vẫn còn | Giữ thêm một bản sao thứ ba | |
+| 42 | **[ngày 2026-12-29, chưa duyệt]** DATA-SAFE-SAVES-1: giới hạn với tên file game rất dài. Từ 242 chữ: sau khi game bị sập, có thể chơi tiếp từ chỗ cũ hơn, và với bộ giả lập tự ghi file save thì save mới có thể **mất**. Từ 246 chữ: không chơi tiếp từ chỗ dở. Từ 247 chữ: không có bản sao | Tên thường ngắn hơn nhiều; đổi tên file ngắn lại là hết. "Carry on where I left off" mặc định tắt | Sửa thêm (SAVE-LONGNAME-CARRY-1) | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
 **Tối 2026-12-28** bạn viết: "Tôi duyệt mọi khuyến nghị của bạn trong tối nay. Mục tiêu là làm xong tính năng này xong mai report cho tôi" ([CD-046](../../decisions/CD-046.md), phần 8). Khuyến nghị đưa ra từ lúc đó tới hết tối vẫn được ghi vào bảng trên với dấu **[duyệt trước]**, và bạn vẫn đổi lại được. Trong các dòng 1 đến 21, có trước lời này, chỉ những dòng được làm lại hoặc xác nhận trong tối đó mang dấu. Lời này không gồm: phát hành, xóa dữ liệu của bạn, và thay đổi bảo mật hoặc quyền ngoài ADR-015.
+
+**Dòng 18, 19, 23 và 24 đã làm xong và vào `main` ngày 2026-12-29** (868a941), đúng như đã ghi: save không đọc được thì game không mở; Dreamcast và GameCube không chơi tiếp từ chỗ dở; save của chính game được ưu tiên hơn chỗ dở cũ hơn. Bạn vẫn đổi lại được.
 
 **Từ ngày 2026-12-29** lời duyệt trước đó không còn áp dụng. Dòng ghi **[ngày 2026-12-29, chưa duyệt]** là nhóm làm theo khuyến nghị dựa trên lời bạn "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt", và **còn chờ bạn xác nhận**.
 
@@ -85,6 +90,7 @@ Nhóm **chưa làm** việc này, vì danh sách 37 mục là cố định.
 
 | Việc | Vì sao | Cỡ | Khuyến nghị | Ý bạn |
 |---|---|---|---|---|
+| GENESIS-CRASH-1: game **Mega Drive, Master System và Game Gear** làm trình chạy game tắt ngay khi mở | Lỗi nặng: cả ba hệ máy có thể không chơi được. Thấy với bản bộ giả lập trong `cores/offline` và ba game tự làm, **chưa thử trong app** | Nhỏ: 1 lần sửa, 1 lần kiểm tra | **Thêm.** Nhóm đã hỏi bạn ngày 2026-12-29 và chờ câu trả lời | |
 | SAVE-NAME-CLASH-1: hai game trùng tên file ở hai hệ máy phải có file save riêng | Hiện chúng dùng chung file save và các ô save, nên ghi đè lên nhau và có thể mất save. Thấy khi đọc code, chưa chạy thử | lớn hơn các việc trước: phải chuyển các file save đang có, cần thiết kế riêng | Thêm vào, ưu tiên cao | |
 
 ### Việc tìm thấy thêm, không nằm trong danh sách
@@ -134,9 +140,11 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 | 4 | Play KC Ultimate Masters, xem hình. Mở lại và thoát bằng menu của game trong 15 giây | Hình có đúng không? Có thông báo game đóng sớm không? (Game này có thể tự tắt, lỗi đã biết WIN-45) | WIN-42, PC-QUICKEXIT-1 |
 | 5 | Mở GUILTY GEAR STRIVE, chọn Windowed trong game | Có ba nút, nằm giữa không? Tay cầm có dùng được không? | WIN-41 |
 | 6 | Ở Home, dùng trackpad và tay cầm lướt qua vài game | Có mượt và chọn đúng không? | UI-39, UI-40, SET-13 |
-| 6a | Mở một game máy console, lưu trong game, bấm Stop trong vuretro ngay, rồi mở lại. Nếu bạn có game Neo Geo Pocket hoặc Lynx, làm thêm một lần với game đó | Lần lưu vừa rồi có còn không? | DATA-SAFE-SAVES-1 |
+| 6a | Mở một game máy console, lưu trong game, bấm Stop trong vuretro ngay, rồi mở lại. Nếu bạn có game Saturn, Neo Geo Pocket hoặc Lynx, làm thêm một lần với game đó | Lần lưu vừa rồi có còn không? | DATA-SAFE-SAVES-1 |
 | 6b | Như 6a, nhưng tạm dừng game (phím P) sau khi lưu rồi mới bấm Stop | Game có tự đóng và lần lưu có còn không? | DATA-SAFE-SAVES-1 |
 | 6c | Nếu bạn có game chạy từ đĩa (PS2, Saturn, Dreamcast, GameCube): bấm Stop và bấm giờ tới khi cửa sổ game mất. Nên dùng game mà bạn không tiếc file save | Mất mấy giây? Gần 10 giây trở lên thì báo nhóm | DATA-SAFE-SAVES-1 |
+| 6d | Trong lúc làm 6a đến 6c, nhìn thanh tiêu đề của cửa sổ game | Có câu nào về save không, ví dụ "the game's save could not be written" hoặc "started from the game's own last save"? Nếu có, chép lại và ghi bạn vừa làm gì | DATA-SAFE-SAVES-1 |
+| 6e | Mở một game Mega Drive, Master System hoặc Game Gear, nếu bạn có | Game có mở lên không, hay tắt ngay? | GENESIS-CRASH-1 |
 
 **Phần 2: Steam (khoảng 15 phút)**
 
@@ -163,7 +171,7 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - Khôi phục bản sao lưu trên dữ liệu thật.
 - SEC-AUDIT-1.3 bước 1 (đọc và lưu thư viện an toàn): mới chạy với dữ liệu giả, chưa chạy trong app hoặc với thư viện thật. Lưu bị lỗi hiện chỉ thấy trong `logs/data.log`.
 - File save mà 11 bộ giả lập mặc định tự ghi (có Saturn, DS, Dreamcast, GameCube, PS2, PSP, 3DS): mới biết qua đọc code và tài liệu, và vuretro chưa bảo vệ đủ.
-- Stop đóng game máy console đúng cách: mới chạy với một bộ giả lập giả, chưa thử với game thật (bước 6a đến 6c).
+- Stop đóng game máy console đúng cách, và ghi save an toàn với hai bản sao: mới chạy với bộ giả lập giả và, không có cửa sổ, với ba bộ thật (Game Boy, Game Boy Advance, và Mega Drive chỉ sau khi người kiểm tra tạm sửa lỗi GENESIS-CRASH-1 trong bản riêng), dùng game tự làm. Chưa thử trong app hoặc với game thật (bước 6a đến 6d).
 - Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.
 - Steam: đăng nhập lại và Big Picture (bạn đã cho bỏ qua), thông báo của Steam hiện lên khi đang chơi, cửa sổ Steam tự cập nhật, thẻ "Opening Steam…" trong app thật (nhóm mới mở Steam thật một lần, ngoài app), thông báo Steam chạy thiếu bản vá, bản sửa DEF-034 (phần A đã vào `main` ngày 2026-12-28, mới chạy trong bài kiểm tra tự động) trên một tiến trình Wine sót lại thật và trên Steam thật (hai lần gặp ngày 2026-12-28 đều được dừng bằng tay, theo lời bạn).
 - Nguyên nhân KC Ultimate Masters tự tắt (WIN-45, không nằm trong 37 mục).

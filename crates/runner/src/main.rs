@@ -10,6 +10,7 @@
 mod appicon;
 mod audio;
 mod autocoin;
+mod battery;
 mod close;
 mod core;
 mod disc;
@@ -184,6 +185,19 @@ fn run() -> Result<()> {
     // open one may say yes to it
     let opens_window = args.headless_frames.is_none() && !args.options_json && !args.list_options;
     frontend::with(|fe| fe.hw_allowed = opens_window && real::use_gl_window());
+    let rom_name = args
+        .rom
+        .as_ref()
+        .and_then(|rom| rom.file_stem())
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let sram_path = save_dir.join(format!("{rom_name}.srm"));
+    // Before the core is loaded: a save that cannot be read stops the start, and some cores write
+    // a file of this name by themselves.
+    let plays = args.rom.is_some() && !args.options_json && !args.list_options;
+    let battery = plays
+        .then(|| battery::Battery::open(&sram_path, &rom_name))
+        .transpose()?;
     let mut core = core::Core::load(&args.core)?;
     // Only for the app (a terminal's input is not a list of requests). Started before the game
     // is loaded, so a Stop that comes meanwhile is known before the first frame; and after the
@@ -237,15 +251,11 @@ fn run() -> Result<()> {
             }
         }
     }
-    let rom_name = rom
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let sram_path = save_dir.join(format!("{rom_name}.srm"));
-    match core.load_sram(&sram_path) {
-        Ok(0) => {}
-        Ok(n) => log::info!("loaded {n} bytes of save RAM from {}", sram_path.display()),
-        Err(e) => log::warn!("cannot load save RAM: {e}"),
+    if let Some(battery) = battery {
+        match core.load_sram(battery) {
+            0 => {}
+            n => log::info!("loaded {n} bytes of save RAM for {}", sram_path.display()),
+        }
     }
     log::info!(
         "game: {}x{} @ {:.2} fps, audio {:.0} Hz",
@@ -300,6 +310,7 @@ fn run() -> Result<()> {
         settings_path,
         overrides_path,
         system,
+        carries_on: core::carries_on(&core_stem),
         controls: vuretro_controls::load(&controls_path),
         macros: game_macros,
         scale: args.scale,
