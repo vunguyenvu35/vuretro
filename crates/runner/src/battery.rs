@@ -1,45 +1,174 @@
 //! A console game's battery save on the disk (`saves/<game>.srm`) and its two earlier copies
-//! (`.srm.bak`, `.srm.bak2`). Takes bytes and knows no core.
+//! (`.srm.bak`, `.srm.bak2`): the rules S1 to S7 and S13 of DATA-SAFE-SAVES-1. Takes bytes and
+//! knows no core.
 
-use anyhow::Result;
-use std::io;
+use anyhow::{Context, Result};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use vuretro_library::{safe_file, saves};
 
 pub struct Battery {
     path: PathBuf,
+    /// The save as it was when the game was started, until a copy of it is made.
+    start: Option<Vec<u8>>,
+    /// The memory as it was loaded or last written. `None`: not known, so it counts as changed.
+    seen: Option<Vec<u8>>,
+    /// How much save memory the core offered at the start. `None`: not known.
+    room: Option<usize>,
 }
 
 impl Battery {
-    pub fn open(path: &Path, _title: &str) -> Result<Battery> {
-        Ok(Battery { path: path.into() })
+    /// Look at the save before the game starts. One that is there but cannot be read is an error,
+    /// in words for the person who plays `title`; nothing is changed then.
+    pub fn open(path: &Path, title: &str) -> Result<Battery> {
+        let start = saves::read(path)
+            .inspect_err(|e| log::error!("cannot read {}: {e}", path.display()))
+            .ok()
+            .with_context(|| saves::unreadable(title, path))?;
+        let battery = Battery {
+            path: path.into(),
+            start,
+            seen: None,
+            room: None,
+        };
+        for file in [path, &battery.copy(1), &battery.copy(2)] {
+            safe_file::sweep_tmp(file);
+        }
+        Ok(battery)
     }
 
+    /// The first (1) or the second (2), older, copy.
+    fn copy(&self, n: u8) -> PathBuf {
+        let mut name = self.path.clone().into_os_string();
+        name.push(if n == 1 { ".bak" } else { ".bak2" });
+        name.into()
+    }
+
+    /// What the game gets: its save, or a good earlier copy when the file has no bytes at all. A
+    /// save that was erased (all 0x00 or 0xFF) stays erased, and no file is a new game.
     pub fn to_load(&self) -> Option<Vec<u8>> {
-        std::fs::read(&self.path).ok()
+        let start = self.start.as_ref()?;
+        if !start.is_empty() {
+            return Some(start.clone());
+        }
+        for copy in [self.copy(1), self.copy(2)] {
+            match saves::read(&copy) {
+                Ok(Some(save)) if !is_blank(&save) => {
+                    log::warn!("the save is empty, using {}", copy.display());
+                    return Some(save);
+                }
+                Ok(_) => {}
+                Err(e) => log::warn!("cannot read {}: {e}", copy.display()),
+            }
+        }
+        None
     }
 
-    pub fn loaded(&mut self, _memory: &[u8]) {}
+    /// The core's save memory with the save in it, before the first frame. A core that offers none
+    /// may write this file by itself, so nothing is written for it.
+    pub fn loaded(&mut self, memory: &[u8]) {
+        self.room = Some(memory.len());
+        self.seen = Some(memory.to_vec());
+    }
 
+    /// Write `memory` if the game changed it. Returns the bytes written. On an error the save on
+    /// the disk is as it was, and the next call tries again.
     pub fn save(&mut self, memory: &[u8]) -> io::Result<usize> {
-        if memory.is_empty() {
+        let same = |seen: &Vec<u8>| without_tail(seen) == without_tail(memory);
+        if self.room == Some(0) || self.seen.as_ref().is_some_and(same) {
             return Ok(0);
         }
-        std::fs::write(&self.path, memory)?;
-        Ok(memory.len())
+        // An erased save can come as no bytes at all (`genesis_plus_gx`). A file of 0 bytes would
+        // bring the copy back at the next start, so it is written out as what it is: all 0xFF.
+        let erased;
+        let bytes = if memory.is_empty() {
+            erased = vec![0xFF; self.room.unwrap_or(1)];
+            &erased
+        } else {
+            memory
+        };
+        if let Some(start) = self.start.take_if(|start| !is_blank(start)) {
+            if let Err(e) = self.keep(&start) {
+                // new progress is worth more than the copy; it is tried again at the next save
+                log::warn!("cannot keep a copy of the earlier save: {e}");
+                self.start = Some(start);
+            }
+        }
+        if let Some(old) = saves::read(&self.path)? {
+            if worth(bytes) < worth(&old) {
+                self.keep(&old)?;
+            }
+        }
+        safe_file::replace(&self.path, |f| {
+            step();
+            f.write_all(bytes)?;
+            step();
+            Ok(())
+        })?;
+        step();
+        self.seen = Some(memory.to_vec());
+        Ok(bytes.len())
+    }
+
+    /// Make `save` the first copy; the one before becomes the second, unless it is blank or the
+    /// second is longer. There is always a whole copy of what was there.
+    fn keep(&self, save: &[u8]) -> io::Result<()> {
+        let (first, second) = (self.copy(1), self.copy(2));
+        let before = saves::read(&first)?;
+        if before.as_deref() == Some(save) {
+            return Ok(());
+        }
+        let before = before.as_deref().map_or(0, worth);
+        let oldest = saves::read(&second)?.as_deref().map_or(0, worth);
+        safe_file::replace(&first, |f| {
+            step();
+            f.write_all(save)?;
+            // only now, so that a full disk costs no copy
+            if before > 0 && before >= oldest {
+                f.sync_all()?;
+                step();
+                std::fs::rename(&first, &second)?;
+            }
+            step();
+            Ok(())
+        })?;
+        step();
+        Ok(())
     }
 }
 
-#[cfg(test)]
-fn step() {
-    tests::step();
+/// A save without the run of 0xFF at its end: some cores leave that out once the game runs.
+fn without_tail(save: &[u8]) -> &[u8] {
+    let end = save.iter().rposition(|b| *b != 0xFF).map_or(0, |i| i + 1);
+    &save[..end]
 }
+
+/// No bytes, all 0x00 or all 0xFF.
+fn is_blank(save: &[u8]) -> bool {
+    without_tail(save).iter().all(|b| *b == 0)
+}
+
+/// How long a save is, 0 for a blank one: a save worth less than another is blank or shorter.
+fn worth(save: &[u8]) -> usize {
+    if is_blank(save) {
+        0
+    } else {
+        without_tail(save).len()
+    }
+}
+
+/// Between two things done to the disk: a test can end the process here.
+#[cfg(not(test))]
+fn step() {}
+#[cfg(test)]
+use tests::step;
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use std::cell::Cell;
     use std::fs;
-    use std::process::{Command, Stdio};
+    use std::process::Command;
 
     thread_local! {
         /// How many more steps of the writes are done before this process kills itself.
@@ -427,32 +556,33 @@ pub(crate) mod tests {
         }
     }
 
-    /// The test above in a process of its own. `limit`: no file can get longer than 4 KiB, and a
-    /// write that goes on fails ("error") or kills the process ("kill").
-    pub(crate) fn process(dir: &Path, what: &str, limit: &str) -> Command {
-        let limit = match limit {
-            "error" => "trap '' XFSZ; ulimit -f 8; ",
-            "kill" => "ulimit -c 0; ulimit -f 8; ",
-            _ => "",
-        };
-        let mut c = Command::new("/bin/sh");
-        c.arg("-c")
-            .arg(format!("{limit}exec \"$0\" \"$@\""))
-            .arg(std::env::current_exe().unwrap())
-            .args(["--exact", "--ignored"])
-            .arg("battery::tests::the_process_of_the_tests_below")
-            .env(DIR, dir)
-            .env(DO, what)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        c
-    }
-
     #[cfg(unix)]
     mod killed {
         use super::*;
         use std::os::unix::process::ExitStatusExt;
+        use std::process::Stdio;
+
+        /// The test above in a process of its own. `limit`: no file can get longer than 4 KiB, and a
+        /// write that goes on fails ("error") or kills the process ("kill").
+        fn process(dir: &Path, what: &str, limit: &str) -> Command {
+            let limit = match limit {
+                "error" => "trap '' XFSZ; ulimit -f 8; ",
+                "kill" => "ulimit -c 0; ulimit -f 8; ",
+                _ => "",
+            };
+            let mut c = Command::new("/bin/sh");
+            c.arg("-c")
+                .arg(format!("{limit}exec \"$0\" \"$@\""))
+                .arg(std::env::current_exe().unwrap())
+                .args(["--exact", "--ignored"])
+                .arg("battery::tests::the_process_of_the_tests_below")
+                .env(DIR, dir)
+                .env(DO, what)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            c
+        }
 
         /// Every file with a real name is one whole save.
         fn check_whole(s: &Saves, when: &str) {
@@ -476,10 +606,11 @@ pub(crate) mod tests {
                 let status = process(s.0.path(), &what, "").status().unwrap();
                 check_whole(&s, &what);
                 assert!(s.srm().is_some(), "{what}: there is a save");
-                // the save that was replaced last is whole in the first copy
+                // the save that was replaced last is whole in a copy
                 match s.srm().unwrap()[0] {
                     1 => {}
-                    5 => assert!(s.bak() == Some(whole(1)), "{what}"),
+                    // or in the second, once 5 itself is being copied before it is erased
+                    5 => assert!([s.bak(), s.bak2()].contains(&Some(whole(1))), "{what}"),
                     0 => assert!(s.bak() == Some(whole(5)), "{what}"),
                     other => panic!("{what}: {other}"),
                 }

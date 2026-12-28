@@ -1,7 +1,9 @@
 //! The session's files on the real disk, and PNG encoding.
 
 use anyhow::{Context, Result};
+use std::io::Write;
 use std::path::Path;
+use vuretro_library::safe_file;
 use vuretro_play::ports::Files;
 
 pub struct DiskFiles;
@@ -11,7 +13,8 @@ impl Files for DiskFiles {
         std::fs::read(path)
     }
     fn write(&self, path: &Path, data: &[u8]) -> std::io::Result<()> {
-        std::fs::write(path, data)
+        safe_file::sweep_tmp(path);
+        safe_file::replace(path, |f| f.write_all(data))
     }
     fn modified(&self, path: &Path) -> Option<std::time::SystemTime> {
         std::fs::metadata(path).ok()?.modified().ok()
