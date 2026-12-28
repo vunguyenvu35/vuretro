@@ -8,8 +8,9 @@ Games run through libretro cores; the app handles the interface, library managem
 
 How the team reads it, as told to the user:
 - Carry every Selected item through to Done. When something blocks it, look for another way, or say plainly what is needed and from whom.
-- It changes no rule: the safety rules, the Tester's PASS and the user's decisions (scope, priority, releases, permissions) stay as they are. It selects no item.
-- What "finished" means is not defined yet: the user decides in [CD-046](../06-governance/decisions/CD-046.md) (open).
+- It changes no rule: the safety rules, the Tester's PASS and the user's decisions (scope, priority, releases, permissions) stay as they are. The goal alone selects no item.
+- **What "finished" means now: a finished version for the Mac** (the user, 2026-12-28: "A: bản hoàn chỉnh Mac", option A of [CD-046](../06-governance/decisions/CD-046.md)). A fixed list of 34 backlog items, for the user's own use. Finished when each is Done or waived by the user, the full suite passed once (on the user's "test all"), and the user has used the build and says yes. Anything new joins only on the user's word. After A the user decides on B or C; publishing is decided later. M1 to M5 below stay the roadmap; their open lines are not part of A.
+- Waves, dependencies and order: [working plan for A](../06-governance/reports/pm/2026-12-28-plan-option-a.md).
 
 Try the current state: `make dev` (see [DEVELOPMENT.md](../08-implementation/DEVELOPMENT.md)). Architecture: [ARCHITECTURE.md](../02-architecture/ARCHITECTURE.md). Screen designs: [UI.md](../03-design/UI.md).
 
