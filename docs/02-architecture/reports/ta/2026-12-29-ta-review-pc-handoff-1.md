@@ -4,13 +4,13 @@ status: draft
 date: 2026-12-29
 author-role: ta
 sources: >
-  git diff f534724..957c18d of crates/library/src/adapters (runs 1b 8271b77 and 2a 957c18d); docs/03-design/PC-HANDOFF-1/tech-design.md;
+  git diff f534724..074cee1 of crates/library/src/adapters (runs 1b 8271b77, 2a 957c18d and 2b 074cee1); docs/03-design/PC-HANDOFF-1/tech-design.md;
   docs/08-implementation/reports/engineer/2026-12-29-plan-PC-HANDOFF-1.md
 links: PC-HANDOFF-1
 ---
 Role: ta
 
-# Review of the plan and of runs 1b and 2a
+# Review of the plan and of runs 1b, 2a and 2b
 
 By reading only: nothing was built or run. This is not a PASS.
 
@@ -39,3 +39,30 @@ By reading only: nothing was built or run. This is not a PASS.
 
 ## Not verified
 The cost of `processes_of`; any run on a real game; the checks the Engineer reports.
+
+# Run 2b (074cee1)
+
+Conforms, with both changes above made. Steam's three calls hand in `Rule::Steam`; nothing else of Steam changed. By reading only.
+
+## To change at the start of run 2c, in `adapters/handoff.rs`
+1. **Doubt holds the session.** After `PASSING`, a program in `untied` that is not in `before` and `is_program`, while the look is not `complete`, goes into `held` like an updater.
+   - 237-247: hold it instead of ending; 262-269 `ends`: no end while there is one.
+   - 143: `program_seen` must not skip the full look every 2 s while what is held is in doubt.
+   - 212: a program in doubt that is still there is not "gone", so `quiet_since` stays.
+   - `tests.rs` 463-469 expects the old end; new cases are in H11 of the design.
+2. **A look every 250 ms while waiting.** 134-147: with nothing held, return `false` before `next_look`. 192: `next_look` is the earlier of `now` + 250 ms and `quiet_since + PASSING` when nothing is held, else `now + SEEK`. The first look, and the one after the last program ended, stay immediate.
+
+**Needs the BA first:** REQ-QEXIT-19 says that a list that could not be read completely ends the session after 5 s. Change 1 contradicts it until that line is corrected.
+
+## The six deviations
+| Deviation | Ruling |
+|---|---|
+| "Older than Play" is a list made right before the start | accepted, better than the design: a clock set back cannot fool it. 2c makes the `Handoff` directly before the spawn, after every setup step |
+| A new process gets its own 5 s | accepted: it may be the game. The wait can then pass 5 s in all |
+| Names once more right before the end | accepted: one read of a few processes, once |
+| A full look every 2 s while only an updater holds | accepted: the design did not say how the game is noticed. About 0.5 % of a core |
+| Another prefix's Wine is known by its server's folder | accepted: the same proof as the tie |
+| No `native.log` line when nothing followed | accepted: an ordinary game needs none |
+
+## Not verified in run 2b
+The cost of a look for games: the 10 ms are Steam's, measured earlier. Any real game; the checks the Engineer reports.
