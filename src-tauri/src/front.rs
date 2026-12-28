@@ -112,6 +112,11 @@ mod appkit {
         let f: extern "C" fn(Id, Sel) -> isize = transmute(objc_msgSend as *const ());
         f(o, sel_registerName(name.as_ptr()))
     }
+    /// The PID of a running app: a `pid_t`, so only 32 bits of the answer are defined.
+    unsafe fn pid(app: Id) -> Option<u32> {
+        let f: extern "C" fn(Id, Sel) -> i32 = transmute(objc_msgSend as *const ());
+        u32::try_from(f(app, sel_registerName(c"processIdentifier".as_ptr()))).ok()
+    }
     unsafe fn workspace() -> Id {
         get(objc_getClass(c"NSWorkspace".as_ptr()), c"sharedWorkspace")
     }
@@ -122,7 +127,7 @@ mod appkit {
         if front.is_null() {
             return None;
         }
-        u32::try_from(number(front, c"processIdentifier")).ok()
+        pid(front)
     }
 
     /// The PIDs of the apps with a Dock icon whose program is named `wine`, in macOS's order.
@@ -142,7 +147,7 @@ mod appkit {
                     .to_string_lossy()
                     .ends_with("/wine")
             {
-                pids.extend(u32::try_from(number(app, c"processIdentifier")));
+                pids.extend(pid(app));
             }
         }
         pids
@@ -327,11 +332,12 @@ pub fn choose(
 }
 
 /// Whether the front may still be handed to `game`: the proof took a moment, in which the person can
-/// have gone to another program. The game may have taken the front itself.
+/// have gone to another program. The game may have taken the front itself, and while the front changes
+/// hands macOS can name no app for a moment.
 // used by the macOS raise and by the tests on every OS
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn still_free(front: Option<u32>, me: u32, game: u32) -> bool {
-    front.is_some_and(|pid| pid == me || pid == game)
+    front.is_none_or(|pid| pid == me || pid == game)
 }
 
 /// The app whose window is zoomed: the last of `apps` that is the game's.

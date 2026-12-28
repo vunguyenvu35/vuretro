@@ -133,6 +133,7 @@ pub(crate) fn watch(
         let ended = core.watch(running, |event| {
             let _ = app.emit("game-event", event);
         });
+        STARTS.fetch_add(1, Ordering::SeqCst);
         if shortcut {
             let _ = tauri_plugin_global_shortcut::GlobalShortcutExt::global_shortcut(&app)
                 .unregister(STOP_KEYS);
@@ -202,6 +203,8 @@ pub async fn launch_game(
         .as_ref()
         .map(|r| windows_of(r.wine_prefix(), r.zoom()));
     let Windows { raise, zoom } = windows.unwrap_or_default();
+    // what `watch` makes of the count; read before it, because the game may end at once
+    let start = STARTS.load(Ordering::SeqCst) + 1;
     watch(&app, &shell, running, graphics);
     if let Some(prefix) = raise {
         // a Wine game's window opens behind the app unless it is handed the front
@@ -215,7 +218,6 @@ pub async fn launch_game(
         let renew = renewal_for(windows_game, move || {
             crate::front::yield_to_wine_now(&yielder)
         });
-        let start = STARTS.load(Ordering::SeqCst);
         let log = shell.app.paths().native_log();
         std::thread::spawn(move || {
             raise_and_tell(
@@ -232,7 +234,7 @@ pub async fn launch_game(
     Ok(())
 }
 
-/// Counts the starts of games: the log is that of the last one.
+/// Counts the starts and ends of games: a search for a window belongs to the game that runs now.
 static STARTS: AtomicU64 = AtomicU64::new(0);
 
 /// The prefix whose window is looked for after a start: to raise it, and to zoom it.
@@ -268,7 +270,7 @@ const LINE_NOT_PROVEN: &str =
     "[vuretro] after 60 s no window was proven to be this game's, so none was brought to the front";
 
 /// Run the search for the game's window; when nothing was proven in all its time, the log of that
-/// start says so, unless it is another game's by now (`newest` is false).
+/// start says so, unless that game has ended or another was started (`newest` is false).
 fn raise_and_tell(search: impl FnOnce() -> Round, newest: impl FnOnce() -> bool, log: &Path) {
     if search() == Round::Wait && newest() {
         // a log that cannot be written changes nothing for the game

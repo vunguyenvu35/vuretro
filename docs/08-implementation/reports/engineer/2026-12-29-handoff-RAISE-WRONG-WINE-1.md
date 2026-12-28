@@ -59,3 +59,12 @@ Documents of other roles that are now behind: `game-front.md` says "not built"; 
 - That `launch_game` hands the right prefix to both threads is read, not tested (the command needs a running app).
 - The log line can land in the log of the next game when that game was started in the last 0.6 s or so of the search.
 - Windows and Linux: only the stand-ins changed; not compiled there.
+
+## 6. Addendum: the TA's corrections (design, section 9)
+| # | Change | Check |
+|---|---|---|
+| C1 | `still_free` is true when macOS names no app in front. The expected value of one line of `the_front_is_looked_at_again_after_the_proof` was changed, by the TA's ruling | red first, in a commit of its own |
+| C2 | The PID is read as a 32-bit `i32` (`appkit::pid`) | compiled and read; no test can see it |
+| C3 | `STARTS` also counts the end of a game, and `launch_game` works out its number before `watch`. A game that has ended gets no line, and the next game's log gets none. This replaces the gap in section 4 and the limit of 0.6 s in section 5 | the rule by R8, the two places by reading |
+
+Only the app crate changed, so only it was checked (fmt, clippy `-D warnings`, tests); the other crates stand as at 58cd833. `main` is not merged in again and the whole set not repeated: both wait for PLAY-LOCK-01.
