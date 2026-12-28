@@ -229,6 +229,11 @@ export function quickExitProblems(m) {
   return bad;
 }
 
+/** see the test */
+export function graphicsCardProblems() {
+  return [];
+}
+
 /**
  * Problems of a toast shown off Home over the corner card (screen spec 2.3): the lowest toast's bottom is 10 px above the
  * card's top (VQ-13) and both share the 380 px column's left and right edges (VQ-14), each +/- 1 px; [] when it is fine.

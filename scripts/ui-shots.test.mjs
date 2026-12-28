@@ -1350,3 +1350,23 @@ test('DOCREF-RESHOOT-1: pageProblems wants the heading, the current sidebar with
 test('DEF-RESHOOT-01: the page scenarios show the mock as it is, with no renderer_ready workaround', async () => {
   assert.equal('RENDERER_DEFAULT' in (await import('./ui-shots.screens.mjs')), false);
 });
+
+// ---- REN-04: the card about the graphics parts (screen spec docs/03-design/REN-04/screen-spec.md 3) ----
+import { graphicsCardProblems } from './ui-shots.lib.mjs';
+
+test('REN-04: the three scenarios are registered and boot on the Play of the mock', () => {
+  const names = ['library:quick-exit:dxvk', 'library:quick-exit:parts', 'home:quick-exit:dxvk'];
+  for (const n of names) assert.ok(listScenarios().includes(n), n);
+  const list = expandScenarios(names).list;
+  assert.deepEqual(list.map((s) => s.id), ['library-quick-exit-dxvk', 'library-quick-exit-parts', 'home-quick-exit-dxvk']);
+  assert.deepEqual(list.map((s) => bootUrl('http://x', s)), ['http://x/#library,quickexit=dxvk', 'http://x/#library,quickexit=parts', 'http://x/#home,quickexit=dxvk']);
+});
+
+test('REN-04: graphicsCardProblems names each rule that is broken (V2, V5, V6)', () => {
+  const want = { title: 'T: a', body: 'b' };
+  const ok = { ...want, cards: 1, after: 200, buttons: ['Dismiss'], rows: 0, cut: [0, 0], sameFocus: true };
+  assert.deepEqual(graphicsCardProblems(ok, want), []);
+  const bad = graphicsCardProblems({ title: 'T', body: 'c', cards: 2, after: 1200, buttons: ['Show in folder', 'Dismiss'], rows: 1, cut: [0, 4], sameFocus: false }, want);
+  for (const p of [/2 cards/, /1200 ms/, /title/, /body/, /buttons/, /log row/, /cut/, /focus/]) assert.ok(bad.some((b) => p.test(b)), String(p));
+  assert.equal(bad.length, 8);
+});
