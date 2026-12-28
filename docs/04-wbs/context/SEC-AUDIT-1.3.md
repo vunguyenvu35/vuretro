@@ -22,8 +22,14 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - The reported fault is real, by reading (ta); T2 and T7 must show it red
 - Rename alone is unsafe for a file that cannot be read: E1 and E2 are merged together (ta, tech-design 1, 8)
 - Level 2; no ADR for step 1; a short ADR-014 for step 2 if the user wants the message (ta, tech-design 4)
-- Open for the user: the message (A recommended), number of copies (5 recommended)
+- Six choices taken on recommendation, for the user's final review (tech-design 10)
 - SEC-AUDIT-1.1 must clean the password from `damaged/settings-*.json` too
+- Spec written: `docs/01-business-analysis/spec/data-files.md`, REQ-DATA-01 to 19, Q-01 to Q-07; decided on recommendation, for the final review, not approved by the user (ba)
+- Before revision 2, R14 lasted one run only: after a settings save and a restart, Disk space can again offer the linked folder's Windows games, with their saves; read in `service.rs:686`, `storage.rs:73-86` (ba, Q-01)
+- Tests the design lacks: N1 to N3 (step 1), N4 to N11 (step 2), listed in the spec (ba)
+- Q-01 to Q-07 answered (ta, tech-design 12). Q-01: mark `kept` in each folder of `native/pc` when the linked folder is no longer known, never removed by the app; second check in `native_installer.rs:425-437`; no `service.rs`; run E3, step 1 (ta, 2a)
+- The same offer comes today when the person unlinks a folder: protected too, changes REQ-LO-01 (ta, choice 5)
+- N1 to N11 accepted, N12 to N19 added (ta, tech-design 6)
 ## Commands and results
 - Python stand-in in the scratchpad, 60 saves: 4 ms median with full sync, 493 KiB (tech-design 5)
 - `node scripts/docs-linkcheck.mjs`: 142 problems before this change, all older
@@ -32,4 +38,6 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - `~/Library/Application Support/dev.vuvn.vuretro`: never open it for this item
 - the callers in `service.rs`: they do not change in step 1
 ## Left to do
-- S0 BA 20, E1 45, E2 45, V1 Tester 40, C1 TA 20; step 2 (A1, D1, E3, E4, V2) after the user's yes and STEAM-STARTING-1
+- S0b BA 15 (before E2): spec takes in tech-design 12; exception in REQ-LO-01 of `pc-game-removal.md`
+- E1 45 (can start), E2 45, E3 45, one merge; V1 Tester 45, C1 TA 20
+- Step 2 after STEAM-STARTING-1: A1 15, D1 35, E4 45, E5 40, V2 40
