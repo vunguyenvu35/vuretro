@@ -99,6 +99,7 @@ fn sha256(bytes: &[u8]) -> String {
 
 /// The lines of the record for the libraries `names` of the folder `from`: they are written before
 /// the libraries are put in the folder `folder` of a Windows.
+#[cfg_attr(not(test), expect(dead_code, reason = "REN-04, run 2 calls it"))]
 pub(super) fn record_lines(
     folder: &str,
     from: &Path,

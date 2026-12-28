@@ -6419,6 +6419,27 @@ exit 0
         );
     }
 
+    /// REN-04, R15, with the folders a game really gets: each kind is known only where it belongs.
+    #[test]
+    fn a_release_is_known_only_in_the_folder_of_its_own_kind() {
+        let game = Renderers::new("ren-r15");
+        let release = game.paths.native_dir().join("wine").join(DXMT.dir);
+        let name = "winemetal.dll";
+        for (from, to) in [(DXMT.x32, "system32"), (DXMT.x64, "syswow64")] {
+            std::fs::copy(release.join(from).join(name), game.windows(to).join(name)).unwrap();
+        }
+        game.put_back("dxmt");
+        assert_eq!(
+            game.text(name),
+            [Some("dxmt32".into()), Some("dxmt64".into())]
+        );
+        for (from, to) in [(DXMT.x64, "system32"), (DXMT.x32, "syswow64")] {
+            std::fs::copy(release.join(from).join(name), game.windows(to).join(name)).unwrap();
+        }
+        game.put_back("dxmt");
+        assert_eq!(game.text(name), [None, None]);
+    }
+
     /// REN-04, R11 and R10: a Windows of one kind, and a game's own library in its folder
     #[test]
     fn a_windows_with_no_32_bit_part_and_the_games_own_library() {

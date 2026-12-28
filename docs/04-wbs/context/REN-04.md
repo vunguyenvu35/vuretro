@@ -1,8 +1,8 @@
 ---
 id: CONTEXT-REN-04
 status: draft
-date: 2026-12-28
-author-role: ta
+date: 2026-12-29
+author-role: ta, ba, engineer
 sources: docs/03-design/REN-04/tech-design.md
 links: docs/04-wbs/backlog.md (REN-04)
 ---
@@ -30,11 +30,23 @@ All in `crates/library/src/adapters/`.
 - Q-03 answered (ta, design rev 3, rule 3): an old mark goes only when each of its libraries is done; a link, folder or foreign library left on purpose is done. P7, P8 accepted; R17 tests the emptying of the log.
 - The set-up lines at Play go only to the card (`src-tauri/src/commands/launch.rs`, `pc-preparing`), to no file: `logs/renderer.log` is new.
 
+## Run 1 (engineer, 2026-12-29; code: `git log` of this branch)
+- **Q-02:** new prefixes made in a scratch folder (console only, display drivers off), every library of the engine's folder that is also in the prefix compared by SHA-256: Sikarugir 10.0 `system32` 696 of 696 the same, `syswow64` 702 of 702; Staging 11.21 701 of 701 and 727 of 727. None differs, `dxgi.dll` included.
+- **But** Sikarugir's `wine.inf` (lines 2164, 2165) also puts `atidxx64.dll` and `nvapi64.dll` in `system32`: 1032 bytes, "Wine placeholder DLL", not in the engine's folder. By table 2a they are unknown: kept beside at the first D3DMetal, not put back later. Nothing is lost. For the TA.
+- Sikarugir has its own `winemetal.dll` in both folders, so there it is put back, not removed.
+- `renderer_files.rs`: `put_back`, `put_in`, `Record`, `record_lines`, `failure`; the callers give a `Folder` per kind (`library_folders` in `wine_installer.rs`).
+- DXMT's engine copy has DXMT's `d3d11`, so Wine's own would be unknown at a first DXMT. `copied_engine` finds the engine it was copied from, and its libraries are known too (an addition to 2a, for the TA).
+- `keep` uses an earlier copy again when it has the same bytes: else each failed Play would add one.
+- `<name>.vuretro-new` is a reserved name: a plain file of that name is taken for a cut copy and replaced; a link or folder makes the step fail.
+
 ## Commands and results
-- none run (documents only)
+- `cargo test -p vuretro-library --lib`; a made-up game for tests: `Renderers` in the tests of `wine_installer.rs`.
 
 ## Do not read again
 - `launcher.rs`, the Steam adapter: not involved.
 
-## Left to do
-- Code: two runs of 45 min, Engineer; first compare a fresh prefix with the engine's files (design, section 5; Q-02). Test, 40 min, Tester.
+## Left to do (run 2, 45 min)
+- `settle_renderer` and its calls; the record written before the copy; `Ready::write` by rename; `logs/renderer.log` from the `Outcome`s (today they are dropped); R4 to R9, R12, R16, R17, P5 to P8.
+- Take away: the two `#[ignore]` of R1 and R2 (`play` in `Renderers` then calls `settle_renderer`), and the `expect(dead_code)` of `put_back_renderer` and `record_lines` (clippy asks for it).
+- `gptk::ensure` looks for a toolkit in the person's folders: tests of D3DMetal need a way around it (P5).
+- **Not to be merged without run 2.** Then the test, 40 min, Tester.
