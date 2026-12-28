@@ -36,6 +36,11 @@ Bạn **chưa duyệt** các mục này. Nhóm làm theo khuyến nghị để k
 | 14 | SEC-AUDIT-1.3: bản sao của file thuộc bản vuretro mới hơn được đếm riêng, cũng tối đa 5 | Bản sao của file hỏng không bị đẩy ra | Đếm chung trong 5 bản | |
 | 15 | SEC-AUDIT-1.3: nếu có thay đổi chưa lưu được, app thử lưu thêm một lần khi bạn đóng app | Giảm khả năng mất thay đổi | Không thử nữa, đóng ngay | |
 | 16 | PC-HANDOFF-1: cách đo "gần như không làm gì" ở dòng 11 | **Chưa chốt**, kiến trúc sư chốt sau; PM sẽ ghi con số vào đây | Đổi con số | |
+| 17 | DATA-SAFE-SAVES-1: giữ một bản sao trước đó của file save do game tự lưu; không giữ cho các ô save nhanh | Nếu lần lưu mới bị hỏng, vẫn còn bản lúc bạn mở game | Giữ thêm bản sao cho từng ô, tốn thêm dung lượng | |
+| 18 | DATA-SAFE-SAVES-1: nếu có file save nhưng app không đọc được, game **không mở** và app báo lý do | Tránh chơi nhiều giờ trên một file save trống rồi mất | Cho mở với save trống và không lưu | |
+| 19 | DATA-SAFE-SAVES-1: app ghi file save xuống ổ ngay sau khi game lưu, không chờ lâu | Mất điện thì mất ít hơn | Ghi thưa hơn như trước | |
+| 20 | SCAN-UNREADABLE-1: thư mục game đã liên kết mà trống, hoặc không có thư mục `roms`, thì coi là "chưa biết", không mời dọn gì | Rút ổ cứng ngoài ra cũng không bị mời dọn nhầm. Đổi lại có thể tốn thêm dung lượng | Coi là trống thật và mời dọn; có thể mất file save nếu bấm nhầm | |
+| 21 | SEC-AUDIT-1.1: file bị hỏng hoặc bị sửa tay có thể vẫn còn mật khẩu ScreenScraper cũ, khi app không chắc chỗ nào là mật khẩu | App ghi vào log và nói sau khi bạn tạo bản sao lưu; không chặn sao lưu hay khôi phục. Đổi mật khẩu trên trang ScreenScraper là cách chắc chắn | Báo ngay khi mở app, hoặc chặn sao lưu | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
@@ -44,8 +49,15 @@ PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 - 2026-12-28, "Cho phép": app thôi lưu mật khẩu ScreenScraper và xóa mật khẩu cũ khỏi file của vuretro ([CD-048](../../decisions/CD-048.md)). Bản sao lưu bạn cất ở nơi khác và Time Machine không được dọn; nếu từng nhập mật khẩu, nên đổi nó trên trang ScreenScraper.
 - 2026-12-28, "Thêm cả ba": ba việc mới vào danh sách, nên danh sách là 37 mục ([CD-046](../../decisions/CD-046.md), phần 7): lưu file save của game an toàn (DATA-SAFE-SAVES-1); không coi game là đã xóa khi app không đọc được thư mục (SCAN-UNREADABLE-1); khung "Setting the game up…" không bị kẹt khi bấm Play (PANIC-CARD-1).
 
+### Đề nghị thêm vào danh sách, cần bạn chọn
+Nhóm **chưa làm** việc này, vì danh sách 37 mục là cố định.
+
+| Việc | Vì sao | Cỡ | Khuyến nghị | Ý bạn |
+|---|---|---|---|---|
+| SAVE-NAME-CLASH-1: hai game trùng tên file ở hai hệ máy phải có file save riêng | Hiện chúng dùng chung file save và các ô save, nên ghi đè lên nhau và có thể mất save. Thấy khi đọc code, chưa chạy thử | lớn hơn các việc trước: phải chuyển các file save đang có, cần thiết kế riêng | Thêm vào, ưu tiên cao | |
+
 ### Việc tìm thấy thêm, không nằm trong danh sách
-Đã ghi vào danh sách chờ, nhóm không đề nghị thêm: SS-ENV-1, DOC-LEFTBEHIND-1, DATA-SAFE-CONFIG-1, SINGLE-INSTANCE-1, IMPORT-SAVE-1, QUIT-PLAYTIME-1 (thoát vuretro khi đang chơi game Windows thì mất thời gian chơi của lần đó).
+Đã ghi vào danh sách chờ, nhóm không đề nghị thêm: LIB-UNREADABLE-MSG-1 (báo rõ hơn khi không đọc được thư mục game), CORE-OWN-SAVES-1 (tìm xem bộ giả lập nào tự ghi file save riêng, vì vuretro chưa bảo vệ các file đó), SS-ENV-1, DOC-LEFTBEHIND-1, DATA-SAFE-CONFIG-1, SINGLE-INSTANCE-1, IMPORT-SAVE-1, QUIT-PLAYTIME-1 (thoát vuretro khi đang chơi game Windows thì mất thời gian chơi của lần đó).
 
 ## B. Buổi thử cuối, chỉ bạn làm được (khoảng 30 phút, nghỉ giữa chừng được)
 **Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau.
@@ -79,6 +91,7 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - Windows, Linux, Mac chip Intel, và một Mac chưa từng cài vuretro. Tất cả chỉ chạy trên một máy.
 - Trình đọc màn hình và tay cầm thật trong app.
 - Khôi phục bản sao lưu trên dữ liệu thật.
+- File save mà một số bộ giả lập tự ghi: chưa biết là những bộ nào, và vuretro chưa bảo vệ chúng.
 - Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.
 - Steam: đăng nhập lại và Big Picture (bạn đã cho bỏ qua), thông báo của Steam hiện lên khi đang chơi, cửa sổ Steam tự cập nhật, bản sửa DEF-034 trên một tiến trình Wine sót lại thật (hai lần gặp ngày 2026-12-28 đều được dừng bằng tay, theo lời bạn).
 - Nguyên nhân KC Ultimate Masters tự tắt (WIN-45, không nằm trong 37 mục).

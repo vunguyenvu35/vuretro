@@ -26,40 +26,39 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 |---|---|---|---|---|
 | **1, now** | DEF-034 slice A, round 2 | E1 T1 | in work | none (approved) |
 | | DEF-033 with PANIC-CARD-1 | E2 T1 | DEF-033 **built** (6818ed8); PANIC-CARD-1 on the same branch, then one test for both | none |
-| | DATA-SAFE-SAVES-1 and SCAN-UNREADABLE-1, design | TA1 | in work, branch `design/DATA-SAFE-SAVES-1` | none, unless it needs an ADR or touches the user's data |
+| | DATA-SAFE-SAVES-1 and SCAN-UNREADABLE-1, design and specs | TA1 BA1 | design **ready** (1b0446c), no ADR; a BA writes the specs | none (on recommendation) |
 | | SEC-AUDIT-1.3 with 1.2, design | TA1 | **ready** (11e99ea): level 2, two steps | none |
 | | PC-HANDOFF-1, design | TA1 | **ready** (28cc905): level 1 | none |
 | | PC-HANDOFF-1, spec and Wine Staging check | BA1, Domain expert 1 | the design; the check uses an engine and a prefix of the team's own | none |
 | **2** | STEAM-STARTING-1 with DEF-034 slice B | E6 D1 T2 | slice A merged. **Run 0 ends with one Steam start by the Engineer in the team's test prefix (section 4); run 4 waits for its log** | none for the screens (approved); Q-25 (P-32) for slice B |
 | | SEC-AUDIT-1.3 with 1.2, step 1 (safe reading and saving) | BA1 E3 T1 TA1 | spec and design ready (8bdac15); the three Engineer runs share one merge | none (the clean-up offer: decided by the user, CD-047; the rest on recommendation) |
-| | DATA-SAFE-SAVES-1, code | E2 T1 | its design; `crates/runner`, no overlap known | as its design |
+| | DATA-SAFE-SAVES-1 (E2) and SCAN-UNREADABLE-1 (E1), code | E3 T1 | specs; SEC-AUDIT-1.3 step 1 merged (they use its safe-file part and its check in `native_installer.rs`); one test round for both | none (on recommendation) |
 | | RAISE-WRONG-WINE-1 | E2 T1 | DEF-033 with PANIC-CARD-1 merged (same file) | none, unless it needs a new native call |
 | | REN-04 and WIZ-ARCHIVE-CRASH, designs | TA2 | nothing | CRASH: yes, if anything is removed without asking |
 | | WIZ-ARCHIVE 3b, repeat of the flaky test | T1 | a quiet Mac: **no other build for 30 min**; P-11 | P-11 |
 | **Tester round** | what the team can cover of the 18 tries (section 4) | T4 | STEAM-STARTING-1 and slice B merged for the Steam part; the rest can start when a build slot is free | none |
 | **3** | PLAY-LOCK-01 | E5 D1 T2 | STEAM-STARTING-1 merged | spec and screens approved; question 5 of section 5 |
-| | SCAN-UNREADABLE-1, code | E1 T1 | its design; SEC-AUDIT-1.3 step 1 and STEAM-STARTING-1 merged; not beside another item in `service.rs` | as its design |
 | | SEC-AUDIT-1.3 with 1.2, step 2 (the notices, ADR-014) | TA1 D1 E2 T1 | STEAM-STARTING-1 merged; not beside PLAY-LOCK-01 (same page files) | none (on recommendation) |
 | | PC-HANDOFF-1, code | E3 T1 | DEF-034 slice A **and** STEAM-STARTING-1 merged; spec and Wine Staging check done; not beside DEF-035 (same Steam folder) | none (on recommendation) |
 | | DEF-035 | E1 T1 | STEAM-STARTING-1 merged | none |
-| | SEC-AUDIT-1.1, design | TA1 | **ready** (eea9b6d) | ADR-015 accepted by the user (CD-048) |
+| | SEC-AUDIT-1.1, design, spec and words | TA1 BA1 D1 | design revision 3 and spec **ready** (bfa1c77) | ADR-015 accepted by the user (CD-048) |
 | **4** | WIZ-ARCHIVE 3b (rebase, new test round), then 4b | E4 T3 | wave 2 repeat; PLAY-LOCK-01 merged | none (spec and screens approved) |
 | | REN-04, code | E2 T1 | PC-HANDOFF-1 merged (same file) | only if the design changes what the user sees |
 | | WIN-41, the open part (centring, guide note) | TA1 E2 T1 | nothing (P-25 = A on recommendation) | none |
 | **5** | WIZ-ARCHIVE step 2, then 5b | E3 D1 T2 | 4b and REN-04 merged | none |
 | | WIZ-ARCHIVE-CRASH, code | E1 T1 | 3b and step 2 merged | as wave 2 |
-| | SEC-AUDIT-1.1, code | E4 T1 | SEC-AUDIT-1.3 step 1 and 4b merged | none (CD-048) |
+| | SEC-AUDIT-1.1, code | E3 T1 | SEC-AUDIT-1.3 step 1 and 4b merged | none (CD-048) |
 | | STEAM-1 slice 4 (guide, contracts, clean-up) | TA1 E1 T1 | all Steam items merged | none |
 | **Build 2** | final build, the user's last tries, full suite | PM1 T1 | all above | **"test all"** and the user's final yes |
 
-The rows add up to about 92 runs. The designs of 2026-12-28 added 14: 8 for SEC-AUDIT-1.3, 4 for PC-HANDOFF-1 and 2 for SEC-AUDIT-1.1. The three added items are 7 more. With merges and about one repeat in five it is about 120, against the 90 of CD-046. Faults found in the user's tries are not in it.
+The rows add up to about 93 runs. The designs of 2026-12-28 added 15: 8 for SEC-AUDIT-1.3, 4 for PC-HANDOFF-1 and 3 for SEC-AUDIT-1.1. The three added items are 7 more. With merges and about one repeat in five it is about 120, against the 90 of CD-046. Faults found in the user's tries are not in it.
 
 ## 2. Files that several items touch: never in parallel
 
 | Files | Items, in this order |
 |---|---|
 | `crates/library/src/adapters/steam/` | DEF-034 A, STEAM-STARTING-1 with B, DEF-035, PC-HANDOFF-1 (moves the look at processes to a folder of its own), STEAM-1 slice 4 |
-| `crates/core/src/service.rs`, `ports.rs`, `model.rs` | STEAM-STARTING-1 (`ports.rs`, `service/steam.rs`), SCAN-UNREADABLE-1, PLAY-LOCK-01, WIZ-ARCHIVE 3b, 4b, SEC-AUDIT-1.1 |
+| `crates/core/src/service.rs`, `ports.rs`, `model.rs` | STEAM-STARTING-1 (`ports.rs`, `service/steam.rs`), PLAY-LOCK-01, WIZ-ARCHIVE 3b, 4b, SEC-AUDIT-1.1 |
 | `crates/library/src/adapters/store.rs` | SEC-AUDIT-1.3 with 1.2 (one change), then SEC-AUDIT-1.1 |
 | `crates/library/src/adapters/wine_installer.rs`, `launcher.rs` | PC-HANDOFF-1, REN-04, WIN-41, WIZ-ARCHIVE step 2, WIZ-ARCHIVE-CRASH |
 | `src-tauri/src/commands/launch.rs`, `front.rs` | DEF-033 with PANIC-CARD-1, RAISE-WRONG-WINE-1, WIN-41 |
