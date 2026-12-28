@@ -54,6 +54,11 @@ Context note of STEAM-STARTING-1 (process.md, PRO-37). At most 80 lines: shorten
 - A look with the process list took 32 and 44 ms (median, debug build, load 56 and 70), so by W4 the list is read every 2 s while Steam runs. Without Steam it is read at every look, so that a restart of 9 s does not look like 10 s.
 - src-tauri without `ui/dist`: `TAURI_CONFIG='{"build":{"frontendDist":"<folder with an index.html>"}}'`.
 
+## Joined (engineer, 2026-12-28; handoff `docs/08-implementation/reports/engineer/2026-12-28-handoff-steam-starting-1-joined.md`)
+- `ui/src/lib/steamOpening.contract.json`: what the real `App` and shell say in every stage. `src-tauri/src/commands/steam_contract.rs` makes and checks it (`VURETRO_WRITE_CONTRACT=1` writes it), `steamOpening.contract.test.js` feeds it to the page.
+- A look that panics counts as an unreadable list (`WindowLook::FAILED`). A cold start whose opening is already over begins a new one, unless vuretro closed Steam meanwhile.
+- `scripts/ui-shots.mjs` takes the page from `ui/dist`: run `npm run build` first.
+
 ## Commands and results
 - `sh docs/03-design/STEAM-STARTING-1/render-mockup.sh`: headless Chrome, board.png looked at.
 
@@ -62,6 +67,6 @@ Context note of STEAM-STARTING-1 (process.md, PRO-37). At most 80 lines: shorten
 
 ## Left to do
 - The backlog row: PM.
-- ta: INTERFACE-SPEC 2.8 (the status fields, `steam_sign_shown`), with the merge.
-- Engineer: join the page's branch (conflict in `docs/01-business-analysis/spec/steam.md`), then a try of the whole in the app.
+- ta: check INTERFACE-SPEC 2.8 and the rulings for T6 and T8 (handoff of the joined item, section 4); figure 1 of that document still says 115 commands. ba: check REQ-STEAMSTART-09.
+- A try of the whole in the app, with the real Steam.
 - Engineer, then Tester: after the design; slice A of DEF-034 merges first.
