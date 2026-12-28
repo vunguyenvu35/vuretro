@@ -35,7 +35,7 @@ pub async fn play_steam_game(
     .await
     .map_err(|_| SteamIssue::new(IssueKind::Other))?;
     let running = played.map_err(|e| for_page(e, home.as_deref()))?;
-    super::launch::watch(&app, &shell, running);
+    super::launch::watch(&app, &shell, running, None);
     Ok(())
 }
 

@@ -115,6 +115,9 @@ pub struct Running {
     /// The folder a Windows game was started from (`None` for every other kind of game): where a
     /// quick exit's cause is looked for (PC-QUICKEXIT-1).
     program_dir: Option<PathBuf>,
+    /// What the last preparation of a Windows game said (none for every other kind of game). What
+    /// a line means is for the caller to know (ADR-017).
+    setup_lines: Vec<String>,
 }
 
 /// How a watched game ended, for the page (`game-exited`, ADR-007).
@@ -128,6 +131,11 @@ impl Running {
     /// Whether the window of the game is to be made as big as the screen allows once it is open.
     pub fn zoom(&self) -> bool {
         self.zoom
+    }
+
+    /// The lines of the preparation this game was started with: the last one, just before the start.
+    pub fn setup_lines(&self) -> &[String] {
+        &self.setup_lines
     }
 
     /// Take in what the runner reported.
@@ -2444,6 +2452,7 @@ impl App {
             pending: Vec::new(),
             zoom: false,
             program_dir: None,
+            setup_lines: Vec::new(),
         };
         for event in &early {
             running.note(event);

@@ -2,6 +2,7 @@
 // and the card renders only that string (VW-LC-5..11, 17 on the server-side render).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'vite';
 import { stepText } from './launchcard.js';
 
@@ -30,6 +31,16 @@ test('the other installer lines', () => {
   assert.equal(stepText('Getting the renderer (DXVK 2.5 for the game)'), 'Getting the graphics parts');
   assert.equal(stepText('Getting the cnc-ddraw files'), 'Getting the graphics parts');
   assert.equal(stepText('Running setup.exe (settings of the game)'), 'Starting the game');
+});
+
+test('T4: the line about putting back, as Rust says it (REN-04, R24)', () => {
+  const rust = readFileSync(new URL('../../../crates/library/src/adapters/wine_installer.rs', import.meta.url), 'utf8');
+  const begin = rust.match(/pub const LINE_PUTTING_BACK: &str = "([^"]+)";/)?.[1];
+  assert.equal(begin, "Putting back Wine's own Direct3D libraries");
+  for (const before of ['', ' (before: DXMT)', ' (before: DXVK, DXMT)', ' (before: D3DMetal)']) {
+    assert.equal(stepText(begin + before), "Putting Wine's own graphics parts back", before);
+  }
+  assert.equal(stepText('Starting the game with the renderer: DXVK'), 'Getting the graphics parts', 'as before');
 });
 
 test('matching is case-insensitive', () => {
@@ -87,7 +98,6 @@ test('"Starting" and nothing keep the card hidden (VW-LC-9)', async () => {
 
 // Round 2 (Designer ruling): widths read from the CSS source, since a server-side render has no layout.
 // VW-LC-3 (350 at 1280, 260 at 300), VW-LC-3b (download card stays 350: 320 content + padding + border).
-import { readFileSync } from 'node:fs';
 const css = readFileSync(new URL('../components/DownloadBanner.svelte', import.meta.url), 'utf8');
 const rule = (sel) => css.match(new RegExp(`^\\s*${sel.replace(/[.]/g, '\\.')}\\s*\\{([^}]*)\\}`, 'm'))?.[1] ?? '';
 

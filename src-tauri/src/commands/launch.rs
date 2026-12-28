@@ -7,6 +7,7 @@ use vuretro_core::pcprofile::PcBaseStatus;
 use vuretro_core::quickexit::Cause;
 use vuretro_core::service::{Ended, Running};
 use vuretro_library::adapters::{LINE_BASE_AGAIN, LINE_BASE_SKIPPED, LINE_BASE_STEP};
+use vuretro_library::adapters::{LINE_DXVK_NOT_ADDED, LINE_PARTS_LEFT, LINE_PARTS_NOT_CHANGED};
 
 /// The payload of `pc-prepared`: whether a base step (the Windows runtimes) was tried in this run.
 /// The page shows the failure notice only when it is `true`; a listener may ignore the payload.
@@ -16,14 +17,29 @@ pub struct Prepared {
     pub base_step: bool,
 }
 
-/// The payload of `game-exited` (ADR-007): `{"quickExit": null}` for every game, except a Windows
-/// game that closed by itself right after it started, which says how long it ran, why it likely
-/// closed and where its log is. No exit code and no line of the log is ever in it (REQ-QEXIT-10).
+/// The payload of `game-exited` (ADR-007, ADR-017): `{"quickExit": null, "graphics": null}` for
+/// every game, with two exceptions. A Windows game that closed by itself right after it started
+/// says how long it ran, why it likely closed and where its log is. A Windows game whose graphics
+/// parts could not be changed says so. No exit code and no line of the log is ever in it
+/// (REQ-QEXIT-10).
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Exited {
     pub quick_exit: Option<QuickExitPayload>,
+    pub graphics: Option<Graphics>,
 }
+
+/// What the person is told about a game's graphics parts when it has ended (REN-04).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Graphics {
+    /// The path the page launched (the library key of the game).
+    pub game: String,
+    /// One of the three sentences, whole.
+    pub text: &'static str,
+}
+
+/// The sentences that are told with the end of the game, not while it is set up.
+const HELD_BACK: [&str; 3] = [LINE_DXVK_NOT_ADDED, LINE_PARTS_NOT_CHANGED, LINE_PARTS_LEFT];
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,7 +65,7 @@ pub enum CauseName {
 }
 
 impl Exited {
-    pub fn new(ended: &Ended, home: Option<&std::path::Path>) -> Self {
+    pub fn new(ended: &Ended, home: Option<&std::path::Path>, graphics: Option<Graphics>) -> Self {
         let quick_exit = ended.quick_exit.as_ref().map(|q| {
             let (cause, files) = match &q.cause {
                 Cause::OnlineFix(files) => (CauseName::OnlineFix, files.clone()),
@@ -65,7 +81,10 @@ impl Exited {
                 log_shown: shown_path(&q.log, home),
             }
         });
-        Exited { quick_exit }
+        Exited {
+            quick_exit,
+            graphics,
+        }
     }
 }
 
@@ -92,7 +111,12 @@ pub fn is_base_step_line(line: &str) -> bool {
 /// its window hides the one of the app). Taken only while a game is open.
 pub const STOP_KEYS: &str = "CommandOrControl+Alt+Q";
 
-pub(crate) fn watch(app: &AppHandle, shell: &Shell, running: Option<Running>) {
+pub(crate) fn watch(
+    app: &AppHandle,
+    shell: &Shell,
+    running: Option<Running>,
+    graphics: Option<Graphics>,
+) {
     let Some(running) = running else { return };
     let (app, core) = (app.clone(), shell.app.clone());
     // if another program holds the keys, the Stop button is still there
@@ -110,7 +134,10 @@ pub(crate) fn watch(app: &AppHandle, shell: &Shell, running: Option<Running>) {
                 .unregister(STOP_KEYS);
         }
         let home = app.path().home_dir().ok();
-        let _ = app.emit("game-exited", Exited::new(&ended, home.as_deref()));
+        let _ = app.emit(
+            "game-exited",
+            Exited::new(&ended, home.as_deref(), graphics),
+        );
     });
 }
 
@@ -141,7 +168,7 @@ pub async fn launch_game(
         }
         // A Windows game is set up from its disc the first time (minutes): the page is told
         // what is going on, and Play below finds it ready.
-        let prepared = prepare_step(
+        let (prepared, held) = prepare_step(
             |log| core.prepare_pc(&path, log),
             |line| {
                 let _ = events.emit("pc-preparing", line);
@@ -156,15 +183,20 @@ pub async fn launch_game(
         launch_after_prepare(
             prepared,
             || crate::front::yield_to_wine_now(&events),
-            || core.launch_game(path, slot),
+            || core.launch_game(path.clone(), slot),
         )
-        .map(|running| (running, windows_game))
+        .map(|running| {
+            // the last preparation is the one inside `launch_game`, whose lines the page never got
+            let last = running.as_ref().map_or(&[][..], Running::setup_lines);
+            let graphics = graphics_of(&path, held, last);
+            (running, windows_game, graphics)
+        })
     })
     .await??;
-    let (running, windows_game) = running;
+    let (running, windows_game, graphics) = running;
     let started = running.is_some();
     let zoom = running.as_ref().is_some_and(|r| r.zoom());
-    watch(&app, &shell, running);
+    watch(&app, &shell, running, graphics);
     if started {
         // a Wine game's window opens behind the app unless it is handed the front
         // the file that says macOS was asked for the permission to move the window (once only)
@@ -210,19 +242,27 @@ const PREPARE_BROKE: &str =
 /// Set a game up for Play (`work`, given where its lines go): the page is told the lines
 /// (`preparing`), then once that it ended (`prepared`), with whether a base step was tried. When
 /// an earlier press of Play is setting this game up, its banner stays.
+///
+/// A sentence about the graphics parts is not told now, behind the window of the game that opens:
+/// it is given back, for the end of the game (ADR-017).
 fn prepare_step(
     work: impl FnOnce(&dyn Fn(&str)) -> Result<bool, String>,
     preparing: impl Fn(&str),
     prepared: impl FnOnce(Prepared),
-) -> Result<bool, String> {
+) -> (Result<bool, String>, Option<&'static str>) {
     let base_step = std::cell::Cell::new(false);
-    setup_step(
+    let held = std::cell::Cell::new(None);
+    let done = setup_step(
         PREPARE_BROKE,
         || {
             preparing("Starting");
             work(&|line| {
-                base_step.set(base_step.get() || is_base_step_line(line.trim()));
-                preparing(line.trim());
+                let line = line.trim();
+                base_step.set(base_step.get() || is_base_step_line(line));
+                match held_back(line) {
+                    Some(said) => held.set(Some(said)),
+                    None => preparing(line),
+                }
             })
         },
         |_| {
@@ -230,7 +270,29 @@ fn prepare_step(
                 base_step: base_step.get(),
             })
         },
-    )
+    );
+    (done, held.get())
+}
+
+/// The sentence about the graphics parts that `line` is, when it is one.
+fn held_back(line: &str) -> Option<&'static str> {
+    HELD_BACK.into_iter().find(|_| line.is_empty()) // the rule follows
+}
+
+/// What the end of the game at `path` says about its graphics parts. One Play prepares twice, and
+/// the last preparation decides: what the first one could not do, the second may have done.
+/// Only a part that was left is said once, at the change, so there the first one counts too.
+/// `first`: the sentence of the first preparation; `last`: the lines of the last one.
+fn graphics_of(path: &str, first: Option<&'static str>, last: &[String]) -> Option<Graphics> {
+    let text = last
+        .iter()
+        .rev()
+        .find_map(|line| held_back(line.trim()))
+        .or(first.filter(|said| *said == LINE_PARTS_LEFT))?;
+    Some(Graphics {
+        game: path.into(),
+        text,
+    })
 }
 
 /// The steps after a game was prepared: a failed preparation is given back as it is (nothing is
@@ -383,7 +445,7 @@ pub fn stop_game(shell: State<'_, Shell>) -> bool {
 pub async fn launch_demo(app: AppHandle, shell: State<'_, Shell>) -> Result<(), String> {
     let core = shell.app.clone();
     let running = blocking(move || core.launch_demo()).await??;
-    watch(&app, &shell, running);
+    watch(&app, &shell, running, None);
     Ok(())
 }
 
@@ -416,7 +478,7 @@ pub async fn launch_native(
 ) -> Result<(), String> {
     let core = shell.app.clone();
     let running = blocking(move || core.launch_native(&id)).await??;
-    watch(&app, &shell, running);
+    watch(&app, &shell, running, None);
     Ok(())
 }
 
@@ -653,7 +715,7 @@ mod tests {
                 )
             });
             assert_eq!(page.sent(), ["Starting", line, done]);
-            assert_eq!(result, Some(Err(PREPARE_BROKE.to_string())));
+            assert_eq!(result, Some((Err(PREPARE_BROKE.to_string()), None)));
         }
         assert_plain(PREPARE_BROKE);
     }
@@ -692,7 +754,7 @@ mod tests {
         ] {
             let answer: Result<bool, String> = answer.map_err(str::to_string);
             let page = Page::default();
-            let result = prepare_step(
+            let (result, held) = prepare_step(
                 |log| {
                     if !line.is_empty() {
                         log(line);
@@ -702,7 +764,7 @@ mod tests {
                 |l| page.line(l),
                 |p| page.prepared(p),
             );
-            assert_eq!(result, answer);
+            assert_eq!((result, held), (answer, None));
             assert_eq!(page.sent(), [&["Starting"], sent].concat());
         }
     }
@@ -758,15 +820,16 @@ mod tests {
 
     #[test]
     fn a_game_that_was_not_a_quick_exit_sends_quick_exit_null() {
-        let text = serde_json::to_string(&Exited::new(&Ended { quick_exit: None }, None)).unwrap();
-        assert_eq!(text, r#"{"quickExit":null}"#);
+        let text =
+            serde_json::to_string(&Exited::new(&Ended { quick_exit: None }, None, None)).unwrap();
+        assert_eq!(text, r#"{"quickExit":null,"graphics":null}"#);
     }
 
     #[cfg(not(windows))]
     #[test]
     fn the_quick_exit_payload_is_the_one_of_the_contract() {
-        let value =
-            serde_json::to_value(Exited::new(&bbtag(), Some(Path::new("/Users/me")))).unwrap();
+        let value = serde_json::to_value(Exited::new(&bbtag(), Some(Path::new("/Users/me")), None))
+            .unwrap();
         assert_eq!(
             value,
             serde_json::json!({
@@ -777,7 +840,8 @@ mod tests {
                     "files": ["OnlineFix.dll", "OnlineFix.ini"],
                     "log": DATA,
                     "logShown": "~/Library/Application Support/dev.vuvn.vuretro/logs/native.log"
-                }
+                },
+                "graphics": null
             })
         );
     }
@@ -790,7 +854,7 @@ mod tests {
         ] {
             let mut ended = bbtag();
             ended.quick_exit.as_mut().unwrap().cause = cause;
-            let value = serde_json::to_value(Exited::new(&ended, None)).unwrap();
+            let value = serde_json::to_value(Exited::new(&ended, None, None)).unwrap();
             assert_eq!(value["quickExit"]["cause"], name);
             assert_eq!(value["quickExit"]["files"], serde_json::json!([]));
         }
@@ -846,7 +910,7 @@ mod tests {
                     log: log.clone(),
                 }),
             };
-            let text = serde_json::to_string(&Exited::new(&ended, None)).unwrap();
+            let text = serde_json::to_string(&Exited::new(&ended, None, None)).unwrap();
             for bad in [
                 "[mvk-info]",
                 "warn:seh",
@@ -867,5 +931,98 @@ mod tests {
     fn the_prepared_payload_is_camel_case() {
         let text = serde_json::to_string(&Prepared { base_step: true }).unwrap();
         assert_eq!(text, r#"{"baseStep":true}"#);
+    }
+
+    // ---- REN-04 (ADR-017): what the end of a game says about its graphics parts ----
+
+    const T1: &str = LINE_DXVK_NOT_ADDED;
+    const T2: &str = LINE_PARTS_NOT_CHANGED;
+    const T2B: &str = LINE_PARTS_LEFT;
+
+    // R28: the three sentences are held back, all other lines go on, in order
+    #[test]
+    fn a_sentence_about_the_graphics_parts_is_not_sent_while_the_game_is_set_up() {
+        let back = "Putting back Wine's own Direct3D libraries (before: DXMT)";
+        let start = "Starting the game with the renderer: DXVK";
+        for said in [T1, T2, T2B] {
+            let page = Page::default();
+            let answer = prepare_step(
+                |log| {
+                    for line in [back, "Getting the renderer (DXVK)", said, start] {
+                        log(&format!(" {line}\n"));
+                    }
+                    Ok(true)
+                },
+                |l| page.line(l),
+                |p| page.prepared(p),
+            );
+            assert_eq!(answer, (Ok(true), Some(said)));
+            assert_eq!(
+                page.sent(),
+                ["Starting", back, "Getting the renderer (DXVK)", start, DONE]
+            );
+        }
+    }
+
+    // R28: which sentence. A line that only begins like one is not one.
+    #[test]
+    fn the_last_preparation_says_what_is_true_about_the_graphics_parts() {
+        for (first, last, told) in [
+            (None, None, None),
+            (Some(T1), None, None),
+            (Some(T2), None, None),
+            (Some(T1), Some(T1), Some(T1)),
+            (Some(T1), Some(T2), Some(T2)),
+            (Some(T2), Some(T2B), Some(T2B)),
+            (Some(T2B), None, Some(T2B)),
+            (Some(T2B), Some(T1), Some(T1)),
+            (None, Some(T2), Some(T2)),
+        ] {
+            let mut lines = vec!["Starting the game with the renderer: DXVK".to_string()];
+            lines.push(format!("{T1} And more"));
+            lines.extend(last.map(|l| format!("{l}\n")));
+            assert_eq!(
+                graphics_of("/roms/pc/a.iso", first, &lines),
+                told.map(|text| Graphics {
+                    game: "/roms/pc/a.iso".into(),
+                    text
+                }),
+                "{first:?}, then {last:?}"
+            );
+        }
+    }
+
+    /// R29: what the page gets at the end of a game, made by the real code. The page's test reads
+    /// the file. After a wanted change: `VURETRO_WRITE_CONTRACT=1 cargo test
+    /// --manifest-path src-tauri/Cargo.toml game_exited_contract`, then the page's test.
+    #[cfg(not(windows))]
+    #[test]
+    fn the_page_reads_the_payloads_of_the_game_exited_contract() {
+        const FILE: &str = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../ui/src/lib/gameExited.contract.json"
+        );
+        const GAME: &str = "/Users/me/Games/roms/pc/BBTAG.iso";
+        let home = Some(Path::new("/Users/me"));
+        let none = Ended { quick_exit: None };
+        let made = |ended: &Ended, said: Option<&str>| {
+            let lines: Vec<String> = said.into_iter().map(String::from).collect();
+            Exited::new(ended, home, graphics_of(GAME, None, &lines))
+        };
+        let made = serde_json::json!({
+            "about": "Made by src-tauri/src/commands/launch.rs; read by gameExited.contract.test.js.",
+            "nothing": made(&none, None),
+            "dxvk": made(&none, Some(T1)),
+            "parts": made(&none, Some(T2)),
+            "partsLeft": made(&none, Some(T2B)),
+            "dxvkAndQuickExit": made(&bbtag(), Some(T1)),
+        });
+        if std::env::var_os("VURETRO_WRITE_CONTRACT").is_some() {
+            std::fs::write(FILE, serde_json::to_string_pretty(&made).unwrap() + "\n").unwrap();
+            return;
+        }
+        let file = std::fs::read_to_string(FILE).unwrap_or_default();
+        let file: serde_json::Value = serde_json::from_str(&file).unwrap_or_default();
+        assert_eq!(made, file, "see the comment of this test");
     }
 }

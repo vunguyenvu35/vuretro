@@ -940,8 +940,8 @@ fn put_back_renderer(folders: &[Folder], mark: &str, record: &Record) -> Vec<Out
 }
 
 // What Play says about a game's graphics parts, for the page (REN-04; the words are those of its
-// screen spec). They are lines of `pc-preparing` like any other, compared whole; each is one
-// whole literal, for the test of the page that reads them here.
+// screen spec). They come out of the preparation as lines. The shell sends `LINE_PUTTING_BACK` as
+// `pc-preparing`; the three sentences, compared whole, go with `game-exited` (ADR-017).
 //
 // - Of the three sentences at most one comes in a preparation: after `LINE_PUTTING_BACK` and the
 //   lines of a download, before the line "Starting the game with the renderer: ...", which is the
@@ -1193,6 +1193,23 @@ fn change_renderer(
         Parts::Unfinished => Some(LINE_PARTS_NOT_CHANGED),
         Parts::Left => changed.then_some(LINE_PARTS_LEFT),
     }
+}
+
+/// The sentence of `change_renderer` as a note of an install. `LINE_PARTS_NOT_CHANGED` promises
+/// another try; when D3DMetal cannot be had (`check`), that try needs the person first, so the
+/// note is the reason, which says what to do.
+fn install_note(
+    said: Option<&'static str>,
+    renderer: &str,
+    check: impl FnOnce() -> Result<(), String>,
+) -> Option<String> {
+    let said = said?;
+    if said.is_empty() && renderer == gptk::RENDERER {
+        if let Err(why) = check() {
+            return Some(why);
+        }
+    }
+    Some(said.into())
 }
 
 /// The name of the folder that holds the copy of an engine that has DXMT: from where the engine is.
@@ -4615,9 +4632,10 @@ fn install_into(
     ready.write(&done)?;
     pc_profile::write(root, &chosen)?;
     // the person reads the result, not the lines of the way there
-    notes.extend(
-        change_renderer(paths, &env, &effective.renderer, &mut ready, &done, log).map(String::from),
-    );
+    let said = change_renderer(paths, &env, &effective.renderer, &mut ready, &done, log);
+    notes.extend(install_note(said, &effective.renderer, || {
+        gptk::check(paths, &super::machine::graphics())
+    }));
     std::fs::create_dir_all(entry.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
     // the library shows this as the size of the game: the file itself is a few bytes
     let size = activity(root).1;
@@ -7479,6 +7497,51 @@ exit 0
             let count = done.notes.iter().filter(|n| *n == T1).count();
             assert_eq!(count, said, "{:?}", done.notes);
             assert_eq!(done.profile.renderer.as_deref(), Some("dxvk"));
+        }
+    }
+
+    /// REN-04, R30: D3DMetal that cannot be had does not come by itself at the next Play, so the
+    /// note says what the person has to do.
+    #[cfg(unix)]
+    #[test]
+    fn an_install_without_d3dmetal_says_what_it_needs_in_its_notes() {
+        let game = DiscGame::new("ren-r30");
+        let job = blazblue(&game.dir);
+        let mut profile = fake_profile("BlazBlue Centralfiction");
+        profile.renderer = Some("d3dmetal".into());
+        let done = install_from_job(
+            &game.paths,
+            &job,
+            "BlazBlue Centralfiction/BBCF.exe",
+            &profile,
+            &game.dir.join("roms/pc"),
+            &Devices(vec![]),
+            &|_| {},
+        )
+        .unwrap();
+        let why = gptk::check(&game.paths, &super::super::machine::graphics()).unwrap_err();
+        let count = |text: &str| done.notes.iter().filter(|n| *n == text).count();
+        assert_eq!((count(&why), count(T2)), (1, 0), "{:?}", done.notes);
+    }
+
+    /// REN-04, R30: every other sentence stays as it is.
+    #[test]
+    fn only_a_toolkit_that_is_not_there_changes_the_note_of_an_install() {
+        let missing = || Err("import it first".to_string());
+        for (said, renderer, there, note) in [
+            (Some(T2), "d3dmetal", false, Some("import it first")),
+            (Some(T2), "d3dmetal", true, Some(T2)),
+            (Some(T2B), "d3dmetal", false, Some(T2B)),
+            (None, "d3dmetal", false, None),
+            (Some(T2), "dxmt", false, Some(T2)),
+            (Some(T1), "dxvk", false, Some(T1)),
+        ] {
+            let check = || if there { Ok(()) } else { missing() };
+            assert_eq!(
+                install_note(said, renderer, check).as_deref(),
+                note,
+                "{said:?} {renderer} {there}"
+            );
         }
     }
 
