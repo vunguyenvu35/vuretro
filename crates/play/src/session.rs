@@ -121,6 +121,7 @@ pub struct Session {
     perf: PerfMonitor,
     /// Set while the game runs slower than it should.
     slow_fps: Option<u32>,
+    /// Frames of the game run so far, those of a rewind left out.
     frames_run: u64,
     crt: bool,
     lcd: bool,
@@ -879,7 +880,6 @@ impl Session {
         let Some(rewind) = self.rewind.as_mut() else {
             return;
         };
-        self.frames_run += 1;
         if self.frames_run.is_multiple_of(REWIND_EVERY) {
             if let Some(state) = self.emulator.save_state() {
                 rewind.push(state);
@@ -911,6 +911,7 @@ impl Session {
             normal &= self.plan.runs == 1 && self.plan.stretch == 1;
             for _ in 0..self.plan.runs {
                 self.emulator.run();
+                self.frames_run += 1;
                 self.remember_for_rewind();
             }
         }
@@ -930,11 +931,16 @@ impl Session {
         Ok(())
     }
 
-    /// Save the preview image, the save RAM and, when asked, the place to carry on from.
+    /// Say that the game was left, then save the preview image, the save RAM and, when asked, the
+    /// place to carry on from. A game that has not run one frame has nothing to save, and a state
+    /// of it would replace a good one.
     fn finish(&self) {
         self.events.emit(Event::Exit {
             played_secs: self.played.as_secs(),
         });
+        if self.frames_run == 0 {
+            return;
+        }
         if let Some(path) = &self.cover {
             let mut best = cover::Best::default();
             let (buf, w, h) = self.frames.current();
@@ -1908,6 +1914,40 @@ mod tests {
         std::fs::write(r2.dir.path().join("game.stateauto"), [9u8, 9]).unwrap();
         s2.run().unwrap();
         assert_eq!(r2.log.borrow().state, Some(vec![9, 9]));
+    }
+
+    // DATA-SAFE-SAVES-1, A7: a state made before the first frame is no place to carry on from
+    #[test]
+    fn a_game_closed_before_its_first_frame_saves_nothing_but_says_that_it_ended() {
+        let (mut s, r) = rig_with(0, settings_with(|s| s.resume = true));
+        let cover = r.dir.path().join("cover.png");
+        s.cover = Some(cover.clone());
+        let auto = r.dir.path().join("game.stateauto");
+        std::fs::write(&auto, [9u8, 9]).unwrap();
+        s.run().unwrap();
+        assert_eq!(std::fs::read(&auto).unwrap(), vec![9, 9], "left alone");
+        assert_eq!(r.log.borrow().sram_saves, 0);
+        assert!(!cover.exists());
+        assert_eq!(r.log.borrow().told, vec![Event::Exit { played_secs: 0 }]);
+    }
+
+    // DATA-SAFE-SAVES-1, A6: Stop closes the window's loop from outside, also while the game
+    // stands still
+    #[test]
+    fn a_paused_game_and_one_that_asks_close_without_a_question_and_are_saved() {
+        for key in [Key::P, Key::Escape] {
+            let (mut s, r) = rig_with(100, settings_with(|s| s.resume = true));
+            s.frame().unwrap();
+            r.log.borrow_mut().pressed.insert(key);
+            s.frame().unwrap();
+            assert!(s.holding, "{key:?}");
+            r.log.borrow_mut().open_frames = 0;
+            s.run().unwrap();
+            let log = r.log.borrow();
+            assert_eq!((log.ran, log.sram_saves), (1, 1), "{key:?}");
+            assert!(r.dir.path().join("game.stateauto").exists(), "{key:?}");
+            assert!(matches!(log.told.last(), Some(Event::Exit { .. })));
+        }
     }
 
     #[test]

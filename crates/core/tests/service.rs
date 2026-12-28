@@ -46,6 +46,9 @@ struct World {
     runner_ends_after_polls: Option<usize>,
     /// The exit code it then ends with (`None`: not known).
     runner_end_code: Option<i32>,
+    /// A runner that is asked to stop closes properly: it is gone after this many more looks,
+    /// and tells its play time just before (`None`: it is killed at once).
+    runner_closes_after_polls: Option<usize>,
     removed: Vec<PathBuf>,
     spawned: Vec<LaunchSpec>,
     native_spawned: Vec<NativeSpec>,
@@ -362,6 +365,7 @@ struct FakeProcess {
     events: Vec<Event>,
     ends_after_polls: Option<usize>,
     end_code: Option<i32>,
+    closes_after_polls: Option<usize>,
     polls: usize,
 }
 impl GameProcess for FakeProcess {
@@ -383,6 +387,11 @@ impl GameProcess for FakeProcess {
     }
     fn wait(&mut self) {}
     fn stop(&mut self) {
+        if let Some(n) = self.closes_after_polls {
+            self.ends_after_polls = Some(self.polls + n);
+            self.events.push(Event::Exit { played_secs: 47 });
+            return;
+        }
         // as the real one: ended by a signal, so no exit code
         self.exit = Some(Exit {
             success: false,
@@ -401,6 +410,7 @@ impl Launcher for Fake {
             events: std::mem::take(&mut w.runner_events),
             ends_after_polls: w.runner_ends_after_polls,
             end_code: w.runner_end_code,
+            closes_after_polls: w.runner_closes_after_polls,
             polls: 0,
         }))
     }
@@ -412,6 +422,7 @@ impl Launcher for Fake {
             events: std::mem::take(&mut w.runner_events),
             ends_after_polls: w.runner_ends_after_polls,
             end_code: w.runner_end_code,
+            closes_after_polls: w.runner_closes_after_polls,
             polls: 0,
         }))
     }
@@ -2379,6 +2390,45 @@ fn watching_hands_over_what_the_game_reports_while_it_plays_and_counts_the_play_
     );
     // the place is free again
     assert!(a.launch_game("/data/roms/snes/a.sfc".into(), None).is_ok());
+}
+
+// DATA-SAFE-SAVES-1, A10 (10k) and the counting part of A11 (10b)
+#[test]
+fn a_game_that_takes_a_while_to_close_stays_open_until_it_is_gone_and_its_play_time_counts() {
+    let f = ready_world();
+    {
+        let mut w = f.0.lock().unwrap();
+        w.runner_closes_after_polls = Some(8);
+        w.runner_events = vec![ready(), Event::Progress { played_secs: 30 }];
+    }
+    let a = Arc::new(app(&f));
+    let rom = "/data/roms/snes/a.sfc";
+    let running = a.launch_game(rom.into(), None).unwrap().unwrap();
+    let (done, ended) = std::sync::mpsc::channel();
+    let (told, heard) = std::sync::mpsc::channel();
+    let watcher = a.clone();
+    std::thread::spawn(move || {
+        watcher.watch(running, |e| told.send(e.clone()).unwrap());
+        done.send(()).unwrap();
+    });
+    assert!(a.stop_game());
+    // it has heard the request (it tells its play time), but it is not gone yet
+    while !matches!(
+        heard.recv_timeout(Duration::from_secs(5)).unwrap(),
+        Event::Exit { .. }
+    ) {}
+    let err = a
+        .launch_game("/data/roms/snes/b.sfc".into(), None)
+        .err()
+        .expect("refused while the first one closes");
+    assert!(err.starts_with("a is already open"), "{err}");
+    assert!(ended.try_recv().is_err(), "it still counts as open");
+    ended.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(f.0.lock().unwrap().meta[rom].play_secs, 47);
+    assert!(a
+        .launch_game("/data/roms/snes/b.sfc".into(), None)
+        .unwrap()
+        .is_some());
 }
 
 #[test]

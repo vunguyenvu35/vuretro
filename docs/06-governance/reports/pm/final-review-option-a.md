@@ -41,7 +41,7 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 19 | **[duyệt trước]** DATA-SAFE-SAVES-1: app ghi file save xuống ổ 2 đến 4 giây sau khi game lưu | Mất điện thì mất ít hơn; trước đây tới 30 giây | Ghi thưa hơn như trước | |
 | 20 | SCAN-UNREADABLE-1: thư mục game đã liên kết mà trống, hoặc không có thư mục `roms`, thì coi là "chưa biết", không mời dọn gì | Rút ổ cứng ngoài ra cũng không bị mời dọn nhầm. Đổi lại có thể tốn thêm dung lượng | Coi là trống thật và mời dọn; có thể mất file save nếu bấm nhầm | |
 | 21 | SEC-AUDIT-1.1: file bị hỏng hoặc bị sửa tay có thể vẫn còn mật khẩu ScreenScraper cũ, khi app không chắc chỗ nào là mật khẩu | App ghi vào log và nói sau khi bạn tạo bản sao lưu; không chặn sao lưu hay khôi phục. Đổi mật khẩu trên trang ScreenScraper là cách chắc chắn | Báo ngay khi mở app, hoặc chặn sao lưu | |
-| 22 | **[duyệt trước]** ADR-016: khi bạn bấm Stop, app **yêu cầu** game máy console tự đóng để nó kịp lưu, thay vì tắt ngang. App chỉ tắt hẳn nếu game chưa thoát sau 3 giây, hoặc chưa đóng xong sau 10 giây. Đây là một quyết định kiến trúc | Save của lần chơi đó không mất khi bấm Stop. Game bị treo thì phải chờ 3 giây; bấm Stop lần nữa không nhanh hơn. Hai con số được ước lượng, chưa đo | Đổi con số, hoặc tắt ngang như trước (mất save của lần chơi với năm bộ giả lập, có Saturn) | |
+| 22 | **[duyệt trước]** ADR-016: khi bạn bấm Stop, app **yêu cầu** game máy console tự đóng để nó kịp lưu, thay vì tắt ngang. App chỉ tắt hẳn nếu game chưa thoát sau 3 giây, hoặc chưa đóng xong sau 10 giây. Đây là một quyết định kiến trúc | Save của lần chơi đó không mất khi bấm Stop. Game bị treo thì phải chờ 3 giây; bấm Stop lần nữa không nhanh hơn. Hai con số được ước lượng, chưa đo. Trường hợp hiếm: nếu sau 10 giây bộ giả lập vẫn đang ghi lại file save riêng của nó thì cả bản cũ của file đó cũng có thể mất; nhóm chấp nhận điều này và nhờ bạn bấm giờ các hệ máy dùng đĩa ở buổi thử cuối (bước 6c). Đã có trong `main` | Đổi con số, hoặc tắt ngang như trước (mất save của lần chơi với năm bộ giả lập, có Saturn) | |
 | 23 | **[duyệt trước]** DATA-SAFE-SAVES-1: game Dreamcast và GameCube không chơi tiếp từ chỗ đang dở nữa, dù đã bật "Carry on where I left off" | Game mở từ save của chính nó. Tránh việc trạng thái cũ mang save cũ trở lại; trên Dreamcast là save của mọi game. Mười ô save nhanh vẫn dùng được | Bật lại; có thể mất save mới hơn | |
 | 24 | **[duyệt trước]** DATA-SAFE-SAVES-1: sau khi game bị sập, lần mở sau bắt đầu từ save của game, không phải từ chỗ dở cũ hơn; lưu không được thì báo trên thanh tiêu đề; thoát vuretro thì game console vẫn mở | Không bao giờ quay về một save cũ hơn mà bạn không biết | Đổi từng điểm; cần sửa code | |
 | 25 | **[duyệt trước]** DEF-033 và PANIC-CARD-1: ba câu báo khi vuretro gặp lỗi bên trong: "Something went wrong in vuretro while setting the game up. Press Play to try again."; "… while the installer was running. Try running the installer again."; "… while adding the Windows components. Try again." | Khung "Setting the game up…" mất đi và bạn biết phải làm gì. Đã có trong `main` | Đổi câu chữ | |
@@ -77,11 +77,12 @@ Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn 
 - SATURN-SAVE-FORMAT-1: đổi bộ giả lập Saturn có thể làm mất save.
 - REMOVE-RUNNING-1: xóa được một game Windows khi nó đang chạy.
 - CLOSE-SAVE-1: thoát game từ icon của nó trong Dock, hoặc đăng xuất Mac, có thể mất lần lưu cuối (chưa kiểm tra).
+- STOP-QUIT-HANG-1: thoát vuretro ngay sau khi bấm Stop thì một game đang treo sẽ không tự tắt.
 - START-ERROR-LATE-1: game console không mở được mà không báo lý do.
 - DXMT-EMPTY-DESKTOP-1: chương trình không mở được để lại màn hình trống và "Playing".
 - STEAM-PREP-PANIC-1, STEAM-SIGNIN-TEXT-1, và hai việc của nhóm: TEST-HOMEPAD-1, SMOKE-DATA-1.
 
-## B. Buổi thử cuối, chỉ bạn làm được (khoảng 30 phút, nghỉ giữa chừng được)
+## B. Buổi thử cuối, chỉ bạn làm được (khoảng 35 phút, nghỉ giữa chừng được)
 **Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau.
 
 **Trước khi mở vuretro (1 phút)**
@@ -90,7 +91,7 @@ Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn 
 |---|---|---|---|
 | 0 | Mở Terminal, chạy `ps -axo pid,lstart,command \| grep -i '[w]inedevice'`. Đừng tự tắt tiến trình nào | Có dòng nào hiện ra không? Nếu có, chép lại cho nhóm. Không có gì cũng là bình thường | DEF-034 |
 
-**Phần 1: game (khoảng 15 phút, chưa mở Steam)**
+**Phần 1: game (khoảng 20 phút, chưa mở Steam)**
 
 | # | Bạn làm | Câu hỏi | Mục |
 |---|---|---|---|
@@ -100,6 +101,9 @@ Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn 
 | 4 | Play KC Ultimate Masters, xem hình. Mở lại và thoát bằng menu của game trong 15 giây | Hình có đúng không? Có thông báo game đóng sớm không? (Game này có thể tự tắt, lỗi đã biết WIN-45) | WIN-42, PC-QUICKEXIT-1 |
 | 5 | Mở GUILTY GEAR STRIVE, chọn Windowed trong game | Có ba nút, nằm giữa không? Tay cầm có dùng được không? | WIN-41 |
 | 6 | Ở Home, dùng trackpad và tay cầm lướt qua vài game | Có mượt và chọn đúng không? | UI-39, UI-40, SET-13 |
+| 6a | Mở một game máy console, lưu trong game, bấm Stop trong vuretro ngay, rồi mở lại. Nếu bạn có game Neo Geo Pocket hoặc Lynx, làm thêm một lần với game đó | Lần lưu vừa rồi có còn không? | DATA-SAFE-SAVES-1 |
+| 6b | Như 6a, nhưng tạm dừng game (phím P) sau khi lưu rồi mới bấm Stop | Game có tự đóng và lần lưu có còn không? | DATA-SAFE-SAVES-1 |
+| 6c | Nếu bạn có game chạy từ đĩa (PS2, Saturn, Dreamcast, GameCube): bấm Stop và bấm giờ tới khi cửa sổ game mất. Nên dùng game mà bạn không tiếc file save | Mất mấy giây? Gần 10 giây trở lên thì báo nhóm | DATA-SAFE-SAVES-1 |
 
 **Phần 2: Steam (khoảng 15 phút)**
 
@@ -113,7 +117,7 @@ Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn 
 | 11 | Khi Steam đang mở và không có game nào chưa lưu, thoát vuretro bằng Cmd+Q và bấm giờ. Rồi chạy lại lệnh ở bước 0, và tìm `steam` trong Activity Monitor | Thoát có xong trong 35 giây không? Còn tiến trình nào của Steam không? (`winedevice.exe` của một game Windows khác có thể còn) | STEAM-TRAY-1, DEF-034 |
 | 11a | Mở lại vuretro, bấm Open Steam rồi bấm thêm lần nữa khi Steam đang mở lên (nếu nút còn bấm được). Xem lại `steam.log` | Có đúng một dòng `Steam's engine:`, và là `the patched copy` không? | DEF-034 |
 | 11b | Nếu muốn: thoát vuretro và chờ nó tắt hẳn, mở lại, bấm Open Steam rồi thoát vuretro ngay trong vài giây | Steam có tự hiện lên sau đó không? (không được hiện, và không có thông báo nào) | DEF-034 |
-| 12 | Nếu muốn, không tính trong 30 phút: mở cửa hàng, cài một game nhỏ; chơi 5 phút toàn màn hình; chơi một game Direct3D 11 | Có chạy được không? | STEAM-TRAY-1 |
+| 12 | Nếu muốn, không tính trong 35 phút: mở cửa hàng, cài một game nhỏ; chơi 5 phút toàn màn hình; chơi một game Direct3D 11 | Có chạy được không? | STEAM-TRAY-1 |
 
 ## C. Chưa bao giờ được kiểm tra
 Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và ghi rõ bằng chứng nào.
@@ -123,6 +127,7 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - Trình đọc màn hình và tay cầm thật trong app.
 - Khôi phục bản sao lưu trên dữ liệu thật.
 - File save mà 11 bộ giả lập mặc định tự ghi (có Saturn, DS, Dreamcast, GameCube, PS2, PSP, 3DS): mới biết qua đọc code và tài liệu, và vuretro chưa bảo vệ đủ.
+- Stop đóng game máy console đúng cách: mới chạy với một bộ giả lập giả, chưa thử với game thật (bước 6a đến 6c).
 - Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.
 - Steam: đăng nhập lại và Big Picture (bạn đã cho bỏ qua), thông báo của Steam hiện lên khi đang chơi, cửa sổ Steam tự cập nhật, bản sửa DEF-034 (phần A đã vào `main` ngày 2026-12-28, mới chạy trong bài kiểm tra tự động) trên một tiến trình Wine sót lại thật và trên Steam thật (hai lần gặp ngày 2026-12-28 đều được dừng bằng tay, theo lời bạn).
 - Nguyên nhân KC Ultimate Masters tự tắt (WIN-45, không nằm trong 37 mục).
