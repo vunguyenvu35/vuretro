@@ -238,8 +238,10 @@ Taken: **B**, on recommendation, for the final review. Stop works in every optio
 1. It applies only after the process that Play started has ended. A game with no launcher can stay paused for ever.
 2. The time is cut into minutes, from the end of the launcher. For each program that holds the session, the app takes the processor time (user and system) it used in that minute.
 3. A program is **busy**, for the rest of its life, once it used 1 % of one core or more in one minute. The first minute after its own start is not counted, because starting under Rosetta is work too.
-4. It is also busy when it had used more than 60 s of processor time at the first look. This covers a game that was played while its launcher was still open.
-5. The session is let go after 10 minutes in a row in which every program that holds it was there, past its first minute, and never busy. A new program, or one whose time cannot be read, starts the count again.
+4. It is also busy when, at the first look, it had used more than 60 s of processor time, or at least 6 s that are 1 % or more of the time since Play. This covers a game that was played while its launcher was still open. The 6 s keep an ordinary start from counting as work.
+   - **It is also busy once it showed a window** (added 2026-12-29, after run 3): at the first look, or at the end of a minute, the Mac's list has a window of its PID that is on screen, not fully transparent and at least 200 x 150 points, on any layer (a full-screen game is not on layer 0). A list that cannot be read makes the minute unjudged. This keeps a quiet game, such as a card game or a visual novel that waits for a click. A leftover that shows a window can be closed by the person. No permission is needed: owner, size, layer and visibility only, as in STEAM-STARTING-1.
+5. The session is let go after 10 minutes in a row in which every program that holds it was there, past its first minute, and never busy. A new program, or one whose time cannot be read, starts the count again. So does a new Wine process that is this prefix's or not decided yet; one proven to be another prefix's does not.
+   - **So it is 11 minutes after the launcher**, for a program first seen then: its first minute is counted from when it was first seen and is not judged. A leftover known since before the game ended is let go 10 minutes after the game.
 6. So a game that was really played keeps the session however long it is paused. When it ends and only a quiet leftover stays, the count starts then.
 7. **Sleep does not count.** The clock is `SystemClock` of `vuretro_core::steam_play`, on `Instant`. In the library of the toolchain here, `Instant::now` asks for clock 8, `CLOCK_UPTIME_RAW` (read in its machine code), which stands still while the Mac sleeps; the share is taken over the time that really passed on it.
 
@@ -254,7 +256,7 @@ Taken: **B**, on recommendation, for the final review. Stop works in every optio
 - A setup step that fails at that next Play still runs `wineserver -k` on the prefix (`wine_installer.rs`, two places), as today. For a program that never did any work, nothing is lost.
 - **Removing the game is not refused**, neither then nor today while the game is open: `App::remove_one` and `remove_installed` check nothing, and the page asks only the usual question. The files go and the program runs on without them. B does not make it worse for a quiet program. For a game that is being played it is a fault of its own, for a row of its own. Proposed there: refuse for the open game; otherwise end what runs in that prefix first, then delete.
 
-**How it is measured:** `proc_pid_rusage`, one call per held program per minute. Its times are in Mach units and need `mach_timebase_info` on Apple silicon.
+**How it is measured:** `proc_pid_rusage`, one call per held program per minute. Its times are in ticks. Ticks per second come from `hw.tbfrequency`, not from `mach_timebase_info`, which answers 1/1 under Rosetta while the kernel still counts at 24 MHz (measured by the Engineer). Native on Apple silicon both give 24 MHz. On an Intel Mac the kernel counts in nanoseconds and `hw.tbfrequency` is 1 000 000 000 (from knowledge of the kernel, not run). If it cannot be read, no time is known and nothing is let go.
 
 **The page unlocks Play** when `game-exited` comes. The shell sends it whenever `App::watch` returns, whatever the end was (`watch` in `src-tauri/src/commands/launch.rs`), so nothing is added there and the core half of I10 is enough.
 
@@ -262,15 +264,16 @@ Taken: **B**, on recommendation, for the final review. Stop works in every optio
 
 | # | Tests of run 3 (fake clock, fake processor times) |
 |---|---|
-| I1 | A quiet program: let go at 10 min, not at 9 min 59 s; nothing signalled, `-k` not run |
+| I1 | A quiet program first seen when the launcher ends: let go at 11 min, not a moment earlier; nothing signalled, `-k` not run |
 | I2 | A game busy for one minute, then paused for 3 hours: not let go |
 | I3 | A game played for an hour ends, a quiet program stays: let go 10 min later; play time to the end of the game |
-| I4 | Work in the first minute only: still let go. More than 60 s of processor time at the first look: never |
-| I5 | A new program, or an unreadable time, starts the count again |
+| I4 | Work in the first minute only: still let go. More than 60 s of processor time at the first look, or 6 s and 1 % of the time since Play: never. 2 s used in a launcher of 90 s: let go |
+| I5 | A new program, or an unreadable time, starts the count again. Another prefix's new processes, one every minute, do not |
 | I6 | The process Play started still runs: never |
 | I7 | `App::watch` with a process that answers `Err` at 2 s of `ran_for`: no card, play time 2 s, one end |
 | I9 | Quiet for 9 min, the Mac sleeps for an hour (the clock stands still, the wall clock jumps), quiet for 59 s more: not let go; one second later it is. The hour is not in the play time |
 | I10 | **After letting go.** At `Runner`: `native.log` ends with the line `the session ended: 1 quiet programs were left alone`, with no path in it, and nothing after it. At `App`, with the process of I7: another game can be started at once (not "is already open"), `stop_game` answers that none is open, and the log has no line that the game closed |
+| I11 | A program at 0.1 % of a core whose window is on screen at one minute only: never let go. With a hidden, transparent or 100 x 100 window: let go at 11 min. An unreadable list: not let go |
 | I8 | A real child that works for 2 s is measured as 2 s, within 20 % (the Mach units) |
 
 ## 10. Risks and what is not verified
@@ -284,7 +287,7 @@ Taken: **B**, on recommendation, for the final review. Stop works in every optio
 | R5 | A desktop start with a crash reporter left on the desktop: `explorer` stays, so "Playing" stays | as today; Stop |
 | R6 | A desktop start with DXMT whose program cannot start: `explorer` stays for ever (seen) and "Playing" with it | as today; Stop; a row of its own |
 | R7 | The Wine server dies during a game: on Staging the game freezes and "Playing" stays | Stop ends it by PID, although `-k` reaches nothing (H3, H20) |
-| R8 | The limits of choice 1 (1 %, first minute, 60 s, 10 min) are chosen, not measured. A quiet leftover that works now and then stays until Stop | it errs on the side of the game |
+| R8 | The limits of choice 1 (1 %, first minute, 60 s, 10 min) are chosen, not measured. A quiet leftover that works now and then stays until Stop | it errs on the side of the game. What is still let go: a played program under 1 % in every minute whose window was on screen at none of the looks, about eleven. It runs on unharmed; its play time stops, and Stop reaches it only after the next Play |
 | R9 | Closed in run 2b: `Tie` is given ages from when a process was first seen, on the session's clock | H21 |
 
 **Way back:** revert the commits of runs 2a to 3. The move of run 1b can stay.
@@ -308,9 +311,10 @@ Four runs of 45 minutes were too few: H1 needs stand-ins that map a file, which 
 | 2b | 45 | `adapters/handoff.rs` new; `adapters/mod.rs` (one line); `wine_procs/{class,prefix,tests}.rs` and the three calls in `steam/leftover.rs` (bare services, the rule for `tied_now`) | the state machine, with fakes only. H5 to H11, H17 (fake half), H18, H20 (the end of the session), H21, H22 | 2a |
 | 2c | 55 | first `handoff.rs` and its tests (doubt holds, looks every 250 ms; H11), 10 min, a commit of its own; then `launcher.rs`; `crates/core/tests/service.rs`; `CHANGELOG.md` | `Runner` follows and ends the prefix. H1 turns green; H2, H3, H4 (status 0 and not 0), H14, H15, H17 (real half), H20 (all five gone) | 1a, 2b |
 | 3 | 45 | `handoff.rs`, `wine_procs/{tie_macos,mod,real}.rs`, `launcher.rs`, `crates/core/tests/service.rs`; handoff report | option B. I1 to I10 | 2c |
+| 3b | 30 | `handoff/quiet.rs`, `handoff.rs`, `wine_procs/{mod,real}.rs`, `steam/window_macos.rs` moved to where both can use it | the window, the 6 s, the new process of another prefix. I4, I5, I11; H16 again | 3 |
 | T | 45 | | library crate, its dependents, core; H16 | 3 |
 
-- **Engineer: 255 minutes, about four hours.** Without run 3 (option A): 210.
+- **Engineer: 285 minutes, under five hours.** Without runs 3 and 3b (option A): 210.
 - **Stop points:** after 1b, 2a, 2b and 2c `main` can take the work (order of the plan: 1b, 2a, 2b, 1a, 2c, 3). After 1a it cannot, because H1 is red.
 - Times are estimates and include one build of the library crate and its tests per run; none was measured.
 

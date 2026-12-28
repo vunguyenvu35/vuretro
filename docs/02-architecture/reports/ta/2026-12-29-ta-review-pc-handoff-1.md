@@ -4,13 +4,13 @@ status: draft
 date: 2026-12-29
 author-role: ta
 sources: >
-  git diff f534724..074cee1 of crates/library/src/adapters (runs 1b 8271b77, 2a 957c18d and 2b 074cee1); docs/03-design/PC-HANDOFF-1/tech-design.md;
+  git diff f534724..074cee1 of crates/library/src/adapters (runs 1b 8271b77, 2a 957c18d and 2b 074cee1), then to 3c2dc96 (runs 2c and 3), with the handoff report; docs/03-design/PC-HANDOFF-1/tech-design.md;
   docs/08-implementation/reports/engineer/2026-12-29-plan-PC-HANDOFF-1.md
 links: PC-HANDOFF-1
 ---
 Role: ta
 
-# Review of the plan and of runs 1b, 2a and 2b
+# Review of the plan and of runs 1b to 3
 
 By reading only: nothing was built or run. This is not a PASS.
 
@@ -66,3 +66,36 @@ Conforms, with both changes above made. Steam's three calls hand in `Rule::Steam
 
 ## Not verified in run 2b
 The cost of a look for games: the 10 ms are Steam's, measured earlier. Any real game; the checks the Engineer reports.
+
+# Run 3 (3c2dc96)
+
+Conforms to section 9. By reading, while the Tester tests it. The two changes asked for in 2b are made.
+
+## Before the merge: one change, in a run 3b of about 30 minutes
+**A program that showed a window is busy for life.** Without it REQ-QEXIT-25 promises more than the code does ("a game that was really played is never let go").
+- `handoff/quiet.rs` 46-68 (`restart`) and 76-95 (`minute`): `busy` also when its window is on screen; an unreadable list makes the minute unjudged. The rule is in the design, section 9, point 4.
+- `wine_procs/mod.rs`, near 68: one more method of `ProcSys` with a body that cannot tell; `real.rs`, near 214: the real one.
+- The list exists: `steam/window_macos.rs` 100, `windows()`. Move it out of Steam's folder, unchanged; the launcher must not depend on `adapters/steam/`.
+- Cost: one read of the window list per minute, only while a session is followed.
+- If this is not wanted now, the limit has to be written into REQ-QEXIT-25 (BA) before the merge.
+
+## In the same run, or later: they only keep "Playing" on too long
+1. `handoff/quiet.rs` 55-57: `used >= 6 s` in place of `played > MINUTE`. Now 0.7 s of processor time in a launcher of 65 s is "busy" for life, and starting alone can use that.
+2. `handoff.rs` 291-297 and 375: a new process counts only when it is tied, or untied and not `is_elsewhere`. That check now runs only when no program holds (313-320).
+3. `handoff.rs` 268: `lets_go` answers `false` when `held` is empty (a leftover that ends between `alive` and the look).
+
+## The four points
+| Point | Ruling |
+|---|---|
+| 11 or 10 minutes | 11 after a launcher, 10 after a game: the rule holds, the I1 row was wrong and is corrected. No code change |
+| Busy at 1 % of the time since Play | accepted, with the floor of 6 s |
+| Any new Wine process starts the count again | only this prefix's, or an undecided one |
+| `hw.tbfrequency` | accepted. Native arm64: the same 24 MHz as `mach_timebase_info`. Intel: 1 GHz, which fits a kernel that counts in nanoseconds; from knowledge, not run. If it fails, nothing is let go |
+
+"Once busy, always busy" is built already (`Usage.busy`), also through a pause of hours.
+
+## For the BA
+REQ-QEXIT-25: 11 minutes after a launcher and 10 after a game; the window, and the 6 s with 1 %, as reasons to be busy.
+
+## Not verified in run 3
+Any real leftover, paused game or window under Wine; an Intel Mac and a native arm64 build; the Engineer's test results.

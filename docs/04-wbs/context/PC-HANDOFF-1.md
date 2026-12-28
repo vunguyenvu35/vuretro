@@ -70,6 +70,7 @@ Adapters are in `crates/library/src/adapters/`.
 - `handoff/quiet.rs` `Quiet`: processor time of each held program once a minute, a full look before letting go. A new Wine process or a time that cannot be read starts the ten minutes again.
 - First seen when the launcher ends, a program's first minute is not judged: a quiet one is let go 11 minutes after the launcher. After a game the leftover is known already: 10 minutes.
 - Added to the design, on the side of "Playing": also busy when it had used 1 % of the time since Play at the first look.
+- Ta review of run 3 (same note): 11 minutes holds. Run 3b before the merge: a program that showed a window is busy for life; also a floor of 6 s for the 1 % since Play, and another prefix's new process does not restart the count.
 - `let_go()`: `poll` answers `Err`, `ends_prefix()` is false, so `wait` does nothing.
 - Under Rosetta `mach_timebase_info` says 1/1 while `proc_pid_rusage` still counts 24 MHz ticks (measured): `tie_macos::cpu_time` asks `hw.tbfrequency`.
 
