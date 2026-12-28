@@ -60,7 +60,7 @@ The way a Windows game gets into vuretro today is: put a disc image, a folder or
 
 - Making Wine run what it cannot run. On 2026-11-30 two Need for Speed installs were set up correctly and still stopped inside Wine (a display mode of 640x480 that macOS lacks, then OpenGL errors in `wined3d`). A wizard does not change that. It only does the setting-up that a person does by hand today.
 - Bypassing disc protection. If a game checks for the original disc (SafeDisc and the like), the wizard says so and stops. It never offers, bundles or applies a crack or a no-CD file.
-- Game stores and their clients (Steam, EA App, Uplay, Origin). They need a client that runs for long, logins and anti-cheat: out of scope.
+- Game stores and their clients (EA App, Uplay, Origin). They need a client that runs for long, logins and anti-cheat: out of scope. Steam is supported on a Mac and has its own section, [Steam](#steam).
 - Windows itself (`cfg!(windows)`): the app already runs the installer there. Nothing changes.
 
 ## What Porting Kit does
@@ -130,7 +130,7 @@ Dependency presets (`DEPENDENCIES` in code, a table, so one can be added with no
 | `lavfilters` | `lavfilters` | To be checked against the pinned winetricks (`20240105`) |
 | `directx9` | `d3dx9` | For games that ask for the DirectX 9 redistributable |
 
-The clients of stores (Steam, Origin, Uplay) are not presets.
+The clients of stores (Steam, Origin, Uplay) are not presets. Steam is set up from the **Add games** menu, not through this wizard: see [Steam](#steam).
 
 ### The library entry of an installed game
 
@@ -255,6 +255,33 @@ The current button "Run the disc's installer…" stays; it opens the wizard at s
 
 ## Steam
 
+On a Mac, vuretro can set up the Windows version of Steam and play the Windows games you install with it. This is for macOS only; vuretro for Windows and Linux shows nothing about Steam.
+
+### Set up Steam and sign in
+
+1. In the library, open the **Add games** menu, choose **Set up Steam…**, then press **Set up Steam**. There is nothing to choose.
+2. vuretro gets what Steam needs, downloads Steam from Valve and starts it. This takes a few minutes and about 5 GB of free space, and more for games. You can close the box and keep using vuretro. If the setup stops or fails, choose **Set up Steam…** again: it picks up where it stopped.
+3. Sign in in **Steam's own window**, with your account name and password, or by scanning the QR code with the Steam mobile app. If Steam asks for a code, it is in your email or in the Steam mobile app.
+
+**What vuretro never sees.** vuretro never sees your password: it has no field for it, and it does not open the files where Steam keeps your sign-in. Those files are in vuretro's Steam folder on your Mac, and they are deleted when you remove Steam.
+
+### Install, play and uninstall games
+
+- **Install** a game in Steam's window (**Open Steam** in the Add games menu). When Steam has finished, the game appears in your library by itself under PC (Windows), marked "· Steam". While Steam is updating a game it says "Updating in Steam", and you can play it when the update has finished.
+- **Play** it from the library like any other game. vuretro starts Steam first if it is not running, and a card tells you when you have to sign in. **Stop** ends the game; Steam stays open until you quit vuretro.
+- **Uninstall one game** with **Uninstall in Steam…** in the game's menu, then confirm in Steam's window. The game leaves your library when Steam has removed it.
+
+### See the space Steam takes, or remove it
+
+**Settings ▸ Data ▸ Disk space** shows how much room Steam takes together with its games. **Remove Steam…** is in the same row. It asks first, closes Steam, then deletes Steam, every game it installed here **and the saves those games keep on this Mac**. A save that is only on this Mac is lost, and this cannot be undone. Your Steam account, the games you own and the play time in vuretro stay. You can set up Steam again at any time.
+
+**A backup does not keep these saves.** **Back up…** in vuretro leaves out the saves of Steam games, also with **Game saves and save states** ticked. Before you remove Steam:
+
+- Check in Steam that the game uses Steam Cloud and that its saves are there. Those stay online.
+- If the game has no Steam Cloud, copy its save folder to a safe place first. Each game chooses where it saves, so vuretro cannot name the folder; it is somewhere in Steam's Windows, `native/steam/prefix/drive_c/` in the data folder (**File ▸ Show Data Folder**).
+
+If something goes wrong, see [Troubleshooting, "Steam (Mac)"](TROUBLESHOOTING.md#steam-mac).
+
 ### Steam in the Dock and the menu bar
 
 vuretro runs Steam with a small change to Wine's macOS part, made for vuretro's Steam only. It is set up automatically the first time Steam starts after the update; there is nothing to install or switch on, and nothing else on your Mac changes. Your other PC games are not affected.
@@ -264,9 +291,7 @@ vuretro runs Steam with a small change to Wine's macOS part, made for vuretro's 
 - **To open Steam**, also after you closed its window, use **Open Steam** in vuretro. Opening can take a minute or more; a card shows that Steam is opening until its window is there. While the Steam icon is in the Dock, you can click that instead.
 - **To quit Steam**, use **Exit** in Steam's own window menu, or quit vuretro, which closes Steam too (this also stops a Steam game that is running).
 
-The old known issue "Steam's menu-bar menu does not close" no longer happens in vuretro's Steam, because Steam has no menu-bar item to open.
-
-If the changed part cannot be used (for example when vuretro's data folder is on a disk that is not APFS), Steam still starts as before, and vuretro tells you: "Steam is running without Vuretro's fix for the Dock and menu bar." That run shows two Steam icons in the Dock and the Steam menu-bar item, and vuretro tries again the next time Steam starts. If the message also says how to bring the fix back, finish your game, quit and reopen vuretro, then open Steam. If it does not, there is nothing you need to do; on a disk that is not APFS the message comes at every Steam start. If that menu then stays open, click an item in it (for example **Library**) to close it, or quit vuretro. The changed part is Wine code under the LGPL; its source is in the repository (see `THIRD-PARTY-NOTICES.md`).
+If the changed part cannot be used (for example when vuretro's data folder is on a disk that is not APFS), Steam still starts as before, and vuretro tells you: "Steam is running without Vuretro's fix for the Dock and menu bar." That run shows two Steam icons in the Dock and the Steam menu-bar item, and vuretro tries again the next time Steam starts. If that menu then stays open, click an item in it (for example **Library**) to close it, or quit vuretro. If the message also says how to bring the fix back, finish your game, quit and reopen vuretro, then open Steam. If it does not, there is nothing you need to do; on a disk that is not APFS the message comes at every Steam start. The changed part is Wine code under the LGPL; its source is in the repository (see `THIRD-PARTY-NOTICES.md`).
 
 ### Known issue: Steam's Store shows "We are unable to reach the server"
 

@@ -312,7 +312,7 @@ pub struct App {
     steam: Option<Box<dyn crate::ports::SteamHost>>,
     /// The stop flag of the Steam setup that runs, if one does.
     steam_cancel: Mutex<Option<Arc<AtomicBool>>>,
-    /// The Steam status the supervisor last reported (`steam_tick`).
+    /// The Steam status the supervisor last reported (`steam_news_of`, `steam_news`).
     steam_last: Mutex<Option<crate::steam_opening::SteamPageStatus>>,
     /// The opening of Steam and the notice of its run (STEAM-STARTING-1, DEF-034). Never held
     /// while the host is asked.

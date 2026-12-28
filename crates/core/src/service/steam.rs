@@ -28,7 +28,7 @@ impl App {
         self
     }
 
-    /// The state the supervisor last saw (`steam_tick`), if it looked yet.
+    /// The state the supervisor last saw (`steam_news_of`), if it looked yet.
     pub fn steam_last_state(&self) -> Option<SteamState> {
         self.steam_last.lock().unwrap().as_ref().map(|s| s.state)
     }
@@ -258,13 +258,15 @@ impl App {
         }
     }
 
-    /// The supervisor's look: the status when it changed since the last look, else `None`.
+    /// The supervisor's two steps in one, for tests: the status when it changed since the last
+    /// look, else `None`. The supervisor itself calls `steam_watched_look` and `steam_news_of`.
     pub fn steam_tick(&self) -> Option<SteamPageStatus> {
         self.steam_news_of(self.steam_watched_look()?)
     }
 
-    /// The look of the supervisor; it can take seconds, so no lock is held around it. It also drives the sign-in watch (one probe per look, seam 8 b): when it sees the
-    /// sign-in, the status is `ready` at once.
+    /// The look of the supervisor; it can take seconds, so no lock is held around it. It also
+    /// drives the sign-in watch (one probe per look, seam 8 b): when it sees the sign-in, the
+    /// status is `ready` at once.
     pub fn steam_watched_look(&self) -> Option<SteamPageStatus> {
         self.steam.as_ref()?;
         let mut now = self.steam_status();
