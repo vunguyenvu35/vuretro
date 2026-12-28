@@ -45,6 +45,7 @@
   let winW = $state(0);
   let playingBox = $state(null);
   let messageBox = $state(null);
+  let setupBox = $state(null);
   const side = $derived(app.sidebarFolded ? SIDEBAR_RAIL : app.sidebarW);
   $effect(() => {
     openingContext({
@@ -152,7 +153,7 @@
     {/key}
   {/if}
   <Toasts />
-  <DownloadBanner hideNotice={steamView.now.hideComponents} bind:drawn={setupDrawn} />
+  <DownloadBanner hideNotice={steamView.now.hideComponents} bind:drawn={setupDrawn} bind:size={setupBox} />
   <PlayingBanner bind:size={playingBox} />
   <QuickExitCard qx={steamView.now.hideMessage ? null : app.quickExit}
     title={app.quickExit ? titleFor(app.quickExit, app.overview?.games) : null}
@@ -162,7 +163,7 @@
   <!-- STEAM-1 2.7: while Play waits for Steam; Stop waiting is the stop request the waits look at -->
   <SteamWaitCard wait={app.steamWait} line={app.preparing} home={app.view === 'home'} bind:drawn={playDrawn} onopensteam={openSteam} onstop={() => api.stopGame()} />
   <SteamOpeningCard opening={steamView.now.opening} notice={steamView.now.notice} home={app.view === 'home'} {side} moving={app.foldMoving}
-    above={playingBox?.height ?? null} lift={cardLift({ winW, side, message: messageBox, playing: playingBox })}
+    above={playingBox?.height ?? null} lift={cardLift({ winW, side, message: messageBox, playing: playingBox, setup: setupBox })} floor={setupBox ? setupBox.height + 30 : 0}
     onhide={hideOpening} ondismiss={dismissFixNotice} onhold={(held) => openingContext({ held })} onfocuslost={focusAfterCard}
   />
 </div>

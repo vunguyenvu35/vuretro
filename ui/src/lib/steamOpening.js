@@ -69,13 +69,16 @@ export function dialogSign(state, { slow = false, end = null, gameOpen = false, 
 
 /**
  * Off Home: how far A or B stands above its usual 20 px (section 6.1), so that it meets neither the Playing banner nor the
- * message card, which stands on that banner. `message`, `playing`: their {width, height}, or null. All in px.
+ * message card, which stands on that banner, nor the setup or download card at the left (`setup`). Each is its {width, height},
+ * or null. All in px.
  */
-export function cardLift({ winW, side, message = null, playing = null }) {
+export function cardLift({ winW, side, message = null, playing = null, setup = null }) {
   const right = side + 20 + Math.min(350, winW - side - 40);
   const meets = (c) => !!c && right > winW - 20 - c.width;
   const banner = playing ? playing.height + 10 : 0;
-  return meets(message) ? banner + message.height + 10 : meets(playing) ? banner : 0;
+  const overRight = meets(message) ? banner + message.height + 10 : meets(playing) ? banner : 0;
+  const overLeft = setup && side < setup.width ? setup.height + 10 : 0; // both begin 20 px from their edge
+  return Math.max(overRight, overLeft);
 }
 
 /** The label of the "Open Steam" row (section 4); the rows of a Steam that is not set up keep theirs. */
@@ -89,7 +92,7 @@ const CONTEXT = {
   home: false, // the Home view
   playWait: false, // a Play press waits for Steam (its card may not be drawn yet)
   play: false, // Play's Steam card is drawn
-  setup: false, // the setup card or the core download card is drawn
+  setup: false, // the setup card or the core download card is drawn: A stands above it, B waits
   steamSetup: false, // Steam's setup dialog is open, or its setup runs
   signIn: false, // that dialog is at its sign-in step, and says itself what happens (section 4.1)
   message: false, // a message card is there (quick exit, failed Play, failed opening)
@@ -154,7 +157,7 @@ export function createSteamOpening({ report = () => {}, now = () => performance.
 
   function update() {
     const t = advance();
-    const taken = ctx.play || ctx.setup || ctx.steamSetup || last?.state === 'settingUp';
+    const taken = ctx.play || ctx.steamSetup || last?.state === 'settingUp';
     if (ctx.signIn && active()) raised = true; // also one that is still in its quiet seconds
     const inProgress = active() && raised;
     if (inProgress) {
@@ -170,7 +173,7 @@ export function createSteamOpening({ report = () => {}, now = () => performance.
     else if (drawnAt === null) drawnAt = t;
     if (!inProgress && !shown) lingerUntil = null;
 
-    const free = notice && !showA && !inProgress && !taken && !ctx.message && !failure && !ctx.components;
+    const free = notice && !showA && !inProgress && !taken && !ctx.setup && !ctx.message && !failure && !ctx.components;
     const drawn = !!free && notice.phase === 'due' && !active() && !blocked && !ctx.playWait;
     if (drawn) notice.phase = 'drawn';
     const showB = !!free && notice.phase === 'drawn';
