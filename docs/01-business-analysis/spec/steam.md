@@ -2,7 +2,7 @@
 id: SPEC-STEAM
 status: approved (built in part, per the backlog row STEAM-1: slices 1-3 merged to main as 8ceb5d5, 5e3f3fc and 35150c3; slice 4 and S2 parts such as REQ-STEAM-21 not built)
 date: 2026-12-23
-revised: 2026-12-23, DOCREF-SPECFIX-1 (BA): REQ-STEAM-05 open-number note, REQ-STEAM-10a placement note, REQ-STEAM-21 build state from correction C-06 of docs/02-architecture/reports/ta/2026-12-23-docref-engine-facts-1.md, section 11.5 proposed priorities; no requirement meaning changed. 2026-12-28, DEF-034 (BA): one line added to REQ-STEAM-26, status review, not approved
+revised: 2026-12-23, DOCREF-SPECFIX-1 (BA): REQ-STEAM-05 open-number note, REQ-STEAM-10a placement note, REQ-STEAM-21 build state from correction C-06 of docs/02-architecture/reports/ta/2026-12-23-docref-engine-facts-1.md, section 11.5 proposed priorities; no requirement meaning changed. 2026-12-28, DEF-034 (BA): one line added to REQ-STEAM-26, approved by the stakeholder the same day, "Duyệt, có báo" (relayed by the coordinator)
 approved: 2026-12-21, by the stakeholder (vuvn), "theo khuyến nghị, duyệt hết" (relayed by the PM); Q-01..Q-08 closed with the recommended options
 author-role: ba
 sources: >
@@ -197,7 +197,7 @@ Every requirement that depends on these is gated by G-1 (section 8).
   - Check (automated): with fixture folders, removal deletes only the Steam setup folder and uses a guarded path (never an empty or root path).
 - **REQ-STEAM-26** (decision, D-Q05): Steam is started only when needed (Play, Open Steam, Remove on a Steam game), stays running in the background while vuretro is open, and is closed when vuretro quits. When vuretro quits, a Steam that vuretro started is closed cleanly: Steam's own shutdown first, and the prefix's wineserver only after that.
   - No Wine or Steam process of the Steam setup is left running after vuretro has quit.
-    - **DEF-034 (review, 2026-12-28, waiting for the stakeholder):** this includes a process that ignores a normal request to end. After Steam's own shutdown and the wineserver stop, what is left and proven to belong to the Steam setup is ended by force. The limits and the two exceptions are in REQ-STEAMPATCH-36 of [steam-engine-patch.md](steam-engine-patch.md); the check is AC-22 there.
+    - **DEF-034 (approved 2026-12-28, "Duyệt, có báo"):** this includes a process that ignores a normal request to end. After Steam's own shutdown and the wineserver stop, what is left and proven to belong to the Steam setup is ended by force. The limits and the two exceptions are in REQ-STEAMPATCH-36 of [steam-engine-patch.md](steam-engine-patch.md); the check is AC-22 there.
   - vuretro does not start Steam at app start by itself.
   - Check (automated, fake processes): quitting the app sends Steam's shutdown before the wineserver stop, and no fake Steam process remains. Check (real Mac): R-4.
 
