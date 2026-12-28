@@ -2,7 +2,7 @@
 // without the fix. Rows of docs/03-design/STEAM-STARTING-1/screen-spec.md sections 3, 5 and 6; the contract is ADR-013.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSteamOpening, openingCard, noticeText, failureCard, openRowLabel } from './steamOpening.js';
+import { createSteamOpening, openingCard, noticeText, failureCard, openRowLabel, dialogSign, cardLift } from './steamOpening.js';
 import { RAW_MARKERS } from './steam.js';
 import { cardText, showQuickExit } from './quickExit.js';
 
@@ -525,7 +525,7 @@ test('B after Play: not in the first second before Play’s card is drawn, not b
   const h = page();
   h.c.context({ home: true, playing: true });
   h.c.status(status({ state: 'ready', engineNotice: 'leftover' }));
-  assert.equal(h.note(), null, 'on Home the Playing banner has the place');
+  assert.deepEqual(h.note(), { text: B0, more: B2 }, 'on Home too, above the Playing banner (section 6.1)');
   h.c.context({ playing: false });
   assert.deepEqual(h.note(), { text: B0, more: B1 });
 });
@@ -699,11 +699,11 @@ test('A and Play’s card: A stays until Play’s card is drawn, and comes back 
   assert.equal(p.text(), S4);
 });
 
-test('the setup or download card, and Steam’s own setup, win over A and B', () => {
+test('Q-05: A shows beside the setup or download card; Steam’s own setup wins over it; B waits for both', () => {
   for (const other of ['setup', 'steamSetup']) {
     const a = page(opening());
     a.c.context({ [other]: true });
-    assert.equal(a.text(), null, other);
+    assert.equal(a.text(), other === 'setup' ? S2 : null, other);
     const b = noticed();
     b.c.context({ [other]: true });
     assert.equal(b.note(), null, other);
@@ -740,13 +740,179 @@ test('a message card: off Home A shows beside it, on Home A takes the place and 
   }
 });
 
-test('the Playing banner keeps the place on Home only; the row still tells', () => {
-  const p = page(opening());
-  p.c.context({ playing: true });
+test('H: with a game open A and B show on Home too (they stand above its banner), and a toast hides neither nor stops B', () => {
+  const p = page(status());
+  p.c.context({ home: true, playing: true, toast: true });
+  p.c.press('open');
   assert.ok(p.text());
-  p.c.context({ home: true });
-  assert.equal(p.text(), null);
-  assert.equal(p.c.view.row, true);
+  p.c.status(opening());
+  p.at(5000);
+  p.c.status(ended('window', { engineNotice: 'leftover' }));
+  assert.equal(p.note().more, B2);
+  assert.equal(p.c.view.waitMs, 12_000);
+  p.c.context({ playing: false });
+  assert.equal(p.c.view.waitMs, null, 'without a game the toast lies over it, as before');
+});
+
+// ---- after the page test: P1 to P6
+const signIn = { steamSetup: true, signIn: true };
+const DT0 = 'Sign in in Steam’s window with your Steam account name and password, or scan the QR code with the Steam mobile app. The window can take a minute to appear. If you do not see it, press Open Steam.';
+const DT1 = 'This can take a minute or more. Then sign in in Steam’s window.';
+const DT2 = 'This is taking longer than usual. Steam may be updating itself. You can close this and keep using Vuretro.';
+const DT4 = 'Steam is running, but its window has not appeared.';
+
+test('P1: the texts of the sign-in dialog (DT0 to DT6); none says that a window is open', () => {
+  const log = { log: '/l/steam.log', logShown: '~/steam.log' };
+  const end = (result, o = {}) => ({ id: 1, result, log: null, logShown: null, ...o });
+  assert.deepEqual(dialogSign('idle'), { state: 'idle', title: null, text: DT0, label: null, button: 'Open Steam', log: null, logShown: null });
+  assert.deepEqual(dialogSign('opening'), { state: 'opening', title: S1, text: DT1, label: 'Opening Steam', button: S1, log: null, logShown: null });
+  assert.equal(dialogSign('opening', { slow: true }).text, DT2);
+  const f = (e, o) => dialogSign('failed', { end: e, ...o });
+  assert.deepEqual(f(end('closed', log)), { state: 'failed', title: F0, text: `Steam closed before its window appeared.${F3}`, label: null, button: 'Try again', ...log });
+  assert.equal(f(end('closed')).text, 'Steam closed before its window appeared.');
+  assert.equal(f(end('noWindow')).text, `${DT4} If trying again does not help, quit and reopen Vuretro.`);
+  assert.equal(f(end('noWindow', log), { gameOpen: true }).text, DT4 + F3);
+  assert.equal(f(end('noWindow'), { stopped: true }).text, 'Steam’s window did not appear, and Steam is closed now.');
+});
+
+test('P1: a press in the dialog shows the opening there at once, whether Steam runs or not, and for at least 1 s; no card', () => {
+  for (const state of ['stopped', 'signedOut']) {
+    const p = page(status({ state }));
+    p.c.context(signIn);
+    assert.equal(p.c.view.dialog.state, 'idle');
+    p.t = 1000;
+    const { token } = p.c.press('open');
+    assert.deepEqual([p.c.view.dialog.state, p.text(), p.c.view.row], ['opening', null, true]);
+    p.c.status(opening('quiet'));
+    assert.equal(p.c.view.dialog.state, 'opening');
+    assert.equal(p.c.press('open').call, false, 'a second press starts nothing');
+    p.at(200);
+    p.c.status(ended('window'));
+    p.c.answered(token);
+    p.at(999);
+    assert.equal(p.c.view.dialog.state, 'opening');
+    p.at(1000);
+    assert.equal(p.c.view.dialog.state, 'idle');
+  }
+});
+
+test('P1: the dialog says longer than usual, a failure, and starts again; an opening that was going on is shown', () => {
+  const p = page(opening('quiet'));
+  p.c.context(signIn);
+  assert.equal(p.c.view.dialog.state, 'opening');
+  p.c.status(opening('slow'));
+  assert.equal(p.c.view.dialog.text, DT2);
+  p.c.status(ended('noWindow'));
+  assert.equal(p.c.view.dialog.state, 'failed');
+  p.c.status(status({ state: 'stopped', openEnd: { id: 1, result: 'noWindow', log: null, logShown: null } }));
+  assert.match(p.c.view.dialog.text, /Steam is closed now/);
+  const app = { quickExit: null };
+  p.c.syncMessage(app);
+  assert.equal(app.quickExit, null, 'no message card while the dialog says it');
+  p.c.press('open');
+  assert.equal(p.c.view.dialog.state, 'opening');
+  p.c.status(opening('opening', { id: 2 }));
+  p.c.status(ended('noWindow', {}, { id: 2 }));
+  p.c.status(ended('window', {}, { id: 2 }));
+  assert.equal(p.c.view.dialog.state, 'idle', 'the window came late');
+});
+
+test('P1: the dialog closed during the opening: the card takes over at once; closed on a failure: it was read', () => {
+  const closed = { steamSetup: false, signIn: false };
+  const p = page(status({ state: 'signedOut' }));
+  p.c.context(signIn);
+  p.c.press('open');
+  p.c.context(closed);
+  assert.equal(p.text(), S2);
+  p.c.status(opening('quiet'));
+  assert.equal(p.text(), S2);
+  p.c.status(ended('closed'));
+  assert.equal(p.c.view.failure.card.body, F1, 'a failure after the dialog is a message card');
+
+  const q = page(ended('closed'));
+  q.c.context(signIn);
+  q.c.context(closed);
+  const app = { quickExit: null };
+  q.c.syncMessage(app);
+  assert.deepEqual([q.c.view.failure, app.quickExit, q.calls], [null, null, [{ sign: 'failure', id: 1 }]]);
+});
+
+test('P1: refused or not reached in the dialog: the toast, and the dialog as before at once', () => {
+  for (const [error, text] of [[{ kind: 'notSetUp' }, T13], [{ kind: 'busy' }, T4], ['no answer', T10]]) {
+    const p = page(status({ state: 'signedOut' }));
+    p.c.context(signIn);
+    const { token } = p.c.press('open');
+    assert.equal(p.c.answered(token, error).text, text);
+    p.c.status(status({ state: 'signedOut' }));
+    assert.equal(p.c.view.dialog.state, 'idle', text);
+  }
+});
+
+test('P1: an answer without any opening still leaves the sign its first second', () => {
+  const p = page(status({ state: 'signedOut' }));
+  p.c.context(signIn);
+  const { token } = p.c.press('open');
+  p.at(100);
+  p.c.answered(token);
+  p.c.status(status({ state: 'signedOut' }));
+  assert.equal(p.c.view.dialog.state, 'opening');
+  p.at(1000);
+  assert.equal(p.c.view.dialog.state, 'idle');
+});
+
+test('P3: a press while the failure shows draws the card at once, also when Steam runs, and for at least 1 s', () => {
+  for (const state of ['signedOut', 'stopped']) {
+    const p = page(ended('noWindow', { state }));
+    p.t = 1000;
+    assert.equal(p.c.press('open').call, true);
+    assert.deepEqual([p.text(), p.c.view.failure, p.c.view.row], [S2, null, true]);
+    p.c.status(opening('quiet', { id: 2 }));
+    assert.equal(p.text(), S2);
+    p.at(200);
+    p.c.status(ended('window', {}, { id: 2 }));
+    p.at(999);
+    assert.equal(p.text(), S2);
+    p.at(1000);
+    assert.equal(p.text(), null);
+  }
+});
+
+test('P4: F2 says that Steam is closed as soon as it is, and that it runs when it runs again', () => {
+  const F4 = 'Steam’s window did not appear, and Steam is closed now. Open Steam to try again.';
+  const p = page(ended('noWindow'));
+  const app = { quickExit: null };
+  const body = () => (p.c.syncMessage(app), app.quickExit.steamFailure.body);
+  assert.equal(body(), F2 + F2B);
+  p.c.status(ended('noWindow', { state: 'stopped' }));
+  assert.equal(body(), F4);
+  p.c.status(ended('noWindow', { state: 'signedOut' }));
+  assert.equal(body(), F2 + F2B);
+  p.c.status(ended('noWindow', { state: 'stopped' }, { log: '/l', logShown: '~/l' }));
+  assert.equal(body(), F4 + F3);
+  assert.deepEqual(p.calls, []);
+});
+
+test('P6: off Home the card stands above what its right edge would reach, 10 px over the higher one', () => {
+  const lift = (side, message, playing, winW = 1000) => cardLift({ winW, side, message, playing });
+  const m = { width: 380, height: 150 };
+  const g = { width: 360, height: 60 };
+  assert.equal(lift(224, m, null), 0);
+  assert.equal(lift(224, null, g), 0);
+  assert.equal(lift(300, m, null), 160);
+  assert.equal(lift(300, null, g), 70);
+  assert.equal(lift(440, m, g), 230, 'the message card stands on the banner');
+  assert.equal(lift(260, m, g), 230, 'right 630, the banner begins at 620');
+  assert.equal(lift(440, null, { width: 150, height: 60 }), 0, 'a short banner is not reached');
+  assert.equal(lift(440, null, null), 0);
+  // Q-05: over the setup or download card (left 20), when its left edge is left of that card's right edge
+  const s = { width: 350, height: 100 };
+  const up = (side, o = {}) => cardLift({ winW: 1000, side, setup: s, ...o });
+  assert.equal(up(224), 110);
+  assert.equal(up(64), 110);
+  assert.equal(up(440), 0);
+  assert.equal(up(300, { message: m }), 160, 'the higher of the two places');
+  assert.equal(up(300, { playing: { width: 360, height: 40 } }), 110);
+  assert.equal(lift(440, m, g, 1280), 0);
 });
 
 test('a notice that another card covers keeps its remaining time, and a pointer that was in it is forgotten', () => {
@@ -770,10 +936,9 @@ test('at most one card is in the place, in the order of the spec, for every comb
     p.c.context({ play: on.play, setup: on.setup, message: on.message, components: on.components, playing: on.playing, home: on.home });
     p.c.status({ ...(on.opening ? opening() : status({ state: 'ready' })), engineNotice: on.notice ? 'other' : 'none' });
     const v = p.c.view;
-    const higher = on.play || on.setup || (on.home && on.playing);
-    const a = on.opening && !higher;
+    const a = on.opening && !on.play;
     assert.equal(!!v.opening, a, JSON.stringify(on));
-    assert.equal(!!v.notice, on.notice && !on.opening && !higher && !on.message && !on.components, JSON.stringify(on));
+    assert.equal(!!v.notice, on.notice && !on.opening && !on.play && !on.setup && !on.message && !on.components, JSON.stringify(on));
     assert.equal(v.hideMessage, a && on.home, JSON.stringify(on));
     assert.equal(v.hideComponents, a || (on.home && on.message), JSON.stringify(on));
   }
@@ -794,7 +959,7 @@ test('no text carries a program name, a path or a reason code', () => {
   const texts = [
     ...['open', 'uninstall'].flatMap((a) => ['opening', 'slow'].flatMap((s) => Object.values(openingCard(a, s)))),
     ...['leftover', 'other'].flatMap((k) => [true, false].flatMap((g) => Object.values(noticeText(k, g)))),
-    ...['closed', 'noWindow'].flatMap((r) => [true, false].map((g) => failureCard({ id: 1, result: r, log: '/x/steam.log', logShown: '~/x' }, g).body)),
+    ...['closed', 'noWindow'].flatMap((r) => [true, false].flatMap((g) => [true, false].map((s) => failureCard({ id: 1, result: r, log: '/x/steam.log', logShown: '~/x' }, g, s).body))),
   ].filter(Boolean);
   for (const t of texts) {
     for (const m of [...RAW_MARKERS, '/', 'nowindow', 'leftover']) assert.ok(!t.toLowerCase().includes(m), `${t}: ${m}`);

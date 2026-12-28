@@ -26,6 +26,14 @@ const F1 = 'Steam closed before its window appeared. Open Steam to try again.';
 const F2 = 'Steam is running, but its window has not appeared. Open Steam to try again.';
 const F2_QUIT = ' If that does not help, quit and reopen Vuretro.';
 const F3 = ' The log below may say more.';
+const F4 = 'Steam’s window did not appear, and Steam is closed now.';
+// the sign-in dialog (section 4.1)
+const DT0 = 'Sign in in Steam’s window with your Steam account name and password, or scan the QR code with the Steam mobile app. The window can take a minute to appear. If you do not see it, press Open Steam.';
+const DT1 = `${WAIT} Then sign in in Steam’s window.`;
+const DT2 = 'This is taking longer than usual. Steam may be updating itself. You can close this and keep using Vuretro.';
+const DT3 = 'Steam closed before its window appeared.';
+const DT4 = 'Steam is running, but its window has not appeared.';
+const DT4_QUIT = ' If trying again does not help, quit and reopen Vuretro.';
 
 const isFailure = (end) => end?.result === 'closed' || end?.result === 'noWindow';
 const isGood = (end) => end?.result === 'window' || end?.result === 'unknown';
@@ -41,12 +49,36 @@ export function noticeText(cause, gameOpen) {
   return { text: B0, more: cause === 'leftover' ? (gameOpen ? B2 : B1) : null };
 }
 
-/** F1 / F2 as the `steamFailure` of the message card (quickExit.js cardText); null for an `openEnd` that is no failure. */
-export function failureCard(end, gameOpen) {
+/** F1 / F2 (F4: Steam has `stopped` since) as the `steamFailure` of the message card (quickExit.js cardText); null for an `openEnd` that is no failure. */
+export function failureCard(end, gameOpen, stopped = false) {
   if (!isFailure(end)) return null;
-  const body = end.result === 'closed' ? F1 : F2 + (gameOpen ? '' : F2_QUIT);
+  const body = end.result === 'closed' ? F1 : stopped ? `${F4} Open Steam to try again.` : F2 + (gameOpen ? '' : F2_QUIT);
   const log = end.log ?? null;
   return { title: F0, body: log ? body + F3 : body, openSteam: true, log, logShown: log ? end.logShown ?? null : null };
+}
+
+/** What the sign-in dialog says: `state` is 'idle' (D0), 'opening' (D1, D2 when `slow`) or 'failed' (D3, with the `end`). */
+export function dialogSign(state, { slow = false, end = null, gameOpen = false, stopped = false } = {}) {
+  const sign = { state, title: null, text: DT0, label: null, button: 'Open Steam', log: null, logShown: null };
+  if (state === 'opening') return { ...sign, title: OPENING_TITLE, text: slow ? DT2 : DT1, label: 'Opening Steam', button: OPENING_TITLE };
+  if (state !== 'failed') return sign;
+  const text = end.result === 'closed' ? DT3 : stopped ? F4 : DT4 + (gameOpen ? '' : DT4_QUIT);
+  const log = end.log ?? null;
+  return { ...sign, title: F0, text: log ? text + F3 : text, button: 'Try again', log, logShown: log ? end.logShown ?? null : null };
+}
+
+/**
+ * Off Home: how far A or B stands above its usual 20 px (section 6.1), so that it meets neither the Playing banner nor the
+ * message card, which stands on that banner, nor the setup or download card at the left (`setup`). Each is its {width, height},
+ * or null. All in px.
+ */
+export function cardLift({ winW, side, message = null, playing = null, setup = null }) {
+  const right = side + 20 + Math.min(350, winW - side - 40);
+  const meets = (c) => !!c && right > winW - 20 - c.width;
+  const banner = playing ? playing.height + 10 : 0;
+  const overRight = meets(message) ? banner + message.height + 10 : meets(playing) ? banner : 0;
+  const overLeft = setup && side < setup.width ? setup.height + 10 : 0; // both begin 20 px from their edge
+  return Math.max(overRight, overLeft);
 }
 
 /** The label of the "Open Steam" row (section 4); the rows of a Steam that is not set up keep theirs. */
@@ -60,8 +92,9 @@ const CONTEXT = {
   home: false, // the Home view
   playWait: false, // a Play press waits for Steam (its card may not be drawn yet)
   play: false, // Play's Steam card is drawn
-  setup: false, // the setup card or the core download card is drawn
+  setup: false, // the setup card or the core download card is drawn: A stands above it, B waits
   steamSetup: false, // Steam's setup dialog is open, or its setup runs
+  signIn: false, // that dialog is at its sign-in step, and says itself what happens (section 4.1)
   message: false, // a message card is there (quick exit, failed Play, failed opening)
   components: false, // the "Windows components" notice is there
   playing: false, // a game is open in vuretro
@@ -75,19 +108,21 @@ const CONTEXT = {
  * The state of one page. `report(sign, id)` is `steam_sign_shown`; `now` is a clock in ms that a change of the Mac's time does
  * not move. After each call read `view`, and call `tick()` again after `view.waitMs` (null: nothing to wait for):
  *   { opening: {title, text, label} | null, notice: {text, more} | null, failure: {id, card} | null,
+ *     dialog: `dialogSign`, for the sign-in dialog,
  *     row: the menu rows read "Opening Steam…", hideMessage / hideComponents: that card waits behind A, waitMs }
  */
 export function createSteamOpening({ report = () => {}, now = () => performance.now() } = {}) {
   const ctx = { ...CONTEXT };
   let last = null; // the last status
   let current = null; // the backend's opening
-  let guess = null; // our own, from the press until the backend tells: { action, endId, answered }
+  let guess = null; // our own, from the press until the backend tells: { action, endId, answered, atOnce }
   let raised = false; // past the quiet stage, or drawn by the press
   let hidden = false; // X
   let endedId = null; // the last opening that is over
-  let drawnAt = null; // since when A is drawn
-  let lingerUntil = null; // A's first second, after the window came
+  let drawnAt = null; // since when A, or the dialog's own sign, is drawn
+  let lingerUntil = null; // its first second, after the window came
   let card = null; // A's last text, for that second
+  let slow = false; // and whether it was the longer one
   let failure = null; // the `openEnd` that failed, until closed, replaced or over
   let failureOver = null; // its id, once it is
   let placed = null; // the id of the failure in the message place
@@ -122,33 +157,39 @@ export function createSteamOpening({ report = () => {}, now = () => performance.
 
   function update() {
     const t = advance();
-    const taken = ctx.play || ctx.setup || ctx.steamSetup || last?.state === 'settingUp' || (ctx.home && ctx.playing);
+    const taken = ctx.play || ctx.steamSetup || last?.state === 'settingUp';
+    if (ctx.signIn && active()) raised = true; // also one that is still in its quiet seconds
     const inProgress = active() && raised;
     if (inProgress) {
       const uninstall = [...pending].some((p) => p.action === 'uninstall'); // the backend may not have heard of it yet
+      slow = current?.stage === 'slow';
       card = openingCard(uninstall ? 'uninstall' : (current ?? guess).action, current?.stage);
     }
     const lingers = lingerUntil !== null && lingerUntil > t;
     const showA = !hidden && !taken && (inProgress || lingers);
-    if (!showA) drawnAt = null;
+    const inDialog = ctx.signIn && (inProgress || lingers);
+    const shown = showA || inDialog;
+    if (!shown) drawnAt = null;
     else if (drawnAt === null) drawnAt = t;
-    if (!inProgress && !showA) lingerUntil = null;
+    if (!inProgress && !shown) lingerUntil = null;
 
-    const free = notice && !showA && !inProgress && !taken && !ctx.message && !failure && !ctx.components;
+    const free = notice && !showA && !inProgress && !taken && !ctx.setup && !ctx.message && !failure && !ctx.components;
     const drawn = !!free && notice.phase === 'due' && !active() && !blocked && !ctx.playWait;
     if (drawn) notice.phase = 'drawn';
     const showB = !!free && notice.phase === 'drawn';
     if (!showB) ctx.held = false; // a card that is gone sends no "pointer left"
-    running = showB && ctx.front && !ctx.held && !ctx.covered && !(ctx.home && ctx.toast);
+    running = showB && ctx.front && !ctx.held && !ctx.covered && !(ctx.home && ctx.toast && !ctx.playing); // with a game open B stands above the toast
 
+    const stopped = last?.state === 'stopped';
     view = {
       opening: showA ? card : null,
       notice: showB ? noticeText(notice.cause, ctx.playing) : null,
-      failure: failure ? { id: failure.id, card: failureCard(failure, ctx.playing) } : null,
+      failure: failure ? { id: failure.id, card: failureCard(failure, ctx.playing, stopped) } : null,
+      dialog: dialogSign(inDialog ? 'opening' : ctx.signIn && failure ? 'failed' : 'idle', { slow, end: failure, gameOpen: ctx.playing, stopped }),
       row: inProgress,
       hideMessage: showA && ctx.home,
       hideComponents: showA || (ctx.home && ctx.message),
-      waitMs: showA && !inProgress ? lingerUntil - t : running ? notice.left : null,
+      waitMs: shown && !inProgress ? lingerUntil - t : running ? notice.left : null,
     };
     if (drawn) report('notice', null); // last: the answer may come at once
     return view;
@@ -176,7 +217,7 @@ export function createSteamOpening({ report = () => {}, now = () => performance.
     if (active()) {
       const own = end && (current ? end.id === current.id : end.id !== guess.endId) ? end : null;
       if (!current && !own && !guess.answered) return; // not about our press
-      if (isGood(own) && drawnAt !== null) lingerUntil = drawnAt + OPENING_MIN_MS;
+      if ((isGood(own) || (!own && guess?.atOnce)) && drawnAt !== null) lingerUntil = drawnAt + OPENING_MIN_MS;
       if (current) endedId = current.id;
       finish();
     }
@@ -227,8 +268,13 @@ export function createSteamOpening({ report = () => {}, now = () => performance.
     /** Facts of the page that changed (the keys of CONTEXT). */
     context(patch) {
       advance();
+      const signedIn = ctx.signIn;
       Object.assign(ctx, patch);
-      return update();
+      const read = signedIn && !ctx.signIn && failure; // the dialog said it, so no message card follows
+      if (read) dropFailure();
+      update();
+      if (read) report('failure', failureOver);
+      return view;
     },
 
     /** Time passed. */
@@ -240,6 +286,7 @@ export function createSteamOpening({ report = () => {}, now = () => performance.
      */
     press(action) {
       hidden = false;
+      const atOnce = !!failure || ctx.signIn; // the person has seen it not work: no quiet seconds (A0)
       const joined = active();
       if (joined && raised && action === 'open') {
         update();
@@ -249,8 +296,8 @@ export function createSteamOpening({ report = () => {}, now = () => performance.
       pending.add(token);
       if (!joined) {
         dropFailure();
-        if (last?.state === 'stopped') {
-          guess = { action, endId: last.openEnd?.id ?? null, answered: false };
+        if (atOnce || last?.state === 'stopped') {
+          guess = { action, endId: last?.openEnd?.id ?? null, answered: false, atOnce };
           raised = token.carded = true;
         }
       }
@@ -270,7 +317,10 @@ export function createSteamOpening({ report = () => {}, now = () => performance.
         if (current) endedId = current.id;
         lingerUntil = null;
         finish();
-      } else if (guess && !pending.size) guess.answered = true;
+      } else if (guess && !pending.size) {
+        guess.answered = true;
+        if (error) guess.atOnce = false; // nothing opens
+      }
       update();
       if (refused) {
         if (token.action === 'uninstall' || issue.kind === 'notSetUp') return uninstallToast(issue, { game, settingUp });
@@ -300,6 +350,11 @@ export function createSteamOpening({ report = () => {}, now = () => performance.
      */
     syncMessage(state) {
       const mine = state.quickExit?.openingId ?? null;
+      if (failure && ctx.signIn) {
+        if (mine !== null) state.quickExit = null;
+        placed = null;
+        return;
+      }
       if (failure && placed === failure.id && mine !== placed) {
         dropFailure();
         placed = null;

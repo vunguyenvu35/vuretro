@@ -32,7 +32,7 @@ async function open(t, hash) {
   };
   p.sees = () => {
     const v = p.c.view;
-    return v.opening ? (v.opening.text.includes('longer') ? 'slow' : 'opening') : v.failure ? (v.failure.card.body.includes('closed') ? 'F1' : 'F2') : v.notice ? 'notice' : null;
+    return v.opening ? (v.opening.text.includes('longer') ? 'slow' : 'opening') : v.failure ? (v.failure.card.body.includes('is closed now') ? 'F4' : v.failure.card.body.includes('closed') ? 'F1' : 'F2') : v.notice ? 'notice' : null;
   };
   p.mock = m.mock;
   return p;
@@ -48,9 +48,11 @@ const COURSES = {
   latewindow: [[301_000, 'F2'], [331_000, null]],
   selfpatch: [[301_000, 'slow'], [639_000, 'slow'], [641_000, 'F2']],
   selfpatchlong: [[641_000, 'slow'], [899_000, 'slow'], [901_000, 'F2']],
-  untold: [[49_000, 'opening'], [51_000, null], [400_000, null]],
+  untold: [[79_000, 'opening'], [81_000, null], [400_000, null]],
   closed: [[1_000, 'opening'], [2_100, 'F1'], [62_000, 'F1']],
   closedlog: [[1_000, 'opening'], [2_100, 'F1']],
+  quits: [[301_000, 'F2'], [321_000, 'F4'], [341_000, 'F2']],
+  warmfast: [[0, null], [3_200, null]],
 };
 for (const [name, course] of Object.entries(COURSES)) {
   test(`#steamopen=${name}`, async (t) => {

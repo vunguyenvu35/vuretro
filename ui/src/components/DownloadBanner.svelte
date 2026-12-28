@@ -4,8 +4,8 @@
   import { isSteamLine } from '../lib/steamPlay.js';
   import { REASON_TEXT, NOTICE_TITLE, NOTICE_HOWTO, FOOTNOTE, FOOTNOTE_AGAIN, NOTICE_MS } from '../lib/baseRetry.js';
 
-  /** STEAM-STARTING-1 6. `hideNotice`: another card wins over the components notice; it waits, and its time with it. `drawn`: the setup or download card is there. */
-  let { hideNotice = false, drawn = $bindable(false) } = $props();
+  /** STEAM-STARTING-1 6. `hideNotice`: another card wins over the components notice; it waits, and its time with it. `drawn`: the setup or download card is there; `size`: its {width, height} in px, else null. */
+  let { hideNotice = false, drawn = $bindable(false), size = $bindable(null) } = $props();
 
   /** Shown while Play fetches a core the game needs, so the wait is never a silent one. */
   const d = $derived(app.downloading);
@@ -14,6 +14,11 @@
   const preparing = $derived(!!app.preparing && !d && app.preparing !== 'Starting' && !isSteamLine(app.preparing));
   $effect(() => {
     drawn = preparing || !!d;
+  });
+  let box = $state(null);
+  $effect(() => {
+    const b = preparing || d ? box?.[0] : null;
+    size = b ? { width: b.inlineSize, height: b.blockSize } : null;
   });
   const notice = $derived(!preparing && !d ? app.baseNotice : null);
   const reason = $derived(notice ? (REASON_TEXT[notice.reason] ?? REASON_TEXT.component) : '');
@@ -40,7 +45,7 @@
 </script>
 
 {#if preparing}
-  <div class="banner prep" role="status" aria-live="polite">
+  <div class="banner prep" role="status" aria-live="polite" bind:borderBoxSize={box}>
     <div class="line"><strong>Setting the game up…</strong></div>
     <div class="track" role="progressbar" aria-label="Setting the game up"><span class="busy"></span></div>
     <small class="status">{stepText(app.preparing)}</small>
@@ -72,7 +77,7 @@
 {/if}
 
 {#if d}
-  <div class="banner" role="status" aria-live="polite">
+  <div class="banner" role="status" aria-live="polite" bind:borderBoxSize={box}>
     <div class="line"><strong>Getting the {name} core…</strong> <span>{d.percent}%</span></div>
     <div class="track"><span style="width:{d.percent}%"></span></div>
     <small>The game starts when it is ready. A large core can take a few minutes.</small>
