@@ -34,7 +34,7 @@ Read from the code; only the first line was tried, with a made-up folder.
 | U1 | **Unreadable is not empty.** If any part of `roms/` or of the linked folder cannot be listed, the library is "not known completely". |
 | U2 | **Then nothing is offered for cleaning, and Clean refuses** (REQ-LO-03, as it already does for a missing folder). Checked again at the click. |
 | U3 | **"Not known" also means:** `roms/` or the linked folder is missing; the linked folder holds no file at all (an unplugged drive can leave its empty folder); `roms/` holds no file and no folder is linked; a link inside leads nowhere. **Holds no file** looks through all subfolders and does not count `.DS_Store`, `.localized`, `._*`, `Thumbs.db`, `desktop.ini` or anything in the folders of U4. |
-| U4 | **Folders of the system do not count**, or a linked drive would never be known: `.Trashes`, `.Spotlight-V100`, `.fseventsd`, `.DocumentRevisions-V100`, `.TemporaryItems`, `System Volume Information`, `$RECYCLE.BIN`, `lost+found`. A link that runs in a circle does not count either. |
+| U4 | **Folders of the system do not count**, or a linked drive would never be known: `.Trashes`, `.Spotlight-V100`, `.fseventsd`, `.DocumentRevisions-V100`, `.TemporaryItems`, `System Volume Information`, `$RECYCLE.BIN`, `lost+found`. A link back to a folder that it is in does not count either: that folder is listed anyway. Links that lead only to each other, or to themselves, lead nowhere (U3). |
 | U5 | **A scan changes nothing in the library and forgets nothing.** Games come back by themselves at the next refresh. |
 | U6 | **The reason is logged**: one line in `logs/data.log` (SEC-AUDIT-1.3) with the kind `library not known`, the folder or link, with `~` for the home folder, and the kind of error. Written when the reason changes, not at every look. A path is no content of a data file, so the log's rule allows it. |
 
@@ -56,7 +56,7 @@ SEC-AUDIT-1.3, run E3, adds a check in `native_installer.rs` (its design, 2a): b
 
 | Part | Change |
 |---|---|
-| `crates/library/src/scan.rs` | `pub fn listed_whole(root: &Path) -> Listing` with `Whole`, `Empty`, `Not(PathBuf, io::ErrorKind)`; the walk is the one of `scan`, errors kept. `scan` itself is unchanged |
+| `crates/library/src/scan.rs` | `pub fn scan_listed(root: &Path) -> (Vec<GameEntry>, Listing)` with `Whole`, `Empty`, `Not(PathBuf, io::Error)`: one walk gives the games and the listing. `scan` returns its games |
 | `crates/library/src/adapters/native_installer.rs` | the check asks it for `roms/` and the linked folder. `Empty` is unknown for the linked folder; for `roms/` it is unknown when no folder is linked. It writes the line of U6 |
 
 Rejected: `Catalog::scan` returning a `Result`. It changes the port, its fake and the five places in `service.rs` that scan, for the same protection.
@@ -113,3 +113,17 @@ Nothing of vuretro was built or run; the offer was not reproduced (L1 must show 
 | Q-04 | Yes, 03h as written, and wider: only files count, in all subfolders, without `.DS_Store` and the like (U3, L9) |
 | Q-05 | The folder or link goes into the log now (U6, L10); to the person with the later row |
 | Q-06 | Yes: an empty `roms/` with no linked folder is not known. The last leftovers are then not offered (U3, L4) |
+
+## 10. Conformance of the build (code 33fc615, by reading)
+
+**Conforms to U1 to U6. Nothing must change before the merge.** Read: `scan.rs`, `native_installer.rs`, `store.rs`, `saves.rs` and the tests of L1 to L7. Nothing was run; not a PASS. The numbers are those of the handoff, section 4.
+
+| # | Ruling |
+|---|---|
+| 1. One walk | Accepted, better than two: the games and the listing come from the same look. Section 4 is corrected |
+| 2. The games of `roms/` compared too | Accepted: it closes the moment between the list and the check |
+| 3. The check runs also when the service says "unknown" | Accepted: U6 needs it |
+| 4. Links that lead only to each other | Accepted: they lead nowhere, and what they once led to may have been a folder of games. U4 is corrected; the BA's words for 03d are right |
+| 5. The error number in the log line; the line again after the logs were cleaned | Accepted |
+
+**No `roms/` beside a readable linked folder stays "not known".** The app makes `roms/` only when something is imported or installed, so a person who only links a folder has none, and is never offered a real leftover. That is caution, not knowledge: from the outside, a `roms/` that never was looks like one that was moved away, and then its games, with their saves, would be offered. Room on the disk is lost at worst. The log names the folder; the first import or an empty folder `roms` in the data folder ends it. It can wait for LIB-UNREADABLE-MSG-1, which can say so on the page.
