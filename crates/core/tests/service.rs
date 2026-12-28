@@ -46,6 +46,8 @@ struct World {
     runner_ends_after_polls: Option<usize>,
     /// The exit code it then ends with (`None`: not known).
     runner_end_code: Option<i32>,
+    /// What a process that follows its game says of its time.
+    runner_ran_for: Option<Duration>,
     /// A runner that is asked to stop closes properly: it is gone after this many more looks,
     /// and tells its play time just before (`None`: it is killed at once).
     runner_closes_after_polls: Option<usize>,
@@ -361,6 +363,7 @@ impl Locator for Fake {
 }
 
 struct FakeProcess {
+    ran_for: Option<Duration>,
     exit: Option<Exit>,
     events: Vec<Event>,
     ends_after_polls: Option<usize>,
@@ -386,6 +389,9 @@ impl GameProcess for FakeProcess {
         Ok(self.exit.clone())
     }
     fn wait(&mut self) {}
+    fn ran_for(&self) -> Option<Duration> {
+        self.ran_for
+    }
     fn stop(&mut self) {
         if let Some(n) = self.closes_after_polls {
             self.ends_after_polls = Some(self.polls + n);
@@ -410,6 +416,7 @@ impl Launcher for Fake {
             events: std::mem::take(&mut w.runner_events),
             ends_after_polls: w.runner_ends_after_polls,
             end_code: w.runner_end_code,
+            ran_for: w.runner_ran_for,
             closes_after_polls: w.runner_closes_after_polls,
             polls: 0,
         }))
@@ -422,6 +429,7 @@ impl Launcher for Fake {
             events: std::mem::take(&mut w.runner_events),
             ends_after_polls: w.runner_ends_after_polls,
             end_code: w.runner_end_code,
+            ran_for: w.runner_ran_for,
             closes_after_polls: w.runner_closes_after_polls,
             polls: 0,
         }))
@@ -4083,6 +4091,39 @@ fn a_windows_game_that_ends_by_itself_at_once_is_a_quick_exit_with_its_cause_and
     assert!(f.0.lock().unwrap().meta.contains_key(QX_ROM));
     assert!(!app.stop_game(), "the place is free again");
     std::fs::remove_dir_all(root).unwrap();
+}
+
+// PC-HANDOFF-1, H15: the launcher ended long before, and the process followed the game
+#[test]
+fn a_followed_game_is_judged_and_counted_by_its_own_time() {
+    for (ran, card) in [
+        (Duration::from_secs(8), true),
+        (Duration::from_millis(14_999), true),
+        (Duration::from_millis(15_000), false),
+        (Duration::from_secs(30 * 60), false),
+    ] {
+        let (app, root, f) = quick_world(&format!("followed-{}", ran.as_millis()));
+        ends_by_itself(&f, None);
+        f.0.lock().unwrap().runner_ran_for = Some(ran);
+        let running = app
+            .launch_game(QX_ROM.into(), None)
+            .unwrap()
+            .expect("it runs");
+        let quick = app.watch(running, |_| {}).quick_exit;
+        assert_eq!(
+            quick.as_ref().map(|q| q.run_secs),
+            card.then_some(ran.as_secs())
+        );
+        let said = native_log(&root).contains(&format!("{} s after it started", ran.as_secs()));
+        assert_eq!(said, card);
+        if card {
+            assert!(native_log(&root).contains("exit status not known"));
+        }
+        let secs = f.0.lock().unwrap().meta[QX_ROM].play_secs;
+        assert_eq!(secs, ran.as_secs());
+        assert!(!app.stop_game(), "one end, and the place is free");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[test]

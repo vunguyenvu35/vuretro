@@ -185,3 +185,173 @@ fn a_game_started_by_a_launcher_that_ends_is_not_stopped() {
     p.stop();
     p.wait();
 }
+
+impl Bed {
+    fn end(&self, name: &str) {
+        std::fs::write(self.file(name, "end"), b"").unwrap();
+    }
+
+    fn log(&self) -> String {
+        std::fs::read_to_string(Paths::new(self.dir.path().join("data")).native_log()).unwrap()
+    }
+}
+
+// H2, H4: whatever the launcher's own status, and however soon it ends
+#[test]
+fn the_session_ends_with_the_game_and_says_nothing_about_its_exit_status() {
+    for status in [0, 1] {
+        let bed = Bed::new();
+        // something that still writes to the log while the game runs
+        let writes = format!(
+            "(while [ ! -e '{}' ]; do sleep 0.02; done; echo 'the last words') & ",
+            bed.file("game", "end").display()
+        );
+        let script = format!("{}{writes}exit {status}", bed.game());
+        let start = Instant::now();
+        let mut p = bed.play(&bed.spec(&script, "true"));
+        bed.wait_for("game");
+        assert_eq!(watched(p.as_mut(), Duration::from_millis(800)), None);
+        bed.end("game");
+        let exit = watched(p.as_mut(), Duration::from_secs(1)).expect("over within a second");
+        assert_eq!((exit.success, exit.code), (true, None));
+        assert_eq!(exit.detail, "");
+        let ran = p.ran_for().expect("its own time");
+        assert!(ran >= Duration::from_millis(800) && ran <= start.elapsed());
+        assert_eq!(bed.server_stops(), 0, "not before the end is known");
+        p.wait();
+        assert_eq!(bed.server_stops(), 1);
+        let log = bed.log();
+        for line in [
+            "[vuretro] the launcher ended; following 1 programs",
+            "the last words",
+            "[vuretro] the session ended: no program left",
+        ] {
+            assert!(log.lines().any(|l| l == line), "{line:?} in {log:?}");
+        }
+    }
+}
+
+// `App::wait_for_exit` waits without asking first
+#[test]
+fn waiting_alone_waits_for_the_game_too() {
+    let bed = Bed::new();
+    let mut p = bed.play(&bed.spec(&(bed.game() + "exit 0"), "true"));
+    bed.wait_for("game");
+    let end = bed.file("game", "end");
+    let later = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1_500));
+        std::fs::write(end, b"").unwrap();
+    });
+    let start = Instant::now();
+    p.wait();
+    assert!(start.elapsed() >= Duration::from_millis(1_400));
+    assert_eq!(bed.server_stops(), 1);
+    later.join().unwrap();
+}
+
+// H3, H17: a game that `wineserver -k` and SIGTERM do not reach, also shown by its bare name
+#[test]
+fn stop_ends_a_game_that_was_handed_off_and_nothing_of_another_prefix() {
+    for bare in [false, true] {
+        let (bed, other) = (Bed::new(), Bed::new());
+        let mut elsewhere = other.play(&other.spec(&(other.game() + "exit 0"), "true"));
+        other.wait_for("game");
+        let start_game = if bare {
+            // known by its short name only
+            let wine = bed.dir.path().join("wine");
+            std::fs::copy(std::env::current_exe().unwrap(), &wine).unwrap();
+            bed.start("game", "game.exe", &wine)
+        } else {
+            bed.game()
+        };
+        let mut p = bed.play(&bed.spec(&(start_game + "exit 0"), "true"));
+        bed.wait_for("game");
+        assert_eq!(watched(p.as_mut(), Duration::from_millis(500)), None);
+        let start = Instant::now();
+        p.stop();
+        assert!(p.poll().unwrap().is_some(), "at once");
+        p.wait();
+        let took = start.elapsed();
+        assert!(took < Duration::from_millis(3_500), "{took:?}");
+        assert!(!bed.alive("game"), "bare name: {bare}");
+        assert_eq!(bed.server_stops(), 1);
+        assert!(other.alive("game"));
+        assert_eq!(elsewhere.poll().unwrap(), None);
+        elsewhere.stop();
+        elsewhere.wait();
+    }
+}
+
+// H20: services that a server left behind, some of them from before Play
+#[test]
+fn leftover_services_keep_nothing_open_and_are_gone_after_the_end() {
+    let bed = Bed::new();
+    let names = ["services", "winedevice", "plugplay", "svchost", "rpcss"];
+    let test = std::env::current_exe().unwrap();
+    let start = |names: &[&str]| -> String {
+        let shown = |n: &str| format!(r"C:\windows\system32\{n}.exe");
+        names
+            .iter()
+            .map(|n| bed.start(n, &shown(n), &test))
+            .collect()
+    };
+    let before = std::process::Command::new("/bin/bash")
+        .args(["-c", &start(&names[..2])])
+        .status();
+    assert!(before.unwrap().success());
+    let mut p = bed.play(&bed.spec(&(start(&names[2..]) + "exit 3"), "true"));
+    bed.wait_for("rpcss");
+    let exit = watched(p.as_mut(), Duration::from_secs(2)).expect("over");
+    assert_eq!(exit.code, Some(3), "no hand-off: the status is the game's");
+    p.wait();
+    assert_eq!(bed.server_stops(), 1);
+    for name in names {
+        assert!(!bed.alive(name), "{name}");
+    }
+}
+
+// H14: without a prefix (a disc that is taken out) nothing is followed
+#[test]
+fn a_game_without_a_wine_prefix_is_not_followed() {
+    let bed = Bed::new();
+    let mut spec = bed.spec(&(bed.game() + "exit 0"), "true");
+    spec.env.clear();
+    let mut p = bed.play(&spec);
+    bed.wait_for("game");
+    let exit = watched(p.as_mut(), Duration::from_secs(2)).expect("over");
+    assert_eq!(exit.code, Some(0));
+    assert_eq!(p.ran_for(), None);
+    p.wait();
+    assert_eq!(bed.server_stops(), 1);
+    assert!(bed.alive("game"));
+}
+
+/// An ordinary game, which starts nothing else, ends as fast as before: the time from its end to
+/// the end of `wait`, with a prefix (followed) and without one (as before). Run it with
+/// `--nocapture` to see the numbers.
+#[test]
+fn an_ordinary_game_ends_without_a_wait() {
+    let time = |followed: bool| {
+        let bed = Bed::new();
+        let mut spec = bed.spec("exit 0", "true");
+        if !followed {
+            spec.env.clear();
+        }
+        let start = Instant::now();
+        let mut p = bed.play(&spec);
+        let started = start.elapsed();
+        std::thread::sleep(Duration::from_millis(100)); // it has ended
+        let start = Instant::now();
+        assert!(p.poll().unwrap().is_some(), "at the first look");
+        let polled = start.elapsed();
+        p.wait();
+        assert_eq!(bed.server_stops(), 1);
+        (started, polled, start.elapsed())
+    };
+    for _ in 0..3 {
+        println!("(start, poll, poll and wait) before: {:?}", time(false));
+        let now = time(true);
+        println!("(start, poll, poll and wait) followed: {now:?}");
+        assert!(now.2 < Duration::from_secs(1), "{now:?}");
+    }
+}
