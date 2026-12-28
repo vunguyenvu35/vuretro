@@ -10,7 +10,7 @@ Role: pm
 
 # Working plan for option A: a finished version for the Mac
 
-The user chose it on 2026-12-28: "A: bản hoàn chỉnh Mac". The list of 34 is fixed (CD-046 section 5). The backlog holds the states; this file holds only the order. The PM updates it after each merge.
+The user chose it on 2026-12-28: "A: bản hoàn chỉnh Mac". The list is fixed: 34 items, and 3 the user added the same day, "Thêm cả ba" (CD-046 sections 5 and 7), so 37. The backlog holds the states; this file holds only the order. The PM updates it after each merge.
 
 **No stops until the final review** (the user, 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt"; reading and limits: CD-046 section 6). A choice with an expert recommendation follows it and goes into the [final review](final-review-option-a.md). In the table below, "approval by the user before code" now stops work only for what CD-046 section 6 keeps with the user: here anything that deletes the user's files (WIZ-ARCHIVE-CRASH), and "test all".
 
@@ -25,17 +25,20 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | Wave | Item | Runs | Depends on | Approval by the user before code |
 |---|---|---|---|---|
 | **1, now** | DEF-034 slice A, round 2 | E1 T1 | in work | none (approved) |
-| | DEF-033 | E1 T1 | **built** (6818ed8), waits for the Tester | none |
+| | DEF-033 with PANIC-CARD-1 | E2 T1 | DEF-033 **built** (6818ed8); PANIC-CARD-1 on the same branch, then one test for both | none |
+| | DATA-SAFE-SAVES-1 and SCAN-UNREADABLE-1, design | TA1 | in work, branch `design/DATA-SAFE-SAVES-1` | none, unless it needs an ADR or touches the user's data |
 | | SEC-AUDIT-1.3 with 1.2, design | TA1 | **ready** (11e99ea): level 2, two steps | none |
 | | PC-HANDOFF-1, design | TA1 | **ready** (28cc905): level 1 | none |
 | | PC-HANDOFF-1, spec and Wine Staging check | BA1, Domain expert 1 | the design; the check uses an engine and a prefix of the team's own | none |
 | **2** | STEAM-STARTING-1 with DEF-034 slice B | E6 D1 T2 | slice A merged. **Run 0 ends with one Steam start by the Engineer in the team's test prefix (section 4); run 4 waits for its log** | none for the screens (approved); Q-25 (P-32) for slice B |
 | | SEC-AUDIT-1.3 with 1.2, step 1 (safe reading and saving) | BA1 E3 T1 TA1 | spec and design ready (8bdac15); the three Engineer runs share one merge | none (the clean-up offer: decided by the user, CD-047; the rest on recommendation) |
-| | RAISE-WRONG-WINE-1 | E2 T1 | DEF-033 merged (same file) | none, unless it needs a new native call |
+| | DATA-SAFE-SAVES-1, code | E2 T1 | its design; `crates/runner`, no overlap known | as its design |
+| | RAISE-WRONG-WINE-1 | E2 T1 | DEF-033 with PANIC-CARD-1 merged (same file) | none, unless it needs a new native call |
 | | REN-04 and WIZ-ARCHIVE-CRASH, designs | TA2 | nothing | CRASH: yes, if anything is removed without asking |
 | | WIZ-ARCHIVE 3b, repeat of the flaky test | T1 | a quiet Mac: **no other build for 30 min**; P-11 | P-11 |
 | **Tester round** | what the team can cover of the 18 tries (section 4) | T4 | STEAM-STARTING-1 and slice B merged for the Steam part; the rest can start when a build slot is free | none |
 | **3** | PLAY-LOCK-01 | E5 D1 T2 | STEAM-STARTING-1 merged | spec and screens approved; question 5 of section 5 |
+| | SCAN-UNREADABLE-1, code | E1 T1 | its design; SEC-AUDIT-1.3 step 1 and STEAM-STARTING-1 merged; not beside another item in `service.rs` | as its design |
 | | SEC-AUDIT-1.3 with 1.2, step 2 (the notices, ADR-014) | TA1 D1 E2 T1 | STEAM-STARTING-1 merged; not beside PLAY-LOCK-01 (same page files) | none (on recommendation) |
 | | PC-HANDOFF-1, code | E3 T1 | DEF-034 slice A **and** STEAM-STARTING-1 merged; spec and Wine Staging check done; not beside DEF-035 (same Steam folder) | none (on recommendation) |
 | | DEF-035 | E1 T1 | STEAM-STARTING-1 merged | none |
@@ -49,17 +52,17 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | STEAM-1 slice 4 (guide, contracts, clean-up) | TA1 E1 T1 | all Steam items merged | none |
 | **Build 2** | final build, the user's last tries, full suite | PM1 T1 | all above | **"test all"** and the user's final yes |
 
-The rows add up to about 85 runs. The designs of 2026-12-28 added 14: 8 for SEC-AUDIT-1.3, 4 for PC-HANDOFF-1 and 2 for SEC-AUDIT-1.1. The three proposals of the final review are not in it. With merges and about one repeat in five it is about 110, against the 90 of CD-046. Faults found in the user's tries are not in it.
+The rows add up to about 92 runs. The designs of 2026-12-28 added 14: 8 for SEC-AUDIT-1.3, 4 for PC-HANDOFF-1 and 2 for SEC-AUDIT-1.1. The three added items are 7 more. With merges and about one repeat in five it is about 120, against the 90 of CD-046. Faults found in the user's tries are not in it.
 
 ## 2. Files that several items touch: never in parallel
 
 | Files | Items, in this order |
 |---|---|
 | `crates/library/src/adapters/steam/` | DEF-034 A, STEAM-STARTING-1 with B, DEF-035, PC-HANDOFF-1 (moves the look at processes to a folder of its own), STEAM-1 slice 4 |
-| `crates/core/src/service.rs`, `ports.rs`, `model.rs` | STEAM-STARTING-1 (`ports.rs`, `service/steam.rs`), PLAY-LOCK-01, WIZ-ARCHIVE 3b, 4b, SEC-AUDIT-1.1 |
+| `crates/core/src/service.rs`, `ports.rs`, `model.rs` | STEAM-STARTING-1 (`ports.rs`, `service/steam.rs`), SCAN-UNREADABLE-1, PLAY-LOCK-01, WIZ-ARCHIVE 3b, 4b, SEC-AUDIT-1.1 |
 | `crates/library/src/adapters/store.rs` | SEC-AUDIT-1.3 with 1.2 (one change), then SEC-AUDIT-1.1 |
 | `crates/library/src/adapters/wine_installer.rs`, `launcher.rs` | PC-HANDOFF-1, REN-04, WIN-41, WIZ-ARCHIVE step 2, WIZ-ARCHIVE-CRASH |
-| `src-tauri/src/commands/launch.rs`, `front.rs` | DEF-033, RAISE-WRONG-WINE-1, WIN-41 |
+| `src-tauri/src/commands/launch.rs`, `front.rs` | DEF-033 with PANIC-CARD-1, RAISE-WRONG-WINE-1, WIN-41 |
 | `src-tauri/src/main.rs` | STEAM-STARTING-1, SEC-AUDIT-1.3 step 2, WIZ-ARCHIVE 3b (its branch already conflicts here), SEC-AUDIT-1.1 |
 | `ui/src/App.svelte`, `lib/mock.js`, `lib/store.svelte.js` | STEAM-STARTING-1, then PLAY-LOCK-01 and SEC-AUDIT-1.3 step 2 one after the other, WIZ-ARCHIVE 5b |
 
@@ -110,7 +113,7 @@ So 7 items can be covered but for hardware or the real screen (SET-13, UI-39, UI
 | 5 | PLAY-LOCK-01 adds one field to the data the page reads. Is a line in the interface document enough, without an ADR? | Yes (also the TA's proposal: additive, already decided in CD-036) | PLAY-LOCK-01 |
 | 6 | ZIP-ZSTD: may the compile check on Windows and Linux be left out? | Yes: A is for the Mac only; the check comes back with option C or a release for those systems | closing ZIP-ZSTD |
 
-Later, when the design is there: WIZ-ARCHIVE-CRASH if it removes anything, and "test all" at the end. **Not needed for A:** P-10, P-12 to P-24, P-26 to P-30. P-22 (how leftovers of an unpack show in Disk space) belongs to WIZ-ARCHIVE-STORAGE, which is not one of the 34.
+Later, when the design is there: WIZ-ARCHIVE-CRASH if it removes anything, and "test all" at the end. **Not needed for A:** P-10, P-12 to P-24, P-26 to P-30. P-22 (how leftovers of an unpack show in Disk space) belongs to WIZ-ARCHIVE-STORAGE, which is not on the list.
 
 ## 6. States
 Corrected on 2026-12-28 where the records settle them: 14 merged items now say Awaiting test (three of them had no state column), the items in work say In progress, and WIZ-ARCHIVE-5B3B says Selected. WIZ-PICKER-TEXT is Done.

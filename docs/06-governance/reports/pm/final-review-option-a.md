@@ -13,7 +13,7 @@ Role: pm
 
 Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Chưa cần làm gì bây giờ**: công việc còn đang chạy, nhóm sẽ báo khi có bản cuối.
 
-Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 34 mục.
+Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 37 mục.
 
 ## A. Quyết định theo khuyến nghị, chờ tổng duyệt
 Bạn **chưa duyệt** các mục này. Nhóm làm theo khuyến nghị để không phải dừng.
@@ -42,17 +42,10 @@ PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 ### Bạn đã tự quyết định, không cần duyệt lại
 - 2026-12-28, "Thôi mời dọn": khi bạn bỏ liên kết thư mục game, app không mời dọn game Windows trong đó nữa ([CD-047](../../decisions/CD-047.md)). Nhóm hiểu là đổi sang thư mục khác cũng vậy; câu hỏi lúc đó không nói rõ điểm này.
 - 2026-12-28, "Cho phép": app thôi lưu mật khẩu ScreenScraper và xóa mật khẩu cũ khỏi file của vuretro ([CD-048](../../decisions/CD-048.md)). Bản sao lưu bạn cất ở nơi khác và Time Machine không được dọn; nếu từng nhập mật khẩu, nên đổi nó trên trang ScreenScraper.
+- 2026-12-28, "Thêm cả ba": ba việc mới vào danh sách, nên danh sách là 37 mục ([CD-046](../../decisions/CD-046.md), phần 7): lưu file save của game an toàn (DATA-SAFE-SAVES-1); không coi game là đã xóa khi app không đọc được thư mục (SCAN-UNREADABLE-1); khung "Setting the game up…" không bị kẹt khi bấm Play (PANIC-CARD-1).
 
-### Đề nghị thêm vào danh sách, cần bạn chọn
-Nhóm **chưa làm** ba việc này, vì danh sách 34 mục là cố định.
-
-| Việc | Vì sao | Cỡ | Khuyến nghị | Ý bạn |
-|---|---|---|---|---|
-| DATA-SAFE-SAVES-1: lưu file save của game một cách an toàn | Khi app bị tắt đột ngột, đầy ổ đĩa hoặc mất điện đúng lúc đang lưu, file save của game có thể hỏng. Đây là dữ liệu quý nhất. Thấy khi đọc code, chưa xảy ra thật | khoảng 2 lượt làm việc | Thêm vào | |
-| SCAN-UNREADABLE-1: khi app không đọc được thư mục game (ví dụ macOS chặn quyền), đừng coi là game đã bị xóa | App có thể mời dọn thư mục của game vẫn còn, cả file save. Chỉ mất khi bạn tự bấm dọn. Thấy khi đọc code, chưa xảy ra thật | nhỏ, chưa ước lượng kỹ | Thêm vào, ưu tiên cao | |
-| PANIC-CARD-1: khung "Setting the game up…" luôn biến mất khi vuretro gặp lỗi bên trong | Giống lỗi DEF-033, nhưng nằm ngay trên đường bấm Play của mọi game Windows và ở nút thử cài lại thành phần Windows. Nếu xảy ra, khung kẹt lại trên màn hình. Thấy khi đọc code, chưa xảy ra thật | khoảng 1 lượt làm việc | Thêm vào, ưu tiên cao | |
-
-Các việc khác tìm thấy cùng lúc đã ghi vào danh sách chờ, không đề nghị thêm: SS-ENV-1, DOC-LEFTBEHIND-1, DATA-SAFE-CONFIG-1, SINGLE-INSTANCE-1, IMPORT-SAVE-1, QUIT-PLAYTIME-1 (thoát vuretro khi đang chơi game Windows thì mất thời gian chơi của lần đó).
+### Việc tìm thấy thêm, không nằm trong danh sách
+Đã ghi vào danh sách chờ, nhóm không đề nghị thêm: SS-ENV-1, DOC-LEFTBEHIND-1, DATA-SAFE-CONFIG-1, SINGLE-INSTANCE-1, IMPORT-SAVE-1, QUIT-PLAYTIME-1 (thoát vuretro khi đang chơi game Windows thì mất thời gian chơi của lần đó).
 
 ## B. Buổi thử cuối, chỉ bạn làm được (khoảng 30 phút, nghỉ giữa chừng được)
 **Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau.
@@ -88,7 +81,7 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - Khôi phục bản sao lưu trên dữ liệu thật.
 - Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.
 - Steam: đăng nhập lại và Big Picture (bạn đã cho bỏ qua), thông báo của Steam hiện lên khi đang chơi, cửa sổ Steam tự cập nhật, bản sửa DEF-034 trên một tiến trình Wine sót lại thật (hai lần gặp ngày 2026-12-28 đều được dừng bằng tay, theo lời bạn).
-- Nguyên nhân KC Ultimate Masters tự tắt (WIN-45, không nằm trong 34 mục).
+- Nguyên nhân KC Ultimate Masters tự tắt (WIN-45, không nằm trong 37 mục).
 - Toàn bộ bộ kiểm tra tự động ("test all"): chưa chạy, cần bạn nói.
 
 ## D. Câu trả lời của bạn
