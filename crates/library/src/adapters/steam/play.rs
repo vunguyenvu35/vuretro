@@ -12,7 +12,7 @@ use super::probe::{server_seen, tied, tied_to, Look};
 use super::registry::parse_active_user;
 use super::starting::Turn;
 use super::{ChildSeen, SharedLook, SteamAdapter, SteamSys};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -20,7 +20,9 @@ use std::time::Duration;
 use vuretro_core::ports::{Exit, GameProcess};
 use vuretro_core::steam::{IssueKind, SteamIssue};
 use vuretro_core::steam_library::SteamGame;
-use vuretro_core::steam_play::{wait_and_launch, Clock, Follow, LaunchOps, PlayLimits, SteamChild};
+use vuretro_core::steam_play::{
+    wait_and_launch, Clock, Follow, LaunchOps, PlayLimits, SteamChild, LINE_STEAM_STARTING,
+};
 
 /// One launch's view of the machine, for `wait_and_launch`.
 struct PlayOps<'a> {
@@ -34,7 +36,8 @@ struct PlayOps<'a> {
     app_id: u32,
     /// The turn to start Steam, given back as soon as Steam is there or its start is over.
     turn: RefCell<Option<Turn<'a>>>,
-    stop: &'a AtomicBool,
+    /// Stop waiting was pressed, or Steam was closed since (quit).
+    stopped: &'a dyn Fn() -> bool,
 }
 
 impl PlayOps<'_> {
@@ -100,10 +103,10 @@ impl LaunchOps for PlayOps<'_> {
     fn start_steam(&self) -> Result<(), String> {
         let turn = self.turn.take();
         // Steam ended since Play saw it run: a start needs a turn of its own
-        let turn = turn.or_else(|| self.a.turn_to_start(&|| self.stop.load(Ordering::SeqCst)));
+        let turn = turn.or_else(|| self.a.turn_to_start(self.stopped));
         let turn = turn.ok_or("stopped")?;
         self.a
-            .start(self.engine, SteamArg::Silent)
+            .start_unless(self.engine, SteamArg::Silent, self.stopped)
             .map(|cold| {
                 if cold {
                     turn.started(false);
@@ -117,6 +120,10 @@ impl LaunchOps for PlayOps<'_> {
             })
     }
     fn applaunch(&self, app_id: u32) -> Result<(), String> {
+        if (self.stopped)() {
+            // it would start the Steam that was just closed
+            return Err("Steam is being closed".into());
+        }
         let built = command::build(
             &self.a.paths,
             self.wine,
@@ -257,11 +264,23 @@ impl SteamAdapter {
             self.note_failure(before);
             return Err(SteamIssue::new(IssueKind::NotSetUp));
         };
-        let Some(turn) = self.turn_to_start(&|| stop.load(Ordering::SeqCst)) else {
+        let noted = self.closings();
+        let stopped = || stop.load(Ordering::SeqCst) || self.closed_since(noted);
+        // the wait card needs its line before the first wait (REQ-STEAMPATCH-37); it is sent once
+        let said = Cell::new(false);
+        let say = |line: &str| {
+            if line != LINE_STEAM_STARTING || !said.replace(true) {
+                log(line);
+            }
+        };
+        if !self.probe().steam {
+            say(LINE_STEAM_STARTING);
+        }
+        let Some(turn) = self.turn_to_start(&stopped) else {
             self.note(&format!("Play: app {} ended with Cancelled", game.app_id));
             return Err(SteamIssue::new(IssueKind::Cancelled));
         };
-        let engine = self.prepare_engine(&stock, Some(stop));
+        let engine = self.prepare_engine(&stock, &stopped);
         let drives = self.drives();
         let ops = PlayOps {
             a: self,
@@ -271,7 +290,7 @@ impl SteamAdapter {
             drives: drives.clone(),
             app_id: game.app_id,
             turn: RefCell::new(Some(turn)),
-            stop,
+            stopped: &stopped,
         };
         self.note(&format!("Play: app {}", game.app_id));
         let first_seen = wait_and_launch(
@@ -279,12 +298,17 @@ impl SteamAdapter {
             self.clock.as_ref(),
             game.app_id,
             stop,
-            log,
+            &say,
             &self.play_limits,
         )
         .map_err(|e| {
             // stopped before Steam was started: what was cleared is still told
             self.write_cold_notes();
+            let e = if stopped() {
+                SteamIssue::new(IssueKind::Cancelled)
+            } else {
+                e
+            };
             self.note(&format!(
                 "Play: app {} ended with {:?}",
                 game.app_id, e.kind

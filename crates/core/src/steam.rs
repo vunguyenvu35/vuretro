@@ -77,7 +77,8 @@ pub mod limits {
     /// The wait for Steam's own end at quit: what the 35 s leave after the other steps, at
     /// most `SHUTDOWN_STEAM`.
     pub fn quit_steam_wait() -> Duration {
-        let others = SHUTDOWN_SETUP + SHUTDOWN_HANDOFF + SHUTDOWN_KILL + SHUTDOWN_SERVER;
+        let others =
+            SHUTDOWN_SETUP + SHUTDOWN_HANDOFF + SHUTDOWN_KILL + SHUTDOWN_SERVER + SHUTDOWN_LEFTOVER;
         QUIT.saturating_sub(others).min(SHUTDOWN_STEAM)
     }
 }

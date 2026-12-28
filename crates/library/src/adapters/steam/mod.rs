@@ -591,7 +591,7 @@ impl SteamHost for SteamAdapter {
         );
         // what a dead session left is cleared first (DEF-034); without the engine there is none
         if let Some(stock) = self.sys.engine_wine() {
-            self.prepare_engine(&stock, Some(cancel));
+            self.prepare_engine(&stock, &|| cancel.load(Ordering::SeqCst));
         }
         let mut work = setup::Setup {
             a: self,
@@ -656,7 +656,8 @@ impl SteamHost for SteamAdapter {
     }
 
     fn has_processes(&self) -> bool {
-        self.probe().any
+        // a start under way may run a Wine command before anything of the prefix is listed
+        self.start_under_way() || self.probe().any
     }
 
     fn games(&self) -> Vec<vuretro_core::steam_library::SteamGame> {

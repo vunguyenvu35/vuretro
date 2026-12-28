@@ -6,10 +6,9 @@
 
 use super::matching::{classify, is_candidate, program_of, Drives, Kind, Tie, WalkEnd, Walks};
 use super::probe::is_wineserver;
-use super::{EngineChoice, ProcInfo, ServerDir, SteamAdapter, SteamSys};
+use super::{ChildSeen, EngineChoice, ProcInfo, ServerDir, SteamAdapter, SteamSys};
 use std::cell::Cell;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// A service younger than this is never ended at a cold start.
@@ -40,6 +39,8 @@ struct PrefixLook {
     /// A game, Steam's UI or any other program that is not a service.
     programs: bool,
     services: Vec<ProcInfo>,
+    /// All of the above.
+    tied: Vec<ProcInfo>,
     /// No region walk was cut short: nothing of the prefix can have been missed.
     complete: bool,
 }
@@ -135,6 +136,7 @@ impl SteamAdapter {
             steam: false,
             programs: false,
             services: Vec::new(),
+            tied: Vec::new(),
             complete: true,
         };
         let Some(dir) = self.sys.server_dir(&prefix) else {
@@ -155,6 +157,7 @@ impl SteamAdapter {
         let (tied, complete) = tied_now(self.sys.as_ref(), &dir, &order, walk);
         look.complete = complete;
         for p in tied {
+            look.tied.push(p.clone());
             if classify(p, &drives, None) == Kind::Steam {
                 look.steam = true;
             } else if is_service(p) {
@@ -169,13 +172,13 @@ impl SteamAdapter {
     /// Whether nothing of the prefix is left in `procs`: only then an older copy may go.
     pub(super) fn nothing_left(&self, procs: &[ProcInfo]) -> bool {
         let look = self.prefix_look(procs, &Cell::new(LOOK_WALK));
-        look.complete && !look.steam && !look.programs && look.services.is_empty()
+        look.complete && look.tied.is_empty()
     }
 
     /// The engine for a cold start of Steam, given the stock engine's Wine: what a dead session
     /// left is ended, an idle Wine server is given time to end when there is no copy yet, and the
-    /// copy is made unless the prefix is live. `stop` ends the wait. When Steam runs, only a look.
-    pub(super) fn prepare_engine(&self, stock: &Path, stop: Option<&AtomicBool>) -> EngineChoice {
+    /// copy is made unless the prefix is live. `stopped` ends the wait. When Steam runs, only a look.
+    pub(super) fn prepare_engine(&self, stock: &Path, stopped: &dyn Fn() -> bool) -> EngineChoice {
         let _one = self.engine_lock.lock().unwrap_or_else(|e| e.into_inner());
         let started = self.clock.now();
         let procs = self.sys.processes();
@@ -183,7 +186,7 @@ impl SteamAdapter {
             return self.sys.steam_engine_look(stock);
         }
         let mut notes = Vec::new();
-        let way = self.clear_the_way(stock, &procs, stop, started, &mut notes);
+        let way = self.clear_the_way(stock, &procs, stopped, started, &mut notes);
         let ms = self.clock.now().saturating_sub(started).as_millis();
         notes.push(format!(
             "before the start of Steam: {ms} ms added, the copy not counted"
@@ -202,11 +205,10 @@ impl SteamAdapter {
         &self,
         stock: &Path,
         procs: &[ProcInfo],
-        stop: Option<&AtomicBool>,
+        stopped: &dyn Fn() -> bool,
         started: Duration,
         notes: &mut Vec<String>,
     ) -> Result<bool, EngineChoice> {
-        let stopped = || stop.is_some_and(|s| s.load(Ordering::SeqCst));
         let end = started + COLD_START;
         let walk = Cell::new(LOOK_WALK);
         let mut look = self.prefix_look(procs, &walk);
@@ -214,7 +216,7 @@ impl SteamAdapter {
             // waiting helps only when the copy is what is missing
             let as_it_is = self.sys.steam_engine_look(stock);
             let missing = as_it_is.reason.as_deref() == Some(super::NO_COPY);
-            if !missing || look.programs || !self.server_leaves(&stopped, end) {
+            if !missing || look.programs || !self.server_leaves(stopped, end) {
                 return Err(as_it_is);
             }
             look = self.prefix_look(&self.sys.processes(), &walk);
@@ -222,7 +224,8 @@ impl SteamAdapter {
         if look.steam || look.server != Server::No || stopped() {
             return Err(self.sys.steam_engine_look(stock));
         }
-        self.end_orphans(&look.services, &walk, end, notes);
+        let orphan = |p: &ProcInfo| self.still_orphan(p, &walk);
+        self.end_by_force(&look.services, &orphan, end, END_WAIT, notes);
         let left = |p: &ProcInfo| self.sys.alive(p.pid, p.start_time);
         Ok(look.complete && !look.programs && !look.services.iter().any(left))
     }
@@ -267,18 +270,56 @@ impl SteamAdapter {
                 .is_empty()
     }
 
-    /// End the services a dead session left: SIGKILL once each (they ignore SIGTERM and have
-    /// nothing to save), each proven again right before it, then a short wait for all of them.
-    fn end_orphans(
+    /// Whether `p` still is a process of the prefix, right now: tied to it, or the `steam.exe` the
+    /// app itself started.
+    fn still_ours(&self, p: &ProcInfo, walk: &Cell<Duration>) -> bool {
+        let procs = self.sys.processes_of(&[p.pid]);
+        let Some(now) = procs.iter().find(|q| q.start_time == p.start_time) else {
+            return false;
+        };
+        if self.child_seen(&procs) == ChildSeen::Running(p.pid) {
+            return true;
+        }
+        self.sys.server_dir(&self.prefix()).is_some_and(|dir| {
+            !tied_now(self.sys.as_ref(), &dir, std::slice::from_ref(now), walk)
+                .0
+                .is_empty()
+        })
+    }
+
+    /// Closing Steam, after Wine's own stop: end every process that is proven the prefix's, within
+    /// `limit`. Never its Wine server, which saves the registry.
+    pub(super) fn end_what_is_left(&self, limit: Duration) {
+        let end = self.clock.now() + limit;
+        let walk = Cell::new(LOOK_WALK);
+        let procs = self.sys.processes();
+        let mut left = self.prefix_look(&procs, &walk).tied;
+        if let ChildSeen::Running(pid) = self.child_seen(&procs) {
+            if !left.iter().any(|p| p.pid == pid) {
+                left.extend(procs.iter().find(|p| p.pid == pid).cloned());
+            }
+        }
+        let mut notes = Vec::new();
+        let ours = |p: &ProcInfo| self.still_ours(p, &walk);
+        self.end_by_force(&left, &ours, end, limit, &mut notes);
+        for line in notes {
+            self.note(&line);
+        }
+    }
+
+    /// End `procs`: SIGKILL once each (they ignore SIGTERM), each proven again by `still` right
+    /// before it, then a wait for all of them together, at most `wait` and not past `end`.
+    fn end_by_force(
         &self,
-        services: &[ProcInfo],
-        walk: &Cell<Duration>,
+        procs: &[ProcInfo],
+        still: &dyn Fn(&ProcInfo) -> bool,
         end: Duration,
+        wait: Duration,
         notes: &mut Vec<String>,
     ) {
         let (mut waiting, mut ended, mut refused) = (Vec::new(), 0, 0);
-        for p in services {
-            if self.clock.now() >= end || !self.still_orphan(p, walk) {
+        for p in procs {
+            if self.clock.now() >= end || !still(p) {
                 continue;
             }
             if self.sys.signal_if(p.pid, p.start_time, true) {
@@ -287,7 +328,7 @@ impl SteamAdapter {
                 refused += 1;
             }
         }
-        let end = end.min(self.clock.now() + END_WAIT);
+        let end = end.min(self.clock.now() + wait);
         loop {
             let before = waiting.len();
             waiting.retain(|p| self.sys.alive(p.pid, p.start_time));
