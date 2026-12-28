@@ -37,10 +37,10 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - E1 (engineer, 2026-12-28), tests c702e63: 13 of 17 new tests red on the behaviour of before; code a23c98f. The other four guard what held already; mode, read-only and link were proved by breaking the code, 9 breaks, all caught
 - Really full small disk images (16 MB, HFS+ and ExFAT, removed again): old file whole, no temporary file, the next save works. **On HFS+ the line in `data.log` could not be written either: the same disk is full**
 - E2 (engineer, 2026-12-28), tests b0b55fa: 21 of 22 new tests red (N1 held already); code 2e32204; 9 breaks of the code, all caught after one test was made stronger
-- **Timing of section 5 not measured:** the Mac had a load of 35 to 80. The test is there: `cargo test --release -p vuretro-library --test data_files -- --ignored --nocapture budget`
 - E3 (engineer, 2026-12-28), tests a3f4fcf: 10 of 11 new tests red (N16 held already). `kept_games.rs`; one line of N13 was corrected in the code commit: after a new start a healthy file names the link again, so a folder that no game uses may be offered
 - The checks of E1 and E2 ran in the shared `cargo-target/root`; they were repeated with E3 in `cargo-target/sec-audit-13`
-- E3 at 75b2f22, own target folder: clippy clean (library, runner). Breaks of the code: 2 of 10 done, both caught. **Left for the handoff run:** the other 8, `vuretro-runner` tests, `cargo check` in src-tauri, the clean extract, the timing (only with a load under 15)
+- Handoff run: main 876b1c8 merged in; code head bddaab2; a mark that fails at a load is logged (`games not marked`). All 10 breaks of E3 caught; scoped checks green on a clean extract. Results: `docs/08-implementation/reports/engineer/2026-12-28-handoff-SEC-AUDIT-1.3-r1.md`
+- Time budget, release, load 1.6 before the build, p95: save 5.3 ms, good load 7.5 ms, damaged load 42.6 ms (2,000 games)
 ## How step 1 is built (for the Tester, the TA and E4)
 - `store.rs`: one lock `files` holds a `State` per file, the linked folder of the file, `marks_due` and the lines the log could not take. It is not re-entrant
 - Load: `look` = `read_and_copy`, then `looked` (settings: decides if marks are due and makes them at once). Save: `may_write_over`, `before_write` (marks), `safe_file::replace`, `written`
@@ -52,11 +52,11 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - **R10:** a new copy is always named after the newest one, also when the clock was set back; else the next copy would push it out before older ones
 - **R6:** a file that can be read again is still not written over before it is loaded again: memory holds defaults, not its content
 - R9's "state kept in the store" (the result of the last save) comes with E4: nothing reads it before
-- **R14, when:** the marks are made at the load already, as the copies are, not only before the next save: a restored file is good and may never be saved. A failed try at the load writes no log line; the save after it does
+- **R14, when:** the marks are made at the load already, as the copies are, not only before the next save: a restored file is good and may never be saved. A failed try is logged and made again before the next save
 ## Do not read again
 - `~/Library/Application Support/dev.vuvn.vuretro`: never open it for this item
 - the callers in `service.rs`: they do not change in step 1
 ## Left to do
 - S0b BA done: spec takes in tech-design 12 (REQ-DATA-19 in step 1, REQ-DATA-20 new); exception in REQ-LO-01 of `pc-game-removal.md`
-- E1, E2, E3 done; the one handoff 25 (clean extract, timing), one merge; V1 Tester 45, C1 TA 20
+- E1, E2, E3 and their handoff done; one merge after V1. V1 Tester 45, C1 TA 20
 - Step 2 after STEAM-STARTING-1: A1 15, D1 35, E4 45, E5 40, V2 40
