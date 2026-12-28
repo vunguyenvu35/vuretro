@@ -138,8 +138,8 @@ pub(super) fn keep_copy(
         if fs::read(dir.join(name)).is_ok_and(|b| b == bytes) {
             return Ok(name.clone());
         }
-        // also with a clock that was set back, the new copy comes after the others: they are
-        // sorted by name, and the one just made must not be the one to go
+        // also with a clock that was set back, the new copy comes after the others: else the next
+        // copy would push it out before older ones
         if at <= *newest {
             at = (newest.0, newest.1.saturating_add(1));
         }

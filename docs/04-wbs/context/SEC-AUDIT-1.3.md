@@ -36,20 +36,25 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - npm, the app: not run
 - E1 (engineer, 2026-12-28), tests c702e63: 13 of 17 new tests red on the behaviour of before; code a23c98f. The other four guard what held already; mode, read-only and link were proved by breaking the code, 9 breaks, all caught
 - Really full small disk images (16 MB, HFS+ and ExFAT, removed again): old file whole, no temporary file, the next save works. **On HFS+ the line in `data.log` could not be written either: the same disk is full**
-## E1 is done; what E2 needs
-- `safe_file::replace(path, write)` and `sweep_tmp(path)`: both follow a link. `keep_copy` is not there yet; the copy half of T14 (0600 in 0700) goes with it
-- `store.rs`: all saves of the two files pass `save_with(path, value, write)`; tests give it a writer that fails. It holds `saving: Mutex<()>` (one lock for both files, taken over when poisoned): put the state per file in it, and let the loads take it too. The lock is not re-entrant: a save that loads first (T18) must do so inside
-- `log(file, what)` writes `<http date> library.json: <what>`; `error_kind(&e)` gives kind and number. Pass counts and names of copies only
-- `read_json` still gives defaults on any error and calls `sweep_tmp`; keep that call when it goes
-- Mode 000 and 0444 are refused by `replace` already. A file that can be written but not read (0200) is **not**: that is R6, in E2
-- The result of the last save is not kept in the store: nothing reads it before step 2, and clippy refuses a field nobody reads. E4 adds it
-- Integration test with the real `App`: `crates/library/tests/data_files.rs`
-## Open, for the TA
-- A full disk can also refuse the log line, so R9 is not met then until the message of step 2. Cheap cure: keep the line and write it with the next save that works
+- E2 (engineer, 2026-12-28), tests b0b55fa: 21 of 22 new tests red (N1 held already); code 2e32204; 9 breaks of the code, all caught after one test was made stronger
+- **Timing of section 5 not measured:** the Mac had a load of 35 to 80. The test is there: `cargo test --release -p vuretro-library --test data_files -- --ignored --nocapture budget`
+## E1 and E2 are done; what E3 needs
+- `store.rs`: one lock `files` holds a `State` per file (`NotLoaded`, `Clean`, `CopyDue`, `Unreadable`) and the lines the log could not take. It is not re-entrant
+- `look::<T>` reads, copies and sets the state; `may_write_over::<T>` is the one gate before a write. Marks go after it and before `safe_file::replace` in `save_with`: copy, marks, write. An `Err` there becomes the line `not saved, <kind>`
+- What the marks need is known only inside `look::<Settings>`: `found.bad`, `value.is_none()`, `newer`, missing, unreadable. After it the state is mostly `Clean`: **E3 must keep "marks are due" apart from `State`**, and the `rom_dir` of the last load or good save
+- A missing file is `Clean`, with no log line (N1); the marks are due there too when game folders exist
+- For the second check in `native_installer.rs`: `parse::<Settings>(&bytes)` in `store.rs` reads without copying, logging or changing a state
+- `lenient::read` gives the record and `Found { bad, unknown }`; it names no field
+- Tests: `crates/library/tests/data_files.rs`, public API only, `Bed` makes the folder
+## For the TA: add to the design
+- **R9, accepted by the coordinator 2026-12-28:** a full disk can also refuse the log line. It then waits in memory (8 lines at most, the first ones; a line that waits already is not repeated) and is written with the next line or the next save that works. It keeps the time of the failure
+- **R10:** a new copy is always named after the newest one, also when the clock was set back; else the next copy would push it out before older ones
+- **R6:** a file that can be read again is still not written over before it is loaded again: memory holds defaults, not its content
+- R9's "state kept in the store" (the result of the last save) comes with E4: nothing reads it before
 ## Do not read again
 - `~/Library/Application Support/dev.vuvn.vuretro`: never open it for this item
 - the callers in `service.rs`: they do not change in step 1
 ## Left to do
 - S0b BA done: spec takes in tech-design 12 (REQ-DATA-19 in step 1, REQ-DATA-20 new); exception in REQ-LO-01 of `pc-game-removal.md`
-- E1 done; E2 45, E3 45, one merge (E1 is never merged alone); V1 Tester 45, C1 TA 20
+- E1, E2 done; E3 45, one merge (E1 is never merged alone); V1 Tester 45, C1 TA 20
 - Step 2 after STEAM-STARTING-1: A1 15, D1 35, E4 45, E5 40, V2 40

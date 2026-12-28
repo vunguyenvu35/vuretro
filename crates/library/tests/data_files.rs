@@ -379,9 +379,9 @@ fn the_first_and_the_four_latest_damaged_copies_stay() {
     assert_eq!(left, [1, 4, 5, 6, 7].map(|i| format!("damaged {i}")));
 }
 
-/// R4 over R10: with a clock that was set back, the copy just made is not the one to go.
+/// R10: with a clock that was set back, the latest copies still count as the latest.
 #[test]
-fn a_new_copy_is_never_the_one_that_is_removed() {
+fn the_latest_copies_stay_also_when_the_clock_was_set_back() {
     let b = Bed::library("damaged now");
     fs::create_dir(b.damaged()).unwrap();
     for t in [
@@ -395,12 +395,15 @@ fn a_new_copy_is_never_the_one_that_is_removed() {
     }
     fs::write(b.damaged().join("library-mine.json"), "of the person").unwrap();
     b.2.load_meta();
+    fs::write(b.1.library_file(), "damaged again").unwrap();
+    b.2.load_meta();
     let texts: Vec<String> = b
         .copies("")
         .iter()
         .map(|p| fs::read_to_string(p).unwrap())
         .collect();
     assert!(texts.contains(&"damaged now".to_string()), "{texts:?}");
+    assert!(texts.contains(&"damaged again".to_string()), "{texts:?}");
     assert!(texts.contains(&"of the person".to_string()), "{texts:?}");
     assert!(b.damaged().join("library-1.json").exists(), "the oldest");
     assert_eq!(texts.len(), 6);
