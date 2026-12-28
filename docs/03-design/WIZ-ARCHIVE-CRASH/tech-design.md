@@ -1,6 +1,6 @@
 ---
 id: TD-WIZ-ARCHIVE-CRASH
-status: draft, revision 2 (answers Q-07 to Q-09 of docs/01-business-analysis/spec/pc-game-removal.md, part D)
+status: draft, revision 3 (one text for a taken name with SEC-AUDIT-1.3; answers Q-07 to Q-09 of docs/01-business-analysis/spec/pc-game-removal.md, part D)
 date: 2026-12-28
 author-role: ta
 sources: >
@@ -49,7 +49,7 @@ Words proposed; the Designer checks them (10 min). Same row and same question bo
 | Warning in it | If you already played it from its installer, those saves are deleted too. |
 | Refused by rule 4 | The installer of this game is still running. Close its window, then try again. |
 | Wizard, name taken by an unfinished install with no `kept` mark | An earlier install of "X" did not finish. Choose another name, or clean it in Settings > Data > Disk space if it is listed there. |
-| Wizard, name taken by any other folder with `installing` (held, no locks, or `kept`) | There is already a folder for "X". Choose another name. |
+| Wizard, name taken by any other folder with `installing` (held, no locks, or `kept`) | The text that is there since SEC-AUDIT-1.3 (its test N29), unchanged: The folder of an earlier game named "X" is still there and may hold its saves: native/pc/(id) in the data folder. Choose another name |
 | Wizard, rule 6 | The install could not start: vuretro cannot write in its data folder (reason). |
 
 "If it is listed there" stays in the first message because the installer does not know whether the library can be read whole; without that, nothing is listed. Passing it down would change a port for one sentence.
@@ -89,7 +89,7 @@ Temporary folders; no Wine.
 | C10 | `cancel_install` still finds the Wine path while the mark is held |
 | C11 | Words of the group and the question (`removal.test.js`) |
 | C12 | `installing` cannot be made: the install does not start, Wine is not called, no folder is left |
-| C13 | Name taken by a folder that is held or has `kept`: the message does not name Disk space |
+| C13 | Name taken by a folder that is held or has `kept`: the text of N29, which does not name Disk space |
 
 **The BA's tests E1 to E3 are accepted:**
 
