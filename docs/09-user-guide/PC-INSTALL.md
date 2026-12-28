@@ -245,6 +245,14 @@ Cancel during step 6 stops the installer (`wineserver -k`) and removes the half-
 
 The current button "Run the disc's installer…" stays; it opens the wizard at step 3 for a game that is already in the library.
 
+### Guilty Gear -Strive- in a window (Mac)
+
+The game starts in full screen until you choose otherwise, once: in the game, open its display settings, set the screen mode to **Windowed** and choose a size clearly smaller than your screen, for example 1280 x 720. The game remembers it. From the next start its window has the title bar of the Mac, and vuretro puts it in the middle of the screen a few seconds after it opens. A window that is nearly as high as the screen is made as big as the screen instead.
+
+To move the window, vuretro needs **Accessibility** (System Settings ▸ Privacy & Security). macOS asks for it; after you allow it, vuretro places the window from the next start. Without it the game works, and the window stays where the game opened it.
+
+**Not yet checked on a real run.**
+
 ## Safety
 
 - **Running an installer is running unknown code, and Wine is not a sandbox.** A game's `prefix` only keeps its settings apart: the program can still read and write the person's files. The Agreement step says so in plain words, modelled on the Security clause of Porting Kit, and the person must tick it.
