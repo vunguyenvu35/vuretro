@@ -449,12 +449,12 @@ fn a_window_from_before_the_hand_over_does_not_count() {
 }
 
 #[test]
-fn what_ran_before_a_cold_start_does_not_count_for_the_30_s() {
+fn what_ran_before_a_cold_start_does_not_count_for_the_60_s() {
     let bed = Bed::new();
     bed.times(&[(0.0, BLIND_HELPER), (9.0, BLIND)]);
     bed.during(|b| b.go(9.0));
     bed.open();
-    bed.go(60.0);
+    bed.go(100.0);
     assert_eq!(bed.result(), None);
 }
 
@@ -611,8 +611,8 @@ fn a_list_that_cannot_be_read_and_no_ui_process_fails_only_at_900_s() {
 }
 
 #[test]
-fn a_list_that_cannot_be_read_ends_it_30_s_after_the_ui_process_came() {
-    for (comes, ends) in [(60.0, 90.0), (870.0, 900.0), (890.0, 920.0)] {
+fn a_list_that_cannot_be_read_ends_it_60_s_after_the_ui_process_came() {
+    for (comes, ends) in [(60.0, 120.0), (870.0, 930.0), (890.0, 950.0)] {
         let bed = Bed::new();
         bed.times(&[(0.0, BLIND), (comes, BLIND_HELPER)]);
         bed.open();
@@ -922,7 +922,7 @@ fn the_notice_also_follows_a_window_that_cannot_be_told() {
     bed.answers(vec![cold(StartEngine::Other)]);
     bed.times(&[(0.0, BLIND_HELPER)]);
     bed.open();
-    bed.go(30.0);
+    bed.go(60.0);
     assert_eq!(bed.result(), Some(OpenResult::Unknown));
     assert_eq!(bed.notice(), EngineNotice::Other);
 }
