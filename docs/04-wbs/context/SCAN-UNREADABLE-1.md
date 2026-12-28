@@ -30,4 +30,11 @@ Context note of SCAN-UNREADABLE-1 (process.md, PRO-37). Designed on branch `desi
 - the other callers of `scan_all`: they only show or add
 ## Left to do
 - S0b done: 03c and 03h changed, 03i (log) new, Q-04 to Q-06 closed (ba)
-- After SEC-AUDIT-1.3 step 1: E1 45, V1 30
+- E1 done 2026-12-29 (engineer), waits for V1, 30
+## E1 (engineer, 2026-12-29, branch `fix/SCAN-UNREADABLE-1`)
+- The design still fits the code after SEC-AUDIT-1.3 step 1: its check is `if_complete` in `native_installer.rs`. No `service.rs`, `ports.rs` or `wine_installer.rs`
+- The defect was reproduced: with a closed linked folder, `road-rash` was offered and Clean deleted it with its save
+- `scan_listed` in `scan.rs` gives the games and the listing from one walk; `scan` is its first half
+- The check also runs when the service already says "unknown" (a missing linked folder), or 03i would have no line for it
+- Tests: `crates/library/tests/unread_folders.rs`; the bed of `kept_games.rs` now has a `roms/` folder, because a missing one is "not known"
+- For the TA: five points in the handoff, section 4: `docs/08-implementation/reports/engineer/2026-12-29-handoff-SCAN-UNREADABLE-1.md`

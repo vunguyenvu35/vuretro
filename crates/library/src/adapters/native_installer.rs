@@ -1,3 +1,4 @@
+use crate::scan::{scan_listed, Listing};
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -136,6 +137,8 @@ pub struct RoadRashInstaller {
     raw_gamepads: std::sync::atomic::AtomicBool,
     /// Archives that were unpacked and wait to be installed or discarded (WIZ-ARCHIVE), by job.
     jobs: std::sync::Mutex<std::collections::HashMap<String, crate::archive::job::Job>>,
+    /// Why the library was not known completely at the last look, as the log has it.
+    unread: std::sync::Mutex<Option<String>>,
 }
 
 /// Whether the wizard offers archives: on since the page (5a) and the unpack are in.
@@ -169,6 +172,21 @@ impl crate::archive::job::Names for LibraryNames<'_> {
     }
 }
 
+/// Why the games of `folder` are not all known, for the log: the folder or link, and the kind of
+/// error. `None` when they are.
+fn unread(folder: &Path, listing: Listing, may_be_empty: bool) -> Option<String> {
+    let (path, why) = match listing {
+        Listing::Whole => return None,
+        Listing::Empty if may_be_empty => return None,
+        Listing::Empty => (folder.to_path_buf(), "no file in it".to_string()),
+        Listing::Not(path, error) => (path, super::store::error_kind(&error)),
+    };
+    let shown = crate::saves::from_home(&path);
+    // a name cannot begin a line of its own
+    let shown = shown.to_string_lossy().replace(char::is_control, "?");
+    Some(format!("{shown}, {why}"))
+}
+
 impl RoadRashInstaller {
     pub fn new(paths: Paths) -> Self {
         RoadRashInstaller {
@@ -176,24 +194,49 @@ impl RoadRashInstaller {
             pc_icon: None,
             raw_gamepads: std::sync::atomic::AtomicBool::new(false),
             jobs: std::sync::Mutex::new(std::collections::HashMap::new()),
+            unread: std::sync::Mutex::new(None),
         }
     }
 
-    /// The files of the Windows games of the library, or `None` ("not known completely") when the
-    /// settings file on the disk does not say for certain which folder is linked, or names one that has
-    /// a Windows game that is not among them: it would look removed (SEC-AUDIT-1.3, R14).
+    /// The files of the Windows games of the library, or `None` ("not known completely") when a game
+    /// that is there could look removed: the settings file on the disk does not say for certain which
+    /// folder is linked (SEC-AUDIT-1.3, R14), the app's own library or that folder cannot be read
+    /// whole (SCAN-UNREADABLE-1), or one of them has a Windows game that is not among `library_pc`.
     fn if_complete<'a>(&self, library_pc: Option<&'a [PathBuf]>) -> Option<&'a [PathBuf]> {
-        let library = library_pc?;
-        let Some(linked) = super::store::linked_folder_on_disk(&self.paths)? else {
-            return Some(library);
-        };
-        let linked = Path::new(&linked);
+        let linked = super::store::linked_folder_on_disk(&self.paths)?.map(PathBuf::from);
+        let roms = self.paths.roms_dir();
+        let (mut games, listing) = scan_listed(&roms);
+        // an empty library of its own is normal for someone who links a folder
+        let mut reason = unread(&roms, listing, linked.is_some());
+        if let Some(linked) = &linked {
+            let (more, listing) = scan_listed(linked);
+            games.extend(more);
+            reason = reason.or_else(|| unread(linked, listing, false));
+        }
+        let whole = reason.is_none();
+        self.tell_unread(reason);
+        let library = library_pc.filter(|_| whole)?;
         let listed: std::collections::HashSet<&PathBuf> = library.iter().collect();
-        let complete = linked.is_dir()
-            && crate::scan::scan(linked)
-                .iter()
-                .all(|g| g.system != "windows" || listed.contains(&g.path));
-        complete.then_some(library)
+        games
+            .iter()
+            .all(|g| g.system != "windows" || listed.contains(&g.path))
+            .then_some(library)
+    }
+
+    /// One line in `logs/data.log` when the reason is another one than the last time.
+    fn tell_unread(&self, reason: Option<String>) {
+        let mut told = self.unread.lock().unwrap_or_else(|e| e.into_inner());
+        if *told == reason {
+            return;
+        }
+        if let Some(reason) = &reason {
+            let time = httpdate::fmt_http_date(std::time::SystemTime::now());
+            let line = format!("{time} library not known: {reason}\n");
+            if super::store::append_log(&self.paths, &line).is_err() {
+                return; // tried again at the next look
+            }
+        }
+        *told = reason;
     }
 
     /// Take an unpacked archive that waits, away from the table.
@@ -451,7 +494,12 @@ impl NativeInstaller for RoadRashInstaller {
         name: &str,
         library_pc: Option<&[std::path::PathBuf]>,
     ) -> Result<u64, String> {
-        super::storage::clean(&self.paths, name, self.if_complete(library_pc))
+        let freed = super::storage::clean(&self.paths, name, self.if_complete(library_pc))?;
+        if name == "logs" {
+            // the reason went with the log: the next look tells it again
+            *self.unread.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+        Ok(freed)
     }
 
     fn run_pc_tool(&self, disc: &Path, tool: &str) -> Result<(), String> {
