@@ -186,8 +186,24 @@ pub async fn launch_game(
     Ok(())
 }
 
+/// Do a step that shows the "Setting the game up" card (`work`), then say once that it ended
+/// (`prepared`), so that the page takes the card away: after a panic too, which becomes the plain
+/// message `broke`. The busy answer says nothing: the card on screen is the one of the earlier run.
+fn setup_step<T>(
+    broke: &str,
+    work: impl FnOnce() -> Result<T, String>,
+    prepared: impl FnOnce(&Result<T, String>),
+) -> Result<T, String> {
+    // `work` is used up by the call, so nothing half done is looked at after a panic
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .unwrap_or_else(|_| Err(broke.into()));
+    if !matches!(&done, Err(e) if e == vuretro_core::service::PC_BUSY) {
+        prepared(&done);
+    }
+    done
+}
+
 /// What the person reads when vuretro itself failed while a game was set up for Play (a panic).
-#[cfg_attr(not(test), allow(dead_code))]
 const PREPARE_BROKE: &str =
     "Something went wrong in vuretro while setting the game up. Press Play to try again.";
 
@@ -200,17 +216,21 @@ fn prepare_step(
     prepared: impl FnOnce(Prepared),
 ) -> Result<bool, String> {
     let base_step = std::cell::Cell::new(false);
-    preparing("Starting");
-    let done = work(&|line| {
-        base_step.set(base_step.get() || is_base_step_line(line.trim()));
-        preparing(line.trim());
-    });
-    if !matches!(&done, Err(e) if e == vuretro_core::service::PC_BUSY) {
-        prepared(Prepared {
-            base_step: base_step.get(),
-        });
-    }
-    done
+    setup_step(
+        PREPARE_BROKE,
+        || {
+            preparing("Starting");
+            work(&|line| {
+                base_step.set(base_step.get() || is_base_step_line(line.trim()));
+                preparing(line.trim());
+            })
+        },
+        |_| {
+            prepared(Prepared {
+                base_step: base_step.get(),
+            })
+        },
+    )
 }
 
 /// The steps after a game was prepared: a failed preparation is given back as it is (nothing is
@@ -265,20 +285,12 @@ pub async fn run_pc_installer(
 const INSTALLER_BROKE: &str =
     "Something went wrong in vuretro while the installer was running. Try running the installer again.";
 
-/// Run the installer (`work`), then say that it ended (`prepared`), so that the page takes the
-/// "Setting the game up" card away: after a panic too, which becomes a plain message. The busy
-/// answer says nothing: the card on screen is the one of the earlier run.
+/// Run the installer (`work`), then say once that it ended (`prepared`).
 fn run_installer_step(
     work: impl FnOnce() -> Result<String, String>,
     prepared: impl FnOnce(),
 ) -> Result<String, String> {
-    // `work` is used up by the call, so nothing half done is looked at after a panic
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
-        .unwrap_or_else(|_| Err(INSTALLER_BROKE.into()));
-    if !matches!(&done, Err(e) if e == vuretro_core::service::PC_BUSY) {
-        prepared();
-    }
-    done
+    setup_step(INSTALLER_BROKE, work, |_| prepared())
 }
 
 /// Try the Windows components of a game again at once (the ones that failed). The page sees the
@@ -307,7 +319,6 @@ pub async fn retry_pc_base(
 }
 
 /// What the person reads when vuretro itself failed while the components were tried again.
-#[cfg_attr(not(test), allow(dead_code))]
 const RETRY_BROKE: &str =
     "Something went wrong in vuretro while adding the Windows components. Try again.";
 
@@ -318,13 +329,16 @@ fn retry_step(
     preparing: impl Fn(&str),
     prepared: impl FnOnce(Prepared),
 ) -> Result<(), String> {
-    let done = work(&|line| preparing(line.trim()));
-    if !matches!(&done, Err(e) if e == vuretro_core::service::PC_BUSY) {
-        prepared(Prepared {
-            base_step: matches!(done, Ok(true)),
-        });
-    }
-    done.map(|_| ())
+    setup_step(
+        RETRY_BROKE,
+        || work(&|line| preparing(line.trim())),
+        |done| {
+            prepared(Prepared {
+                base_step: matches!(done, Ok(true)),
+            })
+        },
+    )
+    .map(|_| ())
 }
 
 /// The Windows components of a game that failed, and whether a log of the tries is kept (read
