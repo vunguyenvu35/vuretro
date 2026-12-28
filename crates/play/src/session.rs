@@ -4,7 +4,9 @@
 
 use crate::keys::Key;
 use crate::perf::{self, PerfMonitor, Status};
-use crate::ports::{Controller, Emulator, Events, Files, Frame, FrameSource, Look, Screen, View};
+use crate::ports::{
+    Autosave, Controller, Emulator, Events, Files, Frame, FrameSource, Look, Screen, View,
+};
 use crate::rewind::Rewind;
 use crate::speed::{self, Mode};
 use crate::window::{
@@ -202,7 +204,7 @@ impl Session {
             // and the audio then underruns.
             frame_time: Duration::from_secs_f64(1.0 / cfg.fps),
             deadline: Instant::now(),
-            next_save_look: Instant::now() + Duration::from_secs(30),
+            next_save_look: Instant::now() + SAVE_LOOK,
             save_failed: None,
             rewind,
             frames_run: 0,
@@ -292,6 +294,7 @@ impl Session {
         self.rewind_held = self.screen.key_down(Key::Backspace) || hotkeys.rewind;
         self.update_speed();
         self.update_hold();
+        self.autosave_sram();
         self.update_title();
         self.update_slot_menu(false);
 
@@ -306,7 +309,6 @@ impl Session {
             }
             pace(&mut self.deadline, self.frame_time);
         } else {
-            self.autosave_sram();
             self.run_core()?;
             pace(&mut self.deadline, self.frame_time * self.plan.stretch);
         }
@@ -684,8 +686,12 @@ impl Session {
     fn update_title(&mut self) {
         let label = (self.mode != Mode::Normal)
             .then(|| speed::label(self.mode, self.settings.fast_forward));
+        let title = match &self.save_failed {
+            Some(failed) => format!("{} · {failed}", self.title),
+            None => self.title.clone(),
+        };
         let wanted = window_title(
-            &self.title,
+            &title,
             self.holding,
             self.slow_fps,
             label.as_deref(),
@@ -723,12 +729,25 @@ impl Session {
         }
     }
 
+    /// Look at the game's save memory now and then, also while the game stands still: it is
+    /// written soon after the game saved. A failure stays in the title until a save works.
     fn autosave_sram(&mut self) {
         let now = Instant::now();
-        if now >= self.next_save_look {
-            self.next_save_look = now + Duration::from_secs(30);
-            if let Err(e) = self.emulator.save_sram(&self.sram_path) {
-                log::warn!("autosave failed: {e}");
+        if self.frames_run == 0 || now < self.next_save_look {
+            return;
+        }
+        // never sooner after this one, also when it came late: between two looks the game must have
+        // had the time to go on saving
+        self.next_save_look = now + SAVE_LOOK;
+        match self.emulator.autosave_sram(&self.sram_path, now) {
+            Ok(Autosave::Saved) => self.save_failed = None,
+            Ok(Autosave::Waiting) => {}
+            Err(e) => {
+                log::warn!("autosave failed: {e:#}");
+                self.save_failed = Some(format!(
+                    "the game's save could not be written: {}",
+                    why_not_written(&e)
+                ));
             }
         }
     }
@@ -974,10 +993,23 @@ impl Session {
     }
 }
 
+/// The reason a save failed, in words for the title bar.
+fn why_not_written(e: &anyhow::Error) -> String {
+    use std::io::ErrorKind::*;
+    match e.chain().find_map(|e| e.downcast_ref::<std::io::Error>()) {
+        Some(io) => match io.kind() {
+            StorageFull | QuotaExceeded => "the disk is full".into(),
+            PermissionDenied | ReadOnlyFilesystem => "no permission".into(),
+            _ => io.to_string(),
+        },
+        None => e.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ports::{Autosave, Hotkeys, Keyboard};
+    use crate::ports::{Hotkeys, Keyboard};
     use std::cell::RefCell;
     use std::collections::{HashSet, VecDeque};
     use std::rc::Rc;
@@ -2000,6 +2032,13 @@ mod tests {
         assert!(wait <= SAVE_LOOK && wait > SAVE_LOOK / 2, "{wait:?}");
         s.frame().unwrap();
         assert_eq!(looks(), 1, "not in every frame");
+        // the computer slept: the looks that were missed are not made up for
+        if let Some(long_ago) = Instant::now().checked_sub(SAVE_LOOK * 5) {
+            s.next_save_look = long_ago;
+            s.frame().unwrap();
+            s.frame().unwrap();
+            assert_eq!(looks(), 2);
+        }
         for key in [Key::P, Key::Escape] {
             r.log.borrow_mut().pressed.insert(key);
             s.frame().unwrap();

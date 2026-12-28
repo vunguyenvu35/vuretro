@@ -195,6 +195,13 @@ fn copies(dir: &Path, stem: &str) -> io::Result<Vec<((u64, u64), String)>> {
     Ok(found)
 }
 
+/// Whether `name` is one of our temporary files, of any file.
+pub fn is_tmp(name: &str) -> bool {
+    let of = name.strip_prefix('.').and_then(|n| n.strip_suffix(".tmp"));
+    of.and_then(|n| n.rsplit_once('.'))
+        .is_some_and(|(of, _)| !of.is_empty() && is_tmp_of(of, name))
+}
+
 fn is_tmp_of(name: &str, candidate: &str) -> bool {
     let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     candidate

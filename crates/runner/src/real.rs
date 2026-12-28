@@ -6,9 +6,12 @@ use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU32;
 use std::sync::Arc;
+use std::time::Instant;
 use vuretro_controls::macros::Macro;
 use vuretro_controls::ControlsConfig;
-use vuretro_play::ports::{Controller, Emulator, Frame, FrameSource, Hotkeys, Screen, View};
+use vuretro_play::ports::{
+    Autosave, Controller, Emulator, Frame, FrameSource, Hotkeys, Screen, View,
+};
 use vuretro_play::session::{Config, Parts, Session};
 use vuretro_play::window::clamp_scale;
 use vuretro_settings::GameSettings;
@@ -28,6 +31,9 @@ impl Emulator for core::Core {
     }
     fn save_sram(&self, path: &Path) -> Result<usize> {
         core::Core::save_sram(self, path)
+    }
+    fn autosave_sram(&self, path: &Path, now: Instant) -> Result<Autosave> {
+        core::Core::autosave_sram(self, path, now)
     }
     fn next_disc(&self) -> Option<String> {
         let cb = crate::frontend::with(|fe| fe.disk)?;

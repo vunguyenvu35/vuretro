@@ -5,7 +5,7 @@
 use anyhow::{Context, Result};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use vuretro_library::{safe_file, saves};
 use vuretro_play::ports::Autosave;
 
@@ -17,7 +17,21 @@ pub struct Battery {
     seen: Option<Vec<u8>>,
     /// How much save memory the core offered at the start. `None`: not known.
     room: Option<usize>,
+    /// A change that is not written yet.
+    waiting: Option<Waiting>,
 }
+
+struct Waiting {
+    /// When it was first seen; for memory that never rests and after an error, the last try.
+    since: Instant,
+    /// The last try failed.
+    failed: bool,
+    /// The memory at the last look.
+    last: Vec<u8>,
+}
+
+/// Memory that never rests is written this often, and a failed save is tried again after it.
+const AT_LATEST: Duration = Duration::from_secs(30);
 
 impl Battery {
     /// Look at the save before the game starts. One that is there but cannot be read is an error,
@@ -32,6 +46,7 @@ impl Battery {
             start,
             seen: None,
             room: None,
+            waiting: None,
         };
         for file in [path, &battery.copy(1), &battery.copy(2)] {
             safe_file::sweep_tmp(file);
@@ -76,8 +91,7 @@ impl Battery {
     /// Write `memory` if the game changed it. Returns the bytes written. On an error the save on
     /// the disk is as it was, and the next call tries again.
     pub fn save(&mut self, memory: &[u8]) -> io::Result<usize> {
-        let same = |seen: &Vec<u8>| without_tail(seen) == without_tail(memory);
-        if self.room == Some(0) || self.seen.as_ref().is_some_and(same) {
+        if self.is_saved(memory) {
             return Ok(0);
         }
         // An erased save can come as no bytes at all (`genesis_plus_gx`). A file of 0 bytes would
@@ -112,9 +126,37 @@ impl Battery {
         Ok(bytes.len())
     }
 
-    /// Look at the memory (S2).
-    pub fn look(&mut self, memory: &[u8], _now: Instant) -> io::Result<Autosave> {
-        self.save(memory).map(|_| Autosave::Saved)
+    /// Look at `memory`, every few seconds, also while the game is paused. A change is written once
+    /// it is the same at two looks (the game may still be saving at the first), and after
+    /// [`AT_LATEST`] when it never rests. After an error it is tried again that much later.
+    pub fn look(&mut self, memory: &[u8], now: Instant) -> io::Result<Autosave> {
+        if self.is_saved(memory) {
+            self.waiting = None;
+            return Ok(Autosave::Saved);
+        }
+        let waiting = self.waiting.get_or_insert_with(|| Waiting {
+            since: now,
+            failed: false,
+            last: Vec::new(),
+        });
+        let rested = !waiting.failed && same(&waiting.last, memory);
+        if !rested && now.duration_since(waiting.since) < AT_LATEST {
+            // the copy is made only while something waits, and into the same room each time
+            memory.clone_into(&mut waiting.last);
+            return Ok(Autosave::Waiting);
+        }
+        let saved = self.save(memory);
+        self.waiting = (saved.is_err() || !rested).then(|| Waiting {
+            since: now,
+            failed: saved.is_err(),
+            last: memory.to_vec(),
+        });
+        saved.map(|_| Autosave::Saved)
+    }
+
+    /// Whether the file needs nothing of `memory`.
+    fn is_saved(&self, memory: &[u8]) -> bool {
+        self.room == Some(0) || self.seen.as_ref().is_some_and(|seen| same(seen, memory))
     }
 
     /// Make `save` the first copy; the one before becomes the second, unless it is blank or the
@@ -150,6 +192,11 @@ fn without_tail(save: &[u8]) -> &[u8] {
     &save[..end]
 }
 
+/// Whether two saves are equal but for 0xFF at the end.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a == b || without_tail(a) == without_tail(b)
+}
+
 /// No bytes, all 0x00 or all 0xFF.
 fn is_blank(save: &[u8]) -> bool {
     without_tail(save).iter().all(|b| *b == 0)
@@ -176,7 +223,6 @@ pub(crate) mod tests {
     use std::cell::Cell;
     use std::fs;
     use std::process::Command;
-    use std::time::Duration;
 
     thread_local! {
         /// How many more steps of the writes are done before this process kills itself.

@@ -8,6 +8,8 @@ use std::cell::RefCell;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_uint, c_void};
 use std::path::Path;
+use std::time::Instant;
+use vuretro_play::ports::Autosave;
 
 type FnVoid = unsafe extern "C" fn();
 type FnApiVersion = unsafe extern "C" fn() -> c_uint;
@@ -254,8 +256,25 @@ impl Core {
 
     /// Write the core's save RAM to `path` if the game changed it. Returns bytes written.
     pub fn save_sram(&self, path: &Path) -> Result<usize> {
+        self.with_battery(path, 0, Battery::save)
+    }
+
+    /// Look at the core's save RAM, and write it to `path` when the game is done with it.
+    pub fn autosave_sram(&self, path: &Path, now: Instant) -> Result<Autosave> {
+        self.with_battery(path, Autosave::Waiting, |battery, ram| {
+            battery.look(ram, now)
+        })
+    }
+
+    /// `act` with the core's save RAM, or `without` it when the core does not say where it is.
+    fn with_battery<T>(
+        &self,
+        path: &Path,
+        without: T,
+        act: impl FnOnce(&mut Battery, &[u8]) -> std::io::Result<T>,
+    ) -> Result<T> {
         let Some(ram) = self.sram() else {
-            return Ok(0);
+            return Ok(without);
         };
         let mut battery = self.battery.borrow_mut();
         let battery = match &mut *battery {
@@ -263,9 +282,7 @@ impl Core {
             // nothing was loaded into this core: what it has now counts as changed
             none => none.insert(Battery::open(path, &path.to_string_lossy())?),
         };
-        battery
-            .save(ram)
-            .with_context(|| format!("cannot write {}", path.display()))
+        act(battery, ram).with_context(|| format!("cannot write {}", path.display()))
     }
 
     pub fn load_state(&self, data: &[u8]) -> bool {
