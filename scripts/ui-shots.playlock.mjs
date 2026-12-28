@@ -15,6 +15,8 @@ const ROUTES = {
   'library:play-lock:starting': `library,playing=starting-${SHOOTER}`,
   'library:play-lock:native': 'native,playing=demo',
   'library:play-lock:welcome': 'library,empty,playing=demo',
+  'library:play-lock:wizard': `library,archive=small,playing=${SHOOTER}`,
+  'library:play-lock:wizard-end': `library,archive=small,playing=${SHOOTER}`,
   'home:play-lock:welcome': 'home,empty,playing=demo',
   'home:play-lock:open': `home,playing=${SHOOTER}`,
   'home:play-lock:confirm': `home,playing=${SHOOTER}`,
@@ -50,6 +52,7 @@ export async function runPlayLock(page, sc, size, waitFor) {
 }
 
 async function runLibrary({ page, bad, want, mouse, waitFor }, { variant }) {
+  if (variant.startsWith('wizard')) return runWizard({ page, want, waitFor }, variant === 'wizard-end');
   if (variant === 'native') return runNative({ page, want, waitFor });
   await waitFor(page, `!!${card('Sample Racer')}`, 'the library');
   const starting = variant === 'starting';
@@ -122,6 +125,32 @@ async function runLibrary({ page, bad, want, mouse, waitFor }, { variant }) {
     want('after the end', await page.evaluate(`[document.querySelectorAll('.held, .playing, .banner').length, ${DETAILS}.textContent.trim(), document.querySelector('.hero .btn').textContent.trim()]`), [0, '▶ Play', '▶ Resume']);
     await page.evaluate(`document.querySelector('[aria-label="Grid view"]')?.focus()`);
   }
+}
+
+/** The wizard's last page: a game just installed cannot be played while another is open (VW-PL-29), and is free after it. */
+async function runWizard({ page, want, waitFor }, ends) {
+  await waitFor(page, `[...document.querySelectorAll('button')].some((b) => /Windows game/.test(b.textContent))`, 'the library');
+  await page.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '+ Windows game').click()`);
+  // walk to the end: choose the archive, agree, and press what goes on
+  for (let i = 0; i < 80 && !(await page.evaluate(`!!document.querySelector('.playnow')`)); i++) {
+    await page.evaluate(`(() => {
+      const box = [...document.querySelectorAll('input[type=checkbox]:not(:checked)')].find((b) => /I understand the risk/.test(b.closest('label')?.textContent ?? ''));
+      const all = [...document.querySelectorAll('footer button, [role=dialog] button')].filter((b) => !b.disabled);
+      const by = (re) => all.find((b) => re.test(b.textContent.trim()));
+      if (box) return box.click();
+      (by(/^(Next|Unpack|Unpack and continue|Install|Summary|I agree)/) ?? by(/^(Choose|Browse)/))?.click();
+    })()`);
+    await sleep(200);
+  }
+  await waitFor(page, `!!document.querySelector('.playnow')`, `the last page of the wizard; it stands at: ${await page.evaluate(`document.querySelector('footer')?.parentElement.innerText.slice(0, 600)`)}`);
+  const foot = `(() => { const b = document.querySelector('.playnow'); return [b.disabled, +getComputedStyle(b).opacity, document.querySelector('footer .why')?.textContent ?? null, [...document.querySelectorAll('footer button')].find((x) => x.textContent === 'Done').disabled]; })()`;
+  want('the footer', await page.evaluate(foot), [true, 0.45, 'Sample Shooter is open', false]);
+  await page.evaluate(`document.querySelector('.playnow').click()`);
+  want('calls', await page.evaluate(`mockLock.calls`), []);
+  if (!ends) return;
+  await page.evaluate(`mockLock.end()`);
+  await sleep(300);
+  want('after the end', await page.evaluate(foot), [false, 1, null, false]);
 }
 
 async function runNative({ page, want, waitFor }) {
