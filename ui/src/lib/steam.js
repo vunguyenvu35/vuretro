@@ -140,9 +140,8 @@ export function removeConfirm(bytes, games, formatBytes) {
   };
 }
 
-/** The toasts of slice 1 (T1, T4-T11). */
+/** The toasts of slice 1 (T4-T11; T1 became the card of STEAM-STARTING-1). */
 export const T = {
-  started: 'Starting Steam. Its window opens in a moment.',
   busy: 'Steam is already being set up.',
   removeWhileSetup: 'Steam is being set up. Stop the setup first, then remove Steam.',
   removed: (size) => `Steam was removed. Gave back ${size}.`,

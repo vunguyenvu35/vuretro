@@ -62,6 +62,7 @@ export async function refreshSteam() {
 export function steamRow(button) {
   if (rowAction(steam.status) === 'open') {
     openSteam();
+    button?.focus(); // the row that was pressed goes with its menu
     return;
   }
   returnTo = button ?? null;

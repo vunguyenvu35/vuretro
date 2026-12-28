@@ -234,7 +234,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
       ], `${pickedGames.length} selected`);
     }
     if (!app.selecting) app.selected = g.path;
-    openMenu(e, gameMenuItems(g, menuActions, { baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing, open: isOpen(app, g), steamOpening: steamView.now.row }), g.title);
+    openMenu(e, gameMenuItems(g, menuActions, { baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing, open: isOpen(app, g), steamOpening: () => steamView.now.row }), g.title);
     if (g.system === 'windows' && !isSteam(g)) addDriveEntries(g), addRetryEntry(g);
   }
 

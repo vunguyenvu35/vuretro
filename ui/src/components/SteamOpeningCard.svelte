@@ -4,8 +4,9 @@
   // stays free; on Home in the slot above Play. What shows, and when, is decided in steamOpening.js.
   import { OPENING_HIDE, NOTICE_DISMISS } from '../lib/steamOpening.js';
 
-  /** `side`: the sidebar's width in px; `moving`: it is folding; `onhold(true|false)`: the pointer or the focus is in the notice. */
-  let { opening = null, notice = null, side = 0, moving = false, home = false, onhide, ondismiss, onhold } = $props();
+  /** `side`: the sidebar's width in px; `moving`: it is folding; `onhold(true|false)`: the pointer or the
+   * focus is in the notice; `onfocuslost()`: the X that had the focus went with its card. */
+  let { opening = null, notice = null, side = 0, moving = false, home = false, onhide, ondismiss, onhold, onfocuslost } = $props();
 
   let pointer = false;
   let focus = false;
@@ -17,6 +18,16 @@
   $effect(() => {
     if (!notice) pointer = focus = false;
   });
+  let focused = null;
+  $effect.pre(() => {
+    opening, notice; // before the page is drawn again
+    focused = document.activeElement?.closest('.so') ? document.activeElement : null;
+  });
+  $effect(() => {
+    opening, notice; // and after it
+    if (focused && !focused.isConnected) onfocuslost();
+    focused = null;
+  });
   function onkeydown(e) {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
     e.preventDefault();
@@ -25,7 +36,7 @@
 </script>
 
 {#if opening}
-  <div class={['so', { home, moving }]} style="--side: {side}px" role="status" aria-live="polite">
+  <div class={['so', { home, moving }]} style="--side: {side}px" role="status" aria-live="polite" data-no-pad>
     <div class="head">
       <strong class="title">{opening.title}</strong>
       <button class="x" onclick={onhide} aria-label={OPENING_HIDE}>✕</button>
@@ -41,6 +52,7 @@
     style="--side: {side}px"
     role="status"
     aria-live="polite"
+    data-no-pad
     onmouseenter={() => hold(true, focus)}
     onmouseleave={() => hold(false, focus)}
     onfocusin={() => hold(pointer, true)}

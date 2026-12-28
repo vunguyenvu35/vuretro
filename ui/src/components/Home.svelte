@@ -280,7 +280,7 @@
     openSteam: () => openSteam(),
     uninstallSteam: (g) => uninstallSteam(g),
   };
-  const itemsFor = (g) => gameMenuItems(g, menuActions, { home: true, baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing, open: isOpen(app, g), steamOpening: steamView.now.row, slots: slots.path === g.path && slots.loaded ? slots.list : [] });
+  const itemsFor = (g) => gameMenuItems(g, menuActions, { home: true, baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing, open: isOpen(app, g), steamOpening: () => steamView.now.row, slots: slots.path === g.path && slots.loaded ? slots.list : [] });
 
   /** "Open X: drive" for each drive besides C: of a Windows game, added to the menu that is open (as the Library does). */
   /** "Retry Windows components" when a failure of the base step is recorded: read after the menu opened, added to it. */

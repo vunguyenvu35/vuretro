@@ -389,6 +389,22 @@ async function order(d, page, bad) {
   await d.expect('the message is back after A', { a: null, b: null, qx: /closed right after/ });
   await d.x('.qx .x');
   await d.expect('B on Home', { b: B1 });
+  // Home: the Playing banner keeps the place; a toast lies over it, and B's time stands still under it
+  await d.load('home,steamplay=fast,steamopen=cold,leftover');
+  await page.evaluate(`document.querySelector('section.home [data-play]').click()`);
+  await d.skip(900);
+  await d.openOnHome();
+  await d.expect('the Playing banner, on Home', { a: null, playing: 1, calls: 1 });
+  await d.other('exited()');
+  await d.expect('the game ended, on Home', { a: S2, playing: 0 });
+  await d.skip(10_300);
+  await d.skip(30_000);
+  await d.expect('B under a toast, on Home', { b: B1, toasts: ['Started Sample Steam Game'] });
+  for (let i = 0; i < 100 && (await page.evaluate(`!!document.querySelector('.toast')`)); i++) await sleep(80);
+  await d.skip(11_000);
+  await d.expect('B after the toast', { b: B1, toasts: [] });
+  await d.skip(1200);
+  await d.expect('B after its time', { b: null });
 }
 
 const FOCUS = `(() => { const e = document.activeElement; return !e || e === document.body ? 'body' : e.matches('aside .more') ? 'more' : e.matches('aside .addbtn') ? 'add' : e.matches('[data-play]') ? 'play' : e.matches('.so .x') ? 'x' : e.tagName + '.' + e.className; })()`;
@@ -469,10 +485,10 @@ async function focus(d, page, bad) {
   await hold(page, 'a', 80);
   await d.expect('VSS-12, pad A', { a: S2, calls: 1 });
   await at('VSS-12, pad A', 'more');
-  for (const dir of ['right', 'down', 'right', 'up', 'left', 'down', 'right', 'down']) {
-    await hold(page, dir, 60);
-    if ((await page.evaluate(FOCUS)) === 'x') bad.push(`the pad moved to the X (${dir}); the card is no pad stop`);
-  }
+  // a stand-in button at the height of the X, just right of the card: the nearest thing to its left would be the X
+  await page.evaluate(`(() => { const x = document.querySelector('.so .x').getBoundingClientRect(); const b = document.createElement('button'); b.textContent = '.'; b.style.cssText = 'position:fixed;z-index:99;width:24px;height:24px;top:' + x.top + 'px;left:' + (x.right + 40) + 'px'; document.body.append(b); b.focus(); })()`);
+  await hold(page, 'left', 60);
+  if ((await page.evaluate(FOCUS)) === 'x') bad.push('the pad moved to the X; the card is no pad stop');
   // the label of a menu that is open when the opening ends
   await d.load('library,steamgames,steamopen=cold');
   await d.open();
@@ -554,7 +570,7 @@ export async function runSteamOpening(page, sc, size, waitFor, base) {
   let note = '';
   const walks = {
     checks: [checks, 'VSS-1, 2, 7 to 13, 15, 17, 19, 20, 26, 28 and a page loaded in each stage'],
-    order: [order, 'VSS-16, and VSS-21 with Play, setup and message cards'],
+    order: [order, 'VSS-16, and VSS-21 with Play, setup, message, Playing banner and toast'],
     focus: [focus, 'VSS-14, 18, and 12 with a pad'],
     access: [access, 'VSS-22, 23, 24'],
   };

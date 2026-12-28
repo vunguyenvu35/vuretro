@@ -48,7 +48,7 @@ function wineTools(g, a, { baseFailed = false, busy = false } = {}) {
 /**
  * A game Steam installed (STEAM-1 screen spec 2.6, VST-58..61): no rows that would act on the shared Steam Windows or the
  * game's files; "Open Steam" (always enabled: it starts no game) and "Uninstall in Steam…" in place of Remove, disabled
- * while this game is starting or open (`open`). While Steam opens (`steamOpening`) its row says so. Actions: openSteam(g), uninstallSteam(g).
+ * while this game is starting or open (`open`). While Steam opens (`steamOpening()`) its row says so. Actions: openSteam(g), uninstallSteam(g).
  */
 function steamMenuItems(g, a, { home, cover, open, steamOpening }) {
   const blocked = !!g.blocked;
@@ -57,7 +57,7 @@ function steamMenuItems(g, a, { home, cover, open, steamOpening }) {
   const tail = [
     SEP,
     { label: 'Show in folder', action: () => a.reveal(g) },
-    { label: steamOpening ? OPENING_TITLE : 'Open Steam', disabled: false, action: () => a.openSteam(g) },
+    { get label() { return steamOpening() ? OPENING_TITLE : 'Open Steam'; }, disabled: false, action: () => a.openSteam(g) }, // read when drawn: an open menu follows
     SEP,
     { label: 'Uninstall in Steam…', danger: true, disabled: !!open, hint: home ? '' : '⌫', action: () => a.uninstallSteam(g) },
   ];
@@ -77,7 +77,7 @@ function steamMenuItems(g, a, { home, cover, open, steamOpening }) {
  * already does it), then `cover` (default true: "Set a cover…" for any game), favorite, Rename…,
  * Show in folder, Apply patch…, the Wine tools, Remove. No Play entry, no Select…, no hints.
  */
-export function gameMenuItems(g, actions, { home = false, slots = [], cover = true, baseFailed = false, busy = false, open = false, steamOpening = false } = {}) {
+export function gameMenuItems(g, actions, { home = false, slots = [], cover = true, baseFailed = false, busy = false, open = false, steamOpening = () => false } = {}) {
   const a = actions;
   if (isSteam(g)) return steamMenuItems(g, a, { home, cover, open, steamOpening });
   const blocked = !!g.blocked;

@@ -51,6 +51,13 @@
     if (steamView.now.failure || app.quickExit) syncOpeningMessage(app);
   });
 
+  /** The opening card went with the focus on its X: to the button Steam was opened from, never to nothing. */
+  function focusAfterCard() {
+    const all = document.querySelectorAll(app.view === 'home' ? '[data-play], [data-more]' : 'aside .more, aside .addbtn');
+    const shown = [...all].filter((b) => !b.disabled && b.getClientRects().length);
+    (shown.find((b) => b.matches('[data-play], .more')) ?? shown[0])?.focus();
+  }
+
   onMount(() => {
     refresh();
     checkAtStart();
@@ -150,7 +157,7 @@
   <!-- STEAM-1 2.7: while Play waits for Steam; Stop waiting is the stop request the waits look at -->
   <SteamWaitCard wait={app.steamWait} line={app.preparing} home={app.view === 'home'} bind:drawn={playDrawn} onopensteam={openSteam} onstop={() => api.stopGame()} />
   <SteamOpeningCard opening={steamView.now.opening} notice={steamView.now.notice} home={app.view === 'home'} side={app.sidebarFolded ? SIDEBAR_RAIL : app.sidebarW} moving={app.foldMoving}
-    onhide={hideOpening} ondismiss={dismissFixNotice} onhold={(held) => openingContext({ held })}
+    onhide={hideOpening} ondismiss={dismissFixNotice} onhold={(held) => openingContext({ held })} onfocuslost={focusAfterCard}
   />
 </div>
 
