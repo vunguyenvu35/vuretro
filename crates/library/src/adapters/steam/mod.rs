@@ -282,6 +282,10 @@ pub struct Timing {
     /// `wineserver -k` at quit (it only signals).
     pub shutdown_kill: Duration,
     pub shutdown_server: Duration,
+    /// What is left after it, ended by force (DEF-034).
+    pub shutdown_leftover: Duration,
+    /// A start of Steam under way, before the first look (DEF-034).
+    pub shutdown_start: Duration,
     pub remove_server: Duration,
 }
 
@@ -299,6 +303,8 @@ impl Default for Timing {
             shutdown_steam: limits::quit_steam_wait(),
             shutdown_kill: limits::SHUTDOWN_KILL,
             shutdown_server: limits::SHUTDOWN_SERVER,
+            shutdown_leftover: limits::SHUTDOWN_LEFTOVER,
+            shutdown_start: limits::SHUTDOWN_START,
             remove_server: limits::REMOVE_SERVER,
         }
     }

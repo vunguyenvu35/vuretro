@@ -97,6 +97,8 @@ struct World {
     prunes: Vec<bool>,
     /// The next registry write tells it was reached, then waits until it is let go on.
     hold: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
+    /// The same for the next making of the copy.
+    hold_ensure: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
     /// The same for the next sign-in check.
     hold_query: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
     /// Only the next start of Steam fails.
@@ -475,6 +477,11 @@ impl SteamSys for Fake {
         Err("this machine cannot run a query".into())
     }
     fn steam_engine_ensure(&self, stock: &Path, prune: bool) -> EngineChoice {
+        let hold = self.w.lock().unwrap().hold_ensure.take();
+        if let Some((reached, go_on)) = hold {
+            reached.send(()).unwrap();
+            go_on.recv().unwrap();
+        }
         let mut w = self.w.lock().unwrap();
         w.seq.push("ensure".into());
         w.prunes.push(prune);
@@ -563,6 +570,8 @@ impl Bed {
                 shutdown_steam: Duration::from_millis(50),
                 shutdown_kill: t,
                 shutdown_server: t,
+                shutdown_leftover: limits::SHUTDOWN_LEFTOVER,
+                shutdown_start: limits::SHUTDOWN_START,
                 remove_server: t,
             })
             .deleting_now()
@@ -2182,6 +2191,7 @@ fn quitting_gives_each_step_its_own_bound_and_never_waits_past_them() {
             + d.shutdown_steam
             + d.shutdown_kill
             + d.shutdown_server
+            + d.shutdown_leftover
             <= limits::QUIT
     );
     assert_eq!(d.shutdown_kill, limits::SHUTDOWN_KILL);
@@ -5534,6 +5544,8 @@ mod leftover {
         /// Stop waiting is pressed at this time.
         stop_at: Option<Duration>,
         stop: Arc<AtomicBool>,
+        /// The next sleep tells it was reached, then waits until it is let go on.
+        hold: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
     }
 
     impl Clock for Script {
@@ -5541,6 +5553,11 @@ mod leftover {
             *self.now.lock().unwrap()
         }
         fn sleep(&self, d: Duration) {
+            let hold = self.hold.lock().unwrap().take();
+            if let Some((reached, go_on)) = hold {
+                reached.send(()).unwrap();
+                go_on.recv().unwrap();
+            }
             let mut now = self.now.lock().unwrap();
             *now += d;
             if self.server_ends.is_some_and(|t| *now >= t) {
@@ -5568,6 +5585,7 @@ mod leftover {
             server_ends: server_ends.map(Duration::from_secs_f64),
             stop_at: stop_at.map(Duration::from_secs_f64),
             stop: Arc::new(AtomicBool::new(false)),
+            hold: Mutex::new(None),
         });
         let a = bed.adapter().with_clock(clock.clone());
         set_up(&a);
@@ -6002,10 +6020,14 @@ mod leftover {
 
     impl Held {
         fn new(c: &Case) -> Held {
+            let (held, hook) = Held::hook();
+            c.bed.w().hold = Some(hook);
+            held
+        }
+        fn hook() -> (Held, (mpsc::Sender<()>, mpsc::Receiver<()>)) {
             let (tell, reached) = mpsc::channel();
             let (go_on, wait) = mpsc::channel();
-            c.bed.w().hold = Some((tell, wait));
-            Held { reached, go_on }
+            (Held { reached, go_on }, (tell, wait))
         }
         fn reached(&self) {
             self.reached.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -6033,6 +6055,7 @@ mod leftover {
         ) -> (A, B) {
             let held = Held::new(self);
             std::thread::scope(|s| {
+                let held = held;
                 let a = s.spawn(first);
                 held.reached();
                 let b = s.spawn(second);
@@ -6145,6 +6168,7 @@ mod leftover {
         let c = case("stop-wait");
         let held = Held::new(&c);
         std::thread::scope(|s| {
+            let held = held;
             let open = s.spawn(|| c.a.open());
             held.reached();
             let play = s.spawn(|| c.play().0);
@@ -6246,5 +6270,436 @@ mod leftover {
         let (e, _) = c.play();
         assert_eq!(e.kind, IssueKind::NotReady);
         c.done();
+    }
+
+    // ---- quit and Remove Steam (REQ-STEAMPATCH-36, AC-22, -23, -28; T7, T8, T14) ----
+
+    // T7
+    #[test]
+    fn a_quit_ends_what_the_servers_stop_left_after_steam_was_asked_to_close() {
+        let c = case("quit");
+        c.a.open().unwrap();
+        c.orphan();
+        // a dead program, and Steam itself, not closing and not tied yet: the app's own child
+        c.put(win(900, GAME, 0));
+        {
+            let mut w = c.bed.w();
+            w.steam_obeys_shutdown = false;
+            w.unreached.extend([900, 500]);
+            w.unreadable.push(500);
+            w.calls.clear();
+        }
+        c.a.shutdown();
+        assert_eq!(
+            c.bed.w().calls,
+            ["steam -shutdown", "server -k", "server -w"]
+        );
+        let mut signals = c.signals();
+        signals.sort();
+        assert_eq!(signals, ["SIGKILL 500", "SIGKILL 5821", "SIGKILL 900"]);
+        assert!(c.bed.w().procs.is_empty(), "{:?}", c.bed.w().procs);
+        assert!(!c.a.has_processes());
+        assert!(
+            c.log().contains("ended 3 leftover processes"),
+            "{}",
+            c.log()
+        );
+        c.done();
+    }
+
+    #[test]
+    fn a_quit_with_only_a_leftover_ends_it_and_touches_no_copy() {
+        // young: the age counts at a cold start only
+        for start in [0, now_secs()] {
+            let c = case("quit-only");
+            c.put(win(ORPHAN, WINEDEVICE, start));
+            c.bed.w().unreached.push(ORPHAN);
+            assert!(c.a.has_processes());
+            c.a.shutdown();
+            assert_eq!(c.signals(), [format!("SIGKILL {ORPHAN}")]);
+            assert_eq!(c.bed.w().calls, ["server -k", "server -w"]);
+            assert_eq!(c.prunes(), Vec::<bool>::new(), "no copy made or deleted");
+            c.done();
+        }
+        // Remove Steam does the same
+        let c = case("remove-leftover");
+        c.orphan();
+        c.a.remove().unwrap();
+        assert_eq!(c.signals(), [format!("SIGKILL {ORPHAN}")]);
+        assert!(!c.listed(ORPHAN));
+        assert_eq!(c.prunes(), Vec::<bool>::new());
+        c.done();
+    }
+
+    #[test]
+    fn a_quit_waits_two_seconds_at_most_and_never_ends_the_wine_server() {
+        let c = case("quit-immortal");
+        c.orphan();
+        c.server();
+        {
+            let mut w = c.bed.w();
+            w.immortal.push(ORPHAN);
+            w.unreached.push(SERVER);
+        }
+        c.a.shutdown();
+        assert_eq!(c.signals(), [format!("SIGKILL {ORPHAN}")]);
+        assert!(c.waited() <= 2.0, "{}", c.waited());
+        assert!(c.listed(SERVER));
+        let log = c.log();
+        assert!(
+            log.contains("1 leftover processes could not be ended"),
+            "{log}"
+        );
+        assert!(
+            log.contains("the Wine server of Steam's Windows still runs"),
+            "{log}"
+        );
+        c.done();
+    }
+
+    // T8, the quit half
+    #[test]
+    fn a_quit_leaves_every_other_process_alone() {
+        let c = case("quit-others");
+        c.orphan();
+        c.put(win(901, WINEDEVICE, OTHER_PREFIX));
+        c.put(win(902, r"C:\Games\other\game.exe", OTHER_PREFIX));
+        c.put(win(903, "/x/wswine.bundle/bin/wineserver", OTHER_PREFIX));
+        c.put(win(904, "/Applications/Other.app/Contents/MacOS/Other", 0));
+        c.put(win(905, WINEDEVICE, 0));
+        {
+            // not what the server's stop does here: only what the app itself ends counts
+            let mut w = c.bed.w();
+            w.unreached.extend([904, 905]);
+            w.unreadable.push(905);
+        }
+        c.a.shutdown();
+        assert_eq!(c.signals(), [format!("SIGKILL {ORPHAN}")]);
+        assert!((901..=905).all(|pid| c.listed(pid)));
+        c.done();
+    }
+
+    /// The step of a cold start in which a quit comes.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Step {
+        ServerWait,
+        Copy,
+        Write,
+    }
+
+    impl Case {
+        fn hold_in(&self, step: Step) -> Held {
+            let (held, hook) = Held::hook();
+            match step {
+                Step::ServerWait => {
+                    self.server();
+                    *self.clock.hold.lock().unwrap() = Some(hook);
+                }
+                Step::Copy => self.bed.w().hold_ensure = Some(hook),
+                Step::Write => self.bed.w().hold = Some(hook),
+            }
+            held
+        }
+        /// The Wine commands that start something, in order.
+        fn wine(&self) -> Vec<String> {
+            let s = seq(&self.bed);
+            s.into_iter()
+                .filter(|l| l.starts_with("start ") || l.starts_with("appdefault"))
+                .collect()
+        }
+    }
+
+    // T14
+    #[test]
+    fn a_quit_or_a_remove_during_a_cold_start_starts_nothing_afterwards() {
+        type Start = fn(&Case) -> IssueKind;
+        let starts: [Start; 3] = [
+            |c| c.a.open().unwrap_err().kind,
+            |c| c.a.uninstall(570).unwrap_err().kind,
+            |c| c.play().0.kind,
+        ];
+        for step in [Step::ServerWait, Step::Copy, Step::Write] {
+            for start in starts {
+                for remove in [false, true] {
+                    let c = case("quit-start");
+                    let held = c.hold_in(step);
+                    std::thread::scope(|s| {
+                        let held = held;
+                        let first = s.spawn(|| start(&c));
+                        held.reached();
+                        // one more that waits for the turn
+                        let second = s.spawn(|| c.a.open());
+                        let_the_second_come();
+                        assert!(c.a.has_processes(), "{step:?}: the quit must close it");
+                        let quit = s.spawn(|| {
+                            if remove {
+                                c.a.remove().unwrap();
+                            } else {
+                                c.a.shutdown();
+                            }
+                        });
+                        let_the_second_come();
+                        assert!(!quit.is_finished(), "{step:?}: the start is waited for");
+                        held.go_on();
+                        quit.join().unwrap();
+                        assert_eq!(first.join().unwrap(), IssueKind::Cancelled, "{step:?}");
+                        let second = second.join().unwrap().unwrap_err();
+                        assert!(
+                            second.kind == IssueKind::Cancelled
+                                || remove && second.kind == IssueKind::NotSetUp,
+                            "{second:?}"
+                        );
+                    });
+                    let held_write = usize::from(step == Step::Write);
+                    assert_eq!(c.wine().len(), held_write, "{step:?}: {:?}", c.wine());
+                    assert!(!c.a.has_processes());
+                    c.done();
+                }
+            }
+        }
+    }
+
+    // T14: a start that does not give up in time holds the quit up no longer, and still ends
+    #[test]
+    fn a_quit_goes_on_when_a_start_does_not_give_up_in_time() {
+        let mut c = case("quit-late");
+        c.a.timing.shutdown_start = Duration::from_millis(200);
+        let held = c.hold_in(Step::Write);
+        std::thread::scope(|s| {
+            let held = held;
+            let first = s.spawn(|| c.a.open());
+            held.reached();
+            c.server();
+            let t = std::time::Instant::now();
+            c.a.shutdown();
+            let took = t.elapsed();
+            assert!(took >= Duration::from_millis(200), "{took:?}");
+            assert!(took < Duration::from_secs(3), "{took:?}");
+            assert!(seq(&c.bed).contains(&"server -k".to_string()));
+            held.go_on();
+            let e = first.join().unwrap().unwrap_err();
+            assert_eq!(e.kind, IssueKind::Cancelled);
+        });
+        assert_eq!(c.wine(), ["appdefault ShowInDock"]);
+        // the app goes on after a Remove: a new press is served
+        c.a.open().unwrap();
+        assert_eq!(c.starts(), ["start steam"]);
+        c.done();
+    }
+
+    // T14: what the start took is taken off Steam's own time to close
+    #[test]
+    fn a_quit_takes_the_wait_for_a_start_off_steams_own_time() {
+        let mut c = case("quit-sum");
+        c.a.timing.shutdown_start = Duration::from_millis(300);
+        c.a.timing.shutdown_steam = Duration::from_millis(500);
+        let held = c.hold_in(Step::Write);
+        std::thread::scope(|s| {
+            let held = held;
+            let first = s.spawn(|| c.a.open());
+            held.reached();
+            // Steam of an earlier start is there and does not close
+            c.put(steam_proc(&c.a.prefix(), 500, "steam.exe"));
+            c.bed.w().steam_obeys_shutdown = false;
+            let t = std::time::Instant::now();
+            c.a.shutdown();
+            let took = t.elapsed();
+            assert!(took >= Duration::from_millis(480), "{took:?}");
+            assert!(took < Duration::from_millis(750), "{took:?}");
+            held.go_on();
+            assert!(first.join().unwrap().is_err());
+        });
+        c.done();
+    }
+
+    // AC-20: Play's line is sent before its waits, once
+    #[test]
+    fn play_says_that_steam_starts_before_it_waits_for_anything() {
+        use vuretro_core::steam_play::LINE_STEAM_STARTING;
+        // the server is waited for, then Stop: the line was sent before the wait
+        let c = case_at("line", None, Some(2.0));
+        c.server();
+        let (e, lines) = c.play();
+        assert_eq!(e.kind, IssueKind::Cancelled);
+        assert_eq!(lines, [LINE_STEAM_STARTING]);
+        c.done();
+        // nothing to wait for: still once
+        let c = case("line-once");
+        let (_, lines) = c.play();
+        assert_eq!(lines, [LINE_STEAM_STARTING]);
+        c.done();
+        // Steam runs: no such line
+        let c = case("line-runs");
+        c.put(steam_proc(&c.a.prefix(), 500, "steam.exe"));
+        let (_, lines) = c.play();
+        assert_eq!(lines, Vec::<String>::new());
+        c.done();
+    }
+
+    // ---- T10 (AC-24): real processes, all started by this test ----
+
+    const HOLD_FILE: &str = "VURETRO_TEST_HOLD_FILE";
+
+    /// Not a test of its own: the stand-in for a leftover. Run with `HOLD_FILE` it ignores SIGTERM
+    /// and holds that file open, at most 60 s.
+    #[test]
+    fn stand_in_for_a_leftover() {
+        let Some(file) = std::env::var_os(HOLD_FILE).map(PathBuf::from) else {
+            return;
+        };
+        // SAFETY: SIG_IGN is a valid disposition; no handler runs.
+        unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
+        let held = std::fs::File::create(&file).unwrap();
+        std::fs::write(file.with_extension("ready"), b"").unwrap();
+        std::thread::sleep(Duration::from_secs(60));
+        drop(held);
+    }
+
+    /// The real machine, but only `pids` exist: no other process is looked at or signalled.
+    struct Only {
+        real: super::super::real::RealSys,
+        pids: Vec<u32>,
+        wine: PathBuf,
+    }
+
+    impl SteamSys for Only {
+        fn processes(&self) -> Vec<ProcInfo> {
+            self.real.processes_of(&self.pids)
+        }
+        fn processes_of(&self, pids: &[u32]) -> Vec<ProcInfo> {
+            assert!(pids.iter().all(|p| self.pids.contains(p)));
+            self.real.processes_of(pids)
+        }
+        fn server_dir(&self, prefix: &Path) -> Option<ServerDir> {
+            self.real.server_dir(prefix)
+        }
+        fn descriptor_paths(&self, pid: u32) -> Option<Vec<PathBuf>> {
+            assert!(self.pids.contains(&pid));
+            self.real.descriptor_paths(pid)
+        }
+        fn region_walk(
+            &self,
+            pid: u32,
+            from: u64,
+            max_calls: u32,
+            budget: Duration,
+            hit: &dyn Fn(&Path) -> bool,
+        ) -> WalkStep {
+            assert!(self.pids.contains(&pid));
+            self.real.region_walk(pid, from, max_calls, budget, hit)
+        }
+        fn alive(&self, pid: u32, start_time: u64) -> bool {
+            assert!(self.pids.contains(&pid));
+            self.real.alive(pid, start_time)
+        }
+        fn signal_if(&self, pid: u32, start_time: u64, kill: bool) -> bool {
+            assert!(self.pids.contains(&pid));
+            self.real.signal_if(pid, start_time, kill)
+        }
+        fn free_space(&self, _: &Path) -> Option<u64> {
+            None
+        }
+        fn engine_wine(&self) -> Option<PathBuf> {
+            Some(self.wine.clone())
+        }
+        fn fetch_engine(&self, _: &dyn Fn(&str), _: &AtomicBool) -> Result<PathBuf, String> {
+            Err("not here".into())
+        }
+        fn machine(&self) -> (bool, bool) {
+            (true, false)
+        }
+        fn make_prefix(
+            &self,
+            _: &Path,
+            _: &Path,
+            _: &[(String, String)],
+            _: &dyn Fn(&str),
+        ) -> Result<(), String> {
+            Err("not here".into())
+        }
+        fn fetch(&self, _: &str, _: u64, _: &AtomicBool) -> Result<Vec<u8>, String> {
+            Err("not here".into())
+        }
+        // nothing is run: the server's stop reaches nobody
+        fn run(
+            &self,
+            _: &Built,
+            _: Duration,
+            _: &Path,
+            _: Option<(&AtomicBool, &Built)>,
+        ) -> Result<(), String> {
+            Ok(())
+        }
+        fn spawn(&self, _: &Built, _: &Path) -> Result<Box<dyn Spawned>, String> {
+            Err("not here".into())
+        }
+    }
+
+    /// The stand-ins, ended and reaped whatever the test does.
+    struct Children(Vec<std::process::Child>);
+    impl Drop for Children {
+        fn drop(&mut self) {
+            for c in &mut self.0 {
+                let _ = c.kill();
+                let _ = c.wait();
+            }
+        }
+    }
+
+    #[test]
+    fn of_two_real_processes_only_the_one_of_our_prefix_is_ended() {
+        use std::os::unix::process::{CommandExt, ExitStatusExt};
+        let root = temp("left-real");
+        let paths = Paths::new(root.join("data"));
+        let ours = command::prefix_of(&paths);
+        let other = root.join("other-prefix");
+        let mut children = Children(Vec::new());
+        for prefix in [&ours, &other] {
+            std::fs::create_dir_all(prefix).unwrap();
+            let dir = super::super::tie_macos::server_dir(prefix).unwrap();
+            let held = root.join("tmp").join(dir.uid_dir()).join(dir.server());
+            std::fs::create_dir_all(&held).unwrap();
+            let file = held.join("tmpmap-1");
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .arg0(WINEDEVICE)
+                .args([
+                    "--exact",
+                    "adapters::steam::tests::leftover::stand_in_for_a_leftover",
+                ])
+                .env(HOLD_FILE, &file)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            children.0.push(child);
+            let until = std::time::Instant::now() + Duration::from_secs(20);
+            while !file.with_extension("ready").exists() {
+                assert!(std::time::Instant::now() < until, "the stand-in runs");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        let pids: Vec<u32> = children.0.iter().map(|c| c.id()).collect();
+        let sys = Only {
+            real: super::super::real::RealSys::new(paths.clone()),
+            pids: pids.clone(),
+            wine: root.join("engine/bin/wine"),
+        };
+        // they do ignore a normal request
+        let first = sys.processes_of(&pids[..1]).remove(0);
+        assert_eq!(first.cmd[0], WINEDEVICE);
+        assert!(sys.signal_if(first.pid, first.start_time, false));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(children.0[0].try_wait().unwrap().is_none());
+        let a = SteamAdapter::with_sys(paths, Box::new(sys));
+        assert!(a.has_processes());
+        a.shutdown();
+        std::thread::sleep(Duration::from_millis(100));
+        let status = children.0[0].try_wait().unwrap().expect("ended");
+        assert_eq!(status.signal(), Some(9));
+        assert!(children.0[1].try_wait().unwrap().is_none(), "left alone");
+        assert!(!a.has_processes());
+        drop(a);
+        drop(children);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
