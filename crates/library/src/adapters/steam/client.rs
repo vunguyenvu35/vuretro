@@ -1,8 +1,9 @@
 //! Start, Open Steam and the shutdown (tech design 4.3, 4.5). No keystroke, click or
 //! Accessibility call: a second `steam.exe` hands the request to the running client.
 
+use super::super::wine_procs::prefix::Server;
 use super::command::{self, Action, AppDefault, AppExe, SteamArg, APPDEFAULTS};
-use super::{leftover::Server, log, probe, ChildSeen, EngineChoice, ProcInfo, SteamAdapter};
+use super::{log, probe, ChildSeen, EngineChoice, ProcInfo, SteamAdapter};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};

@@ -2,29 +2,16 @@
 //! is Steam's when it is a normal one of a large enough size and belongs to `steamwebhelper.exe`
 //! of the Steam prefix (ADR-011). The list gives owner, layer, size and visibility; titles and
 //! pictures are never asked for. The rule is here, without the machine; the list itself comes from
-//! `window_macos`.
+//! `wine_procs::windows_macos`.
 
-use super::leftover::Server;
+use super::super::wine_procs::prefix::Server;
+pub use super::super::wine_procs::windows_macos::MacWindow;
 use super::probe::{self, Look};
 use super::{ChildSeen, Drives, Kind, ProcInfo, SteamAdapter};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use vuretro_core::steam_opening::{OpenAction, WindowAsk, WindowLook, WindowThere};
-
-/// One window of the list. No title, and no owner's name.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MacWindow {
-    pub pid: u32,
-    /// 0 for a normal window; menus, floating windows and menu-bar items have others.
-    pub layer: i32,
-    pub width: f64,
-    pub height: f64,
-    /// 0 is fully transparent.
-    pub alpha: f64,
-    /// Not minimised, not hidden, and on the Space that is shown.
-    pub on_screen: bool,
-}
 
 /// Which of Steam's programs owns a window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
