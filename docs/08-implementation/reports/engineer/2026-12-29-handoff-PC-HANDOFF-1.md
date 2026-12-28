@@ -9,9 +9,9 @@ links: docs/08-implementation/reports/engineer/2026-12-29-plan-PC-HANDOFF-1.md, 
 Role: engineer
 
 # Handoff — PC-HANDOFF-1 r1 (runs 1a to 3)
-- Branch: `design/PC-HANDOFF-1`. Head of the code: `95087b4`; after it only this report. Not pushed. Environment: macOS 27.2, Apple M5 Pro, Rust 1.100 (x86_64, under Rosetta).
-- Clean handoff (PRO-34): `git status --porcelain` empty: yes. Tests on a clean `git archive` extract of `95087b4`: all passed, section 3.
-- Run 3: estimate 25 to 35 min, not stated before the start (my omission); actual about 15 min. Child agents: none. Context note updated: yes.
+- Branch: `design/PC-HANDOFF-1`. Head of the code and tests: `3c2dc96`; after it only this report changed. Not pushed. Environment: macOS 27.2, Apple M5 Pro, Rust 1.100 (x86_64, under Rosetta).
+- Clean handoff (PRO-34): `git status --porcelain` empty: yes. Tests on a clean `git archive` extract of `3c2dc96`: all passed, section 3.
+- Run 3: estimate 25 to 35 min, not stated before the start (my omission); actual about 20 min. Child agents: none. Context note updated: yes.
 
 ## 1. Done
 | Run | Commits (red, then code) | What |
@@ -20,7 +20,7 @@ Role: engineer
 | 2a | `8ebffa9`, `957c18d` | The rule for games; the classes program, updater, passing, service |
 | 2b | `85626fe`, `074cee1`; `e164071`, `378ba1a` | `handoff.rs`: when a session is over; doubt keeps it open |
 | 1a, 2c | `875fb7f`, **`173eed4`**, `b661302` | `launcher.rs`: Playing, Stop, play time, end |
-| 3 | `de141e5`, `1ae1a89`; `95087b4` (one more test) | Option B: a quiet leftover is let go |
+| 3 | `de141e5`, `1ae1a89`; `95087b4`, `3c2dc96` (more tests) | Option B: a quiet leftover is let go |
 
 **Correction:** my last message named one commit without its hash. It is `173eed4`, the red tests of run 2c.
 
@@ -32,7 +32,7 @@ cd /Users/vunguyenvu/Projects/myapp/vuretro/.claude/worktrees/pc-handoff
 export PATH="$HOME/.cargo/bin:$PATH" CARGO_BUILD_JOBS=4
 export CARGO_TARGET_DIR=/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target/pc-handoff
 export CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
-cargo test --locked -p vuretro-library --lib -- handoff:: wine_procs launcher::follow   # 48 tests, 13 s
+cargo test --locked -p vuretro-library --lib -- handoff:: wine_procs launcher::follow   # 49 tests, 13 s
 cargo test --locked -p vuretro-core --test service -- followed let_go                   # H15, I7, I10
 cargo test --locked -p vuretro-library --lib -- adapters::steam                         # H16
 cargo test --locked -p vuretro-library --lib -- --nocapture an_ordinary_game            # prints the times
@@ -69,7 +69,7 @@ cargo clippy --locked --all-targets -p vuretro-core -p vuretro-library -p vuretr
 | I2 | same | `a_game_that_was_played_is_never_let_go` |
 | I3 | same | `after_the_game_a_quiet_program_is_let_go_ten_minutes_later` |
 | I4 | same | `work_in_the_first_minute_does_not_count_but_...` |
-| I5 | same | `a_new_program_or_an_unreadable_time_starts_the_count_again`; `a_game_that_only_just_started_is_not_overlooked_before_letting_go` |
+| I5 | same | `a_new_program_or_an_unreadable_time_starts_the_count_again`; `a_game_that_only_just_started_is_not_overlooked_before_letting_go`; `while_a_program_is_undecided_a_quiet_one_is_not_let_go` |
 | I6 | same | `while_the_started_process_runs_nothing_is_counted` |
 | I9 | same | `sleep_is_no_part_of_the_ten_minutes` |
 | I8 | `A/wine_procs/tests.rs`, real | `the_processor_time_of_a_real_process_is_read_in_seconds` |
@@ -77,28 +77,29 @@ cargo clippy --locked --all-targets -p vuretro-core -p vuretro-library -p vuretr
 | I10 (Runner) | `A/launcher/follow.rs`, real, clock 200 times as fast | `after_letting_go_nothing_is_ended_and_the_log_says_so` |
 
 ### What to break on purpose
-I tried each of these once; the tests named failed, and the file was put back.
+I tried each of these; the tests named fail now, and the file was put back. **Three breaks failed nothing at first** (marked *); `95087b4` and `3c2dc96` add their tests.
 
 | Break | Fails |
 |---|---|
 | `handoff/quiet.rs`, `take`: never set `busy` | I2, I3, H1's fake twin |
 | `quiet.rs`, `take`: `_ => true` (unreadable counts as quiet) | I5, and five more |
 | `handoff.rs`, `is_over`: no `look` before `lets_go` | I5 |
-| `handoff.rs`, `look`: drop `newcomer` | I5, second test. **It failed nothing at first; `95087b4` adds that test** |
+| `handoff.rs`, `look`: drop `newcomer` | I5, second test * |
+| `handoff.rs`, `look`: drop `undecided && !self.in_doubt` | I5, third test * |
+| `quiet.rs`, `restart`: drop `used > PLAYED` | I4 * |
+| `quiet.rs`, `restart`: drop the 1 % since Play | I4 |
 | `handoff.rs`, `ends_prefix`: drop `!self.let_go` | I1, I10 |
 | `launcher.rs`, `poll`: drop the `Err` | I10 |
 | `tie_macos.rs`, `cpu_time`: take ticks for nanoseconds | I8 |
 | `handoff.rs`, `tied`: ages from the wall clock (run 2b) | H21 |
 | `handoff.rs`, `is_elsewhere`: always false (run 2b) | `the_wine_of_another_prefix_adds_no_wait` |
 
-Not tried: dropping `undecided` in `look`; the 60 s and "1 % since Play" rules at the first look (I4 is meant to catch them).
-
 ## 3. Self-check results — not a PASS confirmation
-On the clean extract of `95087b4`:
+On the clean extract of `3c2dc96`:
 - fmt and clippy (`-D warnings`): clean for core, library, runner and `src-tauri`.
-- Tests passed / ignored: core 370 / 1, library 845 / 24, runner 191 / 5, `src-tauri` 52 / 0. None failed.
+- Tests passed / ignored: core 370 / 1, library 846 / 24, runner 191 / 5, `src-tauri` 52 / 0. None failed.
 - H16: the 257 Steam tests have the same names and results as at `f534724`. Of the other names of that commit, only the 11 of `safe_file` are gone; `main` moved that file.
-- The 48 tests of this item, three more runs in the worktree: 48 passed each time.
+- The tests of this item, three more runs in the worktree at `95087b4`: 48 of 48 passed each time.
 - **I7 and I10 (App half) passed already at the red commit**: `App::watch` needed no change. They guard it; they do not prove new code.
 - An ordinary game (debug build, stand-in, three runs, at `b661302`): 11 to 16 ms more at the start, **about 45 ms more at the end**. Accepted by the coordinator.
 
