@@ -109,7 +109,7 @@ const CONTEXT = {
  * not move. After each call read `view`, and call `tick()` again after `view.waitMs` (null: nothing to wait for):
  *   { opening: {title, text, label} | null, notice: {text, more} | null, failure: {id, card} | null,
  *     dialog: `dialogSign`, for the sign-in dialog,
- *     row: the menu rows read "Opening Steam…", hideMessage / hideComponents: that card waits behind A, waitMs }
+ *     row: the menu rows read "Opening Steam…", hideMessage / hideComponents: that card waits behind A (the message on Home behind Play's card too), waitMs }
  */
 export function createSteamOpening({ report = () => {}, now = () => performance.now() } = {}) {
   const ctx = { ...CONTEXT };
@@ -187,7 +187,7 @@ export function createSteamOpening({ report = () => {}, now = () => performance.
       failure: failure ? { id: failure.id, card: failureCard(failure, ctx.playing, stopped) } : null,
       dialog: dialogSign(inDialog ? 'opening' : ctx.signIn && failure ? 'failed' : 'idle', { slow, end: failure, gameOpen: ctx.playing, stopped }),
       row: inProgress,
-      hideMessage: showA && ctx.home,
+      hideMessage: (showA || ctx.play) && ctx.home,
       hideComponents: showA || (ctx.home && ctx.message),
       waitMs: shown && !inProgress ? lingerUntil - t : running ? notice.left : null,
     };
