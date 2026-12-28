@@ -44,7 +44,12 @@ Context note of PLAY-LOCK-01 (process.md, PRO-37). At most 80 lines. Facts with 
 ## Commands
 - `node --test ui/src/lib/playLock.test.js ui/src/lib/playLock.render.test.js ui/src/lib/playLock.home.test.js`; `cargo test -p vuretro-core --test service play_lock`.
 - `npm run build`, then one scenario at a time: `node scripts/ui-shots.mjs --item PLAY-LOCK-01 --out <scratch> library:play-lock:grid` (also list, menu, starting, native, welcome) and `home:play-lock:open` (also confirm, other, jump, menu, demo, starting, steam-wait, welcome); `--size 1000x640`.
-- `npm test` hung twice: one render test (`launchcard`, then `Shelf.render`, both untouched) did not end its Vite server. Run again, all pass; cause not known.
+- The page has more scenarios: `library:play-lock:wizard`, `:wizard-end`, `home:play-lock:demo-message`.
 
-## Left to do
-- Run 5 of the plan. The wizard's locked "Play now" has no page scenario. `playingNote` has no reader (its text is fixed by `quickExit.test.js`).
+## Run 5 (engineer, 2026-12-29)
+- `npm test` hung now and then, in any test that starts a Vite server, not only in this item's. Under a stress run (the 16 Vite test files side by side) 6 of about 18 rounds hung; the process had nothing left but its pipes, so it waited for a promise that never ends. `vite.config.js` now starts no packages scan, watcher or socket when Node's test runner runs it (`NODE_TEST_CONTEXT`): 0 of 10 rounds. Which of the three it was is not known.
+- `playLock.test.js` left real timers of 5 s behind; it has one fake clock now.
+- The Playing banner tells App (`canStop`) whether it has its Stop: Toasts and the quick-exit card follow it.
+- `playingNote` is gone; `quickExit.test.js` no longer expects it.
+- With PC-HANDOFF-1: `crates/library/src/adapters/launcher/follow.rs`, `the_other_games_stay_locked_until_the_game_that_a_launcher_started_has_ended` (the real App and real processes, no Wine).
+- Builds: one at a time through `lockf` on `.claude/cargo-target/.one-build`, with `taskpolicy -c utility` and 3 jobs (the user's Mac gets hot).

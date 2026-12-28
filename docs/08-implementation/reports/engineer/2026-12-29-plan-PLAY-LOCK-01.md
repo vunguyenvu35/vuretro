@@ -41,9 +41,9 @@ Steam sign (STEAM-STARTING-1), safe saving (SEC-AUDIT-1.3), DATA-SAFE-SAVES-1 an
 | 3 | Library and the shared places: buttons, Continue card, save slots, list and grid (dim after 300 ms, badge), game menu with its note row, wizard, native games, demo; the banner's second line | 40 min | done |
 | 4 | Home: the pill's cases, focus and widening of the shelf, the Stop confirm, the banner's button only without a tile, W2b on a restored Steam wait card | 40 min | done |
 | 4b | A Windows game that is set up for Play counts as starting (design section 7): `prepare_pc`, `overview()`, `onPrepared` | 20 min | done |
-| 5 | Screenshots of the real page (`ui-shots`), guide, UI.md, changelog, trace documents, checks on a clean extract, handoff | 40 min | open |
+| 5 | Screenshots of the real page (`ui-shots`), guide, UI.md, changelog, trace documents, checks on a clean extract, handoff | 40 min | done: see the handoff report |
 
-T1 to T7 are ruled in design section 7. **Merge only after run 5.** One after the other (shared files), no child agents.
+T1 to T7 are ruled in design section 7. One after the other (shared files), no child agents.
 
 ## 4. Tests
 - Existing: all of `vuretro-core` unchanged (`only_one_game_can_be_open_at_a_time` guards the refusal); `npm test`.
