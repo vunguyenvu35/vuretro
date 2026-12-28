@@ -172,3 +172,41 @@ cargo test --locked -p vuretro-library --lib -- --ignored --exact --nocapture ad
 - A window that is minimised, or on another Space, at every look does not count.
 - `after_letting_go_nothing_is_ended_and_the_log_says_so` now reads the real list of windows, so it needs a session with a screen. Without one nothing is let go, and the test fails after 30 s.
 - Whether macOS shows a permission question was not watched for on the screen; the reading gave its result without waiting for one.
+
+## 7. Fix round after the first test (addendum; `4321e92`, F1 to F3 and the unsteady test)
+Where this section differs from the ones above, it holds. Head of the code and tests: `8361a4d`; after it only this report, the changelog and the context note changed. Estimate 15 min, actual about 18 min.
+
+| Commit | What |
+|---|---|
+| `9857ff0` | Merge of `origin/main` (`395cddc`), no conflict. **Its message is wrong:** REN-04 is the change of a game's renderer, not renamed games |
+| `c5a5bf2` | F1's failing test; the tests for F2 and F3; the lock (below) |
+| `623c6ae` | F1's fix |
+| `8361a4d` | A second unsteady test |
+
+- **F1:** `beclient` and `beservice` count only at the start of the file name. Of the others, `crashpad` had the same fault (`CrashPaddle.exe`), so it is now `crashpad_handler`, the name of that program. **For the TA:** the design (`2d25cbf`) still lists `crashpad` anywhere; I followed its own rule "when in doubt it is a game". `crashhandler`, `crashreport`, `crashsender`, `bssndrpt` and `easyanticheat` stay: I know no word of a game that holds them.
+- **F2:** `a_prefix_that_cannot_be_read_does_not_end_the_session`. It fails when such a look counts as complete (tried).
+- **F3:** `waiting_alone_waits_for_the_game_too` now asks, right before the game's end, that it is alive and that `-k` has not run. It fails with the loop switched off (tried).
+
+### The unsteady test: it was the test
+- **Cause, seen:** four runs of the suite at once, with a line added for the try. In 31 of 32 the started process had ended, and the session waited for another test's stand-in that had just started and held no server yet. The app sees the programs of every test, also of another run on this Mac. `the_session_ends_with_the_game_...` failed for the same reason.
+- **Cure:** tests that start stand-ins hold a lock file shared by all runs on this Mac (`stand_ins` in `wine_procs/tests.rs`); the three that measure how fast a session ends hold it alone. A Steam test that starts stand-ins got one line for it. The fixed 100 ms became a wait for the real end of the process.
+- **It proves the same:** still "at the first look". It fails when an ordinary game is made to wait (tried).
+- **A second one:** `stop_ends_a_game_that_was_handed_off_...` failed in 5 of 20 such runs, because its launcher had not ended yet when Stop came. It now waits for the hand-off.
+- Since `8361a4d`: 20 of 20 runs passed, four at a time. A run of `launcher::follow` alone now takes 21 s instead of 13. Runs of an older commit do not know the lock and can still disturb.
+
+### Can an ordinary game really wait 5 s?
+Yes, but I expect it rarely; I have no measured rate.
+- **When:** a Wine program must have started so shortly before the game's end that it holds no server yet at the one look. One that already holds its server, of this or another prefix, adds no wait.
+- **How long:** the app looks again every 250 ms, so the wait ends when the program shows whose it is. The full 5 s come only when it never does. A service of the game's own prefix is told by its path once it holds the server.
+- **Most likely** with Steam or a second Windows game starting beside it. The Tester's ordinary game with real Wine showed no such wait (802 to 814 ms, against 794 to 800).
+- **What the person sees:** the game's window is gone, and "Playing" stays on for that time. It is not counted as play time, and nothing is lost.
+
+### Self-check on a clean extract of `8361a4d`, not a PASS confirmation
+- fmt and clippy clean: core, library, runner, `src-tauri`.
+- Passed / ignored: core 371 / 1, library 924 / 27, runner 191 / 5, `src-tauri` 56 / 0. None failed.
+- H16: the 257 Steam tests have the same names and results as at `f534724`.
+
+### Limits
+- Programs under `C:\windows\` are waited for 5 s only, so a game run by `javaw.exe` or `winevdm.exe` from there would be stopped (Tester, O2; the design's rule).
+- I ran no real Wine. A crash reporter built on Crashpad under another name than `crashpad_handler` now holds "Playing" until it ends, is let go, or Stop.
+- Not changed: `USE-CASES.md` still says "not built" (Tester, O5; the BA's file).

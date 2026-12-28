@@ -70,7 +70,7 @@ Adapters are in `crates/library/src/adapters/`.
 - `handoff/quiet.rs` `Quiet`: processor time of each held program once a minute, a full look before letting go. A new process that may be the prefix's, or a time or window list that cannot be read, starts the ten minutes again.
 - First seen when the launcher ends, a program's first minute is not judged: a quiet one is let go 11 minutes after the launcher. After a game the leftover is known already: 10 minutes.
 - Run 3b: also busy at the first look with 6 s that are 1 % of the time since Play, and for life once a window of its PID was seen (`ProcSys::mac_windows`; the list is read in `wine_procs/windows_macos.rs`, moved from Steam). Another prefix's new process no longer restarts the count.
-- Ta review of run 3 (same note): 11 minutes holds. Run 3b before the merge: a program that showed a window is busy for life; also a floor of 6 s for the 1 % since Play, and another prefix's new process does not restart the count.
+- After the first test: only `crashpad_handler`, not `crashpad`, is a helper; `beclient` and `beservice` at the start of the name only. Tests with stand-ins take a lock shared by all runs on this Mac (`wine_procs/tests.rs` `stand_ins`): the app sees the programs of every test, and a new one makes the end of a game wait.
 - `let_go()`: `poll` answers `Err`, `ends_prefix()` is false, so `wait` does nothing.
 - Under Rosetta `mach_timebase_info` says 1/1 while `proc_pid_rusage` still counts 24 MHz ticks (measured): `tie_macos::cpu_time` asks `hw.tbfrequency`.
 
