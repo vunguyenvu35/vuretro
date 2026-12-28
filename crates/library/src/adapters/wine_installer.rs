@@ -19,6 +19,8 @@ use super::native_installer::{find_tool, run, search_path};
 use super::pc_profile;
 use super::pc_recipes::{self, Recipe};
 use super::pe_info;
+#[cfg(test)]
+use super::renderer_files::{self, Folder, Outcome, Record};
 use crate::iso::Iso;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -855,6 +857,16 @@ fn install_dxvk(prefix: &Path, dxvk: &Path, rel: &DxvkRelease) -> Result<(), Str
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+fn library_folders(_: &Paths, _: &Path, _: &Path) -> Vec<Folder> {
+    Vec::new()
+}
+
+#[cfg(test)]
+fn put_back_renderer(_: &[Folder], _: &str, _: &Record) -> Vec<Outcome> {
+    Vec::new()
 }
 
 /// Put the Unix library of a release (DXMT's `winemetal.so`) in the folder of Unix libraries of
@@ -6129,6 +6141,234 @@ exit 0
         assert_eq!(dxvk_for("dxvk9").unwrap().1, "dxvk9");
         assert_eq!(dxvk_for("dxvk9").unwrap().0.dlls, ["d3d9.dll"]);
         assert!(dxvk_for("wined3d").is_none());
+    }
+
+    /// A made-up engine, releases and a game's Windows for the changes of renderer (REN-04). Every
+    /// file holds a text that says whose it is.
+    struct Renderers {
+        dir: PathBuf,
+        paths: Paths,
+        env: WineEnv,
+        ready: Ready,
+    }
+
+    impl Renderers {
+        const KINDS: [(&'static str, &'static str); 2] =
+            [("x86_64-windows", "system32"), ("i386-windows", "syswow64")];
+
+        fn new(name: &str) -> Renderers {
+            let dir = temp(name);
+            let paths = Paths::new(dir.join("data"));
+            let game = Renderers {
+                env: WineEnv {
+                    wine: dir.join("engine/bin/wine"),
+                    prefix: dir.join("prefix"),
+                    extra: Vec::new(),
+                },
+                ready: Ready {
+                    program: "C:\\g.exe".into(),
+                    size: "800x600".into(),
+                    mode: "desktop".into(),
+                    marks: Vec::new(),
+                },
+                paths,
+                dir,
+            };
+            let wine = ["d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll"];
+            for (arch, folder) in Self::KINDS {
+                game.fill(&game.dir.join("engine/lib/wine").join(arch), &wine, "wine");
+                game.fill(&game.windows(folder), &wine, "wine");
+            }
+            std::fs::create_dir_all(game.dir.join("engine/lib/wine/x86_64-unix")).unwrap();
+            for (rel, text) in [(&DXVK, "dxvk"), (&DXVK9, "dxvk9"), (&DXMT, "dxmt")] {
+                let release = game.paths.native_dir().join("wine").join(rel.dir);
+                game.fill(&release.join(rel.x64), rel.dlls, text);
+                game.fill(&release.join(rel.x32), rel.dlls, text);
+                if let Some(lib) = rel.unix_lib {
+                    std::fs::create_dir_all(release.join(lib).parent().unwrap()).unwrap();
+                    std::fs::write(release.join(lib), "so").unwrap();
+                }
+            }
+            game
+        }
+
+        fn fill(&self, dir: &Path, names: &[&str], text: &str) {
+            std::fs::create_dir_all(dir).unwrap();
+            let kind = dir.file_name().unwrap().to_string_lossy();
+            let bits = if ["x64", "x86_64-windows", "system32"].contains(&&*kind) {
+                64
+            } else {
+                32
+            };
+            for name in names {
+                std::fs::write(dir.join(name), format!("{text}{bits}")).unwrap();
+            }
+        }
+
+        fn windows(&self, folder: &str) -> PathBuf {
+            self.env.prefix.join("drive_c/windows").join(folder)
+        }
+
+        /// Start the game with this renderer, as far as its libraries are concerned.
+        fn play(&mut self, renderer: &str) {
+            let mut recipe = pc_recipes::by_id("generic").clone();
+            recipe.renderer = renderer.into();
+            let folder = self.dir.join("game");
+            apply_profile(
+                &self.paths,
+                &self.env,
+                &PcProfile::default(),
+                &recipe,
+                &folder,
+                &mut self.ready,
+                &|_| {},
+            );
+        }
+
+        /// What the library `name` holds in `system32` and in `syswow64`.
+        fn text(&self, name: &str) -> [Option<String>; 2] {
+            ["system32", "syswow64"]
+                .map(|f| std::fs::read_to_string(self.windows(f).join(name)).ok())
+        }
+
+        fn put_back(&self, mark: &str) {
+            let folders = library_folders(&self.paths, &self.env.wine, &self.env.prefix);
+            let done = put_back_renderer(&folders, mark, &Record::default());
+            assert_eq!(renderer_files::failure(&done), None);
+        }
+
+        fn is(&self, name: &str, text: &str) {
+            let both = [64, 32].map(|b| Some(format!("{text}{b}")));
+            assert_eq!(self.text(name), both, "{name}");
+        }
+    }
+
+    impl Drop for Renderers {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// REN-04, R1
+    #[test]
+    fn going_back_to_dxvk_after_dxmt_puts_dxvk_in_again() {
+        let mut game = Renderers::new("ren-r1");
+        for renderer in ["dxvk", "dxmt", "dxvk"] {
+            game.play(renderer);
+        }
+        game.is("d3d11.dll", "dxvk");
+        game.is("dxgi.dll", "dxvk");
+        assert_eq!(game.text("winemetal.dll"), [None, None]);
+    }
+
+    /// REN-04, R2
+    #[test]
+    fn wines_own_renderer_after_dxmt_has_wines_own_libraries() {
+        let mut game = Renderers::new("ren-r2");
+        for renderer in ["dxmt", "wined3d"] {
+            game.play(renderer);
+        }
+        for name in ["d3d10core.dll", "d3d11.dll", "dxgi.dll"] {
+            game.is(name, "wine");
+        }
+        assert_eq!(game.text("winemetal.dll"), [None, None]);
+    }
+
+    /// REN-04, P3 (d), through the code that sets a game up
+    #[test]
+    fn a_library_of_someone_else_is_kept_when_a_game_gets_its_first_renderer() {
+        for renderer in ["dxvk", "dxmt"] {
+            let mut game = Renderers::new("ren-p3");
+            game.fill(&game.windows("system32"), &["d3d11.dll"], "mine");
+            game.play(renderer);
+            game.is("d3d11.dll", renderer);
+            assert_eq!(
+                game.text("d3d11.dll.vuretro-kept"),
+                [Some("mine64".into()), None]
+            );
+            assert_eq!(game.text("dxgi.dll.vuretro-kept"), [None, None]);
+        }
+    }
+
+    /// REN-04: DXMT runs from a copy of the engine that has DXMT's libraries. Wine's own, of the
+    /// engine the copy was made of, are still known: they are not kept beside for nothing.
+    #[test]
+    fn wines_own_libraries_are_known_to_the_engine_copy_of_dxmt() {
+        let mut game = Renderers::new("ren-copy");
+        let engine = engines::engines_dir(&game.paths).join("mine");
+        std::fs::create_dir_all(engine.parent().unwrap()).unwrap();
+        std::fs::rename(game.dir.join("engine"), &engine).unwrap();
+        std::fs::create_dir_all(engine.join("bin")).unwrap();
+        std::fs::write(engine.join("bin/wine"), "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(engine.join("bin/wine"), mode).unwrap();
+        }
+        let real = engine.join("bin/wine").canonicalize().unwrap();
+        let copy = engines::copies_dir(&game.paths)
+            .join(copy_key(&real))
+            .join("mine");
+        for (arch, _) in Renderers::KINDS {
+            game.fill(&copy.join("lib/wine").join(arch), DXMT.dlls, "dxmt");
+        }
+        std::fs::create_dir_all(copy.join("lib/wine/x86_64-unix")).unwrap();
+        game.env.wine = copy.join("bin/wine");
+        game.play("dxmt");
+        game.is("d3d11.dll", "dxmt");
+        for name in DXMT.dlls {
+            assert_eq!(
+                game.text(&format!("{name}.vuretro-kept")),
+                [None, None],
+                "{name}"
+            );
+        }
+    }
+
+    /// REN-04, P1
+    #[test]
+    fn direct3d_9_is_wines_own_again_after_dxvk() {
+        let mut game = Renderers::new("ren-p1");
+        game.play("dxvk9");
+        game.is("d3d9.dll", "dxvk9");
+        game.put_back("dxvk9");
+        game.is("d3d9.dll", "wine");
+    }
+
+    /// REN-04, P4: D3DMetal is only ever in `system32`.
+    #[test]
+    fn putting_d3dmetal_back_does_not_look_at_the_32_bit_folder() {
+        let game = Renderers::new("ren-p4");
+        let names = ["d3d10.dll", "d3d11.dll"];
+        let toolkit = gptk::dir(&game.paths).join("lib/wine/x86_64-windows");
+        game.fill(&toolkit, &names, "apple");
+        game.fill(&game.windows("system32"), &names, "apple");
+        game.fill(&game.windows("syswow64"), &names, "mine");
+        game.put_back(gptk::MARK);
+        assert_eq!(game.text("d3d10.dll"), [None, Some("mine32".into())]);
+        assert_eq!(
+            game.text("d3d11.dll"),
+            [Some("wine64".into()), Some("mine32".into())]
+        );
+    }
+
+    /// REN-04, R11 and R10: a Windows of one kind, and a game's own library in its folder
+    #[test]
+    fn a_windows_with_no_32_bit_part_and_the_games_own_library() {
+        let mut game = Renderers::new("ren-r11");
+        std::fs::remove_dir_all(game.windows("syswow64")).unwrap();
+        std::fs::create_dir_all(game.dir.join("game")).unwrap();
+        std::fs::write(game.dir.join("game/d3d9.dll"), "mine").unwrap();
+        game.play("dxvk9");
+        assert_eq!(game.text("d3d9.dll"), [Some("dxvk964".into()), None]);
+        game.put_back("dxvk9");
+        assert_eq!(game.text("d3d9.dll"), [Some("wine64".into()), None]);
+        assert!(!game.windows("syswow64").exists());
+        assert_eq!(
+            std::fs::read(game.dir.join("game/d3d9.dll")).unwrap(),
+            b"mine"
+        );
     }
 
     #[test]

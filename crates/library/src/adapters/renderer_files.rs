@@ -1,0 +1,511 @@
+//! The libraries of a renderer in the Windows of a game: putting them in, and putting Wine's own
+//! back (REN-04). Knows nothing of games: the folders, the record and where known libraries are
+//! come in as arguments.
+//!
+//! **Only the bytes prove whose a file is.** A library that is not proved to be of a renderer or of
+//! Wine is never removed, and never replaced before a copy of it is beside it.
+
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+/// What a line of the record starts with, in the file `ready` of a game.
+const RECORD: &str = "lib:";
+/// The copy of a library of someone else, beside the one that took its name.
+const KEPT: &str = "vuretro-kept";
+/// A library that is being copied: it takes its real name when it is whole.
+const NEW: &str = "vuretro-new";
+
+/// One folder of libraries of a Windows, and where the same kind (64-bit or 32-bit) of known
+/// libraries is. The two kinds are never mixed.
+pub(super) struct Folder {
+    /// `system32` or `syswow64`: how the record calls it.
+    pub name: &'static str,
+    /// The folder in the game's Windows.
+    pub target: PathBuf,
+    /// Wine's own libraries of this kind, in the engine the game is about to use.
+    pub engine: PathBuf,
+    /// More folders with libraries that are known: the releases on this disk.
+    pub known: Vec<PathBuf>,
+}
+
+/// The SHA-256 of the libraries that were put in: lines `lib:system32/dxgi.dll=<sha256>`.
+#[derive(Default)]
+pub(super) struct Record(Vec<(String, String)>);
+
+impl Record {
+    /// The record in the lines of `ready`; the other lines are not looked at.
+    pub fn of(lines: &[String]) -> Record {
+        Record(
+            lines
+                .iter()
+                .filter_map(|l| l.strip_prefix(RECORD)?.split_once('='))
+                .map(|(file, sha)| (file.to_string(), sha.to_string()))
+                .collect(),
+        )
+    }
+
+    fn has(&self, folder: &str, name: &str, bytes: &[u8]) -> bool {
+        let file = format!("{folder}/{name}");
+        let mut lines = self.0.iter().filter(|(f, _)| *f == file).peekable();
+        lines.peek().is_some() && {
+            let sha = sha256(bytes);
+            lines.any(|(_, s)| *s == sha)
+        }
+    }
+}
+
+/// What was done with one library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum What {
+    /// It was right already, or there was nothing to do.
+    Nothing,
+    /// Wine's own took the place.
+    PutBack,
+    /// The renderer's took the place.
+    PutIn,
+    /// It was the renderer's, and Wine has none of this name.
+    Removed,
+    /// It stays on purpose: trying again would change nothing.
+    Left(&'static str),
+    /// It is as it was; to be tried again.
+    Failed(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Outcome {
+    pub folder: &'static str,
+    pub name: String,
+    pub what: What,
+    /// The name of the copy that holds the library of someone else that was there.
+    pub kept: Option<String>,
+}
+
+/// The first failure of `outcomes`, in words.
+pub(super) fn failure(outcomes: &[Outcome]) -> Option<String> {
+    outcomes.iter().find_map(|o| match &o.what {
+        What::Failed(e) => Some(format!("{}/{}: {e}", o.folder, o.name)),
+        _ => None,
+    })
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The lines of the record for the libraries `names` of the folder `from`.
+pub(super) fn record_lines(_: &str, _: &Path, _: &[&str]) -> Result<Vec<String>, String> {
+    Ok(Vec::new())
+}
+
+pub(super) fn put_back(_: &Folder, _: &[&str], _: &Record) -> Vec<Outcome> {
+    Vec::new()
+}
+
+pub(super) fn put_in(folder: &Folder, from: &Path, names: &[&str], _: &Record) -> Vec<Outcome> {
+    names
+        .iter()
+        .map(|name| Outcome {
+            folder: folder.name,
+            name: name.to_string(),
+            what: match fs::copy(from.join(name), folder.target.join(name)) {
+                Ok(_) => What::PutIn,
+                Err(e) => What::Failed(e.to_string()),
+            },
+            kept: None,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    const DXVK: [&str; 3] = ["d3d10core.dll", "d3d11.dll", "dxgi.dll"];
+    const DXMT: [&str; 4] = ["d3d10core.dll", "d3d11.dll", "dxgi.dll", "winemetal.dll"];
+    const D3DMETAL: [&str; 4] = ["d3d11.dll", "d3d12.dll", "atidxx64.dll", "nvapi64.dll"];
+
+    /// A made-up engine, releases and Windows. Every file holds a text that says whose it is.
+    struct Pc {
+        dir: TempDir,
+        x64: Folder,
+        x32: Folder,
+    }
+
+    fn fill(dir: &Path, names: &[&str], text: &str) {
+        fs::create_dir_all(dir).unwrap();
+        for name in names {
+            fs::write(dir.join(name), format!("{text} {name}")).unwrap();
+        }
+    }
+
+    impl Pc {
+        fn new() -> Pc {
+            let dir = tempfile::tempdir().unwrap();
+            let at = |p: &str| dir.path().join(p);
+            let wine = ["d3d10core.dll", "d3d11.dll", "d3d12.dll", "dxgi.dll"];
+            for bits in ["64", "32"] {
+                fill(
+                    &at(&format!("engine/{bits}")),
+                    &wine,
+                    &format!("wine{bits}"),
+                );
+                fill(
+                    &at(&format!("windows/{bits}")),
+                    &wine,
+                    &format!("wine{bits}"),
+                );
+                fill(&at(&format!("dxvk/{bits}")), &DXVK, &format!("dxvk{bits}"));
+                fill(&at(&format!("dxmt/{bits}")), &DXMT, &format!("dxmt{bits}"));
+            }
+            fill(&at("gptk/64"), &D3DMETAL, "apple64");
+            let folder = |name, bits: &str| Folder {
+                name,
+                target: at(&format!("windows/{bits}")),
+                engine: at(&format!("engine/{bits}")),
+                known: ["dxvk", "dxmt", "gptk"]
+                    .map(|r| at(&format!("{r}/{bits}")))
+                    .to_vec(),
+            };
+            let (x64, x32) = (folder("system32", "64"), folder("syswow64", "32"));
+            Pc { dir, x64, x32 }
+        }
+
+        fn at(&self, p: &str) -> PathBuf {
+            self.dir.path().join(p)
+        }
+
+        /// The content of a file of `system32`.
+        fn text(&self, name: &str) -> Option<String> {
+            fs::read_to_string(self.x64.target.join(name)).ok()
+        }
+
+        fn write(&self, name: &str, text: &str) {
+            fs::write(self.x64.target.join(name), text).unwrap();
+        }
+
+        /// The renderer is put in as it will be: the record first, then the libraries.
+        fn put_in(&self, release: &str, names: &[&str]) -> Record {
+            let from = self.at(release);
+            let record = Record::of(&record_lines("system32", &from, names).unwrap());
+            let done = put_in(&self.x64, &from, names, &record);
+            assert_eq!(failure(&done), None);
+            record
+        }
+
+        /// Every name in `system32`, sorted.
+        fn names(&self) -> Vec<String> {
+            let mut names: Vec<_> = fs::read_dir(&self.x64.target)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    fn of<'a>(done: &'a [Outcome], name: &str) -> &'a Outcome {
+        done.iter().find(|o| o.name == name).expect(name)
+    }
+
+    #[test]
+    fn wines_own_libraries_come_back_and_a_known_one_it_lacks_goes() {
+        let pc = Pc::new();
+        pc.put_in("dxmt/64", &DXMT);
+        assert_eq!(pc.text("winemetal.dll").unwrap(), "dxmt64 winemetal.dll");
+        let done = put_back(&pc.x64, &DXMT, &Record::default());
+        assert_eq!(pc.text("d3d11.dll").unwrap(), "wine64 d3d11.dll");
+        assert_eq!(pc.text("dxgi.dll").unwrap(), "wine64 dxgi.dll");
+        assert_eq!(pc.text("winemetal.dll"), None);
+        assert_eq!(of(&done, "d3d11.dll").what, What::PutBack);
+        assert_eq!(of(&done, "winemetal.dll").what, What::Removed);
+        // nothing is left of the work, and nothing was kept
+        assert_eq!(
+            pc.names(),
+            ["d3d10core.dll", "d3d11.dll", "d3d12.dll", "dxgi.dll"]
+        );
+        // R5, the files: again, and nothing is written
+        let done = put_back(&pc.x64, &DXMT, &Record::default());
+        assert!(done.iter().all(|o| o.what == What::Nothing), "{done:?}");
+    }
+
+    #[test]
+    fn a_library_that_is_not_there_is_put_back_only_when_wine_has_it() {
+        let pc = Pc::new();
+        fs::remove_file(pc.x64.target.join("dxgi.dll")).unwrap();
+        let done = put_back(&pc.x64, &DXMT, &Record::default());
+        assert_eq!(pc.text("dxgi.dll").unwrap(), "wine64 dxgi.dll");
+        assert_eq!(of(&done, "winemetal.dll").what, What::Nothing);
+    }
+
+    /// R3
+    #[test]
+    fn nothing_of_d3dmetal_is_left_for_dxvk() {
+        let pc = Pc::new();
+        let record = pc.put_in("gptk/64", &D3DMETAL);
+        put_back(&pc.x64, &D3DMETAL, &record);
+        pc.put_in("dxvk/64", &DXVK);
+        assert_eq!(pc.text("nvapi64.dll"), None);
+        assert_eq!(pc.text("atidxx64.dll"), None);
+        assert_eq!(pc.text("d3d12.dll").unwrap(), "wine64 d3d12.dll");
+        assert_eq!(pc.text("d3d11.dll").unwrap(), "dxvk64 d3d11.dll");
+    }
+
+    /// P2: the copy cannot be made.
+    #[test]
+    fn a_copy_that_fails_leaves_the_library_whole() {
+        let pc = Pc::new();
+        pc.put_in("dxmt/64", &DXMT);
+        fs::create_dir(pc.x64.target.join("d3d11.dll.vuretro-new")).unwrap();
+        for done in [
+            put_back(&pc.x64, &DXMT, &Record::default()),
+            put_in(&pc.x64, &pc.at("dxvk/64"), &DXVK, &Record::default()),
+        ] {
+            assert!(failure(&done).unwrap().starts_with("system32/d3d11.dll: "));
+            assert_eq!(pc.text("d3d11.dll").unwrap(), "dxmt64 d3d11.dll");
+        }
+        // the others are done all the same
+        assert_eq!(pc.text("dxgi.dll").unwrap(), "dxvk64 dxgi.dll");
+    }
+
+    #[test]
+    fn what_a_cut_copy_left_is_not_in_the_way() {
+        let pc = Pc::new();
+        pc.write("d3d11.dll.vuretro-new", "dxv");
+        pc.put_in("dxvk/64", &DXVK);
+        assert_eq!(pc.text("d3d11.dll").unwrap(), "dxvk64 d3d11.dll");
+        assert_eq!(pc.text("d3d11.dll.vuretro-new"), None);
+    }
+
+    /// P3 (a), (b), (c)
+    #[test]
+    fn a_library_of_someone_else_is_never_lost_when_wines_own_come_back() {
+        let pc = Pc::new();
+        let record = pc.put_in("dxmt/64", &DXMT);
+        pc.write("winemetal.dll", "mine a");
+        pc.write("nvapi64.dll", "mine b");
+        pc.write("d3d11.dll", "mine c");
+        let done = put_back(&pc.x64, &[&DXMT[..], &["nvapi64.dll"]].concat(), &record);
+        assert_eq!(pc.text("winemetal.dll").unwrap(), "mine a");
+        assert_eq!(pc.text("nvapi64.dll").unwrap(), "mine b");
+        assert_eq!(pc.text("d3d11.dll.vuretro-kept").unwrap(), "mine c");
+        assert_eq!(pc.text("d3d11.dll").unwrap(), "wine64 d3d11.dll");
+        for name in ["winemetal.dll", "nvapi64.dll"] {
+            assert!(matches!(of(&done, name).what, What::Left(_)), "{done:?}");
+        }
+        assert_eq!(
+            of(&done, "d3d11.dll").kept.as_deref(),
+            Some("d3d11.dll.vuretro-kept")
+        );
+        assert_eq!(failure(&done), None, "left on purpose is done");
+    }
+
+    /// P3 (d)
+    #[test]
+    fn a_library_of_someone_else_is_kept_before_a_first_renderer() {
+        let pc = Pc::new();
+        pc.write("d3d11.dll", "mine");
+        pc.put_in("dxvk/64", &DXVK);
+        assert_eq!(pc.text("d3d11.dll.vuretro-kept").unwrap(), "mine");
+        assert_eq!(pc.text("d3d11.dll").unwrap(), "dxvk64 d3d11.dll");
+        assert_eq!(
+            pc.text("dxgi.dll.vuretro-kept"),
+            None,
+            "Wine's own is known"
+        );
+    }
+
+    /// P7, the files
+    #[cfg(unix)]
+    #[test]
+    fn a_link_and_a_folder_are_left_as_they_are() {
+        let pc = Pc::new();
+        let outside = pc.at("outside.dll");
+        fs::write(&outside, "outside").unwrap();
+        let (link, folder) = (
+            pc.x64.target.join("d3d11.dll"),
+            pc.x64.target.join("dxgi.dll"),
+        );
+        fs::remove_file(&link).unwrap();
+        fs::remove_file(&folder).unwrap();
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("inside"), "inside").unwrap();
+        for done in [
+            put_in(&pc.x64, &pc.at("dxvk/64"), &DXVK, &Record::default()),
+            put_back(&pc.x64, &DXVK, &Record::default()),
+        ] {
+            for name in ["d3d11.dll", "dxgi.dll"] {
+                assert!(matches!(of(&done, name).what, What::Left(_)), "{done:?}");
+            }
+            assert_eq!(failure(&done), None);
+        }
+        assert_eq!(fs::read_link(&link).unwrap(), outside);
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "outside");
+        assert_eq!(fs::read_to_string(folder.join("inside")).unwrap(), "inside");
+        assert_eq!(
+            pc.names(),
+            ["d3d10core.dll", "d3d11.dll", "d3d12.dll", "dxgi.dll"]
+        );
+    }
+
+    /// The name of the unfinished copy is a link: what it leads to is not written.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_with_the_name_of_an_unfinished_copy_is_not_followed() {
+        let pc = Pc::new();
+        let outside = pc.at("outside.dll");
+        fs::write(&outside, "outside").unwrap();
+        let link = pc.x64.target.join("d3d11.dll.vuretro-new");
+        std::os::unix::fs::symlink(&outside, link).unwrap();
+        let done = put_in(&pc.x64, &pc.at("dxvk/64"), &DXVK, &Record::default());
+        assert!(failure(&done).is_some());
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "outside");
+        assert_eq!(pc.text("d3d11.dll").unwrap(), "wine64 d3d11.dll");
+    }
+
+    /// R10, in the folder
+    #[test]
+    fn a_library_of_another_name_is_not_touched() {
+        let pc = Pc::new();
+        pc.write("d3d9.dll", "mine");
+        pc.write("game.dll", "dxmt64 game.dll");
+        let record = pc.put_in("dxmt/64", &DXMT);
+        put_back(&pc.x64, &DXMT, &record);
+        assert_eq!(pc.text("d3d9.dll").unwrap(), "mine");
+        assert_eq!(pc.text("game.dll").unwrap(), "dxmt64 game.dll");
+    }
+
+    /// The part of R12 that is about files: the record alone proves them.
+    #[test]
+    fn the_record_knows_a_library_whose_release_is_gone() {
+        let pc = Pc::new();
+        let record = pc.put_in("dxmt/64", &DXMT);
+        fs::remove_dir_all(pc.at("dxmt")).unwrap();
+        let done = put_back(&pc.x64, &DXMT, &record);
+        assert_eq!(of(&done, "winemetal.dll").what, What::Removed);
+        assert!(done.iter().all(|o| o.kept.is_none()), "{done:?}");
+        assert_eq!(
+            pc.names(),
+            ["d3d10core.dll", "d3d11.dll", "d3d12.dll", "dxgi.dll"]
+        );
+    }
+
+    /// The record is of a name in a folder: the same bytes under another name are not known.
+    #[test]
+    fn the_record_is_read_for_its_own_name_and_folder() {
+        let pc = Pc::new();
+        let other = |file: &str| {
+            Record::of(&[
+                "dxmt".to_string(),
+                format!("lib:{file}={}", sha256(b"mine")),
+            ])
+        };
+        pc.write("winemetal.dll", "mine");
+        for file in ["system32/dxgi.dll", "syswow64/winemetal.dll"] {
+            put_back(&pc.x64, &DXMT, &other(file));
+            assert_eq!(pc.text("winemetal.dll").as_deref(), Some("mine"), "{file}");
+        }
+        put_back(&pc.x64, &DXMT, &other("system32/winemetal.dll"));
+        assert_eq!(pc.text("winemetal.dll"), None);
+    }
+
+    /// R13, the files: no record, no release.
+    #[test]
+    fn with_no_proof_the_old_ones_are_beside_or_stay() {
+        let pc = Pc::new();
+        pc.put_in("dxmt/64", &DXMT);
+        fs::remove_dir_all(pc.at("dxmt")).unwrap();
+        let done = put_back(&pc.x64, &DXMT, &Record::default());
+        assert_eq!(pc.text("d3d11.dll").unwrap(), "wine64 d3d11.dll");
+        assert_eq!(
+            pc.text("d3d11.dll.vuretro-kept").unwrap(),
+            "dxmt64 d3d11.dll"
+        );
+        assert_eq!(pc.text("winemetal.dll").unwrap(), "dxmt64 winemetal.dll");
+        assert!(matches!(of(&done, "winemetal.dll").what, What::Left(_)));
+    }
+
+    /// R14: an earlier copy is never written over.
+    #[test]
+    fn a_second_library_of_someone_else_has_its_own_copy() {
+        let pc = Pc::new();
+        for text in ["mine 1", "mine 2", "mine 1"] {
+            pc.write("d3d11.dll", text);
+            put_back(&pc.x64, &["d3d11.dll"], &Record::default());
+        }
+        assert_eq!(pc.text("d3d11.dll.vuretro-kept").unwrap(), "mine 1");
+        assert_eq!(pc.text("d3d11.dll.vuretro-kept-2").unwrap(), "mine 2");
+        assert_eq!(pc.text("d3d11.dll.vuretro-kept-3"), None, "the same bytes");
+    }
+
+    /// R14: the copy beside cannot be made (the folder may not be written).
+    #[cfg(unix)]
+    #[test]
+    fn without_a_copy_beside_the_library_is_not_changed() {
+        use std::os::unix::fs::PermissionsExt;
+        let pc = Pc::new();
+        pc.write("d3d11.dll", "mine");
+        let mode = |m| fs::set_permissions(&pc.x64.target, fs::Permissions::from_mode(m)).unwrap();
+        mode(0o555);
+        let back = put_back(&pc.x64, &["d3d11.dll"], &Record::default());
+        let new = put_in(
+            &pc.x64,
+            &pc.at("dxvk/64"),
+            &["d3d11.dll"],
+            &Record::default(),
+        );
+        mode(0o755);
+        for done in [back, new] {
+            assert!(failure(&done).unwrap().contains("kept beside"), "{done:?}");
+        }
+        assert_eq!(pc.text("d3d11.dll").unwrap(), "mine");
+    }
+
+    /// R15
+    #[test]
+    fn a_32_bit_library_is_not_known_among_the_64_bit_ones() {
+        let pc = Pc::new();
+        fs::copy(
+            pc.at("dxmt/32/winemetal.dll"),
+            pc.x64.target.join("winemetal.dll"),
+        )
+        .unwrap();
+        put_back(&pc.x64, &DXMT, &Record::default());
+        assert_eq!(pc.text("winemetal.dll").unwrap(), "dxmt32 winemetal.dll");
+        // where it belongs it is known
+        fill(&pc.x32.target, &["winemetal.dll"], "dxmt32");
+        put_back(&pc.x32, &DXMT, &Record::default());
+        assert!(!pc.x32.target.join("winemetal.dll").exists());
+    }
+
+    /// The files of R8: with no engine to take them from, nothing is changed.
+    #[test]
+    fn without_the_engines_folder_nothing_is_changed() {
+        let pc = Pc::new();
+        let record = pc.put_in("dxmt/64", &DXMT);
+        fs::remove_dir_all(&pc.x64.engine).unwrap();
+        let done = put_back(&pc.x64, &DXMT, &record);
+        assert_eq!(done.len(), DXMT.len());
+        assert!(done.iter().all(|o| matches!(o.what, What::Failed(_))));
+        for name in DXMT {
+            assert_eq!(pc.text(name).unwrap(), format!("dxmt64 {name}"));
+        }
+    }
+
+    /// A library of the engine that is there but cannot be read is not "Wine has none".
+    #[test]
+    fn an_engine_library_that_cannot_be_read_is_a_failure_and_removes_nothing() {
+        let pc = Pc::new();
+        let record = pc.put_in("dxmt/64", &DXMT);
+        fs::create_dir(pc.x64.engine.join("winemetal.dll")).unwrap();
+        let done = put_back(&pc.x64, &DXMT, &record);
+        assert!(matches!(of(&done, "winemetal.dll").what, What::Failed(_)));
+        assert_eq!(pc.text("winemetal.dll").unwrap(), "dxmt64 winemetal.dll");
+    }
+}
