@@ -5868,6 +5868,39 @@ mod leftover {
         bed.done();
     }
 
+    // T6 on the real machine: only a harmless child of this test is ever signalled
+    #[test]
+    fn the_checked_signal_ends_only_the_process_with_that_start_time() {
+        let sys = super::super::real::RealSys::new(Paths::new("/nonexistent"));
+        // never this process, launchd, or a PID that is a group or everyone for kill(2)
+        for pid in [0, 1, std::process::id(), u32::MAX] {
+            for p in sys.processes_of(&[pid]) {
+                assert!(!sys.signal_if(pid, p.start_time, false), "{pid}");
+            }
+            assert!(!sys.signal_if(pid, 0, false), "{pid}");
+        }
+        // our own child, not reaped until the end, so its PID cannot be used again meanwhile
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let started = sys.processes_of(&[pid])[0].start_time;
+        let wrong = sys.signal_if(pid, started + 1, true);
+        std::thread::sleep(Duration::from_millis(100));
+        let lives = child.try_wait().unwrap().is_none();
+        let right = sys.signal_if(pid, started, true);
+        if !right {
+            let _ = child.kill();
+        }
+        let status = child.wait().unwrap();
+        assert!(!wrong && lives, "another start time: nothing is sent");
+        assert!(right);
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(status.signal(), Some(9));
+        assert!(!sys.alive(pid, started));
+    }
+
     // AC-A11: the added time is in the log, in milliseconds, the copy not counted
     #[test]
     fn the_log_gives_the_time_a_cold_start_was_held_up() {

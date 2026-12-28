@@ -399,6 +399,10 @@ impl SteamSys for RealSys {
             .collect()
     }
 
+    fn signal_if(&self, pid: u32, start_time: u64, kill: bool) -> bool {
+        super::tie_macos::signal_if(pid, start_time, kill)
+    }
+
     fn signal(&self, pid: u32, kill: bool) {
         use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System};
         // a fresh look at this PID alone: the caller has just checked it is still the game

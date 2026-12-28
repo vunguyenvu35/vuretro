@@ -20,6 +20,8 @@ pub const DIR: &str = "steam-engine";
 /// The support override: `stock` runs Steam on the stock engine (read once by the real machine).
 pub const OVERRIDE_VAR: &str = "VURETRO_STEAM_ENGINE";
 
+/// The reason given when the copy could be made but is not there.
+pub const NO_COPY: &str = "no-copy";
 /// The start of a copy's mark file (`.winemac-<patched SHA-256>`, empty).
 const MARK: &str = ".winemac-";
 /// The start of a work folder's name (`.work-<pid>`), only while a copy is being made.
@@ -217,8 +219,9 @@ fn errno(e: &std::io::Error) -> i32 {
     e.raw_os_error().unwrap_or(0)
 }
 
-/// Make (or reuse) the copy and say which engine to use (tech design 3.2). Only while no process
-/// of the Steam prefix runs.
+/// Make (or reuse) the copy and say which engine to use (tech design 3.2). Only while the Steam
+/// prefix is not live (DEF-034). `prune_others`: nothing of the prefix is left, so the older
+/// copies go; a process may still need the files of the one it runs from.
 pub fn ensure(
     paths: &Paths,
     stock_wine: &Path,
@@ -226,14 +229,14 @@ pub fn ensure(
     bytes: &[u8],
     clone: CloneFn,
     forced_stock: bool,
-    _prune_others: bool,
+    prune_others: bool,
 ) -> EngineChoice {
     if forced_stock {
-        prune(paths, None);
+        prune(paths, None, prune_others);
         return EngineChoice::stock(stock_wine, "override");
     }
     let Some(p) = pairing else {
-        prune(paths, None);
+        prune(paths, None, prune_others);
         return EngineChoice::stock(stock_wine, "no-pairing");
     };
     let Some((root, rel_wine)) = stock_root(paths, stock_wine) else {
@@ -245,7 +248,7 @@ pub fn ensure(
     }
     let k = key(p);
     if let Some(wine) = ready(paths, p, &rel_wine, true) {
-        prune(paths, Some(&k));
+        prune(paths, Some(&k), prune_others);
         return EngineChoice::copy(wine, p, None);
     }
     let started = Instant::now();
@@ -270,7 +273,7 @@ pub fn ensure(
         let _ = std::fs::remove_dir(&d);
         EngineChoice::stock(stock_wine, &reason)
     };
-    prune(paths, Some(&k));
+    prune(paths, Some(&k), prune_others);
     if let Err(e) = std::fs::create_dir_all(&work) {
         return fail(format!("clone-failed (errno {})", errno(&e)));
     }
@@ -331,13 +334,13 @@ pub fn look(
     }
     match ready(paths, p, &rel_wine, false) {
         Some(wine) => EngineChoice::copy(wine, p, None),
-        None => EngineChoice::stock(stock_wine, "no-copy"),
+        None => EngineChoice::stock(stock_wine, NO_COPY),
     }
 }
 
-/// Delete the copies other than `keep` and unfinished work folders: only real folders of
+/// Delete unfinished work folders and, with `copies`, the copies other than `keep`: only real folders of
 /// `steam-engine/` whose name is `.work-*` or that hold a mark. Anything else is left alone.
-pub fn prune(paths: &Paths, keep: Option<&str>) {
+pub fn prune(paths: &Paths, keep: Option<&str>, copies: bool) {
     if !dir_is_own(paths) {
         ::log::info!("steam-engine: not a folder of its own: nothing pruned");
         return;
@@ -352,7 +355,9 @@ pub fn prune(paths: &Paths, keep: Option<&str>) {
         }
         let real_dir = e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink());
         if real_dir && (name.starts_with(WORK) || has_mark(&e.path())) {
-            let _ = std::fs::remove_dir_all(e.path());
+            if copies || name.starts_with(WORK) {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
         } else {
             ::log::info!("steam-engine: {name} is not one of the app's copies: left as it is");
         }
@@ -1020,7 +1025,7 @@ mod tests {
         assert_eq!(c.reason.as_deref(), Some("no-pairing"));
         let c = ensure(&paths, &stock_wine, Some(&p), PATCHED, no_clone, true, true);
         assert_eq!(c.reason.as_deref(), Some("override"));
-        prune(&paths, None);
+        prune(&paths, None, true);
         assert_eq!(manifest(&outside), before, "the link's target is untouched");
         assert!(std::fs::symlink_metadata(dir(&paths))
             .unwrap()

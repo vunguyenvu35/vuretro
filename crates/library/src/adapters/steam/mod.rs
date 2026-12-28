@@ -26,6 +26,8 @@ pub mod command;
 #[cfg(target_os = "macos")]
 pub mod engine_copy;
 #[cfg(target_os = "macos")]
+mod leftover;
+#[cfg(target_os = "macos")]
 mod log;
 #[cfg(target_os = "macos")]
 mod matching;
@@ -61,6 +63,8 @@ pub use registry::parse_active_user;
 use command::Built;
 #[cfg(target_os = "macos")]
 pub use engine_copy::EngineChoice;
+#[cfg(target_os = "macos")]
+use engine_copy::NO_COPY;
 #[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
@@ -322,6 +326,9 @@ pub struct SteamAdapter {
     shared_look: SharedLook,
     /// One making of Steam's engine copy at a time (STEAM-TRAY-1, tech design 3.2).
     engine_lock: std::sync::Mutex<()>,
+    /// What the last cold start did before the engine was chosen (DEF-034), until it is written
+    /// to `steam.log`.
+    cold_notes: std::sync::Mutex<Vec<String>>,
 }
 
 #[cfg(target_os = "macos")]
@@ -356,6 +363,7 @@ impl SteamAdapter {
             child: std::sync::Mutex::new(None),
             shared_look: SharedLook::default(),
             engine_lock: std::sync::Mutex::new(()),
+            cold_notes: std::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -570,6 +578,10 @@ impl SteamHost for SteamAdapter {
             &setup_log,
             &format!("setting Steam up: {} steps", plan.len()),
         );
+        // what a dead session left is cleared first (DEF-034); without the engine there is none
+        if let Some(stock) = self.sys.engine_wine() {
+            self.prepare_engine(&stock, Some(cancel));
+        }
         let mut work = setup::Setup {
             a: self,
             record,
@@ -577,7 +589,10 @@ impl SteamHost for SteamAdapter {
             choice: None,
             stock: None,
         };
-        match run_plan(&plan, &mut work, cancel, progress) {
+        let ran = run_plan(&plan, &mut work, cancel, progress);
+        // written with the start of Steam, when the setup came that far
+        self.write_cold_notes();
+        match ran {
             Ok(()) => {
                 log::line(&setup_log, "Steam is set up");
                 Ok(self.status())

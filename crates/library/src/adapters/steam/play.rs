@@ -234,10 +234,11 @@ impl SteamAdapter {
             self.note_failure(before);
             return Err(SteamIssue::new(IssueKind::Other));
         };
-        let Some(engine) = self.prefix_wine() else {
+        let Some(stock) = self.sys.engine_wine() else {
             self.note_failure(before);
             return Err(SteamIssue::new(IssueKind::NotSetUp));
         };
+        let engine = self.prepare_engine(&stock, Some(stop));
         let drives = self.drives();
         let ops = PlayOps {
             a: self,
@@ -257,6 +258,8 @@ impl SteamAdapter {
             &self.play_limits,
         )
         .map_err(|e| {
+            // stopped before Steam was started: what was cleared is still told
+            self.write_cold_notes();
             self.note(&format!(
                 "Play: app {} ended with {:?}",
                 game.app_id, e.kind

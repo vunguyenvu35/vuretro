@@ -2,7 +2,7 @@
 //! Accessibility call: a second `steam.exe` hands the request to the running client.
 
 use super::command::{self, Action, SteamArg, APPDEFAULTS};
-use super::{log, probe, ChildSeen, EngineChoice, ProcInfo, SteamAdapter};
+use super::{leftover::Server, log, probe, ChildSeen, EngineChoice, ProcInfo, SteamAdapter};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -41,7 +41,7 @@ impl SteamAdapter {
     }
 
     /// What `procs` (a look at this user's processes) says of the Steam prefix.
-    fn probe_of(&self, procs: &[ProcInfo]) -> Probe {
+    pub(super) fn probe_of(&self, procs: &[ProcInfo]) -> Probe {
         let mut probe = probe::classify(self.sys.as_ref(), &self.tie, &self.prefix(), procs);
         if let ChildSeen::Running(_) = self.child_seen(procs) {
             probe.steam = true;
@@ -51,20 +51,24 @@ impl SteamAdapter {
     }
 
     /// The engine of every process run in the Steam prefix (STEAM-TRAY-1, tech design 5.1): the
-    /// copy is made or reused only when nothing of the prefix runs, else only looked at.
+    /// copy is made or reused only when the prefix is not live (DEF-034), else only looked at.
     pub(super) fn prefix_wine(&self) -> Option<EngineChoice> {
         let stock = self.sys.engine_wine()?;
         Some(self.engine_for(&stock))
     }
 
-    /// The engine for the Steam prefix, given the stock engine's Wine.
+    /// The engine for the Steam prefix, given the stock engine's Wine. Live: its Wine server runs
+    /// or may run, or Steam is there. It never waits and ends nothing (`prepare_engine` does).
     pub(super) fn engine_for(&self, stock: &Path) -> EngineChoice {
         let _one = self.engine_lock.lock().unwrap_or_else(|e| e.into_inner());
-        if self.probe().any {
-            self.sys.steam_engine_look(stock)
-        } else {
-            self.sys.steam_engine_ensure(stock, true)
+        let procs = self.sys.processes();
+        let probe = self.probe_of(&procs);
+        if probe.steam || self.server_state(&procs) != Server::No {
+            return self.sys.steam_engine_look(stock);
         }
+        // older copies go only when nothing of the prefix is left
+        let prune = !probe.any && self.nothing_left(&procs);
+        self.sys.steam_engine_ensure(stock, prune)
     }
 
     /// Write the patched Mac driver's values (`ShowInDock`, `ShowTrayIcon` = `n` for `steam.exe`,
@@ -99,6 +103,7 @@ impl SteamAdapter {
         if !self.probe().steam {
             // the run before stays readable in `steam.log.1` (TA r9 test result ruling 3)
             log::rotate(&steam_log, log::STEAM_CAP);
+            self.write_cold_notes();
             self.note(&engine.log_line());
             self.write_app_defaults(wine);
         }
@@ -156,9 +161,10 @@ impl SteamAdapter {
         if !installed {
             return Err(SteamIssue::new(IssueKind::NotSetUp));
         }
-        let Some(engine) = self.prefix_wine() else {
+        let Some(stock) = self.sys.engine_wine() else {
             return Err(SteamIssue::new(IssueKind::NotSetUp));
         };
+        let engine = self.prepare_engine(&stock, None);
         self.start(&engine, arg).map_err(|e| {
             log::line(
                 &self.steam_log(),
