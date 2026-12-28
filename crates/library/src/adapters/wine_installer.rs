@@ -19,7 +19,10 @@ use super::native_installer::{find_tool, run, search_path};
 use super::pc_profile;
 use super::pc_recipes::{self, Recipe};
 use super::pe_info;
+use super::renderer_files::{self, Folder, Outcome, Record, What};
+use super::renderer_log;
 use crate::iso::Iso;
+use crate::safe_file;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -670,22 +673,29 @@ fn start(
     log: &dyn Fn(&str),
 ) -> NativeSpec {
     let s = spec(wine, root, &ready.program, &ready.size, launch);
-    log(&launch_line(&s, launch));
+    log(&launch_line(&s, launch, &ready.marks));
     s
 }
 
-/// The renderer and the arguments a game is started with, for the log.
-fn launch_line(spec: &NativeSpec, launch: &Launch) -> String {
-    let renderer = if launch.dxmt {
-        "DXMT"
+/// The renderer and the arguments a game is started with, for the log. It names what the marks of
+/// the game prove to be there, not what was asked for.
+fn launch_line(spec: &NativeSpec, launch: &Launch, marks: &[String]) -> String {
+    let wanted = if launch.dxmt {
+        "dxmt"
     } else if launch.dxvk {
-        "DXVK"
+        "dxvk"
     } else if launch.dxvk9 {
-        "DXVK (Direct3D 9)"
+        "dxvk9"
     } else if launch.overrides.iter().any(|o| o == gptk::OVERRIDES) {
-        "D3DMetal"
+        gptk::RENDERER
     } else {
-        "Wine's own"
+        "wined3d"
+    };
+    let name = renderer_name(wanted);
+    let renderer = match Parts::of(wanted, marks) {
+        Parts::Whole => name.to_string(),
+        Parts::NoDxvk => format!("{} (DXVK could not be added)", renderer_name("wined3d")),
+        Parts::Unfinished | Parts::Left => format!("{name}, not all parts changed"),
     };
     format!(
         "Starting the game with the renderer: {renderer}; Wine arguments: {}",
@@ -793,8 +803,8 @@ const DXVK9: DxvkRelease = DxvkRelease {
 /// Intel Macs are experimental); and the engine's `winemac.drv` has to export the symbols DXMT
 /// calls, which the stock Wine builds do not do (CrossOver 24+ built from source does). With an
 /// engine that does not, Wine says so in the log and the game fails to start or has no picture.
-/// It does not draw Direct3D 9 or older. `winemetal.so` is put into the engine's folder, so it is
-/// shared by every game that uses that engine.
+/// It does not draw Direct3D 9 or older. `winemetal.so` is only in the copy of the engine that
+/// `dxmt_engine` makes, never in the engine itself.
 const DXMT: DxvkRelease = DxvkRelease {
     url: "https://github.com/3Shain/dxmt/releases/download/v0.80/dxmt-v0.80-builtin.tar.gz",
     sha256: "8f260e36b5739e68f3bad613381441385c4dc7b85b78ba8de653d5a6a264529d",
@@ -816,6 +826,10 @@ fn dxvk_dir(paths: &Paths, rel: &DxvkRelease, log: &dyn Fn(&str)) -> Result<Path
     };
     if there(&dir) {
         return Ok(dir);
+    }
+    #[cfg(test)]
+    if let Some(why) = NO_RENDERER.with(|n| n.borrow().clone()) {
+        return Err(why);
     }
     log(&format!("Getting the renderer ({} for the game)", rel.what));
     let bytes = download_checked(paths, rel.url, rel.max_bytes, rel.sha256)?;
@@ -840,41 +854,387 @@ fn dxvk_dir(paths: &Paths, rel: &DxvkRelease, log: &dyn Fn(&str)) -> Result<Path
     }
 }
 
-/// Put DXVK in the Windows of a game (`prefix`): the libraries replace those of Wine for the
-/// game, with `WINEDLLOVERRIDES` saying so (see `spec`).
-fn install_dxvk(prefix: &Path, dxvk: &Path, rel: &DxvkRelease) -> Result<(), String> {
+/// The folders of libraries in the Windows of a game (`prefix`), for the engine `wine` is in, and
+/// where the libraries that vuretro knows are. A Windows of one kind only has one.
+fn library_folders(paths: &Paths, wine: &Path, prefix: &Path) -> Vec<Folder> {
+    let libs = |wine: &Path| {
+        let real = wine.canonicalize().unwrap_or_else(|_| wine.to_path_buf());
+        real.parent()
+            .and_then(Path::parent)
+            .map(|root| root.join("lib/wine"))
+            .unwrap_or_default()
+    };
+    // Wine's own are never taken from DXMT's copy of an engine: that one holds DXMT's. Without the
+    // engine it was made from, the folder is one that is not there, and putting back fails
+    let copies = engines::copies_dir(paths);
+    let (engine, copied) = if wine.starts_with(&copies) {
+        let made_from = copied_engine(paths, wine).map(|w| libs(&w));
+        let engine = made_from.unwrap_or_else(|| copies.join("no-engine"));
+        (engine, Some(libs(wine)))
+    } else {
+        (libs(wine), None)
+    };
+    let releases = paths.native_dir().join("wine");
+    let toolkit = gptk::libraries(paths);
     let windows = prefix.join("drive_c").join("windows");
-    for (from, to) in [(rel.x64, "system32"), (rel.x32, "syswow64")] {
-        let target = windows.join(to);
-        if !target.is_dir() {
-            continue; // a Windows of one kind only
-        }
-        for dll in rel.dlls {
-            std::fs::copy(dxvk.join(from).join(dll), target.join(dll))
-                .map_err(|e| format!("{dll}: {e}"))?;
-        }
-    }
-    Ok(())
+    [
+        ("system32", "x86_64-windows", true),
+        ("syswow64", "i386-windows", false),
+    ]
+    .into_iter()
+    .map(|(name, arch, x64)| Folder {
+        name,
+        target: windows.join(name),
+        engine: engine.join(arch),
+        known: [&DXVK, &DXVK9, &DXMT]
+            .into_iter()
+            .map(|rel| {
+                releases
+                    .join(rel.dir)
+                    .join(if x64 { rel.x64 } else { rel.x32 })
+            })
+            .chain(x64.then(|| toolkit.clone()))
+            .chain(copied.as_ref().map(|c| c.join(arch)))
+            .collect(),
+    })
+    .filter(|f| f.target.is_dir())
+    .collect()
 }
 
-/// Put the Unix library of a release (DXMT's `winemetal.so`) in the folder of Unix libraries of
-/// the engine `wine` is in (`<engine>/bin/wine` -> `<engine>/lib/wine/x86_64-unix`). Nothing to do
-/// for a release with none. It fails when the engine has no such folder (a 32-bit-only Wine).
-fn install_unix_lib(wine: &Path, dir: &Path, rel: &DxvkRelease) -> Result<(), String> {
-    let Some(lib) = rel.unix_lib else {
-        return Ok(());
+/// The engine that `wine` is a copy of, when it is in one that the app made for DXMT: a Windows
+/// made with that engine has its libraries, which the copy replaced by those of DXMT.
+fn copied_engine(paths: &Paths, wine: &Path) -> Option<PathBuf> {
+    let inside = wine.strip_prefix(engines::copies_dir(paths)).ok()?;
+    let key = inside.components().next()?.as_os_str().to_owned();
+    engines::list(paths)
+        .iter()
+        .filter_map(|e| Path::new(&e.path).canonicalize().ok())
+        .find(|real| *copy_key(real) == *key)
+}
+
+/// The mark of a renderer (named by its id or its mark), its libraries, and whether they go in the
+/// 64-bit folder only. `None` for Wine's own.
+fn libraries_of(renderer: &str) -> Option<(&'static str, &'static [&'static str], bool)> {
+    match dxvk_for(renderer) {
+        Some((rel, mark)) => Some((mark, rel.dlls, false)),
+        None if renderer == gptk::RENDERER => Some((gptk::MARK, &gptk::DLLS, true)),
+        None => None,
+    }
+}
+
+/// The libraries of the renderer with this mark, as the record names them (`system32/dxgi.dll`).
+fn files_of(mark: &str) -> Vec<String> {
+    let Some((_, names, x64_only)) = libraries_of(mark) else {
+        return Vec::new();
     };
-    let real = wine.canonicalize().unwrap_or_else(|_| wine.to_path_buf());
-    let target = real
-        .parent()
-        .and_then(Path::parent)
-        .map(|root| root.join("lib/wine/x86_64-unix"))
-        .filter(|t| t.is_dir())
-        .ok_or("the engine of this game has no lib/wine/x86_64-unix folder for winemetal.so")?;
-    let name = Path::new(lib).file_name().ok_or("bad library name")?;
-    std::fs::copy(dir.join(lib), target.join(name))
-        .map(|_| ())
-        .map_err(|e| format!("{}: {e}", name.to_string_lossy()))
+    ["system32", "syswow64"]
+        .iter()
+        .take(if x64_only { 1 } else { 2 })
+        .flat_map(|folder| names.iter().map(move |name| format!("{folder}/{name}")))
+        .collect()
+}
+
+/// Put Wine's own libraries back in place of those of the renderer with this mark, in the folders
+/// that the renderer uses.
+fn put_back_renderer(folders: &[Folder], mark: &str, record: &Record) -> Vec<Outcome> {
+    let Some((_, names, x64_only)) = libraries_of(mark) else {
+        return Vec::new();
+    };
+    folders
+        .iter()
+        .filter(|f| !x64_only || f.name == "system32")
+        .flat_map(|f| renderer_files::put_back(f, names, record))
+        .collect()
+}
+
+// What Play says about a game's graphics parts, for the page (REN-04; the words are those of its
+// screen spec). They come out of the preparation as lines. The shell sends `LINE_PUTTING_BACK` as
+// `pc-preparing`; the three sentences, compared whole, go with `game-exited` (ADR-017).
+//
+// - Of the three sentences at most one comes in a preparation: after `LINE_PUTTING_BACK` and the
+//   lines of a download, before the line "Starting the game with the renderer: ...", which is the
+//   last one. None comes when the parts are as they should be.
+// - The first two come at every Play while they are true, `LINE_PARTS_LEFT` once for a change.
+// - A line does not say which game it is about: only the caller of `prepare_with` knows.
+// - "Retry Windows components" sends none of them. At an install the sentence is in the notes of
+//   the result and is not sent.
+/// T1: DXVK is wanted, and Wine's own libraries are there.
+pub const LINE_DXVK_NOT_ADDED: &str = "DXVK could not be added. Until it is, the game uses Wine's own graphics. vuretro tries again the next time you press Play.";
+/// T2: a change that is not finished.
+pub const LINE_PARTS_NOT_CHANGED: &str = "Some graphics parts could not be changed. Until they are, the game may not run as it should. vuretro tries again the next time you press Play.";
+/// T2b: a change that is finished, with a link or a folder left in the place of a library.
+pub const LINE_PARTS_LEFT: &str =
+    "Some graphics parts could not be changed. The game may not run as it should.";
+/// T4: Wine's own libraries took the place of those of another renderer. The names of the
+/// renderers before follow: ` (before: DXMT)`.
+pub const LINE_PUTTING_BACK: &str = "Putting back Wine's own Direct3D libraries";
+
+/// The mark in `ready` of a change of renderer that is not finished.
+const CHANGING: &str = "renderer:changing";
+/// The mark in `ready` of a link or a folder that was left in the place of a library. A change
+/// sets it new from the disk; alone it says that the change is finished but for that part.
+const PART_LEFT: &str = "renderer:part-left";
+
+/// How much of the renderer a game is to use is in its Windows, by the marks in `ready`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Parts {
+    Whole,
+    /// Nothing of DXVK: Wine's own libraries are there, each of them.
+    NoDxvk,
+    /// The change is not finished: it goes on at the next start.
+    Unfinished,
+    /// It is finished, with a part that was left as it is.
+    Left,
+}
+
+impl Parts {
+    fn of(wanted: &str, marks: &[String]) -> Parts {
+        let has = |mark: &str| marks.iter().any(|m| m == mark);
+        let dxvk = ["dxvk", "dxvk9"].contains(&wanted);
+        if has(CHANGING) {
+            if dxvk && !has(PART_LEFT) && !marks.iter().any(|m| libraries_of(m).is_some()) {
+                Parts::NoDxvk
+            } else {
+                Parts::Unfinished
+            }
+        } else if has(PART_LEFT) {
+            Parts::Left
+        } else {
+            Parts::Whole
+        }
+    }
+}
+
+/// The name of a renderer (by its id, which is its mark) as the person and the logs read it.
+fn renderer_name(renderer: &str) -> &'static str {
+    match renderer {
+        "dxmt" => "DXMT",
+        "dxvk" => "DXVK",
+        "dxvk9" => "DXVK (Direct3D 9)",
+        gptk::RENDERER => "D3DMetal",
+        _ => "Wine's own",
+    }
+}
+
+/// Where the libraries of a renderer for one folder of a Windows are.
+struct RendererSource {
+    /// `system32` or `syswow64`.
+    folder: &'static str,
+    from: PathBuf,
+    names: Vec<&'static str>,
+}
+
+/// Set the mark `PART_LEFT` new from the disk: whether a link or a folder has the name of one of
+/// `files` (`system32/dxgi.dll`).
+fn mark_part_left(folders: &[Folder], files: &[String], ready: &mut Ready) {
+    ready.marks.retain(|m| m != PART_LEFT);
+    let left = files.iter().filter_map(|f| f.split_once('/'));
+    if left.into_iter().any(|(folder, name)| {
+        let mut here = folders.iter().filter(|f| f.name == folder);
+        here.any(|f| renderer_files::is_not_a_file(&f.target.join(name)))
+    }) {
+        ready.marks.push(PART_LEFT.into());
+    }
+}
+
+/// Make the Windows of a game have the libraries of the renderer `wanted` and of no other, unless
+/// it has them already (then nothing is read). `ready` is written to `done` before each step that
+/// it must know of: a change that is cut or that fails keeps the mark `CHANGING`, and the next
+/// call goes on from there. `fetch` gives the libraries of `wanted`; it is only asked when they
+/// are to be put in. `log` is told when libraries of another renderer were replaced. Gives what was done with each library, and why the change stopped, if it did.
+fn settle_renderer(
+    folders: &[Folder],
+    wanted: &str,
+    ready: &mut Ready,
+    done: &Path,
+    fetch: impl FnOnce() -> Result<Vec<RendererSource>, String>,
+    log: &dyn Fn(&str),
+) -> (Vec<Outcome>, Option<String>) {
+    let wanted = libraries_of(wanted).map(|(mark, ..)| mark);
+    let mut old: Vec<&'static str> = ready
+        .marks
+        .iter()
+        .filter_map(|m| libraries_of(m))
+        .map(|(mark, ..)| mark)
+        .collect();
+    if old.as_slice() == wanted.as_slice() && !ready.marks.iter().any(|m| m == CHANGING) {
+        return (Vec::new(), None);
+    }
+    let mut outcomes = Vec::new();
+    let result = (|| {
+        if !ready.marks.iter().any(|m| m == CHANGING) {
+            ready.marks.push(CHANGING.into());
+            ready.write(done)?;
+        }
+
+        // Wine's own first. A mark goes when each of its libraries is done, and the record of its
+        // libraries with it, but for those that a mark that stays has too
+        let record = Record::of(&ready.marks);
+        let before = old.clone();
+        let mut replaced = Vec::new();
+        old.retain(|mark| {
+            let back = put_back_renderer(folders, mark, &record);
+            let done = |o: &Outcome| matches!(o.what, What::PutBack | What::Removed);
+            if wanted != Some(*mark) && back.iter().any(done) {
+                replaced.push(renderer_name(mark));
+            }
+            let failed = renderer_files::failure(&back).is_some();
+            outcomes.extend(back);
+            failed
+        });
+        if !replaced.is_empty() {
+            log(&format!(
+                "{LINE_PUTTING_BACK} (before: {})",
+                replaced.join(", ")
+            ));
+        }
+        let mut forget: Vec<String> = before.iter().flat_map(|m| files_of(m)).collect();
+        let stay: Vec<String> = old.iter().flat_map(|m| files_of(m)).collect();
+        forget.retain(|f| !stay.contains(f));
+        ready.marks.retain(|m| {
+            let gone = before.contains(&m.as_str()) && !old.contains(&m.as_str());
+            !gone && !Record::is_about(m, &forget)
+        });
+        // DXMT's may come before its fetch: the game runs in DXMT's copy of the engine also when
+        // the fetch fails, and Wine itself may put the libraries of that copy in the Windows
+        if wanted == Some("dxmt") && !ready.marks.iter().any(|m| m == "dxmt") {
+            ready.marks.push("dxmt".into());
+        }
+        let mut files: Vec<String> = before.iter().flat_map(|m| files_of(m)).collect();
+        files.extend(wanted.iter().flat_map(|m| files_of(m)));
+        mark_part_left(folders, &files, ready);
+        ready.write(done)?;
+
+        // then the wanted one: its mark and the record are on the disk before the first copy
+        if let Some(mark) = wanted {
+            let sources = fetch()?;
+            let mut lines = vec![mark.to_string()];
+            for s in &sources {
+                lines.extend(renderer_files::record_lines(s.folder, &s.from, &s.names)?);
+            }
+            lines.retain(|l| !ready.marks.contains(l));
+            ready.marks.extend(lines);
+            ready.write(done)?;
+            let record = Record::of(&ready.marks);
+            for folder in folders {
+                for s in sources.iter().filter(|s| s.folder == folder.name) {
+                    outcomes.extend(renderer_files::put_in(folder, &s.from, &s.names, &record));
+                }
+            }
+        }
+        if renderer_files::failure(&outcomes).is_none() {
+            ready.marks.retain(|m| m != CHANGING);
+            mark_part_left(folders, &files, ready);
+            ready.write(done)?;
+        }
+        Ok(())
+    })();
+    (outcomes, result.err())
+}
+
+/// Where the libraries of `renderer` are for each of `folders`: fetched when they are not on this
+/// computer, or why they cannot be had.
+fn renderer_source(
+    paths: &Paths,
+    renderer: &str,
+    folders: &[Folder],
+    log: &dyn Fn(&str),
+) -> Result<Vec<RendererSource>, String> {
+    if let Some((rel, _)) = dxvk_for(renderer) {
+        let dir = dxvk_dir(paths, rel, log)?;
+        return Ok([("system32", rel.x64), ("syswow64", rel.x32)]
+            .map(|(folder, bits)| RendererSource {
+                folder,
+                from: dir.join(bits),
+                names: rel.dlls.to_vec(),
+            })
+            .into());
+    }
+    if renderer == gptk::RENDERER {
+        gptk::ensure(paths, &super::machine::graphics())?;
+        let (from, names) = gptk::source(paths, folders)?;
+        return Ok(vec![RendererSource {
+            folder: "system32",
+            from,
+            names,
+        }]);
+    }
+    Ok(Vec::new())
+}
+
+/// Give the Windows of a game the libraries of the renderer it is to use (`settle_renderer`). The
+/// game goes on without what could not be done, and the next call tries again. `done` is the
+/// game's file `ready`, which has to be there: one that is made here would make a half-made game
+/// look ready. What was done is in `logs/renderer.log`. Gives the sentence for the person when not
+/// all is as they chose it.
+fn change_renderer(
+    paths: &Paths,
+    env: &WineEnv,
+    wanted: &str,
+    ready: &mut Ready,
+    done: &Path,
+    log: &dyn Fn(&str),
+) -> Option<&'static str> {
+    let folders = library_folders(paths, &env.wine, &env.prefix);
+    let mut before: Vec<&str> = ready
+        .marks
+        .iter()
+        .filter(|m| libraries_of(m).is_some())
+        .map(|m| renderer_name(m))
+        .collect();
+    if before.is_empty() {
+        before.push(renderer_name("wined3d"));
+    }
+    let before = before.join(", ");
+    let (outcomes, stopped) = settle_renderer(
+        &folders,
+        wanted,
+        ready,
+        done,
+        || renderer_source(paths, wanted, &folders, log),
+        log,
+    );
+    let parts = Parts::of(wanted, &ready.marks);
+    // a change that has nothing to do, as going on with one that was cut before its first library,
+    // has no outcome either: it needs no line
+    let changed = !outcomes.is_empty() || stopped.is_some();
+    if changed {
+        let end = match (&stopped, parts) {
+            (Some(why), _) => format!("not finished: {why}"),
+            (None, Parts::Whole | Parts::Left) => "done".into(),
+            (None, _) => "not finished".into(),
+        };
+        let game = env.prefix.parent().and_then(Path::file_name);
+        renderer_log::add(
+            paths,
+            &game.unwrap_or_default().to_string_lossy(),
+            &format!("{before} -> {}: {end}", renderer_name(wanted)),
+            &outcomes,
+        );
+    }
+    match parts {
+        Parts::Whole => None,
+        Parts::NoDxvk => Some(LINE_DXVK_NOT_ADDED),
+        Parts::Unfinished => Some(LINE_PARTS_NOT_CHANGED),
+        Parts::Left => changed.then_some(LINE_PARTS_LEFT),
+    }
+}
+
+/// The sentence of `change_renderer` as a note of an install. `LINE_PARTS_NOT_CHANGED` promises
+/// another try; when D3DMetal cannot be had (`check`), that try needs the person first, so the
+/// note is the reason, which says what to do.
+fn install_note(
+    said: Option<&'static str>,
+    renderer: &str,
+    check: impl FnOnce() -> Result<(), String>,
+) -> Option<String> {
+    let said = said?;
+    if said == LINE_PARTS_NOT_CHANGED && renderer == gptk::RENDERER {
+        if let Err(why) = check() {
+            return Some(why);
+        }
+    }
+    Some(said.into())
 }
 
 /// The name of the folder that holds the copy of an engine that has DXMT: from where the engine is.
@@ -1645,13 +2005,14 @@ impl Ready {
         })
     }
 
+    /// The file is one whole version at any moment, the old one or this one.
     fn write(&self, file: &Path) -> Result<(), String> {
         let mut text = format!("{}\n{}\n{}\n", self.program, self.size, self.mode);
         for m in &self.marks {
             text.push_str(m);
             text.push('\n');
         }
-        std::fs::write(file, text).map_err(|e| e.to_string())
+        safe_file::replace(file, |f| f.write_all(text.as_bytes())).map_err(|e| e.to_string())
     }
 
     fn framed(&self) -> bool {
@@ -1861,15 +2222,6 @@ fn apply_recipe(
     log: &dyn Fn(&str),
 ) -> Result<String, String> {
     write_stubs(recipe, game)?;
-    if let Some((rel, _)) = dxvk_for(&recipe.renderer) {
-        let dir = dxvk_dir(paths, rel, log)?;
-        install_dxvk(&env.prefix, &dir, rel)?;
-        install_unix_lib(&env.wine, &dir, rel)?;
-    }
-    if recipe.renderer == gptk::RENDERER {
-        gptk::ensure(paths, &super::machine::graphics())?;
-        gptk::install(paths, &env.prefix)?;
-    }
     let program = match &recipe.program {
         Some(p) => p.clone(),
         None => find_program(game)?,
@@ -2002,6 +2354,12 @@ pub fn prepare_with(
             .with_machine_env(engine_id.as_deref())
             .with_engine_env(engine_env);
         let launch = with_d3dmetal(paths, recipe, launch)?;
+        // for every game, also one whose profile was reset; after what can refuse this Play, so
+        // that a refused one changes no library
+        let wanted = recipe.map_or("wined3d", |r| r.renderer.as_str());
+        if let Some(said) = change_renderer(paths, &env, wanted, &mut ready, &done, log) {
+            log(said);
+        }
         if let Some(recipe) = recipe.filter(|r| r.revision != ready.revision()) {
             if disc.exists() {
                 match refresh(paths, &env, recipe, disc, &game, icon, &mut ready, log) {
@@ -2073,6 +2431,9 @@ pub fn prepare_with(
     .with_machine_env(engine_id.as_deref())
     .with_engine_env(engine_env);
     let launch = with_d3dmetal(paths, Some(recipe), launch)?;
+    if let Some(said) = change_renderer(paths, &env, &recipe.renderer, &mut ready, &done, log) {
+        log(said);
+    }
     Ok(start(&wine, &root, &ready, &launch, log))
 }
 
@@ -2196,7 +2557,7 @@ fn apply_display(profile: &PcProfile, folder: &Path, ready: &mut Ready) -> bool 
 }
 
 /// Put what the person chose into the Windows of a game that is set up already: the Windows
-/// version, DXVK, the window frame, the libraries it needs. Each is done once (a mark says so);
+/// version, the window frame, the libraries it needs. Each is done once (a mark says so);
 /// one that fails is told and the game goes on without it. `true` when `ready` changed.
 fn apply_profile(
     paths: &Paths,
@@ -2208,32 +2569,6 @@ fn apply_profile(
     log: &dyn Fn(&str),
 ) -> bool {
     let mut changed = apply_windows_version(env, profile.windows.as_deref(), &mut ready.marks, log);
-    if let Some((rel, mark)) = dxvk_for(&recipe.renderer) {
-        if !ready.marks.iter().any(|m| m == mark) {
-            let set_up = dxvk_dir(paths, rel, log).and_then(|dir| {
-                install_dxvk(&env.prefix, &dir, rel)?;
-                install_unix_lib(&env.wine, &dir, rel)
-            });
-            match set_up {
-                Ok(()) => {
-                    ready.marks.push(mark.into());
-                    changed = true;
-                }
-                Err(e) => log(&format!("Could not set up {}: {e}", rel.dir)),
-            }
-        }
-    }
-    if recipe.renderer == gptk::RENDERER && !ready.marks.iter().any(|m| m == gptk::MARK) {
-        match gptk::ensure(paths, &super::machine::graphics())
-            .and_then(|()| gptk::install(paths, &env.prefix))
-        {
-            Ok(()) => {
-                ready.marks.push(gptk::MARK.into());
-                changed = true;
-            }
-            Err(e) => log(&format!("Could not set up D3DMetal: {e}")),
-        }
-    }
     if recipe.window == "frame"
         && !ready.framed()
         && add_window_frame(paths, folder, &ready.size, log)
@@ -2998,6 +3333,29 @@ fn apply_winetricks_within(
     Ok(outcome)
 }
 
+/// `engines::locate_or_fetch`; no test fetches an engine.
+fn locate_or_fetch_engine(
+    paths: &Paths,
+    engine: Option<&str>,
+    log: &dyn Fn(&str),
+) -> Result<PathBuf, String> {
+    #[cfg(test)]
+    if let Some(why) = NO_RENDERER.with(|n| n.borrow().clone()) {
+        return engines::locate(paths, engine).map_err(|e| {
+            if engine == Some(engines::SIKARUGIR) {
+                why
+            } else {
+                e
+            }
+        });
+    }
+    engines::locate_or_fetch(paths, engine, log)
+}
+
+/// What the person reads when DXMT cannot be had (T3 of the screen spec of REN-04), before the
+/// reason.
+const NO_DXMT: &str = "DXMT could not be set up, and this game does not start without it: ";
+
 /// The Wine of a game, as `prepare_with` finds it: the engine the person chose or the one the
 /// renderer needs, fetched when it is not here. Gives the engine's id too.
 fn resolve_wine(
@@ -3007,9 +3365,18 @@ fn resolve_wine(
 ) -> Result<(Option<String>, PathBuf), String> {
     let renderer = profile.and_then(|p| p.renderer.as_deref());
     let engine_id = engines::engine_for(profile.and_then(|p| p.engine.as_deref()), renderer);
-    let mut wine = engines::locate_or_fetch(paths, engine_id.as_deref(), log)?;
+    let no_dxmt = |e: String| format!("{NO_DXMT}{e}");
+    // the engine of Sikarugir is there for DXMT
+    let for_dxmt = renderer == Some("dxmt") && engine_id.as_deref() == Some(engines::SIKARUGIR);
+    let mut wine = locate_or_fetch_engine(paths, engine_id.as_deref(), log).map_err(|e| {
+        if for_dxmt {
+            no_dxmt(e)
+        } else {
+            e
+        }
+    })?;
     if renderer == Some("dxmt") {
-        wine = dxmt_engine(paths, &wine, log)?;
+        wine = dxmt_engine(paths, &wine, log).map_err(no_dxmt)?;
     }
     Ok((engine_id, wine))
 }
@@ -3943,6 +4310,10 @@ thread_local! {
     /// What the tests give as the `winetricks` of this computer (`Err`: it cannot be had).
     static FAKE_WINETRICKS: std::cell::RefCell<Option<Result<PathBuf, String>>> =
         const { std::cell::RefCell::new(None) };
+    /// Why a renderer that is not on the disk cannot be had: no test fetches one, but for the one
+    /// that says so (`None`).
+    static NO_RENDERER: std::cell::RefCell<Option<String>> =
+        std::cell::RefCell::new(Some("no network".into()));
 }
 
 /// Is there a game of this name in the library (its entry, or the folder it keeps)?
@@ -4282,8 +4653,14 @@ fn install_into(
     apply_profile(paths, &env, &chosen, &effective, &folder, &mut ready, log);
     // REQ-WIZA-58: a game that came installed is added even when a runtime could not be, and says so
     let runtimes_failed = base_not_done(&effective, &ready.marks);
-    ready.write(&root.join("ready"))?;
+    let done = root.join("ready");
+    ready.write(&done)?;
     pc_profile::write(root, &chosen)?;
+    // the person reads the result, not the lines of the way there
+    let said = change_renderer(paths, &env, &effective.renderer, &mut ready, &done, log);
+    notes.extend(install_note(said, &effective.renderer, || {
+        gptk::check(paths, &super::machine::graphics())
+    }));
     std::fs::create_dir_all(entry.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
     // the library shows this as the size of the game: the file itself is a few bytes
     let size = activity(root).1;
@@ -4626,17 +5003,19 @@ mod tests {
             ..launch(true, false)
         };
         let s = spec(wine, root, stub, "800x600", &l);
-        let line = launch_line(&s, &l);
+        let line = launch_line(&s, &l, &[]);
         assert!(line.contains("DXMT"), "{line}");
         assert!(line.contains("SparkingZERO.exe -dx11"), "{line}");
         let plain = launch_line(
             &spec(wine, root, "D:\\GAME.EXE", "800x600", &launch(false, false)),
             &launch(false, false),
+            &[],
         );
         assert!(plain.contains("Wine's own"), "{plain}");
         let dxvk = launch(false, true);
         assert!(
-            launch_line(&spec(wine, root, "D:\\A.EXE", "800x600", &dxvk), &dxvk).contains("DXVK")
+            launch_line(&spec(wine, root, "D:\\A.EXE", "800x600", &dxvk), &dxvk, &[])
+                .contains("DXVK")
         );
     }
 
@@ -6083,7 +6462,7 @@ exit 0
     }
 
     #[test]
-    fn dxmt_overrides_dxgi_too_and_puts_its_unix_library_in_the_engine() {
+    fn dxmt_overrides_dxgi_too() {
         let (wine, root) = (Path::new("/w/wine"), Path::new("/g"));
         let mut l = launch(false, false);
         l.dxmt = true;
@@ -6094,27 +6473,6 @@ exit 0
         assert_eq!(mark, "dxmt");
         assert!(rel.dlls.contains(&"winemetal.dll") && rel.dlls.contains(&"dxgi.dll"));
         assert_eq!(rel.sha256.len(), 64);
-
-        // engine/bin/wine and engine/lib/wine/x86_64-unix
-        let engine = temp("dxmt-engine");
-        std::fs::create_dir_all(engine.join("bin")).unwrap();
-        let rel_dir = temp("dxmt-release");
-        std::fs::create_dir_all(rel_dir.join("x86_64-unix")).unwrap();
-        std::fs::write(rel_dir.join("x86_64-unix/winemetal.so"), "so").unwrap();
-        let wine = engine.join("bin/wine");
-        // an engine with no folder for Unix libraries is refused
-        assert!(install_unix_lib(&wine, &rel_dir, rel).is_err());
-        std::fs::create_dir_all(engine.join("lib/wine/x86_64-unix")).unwrap();
-        install_unix_lib(&wine, &rel_dir, rel).unwrap();
-        assert_eq!(
-            std::fs::read(engine.join("lib/wine/x86_64-unix/winemetal.so")).unwrap(),
-            b"so"
-        );
-        // DXVK has no Unix library: nothing is done, whatever the engine
-        install_unix_lib(Path::new("/nowhere/bin/wine"), &rel_dir, &DXVK).unwrap();
-        for d in [engine, rel_dir] {
-            std::fs::remove_dir_all(d).unwrap();
-        }
     }
 
     #[test]
@@ -6131,6 +6489,1540 @@ exit 0
         assert!(dxvk_for("wined3d").is_none());
     }
 
+    /// A made-up engine, releases and a game's Windows for the changes of renderer (REN-04). Every
+    /// file holds a text that says whose it is.
+    struct Renderers {
+        dir: PathBuf,
+        paths: Paths,
+        env: WineEnv,
+        ready: Ready,
+    }
+
+    impl Renderers {
+        const KINDS: [(&'static str, &'static str); 2] =
+            [("x86_64-windows", "system32"), ("i386-windows", "syswow64")];
+
+        fn new(name: &str) -> Renderers {
+            let dir = temp(name);
+            let paths = Paths::new(dir.join("data"));
+            let game = Renderers {
+                env: WineEnv {
+                    wine: dir.join("engine/bin/wine"),
+                    prefix: dir.join("prefix"),
+                    extra: Vec::new(),
+                },
+                ready: Ready {
+                    program: "C:\\g.exe".into(),
+                    size: "800x600".into(),
+                    mode: "desktop".into(),
+                    marks: Vec::new(),
+                },
+                paths,
+                dir,
+            };
+            let wine = ["d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll"];
+            for (arch, folder) in Self::KINDS {
+                game.fill(&game.dir.join("engine/lib/wine").join(arch), &wine, "wine");
+                game.fill(&game.windows(folder), &wine, "wine");
+            }
+            std::fs::create_dir_all(game.dir.join("engine/lib/wine/x86_64-unix")).unwrap();
+            for (rel, text) in [(&DXVK, "dxvk"), (&DXVK9, "dxvk9"), (&DXMT, "dxmt")] {
+                let release = game.paths.native_dir().join("wine").join(rel.dir);
+                game.fill(&release.join(rel.x64), rel.dlls, text);
+                game.fill(&release.join(rel.x32), rel.dlls, text);
+                if let Some(lib) = rel.unix_lib {
+                    std::fs::create_dir_all(release.join(lib).parent().unwrap()).unwrap();
+                    std::fs::write(release.join(lib), "so").unwrap();
+                }
+            }
+            game
+        }
+
+        fn fill(&self, dir: &Path, names: &[&str], text: &str) {
+            std::fs::create_dir_all(dir).unwrap();
+            let kind = dir.file_name().unwrap().to_string_lossy();
+            let bits = if ["x64", "x86_64-windows", "system32"].contains(&&*kind) {
+                64
+            } else {
+                32
+            };
+            for name in names {
+                std::fs::write(dir.join(name), format!("{text}{bits}")).unwrap();
+            }
+        }
+
+        fn windows(&self, folder: &str) -> PathBuf {
+            self.env.prefix.join("drive_c/windows").join(folder)
+        }
+
+        /// Start the game with this renderer, as far as its libraries are concerned.
+        fn play(&mut self, renderer: &str) {
+            let done = self.done();
+            change_renderer(
+                &self.paths,
+                &self.env,
+                renderer,
+                &mut self.ready,
+                &done,
+                &|_| {},
+            );
+        }
+
+        /// The change of renderer alone, with these releases. It has to work.
+        fn change(&mut self, renderer: &str) -> Vec<Outcome> {
+            let (outcomes, error) = self.settle(renderer, Ok);
+            assert_eq!(error, None, "{renderer}");
+            assert_eq!(renderer_files::failure(&outcomes), None, "{renderer}");
+            outcomes
+        }
+
+        /// `fetch` is given what a fetch that works would give.
+        fn settle(
+            &mut self,
+            renderer: &str,
+            fetch: impl FnOnce(Vec<RendererSource>) -> Result<Vec<RendererSource>, String>,
+        ) -> (Vec<Outcome>, Option<String>) {
+            let folders = library_folders(&self.paths, &self.env.wine, &self.env.prefix);
+            let sources = match dxvk_for(renderer) {
+                Some((rel, _)) => {
+                    let release = self.paths.native_dir().join("wine").join(rel.dir);
+                    [("system32", rel.x64), ("syswow64", rel.x32)]
+                        .map(|(folder, bits)| RendererSource {
+                            folder,
+                            from: release.join(bits),
+                            names: rel.dlls.to_vec(),
+                        })
+                        .into()
+                }
+                None => vec![RendererSource {
+                    folder: "system32",
+                    from: gptk::libraries(&self.paths),
+                    names: vec!["d3d11.dll", "dxgi.dll"],
+                }],
+            };
+            let done = self.done();
+            settle_renderer(
+                &folders,
+                renderer,
+                &mut self.ready,
+                &done,
+                || fetch(sources),
+                &|_| {},
+            )
+        }
+
+        fn done(&self) -> PathBuf {
+            self.dir.join("ready")
+        }
+
+        /// The lines of the file `ready` about renderers; the same as in memory.
+        fn marks(&self) -> Vec<String> {
+            let ready = Ready::read(&self.done()).unwrap();
+            assert_eq!(ready.marks, self.ready.marks);
+            let mut marks = ready.marks;
+            marks.retain(|m| !m.starts_with("lib:"));
+            marks
+        }
+
+        /// Nothing more to do: no library, no mark and no fetch.
+        fn is_settled(&mut self, renderer: &str) {
+            let ready = std::fs::read(self.done()).unwrap();
+            let times = |game: &Renderers| -> Vec<_> {
+                ["system32", "syswow64"]
+                    .iter()
+                    .filter_map(|f| std::fs::read_dir(game.windows(f)).ok())
+                    .flatten()
+                    .map(|e| e.unwrap())
+                    .map(|e| (e.path(), e.metadata().unwrap().modified().unwrap()))
+                    .collect()
+            };
+            let before = times(self);
+            let done = self.settle(renderer, |_| panic!("fetched"));
+            assert_eq!(done, (Vec::new(), None));
+            assert_eq!(times(self), before);
+            assert_eq!(std::fs::read(self.done()).unwrap(), ready);
+        }
+
+        /// Make the engine one of the app's, with a copy that has DXMT's libraries. Gives Wine's
+        /// program in the engine and in the copy.
+        fn with_a_copy_for_dxmt(&self) -> (PathBuf, PathBuf) {
+            let engine = engines::engines_dir(&self.paths).join("mine");
+            std::fs::create_dir_all(engine.parent().unwrap()).unwrap();
+            std::fs::rename(self.dir.join("engine"), &engine).unwrap();
+            std::fs::create_dir_all(engine.join("bin")).unwrap();
+            std::fs::write(engine.join("bin/wine"), "").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::Permissions::from_mode(0o755);
+                std::fs::set_permissions(engine.join("bin/wine"), mode).unwrap();
+            }
+            let real = engine.join("bin/wine").canonicalize().unwrap();
+            let copy = engines::copies_dir(&self.paths)
+                .join(copy_key(&real))
+                .join("mine");
+            for (arch, _) in Renderers::KINDS {
+                self.fill(&copy.join("lib/wine").join(arch), DXMT.dlls, "dxmt");
+            }
+            std::fs::create_dir_all(copy.join("lib/wine/x86_64-unix")).unwrap();
+            (real, copy.join("bin/wine"))
+        }
+
+        /// The names that are in either folder and that Wine does not have.
+        fn extra(&self) -> Vec<String> {
+            let mut names: Vec<String> = ["system32", "syswow64"]
+                .iter()
+                .flat_map(|f| std::fs::read_dir(self.windows(f)).unwrap())
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .filter(|n| !["d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll"].contains(&&**n))
+                .collect();
+            names.sort();
+            names
+        }
+
+        /// What the library `name` holds in `system32` and in `syswow64`.
+        fn text(&self, name: &str) -> [Option<String>; 2] {
+            ["system32", "syswow64"]
+                .map(|f| std::fs::read_to_string(self.windows(f).join(name)).ok())
+        }
+
+        fn put_back(&self, mark: &str) {
+            let folders = library_folders(&self.paths, &self.env.wine, &self.env.prefix);
+            let done = put_back_renderer(&folders, mark, &Record::default());
+            assert_eq!(renderer_files::failure(&done), None);
+        }
+
+        fn is(&self, name: &str, text: &str) {
+            let both = [64, 32].map(|b| Some(format!("{text}{b}")));
+            assert_eq!(self.text(name), both, "{name}");
+        }
+    }
+
+    impl Drop for Renderers {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// REN-04, R1
+    #[test]
+    fn going_back_to_dxvk_after_dxmt_puts_dxvk_in_again() {
+        let mut game = Renderers::new("ren-r1");
+        for renderer in ["dxvk", "dxmt", "dxvk"] {
+            game.change(renderer);
+        }
+        game.is("d3d11.dll", "dxvk");
+        game.is("dxgi.dll", "dxvk");
+        assert_eq!(game.text("winemetal.dll"), [None, None]);
+    }
+
+    /// REN-04, R2
+    #[test]
+    fn wines_own_renderer_after_dxmt_has_wines_own_libraries() {
+        let mut game = Renderers::new("ren-r2");
+        for renderer in ["dxmt", "wined3d"] {
+            game.change(renderer);
+        }
+        for name in ["d3d10core.dll", "d3d11.dll", "dxgi.dll"] {
+            game.is(name, "wine");
+        }
+        assert_eq!(game.text("winemetal.dll"), [None, None]);
+    }
+
+    /// REN-04, R4: a mix of today is cured, with no record and the marks of two renderers.
+    #[test]
+    fn a_game_with_the_marks_of_two_renderers_is_cured() {
+        let mut game = Renderers::new("ren-r4");
+        let (x64, x32) = (game.windows("system32"), game.windows("syswow64"));
+        for dir in [&x64, &x32] {
+            game.fill(dir, DXVK.dlls, "dxvk");
+            game.fill(dir, DXMT.dlls, "dxmt");
+        }
+        game.ready.marks = ["windows:winxp", "dxvk", "dxmt"].map(String::from).into();
+        game.change("dxvk");
+        game.is("d3d11.dll", "dxvk");
+        assert_eq!(game.extra(), [""; 0]);
+        assert_eq!(game.marks(), ["windows:winxp", "dxvk"]);
+        game.is_settled("dxvk");
+    }
+
+    /// REN-04, R5
+    #[test]
+    fn the_same_renderer_again_writes_nothing() {
+        for renderer in ["dxvk", "dxvk9", "dxmt"] {
+            let mut game = Renderers::new("ren-r5");
+            game.change(renderer);
+            assert_eq!(game.marks(), [renderer]);
+            game.is_settled(renderer);
+        }
+        // a game that never had one: the file `ready` is not even made
+        let mut game = Renderers::new("ren-r5");
+        let done = game.settle("wined3d", |_| panic!("fetched"));
+        assert_eq!(done, (Vec::new(), None));
+        assert!(!game.done().exists());
+    }
+
+    /// REN-04, R6
+    #[test]
+    fn a_renderer_that_cannot_be_had_leaves_wines_own_and_is_tried_again() {
+        let mut game = Renderers::new("ren-r6");
+        game.change("dxmt");
+        for _ in 0..2 {
+            let (outcomes, error) = game.settle("dxvk", |_| Err("no network".into()));
+            assert_eq!(error.as_deref(), Some("no network"));
+            assert_eq!(renderer_files::failure(&outcomes), None);
+            game.is("d3d11.dll", "wine");
+            assert_eq!(game.extra(), [""; 0]);
+            assert_eq!(game.marks(), ["renderer:changing"]);
+        }
+        game.change("dxvk");
+        game.is("d3d11.dll", "dxvk");
+        assert_eq!(game.marks(), ["dxvk"]);
+    }
+
+    /// REN-04, R7: a crash before and after the mark of the wanted one was written.
+    #[test]
+    fn a_change_that_was_cut_is_done_to_the_end() {
+        for marks in [
+            &["dxmt", "renderer:changing"][..],
+            &["renderer:changing"],
+            &["renderer:changing", "dxvk"],
+            &["dxmt", "renderer:changing", "dxvk"],
+        ] {
+            let mut game = Renderers::new("ren-r7");
+            // some libraries of each, as a crash leaves them
+            if marks.contains(&"dxmt") {
+                game.fill(&game.windows("syswow64"), DXMT.dlls, "dxmt");
+            }
+            if marks.contains(&"dxvk") {
+                game.fill(&game.windows("system32"), &["d3d11.dll"], "dxvk");
+            }
+            game.ready.marks = marks.iter().map(|m| m.to_string()).collect();
+            game.change("dxvk");
+            for name in DXVK.dlls {
+                game.is(name, "dxvk");
+            }
+            assert_eq!(game.extra(), [""; 0], "{marks:?}");
+            assert_eq!(game.marks(), ["dxvk"], "{marks:?}");
+            game.is_settled("dxvk");
+        }
+    }
+
+    /// REN-04, R8, and P8 with its first cause
+    #[test]
+    fn without_the_engines_libraries_nothing_changes_and_the_next_start_finishes_it() {
+        let mut game = Renderers::new("ren-r8");
+        game.change("dxmt");
+        let (libs, away) = (game.dir.join("engine/lib/wine"), game.dir.join("away"));
+        std::fs::rename(&libs, &away).unwrap();
+        let (outcomes, error) = game.settle("wined3d", |_| panic!("fetched"));
+        assert_eq!(error, None);
+        assert_eq!(outcomes.len(), 8);
+        assert!(renderer_files::failure(&outcomes)
+            .unwrap()
+            .contains("the engine has no folder of libraries"));
+        for name in DXMT.dlls {
+            game.is(name, "dxmt");
+        }
+        assert_eq!(game.marks(), ["dxmt", "renderer:changing"]);
+        std::fs::rename(&away, &libs).unwrap();
+        // the record is still there: the release is not needed
+        std::fs::remove_dir_all(game.paths.native_dir().join("wine")).unwrap();
+        game.change("wined3d");
+        for name in DXVK.dlls {
+            game.is(name, "wine");
+        }
+        assert_eq!(game.extra(), [""; 0]);
+        assert_eq!(game.ready.marks, [""; 0]);
+    }
+
+    /// REN-04, P8 with its second cause, and the wanted renderer is tried all the same
+    #[cfg(unix)]
+    #[test]
+    fn a_change_without_a_copy_beside_is_finished_at_the_next_start() {
+        use std::os::unix::fs::PermissionsExt;
+        for (wanted, text) in [("wined3d", "wine"), ("dxvk", "dxvk")] {
+            let mut game = Renderers::new("ren-p8");
+            game.change("dxmt");
+            let system32 = game.windows("system32");
+            game.fill(&system32, &["d3d11.dll"], "mine");
+            let mode = |m| {
+                std::fs::set_permissions(&system32, std::fs::Permissions::from_mode(m)).unwrap()
+            };
+            mode(0o555);
+            let (outcomes, error) = game.settle(wanted, Ok);
+            mode(0o755);
+            assert_eq!(error, None);
+            assert!(renderer_files::failure(&outcomes).is_some());
+            assert_eq!(
+                game.text("d3d11.dll"),
+                [Some("mine64".into()), Some(format!("{text}32"))]
+            );
+            let marks = game.marks();
+            assert!(marks.contains(&"dxmt".to_string()), "{marks:?}");
+            assert!(marks.contains(&"renderer:changing".to_string()));
+            game.change(wanted);
+            game.is("d3d11.dll", text);
+            assert_eq!(game.extra(), ["d3d11.dll.vuretro-kept"]);
+            game.is_settled(wanted);
+            assert!(!game.marks().contains(&"dxmt".to_string()));
+        }
+    }
+
+    /// REN-04, R9: only `ready` says that the game had DXMT; no profile is asked for.
+    #[test]
+    fn a_game_whose_choice_was_reset_gets_wines_own_back() {
+        let mut game = Renderers::new("ren-r9");
+        for folder in ["system32", "syswow64"] {
+            game.fill(&game.windows(folder), DXMT.dlls, "dxmt");
+        }
+        game.ready.marks = vec!["dxmt".into()];
+        let wanted = pc_recipes::by_id("generic").renderer.clone();
+        game.change(&wanted);
+        game.is("dxgi.dll", "wine");
+        assert_eq!(game.extra(), [""; 0]);
+        assert_eq!(game.ready.marks, [""; 0]);
+    }
+
+    /// REN-04, R12: the record that a change writes proves the libraries alone.
+    #[test]
+    fn with_the_release_gone_the_record_of_the_game_proves_its_libraries() {
+        let mut game = Renderers::new("ren-r12");
+        game.change("dxmt");
+        std::fs::remove_dir_all(game.paths.native_dir().join("wine")).unwrap();
+        game.ready = Ready::read(&game.done()).unwrap();
+        let outcomes = game.change("wined3d");
+        assert!(outcomes.iter().all(|o| o.kept.is_none()), "{outcomes:?}");
+        game.is("d3d11.dll", "wine");
+        assert_eq!(game.extra(), [""; 0]);
+        assert_eq!(game.ready.marks, [""; 0], "no line of the record is left");
+    }
+
+    /// REN-04: nothing is copied that the file `ready` does not say on the disk.
+    #[test]
+    fn without_the_record_on_the_disk_nothing_is_copied() {
+        let mut game = Renderers::new("ren-record");
+        std::fs::create_dir(game.done()).unwrap();
+        let (outcomes, error) = game.settle("dxvk", Ok);
+        assert_eq!(outcomes, []);
+        assert!(error.is_some());
+        game.is("d3d11.dll", "wine");
+    }
+
+    /// REN-04: nor is one put back. `ready` would still say DXMT, and going back to DXMT would look
+    /// like nothing to do.
+    #[test]
+    fn without_the_mark_of_a_change_on_the_disk_nothing_is_put_back() {
+        let mut game = Renderers::new("ren-mark");
+        game.change("dxmt");
+        std::fs::remove_file(game.done()).unwrap();
+        std::fs::create_dir(game.done()).unwrap();
+        let (outcomes, error) = game.settle("wined3d", Ok);
+        assert_eq!(outcomes, []);
+        assert!(error.is_some());
+        for name in DXMT.dlls {
+            game.is(name, "dxmt");
+        }
+    }
+
+    /// REN-04: the record is on the disk before the first library is copied.
+    #[test]
+    fn the_record_is_written_before_the_libraries() {
+        let mut game = Renderers::new("ren-order");
+        // the copy fails: what is in `ready` then was written before it
+        let system32 = game.windows("system32");
+        std::fs::remove_dir_all(&system32).unwrap();
+        std::fs::write(&system32, "").unwrap();
+        let folders = vec![Folder {
+            name: "system32",
+            target: system32,
+            engine: game.dir.join("engine/lib/wine/x86_64-windows"),
+            known: Vec::new(),
+        }];
+        let release = game.paths.native_dir().join("wine").join(DXVK.dir);
+        let done = game.done();
+        let (outcomes, _) = settle_renderer(
+            &folders,
+            "dxvk",
+            &mut game.ready,
+            &done,
+            || {
+                Ok(vec![RendererSource {
+                    folder: "system32",
+                    from: release.join(DXVK.x64),
+                    names: DXVK.dlls.to_vec(),
+                }])
+            },
+            &|_| {},
+        );
+        assert!(renderer_files::failure(&outcomes).is_some());
+        assert_eq!(game.marks(), ["renderer:changing", "dxvk"]);
+        let line = format!("lib:system32/dxgi.dll={}", sha256_hex(b"dxvk64"));
+        assert!(game.ready.marks.contains(&line), "{:?}", game.ready.marks);
+    }
+
+    /// REN-04, P5
+    #[test]
+    fn a_renderer_that_was_never_had_takes_nothing_away() {
+        let mut game = Renderers::new("ren-p5");
+        game.fill(&game.windows("system32"), &["nvapi64.dll"], "mine");
+        let (outcomes, error) = game.settle(gptk::RENDERER, |_| Err("no toolkit".into()));
+        assert_eq!((outcomes, error), (Vec::new(), Some("no toolkit".into())));
+        assert_eq!(game.marks(), ["renderer:changing"]);
+        game.change("wined3d");
+        assert_eq!(game.text("nvapi64.dll"), [Some("mine64".into()), None]);
+        assert_eq!(game.extra(), ["nvapi64.dll"]);
+        assert_eq!(game.ready.marks, [""; 0]);
+    }
+
+    /// REN-04, P7: what is left on purpose is done.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_or_a_folder_does_not_keep_a_change_unfinished() {
+        let mut game = Renderers::new("ren-p7");
+        let outside = game.dir.join("outside.dll");
+        std::fs::write(&outside, "outside").unwrap();
+        let (link, folder) = (
+            game.windows("system32").join("d3d11.dll"),
+            game.windows("system32").join("dxgi.dll"),
+        );
+        std::fs::remove_file(&link).unwrap();
+        std::fs::remove_file(&folder).unwrap();
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        for renderer in ["dxvk", "dxmt", "wined3d"] {
+            game.change(renderer);
+            assert_eq!(std::fs::read_link(&link).unwrap(), outside);
+            assert_eq!(std::fs::read(&outside).unwrap(), b"outside");
+            assert!(folder.is_dir());
+            game.is_settled(renderer);
+        }
+    }
+
+    /// REN-04, R16: whoever reads `ready` while it is written, or after a crash, finds one whole
+    /// version of it.
+    #[test]
+    fn the_file_ready_is_always_one_whole_version() {
+        let dir = temp("ready-whole");
+        let file = dir.join("ready");
+        let version = |n: usize| Ready {
+            program: "C:\\g.exe".into(),
+            size: "800x600".into(),
+            mode: "desktop".into(),
+            marks: vec![format!("mark-{n}"); 200],
+        };
+        version(1).write(&file).unwrap();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let order = std::sync::atomic::Ordering::SeqCst;
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                for n in 0..3000 {
+                    version(n % 2).write(&file).unwrap();
+                }
+                stop.store(true, order);
+            });
+            while !stop.load(order) {
+                let read = Ready::read(&file).map(|r| r.marks).unwrap_or_default();
+                let whole = read == version(0).marks || read == version(1).marks;
+                // the writer is let end before the test does
+                if !whole {
+                    while !stop.load(order) {
+                        std::thread::yield_now();
+                    }
+                    panic!("half a file: {} marks", read.len());
+                }
+            }
+        });
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// REN-04, R16: it cannot be written, and that is said.
+    #[cfg(unix)]
+    #[test]
+    fn a_ready_that_cannot_be_written_is_an_error_and_the_old_one_is_whole() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp("ready-fails");
+        let file = dir.join("ready");
+        std::fs::write(&file, "C:\\g.exe\n800x600\ndesktop\ndxmt\n").unwrap();
+        let before = std::fs::read(&file).unwrap();
+        let mut ready = Ready::read(&file).unwrap();
+        ready.marks = vec!["dxvk".into()];
+        let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o555);
+        let written = ready.write(&file);
+        mode(0o755);
+        assert!(written.is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing else");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// REN-04, P6: a change of renderer touches the two folders and `ready`, and nothing else.
+    #[test]
+    fn a_change_of_renderer_leaves_every_other_file_as_it_is() {
+        fn files(dir: &Path, out: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let e = e.unwrap();
+                let path = e.path();
+                if e.file_type().unwrap().is_dir() {
+                    files(&path, out);
+                } else {
+                    out.insert(path.clone(), std::fs::read(&path).unwrap());
+                }
+            }
+        }
+        let mut game = Renderers::new("ren-p6");
+        for file in [
+            "game/d3d11.dll",
+            "game/save/slot1.sav",
+            "prefix/system.reg",
+            "prefix/drive_c/d3d11.dll",
+            "prefix/drive_c/windows/dxgi.dll",
+            "prefix/drive_c/users/me/Saved Games/one.sav",
+            "prefix/drive_c/Program Files/G/dxgi.dll",
+        ] {
+            let file = game.dir.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, format!("own {}", file.display())).unwrap();
+        }
+        let others = |game: &Renderers| {
+            let mut all = Default::default();
+            files(&game.dir, &mut all);
+            all.retain(|path, _| {
+                *path != game.done()
+                    && !path.starts_with(game.windows("system32"))
+                    && !path.starts_with(game.windows("syswow64"))
+            });
+            all
+        };
+        let before = others(&game);
+        assert!(before.len() > 20);
+        for renderer in ["dxvk", "dxmt", "dxvk9", "wined3d"] {
+            game.change(renderer);
+            assert_eq!(others(&game), before, "{renderer}");
+        }
+    }
+
+    /// A game on a disc (a folder) with an engine of its own, for the whole way of Play: nothing
+    /// of it is real, and no release of a renderer is on the disk.
+    #[cfg(unix)]
+    struct DiscGame {
+        dir: PathBuf,
+        paths: Paths,
+        disc: PathBuf,
+        root: PathBuf,
+        engine: PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl DiscGame {
+        fn new(name: &str) -> DiscGame {
+            let dir = temp(name);
+            let paths = Paths::new(dir.join("data"));
+            let wine = installing_wine(&paths, 0);
+            fake_winetricks(&dir, None);
+            // the new Windows has the libraries of the engine
+            let script = std::fs::read_to_string(&wine).unwrap().replace(
+                "    touch \"$WINEPREFIX/system.reg\"",
+                "    W=\"$WINEPREFIX/drive_c/windows\"; L=\"$(dirname \"$0\")/../lib/wine\"\n    \
+                 mkdir -p \"$W\" && cp -R \"$L/x86_64-windows\" \"$W/system32\" && \
+                 cp -R \"$L/i386-windows\" \"$W/syswow64\"\n    touch \"$WINEPREFIX/system.reg\"",
+            );
+            assert!(script.contains("syswow64"));
+            std::fs::write(&wine, script).unwrap();
+            let engine = wine.parent().unwrap().parent().unwrap().to_path_buf();
+            for (arch, bits) in [("x86_64-windows", 64), ("i386-windows", 32)] {
+                let libs = engine.join("lib/wine").join(arch);
+                std::fs::create_dir_all(&libs).unwrap();
+                for name in ["d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll"] {
+                    std::fs::write(libs.join(name), format!("wine{bits}")).unwrap();
+                }
+            }
+            let unix = engine.join("lib/wine/x86_64-unix");
+            std::fs::create_dir_all(&unix).unwrap();
+            std::fs::write(unix.join("winemetal.so"), "the engine's own").unwrap();
+            let disc = dir.join("roms/Disc Game");
+            std::fs::create_dir_all(&disc).unwrap();
+            std::fs::write(disc.join("GAME.EXE"), "MZ").unwrap();
+            let root = paths.native_dir().join("pc").join(game_id(&disc));
+            DiscGame {
+                dir,
+                paths,
+                disc,
+                root,
+                engine,
+            }
+        }
+
+        fn choose(&self, renderer: Option<&str>) {
+            std::fs::create_dir_all(&self.root).unwrap();
+            let mut profile = fake_profile("Disc Game");
+            profile.renderer = renderer.map(String::from);
+            pc_profile::write(&self.root, &profile).unwrap();
+        }
+
+        /// Put a release on the disk, as a fetch leaves it.
+        fn release(&self, rel: &DxvkRelease, text: &str) {
+            let dir = self.paths.native_dir().join("wine").join(rel.dir);
+            for (folder, bits) in [(rel.x64, 64), (rel.x32, 32)] {
+                std::fs::create_dir_all(dir.join(folder)).unwrap();
+                for name in rel.dlls {
+                    std::fs::write(dir.join(folder).join(name), format!("{text}{bits}")).unwrap();
+                }
+            }
+            if let Some(lib) = rel.unix_lib {
+                std::fs::create_dir_all(dir.join(lib).parent().unwrap()).unwrap();
+                std::fs::write(dir.join(lib), "the release's").unwrap();
+            }
+        }
+
+        fn play(&self) -> Result<NativeSpec, String> {
+            prepare(&self.paths, &self.disc, None, &|_| {})
+        }
+
+        /// Play, and the lines that the page gets.
+        fn lines(&self) -> Vec<String> {
+            let lines = std::cell::RefCell::new(Vec::new());
+            let log = |l: &str| lines.borrow_mut().push(l.to_string());
+            prepare(&self.paths, &self.disc, None, &log).unwrap();
+            lines.into_inner()
+        }
+
+        /// Play, and which of the three sentences was said and the renderer that the start line
+        /// names. The start line is the last one.
+        fn says(&self) -> (Option<&'static str>, String) {
+            let lines = self.lines();
+            let said: Vec<&'static str> = [T1, T2, T2B]
+                .into_iter()
+                .filter(|t| lines.iter().any(|l| l == t))
+                .collect();
+            let count = lines.iter().filter(|l| said.contains(&l.as_str())).count();
+            assert!(count <= 1, "{lines:?}");
+            let start = lines.last().unwrap();
+            let name = start
+                .strip_prefix("Starting the game with the renderer: ")
+                .and_then(|l| l.split_once("; Wine arguments: "))
+                .expect(start)
+                .0;
+            (said.first().copied(), name.to_string())
+        }
+
+        /// The lines of `renderer.log`, without their time.
+        fn log(&self) -> Vec<String> {
+            std::fs::read_to_string(self.paths.logs_dir().join("renderer.log"))
+                .unwrap_or_default()
+                .lines()
+                .map(|l| l.split_once(" GMT ").unwrap().1.to_string())
+                .collect()
+        }
+
+        /// The renderer marks in `ready` on the disk.
+        fn marks(&self) -> Vec<String> {
+            let mut marks = Ready::read(&self.root.join("ready")).expect("ready").marks;
+            marks.retain(|m| m == "renderer:changing" || libraries_of(m).is_some());
+            marks
+        }
+
+        /// The libraries of the two folders: `system32/dxgi.dll` and its text.
+        fn libraries(&self) -> std::collections::BTreeMap<String, String> {
+            let mut all = std::collections::BTreeMap::new();
+            for folder in ["system32", "syswow64"] {
+                let dir = self.root.join("prefix/drive_c/windows").join(folder);
+                for e in std::fs::read_dir(dir).unwrap() {
+                    let e = e.unwrap();
+                    let name = e.file_name().into_string().unwrap();
+                    let text = std::fs::read_to_string(e.path()).unwrap();
+                    all.insert(format!("{folder}/{name}"), text);
+                }
+            }
+            all
+        }
+
+        fn is(&self, file: &str, text: &str) {
+            assert_eq!(self.libraries().get(file).map(String::as_str), Some(text));
+        }
+    }
+
+    #[cfg(unix)]
+    impl Drop for DiscGame {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    // the exact words of the screen spec
+    const T1: &str = "DXVK could not be added. Until it is, the game uses Wine's own graphics. vuretro tries again the next time you press Play.";
+    const T2: &str = "Some graphics parts could not be changed. Until they are, the game may not run as it should. vuretro tries again the next time you press Play.";
+    const T2B: &str =
+        "Some graphics parts could not be changed. The game may not run as it should.";
+
+    /// REN-04, R22 and R23: DXVK that cannot be had is said at every Play until it is there.
+    #[cfg(unix)]
+    #[test]
+    fn dxvk_that_cannot_be_had_is_said_and_the_start_line_does_not_name_it() {
+        for (renderer, rel, name) in [
+            ("dxvk", &DXVK, "DXVK"),
+            ("dxvk9", &DXVK9, "DXVK (Direct3D 9)"),
+        ] {
+            let game = DiscGame::new("ren-r22");
+            game.choose(Some(renderer));
+            for _ in 0..2 {
+                let real = "Wine's own (DXVK could not be added)".to_string();
+                assert_eq!(game.says(), (Some(T1), real));
+            }
+            game.release(rel, "dxvk");
+            for _ in 0..2 {
+                assert_eq!(game.says(), (None, name.to_string()));
+            }
+        }
+    }
+
+    /// REN-04, R22: DXMT runs from its engine copy, its libraries for the game's Windows are gone.
+    #[cfg(unix)]
+    #[test]
+    fn dxmt_whose_parts_are_not_there_is_not_named_as_if_they_were() {
+        let game = DiscGame::new("ren-r22m");
+        game.release(&DXMT, "dxmt");
+        game.choose(Some("dxmt"));
+        assert_eq!(game.says(), (None, "DXMT".into()));
+        game.choose(None);
+        assert_eq!(game.says(), (None, "Wine's own".into()));
+        std::fs::remove_dir_all(game.paths.native_dir().join("wine/dxmt")).unwrap();
+        game.choose(Some("dxmt"));
+        for _ in 0..2 {
+            assert_eq!(
+                game.says(),
+                (Some(T2), "DXMT, not all parts changed".into())
+            );
+        }
+    }
+
+    /// REN-04, R31: DXMT's libraries could not be had while its engine copy was there. No other
+    /// renderer finds them in the game's Windows afterwards.
+    #[cfg(unix)]
+    #[test]
+    fn after_a_dxmt_that_could_not_be_finished_no_library_of_it_is_left() {
+        let t1 = "Wine's own (DXVK could not be added)";
+        for (next, said, name) in [
+            (None, None, "Wine's own"),
+            (Some("dxvk"), Some(T1), t1),
+            (Some("dxvk9"), None, "DXVK (Direct3D 9)"),
+            (Some("d3dmetal"), None, "D3DMetal"),
+        ] {
+            let game = DiscGame::new("ren-r31");
+            game.release(&DXVK, "dxvk");
+            game.release(&DXVK9, "dxvk9");
+            game.release(&DXMT, "dxmt");
+            for renderer in ["dxmt", "dxvk"] {
+                game.choose(Some(renderer));
+                game.play().unwrap();
+            }
+            let releases = game.paths.native_dir().join("wine");
+            std::fs::remove_dir_all(releases.join(DXMT.dir)).unwrap();
+            game.choose(Some("dxmt"));
+            let real = "DXMT, not all parts changed".to_string();
+            assert_eq!(game.says(), (Some(T2), real));
+            if next == Some("dxvk") {
+                std::fs::remove_dir_all(releases.join(DXVK.dir)).unwrap();
+            }
+            if next == Some("d3dmetal") {
+                let lib = gptk::dir(&game.paths).join("lib");
+                let toolkit = lib.join("wine/x86_64-windows");
+                for dir in [&toolkit, &lib.join("external/D3DMetal.framework")] {
+                    std::fs::create_dir_all(dir).unwrap();
+                }
+                for file in ["d3d11.dll", "d3d12.dll", "dxgi.dll"] {
+                    std::fs::write(toolkit.join(file), "apple64").unwrap();
+                }
+                std::fs::write(lib.join("external/libd3dshared.dylib"), "").unwrap();
+                if gptk::check(&game.paths, &super::super::machine::graphics()).is_err() {
+                    assert!(gptk::imported(&game.paths));
+                    continue; // not a computer for D3DMetal
+                }
+            }
+            game.choose(next);
+            for _ in 0..2 {
+                assert_eq!(game.says(), (said, name.to_string()));
+                let libraries = game.libraries();
+                let left = |t: &String| t.starts_with("dxmt");
+                assert!(!libraries.values().any(left), "{next:?}: {libraries:?}");
+            }
+        }
+    }
+
+    /// REN-04, R32: while DXMT's libraries are fetched, every one that is there is Wine's own, and
+    /// `ready` says that DXMT's may come: Wine itself may put those of the engine copy in.
+    #[test]
+    fn dxmt_is_in_ready_before_its_libraries_are_there() {
+        for before in ["wined3d", "dxvk", "d3dmetal", "dxmt"] {
+            let mut game = Renderers::new("ren-r32");
+            game.fill(
+                &gptk::libraries(&game.paths),
+                &["d3d11.dll", "dxgi.dll"],
+                "apple",
+            );
+            let (engine, copy) = game.with_a_copy_for_dxmt();
+            game.env.wine = if before == "dxmt" { &copy } else { &engine }.clone();
+            game.change(before);
+            if before == "dxmt" {
+                game.ready.marks.push("renderer:changing".into());
+            }
+            game.env.wine = copy;
+            let (done, windows) = (
+                game.done(),
+                ["system32", "syswow64"].map(|f| game.windows(f)),
+            );
+            let (_, error) = game.settle("dxmt", |_| {
+                let marks = Ready::read(&done).unwrap().marks;
+                assert_eq!(marks, ["renderer:changing", "dxmt"], "{before}");
+                for dir in &windows {
+                    for name in DXMT.dlls {
+                        let there = std::fs::read_to_string(dir.join(name)).ok();
+                        let own = there.as_ref().is_some_and(|t| t.starts_with("wine"));
+                        assert!(own || *name == "winemetal.dll" && there.is_none(), "{name}");
+                    }
+                }
+                Err("no network".into())
+            });
+            assert_eq!(error.as_deref(), Some("no network"));
+            for folder in ["system32", "syswow64"] {
+                game.fill(&game.windows(folder), DXMT.dlls, "dxmt");
+            }
+            game.env.wine = engine;
+            game.change("wined3d");
+            for name in ["d3d10core.dll", "d3d11.dll", "dxgi.dll"] {
+                game.is(name, "wine");
+            }
+            assert_eq!(game.extra(), [""; 0], "{before}");
+            assert_eq!(game.ready.marks, [""; 0]);
+        }
+    }
+
+    /// REN-04, R33: with a link in the place of a library, it is not all Wine's own.
+    #[cfg(unix)]
+    #[test]
+    fn with_a_link_in_the_place_of_a_library_it_is_not_called_wines_own() {
+        let game = DiscGame::new("ren-r33");
+        game.release(&DXMT, "dxmt");
+        game.choose(None);
+        game.play().unwrap();
+        let outside = game.dir.join("outside.dll");
+        std::fs::write(&outside, "outside").unwrap();
+        let link = game.root.join("prefix/drive_c/windows/system32/d3d11.dll");
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        game.choose(Some("dxmt"));
+        assert_eq!(
+            game.says(),
+            (Some(T2B), "DXMT, not all parts changed".into())
+        );
+        game.choose(Some("dxvk"));
+        for _ in 0..2 {
+            assert_eq!(
+                game.says(),
+                (Some(T2), "DXVK, not all parts changed".into())
+            );
+        }
+        assert_eq!(std::fs::read_link(&link).unwrap(), outside);
+        std::fs::remove_file(&link).unwrap();
+        for _ in 0..2 {
+            let real = "Wine's own (DXVK could not be added)".to_string();
+            assert_eq!(game.says(), (Some(T1), real));
+        }
+    }
+
+    /// REN-04: a part that is left is looked for on the disk, under the names of the renderer before
+    /// and of the wanted one, also when it came while the libraries were fetched.
+    #[cfg(unix)]
+    #[test]
+    fn a_part_that_is_left_is_looked_for_on_the_disk() {
+        let mut game = Renderers::new("ren-left");
+        let left = |game: &Renderers| game.marks().contains(&"renderer:part-left".to_string());
+        let link = game.windows("system32").join("d3d11.dll");
+        game.settle("dxvk", |sources| {
+            std::fs::remove_file(&link).unwrap();
+            std::os::unix::fs::symlink("nowhere", &link).unwrap();
+            Ok(sources)
+        });
+        assert!(left(&game), "it came during the change");
+        game.change("wined3d");
+        assert!(left(&game), "a name of the renderer before");
+        std::fs::remove_file(&link).unwrap();
+        game.change("dxvk");
+        assert!(!left(&game), "the link is gone");
+        let winemetal = game.windows("syswow64").join("winemetal.dll");
+        std::fs::create_dir(&winemetal).unwrap();
+        game.change("dxvk9");
+        assert!(!left(&game), "not a name of either");
+        game.change("dxmt");
+        assert!(left(&game), "a name of the wanted one");
+    }
+
+    /// REN-04: what Wine itself put in from DXMT's copy of the engine is known by that copy, also
+    /// when the release is gone: it is not kept beside for nothing.
+    #[test]
+    fn the_libraries_of_dxmts_engine_copy_are_known() {
+        let mut game = Renderers::new("ren-known");
+        let (_, copy) = game.with_a_copy_for_dxmt();
+        game.env.wine = copy;
+        std::fs::remove_dir_all(game.paths.native_dir().join("wine")).unwrap();
+        for folder in ["system32", "syswow64"] {
+            game.fill(&game.windows(folder), DXMT.dlls, "dxmt");
+        }
+        game.ready.marks = vec!["dxmt".into(), "renderer:changing".into()];
+        let (outcomes, _) = game.settle("dxmt", |_| Err("no network".into()));
+        assert_eq!(renderer_files::failure(&outcomes), None);
+        game.is("d3d11.dll", "wine");
+        assert_eq!(game.extra(), [""; 0]);
+    }
+
+    /// REN-04, R34: the copy is never taken for the engine it was made from.
+    #[test]
+    fn without_the_engine_that_dxmts_copy_was_made_from_nothing_is_put_back() {
+        let mut game = Renderers::new("ren-r34");
+        let (engine, copy) = game.with_a_copy_for_dxmt();
+        game.env.wine = engine;
+        game.change("dxvk");
+        let engines = engines::engines_dir(&game.paths);
+        std::fs::rename(engines.join("mine"), game.dir.join("away")).unwrap();
+        game.env.wine = copy;
+        let (outcomes, error) = game.settle("dxmt", |_| Err("no network".into()));
+        assert_eq!(error.as_deref(), Some("no network"));
+        assert!(renderer_files::failure(&outcomes)
+            .unwrap()
+            .contains("the engine has no folder of libraries"));
+        for name in DXVK.dlls {
+            game.is(name, "dxvk");
+        }
+        assert_eq!(game.extra(), [""; 0]);
+        assert!(game.marks().contains(&"dxvk".to_string()));
+        assert!(game.marks().contains(&"renderer:changing".to_string()));
+    }
+
+    /// REN-04, R26 (04c): the new renderer is put in without the engine's folder, and the old one
+    /// is put back when the folder is there again.
+    #[cfg(unix)]
+    #[test]
+    fn without_the_engines_libraries_the_new_renderer_is_in_and_the_rest_follows() {
+        let game = DiscGame::new("ren-r26");
+        game.release(&DXVK, "dxvk");
+        game.release(&DXMT, "dxmt");
+        game.choose(Some("dxmt"));
+        game.play().unwrap();
+        let (libs, away) = (game.engine.join("lib/wine"), game.dir.join("away"));
+        std::fs::rename(&libs, &away).unwrap();
+        game.choose(Some("dxvk"));
+        assert_eq!(
+            game.says(),
+            (Some(T2), "DXVK, not all parts changed".into())
+        );
+        game.is("system32/d3d11.dll", "dxvk64");
+        game.is("system32/winemetal.dll", "dxmt64");
+        let mut marks = game.marks();
+        marks.sort();
+        assert_eq!(marks, ["dxmt", "dxvk", "renderer:changing"]);
+        std::fs::rename(&away, &libs).unwrap();
+        assert_eq!(game.says(), (None, "DXVK".into()));
+        assert_eq!(game.marks(), ["dxvk"]);
+        assert!(!game.libraries().contains_key("system32/winemetal.dll"));
+    }
+
+    /// REN-04, R27: a link in the place of a library is said once, and remembered.
+    #[cfg(unix)]
+    #[test]
+    fn a_part_that_was_left_is_said_once_and_the_start_line_goes_on_saying_it() {
+        let game = DiscGame::new("ren-r27");
+        game.release(&DXVK, "dxvk");
+        game.choose(None);
+        game.play().unwrap();
+        let outside = game.dir.join("outside.dll");
+        std::fs::write(&outside, "outside").unwrap();
+        let link = game.root.join("prefix/drive_c/windows/system32/d3d11.dll");
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        game.choose(Some("dxvk"));
+        let real = "DXVK, not all parts changed".to_string();
+        assert_eq!(game.says(), (Some(T2B), real.clone()));
+        let ready = std::fs::read(game.root.join("ready")).unwrap();
+        let marks = Ready::read(&game.root.join("ready")).unwrap().marks;
+        assert!(
+            marks.contains(&"renderer:part-left".to_string()),
+            "{marks:?}"
+        );
+        assert!(!marks.contains(&"renderer:changing".to_string()));
+        let log = game.log();
+        assert_eq!(game.says(), (None, real));
+        assert_eq!(std::fs::read(game.root.join("ready")).unwrap(), ready);
+        assert_eq!(game.log(), log);
+        // the next change, without the link
+        std::fs::remove_file(&link).unwrap();
+        game.choose(None);
+        assert_eq!(game.says(), (None, "Wine's own".into()));
+        let marks = Ready::read(&game.root.join("ready")).unwrap().marks;
+        assert!(
+            !marks.iter().any(|m| m.starts_with("renderer:")),
+            "{marks:?}"
+        );
+        game.is("system32/d3d11.dll", "wine64");
+    }
+
+    /// REN-04: a library of someone else that Wine does not have takes no part's place.
+    #[cfg(unix)]
+    #[test]
+    fn a_library_of_someone_else_under_its_own_name_is_no_part_that_was_left() {
+        let game = DiscGame::new("ren-own");
+        game.release(&DXMT, "dxmt");
+        game.choose(Some("dxmt"));
+        game.play().unwrap();
+        let own = game
+            .root
+            .join("prefix/drive_c/windows/system32/winemetal.dll");
+        std::fs::write(&own, "mine").unwrap();
+        game.choose(None);
+        assert_eq!(game.says(), (None, "Wine's own".into()));
+        game.is("system32/winemetal.dll", "mine");
+        let left = "disc-game: system32/winemetal.dll: left as it is: not a library of vuretro";
+        assert!(game.log().iter().any(|l| l == left), "{:?}", game.log());
+    }
+
+    /// REN-04, R23: every row of the table of the start line.
+    #[test]
+    fn the_start_line_names_what_the_marks_prove() {
+        let plain = || launch(false, false);
+        let with = |change: fn(&mut Launch)| {
+            let mut l = plain();
+            change(&mut l);
+            l
+        };
+        let dxvk = with(|l| l.dxvk = true);
+        let dxvk9 = with(|l| l.dxvk9 = true);
+        let dxmt = with(|l| l.dxmt = true);
+        let metal = with(|l| l.overrides.push(gptk::OVERRIDES.into()));
+        let (changing, left) = ("renderer:changing", "renderer:part-left");
+        let none = "Wine's own (DXVK could not be added)";
+        for (l, marks, name) in [
+            (&dxvk, &["dxvk"][..], "DXVK"),
+            (&dxvk, &[changing], none),
+            (&dxvk, &["windows:winxp", changing], none),
+            (&dxvk, &["dxmt", changing], "DXVK, not all parts changed"),
+            (&dxvk, &[changing, "dxvk"], "DXVK, not all parts changed"),
+            (&dxvk, &["dxvk", left], "DXVK, not all parts changed"),
+            (&dxvk9, &["dxvk9"], "DXVK (Direct3D 9)"),
+            (&dxvk9, &[changing], none),
+            (&dxmt, &["dxmt"], "DXMT"),
+            (&dxmt, &[changing], "DXMT, not all parts changed"),
+            (&dxmt, &["dxmt", left], "DXMT, not all parts changed"),
+            (&metal, &["d3dmetal"], "D3DMetal"),
+            (
+                &metal,
+                &["d3dmetal", changing],
+                "D3DMetal, not all parts changed",
+            ),
+            (&plain(), &[], "Wine's own"),
+            (
+                &plain(),
+                &["dxmt", changing],
+                "Wine's own, not all parts changed",
+            ),
+            (&plain(), &[left], "Wine's own, not all parts changed"),
+        ] {
+            let marks: Vec<String> = marks.iter().map(|m| m.to_string()).collect();
+            let s = spec(
+                Path::new("/w/wine"),
+                Path::new("/r"),
+                "D:\\A.EXE",
+                "800x600",
+                l,
+            );
+            let line = launch_line(&s, l, &marks);
+            let start = format!("Starting the game with the renderer: {name}; Wine arguments: ");
+            assert!(line.starts_with(&start), "{marks:?}: {line}");
+        }
+    }
+
+    /// REN-04, 06a: the card says it only when the libraries of another renderer are replaced.
+    #[cfg(unix)]
+    #[test]
+    fn putting_back_is_said_only_when_another_renderer_was_there() {
+        let game = DiscGame::new("ren-t4");
+        game.release(&DXVK, "dxvk");
+        let put_back = |renderer| -> Vec<String> {
+            game.choose(renderer);
+            let mut lines = game.lines();
+            lines.retain(|l| l.starts_with("Putting back"));
+            lines
+        };
+        assert_eq!(put_back(None), [""; 0]);
+        assert_eq!(put_back(Some("dxvk")), [""; 0], "Wine's own was there");
+        assert_eq!(put_back(Some("dxvk")), [""; 0], "nothing to do");
+        let line = "Putting back Wine's own Direct3D libraries (before: DXVK)";
+        assert_eq!(
+            put_back(Some("dxvk9")),
+            [line],
+            "also when the new one cannot be had"
+        );
+        assert_eq!(
+            put_back(Some("dxvk9")),
+            [""; 0],
+            "the next try has nothing to put back"
+        );
+        // the same renderer again after a failure is not another one
+        assert_eq!(put_back(Some("dxvk")), [""; 0]);
+        let file = game.root.join("ready");
+        let mut ready = Ready::read(&file).unwrap();
+        ready.marks.push("renderer:changing".into());
+        ready.write(&file).unwrap();
+        assert_eq!(put_back(Some("dxvk")), [""; 0]);
+        // nothing could be put back: it is not said
+        std::fs::rename(game.engine.join("lib/wine"), game.dir.join("away")).unwrap();
+        assert_eq!(put_back(None), [""; 0]);
+    }
+
+    /// REN-04, 06b: a change that worked, and one that did not.
+    #[cfg(unix)]
+    #[test]
+    fn the_log_tells_the_game_the_renderers_and_the_libraries() {
+        let game = DiscGame::new("ren-06b");
+        game.release(&DXMT, "dxmt");
+        game.choose(None);
+        game.play().unwrap();
+        assert_eq!(game.log(), [""; 0], "nothing changed");
+        game.choose(Some("dxmt"));
+        game.play().unwrap();
+        let log = game.log();
+        assert_eq!(log[0], "disc-game: Wine's own -> DXMT: done");
+        assert_eq!(log.len(), 9, "{log:?}");
+        assert!(log.contains(&"disc-game: system32/dxgi.dll: the renderer's put in".to_string()));
+        game.play().unwrap();
+        assert_eq!(game.log(), log, "the same renderer again");
+        game.choose(Some("dxvk"));
+        game.play().unwrap();
+        let log = game.log().split_off(log.len());
+        assert_eq!(log[0], "disc-game: DXMT -> DXVK: not finished: no network");
+        assert!(log.contains(&"disc-game: syswow64/d3d11.dll: Wine's own put back".to_string()));
+        assert!(log.contains(&"disc-game: system32/winemetal.dll: removed".to_string()));
+    }
+
+    /// REN-04: a game that chose DXMT and names no engine needs the one that can run it.
+    #[cfg(unix)]
+    #[test]
+    fn dxmt_is_named_when_the_engine_it_needs_cannot_be_had() {
+        let game = DiscGame::new("ren-t3");
+        std::fs::create_dir_all(&game.root).unwrap();
+        let mut profile = fake_profile("Disc Game");
+        profile.engine = None;
+        profile.renderer = Some("dxmt".into());
+        pc_profile::write(&game.root, &profile).unwrap();
+        assert_eq!(
+            game.play().unwrap_err(),
+            "DXMT could not be set up, and this game does not start without it: no network"
+        );
+        // an engine that was chosen for another reason is not a matter of DXMT
+        profile.engine = Some("gone".into());
+        pc_profile::write(&game.root, &profile).unwrap();
+        let error = game.play().unwrap_err();
+        assert!(error.starts_with("The engine \"gone\""), "{error}");
+    }
+
+    /// REN-04, R25: at an install the sentence is in the notes of the result.
+    #[cfg(unix)]
+    #[test]
+    fn an_install_without_dxvk_says_so_in_its_notes() {
+        for (there, said) in [(false, 1), (true, 0)] {
+            let game = DiscGame::new("ren-r25");
+            if there {
+                game.release(&DXVK, "dxvk");
+            }
+            let job = blazblue(&game.dir);
+            let mut profile = fake_profile("BlazBlue Centralfiction");
+            profile.renderer = Some("dxvk".into());
+            let done = install_from_job(
+                &game.paths,
+                &job,
+                "BlazBlue Centralfiction/BBCF.exe",
+                &profile,
+                &game.dir.join("roms/pc"),
+                &Devices(vec![]),
+                &|_| {},
+            )
+            .unwrap();
+            let count = done.notes.iter().filter(|n| *n == T1).count();
+            assert_eq!(count, said, "{:?}", done.notes);
+            assert_eq!(done.profile.renderer.as_deref(), Some("dxvk"));
+        }
+    }
+
+    /// REN-04, R30: D3DMetal that cannot be had does not come by itself at the next Play, so the
+    /// note says what the person has to do.
+    #[cfg(unix)]
+    #[test]
+    fn an_install_without_d3dmetal_says_what_it_needs_in_its_notes() {
+        let game = DiscGame::new("ren-r30");
+        let job = blazblue(&game.dir);
+        let mut profile = fake_profile("BlazBlue Centralfiction");
+        profile.renderer = Some("d3dmetal".into());
+        let done = install_from_job(
+            &game.paths,
+            &job,
+            "BlazBlue Centralfiction/BBCF.exe",
+            &profile,
+            &game.dir.join("roms/pc"),
+            &Devices(vec![]),
+            &|_| {},
+        )
+        .unwrap();
+        let why = gptk::check(&game.paths, &super::super::machine::graphics()).unwrap_err();
+        let count = |text: &str| done.notes.iter().filter(|n| *n == text).count();
+        assert_eq!((count(&why), count(T2)), (1, 0), "{:?}", done.notes);
+    }
+
+    /// REN-04, R30: every other sentence stays as it is.
+    #[test]
+    fn only_a_toolkit_that_is_not_there_changes_the_note_of_an_install() {
+        let missing = || Err("import it first".to_string());
+        for (said, renderer, there, note) in [
+            (Some(T2), "d3dmetal", false, Some("import it first")),
+            (Some(T2), "d3dmetal", true, Some(T2)),
+            (Some(T2B), "d3dmetal", false, Some(T2B)),
+            (None, "d3dmetal", false, None),
+            (Some(T2), "dxmt", false, Some(T2)),
+            (Some(T1), "dxvk", false, Some(T1)),
+        ] {
+            let check = || if there { Ok(()) } else { missing() };
+            assert_eq!(
+                install_note(said, renderer, check).as_deref(),
+                note,
+                "{said:?} {renderer} {there}"
+            );
+        }
+    }
+
+    /// REN-04, R20 with DXVK: the game is set up and starts, and the next Play adds DXVK.
+    #[cfg(unix)]
+    #[test]
+    fn a_first_set_up_without_dxvk_is_kept_and_the_game_starts() {
+        let game = DiscGame::new("ren-r20");
+        game.choose(Some("dxvk"));
+        game.play().unwrap();
+        assert_eq!(game.marks(), ["renderer:changing"]);
+        game.is("system32/d3d11.dll", "wine64");
+        game.release(&DXVK, "dxvk");
+        game.play().unwrap();
+        assert_eq!(game.marks(), ["dxvk"]);
+        game.is("system32/d3d11.dll", "dxvk64");
+        game.is("syswow64/dxgi.dll", "dxvk32");
+    }
+
+    /// REN-04, R20 with D3DMetal: Play says why, and the set-up is kept.
+    #[cfg(unix)]
+    #[test]
+    fn a_first_set_up_without_d3dmetal_is_kept_and_no_library_is_changed() {
+        let game = DiscGame::new("ren-r20m");
+        game.choose(Some("d3dmetal"));
+        let error = game.play().unwrap_err();
+        assert!(error.starts_with("D3DMetal"), "{error}");
+        assert_eq!(game.marks(), [""; 0]);
+        assert!(game.libraries().values().all(|t| t.starts_with("wine")));
+        // another choice plays at once, with no second set-up
+        std::fs::write(game.root.join("game/kept"), "").unwrap();
+        game.choose(None);
+        game.play().unwrap();
+        assert!(game.root.join("game/kept").is_file());
+    }
+
+    /// REN-04, R21: a Play that is refused changes no library.
+    #[cfg(unix)]
+    #[test]
+    fn a_play_that_is_refused_changes_no_library_and_no_mark() {
+        let game = DiscGame::new("ren-r21");
+        game.release(&DXVK, "dxvk");
+        game.choose(Some("dxvk"));
+        game.play().unwrap();
+        let before = (
+            game.libraries(),
+            std::fs::read(game.root.join("ready")).unwrap(),
+        );
+        assert!(before.0.values().any(|t| t == "dxvk64"));
+        let same = |what: &str| {
+            let ready = std::fs::read(game.root.join("ready")).unwrap();
+            assert_eq!((game.libraries(), ready), before, "{what}");
+        };
+        game.choose(Some("d3dmetal"));
+        let error = game.play().unwrap_err();
+        assert!(error.starts_with("D3DMetal"), "{error}");
+        same("D3DMetal");
+        game.choose(Some("dxmt"));
+        assert_eq!(
+            game.play().unwrap_err(),
+            "DXMT could not be set up, and this game does not start without it: no network"
+        );
+        same("DXMT");
+        // and the renderer that is there still plays
+        game.choose(Some("dxvk"));
+        game.play().unwrap();
+        same("DXVK");
+    }
+
+    /// REN-04, R1 and R9 through Play: also a game that has no profile any more.
+    #[cfg(unix)]
+    #[test]
+    fn play_puts_back_what_the_renderer_before_replaced() {
+        let game = DiscGame::new("ren-play");
+        game.release(&DXVK, "dxvk");
+        game.release(&DXMT, "dxmt");
+        for renderer in ["dxvk", "dxmt", "dxvk"] {
+            game.choose(Some(renderer));
+            game.play().unwrap();
+            assert_eq!(game.marks(), [renderer]);
+            game.is("system32/d3d11.dll", &format!("{renderer}64"));
+        }
+        assert!(!game.libraries().contains_key("system32/winemetal.dll"));
+        // the default engine is used with no profile: the same one, where the app keeps it
+        let default = game.paths.native_dir().join("wine").join(WINE_PROGRAM);
+        let home = default.parent().unwrap().parent().unwrap();
+        std::fs::create_dir_all(home.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&game.engine, home).unwrap();
+        std::fs::remove_file(game.root.join("profile.json")).unwrap();
+        assert!(pc_profile::read(&game.root).is_none());
+        game.play().unwrap();
+        assert_eq!(game.marks(), [""; 0]);
+        let libraries = game.libraries();
+        assert_eq!(libraries.len(), 8, "{libraries:?}");
+        assert!(libraries.values().all(|t| t.starts_with("wine")));
+    }
+
+    /// REN-04, R19: an install with DXMT writes nothing into the engine.
+    #[cfg(unix)]
+    #[test]
+    fn an_install_with_dxmt_leaves_the_engine_as_it_is() {
+        let game = DiscGame::new("ren-r19");
+        game.release(&DXMT, "dxmt");
+        let job = blazblue(&game.dir);
+        let mut profile = fake_profile("BlazBlue Centralfiction");
+        profile.renderer = Some("dxmt".into());
+        let entries = game.dir.join("roms/pc");
+        install_from_job(
+            &game.paths,
+            &job,
+            "BlazBlue Centralfiction/BBCF.exe",
+            &profile,
+            &entries,
+            &Devices(vec![]),
+            &|_| {},
+        )
+        .unwrap();
+        let unix = game.engine.join("lib/wine/x86_64-unix/winemetal.so");
+        assert_eq!(std::fs::read_to_string(unix).unwrap(), "the engine's own");
+        let root = game_root(&game.paths, &entries.join("BlazBlue Centralfiction.pcgame"));
+        let dll = root.join("prefix/drive_c/windows/system32/winemetal.dll");
+        assert_eq!(std::fs::read_to_string(dll).unwrap(), "dxmt64");
+        let marks = Ready::read(&root.join("ready")).unwrap().marks;
+        assert!(marks.contains(&"dxmt".to_string()));
+        assert!(marks
+            .iter()
+            .any(|m| m.starts_with("lib:system32/winemetal.dll=")));
+        assert!(!marks.contains(&"renderer:changing".to_string()));
+    }
+
+    /// REN-04, P3 (d), through the code that sets a game up
+    #[test]
+    fn a_library_of_someone_else_is_kept_when_a_game_gets_its_first_renderer() {
+        for renderer in ["dxvk", "dxmt"] {
+            let mut game = Renderers::new("ren-p3");
+            game.fill(&game.windows("system32"), &["d3d11.dll"], "mine");
+            game.play(renderer);
+            game.is("d3d11.dll", renderer);
+            assert_eq!(
+                game.text("d3d11.dll.vuretro-kept"),
+                [Some("mine64".into()), None]
+            );
+            assert_eq!(game.text("dxgi.dll.vuretro-kept"), [None, None]);
+        }
+    }
+
+    /// REN-04: DXMT runs from a copy of the engine that has DXMT's libraries. Wine's own, of the
+    /// engine the copy was made of, are still known: they are not kept beside for nothing.
+    #[test]
+    fn wines_own_libraries_are_known_to_the_engine_copy_of_dxmt() {
+        let mut game = Renderers::new("ren-copy");
+        game.env.wine = game.with_a_copy_for_dxmt().1;
+        game.play("dxmt");
+        game.is("d3d11.dll", "dxmt");
+        for name in DXMT.dlls {
+            assert_eq!(
+                game.text(&format!("{name}.vuretro-kept")),
+                [None, None],
+                "{name}"
+            );
+        }
+    }
+
+    /// REN-04, P1
+    #[test]
+    fn direct3d_9_is_wines_own_again_after_dxvk() {
+        let mut game = Renderers::new("ren-p1");
+        game.play("dxvk9");
+        game.is("d3d9.dll", "dxvk9");
+        game.put_back("dxvk9");
+        game.is("d3d9.dll", "wine");
+    }
+
+    /// REN-04, P4: D3DMetal is only ever in `system32`.
+    #[test]
+    fn putting_d3dmetal_back_does_not_look_at_the_32_bit_folder() {
+        let game = Renderers::new("ren-p4");
+        let names = ["d3d10.dll", "d3d11.dll"];
+        let toolkit = gptk::dir(&game.paths).join("lib/wine/x86_64-windows");
+        game.fill(&toolkit, &names, "apple");
+        game.fill(&game.windows("system32"), &names, "apple");
+        game.fill(&game.windows("syswow64"), &names, "mine");
+        game.put_back(gptk::MARK);
+        assert_eq!(game.text("d3d10.dll"), [None, Some("mine32".into())]);
+        assert_eq!(
+            game.text("d3d11.dll"),
+            [Some("wine64".into()), Some("mine32".into())]
+        );
+    }
+
+    /// REN-04, R15, with the folders a game really gets: each kind is known only where it belongs.
+    #[test]
+    fn a_release_is_known_only_in_the_folder_of_its_own_kind() {
+        let game = Renderers::new("ren-r15");
+        let release = game.paths.native_dir().join("wine").join(DXMT.dir);
+        let name = "winemetal.dll";
+        for (from, to) in [(DXMT.x32, "system32"), (DXMT.x64, "syswow64")] {
+            std::fs::copy(release.join(from).join(name), game.windows(to).join(name)).unwrap();
+        }
+        game.put_back("dxmt");
+        assert_eq!(
+            game.text(name),
+            [Some("dxmt32".into()), Some("dxmt64".into())]
+        );
+        for (from, to) in [(DXMT.x64, "system32"), (DXMT.x32, "syswow64")] {
+            std::fs::copy(release.join(from).join(name), game.windows(to).join(name)).unwrap();
+        }
+        game.put_back("dxmt");
+        assert_eq!(game.text(name), [None, None]);
+    }
+
+    /// REN-04, R11 and R10: a Windows of one kind, and a game's own library in its folder
+    #[test]
+    fn a_windows_with_no_32_bit_part_and_the_games_own_library() {
+        let mut game = Renderers::new("ren-r11");
+        std::fs::remove_dir_all(game.windows("syswow64")).unwrap();
+        std::fs::create_dir_all(game.dir.join("game")).unwrap();
+        std::fs::write(game.dir.join("game/d3d9.dll"), "mine").unwrap();
+        game.play("dxvk9");
+        assert_eq!(game.text("d3d9.dll"), [Some("dxvk964".into()), None]);
+        game.put_back("dxvk9");
+        assert_eq!(game.text("d3d9.dll"), [Some("wine64".into()), None]);
+        assert!(!game.windows("syswow64").exists());
+        assert_eq!(
+            std::fs::read(game.dir.join("game/d3d9.dll")).unwrap(),
+            b"mine"
+        );
+    }
+
     #[test]
     fn dxvk_is_copied_where_each_kind_of_windows_looks_for_its_libraries() {
         let dxvk = temp("dxvk-release");
@@ -6144,7 +8036,31 @@ exit 0
         let windows = prefix.join("drive_c/windows");
         std::fs::create_dir_all(windows.join("system32")).unwrap();
         std::fs::create_dir_all(windows.join("syswow64")).unwrap();
-        install_dxvk(&prefix, &dxvk, &DXVK).unwrap();
+        let paths = Paths::new(temp("dxvk-data"));
+        let put = |prefix: &Path| {
+            let folders = library_folders(&paths, Path::new("/nowhere/bin/wine"), prefix);
+            let mut ready = Ready {
+                program: "C:\\g.exe".into(),
+                size: "800x600".into(),
+                mode: "desktop".into(),
+                marks: Vec::new(),
+            };
+            let source = |folder, bits| RendererSource {
+                folder,
+                from: dxvk.join(bits),
+                names: DXVK.dlls.to_vec(),
+            };
+            let (outcomes, stopped) = settle_renderer(
+                &folders,
+                "dxvk",
+                &mut ready,
+                &prefix.join("ready"),
+                || Ok(vec![source("system32", "x64"), source("syswow64", "x32")]),
+                &|_| {},
+            );
+            assert_eq!((renderer_files::failure(&outcomes), stopped), (None, None));
+        };
+        put(&prefix);
         assert_eq!(
             std::fs::read(windows.join("system32/d3d11.dll")).unwrap(),
             b"x64"
@@ -6156,9 +8072,9 @@ exit 0
         // a Windows with no syswow64 gets the 64-bit ones only
         let small = temp("dxvk-small");
         std::fs::create_dir_all(small.join("drive_c/windows/system32")).unwrap();
-        install_dxvk(&small, &dxvk, &DXVK).unwrap();
+        put(&small);
         assert!(small.join("drive_c/windows/system32/d3d11.dll").is_file());
-        for d in [dxvk, prefix, small] {
+        for d in [dxvk, prefix, small, paths.data_dir().to_path_buf()] {
             std::fs::remove_dir_all(d).unwrap();
         }
     }
@@ -6167,6 +8083,7 @@ exit 0
     #[test]
     #[ignore]
     fn fetches_the_real_dxvk() {
+        NO_RENDERER.with(|n| *n.borrow_mut() = None);
         let dir = temp("dxvk-real");
         let paths = Paths::new(dir.to_str().unwrap());
         let found = dxvk_dir(&paths, &DXVK, &|l| println!("{l}")).unwrap();

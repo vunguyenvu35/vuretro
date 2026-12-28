@@ -3,6 +3,8 @@
 // "Installing corefonts (winetricks)" holds "winetricks" but must read "Installing fonts".
 const GENERIC = 'Getting things ready';
 const STEPS = [
+  // the beginning of LINE_PUTTING_BACK (wine_installer.rs); first, for the names of the renderers before follow it
+  [["putting back wine's own direct3d libraries"], "Putting Wine's own graphics parts back"],
   [['cabextract', 'helper tool'], 'Getting a helper tool for Windows components'],
   [['trying the windows components again'], 'Installing Windows runtimes'],
   [['corefonts', 'fonts'], 'Installing fonts'],

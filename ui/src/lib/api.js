@@ -218,9 +218,10 @@ export const api = {
 
   // events (each returns a promise of an unsubscribe function)
   /**
-   * Once per started game, after it ended (ADR-007): `{quickExit: null}` for every game, except a Windows game that closed by
-   * itself right after it started: `{quickExit: {game, runSecs, cause: 'onlineFix' | 'steamClient' | 'unknown', files, log,
-   * logShown}}`. Treat `null`, a missing payload and `{quickExit: null}` alike. Outside Tauri the mock sends it (`#quickexit=`).
+   * Once per started game, after it ended (ADR-007, ADR-017): `{quickExit: null, graphics: null}` for every game, except a
+   * Windows game that closed by itself right after it started: `{quickExit: {game, runSecs, cause: 'onlineFix' | 'steamClient' | 'unknown', files, log,
+   * logShown}}`, or whose graphics parts could not be changed: `{graphics: {game, text}}`; both can come together
+   * (gameExited.contract.json). Treat `null`, a missing payload and a missing key alike. Outside Tauri the mock sends it (`#quickexit=`).
    */
   onGameExited: (fn) => (inTauri ? on('game-exited', fn) : Promise.resolve(mockGameExitedListen(fn))),
   // outside Tauri the mock sends the lines of a Play through Steam (`#steamplay=`, STEAM-1)

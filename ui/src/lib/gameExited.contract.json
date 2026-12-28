@@ -1,0 +1,45 @@
+{
+  "about": "Made by src-tauri/src/commands/launch.rs; read by gameExited.contract.test.js.",
+  "dxvk": {
+    "graphics": {
+      "game": "/Users/me/Games/roms/pc/BBTAG.iso",
+      "text": "DXVK could not be added. Until it is, the game uses Wine's own graphics. vuretro tries again the next time you press Play."
+    },
+    "quickExit": null
+  },
+  "dxvkAndQuickExit": {
+    "graphics": {
+      "game": "/Users/me/Games/roms/pc/BBTAG.iso",
+      "text": "DXVK could not be added. Until it is, the game uses Wine's own graphics. vuretro tries again the next time you press Play."
+    },
+    "quickExit": {
+      "cause": "onlineFix",
+      "files": [
+        "OnlineFix.dll",
+        "OnlineFix.ini"
+      ],
+      "game": "/Users/me/Games/roms/pc/BBTAG.iso",
+      "log": "/Users/me/Library/Application Support/dev.vuvn.vuretro/logs/native.log",
+      "logShown": "~/Library/Application Support/dev.vuvn.vuretro/logs/native.log",
+      "runSecs": 4
+    }
+  },
+  "nothing": {
+    "graphics": null,
+    "quickExit": null
+  },
+  "parts": {
+    "graphics": {
+      "game": "/Users/me/Games/roms/pc/BBTAG.iso",
+      "text": "Some graphics parts could not be changed. Until they are, the game may not run as it should. vuretro tries again the next time you press Play."
+    },
+    "quickExit": null
+  },
+  "partsLeft": {
+    "graphics": {
+      "game": "/Users/me/Games/roms/pc/BBTAG.iso",
+      "text": "Some graphics parts could not be changed. The game may not run as it should."
+    },
+    "quickExit": null
+  }
+}

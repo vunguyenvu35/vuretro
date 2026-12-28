@@ -22,6 +22,8 @@ mod pc_art;
 mod pc_profile;
 mod pc_recipes;
 mod pe_info;
+mod renderer_files;
+mod renderer_log;
 mod screenscraper;
 pub mod steam;
 mod storage;
@@ -46,3 +48,6 @@ pub use screenscraper::{DevLogin, ScreenScraperArt};
 pub use steam::SteamAdapter;
 pub use store::JsonStore;
 pub use wine_installer::{LINE_BASE_AGAIN, LINE_BASE_SKIPPED, LINE_BASE_STEP};
+pub use wine_installer::{
+    LINE_DXVK_NOT_ADDED, LINE_PARTS_LEFT, LINE_PARTS_NOT_CHANGED, LINE_PUTTING_BACK,
+};

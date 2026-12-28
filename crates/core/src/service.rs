@@ -115,6 +115,9 @@ pub struct Running {
     /// The folder a Windows game was started from (`None` for every other kind of game): where a
     /// quick exit's cause is looked for (PC-QUICKEXIT-1).
     program_dir: Option<PathBuf>,
+    /// What the last preparation of a Windows game said (none for every other kind of game). What
+    /// a line means is for the caller to know (ADR-017).
+    setup_lines: Vec<String>,
 }
 
 /// How a watched game ended, for the page (`game-exited`, ADR-007).
@@ -128,6 +131,11 @@ impl Running {
     /// Whether the window of the game is to be made as big as the screen allows once it is open.
     pub fn zoom(&self) -> bool {
         self.zoom
+    }
+
+    /// The lines of the preparation this game was started with: the last one, just before the start.
+    pub fn setup_lines(&self) -> &[String] {
+        &self.setup_lines
     }
 
     /// Take in what the runner reported.
@@ -2086,8 +2094,11 @@ impl App {
             .unwrap_or_else(|| path.to_string());
         let zoom = std::cell::Cell::new(false);
         let dir = std::cell::RefCell::new(None);
+        let said = std::cell::RefCell::new(Vec::new());
         let mut running = self.begin(title, Some(path.to_string()), false, || {
-            let spec = installer.prepare_pc_game(Path::new(path), &|_| {})?;
+            let spec = installer.prepare_pc_game(Path::new(path), &|line| {
+                said.borrow_mut().push(line.to_string())
+            })?;
             zoom.set(spec.zoom);
             // the folder it is started in: the one asked for, else the program's own (as spawn_native)
             *dir.borrow_mut() = spec
@@ -2099,6 +2110,7 @@ impl App {
         if let Some(r) = running.as_mut() {
             r.zoom = zoom.get();
             r.program_dir = dir.into_inner();
+            r.setup_lines = said.into_inner();
         }
         Ok(running)
     }
@@ -2444,6 +2456,7 @@ impl App {
             pending: Vec::new(),
             zoom: false,
             program_dir: None,
+            setup_lines: Vec::new(),
         };
         for event in &early {
             running.note(event);

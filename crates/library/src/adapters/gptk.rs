@@ -14,6 +14,7 @@
 //! `external` and `wine` is searched for, wherever it is. Nothing from the image is ever run.
 
 use super::machine::Graphics;
+use super::renderer_files::Folder;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use vuretro_core::paths::Paths;
@@ -24,7 +25,7 @@ pub const RENDERER: &str = "d3dmetal";
 pub const MARK: &str = "d3dmetal";
 
 /// The libraries (of `x86_64-windows`) put in a game's Windows, as far as the import has them.
-const DLLS: [&str; 9] = [
+pub(super) const DLLS: [&str; 9] = [
     "d3d10.dll",
     "d3d10_1.dll",
     "d3d10core.dll",
@@ -141,6 +142,10 @@ pub fn find_source() -> Option<PathBuf> {
 /// (imported already) or nothing found.
 pub fn auto_import(paths: &Paths) -> Option<Result<String, String>> {
     if imported(paths) {
+        return None;
+    }
+    // no test looks through the folders of the person
+    if cfg!(test) {
         return None;
     }
     let source = find_source()?;
@@ -351,26 +356,34 @@ pub fn merge_env(paths: &Paths, env: &mut Vec<(String, String)>) {
     // where the process really runs translated by Rosetta
 }
 
-/// Put the toolkit's libraries in the Windows of a game (`prefix`), over those of Wine.
-pub fn install(paths: &Paths, prefix: &Path) -> Result<(), String> {
+/// Where the toolkit's libraries for a game's Windows are (64-bit only).
+pub(super) fn libraries(paths: &Paths) -> PathBuf {
+    dir(paths).join("lib/wine/x86_64-windows")
+}
+
+/// Where the libraries for the 64-bit folder of a game's Windows (one of `folders`) are, and their
+/// names: as far as the import has them.
+pub(super) fn source(
+    paths: &Paths,
+    folders: &[Folder],
+) -> Result<(PathBuf, Vec<&'static str>), String> {
     if !imported(paths) {
         return Err("the Game Porting Toolkit is not imported".into());
     }
-    let from = dir(paths).join("lib/wine/x86_64-windows");
-    let target = prefix.join("drive_c/windows/system32");
-    if !target.is_dir() {
+    if !folders.iter().any(|f| f.name == "system32") {
         return Err("this game's Windows has no 64-bit part: D3DMetal is for 64-bit games".into());
     }
-    for dll in DLLS {
-        if from.join(dll).is_file() {
-            std::fs::copy(from.join(dll), target.join(dll)).map_err(|e| format!("{dll}: {e}"))?;
-        }
-    }
-    Ok(())
+    let from = libraries(paths);
+    let names = DLLS
+        .into_iter()
+        .filter(|dll| from.join(dll).is_file())
+        .collect();
+    Ok((from, names))
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::renderer_files::{failure, put_in, Record};
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
@@ -500,11 +513,23 @@ mod tests {
         fake_image(&root.join("image"));
         let p = paths(&root);
         let prefix = root.join("prefix");
-        assert!(install(&p, &prefix).is_err(), "not imported yet");
+        let put = |p: &Paths, prefix: &Path| {
+            let target = prefix.join("drive_c/windows/system32");
+            let folder = target.is_dir().then(|| Folder {
+                name: "system32",
+                target,
+                engine: PathBuf::from("/nowhere"),
+                known: Vec::new(),
+            });
+            let (from, names) = source(p, folder.as_slice())?;
+            let done = put_in(&folder.unwrap(), &from, &names, &Record::default());
+            failure(&done).map_or(Ok(()), Err)
+        };
+        assert!(put(&p, &prefix).is_err(), "not imported yet");
         import(&p, &root.join("image")).unwrap();
-        assert!(install(&p, &prefix).is_err(), "no 64-bit Windows");
+        assert!(put(&p, &prefix).is_err(), "no 64-bit Windows");
         std::fs::create_dir_all(prefix.join("drive_c/windows/system32")).unwrap();
-        install(&p, &prefix).unwrap();
+        put(&p, &prefix).unwrap();
         let sys = prefix.join("drive_c/windows/system32");
         assert!(sys.join("d3d11.dll").is_file() && sys.join("dxgi.dll").is_file());
         assert!(!sys.join("kernel32.dll").exists());
