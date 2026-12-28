@@ -21,6 +21,7 @@ No new screen and no new component file. Existing controls get one shared "locke
 | 2026-12-23 | 4.2: the Designer's own open gap closed. When the open game is not on the current shelf, the press widens the shelf in one step to the first of: Games tab (same search and system), then no search, then System All, and focuses the open game; on no shelf at all, one S3 toast. Pinning the game into the row was rejected. Criteria WP-R1 to WP-R10 added (11.2). Section 10's open point closed. Status set to approved-by-design, ready for build | PM request after CD-036; the design follows CD-036 D3 ("Home moves the focus to the open game") |
 | 2026-12-23 | 4.6 added for the TA's tech design R1 and R4. R1: on Home the banner keeps its `Stop` (no confirm) only when the open game has no Home tile (the demo, a system turned off), and the demo's title is `Demo` (S19). R4 accepted: the card shows no time, and a restored Steam wait card appears at once in state W2b until the next line. Criteria WP-D1 to WP-D6 and WP-W1 to WP-W5 | PM request; `tech-design.md` section 5 |
 | 2026-12-23 | PM: approved by the stakeholder; Q-07 decided A (the 4.2 shelf widening stands; play-lock.md REQ-LOCK-01 aligned). No design change | Stakeholder 2026-12-23 "theo khuyến nghị, cài bison, tải wine-10.0, duyệt PLAY-LOCK-01"; CD-036 addendum |
+| 2026-12-29 | S20 added: the toast for a press on another game's Play while a game is still starting; S6 also names the menu note; VW-PL-11 and section 8 follow. No new control | The Engineer found that S3 fits only an open game; wording by the Designer |
 
 ## 1. Purpose
 While one game is open or being started:
@@ -161,7 +162,7 @@ After `stopGame` and `game-exited`, the pill reads `Play Game` or `Resume` again
 | S3 | toast when another game's locked Play is pressed in the Library or the menu (info, not error, not shown again while an identical one is on screen; D3 = A, decided 2026-12-23) | `<title> is open. Close it to play another game.` |
 | S4 | button, case (c), quick | `Starting…` (existing) |
 | S5 | button, case (c), first-time setup of a Windows game | `Setting up…` |
-| S6 | other games' button while one is starting | `Starting <title>…` |
+| S6 | other games' button, and the menu note, while one is starting | `Starting <title>…` |
 | S7 | the lost race (the backend still says a game is open, and the UI did not know the title) | `A game is already open. Close it to play another one.` (info toast). It replaces the raw `toast(String(e), 'error')` for that error only; the UI then sets the lock state if it can |
 | S8 | game menu note, the open game's own menu | `This game is open` |
 | S9 | wizard footer reason | `<title> is open` |
@@ -175,6 +176,9 @@ After `stopGame` and `game-exited`, the pill reads `Play Game` or `Resume` again
 | S17 | banner second line, every game | `⌘⌥Q stops it from anywhere` (macOS) / `Ctrl+Alt+Q stops it from anywhere` (other systems) |
 | S18 | accessible name of the Home Stop pill | `Stop {title}` |
 | S19 | the demo's title wherever a title is shown (4.6) | `Demo` |
+| S20 | the toast in place of S3 while the other game is only starting; same places, kind and "not twice at once" as S3 | `<title> is still starting. Only one game can be open.` |
+
+**S20 (2026-12-29).** `Starting <title>…` (S6) is a button's text: as the answer to a press on game B it reads as if A had just been started, and gives no reason. S20 names no action, because there is none for every game: "close it" is not possible yet, and cancelling a start is not in this item (P-04 A). The person can go on browsing and wait until the game opens (then Stop) or does not start (then Play works again). Only a Steam game's start can be given up, with `Stop waiting` on its card, which is on the screen already. A long title wraps in the Library toast, uncut. On Home the toast is one line with an ellipsis at its end (existing); the reason may be cut there, and the whole text is in its `title`.
 
 Titles longer than the room end in an ellipsis; the full text is in `title` and `aria-label`.
 
@@ -183,7 +187,7 @@ Titles longer than the room end in an ellipsis; the full text is in `title` and 
   - On Home, A on another game's tile or its pill moves the focus to the open game's tile (4.2). A on the open game's tile moves the focus to its pill. A on the pill opens the confirm.
   - B closes the confirm (= Keep playing); otherwise B is unchanged. X / the menu button opens the "..." menu as usual.
 - **Keyboard:** Enter on a selected cover or row, a double click, and any shortcut that starts a game all go through `play()`.
-  - For another game: the guard runs, S3 shows, and nothing starts.
+  - For another game: the guard runs, S3 shows (S20 while that game is only starting), and nothing starts.
   - For the open game: the guard runs silently. No call, no toast, no T14b (F-2).
   - Tab reaches the locked Library button, which uses `aria-disabled`, not `disabled`, so keyboard and screen-reader users can land on it and read the reason.
   - The Home pill never has `disabled`, in any case. This replaces the 2026-12-15 text "the Home pill keeps `disabled`", which contradicted the pad rule.
@@ -260,7 +264,7 @@ Titles longer than the room end in an ellipsis; the full text is in `title` and 
 | VW-PL-8 | details Play button, case (b) | text; `aria-disabled`; icon | `<title> is open`; `true`; a 14 px lock icon before the text | exact; +/- 1 px |
 | VW-PL-9 | details Play button, case (a-Library) | text; dot | `Playing`; 8 x 8 px dot in `--accent`; 1 px `--accent` border | exact; +/- 1 px |
 | VW-PL-10 | details Play button, any locked case | box | the same width as the unlocked button (full panel width); 34 px high | +/- 1 px |
-| VW-PL-11 (amended) | Library locked button of **another** game, case (b) or (c) | click, Enter, double click | `launchGame` not called; one S3 toast; a second press during the toast's life adds no second toast. (The open game's own button: WP-8. Home: WP-B12) | exact |
+| VW-PL-11 (amended) | Library locked button of **another** game, case (b) or (c) | click, Enter, double click | `launchGame` not called; one toast, S3 in case (b), S20 in case (c); a second press during the toast's life adds no second toast. (The open game's own button: WP-8. Home: WP-B12) | exact |
 | VW-PL-12 | locked Library button | reachable by Tab; `disabled` attribute | focusable; the attribute is absent and `aria-disabled=true` is present | exact |
 | VW-PL-13 | locked button hover (Library) | cursor; border colour; fill | `not-allowed`; `--faint` `#737b94`; fill unchanged | exact |
 | VW-PL-14 | locked button pressed (mouse down) | transform; filter | none; none | exact |
