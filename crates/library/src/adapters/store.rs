@@ -1,6 +1,14 @@
-use serde::{Deserialize, Serialize};
+use super::lenient::{self, Found};
+use super::{safe_file, storage};
+use serde::Serialize;
+use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
+use std::fs::{File, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::SystemTime;
 use vuretro_controls::{macros, macros::MacroConfig, ControlsConfig};
 use vuretro_core::model::{GameMeta, Settings, SlotInfo, SAVE_SLOTS};
 use vuretro_core::paths::Paths;
@@ -11,42 +19,386 @@ use vuretro_settings::GameSettings;
 /// Keeps the app's data as JSON files (and preview images) under the data folder.
 pub struct JsonStore {
     paths: Paths,
+    /// Loads and saves of the library and the settings follow one another (R13).
+    files: Mutex<Files>,
 }
+
+/// What is known about the two files between a load and the next save.
+#[derive(Default)]
+struct Files {
+    settings: State,
+    library: State,
+    /// The linked folder that the settings file named when it was last read or written.
+    linked: Option<String>,
+    /// The linked folder may be lost, and the game folders are not marked yet (R14).
+    marks_due: bool,
+    /// Lines that `data.log` could not take, for example because the disk is full.
+    unlogged: Vec<String>,
+}
+
+/// Whether a save may write over the file.
+#[derive(Default, Clone, Copy)]
+enum State {
+    /// Not looked at by this store.
+    #[default]
+    NotLoaded,
+    /// Understood or copied, or written by us.
+    Clean,
+    /// Not understood, and there is no copy of it yet: no copy, no save (R4).
+    CopyDue { newer: bool },
+    /// What is in memory is not what is in the file, if there is one: it could not be read, or it
+    /// was not there when we looked. No save until a load works or nothing is there (R6).
+    Unreadable(io::ErrorKind),
+}
+
+/// How much of a file was understood.
+#[derive(Clone, Copy, PartialEq)]
+enum Read {
+    Whole,
+    /// All but fields that this version does not know.
+    Newer,
+    /// Damaged, unreadable or missing.
+    Lost,
+}
+
+/// One of the two files that are read part by part and never written over without a copy.
+trait DataFile: Serialize + Default {
+    /// The first part of the names of its copies.
+    const STEM: &'static str;
+    fn path(paths: &Paths) -> PathBuf;
+    fn state(files: &mut Files) -> &mut State;
+    /// `None`: nothing of it can be used.
+    fn read(raw: &Value) -> (Option<Self>, Found);
+    /// After each look at the file: `self` is what the app goes on with. An error: the game folders
+    /// could not be marked.
+    fn looked(&self, _read: Read, _files: &mut Files, _paths: &Paths) -> io::Result<()> {
+        Ok(())
+    }
+    /// What must be done before the file is written over; an error stops the save.
+    fn before_write(&self, _files: &mut Files, _paths: &Paths) -> io::Result<()> {
+        Ok(())
+    }
+    fn written(&self, _files: &mut Files) {}
+}
+
+impl DataFile for Settings {
+    const STEM: &'static str = "settings";
+    fn path(paths: &Paths) -> PathBuf {
+        paths.settings_file()
+    }
+    fn state(files: &mut Files) -> &mut State {
+        &mut files.settings
+    }
+    fn read(raw: &Value) -> (Option<Self>, Found) {
+        lenient::read(raw)
+    }
+    fn looked(&self, read: Read, files: &mut Files, paths: &Paths) -> io::Result<()> {
+        let before = std::mem::replace(&mut files.linked, linked(self));
+        let unlinked = before.is_some() && before != files.linked;
+        if unlinked || known_link(self, read).is_none() {
+            files.marks_due = true;
+        }
+        // now, because a restored file is good and may never be saved; when it fails, the next
+        // save tries again, and does not write without the marks
+        self.before_write(files, paths)
+    }
+    fn before_write(&self, files: &mut Files, paths: &Paths) -> io::Result<()> {
+        let unlinked = files.linked.is_some() && files.linked != linked(self);
+        if unlinked || files.marks_due {
+            storage::protect_all(paths)?;
+            files.marks_due = false;
+        }
+        Ok(())
+    }
+    fn written(&self, files: &mut Files) {
+        files.linked = linked(self);
+    }
+}
+
+fn linked(settings: &Settings) -> Option<String> {
+    settings.rom_dir.clone().filter(|d| !d.is_empty())
+}
+
+/// The linked folder, when a file read like this says it for certain. `None`: there may be one that
+/// we cannot read. A newer version may keep it under another name (Q-08).
+fn known_link(settings: &Settings, read: Read) -> Option<Option<String>> {
+    match (read, linked(settings)) {
+        (Read::Whole, link) => Some(link),
+        (Read::Newer, Some(link)) => Some(Some(link)),
+        _ => None,
+    }
+}
+
+/// The linked folder that the settings file on the disk names, as [`known_link`] says. Only reads.
+pub(super) fn linked_folder_on_disk(paths: &Paths) -> Option<Option<String>> {
+    linked_folder_in(&std::fs::read(paths.settings_file()).ok()?)
+}
+
+fn linked_folder_in(settings_file: &[u8]) -> Option<Option<String>> {
+    let (settings, found) = parse::<Settings>(settings_file);
+    let read = how_read(&settings, found);
+    known_link(&settings?, read)
+}
+
+/// Before the settings file is replaced by one with these bytes, as a restore does: marks the game
+/// folders, unless no folder is linked now or the new file names the same one. An error: they are
+/// not all marked, and the file must stay.
+pub(super) fn protect_before_new_settings(paths: &Paths, new: &[u8]) -> io::Result<()> {
+    match linked_folder_on_disk(paths) {
+        Some(None) => Ok(()),
+        now if now.is_some() && now == linked_folder_in(new) => Ok(()),
+        _ => storage::protect_all(paths),
+    }
+}
+
+fn how_read<T>(value: &Option<T>, found: Found) -> Read {
+    match value {
+        Some(_) if found == Found::default() => Read::Whole,
+        Some(_) if found.bad == 0 => Read::Newer,
+        _ => Read::Lost,
+    }
+}
+
+impl DataFile for HashMap<String, GameMeta> {
+    const STEM: &'static str = "library";
+    fn path(paths: &Paths) -> PathBuf {
+        paths.library_file()
+    }
+    fn state(files: &mut Files) -> &mut State {
+        &mut files.library
+    }
+    fn read(raw: &Value) -> (Option<Self>, Found) {
+        let mut all = Found::default();
+        let Some(entries) = raw.as_object() else {
+            return (None, all);
+        };
+        let mut games = HashMap::with_capacity(entries.len());
+        for (path, entry) in entries {
+            let (game, found) = lenient::read(entry);
+            all.bad += found.bad;
+            all.unknown += found.unknown;
+            games.extend(game.map(|g| (path.clone(), g)));
+        }
+        (Some(games), all)
+    }
+}
+
+/// `logs/data.log` is emptied before the next line when it is larger than this.
+const LOG_LIMIT: u64 = 256 * 1024;
+/// So many lines wait at most for a log that cannot be written.
+const UNLOGGED_LIMIT: usize = 8;
 
 impl JsonStore {
     pub fn new(paths: Paths) -> Self {
-        JsonStore { paths }
+        JsonStore {
+            paths,
+            files: Mutex::default(),
+        }
+    }
+
+    fn files(&self) -> MutexGuard<'_, Files> {
+        // a lock that a panic left behind is taken over: a save must not stop the app
+        self.files.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn load<T: DataFile>(&self) -> T {
+        self.look::<T>(&mut self.files())
+    }
+
+    /// Reads the file and learns whether a save may write over it.
+    fn look<T: DataFile>(&self, files: &mut Files) -> T {
+        let (value, read) = self.read_and_copy::<T>(files);
+        if let Err(e) = value.looked(read, files, &self.paths) {
+            let what = format!("games not marked, {}", error_kind(&e));
+            self.log(files, &T::path(&self.paths), &what);
+        }
+        value
+    }
+
+    /// What was not understood is copied first (R4).
+    fn read_and_copy<T: DataFile>(&self, files: &mut Files) -> (T, Read) {
+        let path = T::path(&self.paths);
+        safe_file::sweep_tmp(&path);
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound && nothing_at(&path) => {
+                // a file that is there at the next save was put there by someone else
+                *T::state(files) = State::Unreadable(io::ErrorKind::AlreadyExists);
+                return (T::default(), Read::Lost);
+            }
+            Err(e) => {
+                *T::state(files) = State::Unreadable(e.kind());
+                self.log(files, &path, &format!("unreadable, {}", error_kind(&e)));
+                return (T::default(), Read::Lost);
+            }
+        };
+        let (value, found) = parse::<T>(&bytes);
+        *T::state(files) = State::Clean;
+        let read = how_read(&value, found);
+        let newer = read == Read::Newer;
+        let what = match &value {
+            Some(_) if read == Read::Whole => return (value.unwrap_or_default(), read),
+            Some(_) if newer => format!("newer, {} unknown", found.unknown),
+            Some(_) => format!("damaged, {} bad, {} unknown", found.bad, found.unknown),
+            None => "damaged, whole file".to_string(),
+        };
+        let copy = match self.copy::<T>(&bytes, newer) {
+            Ok(name) => format!("copy {name}"),
+            Err(e) => {
+                *T::state(files) = State::CopyDue { newer };
+                format!("no copy, {}", error_kind(&e))
+            }
+        };
+        self.log(files, &path, &format!("{what}, {copy}"));
+        (value.unwrap_or_default(), read)
+    }
+
+    fn copy<T: DataFile>(&self, bytes: &[u8], newer: bool) -> io::Result<String> {
+        let kind = if newer { "-newer" } else { "" };
+        let dir = self.paths.data_dir().join("damaged");
+        safe_file::keep_copy(
+            bytes,
+            &dir,
+            &format!("{}{kind}", T::STEM),
+            SystemTime::now(),
+        )
+    }
+
+    fn save<T: DataFile>(&self, value: &T) {
+        self.save_with(value, |f, bytes| f.write_all(bytes));
+    }
+
+    /// `write` puts the bytes in the file; the tests pass one that fails.
+    fn save_with<T: DataFile>(
+        &self,
+        value: &T,
+        write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+    ) {
+        let mut files = self.files();
+        let files = &mut *files;
+        let path = T::path(&self.paths);
+        let saved = self
+            .may_write_over::<T>(files, &path)
+            .and_then(|()| value.before_write(files, &self.paths))
+            .and_then(|()| Ok(serde_json::to_vec_pretty(value)?))
+            .and_then(|bytes| safe_file::replace(&path, |f| write(f, &bytes)));
+        match saved {
+            Ok(()) => {
+                *T::state(files) = State::Clean;
+                value.written(files);
+                self.write_log(files);
+            }
+            Err(e) => self.log(files, &path, &format!("not saved, {}", error_kind(&e))),
+        }
+    }
+
+    fn may_write_over<T: DataFile>(&self, files: &mut Files, path: &Path) -> io::Result<()> {
+        if let State::NotLoaded = T::state(files) {
+            self.look::<T>(files);
+        }
+        match *T::state(files) {
+            State::NotLoaded | State::Clean => {}
+            State::CopyDue { newer } => match std::fs::read(path) {
+                Ok(bytes) => {
+                    let name = self.copy::<T>(&bytes, newer)?;
+                    let kind = if newer { "newer" } else { "damaged" };
+                    self.log(files, path, &format!("{kind}, copy {name}"));
+                    *T::state(files) = State::Clean;
+                }
+                Err(_) if nothing_at(path) => {
+                    *T::state(files) = State::Unreadable(io::ErrorKind::AlreadyExists);
+                }
+                Err(e) => return Err(e),
+            },
+            // stays so until the file is written: a save that fails is no load
+            State::Unreadable(_) if nothing_at(path) => {}
+            State::Unreadable(kind) => return Err(kind.into()),
+        }
+        Ok(())
+    }
+
+    /// One line in `logs/data.log`: the app has no other log. `what` never holds a key or a value
+    /// of the file, nor the text of a parser's error, which can quote them (R9).
+    fn log(&self, files: &mut Files, file: &Path, what: &str) {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let line = format!(" {name}: {what}\n");
+        // a line that waits already is not repeated: a failing save comes with every change
+        let waits = files.unlogged.iter().any(|l| l.ends_with(&line));
+        if !waits && files.unlogged.len() < UNLOGGED_LIMIT {
+            let time = httpdate::fmt_http_date(SystemTime::now());
+            files.unlogged.push(time + &line);
+        }
+        self.write_log(files);
+    }
+
+    /// Writes the lines that wait. When the log cannot take them, they wait for the next line or
+    /// the next save that works.
+    fn write_log(&self, files: &mut Files) {
+        if files.unlogged.is_empty() {
+            return;
+        }
+        let write = || -> io::Result<()> {
+            std::fs::create_dir_all(self.paths.logs_dir())?;
+            let mut log = OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(self.paths.logs_dir().join("data.log"))?;
+            let mut size = log.metadata()?.len();
+            if size > LOG_LIMIT {
+                log.set_len(0)?;
+                size = 0;
+            }
+            log.write_all(files.unlogged.concat().as_bytes())
+                // no half line: they are all written again later
+                .inspect_err(|_| drop(log.set_len(size)))
+        };
+        if write().is_ok() {
+            files.unlogged.clear();
+        }
     }
 }
 
-fn write_json<T: Serialize>(path: &Path, value: &T) {
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Ok(text) = serde_json::to_string_pretty(value) {
-        let _ = std::fs::write(path, text);
+/// Whether there is nothing under this name. A link that leads nowhere is something.
+fn nothing_at(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+}
+
+/// The system's kind and number of an error, never its text.
+fn error_kind(e: &io::Error) -> String {
+    match e.raw_os_error() {
+        Some(n) => format!("{:?} (os error {n})", e.kind()),
+        None => format!("{:?}", e.kind()),
     }
 }
 
-fn read_json<T: for<'a> Deserialize<'a> + Default>(path: &Path) -> T {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+/// `None`: not JSON, or not a record at the top. An invalid byte inside a text is replaced and
+/// counts as damage; a byte-order mark at the start does not (R3).
+fn parse<T: DataFile>(bytes: &[u8]) -> (Option<T>, Found) {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let text = String::from_utf8_lossy(bytes);
+    let replaced = usize::from(matches!(text, Cow::Owned(_)));
+    match serde_json::from_str(&text) {
+        Ok(raw) => {
+            let (value, mut found) = T::read(&raw);
+            found.bad += replaced;
+            (value, found)
+        }
+        Err(_) => (None, Found::default()),
+    }
 }
 
 impl Store for JsonStore {
     fn load_settings(&self) -> Settings {
-        read_json(&self.paths.settings_file())
+        self.load()
     }
     fn save_settings(&self, settings: &Settings) {
-        write_json(&self.paths.settings_file(), settings);
+        self.save(settings);
     }
     fn load_meta(&self) -> HashMap<String, GameMeta> {
-        read_json(&self.paths.library_file())
+        self.load()
     }
     fn save_meta(&self, meta: &HashMap<String, GameMeta>) {
-        write_json(&self.paths.library_file(), meta);
+        self.save(meta);
     }
     fn load_controls(&self) -> ControlsConfig {
         vuretro_controls::load(&self.paths.controls_file())
@@ -419,5 +771,191 @@ mod tests {
         let paths = Paths::new(dir.path());
         std::fs::write(paths.settings_file(), "{ not json").unwrap();
         assert_eq!(JsonStore::new(paths).load_settings(), Settings::default());
+    }
+
+    fn played(n: usize, secs: u64) -> HashMap<String, GameMeta> {
+        (0..n)
+            .map(|i| {
+                let m = GameMeta {
+                    play_secs: secs,
+                    ..Default::default()
+                };
+                (format!("/roms/game-{i}.nes"), m)
+            })
+            .collect()
+    }
+
+    fn log_of(paths: &Paths) -> String {
+        std::fs::read_to_string(paths.logs_dir().join("data.log")).unwrap_or_default()
+    }
+
+    fn leftovers(dir: &Path) -> Vec<PathBuf> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "tmp"))
+            .collect()
+    }
+
+    /// T11, REQ-DATA-07a, 08a, 09a
+    #[test]
+    fn a_save_on_a_full_disk_keeps_the_old_file_and_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path());
+        let store = JsonStore::new(paths.clone());
+        store.save_meta(&played(3, 1));
+        assert_eq!(log_of(&paths), "", "a good save writes no line");
+
+        store.save_with(&played(3, 2), |f, bytes| {
+            f.write_all(&bytes[..bytes.len() / 2])?;
+            Err(io::ErrorKind::StorageFull.into())
+        });
+        assert_eq!(store.load_meta(), played(3, 1));
+        assert!(leftovers(dir.path()).is_empty());
+        let log = log_of(&paths);
+        assert_eq!(log.lines().count(), 1, "{log:?}");
+        assert!(
+            log.ends_with(" library.json: not saved, StorageFull\n"),
+            "{log:?}"
+        );
+        let time = log.split(" library.json").next().unwrap();
+        assert!(httpdate::parse_http_date(time).is_ok(), "{time:?}");
+
+        store.save_meta(&played(3, 3));
+        assert_eq!(store.load_meta(), played(3, 3));
+        assert_eq!(log_of(&paths), log);
+    }
+
+    /// REQ-DATA-09, 11b: the settings are reported under their own name, and nothing of them.
+    #[test]
+    fn a_failed_save_of_the_settings_is_reported_without_their_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path());
+        std::fs::write(paths.settings_file(), "{}").unwrap();
+        let mut mode = std::fs::metadata(paths.settings_file())
+            .unwrap()
+            .permissions();
+        mode.set_readonly(true);
+        std::fs::set_permissions(paths.settings_file(), mode).unwrap();
+        JsonStore::new(paths.clone()).save_settings(&Settings {
+            rom_dir: Some("/made-up-folder".into()),
+            screenscraper: Some(vuretro_core::model::ScreenScraperLogin {
+                user: "made-up-user".into(),
+                password: "s3cret-made-up".into(),
+            }),
+            ..Default::default()
+        });
+        assert_eq!(
+            std::fs::read_to_string(paths.settings_file()).unwrap(),
+            "{}"
+        );
+        let log = log_of(&paths);
+        assert!(
+            log.contains(" settings.json: not saved, PermissionDenied"),
+            "{log:?}"
+        );
+        assert!(!log.contains("made-up"), "{log:?}");
+    }
+
+    /// N3, REQ-DATA-09c
+    #[test]
+    fn a_log_that_grew_too_large_is_emptied_before_the_next_line() {
+        for (size, lines) in [(256 * 1024 + 1, 1), (256 * 1024, 2)] {
+            let dir = tempfile::tempdir().unwrap();
+            let paths = Paths::new(dir.path());
+            std::fs::create_dir_all(paths.logs_dir()).unwrap();
+            let mut old = "x".repeat(size - 1);
+            old.push('\n');
+            std::fs::write(paths.logs_dir().join("data.log"), old).unwrap();
+            let store = JsonStore::new(paths.clone());
+            store.load_meta(); // no file yet: the only line is that of the save
+            std::fs::create_dir(paths.library_file()).unwrap();
+            store.save_meta(&played(1, 1));
+            let log = log_of(&paths);
+            assert_eq!(log.lines().count(), lines, "{size}");
+            assert!(log.lines().last().unwrap().contains("not saved"));
+        }
+    }
+
+    /// T15, REQ-DATA-13
+    #[test]
+    fn saves_at_the_same_time_leave_one_whole_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path());
+        let stores = [JsonStore::new(paths.clone()), JsonStore::new(paths.clone())];
+        // each version has its own number in every entry, and its own length
+        let whole = |bytes: &[u8]| {
+            let m: HashMap<String, GameMeta> = serde_json::from_slice(bytes).expect("a whole file");
+            let secs = m.values().next().unwrap().play_secs;
+            assert!(m.values().all(|g| g.play_secs == secs));
+            assert_eq!(m.len(), 100 + secs as usize);
+        };
+        stores[0].save_meta(&played(100, 0));
+        let saving = std::sync::atomic::AtomicUsize::new(4);
+        std::thread::scope(|s| {
+            for t in 0..4usize {
+                let (store, saving) = (&stores[t % 2], &saving);
+                s.spawn(move || {
+                    for i in 0..50 {
+                        let n = t * 50 + i;
+                        store.save_meta(&played(100 + n, n as u64));
+                    }
+                    saving.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                });
+            }
+            s.spawn(|| {
+                while saving.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+                    whole(&std::fs::read(paths.library_file()).unwrap());
+                }
+            });
+        });
+        whole(&std::fs::read(paths.library_file()).unwrap());
+        assert!(leftovers(dir.path()).is_empty());
+        assert_eq!(log_of(&paths), "");
+    }
+
+    /// T17, REQ-DATA-14: for both files, when the app loads.
+    #[test]
+    fn loading_removes_what_a_stopped_save_left_a_day_ago() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = JsonStore::new(Paths::new(dir.path()));
+        for name in [
+            ".library.json.9-1.tmp",
+            ".settings.json.9-2.tmp",
+            "library.json.bak",
+        ] {
+            File::create(dir.path().join(name))
+                .unwrap()
+                .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(90_000))
+                .unwrap();
+        }
+        std::fs::write(dir.path().join(".library.json.9-3.tmp"), "fresh").unwrap();
+        store.load_settings();
+        store.load_meta();
+        assert_eq!(
+            leftovers(dir.path()),
+            [dir.path().join(".library.json.9-3.tmp")]
+        );
+        assert!(dir.path().join("library.json.bak").exists());
+    }
+
+    /// N24, R6: a first save that failed is no load: the file that then appears is not ours.
+    #[test]
+    fn a_first_save_that_failed_does_not_allow_to_write_over_a_file_that_appears() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path());
+        let store = JsonStore::new(paths.clone());
+        store.load_meta();
+        store.save_with(&played(1, 1), |_, _| Err(io::ErrorKind::StorageFull.into()));
+        std::fs::write(paths.library_file(), "of another program").unwrap();
+        store.save_meta(&played(1, 2));
+        assert_eq!(
+            std::fs::read(paths.library_file()).unwrap(),
+            b"of another program"
+        );
+        std::fs::remove_file(paths.library_file()).unwrap();
+        store.save_meta(&played(1, 3));
+        store.save_meta(&played(1, 4));
+        assert_eq!(store.load_meta(), played(1, 4));
     }
 }

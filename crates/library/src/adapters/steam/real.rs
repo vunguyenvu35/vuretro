@@ -248,7 +248,7 @@ impl SteamSys for RealSys {
         engines::locate(&self.paths, Some(engines::SIKARUGIR)).ok()
     }
 
-    fn steam_engine_ensure(&self, stock: &Path) -> EngineChoice {
+    fn steam_engine_ensure(&self, stock: &Path, prune: bool) -> EngineChoice {
         engine_copy::ensure(
             &self.paths,
             stock,
@@ -256,6 +256,7 @@ impl SteamSys for RealSys {
             engines::PATCHED_WINEMAC,
             engine_copy::clonefile,
             self.steam_engine_stock,
+            prune,
         )
     }
 
@@ -396,6 +397,18 @@ impl SteamSys for RealSys {
                 letter.is_ascii_alphabetic().then(|| (letter, e.path()))
             })
             .collect()
+    }
+
+    fn windows(&self) -> Option<Vec<super::MacWindow>> {
+        super::window_macos::windows()
+    }
+
+    fn in_dock(&self, pid: u32) -> bool {
+        super::window_macos::in_dock(pid)
+    }
+
+    fn signal_if(&self, pid: u32, start_time: u64, kill: bool) -> bool {
+        super::tie_macos::signal_if(pid, start_time, kill)
     }
 
     fn signal(&self, pid: u32, kill: bool) {

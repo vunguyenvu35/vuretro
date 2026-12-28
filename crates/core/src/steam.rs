@@ -24,7 +24,7 @@ pub const STATE_VERSION: u32 = 1;
 /// "Windows 10 after every winetricks step" holds if G-1 ever adds one.
 pub const WINETRICKS_VERBS: &[&str] = &[];
 
-/// Time limits (tech design 6.5). Slice 1 uses the setup and shutdown ones.
+/// Time limits (tech design 6.5), used by the setup, the shutdown and Play.
 pub mod limits {
     use std::time::Duration;
     /// Setup: from the first start of Steam to its login UI process.
@@ -63,6 +63,12 @@ pub mod limits {
     pub const REMOVE_SERVER: Duration = Duration::from_secs(10);
     /// Shutdown: `wineserver -k` itself (it only signals).
     pub const SHUTDOWN_KILL: Duration = Duration::from_secs(2);
+    /// Shutdown: what is left after `wineserver -k` is ended by force, and given this long to go
+    /// (DEF-034).
+    pub const SHUTDOWN_LEFTOVER: Duration = Duration::from_secs(2);
+    /// Shutdown: how long a start of Steam under way is given to give up; what it takes is taken
+    /// off Steam's own time (DEF-034).
+    pub const SHUTDOWN_START: Duration = Duration::from_secs(5);
     /// Quit: how long a running setup is given to let go after Stop, before Steam is closed.
     pub const SHUTDOWN_SETUP: Duration = Duration::from_secs(3);
     /// Quit: the whole wait for Steam, everything included (ADR-008).
@@ -71,7 +77,8 @@ pub mod limits {
     /// The wait for Steam's own end at quit: what the 35 s leave after the other steps, at
     /// most `SHUTDOWN_STEAM`.
     pub fn quit_steam_wait() -> Duration {
-        let others = SHUTDOWN_SETUP + SHUTDOWN_HANDOFF + SHUTDOWN_KILL + SHUTDOWN_SERVER;
+        let others =
+            SHUTDOWN_SETUP + SHUTDOWN_HANDOFF + SHUTDOWN_KILL + SHUTDOWN_SERVER + SHUTDOWN_LEFTOVER;
         QUIT.saturating_sub(others).min(SHUTDOWN_STEAM)
     }
 }
@@ -99,7 +106,7 @@ pub enum SteamState {
 pub struct SteamStatus {
     pub available: bool,
     pub state: SteamState,
-    /// Installed Steam games found (0 until slice 2 reads the manifests).
+    /// How many installed Steam games were found.
     pub games: u32,
 }
 
@@ -389,7 +396,8 @@ pub struct Probe {
 }
 
 /// The state from the record, the probe and what the app is doing. `signed_in` is `None` when it
-/// was not asked (slice 1 never asks: a running Steam is then `signedOut`).
+/// was not asked: a running Steam is then `signedOut`. The status always passes `None`; the
+/// sign-in is found by the watch (`steam_sign_in_tick`).
 pub fn derive_state(
     record: Option<&SetupRecord>,
     probe: &Probe,
@@ -470,7 +478,10 @@ mod tests {
             "Steam still gets time to close: {wait:?}"
         );
         assert!(wait <= SHUTDOWN_STEAM);
-        assert!(SHUTDOWN_SETUP + SHUTDOWN_HANDOFF + wait + SHUTDOWN_KILL + SHUTDOWN_SERVER <= QUIT);
+        let after = SHUTDOWN_KILL + SHUTDOWN_SERVER + SHUTDOWN_LEFTOVER;
+        assert!(SHUTDOWN_SETUP + SHUTDOWN_HANDOFF + wait + after <= QUIT);
+        // a start under way is waited for within Steam's own time
+        assert!(SHUTDOWN_START < wait);
     }
     use std::cell::RefCell;
 

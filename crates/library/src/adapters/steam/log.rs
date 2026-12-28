@@ -7,7 +7,8 @@ use std::path::Path;
 /// The most `steam-setup.log` keeps (as `winetricks.out`, ADR-005): a bigger one is emptied when a
 /// setup starts.
 pub const SETUP_CAP: u64 = 256 << 10;
-/// The most `steam.log` keeps: a bigger one is emptied (it is also emptied when Steam starts).
+/// The most `steam.log` keeps: a bigger one is emptied. When Steam starts it is kept as
+/// `steam.log.1` (`rotate`).
 pub const STEAM_CAP: u64 = 1 << 20;
 
 fn now() -> u64 {

@@ -3779,9 +3779,14 @@ fn install_game_logged(
     let entry = entry_dir.join(format!("{name}.pcgame"));
     let id = game_id(&entry);
     let root = paths.native_dir().join("pc").join(&id);
-    if entry.exists() || root.exists() {
+    if entry.exists() {
         return Err(format!(
             "A game named \"{name}\" is there already: choose another name"
+        ));
+    }
+    if root.exists() {
+        return Err(format!(
+            "The folder of an earlier game named \"{name}\" is still there and may hold its saves: native/pc/{id} in the data folder. Choose another name"
         ));
     }
     // said first, so that the person and the log of a failure know which engine was asked for
@@ -5036,6 +5041,37 @@ exit 0
         // taking the game away takes its Windows with it
         remove_installed(&paths, &entries.join("My Game.pcgame")).unwrap();
         assert!(!root.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// N29 (SEC-AUDIT-1.3, D4): the folder of a game that is no longer in the library may hold its
+    /// saves: it is not touched, and the message says where it is.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_without_an_entry_refuses_its_name_and_says_where_it_is() {
+        let dir = temp("name-taken");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let root = paths.native_dir().join("pc/road-rash");
+        std::fs::create_dir_all(root.join("prefix")).unwrap();
+        std::fs::write(root.join("prefix/save"), "mine").unwrap();
+        let setup = dir.join("setup.exe");
+        std::fs::write(&setup, b"MZ").unwrap();
+        let profile = PcProfile {
+            name: "Road Rash".into(),
+            ..Default::default()
+        };
+        let entries = dir.join("roms/pc");
+        let refused = install_game(&paths, &setup, &profile, &entries, &|_| {});
+        assert_eq!(
+            refused.unwrap_err(),
+            "The folder of an earlier game named \"Road Rash\" is still there and may hold its \
+             saves: native/pc/road-rash in the data folder. Choose another name"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("prefix/save")).unwrap(),
+            "mine"
+        );
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

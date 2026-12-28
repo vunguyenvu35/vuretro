@@ -1,6 +1,8 @@
 // STEAM-1 slice 2: Steam games in the library, as view logic (no Svelte, no API: tested by
 // node --test). Every string is the screen spec's (docs/03-design/STEAM-1/screen-spec.md, section 7).
 
+import { T as ST } from './steam.js';
+
 /** SL1: the source words after the system name. */
 export const SOURCE_WORDS = ' · Steam';
 /** U1: the blocked reason of an installed game Steam is updating. */
@@ -9,7 +11,7 @@ export const UPDATING = 'Updating in Steam';
 export const T = {
   uninstallAsked: 'Confirm the uninstall in Steam’s window.',
   notSetUp: 'Steam is not set up any more. Set it up from the Add games menu.',
-  notStarted: 'Steam could not be started. Try again; if it keeps failing, remove Steam and set it up again.',
+  notStarted: ST.notStarted,
 };
 
 /** Whether a library game is one Steam installed. */

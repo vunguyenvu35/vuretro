@@ -1,0 +1,264 @@
+{
+  "about": "Made by src-tauri/src/commands/steam_contract.rs; read by steamOpening.contract.test.js. `calls` are the page's.",
+  "calls": [
+    {
+      "args": {
+        "id": 1,
+        "sign": "failure"
+      },
+      "cmd": "steam_sign_shown"
+    },
+    {
+      "args": {
+        "id": null,
+        "sign": "notice"
+      },
+      "cmd": "steam_sign_shown"
+    },
+    {
+      "args": {
+        "id": null,
+        "sign": "notice"
+      },
+      "cmd": "steam_sign_shown"
+    }
+  ],
+  "noSteam": {
+    "available": false,
+    "engineNotice": "none",
+    "games": 0,
+    "openEnd": null,
+    "opening": null,
+    "seq": 1,
+    "state": "unavailable"
+  },
+  "rejected": {
+    "kind": "steamDidNotStart",
+    "log": "/Users/me/logs/steam.log",
+    "logShown": "~/logs/steam.log"
+  },
+  "told": [
+    {
+      "ms": 0,
+      "status": {
+        "available": true,
+        "engineNotice": "none",
+        "games": 1,
+        "openEnd": null,
+        "opening": null,
+        "seq": 2,
+        "state": "stopped"
+      },
+      "what": "stopped"
+    },
+    {
+      "ms": 0,
+      "status": {
+        "available": true,
+        "engineNotice": "none",
+        "games": 1,
+        "openEnd": null,
+        "opening": {
+          "action": "open",
+          "id": 1,
+          "stage": "opening"
+        },
+        "seq": 3,
+        "state": "starting"
+      },
+      "what": "opening"
+    },
+    {
+      "ms": 120000,
+      "status": {
+        "available": true,
+        "engineNotice": "none",
+        "games": 1,
+        "openEnd": null,
+        "opening": {
+          "action": "open",
+          "id": 1,
+          "stage": "slow"
+        },
+        "seq": 4,
+        "state": "starting"
+      },
+      "what": "slow"
+    },
+    {
+      "ms": 300000,
+      "status": {
+        "available": true,
+        "engineNotice": "none",
+        "games": 1,
+        "openEnd": {
+          "id": 1,
+          "log": "/Users/me/logs/steam.log",
+          "logShown": "~/logs/steam.log",
+          "result": "noWindow"
+        },
+        "opening": null,
+        "seq": 5,
+        "state": "signedOut"
+      },
+      "what": "noWindow"
+    },
+    {
+      "ms": 300000,
+      "status": {
+        "available": true,
+        "engineNotice": "none",
+        "games": 1,
+        "openEnd": null,
+        "opening": null,
+        "seq": 6,
+        "state": "signedOut"
+      },
+      "what": "the failure was closed"
+    },
+    {
+      "ms": 303000,
+      "status": {
+        "available": true,
+        "engineNotice": "leftover",
+        "games": 1,
+        "openEnd": null,
+        "opening": null,
+        "seq": 7,
+        "state": "signedOut"
+      },
+      "what": "late window, the notice is due"
+    },
+    {
+      "ms": 303000,
+      "status": {
+        "available": true,
+        "engineNotice": "shown",
+        "games": 1,
+        "openEnd": null,
+        "opening": null,
+        "seq": 8,
+        "state": "signedOut"
+      },
+      "what": "the notice was shown"
+    },
+    {
+      "ms": 317000,
+      "status": {
+        "available": true,
+        "engineNotice": "none",
+        "games": 1,
+        "openEnd": null,
+        "opening": null,
+        "seq": 9,
+        "state": "stopped"
+      },
+      "what": "Steam is gone"
+    },
+    {
+      "ms": 317000,
+      "status": {
+        "available": true,
+        "engineNotice": "none",
+        "games": 1,
+        "openEnd": null,
+        "opening": {
+          "action": "uninstall",
+          "id": 2,
+          "stage": "quiet"
+        },
+        "seq": 11,
+        "state": "ready"
+      },
+      "what": "quiet, uninstall"
+    },
+    {
+      "ms": 320000,
+      "status": {
+        "available": true,
+        "engineNotice": "none",
+        "games": 1,
+        "openEnd": null,
+        "opening": {
+          "action": "uninstall",
+          "id": 2,
+          "stage": "opening"
+        },
+        "seq": 12,
+        "state": "ready"
+      },
+      "what": "opening, uninstall"
+    },
+    {
+      "ms": 321000,
+      "status": {
+        "available": true,
+        "engineNotice": "none",
+        "games": 1,
+        "openEnd": {
+          "id": 2,
+          "log": null,
+          "logShown": null,
+          "result": "window"
+        },
+        "opening": null,
+        "seq": 13,
+        "state": "ready"
+      },
+      "what": "window"
+    },
+    {
+      "ms": 321000,
+      "status": {
+        "available": true,
+        "engineNotice": "none",
+        "games": 1,
+        "openEnd": {
+          "id": 3,
+          "log": "/Users/me/logs/steam.log",
+          "logShown": "~/logs/steam.log",
+          "result": "closed"
+        },
+        "opening": null,
+        "seq": 15,
+        "state": "stopped"
+      },
+      "what": "closed"
+    },
+    {
+      "ms": 321000,
+      "status": {
+        "available": true,
+        "engineNotice": "none",
+        "games": 1,
+        "openEnd": null,
+        "opening": {
+          "action": "open",
+          "id": 4,
+          "stage": "opening"
+        },
+        "seq": 16,
+        "state": "signedOut"
+      },
+      "what": "opening again"
+    },
+    {
+      "ms": 382000,
+      "status": {
+        "available": true,
+        "engineNotice": "other",
+        "games": 1,
+        "openEnd": {
+          "id": 4,
+          "log": null,
+          "logShown": null,
+          "result": "unknown"
+        },
+        "opening": null,
+        "seq": 17,
+        "state": "signedOut"
+      },
+      "what": "unknown, the notice is due"
+    }
+  ]
+}

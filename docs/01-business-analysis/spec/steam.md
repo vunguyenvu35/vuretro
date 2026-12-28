@@ -1,8 +1,8 @@
 ---
 id: SPEC-STEAM
-status: approved (built in part, per the backlog row STEAM-1: slices 1-3 merged to main as 8ceb5d5, 5e3f3fc and 35150c3; slice 4 and S2 parts such as REQ-STEAM-21 not built)
+status: approved (built in part, per the backlog row STEAM-1: slices 1-3 merged to main as 8ceb5d5, 5e3f3fc and 35150c3; slice 4, the guide, contract tests and clean-up with no new behaviour, belongs to the change that holds this line and counts as done only when that change is merged after the Tester's PASS; S2 parts such as REQ-STEAM-21 not built)
 date: 2026-12-23
-revised: 2026-12-23, DOCREF-SPECFIX-1 (BA): REQ-STEAM-05 open-number note, REQ-STEAM-10a placement note, REQ-STEAM-21 build state from correction C-06 of docs/02-architecture/reports/ta/2026-12-23-docref-engine-facts-1.md, section 11.5 proposed priorities; no requirement meaning changed
+revised: 2026-12-23, DOCREF-SPECFIX-1 (BA): REQ-STEAM-05 open-number note, REQ-STEAM-10a placement note, REQ-STEAM-21 build state from correction C-06 of docs/02-architecture/reports/ta/2026-12-23-docref-engine-facts-1.md, section 11.5 proposed priorities; no requirement meaning changed. 2026-12-28, DEF-034 (BA): one line added to REQ-STEAM-26, approved by the stakeholder the same day, "Duyệt, có báo" (relayed by the coordinator). 2026-12-29, slice 4 (BA): the source that meets the RULE-WINE-18 line of REQ-STEAM-27 recorded, on the TA's recommendation; status line brought up to date
 approved: 2026-12-21, by the stakeholder (vuvn), "theo khuyến nghị, duyệt hết" (relayed by the PM); Q-01..Q-08 closed with the recommended options
 author-role: ba
 sources: >
@@ -156,6 +156,7 @@ Every requirement that depends on these is gated by G-1 (section 8).
   - vuretro itself never deletes a Steam game's files.
   - Check (automated, fake Steam): "Remove" on a Steam game issues the request to open Steam's uninstall for that app ID, and no file under the Steam setup is deleted or changed by vuretro.
 - **REQ-STEAM-14** (decision): "Open Steam" starts Steam, or brings its window forward if it is already running (without UI automation). The person then browses the store, installs, updates or uninstalls games, and manages their account there. Games are installed only in Steam's window.
+  - What the person sees until Steam's window is there, and when it does not come: [steam-starting.md](steam-starting.md) (STEAM-STARTING-1, approved 2026-12-28; its status line names the exceptions).
 
 ### 5.6 Playing a Steam game
 - **REQ-STEAM-15** (hypothesis, Q-10 TA, Q-23 DE): Play on a Steam game.
@@ -197,6 +198,7 @@ Every requirement that depends on these is gated by G-1 (section 8).
   - Check (automated): with fixture folders, removal deletes only the Steam setup folder and uses a guarded path (never an empty or root path).
 - **REQ-STEAM-26** (decision, D-Q05): Steam is started only when needed (Play, Open Steam, Remove on a Steam game), stays running in the background while vuretro is open, and is closed when vuretro quits. When vuretro quits, a Steam that vuretro started is closed cleanly: Steam's own shutdown first, and the prefix's wineserver only after that.
   - No Wine or Steam process of the Steam setup is left running after vuretro has quit.
+    - **DEF-034 (approved 2026-12-28, "Duyệt, có báo"):** this includes a process that ignores a normal request to end. After Steam's own shutdown and the wineserver stop, what is left and proven to belong to the Steam setup is ended by force. The limits and the two exceptions are in REQ-STEAMPATCH-36 of [steam-engine-patch.md](steam-engine-patch.md); the check is AC-22 there.
   - vuretro does not start Steam at app start by itself.
   - Check (automated, fake processes): quitting the app sends Steam's shutdown before the wineserver stop, and no fake Steam process remains. Check (real Mac): R-4.
 
@@ -205,7 +207,9 @@ Every requirement that depends on these is gated by G-1 (section 8).
   - `docs/09-user-guide/PC-INSTALL.md` no longer lists Steam as a not-goal. Other stores stay not-goals.
   - The user guide gets a Steam section: setting up, logging in in Steam's window, what vuretro never sees, playing, removing Steam, and the space it takes.
   - `TROUBLESHOOTING.md` gets the Steam failures of REQ-STEAM-24.
-  - The Domain expert revises RULE-WINE-18 in `spec/domain-wine.md`.
+  - The Domain expert revises RULE-WINE-18.
+    - **Met by** the Domain expert's report [2026-12-21-steam-answers-g1-plan.md](../reports/domain-expert/2026-12-21-steam-answers-g1-plan.md), Q-26, row "RULE-WINE-18 (revised)", status "confirmed (decision)": Steam, the Windows client under Wine, is supported (CD-027); other store clients stay not-goals; login happens only in Steam's window, and vuretro never handles credentials (D-LOGIN).
+    - The approved text named the file `spec/domain-wine.md` as the place. That file does not exist. Recorded 2026-12-29 on the TA's recommendation ([slice 4 list](../../03-design/STEAM-1/slice4-list.md), section 6), for the final review: the report is the source until the file is made. The file with all the Wine rules is not part of STEAM-1 (backlog row RULE-WINE-RENUM-1).
   - The same no-source rule as REQ-STEAM-03 applies.
   - These files are edited in STEAM-1's change, not by this spec.
   - Check: a reading review only (the PM or Tester reads the changed docs against this list and REQ-STEAM-03). There is no automated test and no cargo or npm run for documentation (the stakeholder, 2026-12-21: "tài liệu không cần test, chỉ test khi thực sự có liên quan logic thôi"; CD-006).
@@ -417,7 +421,7 @@ Recommendation: A.
 - Q-23: Does `-silent` start Steam without its window after a saved login on Sikarugir? How long after Steam starts can a game be started?
 - Q-24: How much space does the setup need (client, prefix and first update), and what is a safe threshold for REQ-STEAM-05?
 - Q-25: How can kernel anti-cheat games be recognised, and should the person be told before Play?
-- Q-26: RULE-WINE-07..11 each have two meanings (the quick-exit answers vs the diagnosis and spike). Renumber them when creating `spec/domain-wine.md`, and add RULE-WINE-18 as revised by CD-027 and D-LOGIN.
+- Q-26: RULE-WINE-07..11 each have two meanings (the quick-exit answers vs the diagnosis and spike). Renumber them when creating `spec/domain-wine.md`, and add RULE-WINE-18 as revised by CD-027 and D-LOGIN. Answered in the Domain expert's report of 2026-12-21 (numbering table, line of REQ-STEAM-27); making the file is the backlog row RULE-WINE-RENUM-1.
 - Q-27: Do SteamStub-wrapped owned games start normally under Wine when they are launched through a logged-in Steam, with no extra step?
 
 ### 11.5 Proposed priority (awaiting stakeholder)

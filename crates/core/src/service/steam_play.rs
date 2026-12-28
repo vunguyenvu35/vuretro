@@ -53,6 +53,11 @@ impl App {
         self
     }
 
+    /// The time of everything about Steam. The real clock stands still while the Mac sleeps.
+    pub(super) fn steam_now(&self) -> std::time::Duration {
+        self.steam_watch.clock.now()
+    }
+
     /// Open the sign-in watch: the setup resolved `signedOut` (Steam's sign-in window is up).
     /// `setup_steam` calls it then, and only then (TA conformance slice 3, seam 7).
     pub fn open_sign_in_watch(&self) {
@@ -63,7 +68,7 @@ impl App {
     /// One supervisor tick of the sign-in watch, with the supervisor's own probe result (one probe
     /// per tick): while it is open and Steam runs, ask whether someone signed in (the bounded
     /// `ActiveUser` check; its value never leaves the adapter). `Ready`: the state is `ready` now
-    /// and `steam-state` is to be emitted. `steam_tick` calls it every look with that look's
+    /// and `steam-state` is to be emitted. `steam_watched_look` calls it with every look's
     /// "steam.exe runs" and reports `ready` on `WatchStep::Ready` (seam 8 b).
     pub fn steam_sign_in_tick(&self, steam_running: bool) -> WatchStep {
         if !steam_running {
@@ -170,7 +175,10 @@ impl App {
             spawned.set(true);
             armed.set(true);
             *self.steam_watch.open.lock().unwrap() = Some(key.to_string());
-            let launched = host.launch(&game, &self.stop_requested, log);
+            let launched = host.launch_started(&game, &self.stop_requested, log, &|started| {
+                let now = self.steam_now();
+                self.change_and_tell(|s| s.started_by_play(now, started));
+            });
             if launched.is_ok() {
                 // the wait got through Ready: someone is signed in
                 self.steam_watch

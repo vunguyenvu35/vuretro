@@ -146,6 +146,8 @@ The copy is not shown on the Storage page. Its real cost is a few MB, and `size_
 
 ### 3.2 `ensure(paths, stock_wine, pairing, bytes) -> EngineChoice` (only when no process of the Steam prefix runs)
 
+> DEF-034 (slice A, built and merged on 2026-12-28, 9ed4553) replaced this condition, here and in 5.1, by "only when the prefix is not live": [DEF-034 design](../DEF-034/tech-design.md).
+
 1. Without a pairing, or with the override `VURETRO_STEAM_ENGINE=stock`: prune (step 8), then return stock with reason `no-pairing` or `override`.
 2. Resolve the stock root from `stock_wine` (canonical path, two levels up from `bin/wine`, as `dxmt_engine` does). It must be `engines_dir/sikarugir-10.0`, a real directory and not a link (the id is reserved, so it is always the app's).
 3. **Already there?** `<key>/` exists, holds the mark for `patched_sha256`, `program_in(<key>/sikarugir-10.0)` exists, and the SHA-256 of `<key>/sikarugir-10.0/<rel_path>` equals `patched_sha256`. Then prune and return the copy. The hash costs about 1-2 ms for 535 KB. A copy that fails this check is removed and made again.
@@ -192,7 +194,15 @@ Read only: step 3 without the hash (mark plus program exist), else stock. It nev
 - **How.** Through the one builder (`command::build`, same program, environment and `WINEPREFIX` as every Steam command; RULE-WINE-50). Arguments come from the closed enum: no free text can reach `reg`. Working folder `prefix/drive_c`, like `RegQueryActiveUser`.
 - **Bound.** New `APPDEFAULT_WRITE = 5 s` per write, a constant of the adapter (`steam/client.rs`), since nothing in `vuretro-core` changes (section 1). On a cold prefix the first `reg` also starts the wineserver, which `steam.exe` then reuses.
   - A failure or timeout writes one `steam.log` line ("Steam's Dock settings could not be written: …") and the start goes on (REQ-STEAMPATCH-06). The defects come back for that run.
-  - During setup's `firstStart`, a Stop pressed during the writes waits at most 10 s. Today's bound for that row is 2 s; the slower bound is accepted as rare and noted for the Tester.
+  - During setup's `firstStart`, a Stop pressed during the writes waits for the write under way, at most 5 s (as built; first designed as 10 s). Today's bound for that row is 2 s; the slower bound is accepted as rare and noted for the Tester.
+- **One second try (DEF-035, ruled 2026-12-29 by reading `4921e3b`; the measurements are the Engineer's, on one Mac).** This adds to the two lines above.
+  - Cause: the first write also waits for the cold Wine server (about 1.2 s) and, after an update, for the first use of a new engine copy (about 2.6 s more). Together 4.2 s on a fairly quiet Mac and more than 5 s on a busy one. The write is ended, its value is missing, and the server goes on starting.
+  - Rule: a value whose write failed **before a later one worked** is written once more, in order, before `steam.exe` starts. The first second try that fails ends them. When no write worked there is none.
+  - Log: one line for each value written at the second try; one line that names every value still missing, each with its reason. The start goes on. The next cold start writes all of them.
+  - Limits: `APPDEFAULT_WRITE` stays 5 s, because it may not be longer than `SHUTDOWN_START` (a quit waits that long, and a write is not cut short). Whether the start is given up is asked before every write, second tries included, so a quit waits for one write at most.
+  - Cost: seen, about 0.8 s for each value tried again. At worst 25 s for all writes (two run out of time, then three take nearly 5 s each), against 15 s before. The budget of section 16.4 (2.5 s) is for a start with a copy used before; the first start with a new copy is outside it (8.8 s seen, once, at load about 15).
+  - **The last value alone fails: no second try.** The server has answered by then, so its start is not the cause, and nothing says that a second try would help. It would cost under 1 s when it works and up to 5 s when it does not. The loss is small: `DockWhileWindow` is missing for one run, so Steam's helper keeps its Dock icon; the log names it and the next cold start writes it. Not seen so far. A real sighting reopens this.
+  - Not taken: a longer limit for the first write (the quit's limits would have to change); starting the server or using the new copy before the press (a new step with its own quit and leftover rules).
 - **Idempotent.** `reg add … /f` overwrites with the same data.
 - **Steam prefix only.** The builder always sets the Steam `WINEPREFIX`. No PC-game code path knows the action (U-12, spec AC-02).
 - **Engine independent.** The values are written whatever engine `prefix_wine()` chose, because they are inert on the stock `winemac.so` (spec RULE-STP-01, checked in the trial, AC-T7). Rollout and rollback order therefore do not matter, and the logic stays simple.

@@ -133,8 +133,43 @@ pub extern "C" fn retro_reset() {
     s.x = 150;
     s.y = 100;
 }
+/// A number from the environment, for the switches of the tests.
+fn env_number(name: &str) -> Option<u64> {
+    std::env::var(name).ok()?.parse().ok()
+}
+
+/// Do nothing for the milliseconds that the variable `name` says, like a slow core.
+fn wait_as_told(name: &str) {
+    if let Some(ms) = env_number(name) {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+}
+
+/// `VURETRO_TEST_UNLOAD_SAVE=1`: write a save file of its own (`own.sav`, the number of frames
+/// run) in the save folder, and only now, like the cores for Neo Geo Pocket or Lynx.
+/// `VURETRO_TEST_UNLOAD_MS`: take that long first.
 #[no_mangle]
-pub extern "C" fn retro_unload_game() {}
+pub extern "C" fn retro_unload_game() {
+    wait_as_told("VURETRO_TEST_UNLOAD_MS");
+    let (env, frame) = {
+        let s = S.lock().unwrap();
+        (s.env, s.frame)
+    };
+    if let (true, Some(env)) = (std::env::var_os("VURETRO_TEST_UNLOAD_SAVE").is_some(), env) {
+        let mut dir: *const c_char = std::ptr::null();
+        let known = unsafe {
+            env(
+                RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY,
+                &mut dir as *mut _ as *mut c_void,
+            )
+        };
+        if known && !dir.is_null() {
+            let dir = unsafe { std::ffi::CStr::from_ptr(dir) }.to_string_lossy();
+            let file = std::path::Path::new(dir.as_ref()).join("own.sav");
+            let _ = std::fs::write(file, frame.to_string());
+        }
+    }
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn retro_get_system_info(info: *mut retro_system_info) {
@@ -165,6 +200,7 @@ pub unsafe extern "C" fn retro_get_system_av_info(info: *mut retro_system_av_inf
 
 #[no_mangle]
 pub unsafe extern "C" fn retro_load_game(_game: *const retro_game_info) -> bool {
+    wait_as_told("VURETRO_TEST_LOAD_MS"); // like a core that takes its time to load a game
     let env = S.lock().unwrap().env;
     let large = env.is_some_and(|env| {
         let mut var = retro_variable {
@@ -329,12 +365,16 @@ pub unsafe extern "C" fn retro_run() {
     if let Some(b) = batch {
         b(audio.as_ptr(), n);
     }
+    // `VURETRO_TEST_MARK=<file>`: make this file once the game has run for a while, so a test
+    // knows that it plays
+    if frame == 30 {
+        if let Some(mark) = std::env::var_os("VURETRO_TEST_MARK") {
+            let _ = std::fs::write(mark, "");
+        }
+    }
     // `VURETRO_TEST_SHUTDOWN_AFTER=<frames>`: ask the frontend to close, as a core does from
     // its own menu, so a test can watch a game end without anyone closing the window
-    if let Some(after) = std::env::var("VURETRO_TEST_SHUTDOWN_AFTER")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-    {
+    if let Some(after) = env_number("VURETRO_TEST_SHUTDOWN_AFTER") {
         let (frame, env) = {
             let s = S.lock().unwrap();
             (s.frame, s.env)

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { app, refresh, covers, loadCovers, loadIcons, scheduleCovers, handleMenu, installLine, escapeBack, onPreparing, onPrepared, steamGamesChanged } from './lib/store.svelte.js';
   import { api } from './lib/api.js';
-  import { toast, toasts } from './lib/ui.svelte.js';
+  import { toast, toasts, dlg } from './lib/ui.svelte.js';
   import { showQuickExit, titleFor } from './lib/quickExit.js';
   import { checkAtStart } from './lib/update.svelte.js';
   import { startUpdateNotice } from './lib/updateNotice.svelte.js';
@@ -23,6 +23,9 @@
   import SteamWaitCard from './components/SteamWaitCard.svelte';
   import SteamDialog from './components/SteamDialog.svelte';
   import { steam, initSteam, closeSteamDialog, setupSteam, stopSteamSetup, openSteam, revealSteamLog } from './lib/steam.svelte.js';
+  import SteamOpeningCard from './components/SteamOpeningCard.svelte';
+  import { cardLift } from './lib/steamOpening.js';
+  import { steamView, openingContext, syncOpeningMessage, hideOpening, dismissFixNotice } from './lib/steamOpening.svelte.js';
   import AboutDialog from './components/AboutDialog.svelte';
   import SupportDialog from './components/SupportDialog.svelte';
   import PcWizard from './components/PcWizard.svelte';
@@ -34,6 +37,32 @@
   $effect(() => {
     if (app.view !== 'settings' && app.settingsOrigin) app.settingsOrigin = null;
   });
+
+  // STEAM-STARTING-1: what else is on the screen decides which card has the place (steamOpening.js)
+  let playDrawn = $state(false);
+  let setupDrawn = $state(false);
+  let front = $state(document.hasFocus());
+  let winW = $state(0);
+  let playingBox = $state(null);
+  let messageBox = $state(null);
+  let setupBox = $state(null);
+  const side = $derived(app.sidebarFolded ? SIDEBAR_RAIL : app.sidebarW);
+  $effect(() => {
+    openingContext({
+      front, playWait: !!app.steamWait, play: playDrawn, home: app.view === 'home', setup: setupDrawn, steamSetup: steam.open || steam.running, signIn: steam.open && steam.phase === 'signin',
+      message: !!app.quickExit, components: !!app.baseNotice, playing: !!app.playing, toast: toasts.length > 0, covered: dlg.open || !!app.dialog || !!app.pcWizard,
+    });
+  });
+  $effect(() => {
+    if (steamView.now.failure || app.quickExit) syncOpeningMessage(app);
+  });
+
+  /** The opening card went with the focus on its X: to the button Steam was opened from, never to nothing. */
+  function focusAfterCard() {
+    const order = app.view === 'home' ? ['[data-play]', '[data-more]', '[data-zone="topbar"]'] : ['aside .more', 'aside .addbtn', 'aside button'];
+    const all = order.flatMap((s) => [...document.querySelectorAll(s)]);
+    all.find((b) => !b.disabled && b.getClientRects().length)?.focus();
+  }
 
   onMount(() => {
     refresh();
@@ -79,10 +108,10 @@
 
 <!-- No browser menu (Reload, Inspect…) anywhere: this is an app. Text fields keep the
      system's Cut / Copy / Paste menu. Screens that have their own menu stop the event. -->
-<svelte:window onkeydown={escapeBack} oncontextmenu={(e) => { if (!(e.target instanceof HTMLElement && e.target.closest('input, textarea'))) e.preventDefault(); }} />
+<svelte:window bind:innerWidth={winW} onfocus={() => (front = true)} onblur={() => (front = false)} onkeydown={escapeBack} oncontextmenu={(e) => { if (!(e.target instanceof HTMLElement && e.target.closest('input, textarea'))) e.preventDefault(); }} />
 
 <!-- Home fills the window (R3): the sidebar is not hidden but unmounted, so its window listeners and tooltips do not run behind it -->
-<div class="shell" class:moving={app.foldMoving} style="grid-template-columns: {app.view === 'home' ? '1fr' : `${app.sidebarFolded ? SIDEBAR_RAIL : app.sidebarW}px 1fr`}">
+<div class="shell" class:moving={app.foldMoving} style="grid-template-columns: {app.view === 'home' ? '1fr' : `${side}px 1fr`}">
   {#if app.view !== 'home'}<Sidebar />{/if}
   <main>
     {#if app.view === 'home'}
@@ -107,7 +136,7 @@
   <ContextMenu />
   <ConfirmDialog />
   <SteamDialog phase={steam.open ? steam.phase : null} step={steam.step} percent={steam.percent} issue={steam.issue}
-    incomplete={steam.status?.state === 'incomplete'} failedAt={steam.failedAt}
+    incomplete={steam.status?.state === 'incomplete'} failedAt={steam.failedAt} signin={steamView.now.dialog}
     onsetup={setupSteam} onretry={setupSteam} onclose={closeSteamDialog} onstop={stopSteamSetup} onopen={openSteam} onreveal={revealSteamLog}
   />
   {#if app.dialog === 'about'}
@@ -124,15 +153,19 @@
     {/key}
   {/if}
   <Toasts />
-  <DownloadBanner />
-  <PlayingBanner />
-  <QuickExitCard qx={app.quickExit}
+  <DownloadBanner hideNotice={steamView.now.hideComponents} bind:drawn={setupDrawn} bind:size={setupBox} />
+  <PlayingBanner bind:size={playingBox} />
+  <QuickExitCard qx={steamView.now.hideMessage ? null : app.quickExit}
     title={app.quickExit ? titleFor(app.quickExit, app.overview?.games) : null}
-    home={app.view === 'home'} covered={app.view === 'home' && toasts.length > 0}
+    home={app.view === 'home'} covered={app.view === 'home' && toasts.length > 0 && !app.playing} above={playingBox?.height ?? null} bind:size={messageBox}
     ondismiss={() => (app.quickExit = null)} onreveal={() => api.reveal(app.quickExit.log)} onopensteam={openSteam}
   />
   <!-- STEAM-1 2.7: while Play waits for Steam; Stop waiting is the stop request the waits look at -->
-  <SteamWaitCard wait={app.steamWait} line={app.preparing} home={app.view === 'home'} onopensteam={openSteam} onstop={() => api.stopGame()} />
+  <SteamWaitCard wait={app.steamWait} line={app.preparing} home={app.view === 'home'} bind:drawn={playDrawn} onopensteam={openSteam} onstop={() => api.stopGame()} />
+  <SteamOpeningCard opening={steamView.now.opening} notice={steamView.now.notice} home={app.view === 'home'} {side} moving={app.foldMoving}
+    above={playingBox?.height ?? null} lift={cardLift({ winW, side, message: messageBox, playing: playingBox, setup: setupBox })} floor={setupBox ? setupBox.height + 30 : 0}
+    onhide={hideOpening} ondismiss={dismissFixNotice} onhold={(held) => openingContext({ held })} onfocuslost={focusAfterCard}
+  />
 </div>
 
 <style>

@@ -18,16 +18,16 @@ Status words. "As built" is on `main`. **Designed, in test, not merged** is code
 
 ## 1. Interfaces at a glance
 
-![The Svelte UI invokes 115 Tauri commands and listens to 20 of the 21 events. The command layer calls core::App, which uses 12 ports implemented by the vuretro-library adapters. The adapters read and write local files, call external servers over HTTPS and spawn vuretro-runner with the events flag. The runner answers with JSON lines on its standard output and calls the libretro core. A gamepad thread and the menu send events to the UI directly.](../assets/diagrams/interface-command-event-map.svg)
+![The Svelte UI invokes 116 Tauri commands and listens to 20 of the 21 events. The command layer calls core::App, which uses 12 ports implemented by the vuretro-library adapters. The adapters read and write local files, call external servers over HTTPS and spawn vuretro-runner with the events flag. The runner answers with JSON lines on its standard output, takes one close line on its standard input, and calls the libretro core. A gamepad thread and the menu send events to the UI directly.](../assets/diagrams/interface-command-event-map.svg)
 
 *Figure 1, the interfaces between the page, the shell, the core and the runner. Full size: [interface-command-event-map.svg](../assets/diagrams/interface-command-event-map.svg). Source: `docs/assets/diagrams/interface-command-event-map.mjs`.*
 
 | Id | Interface | Between | Style | Contract in |
 |---|---|---|---|---|
-| I-1 | Tauri commands | Svelte UI to `src-tauri` | request and reply, JSON over the Tauri IPC, 115 commands | section 2 |
+| I-1 | Tauri commands | Svelte UI to `src-tauri` | request and reply, JSON over the Tauri IPC, 116 commands | section 2 |
 | I-2 | Tauri events | `src-tauri` to the UI | one-way push, 21 event names | section 2.4 |
 | I-3 | Runner command line | `ProcessLauncher` to `vuretro-runner` | process arguments | section 3.1 |
-| I-4 | Runner event lines | `vuretro-runner` to `ProcessLauncher` | JSON lines on stdout, `vuretro` version 1, 6 event kinds | section 3.2 |
+| I-4 | Runner event lines, and the close line | `vuretro-runner` to `ProcessLauncher`; the close line the other way | JSON lines on stdout, `vuretro` version 1, 6 event kinds; one command line on stdin | section 3.2 |
 | I-5 | Core ports | `vuretro-core` to adapters | Rust traits, 12 | section 4.1 |
 | I-6 | Play ports | `vuretro-play` to the runner | Rust traits, 7 | section 4.2 |
 | I-7 | libretro C API | `vuretro-runner` to a core library | C ABI, `RETRO_API_VERSION` 1 | section 6.1 |
@@ -43,17 +43,17 @@ Status words. "As built" is on `main`. **Designed, in test, not merged** is code
 - **Transport.** `invoke(name, args)` of `@tauri-apps/api`, wrapped once by `call()` in `ui/src/lib/api.js`; outside Tauri (browser dev, tests) `call()` uses `ui/src/lib/mock.js` instead. Events are subscribed with `listen` through `on()` in the same file. Every command is registered in one list, `generate_handler!` in `src-tauri/src/main.rs`.
 - **Argument names.** The Rust parameter `include_off` is `includeOff` in JavaScript (Tauri's default camelCase conversion; confirmed by `api.js`). The tables give the Rust names.
 - **Serialisation.** Arguments are `serde::Deserialize`, replies `serde::Serialize`; reply structs are `snake_case` fields unless noted. `Option<T>` is `null`. Images are passed as `data:` URLs (base64 text), never as file paths the page opens.
-- **Success and error.** A command returns `T` (cannot fail) or `Result<T, E>`. On `Err` the page's promise rejects with the serialised `E`. Of the 115 commands, 60 return `Result<_, String>` (an English sentence meant to be shown; for `steam_status` and `steam_space` only a failed thread join), 47 cannot fail (they return a value or nothing), 3 use structured errors for the archive wizard (section 7): `inspect_pc_archive` and `unpack_pc_archive` (`ArchiveIssue`), `install_pc_archive` (`PcInstallError`), and 5 reject with a `SteamIssue` (section 2.8): `setup_steam`, `open_steam`, `remove_steam`, `play_steam_game`, `steam_uninstall_game`.
-- **Threads.** 35 commands are `async fn`; most run their work through `commands::blocking()` (`spawn_blocking`) so the UI thread is not held. 80 are plain `fn`. `generate_covers`, `fetch_art` and `generate_pc_icons` are plain `fn` that start a detached `std::thread` and return at once; their progress is events. Tauri documents plain commands as running on the main thread; I did not re-verify that in the Tauri source (section 10).
+- **Success and error.** A command returns `T` (cannot fail) or `Result<T, E>`. On `Err` the page's promise rejects with the serialised `E`. Of the 116 commands, 61 return `Result<_, String>` (an English sentence meant to be shown; for `steam_status`, `steam_space` and `steam_sign_shown` only a failed thread join), 47 cannot fail (they return a value or nothing), 3 use structured errors for the archive wizard (section 7): `inspect_pc_archive` and `unpack_pc_archive` (`ArchiveIssue`), `install_pc_archive` (`PcInstallError`), and 5 reject with a `SteamIssue` (section 2.8): `setup_steam`, `open_steam`, `remove_steam`, `play_steam_game`, `steam_uninstall_game`.
+- **Threads.** 36 commands are `async fn`; most run their work through `commands::blocking()` (`spawn_blocking`) so the UI thread is not held. 80 are plain `fn`. `generate_covers`, `fetch_art` and `generate_pc_icons` are plain `fn` that start a detached `std::thread` and return at once; their progress is events. Tauri documents plain commands as running on the main thread; I did not re-verify that in the Tauri source (section 10).
 - **Where the logic lives.** Command bodies unwrap arguments, call `App` (`vuretro_core::service::App`, in `crates/core/src/service.rs`) and shape the reply. The exceptions are listed in section 9 (observations).
-- **Permissions.** `src-tauri/capabilities/default.json` grants the `main` window only `core:default` and `dialog:default`. The app's own commands carry no per-command permission in the repository (no `build.rs` app manifest: `build.rs` only calls `tauri_build::build()`), so any code running in the webview can call all 115. See SECURITY-PRIVACY section 4.
+- **Permissions.** `src-tauri/capabilities/default.json` grants the `main` window only `core:default` and `dialog:default`. The app's own commands carry no per-command permission in the repository (no `build.rs` app manifest: `build.rs` only calls `tauri_build::build()`), so any code running in the webview can call all 116. See SECURITY-PRIVACY section 4.
 - **One game at a time, one job at a time.** `App` holds the playing slot (`playing`) and a busy set (`installing`). A second `launch_*` fails with a String; a second PC prepare, installer or archive job fails with `PC_BUSY` (String) or `ArchiveIssue::Busy`.
 
 In the tables: "App::x" is a method of `vuretro_core::service::App`; "(Port)" names the port that does the I/O (section 4); "shell" means the logic is in the command file itself; "async" means `async fn`. DD = DATA-DICTIONARY.
 
-### 2.2 Commands as built (115)
+### 2.2 Commands as built (116)
 
-The 8 Steam commands (`commands/steam.rs` 6, `commands/steam_play.rs` 1, `commands/steam_library.rs` 1) are as built and counted here; their contract is in section 2.8.
+The 9 Steam commands (`commands/steam.rs` 7, `commands/steam_play.rs` 1, `commands/steam_library.rs` 1) are as built and counted here; their contract is in section 2.8.
 
 #### Library (`commands/library.rs`, 23)
 
@@ -199,7 +199,7 @@ The 8 Steam commands (`commands/steam.rs` 6, `commands/steam_play.rs` 1, `comman
 | `check_update` | none | `Option<UpdateInfo {version, current, notes}>` (`String`) | shell: `tauri_plugin_updater` | async; HTTPS to the GitHub release `latest.json`; `None`: up to date |
 | `install_update` | none | `()` (`String`) | shell: `tauri_plugin_updater` | async, long; checks again, downloads, verifies the package signature against the public key in `tauri.conf.json`, installs, restarts the app. Emits `update-progress {done, total}` |
 
-Totals: library 23, pc 22, config 20, launch 19, covers 10, cores 7, steam 6, backup 4, update 2, steam_play 1, steam_library 1 = 115 (the Steam commands are in section 2.8).
+Totals: library 23, pc 22, config 20, launch 19, covers 10, cores 7, steam 7, backup 4, update 2, steam_play 1, steam_library 1 = 116 (the Steam commands are in section 2.8).
 
 ### 2.3 Commands designed, in test, not merged (WIZ-ARCHIVE step 3b)
 
@@ -270,11 +270,11 @@ The native menu is built in `menu.rs`. Ids handled in the shell (not sent to the
 
 The global shortcut `CommandOrControl+Alt+Q` (`STOP_KEYS` in `launch.rs`) is registered while a game is open and calls `App::stop_game`; if another program holds the keys the registration fails silently and the Stop button remains.
 
-### 2.8 Steam (macOS; ADR-008, ADR-009, ADR-010, ADR-011; as built)
+### 2.8 Steam (macOS; ADR-008, ADR-009, ADR-010, ADR-011, ADR-013; as built)
 
-Contract from `docs/03-design/STEAM-1/tech-design.md` section 7; the strings the page shows for each state and `SteamIssue.kind` are the Designer's (`docs/03-design/STEAM-1/screen-spec.md`). As built on `main` (slices 1 and 2 merged into slice 3, merged at `35150c3`, recorded at `6e20cfb`): `src-tauri/src/commands/steam.rs` (6 commands, the supervisor thread `watch`, the quit hook's decision `quit_step`), `commands/steam_play.rs` (`play_steam_game`), `commands/steam_library.rs` (`steam_uninstall_game`, the event name `GAMES_CHANGED`); the rules in `crates/core/src/steam.rs`, `steam_library.rs`, `steam_play.rs` and `crates/core/src/service/`; the adapter `SteamAdapter` in `crates/library/src/adapters/steam/`. Counted in sections 1 and 2. Every command exists on every build and answers `available: false` / `notMac` off macOS (`SteamAdapter` is wired in `main.rs` only on macOS). Points that depended on gate G-1 are marked **[G-1]**; process detection follows ADR-011 (the prefix's Wine server directory), which amends the `WINEPREFIX` probe of ADR-008.
+Contract from `docs/03-design/STEAM-1/tech-design.md` section 7; the strings the page shows for each state and `SteamIssue.kind` are the Designer's (`docs/03-design/STEAM-1/screen-spec.md`). As built on `main` (slices 1 and 2 merged into slice 3, merged at `35150c3`, recorded at `6e20cfb`): `src-tauri/src/commands/steam.rs` (7 commands, the supervisor thread `watch`, the quit hook's decision `quit_step`), `commands/steam_play.rs` (`play_steam_game`), `commands/steam_library.rs` (`steam_uninstall_game`, the event name `GAMES_CHANGED`); the rules in `crates/core/src/steam.rs`, `steam_library.rs`, `steam_play.rs` and `crates/core/src/service/`; the adapter `SteamAdapter` in `crates/library/src/adapters/steam/`. Counted in sections 1 and 2. Every command exists on every build and answers `available: false` / `notMac` off macOS (`SteamAdapter` is wired in `main.rs` only on macOS). Points that depended on gate G-1 are marked **[G-1]**; process detection follows ADR-011 (the prefix's Wine server directory), which amends the `WINEPREFIX` probe of ADR-008.
 
-Commands (8; `launch_game` keeps its signature and payload, and refuses a `steam:` path with a plain error, after its preparation events (section 2.2) and before the game's own detection and start, since a Steam game is played only through `play_steam_game`; TA-REVIEW-STEAM-1-S3, M4; as built in `App::launch_game`, `crates/core/src/service.rs`):
+Commands (9; `launch_game` keeps its signature and payload, and refuses a `steam:` path with a plain error, after its preparation events (section 2.2) and before the game's own detection and start, since a Steam game is played only through `play_steam_game`; TA-REVIEW-STEAM-1-S3, M4; as built in `App::launch_game`, `crates/core/src/service.rs`):
 
 | Command | Arguments | Returns | Notes |
 |---|---|---|---|
@@ -282,6 +282,7 @@ Commands (8; `launch_game` keeps its signature and payload, and refuses a `steam
 | `setup_steam` | none | `SteamStatus`, error `SteamIssue` | long, off the UI thread; emits `steam-setup-progress`; resumes from the marks of a failed run; a second call while one runs gets `busy`; resolves after the first start with state `signedOut` (or `ready` if a login was already saved) |
 | `cancel_steam_setup` | none | `()` | returns at once; the running `setup_steam` then rejects `cancelled` (never a download kind): ≤ 1 s inside a download or an unpack (checked per chunk), ≤ 2 s inside the `windows10` and `install` Wine steps (the Steam prefix's `wineserver -k`) and in the first-start wait, and when the `prefix` step returns (that step is not cut midway); nothing partial is left; what was done stays (tech-design 3.1, revision 2026-12-22 D1) |
 | `open_steam` | none | `()`, error `SteamIssue` | starts Steam (main window), or asks the running one to show it; no keystroke or Accessibility call. On macOS 14+ it yields the front to Wine first and, once Steam was started or asked, keeps the yield on offer (section 2.9; STEAM-DOCK-2, merged `cdc92fc`) |
+| `steam_sign_shown` | `sign: "notice" \| "failure"`, `id: number \| null` | `()` (`String` only on a failed join) | ADR-013. The page drew the notice (`id` is `null` and not read), or its failure card was closed or replaced (`id` is `openEnd.id`). A sign that does not stand, or another id, changes nothing |
 | `steam_space` | none | `{bytes: number}` (`String` only on a failed join) | walks the folder: on a thread |
 | `remove_steam` | none | `{freed: number}`, error `SteamIssue` | refused (`busy`) while setup runs or a Steam game is starting or running; deletes the client, its saved login, every Steam game and the saves kept in the prefix; play time stays |
 | `play_steam_game` | `key: string` (`steam:<appid>`) | `()`, error `SteamIssue` | the page never calls it directly: `api.launchGame(path)` routes a `steam:` path to it, so every Play button works unchanged. Takes the playing slot at once (including the wait for Steam); then the same flow as a Windows game: `pc-preparing` lines, `pc-prepared`, `game-exited` (unchanged payload, ADR-007). Launch by `-applaunch <appid>` **[G-1 item 4]** |
@@ -292,7 +293,7 @@ Events (3; counted in section 2.4):
 | Event | Payload | When | Throttling |
 |---|---|---|---|
 | `steam-setup-progress` | `{step: "space" \| "engine" \| "prefix" \| "windows10" \| "download" \| "install" \| "firstStart", percent: number \| null}` | at the start of each setup step; `percent` only for the two downloads | at most 4 per second (ADR-004 pattern) |
-| `steam-state` | `SteamStatus` | the supervisor thread saw the state change | on change only (probe every 10 s while Steam or setup runs, 60 s otherwise) |
+| `steam-state` | `SteamStatus` | the supervisor thread saw the state change; and (ADR-013) at once when `opening`, `openEnd` or `engineNotice` changed: by a press before Steam is asked, by a look during an opening, by `steam_sign_shown` | on change only, `seq` alone is no change (probe every 10 s while Steam or setup runs, 60 s otherwise; during an opening a look every 500 ms) |
 | `steam-games-changed` | `null` | the Steam manifests changed (count or newest modification time); the page calls `get_overview` again | on change only |
 
 The supervisor (`watch` in `commands/steam.rs`) is started only when the build has Steam; it is woken by `setup_steam`, `open_steam`, `play_steam_game` and `steam_uninstall_game` so the next look comes within 10 s. On quit, when a process of the Steam prefix runs, the app hides its windows, closes Steam on a thread and then quits (`quit_step`, `on_run_event` in `main.rs`); no event is sent for it.
@@ -307,6 +308,15 @@ type SteamStatus = {
   state: "unavailable" | "notSetUp" | "incomplete" | "settingUp" | "stopped"
        | "starting" | "signedOut" | "ready" | "stopping";
   games: number;                     // installed Steam games found
+  // ADR-013 (STEAM-STARTING-1, DEF-034 slice B); in memory only. Off macOS: null, null, "none"
+  seq: number;                       // grows with every status made, answer or event; the page drops a smaller one than its last
+  opening: null | { id: number; action: "open" | "uninstall"; stage: "quiet" | "opening" | "slow" };
+  openEnd: null | {                  // until the next opening, or until steam_sign_shown("failure", id)
+    id: number;
+    result: "window" | "unknown" | "closed" | "noWindow";   // the last two are failures
+    log: string | null; logShown: string | null;            // only with a failure
+  };
+  engineNotice: "none" | "leftover" | "other" | "shown";    // Steam runs without the Dock and menu bar fix; none: also while held
 };
 type SteamIssue = {
   kind: "notMac" | "busy" | "notSetUp" | "noSpace" | "engineDownload" | "installerDownload"
@@ -317,6 +327,8 @@ type SteamIssue = {
   logShown: string | null;           // the same with the home folder written "~"
 };
 ```
+
+The status in every stage, as the real app writes it, is in `ui/src/lib/steamOpening.contract.json`; a Rust test and a page test both hold to that file. (The ADR-013 parts of this section were added by the Engineer and checked against the code by the TA, 2026-12-28.)
 
 No raw Wine, Steam or MoltenVK line, exit code, hash or account value is ever in a payload; details go to the logs. `cancelled` means the person stopped it (the page shows nothing). `noWindow` means only "Steam's UI process did not start in time": vuretro cannot tell a black window from a drawn one.
 
@@ -381,6 +393,8 @@ One JSON object per line, preceded by a line break so that a core's unfinished o
 | `exit` | `played_secs` | normal end | |
 
 Example: `{"vuretro":1,"event":"state","action":"saved","slot":1}`. The app reads them on a thread of its own so the runner never waits for the app; if the app is gone, write errors are ignored.
+
+**The other way, on standard input (ADR-016):** one line, `{"vuretro":1,"command":"close"}`. `App::stop_game` sends it to a console game; the runner then closes as if its window was closed. `exit` must come within 3 s and the end of the process within 10 s, else the app kills it. A second Stop changes nothing. Lines the runner does not know are skipped, and the end of standard input means nothing.
 
 ### 3.3 Other output
 
@@ -550,7 +564,7 @@ Twenty kinds; the page handles all of them (`not_readable` and `corrupt` share t
 | O-3 | `reset_mame_inputs` does file I/O in the command file (one of several commands with logic in the command file, see the `shell` rows); `native_covers`, `get_covers` and `get_pc_icons` read and base64-encode images in plain `fn` commands | breaks "no rules in `commands/`" (`commands/mod.rs` header) and may run on the main thread | Engineer, backlog candidate |
 | O-4 | 80 commands are plain `fn`; Tauri runs them on the main thread, and some do disk work (`set_*` writes, `remove_roms`, `get_covers`) | a slow disk can stall the UI thread; not measured | TA to measure if a freeze is reported |
 | O-5 | `ArchiveOutcome::Ask` and `archive_job_running()` exist but nothing on `main` produces `Ask` or calls `archive_job_running()` outside tests (`PcOptions::archive_formats` is live since 5a: filled by the adapter, read by the wizard) | they belong to steps 4b and 3b; no harm, but a reader of the types would think they are live | none |
-| O-6 | No per-command permission: all 115 commands are callable by any script in the webview (`"csp": null`) | consistent with SECURITY-PRIVACY Q3 and Q5; the page loads only bundled files | TA, with SECURITY-PRIVACY Q3 |
+| O-6 | No per-command permission: all 116 commands are callable by any script in the webview (`"csp": null`) | consistent with SECURITY-PRIVACY Q3 and Q5; the page loads only bundled files | TA, with SECURITY-PRIVACY Q3 |
 | O-7 | The menu event is an untyped string id with no list shared between `menu.rs` and the page | a renamed id is silently ignored by the page | Engineer (low) |
 
 ## 10. Not verified
@@ -565,5 +579,6 @@ Twenty kinds; the page handles all of them (`not_readable` and `corrupt` share t
 - The count of port methods (114 at `82836a3`; 99 at `61526d7`) was made by counting `fn` declarations at the trait's indentation; it includes default-bodied methods.
 - The 2026-12-23 update (DOCREF-IFDD-1) re-read only the BASE-RETRY, Steam and STEAM-KEYFOCUS-1 parts and the counts; the other rows are as of `61526d7` and were not re-read line by line. Figure 1 was regenerated with the new counts. Figure 2 (the launch flow) was redrawn by DOCREF-IFDD-2 against the code at `f115e30` (launch and Steam play paths, the yield, the `pc-prepared` payload, the quick exit); it was checked by eye on a rendered image, not against a running app.
 - On 2026-12-28 (DOCREF-IFDD-2, at `eb94386`) only the `launch_game` row, the `pc-preparing` and `pc-prepared` rows, the `open_steam` row and section 2.9 were read again; no command or event was added since `82836a3` (115 commands counted again).
+- On 2026-12-28 (STEAM-STARTING-1, at `b87774e`) the counts, section 2.8 and the close line of section 3.2 were read against the code: 116 commands, 36 of them `async`. Figure 1 was regenerated.
 - The yield of section 2.9 and the Steam commands were not run for this document; what was seen on a real Mac is in the STEAM-1 and STEAM-KEYFOCUS-1 test reports, not re-checked here.
 - Windows and Linux behaviour of the interfaces (the menu, `reveal`, the shortcut, the runner window) was not examined beyond the `cfg` branches visible in `platform.rs`.

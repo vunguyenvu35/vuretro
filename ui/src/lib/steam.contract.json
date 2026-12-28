@@ -1,0 +1,46 @@
+{
+  "about": "Made by src-tauri/src/commands/steam_contract.rs; read by steam.contract.test.js.",
+  "kinds": [
+    "notMac",
+    "busy",
+    "notSetUp",
+    "noSpace",
+    "engineDownload",
+    "installerDownload",
+    "installerUnverified",
+    "installFailed",
+    "steamDidNotStart",
+    "noWindow",
+    "notReady",
+    "notSignedIn",
+    "notInstalled",
+    "gameDidNotStart",
+    "cancelled",
+    "other"
+  ],
+  "states": [
+    "unavailable",
+    "notSetUp",
+    "incomplete",
+    "settingUp",
+    "stopped",
+    "starting",
+    "signedOut",
+    "ready",
+    "stopping"
+  ],
+  "steps": [
+    "space",
+    "engine",
+    "prefix",
+    "windows10",
+    "download",
+    "install",
+    "firstStart"
+  ],
+  "waitLines": [
+    "Starting Steam",
+    "Waiting for Steam sign-in",
+    "Starting the game through Steam"
+  ]
+}

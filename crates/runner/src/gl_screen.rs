@@ -652,7 +652,7 @@ impl Keyboard for GlScreen {
 
 impl Screen for GlScreen {
     fn is_open(&self) -> bool {
-        !self.app.closed && !crate::frontend::with(|fe| fe.shutdown)
+        !self.app.closed && !crate::close::wanted()
     }
     fn key_pressed(&self, key: PlayKey) -> bool {
         to_code(key).is_some_and(|c| self.app.pressed.contains(&c))

@@ -1,0 +1,177 @@
+---
+id: FINAL-REVIEW-OPTION-A
+status: open, filled in while the work goes on
+date: 2026-12-28
+author-role: pm
+language: Vietnamese, an exception to the English rule for documents, because the user reads and answers it
+sources: docs/06-governance/decisions/CD-046.md (section 6); docs/06-governance/PENDING-DECISIONS.md; docs/04-wbs/backlog.md; docs/06-governance/reports/pm/2026-12-28-trial-option-a.md; docs/06-governance/reports/pm/2026-12-24-trial-steam-user-round.md
+links: docs/06-governance/reports/pm/2026-12-28-plan-option-a.md
+---
+Role: pm
+
+# Bản tổng duyệt cho bản hoàn chỉnh trên Mac
+
+Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Chưa cần làm gì bây giờ**: công việc còn đang chạy, nhóm sẽ báo khi có bản cuối.
+
+Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 37 mục.
+
+## A. Quyết định theo khuyến nghị, chờ tổng duyệt
+Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt trước]** là "đã duyệt trước theo lời bạn ngày 2026-12-28" (giải thích dưới bảng): bạn chưa xem từng dòng và vẫn đổi lại được. Các dòng còn lại bạn **chưa duyệt**.
+
+| # | Quyết định | Nghĩa là gì | Muốn đổi lại thì sao | Ý bạn |
+|---|---|---|---|---|
+| 1 | P-32: nếu vuretro bị tắt đột ngột khi Steam đang chạy thiếu bản vá icon, thông báo chỉ hiện ở lần mở Steam sau | Có thể có một lúc Steam hiện hai icon mà app không nói gì | Làm thêm một bước kiểm tra khi app mở lại; cần sửa code | |
+| 2 | P-11: chạy lại bài kiểm tra lúc được lúc không của phần giải nén khi máy rảnh, chưa cài thêm công cụ | Nếu không lặp lại, coi là do máy lúc đó quá tải; nguyên nhân thật vẫn chưa biết | Cho phép cài bộ công cụ khác rồi đo lại | |
+| 3 | P-25: cửa sổ GUILTY GEAR STRIVE nằm giữa, có thanh tiêu đề, nút xanh không đổi cỡ | Muốn toàn màn hình phải chọn trong game. Bạn cũng phải tự chọn Windowed một lần trong game | Đổi để nút xanh phóng toàn màn hình; cần sửa code và thử lại | |
+| 4 | T-02: không thử trường hợp công cụ `cabextract` được tải ngoài app | App tự tải bản của nó, và đã chạy trên máy bạn ngày 2026-12-15 | Thử sau, không phải sửa gì trước | |
+| 5 | T-03: không thử trên Mac chip Intel | Chỉ cam kết cho máy của bạn | Cần một máy Mac Intel | |
+| 6 | Ổ đĩa đầy khi giải nén: được để "chưa thử" nếu nhóm không giả lập được | App có kiểm tra chỗ trống, nhưng mới chỉ chạy trong bài kiểm tra tự động | Thử trên một ổ gần đầy | |
+| 7 | PLAY-LOCK-01: chỉ ghi dữ liệu mới vào tài liệu giao tiếp, không viết bản quyết định kiến trúc riêng | Chỉ ảnh hưởng tài liệu, app không khác gì | Viết thêm một tài liệu ngắn | |
+| 8 | ZIP-ZSTD: bỏ qua việc build thử trên Windows và Linux | Bản này chỉ dành cho Mac; chưa biết hai hệ kia có build được không | Bật lại hệ thống build tự động trên GitHub rồi sửa nếu lỗi | |
+| 9 | SEC-AUDIT-1.3: app báo cho bạn khi file thư viện hoặc file cài đặt bị hỏng, và khi không lưu được thay đổi | Hai loại thông báo mới, chỉ hiện khi có chuyện. Nếu không báo, bạn chỉ thấy mục yêu thích hoặc cài đặt biến mất mà không biết vì sao | Bỏ thông báo, chỉ ghi vào file log | |
+| 10 | **[duyệt trước]** SEC-AUDIT-1.3: giữ tối đa 5 bản sao cho mỗi file bị hỏng, bản cũ nhất luôn được giữ | App tạo thư mục `damaged` trong dữ liệu của nó. Bản sao file cài đặt có chứa mật khẩu ScreenScraper nếu bạn đã nhập; mục SEC-AUDIT-1.1 sẽ dọn chỗ này | Đổi số bản sao; chỉ sửa một con số | |
+| 11 | **[duyệt trước]** PC-HANDOFF-1: thoát game rồi mà còn một chương trình của game chạy ngầm và chưa từng làm việc gì, app chờ 10 phút, coi như bạn đã chơi xong và **không tắt nó** | Trong 10 phút đó app vẫn ghi "Playing", trừ khi bạn bấm Stop. Game bạn đã chơi thật thì không bao giờ bị bỏ, dù tạm dừng bao lâu. Chương trình ngầm từng bận một lúc thì vẫn giữ "Playing" tới khi bạn bấm Stop | Chờ mãi tới khi bạn bấm Stop, hoặc tắt luôn chương trình đó (có thể mất tiến trình) | |
+| 12 | **[duyệt trước]** SEC-AUDIT-1.3: khi app bị mất thông tin về thư mục game đã liên kết (file cài đặt hỏng, thuộc bản mới hơn, hoặc khôi phục bản sao lưu), app cũng không mời dọn game Windows trong đó | File save không bị xóa nhầm. Thư mục thật sự bỏ đi vào lúc đó thì phải tự xóa bằng tay | Mời dọn lại như trước; có thể mất file save nếu bấm nhầm | |
+| 13 | **[duyệt trước]** SEC-AUDIT-1.3: dấu "giữ lại" trên các thư mục game đó không bao giờ tự mất | Có thể tốn thêm dung lượng | Tự bỏ dấu khi app thấy lại game; rủi ro cao hơn một chút | |
+| 14 | **[duyệt trước]** SEC-AUDIT-1.3: bản sao của file thuộc bản vuretro mới hơn được đếm riêng, cũng tối đa 5 | Bản sao của file hỏng không bị đẩy ra | Đếm chung trong 5 bản | |
+| 15 | SEC-AUDIT-1.3: nếu có thay đổi chưa lưu được, app thử lưu thêm một lần khi bạn đóng app | Giảm khả năng mất thay đổi | Không thử nữa, đóng ngay | |
+| 16 | **[duyệt trước]** PC-HANDOFF-1: "chưa từng làm việc gì" ở dòng 11 nghĩa là sau phút đầu tiên, chương trình không có phút nào dùng quá 1% bộ xử lý, và lúc app nhìn thấy lần đầu nó chưa dùng quá 60 giây | Các con số này được chọn, **chưa đo**. Một game rất nhẹ có thể bị coi là đã xong khi vẫn đang chạy: không mất tiến trình, nhưng mất nút Stop và phần thời gian chơi sau đó | Đổi con số | |
+| 17 | **[duyệt trước]** DATA-SAFE-SAVES-1: giữ **hai** bản sao trước đó của file save do game tự lưu; không giữ cho các ô save nhanh | Nếu lần lưu mới bị hỏng, vẫn còn hai bản cũ hơn | Giữ ít hơn, hoặc giữ thêm cho từng ô (tốn dung lượng) | |
+| 18 | **[duyệt trước]** DATA-SAFE-SAVES-1: nếu có file save nhưng app không đọc được, game **không mở** và app báo lý do | Tránh chơi nhiều giờ trên một file save trống rồi mất | Cho mở với save trống và không lưu | |
+| 19 | **[duyệt trước]** DATA-SAFE-SAVES-1: app ghi file save xuống ổ 2 đến 4 giây sau khi game lưu | Mất điện thì mất ít hơn; trước đây tới 30 giây | Ghi thưa hơn như trước | |
+| 20 | SCAN-UNREADABLE-1: thư mục game đã liên kết mà trống, hoặc không có thư mục `roms`, thì coi là "chưa biết", không mời dọn gì | Rút ổ cứng ngoài ra cũng không bị mời dọn nhầm. Đổi lại có thể tốn thêm dung lượng | Coi là trống thật và mời dọn; có thể mất file save nếu bấm nhầm | |
+| 21 | SEC-AUDIT-1.1: file bị hỏng hoặc bị sửa tay có thể vẫn còn mật khẩu ScreenScraper cũ, khi app không chắc chỗ nào là mật khẩu | App ghi vào log và nói sau khi bạn tạo bản sao lưu; không chặn sao lưu hay khôi phục. Đổi mật khẩu trên trang ScreenScraper là cách chắc chắn | Báo ngay khi mở app, hoặc chặn sao lưu | |
+| 22 | **[duyệt trước]** ADR-016: khi bạn bấm Stop, app **yêu cầu** game máy console tự đóng để nó kịp lưu, thay vì tắt ngang. App chỉ tắt hẳn nếu game chưa thoát sau 3 giây, hoặc chưa đóng xong sau 10 giây. Đây là một quyết định kiến trúc | Save của lần chơi đó không mất khi bấm Stop. Game bị treo thì phải chờ 3 giây; bấm Stop lần nữa không nhanh hơn. Hai con số được ước lượng, chưa đo. Trường hợp hiếm: nếu sau 10 giây bộ giả lập vẫn đang ghi lại file save riêng của nó thì cả bản cũ của file đó cũng có thể mất; nhóm chấp nhận điều này và nhờ bạn bấm giờ các hệ máy dùng đĩa ở buổi thử cuối (bước 6c). Đã có trong `main` | Đổi con số, hoặc tắt ngang như trước (mất save của lần chơi với năm bộ giả lập, có Saturn) | |
+| 23 | **[duyệt trước]** DATA-SAFE-SAVES-1: game Dreamcast và GameCube không chơi tiếp từ chỗ đang dở nữa, dù đã bật "Carry on where I left off" | Game mở từ save của chính nó. Tránh việc trạng thái cũ mang save cũ trở lại; trên Dreamcast là save của mọi game. Mười ô save nhanh vẫn dùng được | Bật lại; có thể mất save mới hơn | |
+| 24 | **[duyệt trước]** DATA-SAFE-SAVES-1: sau khi game bị sập, lần mở sau bắt đầu từ save của game, không phải từ chỗ dở cũ hơn; lưu không được thì báo trên thanh tiêu đề; thoát vuretro thì game console vẫn mở | Không bao giờ quay về một save cũ hơn mà bạn không biết | Đổi từng điểm; cần sửa code | |
+| 25 | **[duyệt trước]** DEF-033 và PANIC-CARD-1: ba câu báo khi vuretro gặp lỗi bên trong: "Something went wrong in vuretro while setting the game up. Press Play to try again."; "… while the installer was running. Try running the installer again."; "… while adding the Windows components. Try again." | Khung "Setting the game up…" mất đi và bạn biết phải làm gì. Đã có trong `main` | Đổi câu chữ | |
+| 26 | **[duyệt trước]** REN-04: khi đổi renderer, app lấy lại thư viện gốc của Wine từ engine. File lạ trùng tên được cất bên cạnh hoặc để nguyên, không xóa; chỉ ghi vào log, không báo trên màn hình | Game không còn chạy với thư viện lẫn lộn. Game không dùng file lạ đã được cất đi nữa | Để file lạ nguyên chỗ (renderer bạn chọn có thể không chạy), hoặc báo trên màn hình | |
+| 27 | **[duyệt trước]** REN-04: nếu không tải được renderer mới, game vẫn mở bằng renderer của Wine, và chỉ log nói điều đó | Game có thể chậm hoặc lỗi hình mà bạn không biết vì sao | Không mở game, hoặc báo trên màn hình | |
+| 28 | **[duyệt trước]** WIZ-ARCHIVE-CRASH: lần cài bị đứt giữa chừng hiện trong Disk space với nút Clean. Không có gì bị xóa nếu bạn không bấm và xác nhận. App không báo lúc mở | Bạn phải tự vào Disk space mới thấy | Báo một lần khi mở app | |
+| 29 | **[duyệt trước]** WIZ-ARCHIVE-CRASH: Clean từ chối khi trình cài đặt còn chạy; không ghi được dấu "đang cài" thì không bắt đầu cài; thư mục có dấu "giữ lại" thì không được mời dọn | Không dọn nhầm thứ đang dùng. Có thể tốn thêm dung lượng | Tắt trình cài đặt rồi dọn luôn sau khi bạn bấm | |
+| 30 | **[duyệt trước]** STEAM-STARTING-1: dữ liệu trạng thái Steam có thêm trường thứ tư `seq` (một số tăng dần), ngoài ba trường của ADR-013 mà bạn đã duyệt | Tránh việc thẻ "Opening Steam…" bị mất hoặc thông báo hiện hai lần. Bạn không thấy gì khác | Bỏ đi; lỗi hiếm đó có thể xảy ra | |
+| 31 | **[duyệt trước]** STEAM-STARTING-1: nếu máy không cho đọc danh sách cửa sổ, thẻ "Opening Steam…" tự mất sau 60 giây, không phải khoảng 30 giây như đã nói với bạn | Lần mở thật đầu tiên, cửa sổ hiện sau 39 giây, nên 30 giây là quá sớm | Đổi con số | |
+| 32 | **[duyệt trước]** STEAM-STARTING-1 (D-04), sau khi thử trang: bấm Open Steam từ thẻ báo lỗi hoặc từ hộp "Sign in to Steam" thì thấy dấu hiệu ngay; hộp đó không nói cửa sổ Steam đã mở khi chưa biết; thẻ không che nút Stop của game đang mở; không nói Steam đang chạy khi nó đã đóng | Bấm Open Steam ở đâu cũng có phản hồi trong 3 giây | Đổi từng điểm | |
+| 33 | **[duyệt trước]** SEC-AUDIT-1.3: khôi phục bản sao lưu bị **từ chối**, không đổi gì, khi app không đánh dấu giữ lại được các thư mục game Windows đang có | Không có file save nào bị mời dọn nhầm sau khi khôi phục. Bạn phải sửa quyền của thư mục đó rồi khôi phục lại | Vẫn khôi phục và chỉ cảnh báo; có thể mất file save nếu bấm dọn nhầm | |
+| 34 | **[duyệt trước]** SEC-AUDIT-1.3: file thư viện hoặc file cài đặt không có lúc mở app mà xuất hiện sau đó (ví dụ ổ đĩa được cắm lại) thì app **không ghi đè**. Thay đổi của lần chạy đó bị mất | Dữ liệu cũ của bạn còn nguyên. Tạm thời app chưa báo trên màn hình, chỉ ghi vào `logs/data.log` | Ghi đè bằng dữ liệu mới; có thể mất cả thư viện cũ | |
+| 35 | **[duyệt trước]** SEC-AUDIT-1.3: thư mục được giữ lại vẫn chiếm tên của game. Cài lại game cùng tên thì app từ chối và nói thư mục cũ nằm ở đâu | File save trong đó không bị đụng tới. Tạm thời phải chọn tên khác; cách giải phóng tên sẽ làm ở bước 2 | Dùng lại thư mục cũ, hoặc hỏi bạn có xóa không | |
+| 36 | **[ngày 2026-12-29, chưa duyệt]** STEAM-1 (REQ-STEAM-27): quy tắc về phạm vi Steam lấy từ báo cáo của chuyên gia Wine ngày 2026-12-21, thay cho file `spec/domain-wine.md` mà bản bạn duyệt có nhắc tới. File đó chưa có và sẽ làm riêng (RULE-WINE-RENUM-1) | Chỉ ảnh hưởng tài liệu, app không khác gì | Làm file đó ngay, trước khi đóng tính năng Steam | |
+| 37 | **[ngày 2026-12-29, chưa duyệt]** STEAM-STARTING-1 (R8): khi hết thời gian chờ, nếu Steam đã tắt và chỉ còn tiến trình nền của Wine, app báo Steam **đã đóng**. Nếu lần kiểm tra cuối của app bị lỗi, thẻ "Opening Steam…" mất đi mà **không báo gì** | App không nói Steam đang chạy khi không chắc. Đổi lại, ở trường hợp hiếm thứ hai bạn không được báo lý do | Thêm một câu báo chung; cần sửa code | |
+| 38 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3 bước 2 (REQ-DATA-21): khi bạn liên kết một thư mục game mà app không lưu được cài đặt, nhóm nghiêng về **giữ lại** các game Windows trong đó, không mời dọn | File save không bị xóa nhầm. Đổi lại, một thư mục thật sự bỏ đi lúc đó có thể không còn được mời dọn, phải tự xóa | Mời dọn như bây giờ; có thể mất file save nếu bấm nhầm | |
+| 39 | **[ngày 2026-12-29, chưa duyệt]** REN-04, ADR-017 (quyết định kiến trúc, còn ở trạng thái đề xuất): nếu không đổi được renderer của game, app nói điều đó trên thẻ báo **sau khi game đóng**, và chỉ cho đúng game đó | Câu báo luôn đúng và không nhầm game. Nếu bạn thoát vuretro khi đang chơi thì không thấy câu này; log vẫn có | Báo ngay lúc bấm Play; có thể báo nhầm khi hai game cùng được cài đặt | |
+
+PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
+
+**Tối 2026-12-28** bạn viết: "Tôi duyệt mọi khuyến nghị của bạn trong tối nay. Mục tiêu là làm xong tính năng này xong mai report cho tôi" ([CD-046](../../decisions/CD-046.md), phần 8). Khuyến nghị đưa ra từ lúc đó tới hết tối vẫn được ghi vào bảng trên với dấu **[duyệt trước]**, và bạn vẫn đổi lại được. Trong các dòng 1 đến 21, có trước lời này, chỉ những dòng được làm lại hoặc xác nhận trong tối đó mang dấu. Lời này không gồm: phát hành, xóa dữ liệu của bạn, và thay đổi bảo mật hoặc quyền ngoài ADR-015.
+
+**Từ ngày 2026-12-29** lời duyệt trước đó không còn áp dụng. Dòng ghi **[ngày 2026-12-29, chưa duyệt]** là nhóm làm theo khuyến nghị dựa trên lời bạn "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt", và **còn chờ bạn xác nhận**.
+
+### Bạn đã tự quyết định, không cần duyệt lại
+- 2026-12-29, "Đồng ý, cứ làm tiếp tới khi xong": điểm dừng của tính năng Steam (xem "Tính năng Steam dừng ở đâu" bên dưới), và nhóm làm tiếp danh sách 37 mục theo thứ tự trong kế hoạch. Phát hành, dữ liệu của bạn, thay đổi bảo mật ngoài ADR-015 và thêm việc vào danh sách vẫn phải hỏi bạn ([CD-046](../../decisions/CD-046.md), phần 9).
+- 2026-12-28, "Thôi mời dọn": khi bạn bỏ liên kết thư mục game, app không mời dọn game Windows trong đó nữa ([CD-047](../../decisions/CD-047.md)). Nhóm hiểu là đổi sang thư mục khác cũng vậy; câu hỏi lúc đó không nói rõ điểm này.
+- 2026-12-28, "Cho phép": app thôi lưu mật khẩu ScreenScraper và xóa mật khẩu cũ khỏi file của vuretro ([CD-048](../../decisions/CD-048.md)). Bản sao lưu bạn cất ở nơi khác và Time Machine không được dọn; nếu từng nhập mật khẩu, nên đổi nó trên trang ScreenScraper.
+- 2026-12-28, "Thêm cả ba": ba việc mới vào danh sách, nên danh sách là 37 mục ([CD-046](../../decisions/CD-046.md), phần 7): lưu file save của game an toàn (DATA-SAFE-SAVES-1); không coi game là đã xóa khi app không đọc được thư mục (SCAN-UNREADABLE-1); khung "Setting the game up…" không bị kẹt khi bấm Play (PANIC-CARD-1).
+
+### Hai câu hỏi cho bạn
+Không câu nào chặn việc đang làm. Nếu bạn chưa trả lời, nhóm giữ nguyên như bây giờ.
+
+| Câu hỏi | Bây giờ | Các lựa chọn | Khuyến nghị | Ý bạn |
+|---|---|---|---|---|
+| Bản sao lưu nên chứa những gì? | Có save của game máy console. **Không** có save của game Windows và Steam, và theo tài liệu thì không có thẻ nhớ của Dreamcast và PS2. Hộp "Back up…" không nói điều này; hướng dẫn đã nói phần game Windows và Steam | A: chỉ sửa câu chữ trong hộp. B: A, và thêm thẻ nhớ Dreamcast, PS2. C: thêm cả save của game Windows và Steam (bản sao lưu có thể rất lớn, cần thiết kế) | B: ít việc, và giữ được save dễ mất. Đây là ý kiến, chưa đo dung lượng | |
+| Hướng dẫn có nên khuyên dùng "bản có sẵn trình giả lập Steam" khi thấy file OnlineFix không? | Có, trong phần xử lý sự cố; không nêu nguồn nào | A: bỏ lời khuyên, chỉ nói bản này không chạy được ở đây và game mua trên Steam có thể cài qua Steam. B: giữ nguyên | A: hợp với quy tắc bạn đã duyệt là app không chỉ đường tới bản crack | |
+
+### Đề nghị thêm vào danh sách, cần bạn chọn
+Nhóm **chưa làm** việc này, vì danh sách 37 mục là cố định.
+
+| Việc | Vì sao | Cỡ | Khuyến nghị | Ý bạn |
+|---|---|---|---|---|
+| SAVE-NAME-CLASH-1: hai game trùng tên file ở hai hệ máy phải có file save riêng | Hiện chúng dùng chung file save và các ô save, nên ghi đè lên nhau và có thể mất save. Thấy khi đọc code, chưa chạy thử | lớn hơn các việc trước: phải chuyển các file save đang có, cần thiết kế riêng | Thêm vào, ưu tiên cao | |
+
+### Việc tìm thấy thêm, không nằm trong danh sách
+Đã ghi vào danh sách chờ, nhóm không đề nghị thêm: LIB-UNREADABLE-MSG-1 (báo rõ hơn khi không đọc được thư mục game), CORE-OWN-SAVES-1 (11 bộ giả lập mặc định tự ghi file save riêng; vuretro chưa bảo vệ đủ các file đó), SS-ENV-1, DOC-LEFTBEHIND-1, DATA-SAFE-CONFIG-1, SINGLE-INSTANCE-1, IMPORT-SAVE-1, QUIT-PLAYTIME-1 (thoát vuretro khi đang chơi game Windows thì mất thời gian chơi của lần đó).
+
+Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn mục đầu có thể làm mất save hoặc file nên đáng xem trước:
+- BACKUP-SYSTEM-1: bản sao lưu không có thẻ nhớ chung của Dreamcast và PS2 (theo tài liệu, chưa thử).
+- SATURN-SAVE-FORMAT-1: đổi bộ giả lập Saturn có thể làm mất save.
+- REMOVE-RUNNING-1: xóa được một game Windows khi nó đang chạy.
+- CLOSE-SAVE-1: thoát game từ icon của nó trong Dock, hoặc đăng xuất Mac, có thể mất lần lưu cuối (chưa kiểm tra).
+- STOP-QUIT-HANG-1: thoát vuretro ngay sau khi bấm Stop thì một game đang treo sẽ không tự tắt.
+- START-ERROR-LATE-1: game console không mở được mà không báo lý do.
+- DXMT-EMPTY-DESKTOP-1: chương trình không mở được để lại màn hình trống và "Playing".
+- STEAM-PREP-PANIC-1, STEAM-SIGNIN-TEXT-1, và hai việc của nhóm: TEST-HOMEPAD-1, SMOKE-DATA-1.
+
+### Tính năng Steam dừng ở đâu
+Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc tính năng steam feature phải co điểm dừng". **Bạn đã đồng ý** với điểm dừng này cùng ngày: "Đồng ý, cứ làm tiếp tới khi xong" ([CD-046](../../decisions/CD-046.md), phần 9). Danh sách 37 mục không đổi.
+
+**Xong khi đủ ba việc:**
+1. Sửa xong lỗi Dock có thể hiện hai icon ở lần mở Steam đầu tiên (DEF-035), đã kiểm tra và đã vào `main`. **Xong ngày 2026-12-29**, nhưng bản thử `2026-12-29-ef01b77` chưa có bản sửa này. Việc của bạn: ở lần mở Steam đầu tiên trên một bản build mới hơn, Dock chỉ có một icon Steam (bước 7).
+2. Phần cuối của STEAM-1: cập nhật hướng dẫn, tài liệu giao tiếp, và dọn code theo một danh sách chốt trước. Không thêm gì mới. **Xong ngày 2026-12-29.**
+3. Bạn trả lời các bước Steam (Phần 1 của `THU-NGHIEM.md` cạnh bản thử), và lỗi nặng nào gặp ở đó được sửa xong.
+
+**Phần của nhóm đã xong. Chỉ còn việc 3, là của bạn.**
+
+**Sau đó chỉ làm tiếp khi:** Steam không mở hoặc game Steam không chạy; mất game, file save hoặc cài đặt; còn tiến trình sót sau khi thoát; phím không vào game; hoặc vuretro nói sai về Steam. Mọi thứ khác chỉ được ghi lại, không làm nếu bạn chưa nói.
+
+**Không nằm trong phần này:** 13 mục nhỏ về Steam đã ghi lại (có trong [kế hoạch](2026-12-28-plan-option-a.md), phần 0a). STEAM-LGPL-REL-1 chỉ cần làm trước khi đưa bản build cho người khác. PC-HANDOFF-1 và RAISE-WRONG-WINE-1 vẫn làm trong danh sách 37, nhưng không giữ tính năng Steam mở.
+
+## B. Buổi thử cuối, chỉ bạn làm được (khoảng 35 phút, nghỉ giữa chừng được)
+**Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau. **Bản thử ngày 2026-12-29** (chưa phải bản cuối; có thẻ "Opening Steam…" và SEC-AUDIT-1.3 bước 1, chưa có bước 2): `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-ef01b77/Vuretro.app`. Các bước thử của bản này nằm trong `THU-NGHIEM.md` cạnh app; bước nào đã đạt ở đó và không có thay đổi sau đó thì không phải làm lại.
+
+**Bắt đầu (2 phút)**
+
+| # | Bạn làm | Câu hỏi | Mục |
+|---|---|---|---|
+| 0 | Mở Terminal, chạy `ps -axo pid,lstart,command \| grep -iE '[s]team\.exe\|[s]teamwebhelper\|[w]inedevice\|[w]ineserver'`. Đừng tự tắt tiến trình nào | Có dòng nào hiện ra không? Nếu có, chép lại cho nhóm. Không có gì cũng là bình thường | DEF-034 |
+| 0a | Mở vuretro, nhìn qua thư viện và Settings | Game, mục yêu thích, thời gian chơi và cài đặt có y như trước không? Nếu thiếu gì: thoát app, không đổi gì thêm, gửi nhóm `~/Library/Application Support/dev.vuvn.vuretro/logs/data.log` | SEC-AUDIT-1.3 |
+
+**Phần 1: game (khoảng 20 phút, chưa mở Steam)**
+
+| # | Bạn làm | Câu hỏi | Mục |
+|---|---|---|---|
+| 1 | Play Need for Speed Most Wanted 2012, không bấm chuột, không chuyển app, bấm phím mũi tên | Có thanh tiêu đề ngay không? Phím có dùng được ngay không? | GFX-09, STEAM-KEYFOCUS-1 |
+| 2 | Thoát, Play lần nữa. Nếu macOS hỏi quyền Accessibility thì bạn tự quyết định; không cho thì bỏ qua câu này | Cửa sổ có ở giữa không? | POS-10 |
+| 3 | Play BlazBlue Centralfiction, chơi một trận ngắn, thoát rồi Play lại | Chơi được không? Lần hai có vào thẳng, không cài lại không? | BASE-RETRY, BASE-CABEXTRACT |
+| 4 | Play KC Ultimate Masters, xem hình. Mở lại và thoát bằng menu của game trong 15 giây | Hình có đúng không? Có thông báo game đóng sớm không? (Game này có thể tự tắt, lỗi đã biết WIN-45) | WIN-42, PC-QUICKEXIT-1 |
+| 5 | Mở GUILTY GEAR STRIVE, chọn Windowed trong game | Có ba nút, nằm giữa không? Tay cầm có dùng được không? | WIN-41 |
+| 6 | Ở Home, dùng trackpad và tay cầm lướt qua vài game | Có mượt và chọn đúng không? | UI-39, UI-40, SET-13 |
+| 6a | Mở một game máy console, lưu trong game, bấm Stop trong vuretro ngay, rồi mở lại. Nếu bạn có game Neo Geo Pocket hoặc Lynx, làm thêm một lần với game đó | Lần lưu vừa rồi có còn không? | DATA-SAFE-SAVES-1 |
+| 6b | Như 6a, nhưng tạm dừng game (phím P) sau khi lưu rồi mới bấm Stop | Game có tự đóng và lần lưu có còn không? | DATA-SAFE-SAVES-1 |
+| 6c | Nếu bạn có game chạy từ đĩa (PS2, Saturn, Dreamcast, GameCube): bấm Stop và bấm giờ tới khi cửa sổ game mất. Nên dùng game mà bạn không tiếc file save | Mất mấy giây? Gần 10 giây trở lên thì báo nhóm | DATA-SAFE-SAVES-1 |
+
+**Phần 2: Steam (khoảng 15 phút)**
+
+| # | Bạn làm | Câu hỏi | Mục |
+|---|---|---|---|
+| 7 | Bấm Open Steam **một lần**, chờ cửa sổ | Có thẻ "Opening Steam…" cho tới khi cửa sổ hiện không? Thẻ có hiện ngay khi bấm không? Có một icon trong Dock và không có mục Steam trên thanh menu không? Nếu macOS hỏi cấp quyền gì: đừng bấm gì, báo nhóm | STEAM-STARTING-1, STEAM-TRAY-1 |
+| 7a | Mở `~/Library/Application Support/dev.vuvn.vuretro/logs/steam.log`, gửi nhóm các dòng có `before the start of Steam:`, `leftover processes` và `Steam's engine:` | Có `the patched copy` không? Số ms thêm vào: tối đa 20 khi không có chương trình Windows nào chạy, khoảng 1000 khi có tiến trình sót. `ended … leftover processes` chỉ có khi bước 0 thấy tiến trình sót của Steam | DEF-034 |
+| 8 | Thu nhỏ Steam rồi bấm icon; nhấn Cmd+H, chờ 5 giây rồi bấm icon; chuyển qua lại app khác 3 lần, thêm 1 lần khi Steam ở Space khác | Icon có luôn còn và Steam có hiện lại không? Cmd+H có ẩn được Steam không? | STEAM-DOCK-2 |
+| 9 | Để Steam toàn màn hình 30 giây rồi đóng bằng nút X | Icon có mất sau khoảng 2 giây, không còn Space trống không? | STEAM-DOCK-2 |
+| 10 | Play một game Steam từ vuretro, bấm phím ngay, rồi bấm Stop | Chỉ có icon của game không? Phím có dùng được ngay không? | STEAM-KEYFOCUS-1, STEAM-DOCK-2 |
+| 11 | Khi Steam đang mở và không có game nào chưa lưu, thoát vuretro bằng Cmd+Q và bấm giờ. Rồi chạy lại lệnh ở bước 0, và tìm `steam` trong Activity Monitor | Thoát có xong trong 35 giây không? Còn tiến trình nào của Steam không? (`winedevice.exe` của một game Windows khác có thể còn) | STEAM-TRAY-1, DEF-034 |
+| 11a | Mở lại vuretro, bấm Open Steam rồi bấm thêm lần nữa khi Steam đang mở lên (nếu nút còn bấm được). Xem lại `steam.log` | Có đúng một dòng `Steam's engine:`, và là `the patched copy` không? | DEF-034 |
+| 11b | Nếu muốn: thoát vuretro và chờ nó tắt hẳn, mở lại, bấm Open Steam rồi thoát vuretro ngay trong vài giây | Steam có tự hiện lên sau đó không? (không được hiện, và không có thông báo nào) | DEF-034 |
+| 11c | Đóng hẳn Steam (thoát vuretro rồi mở lại). Trong menu của một game Steam chọn "Uninstall in Steam…". Khi Steam hỏi, bấm **Cancel** | Có thẻ "Opening Steam…" nói về việc gỡ game, và mất khi câu hỏi của Steam hiện ra không? Game còn nguyên không? | STEAM-STARTING-1 |
+| 11d | Chỉ khi hộp "Sign in to Steam" tự hiện: bấm Open Steam trong hộp đó | Hộp có báo Steam đang mở không? Không hiện thì bỏ qua, đừng đăng xuất để thử | STEAM-STARTING-1 |
+| 12 | Nếu muốn, không tính trong 35 phút: mở cửa hàng, cài một game nhỏ; chơi 5 phút toàn màn hình; chơi một game Direct3D 11 | Có chạy được không? | STEAM-TRAY-1 |
+
+## C. Chưa bao giờ được kiểm tra
+Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và ghi rõ bằng chứng nào.
+- Mọi bước ở phần B, trên bản cuối.
+- **Buổi thử 1** chỉ có một câu trả lời "Đều được" cho sáu câu hỏi, không có bản ghi. Những điểm chưa hỏi: [kết quả buổi 1](2026-12-28-trial-option-a.md).
+- Windows, Linux, Mac chip Intel, và một Mac chưa từng cài vuretro. Tất cả chỉ chạy trên một máy.
+- Trình đọc màn hình và tay cầm thật trong app.
+- Khôi phục bản sao lưu trên dữ liệu thật.
+- SEC-AUDIT-1.3 bước 1 (đọc và lưu thư viện an toàn): mới chạy với dữ liệu giả, chưa chạy trong app hoặc với thư viện thật. Lưu bị lỗi hiện chỉ thấy trong `logs/data.log`.
+- File save mà 11 bộ giả lập mặc định tự ghi (có Saturn, DS, Dreamcast, GameCube, PS2, PSP, 3DS): mới biết qua đọc code và tài liệu, và vuretro chưa bảo vệ đủ.
+- Stop đóng game máy console đúng cách: mới chạy với một bộ giả lập giả, chưa thử với game thật (bước 6a đến 6c).
+- Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.
+- Steam: đăng nhập lại và Big Picture (bạn đã cho bỏ qua), thông báo của Steam hiện lên khi đang chơi, cửa sổ Steam tự cập nhật, thẻ "Opening Steam…" trong app thật (nhóm mới mở Steam thật một lần, ngoài app), thông báo Steam chạy thiếu bản vá, bản sửa DEF-034 (phần A đã vào `main` ngày 2026-12-28, mới chạy trong bài kiểm tra tự động) trên một tiến trình Wine sót lại thật và trên Steam thật (hai lần gặp ngày 2026-12-28 đều được dừng bằng tay, theo lời bạn).
+- Nguyên nhân KC Ultimate Masters tự tắt (WIN-45, không nằm trong 37 mục).
+- Toàn bộ bộ kiểm tra tự động ("test all"): chưa chạy, cần bạn nói.
+
+## D. Câu trả lời của bạn
+| Phần | Ngày | Trả lời |
+|---|---|---|
+| A | | |
+| B | | |
+| Bản này là hoàn chỉnh cho Mac chưa? | | |

@@ -10,6 +10,7 @@
 mod appicon;
 mod audio;
 mod autocoin;
+mod close;
 mod core;
 mod disc;
 mod display;
@@ -184,6 +185,12 @@ fn run() -> Result<()> {
     let opens_window = args.headless_frames.is_none() && !args.options_json && !args.list_options;
     frontend::with(|fe| fe.hw_allowed = opens_window && real::use_gl_window());
     let mut core = core::Core::load(&args.core)?;
+    // Only for the app (a terminal's input is not a list of requests). Started before the game
+    // is loaded, so a Stop that comes meanwhile is known before the first frame; and after the
+    // core is, because on Windows loading a library can wait for a thread that reads a pipe.
+    if args.events {
+        close::listen();
+    }
     log::info!(
         "core: {} {} [{}]",
         core.info.name,

@@ -1,6 +1,6 @@
 use std::fs::File;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use vuretro_core::backup::{restore_target, BackupManifest, BackupSummary, FORMAT};
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::Archive;
@@ -13,14 +13,12 @@ const MAX_ENTRIES: usize = 200_000;
 
 /// Backups as zip files: the manifest, then the data folder's files under `data/`.
 pub struct ZipBackup {
-    data_dir: PathBuf,
+    paths: Paths,
 }
 
 impl ZipBackup {
     pub fn new(paths: Paths) -> Self {
-        ZipBackup {
-            data_dir: paths.data_dir().to_path_buf(),
-        }
+        ZipBackup { paths }
     }
 }
 
@@ -59,7 +57,7 @@ impl Archive for ZipBackup {
 
             let (mut files, mut bytes) = (0usize, 0u64);
             for inc in includes {
-                for entry in walkdir::WalkDir::new(self.data_dir.join(inc))
+                for entry in walkdir::WalkDir::new(self.paths.data_dir().join(inc))
                     .follow_links(false)
                     .into_iter()
                     .filter_map(Result::ok)
@@ -75,7 +73,7 @@ impl Archive for ZipBackup {
                         continue; // never put the backup into itself
                     }
                     let rel = path
-                        .strip_prefix(&self.data_dir)
+                        .strip_prefix(self.paths.data_dir())
                         .map_err(|e| e.to_string())?;
                     let name = format!(
                         "data/{}",
@@ -128,13 +126,13 @@ impl Archive for ZipBackup {
         if zip.len() > MAX_ENTRIES {
             return Err("this backup has too many files".into());
         }
-        let (mut files, mut bytes) = (0usize, 0u64);
+        // anything that is not a safe, allowed path inside the data folder is skipped
+        let mut entries = Vec::new();
         for i in 0..zip.len() {
-            let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
+            let entry = zip.by_index(i).map_err(|e| e.to_string())?;
             if !entry.is_file() {
                 continue;
             }
-            // anything that is not a safe, allowed path inside the data folder is skipped
             // a name that cannot be read is no safe path either: skipped like any other
             let name = entry.name().map(|n| n.into_owned()).ok();
             let Some(rel) = name.as_deref().and_then(restore_target) else {
@@ -146,14 +144,60 @@ impl Archive for ZipBackup {
                     name.unwrap_or_default()
                 ));
             }
-            let target = self.data_dir.join(rel);
-            if let Some(dir) = target.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| err("cannot create a folder", e))?;
+            entries.push((i, self.paths.data_dir().join(rel)));
+        }
+        // the settings name the linked folder: they are read first and written last, so a restore
+        // that stops halfway leaves the old ones, and the games of a folder that the new ones do
+        // not name are protected before anything changes (SEC-AUDIT-1.3, R14)
+        let (library, settings) = (self.paths.library_file(), self.paths.settings_file());
+        let mut new_settings = Vec::new();
+        for (i, _) in entries.iter().filter(|(_, target)| *target == settings) {
+            new_settings.clear(); // of two entries the last one counts
+            let entry = zip.by_index(*i).map_err(|e| e.to_string())?;
+            entry
+                .take(MAX_ENTRY)
+                .read_to_end(&mut new_settings)
+                .map_err(|e| {
+                    err(
+                        "the settings in the backup cannot be read, nothing was restored",
+                        e,
+                    )
+                })?;
+        }
+        if entries.iter().any(|(_, target)| *target == settings) {
+            super::store::protect_before_new_settings(&self.paths, &new_settings).map_err(|e| {
+                err("the folders of the Windows games of the linked folder could not be protected, nothing was restored", e)
+            })?;
+        }
+        let last = |target: &Path| match target {
+            t if t == settings => 2,
+            t if t == library => 1,
+            _ => 0,
+        };
+        entries.sort_by_key(|(_, target)| last(target)); // keeps the order of the others
+
+        let (mut files, mut bytes) = (0usize, 0u64);
+        for (i, target) in entries {
+            let mut entry = zip.by_index(i).map_err(|e| e.to_string())?.take(MAX_ENTRY);
+            let cannot_write = |e| err(&format!("cannot write {}", target.display()), e);
+            if target == settings {
+                super::safe_file::replace(&settings, |f| f.write_all(&new_settings))
+                    .map_err(cannot_write)?;
+                bytes += new_settings.len() as u64;
+            } else if target == library {
+                super::safe_file::replace(&library, |f| {
+                    bytes += std::io::copy(&mut entry, f)?;
+                    Ok(())
+                })
+                .map_err(cannot_write)?;
+            } else {
+                if let Some(dir) = target.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| err("cannot create a folder", e))?;
+                }
+                let mut out = File::create(&target).map_err(cannot_write)?;
+                bytes += std::io::copy(&mut entry, &mut out)
+                    .map_err(|e| err("cannot restore a file", e))?;
             }
-            let mut out = File::create(&target)
-                .map_err(|e| err(&format!("cannot write {}", target.display()), e))?;
-            bytes += std::io::copy(&mut entry.by_ref().take(MAX_ENTRY), &mut out)
-                .map_err(|e| err("cannot restore a file", e))?;
             files += 1;
         }
         Ok(BackupSummary {
