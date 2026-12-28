@@ -41,6 +41,7 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - The checks of E1 and E2 ran in the shared `cargo-target/root`; they were repeated with E3 in `cargo-target/sec-audit-13`
 - Handoff run: main 876b1c8 merged in; code head bddaab2; a mark that fails at a load is logged (`games not marked`). All 10 breaks of E3 caught; scoped checks green on a clean extract. Results: `docs/08-implementation/reports/engineer/2026-12-28-handoff-SEC-AUDIT-1.3-r1.md`
 - Time budget, release, load 1.6 before the build, p95: save 5.3 ms, good load 7.5 ms, damaged load 42.6 ms (2,000 games)
+- E3b (engineer): tests ee7a3b2, all 9 red; code 6b067fb with main 219bf81; 10 breaks caught; clean extract green. Handoff: `2026-12-28-handoff-SEC-AUDIT-1.3-r2.md`. `Clean` is now set only by a load that worked, a copy, or a save that worked; `store::protect_before_new_settings` serves the restore (SEC-AUDIT-1.1 E3 changes the bytes of its step 1 in `archive.rs`)
 ## How step 1 is built (for the Tester, the TA and E4)
 - `store.rs`: one lock `files` holds a `State` per file, the linked folder of the file, `marks_due` and the lines the log could not take. It is not re-entrant
 - Load: `look` = `read_and_copy`, then `looked` (settings: decides if marks are due and makes them at once). Save: `may_write_over`, `before_write` (marks), `safe_file::replace`, `written`
@@ -56,5 +57,5 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - the callers in `service.rs`: they do not change in step 1
 ## Left to do
 - S0b BA done: spec takes in tech-design 12 (REQ-DATA-19 in step 1, REQ-DATA-20 new); exception in REQ-LO-01 of `pc-game-removal.md`
-- E1, E2, E3 and their handoff done; V1 r1 FAIL. E3b Engineer 45 (N23 to N29), V1b Tester 25, then one merge; C1 TA 15 (conformance done)
+- E1, E2, E3 and their handoff done; V1 r1 FAIL. E3b done. V1b Tester 25, then one merge; C1 TA 15 (conformance done)
 - Step 2 after STEAM-STARTING-1: A1 15, D1 35, E4 45, E5 40, V2 40
