@@ -708,6 +708,24 @@ fn a_new_program_or_an_unreadable_time_starts_the_count_again() {
     assert!(over_at(&mac, &mut h) >= 180 * MINUTE);
 }
 
+// I5: the game is there a second before the end, and does not hold the prefix's server yet
+#[test]
+fn a_game_that_only_just_started_is_not_overlooked_before_letting_go() {
+    const COMES: u64 = LET_GO - 1_000;
+    let (mac, mut h) = play(Mac::new(|t| {
+        let mut v = vec![quiet(200, 1)];
+        if (COMES..180 * MINUTE).contains(&t) {
+            let mut game = p(201, (COMES / 1_000) as i64, GAME);
+            if t < COMES + 2_000 {
+                game.held = Held::Nothing;
+            }
+            v.push(game);
+        }
+        v
+    }));
+    assert!(over_at(&mac, &mut h) >= 180 * MINUTE);
+}
+
 // I6
 #[test]
 fn while_the_started_process_runs_nothing_is_counted() {
