@@ -97,7 +97,7 @@ Code head `4737c09`; on top of it only documents. Report: `docs/05-quality/repor
 | Letters in the name | What happens |
 |---|---|
 | to 241 | everything works |
-| 242 to 245 | a `.stateauto` cannot get its other name; it stays. The times of the two files still keep the game from going on from it, except when the save is at most 10 seconds newer |
+| 242 to 245 | a `.stateauto` cannot get its other name; it stays. With a core that gives vuretro its save memory, the times of the two files still keep the game from going on from it, except when the save is at most 10 seconds newer. With a core that keeps its own save file they do not (corrected 2026-12-29 by the PM from test r2, L1) |
 | from 246 | no place to carry on from (as before this item) |
 | from 247 | no copies. An ordinary save is written, and the log says that it has no copy. What needs a copy first is refused, and the title bar tells it: erasing the save, a save from a core with too little room for the old one, and one from late memory over a good save. The old save stays |
 | from 252 | `.srm` itself does not fit (as before) |

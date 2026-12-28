@@ -326,7 +326,7 @@ The numbers are those of the handoff `2026-12-29-handoff-DATA-SAFE-SAVES-1.md`, 
 
 | Letters | What the player loses |
 |---|---|
-| 242 to 245 | a state cannot be set aside, so only the second look (10 s) keeps an older one from being used |
+| 242 to 245 | a state cannot be set aside. With a core that gives vuretro its save memory, only the second look (10 s) keeps an older one from being used. With a core that keeps its own save file nothing does: after a crash the older place is loaded, and the core then writes the older save over the newer one, without a copy (test r2, L1; backlog SAVE-LONGNAME-CARRY-1) |
 | from 246 | no carrying on, as before this item |
 | from 247 | no earlier copies. Ordinary saves are written. What needs a copy first (S6, S15) is refused and told: the player cannot erase a save in the game, which was possible before, without a copy. The old save stays. Way out: a shorter file name |
 | from 252 | no save at all, as before this item |
