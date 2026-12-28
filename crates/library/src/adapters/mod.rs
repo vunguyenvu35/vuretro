@@ -9,6 +9,8 @@ mod dirs;
 mod engines;
 mod game_fixes;
 mod gptk;
+#[cfg(target_os = "macos")]
+mod handoff;
 mod installer;
 mod installer_kind;
 mod launcher;

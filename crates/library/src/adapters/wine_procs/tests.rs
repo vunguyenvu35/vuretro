@@ -121,6 +121,12 @@ fn wines_own_programs_are_passing_also_by_a_bare_name() {
         "regedit",
         "regsvr32",
         "winecfg",
+        // a service without its folder: it must not keep "Playing" on for ever
+        "services.exe",
+        "winedevice",
+        "plugplay.exe",
+        "svchost.exe -k netsvcs",
+        "rpcss",
         r"C:\windows\system32\cmd.exe",
         r"C:\Windows\SysWOW64\msiexec.exe",
         "C:/windows/system32/winedbg.exe",
