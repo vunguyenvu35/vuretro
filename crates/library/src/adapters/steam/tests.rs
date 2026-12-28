@@ -6883,6 +6883,7 @@ mod leftover {
 
     #[test]
     fn of_two_real_processes_only_the_one_of_our_prefix_is_ended() {
+        let _lock = crate::adapters::wine_procs::tests::stand_ins(false);
         use std::os::unix::process::{CommandExt, ExitStatusExt};
         let root = temp("left-real");
         let paths = Paths::new(root.join("data"));

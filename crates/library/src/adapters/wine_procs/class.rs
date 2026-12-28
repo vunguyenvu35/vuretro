@@ -18,18 +18,20 @@ pub enum Class {
     Service,
 }
 
-/// Crash reporters and anti-cheat services, by a part of the file name. Plain `crash`, `patch`,
-/// `config`, `setup` and `install` are not here: a game or the step before it can have such a name.
-const PASSING: [&str; 8] = [
-    "crashpad",
+/// Crash reporters and anti-cheat services, by a part of the file name that no game's name holds.
+/// Plain `crash`, `crashpad` (`CrashPaddle.exe`), `patch`, `config`, `setup` and `install` are not
+/// here: a game or the step before it can have such a name.
+const PASSING: [&str; 6] = [
+    "crashpad_handler",
     "crashhandler",
     "crashreport",
     "crashsender",
     "bssndrpt",
-    "beservice",
-    "beclient",
     "easyanticheat",
 ];
+
+/// BattlEye's programs, by the start of the file name: `CubeClient.exe` is a game.
+const PASSING_AT_START: [&str; 2] = ["beservice", "beclient"];
 
 /// Wine's own programs, which can show a bare name (`cmd`, `start.exe`). A service without its folder
 /// is one of them: else it would keep "Playing" on for ever.
@@ -82,6 +84,7 @@ pub fn class_of(p: &ProcInfo, young: bool) -> Class {
     if program.starts_with(r"c:\windows\")
         || (bare && own)
         || PASSING.iter().any(|part| file.contains(part))
+        || PASSING_AT_START.iter().any(|name| file.starts_with(name))
     {
         Class::Passing
     } else if file.contains("update") {
