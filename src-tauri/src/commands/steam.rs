@@ -481,6 +481,30 @@ mod tests {
         assert!(took < Duration::from_secs(20), "{took:?}");
     }
 
+    // R8b: a page that could not be told is told again, and the thread lives
+    #[test]
+    fn a_telling_that_panics_is_tried_again_within_a_second() {
+        let waker = Waker::new();
+        let tries = std::cell::RefCell::new(Vec::new());
+        let mut ticks = 0;
+        let tick = || {
+            ticks += 1;
+            // only the first tick has news, and it leaves nothing to watch
+            (ticks < 4).then(|| OpeningTick {
+                changed: ticks == 1,
+                next: (ticks > 1).then_some(Duration::ZERO),
+            })
+        };
+        follow_opening(&waker, tick, || {
+            tries.borrow_mut().push(Instant::now());
+            assert!(tries.borrow().len() > 1, "the page cannot be told");
+        });
+        let tries = tries.into_inner();
+        assert_eq!(tries.len(), 2, "told once it worked, and not again");
+        let gap = tries[1] - tries[0];
+        assert!(gap < Duration::from_secs(5), "{gap:?}");
+    }
+
     // C8
     #[test]
     fn a_panic_in_a_press_is_told_and_goes_on() {

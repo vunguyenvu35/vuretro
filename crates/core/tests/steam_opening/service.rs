@@ -1186,12 +1186,33 @@ fn an_opening_whose_looks_always_panic_still_keeps_its_limits() {
     bed.go(899.0);
     assert_eq!(bed.stage(), Some(OpenStage::Slow), "as an unreadable list");
     bed.go(900.0);
-    assert_eq!(bed.result(), Some(OpenResult::NoWindow));
-    // the watches after it go on and end as well
+    assert_eq!(
+        bed.result(),
+        Some(OpenResult::Unknown),
+        "nothing is claimed"
+    );
+    // nothing is looked for any more
     bed.go(900.0 + 31.0 * 60.0);
     let looks = bed.m().asks.len();
     bed.go(900.0 + 40.0 * 60.0);
     assert_eq!(bed.m().asks.len(), looks);
+}
+
+// R8: a Wine server that outlives Steam keeps the 10 s rule from ending it
+#[test]
+fn at_the_limit_a_steam_that_is_gone_is_closed_and_not_running_without_a_window() {
+    let bed = Bed::new();
+    let server_only = WindowLook {
+        server: true,
+        ..GONE
+    };
+    bed.times(&[(0.0, HELPER), (40.0, server_only)]);
+    bed.open();
+    bed.go(299.9);
+    assert_eq!((bed.result(), bed.stage()), (None, Some(OpenStage::Slow)));
+    bed.go(300.0);
+    assert_eq!(bed.result(), Some(OpenResult::Closed));
+    assert_eq!(bed.end().unwrap().log.as_deref(), Some(LOG));
 }
 
 #[test]
