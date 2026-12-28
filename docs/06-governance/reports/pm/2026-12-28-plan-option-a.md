@@ -25,12 +25,12 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | Wave | Item | Runs | Depends on | Approval by the user before code |
 |---|---|---|---|---|
 | **1, now** | DEF-034 slice A, round 2 | E1 T1 | in work | none (approved) |
-| | DEF-033 | E1 T1 | nothing | none |
+| | DEF-033 | E1 T1 | **built** (6818ed8), waits for the Tester | none |
 | | SEC-AUDIT-1.3 with 1.2, design | TA1 | **ready** (11e99ea): level 2, two steps | none |
 | | PC-HANDOFF-1, design | TA1 | **ready** (28cc905): level 1 | none |
 | | PC-HANDOFF-1, spec and Wine Staging check | BA1, Domain expert 1 | the design; the check uses an engine and a prefix of the team's own | none |
 | **2** | STEAM-STARTING-1 with DEF-034 slice B | E6 D1 T2 | slice A merged. **Run 0 ends with one Steam start by the Engineer in the team's test prefix (section 4); run 4 waits for its log** | none for the screens (approved); Q-25 (P-32) for slice B |
-| | SEC-AUDIT-1.3 with 1.2, step 1 (safe reading and saving) | BA1 E2 T1 TA1 | the design; the two Engineer runs are merged together only | none (on recommendation) |
+| | SEC-AUDIT-1.3 with 1.2, step 1 (safe reading and saving) | BA1 E3 T1 TA1 | spec and design ready (8bdac15); the three Engineer runs share one merge | none (the clean-up offer: decided by the user, CD-047; the rest on recommendation) |
 | | RAISE-WRONG-WINE-1 | E2 T1 | DEF-033 merged (same file) | none, unless it needs a new native call |
 | | REN-04 and WIZ-ARCHIVE-CRASH, designs | TA2 | nothing | CRASH: yes, if anything is removed without asking |
 | | WIZ-ARCHIVE 3b, repeat of the flaky test | T1 | a quiet Mac: **no other build for 30 min**; P-11 | P-11 |
@@ -39,17 +39,17 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | SEC-AUDIT-1.3 with 1.2, step 2 (the notices, ADR-014) | TA1 D1 E2 T1 | STEAM-STARTING-1 merged; not beside PLAY-LOCK-01 (same page files) | none (on recommendation) |
 | | PC-HANDOFF-1, code | E3 T1 | DEF-034 slice A **and** STEAM-STARTING-1 merged; spec and Wine Staging check done; not beside DEF-035 (same Steam folder) | none (on recommendation) |
 | | DEF-035 | E1 T1 | STEAM-STARTING-1 merged | none |
-| | SEC-AUDIT-1.1, design | TA1 | SEC-AUDIT-1.3 merged | **yes: an ADR** (where the password is kept) |
+| | SEC-AUDIT-1.1, design | TA1 | **ready** (eea9b6d) | **ADR-015 is with the user, not answered** |
 | **4** | WIZ-ARCHIVE 3b (rebase, new test round), then 4b | E4 T3 | wave 2 repeat; PLAY-LOCK-01 merged | none (spec and screens approved) |
 | | REN-04, code | E2 T1 | PC-HANDOFF-1 merged (same file) | only if the design changes what the user sees |
 | | WIN-41, the open part (centring, guide note) | TA1 E2 T1 | nothing (P-25 = A on recommendation) | none |
 | **5** | WIZ-ARCHIVE step 2, then 5b | E3 D1 T2 | 4b and REN-04 merged | none |
 | | WIZ-ARCHIVE-CRASH, code | E1 T1 | 3b and step 2 merged | as wave 2 |
-| | SEC-AUDIT-1.1, code | E2 T1 | ADR accepted; 4b merged | the ADR |
+| | SEC-AUDIT-1.1, code | E4 T1 | ADR-015 accepted; SEC-AUDIT-1.3 step 1 and 4b merged | ADR-015 |
 | | STEAM-1 slice 4 (guide, contracts, clean-up) | TA1 E1 T1 | all Steam items merged | none |
 | **Build 2** | final build, the user's last tries, full suite | PM1 T1 | all above | **"test all"** and the user's final yes |
 
-The rows add up to about 80 runs. The designs of 2026-12-28 added 11: 7 for SEC-AUDIT-1.3 and 4 for PC-HANDOFF-1. With merges and about one repeat in five it is about 105, against the 90 of CD-046. Faults found in the user's tries are not in it.
+The rows add up to about 85 runs. The designs of 2026-12-28 added 14: 8 for SEC-AUDIT-1.3, 4 for PC-HANDOFF-1 and 2 for SEC-AUDIT-1.1. The three proposals of the final review are not in it. With merges and about one repeat in five it is about 110, against the 90 of CD-046. Faults found in the user's tries are not in it.
 
 ## 2. Files that several items touch: never in parallel
 
@@ -63,7 +63,7 @@ The rows add up to about 80 runs. The designs of 2026-12-28 added 11: 7 for SEC-
 | `src-tauri/src/main.rs` | STEAM-STARTING-1, SEC-AUDIT-1.3 step 2, WIZ-ARCHIVE 3b (its branch already conflicts here), SEC-AUDIT-1.1 |
 | `ui/src/App.svelte`, `lib/mock.js`, `lib/store.svelte.js` | STEAM-STARTING-1, then PLAY-LOCK-01 and SEC-AUDIT-1.3 step 2 one after the other, WIZ-ARCHIVE 5b |
 
-SEC-AUDIT-1.3 step 1 stays inside the storage adapter (`store.rs`, two new files and two `mod` lines), so it can run beside STEAM-STARTING-1. Step 2 also needs one check in `service.rs`.
+SEC-AUDIT-1.3 step 1 stays inside the storage adapter (`store.rs`, `storage.rs`, two new files and two `mod` lines), so it can run beside STEAM-STARTING-1. Step 2 also needs one check in `service.rs`.
 
 ## 3. Start now, beside DEF-034 and STEAM-STARTING-1
 Both Steam items stay in `adapters/steam/`, `core/src/steam*.rs`, `ports.rs`, `commands/steam.rs` and the page. None of the three below touches those. DEF-033 is the second Rust build; the two TA runs build nothing. Each delegation adds the opening sentence, the estimate and the cargo prefix of `delegation-prompts.md`.

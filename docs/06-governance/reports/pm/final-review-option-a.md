@@ -31,17 +31,30 @@ Bạn **chưa duyệt** các mục này. Nhóm làm theo khuyến nghị để k
 | 9 | SEC-AUDIT-1.3: app báo cho bạn khi file thư viện hoặc file cài đặt bị hỏng, và khi không lưu được thay đổi | Hai loại thông báo mới, chỉ hiện khi có chuyện. Nếu không báo, bạn chỉ thấy mục yêu thích hoặc cài đặt biến mất mà không biết vì sao | Bỏ thông báo, chỉ ghi vào file log | |
 | 10 | SEC-AUDIT-1.3: giữ tối đa 5 bản sao cho mỗi file bị hỏng, bản cũ nhất luôn được giữ | App tạo thư mục `damaged` trong dữ liệu của nó. Bản sao file cài đặt có chứa mật khẩu ScreenScraper nếu bạn đã nhập; mục SEC-AUDIT-1.1 sẽ dọn chỗ này | Đổi số bản sao; chỉ sửa một con số | |
 | 11 | PC-HANDOFF-1: thoát game rồi mà còn một chương trình lạ của game chạy ngầm, app chờ tới khi nó gần như không làm gì trong 10 phút, rồi coi như bạn đã chơi xong và **không tắt nó** | Trong lúc chờ, app vẫn ghi "Playing" và chưa mở được game khác, trừ khi bạn bấm Stop. Chương trình đó có thể còn chạy tới khi tự tắt hoặc bạn khởi động lại máy | Chọn cách khác: chờ mãi tới khi bạn bấm Stop, hoặc tắt luôn chương trình đó (có thể mất tiến trình nếu bạn chỉ đang tạm dừng game) | |
+| 12 | SEC-AUDIT-1.3: khi app bị mất thông tin về thư mục game đã liên kết (file cài đặt hỏng, thuộc bản mới hơn, hoặc khôi phục bản sao lưu), app cũng không mời dọn game Windows trong đó | File save không bị xóa nhầm. Thư mục thật sự bỏ đi vào lúc đó thì phải tự xóa bằng tay | Mời dọn lại như trước; có thể mất file save nếu bấm nhầm | |
+| 13 | SEC-AUDIT-1.3: dấu "giữ lại" trên các thư mục game đó không bao giờ tự mất | Có thể tốn thêm dung lượng | Tự bỏ dấu khi app thấy lại game; rủi ro cao hơn một chút | |
+| 14 | SEC-AUDIT-1.3: bản sao của file thuộc bản vuretro mới hơn được đếm riêng, cũng tối đa 5 | Bản sao của file hỏng không bị đẩy ra | Đếm chung trong 5 bản | |
+| 15 | SEC-AUDIT-1.3: nếu có thay đổi chưa lưu được, app thử lưu thêm một lần khi bạn đóng app | Giảm khả năng mất thay đổi | Không thử nữa, đóng ngay | |
+| 16 | PC-HANDOFF-1: cách đo "gần như không làm gì" ở dòng 11 | **Chưa chốt**, kiến trúc sư chốt sau; PM sẽ ghi con số vào đây | Đổi con số | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
+### Bạn đã tự quyết định, không cần duyệt lại
+- 2026-12-28, "Thôi mời dọn": khi bạn bỏ liên kết thư mục game, app không mời dọn game Windows trong đó nữa ([CD-047](../../decisions/CD-047.md)). Nhóm hiểu là đổi sang thư mục khác cũng vậy; câu hỏi lúc đó không nói rõ điểm này.
+
+### Đang chờ bạn trả lời riêng
+- ADR-015: app có thôi lưu mật khẩu ScreenScraper không. Đây là thay đổi bảo mật nên nhóm không tự quyết.
+
 ### Đề nghị thêm vào danh sách, cần bạn chọn
-Nhóm **chưa làm** việc này, vì danh sách 34 mục là cố định.
+Nhóm **chưa làm** ba việc này, vì danh sách 34 mục là cố định.
 
 | Việc | Vì sao | Cỡ | Khuyến nghị | Ý bạn |
 |---|---|---|---|---|
 | DATA-SAFE-SAVES-1: lưu file save của game một cách an toàn | Khi app bị tắt đột ngột, đầy ổ đĩa hoặc mất điện đúng lúc đang lưu, file save của game có thể hỏng. Đây là dữ liệu quý nhất. Thấy khi đọc code, chưa xảy ra thật | khoảng 2 lượt làm việc | Thêm vào | |
+| SCAN-UNREADABLE-1: khi app không đọc được thư mục game (ví dụ macOS chặn quyền), đừng coi là game đã bị xóa | App có thể mời dọn thư mục của game vẫn còn, cả file save. Chỉ mất khi bạn tự bấm dọn. Thấy khi đọc code, chưa xảy ra thật | nhỏ, chưa ước lượng kỹ | Thêm vào, ưu tiên cao | |
+| PANIC-CARD-1: khung "Setting the game up…" luôn biến mất khi vuretro gặp lỗi bên trong | Giống lỗi DEF-033, nhưng nằm ngay trên đường bấm Play của mọi game Windows và ở nút thử cài lại thành phần Windows. Nếu xảy ra, khung kẹt lại trên màn hình. Thấy khi đọc code, chưa xảy ra thật | khoảng 1 lượt làm việc | Thêm vào, ưu tiên cao | |
 
-Bốn việc khác tìm thấy cùng lúc đã ghi vào danh sách chờ, không đề nghị thêm: DATA-SAFE-CONFIG-1, SINGLE-INSTANCE-1, IMPORT-SAVE-1, QUIT-PLAYTIME-1 (thoát vuretro khi đang chơi game Windows thì mất thời gian chơi của lần đó).
+Các việc khác tìm thấy cùng lúc đã ghi vào danh sách chờ, không đề nghị thêm: SS-ENV-1, DOC-LEFTBEHIND-1, DATA-SAFE-CONFIG-1, SINGLE-INSTANCE-1, IMPORT-SAVE-1, QUIT-PLAYTIME-1 (thoát vuretro khi đang chơi game Windows thì mất thời gian chơi của lần đó).
 
 ## B. Buổi thử cuối, chỉ bạn làm được (khoảng 30 phút, nghỉ giữa chừng được)
 **Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau.
