@@ -29,12 +29,12 @@ Role: pm
 | 5 | Ẩn Steam bằng Cmd+H (nếu không ẩn thì chọn Hide trong menu), chờ ít nhất 5 giây, rồi bấm icon | Icon vẫn còn, Steam hiện lại. Ghi lại Cmd+H có ẩn được Steam không | **Được** (2026-12-28: "Đều được" cho bước 4 đến 7, bản 49f0d16). Theo mô tả đã hỏi: nhấn Cmd+H, chờ 5 giây, bấm icon: icon vẫn còn, Steam hiện lại. Bạn được nhờ báo nếu Cmd+H không ẩn được Steam và không báo gì; chưa có câu trả lời trực tiếp cho điểm này (Q-18) |
 | 6 | Bấm icon Steam rồi chuyển qua lại với app khác 3 lần, thêm 1 lần khi Steam ở Space khác | Icon không mất | **Được** (2026-12-28: "Đều được" cho bước 4 đến 7, bản 49f0d16). Theo mô tả đã hỏi: chuyển qua lại 3 lần, thêm 1 lần khi Steam ở Space khác, icon không mất |
 | 7 | Để Steam toàn màn hình 30 giây, rồi đóng cửa sổ | Icon còn trong lúc toàn màn hình. Đóng xong không còn Space trống | **Được** (2026-12-28: "Đều được" cho bước 4 đến 7, bản 49f0d16). Theo mô tả đã hỏi: toàn màn hình 30 giây rồi đóng cửa sổ, icon mất và không còn Space trống. Icon có còn trong lúc toàn màn hình hay không: chưa được hỏi riêng |
-| 8 | Đóng cửa sổ Steam, rồi thoát vuretro. Mở Activity Monitor | Không còn tiến trình nào của Steam | |
-| 9 | Chơi một game Windows đã thêm từ trước (không phải game Steam) | Chạy như trước | |
+| 8 | Đóng cửa sổ Steam, rồi thoát vuretro. Mở Activity Monitor | Không còn tiến trình nào của Steam | **Được** (2026-12-28: "Đều được" cho bước 8 và 9, bản 49f0d16). Theo mô tả đã hỏi: thoát vuretro khi cửa sổ Steam đã đóng, chờ vài giây, không còn tiến trình nào của Steam. Bằng chứng bạn gửi: `pgrep -fl -i steam` chỉ in một dòng, `594 Core Audio Driver (MSTeamsAudioDevice.driver)`, là driver âm thanh của Microsoft Teams (trùng chữ "steam" trong "MSTeams"). Lệnh này không thấy được tiến trình Wine không có chữ "steam", nên PM đọc thêm danh sách tiến trình lúc 08:26 cùng ngày, khi vuretro không chạy: chỉ có một `winedevice.exe` cũ từ 2026-12-23 20:21, trước khi có bản này |
+| 9 | Chơi một game Windows đã thêm từ trước (không phải game Steam) | Chạy như trước | **Được** (2026-12-28: "Đều được" cho bước 8 và 9, bản 49f0d16). Theo mô tả đã hỏi: một game Windows đã thêm từ trước, không phải game Steam, chạy như trước. Chưa rõ là game nào |
 | 10 | Các việc còn lại đã hẹn: mở cửa hàng và cài một game; mở Steam 5 lần; chơi 5 phút toàn màn hình; chơi một game Direct3D 11 trên Steam | Đều chạy được | |
 | 11 | **Làm cuối cùng, vì phải đăng xuất:** đăng nhập lại cho tới cửa sổ chính, rồi vào và ra Big Picture | Icon không chớp tắt | |
 
-Bước 2 là quan trọng nhất: đóng bằng nút X khi đang dùng Steam chưa từng được chạy trên bản này trước lần thử của bạn, và bản trước đã lỗi ở một lần đóng thật. Còn mở: bước 1b, phần thông báo của bước 3, câu hỏi về Cmd+H ở bước 5, và các bước 8 đến 11.
+Bước 2 là quan trọng nhất: đóng bằng nút X khi đang dùng Steam chưa từng được chạy trên bản này trước lần thử của bạn, và bản trước đã lỗi ở một lần đóng thật. Còn mở: bước 1b, phần thông báo của bước 3, câu hỏi về Cmd+H ở bước 5, và các bước 10 và 11.
 
 ## Nếu icon không mất sau khi đóng cửa sổ
 1. Chờ thêm khoảng 3 giây. Trường hợp hiếm có thể mất gần 5 giây.
