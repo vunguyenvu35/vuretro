@@ -104,7 +104,7 @@ On the clean extract of `3c2dc96`:
 - An ordinary game (debug build, stand-in, three runs, at `b661302`): 11 to 16 ms more at the start, **about 45 ms more at the end**. Accepted by the coordinator.
 
 ## 4. Spec gaps and deviations
-For the TA to look at, new in run 3:
+New in run 3; the TA has ruled on them, and points 2 and 3 are changed by run 3b (section 6):
 1. **11 minutes after a launcher, 10 after a game.** Section 9 says a program's first minute is not judged and the 10 minutes need every program past it. A leftover first seen when the launcher ends is therefore let go at 11 minutes; the test table says "10 min" for I1. I followed the rule, the longer of the two. The play time ends where the 10 minutes began, so it holds that first minute.
 2. **Also busy at the first look:** a program that had used 1 % or more of the time since Play (when that is over a minute). Without it a light game, played while its launcher was open and then paused, could be let go.
 3. **Any new Wine process starts the count again**, also one of another prefix. With Steam busy beside it, a leftover may be let go later or never.
@@ -128,5 +128,47 @@ No expected value of an existing test was changed.
 - A prefix folder that cannot be read during play has no test of its own.
 - Skipped: npm and UI (no file changed), ignored tests, Linux and Windows builds (the new code is macOS only; not compiled there).
 
-## 6. Fix round
-None yet.
+## 6. Run 3b (addendum, after the TA's review of run 3, `ed4c20c`)
+Where this section differs from the ones above, it holds. Head of the code and tests: `b198b30`; after it only this report changed. Estimate 15 min, actual about 15 min.
+
+| Commit | What |
+|---|---|
+| `0dd4a46` | The move: `windows()`, its helpers and `MacWindow` are in `wine_procs/windows_macos.rs`. A diff shows only `pub(super) fn` turned into `pub fn`. `in_dock` stays in `steam/window_macos.rs` |
+| `c3afee3` | Failing tests: five tests failed |
+| `73f755a` | The code: the window rule, the 6 s, another prefix's new process, `lets_go` with nothing held |
+| `b198b30` | One more test, for a break that failed nothing |
+
+- **No permission question by design:** owner, layer, size, transparency and visibility are read, never a title, an owner's name or a picture. Steam's window look reads the same list.
+- While every held program is busy, the list is not read.
+
+**Tests** (`A/handoff/tests.rs`, all with the fake Mac):
+
+| Test | Name |
+|---|---|
+| I11 | `a_program_that_once_showed_a_window_is_never_let_go`; `a_window_that_nobody_can_see_keeps_nothing_open`; `a_minute_without_the_list_of_windows_is_not_judged` |
+| I4 | two cases more in `work_in_the_first_minute_...`: 2 s and 6 s used in a launcher of 90 s |
+| I5 | `new_processes_of_another_prefix_do_not_start_the_count_again`; `any_new_process_of_the_prefix_starts_the_count_again` |
+| Nothing held | `nothing_is_let_go_when_nothing_is_held` |
+| Real list, by hand | `A/wine_procs/tests.rs`, `the_windows_of_this_mac_by_process_and_size` (ignored) |
+
+```sh
+cargo test --locked -p vuretro-library --lib -- --ignored --exact --nocapture adapters::wine_procs::tests::the_windows_of_this_mac_by_process_and_size
+```
+
+**What to break on purpose** (each tried; each fails a test now):
+- `quiet.rs`: the window check at the first look, and the one each minute; `on_screen`, `alpha` or the size; `shown.is_some()`; the 6 s.
+- `handoff.rs`: the empty `held` in `lets_go`; `is_elsewhere` in the recount; `newcomers` among the tied (*, failed nothing before `b198b30`) and among the untied.
+
+**Self-check on a clean extract of `b198b30`, not a PASS confirmation:**
+- fmt and clippy clean: core, library, runner, `src-tauri`.
+- Passed / ignored: core 370 / 1, library 852 / 25, runner 191 / 5, `src-tauri` 52 / 0. None failed.
+- H16: the 257 Steam tests have the same names and results as at `f534724`.
+- The real list, read once on this Mac: 97 windows in 0.2 s, 8 of them on screen, by PID and size.
+
+**One failure seen, cause not found:** `an_ordinary_game_ends_without_a_wait` failed once ("at the first look") while other builds ran (load about 19). Seven more runs in the worktree and the clean extract passed. The test gives its child 100 ms to end, and other tests start stand-ins beside it; either could explain it. I left the test as it is.
+
+**Limits:**
+- Not tried with a real game's window. That the window belongs to the PID of the Windows program itself is taken from how Wine's Mac driver works.
+- A window that is minimised, or on another Space, at every look does not count.
+- `after_letting_go_nothing_is_ended_and_the_log_says_so` now reads the real list of windows, so it needs a session with a screen. Without one nothing is let go, and the test fails after 30 s.
+- Whether macOS shows a permission question was not watched for on the screen; the reading gave its result without waiting for one.
