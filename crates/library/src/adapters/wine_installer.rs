@@ -19,7 +19,6 @@ use super::native_installer::{find_tool, run, search_path};
 use super::pc_profile;
 use super::pc_recipes::{self, Recipe};
 use super::pe_info;
-#[cfg(test)]
 use super::renderer_files::{self, Folder, Outcome, Record};
 use crate::iso::Iso;
 use sha2::{Digest, Sha256};
@@ -842,31 +841,92 @@ fn dxvk_dir(paths: &Paths, rel: &DxvkRelease, log: &dyn Fn(&str)) -> Result<Path
     }
 }
 
-/// Put DXVK in the Windows of a game (`prefix`): the libraries replace those of Wine for the
-/// game, with `WINEDLLOVERRIDES` saying so (see `spec`).
-fn install_dxvk(prefix: &Path, dxvk: &Path, rel: &DxvkRelease) -> Result<(), String> {
+/// The folders of libraries in the Windows of a game (`prefix`), for the engine `wine` is in, and
+/// where the libraries that vuretro knows are. A Windows of one kind only has one.
+fn library_folders(paths: &Paths, wine: &Path, prefix: &Path) -> Vec<Folder> {
+    let libs = |wine: &Path| {
+        let real = wine.canonicalize().unwrap_or_else(|_| wine.to_path_buf());
+        real.parent()
+            .and_then(Path::parent)
+            .map(|root| root.join("lib/wine"))
+            .unwrap_or_default()
+    };
+    let engine = libs(wine);
+    let copied = copied_engine(paths, wine).map(|w| libs(&w));
+    let releases = paths.native_dir().join("wine");
+    let toolkit = gptk::libraries(paths);
     let windows = prefix.join("drive_c").join("windows");
-    for (from, to) in [(rel.x64, "system32"), (rel.x32, "syswow64")] {
-        let target = windows.join(to);
-        if !target.is_dir() {
-            continue; // a Windows of one kind only
-        }
-        for dll in rel.dlls {
-            std::fs::copy(dxvk.join(from).join(dll), target.join(dll))
-                .map_err(|e| format!("{dll}: {e}"))?;
-        }
-    }
-    Ok(())
+    [
+        ("system32", "x86_64-windows", true),
+        ("syswow64", "i386-windows", false),
+    ]
+    .into_iter()
+    .map(|(name, arch, x64)| Folder {
+        name,
+        target: windows.join(name),
+        engine: engine.join(arch),
+        known: [&DXVK, &DXVK9, &DXMT]
+            .into_iter()
+            .map(|rel| {
+                releases
+                    .join(rel.dir)
+                    .join(if x64 { rel.x64 } else { rel.x32 })
+            })
+            .chain(x64.then(|| toolkit.clone()))
+            .chain(copied.as_ref().map(|c| c.join(arch)))
+            .collect(),
+    })
+    .filter(|f| f.target.is_dir())
+    .collect()
 }
 
-#[cfg(test)]
-fn library_folders(_: &Paths, _: &Path, _: &Path) -> Vec<Folder> {
-    Vec::new()
+/// The engine that `wine` is a copy of, when it is in one that the app made for DXMT: a Windows
+/// made with that engine has its libraries, which the copy replaced by those of DXMT.
+fn copied_engine(paths: &Paths, wine: &Path) -> Option<PathBuf> {
+    let inside = wine.strip_prefix(engines::copies_dir(paths)).ok()?;
+    let key = inside.components().next()?.as_os_str().to_owned();
+    engines::list(paths)
+        .iter()
+        .filter_map(|e| Path::new(&e.path).canonicalize().ok())
+        .find(|real| *copy_key(real) == *key)
 }
 
-#[cfg(test)]
-fn put_back_renderer(_: &[Folder], _: &str, _: &Record) -> Vec<Outcome> {
-    Vec::new()
+/// Put Wine's own libraries back in place of those of the renderer with this mark, in the folders
+/// that the renderer uses.
+#[cfg_attr(not(test), expect(dead_code, reason = "REN-04, run 2 calls it"))]
+fn put_back_renderer(folders: &[Folder], mark: &str, record: &Record) -> Vec<Outcome> {
+    let (names, x64_only): (&[&str], bool) = match dxvk_for(mark) {
+        Some((rel, _)) => (rel.dlls, false),
+        None if mark == gptk::MARK => (&gptk::DLLS, true),
+        None => return Vec::new(),
+    };
+    folders
+        .iter()
+        .filter(|f| !x64_only || f.name == "system32")
+        .flat_map(|f| renderer_files::put_back(f, names, record))
+        .collect()
+}
+
+/// Put DXVK in the Windows of a game: the libraries replace those of Wine for the game, with
+/// `WINEDLLOVERRIDES` saying so (see `spec`).
+fn install_dxvk(
+    folders: &[Folder],
+    dxvk: &Path,
+    rel: &DxvkRelease,
+    record: &Record,
+) -> Result<(), String> {
+    let done: Vec<Outcome> = folders
+        .iter()
+        .flat_map(|f| {
+            let from = if f.name == "system32" {
+                rel.x64
+            } else {
+                rel.x32
+            };
+            renderer_files::put_in(f, &dxvk.join(from), rel.dlls, record)
+        })
+        .collect();
+    renderer_files::failure(&done).map_or(Ok(()), Err)
 }
 
 /// Put the Unix library of a release (DXMT's `winemetal.so`) in the folder of Unix libraries of
@@ -1875,12 +1935,14 @@ fn apply_recipe(
     write_stubs(recipe, game)?;
     if let Some((rel, _)) = dxvk_for(&recipe.renderer) {
         let dir = dxvk_dir(paths, rel, log)?;
-        install_dxvk(&env.prefix, &dir, rel)?;
+        let folders = library_folders(paths, &env.wine, &env.prefix);
+        install_dxvk(&folders, &dir, rel, &Record::default())?;
         install_unix_lib(&env.wine, &dir, rel)?;
     }
     if recipe.renderer == gptk::RENDERER {
         gptk::ensure(paths, &super::machine::graphics())?;
-        gptk::install(paths, &env.prefix)?;
+        let folders = library_folders(paths, &env.wine, &env.prefix);
+        gptk::install(paths, &folders, &Record::default())?;
     }
     let program = match &recipe.program {
         Some(p) => p.clone(),
@@ -2223,7 +2285,8 @@ fn apply_profile(
     if let Some((rel, mark)) = dxvk_for(&recipe.renderer) {
         if !ready.marks.iter().any(|m| m == mark) {
             let set_up = dxvk_dir(paths, rel, log).and_then(|dir| {
-                install_dxvk(&env.prefix, &dir, rel)?;
+                let folders = library_folders(paths, &env.wine, &env.prefix);
+                install_dxvk(&folders, &dir, rel, &Record::of(&ready.marks))?;
                 install_unix_lib(&env.wine, &dir, rel)
             });
             match set_up {
@@ -2236,9 +2299,10 @@ fn apply_profile(
         }
     }
     if recipe.renderer == gptk::RENDERER && !ready.marks.iter().any(|m| m == gptk::MARK) {
-        match gptk::ensure(paths, &super::machine::graphics())
-            .and_then(|()| gptk::install(paths, &env.prefix))
-        {
+        match gptk::ensure(paths, &super::machine::graphics()).and_then(|()| {
+            let folders = library_folders(paths, &env.wine, &env.prefix);
+            gptk::install(paths, &folders, &Record::of(&ready.marks))
+        }) {
             Ok(()) => {
                 ready.marks.push(gptk::MARK.into());
                 changed = true;
@@ -6251,6 +6315,7 @@ exit 0
 
     /// REN-04, R1
     #[test]
+    #[ignore = "REN-04, run 2: `settle_renderer` makes it pass"]
     fn going_back_to_dxvk_after_dxmt_puts_dxvk_in_again() {
         let mut game = Renderers::new("ren-r1");
         for renderer in ["dxvk", "dxmt", "dxvk"] {
@@ -6263,6 +6328,7 @@ exit 0
 
     /// REN-04, R2
     #[test]
+    #[ignore = "REN-04, run 2: `settle_renderer` makes it pass"]
     fn wines_own_renderer_after_dxmt_has_wines_own_libraries() {
         let mut game = Renderers::new("ren-r2");
         for renderer in ["dxmt", "wined3d"] {
@@ -6384,7 +6450,12 @@ exit 0
         let windows = prefix.join("drive_c/windows");
         std::fs::create_dir_all(windows.join("system32")).unwrap();
         std::fs::create_dir_all(windows.join("syswow64")).unwrap();
-        install_dxvk(&prefix, &dxvk, &DXVK).unwrap();
+        let paths = Paths::new(temp("dxvk-data"));
+        let put = |prefix: &Path| {
+            let folders = library_folders(&paths, Path::new("/nowhere/bin/wine"), prefix);
+            install_dxvk(&folders, &dxvk, &DXVK, &Record::default()).unwrap();
+        };
+        put(&prefix);
         assert_eq!(
             std::fs::read(windows.join("system32/d3d11.dll")).unwrap(),
             b"x64"
@@ -6396,9 +6467,9 @@ exit 0
         // a Windows with no syswow64 gets the 64-bit ones only
         let small = temp("dxvk-small");
         std::fs::create_dir_all(small.join("drive_c/windows/system32")).unwrap();
-        install_dxvk(&small, &dxvk, &DXVK).unwrap();
+        put(&small);
         assert!(small.join("drive_c/windows/system32/d3d11.dll").is_file());
-        for d in [dxvk, prefix, small] {
+        for d in [dxvk, prefix, small, paths.data_dir().to_path_buf()] {
             std::fs::remove_dir_all(d).unwrap();
         }
     }

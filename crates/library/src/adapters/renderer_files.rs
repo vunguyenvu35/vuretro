@@ -97,28 +97,199 @@ fn sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// The lines of the record for the libraries `names` of the folder `from`.
-pub(super) fn record_lines(_: &str, _: &Path, _: &[&str]) -> Result<Vec<String>, String> {
-    Ok(Vec::new())
-}
-
-pub(super) fn put_back(_: &Folder, _: &[&str], _: &Record) -> Vec<Outcome> {
-    Vec::new()
-}
-
-pub(super) fn put_in(folder: &Folder, from: &Path, names: &[&str], _: &Record) -> Vec<Outcome> {
+/// The lines of the record for the libraries `names` of the folder `from`: they are written before
+/// the libraries are put in the folder `folder` of a Windows.
+pub(super) fn record_lines(
+    folder: &str,
+    from: &Path,
+    names: &[&str],
+) -> Result<Vec<String>, String> {
     names
         .iter()
-        .map(|name| Outcome {
-            folder: folder.name,
-            name: name.to_string(),
-            what: match fs::copy(from.join(name), folder.target.join(name)) {
-                Ok(_) => What::PutIn,
-                Err(e) => What::Failed(e.to_string()),
-            },
-            kept: None,
+        .map(|name| {
+            let bytes = fs::read(from.join(name)).map_err(|e| format!("{name}: {e}"))?;
+            Ok(format!("{RECORD}{folder}/{name}={}", sha256(&bytes)))
         })
         .collect()
+}
+
+/// Put Wine's own libraries back under `names`. One that Wine does not have is removed when it is
+/// known, and left when it is not.
+pub(super) fn put_back(folder: &Folder, names: &[&str], record: &Record) -> Vec<Outcome> {
+    // without the engine's folder nothing says which names Wine has
+    let engine = folder.engine.is_dir();
+    each(folder, names, |path, name| {
+        if !engine {
+            return Err("the engine has no folder of libraries".into());
+        }
+        let own = match fs::read(folder.engine.join(name)) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("the engine's own cannot be read: {e}")),
+        };
+        match (look(folder, name, record)?, own) {
+            (Now::NotAFile, _) => Ok((What::Left("a link or a folder"), None)),
+            (Now::Absent, None) => Ok((What::Nothing, None)),
+            (Now::Foreign(_), None) => Ok((What::Left("not a library of vuretro"), None)),
+            (Now::Known(_), None) => {
+                fs::remove_file(path).map_err(|e| e.to_string())?;
+                Ok((What::Removed, None))
+            }
+            (now, Some(own)) => take_place(path, now, &own, &folder.engine.join(name))
+                .map(|(new, kept)| (if new { What::PutBack } else { What::Nothing }, kept)),
+        }
+    })
+}
+
+/// Put the libraries `names` of `from`, a folder of a renderer, in the Windows.
+pub(super) fn put_in(
+    folder: &Folder,
+    from: &Path,
+    names: &[&str],
+    record: &Record,
+) -> Vec<Outcome> {
+    each(folder, names, |path, name| {
+        let source = from.join(name);
+        let wanted = fs::read(&source).map_err(|e| format!("the renderer's: {e}"))?;
+        match look(folder, name, record)? {
+            Now::NotAFile => Ok((What::Left("a link or a folder"), None)),
+            now => take_place(path, now, &wanted, &source)
+                .map(|(new, kept)| (if new { What::PutIn } else { What::Nothing }, kept)),
+        }
+    })
+}
+
+/// What a step did, and the copy it made of a library of someone else.
+type Step = Result<(What, Option<String>), String>;
+
+fn each(folder: &Folder, names: &[&str], step: impl Fn(&Path, &str) -> Step) -> Vec<Outcome> {
+    names
+        .iter()
+        .map(|name| {
+            let (what, kept) =
+                step(&folder.target.join(name), name).unwrap_or_else(|e| (What::Failed(e), None));
+            Outcome {
+                folder: folder.name,
+                name: name.to_string(),
+                what,
+                kept,
+            }
+        })
+        .collect()
+}
+
+/// The file that has the name of a library now.
+enum Now {
+    Absent,
+    /// Its bytes are those of a library that was put in, of a release, or of the engine.
+    Known(Vec<u8>),
+    Foreign(Vec<u8>),
+    /// A link, a folder, or anything else that is no plain file. It is not opened.
+    NotAFile,
+}
+
+fn look(folder: &Folder, name: &str, record: &Record) -> Result<Now, String> {
+    let path = folder.target.join(name);
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Now::Absent),
+        Err(e) => return Err(e.to_string()),
+        Ok(m) if !m.is_file() => return Ok(Now::NotAFile),
+        Ok(_) => {}
+    }
+    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    let same = |dir: &PathBuf| fs::read(dir.join(name)).is_ok_and(|b| b == bytes);
+    let known = same(&folder.engine)
+        || folder.known.iter().any(same)
+        || record.has(folder.name, name, &bytes);
+    Ok(if known {
+        Now::Known(bytes)
+    } else {
+        Now::Foreign(bytes)
+    })
+}
+
+/// Make `path` hold `wanted`, the bytes of `source`. A library of someone else is kept beside
+/// first; without that copy nothing is changed. Whether something was written, and the copy.
+fn take_place(
+    path: &Path,
+    now: Now,
+    wanted: &[u8],
+    source: &Path,
+) -> Result<(bool, Option<String>), String> {
+    let kept = match &now {
+        Now::Known(there) | Now::Foreign(there) if there == wanted => return Ok((false, None)),
+        Now::Foreign(there) => {
+            Some(keep(path, there).map_err(|e| format!("it could not be kept beside: {e}"))?)
+        }
+        _ => None,
+    };
+    replace(path, wanted, source).map_err(|e| e.to_string())?;
+    Ok((true, kept))
+}
+
+/// `<file>.<end>`, beside `path`.
+fn beside(path: &Path, end: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".");
+    name.push(end);
+    path.with_file_name(name)
+}
+
+/// Copy `bytes`, the content of `path`, beside it, and give the name of the copy. A copy that is
+/// there is never written over; one with the same bytes is enough (a step that fails after the
+/// copy and is tried at every start must not make a new one each time).
+fn keep(path: &Path, bytes: &[u8]) -> io::Result<String> {
+    let mut n = 1u32;
+    loop {
+        let copy = match n {
+            1 => beside(path, KEPT),
+            n => beside(path, &format!("{KEPT}-{n}")),
+        };
+        n += 1;
+        let done = match fs::symlink_metadata(&copy) {
+            Ok(m) => m.is_file() && fs::read(&copy).is_ok_and(|b| b == bytes),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => match write_new(&copy, bytes, None) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => false,
+                written => written.map(|()| true)?,
+            },
+            Err(e) => return Err(e),
+        };
+        if done {
+            let name = copy.file_name().unwrap_or_default();
+            return Ok(name.to_string_lossy().into_owned());
+        }
+    }
+}
+
+/// Give `path` the content `bytes` in one step, with the mode of `source`: a copy that is cut
+/// never has the real name.
+fn replace(path: &Path, bytes: &[u8], source: &Path) -> io::Result<()> {
+    let new = beside(path, NEW);
+    // left by a copy that was cut. A link or a folder is not ours: making the file then fails
+    if fs::symlink_metadata(&new).is_ok_and(|m| m.is_file()) {
+        fs::remove_file(&new)?;
+    }
+    let mode = fs::metadata(source)?.permissions();
+    write_new(&new, bytes, Some(mode))?;
+    fs::rename(&new, path).inspect_err(|_| {
+        let _ = fs::remove_file(&new);
+    })
+}
+
+/// Write a file that is not there yet, whole and on the disk, or not at all.
+fn write_new(path: &Path, bytes: &[u8], mode: Option<fs::Permissions>) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let written = file
+        .write_all(bytes)
+        .and_then(|()| mode.map_or(Ok(()), |m| file.set_permissions(m)))
+        .and_then(|()| file.sync_all());
+    drop(file);
+    written.inspect_err(|_| {
+        let _ = fs::remove_file(path);
+    })
 }
 
 #[cfg(test)]
