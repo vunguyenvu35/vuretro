@@ -210,6 +210,21 @@ test('the end of a set-up that this page did not ask for makes it look again', a
   assert.deepEqual(lock.busy(app), { kind: 'open', key: B.path, title: B.title });
 });
 
+test('a Windows game that is set up shows as starting after a reload, and its start is found a second after the set-up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  backend = starting(B.path);
+  await store.refresh();
+  assert.deepEqual(lock.busy(app), { kind: 'starting', key: B.path, title: B.title });
+  backend = null; // the set-up is over, the game is not started yet
+  await store.onPrepared({ baseStep: false });
+  await settle();
+  assert.equal(lock.busy(app), null);
+  backend = open(B.path);
+  t.mock.timers.tick(1000);
+  await settle();
+  assert.deepEqual(lock.busy(app), { kind: 'open', key: B.path, title: B.title });
+});
+
 test('the mock keeps the open game as the app does, and "#playing=" is a reload during a game', async () => {
   const at = async (hash) => {
     globalThis.location = { hash };
