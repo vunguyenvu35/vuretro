@@ -55,6 +55,7 @@ Words:
   - **No window (F2):** Steam runs, but no window came within 300 s. The 300 s stand still while Steam's update window shows. Even then the message comes at the latest 15 minutes after the press (Q-02). Time in which the Mac sleeps does not count.
   - **Added by the TA's design, 2026-12-28; not part of the stakeholder's approval:** if the Mac does not let vuretro read its list of windows, an update cannot be seen. As long as Steam's UI process has not come, F2 then waits until 15 minutes (900 s) after the press. Once that process has come, REQ-STEAMSTART-07 applies.
   - F2 is not shown when, at that moment, Steam's UI process runs and a window of Steam that vuretro does not recognise is on the screen. The card then goes without a message (REQ-STEAMSTART-07). The update window is not meant here: it shows while the UI process does not run.
+  - At the limit, Steam itself is not there although its Wine server still is: that is F1 (closed), not F2. (Added by the Engineer, 2026-12-28, by the TA's ruling R8; for the BA to check.)
   - If the window comes within 30 minutes after F2, the message goes by itself.
   - After a reload of the page, a message that was not closed or replaced is back.
   - (D-04) If Steam closes while the "no window" message shows, the message says that Steam is closed (F4). It never says that Steam is running when vuretro knows that it is not.

@@ -173,6 +173,8 @@ pub enum WindowThere {
     No,
     /// The Mac's list of windows could not be read.
     CannotTell,
+    /// The look itself failed: nothing is known.
+    Failed,
 }
 
 /// What a look for Steam's window is about.
@@ -204,9 +206,10 @@ pub struct WindowLook {
 }
 
 impl WindowLook {
-    /// A look that failed: as a list that cannot be read, and Steam is not said to be gone.
+    /// A look that failed: it counts as a list that cannot be read, and never as a Steam that is
+    /// gone.
     pub const FAILED: WindowLook = WindowLook {
-        there: WindowThere::CannotTell,
+        there: WindowThere::Failed,
         helper: false,
         odd: false,
         update: false,
@@ -345,7 +348,7 @@ impl Current {
     fn ended(&self, at: Duration, look: &WindowLook) -> Option<OpenResult> {
         let lasts =
             |from: Option<Duration>, limit| from.is_some_and(|f| at.saturating_sub(f) >= limit);
-        let blind = look.there == WindowThere::CannotTell;
+        let blind = matches!(look.there, WindowThere::CannotTell | WindowThere::Failed);
         if look.there == WindowThere::Yes {
             return Some(OpenResult::Window);
         }
@@ -369,7 +372,9 @@ impl Current {
         };
         match too_long {
             false => None,
-            true if look.odd => Some(OpenResult::Unknown),
+            // claim only what this look knows (R8)
+            true if look.odd || look.there == WindowThere::Failed => Some(OpenResult::Unknown),
+            true if !look.steam => Some(OpenResult::Closed),
             true => Some(OpenResult::NoWindow),
         }
     }

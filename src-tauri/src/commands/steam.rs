@@ -214,20 +214,28 @@ const NOTHING_TO_WATCH: Duration = Duration::from_secs(3600);
 /// Wakes the thread of the opening: a press, or a start by Play.
 static OPENING: Waker = Waker::new();
 
-/// The thread of the opening: `tick` when it is due, `tell` when it changed something. It ends
-/// when `tick` gives `None` (tests).
+/// A page that could not be told is told again after this long.
+const TELL_AGAIN: Duration = Duration::from_secs(1);
+
+/// The thread of the opening: `tick` when it is due, `tell` when it changed something. A `tell`
+/// that panics is tried again (R8b). It ends when `tick` gives `None` (tests).
 pub fn follow_opening(
     waker: &Waker,
     mut tick: impl FnMut() -> Option<OpeningTick>,
     tell: impl Fn(),
 ) {
+    let mut untold = false;
     while let Some(done) = tick() {
-        if done.changed {
-            tell();
+        untold |= done.changed;
+        if untold {
+            untold = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&tell)).is_err();
         }
         // a wake does not cut this one short
         std::thread::sleep(LOOK_PAUSE);
-        let next = done.next.unwrap_or(NOTHING_TO_WATCH);
+        let mut next = done.next.unwrap_or(NOTHING_TO_WATCH);
+        if untold {
+            next = next.min(TELL_AGAIN);
+        }
         waker.wait(next.saturating_sub(LOOK_PAUSE));
     }
 }
