@@ -1,6 +1,6 @@
 ---
 id: TD-WIZ-ARCHIVE-CRASH
-status: draft, revision 2 (answers Q-04 to Q-06 of docs/01-business-analysis/spec/pc-game-removal.md, part D)
+status: draft, revision 2 (answers Q-07 to Q-09 of docs/01-business-analysis/spec/pc-game-removal.md, part D)
 date: 2026-12-28
 author-role: ta
 sources: >
@@ -29,9 +29,9 @@ Nothing is lost and nothing breaks. Room stays taken, possibly tens of GB, and t
 2. **`installing` that nobody holds is an unfinished install.** If the lock is held, or cannot be asked for (some disks), it counts as "at work", as today.
 3. **It is offered, never taken.** Settings > Data > Disk space lists it in its own group, with its size and Clean, under all the conditions of STO-18: the library is known whole, no game of it uses the folder, no `kept` mark (SEC-AUDIT-1.3), a plain name, a real folder.
 4. **Clean looks again first.** It refuses while the lock is held, or while a program of that Windows still runs: an installer can outlive the app. It ends no process.
-5. A new install under that name says what is there, and names Disk space only where the folder can be listed there (Q-04, section 3).
-6. **No mark, no install (Q-05).** If `installing` cannot be made, written or held, the install does not start, says why, and takes back only the empty folder it just made. The one exception is a disk that has no locks: the install goes on and counts as "at work". Today the error is ignored (`wine_installer.rs:3791`), and a running install could be offered as "left behind".
-7. **`kept` wins (Q-06, accepted).** An unfinished install that SEC-AUDIT-1.3 marked `kept` is not offered. Only room is lost.
+5. A new install under that name says what is there, and names Disk space only where the folder can be listed there (Q-07, section 3).
+6. **No mark, no install (Q-08).** If `installing` cannot be made, written or held, the install does not start, says why, and takes back only the empty folder it just made. The one exception is a disk that has no locks: the install goes on and counts as "at work". Today the error is ignored (`wine_installer.rs:3791`), and a running install could be offered as "left behind".
+7. **`kept` wins (Q-09, accepted).** An unfinished install that SEC-AUDIT-1.3 marked `kept` is not offered. Only room is lost.
 
 **What is deleted, and when.** Only the folder `native/pc/<id>/` of that install, only after Clean and the question. In it: the Windows made for the game, the files installed or unpacked so far, the logs of the install. **Without a click nothing is deleted**, at start or later. The person's installer, disc image, archive or game folder is elsewhere; drive `I:` is a link, which is removed and not followed.
 
