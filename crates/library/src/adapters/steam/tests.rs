@@ -7,7 +7,7 @@ use super::command::{
 use super::*;
 use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use vuretro_core::steam::{IssueKind, SetupStep, SteamState};
 
 const SENTINEL: &str = "SENTINEL-ACCOUNT-zq81";
@@ -95,6 +95,14 @@ struct World {
     no_server_dir: bool,
     /// For each `ensure`: whether older copies may be deleted.
     prunes: Vec<bool>,
+    /// The next registry write tells it was reached, then waits until it is let go on.
+    hold: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
+    /// The same for the next sign-in check.
+    hold_query: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
+    /// Only the next start of Steam fails.
+    spawn_fails_once: bool,
+    /// Someone is signed in, and a game handed to Steam runs.
+    signed_in: bool,
     /// The next signal finds that the PID now belongs to another process.
     pid_reused: bool,
 }
@@ -334,6 +342,13 @@ impl SteamSys for Fake {
         stop: Option<(&AtomicBool, &Built)>,
     ) -> Result<(), String> {
         let l = label(cmd);
+        if l.starts_with("appdefault ") {
+            let hold = self.w.lock().unwrap().hold.take();
+            if let Some((reached, go_on)) = hold {
+                reached.send(()).unwrap();
+                go_on.recv().unwrap();
+            }
+        }
         let mut w = self.w.lock().unwrap();
         w.seq.push(l.clone());
         w.all.push(cmd.clone());
@@ -382,6 +397,11 @@ impl SteamSys for Fake {
                 w.procs
                     .retain(|p| !p.cmd[0].to_lowercase().contains("steam"));
             }
+            "steam -applaunch 570" if w.signed_in => w.procs.push(ProcInfo {
+                pid: 600,
+                cmd: vec![r"C:\Program Files (x86)\Steam\steamapps\common\a game\game.exe".into()],
+                start_time: 0,
+            }),
             // only what the prefix's own server reaches (DEF-034)
             "server -k" => {
                 let left = w.unreached.clone();
@@ -399,7 +419,7 @@ impl SteamSys for Fake {
         w.all.push(cmd.clone());
         w.calls.push(format!("start {l}"));
         w.built.push(cmd.clone());
-        if w.spawn_fails {
+        if std::mem::take(&mut w.spawn_fails_once) || w.spawn_fails {
             return Err("cannot start".into());
         }
         std::fs::create_dir_all(log.parent().unwrap()).unwrap();
@@ -434,9 +454,17 @@ impl SteamSys for Fake {
         }))
     }
     fn query(&self, cmd: &Built, _limit: Duration, _log: &Path) -> Result<String, String> {
+        let hold = self.w.lock().unwrap().hold_query.take();
+        if let Some((reached, go_on)) = hold {
+            reached.send(()).unwrap();
+            go_on.recv().unwrap();
+        }
         let mut w = self.w.lock().unwrap();
         w.seq.push("query".into());
         w.all.push(cmd.clone());
+        if w.signed_in {
+            return Ok("    ActiveUser    REG_DWORD    0x1\n".into());
+        }
         Err("this machine cannot run a query".into())
     }
     fn steam_engine_ensure(&self, stock: &Path, prune: bool) -> EngineChoice {
@@ -5598,6 +5626,10 @@ mod leftover {
         }
         /// Play a game of the setup; nobody signs in, so it fails after Steam was started.
         fn play(&self) -> (vuretro_core::steam::SteamIssue, Vec<String>) {
+            let (r, lines) = self.launch();
+            (r.expect_err("nobody signs in"), lines)
+        }
+        fn launch(&self) -> (Result<(), vuretro_core::steam::SteamIssue>, Vec<String>) {
             let dir = command::steam_dir(&self.a.prefix()).join("steamapps/common/a game");
             std::fs::create_dir_all(&dir).unwrap();
             let game = SteamGame {
@@ -5608,14 +5640,13 @@ mod leftover {
                 installed: true,
             };
             let lines = Mutex::new(Vec::new());
-            let e = self
+            let r = self
                 .a
                 .launch(&game, &self.clock.stop, &|l| {
                     lines.lock().unwrap().push(l.to_string())
                 })
-                .err()
-                .expect("nobody signs in");
-            (e, lines.into_inner().unwrap())
+                .map(|_| ());
+            (r, lines.into_inner().unwrap())
         }
         fn done(self) {
             drop(self.a);
@@ -5946,6 +5977,205 @@ mod leftover {
         // a hand-off to a running Steam is no cold start
         c.a.open().unwrap();
         assert_eq!(c.log().matches("ms added").count(), 1);
+        c.done();
+    }
+
+    // ---- one start at a time (REQ-STEAMPATCH-39; T12, T13) ----
+
+    /// A cold start held in its first registry write, until `go_on`.
+    struct Held {
+        reached: mpsc::Receiver<()>,
+        go_on: mpsc::Sender<()>,
+    }
+
+    impl Held {
+        fn new(c: &Case) -> Held {
+            let (tell, reached) = mpsc::channel();
+            let (go_on, wait) = mpsc::channel();
+            c.bed.w().hold = Some((tell, wait));
+            Held { reached, go_on }
+        }
+        fn reached(&self) {
+            self.reached.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+        fn go_on(&self) {
+            self.go_on.send(()).unwrap();
+        }
+    }
+
+    /// Time enough for a second request to come to its wait (or, without one, to run through).
+    fn let_the_second_come() {
+        std::thread::sleep(Duration::from_millis(150));
+    }
+
+    impl Case {
+        fn starts(&self) -> Vec<String> {
+            let s = seq(&self.bed);
+            s.into_iter().filter(|l| l.starts_with("start ")).collect()
+        }
+        /// `first` is held in its cold start while `second` comes; what both answer.
+        fn both<A: Send, B: Send>(
+            &self,
+            first: impl FnOnce() -> A + Send,
+            second: impl FnOnce() -> B + Send,
+        ) -> (A, B) {
+            let held = Held::new(self);
+            std::thread::scope(|s| {
+                let a = s.spawn(first);
+                held.reached();
+                let b = s.spawn(second);
+                let_the_second_come();
+                held.go_on();
+                (a.join().unwrap(), b.join().unwrap())
+            })
+        }
+        /// Steam was started from cold once: one engine line, one set of values.
+        fn one_cold_start(&self) {
+            let log = self.log();
+            assert_eq!(log.matches("Steam's engine:").count(), 1, "{log}");
+            let s = seq(&self.bed);
+            let writes = s.iter().filter(|l| l.starts_with("appdefault"));
+            assert_eq!(writes.count(), 3, "{s:?}");
+            assert_eq!(self.prunes().len(), 1, "{s:?}");
+        }
+    }
+
+    // T12 (AC-26)
+    #[test]
+    fn a_second_open_steam_during_the_first_joins_it() {
+        let c = case("twice");
+        std::fs::create_dir_all(c.a.steam_log().parent().unwrap()).unwrap();
+        std::fs::write(c.a.steam_log(), "the run before\n").unwrap();
+        let (first, second) = c.both(|| c.a.open(), || c.a.open());
+        assert!(first.is_ok() && second.is_ok(), "{first:?} {second:?}");
+        c.one_cold_start();
+        assert_eq!(c.starts(), ["start steam"]);
+        // the log was started anew once
+        let before = std::fs::read_to_string(c.a.steam_log().with_extension("log.1")).unwrap();
+        assert!(before.contains("the run before"), "{before}");
+        // a press after that is handed over, as ever
+        c.a.open().unwrap();
+        assert_eq!(c.starts(), ["start steam", "start steam"]);
+        c.done();
+    }
+
+    // T13 (AC-27)
+    #[test]
+    fn open_steam_during_plays_start_is_handed_over_once() {
+        let c = case("play-open");
+        let (_, open) = c.both(|| c.play(), || c.a.open());
+        open.unwrap();
+        c.one_cold_start();
+        assert_eq!(c.starts(), ["start steam -silent", "start steam"]);
+        c.done();
+    }
+
+    #[test]
+    fn open_steam_during_an_uninstalls_start_is_handed_over_once() {
+        let c = case("uninstall-open");
+        let (first, open) = c.both(|| c.a.uninstall(570), || c.a.open());
+        first.unwrap();
+        open.unwrap();
+        c.one_cold_start();
+        assert_eq!(
+            c.starts(),
+            ["start steam -- steam://uninstall/570", "start steam"]
+        );
+        c.done();
+    }
+
+    #[test]
+    fn play_waits_for_an_open_steam_and_then_runs_the_game() {
+        let c = case("open-play");
+        c.bed.w().signed_in = true;
+        let (open, (play, _)) = c.both(|| c.a.open(), || c.launch());
+        open.unwrap();
+        play.expect("the game runs");
+        c.one_cold_start();
+        assert_eq!(c.starts(), ["start steam"]);
+        let s = seq(&c.bed);
+        let handed = s.iter().filter(|l| *l == "steam -applaunch 570");
+        assert_eq!(handed.count(), 1, "{s:?}");
+        c.done();
+    }
+
+    #[test]
+    fn an_uninstall_waits_for_an_open_steam_and_is_then_handed_over() {
+        let c = case("open-uninstall");
+        let (open, uninstall) = c.both(|| c.a.open(), || c.a.uninstall(570));
+        open.unwrap();
+        uninstall.unwrap();
+        c.one_cold_start();
+        assert_eq!(
+            c.starts(),
+            ["start steam", "start steam -- steam://uninstall/570"]
+        );
+        c.done();
+    }
+
+    #[test]
+    fn when_the_first_start_fails_the_one_that_waited_tries_itself() {
+        let c = case("first-fails");
+        c.bed.w().spawn_fails_once = true;
+        let (first, second) = c.both(|| c.a.open(), || c.a.open());
+        assert_eq!(first.unwrap_err().kind, IssueKind::SteamDidNotStart);
+        second.unwrap();
+        assert_eq!(c.starts(), ["start steam", "start steam"]);
+        assert_eq!(c.prunes().len(), 2, "a cold start of its own");
+        // and it is over: the next press is only handed over
+        c.a.open().unwrap();
+        assert_eq!(c.prunes().len(), 2);
+        c.done();
+    }
+
+    #[test]
+    fn stop_waiting_ends_a_play_that_waits_for_another_start() {
+        let c = case("stop-wait");
+        let held = Held::new(&c);
+        std::thread::scope(|s| {
+            let open = s.spawn(|| c.a.open());
+            held.reached();
+            let play = s.spawn(|| c.play().0);
+            let_the_second_come();
+            c.clock.stop.store(true, Ordering::SeqCst);
+            // the first start is still held: Play did not wait for its end
+            let until = std::time::Instant::now() + Duration::from_secs(5);
+            while !play.is_finished() && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let ended = play.is_finished();
+            held.go_on();
+            assert!(ended);
+            assert_eq!(play.join().unwrap().kind, IssueKind::Cancelled);
+            open.join().unwrap().unwrap();
+        });
+        c.one_cold_start();
+        assert_eq!(c.starts(), ["start steam"]);
+        c.done();
+    }
+
+    // while Play waits for the sign-in, its own start is over: Open Steam is not held up
+    #[test]
+    fn a_play_that_waits_for_steam_does_not_hold_up_open_steam() {
+        let c = case("play-waits");
+        let (tell, asked) = mpsc::channel();
+        let (go_on, wait) = mpsc::channel();
+        c.bed.w().hold_query = Some((tell, wait));
+        std::thread::scope(|s| {
+            let play = s.spawn(|| c.play().0);
+            asked.recv_timeout(Duration::from_secs(10)).unwrap();
+            let open = s.spawn(|| c.a.open());
+            let until = std::time::Instant::now() + Duration::from_secs(5);
+            while !open.is_finished() && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let ended = open.is_finished();
+            go_on.send(()).unwrap();
+            assert!(ended);
+            open.join().unwrap().unwrap();
+            assert_eq!(play.join().unwrap().kind, IssueKind::NotReady);
+        });
+        assert_eq!(c.starts(), ["start steam -silent", "start steam"]);
         c.done();
     }
 }
