@@ -11,6 +11,8 @@ Task: for level 2 write a short implementation plan to the TA's design; write th
 
 Before the handoff (PRO-34): `git status --porcelain` in the worktree must be empty, and the scoped tests must pass on a clean `git archive` extract of the head commit; state the head hash and the result in the handoff.
 
+Light builds (process.md, PRO-40): build Rust only with the command given there; while working check only the changed crate and the tests needed, and run the whole scoped set once, at the end.
+
 Read also docs/00-overview/context.md; keep the handoff short (results and commands, never a copy of the spec). For level 2 the plan follows docs/08-implementation/templates/implementation-plan.md.
 
 Required output: code and tests on the branch; docs/08-implementation/reports/engineer/<date>-handoff-<topic>-r<N>.md (docs/08-implementation/templates/handoff-report.md), copy-pasteable commands, self-check results ("not a PASS confirmation"), spec gaps and what was not verified. First line of every report: `Role: engineer`.

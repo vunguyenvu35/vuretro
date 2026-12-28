@@ -14,20 +14,20 @@ The user chose it on 2026-12-28: "A: bản hoàn chỉnh Mac". The list is fixed
 
 **No stops until the final review** (the user, 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt"; reading and limits: CD-046 section 6). A choice with an expert recommendation follows it and goes into the [final review](final-review-option-a.md). In the table below, "approval by the user before code" now stops work only for what CD-046 section 6 keeps with the user: here anything that deletes the user's files (WIZ-ARCHIVE-CRASH), and "test all".
 
+**HOLD (the user, 2026-12-29: "Làm xong phần hiện tại thif merge vào main và hold lại"; [CD-046](../../decisions/CD-046.md) section 10).** PLAY-LOCK-01 and RAISE-WRONG-WINE-1 are finished, tested and merged; then option A pauses. WIN-41, SEC-AUDIT-1.x and WIZ-ARCHIVE start only on the user's word, whatever the table below says.
+
 **Rules for every wave**
-- One run is 45 minutes or less, one role (PRO-37). At most **two Rust builds at a time** on this Mac: a Tester or PM build counts too. Docs-only runs (BA, TA, Designer) do not count.
+- One run is 45 minutes or less, one role (PRO-37). One Rust build at a time (process.md, PRO-40).
 - One writer per set of files (section 2). One merge at a time; `CHANGELOG.md` is joined at the merge.
 - Each code item: Engineer, Tester PASS, PM merge and clean-up.
 
 ## 0. The evening of 2026-12-28: order, and what may start
 The user approved tonight's recommendations in advance and expects a report on 2026-12-29 (CD-046 section 8). The order is the coordinator's.
 1. **STEAM-STARTING-1 with DEF-034 slice B: merged 2026-12-29 (1174783)**; it is in the local builds for the user, `vuretro-builds/2026-12-29-ef01b77/` and, with all merges up to PC-HANDOFF-1, `vuretro-builds/2026-12-29-6f9ce7a/` (not started by the team). The folder `crates/library/src/adapters/steam/` is free again.
-2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** RAISE-WRONG-WINE-1 (same file) is in progress with WIN-41 on one branch, `design/RAISE-WIN41`; they are merged together.
+2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** RAISE-WRONG-WINE-1 (same file) is in progress on `design/RAISE-WIN41`; it is merged by itself before the hold.
 3. **SEC-AUDIT-1.3 step 1: merged 2026-12-29 (ef01b77)**, in the same build. DATA-SAFE-SAVES-1 E1 to E3 and SCAN-UNREADABLE-1 may start.
 4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** **E1 to E3: merged 2026-12-29 (868a941).** **SCAN-UNREADABLE-1: merged 2026-12-29 (9147dce).**
-5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **REN-04: merged 2026-12-29 (2707cff).** **PC-HANDOFF-1: merged 2026-12-29 (6283a17).** **In progress:** PLAY-LOCK-01, RAISE-WRONG-WINE-1 with WIN-41. SEC-AUDIT-1.3 step 2 may start, but not beside PLAY-LOCK-01 (same page files). SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
-
-Rust builds take turns, Steam first (the coordinator, same evening: start one only when fewer than three run).
+5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **REN-04: merged 2026-12-29 (2707cff).** **PC-HANDOFF-1: merged 2026-12-29 (6283a17).** **In progress:** PLAY-LOCK-01, RAISE-WRONG-WINE-1; the rest is on hold. After the hold: SEC-AUDIT-1.3 step 2 not beside PLAY-LOCK-01 (same page files). SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
 
 ## 0a. Where the Steam feature stops
 The user, 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc tính năng steam feature phải co điểm dừng". **Decided by the user** the same day, after the coordinator told them the stopping point: "Đồng ý, cứ làm tiếp tới khi xong" ([CD-046](../../decisions/CD-046.md) section 9). The fixed list of 37 does not change, and option A goes on in the order of this plan.
@@ -59,7 +59,7 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | DATA-SAFE-SAVES-1 R1 (Stop closes a console game properly) | done | **merged 2026-12-28 (62ea62f)** | none |
 | | DATA-SAFE-SAVES-1, E1 to E3 | done | **merged 2026-12-29 (868a941)**; E4 after option A | none |
 | | SCAN-UNREADABLE-1, code | done | **merged 2026-12-29 (9147dce)** | none |
-| | RAISE-WRONG-WINE-1 | E2 T1 | **in progress** on `design/RAISE-WIN41`, before WIN-41 on the same branch; one merge for both | none (level 1 stands, no new native call) |
+| | RAISE-WRONG-WINE-1 | E2 T1 | **in progress** on `design/RAISE-WIN41`; merged by itself before the hold | none (level 1 stands, no new native call) |
 | | REN-04 and WIZ-ARCHIVE-CRASH, designs | TA2 | nothing | CRASH: yes, if anything is removed without asking |
 | | WIZ-ARCHIVE 3b, repeat of the flaky test | T1 | a quiet Mac: **no other build for 30 min**; P-11 | P-11 |
 | **Tester round** | what the team can cover of the 18 tries (section 4) | T4 | STEAM-STARTING-1 and slice B merged for the Steam part; the rest can start when a build slot is free | none |
@@ -70,7 +70,7 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | SEC-AUDIT-1.1, design, spec and words | TA1 BA1 D1 | design revision 3 and spec **ready** (bfa1c77) | ADR-015 accepted by the user (CD-048) |
 | **4** | WIZ-ARCHIVE 3b (rebase, new test round), then 4b | E4 T3 | wave 2 repeat; PLAY-LOCK-01 merged | none (spec and screens approved) |
 | | REN-04, code | done | **merged 2026-12-29 (2707cff)** | none; ADR-017 applied on recommendation, Proposed, final review |
-| | WIN-41, the open part (centring, guide note) | TA1 E2 T1 | RAISE-WRONG-WINE-1, on the same branch; one merge for both (P-25 = A on recommendation) | none |
+| | WIN-41, the open part (centring, guide note) | TA1 E2 T1 | **on hold**; RAISE-WRONG-WINE-1 merged (P-25 = A on recommendation) | none |
 | **5** | WIZ-ARCHIVE step 2, then 5b | E3 D1 T2 | 4b merged (REN-04 is, 2707cff) | none |
 | | WIZ-ARCHIVE-CRASH, code | E1 T1 | 3b and step 2 merged (`wine_procs/` is on `main`) | as wave 2 |
 | | SEC-AUDIT-1.1, code | E3 T1 | SEC-AUDIT-1.3 step 1 and 4b merged | none (CD-048) |
