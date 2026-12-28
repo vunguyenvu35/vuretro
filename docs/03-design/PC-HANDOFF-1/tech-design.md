@@ -57,7 +57,8 @@ The session is the time the app shows "Playing". It covers what Play started and
 | Not ours | not tied, or another prefix | no; never signalled |
 
 - Names for "passing": `crashpad`, `crashhandler`, `crashreport`, `crashsender`, `bssndrpt`, `beservice`, `beclient`, `easyanticheat`. They come from `archive::rank::HELPER_WORDS`. The whole of `is_helper` is **not** used: it also holds `patch`, `config`, `setup` and `install`, which may be the step before the game. Plain `crash` is not used either, because of games such as Crash Bandicoot.
-- **Bare names that are Wine's own** (with or without `.exe`, any case): `cmd`, `start`, `wineboot`, `rundll32`, `msiexec`, `winedbg`, `conhost`, `explorer`, `reg`, `regedit`, `regsvr32`, `winecfg`. Every other bare name is a program: a wrong guess then only keeps "Playing" on, and never stops a game.
+- **Bare names that are Wine's own** (with or without `.exe`, any case): `cmd`, `start`, `wineboot`, `rundll32`, `msiexec`, `winedbg`, `conhost`, `explorer`, `reg`, `regedit`, `regsvr32`, `winecfg`, and the services `services`, `winedevice`, `plugplay`, `svchost`, `rpcss`. Every other bare name is a program: a wrong guess then only keeps "Playing" on, and never stops a game.
+- **Why the services too** (added 2026-12-29): so far they always showed their full path, so a bare one is not seen. If one came, it would be a program and keep "Playing" on after the game. Option B is no cure: a `winedevice` without its server was measured at about 1 % of a core (Domain expert), which is where "busy" begins. As passing it is waited for 5 s at most.
 - An updater holds at first because it may be the step between the launcher and the game. After the game it is only a leftover.
 - A look that was cut short counts as passing: the next one goes on from where it stopped (`Tie` keeps its cursor). After 5 s the session ends as today, with a line in the log.
 
@@ -80,7 +81,7 @@ Checked on 2026-12-29 against `main` at db69ff7 with STEAM-1 slice 4 (082e88c). 
 | `matching.rs` (517 lines), `tie_macos.rs` (296), whole, with `git mv` | the same names |
 | `mod.rs`, trait `ProcSys`: `processes`, `server_dir`, `descriptor_paths`, `region_walk`, `now_secs`, `alive`, `processes_of`, `signal_if` | `mod.rs:155-285`, trait `SteamSys`, lines 157, 205, 210, 216, 227, 234, 240, 255. `SteamSys: ProcSys` keeps the other methods, `signal` (252) too |
 | `real.rs`, `RealProcs`: the process table and its reads | `real.rs`: fields 24 and 26; `refresh_kind`, `keep_user`, `Table`, `read_all`, `read_some` (67-139); the seven bodies at 238, 350-381 and 410. `RealSys` keeps a `RealProcs` and passes the calls on |
-| `look.rs`: `Server`, `is_service`, `tied_now`, `server_state(sys, prefix, procs)` | `leftover.rs` 27-33, 48-71, 72-106, 111-129. `SteamAdapter::server_state` stays as one line that calls it (used by `client.rs` 80 and 302, `window.rs` 263) |
+| `prefix.rs` (`look.rs` in run 1b): `Server`, `is_service`, `tied_now`, `server_state(sys, prefix, procs)` | `leftover.rs` 27-33, 48-71, 72-106, 111-129. `SteamAdapter::server_state` stays as one line that calls it (used by `client.rs` 80 and 302, `window.rs` 263) |
 | `is_wineserver` | `probe.rs` 76-82. The rest of `probe.rs` stays |
 
 - **How Steam's files stay almost as they are:** `steam/mod.rs` imports the two moved modules (`use super::wine_procs::{matching, tie_macos}`), so every `super::matching::...` in `leftover.rs`, `play.rs`, `probe.rs` and `window.rs` still works. The `pub use` list at `mod.rs:60` stays. `leftover.rs`, `client.rs`, `play.rs` and `window.rs` change only their import lines and the places named above.
@@ -91,10 +92,13 @@ Checked on 2026-12-29 against `main` at db69ff7 with STEAM-1 slice 4 (082e88c). 
 - This is not work on the Steam feature, which has its stopping point (CD-046 section 9): Steam keeps its behaviour in every run of this item.
 - macOS only, as today: `wine_procs`, `handoff.rs` and the field `follow` are behind `cfg(target_os = "macos")`, so the other systems get no unused code. There the launcher keeps today's behaviour.
 
-**Which processes are looked at: changed.** `is_candidate` asks for a Windows path as first argument. That is wrong on both engines: a game started by a bare name shows `game.exe` (seen, RULE-WINE-82), would be missed, and would still be stopped. New rule: a candidate is a process of this user whose short name (`pbi_comm`) is a Wine loader (`wine`, `wine64`, `wine-preloader`, `wine64-preloader`), or whose first argument is a Windows path. Then the tie alone decides; name, parent and current folder prove nothing (RULE-WINE-83).
+**Which processes are looked at: changed.** `is_candidate` asks for a Windows path as first argument. That is wrong on both engines: a game started by a bare name shows `game.exe` (seen, RULE-WINE-82), would be missed, and would still be stopped. New rule: a candidate is a process of this user whose short name (`pbi_comm`) is a Wine loader (`wine`, `wine64`, `wine-preloader`, `wine64-preloader`), or whose first argument is a Windows path. The kernel keeps 15 characters of a short name, so the last one shows as `wine64-preloade`: compare the names cut to 15. Then the tie alone decides; name, parent and current folder prove nothing (RULE-WINE-83).
 - **For games only.** `RealProcs` is made with one of two rules. Steam's keeps today's: `wine` is always false, and arguments are read again only when they said nothing. A test of Steam counts those reads (`steam/tests.rs:5381`), and a change there would need another try with a real Steam. The gap for a Steam game with a bare name stays, not seen, as a possible row.
-- `ProcInfo.wine` is read once per new process with the `PROC_PIDTBSDINFO` call that `alive` already makes. The name `sysinfo` gives is not used: it comes from the program file or the arguments.
+- `ProcInfo.wine` is read when a process is first seen, and again whenever its arguments are (a process can become Wine after its start), with the `PROC_PIDTBSDINFO` call that `alive` already makes. The name `sysinfo` gives is not used: it comes from the program file or the arguments.
 - **Arguments are read again** at every look while a process is under 5 s old, and once after that. Today only an empty or loader name is read again. On Sikarugir a new process can for a moment show its *parent's* arguments (seen), and the table keeps the first answer. A game that kept the name of its `cmd.exe` launcher would be taken for "passing" and stopped.
+- **`processes_of` under the games rule** reads the arguments and short names of its PIDs afresh each time. It is for the moment before a signal or a proof only. The steady follow asks `alive` and nothing else, so no arguments are read every 0.5 s.
+- **`tied_now` is given the rule** (run 2b); `leftover.rs` hands in Steam's. With Steam's rule a look for a game would miss a bare `game.exe`.
+- `<path>/wine C:\...` is passing while young; after that the program behind the loader tells. `Start Game.exe` without quotes is a game's name; `start.exe /exec ...` is Wine's.
 - The tie is a **mapped** file; no Windows process held an open descriptor once it was up (seen, both). So the region walk is the normal way here, not the exception.
 
 **Age and sleep.** Two times must not come from the wall clock, which goes on while the Mac sleeps and can be set:
@@ -199,7 +203,7 @@ All of it runs on the watch thread, never on the UI's.
 | H13 | Candidates: short name `wine` with a bare name, with no arguments, and with a loader followed by a path; a Windows path without the short name. Never: `wineserver`, a Mac program | pure |
 | H17 | The game shows `game.exe`, `Game.exe -dx11` or a name in quotes: it holds the session, and Stop ends it | fake; one real, run from a copy of the test binary named `wine` |
 | H18 | A new process shows no arguments, then its parent's `cmd.exe`, then `game.exe`: never over, and it ends as a program. The table reads it again although it had an answer | fake clock; fake `ProcTable` |
-| H19 | Bare `cmd`, `start.exe` and `CMD.EXE` are passing; `command.exe` and `starter.exe` are programs | pure |
+| H19 | Bare `cmd`, `start.exe`, `CMD.EXE`, `services.exe` and `winedevice.exe` are passing; `command.exe` and `starter.exe` are programs | pure |
 | H20 | Five leftover services, with and without a new server: the session is over at the first look, `-k` runs, and all five are gone after it | fake clock |
 | H14 | `stop` without `WINEPREFIX` (a disc dismount), or no `stop`: today's behaviour. The existing tests of `launcher.rs` stay as they are | existing and fake |
 | H15 | `App::watch` with a process that follows: one end, play time from `ran_for`, no card at 30 min, a card at 8 s | core, fake process |
@@ -290,15 +294,15 @@ Four runs of 45 minutes were too few: H1 needs stand-ins that map a file, which 
 | Run | Minutes | Files | Content and tests | Needs |
 |---|---|---|---|---|
 | 1a | 25 | `launcher.rs` (tests only) | the stand-ins (launcher, game that maps its file, `wineserver`); **H1 committed failing** | DATA-SAFE-SAVES-1 merged |
-| 1b | 45 | `wine_procs/{mod,matching,tie_macos,real,look}.rs` new; `adapters/mod.rs` (one line); `steam/{mod,real,leftover,probe,play,window,client,tests}.rs` as in section 3 | the move, no change of behaviour; `ProcInfo.wine`; H16 | STEAM-1 slice 4 merged |
+| 1b | 45 | `wine_procs/{mod,matching,tie_macos,real,prefix}.rs` new; `adapters/mod.rs` (one line); `steam/{mod,real,leftover,probe,play,window,client,tests}.rs` as in section 3 | the move, no change of behaviour; `ProcInfo.wine`; H16 | STEAM-1 slice 4 merged |
 | 2a | 40 | `wine_procs/{matching,real}.rs`, `wine_procs/class.rs` new | the rule for games: candidates, arguments read again, classes. H12, H13, H19, the table half of H18; H16 again | 1b |
-| 2b | 45 | `adapters/handoff.rs` new; `adapters/mod.rs` (one line) | the state machine, with fakes only. H5 to H11, H17 (fake half), H18, H20 (the end of the session), H21, H22 | 2a |
+| 2b | 45 | `adapters/handoff.rs` new; `adapters/mod.rs` (one line); `wine_procs/{class,prefix,tests}.rs` and the three calls in `steam/leftover.rs` (bare services, the rule for `tied_now`) | the state machine, with fakes only. H5 to H11, H17 (fake half), H18, H20 (the end of the session), H21, H22 | 2a |
 | 2c | 45 | `launcher.rs`; `crates/core/tests/service.rs`; `CHANGELOG.md` | `Runner` follows and ends the prefix. H1 turns green; H2, H3, H4 (status 0 and not 0), H14, H15, H17 (real half), H20 (all five gone) | 1a, 2b |
 | 3 | 45 | `handoff.rs`, `wine_procs/{tie_macos,mod,real}.rs`, `launcher.rs`, `crates/core/tests/service.rs`; handoff report | option B. I1 to I10 | 2c |
 | T | 45 | | library crate, its dependents, core; H16 | 3 |
 
 - **Engineer: 245 minutes, about four hours.** Without run 3 (option A): 200.
-- **Stop points:** after 1b and after 2c `main` can take the work. After 1a it cannot, because H1 is red.
+- **Stop points:** after 1b, 2a, 2b and 2c `main` can take the work (order of the plan: 1b, 2a, 2b, 1a, 2c, 3). After 1a it cannot, because H1 is red.
 - Times are estimates and include one build of the library crate and its tests per run; none was measured.
 
 **Beside other items** (at most two Rust builds at a time on this Mac)

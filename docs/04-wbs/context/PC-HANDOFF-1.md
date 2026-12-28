@@ -48,7 +48,7 @@ Adapters are in `crates/library/src/adapters/`.
 - `class::class_of(p, young)`: 2b decides `young` on the session's clock (first seen at most 5 s ago).
 - `pbi_comm` holds 15 characters: `wine64-preloader` shows as `wine64-preloade`; `is_loader` knows it.
 - Under `Games` a short name is read again whenever the arguments are; `processes_of` always reads the arguments of its PIDs.
-- For 2b: `prefix::tied_now` makes a `Tie` of Steam's rule; a look for games needs the rule handed in there too.
+- For 2b (ta review, 2026-12-29, `docs/02-architecture/reports/ta/2026-12-29-ta-review-pc-handoff-1.md`): hand the rule to `prefix::tied_now`; add five bare service names to `WINES_OWN`; the steady follow asks `alive` only, never `processes_of`. The plan and 2a's four deviations are accepted.
 - Unused until 2c: `#[cfg_attr(not(test), expect(dead_code, reason = "used from run 2c"))]` on the outermost item only; what it calls counts as used.
 
 ## Commands and results
