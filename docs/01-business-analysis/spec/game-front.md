@@ -1,6 +1,6 @@
 ---
 id: SPEC-GAME-FRONT
-status: review (criteria written on the TA's design, decided on recommendation, for the user's final review; not approved by the user; not built)
+status: review (criteria written on the TA's design, decided on recommendation, for the user's final review; not approved by the user; built, in test, not merged, 2026-12-29, except the 10 minutes for Guilty Gear -Strive- in REQ-FRONT-04, which belong to WIN-41)
 date: 2026-12-29
 author-role: ba
 sources: docs/04-wbs/backlog.md (RAISE-WRONG-WINE-1); docs/03-design/RAISE-WRONG-WINE-1/tech-design.md (f21d724, tests R1 to R8); docs/01-business-analysis/spec/keyfocus.md (REQ-KEYFOCUS-03, Q-03); BA read of src-tauri/src/front.rs and src-tauri/src/commands/launch.rs in this worktree, not run. No restricted reference source was read
@@ -40,3 +40,12 @@ No contract, stored format or dependency changes, and no new macOS permission. N
 
 ## Not verified
 The BA ran nothing. The fault was never seen, so the backlog's "reproduced before the fix" is met only by the tests that are red before it. That the proof works on both engines was seen by the team of PC-HANDOFF-1, not with this item. How often it does not succeed is not known.
+
+From the Engineer's handoff r1 (docs/08-implementation/reports/engineer/2026-12-29-handoff-RAISE-WRONG-WINE-1.md; its checks are not a PASS):
+- No real game, Steam or Wine was started. Not seen: the game coming to the front with Steam's window open, a console game keeping the front, the zoom with Steam open. These are the user's tries.
+- No test runs the macOS calls that read the app in front and the list of apps and that bring the game forward by its process number; they only compile.
+- How long the proof takes on a real game was not measured.
+- That the start of a game hands over the right prefix was read in the code, not tested.
+- The log line of REQ-FRONT-05 can land in the log of the next game, when that game is started in about the last 0.6 s of the search.
+- The changed stand-ins for Windows and Linux were not compiled there.
+- Open point: a game that ended within the 60 s, with vuretro in front, also gets the log line. REQ-FRONT-05 does not name this case.
