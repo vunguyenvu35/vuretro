@@ -36,21 +36,19 @@ Context note of DATA-SAFE-SAVES-1 (process.md, PRO-37). Branch `design/DATA-SAFE
 - `node scripts/docs-linkcheck.mjs`: no new problem. cargo, the app: not run
 ## Do not read again
 - `service.rs`, `core/src/ports.rs`: not changed by this item (`watch` polls every 100 ms after Stop, so the limits fit in `Runner::poll`)
-## For the Engineer of R1 (Stop)
-- Read: tech-design 2b, tests A1 to A11 in 5, the R1 rows in 3; REQ-SAVE-10 (**not 10e**: Q-09 replaces it); ADR-016. Nothing else of the design
-- Branch from main; do not take this one's `safe_file` or `battery.rs`: they are E1
-- `launcher.rs`: `spawn` pipes stdin (`spawn_native` keeps null); `Runner` holds the pipe, the time of the first Stop, "exit seen" (set in `read_events`). `stop`: first call writes the line, later calls return; no pipe: as today; write fails: kill. `poll` kills at 3 s without `exit`, at 10 s in all; `wait` must hold the limits too
-- Limits as fields of `Runner`, so that tests use short ones
-- `protocol.rs`: writer and reader of the line side by side, as for `Event`
-- Runner: thread started only with `--events`; an atomic flag of its own; end of input = nothing. Both `is_open` and the headless loop look at it
-- `session.rs`: `finish` sends `exit` first (keep that: it is the answer). No frame run (`frames_run` 0): send `exit`, write nothing
-- A1 needs a made-up core that writes at unload: extend the one of `make smoke`
-- A10 goes in `crates/core/tests/service.rs`, A11 beside A2 (with the real runner, else it is not red today); `service.rs` itself does not change. If it must, stop and report
-- `launcher.rs` has one writer at a time: merge before PC-HANDOFF-1 run 2b starts
-- Measure and report: time from Stop to the end with the made-up core
+## R1 (Stop): built, waits for the Tester
+- Plan and handoff: `docs/08-implementation/reports/engineer/2026-12-28-plan-DATA-SAFE-SAVES-1-R1.md`, `2026-12-28-handoff-data-safe-saves-1-stop.md`
+- The runner listens in `crates/runner/src/close.rs`; both windows ask `close::wanted()`, the headless loop `close::requested()`. The limits are `LIMITS` in `launcher.rs`
+- `Session::frames_run` counted only with rewind on; it now counts always. E3 can rely on it
+- `launcher.rs` `reported_error` threw away every other report, so the play time of a core that crashes at unload was lost; they are kept now
+- A core's print that is not text ended the reading of events; such a line is skipped now
+- The made-up core has switches for tests: `VURETRO_TEST_UNLOAD_SAVE`, `_UNLOAD_MS`, `_LOAD_MS`, `_MARK` (E1 to E3 can use them). `crates/runner/tests/support` builds it
+- The runner has no switch for its data folder: a test that starts it must set `HOME`, or it makes `config/` in the real one. `scripts/smoke.sh` does not set it
+- Not tried on Windows: a thread that reads the input pipe can hold up the loading of a library there
+- Build folder: `CARGO_TARGET_DIR=.claude/cargo-target/safe-saves` (absolute), never the shared `root`
 ## Left to do
-- S0b, S0c done (ba): spec revision 3, REQ-SAVE-10 (Stop) for R1; Q-06, Q-08 closed. Q-09 answered (ta): a second Stop does nothing; 10e of the spec still has the old rule (ba to correct). 10b, 10i, 10k: A11, A9, A10
+- S0b, S0c done (ba): spec revision 3, REQ-SAVE-10 (Stop) for R1; Q-06, Q-08 closed. Q-09: a second Stop does nothing (10e corrected, ba)
 - User guide (C1): carry on does not work for Dreamcast and GameCube (07i)
-- R1 45 (Stop, no dependency; before PC-HANDOFF-1 in `launcher.rs`; ADR-016 accepted, see its status), V0 30
+- V0 30 (test of R1; merge before PC-HANDOFF-1 run 2b starts on `launcher.rs`), then one sentence in the SAD (ta)
 - After SEC-AUDIT-1.3 step 1: E1 45, E2 40, E3 45 (after PC-HANDOFF-1 and REN-04), V1 45, C1 15. After option A: E4 30
 - After the merge (ba): NFR-REL-02 in SRS, "Save RAM" in GLOSSARY and UC-05 still say "every 30 seconds and on exit"

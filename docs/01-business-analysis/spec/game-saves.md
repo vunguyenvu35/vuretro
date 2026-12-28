@@ -3,14 +3,14 @@ id: SPEC-GAME-SAVES
 status: review (revision 3; decided on recommendation 2026-12-28, under the user's approval in advance of that evening, CD-046 section 8; stays in the final review)
 date: 2026-12-28
 author-role: ba
-sources: docs/04-wbs/backlog.md (DATA-SAFE-SAVES-1); docs/03-design/DATA-SAFE-SAVES-1/tech-design.md (revision 3: rules S1 to S14, sections 2a, 2b and 11, tests A1 to A8 and B1 to B28); docs/02-architecture/adr/ADR-016-close-request-to-the-runner.md; docs/01-business-analysis/reports/domain-expert/2026-12-28-research-core-own-saves.md (D1 to D7, RULE-CORE-01 to 04); docs/04-wbs/context/DATA-SAFE-SAVES-1.md; docs/06-governance/decisions/CD-046.md; BA read of the code at 1b0446c, not run (crates/runner/src/core.rs, main.rs, headless.rs; crates/play/src/session.rs; crates/core/src/service.rs `begin`, `watch`; crates/library/src/adapters/launcher.rs; crates/settings/src/lib.rs; ui/src uses of `onGameEvent`)
+sources: docs/04-wbs/backlog.md (DATA-SAFE-SAVES-1); docs/03-design/DATA-SAFE-SAVES-1/tech-design.md (revision 3: rules S1 to S14, sections 2a, 2b and 11, tests A1 to A11 and B1 to B28); docs/02-architecture/adr/ADR-016-close-request-to-the-runner.md; docs/01-business-analysis/reports/domain-expert/2026-12-28-research-core-own-saves.md (D1 to D7, RULE-CORE-01 to 04); docs/04-wbs/context/DATA-SAFE-SAVES-1.md; docs/06-governance/decisions/CD-046.md; BA read of the code at 1b0446c, not run (crates/runner/src/core.rs, main.rs, headless.rs; crates/play/src/session.rs; crates/core/src/service.rs `begin`, `watch`; crates/library/src/adapters/launcher.rs; crates/settings/src/lib.rs; ui/src uses of `onGameEvent`)
 links: DATA-SAFE-SAVES-1 (docs/04-wbs/backlog.md); docs/03-design/DATA-SAFE-SAVES-1/tech-design.md; SEC-AUDIT-1.3
 ---
 # A game's save is whole, or the old one stays
 
 **Status.** The user chose to do this item on 2026-12-28 ("Thêm cả ba"). The seven choices of the design (section 8) are decided on recommendation: two earlier copies, of battery saves only; a save that cannot be read stops the start of the game; a save is written 2 to 4 s after the game saved; after a crash the game starts from its own last save, and Dreamcast and GameCube never carry on; a failed save is told in the title bar; Stop closes the game properly; quitting vuretro leaves a console game open. They stand under the user's approval in advance for the evening of 2026-12-28: "Tôi duyệt mọi khuyến nghị của bạn trong tối nay. Mục tiêu là làm xong tính năng này xong mai report cho tôi" (CD-046, section 8). ADR-016 (how the app asks a game to close) is taken on the main session's recommendation under the same word. The user has not looked at this text, the choices or the ADR one by one, so all of it stays in the final review and can still be undone.
 
-**Revision 3 (2026-12-28).** REQ-SAVE-10 (Stop) is new and is built first, as its own run and merge. REQ-SAVE-02, 03, 05 and 07 and the limits changed; Q-06 and Q-08 are closed. No ID was reused.
+**Revision 3 (2026-12-28).** REQ-SAVE-10 (Stop) is new and is built first, as its own run and merge. REQ-SAVE-02, 03, 05 and 07 and the limits changed; Q-06, Q-08 and Q-09 are closed. No ID was reused.
 
 **Revision 2 (2026-12-28).** Takes in the TA's answers (design, section 11). REQ-SAVE-03, 04, 05, 07 and 08 changed; Q-01 to Q-05 and Q-07 are closed; Q-08 is new. 05d is turned round. No ID was reused.
 
@@ -49,20 +49,20 @@ Source: documentation (design, section 2b; ADR-016); Domain expert D1, D7; choic
 | ID | Criterion | Test |
 |---|---|---|
 | 10a | Given a core that writes its save only when the game is unloaded, When the person saves in the game and presses Stop, Then that save is there at the next start | A1; real machine with a Neo Geo Pocket or Lynx game |
-| 10b | Given any console game, When the person presses Stop, Then the battery save of that moment is written, the play time is counted, and with carry on switched on the carry-on state of that moment is written after the save (from run E3 on, not for Dreamcast and GameCube, 07i) | A2; none for the play time of an ordinary Stop |
+| 10b | Given any console game, When the person presses Stop, Then the battery save of that moment is written, the play time is counted, and with carry on switched on the carry-on state of that moment is written after the save (from run E3 on, not for Dreamcast and GameCube, 07i) | A2; A11 for the play time |
 | 10c | Given a game that does not answer, Then it is still alive 2.9 s after Stop and is ended at 3 s | A3 |
 | 10d | Given a game that answered (it left the game) but whose core does not finish, Then it is not ended at 3 s but at 10 s after Stop, and its play time counts | A4 |
-| 10e | Given Stop was pressed, When it is pressed again more than 1 s later, Then the game is ended at once. A second press within 1 s (a double click) changes nothing | A5 |
+| 10e | Given Stop was pressed, When it is pressed again, once or more, before or after the game answered, Then nothing changes: the game is not ended by it, and the 3 s and 10 s still count from the first Stop | A5 |
 | 10f | Given the game is paused, or "Quit the game?" is open, When the person presses Stop, Then it closes as in 10b and asks nothing | A6; paused also on a real machine |
 | 10g | Given Stop comes before the first picture of the game, Then no save, copy or state is written or renamed. A game still loading after 3 s is ended | A7; A3 |
 | 10h | Given a console game is open, When the person quits vuretro or vuretro crashes, Then the game stays open and can be saved and closed by its own window, as today | A8 for the runner; reading for the app |
-| 10i | Given the game has gone already, or the request cannot be sent, Then Stop ends it as today and no error is shown | none |
+| 10i | Given the game has gone already, or the request cannot be sent, Then Stop ends what is left at once, as today, and no error is shown | A9 |
 | 10j | Given a Windows, Steam or native game, Then Stop works as before this change | A8; existing tests |
-| 10k | Given Stop was pressed and the game is not gone yet, Then "Playing" stays and no other game can be started; both end when the game is gone (REQ-LOCK-06) | none |
+| 10k | Given Stop was pressed and the game is not gone yet, Then "Playing" stays and no other game can be started; both end when the game is gone (REQ-LOCK-06) | A10 |
 
 **What the person sees.** The picture stands still, the window goes, then "Playing" goes. Usually well under a second (estimate); at most 10 s. Nothing new is shown while it waits.
 
-**What is lost when a game is ended by a limit or a second Stop:** what a crash loses (table above). The battery save and state on the disk stay whole once REQ-SAVE-01 is built; run R1 comes before it.
+**What is lost when a game is ended by a limit:** what a crash loses (table above). The battery save and state on the disk stay whole once REQ-SAVE-01 is built; run R1 comes before it.
 
 ### REQ-SAVE-01: Whole or not at all (S1)
 Source: documentation; backlog criteria (1), (2). For battery saves and save states.
@@ -175,7 +175,7 @@ Source: documentation (design, section 4).
 ## Limits the person should know
 - **Cores that write their own files.** Eleven default cores do, among them those of Saturn, Neo Geo and arcade, DS, Dreamcast, GameCube, PS2, PSP and 3DS; some others do in part (list: Domain expert's report, section 2). vuretro does not see those writes. Stop lets them finish (REQ-SAVE-10) and carrying on does not bring back an older card (07h, 07i). Nothing else holds for them: a crash or a full disk can cut a file, and there is no earlier copy (but see 03d), no notice, and no message when a file cannot be read. After a crash, the five cores named under "Problem" lose every save of the session.
 - **Shared memory cards.** Dreamcast and PS2 keep one card for all games. By the documentation of the cores it lies in the `system/` folder, which vuretro's backup does not hold.
-- **A second Stop** more than 1 s after the first ends the game at once, also while a slow core is still writing its save.
+- **A game that hangs** cannot be ended faster by pressing Stop again: it takes 3 s, or 10 s when only its core hangs at the end.
 - **A save that fails at Stop** is only in the log: the title bar is gone.
 - **The Dock's Quit on the game, and logging out of the Mac,** were not checked. They probably end the game without its last save.
 - **Quitting vuretro during a game** loses the play time of that session, as today.
@@ -197,9 +197,7 @@ None of Wine or installers. From the Domain expert's report of 2026-12-28, read 
 - RULE-CORE-04: the save size a core reports can change while it runs (`genesis_plus_gx`).
 
 ## Open questions
-| ID | Question | BA's proposal | Who |
-|---|---|---|---|
-| Q-09 | A second Stop after 1 s ends the game even when it has answered and its core is just writing (10e). Nothing on the screen says that it is closing, so an impatient second press is likely, and for the five cores of RULE-CORE-02 it loses the session: the very fault this item cures | Once the game has answered, a second Stop does nothing and the 10 s limit decides. Before that, it ends the game at once as designed | TA, before R1 if possible |
+None is open.
 
 **Closed (the TA, 2026-12-28; design, section 11; decided on recommendation)**
 
@@ -213,6 +211,7 @@ None of Wine or installers. From the Domain expert's report of 2026-12-28, read 
 | Q-06 | Which cores write their own files? | Answered by the Domain expert: eleven default cores, some others in part. No core option is changed for the person | REQ-SAVE-10, 02e, 03d, 07h, 07i, Limits |
 | Q-07 | Is the title bar enough in full screen? | For this item yes; the text stays until a save works | 08a |
 | Q-08 | Can the carry-on state replace a save that the person put back by hand? | Yes, still: a renamed file keeps its old time. The message and the guide say to move the state out too; the code follows in run E4, after option A, and not for the cores of 07h and 07i | "What the person can do then" under REQ-SAVE-05 |
+| Q-09 | May a second Stop end a game that is still writing its save? | No, a second Stop never ends it, also before the game answered; the two limits decide | 10e |
 
 ## Not verified
 Nothing was run: no app, no core, no test. What the cores do is the Domain expert's reading of their sources; the versions on a person's Mac can be older. The limits of 3 s and 10 s are estimates: no core was timed while it closes. How often real games pause while saving, or leave a blank save when a new game begins, was not measured. The user's data folder was not opened.
