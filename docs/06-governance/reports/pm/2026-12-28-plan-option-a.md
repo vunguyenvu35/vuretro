@@ -29,6 +29,20 @@ The user approved tonight's recommendations in advance and expects a report on 2
 
 Rust builds take turns, Steam first (the coordinator, same evening: start one only when fewer than three run).
 
+## 0a. Where the Steam feature stops
+The user, 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc tính năng steam feature phải co điểm dừng". What follows is **the PM's reading of these words, for the user to correct**; the user has not confirmed it. The fixed list of 37 does not change.
+
+**1. Finished when these three are done:**
+- (a) DEF-035 has the Tester's PASS and is merged.
+- (b) STEAM-1 slice 4: the guide brought up to date, the contracts, and a clean-up list that the TA fixes **before** the run. One Engineer run, one Tester run, no new behaviour.
+- (c) The user's Steam tries (part 1 of `THU-NGHIEM.md` beside the build of 2026-12-29) are answered, and what fails there and is of a kind named in point 2 is cured. This closes STEAM-STARTING-1, DEF-034, STEAM-TRAY-1 and STEAM-DOCK-2, and STEAM-KEYFOCUS-1 with the key step of try 4.
+
+**2. After that only these reopen it:** Steam does not open, or a Steam game does not start; a game, a save or a setting is lost; a process stays behind after quitting; keys do not reach a game; vuretro says something false about Steam. Everything else is logged as New and not worked on without the user's word.
+
+**3. Not part of it, all stay New:** STEAM-OPEN-ODDWIN-1, STEAM-OPEN-BADLOOK-1, TEST-STEAM-TELL-HANG-1, STEAM-WATCH-PANIC-1, STEAM-PREP-PANIC-1, STEAM-SIGNIN-TEXT-1, STEAM-FRONT-1, STEAM-TOOLTIP-1, STEAM-HOME-1, STEAM-DNS-1, STEAM-ANTICHEAT-1, STEAM-ENGINE-MARK-1, STEAMTRAY-NOFOLLOW-1. STEAM-LGPL-REL-1 is needed only before a build is given to other people.
+
+PC-HANDOFF-1 and RAISE-WRONG-WINE-1 touch the Steam folder or its games, but are items of their own in option A: they do not hold the Steam feature open.
+
 ## 1. Waves
 E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), without repeats.
 
@@ -59,7 +73,7 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | **5** | WIZ-ARCHIVE step 2, then 5b | E3 D1 T2 | 4b and REN-04 merged | none |
 | | WIZ-ARCHIVE-CRASH, code | E1 T1 | 3b and step 2 merged | as wave 2 |
 | | SEC-AUDIT-1.1, code | E3 T1 | SEC-AUDIT-1.3 step 1 and 4b merged | none (CD-048) |
-| | STEAM-1 slice 4 (guide, contracts, clean-up) | TA1 E1 T1 | all Steam items merged | none |
+| | STEAM-1 slice 4 (guide, contracts, clean-up by the TA's list; no new behaviour) | TA1 E1 T1 | DEF-035 merged; the last code of the Steam feature (section 0a) | none |
 | **Build 2** | final build, the user's last tries, full suite | PM1 T1 | all above | **"test all"** and the user's final yes |
 
 The rows add up to about 93 runs. The designs of 2026-12-28 added 15: 8 for SEC-AUDIT-1.3, 4 for PC-HANDOFF-1 and 3 for SEC-AUDIT-1.1. The three added items are 7 more. With merges and about one repeat in five it is about 120, against the 90 of CD-046. Faults found in the user's tries are not in it.

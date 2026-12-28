@@ -85,6 +85,22 @@ Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn 
 - DXMT-EMPTY-DESKTOP-1: chương trình không mở được để lại màn hình trống và "Playing".
 - STEAM-PREP-PANIC-1, STEAM-SIGNIN-TEXT-1, và hai việc của nhóm: TEST-HOMEPAD-1, SMOKE-DATA-1.
 
+### Tính năng Steam dừng ở đâu
+Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc tính năng steam feature phải co điểm dừng". Dưới đây là **cách nhóm hiểu lời bạn, bạn chưa xác nhận**; sai chỗ nào thì sửa chỗ đó. Danh sách 37 mục không đổi.
+
+**Xong khi đủ ba việc:**
+1. Sửa xong lỗi Dock có thể hiện hai icon ở lần mở Steam đầu tiên (DEF-035), đã kiểm tra và đã vào `main`.
+2. Phần cuối của STEAM-1: cập nhật hướng dẫn, tài liệu giao tiếp, và dọn code theo một danh sách chốt trước. Không thêm gì mới.
+3. Bạn trả lời các bước Steam (Phần 1 của `THU-NGHIEM.md` cạnh bản thử), và lỗi nặng nào gặp ở đó được sửa xong.
+
+**Sau đó chỉ làm tiếp khi:** Steam không mở hoặc game Steam không chạy; mất game, file save hoặc cài đặt; còn tiến trình sót sau khi thoát; phím không vào game; hoặc vuretro nói sai về Steam. Mọi thứ khác chỉ được ghi lại, không làm nếu bạn chưa nói.
+
+**Không nằm trong phần này:** 13 mục nhỏ về Steam đã ghi lại (có trong [kế hoạch](2026-12-28-plan-option-a.md), phần 0a). STEAM-LGPL-REL-1 chỉ cần làm trước khi đưa bản build cho người khác. PC-HANDOFF-1 và RAISE-WRONG-WINE-1 vẫn làm trong danh sách 37, nhưng không giữ tính năng Steam mở.
+
+| Câu hỏi | Ý bạn |
+|---|---|
+| Điểm dừng này có đúng ý bạn không? | |
+
 ## B. Buổi thử cuối, chỉ bạn làm được (khoảng 35 phút, nghỉ giữa chừng được)
 **Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau. **Bản thử ngày 2026-12-29** (chưa phải bản cuối; có thẻ "Opening Steam…" và SEC-AUDIT-1.3 bước 1, chưa có bước 2): `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-ef01b77/Vuretro.app`. Các bước thử của bản này nằm trong `THU-NGHIEM.md` cạnh app; bước nào đã đạt ở đó và không có thay đổi sau đó thì không phải làm lại.
 
