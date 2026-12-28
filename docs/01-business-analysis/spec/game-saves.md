@@ -1,14 +1,16 @@
 ---
 id: SPEC-GAME-SAVES
-status: review (revision 3; decided on recommendation 2026-12-28, under the user's approval in advance of that evening, CD-046 section 8; stays in the final review)
-date: 2026-12-28
+status: review (revision 3: decided on recommendation 2026-12-28, under the user's approval in advance of that evening, CD-046 section 8; revision 4: added on the TA's ruling, not claimed under that approval; all of it stays in the final review)
+date: 2026-12-29
 author-role: ba
-sources: docs/04-wbs/backlog.md (DATA-SAFE-SAVES-1); docs/03-design/DATA-SAFE-SAVES-1/tech-design.md (revision 3: rules S1 to S14, sections 2a, 2b and 11, tests A1 to A11 and B1 to B28); docs/02-architecture/adr/ADR-016-close-request-to-the-runner.md; docs/01-business-analysis/reports/domain-expert/2026-12-28-research-core-own-saves.md (D1 to D7, RULE-CORE-01 to 04); docs/04-wbs/context/DATA-SAFE-SAVES-1.md; docs/06-governance/decisions/CD-046.md; BA read of the code at 1b0446c, not run (crates/runner/src/core.rs, main.rs, headless.rs; crates/play/src/session.rs; crates/core/src/service.rs `begin`, `watch`; crates/library/src/adapters/launcher.rs; crates/settings/src/lib.rs; ui/src uses of `onGameEvent`)
+sources: docs/04-wbs/backlog.md (DATA-SAFE-SAVES-1); docs/03-design/DATA-SAFE-SAVES-1/tech-design.md (at 77aef01: rules S1 to S15, sections 2a, 2b, 11 and 12, tests A1 to A11 and B1 to B31); docs/02-architecture/adr/ADR-016-close-request-to-the-runner.md; docs/01-business-analysis/reports/domain-expert/2026-12-28-research-core-own-saves.md (D1 to D7, RULE-CORE-01 to 04); docs/04-wbs/context/DATA-SAFE-SAVES-1.md; docs/06-governance/decisions/CD-046.md; BA read of the code at 1b0446c, not run (crates/runner/src/core.rs, main.rs, headless.rs; crates/play/src/session.rs; crates/core/src/service.rs `begin`, `watch`; crates/library/src/adapters/launcher.rs; crates/settings/src/lib.rs; ui/src uses of `onGameEvent`)
 links: DATA-SAFE-SAVES-1 (docs/04-wbs/backlog.md); docs/03-design/DATA-SAFE-SAVES-1/tech-design.md; SEC-AUDIT-1.3
 ---
 # A game's save is whole, or the old one stays
 
 **Status.** The user chose to do this item on 2026-12-28 ("Thêm cả ba"). The seven choices of the design (section 8) are decided on recommendation: two earlier copies, of battery saves only; a save that cannot be read stops the start of the game; a save is written 2 to 4 s after the game saved; after a crash the game starts from its own last save, and Dreamcast and GameCube never carry on; a failed save is told in the title bar; Stop closes the game properly; quitting vuretro leaves a console game open. They stand under the user's approval in advance for the evening of 2026-12-28: "Tôi duyệt mọi khuyến nghị của bạn trong tối nay. Mục tiêu là làm xong tính năng này xong mai report cho tôi" (CD-046, section 8). ADR-016 (how the app asks a game to close) is taken on the main session's recommendation under the same word. The user has not looked at this text, the choices or the ADR one by one, so all of it stays in the final review and can still be undone.
+
+**Revision 4 (2026-12-29).** Takes in the TA's rulings after run E1 (design, section 12). Changed: 03a, 03c, 04a, 04c, 04d. New: 03e, 04g, 04h, 04i. Each is marked **(R4)**: added on the TA's ruling, for the user's final review. No ID was reused.
 
 **Revision 3 (2026-12-28).** REQ-SAVE-10 (Stop) is new and is built first, as its own run and merge. REQ-SAVE-02, 03, 05 and 07 and the limits changed; Q-06, Q-08 and Q-09 are closed. No ID was reused.
 
@@ -16,7 +18,7 @@ links: DATA-SAFE-SAVES-1 (docs/04-wbs/backlog.md); docs/03-design/DATA-SAFE-SAVE
 
 **Scope.** Console games played through a core. Windows, Steam and native games keep their own saves and are not touched by this item.
 
-**Sourcing.** "documentation" = a rule of the design (S1 to S14). "observation" = read in the code, not run. "hypothesis" = the BA's proposal, not confirmed, with a question ID. No restricted reference source was used. "none" in a Test column means that the design has no such test yet.
+**Sourcing.** "documentation" = a rule of the design (S1 to S15). "observation" = read in the code, not run. "hypothesis" = the BA's proposal, not confirmed, with a question ID. No restricted reference source was used. "none" in a Test column means that the design has no such test yet.
 
 ## Problem (observation)
 A save empties the old file before it writes the new one, so an interruption can destroy both. Stop ends the game at once and loses what was saved in the game in the last 30 s. For five default cores (Saturn, Neo Geo Pocket, Lynx, and the machine memory of FBNeo and MAME 2003-Plus), which write only when the game is unloaded, Stop loses every save of the session. A save that cannot be read is treated as no save, and is overwritten 30 s later. Evidence: design, section 1.
@@ -28,6 +30,7 @@ A save empties the old file before it writes the new one, so an interruption can
 - **Earlier copies**: `saves/<game>.srm.bak` (the first) and `saves/<game>.srm.bak2` (the second, older).
 - **Set-aside state**: `saves/<game>.stateauto.old`, a carry-on state that is, or may be, older than the game's own save. `saves/<game>.stateauto.bak` is one that the core rejected or that could not be read.
 - **Blank**: no bytes, or every byte 0x00, or every byte 0xFF.
+- **Too little room** (R4; called "shorter" before): the save on the disk, without the 0xFF bytes at its end, is longer than the memory the core had at the start. It is about the core, not about a save whose last bytes changed.
 - **Whole**: the file is one complete write. It does not promise that the game had finished saving (see Limits).
 
 ## What the person keeps
@@ -37,7 +40,7 @@ A save empties the old file before it writes the new one, so an interruption can
 | The core crashes, or hangs and is killed | The battery save up to about 4 s before (30 s for a game whose memory never rests). The five cores named under "Problem" lose the session |
 | The game is killed, or the disk fills up, during a write | The old save, whole |
 | The save cannot be read | The file, untouched. The game does not start |
-| The game erases its save, or another core shortens it | The save as it was when the game was started, in an earlier copy, for a limited time (REQ-SAVE-04) |
+| The game erases its save, or another core has too little room for it | The save as it was when the game was started, in an earlier copy, for a limited time (REQ-SAVE-04) |
 | A crash, with carry on switched on | The game's own last save, not an older place (REQ-SAVE-07) |
 | The core writes its own files | Stop lets it finish. Otherwise **not protected: vuretro does not see them** |
 
@@ -88,22 +91,26 @@ Source: documentation; choice 1.
 
 | ID | Criterion | Test |
 |---|---|---|
-| 03a | Given a save exists, When the first write of a session comes, Then the first copy equals the save as it was at the start; later ordinary writes of that session do not touch it. The one exception is 04c | B5 |
+| 03a | Given a save exists, When the first write of a session comes, Then the first copy equals the save as it was at the start; later ordinary writes of that session do not touch it. The one exception is 04c. **(R4)** A save whose last bytes become 0xFF, and change back, is an ordinary write | B5; B30 |
 | 03b | Given three sessions with three different saves, Then the two copies hold the saves of the last two starts. A session with no write, or that starts from the same save as the first copy, moves nothing | B22 |
-| 03c | Given a backup with saves is made and restored, Then the save and its earlier copies are back | B14 |
+| 03c | Given a backup with saves is made and restored, Then the save and its earlier copies are back. **(R4)** Given a temporary file of an interrupted save is in `saves/`, Then the backup does not hold it, and holds the whole save beside it | B14 |
 | 03d | Given the default Saturn core, which writes `<game>.srm` itself when the game is unloaded, Then the first copy holds the save from the start of the session. REQ-SAVE-01, 02 and 04c cannot hold for this core | B28 |
+| 03e | **(R4)** Given two sessions that start from saves of the same length which differ only in the 0xFF bytes at the end, Then the copies move on as in 03b: the first copy moves to the second and is not dropped | B30 |
 
-### REQ-SAVE-04: A blank or shorter save (S4, S6, S7)
-Source: documentation. vuretro cannot know whether the person erased the save on purpose, so it obeys the game and keeps an earlier copy.
+### REQ-SAVE-04: A blank save, or a core with too little room (S4, S6, S7, S13, S15)
+Source: documentation. vuretro cannot know whether the person erased the save on purpose, so it obeys the game and keeps an earlier copy. 04h and 04i are the two cases where it does not simply obey.
 
 | ID | Criterion | Test |
 |---|---|---|
-| 04a | Given the game erased its save, on purpose or not, When it is written, Then the file is blank, and the first copy still holds the good save, also after a second session with a blank save | B6 |
+| 04a | Given the game erased its save, on purpose or not, When it is written, Then the file is blank, and the first copy still holds the good save, also after a second session with a blank save. **(R4)** Except 04h | B6 |
 | 04b | Given a save of 128 KiB and a core that has room for 32 KiB, Then nothing is written until the game changes it, and then an earlier copy holds all 128 KiB, also in later sessions with that core | B8; B6 |
-| 04c | Given a blank or shorter memory over a good save, Then it is written only when the first copy is byte for byte **the save being replaced**. If it is not, that save is copied first, also in the middle of a session. If that fails, nothing is written and the person is told (REQ-SAVE-08). A copy of another save is not enough | B19; B20; B9 |
-| 04d | Given no copy can be made and the new save is neither blank nor shorter, Then it is written and the failed copy is logged | B9 |
+| 04c | **(R4: "too little room" replaces "shorter")** Given a good save, and a memory that is blank or a core with too little room for that save, Then it is written only when the first copy is byte for byte **the save being replaced**. If it is not, that save is copied first, also in the middle of a session. If that fails, nothing is written and the person is told (REQ-SAVE-08). A copy of another save is not enough | B19; B20; B9 |
+| 04d | Given no copy can be made, the new save is not blank and the core has room enough, Then it is written and the failed copy is logged. **(R4)** Except 04i | B9 |
 | 04e | Given a save file of 0 bytes, Then the first good earlier copy is loaded and this is logged. Given a file full of 0x00 or 0xFF, Then **that file** is loaded, so a save the person erased does not come back | B10; B21 |
 | 04f | Given there is no save file but an earlier copy (the person removed the save to start fresh) and nothing to carry on from, Then the game starts new, and the copies are neither loaded nor changed | B21 (with carry on: Q-08) |
+| 04g | **(R4)** Given a good save and a core that had save memory at the start, When the game erases the save and the core reports 0 bytes but still says where its memory is, Then the file is written full of 0xFF in the length the memory had at the start, the good save is in the first copy, and the next start gives the erased save, not the copy | B29 |
+| 04h | **(R4)** Given a core that had save memory at the start, When it reports 0 bytes and no longer says where its memory is, Then nothing is written and the save stays | B29 |
+| 04i | **(R4)** Given a good save and a core that offers its save memory only after the start, Then nothing is written while that memory is blank. Once the game has saved, it is written only after the save from the start is in the first copy, whatever its length. If that copy cannot be made, it is not written and the person is told (REQ-SAVE-08) | B31 |
 
 **How long an earlier copy lasts.** Many games write a new, not blank save as soon as a new game begins. The old progress is then in the first copy for that session and in the second for the next one that writes. It is gone at the first write of the third. A person who wants it back must act before that.
 
@@ -181,6 +188,8 @@ Source: documentation (design, section 4).
 - **Quitting vuretro during a game** loses the play time of that session, as today.
 - **The game was still saving.** vuretro sees only the memory, not when the game has finished. If a game pauses for 2 s or more in the middle of saving, never rests, or the person pauses or stops it in that moment (Stop does not wait for the game to finish saving), the file can hold a half-made save. The next write mends it; if there is none, the earlier copy is the way back.
 - **Two copies only.** Three sessions that write a bad save that is not blank replace both. A game that erases and rewrites its save several times in one session can do so at once. A backup is the only longer protection.
+- **(R4) A core that offers its save memory only after the start** (none is known) starts every session without the person's save, as before this item. Only the log says so. The two copies then hold the last two saves, so an older one is gone at the third session that saves.
+- **(R4) An erased save can come back** when the core stops saying where its memory is (04h). The TA believes that `genesis_plus_gx` keeps saying it, from memory, not looked up.
 - **Loading an old save state or rewinding** also brings back the battery save of that moment, and it is now written within seconds.
 - **Full screen** hides the title bar: a failed save is seen only when the person leaves full screen. If they press Stop from there, they never see it.
 - Two games with the same file name on two systems share one save (design, section 9; a row of its own is proposed).
