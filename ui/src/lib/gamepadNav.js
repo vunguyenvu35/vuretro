@@ -66,7 +66,8 @@ const FOCUSABLE = 'button:not([disabled]), [role="button"]:not([aria-disabled="t
 function focusables() {
   return [...document.querySelectorAll(FOCUSABLE)].filter((el) => {
     const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[inert], [data-no-pad]'); // data-no-pad: a card that goes by itself
+    return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[inert]')
+      && !el.closest('[data-no-pad]'); // a card that goes by itself
   });
 }
 
