@@ -32,7 +32,7 @@ One major defect, T8: an opening whose looks keep panicking never ends. Everythi
 | T-3 pair, 400 runs; T-4, 100 runs | run: 0 failed; 0 failed |
 | T-4 with the turn kept on purpose | run: fails after 30.01 s with "it hangs", as wanted |
 | Extra cases, section 4 | run: 10 passed, 2 failed (T8, T6b) |
-| Code broken on purpose, section 5 | run: 31 changes, 29 caught |
+| Code broken on purpose, section 5 | run: 32 changes, 30 caught |
 | Cost of a look, release build | run: section 6 |
 | runner tests | skipped: no file of the runner changed and it does not use the changed API; its clippy compiles it |
 | UI tests, `npm run build`, screenshots | skipped: the page is not in this verdict and has its own test |
@@ -65,7 +65,7 @@ One major defect, T8: an opening whose looks keep panicking never ends. Everythi
 | Two failed or refused, all 36 pairs in both orders | `closed` with the log of the first real failure; no end when both were refused | yes, most pairs |
 | Steam gone from 30 s to 45 s while a joined press starts it | no `closed`, then `window` | **partly:** no test goes on to `window` after the gap |
 | Remove Steam after F2 | `openEnd` null, nothing watched | yes, on the pure states only |
-| 8 real threads: presses, panics in presses and looks, quit, Remove Steam, answers, the supervisor; 21 runs | no deadlock; numbers grow and none comes twice; no event repeats the one before; stages never go back; no ended opening returns; in the two runs whose output was read, the last event was the true state | no |
+| 8 real threads: presses, panics in presses and looks, quit, Remove Steam, answers, the supervisor; 22 runs | no deadlock; numbers grow and none comes twice; no event repeats the one before; stages never go back; no ended opening returns; in the two runs whose output was read, the last event was the true state | no |
 | Quit and Remove Steam while a start blocks | closed without waiting for the press; nothing left; the thread sleeps | only without threads |
 | The first press panics while a joined one goes well | goes on, `window`, notice due | no |
 | One look panics | the opening still ends at 300 s | no |
@@ -79,7 +79,7 @@ One major defect, T8: an opening whose looks keep panicking never ends. Everythi
 - The threads ran with a copy of the shell's loop, because `watch_openings` needs a running app.
 
 ## 5. Code broken on purpose
-Caught: 18 of 18 in the core, 7 of 9 in the library, 4 of 4 in src-tauri.
+Caught: 18 of 18 in the core, 8 of 10 in the library, 4 of 4 in src-tauri.
 - Not caught: the app's own `steam.exe` counts as Steam before the list of processes has it (`know_steam`, `child.is_some()`). A small gap in the tests, not a fault.
 - The other one changed nothing that can be seen (`cold` stayed false), so it proves nothing.
 - Not covered by any test, by reading: `watch_openings` itself, that is, the panic guard around a tick and the supervisor's use of `steam_news_of`.
