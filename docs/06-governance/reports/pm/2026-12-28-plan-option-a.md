@@ -21,11 +21,11 @@ The user chose it on 2026-12-28: "A: bản hoàn chỉnh Mac". The list is fixed
 
 ## 0. The evening of 2026-12-28: order, and what may start
 The user approved tonight's recommendations in advance and expects a report on 2026-12-29 (CD-046 section 8). The order is the coordinator's.
-1. **STEAM-STARTING-1 with DEF-034 slice B: may start now**, first of all; then a local build. The branch `feature/STEAM-STARTING-1` first takes in `main`. No other item may work in `crates/library/src/adapters/steam/` meanwhile.
+1. **STEAM-STARTING-1 with DEF-034 slice B: merged 2026-12-29 (1174783)**; a local build for the user follows. The folder `crates/library/src/adapters/steam/` is free again.
 2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** RAISE-WRONG-WINE-1 (same file) may start now.
 3. **Beside it: SEC-AUDIT-1.3 step 1**, in work on `design/SEC-AUDIT-1.3` (the storage adapter only).
 4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** E1 to E3 wait for number 3.
-5. Then the rest, by the table below. Still waiting for STEAM-STARTING-1: DEF-035, the code of PC-HANDOFF-1, PLAY-LOCK-01, SEC-AUDIT-1.3 step 2.
+5. Then the rest, by the table below. **May start now:** DEF-035 or the code of PC-HANDOFF-1 (not both at once, same Steam folder), PLAY-LOCK-01. SEC-AUDIT-1.3 step 2 waits for step 1 and does not run beside PLAY-LOCK-01.
 
 Rust builds take turns, Steam first (the coordinator, same evening: start one only when fewer than three run).
 
@@ -40,7 +40,7 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | SEC-AUDIT-1.3 with 1.2, design | TA1 | **ready** (11e99ea): level 2, two steps | none |
 | | PC-HANDOFF-1, design | TA1 | **ready** (28cc905): level 1 | none |
 | | PC-HANDOFF-1, spec and Wine Staging check | BA1, Domain expert 1 | the design; the check uses an engine and a prefix of the team's own | none |
-| **2** | STEAM-STARTING-1 with DEF-034 slice B | E6 D1 T2 | **may start now** (slice A is merged). The first run also fixes TEST-STEAM-UNSTEADY-1. **Run 0 ends with one Steam start by the Engineer in the team's test prefix (section 4); run 4 waits for its log** | none for the screens (approved); Q-25 (P-32) for slice B |
+| **2** | STEAM-STARTING-1 with DEF-034 slice B | done | **merged 2026-12-29 (1174783)**, TEST-STEAM-UNSTEADY-1 with it | none |
 | | SEC-AUDIT-1.3 with 1.2, step 1 (safe reading and saving) | BA1 E3 T1 TA1 | spec and design ready (8bdac15); the three Engineer runs share one merge | none (the clean-up offer: decided by the user, CD-047; the rest on recommendation) |
 | | DATA-SAFE-SAVES-1 R1 (Stop closes a console game properly) | done | **merged 2026-12-28 (62ea62f)** | none |
 | | DATA-SAFE-SAVES-1 (three runs, E1 to E3) and SCAN-UNREADABLE-1 (one), code | E4 T1 | SEC-AUDIT-1.3 step 1 merged; E3 also after PC-HANDOFF-1 and REN-04 (`launcher.rs`) if they are started first (they use its safe-file part and its check in `native_installer.rs`); one test round for both | none (on recommendation) |

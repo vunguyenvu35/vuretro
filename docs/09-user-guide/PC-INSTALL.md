@@ -266,11 +266,7 @@ vuretro runs Steam with a small change to Wine's macOS part, made for vuretro's 
 
 The old known issue "Steam's menu-bar menu does not close" no longer happens in vuretro's Steam, because Steam has no menu-bar item to open.
 
-If the changed part cannot be used (for example when vuretro's data folder is on a disk that is not APFS), Steam still starts as before, with no message: that run shows two Steam icons in the Dock and the Steam menu-bar item, and vuretro tries again the next time Steam starts. If that menu then stays open, click an item in it (for example **Library**) to close it, or quit vuretro. The changed part is Wine code under the LGPL; its source is in the repository (see `THIRD-PARTY-NOTICES.md`).
-
-<!-- DEF-034, with slice B (approved 2026-12-28; REQ-STEAMPATCH-38). Not visible to readers. When slice B is merged, this replaces the first sentence of the paragraph above, and this comment is removed:
-If the changed part cannot be used (for example when vuretro's data folder is on a disk that is not APFS), Steam still starts as before, and vuretro tells you: "Steam is running without Vuretro's fix for the Dock and menu bar." That run shows two Steam icons in the Dock and the Steam menu-bar item, and vuretro tries again the next time Steam starts. If the message also says how to bring the fix back, finish your game, quit and reopen vuretro, then open Steam. If it does not, there is nothing you need to do; on a disk that is not APFS the message comes at every Steam start.
--->
+If the changed part cannot be used (for example when vuretro's data folder is on a disk that is not APFS), Steam still starts as before, and vuretro tells you: "Steam is running without Vuretro's fix for the Dock and menu bar." That run shows two Steam icons in the Dock and the Steam menu-bar item, and vuretro tries again the next time Steam starts. If the message also says how to bring the fix back, finish your game, quit and reopen vuretro, then open Steam. If it does not, there is nothing you need to do; on a disk that is not APFS the message comes at every Steam start. If that menu then stays open, click an item in it (for example **Library**) to close it, or quit vuretro. The changed part is Wine code under the LGPL; its source is in the repository (see `THIRD-PARTY-NOTICES.md`).
 
 ### Known issue: Steam's Store shows "We are unable to reach the server"
 

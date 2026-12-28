@@ -89,7 +89,7 @@ Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn 
 
 | # | Bạn làm | Câu hỏi | Mục |
 |---|---|---|---|
-| 0 | Mở Terminal, chạy `ps -axo pid,lstart,command \| grep -i '[w]inedevice'`. Đừng tự tắt tiến trình nào | Có dòng nào hiện ra không? Nếu có, chép lại cho nhóm. Không có gì cũng là bình thường | DEF-034 |
+| 0 | Mở Terminal, chạy `ps -axo pid,lstart,command \| grep -iE '[s]team\.exe\|[s]teamwebhelper\|[w]inedevice\|[w]ineserver'`. Đừng tự tắt tiến trình nào | Có dòng nào hiện ra không? Nếu có, chép lại cho nhóm. Không có gì cũng là bình thường | DEF-034 |
 
 **Phần 1: game (khoảng 20 phút, chưa mở Steam)**
 
@@ -109,7 +109,7 @@ Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn 
 
 | # | Bạn làm | Câu hỏi | Mục |
 |---|---|---|---|
-| 7 | Bấm Open Steam **một lần**, chờ cửa sổ | Có thẻ "Opening Steam…" cho tới khi cửa sổ hiện không? Có một icon trong Dock và không có mục Steam trên thanh menu không? | STEAM-STARTING-1, STEAM-TRAY-1 |
+| 7 | Bấm Open Steam **một lần**, chờ cửa sổ | Có thẻ "Opening Steam…" cho tới khi cửa sổ hiện không? Thẻ có hiện ngay khi bấm không? Có một icon trong Dock và không có mục Steam trên thanh menu không? Nếu macOS hỏi cấp quyền gì: đừng bấm gì, báo nhóm | STEAM-STARTING-1, STEAM-TRAY-1 |
 | 7a | Mở `~/Library/Application Support/dev.vuvn.vuretro/logs/steam.log`, gửi nhóm các dòng có `before the start of Steam:`, `leftover processes` và `Steam's engine:` | Có `the patched copy` không? Số ms thêm vào: tối đa 20 khi không có chương trình Windows nào chạy, khoảng 1000 khi có tiến trình sót. `ended … leftover processes` chỉ có khi bước 0 thấy tiến trình sót của Steam | DEF-034 |
 | 8 | Thu nhỏ Steam rồi bấm icon; nhấn Cmd+H, chờ 5 giây rồi bấm icon; chuyển qua lại app khác 3 lần, thêm 1 lần khi Steam ở Space khác | Icon có luôn còn và Steam có hiện lại không? Cmd+H có ẩn được Steam không? | STEAM-DOCK-2 |
 | 9 | Để Steam toàn màn hình 30 giây rồi đóng bằng nút X | Icon có mất sau khoảng 2 giây, không còn Space trống không? | STEAM-DOCK-2 |
@@ -117,6 +117,8 @@ Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn 
 | 11 | Khi Steam đang mở và không có game nào chưa lưu, thoát vuretro bằng Cmd+Q và bấm giờ. Rồi chạy lại lệnh ở bước 0, và tìm `steam` trong Activity Monitor | Thoát có xong trong 35 giây không? Còn tiến trình nào của Steam không? (`winedevice.exe` của một game Windows khác có thể còn) | STEAM-TRAY-1, DEF-034 |
 | 11a | Mở lại vuretro, bấm Open Steam rồi bấm thêm lần nữa khi Steam đang mở lên (nếu nút còn bấm được). Xem lại `steam.log` | Có đúng một dòng `Steam's engine:`, và là `the patched copy` không? | DEF-034 |
 | 11b | Nếu muốn: thoát vuretro và chờ nó tắt hẳn, mở lại, bấm Open Steam rồi thoát vuretro ngay trong vài giây | Steam có tự hiện lên sau đó không? (không được hiện, và không có thông báo nào) | DEF-034 |
+| 11c | Đóng hẳn Steam (thoát vuretro rồi mở lại). Trong menu của một game Steam chọn "Uninstall in Steam…". Khi Steam hỏi, bấm **Cancel** | Có thẻ "Opening Steam…" nói về việc gỡ game, và mất khi câu hỏi của Steam hiện ra không? Game còn nguyên không? | STEAM-STARTING-1 |
+| 11d | Chỉ khi hộp "Sign in to Steam" tự hiện: bấm Open Steam trong hộp đó | Hộp có báo Steam đang mở không? Không hiện thì bỏ qua, đừng đăng xuất để thử | STEAM-STARTING-1 |
 | 12 | Nếu muốn, không tính trong 35 phút: mở cửa hàng, cài một game nhỏ; chơi 5 phút toàn màn hình; chơi một game Direct3D 11 | Có chạy được không? | STEAM-TRAY-1 |
 
 ## C. Chưa bao giờ được kiểm tra
@@ -129,7 +131,7 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - File save mà 11 bộ giả lập mặc định tự ghi (có Saturn, DS, Dreamcast, GameCube, PS2, PSP, 3DS): mới biết qua đọc code và tài liệu, và vuretro chưa bảo vệ đủ.
 - Stop đóng game máy console đúng cách: mới chạy với một bộ giả lập giả, chưa thử với game thật (bước 6a đến 6c).
 - Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.
-- Steam: đăng nhập lại và Big Picture (bạn đã cho bỏ qua), thông báo của Steam hiện lên khi đang chơi, cửa sổ Steam tự cập nhật, bản sửa DEF-034 (phần A đã vào `main` ngày 2026-12-28, mới chạy trong bài kiểm tra tự động) trên một tiến trình Wine sót lại thật và trên Steam thật (hai lần gặp ngày 2026-12-28 đều được dừng bằng tay, theo lời bạn).
+- Steam: đăng nhập lại và Big Picture (bạn đã cho bỏ qua), thông báo của Steam hiện lên khi đang chơi, cửa sổ Steam tự cập nhật, thẻ "Opening Steam…" trong app thật (nhóm mới mở Steam thật một lần, ngoài app), thông báo Steam chạy thiếu bản vá, bản sửa DEF-034 (phần A đã vào `main` ngày 2026-12-28, mới chạy trong bài kiểm tra tự động) trên một tiến trình Wine sót lại thật và trên Steam thật (hai lần gặp ngày 2026-12-28 đều được dừng bằng tay, theo lời bạn).
 - Nguyên nhân KC Ultimate Masters tự tắt (WIN-45, không nằm trong 37 mục).
 - Toàn bộ bộ kiểm tra tự động ("test all"): chưa chạy, cần bạn nói.
 
