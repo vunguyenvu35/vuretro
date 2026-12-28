@@ -14,7 +14,7 @@
 //! `external` and `wine` is searched for, wherever it is. Nothing from the image is ever run.
 
 use super::machine::Graphics;
-use super::renderer_files::{self, Folder, Record};
+use super::renderer_files::Folder;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use vuretro_core::paths::Paths;
@@ -361,25 +361,29 @@ pub(super) fn libraries(paths: &Paths) -> PathBuf {
     dir(paths).join("lib/wine/x86_64-windows")
 }
 
-/// Put the toolkit's libraries in the Windows of a game, over those of Wine.
-pub(super) fn install(paths: &Paths, folders: &[Folder], record: &Record) -> Result<(), String> {
+/// Where the libraries for the 64-bit folder of a game's Windows (one of `folders`) are, and their
+/// names: as far as the import has them.
+pub(super) fn source(
+    paths: &Paths,
+    folders: &[Folder],
+) -> Result<(PathBuf, Vec<&'static str>), String> {
     if !imported(paths) {
         return Err("the Game Porting Toolkit is not imported".into());
     }
-    let from = libraries(paths);
-    let Some(system32) = folders.iter().find(|f| f.name == "system32") else {
+    if !folders.iter().any(|f| f.name == "system32") {
         return Err("this game's Windows has no 64-bit part: D3DMetal is for 64-bit games".into());
-    };
-    let names: Vec<&str> = DLLS
+    }
+    let from = libraries(paths);
+    let names = DLLS
         .into_iter()
         .filter(|dll| from.join(dll).is_file())
         .collect();
-    let done = renderer_files::put_in(system32, &from, &names, record);
-    renderer_files::failure(&done).map_or(Ok(()), Err)
+    Ok((from, names))
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::renderer_files::{failure, put_in, Record};
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
@@ -517,7 +521,9 @@ mod tests {
                 engine: PathBuf::from("/nowhere"),
                 known: Vec::new(),
             });
-            install(p, folder.as_slice(), &Record::default())
+            let (from, names) = source(p, folder.as_slice())?;
+            let done = put_in(&folder.unwrap(), &from, &names, &Record::default());
+            failure(&done).map_or(Ok(()), Err)
         };
         assert!(put(&p, &prefix).is_err(), "not imported yet");
         import(&p, &root.join("image")).unwrap();

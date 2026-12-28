@@ -20,6 +20,7 @@ use super::pc_profile;
 use super::pc_recipes::{self, Recipe};
 use super::pe_info;
 use super::renderer_files::{self, Folder, Outcome, Record};
+use super::safe_file;
 use crate::iso::Iso;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -946,7 +947,6 @@ struct RendererSource {
 /// it must know of: a change that is cut or that fails keeps the mark `CHANGING`, and the next
 /// call goes on from there. `fetch` gives the libraries of `wanted`; it is only asked when they
 /// are to be put in. Gives what was done with each library, and why the change stopped, if it did.
-#[cfg_attr(not(test), expect(dead_code, reason = "REN-04, run 2b calls it"))]
 fn settle_renderer(
     folders: &[Folder],
     wanted: &str,
@@ -1016,46 +1016,55 @@ fn settle_renderer(
     (outcomes, result.err())
 }
 
-/// Put DXVK in the Windows of a game: the libraries replace those of Wine for the game, with
-/// `WINEDLLOVERRIDES` saying so (see `spec`).
-fn install_dxvk(
+/// Where the libraries of `renderer` are for each of `folders`: fetched when they are not on this
+/// computer, or why they cannot be had.
+fn renderer_source(
+    paths: &Paths,
+    renderer: &str,
     folders: &[Folder],
-    dxvk: &Path,
-    rel: &DxvkRelease,
-    record: &Record,
-) -> Result<(), String> {
-    let done: Vec<Outcome> = folders
-        .iter()
-        .flat_map(|f| {
-            let from = if f.name == "system32" {
-                rel.x64
-            } else {
-                rel.x32
-            };
-            renderer_files::put_in(f, &dxvk.join(from), rel.dlls, record)
-        })
-        .collect();
-    renderer_files::failure(&done).map_or(Ok(()), Err)
+    log: &dyn Fn(&str),
+) -> Result<Vec<RendererSource>, String> {
+    if let Some((rel, _)) = dxvk_for(renderer) {
+        let dir = dxvk_dir(paths, rel, log)?;
+        return Ok([("system32", rel.x64), ("syswow64", rel.x32)]
+            .map(|(folder, bits)| RendererSource {
+                folder,
+                from: dir.join(bits),
+                names: rel.dlls.to_vec(),
+            })
+            .into());
+    }
+    if renderer == gptk::RENDERER {
+        gptk::ensure(paths, &super::machine::graphics())?;
+        let (from, names) = gptk::source(paths, folders)?;
+        return Ok(vec![RendererSource {
+            folder: "system32",
+            from,
+            names,
+        }]);
+    }
+    Ok(Vec::new())
 }
 
-/// Put the Unix library of a release (DXMT's `winemetal.so`) in the folder of Unix libraries of
-/// the engine `wine` is in (`<engine>/bin/wine` -> `<engine>/lib/wine/x86_64-unix`). Nothing to do
-/// for a release with none. It fails when the engine has no such folder (a 32-bit-only Wine).
-fn install_unix_lib(wine: &Path, dir: &Path, rel: &DxvkRelease) -> Result<(), String> {
-    let Some(lib) = rel.unix_lib else {
-        return Ok(());
-    };
-    let real = wine.canonicalize().unwrap_or_else(|_| wine.to_path_buf());
-    let target = real
-        .parent()
-        .and_then(Path::parent)
-        .map(|root| root.join("lib/wine/x86_64-unix"))
-        .filter(|t| t.is_dir())
-        .ok_or("the engine of this game has no lib/wine/x86_64-unix folder for winemetal.so")?;
-    let name = Path::new(lib).file_name().ok_or("bad library name")?;
-    std::fs::copy(dir.join(lib), target.join(name))
-        .map(|_| ())
-        .map_err(|e| format!("{}: {e}", name.to_string_lossy()))
+/// Give the Windows of a game the libraries of the renderer it is to use (`settle_renderer`). The
+/// game goes on without what could not be done, and the next call tries again. `done` is the
+/// game's file `ready`, which has to be there: one that is made here would make a half-made game
+/// look ready.
+fn change_renderer(
+    paths: &Paths,
+    env: &WineEnv,
+    wanted: &str,
+    ready: &mut Ready,
+    done: &Path,
+    log: &dyn Fn(&str),
+) {
+    let folders = library_folders(paths, &env.wine, &env.prefix);
+    let (outcomes, stopped) = settle_renderer(&folders, wanted, ready, done, || {
+        renderer_source(paths, wanted, &folders, log)
+    });
+    if let Some(e) = stopped.or_else(|| renderer_files::failure(&outcomes)) {
+        log(&format!("Could not set up the renderer: {e}"));
+    }
 }
 
 /// The name of the folder that holds the copy of an engine that has DXMT: from where the engine is.
@@ -1826,13 +1835,14 @@ impl Ready {
         })
     }
 
+    /// The file is one whole version at any moment, the old one or this one.
     fn write(&self, file: &Path) -> Result<(), String> {
         let mut text = format!("{}\n{}\n{}\n", self.program, self.size, self.mode);
         for m in &self.marks {
             text.push_str(m);
             text.push('\n');
         }
-        std::fs::write(file, text).map_err(|e| e.to_string())
+        safe_file::replace(file, |f| f.write_all(text.as_bytes())).map_err(|e| e.to_string())
     }
 
     fn framed(&self) -> bool {
@@ -2042,17 +2052,6 @@ fn apply_recipe(
     log: &dyn Fn(&str),
 ) -> Result<String, String> {
     write_stubs(recipe, game)?;
-    if let Some((rel, _)) = dxvk_for(&recipe.renderer) {
-        let dir = dxvk_dir(paths, rel, log)?;
-        let folders = library_folders(paths, &env.wine, &env.prefix);
-        install_dxvk(&folders, &dir, rel, &Record::default())?;
-        install_unix_lib(&env.wine, &dir, rel)?;
-    }
-    if recipe.renderer == gptk::RENDERER {
-        gptk::ensure(paths, &super::machine::graphics())?;
-        let folders = library_folders(paths, &env.wine, &env.prefix);
-        gptk::install(paths, &folders, &Record::default())?;
-    }
     let program = match &recipe.program {
         Some(p) => p.clone(),
         None => find_program(game)?,
@@ -2185,6 +2184,10 @@ pub fn prepare_with(
             .with_machine_env(engine_id.as_deref())
             .with_engine_env(engine_env);
         let launch = with_d3dmetal(paths, recipe, launch)?;
+        // for every game, also one whose profile was reset; after what can refuse this Play, so
+        // that a refused one changes no library
+        let wanted = recipe.map_or("wined3d", |r| r.renderer.as_str());
+        change_renderer(paths, &env, wanted, &mut ready, &done, log);
         if let Some(recipe) = recipe.filter(|r| r.revision != ready.revision()) {
             if disc.exists() {
                 match refresh(paths, &env, recipe, disc, &game, icon, &mut ready, log) {
@@ -2256,6 +2259,7 @@ pub fn prepare_with(
     .with_machine_env(engine_id.as_deref())
     .with_engine_env(engine_env);
     let launch = with_d3dmetal(paths, Some(recipe), launch)?;
+    change_renderer(paths, &env, &recipe.renderer, &mut ready, &done, log);
     Ok(start(&wine, &root, &ready, &launch, log))
 }
 
@@ -2379,7 +2383,7 @@ fn apply_display(profile: &PcProfile, folder: &Path, ready: &mut Ready) -> bool 
 }
 
 /// Put what the person chose into the Windows of a game that is set up already: the Windows
-/// version, DXVK, the window frame, the libraries it needs. Each is done once (a mark says so);
+/// version, the window frame, the libraries it needs. Each is done once (a mark says so);
 /// one that fails is told and the game goes on without it. `true` when `ready` changed.
 fn apply_profile(
     paths: &Paths,
@@ -2391,34 +2395,6 @@ fn apply_profile(
     log: &dyn Fn(&str),
 ) -> bool {
     let mut changed = apply_windows_version(env, profile.windows.as_deref(), &mut ready.marks, log);
-    if let Some((rel, mark)) = dxvk_for(&recipe.renderer) {
-        if !ready.marks.iter().any(|m| m == mark) {
-            let set_up = dxvk_dir(paths, rel, log).and_then(|dir| {
-                let folders = library_folders(paths, &env.wine, &env.prefix);
-                install_dxvk(&folders, &dir, rel, &Record::of(&ready.marks))?;
-                install_unix_lib(&env.wine, &dir, rel)
-            });
-            match set_up {
-                Ok(()) => {
-                    ready.marks.push(mark.into());
-                    changed = true;
-                }
-                Err(e) => log(&format!("Could not set up {}: {e}", rel.dir)),
-            }
-        }
-    }
-    if recipe.renderer == gptk::RENDERER && !ready.marks.iter().any(|m| m == gptk::MARK) {
-        match gptk::ensure(paths, &super::machine::graphics()).and_then(|()| {
-            let folders = library_folders(paths, &env.wine, &env.prefix);
-            gptk::install(paths, &folders, &Record::of(&ready.marks))
-        }) {
-            Ok(()) => {
-                ready.marks.push(gptk::MARK.into());
-                changed = true;
-            }
-            Err(e) => log(&format!("Could not set up D3DMetal: {e}")),
-        }
-    }
     if recipe.window == "frame"
         && !ready.framed()
         && add_window_frame(paths, folder, &ready.size, log)
@@ -3183,6 +3159,10 @@ fn apply_winetricks_within(
     Ok(outcome)
 }
 
+/// What the person reads when DXMT cannot be had (T3 of the screen spec of REN-04), before the
+/// reason.
+const NO_DXMT: &str = "DXMT could not be set up, and this game does not start without it: ";
+
 /// The Wine of a game, as `prepare_with` finds it: the engine the person chose or the one the
 /// renderer needs, fetched when it is not here. Gives the engine's id too.
 fn resolve_wine(
@@ -3194,7 +3174,7 @@ fn resolve_wine(
     let engine_id = engines::engine_for(profile.and_then(|p| p.engine.as_deref()), renderer);
     let mut wine = engines::locate_or_fetch(paths, engine_id.as_deref(), log)?;
     if renderer == Some("dxmt") {
-        wine = dxmt_engine(paths, &wine, log)?;
+        wine = dxmt_engine(paths, &wine, log).map_err(|e| format!("{NO_DXMT}{e}"))?;
     }
     Ok((engine_id, wine))
 }
@@ -4471,8 +4451,10 @@ fn install_into(
     apply_profile(paths, &env, &chosen, &effective, &folder, &mut ready, log);
     // REQ-WIZA-58: a game that came installed is added even when a runtime could not be, and says so
     let runtimes_failed = base_not_done(&effective, &ready.marks);
-    ready.write(&root.join("ready"))?;
+    let done = root.join("ready");
+    ready.write(&done)?;
     pc_profile::write(root, &chosen)?;
+    change_renderer(paths, &env, &effective.renderer, &mut ready, &done, log);
     std::fs::create_dir_all(entry.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
     // the library shows this as the size of the game: the file itself is a few bytes
     let size = activity(root).1;
@@ -6272,7 +6254,7 @@ exit 0
     }
 
     #[test]
-    fn dxmt_overrides_dxgi_too_and_puts_its_unix_library_in_the_engine() {
+    fn dxmt_overrides_dxgi_too() {
         let (wine, root) = (Path::new("/w/wine"), Path::new("/g"));
         let mut l = launch(false, false);
         l.dxmt = true;
@@ -6283,27 +6265,6 @@ exit 0
         assert_eq!(mark, "dxmt");
         assert!(rel.dlls.contains(&"winemetal.dll") && rel.dlls.contains(&"dxgi.dll"));
         assert_eq!(rel.sha256.len(), 64);
-
-        // engine/bin/wine and engine/lib/wine/x86_64-unix
-        let engine = temp("dxmt-engine");
-        std::fs::create_dir_all(engine.join("bin")).unwrap();
-        let rel_dir = temp("dxmt-release");
-        std::fs::create_dir_all(rel_dir.join("x86_64-unix")).unwrap();
-        std::fs::write(rel_dir.join("x86_64-unix/winemetal.so"), "so").unwrap();
-        let wine = engine.join("bin/wine");
-        // an engine with no folder for Unix libraries is refused
-        assert!(install_unix_lib(&wine, &rel_dir, rel).is_err());
-        std::fs::create_dir_all(engine.join("lib/wine/x86_64-unix")).unwrap();
-        install_unix_lib(&wine, &rel_dir, rel).unwrap();
-        assert_eq!(
-            std::fs::read(engine.join("lib/wine/x86_64-unix/winemetal.so")).unwrap(),
-            b"so"
-        );
-        // DXVK has no Unix library: nothing is done, whatever the engine
-        install_unix_lib(Path::new("/nowhere/bin/wine"), &rel_dir, &DXVK).unwrap();
-        for d in [engine, rel_dir] {
-            std::fs::remove_dir_all(d).unwrap();
-        }
     }
 
     #[test]
@@ -6388,16 +6349,13 @@ exit 0
 
         /// Start the game with this renderer, as far as its libraries are concerned.
         fn play(&mut self, renderer: &str) {
-            let mut recipe = pc_recipes::by_id("generic").clone();
-            recipe.renderer = renderer.into();
-            let folder = self.dir.join("game");
-            apply_profile(
+            let done = self.done();
+            change_renderer(
                 &self.paths,
                 &self.env,
-                &PcProfile::default(),
-                &recipe,
-                &folder,
+                renderer,
                 &mut self.ready,
+                &done,
                 &|_| {},
             );
         }
@@ -7272,7 +7230,22 @@ exit 0
         let paths = Paths::new(temp("dxvk-data"));
         let put = |prefix: &Path| {
             let folders = library_folders(&paths, Path::new("/nowhere/bin/wine"), prefix);
-            install_dxvk(&folders, &dxvk, &DXVK, &Record::default()).unwrap();
+            let mut ready = Ready {
+                program: "C:\\g.exe".into(),
+                size: "800x600".into(),
+                mode: "desktop".into(),
+                marks: Vec::new(),
+            };
+            let source = |folder, bits| RendererSource {
+                folder,
+                from: dxvk.join(bits),
+                names: DXVK.dlls.to_vec(),
+            };
+            let (outcomes, stopped) =
+                settle_renderer(&folders, "dxvk", &mut ready, &prefix.join("ready"), || {
+                    Ok(vec![source("system32", "x64"), source("syswow64", "x32")])
+                });
+            assert_eq!((renderer_files::failure(&outcomes), stopped), (None, None));
         };
         put(&prefix);
         assert_eq!(
