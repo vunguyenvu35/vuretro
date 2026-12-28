@@ -26,19 +26,23 @@ REQ-LOCK-01 to 14, screen spec sections 4 to 9, CD-036. One additive field in th
 | T2 | 2.2: the demo's title is `demo`; who supplies `Demo` was left open | Screen spec S19, WP-D6: never `demo` | The page says `Demo` for the key `null`. The slot keeps `demo`, so the refusal is unchanged (REQ-LOCK-08) |
 | T3 | 2.2: key `track.clone().or(demo_key)` | The demo's key is `None` | `track.clone()` |
 | T4 | 6: the tests go into `crates/core/tests/service.rs` | PC-HANDOFF-1 changes that file now | They are in `crates/core/tests/play_lock/service.rs`; `service.rs` gets three added lines |
+| T5 | 2.3: `playEpoch` goes up at every `game-exited` | A test of PC-QUICKEXIT-1 fixes the text of that handler in `App.svelte`; it calls `refresh()` at once | `refresh()` itself raises the counter: only the newest question may say which game is open. This also orders two overlapping questions, which the design did not |
+| T6 | 2.3: a restored `steamWait` has `since: now` | Screen spec 4.6 (R4, rule 1) wants the card at once | `since: 0` |
+| T7 | 2.3: after a reload during a Windows set-up, "the next `pc-preparing` line" brings the lock | The same lines come from "Retry Windows components", which must not lock (P-03) | The lines do not lock. At `pc-prepared` with no press waiting, the page asks at once and again after 5 s, so it finds the game once it is open |
+| T8 | For the Designer: section 7 has no line for a press while another game is starting (S3 says "is open") | | The toast is the button's own text S6, `Starting <title>…` |
 
 Steam sign (STEAM-STARTING-1), safe saving (SEC-AUDIT-1.3), DATA-SAFE-SAVES-1 and REN-04 do not change the slot, `begin()`, `finish()` or `steamOpened()` in a way that matters here.
 
 ## 3. Order of work and estimate
-| Run | Content | Estimate |
-|---|---|---|
-| 1 | Rust: tests red, the slot, `Overview.playing`, INTERFACE-SPEC | 20 min |
-| 2 | Page state: `playLock.js` (busy, texts, reconcile, epoch), the store (`play`, `playSteam`, `playNative`, `runDemo`, `refresh`), `game-exited`, the lost race S7, mock `#playing=` | 40 min |
-| 3 | Library and the shared places: buttons, Continue card, save slots, list and grid (dim, badge), Enter and double click, game menu with its note row, wizard, native games, demo; the banner's second line | 45 min |
-| 4 | Home: the pill's cases, focus and widening of the shelf, the Stop confirm, the banner's button only without a tile, the restored Steam wait card | 45 min |
-| 5 | Screenshots of the real page (`ui-shots`), guide, UI.md, changelog, trace documents, checks on a clean extract, handoff | 40 min |
+| Run | Content | Estimate | State |
+|---|---|---|---|
+| 1 | Rust: tests red, the slot, `Overview.playing`, INTERFACE-SPEC | 20 min | done |
+| 2 | Page state: `playLock.js` (busy, refusal, reconcile), the store (`play`, `playSteam`, `playNative`, `runDemo`, `refresh`, `onPrepared`), the lost race S7, the mock's slot and `#playing=` | 40 min | done |
+| 3 | Library and the shared places: buttons, Continue card, save slots, list and grid (dim after 300 ms, badge), game menu with its note row, wizard, native games, demo; the banner's second line | 40 min | open |
+| 4 | Home: the pill's cases, focus and widening of the shelf, the Stop confirm, the banner's button only without a tile, W2b on a restored Steam wait card | 40 min | open |
+| 5 | Screenshots of the real page (`ui-shots`), guide, UI.md, changelog, trace documents, checks on a clean extract, handoff | 40 min | open |
 
-Total about 3 h 10 min in five runs, one after the other (they share `store.svelte.js`, `gameMenu.js` and `mock.js`), so no child agents. Each ends green. **Merge only after run 5**: after run 2 the page keeps a lock state that not every control shows yet.
+Total about 3 h in five runs; runs 1 and 2 took about 10 min together with the reading, so 3 to 5 may be much shorter. They go one after the other (they share `store.svelte.js`, `gameMenu.js` and `mock.js`), so no child agents. Each ends green. **Merge only after run 5**: after run 2 the page keeps a lock that works at every Play press, but the controls do not look locked yet, and Home stays silent.
 
 ## 4. Tests
 - Existing: all of `vuretro-core` unchanged (`only_one_game_can_be_open_at_a_time` guards the refusal); `npm test`.
