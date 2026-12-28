@@ -110,8 +110,8 @@ fn a_look_that_became_old_is_made_again_and_not_told() {
     let sent = bed.a().steam_news().expect("the opening");
     assert_eq!(bed.a().steam_news_of(old), None, "nothing new since");
     assert!(sent.opening.is_some());
+    bed.m().state = SteamState::Ready;
     let fresh = bed.a().steam_watched_look().expect("a look");
-    bed.a().steam_shutdown();
     let told = bed
         .a()
         .steam_news_of(fresh.clone())

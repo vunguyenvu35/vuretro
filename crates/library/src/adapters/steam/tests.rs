@@ -120,6 +120,8 @@ struct World {
     /// are Dock apps.
     windows: Option<Vec<MacWindow>>,
     dock: Vec<u32>,
+    /// How often the list of processes was read.
+    lists: usize,
 }
 
 #[derive(Clone)]
@@ -209,6 +211,7 @@ fn steam_proc(prefix: &Path, pid: u32, program: &str) -> ProcInfo {
 impl SteamSys for Fake {
     fn processes(&self) -> Vec<ProcInfo> {
         let mut w = self.w.lock().unwrap();
+        w.lists += 1;
         if let Some((n, change)) = w.at_look.take() {
             if n <= 1 {
                 change(&mut w);
@@ -7301,14 +7304,42 @@ mod window {
         let helper = steam_proc(&prefix, 20, "steamwebhelper.exe");
         bed.w().procs.push(helper);
         bed.w().windows = Some(vec![mac_window(20, 700.0, 440.0)]);
-        assert_eq!(facts(4.0), (Yes, true, true, true));
+        assert_eq!(facts(5.0), (Yes, true, true, true));
         // a leftover service is neither
         bed.w().procs = vec![ProcInfo {
             pid: 9,
             cmd: vec![r"C:\windows\system32\winedevice.exe".into()],
             start_time: 0,
         }];
-        assert_eq!(facts(5.0), (No, false, false, false));
+        assert_eq!(facts(7.0), (No, false, false, false));
+        bed.done();
+    }
+
+    // W4: a whole look took over 10 ms with the list of processes, so that is read every 2 s; at
+    // every look while Steam is not there, so that a gap never seems longer than it was
+    #[test]
+    fn the_processes_are_read_every_2_s_while_steam_runs_and_the_windows_at_every_look() {
+        let bed = Bed::new("look-lists");
+        let a = bed.adapter();
+        bed.w().windows = Some(vec![]);
+        let reads = |id, from: f64, to: f64| {
+            bed.w().lists = 0;
+            let mut at = from;
+            while at <= to {
+                a.window_look(&ask(id, at));
+                at += 0.5;
+            }
+            bed.w().lists
+        };
+        assert_eq!(reads(1, 0.0, 1.5), 4, "Steam is not there");
+        bed.w().procs = vec![
+            steam_proc(&a.prefix(), 10, "steam.exe"),
+            steam_proc(&a.prefix(), 20, "steamwebhelper.exe"),
+        ];
+        assert_eq!(reads(1, 2.0, 5.5), 2);
+        assert_eq!(reads(2, 0.0, 1.5), 1, "another opening looks anew");
+        bed.w().windows = Some(vec![mac_window(20, 700.0, 440.0)]);
+        assert_eq!(a.window_look(&ask(2, 1.9)).there, WindowThere::Yes);
         bed.done();
     }
 

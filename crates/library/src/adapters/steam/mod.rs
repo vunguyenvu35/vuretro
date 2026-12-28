@@ -91,6 +91,8 @@ use vuretro_core::steam::{
     SteamIssue, SteamStatus, STATE_VERSION, WINETRICKS_VERBS,
 };
 #[cfg(target_os = "macos")]
+use vuretro_core::steam_opening::{Started, WindowAsk, WindowLook};
+#[cfg(target_os = "macos")]
 use vuretro_core::steam_play::{Clock, PlayLimits, SystemClock};
 
 #[cfg(target_os = "macos")]
@@ -354,6 +356,13 @@ pub struct SteamAdapter {
     /// What the last cold start did before the engine was chosen (DEF-034), until it is written
     /// to `steam.log`.
     cold_notes: std::sync::Mutex<Vec<String>>,
+    /// Steam was last started on the patched copy (STEAM-STARTING-1). `false` also for a Steam
+    /// that ran before the app did.
+    on_copy: AtomicBool,
+    /// The looks for Steam's window of one opening, by its number.
+    opening_looks: std::sync::Mutex<(u64, window::WindowWatch)>,
+    /// The `steam.exe` seen last: PID and start time.
+    steam_known: std::sync::Mutex<Option<(u32, u64)>>,
 }
 
 #[cfg(target_os = "macos")]
@@ -390,6 +399,9 @@ impl SteamAdapter {
             engine_lock: std::sync::Mutex::new(()),
             starting: starting::Starting::default(),
             cold_notes: std::sync::Mutex::new(Vec::new()),
+            on_copy: AtomicBool::new(false),
+            opening_looks: Default::default(),
+            steam_known: Default::default(),
         }
     }
 
@@ -634,6 +646,10 @@ impl SteamHost for SteamAdapter {
     }
 
     fn open(&self) -> Result<(), SteamIssue> {
+        self.open_steam().map(|_| ())
+    }
+
+    fn open_started(&self) -> Result<Started, SteamIssue> {
         self.open_steam()
     }
 
@@ -688,7 +704,28 @@ impl SteamHost for SteamAdapter {
 
     fn uninstall(&self, app_id: u32) -> Result<(), SteamIssue> {
         // whether Steam lists the app is the use case's check (TA review S2): one read
+        self.uninstall_game(app_id).map(|_| ())
+    }
+
+    fn uninstall_started(&self, app_id: u32) -> Result<Started, SteamIssue> {
         self.uninstall_game(app_id)
+    }
+
+    fn window_look(&self, ask: &WindowAsk) -> WindowLook {
+        self.look_for_opening(ask)
+    }
+
+    fn steam_alive(&self) -> bool {
+        self.known_steam_runs()
+    }
+
+    fn steam_there(&self) -> bool {
+        self.steam_among(&self.sys.processes())
+    }
+
+    fn log_path(&self) -> Option<String> {
+        let log = self.steam_log();
+        log.is_file().then(|| log.to_string_lossy().into_owned())
     }
 
     fn signed_in(&self) -> Option<bool> {
@@ -702,6 +739,16 @@ impl SteamHost for SteamAdapter {
         stop: &AtomicBool,
         log: &dyn Fn(&str),
     ) -> Result<Box<dyn vuretro_core::ports::GameProcess>, SteamIssue> {
-        self.play(game, stop, log)
+        self.play(game, stop, log, &|_| {})
+    }
+
+    fn launch_started(
+        &self,
+        game: &vuretro_core::steam_library::SteamGame,
+        stop: &AtomicBool,
+        log: &dyn Fn(&str),
+        started: &dyn Fn(Started),
+    ) -> Result<Box<dyn vuretro_core::ports::GameProcess>, SteamIssue> {
+        self.play(game, stop, log, started)
     }
 }

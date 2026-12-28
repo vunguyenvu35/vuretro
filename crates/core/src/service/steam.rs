@@ -157,7 +157,13 @@ impl App {
             fn failed(&mut self, kind: IssueKind, log: Option<String>) {
                 self.answered = true;
                 let log = log.or_else(|| self.log.take());
-                self.app.steam_signs().failed(&self.press, kind, log);
+                let change = |s: &mut SteamSigns| s.failed(&self.press, kind, log);
+                if std::thread::panicking() {
+                    // whoever catches the panic tells it
+                    self.app.change_signs(change);
+                } else {
+                    self.app.change_and_tell(change);
+                }
             }
         }
         impl Drop for Pressed<'_> {
@@ -168,24 +174,26 @@ impl App {
             }
         }
         let stopped = self.steam_last_state() == Some(SteamState::Stopped);
-        let press = self.steam_signs().begin(self.steam_now(), action, stopped);
+        let now = self.steam_now();
+        let mut begun = None;
+        self.change_and_tell(|s| begun = Some(s.begin(now, action, stopped)));
         let mut pressed = Pressed {
             app: self,
-            press,
+            press: begun.expect("a press was begun"),
             log: None,
             answered: false,
         };
         pressed.log = host.log_path();
         let asked = checks().and_then(|(state, what)| {
             let stopped = state == SteamState::Stopped;
-            self.steam_signs().passed(&mut pressed.press, stopped);
+            self.change_and_tell(|s| s.passed(&mut pressed.press, stopped));
             ask(what)
         });
         match asked {
             Ok(started) => {
                 pressed.answered = true;
                 let now = self.steam_now();
-                self.steam_signs().handed_over(now, &pressed.press, started);
+                self.change_and_tell(|s| s.handed_over(now, &pressed.press, started));
                 Ok(())
             }
             Err(e) => {
@@ -210,7 +218,7 @@ impl App {
         let Some(_busy) = Busy::claim(&self.installing, CLAIM) else {
             return Err(SteamIssue::new(IssueKind::Busy));
         };
-        self.steam_signs().closing();
+        self.change_and_tell(|s| s.closing());
         host.remove()
     }
 
@@ -224,7 +232,7 @@ impl App {
     /// Close Steam when the app quits: a setup that runs is stopped, then Steam's own shutdown,
     /// then the prefix's server (bounded by the adapter).
     pub fn steam_shutdown(&self) {
-        self.steam_signs().closing();
+        self.change_and_tell(|s| s.closing());
         let was_setting_up = self.steam_cancel.lock().unwrap().is_some();
         self.cancel_steam_setup();
         if was_setting_up {
@@ -239,10 +247,14 @@ impl App {
         }
     }
 
-    /// The supervisor's look: the status when it changed since the last look, else `None`. The
-    /// same look drives the sign-in watch (one probe per look, seam 8 b): when it sees the
-    /// sign-in, the status is `ready` at once.
+    /// The supervisor's look: the status when it changed since the last look, else `None`.
     pub fn steam_tick(&self) -> Option<SteamPageStatus> {
+        self.steam_news_of(self.steam_watched_look()?)
+    }
+
+    /// The look of the supervisor; it can take seconds, so no lock is held around it. It also drives the sign-in watch (one probe per look, seam 8 b): when it sees the
+    /// sign-in, the status is `ready` at once.
+    pub fn steam_watched_look(&self) -> Option<SteamPageStatus> {
         self.steam.as_ref()?;
         let mut now = self.steam_status();
         let runs = match now.state {
@@ -258,29 +270,48 @@ impl App {
                 now.steam.state = SteamState::Ready;
             }
         }
+        Some(now)
+    }
+
+    /// Call `tell` as soon as a press, a Play, a closing of Steam or the page changed the signs, on
+    /// the thread that did it: the page hears of a press before Steam is asked. Once only.
+    pub fn on_steam_news(&self, tell: impl Fn() + Send + Sync + 'static) {
+        let _ = self.steam_news.set(Box::new(tell));
+    }
+
+    /// Change the signs, and tell it when the page has news.
+    pub(super) fn change_and_tell(&self, change: impl FnOnce(&mut SteamSigns)) {
+        if self.change_signs(change) {
+            if let Some(tell) = self.steam_news.get() {
+                tell();
+            }
+        }
+    }
+
+    /// The status now, when the page was not told it yet. Whoever sends it to the page holds one
+    /// lock over this call and the sending.
+    pub fn steam_news(&self) -> Option<SteamPageStatus> {
+        self.steam.as_ref()?;
+        self.not_told_yet(self.steam_status())
+    }
+
+    /// The same with `seen`, a look made before. When a status was made after it, an answer or an
+    /// event, the page would drop `seen` for good: it is made again.
+    pub fn steam_news_of(&self, seen: SteamPageStatus) -> Option<SteamPageStatus> {
+        let newest = *self.steam_seq.lock().unwrap_or_else(|e| e.into_inner());
+        if newest != seen.seq {
+            return self.steam_news();
+        }
+        self.not_told_yet(seen)
+    }
+
+    fn not_told_yet(&self, now: SteamPageStatus) -> Option<SteamPageStatus> {
         let mut last = self.steam_last.lock().unwrap();
         if last.as_ref().is_some_and(|l| l.says_the_same(&now)) {
             return None;
         }
         *last = Some(now.clone());
         Some(now)
-    }
-
-    /// STUB
-    pub fn on_steam_news(&self, tell: impl Fn() + Send + Sync + 'static) {
-        let _ = self.steam_news.set(Box::new(tell));
-    }
-
-    pub fn steam_news(&self) -> Option<SteamPageStatus> {
-        None
-    }
-
-    pub fn steam_watched_look(&self) -> Option<SteamPageStatus> {
-        Some(self.steam_status())
-    }
-
-    pub fn steam_news_of(&self, _seen: SteamPageStatus) -> Option<SteamPageStatus> {
-        None
     }
 
     /// One step of the watch over an opening and over a Steam that runs without the fix: what is
@@ -324,6 +355,6 @@ impl App {
     /// The page says that a sign was drawn (the notice; its `id` is not read), or closed or
     /// replaced (the failure of opening `id`).
     pub fn steam_sign_shown(&self, sign: SteamSign, id: Option<u64>) {
-        self.steam_signs().shown(sign, id);
+        self.change_and_tell(|s| s.shown(sign, id));
     }
 }

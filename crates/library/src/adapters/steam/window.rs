@@ -4,11 +4,13 @@
 //! pictures are never asked for. The rule is here, without the machine; the list itself comes from
 //! `window_macos`.
 
+use super::leftover::Server;
 use super::probe::{self, Look};
 use super::{ChildSeen, Drives, Kind, ProcInfo, SteamAdapter};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
-use vuretro_core::steam_opening::{OpenAction, WindowThere};
+use vuretro_core::steam_opening::{OpenAction, WindowAsk, WindowLook, WindowThere};
 
 /// One window of the list. No title, and no owner's name.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -193,8 +195,90 @@ impl SteamAdapter {
         owners
     }
 
-    /// One look for Steam's window, `since` the press, with `procs`, a look at this user's
-    /// processes. New kinds of Steam's windows go to `steam.log`.
+    /// Which of `owners` is `steam.exe`: the one the app started, else the oldest (a request that
+    /// is handed over is a second one for a moment). It is kept for `known_steam_runs`.
+    fn know_steam(&self, owners: &HashMap<u32, WindowOwner>, procs: &[ProcInfo]) -> bool {
+        let child = match self.child_seen(procs) {
+            ChildSeen::Running(pid) => Some(pid),
+            _ => None,
+        };
+        let steam = procs
+            .iter()
+            .filter(|p| owners.get(&p.pid) == Some(&WindowOwner::Steam))
+            .min_by_key(|p| (Some(p.pid) != child, p.start_time, p.pid));
+        *self.steam_known.lock().unwrap_or_else(|e| e.into_inner()) =
+            steam.map(|p| (p.pid, p.start_time));
+        // the app's child counts even before it is listed
+        steam.is_some() || child.is_some()
+    }
+
+    /// Whether `steam.exe`, or the one the app started, is among `procs`.
+    pub(super) fn steam_among(&self, procs: &[ProcInfo]) -> bool {
+        self.know_steam(&self.window_owners(procs), procs)
+    }
+
+    /// Whether the `steam.exe` seen last still runs: one call on it.
+    pub(super) fn known_steam_runs(&self) -> bool {
+        let known = *self.steam_known.lock().unwrap_or_else(|e| e.into_inner());
+        known.is_some_and(|(pid, start_time)| self.sys.alive(pid, start_time))
+    }
+
+    /// One look of an opening: Steam's window, and what of Steam runs.
+    pub(super) fn look_for_opening(&self, ask: &WindowAsk) -> WindowLook {
+        let mut looks = self.opening_looks.lock().unwrap_or_else(|e| e.into_inner());
+        if looks.0 != ask.id {
+            *looks = (ask.id, WindowWatch::default());
+        }
+        let procs = self.sys.processes();
+        let owners = self.window_owners(&procs);
+        let steam = self.know_steam(&owners, &procs);
+        // on the stock engine a Steam that ran before stays a Dock app for good
+        let off_screen_counts = ask.cold || self.on_copy.load(Ordering::SeqCst);
+        let seen = self.look_at_windows(
+            &mut looks.1,
+            &owners,
+            ask.since,
+            ask.action,
+            off_screen_counts,
+        );
+        WindowLook {
+            there: seen.there,
+            helper: seen.helper,
+            odd: seen.odd,
+            update: seen.update,
+            steam,
+            // one that may be the prefix's counts: no failure is claimed then
+            server: self.server_state(&procs) != Server::No,
+        }
+    }
+
+    /// The Mac's windows against the rule, for Steam's processes `owners`. New kinds of Steam's
+    /// windows go to `steam.log`.
+    fn look_at_windows(
+        &self,
+        watch: &mut WindowWatch,
+        owners: &HashMap<u32, WindowOwner>,
+        since: Duration,
+        wanted: OpenAction,
+        off_screen_counts: bool,
+    ) -> WindowSeen {
+        let windows = self.sys.windows();
+        for line in watch.new_lines(since, windows.as_deref().unwrap_or_default(), owners) {
+            self.note(&line);
+        }
+        let in_dock = |pid| self.sys.in_dock(pid);
+        watch.look(
+            since,
+            windows.as_deref(),
+            owners,
+            wanted,
+            off_screen_counts,
+            &in_dock,
+        )
+    }
+
+    /// One look for Steam's window alone, with `procs`, a look at this user's processes.
+    #[cfg(test)]
     pub(super) fn look_for_window(
         &self,
         watch: &mut WindowWatch,
@@ -204,19 +288,7 @@ impl SteamAdapter {
         off_screen_counts: bool,
     ) -> WindowSeen {
         let owners = self.window_owners(procs);
-        let windows = self.sys.windows();
-        for line in watch.new_lines(since, windows.as_deref().unwrap_or_default(), &owners) {
-            self.note(&line);
-        }
-        let in_dock = |pid| self.sys.in_dock(pid);
-        watch.look(
-            since,
-            windows.as_deref(),
-            &owners,
-            wanted,
-            off_screen_counts,
-            &in_dock,
-        )
+        self.look_at_windows(watch, &owners, since, wanted, off_screen_counts)
     }
 }
 

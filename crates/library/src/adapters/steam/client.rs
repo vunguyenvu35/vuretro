@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use vuretro_core::steam::{IssueKind, Probe, SteamIssue};
+use vuretro_core::steam_opening::{StartEngine, Started};
 
 /// How old the follow's last full look may be for the supervisor to use it: its 10 s full look
 /// and one 2 s probe late.
@@ -15,6 +16,17 @@ const SHARED_LOOK_AGE: Duration = Duration::from_secs(12);
 /// The most one write of a Mac Driver value may take (STEAM-TRAY-1, tech design 4): on a cold
 /// prefix the first one also starts the Wine server, which `steam.exe` then uses.
 pub(super) const APPDEFAULT_WRITE: Duration = Duration::from_secs(5);
+
+/// What a start with `engine` did; `cold`: it started Steam itself.
+pub(super) fn started_with(cold: bool, engine: &EngineChoice) -> Started {
+    if !cold {
+        return Started::HANDED_OVER;
+    }
+    Started {
+        cold,
+        engine: StartEngine::of(engine.patched, engine.reason.as_deref()),
+    }
+}
 
 impl SteamAdapter {
     /// One look at the processes of the Steam prefix. The `steam.exe` the app started counts as
@@ -132,6 +144,9 @@ impl SteamAdapter {
         }
         let built = command::build(&self.paths, wine, self.sys.machine(), Action::Steam(arg));
         let child = self.sys.spawn(&built, &steam_log)?;
+        if cold {
+            self.on_copy.store(engine.patched, Ordering::SeqCst);
+        }
         match arg {
             SteamArg::Silent | SteamArg::Plain | SteamArg::Uninstall(_) if cold => {
                 self.follow_child(child)
@@ -166,21 +181,21 @@ impl SteamAdapter {
     }
 
     /// Open Steam (REQ-STEAM-14): start it with its window, or ask the running one to show it.
-    pub(super) fn open_steam(&self) -> Result<(), SteamIssue> {
+    pub(super) fn open_steam(&self) -> Result<Started, SteamIssue> {
         self.start_with(SteamArg::Plain)
     }
 
     /// "Uninstall in Steam…" (REQ-STEAM-13, D-Q04; TD 7.1): `steam.exe -- steam://uninstall/<appid>`,
     /// which starts Steam when it does not run and hands the request to it when it does; Steam
     /// asks the person in its window. vuretro deletes nothing.
-    pub(super) fn uninstall_game(&self, app_id: u32) -> Result<(), SteamIssue> {
+    pub(super) fn uninstall_game(&self, app_id: u32) -> Result<Started, SteamIssue> {
         self.start_with(SteamArg::Uninstall(app_id))
     }
 
     /// Start `steam.exe` with `arg` when Steam is set up: `notSetUp` without `steam.exe` or the
     /// engine, `steamDidNotStart` (with the log) when it cannot be started.
     /// `cancelled` when Steam is closed meanwhile (quit, Remove Steam).
-    fn start_with(&self, arg: SteamArg) -> Result<(), SteamIssue> {
+    fn start_with(&self, arg: SteamArg) -> Result<Started, SteamIssue> {
         let noted = self.closings();
         let given_up = || self.closed_since(noted);
         let installed = command::steam_dir(&self.prefix())
@@ -197,13 +212,14 @@ impl SteamAdapter {
         };
         if arg == SteamArg::Plain && turn.opened_meanwhile && self.probe().steam {
             // the press before this one opened Steam, with its window
-            return Ok(());
+            return Ok(Started::HANDED_OVER);
         }
         let engine = self.prepare_engine(&stock, &given_up);
         let started = self.start_unless(&engine, arg, &given_up).map(|cold| {
             if cold {
                 turn.started(arg == SteamArg::Plain);
             }
+            started_with(cold, &engine)
         });
         started.map_err(|e| {
             // given up before Steam was started: what was cleared is still told

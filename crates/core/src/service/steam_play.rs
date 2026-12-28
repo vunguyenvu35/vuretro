@@ -177,7 +177,7 @@ impl App {
             *self.steam_watch.open.lock().unwrap() = Some(key.to_string());
             let launched = host.launch_started(&game, &self.stop_requested, log, &|started| {
                 let now = self.steam_now();
-                self.steam_signs().started_by_play(now, started);
+                self.change_and_tell(|s| s.started_by_play(now, started));
             });
             if launched.is_ok() {
                 // the wait got through Ready: someone is signed in
