@@ -86,9 +86,53 @@ pub fn parse(line: &str) -> Option<Event> {
     (parsed.vuretro == VERSION).then_some(parsed.event)
 }
 
+/// One thing the app asks of the runner while a game is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub enum Request {
+    /// Leave the game as if its window had been closed: save, unload, end.
+    Close,
+}
+
+/// The text of one request, without a line break.
+pub fn encode_request(_request: Request) -> String {
+    String::new()
+}
+
+/// The request on `line`, or `None` when the line is something else.
+pub fn parse_request(_line: &str) -> Option<Request> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_looks_the_way_the_documentation_says_and_survives_the_trip() {
+        let text = encode_request(Request::Close);
+        assert_eq!(text, r#"{"vuretro":1,"command":"close"}"#);
+        assert_eq!(parse_request(&text), Some(Request::Close));
+        assert_eq!(parse_request(&format!(" {text}\r")), Some(Request::Close));
+    }
+
+    #[test]
+    fn a_line_that_is_no_request_this_runner_knows_is_skipped() {
+        for line in [
+            "",
+            "close",
+            "{not json",
+            r#"{"vuretro":1}"#,
+            r#"{"command":"close"}"#,
+            r#"{"vuretro":1,"command":"pause"}"#,
+            r#"{"vuretro":2,"command":"close"}"#,
+            r#"{"vuretro":1,"event":"exit","played_secs":1}"#,
+        ] {
+            assert_eq!(parse_request(line), None, "{line:?}");
+        }
+        // and a request is not an event
+        assert_eq!(parse(r#"{"vuretro":1,"command":"close"}"#), None);
+    }
 
     fn every_event() -> Vec<Event> {
         vec![

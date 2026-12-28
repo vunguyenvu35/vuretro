@@ -1910,6 +1910,40 @@ mod tests {
         assert_eq!(r2.log.borrow().state, Some(vec![9, 9]));
     }
 
+    // DATA-SAFE-SAVES-1, A7: a state made before the first frame is no place to carry on from
+    #[test]
+    fn a_game_closed_before_its_first_frame_saves_nothing_but_says_that_it_ended() {
+        let (mut s, r) = rig_with(0, settings_with(|s| s.resume = true));
+        let cover = r.dir.path().join("cover.png");
+        s.cover = Some(cover.clone());
+        let auto = r.dir.path().join("game.stateauto");
+        std::fs::write(&auto, [9u8, 9]).unwrap();
+        s.run().unwrap();
+        assert_eq!(std::fs::read(&auto).unwrap(), vec![9, 9], "left alone");
+        assert_eq!(r.log.borrow().sram_saves, 0);
+        assert!(!cover.exists());
+        assert_eq!(r.log.borrow().told, vec![Event::Exit { played_secs: 0 }]);
+    }
+
+    // DATA-SAFE-SAVES-1, A6: Stop closes the window's loop from outside, also while the game
+    // stands still
+    #[test]
+    fn a_paused_game_and_one_that_asks_close_without_a_question_and_are_saved() {
+        for key in [Key::P, Key::Escape] {
+            let (mut s, r) = rig_with(100, settings_with(|s| s.resume = true));
+            s.frame().unwrap();
+            r.log.borrow_mut().pressed.insert(key);
+            s.frame().unwrap();
+            assert!(s.holding, "{key:?}");
+            r.log.borrow_mut().open_frames = 0;
+            s.run().unwrap();
+            let log = r.log.borrow();
+            assert_eq!((log.ran, log.sram_saves), (1, 1), "{key:?}");
+            assert!(r.dir.path().join("game.stateauto").exists(), "{key:?}");
+            assert!(matches!(log.told.last(), Some(Event::Exit { .. })));
+        }
+    }
+
     #[test]
     fn without_resume_nothing_is_saved_or_loaded() {
         let (s, r) = rig(1);
