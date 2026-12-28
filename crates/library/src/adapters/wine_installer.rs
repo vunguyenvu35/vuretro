@@ -891,13 +891,33 @@ fn copied_engine(paths: &Paths, wine: &Path) -> Option<PathBuf> {
         .find(|real| *copy_key(real) == *key)
 }
 
+/// The mark of a renderer (named by its id or its mark), its libraries, and whether they go in the
+/// 64-bit folder only. `None` for Wine's own.
+fn libraries_of(renderer: &str) -> Option<(&'static str, &'static [&'static str], bool)> {
+    match dxvk_for(renderer) {
+        Some((rel, mark)) => Some((mark, rel.dlls, false)),
+        None if renderer == gptk::RENDERER => Some((gptk::MARK, &gptk::DLLS, true)),
+        None => None,
+    }
+}
+
+/// The libraries of the renderer with this mark, as the record names them (`system32/dxgi.dll`).
+fn files_of(mark: &str) -> Vec<String> {
+    let Some((_, names, x64_only)) = libraries_of(mark) else {
+        return Vec::new();
+    };
+    ["system32", "syswow64"]
+        .iter()
+        .take(if x64_only { 1 } else { 2 })
+        .flat_map(|folder| names.iter().map(move |name| format!("{folder}/{name}")))
+        .collect()
+}
+
 /// Put Wine's own libraries back in place of those of the renderer with this mark, in the folders
 /// that the renderer uses.
 fn put_back_renderer(folders: &[Folder], mark: &str, record: &Record) -> Vec<Outcome> {
-    let (names, x64_only): (&[&str], bool) = match dxvk_for(mark) {
-        Some((rel, _)) => (rel.dlls, false),
-        None if mark == gptk::MARK => (&gptk::DLLS, true),
-        None => return Vec::new(),
+    let Some((_, names, x64_only)) = libraries_of(mark) else {
+        return Vec::new();
     };
     folders
         .iter()
@@ -906,14 +926,22 @@ fn put_back_renderer(folders: &[Folder], mark: &str, record: &Record) -> Vec<Out
         .collect()
 }
 
-// STUB-BEGIN
+/// The mark in `ready` of a change of renderer that is not finished.
+const CHANGING: &str = "renderer:changing";
+
 /// Where the libraries of a renderer for one folder of a Windows are.
 struct RendererSource {
+    /// `system32` or `syswow64`.
     folder: &'static str,
     from: PathBuf,
     names: Vec<&'static str>,
 }
 
+/// Make the Windows of a game have the libraries of the renderer `wanted` and of no other, unless
+/// it has them already (then nothing is read). `ready` is written to `done` before each step that
+/// it must know of: a change that is cut or that fails keeps the mark `CHANGING`, and the next
+/// call goes on from there. `fetch` gives the libraries of `wanted`; it is only asked when they
+/// are to be put in. Gives what was done with each library, and why the change stopped, if it did.
 #[cfg_attr(not(test), expect(dead_code, reason = "REN-04, run 2b calls it"))]
 fn settle_renderer(
     folders: &[Folder],
@@ -922,25 +950,67 @@ fn settle_renderer(
     done: &Path,
     fetch: impl FnOnce() -> Result<Vec<RendererSource>, String>,
 ) -> (Vec<Outcome>, Option<String>) {
-    let record = Record::of(&ready.marks);
-    let _ = (put_back_renderer, renderer_files::record_lines);
-    if wanted == "wined3d" || ready.marks.iter().any(|m| m == wanted) {
+    let wanted = libraries_of(wanted).map(|(mark, ..)| mark);
+    let mut old: Vec<&'static str> = ready
+        .marks
+        .iter()
+        .filter_map(|m| libraries_of(m))
+        .map(|(mark, ..)| mark)
+        .collect();
+    if old.as_slice() == wanted.as_slice() && !ready.marks.iter().any(|m| m == CHANGING) {
         return (Vec::new(), None);
     }
-    let sources = match fetch() {
-        Ok(s) => s,
-        Err(e) => return (Vec::new(), Some(e)),
-    };
     let mut outcomes = Vec::new();
-    for s in &sources {
-        if let Some(f) = folders.iter().find(|f| f.name == s.folder) {
-            outcomes.extend(renderer_files::put_in(f, &s.from, &s.names, &record));
+    let result = (|| {
+        if !ready.marks.iter().any(|m| m == CHANGING) {
+            ready.marks.push(CHANGING.into());
+            ready.write(done)?;
         }
-    }
-    ready.marks.push(wanted.into());
-    (outcomes, ready.write(done).err())
+
+        // Wine's own first. A mark goes when each of its libraries is done, and the record of its
+        // libraries with it, but for those that a mark that stays has too
+        let record = Record::of(&ready.marks);
+        let before = old.clone();
+        old.retain(|mark| {
+            let back = put_back_renderer(folders, mark, &record);
+            let failed = renderer_files::failure(&back).is_some();
+            outcomes.extend(back);
+            failed
+        });
+        let mut forget: Vec<String> = before.iter().flat_map(|m| files_of(m)).collect();
+        let stay: Vec<String> = old.iter().flat_map(|m| files_of(m)).collect();
+        forget.retain(|f| !stay.contains(f));
+        ready.marks.retain(|m| {
+            let gone = before.contains(&m.as_str()) && !old.contains(&m.as_str());
+            !gone && !Record::is_about(m, &forget)
+        });
+        ready.write(done)?;
+
+        // then the wanted one: its mark and the record are on the disk before the first copy
+        if let Some(mark) = wanted {
+            let sources = fetch()?;
+            let mut lines = vec![mark.to_string()];
+            for s in &sources {
+                lines.extend(renderer_files::record_lines(s.folder, &s.from, &s.names)?);
+            }
+            lines.retain(|l| !ready.marks.contains(l));
+            ready.marks.extend(lines);
+            ready.write(done)?;
+            let record = Record::of(&ready.marks);
+            for folder in folders {
+                for s in sources.iter().filter(|s| s.folder == folder.name) {
+                    outcomes.extend(renderer_files::put_in(folder, &s.from, &s.names, &record));
+                }
+            }
+        }
+        if renderer_files::failure(&outcomes).is_none() {
+            ready.marks.retain(|m| m != CHANGING);
+            ready.write(done)?;
+        }
+        Ok(())
+    })();
+    (outcomes, result.err())
 }
-// STUB-END
 
 /// Put DXVK in the Windows of a game: the libraries replace those of Wine for the game, with
 /// `WINEDLLOVERRIDES` saying so (see `spec`).

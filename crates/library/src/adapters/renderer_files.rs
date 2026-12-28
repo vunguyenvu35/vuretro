@@ -46,6 +46,14 @@ impl Record {
         )
     }
 
+    /// Whether `line` of `ready` is a line of the record about one of these files
+    /// (`system32/dxgi.dll`).
+    pub fn is_about(line: &str, files: &[String]) -> bool {
+        line.strip_prefix(RECORD)
+            .and_then(|l| l.split_once('='))
+            .is_some_and(|(file, _)| files.iter().any(|f| f == file))
+    }
+
     fn has(&self, folder: &str, name: &str, bytes: &[u8]) -> bool {
         let file = format!("{folder}/{name}");
         let mut lines = self.0.iter().filter(|(f, _)| *f == file).peekable();
@@ -227,64 +235,72 @@ fn take_place(
     Ok((true, kept))
 }
 
-/// `<file>.<end>`, beside `path`.
-fn beside(path: &Path, end: &str) -> PathBuf {
+/// `<file>.<end>` beside `path`, then `-2`, `-3`.
+fn beside(path: &Path, end: &str, n: u32) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".");
-    name.push(end);
+    name.push(format!(".{end}"));
+    if n > 1 {
+        name.push(format!("-{n}"));
+    }
     path.with_file_name(name)
+}
+
+/// Write `bytes` to the first name beside `path` that is free or that is `enough`, and give it.
+/// What has a name already is not touched, whatever it is.
+fn write_beside(
+    path: &Path,
+    end: &str,
+    bytes: &[u8],
+    mode: Option<&fs::Permissions>,
+    enough: impl Fn(&Path) -> bool,
+) -> io::Result<PathBuf> {
+    let mut n = 1;
+    loop {
+        let file = beside(path, end, n);
+        n += 1;
+        match fs::symlink_metadata(&file) {
+            Ok(m) if m.is_file() && enough(&file) => return Ok(file),
+            Ok(_) => continue,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        match write_new(&file, bytes, mode) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            written => return written.map(|()| file),
+        }
+    }
 }
 
 /// Copy `bytes`, the content of `path`, beside it, and give the name of the copy. A copy that is
 /// there is never written over; one with the same bytes is enough (a step that fails after the
 /// copy and is tried at every start must not make a new one each time).
 fn keep(path: &Path, bytes: &[u8]) -> io::Result<String> {
-    let mut n = 1u32;
-    loop {
-        let copy = match n {
-            1 => beside(path, KEPT),
-            n => beside(path, &format!("{KEPT}-{n}")),
-        };
-        n += 1;
-        let done = match fs::symlink_metadata(&copy) {
-            Ok(m) => m.is_file() && fs::read(&copy).is_ok_and(|b| b == bytes),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => match write_new(&copy, bytes, None) {
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => false,
-                written => written.map(|()| true)?,
-            },
-            Err(e) => return Err(e),
-        };
-        if done {
-            let name = copy.file_name().unwrap_or_default();
-            return Ok(name.to_string_lossy().into_owned());
-        }
-    }
+    let same = |file: &Path| fs::read(file).is_ok_and(|b| b == bytes);
+    let copy = write_beside(path, KEPT, bytes, None, same)?;
+    let name = copy.file_name().unwrap_or_default();
+    Ok(name.to_string_lossy().into_owned())
 }
 
 /// Give `path` the content `bytes` in one step, with the mode of `source`: a copy that is cut
-/// never has the real name.
+/// never has the real name. What a cut one left is not taken away: its name does not prove that it
+/// is ours.
 fn replace(path: &Path, bytes: &[u8], source: &Path) -> io::Result<()> {
-    let new = beside(path, NEW);
-    // left by a copy that was cut. A link or a folder is not ours: making the file then fails
-    if fs::symlink_metadata(&new).is_ok_and(|m| m.is_file()) {
-        fs::remove_file(&new)?;
-    }
     let mode = fs::metadata(source)?.permissions();
-    write_new(&new, bytes, Some(mode))?;
+    let new = write_beside(path, NEW, bytes, Some(&mode), |_| false)?;
     fs::rename(&new, path).inspect_err(|_| {
         let _ = fs::remove_file(&new);
     })
 }
 
 /// Write a file that is not there yet, whole and on the disk, or not at all.
-fn write_new(path: &Path, bytes: &[u8], mode: Option<fs::Permissions>) -> io::Result<()> {
+fn write_new(path: &Path, bytes: &[u8], mode: Option<&fs::Permissions>) -> io::Result<()> {
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)?;
     let written = file
         .write_all(bytes)
-        .and_then(|()| mode.map_or(Ok(()), |m| file.set_permissions(m)))
+        .and_then(|()| mode.map_or(Ok(()), |m| file.set_permissions(m.clone())))
         .and_then(|()| file.sync_all());
     drop(file);
     written.inspect_err(|_| {
