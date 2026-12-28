@@ -3,6 +3,14 @@
 Goal: a retro gaming app with a real UI, running on macOS, Windows and Linux.
 Games run through libretro cores; the app handles the interface, library management and controls.
 
+## Team goal (the user, 2026-12-28)
+"mục tiêu, bằng mọi cách phải hoàn thành dự án này. Đây là mục tiêu tôi đặt cho team agent này. Hãy ghi nhớ": finish this project.
+
+How the team reads it, as told to the user:
+- Carry every Selected item through to Done. When something blocks it, look for another way, or say plainly what is needed and from whom.
+- It changes no rule: the safety rules, the Tester's PASS and the user's decisions (scope, priority, releases, permissions) stay as they are. It selects no item.
+- What "finished" means is not defined yet: the user decides in [CD-046](../06-governance/decisions/CD-046.md) (open).
+
 Try the current state: `make dev` (see [DEVELOPMENT.md](../08-implementation/DEVELOPMENT.md)). Architecture: [ARCHITECTURE.md](../02-architecture/ARCHITECTURE.md). Screen designs: [UI.md](../03-design/UI.md).
 
 ## Roadmap

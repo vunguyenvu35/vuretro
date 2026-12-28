@@ -8,6 +8,7 @@ links: AGENT.md, docs/06-governance/process.md
 ---
 # vuretro in one page (for agents; the PM keeps it current)
 
+- **Team goal (the user, 2026-12-28):** "mục tiêu, bằng mọi cách phải hoàn thành dự án này. Đây là mục tiêu tôi đặt cho team agent này. Hãy ghi nhớ". Carry selected work through and look for another way when blocked; the safety rules, the Tester's PASS and the user's decisions stay as they are. What "finished" means is open: [CD-046](../06-governance/decisions/CD-046.md). Details: [PLAN.md](PLAN.md), "Team goal".
 - **What:** a cross-platform retro gaming app (Rust workspace + Tauri + Svelte). Consoles play through libretro cores; Windows games run through Wine on macOS (DXVK, DXMT, D3DMetal). Development on macOS; CI on macOS, Ubuntu and Windows (GitHub CI is switched off until the user asks for a build: local checks only).
 - **Code:** `crates/` (core, library, runner, settings, controls, play), `src-tauri/`, `ui/`. Data files: `crates/library/data/pc_games.json`, `game_fixes.json`.
 - **Docs:** `docs/01-business-analysis/spec/` requirements; `docs/02-architecture/ARCHITECTURE.md` (SAD), `UI.md`, `PLAN.md`; `docs/06-governance/` process, decisions, templates; `docs/04-wbs/backlog.md`; `docs/02-architecture/adr/`; `docs/03-design/<ITEM>/`; `docs/<NN>/reports/<role>/` (reports by role).
