@@ -21,10 +21,13 @@ Context note of SCAN-UNREADABLE-1 (process.md, PRO-37). Designed on branch `desi
 - Built into the check of SEC-AUDIT-1.3 E3 in `native_installer.rs`; no `service.rs`, no `ports.rs` (ta, 4)
 - Level 1, no ADR; two choices on recommendation (ta, 6 and 7)
 - A message on the library page: its own row proposed (ta, 3)
+- S0 written: lines 03a to 03h under REQ-LO-03 in `docs/01-business-analysis/spec/pc-game-removal.md`, Q-04 to Q-06 there (ba); all three answered: yes, log now, yes (ta, tech-design 9)
+- Branch `design/SEC-AUDIT-1.3` adds lines under REQ-LO-01 and changes the front matter of that file: this branch leaves both alone, so the two should merge without a conflict; not tried (ba)
 ## Commands and results
 - Shell, made-up folder with mode 000: is a folder, listing refused
 - `node scripts/docs-linkcheck.mjs`: no new problem. cargo, the app: not run
 ## Do not read again
 - the other callers of `scan_all`: they only show or add
 ## Left to do
-- After SEC-AUDIT-1.3 step 1: S0 BA 10, E1 40, V1 30
+- S0b BA 10: spec takes in tech-design 9
+- After SEC-AUDIT-1.3 step 1: E1 45, V1 30

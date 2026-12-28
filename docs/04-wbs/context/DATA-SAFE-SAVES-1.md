@@ -20,12 +20,20 @@ Context note of DATA-SAFE-SAVES-1 (process.md, PRO-37). Branch `design/DATA-SAFE
 ## Findings and decisions
 - Fault confirmed by reading, with F2 to F8 beside it (ta, tech-design 1)
 - `safe_file` of SEC-AUDIT-1.3 E1 becomes a public module of `library`; no new crate (ta, 3)
-- Level 2, no ADR; three choices on recommendation (ta, 6 and 8)
+- Level 2, no ADR; five choices on recommendation (ta, 6 and 8)
 - Same file name on two systems shares one save: new row proposed (ta, 9)
+- S0 written: `docs/01-business-analysis/spec/game-saves.md`, REQ-SAVE-01 to 09, each criterion with its B test or "none" (ba)
+- Q-01 to Q-05, Q-07 answered (ta, tech-design 11): S11 carry on decided by order, not by clock; S5 looked at in `launcher.rs` before the runner starts, so 05d is not taken; second copy `.srm.bak2`. Q-06 goes to the Domain expert
+- F10: a runner error after 1.5 s is lost for every start error: new row proposed (ta, 9)
+- Q-01: Stop does not write `.stateauto` (`session.rs` `finish`), so with carry on switched on an older state can replace a newer save at the next start (ba, reading)
+- Q-02: `service.rs` `begin` shows a start error for 1.5 s only; the page ignores a later one (`onGameEvent` is used by `SaveSlots.svelte` alone) (ba, reading)
+- Previews run with a scratch save folder (`launcher.rs:232`): they do not touch saves (ba)
 ## Commands and results
 - Python stand-in, busy Mac: 128 KiB 8 ms, 16 MiB 25 ms median with sync (tech-design 4)
 - `node scripts/docs-linkcheck.mjs`: no new problem. cargo, the app: not run
 ## Do not read again
 - `service.rs`, `core/src/ports.rs`: not changed by this item
 ## Left to do
-- After SEC-AUDIT-1.3 step 1: S0 BA 20, E1 45, E2 45, V1 45, C1 15
+- S0b BA 15: spec takes in tech-design 11
+- After SEC-AUDIT-1.3 step 1: E1 45, E2 40, E3 40 (`launcher.rs`: not beside PC-HANDOFF-1), V1 45, C1 15
+- After the merge (ba): NFR-REL-02 in SRS, "Save RAM" in GLOSSARY and UC-05 still say "every 30 seconds and on exit"
