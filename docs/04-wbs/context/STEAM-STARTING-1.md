@@ -38,8 +38,8 @@ Context note of STEAM-STARTING-1 (process.md, PRO-37). At most 80 lines: shorten
 - B goes when Steam was gone for 10 s, not at once: a shorter gap is a restart (VSS-20 changed).
 - Open for the ta: design section 4 watches Steam for only 15 s after B is drawn; B can stay longer behind another app. Watch while B is drawn.
 
-## Requirements (ba, 2026-12-28; `docs/01-business-analysis/spec/steam-starting.md`, status review)
-- The user, "Duyệt, hiện suốt" (relayed): the screens. ADR-013 was accepted separately the same day. The spec text itself is not approved yet.
+## Requirements (ba, 2026-12-28; `docs/01-business-analysis/spec/steam-starting.md`, approved)
+- The user, "Duyệt, hiện suốt" (relayed): the screens. ADR-013 was accepted separately the same day. The spec: "Duyệt", same day (its D-03), except the 900 s case with an unreadable window list, which the user was not told.
 - REQ-STEAMSTART-01..11, AC-ST-01..13, AC-ST-A1..A3. Q-02 to Q-04 closed (ta): 15 min in all; the 30 s rule also for an odd window on screen; its end is `unknown`.
 
 ## To apply in `docs/01-business-analysis/spec/steam-engine-patch.md` section 15 after DEF-034 slice A is merged (ba)
