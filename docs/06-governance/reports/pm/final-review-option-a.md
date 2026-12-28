@@ -62,6 +62,9 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 40 | **[ngày 2026-12-29, chưa duyệt]** DATA-SAFE-SAVES-1 (S15): nếu một bộ giả lập đưa bộ nhớ save ra muộn, sau khi game đã chạy, app **không** nạp save cũ vào nữa. App chỉ ghi save mới khi đã cất được save cũ sang bản sao | Mỗi lần chơi với bộ giả lập như vậy bắt đầu không có save, như trước đây, nhưng save cũ không bị mất. Chưa biết bộ nào như thế | Nạp save muộn; game có thể đã đọc bộ nhớ trống rồi | |
 | 41 | **[ngày 2026-12-29, chưa duyệt]** DATA-SAFE-SAVES-1 (S14, S15): bản sao thứ hai luôn giữ save tốt **cũ nhất**. Nếu lúc bộ giả lập như dòng 40 chạy lần đầu mà cả hai bản sao đã tốt, thì save ngay trước đó chỉ được giữ trong **một** lần chơi | Trường hợp rất hiếm; save cũ nhất vẫn còn | Giữ thêm một bản sao thứ ba | |
 | 42 | **[ngày 2026-12-29, chưa duyệt]** DATA-SAFE-SAVES-1: giới hạn với tên file game rất dài. Từ 242 chữ: sau khi game bị sập, có thể chơi tiếp từ chỗ cũ hơn, và với bộ giả lập tự ghi file save thì save mới có thể **mất**. Từ 246 chữ: không chơi tiếp từ chỗ dở. Từ 247 chữ: không có bản sao | Tên thường ngắn hơn nhiều; đổi tên file ngắn lại là hết. "Carry on where I left off" mặc định tắt | Sửa thêm (SAVE-LONGNAME-CARRY-1) | |
+| 43 | **[ngày 2026-12-29, chưa duyệt]** REN-04: khi không có được **DXVK**, game vẫn mở bằng thư viện của Wine, và app báo trên thẻ sau khi game đóng. Lần cài đầu từ đĩa cũng không bị dừng vì thiếu DXVK nữa. Dòng này **đổi dòng 27**, vốn ghi rằng chỉ log nói điều đó | Bạn biết vì sao hình chậm hoặc lỗi, và vẫn chơi được. App thử lại ở lần Play sau | Không mở game khi thiếu DXVK, hoặc chỉ ghi log như dòng 27 | |
+| 44 | **[ngày 2026-12-29, chưa duyệt]** REN-04: khi không có được **DXMT** hoặc **D3DMetal**, bấm Play thì game **không mở** và app nói lý do | Game đã chọn hai renderer này không chạy đúng nếu thiếu chúng | Mở bằng thư viện của Wine rồi báo, như với DXVK | |
+| 45 | **[ngày 2026-12-29, chưa duyệt]** REN-04: nếu chỗ của một thư viện là một liên kết hoặc thư mục, app để nguyên và chỉ báo **một lần**, ở lần đổi renderer đó | Không đụng vào thứ bạn tự đặt, không báo lặp lại mỗi lần Play. Game có thể chạy không đúng | Báo ở mọi lần Play | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
@@ -145,6 +148,8 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 | 6c | Nếu bạn có game chạy từ đĩa (PS2, Saturn, Dreamcast, GameCube): bấm Stop và bấm giờ tới khi cửa sổ game mất. Nên dùng game mà bạn không tiếc file save | Mất mấy giây? Gần 10 giây trở lên thì báo nhóm | DATA-SAFE-SAVES-1 |
 | 6d | Trong lúc làm 6a đến 6c, nhìn thanh tiêu đề của cửa sổ game | Có câu nào về save không, ví dụ "the game's save could not be written" hoặc "started from the game's own last save"? Nếu có, chép lại và ghi bạn vừa làm gì | DATA-SAFE-SAVES-1 |
 | 6e | Mở một game Mega Drive, Master System hoặc Game Gear, nếu bạn có | Game có mở lên không, hay tắt ngay? | GENESIS-CRASH-1 |
+| 6f | Với một game Windows dùng Direct3D 11: chọn renderer DXMT rồi Play; đổi sang renderer của Wine rồi Play; đổi lại DXMT rồi Play | Cả ba lần game có lên hình không? Có thẻ báo nào không? Gửi nhóm `~/Library/Application Support/dev.vuvn.vuretro/logs/renderer.log` | REN-04 |
+| 6g | Chỉ khi máy chưa từng tải DXVK: tắt mạng, chọn DXVK cho một game Windows rồi Play, sau đó thoát game và bật mạng lại | Game có vẫn mở không? Sau khi thoát, thẻ có nói "DXVK could not be added" và đọc có dễ hiểu không? | REN-04 |
 
 **Phần 2: Steam (khoảng 15 phút)**
 
@@ -171,6 +176,7 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - Khôi phục bản sao lưu trên dữ liệu thật.
 - SEC-AUDIT-1.3 bước 1 (đọc và lưu thư viện an toàn): mới chạy với dữ liệu giả, chưa chạy trong app hoặc với thư viện thật. Lưu bị lỗi hiện chỉ thấy trong `logs/data.log`.
 - File save mà 11 bộ giả lập mặc định tự ghi (có Saturn, DS, Dreamcast, GameCube, PS2, PSP, 3DS): mới biết qua đọc code và tài liệu, và vuretro chưa bảo vệ đủ.
+- Đổi renderer của game Windows (REN-04): thử với file tự làm, Wine thật ngoài app và trang thử với dữ liệu mẫu. Chưa thử trong app, với game thật, hoặc với DXVK, DXMT, D3DMetal thật (bước 6f, 6g). Game từng đổi renderer bằng bản cũ mà không còn dấu nào thì app không tự sửa được.
 - Stop đóng game máy console đúng cách, và ghi save an toàn với hai bản sao: mới chạy với bộ giả lập giả và, không có cửa sổ, với ba bộ thật (Game Boy, Game Boy Advance, và Mega Drive chỉ sau khi người kiểm tra tạm sửa lỗi GENESIS-CRASH-1 trong bản riêng), dùng game tự làm. Chưa thử trong app hoặc với game thật (bước 6a đến 6d).
 - Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.
 - Steam: đăng nhập lại và Big Picture (bạn đã cho bỏ qua), thông báo của Steam hiện lên khi đang chơi, cửa sổ Steam tự cập nhật, thẻ "Opening Steam…" trong app thật (nhóm mới mở Steam thật một lần, ngoài app), thông báo Steam chạy thiếu bản vá, bản sửa DEF-034 (phần A đã vào `main` ngày 2026-12-28, mới chạy trong bài kiểm tra tự động) trên một tiến trình Wine sót lại thật và trên Steam thật (hai lần gặp ngày 2026-12-28 đều được dừng bằng tay, theo lời bạn).

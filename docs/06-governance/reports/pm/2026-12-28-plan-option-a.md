@@ -25,7 +25,7 @@ The user approved tonight's recommendations in advance and expects a report on 2
 2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** RAISE-WRONG-WINE-1 (same file) may start now.
 3. **SEC-AUDIT-1.3 step 1: merged 2026-12-29 (ef01b77)**, in the same build. DATA-SAFE-SAVES-1 E1 to E3 and SCAN-UNREADABLE-1 may start.
 4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** **E1 to E3: merged 2026-12-29 (868a941).** SCAN-UNREADABLE-1 may start from `main`.
-5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **May start now:** PC-HANDOFF-1 run 1b, PLAY-LOCK-01. SEC-AUDIT-1.3 step 2 may start too, but not beside PLAY-LOCK-01 (same page files). SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
+5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **REN-04: merged 2026-12-29 (2707cff).** **May start now:** PC-HANDOFF-1 run 1b, PLAY-LOCK-01. SEC-AUDIT-1.3 step 2 may start too, but not beside PLAY-LOCK-01 (same page files). SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
 
 Rust builds take turns, Steam first (the coordinator, same evening: start one only when fewer than three run).
 
@@ -69,10 +69,10 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | DEF-035 | done | **merged 2026-12-29 (5d47cbf)** | none |
 | | SEC-AUDIT-1.1, design, spec and words | TA1 BA1 D1 | design revision 3 and spec **ready** (bfa1c77) | ADR-015 accepted by the user (CD-048) |
 | **4** | WIZ-ARCHIVE 3b (rebase, new test round), then 4b | E4 T3 | wave 2 repeat; PLAY-LOCK-01 merged | none (spec and screens approved) |
-| | REN-04, code | in work | nothing: it does not touch `launcher.rs`, so it does **not** wait for PC-HANDOFF-1 (corrected 2026-12-29) | none; ADR-017 applied on recommendation, Proposed, final review |
+| | REN-04, code | done | **merged 2026-12-29 (2707cff)** | none; ADR-017 applied on recommendation, Proposed, final review |
 | | WIN-41, the open part (centring, guide note) | TA1 E2 T1 | nothing (P-25 = A on recommendation) | none |
-| **5** | WIZ-ARCHIVE step 2, then 5b | E3 D1 T2 | 4b and REN-04 merged | none |
-| | WIZ-ARCHIVE-CRASH, code | E1 T1 | 3b and step 2 merged | as wave 2 |
+| **5** | WIZ-ARCHIVE step 2, then 5b | E3 D1 T2 | 4b merged (REN-04 is, 2707cff) | none |
+| | WIZ-ARCHIVE-CRASH, code | E1 T1 | PC-HANDOFF-1 (`wine_procs/`), 3b and step 2 merged | as wave 2 |
 | | SEC-AUDIT-1.1, code | E3 T1 | SEC-AUDIT-1.3 step 1 and 4b merged | none (CD-048) |
 | | STEAM-1 slice 4 (guide, contracts, clean-up by the TA's list) | done | **merged 2026-12-29 (367cc1a)** | none |
 | **Build 2** | final build, the user's last tries, full suite | PM1 T1 | all above. The condition for any next build (DATA-SAFE-SAVES-1 with the guide's exception for the memory cards) is met: 868a941 | **"test all"** and the user's final yes |
@@ -87,7 +87,7 @@ The rows add up to about 93 runs. The designs of 2026-12-28 added 15: 8 for SEC-
 | `crates/core/src/service.rs`, `ports.rs`, `model.rs` | STEAM-STARTING-1 (`ports.rs`, `service/steam.rs`), PLAY-LOCK-01, WIZ-ARCHIVE 3b, 4b, SEC-AUDIT-1.1 |
 | `crates/library/src/adapters/store.rs` | SEC-AUDIT-1.3 with 1.2 (one change), then SEC-AUDIT-1.1 |
 | `crates/library/src/adapters/launcher.rs` | DATA-SAFE-SAVES-1 E3 (merged), then PC-HANDOFF-1 runs 1a, 2c, 3 |
-| `crates/library/src/adapters/wine_installer.rs` | REN-04, PC-HANDOFF-1, WIN-41, WIZ-ARCHIVE step 2, WIZ-ARCHIVE-CRASH: one at a time |
+| `crates/library/src/adapters/wine_installer.rs` | REN-04 (merged), PC-HANDOFF-1, WIN-41, WIZ-ARCHIVE step 2, WIZ-ARCHIVE-CRASH: one at a time |
 | `src-tauri/src/commands/launch.rs`, `front.rs` | DEF-033 with PANIC-CARD-1, RAISE-WRONG-WINE-1, WIN-41 |
 | `src-tauri/src/main.rs` | STEAM-STARTING-1, SEC-AUDIT-1.3 step 2, WIZ-ARCHIVE 3b (its branch already conflicts here), SEC-AUDIT-1.1 |
 | `ui/src/App.svelte`, `lib/mock.js`, `lib/store.svelte.js` | STEAM-STARTING-1, then PLAY-LOCK-01 and SEC-AUDIT-1.3 step 2 one after the other, WIZ-ARCHIVE 5b |
