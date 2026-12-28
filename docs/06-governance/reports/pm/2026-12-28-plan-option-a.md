@@ -30,7 +30,7 @@ The user approved tonight's recommendations in advance and expects a report on 2
 Rust builds take turns, Steam first (the coordinator, same evening: start one only when fewer than three run).
 
 ## 0a. Where the Steam feature stops
-The user, 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc tính năng steam feature phải co điểm dừng". What follows is **the PM's reading of these words, for the user to correct**; the user has not confirmed it. The fixed list of 37 does not change.
+The user, 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc tính năng steam feature phải co điểm dừng". **Decided by the user** the same day, after the coordinator told them the stopping point: "Đồng ý, cứ làm tiếp tới khi xong" ([CD-046](../../decisions/CD-046.md) section 9). The fixed list of 37 does not change, and option A goes on in the order of this plan.
 
 **1. Finished when these three are done:**
 - (a) DEF-035 has the Tester's PASS and is merged.
