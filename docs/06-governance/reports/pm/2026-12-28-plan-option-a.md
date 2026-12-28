@@ -21,7 +21,7 @@ The user chose it on 2026-12-28: "A: bản hoàn chỉnh Mac". The list is fixed
 
 ## 0. The evening of 2026-12-28: order, and what may start
 The user approved tonight's recommendations in advance and expects a report on 2026-12-29 (CD-046 section 8). The order is the coordinator's.
-1. **STEAM-STARTING-1 with DEF-034 slice B: merged 2026-12-29 (1174783)**; it is in the local build for the user, `vuretro-builds/2026-12-29-ef01b77/`. The folder `crates/library/src/adapters/steam/` is free again.
+1. **STEAM-STARTING-1 with DEF-034 slice B: merged 2026-12-29 (1174783)**; it is in the local builds for the user, `vuretro-builds/2026-12-29-ef01b77/` and, with all merges up to PC-HANDOFF-1, `vuretro-builds/2026-12-29-6f9ce7a/` (not started by the team). The folder `crates/library/src/adapters/steam/` is free again.
 2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** RAISE-WRONG-WINE-1 (same file) is in progress with WIN-41 on one branch, `design/RAISE-WIN41`; they are merged together.
 3. **SEC-AUDIT-1.3 step 1: merged 2026-12-29 (ef01b77)**, in the same build. DATA-SAFE-SAVES-1 E1 to E3 and SCAN-UNREADABLE-1 may start.
 4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** **E1 to E3: merged 2026-12-29 (868a941).** **SCAN-UNREADABLE-1: merged 2026-12-29 (9147dce).**
