@@ -2,6 +2,7 @@
 //! prefix (`tie_macos`) and signals by PID. No environment is ever read (ADR-011).
 
 use super::matching::{look, ArgvRecheck, ProcTable, Rule};
+use super::windows_macos::{self, MacWindow};
 use super::{tie_macos, ProcInfo, ProcSys, ServerDir, WalkStep};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -213,6 +214,10 @@ impl ProcSys for RealProcs {
 
     fn cpu_time(&self, pid: u32, start_time: u64) -> Option<Duration> {
         tie_macos::cpu_time(pid, start_time)
+    }
+
+    fn mac_windows(&self) -> Option<Vec<MacWindow>> {
+        windows_macos::windows()
     }
 
     fn signal_if(&self, pid: u32, start_time: u64, kill: bool) -> bool {

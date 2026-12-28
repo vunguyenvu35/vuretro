@@ -4,7 +4,7 @@
 
 use super::Key;
 use crate::adapters::wine_procs::ProcSys;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 /// How long everything that keeps the session open must have been quiet, in a row.
@@ -16,6 +16,20 @@ const MINUTE: Duration = Duration::from_secs(60);
 const SHARE: u32 = 100;
 /// A program that had used more than this when it was first seen was played already.
 const PLAYED: Duration = Duration::from_secs(60);
+/// It was also played when it had used `SHARE` of the time since Play, and at least this: an
+/// ordinary start is no work.
+const STARTED: Duration = Duration::from_secs(6);
+/// The least width and height, in points, of a window that a person can use.
+const WINDOW: (f64, f64) = (200.0, 150.0);
+
+/// The processes that show a window now, on any layer: a full-screen game is not on layer 0. One
+/// that did is busy for life, because a game can wait for a click and do next to nothing. `None`:
+/// the list cannot be read.
+fn with_a_window(sys: &dyn ProcSys) -> Option<HashSet<u32>> {
+    let mut all = sys.mac_windows()?;
+    all.retain(|w| w.on_screen && w.alpha > 0.0 && w.width >= WINDOW.0 && w.height >= WINDOW.1);
+    Some(all.into_iter().map(|w| w.pid).collect())
+}
 
 struct Usage {
     first: Duration,
@@ -42,19 +56,26 @@ impl Quiet {
     }
 
     /// Other programs than before keep the session open: the count starts again. What is known of
-    /// those that stay is kept. `played`: the time since Play.
-    pub fn restart(&mut self, sys: &dyn ProcSys, held: &[Key], now: Duration, played: Duration) {
+    /// those that stay is kept. `since_play`: the time since Play.
+    pub fn restart(
+        &mut self,
+        sys: &dyn ProcSys,
+        held: &[Key],
+        now: Duration,
+        since_play: Duration,
+    ) {
         self.programs.retain(|k, _| held.contains(k));
+        let shown = with_a_window(sys).unwrap_or_default();
         for k in held {
             let used = sys.cpu_time(k.0, k.1);
             if let Some(usage) = self.programs.get_mut(k) {
                 // a part of a minute: busy when it did the work of a whole one
                 usage.take(used, now, MINUTE);
+                usage.busy |= shown.contains(&k.0);
                 continue;
             }
-            let busy = used.is_some_and(|used| {
-                used > PLAYED || (played > MINUTE && used * SHARE >= played && !used.is_zero())
-            });
+            let played = |used| used > PLAYED || (used >= STARTED && used * SHARE >= since_play);
+            let busy = shown.contains(&k.0) || used.is_some_and(played);
             let usage = Usage {
                 first: now,
                 at: now,
@@ -83,9 +104,15 @@ impl Quiet {
         } else {
             now
         };
-        let mut quiet = true;
+        // a game that is played needs no look at the windows
+        let shown = match self.programs.values().all(|usage| usage.busy) {
+            true => None,
+            false => with_a_window(sys),
+        };
+        let mut quiet = shown.is_some();
         for ((pid, start), usage) in &mut self.programs {
             let judged = usage.take(sys.cpu_time(*pid, *start), now, Duration::ZERO);
+            usage.busy |= shown.as_ref().is_some_and(|s| s.contains(pid));
             quiet &= judged && !usage.busy;
         }
         if !quiet {

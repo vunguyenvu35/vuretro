@@ -266,6 +266,10 @@ impl Handoff {
     /// Whether everything that keeps the session open was quiet for so long that it is let go. The
     /// quiet time is no play time.
     fn lets_go(&mut self, now: Duration) -> bool {
+        // the last look may have found that nothing is held, and wait for a new program
+        if self.held.is_empty() {
+            return false;
+        }
         let Some(since) = self.quiet.long_enough(now) else {
             return false;
         };
@@ -288,10 +292,10 @@ impl Handoff {
         let there: HashSet<Key> = procs.iter().map(key).collect();
         self.first_seen.retain(|k, _| there.contains(k));
         self.elsewhere.retain(|k| there.contains(k));
-        let mut newcomer = false;
+        let mut newcomers: HashSet<Key> = HashSet::new();
         for k in &there {
             self.first_seen.entry(*k).or_insert_with(|| {
-                newcomer = true;
+                newcomers.insert(*k);
                 now
             });
         }
@@ -340,10 +344,6 @@ impl Handoff {
             self.held.append(&mut seen.updaters);
         }
         self.in_doubt = false;
-        let undecided = !complete
-            && untied
-                .iter()
-                .any(|p| !self.before.contains(&key(p)) && is_program(p));
         if !starting && self.held.is_empty() && self.ends(&seen, complete, now) {
             if !complete {
                 // doubt goes to the game: what no look could decide about keeps the session open
@@ -372,9 +372,22 @@ impl Handoff {
             self.next_check = now + FOLLOW;
             if !self.quiet.knows(&self.held) {
                 self.measure_anew(now);
-            } else if newcomer || (undecided && !self.in_doubt) {
-                // it may be the game
-                self.quiet.recount(now);
+            } else {
+                // what has come, or is not decided yet, may be the game; not another prefix's
+                let undecided = |p: &ProcInfo| {
+                    !complete && !self.in_doubt && !self.before.contains(&key(p)) && is_program(p)
+                };
+                let mut maybe = untied;
+                maybe.retain(|p| newcomers.contains(&key(p)) || undecided(p));
+                if tied.iter().any(|p| newcomers.contains(&key(p)))
+                    || maybe.iter().any(|p| {
+                        !server
+                            .as_ref()
+                            .is_some_and(|s| self.is_elsewhere(p, s, &walk))
+                    })
+                {
+                    self.quiet.recount(now);
+                }
             }
             self.handed_off = true;
             self.sure |= !self.in_doubt;
