@@ -1,29 +1,134 @@
 //! Writing a data file so that it is always one whole version, the old or the new (SEC-AUDIT-1.2).
 //! Knows nothing of the content.
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
 
-/// Replaces `path` by what `write` puts in the file.
+/// A temporary file of a save that is still running is never this old.
+const LEFTOVER_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Replaces `path` by what `write` puts in the file. The bytes go to a temporary file in the same
+/// folder, are forced to the disk, and take the name in one step. On any error the old file is as
+/// it was and the temporary file is gone.
+///
+/// The new file keeps the mode of the old one. A file that may not be written is refused: a rename
+/// asks only for the permission of the folder. A link is followed and stays a link.
 pub(super) fn replace(
     path: &Path,
     write: impl FnOnce(&mut File) -> io::Result<()>,
 ) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
+    let target = real_path(path)?;
+    if let Some(dir) = target.parent() {
         fs::create_dir_all(dir)?;
     }
-    write(&mut File::create(path)?)
+    let old = match fs::metadata(&target) {
+        Ok(m) => Some(m),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    if let Some(old) = old.as_ref().filter(|m| m.is_file()) {
+        if old.permissions().readonly() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        // asks the system as a write does (owner, access lists); changes nothing
+        OpenOptions::new().write(true).open(&target)?;
+    }
+    let (tmp, mut file) = create_tmp(&target, old.is_some())?;
+    let written = write(&mut file)
+        .and_then(|()| match &old {
+            Some(old) if cfg!(unix) && old.is_file() => file.set_permissions(old.permissions()),
+            _ => Ok(()),
+        })
+        .and_then(|()| file.sync_all());
+    drop(file); // Windows does not rename an open file
+    let done = written.and_then(|()| fs::rename(&tmp, &target));
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    done
 }
 
-/// Removes what a stopped save of `path` left behind.
-pub(super) fn sweep_tmp(_path: &Path) {}
+/// Removes what a stopped save of `path` left behind: our own exact names, older than a day.
+pub(super) fn sweep_tmp(path: &Path) {
+    let Ok(target) = real_path(path) else { return };
+    let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
+        return;
+    };
+    let (Some(name), Ok(entries)) = (name.to_str(), fs::read_dir(dir)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let ours = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|n| is_tmp_of(name, n));
+        // `metadata` of an entry does not follow a link
+        let old = || {
+            entry
+                .metadata()
+                .ok()
+                .filter(|m| m.is_file())
+                .and_then(|m| SystemTime::now().duration_since(m.modified().ok()?).ok())
+                .is_some_and(|age| age > LEFTOVER_AGE)
+        };
+        if ours && old() {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// The file itself, or the one a link leads to; an error for a link that leads nowhere.
+fn real_path(path: &Path) -> io::Result<PathBuf> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_symlink() => fs::canonicalize(path),
+        _ => Ok(path.to_path_buf()),
+    }
+}
+
+/// A new file `.<name>.<pid>-<n>.tmp` beside `target`. `private`: only for this account until it
+/// gets the mode of the file it replaces.
+fn create_tmp(target: &Path, private: bool) -> io::Result<(PathBuf, File)> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let name = target.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let mut tmp = std::ffi::OsString::from(".");
+        tmp.push(name);
+        tmp.push(format!(".{}-{n}.tmp", std::process::id()));
+        let tmp = target.with_file_name(tmp);
+        match options.open(&tmp) {
+            // left by an earlier process that had our number
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            opened => return opened.map(|f| (tmp, f)),
+        }
+    }
+}
+
+fn is_tmp_of(name: &str, candidate: &str) -> bool {
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    candidate
+        .strip_prefix('.')
+        .and_then(|c| c.strip_prefix(name))
+        .and_then(|c| c.strip_prefix('.'))
+        .and_then(|c| c.strip_suffix(".tmp"))
+        .and_then(|c| c.split_once('-'))
+        .is_some_and(|(pid, n)| number(pid) && number(n))
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write;
-    use std::path::PathBuf;
-    use std::time::{Duration, SystemTime};
 
     fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
         replace(path, |f| f.write_all(bytes))

@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use vuretro_controls::{macros, macros::MacroConfig, ControlsConfig};
 use vuretro_core::model::{GameMeta, Settings, SlotInfo, SAVE_SLOTS};
 use vuretro_core::paths::Paths;
@@ -14,11 +15,19 @@ use vuretro_settings::GameSettings;
 /// Keeps the app's data as JSON files (and preview images) under the data folder.
 pub struct JsonStore {
     paths: Paths,
+    /// Saves of the library and the settings follow one another (R13).
+    saving: Mutex<()>,
 }
+
+/// `logs/data.log` is emptied before the next line when it is larger than this.
+const LOG_LIMIT: u64 = 256 * 1024;
 
 impl JsonStore {
     pub fn new(paths: Paths) -> Self {
-        JsonStore { paths }
+        JsonStore {
+            paths,
+            saving: Mutex::new(()),
+        }
     }
 
     fn save<T: Serialize>(&self, path: &Path, value: &T) {
@@ -32,9 +41,41 @@ impl JsonStore {
         value: &T,
         write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
     ) {
-        if let Ok(bytes) = serde_json::to_vec_pretty(value) {
-            let _ = safe_file::replace(path, |f| write(f, &bytes));
+        // a lock that a panic left behind is taken over: a save must not stop the app
+        let _one = self.saving.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = serde_json::to_vec_pretty(value)
+            .map_err(io::Error::from)
+            .and_then(|bytes| safe_file::replace(path, |f| write(f, &bytes)));
+        if let Err(e) = saved {
+            self.log(path, &format!("not saved, {}", error_kind(&e)));
         }
+    }
+
+    /// One line in `logs/data.log`: the app has no other log. `what` never holds a key or a value
+    /// of the file, nor the text of a parser's error, which can quote them (R9).
+    fn log(&self, file: &Path, what: &str) {
+        let path = self.paths.logs_dir().join("data.log");
+        let full = std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_LIMIT);
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let time = httpdate::fmt_http_date(std::time::SystemTime::now());
+        let _ = std::fs::create_dir_all(self.paths.logs_dir());
+        let mut options = std::fs::OpenOptions::new();
+        if full {
+            options.write(true).truncate(true);
+        } else {
+            options.append(true).create(true);
+        }
+        let _ = options
+            .open(&path)
+            .and_then(|mut f| f.write_all(format!("{time} {name}: {what}\n").as_bytes()));
+    }
+}
+
+/// The system's kind and number of an error, never its text.
+fn error_kind(e: &io::Error) -> String {
+    match e.raw_os_error() {
+        Some(n) => format!("{:?} (os error {n})", e.kind()),
+        None => format!("{:?}", e.kind()),
     }
 }
 
