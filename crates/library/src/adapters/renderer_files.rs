@@ -99,7 +99,6 @@ fn sha256(bytes: &[u8]) -> String {
 
 /// The lines of the record for the libraries `names` of the folder `from`: they are written before
 /// the libraries are put in the folder `folder` of a Windows.
-#[cfg_attr(not(test), expect(dead_code, reason = "REN-04, run 2 calls it"))]
 pub(super) fn record_lines(
     folder: &str,
     from: &Path,
@@ -428,32 +427,6 @@ mod tests {
         assert_eq!(pc.text("d3d11.dll").unwrap(), "dxvk64 d3d11.dll");
     }
 
-    /// P2: the copy cannot be made.
-    #[test]
-    fn a_copy_that_fails_leaves_the_library_whole() {
-        let pc = Pc::new();
-        pc.put_in("dxmt/64", &DXMT);
-        fs::create_dir(pc.x64.target.join("d3d11.dll.vuretro-new")).unwrap();
-        for done in [
-            put_back(&pc.x64, &DXMT, &Record::default()),
-            put_in(&pc.x64, &pc.at("dxvk/64"), &DXVK, &Record::default()),
-        ] {
-            assert!(failure(&done).unwrap().starts_with("system32/d3d11.dll: "));
-            assert_eq!(pc.text("d3d11.dll").unwrap(), "dxmt64 d3d11.dll");
-        }
-        // the others are done all the same
-        assert_eq!(pc.text("dxgi.dll").unwrap(), "dxvk64 dxgi.dll");
-    }
-
-    #[test]
-    fn what_a_cut_copy_left_is_not_in_the_way() {
-        let pc = Pc::new();
-        pc.write("d3d11.dll.vuretro-new", "dxv");
-        pc.put_in("dxvk/64", &DXVK);
-        assert_eq!(pc.text("d3d11.dll").unwrap(), "dxvk64 d3d11.dll");
-        assert_eq!(pc.text("d3d11.dll.vuretro-new"), None);
-    }
-
     /// P3 (a), (b), (c)
     #[test]
     fn a_library_of_someone_else_is_never_lost_when_wines_own_come_back() {
@@ -524,21 +497,6 @@ mod tests {
             pc.names(),
             ["d3d10core.dll", "d3d11.dll", "d3d12.dll", "dxgi.dll"]
         );
-    }
-
-    /// The name of the unfinished copy is a link: what it leads to is not written.
-    #[cfg(unix)]
-    #[test]
-    fn a_link_with_the_name_of_an_unfinished_copy_is_not_followed() {
-        let pc = Pc::new();
-        let outside = pc.at("outside.dll");
-        fs::write(&outside, "outside").unwrap();
-        let link = pc.x64.target.join("d3d11.dll.vuretro-new");
-        std::os::unix::fs::symlink(&outside, link).unwrap();
-        let done = put_in(&pc.x64, &pc.at("dxvk/64"), &DXVK, &Record::default());
-        assert!(failure(&done).is_some());
-        assert_eq!(fs::read_to_string(&outside).unwrap(), "outside");
-        assert_eq!(pc.text("d3d11.dll").unwrap(), "wine64 d3d11.dll");
     }
 
     /// R10, in the folder
@@ -679,5 +637,157 @@ mod tests {
         let done = put_back(&pc.x64, &DXMT, &record);
         assert!(matches!(of(&done, "winemetal.dll").what, What::Failed(_)));
         assert_eq!(pc.text("winemetal.dll").unwrap(), "dxmt64 winemetal.dll");
+    }
+
+    /// P2: the folder may not be written.
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_that_fails_leaves_the_library_whole() {
+        use std::os::unix::fs::PermissionsExt;
+        let pc = Pc::new();
+        pc.put_in("dxmt/64", &DXMT);
+        let mode = |m| fs::set_permissions(&pc.x64.target, fs::Permissions::from_mode(m)).unwrap();
+        mode(0o555);
+        let back = put_back(&pc.x64, &DXMT, &Record::default());
+        let new = put_in(&pc.x64, &pc.at("dxvk/64"), &DXVK, &Record::default());
+        mode(0o755);
+        for done in [back, new] {
+            assert!(done.iter().all(|o| matches!(o.what, What::Failed(_))));
+        }
+        for name in DXMT {
+            assert_eq!(pc.text(name).unwrap(), format!("dxmt64 {name}"));
+        }
+        assert_eq!(pc.names().len(), 5, "nothing is left of the try");
+    }
+
+    #[test]
+    fn one_library_that_fails_does_not_stop_the_others() {
+        let pc = Pc::new();
+        fs::remove_file(pc.at("dxvk/64/d3d11.dll")).unwrap();
+        let done = put_in(&pc.x64, &pc.at("dxvk/64"), &DXVK, &Record::default());
+        assert!(failure(&done).unwrap().starts_with("system32/d3d11.dll: "));
+        assert_eq!(pc.text("d3d11.dll").unwrap(), "wine64 d3d11.dll");
+        assert_eq!(pc.text("dxgi.dll").unwrap(), "dxvk64 dxgi.dll");
+    }
+
+    /// R18: a name is no proof, also not the name of an unfinished copy.
+    #[cfg(unix)]
+    #[test]
+    fn what_has_the_name_of_an_unfinished_copy_is_not_touched() {
+        let pc = Pc::new();
+        let at = |name: &str| pc.x64.target.join(name);
+        let outside = pc.at("outside.dll");
+        fs::write(&outside, "outside").unwrap();
+        pc.write("d3d11.dll.vuretro-new", "mine");
+        pc.write("d3d11.dll.vuretro-new-2", "mine too");
+        std::os::unix::fs::symlink(&outside, at("dxgi.dll.vuretro-new")).unwrap();
+        std::os::unix::fs::symlink(pc.at("nowhere"), at("dxgi.dll.vuretro-new-2")).unwrap();
+        fs::create_dir(at("d3d10core.dll.vuretro-new")).unwrap();
+        let before = pc.names();
+        pc.put_in("dxvk/64", &DXVK);
+        for name in DXVK {
+            assert_eq!(pc.text(name).unwrap(), format!("dxvk64 {name}"));
+        }
+        assert_eq!(failure(&put_back(&pc.x64, &DXVK, &Record::default())), None);
+        for name in DXVK {
+            assert_eq!(pc.text(name).unwrap(), format!("wine64 {name}"));
+        }
+        assert_eq!(pc.names(), before);
+        assert_eq!(pc.text("d3d11.dll.vuretro-new").unwrap(), "mine");
+        assert_eq!(pc.text("d3d11.dll.vuretro-new-2").unwrap(), "mine too");
+        assert_eq!(fs::read_link(at("dxgi.dll.vuretro-new")).unwrap(), outside);
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "outside");
+        assert!(!pc.at("nowhere").exists());
+        assert!(at("d3d10core.dll.vuretro-new").is_dir());
+    }
+
+    /// The two contents that the copy which is killed goes between.
+    #[cfg(unix)]
+    fn big(kind: u8) -> Vec<u8> {
+        vec![kind; 24 << 20]
+    }
+
+    #[cfg(unix)]
+    fn big_pc(dir: &Path) -> Folder {
+        Folder {
+            name: "system32",
+            target: dir.join("windows"),
+            engine: dir.join("a"),
+            known: vec![dir.join("b")],
+        }
+    }
+
+    /// Not a test by itself: the process that the next test kills. It copies for ever.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "started by a_copy_that_is_killed_leaves_the_library_whole"]
+    fn copies_until_it_is_killed() {
+        let Some(dir) = std::env::var_os("VURETRO_TEST_KILLED_COPY").map(PathBuf::from) else {
+            return;
+        };
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while std::time::Instant::now() < end {
+            put_in(
+                &big_pc(&dir),
+                &dir.join("b"),
+                &["x.dll"],
+                &Record::default(),
+            );
+            put_back(&big_pc(&dir), &["x.dll"], &Record::default());
+        }
+    }
+
+    /// R18, the cause of such names: a copy is killed in the middle.
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_that_is_killed_leaves_the_library_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |p: &str| dir.path().join(p);
+        for (folder, kind) in [("a", b'a'), ("b", b'b'), ("windows", b'a')] {
+            fs::create_dir(at(folder)).unwrap();
+            fs::write(at(folder).join("x.dll"), big(kind)).unwrap();
+        }
+        let left = || -> Vec<PathBuf> {
+            fs::read_dir(at("windows"))
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| !p.ends_with("x.dll"))
+                .collect()
+        };
+        // killed as soon as an unfinished copy is seen; again when it was finished by then
+        for _ in 0..50 {
+            let mut copier = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "--exact"])
+                .arg("adapters::renderer_files::tests::copies_until_it_is_killed")
+                .env("VURETRO_TEST_KILLED_COPY", dir.path())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            while left().is_empty() && copier.try_wait().unwrap().is_none() {
+                std::thread::yield_now();
+            }
+            copier.kill().unwrap();
+            copier.wait().unwrap();
+            let there = fs::read(at("windows/x.dll")).unwrap();
+            assert!(there == big(b'a') || there == big(b'b'), "half a library");
+            if !left().is_empty() {
+                break;
+            }
+        }
+        let cut = left();
+        assert_eq!(cut.len(), 1, "no copy was cut");
+        let bytes = fs::read(&cut[0]).unwrap();
+        // the next start works beside it
+        let done = put_in(
+            &big_pc(dir.path()),
+            &at("b"),
+            &["x.dll"],
+            &Record::default(),
+        );
+        assert_eq!(failure(&done), None);
+        assert_eq!(fs::read(at("windows/x.dll")).unwrap(), big(b'b'));
+        assert_eq!(left(), cut);
+        assert_eq!(fs::read(&cut[0]).unwrap(), bytes);
     }
 }
