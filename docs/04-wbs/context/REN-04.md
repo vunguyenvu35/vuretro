@@ -39,11 +39,16 @@ All in `crates/library/src/adapters/`.
 - `keep` uses an earlier copy again when it has the same bytes: else each failed Play would add one.
 
 ## Run 2a (engineer, 2026-12-29)
-- `settle_renderer` in `wine_installer.rs`, called by tests only (`Renderers::change` and `settle`; `play` still goes through `apply_profile` until 2b).
 - `ready` is written up to 4 times in a change: `renderer:changing`; the old marks and their record gone; the new mark and record; `changing` gone. When a write fails, it stops before the next copy.
-- A copy killed in the middle is tested (a process of our own, killed while the unfinished file is there). A kill while `ready` itself is written is not: `Ready::write` is still a plain write until 2b.
+- A copy killed in the middle is tested (a process of our own, killed while the unfinished file is there).
 - With the engine's folder gone and another renderer chosen, nothing is put back but the new renderer is still copied (rule 3); criterion 04c says "no library is changed". Answered: rule 3 stands, 04c corrected.
 - **Only DXVK starts with Wine's own when it cannot be had.** DXMT stops Play in `resolve_wine` (`dxmt_engine`, when its engine copy is not made yet), D3DMetal in `with_d3dmetal`; both give the person an error. Kept so (design, section 3).
+
+## Run 2b (engineer, 2026-12-29)
+- `change_renderer` (`settle_renderer` with the real `renderer_source`) is called at Play for every game, at the first set-up and at an install; always after `ready` is there and after `with_d3dmetal`. It drops the outcomes: 2c reads them there.
+- `install_dxvk`, `gptk::install` and `install_unix_lib` are gone. `Ready::write` goes through `safe_file::replace`.
+- T3 is `NO_DXMT`, said when `dxmt_engine` fails. When Sikarugir itself, fetched because of DXMT, cannot be had, the error is still the plain one of the fetch.
+- Tests: `DiscGame` is the whole way of Play with a made-up engine. `NO_RENDERER` refuses every fetch of a renderer in tests, and `auto_import` finds nothing in tests: neither the network nor the person's folders.
 
 ## Commands and results
 - `cargo test -p vuretro-library --lib`; a made-up game for tests: `Renderers` in the tests of `wine_installer.rs`.
@@ -57,7 +62,6 @@ All in `crates/library/src/adapters/`.
 - `install_unix_lib` writes over the plain engine's `winemetal.so` at an install, and is not needed: it goes in run 2b.
 - The four questions after 2a are answered (ta, design rev 5, section 3): texts T1 to T4, not on the set-up card, which is gone at `pc-prepared` before anyone can read it.
 - `dxmt_engine` gives only "download failed: ..." today: T3 names DXMT.
-- **2b, 45 min, Engineer:** `Ready::write` through `safe_file::replace` first; the calls; the old blocks and `install_unix_lib` go; `with_d3dmetal` before the change; T3; R16, R19, R20, R21, P6.
 - Screen spec (designer): T1 and T2 on the message card after the game, T3 reworded. Q-04 answered (ta, design rev 6, section 3): `renderer:part-left` remembers a link or folder that was left; DXMT gets the same words. Q-05 confirmed by reading: a row of its own.
 - **2c, 40 min, Engineer (Rust):** `renderer_log.rs`, the part that was left, the start line, T1, T2, T2b; R17, R22, R23, R25 to R27, 06b.
 - **2d, 45 min, Engineer (page):** `launchcard.js`, `quickExit.js`, `store.svelte.js`, `mock.js`, three `ui-shots` scenarios; R24, V8 to V11; handoff.
