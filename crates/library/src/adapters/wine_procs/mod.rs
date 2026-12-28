@@ -17,6 +17,7 @@ pub mod windows_macos;
 pub use matching::{ProcInfo, ServerDir, WalkEnd, WalkStep};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use windows_macos::MacWindow;
 
 /// What a look at the processes needs from the machine; but for `processes`, the bodies are those
 /// of a machine that cannot tell. The real one is `real::RealProcs`.
@@ -69,6 +70,11 @@ pub trait ProcSys: Send + Sync {
     /// The processor time (user and system) that process `pid`, still the one that started at
     /// `start_time`, has used. `None`: it cannot be read.
     fn cpu_time(&self, _pid: u32, _start_time: u64) -> Option<Duration> {
+        None
+    }
+    /// The Mac's list of windows: owner, layer, size and visibility, never a title. `None`: it
+    /// cannot be read.
+    fn mac_windows(&self) -> Option<Vec<MacWindow>> {
         None
     }
     /// Send SIGTERM or SIGKILL (`kill`) to process `pid`, only while it is still the one that

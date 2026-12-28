@@ -2,6 +2,7 @@
 //! A fake machine and a fake clock: no process is started or looked at.
 
 use super::super::wine_procs::matching::{WalkEnd, WalkStep};
+use super::super::wine_procs::windows_macos::MacWindow;
 use super::super::wine_procs::{ProcInfo, ProcSys, ServerDir};
 use super::Handoff;
 use std::path::{Path, PathBuf};
@@ -37,6 +38,8 @@ struct P {
     held: Held,
     /// The processor time it has used (ms), by the time since Play. By default it is busy.
     cpu: fn(u64) -> Option<u64>,
+    /// Its window in the Mac's list, by the time since Play.
+    window: fn(u64) -> Option<MacWindow>,
 }
 
 fn p(pid: u32, start: i64, cmd: &str) -> P {
@@ -47,6 +50,7 @@ fn p(pid: u32, start: i64, cmd: &str) -> P {
         stale: None,
         held: Held::Ours,
         cpu: Some,
+        window: |_| None,
     }
 }
 
@@ -61,6 +65,8 @@ struct Mac {
     asked: Mutex<usize>,
     checks: Mutex<usize>,
     signals: Mutex<usize>,
+    /// When the list of windows can be read.
+    lists: fn(u64) -> bool,
 }
 
 impl Mac {
@@ -73,6 +79,7 @@ impl Mac {
             asked: Mutex::new(0),
             checks: Mutex::new(0),
             signals: Mutex::new(0),
+            lists: |_| true,
         }
     }
     fn at(&self) -> u64 {
@@ -175,6 +182,10 @@ impl ProcSys for Mac {
     fn cpu_time(&self, pid: u32, _: u64) -> Option<Duration> {
         let p = self.there().into_iter().find(|p| p.pid == pid)?;
         (p.cpu)(self.at()).map(Duration::from_millis)
+    }
+    fn mac_windows(&self) -> Option<Vec<MacWindow>> {
+        let window = |p: P| (p.window)(self.at()).map(|w| MacWindow { pid: p.pid, ..w });
+        (self.lists)(self.at()).then(|| self.there().into_iter().filter_map(window).collect())
     }
     fn signal_if(&self, _: u32, _: u64, _: bool) -> bool {
         *self.signals.lock().unwrap() += 1;
@@ -673,6 +684,11 @@ fn work_in_the_first_minute_does_not_count_but_much_work_before_the_first_look_d
     is_kept(90_000, using(|_| Some(61_000)));
     // also when that is less than 1 % of a long time
     is_kept(110 * MINUTE, using(|_| Some(61_000)));
+    // a short launcher: an ordinary start is no work, six seconds are
+    let start = |used| play_until(game_between(1_000, u64::MAX, using(used)), 90_000);
+    let (mac, mut h) = start(|_| Some(2_000));
+    assert_eq!(over_at(&mac, &mut h), 90_000 + 11 * MINUTE);
+    is_kept(90_000, using(|_| Some(6_000)));
     // a light game: little in all, but 1 % of the time since Play
     is_kept(20 * MINUTE, using(|_| Some(13_000)));
     let ended = 20 * MINUTE;
@@ -741,6 +757,144 @@ fn while_a_program_is_undecided_a_quiet_one_is_not_let_go() {
         v
     }));
     assert!(over_at(&mac, &mut h) >= 180 * MINUTE);
+}
+
+// I5: Steam beside the game starts and ends its helpers all the time
+#[test]
+fn new_processes_of_another_prefix_do_not_start_the_count_again() {
+    let (mac, mut h) = play(Mac::new(|t| {
+        let minute = t / MINUTE;
+        let mut other = p(
+            300 + minute as u32,
+            (minute * 60) as i64,
+            r"C:\Steam\helper.exe",
+        );
+        other.held = Held::Other;
+        vec![quiet(200, 1), other]
+    }));
+    assert_eq!(over_at(&mac, &mut h), LET_GO);
+}
+
+// the quiet program becomes a crash reporter in the very look before letting go, and a game that
+// does not hold the prefix's server yet has just started
+#[test]
+fn nothing_is_let_go_when_nothing_is_held() {
+    let (mac, mut h) = play(Mac::new(|t| {
+        let mut old = quiet(200, 1);
+        if t >= LET_GO {
+            old.cmd = r"C:\Game\UnityCrashHandler64.exe".into();
+        }
+        let mut game = p(201, (LET_GO / 1_000) as i64, GAME);
+        if t < LET_GO + 2_000 {
+            game.held = Held::Nothing;
+        }
+        if t < 180 * MINUTE {
+            vec![old, game]
+        } else {
+            vec![]
+        }
+    }));
+    assert!(over_at(&mac, &mut h) >= 180 * MINUTE);
+    assert!(!h.let_go());
+}
+
+// ---- I11: a program that showed a window ----
+
+const WINDOW: MacWindow = MacWindow {
+    pid: 0,
+    layer: 0,
+    width: 200.0,
+    height: 150.0,
+    alpha: 0.1,
+    on_screen: true,
+};
+
+/// A program at 0.1 % of a core, with this window.
+fn showing(window: fn(u64) -> Option<MacWindow>) -> P {
+    P {
+        window,
+        ..using(|t| Some(t / 1_000))
+    }
+}
+
+#[test]
+fn a_program_that_once_showed_a_window_is_never_let_go() {
+    // at the end of one minute only, the first and the last of the ten among them
+    is_kept(ENDED, showing(|t| (t / MINUTE == 5).then_some(WINDOW)));
+    is_kept(ENDED, showing(|t| (t / MINUTE == 1).then_some(WINDOW)));
+    is_kept(ENDED, showing(|t| (t / MINUTE == 11).then_some(WINDOW)));
+    // at the first look only
+    is_kept(ENDED, showing(|t| (t < 10_000).then_some(WINDOW)));
+    // a full-screen game is on a layer of its own
+    let full_screen = |_| {
+        Some(MacWindow {
+            layer: 25,
+            ..WINDOW
+        })
+    };
+    is_kept(ENDED, showing(full_screen));
+}
+
+#[test]
+fn a_window_that_nobody_can_see_keeps_nothing_open() {
+    let unseen: [fn(u64) -> Option<MacWindow>; 5] = [
+        |_| {
+            Some(MacWindow {
+                on_screen: false,
+                ..WINDOW
+            })
+        },
+        |_| {
+            Some(MacWindow {
+                alpha: 0.0,
+                ..WINDOW
+            })
+        },
+        |_| {
+            Some(MacWindow {
+                width: 100.0,
+                height: 100.0,
+                ..WINDOW
+            })
+        },
+        |_| {
+            Some(MacWindow {
+                width: 199.0,
+                ..WINDOW
+            })
+        },
+        |_| {
+            Some(MacWindow {
+                height: 149.0,
+                ..WINDOW
+            })
+        },
+    ];
+    for window in unseen {
+        let (mac, mut h) = play(game_between(1_000, u64::MAX, showing(window)));
+        assert_eq!(over_at(&mac, &mut h), LET_GO);
+    }
+    // the window of another program
+    let (mac, mut h) = play(Mac::new(|_| {
+        let mut finder = showing(|_| Some(WINDOW));
+        (finder.pid, finder.held) = (300, Held::Other);
+        vec![quiet(200, 1), finder]
+    }));
+    assert_eq!(over_at(&mac, &mut h), LET_GO);
+}
+
+#[test]
+fn a_minute_without_the_list_of_windows_is_not_judged() {
+    let mut mac = game_between(1_000, 180 * MINUTE, quiet(200, 1));
+    mac.lists = |_| false;
+    let (mac, mut h) = play(mac);
+    assert!(over_at(&mac, &mut h) >= 180 * MINUTE);
+    assert!(!h.let_go());
+    // one minute: the count starts again at its end
+    let mut mac = game_between(1_000, u64::MAX, quiet(200, 1));
+    mac.lists = |t| t / MINUTE != 5;
+    let (mac, mut h) = play(mac);
+    assert_eq!(over_at(&mac, &mut h), ENDED + 15 * MINUTE);
 }
 
 // I6

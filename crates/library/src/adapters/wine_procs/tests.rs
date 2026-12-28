@@ -412,3 +412,16 @@ fn the_processor_time_of_a_real_process_is_read_in_seconds() {
     );
     assert_eq!(sys.cpu_time(pid, start + 1), None, "another process");
 }
+
+/// The real list of this Mac, read only: windows on screen, by process and size. Run by hand; it
+/// needs a session with a screen.
+#[test]
+#[ignore]
+fn the_windows_of_this_mac_by_process_and_size() {
+    let at = std::time::Instant::now();
+    let all = RealProcs::new(Rule::Games).mac_windows().expect("the list");
+    println!("{} windows in {:?}", all.len(), at.elapsed());
+    for w in all.iter().filter(|w| w.on_screen) {
+        println!("  PID {}: {} x {}", w.pid, w.width, w.height);
+    }
+}
