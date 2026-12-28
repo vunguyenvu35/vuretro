@@ -55,7 +55,6 @@ const WINES_OWN: [&str; 17] = [
 
 /// What `p` is. `young`: it was first seen at most 5 s ago, on the session's own clock. When in
 /// doubt it is a program: that only keeps "Playing" on, and never stops a game.
-#[cfg_attr(not(test), expect(dead_code, reason = "used from run 2c"))]
 pub fn class_of(p: &ProcInfo, young: bool) -> Class {
     let nameless = if young {
         Class::Passing

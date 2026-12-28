@@ -2,13 +2,13 @@
 //! launcher often starts the game and ends: once the process Play started has ended, the session goes
 //! on while a program of the game's prefix runs that was not there before Play.
 //!
-//! Only the look and the decision are here; nothing is started, ended or signalled. Every time is
+//! Here are the look, the decision, and the ending of what Wine's own stop did not reach. Every time is
 //! the session's own clock, which stands still while the Mac sleeps: never the wall clock, nor the
 //! age of a process. When in doubt a process is taken for the game.
 
 use super::wine_procs::class::{class_of, Class};
 use super::wine_procs::matching::{Rule, Tie, WalkEnd, REGION_LIFETIME_CALLS};
-use super::wine_procs::prefix::tied_with;
+use super::wine_procs::prefix::{tied_now, tied_with};
 use super::wine_procs::{ProcInfo, ProcSys, ServerDir};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -32,6 +32,11 @@ const WAIT: Duration = Duration::from_millis(250);
 const SEEK: Duration = Duration::from_secs(2);
 /// The region-walk time of one look.
 const LOOK_WALK: Duration = Duration::from_millis(500);
+/// How long what is left in the prefix is given to go after `wineserver -k`, how often it is looked
+/// at, and how long it is given after it was killed.
+const LEAVE: Duration = Duration::from_secs(2);
+const LEAVE_POLL: Duration = Duration::from_millis(100);
+const KILLED: Duration = Duration::from_secs(1);
 
 /// Which process: its PID and its start time.
 type Key = (u32, u64);
@@ -78,12 +83,14 @@ pub struct Handoff {
     next_look: Duration,
     older_lives: bool,
     followed: bool,
+    /// A program went on after the started process; `sure`: it was the prefix's without a doubt.
+    handed_off: bool,
+    sure: bool,
     stopped: bool,
     over: bool,
     notes: Vec<String>,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "used from run 2c"))]
 impl Handoff {
     /// To be made right before the game is started: the Wine processes that run now are not of this
     /// session. They are remembered by themselves, because a start time says nothing once the wall
@@ -114,6 +121,8 @@ impl Handoff {
             next_look: started,
             older_lives: false,
             followed: false,
+            handed_off: false,
+            sure: false,
             stopped: false,
             over: false,
             notes: Vec::new(),
@@ -173,7 +182,7 @@ impl Handoff {
 
     /// Whether a program went on after the started process: then its exit status says nothing.
     pub fn handed_off(&self) -> bool {
-        self.followed
+        self.handed_off
     }
 
     /// Whether what is left in the prefix is to be ended now: not while a program from before Play
@@ -185,6 +194,45 @@ impl Handoff {
     /// The new lines for the log.
     pub fn take_notes(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notes)
+    }
+
+    /// After `wineserver -k`: wait until nothing of the prefix is left, and kill what stays. The
+    /// game is not the app's own child after a hand-off, and the services of a server that is gone
+    /// hear no other server. SIGKILL, because some ignore SIGTERM; each is proven the prefix's again
+    /// right before it. The Wine server itself, which saves the registry, is never among them.
+    pub fn end_what_is_left(&self) {
+        let Some(server) = self.sys.server_dir(&self.prefix) else {
+            return;
+        };
+        let until = self.clock.now() + LEAVE;
+        let left = loop {
+            let mut procs = self.sys.processes();
+            procs.retain(|p| Rule::Games.takes(p) && !self.elsewhere.contains(&key(p)));
+            let now = self.clock.now();
+            let (tied, _, complete) = self.tied(&server, procs, &Cell::new(LOOK_WALK), now);
+            if (tied.is_empty() && complete) || now >= until {
+                break tied;
+            }
+            self.clock.sleep(LEAVE_POLL);
+        };
+        let mut killed: Vec<Key> = Vec::new();
+        for (pid, start) in left.iter().map(key) {
+            let mut now = self.sys.processes_of(&[pid]);
+            now.retain(|p| key(p) == (pid, start));
+            let walk = Cell::new(LOOK_WALK);
+            let (ours, _) = tied_now(self.sys.as_ref(), Rule::Games, &server, &now, &walk);
+            if !ours.is_empty() && self.sys.signal_if(pid, start, true) {
+                killed.push((pid, start));
+            }
+        }
+        let until = self.clock.now() + KILLED;
+        while killed
+            .iter()
+            .any(|(pid, start)| self.sys.alive(*pid, *start))
+            && self.clock.now() < until
+        {
+            self.clock.sleep(LEAVE_POLL / 2);
+        }
     }
 
     fn end(&mut self, why: Option<&str>) -> bool {
@@ -241,6 +289,10 @@ impl Handoff {
         }
         self.older_lives = seen.older || maybe_older;
         self.program_seen |= !seen.programs.is_empty();
+        if self.in_doubt && complete && self.held.iter().any(|k| there.contains(k)) {
+            // decided: it was not the prefix's, or it is held again below
+            self.handed_off = self.sure;
+        }
         self.held = std::mem::take(&mut seen.programs);
         if !self.program_seen {
             self.held.append(&mut seen.updaters);
@@ -272,6 +324,8 @@ impl Handoff {
         };
         if !self.held.is_empty() {
             self.next_check = now + FOLLOW;
+            self.handed_off = true;
+            self.sure |= !self.in_doubt;
             if !self.followed {
                 self.followed = true;
                 self.notes.push(format!(

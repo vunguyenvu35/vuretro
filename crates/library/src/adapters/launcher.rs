@@ -1,4 +1,8 @@
 use super::bundle;
+#[cfg(target_os = "macos")]
+use super::handoff::Handoff;
+#[cfg(target_os = "macos")]
+use super::wine_procs::{matching::Rule, real::RealProcs};
 use crate::saves;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -12,6 +16,8 @@ use vuretro_core::model::CoreOptionDef;
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::{CoverJob, Exit, GameProcess, LaunchSpec, Launcher, NativeSpec};
 use vuretro_core::protocol::{self, Event, Request};
+#[cfg(target_os = "macos")]
+use vuretro_core::{quickexit, steam_play::SystemClock};
 
 /// Starts `vuretro-runner` as a child process, so a crashing core never takes the UI down.
 pub struct ProcessLauncher {
@@ -39,6 +45,10 @@ struct Limits {
     end: Duration,
 }
 
+/// How often a game that goes on after its launcher is asked for by a wait for its end.
+#[cfg(target_os = "macos")]
+const FOLLOW_POLL: Duration = Duration::from_millis(100);
+
 const LIMITS: Limits = Limits {
     leave: Duration::from_secs(3),
     end: Duration::from_secs(10),
@@ -64,6 +74,10 @@ struct Runner {
     /// What ends the program's own helpers (see `NativeSpec::stop`), with the environment to run
     /// it in.
     stop: Option<StopCommand>,
+    /// A game under Wine: its session goes on after the started process, which may be a launcher
+    /// only (PC-HANDOFF-1).
+    #[cfg(target_os = "macos")]
+    follow: Option<Handoff>,
 }
 
 /// Read the runner's output line by line and pass on the events among them. Everything else
@@ -93,6 +107,20 @@ impl GameProcess for Runner {
             self.end_if_overdue();
             return Ok(None);
         };
+        #[cfg(target_os = "macos")]
+        if self.follow.is_some() {
+            if !self.is_over() {
+                return Ok(None);
+            }
+            if self.follow.as_ref().is_some_and(Handoff::handed_off) {
+                // the launcher's status says nothing about the game
+                return Ok(Some(Exit {
+                    success: true,
+                    code: None,
+                    detail: String::new(),
+                }));
+            }
+        }
         let detail = if status.success() {
             String::new()
         } else if let Some(message) = self.reported_error() {
@@ -115,6 +143,10 @@ impl GameProcess for Runner {
     }
 
     fn stop(&mut self) {
+        #[cfg(target_os = "macos")]
+        if let Some(follow) = &mut self.follow {
+            follow.stop();
+        }
         self.cleanup();
         let Some(requests) = &mut self.requests else {
             let _ = self.child.kill();
@@ -140,6 +172,9 @@ impl GameProcess for Runner {
         let _ = self.child.wait();
         // what the program started besides itself (Wine's server, a mounted disc image) is
         // ended with it, however it ended
+        #[cfg(target_os = "macos")]
+        self.wait_for_the_followed();
+        #[cfg(not(target_os = "macos"))]
         self.cleanup();
         // the last things it said are still on their way: wait for the end of its output
         if let Some(reader) = self.reader.take() {
@@ -151,6 +186,44 @@ impl GameProcess for Runner {
         let mut events = std::mem::take(&mut self.passed);
         events.extend(self.reports.try_iter());
         events
+    }
+
+    #[cfg(target_os = "macos")]
+    fn ran_for(&self) -> Option<Duration> {
+        self.follow.as_ref()?.ran_for()
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Runner {
+    /// Whether the session is over; the started process has ended. What there is to say goes to the
+    /// log of the game.
+    fn is_over(&mut self) -> bool {
+        let Some(follow) = &mut self.follow else {
+            return true;
+        };
+        let over = follow.is_over();
+        for note in follow.take_notes() {
+            if let Err(e) = quickexit::append_line(&self.log, &format!("[vuretro] {note}")) {
+                log::info!("cannot write to {}: {e}", self.log.display());
+            }
+        }
+        over
+    }
+
+    /// Wait for the end of the session, then end what is left in the prefix. A program that was
+    /// there before Play is left alone, but for Stop.
+    fn wait_for_the_followed(&mut self) {
+        while !self.is_over() {
+            std::thread::sleep(FOLLOW_POLL);
+        }
+        if self.follow.as_ref().is_some_and(|f| !f.ends_prefix()) {
+            return;
+        }
+        self.cleanup();
+        if let Some(follow) = &self.follow {
+            follow.end_what_is_left();
+        }
     }
 }
 
@@ -224,6 +297,14 @@ impl ProcessLauncher {
     }
 }
 
+/// The prefix of a game that is followed: one under Wine, with a command that ends the prefix.
+#[cfg(target_os = "macos")]
+fn followed_prefix(spec: &NativeSpec) -> Option<&Path> {
+    spec.stop.as_ref()?;
+    let (_, prefix) = spec.env.iter().find(|(name, _)| name == "WINEPREFIX")?;
+    Some(Path::new(prefix))
+}
+
 impl Launcher for ProcessLauncher {
     fn spawn(&self, spec: &LaunchSpec) -> Result<Box<dyn GameProcess>, String> {
         // Looked at here, so the reason comes at once, however slow the core is. The runner looks
@@ -277,6 +358,8 @@ impl Launcher for ProcessLauncher {
             passed: Vec::new(),
             reader,
             stop: None,
+            #[cfg(target_os = "macos")]
+            follow: None,
         }))
     }
 
@@ -285,7 +368,12 @@ impl Launcher for ProcessLauncher {
         if let Some(dir) = log_path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        let log = std::fs::File::create(&log_path).map_err(|e| e.to_string())?;
+        std::fs::File::create(&log_path).map_err(|e| e.to_string())?;
+        // to add to: the app writes lines of its own while the game still writes
+        let log = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&log_path)
+            .map_err(|e| e.to_string())?;
         // Start it from the folder it asks for, or its own: games of this kind look for their
         // data next to them.
         let mut cmd = Command::new(&spec.exe);
@@ -297,6 +385,15 @@ impl Launcher for ProcessLauncher {
             cmd.current_dir(dir);
         }
         cmd.envs(spec.env.iter().map(|(k, v)| (k, v)));
+        // right before the start: what runs in the prefix now is not of this session
+        #[cfg(target_os = "macos")]
+        let follow = followed_prefix(spec).map(|prefix| {
+            Handoff::new(
+                Arc::new(RealProcs::new(Rule::Games)),
+                Arc::new(SystemClock::new()),
+                prefix,
+            )
+        });
         let child = cmd
             .args(&spec.args)
             .stdin(Stdio::null())
@@ -317,6 +414,8 @@ impl Launcher for ProcessLauncher {
             passed: Vec::new(),
             reader: None,
             stop: spec.stop.clone().map(|argv| (argv, spec.env.clone())),
+            #[cfg(target_os = "macos")]
+            follow,
         }))
     }
 
@@ -451,6 +550,8 @@ mod tests {
             passed: Vec::new(),
             reader: Some(std::thread::spawn(move || read_events(out, to, &seen))),
             stop: None,
+            #[cfg(target_os = "macos")]
+            follow: None,
         }
     }
 

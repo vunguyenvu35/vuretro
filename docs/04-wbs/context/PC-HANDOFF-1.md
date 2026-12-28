@@ -58,17 +58,21 @@ Adapters are in `crates/library/src/adapters/`.
 - `prefix::tied_now(sys, rule, ...)` starts afresh (2c: `Rule::Games` after `-k` and before SIGKILL); `tied_with` goes on with a kept `Tie`.
 - `native.log` gets no line when nothing followed the started process, but for a look that was cut short.
 - Ta review of 2b: the six deviations are accepted. Its two changes are made (own commit after 7ee6d1a): a new program still undecided after 5 s holds the session (`in_doubt`, a full look every 2 s), and a look every 250 ms while waiting.
-- 2c takes away both `expect(dead_code)`: on `impl Handoff` and on `class_of`.
+
+## Runs 1a and 2c: the launcher (engineer, 2026-12-29)
+- `launcher.rs`: `Runner.follow` (macOS), made in `spawn_native` right before the spawn when `stop` and `WINEPREFIX` are there. `wait` follows too, then `-k` and `Handoff::end_what_is_left` (2 s, then SIGKILL to what is proven again, 1 s).
+- `native.log` is opened to add to: without that, a game that still writes goes over the app's lines. They start with `[vuretro] `.
+- Tests with real processes: `launcher/follow.rs` (`Bed`; the stand-in maps its file and closes it, ignores SIGTERM and ends when `<name>.end` is there).
+- `handed_off()` is taken back when a program in doubt proves to be another prefix's.
+- Added to an ordinary game, debug build, three runs: 11 to 16 ms at the start, about 45 ms at the end (one look before `-k`, one after). `an_ordinary_game_ends_without_a_wait` prints them.
+- For 3: letting go is an `Err` of `poll`, and then `wait` must do nothing: a third state beside `ends_prefix()`.
 
 ## Commands and results
 - `ps`, read only, 2026-12-28: no Wine, Steam or vuretro process.
 - `node scripts/docs-linkcheck.mjs` before the documents: 142 problems; after: 142, none in the files of this item.
 - No cargo or npm was run; no process was started, stopped or signalled.
 
-## Do not read again
-- ADR-007: the payload does not change. ADR-010 and ADR-011: used as they are.
-
 ## Left to do
 - Useful, not blocking: mapped files of one real game, read only, for the time of the walk (domain-expert, 5 min).
-- Runs 1a, 2c, 3 and the test, with files and what may run beside them: design section 11. By size level 2 (PM).
+- Run 3 and the test, with files and what may run beside them: design section 11. By size level 2 (PM).
 - After the merge: SAD, `wine_procs/` and the follow (ta, 15 min).

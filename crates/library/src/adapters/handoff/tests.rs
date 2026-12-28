@@ -503,6 +503,7 @@ fn a_program_that_proves_to_be_another_prefixs_was_no_play_time() {
     }));
     between(over_at(&mac, &mut h), 20_000, 22_600);
     assert_eq!(h.ran_for(), ms(ENDED));
+    assert!(!h.handed_off(), "the exit status is the game's again");
 }
 
 #[test]
