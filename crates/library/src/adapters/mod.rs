@@ -51,3 +51,5 @@ pub use wine_installer::{LINE_BASE_AGAIN, LINE_BASE_SKIPPED, LINE_BASE_STEP};
 pub use wine_installer::{
     LINE_DXVK_NOT_ADDED, LINE_PARTS_LEFT, LINE_PARTS_NOT_CHANGED, LINE_PUTTING_BACK,
 };
+#[cfg(target_os = "macos")]
+pub use wine_procs::apps::PrefixApps;

@@ -121,6 +121,9 @@ pub struct Running {
     /// The folder a Windows game was started from (`None` for every other kind of game): where a
     /// quick exit's cause is looked for (PC-QUICKEXIT-1).
     program_dir: Option<PathBuf>,
+    /// The Wine prefix a Windows game of the library was started in (`None` for every other kind of
+    /// game): only a window of this prefix is the game's (RAISE-WRONG-WINE-1).
+    wine_prefix: Option<PathBuf>,
     /// What the last preparation of a Windows game said (none for every other kind of game). What
     /// a line means is for the caller to know (ADR-017).
     setup_lines: Vec<String>,
@@ -137,6 +140,11 @@ impl Running {
     /// Whether the window of the game is to be made as big as the screen allows once it is open.
     pub fn zoom(&self) -> bool {
         self.zoom
+    }
+
+    /// The Wine prefix of a Windows game started from the library; `None` for every other game.
+    pub fn wine_prefix(&self) -> Option<&Path> {
+        self.wine_prefix.as_deref()
     }
 
     /// The lines of the preparation this game was started with: the last one, just before the start.
@@ -2136,6 +2144,7 @@ impl App {
             .unwrap_or_else(|| path.to_string());
         let zoom = std::cell::Cell::new(false);
         let dir = std::cell::RefCell::new(None);
+        let prefix = std::cell::RefCell::new(None);
         let said = std::cell::RefCell::new(Vec::new());
         let mut running = self.begin(title, Some(path.to_string()), false, || {
             let spec = installer.prepare_pc_game(Path::new(path), &|line| {
@@ -2147,11 +2156,14 @@ impl App {
                 .cwd
                 .clone()
                 .or_else(|| spec.exe.parent().map(Path::to_path_buf));
+            let own = spec.env.iter().find(|(name, _)| name == "WINEPREFIX");
+            *prefix.borrow_mut() = own.map(|(_, path)| PathBuf::from(path));
             self.launcher.spawn_native(&spec)
         })?;
         if let Some(r) = running.as_mut() {
             r.zoom = zoom.get();
             r.program_dir = dir.into_inner();
+            r.wine_prefix = prefix.into_inner();
             r.setup_lines = said.into_inner();
         }
         Ok(running)
@@ -2503,6 +2515,7 @@ impl App {
             pending: Vec::new(),
             zoom: false,
             program_dir: None,
+            wine_prefix: None,
             setup_lines: Vec::new(),
         };
         for event in &early {

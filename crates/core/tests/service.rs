@@ -3305,6 +3305,31 @@ fn a_running_windows_game_has_the_lines_of_its_last_preparation_and_a_console_ga
     assert!(demo.setup_lines().is_empty());
 }
 
+// RAISE-WRONG-WINE-1 (R6, REQ-FRONT-01, -03): only a Windows game says whose windows are its own
+#[test]
+fn a_running_windows_game_names_its_prefix_and_every_other_game_has_none() {
+    let (pc, _, _) = pc_world(false);
+    pc.install_core("wine", |_| {}).unwrap();
+    let running = pc
+        .launch_game("/roms/pc/roadrash.iso".into(), None)
+        .unwrap()
+        .expect("it runs");
+    assert_eq!(running.wine_prefix(), Some(Path::new("/p")));
+    pc.wait_for_exit(running);
+
+    let a = app(&ready_world());
+    let demo = a.launch_demo().unwrap().unwrap();
+    assert_eq!(demo.wine_prefix(), None);
+    a.wait_for_exit(demo);
+    let console = a.launch_game("/data/roms/snes/a.sfc".into(), None);
+    let console = console.unwrap().unwrap();
+    assert_eq!(console.wine_prefix(), None);
+    a.wait_for_exit(console);
+    a.add_native_game("Own", &some_program(), vec![]).unwrap();
+    let native = a.launch_native("own").unwrap().unwrap();
+    assert_eq!(native.wine_prefix(), None);
+}
+
 // STEAM-KEYFOCUS-1 (tech design 9 M1, T10): the shell yields the front to Wine only when
 // `prepare_pc` says `true`, which it does for a Windows game each time Wine is ready
 #[test]

@@ -1,6 +1,9 @@
 use super::blocking;
+use crate::front::Round;
 use crate::platform;
 use crate::state::Shell;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{AppHandle, Emitter, Manager, State};
 use vuretro_core::model::{NativeGame, NativeGameView};
 use vuretro_core::pcprofile::PcBaseStatus;
@@ -118,6 +121,7 @@ pub(crate) fn watch(
     graphics: Option<Graphics>,
 ) {
     let Some(running) = running else { return };
+    STARTS.fetch_add(1, Ordering::SeqCst);
     let (app, core) = (app.clone(), shell.app.clone());
     // if another program holds the keys, the Stop button is still there
     let shortcut = tauri_plugin_global_shortcut::GlobalShortcutExt::global_shortcut(&app)
@@ -129,6 +133,7 @@ pub(crate) fn watch(
         let ended = core.watch(running, |event| {
             let _ = app.emit("game-event", event);
         });
+        STARTS.fetch_add(1, Ordering::SeqCst);
         if shortcut {
             let _ = tauri_plugin_global_shortcut::GlobalShortcutExt::global_shortcut(&app)
                 .unregister(STOP_KEYS);
@@ -194,10 +199,14 @@ pub async fn launch_game(
     })
     .await??;
     let (running, windows_game, graphics) = running;
-    let started = running.is_some();
-    let zoom = running.as_ref().is_some_and(|r| r.zoom());
+    let windows = running
+        .as_ref()
+        .map(|r| windows_of(r.wine_prefix(), r.zoom()));
+    let Windows { raise, zoom } = windows.unwrap_or_default();
+    // what `watch` makes of the count; read before it, because the game may end at once
+    let start = STARTS.load(Ordering::SeqCst) + 1;
     watch(&app, &shell, running, graphics);
-    if started {
+    if let Some(prefix) = raise {
         // a Wine game's window opens behind the app unless it is handed the front
         // the file that says macOS was asked for the permission to move the window (once only)
         let asked = app
@@ -209,13 +218,64 @@ pub async fn launch_game(
         let renew = renewal_for(windows_game, move || {
             crate::front::yield_to_wine_now(&yielder)
         });
-        std::thread::spawn(move || crate::front::raise_wine_game(asked, renew));
+        let log = shell.app.paths().native_log();
+        std::thread::spawn(move || {
+            raise_and_tell(
+                || crate::front::raise_wine_game(asked, renew, ours_of(&prefix)),
+                || STARTS.load(Ordering::SeqCst) == start,
+                &log,
+            )
+        });
     }
-    if zoom {
+    if let Some(prefix) = zoom {
         // a game that takes the whole display for its window is zoomed to what the screen holds
-        std::thread::spawn(crate::front::zoom_wine_window);
+        std::thread::spawn(move || crate::front::zoom_wine_window(ours_of(&prefix)));
     }
     Ok(())
+}
+
+/// Counts the starts and ends of games: a search for a window belongs to the game that runs now.
+static STARTS: AtomicU64 = AtomicU64::new(0);
+
+/// The prefix whose window is looked for after a start: to raise it, and to zoom it.
+#[derive(Debug, Default, PartialEq)]
+struct Windows {
+    raise: Option<PathBuf>,
+    zoom: Option<PathBuf>,
+}
+
+/// Only a game with a prefix of its own has a window to look for: a console game has none.
+fn windows_of(prefix: Option<&Path>, zoom: bool) -> Windows {
+    let prefix = prefix.map(Path::to_path_buf);
+    Windows {
+        zoom: prefix.clone().filter(|_| zoom),
+        raise: prefix,
+    }
+}
+
+/// The proof that an app is of the game's prefix.
+#[cfg(target_os = "macos")]
+fn ours_of(prefix: &Path) -> crate::front::Ours {
+    let apps = vuretro_library::adapters::PrefixApps::new(prefix);
+    Box::new(move |pids| apps.of(pids))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn ours_of(_prefix: &Path) -> crate::front::Ours {
+    Box::new(|_| Vec::new())
+}
+
+/// What the game's log says when its window was not brought to the front.
+const LINE_NOT_PROVEN: &str =
+    "[vuretro] after 60 s no window was proven to be this game's, so none was brought to the front";
+
+/// Run the search for the game's window; when nothing was proven in all its time, the log of that
+/// start says so, unless that game has ended or another was started (`newest` is false).
+fn raise_and_tell(search: impl FnOnce() -> Round, newest: impl FnOnce() -> bool, log: &Path) {
+    if search() == Round::Wait && newest() {
+        // a log that cannot be written changes nothing for the game
+        let _ = vuretro_core::quickexit::append_line(log, LINE_NOT_PROVEN);
+    }
 }
 
 /// Do a step that shows the "Setting the game up" card (`work`), then say once that it ended
@@ -1041,5 +1101,48 @@ mod tests {
         ] {
             assert!(play.contains(step), "{step}");
         }
+    }
+    // ---- RAISE-WRONG-WINE-1 ----
+
+    // R4 (REQ-FRONT-03)
+    #[test]
+    fn only_a_game_with_a_prefix_has_its_window_looked_for() {
+        for zoom in [false, true] {
+            assert_eq!(windows_of(None, zoom), Windows::default(), "zoom {zoom}");
+        }
+        let prefix = Some(PathBuf::from("/p"));
+        let raise_only = Windows {
+            raise: prefix.clone(),
+            zoom: None,
+        };
+        assert_eq!(windows_of(prefix.as_deref(), false), raise_only);
+        let both = Windows {
+            raise: prefix.clone(),
+            zoom: prefix.clone(),
+        };
+        assert_eq!(windows_of(prefix.as_deref(), true), both);
+    }
+
+    // R8 (REQ-FRONT-05)
+    #[test]
+    fn a_search_without_a_proof_leaves_one_line_in_the_log_of_its_own_game() {
+        let dir = std::env::temp_dir().join(format!("vuretro-raise-log-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("native.log");
+        let said = |found: Round, newest: bool| {
+            std::fs::write(&log, "wine: started\n").unwrap();
+            raise_and_tell(|| found, || newest, &log);
+            let text = std::fs::read_to_string(&log).unwrap();
+            text.strip_prefix("wine: started\n").unwrap().to_string()
+        };
+        assert_eq!(
+            said(Round::Wait, true),
+            "[vuretro] after 60 s no window was proven to be this game's, so none was brought to \
+             the front\n"
+        );
+        assert_eq!(said(Round::Raise(20), true), "", "it was raised");
+        assert_eq!(said(Round::Elsewhere, true), "", "the person was elsewhere");
+        assert_eq!(said(Round::Wait, false), "", "the log is another game's");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -15,7 +15,7 @@ links: STEAM-1; ADR-008; ADR-010; tech-design STEAM-1 "Revision 2026-12-22 (G-1 
 Role: ta
 
 # ADR-011: A process belongs to the Steam prefix when it holds the prefix's Wine server directory open; it is then classified by its Windows program path
-- Status: Accepted (2026-12-22); built: slice 3 merged 35150c3 (2026-12-23; `crates/library/src/adapters/steam/matching.rs`, `tie_macos.rs`, `libc` as a macOS-only dependency), with the in-force revision 2026-12-23 of the tech design (resumable region walk, the spawned `steam.exe`)
+- Status: Accepted (2026-12-22); built: slice 3 merged 35150c3 (2026-12-23; now `crates/library/src/adapters/wine_procs/matching.rs` and `tie_macos.rs`, moved from `adapters/steam/` by PC-HANDOFF-1, 6283a17, with no change of the decision; `libc` as a macOS-only dependency), with the in-force revision 2026-12-23 of the tech design (resumable region walk, the spawned `steam.exe`)
 - Date: 2026-12-22   Proposed by (role): ta   Decided by: the stakeholder (vuvn), 2026-12-22, in his own words "theo khuyến nghị, chọn T1 và merge phần 1 trước" (relayed by the PM): T1 accepted; slice 1 merges first with the known gap below   Links: amends ADR-008 (probe P1, the "running" half) and ADR-010 (F1, which processes count as "of the Steam prefix")
 
 ## Context (problem, forces, constraints)
