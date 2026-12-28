@@ -26,6 +26,8 @@ pub mod command;
 #[cfg(target_os = "macos")]
 pub mod engine_copy;
 #[cfg(target_os = "macos")]
+mod leftover;
+#[cfg(target_os = "macos")]
 mod log;
 #[cfg(target_os = "macos")]
 mod matching;
@@ -41,6 +43,8 @@ mod registry;
 mod remove;
 #[cfg(target_os = "macos")]
 mod setup;
+#[cfg(target_os = "macos")]
+mod starting;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
 #[cfg(target_os = "macos")]
@@ -61,6 +65,8 @@ pub use registry::parse_active_user;
 use command::Built;
 #[cfg(target_os = "macos")]
 pub use engine_copy::EngineChoice;
+#[cfg(target_os = "macos")]
+use engine_copy::NO_COPY;
 #[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
@@ -234,13 +240,19 @@ pub trait SteamSys: Send + Sync {
     }
     /// Send SIGTERM (`kill` false) or SIGKILL (`kill` true) to one process, by its PID.
     fn signal(&self, _pid: u32, _kill: bool) {}
+    /// Send SIGTERM or SIGKILL (`kill`) to process `pid`, only while it is still the one that
+    /// started at `start_time` (checked right before the signal). Whether it was sent.
+    fn signal_if(&self, _pid: u32, _start_time: u64, _kill: bool) -> bool {
+        false
+    }
     /// `path` with every link and `.`/`..` resolved; `None` when it does not exist.
     fn canonical(&self, path: &Path) -> Option<PathBuf> {
         std::fs::canonicalize(path).ok()
     }
     /// Steam's engine (STEAM-TRAY-1): make or reuse Steam's patched copy of the engine whose Wine
-    /// is `stock`, only while no process of the Steam prefix runs. By default the stock engine.
-    fn steam_engine_ensure(&self, stock: &Path) -> EngineChoice {
+    /// is `stock`, only while the Steam prefix is not live (DEF-034). `prune`: also delete the
+    /// older copies; only when nothing of the prefix is left. By default the stock engine.
+    fn steam_engine_ensure(&self, stock: &Path, _prune: bool) -> EngineChoice {
         EngineChoice::stock(stock, "no-copy-on-this-machine")
     }
     /// Steam's engine, read only (processes of the prefix run): the copy when it is there.
@@ -270,6 +282,10 @@ pub struct Timing {
     /// `wineserver -k` at quit (it only signals).
     pub shutdown_kill: Duration,
     pub shutdown_server: Duration,
+    /// What is left after it, ended by force (DEF-034).
+    pub shutdown_leftover: Duration,
+    /// A start of Steam under way, before the first look (DEF-034).
+    pub shutdown_start: Duration,
     pub remove_server: Duration,
 }
 
@@ -287,6 +303,8 @@ impl Default for Timing {
             shutdown_steam: limits::quit_steam_wait(),
             shutdown_kill: limits::SHUTDOWN_KILL,
             shutdown_server: limits::SHUTDOWN_SERVER,
+            shutdown_leftover: limits::SHUTDOWN_LEFTOVER,
+            shutdown_start: limits::SHUTDOWN_START,
             remove_server: limits::REMOVE_SERVER,
         }
     }
@@ -316,6 +334,11 @@ pub struct SteamAdapter {
     shared_look: SharedLook,
     /// One making of Steam's engine copy at a time (STEAM-TRAY-1, tech design 3.2).
     engine_lock: std::sync::Mutex<()>,
+    /// One start of Steam at a time (DEF-034).
+    starting: starting::Starting,
+    /// What the last cold start did before the engine was chosen (DEF-034), until it is written
+    /// to `steam.log`.
+    cold_notes: std::sync::Mutex<Vec<String>>,
 }
 
 #[cfg(target_os = "macos")]
@@ -350,6 +373,8 @@ impl SteamAdapter {
             child: std::sync::Mutex::new(None),
             shared_look: SharedLook::default(),
             engine_lock: std::sync::Mutex::new(()),
+            starting: starting::Starting::default(),
+            cold_notes: std::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -528,6 +553,7 @@ impl SteamHost for SteamAdapter {
         cancel: &AtomicBool,
         progress: &(dyn Fn(SetupStep, Option<u8>) + Sync),
     ) -> Result<SteamStatus, SteamIssue> {
+        let noted = self.closings();
         let setup_log = self.setup_log();
         log::cap(&setup_log, log::SETUP_CAP);
         remove::sweep(&self.paths.native_dir(), self.delete_now);
@@ -564,14 +590,23 @@ impl SteamHost for SteamAdapter {
             &setup_log,
             &format!("setting Steam up: {} steps", plan.len()),
         );
+        // what a dead session left is cleared first (DEF-034); without the engine there is none
+        if let Some(stock) = self.sys.engine_wine() {
+            let stopped = || cancel.load(Ordering::SeqCst) || self.closed_since(noted);
+            self.prepare_engine(&stock, &stopped);
+        }
         let mut work = setup::Setup {
             a: self,
             record,
             cancel,
+            noted,
             choice: None,
             stock: None,
         };
-        match run_plan(&plan, &mut work, cancel, progress) {
+        let ran = run_plan(&plan, &mut work, cancel, progress);
+        // written with the start of Steam, when the setup came that far
+        self.write_cold_notes();
+        match ran {
             Ok(()) => {
                 log::line(&setup_log, "Steam is set up");
                 Ok(self.status())
@@ -624,7 +659,8 @@ impl SteamHost for SteamAdapter {
     }
 
     fn has_processes(&self) -> bool {
-        self.probe().any
+        // a start under way may run a Wine command before anything of the prefix is listed
+        self.start_under_way() || self.probe().any
     }
 
     fn games(&self) -> Vec<vuretro_core::steam_library::SteamGame> {

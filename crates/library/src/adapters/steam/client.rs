@@ -2,7 +2,7 @@
 //! Accessibility call: a second `steam.exe` hands the request to the running client.
 
 use super::command::{self, Action, SteamArg, APPDEFAULTS};
-use super::{log, probe, ChildSeen, EngineChoice, ProcInfo, SteamAdapter};
+use super::{leftover::Server, log, probe, ChildSeen, EngineChoice, ProcInfo, SteamAdapter};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -41,7 +41,7 @@ impl SteamAdapter {
     }
 
     /// What `procs` (a look at this user's processes) says of the Steam prefix.
-    fn probe_of(&self, procs: &[ProcInfo]) -> Probe {
+    pub(super) fn probe_of(&self, procs: &[ProcInfo]) -> Probe {
         let mut probe = probe::classify(self.sys.as_ref(), &self.tie, &self.prefix(), procs);
         if let ChildSeen::Running(_) = self.child_seen(procs) {
             probe.steam = true;
@@ -51,28 +51,35 @@ impl SteamAdapter {
     }
 
     /// The engine of every process run in the Steam prefix (STEAM-TRAY-1, tech design 5.1): the
-    /// copy is made or reused only when nothing of the prefix runs, else only looked at.
+    /// copy is made or reused only when the prefix is not live (DEF-034), else only looked at.
     pub(super) fn prefix_wine(&self) -> Option<EngineChoice> {
         let stock = self.sys.engine_wine()?;
         Some(self.engine_for(&stock))
     }
 
-    /// The engine for the Steam prefix, given the stock engine's Wine.
+    /// The engine for the Steam prefix, given the stock engine's Wine. Live: its Wine server runs
+    /// or may run, or Steam is there. It never waits and ends nothing (`prepare_engine` does).
     pub(super) fn engine_for(&self, stock: &Path) -> EngineChoice {
         let _one = self.engine_lock.lock().unwrap_or_else(|e| e.into_inner());
-        if self.probe().any {
-            self.sys.steam_engine_look(stock)
-        } else {
-            self.sys.steam_engine_ensure(stock)
+        let procs = self.sys.processes();
+        let probe = self.probe_of(&procs);
+        if probe.steam || self.server_state(&procs) != Server::No {
+            return self.sys.steam_engine_look(stock);
         }
+        // older copies go only when nothing of the prefix is left
+        let prune = !probe.any && self.nothing_left(&procs);
+        self.sys.steam_engine_ensure(stock, prune)
     }
 
     /// Write the patched Mac driver's values (`ShowInDock`, `ShowTrayIcon` = `n` for `steam.exe`,
     /// `DockWhileWindow` = `y` for `steamwebhelper.exe`) before Steam itself starts; inert on the stock driver. A failure is one line
-    /// in `steam.log` and the start goes on.
-    fn write_app_defaults(&self, wine: &Path) {
+    /// in `steam.log` and the start goes on. Nothing more is written once it is `given_up`.
+    fn write_app_defaults(&self, wine: &Path, given_up: &dyn Fn() -> bool) {
         let mut failed = None;
         for (exe, value) in APPDEFAULTS {
+            if given_up() {
+                return;
+            }
             let action = Action::SetAppDefault(*exe, *value);
             let built = command::build(&self.paths, wine, self.sys.machine(), action);
             if let Err(e) = self
@@ -87,28 +94,51 @@ impl SteamAdapter {
         }
     }
 
+    /// `start_unless` that is never given up (tests).
+    #[cfg(test)]
+    pub(super) fn start(&self, engine: &EngineChoice, arg: SteamArg) -> Result<bool, String> {
+        self.start_unless(engine, arg, &|| false)
+    }
+
     /// Start `steam.exe` with `arg`. When Steam does not run yet its log starts anew, the one before
-    /// kept as `steam.log.1`. Only a
-    /// start of Steam itself (`Silent`, `Plain`) is followed as the app's `steam.exe`; a
-    /// hand-off is let go.
+    /// kept as `steam.log.1`. Only a start of Steam itself (`Silent`, `Plain`, `Uninstall`) is
+    /// followed as the app's `steam.exe`; a hand-off is let go.
     /// When Steam itself starts, its engine is named in the log and the Mac driver's values are
-    /// written first (STEAM-TRAY-1); a hand-off writes nothing.
-    pub(super) fn start(&self, engine: &EngineChoice, arg: SteamArg) -> Result<(), String> {
+    /// written first (STEAM-TRAY-1); a hand-off writes nothing. Whether it was such a cold start.
+    /// Once it is `given_up` no further Wine command runs and no Steam is started: an error then.
+    /// The caller holds the turn (`turn_to_start`).
+    pub(super) fn start_unless(
+        &self,
+        engine: &EngineChoice,
+        arg: SteamArg,
+        given_up: &dyn Fn() -> bool,
+    ) -> Result<bool, String> {
+        let closed = || Err("Steam is being closed".to_string());
+        if given_up() {
+            return closed();
+        }
         let steam_log = self.steam_log();
         let wine = engine.wine.as_path();
-        if !self.probe().steam {
+        let cold = !self.probe().steam;
+        if cold {
             // the run before stays readable in `steam.log.1` (TA r9 test result ruling 3)
             log::rotate(&steam_log, log::STEAM_CAP);
+            self.write_cold_notes();
             self.note(&engine.log_line());
-            self.write_app_defaults(wine);
+            self.write_app_defaults(wine, given_up);
+        }
+        if given_up() {
+            return closed();
         }
         let built = command::build(&self.paths, wine, self.sys.machine(), Action::Steam(arg));
         let child = self.sys.spawn(&built, &steam_log)?;
         match arg {
-            SteamArg::Silent | SteamArg::Plain => self.follow_child(child),
+            SteamArg::Silent | SteamArg::Plain | SteamArg::Uninstall(_) if cold => {
+                self.follow_child(child)
+            }
             _ => child.detach(),
         }
-        Ok(())
+        Ok(cold)
     }
 
     /// Run a short Wine command of the Steam prefix and wait for it, at most `limit`.
@@ -149,17 +179,38 @@ impl SteamAdapter {
 
     /// Start `steam.exe` with `arg` when Steam is set up: `notSetUp` without `steam.exe` or the
     /// engine, `steamDidNotStart` (with the log) when it cannot be started.
+    /// `cancelled` when Steam is closed meanwhile (quit, Remove Steam).
     fn start_with(&self, arg: SteamArg) -> Result<(), SteamIssue> {
+        let noted = self.closings();
+        let given_up = || self.closed_since(noted);
         let installed = command::steam_dir(&self.prefix())
             .join("steam.exe")
             .is_file();
         if !installed {
             return Err(SteamIssue::new(IssueKind::NotSetUp));
         }
-        let Some(engine) = self.prefix_wine() else {
+        let Some(stock) = self.sys.engine_wine() else {
             return Err(SteamIssue::new(IssueKind::NotSetUp));
         };
-        self.start(&engine, arg).map_err(|e| {
+        let Some(turn) = self.turn_to_start(&given_up) else {
+            return Err(SteamIssue::new(IssueKind::Cancelled));
+        };
+        if arg == SteamArg::Plain && turn.opened_meanwhile && self.probe().steam {
+            // the press before this one opened Steam, with its window
+            return Ok(());
+        }
+        let engine = self.prepare_engine(&stock, &given_up);
+        let started = self.start_unless(&engine, arg, &given_up).map(|cold| {
+            if cold {
+                turn.started(arg == SteamArg::Plain);
+            }
+        });
+        started.map_err(|e| {
+            // given up before Steam was started: what was cleared is still told
+            self.write_cold_notes();
+            if given_up() {
+                return SteamIssue::new(IssueKind::Cancelled);
+            }
             log::line(
                 &self.steam_log(),
                 &format!("Steam could not be started: {e}"),
@@ -170,8 +221,14 @@ impl SteamAdapter {
     }
 
     /// Close Steam (REQ-STEAM-26): its own `-shutdown` first (bounded), then the prefix's server
-    /// (`wineserver -k`, then `-w`, bounded). Nothing is started when nothing runs.
+    /// (`wineserver -k`, then `-w`, bounded), then what is still left is ended by force (DEF-034).
+    /// A start under way gives up first. Nothing is started when nothing runs.
     pub(super) fn shut_down(&self, server_wait: Duration) {
+        let t = self.timing;
+        let began = Instant::now();
+        let _closing = self.stop_starts(t.shutdown_start);
+        // the time it took is Steam's own: the whole stays within ADR-008's 35 s
+        let steam_wait = t.shutdown_steam.saturating_sub(began.elapsed());
         let first = self.probe();
         if !first.any {
             return;
@@ -179,14 +236,13 @@ impl SteamAdapter {
         let Some(stock) = self.sys.engine_wine() else {
             return;
         };
-        // processes run: a look, nothing is made (STEAM-TRAY-1)
-        let wine = self.engine_for(&stock).wine;
+        // a look only: closing makes and deletes no copy
+        let wine = self.sys.steam_engine_look(&stock).wine;
         self.stopping.store(true, Ordering::SeqCst);
-        let t = self.timing;
         if first.steam {
             log::line(&self.steam_log(), "closing Steam");
             self.run_bounded(&wine, Action::Steam(SteamArg::Shutdown), t.shutdown_handoff);
-            if !self.wait_until(t.shutdown_steam, |p| !p.steam) {
+            if !self.wait_until(steam_wait, |p| !p.steam) {
                 log::line(
                     &self.steam_log(),
                     "Steam did not close in time: its Windows is stopped",
@@ -195,7 +251,14 @@ impl SteamAdapter {
         }
         self.run_bounded(&wine, Action::ServerKill, t.shutdown_kill);
         self.run_bounded(&wine, Action::ServerWait, server_wait);
-        if self.probe().any {
+        self.end_what_is_left(t.shutdown_leftover);
+        if self.server_state(&self.sys.processes()) == Server::Yes {
+            // not ended by force: it saves Steam's settings
+            log::line(
+                &self.steam_log(),
+                "the Wine server of Steam's Windows still runs",
+            );
+        } else if self.probe().any {
             log::line(
                 &self.steam_log(),
                 "processes of Steam's Windows are still listed",

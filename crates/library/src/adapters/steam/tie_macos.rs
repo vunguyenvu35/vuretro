@@ -214,6 +214,21 @@ pub(super) fn alive(pid: u32, start_time: u64) -> bool {
     n == size && info.pbi_start_tvsec == start_time
 }
 
+/// Send SIGKILL (`kill`) or SIGTERM to process `pid`, only when it still runs and started at
+/// `start_time`: checked right before the signal, so a PID used again is not hit (DEF-034).
+/// Whether it was sent. Never to this process, `launchd` or a group.
+pub(super) fn signal_if(pid: u32, start_time: u64, kill: bool) -> bool {
+    let Ok(target) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    if target <= 1 || pid == std::process::id() || !alive(pid, start_time) {
+        return false;
+    }
+    let signal = if kill { libc::SIGKILL } else { libc::SIGTERM };
+    // SAFETY: kill takes two integers and has no memory preconditions.
+    unsafe { libc::kill(target, signal) == 0 }
+}
+
 /// The Wine server directory of `prefix`: `stat` of the folder and this user's ID.
 pub(super) fn server_dir(prefix: &Path) -> Option<ServerDir> {
     let meta = std::fs::metadata(prefix).ok()?;
