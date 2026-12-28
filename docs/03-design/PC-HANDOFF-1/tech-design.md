@@ -9,7 +9,9 @@ sources: >
   branch defect/DEF-034 at f49881c, read only: adapters/steam/{probe,leftover,matching,tie_macos,mod,tests}.rs and the tech design TD-DEF-034 of that branch;
   docs/01-business-analysis/spec/pc-quickexit.md (REQ-QEXIT-01, -02, -06, -15; RULE-WINE-07 to -09);
   docs/01-business-analysis/reports/domain-expert/2026-12-21-quickexit-answers.md (Q-04, Q-05); ADR-007, ADR-010, ADR-011.
-  No process was started, stopped or signalled
+  docs/01-business-analysis/reports/domain-expert/2026-12-28-research-wine-process-look.md (644ae78; runs on both engines, RULE-WINE-81 to -87).
+  The TA started, stopped and signalled no process
+revised: 2026-12-28, after the Domain expert's runs (sections 2, 3, 8, 10) and the BA's questions Q-10 and Q-11 (section 9)
 links: PC-HANDOFF-1 (docs/04-wbs/backlog.md); docs/04-wbs/context/PC-HANDOFF-1.md; DEF-034; PC-QUICKEXIT-1; CD-046
 ---
 Role: ta
@@ -27,7 +29,7 @@ Confirmed by reading; not seen with a real launcher game.
 | Start mode | Affected |
 |---|---|
 | Direct (`zoom`, `game_windows.json`, cnc-ddraw) | yes |
-| Desktop (`explorer /desktop=...`) | not expected: `explorer` should live as long as a program is on its desktop (hypothesis, RULE-WINE-09). The new rule covers it anyway if `explorer` ends early |
+| Desktop (`explorer /desktop=...`) | no: `explorer` ends about 1 s after the last program on its desktop (seen on Staging, RULE-WINE-85). The new rule covers it anyway if `explorer` ends early |
 
 **A second path, not in the backlog row.** A launcher that ends within 0.6 s is caught in `App::begin`, which answers "already finished" or an error and drops the process. No `wineserver -k` runs, so the game lives, but the app does not know: no Stop, no play time, and another game can be started. The same fix covers it, because it sits in `poll`.
 
@@ -48,13 +50,14 @@ The session is the time the app shows "Playing". It covers what Play started and
 
 | Class | Which | Keeps the session open |
 |---|---|---|
-| Program | tied to the prefix, started since Play, not under `C:\windows\`, and in no row below | yes, until it ends |
+| Program | tied to the prefix, started since Play, not under `C:\windows\`, and in no row below. A bare name (`game.exe`) counts, and so does a tied process older than 5 s whose name cannot be read | yes, until it ends |
 | Updater | file name contains `update` | yes, until another program has been seen; after that it is passing |
-| Passing | crash reporters and anti-cheat services by name; anything under `C:\windows\` that is not a service (`start.exe`, `cmd.exe`, `msiexec.exe`, `winedbg.exe`); a Wine process at most 5 s old that is not tied yet or still shows the loader's name | at most 5 s |
+| Passing | crash reporters and anti-cheat services by name; anything under `C:\windows\` that is not a service (`start.exe`, `cmd.exe`, `msiexec.exe`, `winedbg.exe`), also by a bare name (`cmd`, `start.exe`; list below); a Wine process at most 5 s old that is not tied yet, has no readable arguments or still shows the loader's name | at most 5 s |
 | Service | `leftover.rs` `is_service`: `winedevice`, `services`, `plugplay`, `svchost`, `rpcss`, `explorer`, `conhost`, from the system folders | no |
 | Not ours | not tied, or another prefix | no; never signalled |
 
 - Names for "passing": `crashpad`, `crashhandler`, `crashreport`, `crashsender`, `bssndrpt`, `beservice`, `beclient`, `easyanticheat`. They come from `archive::rank::HELPER_WORDS`. The whole of `is_helper` is **not** used: it also holds `patch`, `config`, `setup` and `install`, which may be the step before the game. Plain `crash` is not used either, because of games such as Crash Bandicoot.
+- **Bare names that are Wine's own** (with or without `.exe`, any case): `cmd`, `start`, `wineboot`, `rundll32`, `msiexec`, `winedbg`, `conhost`, `explorer`, `reg`, `regedit`, `regsvr32`, `winecfg`. Every other bare name is a program: a wrong guess then only keeps "Playing" on, and never stops a game.
 - An updater holds at first because it may be the step between the launcher and the game. After the game it is only a leftover.
 - A look that was cut short counts as passing: the next one goes on from where it stopped (`Tie` keeps its cursor). After 5 s the session ends as today, with a line in the log.
 
@@ -81,7 +84,12 @@ The session is the time the app shows "Playing". It covers what Play started and
 - **When:** only once DEF-034 slice A **and** STEAM-STARTING-1 are merged. Both write in `adapters/steam/`, so an earlier move would conflict. Wave 3 of the working plan already has this order. Until then no Steam file is touched.
 - macOS only, as today. On other systems the launcher keeps today's behaviour.
 
-**One addition for the default engine.** The rule "the first argument is a Windows path" was seen on Sikarugir only. The games' default is Wine Staging 11.21. The look also accepts a first argument whose file name is a Wine loader followed by a Windows path. Section 10 names the real check that is still owed.
+**Which processes are looked at: changed.** `is_candidate` asks for a Windows path as first argument. That is wrong on both engines: a game started by a bare name shows `game.exe` (seen, RULE-WINE-82), would be missed, and would still be stopped. New rule: a candidate is a process of this user whose short name (`pbi_comm`) is a Wine loader (`wine`, `wine64`, `wine-preloader`, `wine64-preloader`), or whose first argument is a Windows path. Then the tie alone decides; name, parent and current folder prove nothing (RULE-WINE-83).
+- `ProcInfo` gets `wine: bool`, read once per new process with the `PROC_PIDTBSDINFO` call that `alive` already makes. The name `sysinfo` gives is not used: it comes from the program file or the arguments.
+- **Arguments are read again** at every look while a process is under 5 s old, and once after that. Today only an empty or loader name is read again. On Sikarugir a new process can for a moment show its *parent's* arguments (seen), and the table keeps the first answer. A game that kept the name of its `cmd.exe` launcher would be taken for "passing" and stopped.
+- The tie is a **mapped** file; no Windows process held an open descriptor once it was up (seen, both). So the region walk is the normal way here, not the exception.
+
+**Leftovers in the same folder.** A new server can start beside up to five old services, and all of them share one `server-<dev>-<ino>` (seen). So the tie does not tell old from new. The rule does not need it to: services never hold a session, and programs are told apart by their start time (rule 7).
 
 **The fact from this Mac** (`winedevice.exe` can outlive its wineserver): it is a service, so it never keeps a session open, whether its server lives or not.
 
@@ -91,12 +99,12 @@ New `adapters/handoff.rs`: a pure state machine over `ProcSys` and a clock. `Run
 
 | Call | New behaviour |
 |---|---|
-| `poll` | the process ended: keep its status, ask `Handoff`. Still open: `None`. Over: `Some(Exit)`. After Stop: `Some` as soon as the started process has ended |
-| `wait` | waits for the same end as `poll`, then ends the prefix. `wait_for_exit` calls it without `poll`, so it must follow too |
+| `poll` | the process ended: keep its status, ask `Handoff`. Still open: `None`. Over: `Some(Exit)`. Let go (section 9): `Err`. After Stop: `Some` as soon as the started process has ended |
+| `wait` | waits for the same end as `poll`, then ends the prefix. `wait_for_exit` calls it without `poll`, so it must follow too. After a session that was let go, or while an older program lives, it does **not** end the prefix |
 | `stop` | as today: `wineserver -k`, then the started process is killed. `Handoff` is marked as stopped |
 | `ran_for` | `None` while the started process runs. After it ended: from the start until it or the last program was gone. The waiting of rule 4 is never counted |
 
-**Ending the prefix** (in `wait`, for a normal end and for Stop): `wineserver -k`, once. Then look every 100 ms, at most 2 s, until nothing is tied. What is still there gets SIGKILL through `signal_if`, with the tie, PID and start time proven again just before it; then at most 1 s more. This is needed because a handed-off game is not our child, so `child.kill()` cannot reach it. It also ends a `winedevice.exe` left without a server. It widens nothing: `-k` is meant to end all of these. The wineserver itself is never signalled, because it saves the registry.
+**Ending the prefix** (in `wait`, for a normal end and for Stop): `wineserver -k`, once. Then look every 100 ms, at most 2 s, until nothing is tied. What is still there gets SIGKILL through `signal_if`, with the tie, PID and start time proven again just before it; then at most 1 s more. This is needed because a handed-off game is not our child, so `child.kill()` cannot reach it. It also ends services left without a server, up to five, which `-k` cannot reach. SIGKILL and not SIGTERM: Sikarugir's controller `winedevice.exe` ignores SIGTERM (RULE-WINE-87). It widens nothing: `-k` is meant to end all of these. The wineserver itself is never signalled, because it saves the registry.
 
 **Exit status.** `Exit.code` is `None` after a hand-off, because the launcher's status says nothing about the game. The log line then reads "not known", which `log_line` already supports. With no hand-off it is unchanged.
 
@@ -129,9 +137,9 @@ New `adapters/handoff.rs`: a pure state machine over `ProcSys` and a clock. `Run
 
 ## 6. Rulings
 
-- **Level 1 stands.** No command, event, stored format, port or dependency changes; the behaviour is the one in the row's criteria; no screen changes. The work is about half a day. The time limit of choice 1 goes beyond criterion (1) ("until that process ends or Stop is pressed"), so it is a separate run that needs the user's yes.
+- **Level 1 stands, with choice 1 B too.** No command, event, stored format, port or dependency changes; the behaviour is the one in the row's criteria; no screen changes. The code is about three hours in four runs, at the upper edge of level 1. The time limit of choice 1 goes beyond criterion (1) ("until that process ends or Stop is pressed"), so it is a separate run. The coordinator reports that the user approved all recommendations of this evening in advance; it stays marked for the final review.
 - **No ADR.** The tie is ADR-011, applied to another prefix. `ran_for` and the payload of `game-exited` stay as in ADR-010 and ADR-007. The TA adds the follow and `wine_procs/` to the SAD after the merge.
-- **REQ-QEXIT-06 must change before the code** (BA, about 20 min). It describes today's fault as accepted. Proposed content:
+- **REQ-QEXIT-06 had to change before the code.** Done by the BA in revision 3 of the spec (REQ-QEXIT-06, -18 to -25). REQ-QEXIT-25 still needs the corrections of section 9. What was asked for:
   - A launcher that starts the game and then ends is not the end of the game. The session lasts until no program of the game's Windows is left, or Stop.
   - A quick exit is judged on the time from Play to the end of the last program, without the app's own waiting.
   - Given a launcher that ends after 2 s and a game that runs for 30 min, then no message, and 30 min of play time. Given the game ends at 8 s, then a quick exit of 8 s. Given nothing follows, then as today.
@@ -154,7 +162,7 @@ All of it runs on the watch thread, never on the UI's.
 
 ## 8. Tests
 
-**Must fail first (H1):** `a_game_started_by_a_launcher_that_ends_is_not_stopped`, in `launcher.rs`, macOS, real processes and no Wine. The stand-in `wine` starts a stand-in game and exits 0. The game is the test's own binary with `arg0` `C:\Game\game.exe`, holding a file in a temporary `.wine-<uid>/server-<dev>-<ino>` of a temporary prefix, as test T10 of DEF-034 does. The stand-in `wineserver` writes a line to a file and ends the game. It uses only `spawn_native`, so it compiles today. It checks that 2 s after the launcher ended `poll` gives `None`, the game is alive and `wineserver` was not called. When `poll` gives `Some`, as today, the test calls `wait` as `App::watch` does, and fails because the game is dead.
+**Must fail first (H1):** `a_game_started_by_a_launcher_that_ends_is_not_stopped`, in `launcher.rs`, macOS, real processes and no Wine. The stand-in `wine` starts a stand-in game and exits 0. The game is the test's own binary with `arg0` `C:\Game\game.exe`, with a file in a temporary `.wine-<uid>/server-<dev>-<ino>` of a temporary prefix. It **maps** that file and closes it, as real Wine processes do. The stand-in of DEF-034's test T10 keeps it open, so it would pass even with a broken region walk. A test binary has no short name `wine`; its Windows path makes it a candidate. The stand-in `wineserver` writes a line to a file and ends the game. It uses only `spawn_native`, so it compiles today. It checks that 2 s after the launcher ended `poll` gives `None`, the game is alive and `wineserver` was not called. When `poll` gives `Some`, as today, the test calls `wait` as `App::watch` does, and fails because the game is dead.
 
 | # | Check | How |
 |---|---|---|
@@ -169,53 +177,96 @@ All of it runs on the watch thread, never on the UI's.
 | H10 | An older program: the session ends without it and `-k` does not run; Stop ends both. An older service does not prevent `-k` | fake |
 | H11 | A cut look goes on at the next; after 5 s it ends with its log line | fake |
 | H12 | `CrashBandicoot.exe`, `Patchwork.exe` and `GameConfig.exe` are programs | pure |
-| H13 | First argument as a Windows path, and as a Wine loader followed by one | pure |
+| H13 | Candidates: short name `wine` with a bare name, with no arguments, and with a loader followed by a path; a Windows path without the short name. Never: `wineserver`, a Mac program | pure |
+| H17 | The game shows `game.exe`, `Game.exe -dx11` or a name in quotes: it holds the session, and Stop ends it | fake; one real, run from a copy of the test binary named `wine` |
+| H18 | A new process shows no arguments, then its parent's `cmd.exe`, then `game.exe`: never over, and it ends as a program. The table reads it again although it had an answer | fake clock; fake `ProcTable` |
+| H19 | Bare `cmd`, `start.exe` and `CMD.EXE` are passing; `command.exe` and `starter.exe` are programs | pure |
+| H20 | Five leftover services, with and without a new server: the session is over at the first look, `-k` runs, and all five are gone after it | fake clock |
 | H14 | `stop` without `WINEPREFIX` (a disc dismount), or no `stop`: today's behaviour. The existing tests of `launcher.rs` stay as they are | existing and fake |
 | H15 | `App::watch` with a process that follows: one end, play time from `ran_for`, no card at 30 min, a card at 8 s | core, fake process |
 | H16 | The move: all Steam tests pass with no expected value changed | existing |
 
 **Only on a real Mac:** a launcher game on Wine Staging and one ordinary game (it ends without an added wait).
 
-## 9. Choice for the user
+## 9. Choice 1: a program we do not know stays for ever after the game
 
-**1. A program we do not know stays in the background for ever after the game. What then?** Stop works in every option.
+Taken: **B**, on recommendation, for the final review. Stop works in every option.
 
 | Option | For | Against |
 |---|---|---|
-| A. "Playing" stays until it ends or Stop is pressed | no more work; never wrong about a game | play time grows, and no other game can be started until Stop |
-| **B. After 10 minutes in which all of them together use under 1 % of one processor core, the app ends the session and leaves the program alone (recommended)** | never stuck for ever, and never stops a game by mistake; the idle time is not counted | one more run (45 min); a small program may stay until it ends or the Mac restarts |
-| C. As B, but the program is stopped | nothing stays behind | a game left paused could lose its progress |
+| A. "Playing" stays until it ends or Stop is pressed | no more work; never wrong about a game | play time grows, and no other game can be started until Stop. **Not** "never thinks for ever that a game runs" |
+| **B. A program that never did any work is let go after 10 minutes and left alone (recommended)** | the common leftover no longer blocks; a game that was played is never let go | one run of 45 min; a leftover that was busy once still needs Stop, as in A |
+| C. As B, but the program is stopped | nothing stays behind | a program we do not know is stopped |
 
-If a game was idle and B was wrong about it, the game goes on. Only Stop and its play time are lost for the rest of that session.
+**B costs one run, not more.** `App::watch` already has the way out it needs (below), so core does not change. If run 3 passes 45 minutes, stop and ship A: runs 1 and 2 are complete without it.
 
-A is what is built if there is no answer: runs 1 and 2 do not depend on it.
+**The rule (answers to Q-10 and Q-11)**
+1. It applies only after the process that Play started has ended. A game with no launcher can stay paused for ever.
+2. The time is cut into minutes, from the end of the launcher. For each program that holds the session, the app takes the processor time (user and system) it used in that minute.
+3. A program is **busy**, for the rest of its life, once it used 1 % of one core or more in one minute. The first minute after its own start is not counted, because starting under Rosetta is work too.
+4. It is also busy when it had used more than 60 s of processor time at the first look. This covers a game that was played while its launcher was still open.
+5. The session is let go after 10 minutes in a row in which every program that holds it was there, past its first minute, and never busy. A new program, or one whose time cannot be read, starts the count again.
+6. So a game that was really played keeps the session however long it is paused. When it ends and only a quiet leftover stays, the count starts then.
+7. **Sleep does not count.** The clock is `Instant`, which on macOS stands still while the Mac sleeps; the share is taken over the time that really passed on it.
+
+**What letting go does**
+- `poll` answers `Err`. `App::watch` already reads that as "over, but not known to have ended by itself", so there is **no quick-exit card** and no log line that says the game closed. This answers Q-10 point 4 without a new field.
+- `wait` returns at once: **no `wineserver -k`, no SIGKILL**, not even for services.
+- `ran_for` ends where the 10 minutes began, so they are not play time.
+- `native.log` gets one line: `the session ended: N quiet programs were left alone`.
+
+**Afterwards**
+- The next Play of that game treats it as an older program: it holds nothing, and `-k` is not run while it lives. Stop ends it.
+- A setup step that fails at that next Play still runs `wineserver -k` on the prefix (`wine_installer.rs`, two places), as today. For a program that never did any work, nothing is lost.
+- **Removing the game is not refused**, neither then nor today while the game is open: `App::remove_one` and `remove_installed` check nothing, and the page asks only the usual question. The files go and the program runs on without them. B does not make it worse for a quiet program. For a game that is being played it is a fault of its own, for a row of its own. Proposed there: refuse for the open game; otherwise end what runs in that prefix first, then delete.
+
+**How it is measured:** `proc_pid_rusage`, one call per held program per minute. Its times are in Mach units and need `mach_timebase_info` on Apple silicon.
+
+**Corrections for the BA in REQ-QEXIT-25:** per program and not all together; "never busy" with points 3 and 4; the count as in point 5; then Q-10 and Q-11 can be closed. The spec's text on sleep, on ending nothing, on the card and on the play time is right as it is.
+
+| # | Tests of run 3 (fake clock, fake processor times) |
+|---|---|
+| I1 | A quiet program: let go at 10 min, not at 9 min 59 s; nothing signalled, `-k` not run |
+| I2 | A game busy for one minute, then paused for 3 hours: not let go |
+| I3 | A game played for an hour ends, a quiet program stays: let go 10 min later; play time to the end of the game |
+| I4 | Work in the first minute only: still let go. More than 60 s of processor time at the first look: never |
+| I5 | A new program, or an unreadable time, starts the count again |
+| I6 | The process Play started still runs: never |
+| I7 | `App::watch` with a process that answers `Err` at 2 s of `ran_for`: no card, play time 2 s, one end |
+| I8 | A real child that works for 2 s is measured as 2 s, within 20 % (the Mach units) |
 
 ## 10. Risks and what is not verified
 
 | # | Risk | Guard |
 |---|---|---|
-| R1 | On Wine Staging a process does not show the tie or a Windows path. Then nothing is found and the game is stopped, as today | H13; a read-only check before the merge (below) |
+| R1 | A real game maps so many files that the walk is cut at every look for 5 s. Then it is stopped, as today | the walk goes on from its cursor; H11; the real check below |
 | R2 | An unknown program keeps "Playing" on | Stop; choice 1 |
 | R3 | A game started more than 5 s after its launcher ended (a script that waits) is still stopped | as today; a line in the log |
 | R4 | The move breaks Steam | a move only, H16, done when no other item writes there |
-| R5 | A desktop start with a crash reporter left on the desktop: `explorer` may stay, so "Playing" stays | as today (hypothesis); Stop |
+| R5 | A desktop start with a crash reporter left on the desktop: `explorer` stays, so "Playing" stays | as today; Stop |
+| R6 | A desktop start with DXMT whose program cannot start: `explorer` stays for ever (seen) and "Playing" with it | as today; Stop; a row of its own |
+| R7 | The Wine server dies during a game: on Staging the game freezes and "Playing" stays | Stop ends it by PID, although `-k` reaches nothing (H3, H20) |
+| R8 | The limits of choice 1 (1 %, first minute, 60 s, 10 min) are chosen, not measured. A quiet leftover that works now and then stays until Stop | it errs on the side of the game |
+| R9 | The wider candidate rule also changes Steam's look, which shares it | the tie still decides; all Steam tests |
 
-**Way back:** revert the commit of run 2. The move of run 1 can stay.
+**Way back:** revert the commits of runs 2a to 3. The move of run 1 can stay.
+
+**Seen since the first version** (Domain expert, 644ae78, on Staging 11.21 and Sikarugir 10.0, with Wine's own programs as launcher and game): the tie, the names, that a game is visible and tied before its launcher is gone (RULE-WINE-84), and the list of services.
 
 **Not verified**
-- No launcher game and no real Wine was run. No Wine process was running when this was written.
-- That Wine Staging 11.21 shows the tie and the command line like Sikarugir. **Owed before the merge:** with any Windows game open on the default engine, the Domain expert reads `ps` and `lsof` of its processes (5 min, read only). It can be part of one of the user's trial sessions.
-- That a new process is in the process table before its launcher can end (from knowledge of Wine). H8 tests the logic, not Wine.
-- The times of section 7.
+- No real game, launcher or window. A read of `ps` and the mapped files of one real game is still useful, for the time of the walk (R1). It no longer blocks the merge.
+- The times of section 7 and the limits of section 9.
+- That `Instant` stands still in sleep is knowledge of Rust's library, not checked here.
 
 ## 11. Runs
 
 | Run | Who | Minutes | Content | Needs |
 |---|---|---|---|---|
-| 0 | BA | 20 | REQ-QEXIT-06 as in section 6 | nothing |
-| 1 | Engineer | 40 | H1 committed failing; the move to `wine_procs/` (H16) | run 0; DEF-034 slice A and STEAM-STARTING-1 merged |
-| 2 | Engineer | 45 | `handoff.rs`, `Runner`, H2 to H15, `CHANGELOG.md`, handoff | run 1 |
-| 3 | Engineer | 45 | choice 1 B: processor time of the followed programs, tests, log line | run 2; the user's yes to B |
-| T | Tester | 40 | the scoped checks: library crate, its dependents, core | run 2 or 3 |
+| 0 | BA | done; 10 more | REQ-QEXIT-25 corrected, Q-10 and Q-11 closed (section 9) | before run 3 |
+| 1 | Engineer | 40 | H1 committed failing; the move to `wine_procs/` (H16), with no change of behaviour | DEF-034 slice A and STEAM-STARTING-1 merged |
+| 2a | Engineer | 40 | the look: `wine` in `ProcInfo`, candidates, arguments read again, classes (H12, H13, H18, H19; all Steam tests) | run 1 |
+| 2b | Engineer | 45 | `handoff.rs`, `Runner`, the other H tests, `CHANGELOG.md` | run 2a |
+| 3 | Engineer | 45 | choice 1 B (I1 to I8), handoff | run 2b; the BA's 10 min |
+| T | Tester | 45 | the scoped checks: library crate, its dependents, core | run 3 |
 
-If run 2 passes 45 minutes, H10 and H11 with their code become a run of their own. The working plan counts one Engineer run for this item; it needs two, or three with B.
+Four Engineer runs; the working plan counts one. If time is short, run 3 is the one to leave out (option A).
