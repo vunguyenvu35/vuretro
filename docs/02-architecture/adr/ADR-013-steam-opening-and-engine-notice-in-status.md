@@ -9,7 +9,7 @@ links: STEAM-STARTING-1; DEF-034 (slice B); ADR-004; ADR-007; ADR-008; ADR-011; 
 Role: ta
 
 # ADR-013: The Steam status tells the page that Steam is opening, how that ended, and whether this run has the Dock fix
-- Status: Accepted (2026-12-28); not built yet
+- Status: Accepted (2026-12-28); built on `feature/STEAM-STARTING-1` (b87774e), not merged when this was written
 - Date: 2026-12-28   Proposed by (role): ta   Decided by: the user (vuvn), 2026-12-28, "Duyệt", to "Duyệt cách làm ADR-013: phần lõi app theo dõi việc mở Steam?" (in chat, relayed by the coordinator), after a table of the three options with option A recommended   Links: [design](../../03-design/STEAM-STARTING-1/tech-design.md), [screen spec](../../03-design/STEAM-STARTING-1/screen-spec.md)
 
 ## Context (problem, forces, constraints)

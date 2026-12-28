@@ -101,8 +101,8 @@ New pure module `crates/core/src/steam_opening.rs`: a state machine fed with loo
 | End | When |
 |---|---|
 | `window` | section 2 says Yes, after the request was handed over |
-| `unknown` | the list cannot be read and `steamwebhelper.exe` was first seen 60 s ago; or an odd window was on screen for 30 s in a row. The card goes, no failure |
-| `closed` (F1) | the start failed and no other press of this opening waits or went well (R3); or, after the hand-over and with no press waiting, `steam.exe`, the app's child and the Wine server were all gone for 10 s in a row with no window seen |
+| `unknown` | the list cannot be read and `steamwebhelper.exe` was first seen 60 s ago; or an odd window was on screen for 30 s in a row; or a limit of F2 was reached and the last look failed (R8). The card goes, no failure |
+| `closed` (F1) | the start failed and no other press of this opening waits or went well (R3); or, after the hand-over and with no press waiting, `steam.exe`, the app's child and the Wine server were all gone for 10 s in a row with no window seen; or a limit of F2 was reached and neither `steam.exe` nor the app's child runs (R8) |
 | `noWindow` (F2) | after the hand-over and with no press waiting: 300 s without a window, not counting the time with the update window; **never later than 900 s after the press**. If the list cannot be read and Steam's UI process has not come, at 900 s, because an update cannot be seen then. Once the UI process was seen with an unreadable list, F2 is never claimed: the 60 s rule ends the opening, even after 900 s (UI process at 890 s: `unknown` at 950 s). The watch goes on every 2 s, for at most 30 minutes, and turns this end into `window` if it comes |
 | none | vuretro quits, the start was cancelled, or the press was refused (`notSetUp`, `busy`, `notInstalled`): `opening` is emptied and `openEnd` stays `null` (section 5.1, C3) |
 
@@ -170,6 +170,16 @@ The core conforms to sections 3 to 5 except R3 and R6. Both faults were seen wit
 Limit of R3: if the first press is **refused** and a joined one goes well, the page has already marked that opening as over, so no card shows. Nothing false is said. It needs two presses within the time of the first one's checks.
 
 **For run 2 (C6):** `steam_tick` in 4ba739f can write `ready` into a status whose `seq` is already old when it is sent. The page drops it, and it is not sent again. A look that became old has to be made again, as the tests of run 2 already ask.
+
+### 5.3 Rulings on the joined code (2026-12-28, b87774e on `feature/STEAM-STARTING-1`)
+Core, adapter, shell and contract follow sections 2 to 5.2, except R8.
+
+| # | Case | Ruling | Code |
+|---|---|---|---|
+| R8 | F2 says "Steam is running" when that is not known (T8), or not true | **At the limit the end follows from what the last look knows.** The look failed: `unknown`, the card goes and nothing is claimed. The look worked and neither `steam.exe` nor the app's child is there: `closed` (F1), which is true. Only else: `noWindow` (F2). The second case needs no broken look: a Wine server that outlives Steam (as in DEF-034) keeps the 10 s rule from ending the opening, and at 300 s F2 said that Steam runs. Before the limit nothing changes: a failed look never ends an opening and never takes the notice away | **change**, core |
+| R8b | The page cannot be told, because making the status fails too | The telling is tried again after 1 s, and the thread goes on. In b87774e only the look is caught, not the telling: a failure there ends the thread, and no later opening would end until vuretro restarts | **change**, shell |
+| R9 | A cold start whose opening is already over begins a new one; its limits count from the new start (T6) | Accepted. It is another Steam, and counting from the old press could claim a failure seconds after the start. After quit or Remove Steam none begins | none |
+| R10 | The process list is read every 2 s while Steam runs, at every look while it does not | Accepted (W4). `steam.exe` can be seen as gone up to 2 s late; the 10 s are never cut short | none |
 
 ## 6. Components
 

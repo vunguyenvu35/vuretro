@@ -93,7 +93,8 @@ Rejected: loading the state and then putting the battery memory back (the game m
 | Case | What happens |
 |---|---|
 | Stop while the core or the game is still loading | the runner cannot answer: killed at 3 s. If loading ends first, no frame is run and **nothing is saved**: a state made before the first frame is no place to carry on from |
-| The core hangs in the game, or in a write | killed at 3 s; S1 keeps the old battery save and state whole |
+| The core hangs in the game, or a save made during play hangs | killed at 3 s; S1 keeps the old battery save and state whole |
+| A write hangs at the end, after the game was left | `exit` was sent before it, so it is killed at 10 s, not at 3 s; S1 keeps the old file whole (corrected 2026-12-28 from the code) |
 | The core hangs while it unloads | battery save and state are written already; killed at 10 s; its own file is lost |
 | The window's close button, Esc twice, Cmd+Q in the game | as today: already a proper close |
 | **Quitting vuretro during a console game** | as today: the game stays open, and the person closes it by its window. Nothing is lost. The end of the pipe is not a request to close. The play time of that session is lost, as today |
