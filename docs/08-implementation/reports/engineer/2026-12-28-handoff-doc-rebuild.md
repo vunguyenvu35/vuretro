@@ -3,7 +3,7 @@ id: HANDOFF-DOC-REBUILD-r1
 status: draft
 date: 2026-12-28
 author-role: engineer
-sources: docs/04-wbs/context/DOCREF-RESHOOT-1.md
+sources: the context note of DOCREF-RESHOOT-1 (deleted at clean-up; in git history at 0f13aaa)
 links: docs/04-wbs/backlog.md (DOCREF-RESHOOT-1 criterion 4, DOC-EXPORT-1)
 ---
 Role: engineer
@@ -16,7 +16,7 @@ Role: engineer
 - Reference file rebuilt: today's `home-open`, `rail-tip-hover` and `display` pictures, one caption date, valid order in the two caption styles.
 - Baseline export rebuilt: 32 files (31 before; `macro-keys` is new), index of 32 rows at commit 0c5feec.
 ## 2. How to build and check
-The commands are in the context note, "Commands and results".
+The commands are in the context note, "Commands and results" (deleted at clean-up; in git history at 0f13aaa).
 ## 3. Self-check results, not a PASS confirmation
 - Both builds exit 0; `test_export.py` 11 of 11; every .docx passes `unzip -t`; link check 142 problems, as on main.
 - 15 warnings under 6 pt, lowest 5.2 pt, all known. 66 figures, none larger than its text area (XML).
