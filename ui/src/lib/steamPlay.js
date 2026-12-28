@@ -3,6 +3,8 @@
 // `pc-preparing` lines L1-L3, the SteamIssue of `play_steam_game`, the `game-exited` payload); the page only words it.
 // Pure: no DOM, no store.
 
+import { T } from './steamGames.js';
+
 const LINES = {
   'Starting Steam': 'W1', // L1
   'Waiting for Steam sign-in': 'W2', // L2
@@ -107,7 +109,7 @@ export function playFailure(issue, title, ctx = {}) {
     case 'notInstalled':
       return { toast: `${t} is no longer installed in Steam, so it left your library. Its play time is kept.`, tone: 'info' };
     case 'notSetUp':
-      return { toast: 'Steam is not set up any more. Set it up from the Add games menu.', tone: 'info' };
+      return { toast: T.notSetUp, tone: 'info' };
     case 'busy':
       return busyToast(ctx, title);
     case 'notSignedIn':

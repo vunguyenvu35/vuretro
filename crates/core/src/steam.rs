@@ -24,7 +24,7 @@ pub const STATE_VERSION: u32 = 1;
 /// "Windows 10 after every winetricks step" holds if G-1 ever adds one.
 pub const WINETRICKS_VERBS: &[&str] = &[];
 
-/// Time limits (tech design 6.5). Slice 1 uses the setup and shutdown ones.
+/// Time limits (tech design 6.5), used by the setup, the shutdown and Play.
 pub mod limits {
     use std::time::Duration;
     /// Setup: from the first start of Steam to its login UI process.
@@ -106,7 +106,7 @@ pub enum SteamState {
 pub struct SteamStatus {
     pub available: bool,
     pub state: SteamState,
-    /// Installed Steam games found (0 until slice 2 reads the manifests).
+    /// How many installed Steam games were found.
     pub games: u32,
 }
 
@@ -396,7 +396,8 @@ pub struct Probe {
 }
 
 /// The state from the record, the probe and what the app is doing. `signed_in` is `None` when it
-/// was not asked (slice 1 never asks: a running Steam is then `signedOut`).
+/// was not asked: a running Steam is then `signedOut`. The status always passes `None`; the
+/// sign-in is found by the watch (`steam_sign_in_tick`).
 pub fn derive_state(
     record: Option<&SetupRecord>,
     probe: &Probe,
