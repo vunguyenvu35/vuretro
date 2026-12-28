@@ -22,11 +22,11 @@ The user chose it on 2026-12-28: "A: bản hoàn chỉnh Mac". The list is fixed
 ## 0. The evening of 2026-12-28: order, and what may start
 The user approved tonight's recommendations in advance and expects a report on 2026-12-29 (CD-046 section 8). The order is the coordinator's.
 1. **STEAM-STARTING-1 with DEF-034 slice B: may start now**, first of all; then a local build. The branch `feature/STEAM-STARTING-1` first takes in `main`. No other item may work in `crates/library/src/adapters/steam/` meanwhile.
-2. **Beside it: DEF-033 with PANIC-CARD-1**, in work on `defect/DEF-033` (`launch.rs` only), then one test for both.
+2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** RAISE-WRONG-WINE-1 (same file) may start now.
 3. **Beside it: SEC-AUDIT-1.3 step 1**, in work on `design/SEC-AUDIT-1.3` (the storage adapter only).
 4. Then the rest, by the table below. Still waiting for STEAM-STARTING-1: DEF-035, the code of PC-HANDOFF-1, PLAY-LOCK-01, SEC-AUDIT-1.3 step 2.
 
-Three items that build Rust are more than the two builds allowed at a time: their runs take turns, Steam first.
+Rust builds take turns, Steam first (the coordinator, same evening: start one only when fewer than three run).
 
 ## 1. Waves
 E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), without repeats.
@@ -34,7 +34,7 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | Wave | Item | Runs | Depends on | Approval by the user before code |
 |---|---|---|---|---|
 | **1, now** | DEF-034 slice A | done | **merged 2026-12-28 (9ed4553)** | none (approved) |
-| | DEF-033 with PANIC-CARD-1 | E2 T1 | DEF-033 **built** (6818ed8); PANIC-CARD-1 on the same branch, then one test for both | none |
+| | DEF-033 with PANIC-CARD-1 | done | **merged 2026-12-28 (8862822)** | none |
 | | DATA-SAFE-SAVES-1 and SCAN-UNREADABLE-1, design and specs | TA1 BA1 | design **ready** (1b0446c), no ADR; a BA writes the specs | none (on recommendation) |
 | | SEC-AUDIT-1.3 with 1.2, design | TA1 | **ready** (11e99ea): level 2, two steps | none |
 | | PC-HANDOFF-1, design | TA1 | **ready** (28cc905): level 1 | none |
@@ -42,7 +42,7 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | **2** | STEAM-STARTING-1 with DEF-034 slice B | E6 D1 T2 | **may start now** (slice A is merged). The first run also fixes TEST-STEAM-UNSTEADY-1. **Run 0 ends with one Steam start by the Engineer in the team's test prefix (section 4); run 4 waits for its log** | none for the screens (approved); Q-25 (P-32) for slice B |
 | | SEC-AUDIT-1.3 with 1.2, step 1 (safe reading and saving) | BA1 E3 T1 TA1 | spec and design ready (8bdac15); the three Engineer runs share one merge | none (the clean-up offer: decided by the user, CD-047; the rest on recommendation) |
 | | DATA-SAFE-SAVES-1 (E2) and SCAN-UNREADABLE-1 (E1), code | E3 T1 | specs; SEC-AUDIT-1.3 step 1 merged (they use its safe-file part and its check in `native_installer.rs`); one test round for both | none (on recommendation) |
-| | RAISE-WRONG-WINE-1 | E2 T1 | DEF-033 with PANIC-CARD-1 merged (same file) | none, unless it needs a new native call |
+| | RAISE-WRONG-WINE-1 | E2 T1 | **may start now** (DEF-033 with PANIC-CARD-1 is merged) | none, unless it needs a new native call |
 | | REN-04 and WIZ-ARCHIVE-CRASH, designs | TA2 | nothing | CRASH: yes, if anything is removed without asking |
 | | WIZ-ARCHIVE 3b, repeat of the flaky test | T1 | a quiet Mac: **no other build for 30 min**; P-11 | P-11 |
 | **Tester round** | what the team can cover of the 18 tries (section 4) | T4 | STEAM-STARTING-1 and slice B merged for the Steam part; the rest can start when a build slot is free | none |
