@@ -65,9 +65,7 @@ pub use play::SteamGameProcess;
 #[cfg(target_os = "macos")]
 pub use registry::parse_active_user;
 #[cfg(target_os = "macos")]
-pub use window::{
-    MacWindow, WindowFor, WindowOwner, WindowSeen, WindowThere, WindowWatch, WINDOW_LINES,
-};
+pub use window::MacWindow;
 
 #[cfg(target_os = "macos")]
 use command::Built;

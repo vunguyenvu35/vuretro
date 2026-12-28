@@ -266,6 +266,23 @@ impl App {
         Some(now)
     }
 
+    /// STUB
+    pub fn on_steam_news(&self, tell: impl Fn() + Send + Sync + 'static) {
+        let _ = self.steam_news.set(Box::new(tell));
+    }
+
+    pub fn steam_news(&self) -> Option<SteamPageStatus> {
+        None
+    }
+
+    pub fn steam_watched_look(&self) -> Option<SteamPageStatus> {
+        Some(self.steam_status())
+    }
+
+    pub fn steam_news_of(&self, _seen: SteamPageStatus) -> Option<SteamPageStatus> {
+        None
+    }
+
     /// One step of the watch over an opening and over a Steam that runs without the fix: what is
     /// due is looked at, nothing else. One thread at a time calls it.
     pub fn steam_opening_tick(&self) -> OpeningTick {

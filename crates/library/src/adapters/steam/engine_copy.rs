@@ -22,6 +22,8 @@ pub const OVERRIDE_VAR: &str = "VURETRO_STEAM_ENGINE";
 
 /// The reason given when the copy could be made but is not there.
 pub const NO_COPY: &str = "no-copy";
+/// The reason of the support override: the stock engine was asked for.
+pub const OVERRIDE: &str = "override";
 /// The start of a copy's mark file (`.winemac-<patched SHA-256>`, empty).
 const MARK: &str = ".winemac-";
 /// The start of a work folder's name (`.work-<pid>`), only while a copy is being made.
@@ -233,7 +235,7 @@ pub fn ensure(
 ) -> EngineChoice {
     if forced_stock {
         prune(paths, None, prune_others);
-        return EngineChoice::stock(stock_wine, "override");
+        return EngineChoice::stock(stock_wine, OVERRIDE);
     }
     let Some(p) = pairing else {
         prune(paths, None, prune_others);
@@ -321,7 +323,7 @@ pub fn look(
     forced_stock: bool,
 ) -> EngineChoice {
     if forced_stock {
-        return EngineChoice::stock(stock_wine, "override");
+        return EngineChoice::stock(stock_wine, OVERRIDE);
     }
     let Some(p) = pairing else {
         return EngineChoice::stock(stock_wine, "no-pairing");

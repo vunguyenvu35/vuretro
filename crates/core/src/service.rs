@@ -320,6 +320,8 @@ pub struct App {
     /// The number of the last Steam status; held over the whole look, so that a status with a
     /// greater number never tells something older.
     steam_seq: Mutex<u64>,
+    /// Called when a press, a Play or the page changed what the signs of Steam say.
+    steam_news: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl App {
@@ -364,6 +366,7 @@ impl App {
             steam_last: Mutex::new(None),
             steam_signs: Default::default(),
             steam_seq: Mutex::new(0),
+            steam_news: Default::default(),
         }
     }
 

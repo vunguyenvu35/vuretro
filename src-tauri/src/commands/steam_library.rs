@@ -21,7 +21,10 @@ pub async fn steam_uninstall_game(
     let home = app.path().home_dir().ok();
     // Steam may start for the request: the supervisor looks every 10 s from now
     super::steam::WATCH.wake();
-    let done = super::blocking(move || core.steam_uninstall_game(&key))
+    let events = app.clone();
+    let press =
+        move || super::steam::pressed_steam(&events, &core, || core.steam_uninstall_game(&key));
+    let done = super::blocking(press)
         .await
         .map_err(|_| SteamIssue::new(IssueKind::Other))?;
     done.map_err(|i| for_page(i, home.as_deref()))

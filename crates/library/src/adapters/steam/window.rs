@@ -8,6 +8,7 @@ use super::probe::{self, Look};
 use super::{ChildSeen, Drives, Kind, ProcInfo, SteamAdapter};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
+use vuretro_core::steam_opening::{OpenAction, WindowThere};
 
 /// One window of the list. No title, and no owner's name.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -32,31 +33,13 @@ pub enum WindowOwner {
     Helper,
 }
 
-/// What the person asked for: how large Steam's window is at least.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WindowFor {
-    Open,
-    /// Steam may show only its small question.
-    Uninstall,
-}
-
-impl WindowFor {
-    /// The smallest width and height, in points.
-    fn least(self) -> (f64, f64) {
-        match self {
-            WindowFor::Open => (480.0, 300.0),
-            WindowFor::Uninstall => (240.0, 120.0),
-        }
+/// The smallest width and height of Steam's window, in points. For an uninstall Steam may show
+/// only its small question.
+fn least(wanted: OpenAction) -> (f64, f64) {
+    match wanted {
+        OpenAction::Open => (480.0, 300.0),
+        OpenAction::Uninstall => (240.0, 120.0),
     }
-}
-
-/// Whether Steam's window is there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WindowThere {
-    Yes,
-    No,
-    /// The list could not be read.
-    CannotTell,
 }
 
 /// What one look saw.
@@ -105,7 +88,7 @@ impl WindowWatch {
         now: Duration,
         windows: Option<&[MacWindow]>,
         owners: &HashMap<u32, WindowOwner>,
-        wanted: WindowFor,
+        wanted: OpenAction,
         off_screen_counts: bool,
         in_dock: &dyn Fn(u32) -> bool,
     ) -> WindowSeen {
@@ -121,7 +104,7 @@ impl WindowWatch {
             return seen;
         };
         seen.there = WindowThere::No;
-        let (width, height) = wanted.least();
+        let (width, height) = least(wanted);
         let mut hidden = HashSet::new();
         for w in windows.iter().filter(|w| normal(w)) {
             let Some(owner) = owners.get(&w.pid) else {
@@ -212,12 +195,12 @@ impl SteamAdapter {
 
     /// One look for Steam's window, `since` the press, with `procs`, a look at this user's
     /// processes. New kinds of Steam's windows go to `steam.log`.
-    pub fn window_look(
+    pub(super) fn look_for_window(
         &self,
         watch: &mut WindowWatch,
         procs: &[ProcInfo],
         since: Duration,
-        wanted: WindowFor,
+        wanted: OpenAction,
         off_screen_counts: bool,
     ) -> WindowSeen {
         let owners = self.window_owners(procs);
@@ -279,7 +262,7 @@ mod tests {
     /// One first look of an Open Steam, where every process is a Dock app.
     fn first(windows: &[MacWindow], owners: &HashMap<u32, WindowOwner>) -> WindowSeen {
         let mut watch = WindowWatch::default();
-        let wanted = WindowFor::Open;
+        let wanted = OpenAction::Open;
         watch.look(secs(5.0), Some(windows), owners, wanted, true, &|_| true)
     }
 
@@ -361,7 +344,7 @@ mod tests {
         let mut at = |t: f64, dock: bool| {
             let list = Some(&hidden[..]);
             watch
-                .look(secs(t), list, &both(), WindowFor::Open, true, &|_| dock)
+                .look(secs(t), list, &both(), OpenAction::Open, true, &|_| dock)
                 .there
         };
         assert_eq!(at(10.0, true), No);
@@ -381,7 +364,7 @@ mod tests {
             let mut watch = WindowWatch::default();
             for t in [1.0, 5.0, 60.0] {
                 let list = Some(&hidden[..]);
-                let wanted = WindowFor::Open;
+                let wanted = OpenAction::Open;
                 let got = watch.look(secs(t), list, &both(), wanted, counts, &|_| dock);
                 assert_eq!(got, seen(No, true, false, false), "{counts} {dock} {t}");
             }
@@ -391,7 +374,7 @@ mod tests {
     // W1: every AppKit app may have this window; it says nothing about Steam
     #[test]
     fn a_hidden_window_of_the_size_every_mac_app_has_never_counts() {
-        for wanted in [WindowFor::Open, WindowFor::Uninstall] {
+        for wanted in [OpenAction::Open, OpenAction::Uninstall] {
             let at = |w: MacWindow| {
                 let mut watch = WindowWatch::default();
                 let mut look = |t| {
@@ -422,17 +405,17 @@ mod tests {
                 .look(secs(5.0), Some(&list), &both(), wanted, true, &|_| true)
                 .there
         };
-        assert_eq!(at(240.0, 120.0, WindowFor::Uninstall), Yes);
-        assert_eq!(at(240.0, 120.0, WindowFor::Open), No);
-        assert_eq!(at(239.0, 120.0, WindowFor::Uninstall), No);
-        assert_eq!(at(240.0, 119.0, WindowFor::Uninstall), No);
+        assert_eq!(at(240.0, 120.0, OpenAction::Uninstall), Yes);
+        assert_eq!(at(240.0, 120.0, OpenAction::Open), No);
+        assert_eq!(at(239.0, 120.0, OpenAction::Uninstall), No);
+        assert_eq!(at(240.0, 119.0, OpenAction::Uninstall), No);
     }
 
     #[test]
     fn a_list_that_cannot_be_read_says_so_and_whether_the_ui_runs() {
         for (owners, helper) in [(both(), true), (only_steam(), false)] {
             let mut watch = WindowWatch::default();
-            let wanted = WindowFor::Open;
+            let wanted = OpenAction::Open;
             let got = watch.look(secs(5.0), None, &owners, wanted, true, &|_| true);
             assert_eq!(got, seen(CannotTell, helper, false, false));
         }

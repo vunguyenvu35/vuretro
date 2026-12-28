@@ -10,6 +10,8 @@ use vuretro_core::steam_library::SteamGame;
 use vuretro_core::steam_opening::*;
 use vuretro_core::steam_play::Clock;
 
+mod news;
+
 const GAME: &str = "steam:570";
 const LOG: &str = "/data/logs/steam.log";
 

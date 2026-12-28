@@ -6,13 +6,12 @@
 use super::blocking;
 use crate::state::Shell;
 use serde::Serialize;
-use std::sync::Mutex;
-use std::time::Instant;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
-use vuretro_core::steam::{
-    IssueKind, ProgressGate, SetupProgress, SteamIssue, SteamState,
-};
-use vuretro_core::steam_opening::SteamPageStatus;
+use vuretro_core::service::App;
+use vuretro_core::steam::{IssueKind, ProgressGate, SetupProgress, SteamIssue, SteamState};
+use vuretro_core::steam_opening::{OpeningTick, SteamPageStatus, SteamSign};
 
 /// `steam_space`'s reply.
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -37,9 +36,14 @@ fn joined(_: String) -> SteamIssue {
 
 /// The state of Steam now (one look at its processes; no Wine process is started).
 #[tauri::command]
-pub async fn steam_status(shell: State<'_, Shell>) -> Result<SteamPageStatus, String> {
+pub async fn steam_status(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+) -> Result<SteamPageStatus, String> {
     let core = shell.app.clone();
-    blocking(move || core.steam_status()).await
+    let home = home(&app);
+    let status = blocking(move || core.steam_status()).await?;
+    Ok(status_for_page(status, home.as_deref()))
 }
 
 /// Set Steam up, or finish a setup that stopped. Each step goes to the page as
@@ -65,6 +69,7 @@ pub async fn setup_steam(
     .await;
     let home = home(&app);
     done.map_err(joined)?
+        .map(|status| status_for_page(status, home.as_deref()))
         .map_err(|i| for_page(i, home.as_deref()))
 }
 
@@ -84,7 +89,7 @@ pub async fn open_steam(app: AppHandle, shell: State<'_, Shell>) -> Result<(), S
     blocking(move || {
         open_in_front(
             || crate::front::yield_to_wine_now(&app),
-            || core.open_steam(),
+            || pressed_steam(&app, &core, || core.open_steam()),
             || crate::front::keep_yielding_to_wine(app.clone()),
         )
     })
@@ -128,6 +133,113 @@ pub async fn remove_steam(app: AppHandle, shell: State<'_, Shell>) -> Result<Fre
         .map_err(|i| for_page(i, home.as_deref()))
 }
 
+/// Sends what is new about Steam to the page, one status after the other: the lock is held while it
+/// is made and sent, so a later one never arrives first (tech design STEAM-STARTING-1, R4).
+pub struct Publisher(Mutex<()>);
+
+impl Publisher {
+    pub const fn new() -> Publisher {
+        Publisher(Mutex::new(()))
+    }
+
+    pub fn publish<S>(&self, news: impl FnOnce() -> Option<S>, send: impl FnOnce(S)) {
+        if let Some(status) = news() {
+            send(status);
+        }
+    }
+}
+
+impl Default for Publisher {
+    fn default() -> Self {
+        Publisher::new()
+    }
+}
+
+/// The one way of a `steam-state` event.
+static PUBLISH: Publisher = Publisher::new();
+
+/// Send the page the status that `news` gives.
+fn publish(app: &AppHandle, news: impl FnOnce() -> Option<SteamPageStatus>) {
+    PUBLISH.publish(news, |status| {
+        let _ = app.emit("steam-state", status_for_page(status, home(app).as_deref()));
+    });
+}
+
+/// The status as the page gets it: the log of a failed opening with the home folder written `~`.
+pub fn status_for_page(
+    mut status: SteamPageStatus,
+    home: Option<&std::path::Path>,
+) -> SteamPageStatus {
+    let _ = (&mut status, home);
+    status
+}
+
+/// Do a press. A panic in it ended the opening it began (`App` sees to that): `tell` lets the page
+/// know, then the panic goes on.
+pub fn pressed<T>(press: impl FnOnce() -> T, tell: impl FnOnce()) -> T {
+    let _ = tell;
+    press()
+}
+
+/// `pressed` for the app's own Steam.
+pub fn pressed_steam<T>(app: &AppHandle, core: &App, press: impl FnOnce() -> T) -> T {
+    pressed(press, || publish(app, || core.steam_news()))
+}
+
+/// The page drew the notice, or its failure card was closed or replaced.
+#[tauri::command]
+pub async fn steam_sign_shown(
+    shell: State<'_, Shell>,
+    sign: SteamSign,
+    id: Option<u64>,
+) -> Result<(), String> {
+    let core = shell.app.clone();
+    blocking(move || core.steam_sign_shown(sign, id)).await
+}
+
+/// At least this long between two looks for Steam's window, however long a look takes (W4).
+pub const LOOK_PAUSE: Duration = Duration::from_millis(100);
+/// With nothing to watch the thread waits for a wake; this is only a bound.
+const NOTHING_TO_WATCH: Duration = Duration::from_secs(3600);
+
+/// Wakes the thread of the opening: a press, or a start by Play.
+static OPENING: Waker = Waker::new();
+
+/// The thread of the opening: `tick` when it is due, `tell` when it changed something. It ends
+/// when `tick` gives `None` (tests).
+pub fn follow_opening(
+    waker: &Waker,
+    mut tick: impl FnMut() -> Option<OpeningTick>,
+    tell: impl Fn(),
+) {
+    while let Some(done) = tick() {
+        let _ = (&tell, LOOK_PAUSE);
+        waker.wait(done.next.unwrap_or(NOTHING_TO_WATCH));
+    }
+}
+
+/// Follow the openings of Steam, and tell the page at once what a press changed.
+fn watch_openings(app: AppHandle, core: Arc<App>) {
+    let (to, of) = (app.clone(), Arc::downgrade(&core));
+    core.on_steam_news(move || {
+        if let Some(core) = of.upgrade() {
+            publish(&to, || core.steam_news());
+        }
+        OPENING.wake();
+    });
+    std::thread::spawn(move || {
+        let tick = || {
+            let tick = std::panic::AssertUnwindSafe(|| core.steam_opening_tick());
+            // a bug in one look must not leave the card there for good
+            Some(std::panic::catch_unwind(tick).unwrap_or(OpeningTick {
+                changed: true,
+                next: Some(Duration::from_secs(1)),
+            }))
+        };
+        follow_opening(&OPENING, tick, || publish(&app, || core.steam_news()));
+    });
+}
+
 /// How long the supervisor waits between two looks: often while Steam or its setup runs.
 pub fn watch_gap(state: SteamState) -> std::time::Duration {
     use SteamState::*;
@@ -145,6 +257,7 @@ pub fn watch(app: AppHandle, core: std::sync::Arc<vuretro_core::service::App>) {
     if !core.has_steam() {
         return;
     }
+    watch_openings(app.clone(), core.clone());
     std::thread::spawn(move || {
         let short = std::time::Duration::from_secs(10);
         let mut woke = false;
@@ -154,8 +267,9 @@ pub fn watch(app: AppHandle, core: std::sync::Arc<vuretro_core::service::App>) {
             if core.steam_games_tick() {
                 let _ = app.emit(super::steam_library::GAMES_CHANGED, ());
             }
-            if let Some(status) = core.steam_tick() {
-                let _ = app.emit("steam-state", status);
+            // the look can take seconds (the sign-in check): the lock is taken after it
+            if let Some(seen) = core.steam_watched_look() {
+                publish(&app, || core.steam_news_of(seen));
             }
             // every 10 s while Steam or its setup runs, 60 s otherwise; a setup or a start that
             // begins wakes the thread (WATCH), and the next look comes 10 s later
@@ -271,6 +385,129 @@ mod tests {
                 (false, vec!["yield", "open"])
             );
         }
+    }
+
+    // ---- STEAM-STARTING-1 run 2 (S5) ----
+
+    // R4: a status that is made later is never sent earlier
+    #[test]
+    fn two_threads_send_the_page_their_states_in_order() {
+        let (publisher, made, sent) = (Publisher::new(), Mutex::new(0), Mutex::new(Vec::new()));
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| {
+                    for _ in 0..50 {
+                        let news = || {
+                            let mut made = made.lock().unwrap();
+                            *made += 1;
+                            Some(*made)
+                        };
+                        publisher.publish(news, |n: i32| {
+                            std::thread::sleep(Duration::from_micros(n as u64 % 3 * 50));
+                            sent.lock().unwrap().push(n);
+                        });
+                    }
+                });
+            }
+        });
+        let sent = sent.into_inner().unwrap();
+        assert_eq!(sent, (1..=200).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn nothing_new_sends_nothing() {
+        Publisher::new().publish(|| None::<i32>, |_| panic!("sent"));
+    }
+
+    // W4: looks never follow each other without a pause, not even when they are slow or woken
+    #[test]
+    fn two_looks_for_the_window_are_at_least_100_ms_apart() {
+        let waker = Waker::new();
+        let mut ended: Option<Instant> = None;
+        let mut pauses = Vec::new();
+        let tick = || {
+            pauses.extend(ended.map(|e| e.elapsed()));
+            waker.wake();
+            ended = Some(Instant::now());
+            (pauses.len() < 4).then_some(OpeningTick {
+                changed: false,
+                next: Some(Duration::ZERO),
+            })
+        };
+        follow_opening(&waker, tick, || panic!("nothing changed"));
+        assert_eq!(pauses.len(), 4);
+        assert!(pauses.iter().all(|p| *p >= LOOK_PAUSE), "{pauses:?}");
+    }
+
+    #[test]
+    fn the_thread_of_the_opening_tells_changes_and_sleeps_until_it_is_woken() {
+        let waker = Arc::new(Waker::new());
+        let told = std::cell::Cell::new(0);
+        let mut ticks = 0;
+        let began = Instant::now();
+        let tick = || {
+            ticks += 1;
+            if ticks == 1 {
+                let waker = waker.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(400));
+                    waker.wake();
+                });
+            }
+            (ticks < 3).then_some(OpeningTick {
+                changed: ticks == 1,
+                // the first time there is nothing to watch
+                next: (ticks == 2).then_some(Duration::from_millis(1)),
+            })
+        };
+        follow_opening(&waker, tick, || told.set(told.get() + 1));
+        assert_eq!((ticks, told.get()), (3, 1));
+        let took = began.elapsed();
+        assert!(took >= Duration::from_millis(400), "{took:?}");
+        assert!(took < Duration::from_secs(20), "{took:?}");
+    }
+
+    // C8
+    #[test]
+    fn a_panic_in_a_press_is_told_and_goes_on() {
+        let told = std::cell::Cell::new(false);
+        let press = || pressed(|| panic!("a bug in the start"), || told.set(true));
+        let done: Result<(), _> = std::panic::catch_unwind(std::panic::AssertUnwindSafe(press));
+        assert!(done.is_err() && told.get());
+        assert_eq!(pressed(|| 7, || panic!("told")), 7);
+    }
+
+    #[test]
+    fn a_failed_opening_shows_its_log_under_home_with_a_tilde() {
+        use vuretro_core::steam::SteamStatus;
+        use vuretro_core::steam_opening::{EngineNotice, OpenEnd, OpenResult};
+        let page = |log: Option<&str>| {
+            let status = SteamPageStatus {
+                steam: SteamStatus::unavailable(),
+                seq: 7,
+                opening: None,
+                open_end: Some(OpenEnd {
+                    id: 1,
+                    result: OpenResult::Closed,
+                    log: log.map(String::from),
+                    log_shown: None,
+                }),
+                engine_notice: EngineNotice::None,
+            };
+            status_for_page(status, Some(std::path::Path::new("/Users/me")))
+        };
+        let v = serde_json::to_value(page(Some("/Users/me/logs/steam.log"))).unwrap();
+        assert_eq!(v["openEnd"]["log"], "/Users/me/logs/steam.log");
+        assert_eq!(v["openEnd"]["logShown"], "~/logs/steam.log");
+        assert_eq!(page(None).open_end.unwrap().log_shown, None);
+    }
+
+    #[test]
+    fn the_page_names_the_signs_as_the_contract_does() {
+        let sign = |s: &str| serde_json::from_value::<SteamSign>(s.into()).ok();
+        assert_eq!(sign("notice"), Some(SteamSign::Notice));
+        assert_eq!(sign("failure"), Some(SteamSign::Failure));
+        assert_eq!(sign("other"), None);
     }
 
     // TA conformance should-fix 4: a setup that starts is looked at within 10 s, not 60 s
