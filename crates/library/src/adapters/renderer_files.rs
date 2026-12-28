@@ -756,6 +756,106 @@ mod tests {
         }
     }
 
+    /// Not a test by itself: the process that the next test kills. A library of someone else is
+    /// kept beside for ever: its copies are taken away, so that each round makes one.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "started by a_kept_copy_that_is_killed_has_no_name_of_a_kept_one"]
+    fn keeps_until_it_is_killed() {
+        let Some(dir) = std::env::var_os("VURETRO_TEST_KILLED_KEEP").map(PathBuf::from) else {
+            return;
+        };
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::time::Instant::now() < end {
+            fs::copy(dir.join("mine"), dir.join("mine.next")).unwrap();
+            fs::rename(dir.join("mine.next"), dir.join("windows/x.dll")).unwrap();
+            put_back(&big_pc(&dir), &["x.dll"], &Record::default());
+            fs::remove_file(dir.join("windows/x.dll.vuretro-kept")).unwrap();
+        }
+    }
+
+    /// R35: what has the name of a kept copy is whole, also when the copying was killed.
+    #[cfg(unix)]
+    #[test]
+    fn a_kept_copy_that_is_killed_has_no_name_of_a_kept_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |p: &str| dir.path().join(p);
+        for (folder, kind) in [("a", b'a'), ("b", b'b')] {
+            fs::create_dir(at(folder)).unwrap();
+            fs::write(at(folder).join("x.dll"), big(kind)).unwrap();
+        }
+        fs::write(at("mine"), big(b'm')).unwrap();
+        let beside = || -> Vec<PathBuf> {
+            fs::read_dir(at("windows"))
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| !p.ends_with("x.dll"))
+                .collect()
+        };
+        // killed as soon as a file beside is seen; again when that one was finished by then
+        let mut cut = false;
+        for _ in 0..50 {
+            let _ = fs::remove_dir_all(at("windows"));
+            fs::create_dir(at("windows")).unwrap();
+            let mut keeper = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "--exact"])
+                .arg("adapters::renderer_files::tests::keeps_until_it_is_killed")
+                .env("VURETRO_TEST_KILLED_KEEP", dir.path())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            while beside().is_empty() {
+                let ended = keeper.try_wait().unwrap();
+                assert_eq!(ended, None, "it ended, and no copy beside was seen");
+                std::thread::yield_now();
+            }
+            keeper.kill().unwrap();
+            keeper.wait().unwrap();
+            let there = fs::read(at("windows/x.dll")).unwrap();
+            assert!(there == big(b'm') || there == big(b'a'), "half a library");
+            for file in beside() {
+                let bytes = fs::read(&file).unwrap();
+                let name = file.file_name().unwrap().to_string_lossy();
+                if name.contains(".vuretro-kept") {
+                    assert!(bytes == big(b'm'), "{name}: {} bytes", bytes.len());
+                }
+                cut |= bytes.len() < big(b'm').len();
+            }
+            if cut {
+                break;
+            }
+        }
+        assert!(cut, "no copy was cut");
+    }
+
+    /// R35: a name of a kept copy that is taken is not touched, whatever has it.
+    #[cfg(unix)]
+    #[test]
+    fn a_taken_name_of_a_kept_copy_stays_and_the_next_one_is_used() {
+        let pc = Pc::new();
+        let at = |name: &str| pc.x64.target.join(name);
+        let outside = pc.at("outside.dll");
+        fs::write(&outside, "outside").unwrap();
+        pc.write("d3d11.dll.vuretro-kept", "");
+        std::os::unix::fs::symlink(&outside, at("d3d11.dll.vuretro-kept-2")).unwrap();
+        std::os::unix::fs::symlink(pc.at("nowhere"), at("d3d11.dll.vuretro-kept-3")).unwrap();
+        fs::create_dir(at("d3d11.dll.vuretro-kept-4")).unwrap();
+        pc.write("d3d11.dll.vuretro-new", "theirs");
+        pc.write("d3d11.dll", "mine");
+        let before = pc.names();
+        let done = put_back(&pc.x64, &["d3d11.dll"], &Record::default());
+        assert_eq!(done[0].kept.as_deref(), Some("d3d11.dll.vuretro-kept-5"));
+        assert_eq!(pc.text("d3d11.dll.vuretro-kept-5").unwrap(), "mine");
+        assert_eq!(pc.text("d3d11.dll").unwrap(), "wine64 d3d11.dll");
+        assert_eq!(pc.text("d3d11.dll.vuretro-kept").unwrap(), "");
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "outside");
+        assert!(!pc.at("nowhere").exists());
+        assert!(at("d3d11.dll.vuretro-kept-4").is_dir());
+        assert_eq!(pc.text("d3d11.dll.vuretro-new").unwrap(), "theirs");
+        assert_eq!(pc.names().len(), before.len() + 1, "one file more");
+    }
+
     /// R18, the cause of such names: a copy is killed in the middle.
     #[cfg(unix)]
     #[test]

@@ -6618,6 +6618,31 @@ exit 0
             assert_eq!(std::fs::read(self.done()).unwrap(), ready);
         }
 
+        /// Make the engine one of the app's, with a copy that has DXMT's libraries. Gives Wine's
+        /// program in the engine and in the copy.
+        fn with_a_copy_for_dxmt(&self) -> (PathBuf, PathBuf) {
+            let engine = engines::engines_dir(&self.paths).join("mine");
+            std::fs::create_dir_all(engine.parent().unwrap()).unwrap();
+            std::fs::rename(self.dir.join("engine"), &engine).unwrap();
+            std::fs::create_dir_all(engine.join("bin")).unwrap();
+            std::fs::write(engine.join("bin/wine"), "").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::Permissions::from_mode(0o755);
+                std::fs::set_permissions(engine.join("bin/wine"), mode).unwrap();
+            }
+            let real = engine.join("bin/wine").canonicalize().unwrap();
+            let copy = engines::copies_dir(&self.paths)
+                .join(copy_key(&real))
+                .join("mine");
+            for (arch, _) in Renderers::KINDS {
+                self.fill(&copy.join("lib/wine").join(arch), DXMT.dlls, "dxmt");
+            }
+            std::fs::create_dir_all(copy.join("lib/wine/x86_64-unix")).unwrap();
+            (real, copy.join("bin/wine"))
+        }
+
         /// The names that are in either folder and that Wine does not have.
         fn extra(&self) -> Vec<String> {
             let mut names: Vec<String> = ["system32", "syswow64"]
@@ -7247,6 +7272,163 @@ exit 0
         }
     }
 
+    /// REN-04, R31: DXMT's libraries could not be had while its engine copy was there. No other
+    /// renderer finds them in the game's Windows afterwards.
+    #[cfg(unix)]
+    #[test]
+    fn after_a_dxmt_that_could_not_be_finished_no_library_of_it_is_left() {
+        let t1 = "Wine's own (DXVK could not be added)";
+        for (next, said, name) in [
+            (None, None, "Wine's own"),
+            (Some("dxvk"), Some(T1), t1),
+            (Some("dxvk9"), None, "DXVK (Direct3D 9)"),
+            (Some("d3dmetal"), None, "D3DMetal"),
+        ] {
+            let game = DiscGame::new("ren-r31");
+            game.release(&DXVK, "dxvk");
+            game.release(&DXVK9, "dxvk9");
+            game.release(&DXMT, "dxmt");
+            for renderer in ["dxmt", "dxvk"] {
+                game.choose(Some(renderer));
+                game.play().unwrap();
+            }
+            let releases = game.paths.native_dir().join("wine");
+            std::fs::remove_dir_all(releases.join(DXMT.dir)).unwrap();
+            game.choose(Some("dxmt"));
+            let real = "DXMT, not all parts changed".to_string();
+            assert_eq!(game.says(), (Some(T2), real));
+            if next == Some("dxvk") {
+                std::fs::remove_dir_all(releases.join(DXVK.dir)).unwrap();
+            }
+            if next == Some("d3dmetal") {
+                let lib = gptk::dir(&game.paths).join("lib");
+                let toolkit = lib.join("wine/x86_64-windows");
+                for dir in [&toolkit, &lib.join("external/D3DMetal.framework")] {
+                    std::fs::create_dir_all(dir).unwrap();
+                }
+                for file in ["d3d11.dll", "d3d12.dll", "dxgi.dll"] {
+                    std::fs::write(toolkit.join(file), "apple64").unwrap();
+                }
+                std::fs::write(lib.join("external/libd3dshared.dylib"), "").unwrap();
+                if gptk::check(&game.paths, &super::super::machine::graphics()).is_err() {
+                    assert!(gptk::imported(&game.paths));
+                    continue; // not a computer for D3DMetal
+                }
+            }
+            game.choose(next);
+            for _ in 0..2 {
+                assert_eq!(game.says(), (said, name.to_string()));
+                let libraries = game.libraries();
+                let left = |t: &String| t.starts_with("dxmt");
+                assert!(!libraries.values().any(left), "{next:?}: {libraries:?}");
+            }
+        }
+    }
+
+    /// REN-04, R32: while DXMT's libraries are fetched, every one that is there is Wine's own, and
+    /// `ready` says that DXMT's may come: Wine itself may put those of the engine copy in.
+    #[test]
+    fn dxmt_is_in_ready_before_its_libraries_are_there() {
+        for before in ["wined3d", "dxvk", "d3dmetal", "dxmt"] {
+            let mut game = Renderers::new("ren-r32");
+            game.fill(
+                &gptk::libraries(&game.paths),
+                &["d3d11.dll", "dxgi.dll"],
+                "apple",
+            );
+            let (engine, copy) = game.with_a_copy_for_dxmt();
+            game.env.wine = if before == "dxmt" { &copy } else { &engine }.clone();
+            game.change(before);
+            if before == "dxmt" {
+                game.ready.marks.push("renderer:changing".into());
+            }
+            game.env.wine = copy;
+            let (done, windows) = (
+                game.done(),
+                ["system32", "syswow64"].map(|f| game.windows(f)),
+            );
+            let (_, error) = game.settle("dxmt", |_| {
+                let marks = Ready::read(&done).unwrap().marks;
+                assert_eq!(marks, ["renderer:changing", "dxmt"], "{before}");
+                for dir in &windows {
+                    for name in DXMT.dlls {
+                        let there = std::fs::read_to_string(dir.join(name)).ok();
+                        let own = there.as_ref().is_some_and(|t| t.starts_with("wine"));
+                        assert!(own || *name == "winemetal.dll" && there.is_none(), "{name}");
+                    }
+                }
+                Err("no network".into())
+            });
+            assert_eq!(error.as_deref(), Some("no network"));
+            for folder in ["system32", "syswow64"] {
+                game.fill(&game.windows(folder), DXMT.dlls, "dxmt");
+            }
+            game.env.wine = engine;
+            game.change("wined3d");
+            for name in ["d3d10core.dll", "d3d11.dll", "dxgi.dll"] {
+                game.is(name, "wine");
+            }
+            assert_eq!(game.extra(), [""; 0], "{before}");
+            assert_eq!(game.ready.marks, [""; 0]);
+        }
+    }
+
+    /// REN-04, R33: with a link in the place of a library, it is not all Wine's own.
+    #[cfg(unix)]
+    #[test]
+    fn with_a_link_in_the_place_of_a_library_it_is_not_called_wines_own() {
+        let game = DiscGame::new("ren-r33");
+        game.release(&DXMT, "dxmt");
+        game.choose(None);
+        game.play().unwrap();
+        let outside = game.dir.join("outside.dll");
+        std::fs::write(&outside, "outside").unwrap();
+        let link = game.root.join("prefix/drive_c/windows/system32/d3d11.dll");
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        game.choose(Some("dxmt"));
+        assert_eq!(
+            game.says(),
+            (Some(T2B), "DXMT, not all parts changed".into())
+        );
+        game.choose(Some("dxvk"));
+        for _ in 0..2 {
+            assert_eq!(
+                game.says(),
+                (Some(T2), "DXVK, not all parts changed".into())
+            );
+        }
+        assert_eq!(std::fs::read_link(&link).unwrap(), outside);
+        std::fs::remove_file(&link).unwrap();
+        for _ in 0..2 {
+            let real = "Wine's own (DXVK could not be added)".to_string();
+            assert_eq!(game.says(), (Some(T1), real));
+        }
+    }
+
+    /// REN-04, R34: the copy is never taken for the engine it was made from.
+    #[test]
+    fn without_the_engine_that_dxmts_copy_was_made_from_nothing_is_put_back() {
+        let mut game = Renderers::new("ren-r34");
+        let (engine, copy) = game.with_a_copy_for_dxmt();
+        game.env.wine = engine;
+        game.change("dxvk");
+        let engines = engines::engines_dir(&game.paths);
+        std::fs::rename(engines.join("mine"), game.dir.join("away")).unwrap();
+        game.env.wine = copy;
+        let (outcomes, error) = game.settle("dxmt", |_| Err("no network".into()));
+        assert_eq!(error.as_deref(), Some("no network"));
+        assert!(renderer_files::failure(&outcomes)
+            .unwrap()
+            .contains("the engine has no folder of libraries"));
+        for name in DXVK.dlls {
+            game.is(name, "dxvk");
+        }
+        assert_eq!(game.extra(), [""; 0]);
+        assert!(game.marks().contains(&"dxvk".to_string()));
+        assert!(game.marks().contains(&"renderer:changing".to_string()));
+    }
+
     /// REN-04, R26 (04c): the new renderer is put in without the engine's folder, and the old one
     /// is put back when the folder is there again.
     #[cfg(unix)]
@@ -7693,26 +7875,7 @@ exit 0
     #[test]
     fn wines_own_libraries_are_known_to_the_engine_copy_of_dxmt() {
         let mut game = Renderers::new("ren-copy");
-        let engine = engines::engines_dir(&game.paths).join("mine");
-        std::fs::create_dir_all(engine.parent().unwrap()).unwrap();
-        std::fs::rename(game.dir.join("engine"), &engine).unwrap();
-        std::fs::create_dir_all(engine.join("bin")).unwrap();
-        std::fs::write(engine.join("bin/wine"), "").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::Permissions::from_mode(0o755);
-            std::fs::set_permissions(engine.join("bin/wine"), mode).unwrap();
-        }
-        let real = engine.join("bin/wine").canonicalize().unwrap();
-        let copy = engines::copies_dir(&game.paths)
-            .join(copy_key(&real))
-            .join("mine");
-        for (arch, _) in Renderers::KINDS {
-            game.fill(&copy.join("lib/wine").join(arch), DXMT.dlls, "dxmt");
-        }
-        std::fs::create_dir_all(copy.join("lib/wine/x86_64-unix")).unwrap();
-        game.env.wine = copy.join("bin/wine");
+        game.env.wine = game.with_a_copy_for_dxmt().1;
         game.play("dxmt");
         game.is("d3d11.dll", "dxmt");
         for name in DXMT.dlls {
