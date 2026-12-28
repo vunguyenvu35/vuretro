@@ -10,7 +10,7 @@ pub mod matching;
 pub mod prefix;
 pub mod real;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub mod tie_macos;
 pub mod windows_macos;
 

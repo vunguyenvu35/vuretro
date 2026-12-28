@@ -4,7 +4,7 @@
 //! server folder and closes it, as real Wine processes do.
 
 use super::super::handoff::Handoff;
-use super::super::wine_procs::{matching::Rule, real::RealProcs, tie_macos};
+use super::super::wine_procs::{matching::Rule, real::RealProcs, tests::stand_ins, tie_macos};
 use super::{ProcessLauncher, Runner, LIMITS};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -56,17 +56,33 @@ struct Bed {
     dir: tempfile::TempDir,
     prefix: PathBuf,
     held: PathBuf,
+    /// Given back last, when its programs have ended.
+    _lock: Option<std::fs::File>,
 }
 
 impl Bed {
     fn new() -> Bed {
+        Bed::with(Some(stand_ins(false)))
+    }
+
+    /// For how fast a session ends: no stand-in of another test runs meanwhile.
+    fn alone() -> Bed {
+        Bed::with(Some(stand_ins(true)))
+    }
+
+    fn with(lock: Option<std::fs::File>) -> Bed {
         let dir = tempfile::tempdir().unwrap();
         let prefix = dir.path().join("prefix");
         std::fs::create_dir_all(&prefix).unwrap();
         let server = tie_macos::server_dir(&prefix).unwrap();
         let held = dir.path().join(server.uid_dir()).join(server.server());
         std::fs::create_dir_all(&held).unwrap();
-        Bed { dir, prefix, held }
+        Bed {
+            dir,
+            prefix,
+            held,
+            _lock: lock,
+        }
     }
 
     fn file(&self, name: &str, extension: &str) -> PathBuf {
@@ -203,7 +219,7 @@ impl Bed {
 #[test]
 fn the_session_ends_with_the_game_and_says_nothing_about_its_exit_status() {
     for status in [0, 1] {
-        let bed = Bed::new();
+        let bed = Bed::alone();
         // something that still writes to the log while the game runs
         let writes = format!(
             "(while [ ! -e '{}' ]; do sleep 0.02; done; echo 'the last words') & ",
@@ -240,23 +256,26 @@ fn waiting_alone_waits_for_the_game_too() {
     let bed = Bed::new();
     let mut p = bed.play(&bed.spec(&(bed.game() + "exit 0"), "true"));
     bed.wait_for("game");
-    let end = bed.file("game", "end");
-    let later = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(1_500));
-        std::fs::write(end, b"").unwrap();
+    std::thread::scope(|scope| {
+        let later = scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(1_500));
+            let before_its_end = (bed.alive("game"), bed.server_stops());
+            bed.end("game");
+            before_its_end
+        });
+        let start = Instant::now();
+        p.wait();
+        assert!(start.elapsed() >= Duration::from_millis(1_400));
+        assert_eq!(later.join().unwrap(), (true, 0), "it ran on untouched");
     });
-    let start = Instant::now();
-    p.wait();
-    assert!(start.elapsed() >= Duration::from_millis(1_400));
     assert_eq!(bed.server_stops(), 1);
-    later.join().unwrap();
 }
 
 // H3, H17: a game that `wineserver -k` and SIGTERM do not reach, also shown by its bare name
 #[test]
 fn stop_ends_a_game_that_was_handed_off_and_nothing_of_another_prefix() {
     for bare in [false, true] {
-        let (bed, other) = (Bed::new(), Bed::new());
+        let (bed, other) = (Bed::new(), Bed::with(None));
         let mut elsewhere = other.play(&other.spec(&(other.game() + "exit 0"), "true"));
         other.wait_for("game");
         let start_game = if bare {
@@ -288,7 +307,7 @@ fn stop_ends_a_game_that_was_handed_off_and_nothing_of_another_prefix() {
 // H20: services that a server left behind, some of them from before Play
 #[test]
 fn leftover_services_keep_nothing_open_and_are_gone_after_the_end() {
-    let bed = Bed::new();
+    let bed = Bed::alone();
     let names = ["services", "winedevice", "plugplay", "svchost", "rpcss"];
     let test = std::env::current_exe().unwrap();
     let start = |names: &[&str]| -> String {
@@ -329,21 +348,41 @@ fn a_game_without_a_wine_prefix_is_not_followed() {
     assert!(bed.alive("game"));
 }
 
+/// Wait until the child whose PID is in `file` has ended, and leave its status to the launcher.
+fn has_ended(file: &Path) {
+    let start = Instant::now();
+    let pid: libc::id_t = loop {
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        if let Some(pid) = text.strip_suffix('\n') {
+            break pid.parse().unwrap();
+        }
+        assert!(start.elapsed() < Duration::from_secs(30), "not started");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    // SAFETY: an all-zero siginfo_t is valid, and the call fills it.
+    let waited = unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT)
+    };
+    assert_eq!(waited, 0);
+}
+
 /// An ordinary game, which starts nothing else, ends as fast as before: the time from its end to
 /// the end of `wait`, with a prefix (followed) and without one (as before). Run it with
 /// `--nocapture` to see the numbers.
 #[test]
 fn an_ordinary_game_ends_without_a_wait() {
     let time = |followed: bool| {
-        let bed = Bed::new();
-        let mut spec = bed.spec("exit 0", "true");
+        let bed = Bed::alone();
+        let pid = bed.dir.path().join("pid");
+        let mut spec = bed.spec(&format!("echo $$ > '{}'", pid.display()), "true");
         if !followed {
             spec.env.clear();
         }
         let start = Instant::now();
         let mut p = bed.play(&spec);
         let started = start.elapsed();
-        std::thread::sleep(Duration::from_millis(100)); // it has ended
+        has_ended(&pid);
         let start = Instant::now();
         assert!(p.poll().unwrap().is_some(), "at the first look");
         let polled = start.elapsed();

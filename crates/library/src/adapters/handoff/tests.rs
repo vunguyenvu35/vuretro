@@ -67,6 +67,8 @@ struct Mac {
     signals: Mutex<usize>,
     /// When the list of windows can be read.
     lists: fn(u64) -> bool,
+    /// When the prefix's folder can be read.
+    readable: fn(u64) -> bool,
 }
 
 impl Mac {
@@ -80,6 +82,7 @@ impl Mac {
             checks: Mutex::new(0),
             signals: Mutex::new(0),
             lists: |_| true,
+            readable: |_| true,
         }
     }
     fn at(&self) -> u64 {
@@ -138,7 +141,7 @@ impl ProcSys for Mac {
             .collect()
     }
     fn server_dir(&self, _: &Path) -> Option<ServerDir> {
-        Some(ServerDir::new(501, 1, 2))
+        (self.readable)(self.at()).then(|| ServerDir::new(501, 1, 2))
     }
     // a Windows process holds its server by mappings only
     fn descriptor_paths(&self, _: u32) -> Option<Vec<PathBuf>> {
@@ -515,6 +518,17 @@ fn a_new_program_that_stays_undecided_holds_the_session() {
     h.stop();
     assert!(h.is_over() && h.ends_prefix(), "Stop frees it");
     assert_eq!(h.ran_for(), ms(30_000));
+}
+
+// the folder was moved while the game runs: nothing can be told, and the game is kept
+#[test]
+fn a_prefix_that_cannot_be_read_does_not_end_the_session() {
+    let mut mac = game_between(1_000, 1_800_000, p(200, 1, GAME));
+    mac.readable = |_| false;
+    let (mac, mut h) = play(mac);
+    between(over_at(&mac, &mut h), 1_800_000, 1_805_600);
+    let ran = h.ran_for().unwrap().as_millis() as u64;
+    between(ran, 1_800_000, 1_800_600);
 }
 
 #[test]

@@ -9,6 +9,25 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// To be held while a test runs processes that look like Windows programs. The app sees those of
+/// every test, also of another run on this Mac, and waits at the end of a game for one that has only
+/// just started. `alone`: none of the others runs meanwhile, for a test of how fast a session ends.
+pub(crate) fn stand_ins(alone: bool) -> std::fs::File {
+    let file = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(std::env::temp_dir().join("vuretro-test-stand-ins.lock"))
+        .unwrap();
+    let locked = if alone {
+        file.lock()
+    } else {
+        file.lock_shared()
+    };
+    locked.unwrap();
+    file
+}
+
 const LOADER: &str = "/x/Application Support/engine/bin/wine64-preloader";
 
 fn proc(cmd: &[&str], wine: bool) -> ProcInfo {
@@ -82,6 +101,12 @@ fn a_game_named_like_a_helper_is_a_program() {
         "GameConfig.exe",
         "Setup.exe",
         "Installer.exe",
+        // a part of a helper's name inside a longer word
+        "CubeClient.exe",
+        "TribeClient.exe",
+        "VibeService.exe",
+        "CrashPaddle.exe",
+        "SmashCrashPads.exe",
     ] {
         assert_eq!(class(&[&format!(r"C:\Game\{name}")]), Class::Program);
         assert_eq!(class(&[name]), Class::Program, "{name}");
@@ -157,6 +182,7 @@ fn crash_reporters_anti_cheat_updaters_and_services_are_told_by_their_file_name(
         "BsSndRpt64.exe",
         "BEService.exe",
         "BEClient.exe",
+        "BEService_x64.exe",
         "EasyAntiCheat_EOS.exe",
     ] {
         assert_eq!(class(&[&format!(r"C:\Game\{name}")]), Class::Passing);
@@ -350,6 +376,7 @@ fn start_as(dir: &Path, name: &str) -> Child {
 
 #[test]
 fn a_real_process_is_known_by_the_short_name_of_wines_loader() {
+    let _lock = stand_ins(false);
     let dir = std::env::temp_dir().join(format!("vuretro-short-name-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
