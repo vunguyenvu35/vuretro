@@ -9,7 +9,7 @@ links: docs/04-wbs/backlog.md (DOCREF-RESHOOT-1 criterion 4, DOC-EXPORT-1)
 Role: engineer
 
 # Handoff: DOCREF-RESHOOT-1 (criterion 4) and DOC-EXPORT-1, Word rebuild r1
-- Branch: docs/DOC-REBUILD. Outputs: 0c5feec (reference file), 18de5b5 (export); this report and the context note follow in one commit. Environment: macOS, pandoc 3.15.
+- Branch: DOC-REBUILD (prefix "docs/"). Outputs: 0c5feec (reference file), 18de5b5 (export); this report and the context note follow in one commit. Environment: macOS, pandoc 3.15.
 - `git status --porcelain` empty after the last commit. No `git archive` run: the export needs git history, and no code changed.
 - Estimate 15 min, within the 45 min limit. No child agents. Context note updated: yes.
 ## 1. Done
