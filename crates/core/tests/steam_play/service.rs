@@ -789,3 +789,63 @@ fn play_is_busy_while_steam_is_being_set_up() {
     runner.join().unwrap().unwrap();
     assert!(!a.stop_game());
 }
+
+// ---------- PLAY-LOCK-01: the overview says which game is starting or open ----------
+
+/// Play on a thread, held in its wait for Steam; back once the launch is in that wait.
+fn play_held(
+    a: &Arc<App>,
+    s: &FakeSteam,
+) -> (
+    Arc<AtomicBool>,
+    std::thread::JoinHandle<Result<Option<vuretro_core::service::Running>, SteamIssue>>,
+) {
+    let release = Arc::new(AtomicBool::new(false));
+    s.0.lock().unwrap().hold = Some(release.clone());
+    let a = a.clone();
+    let pressed = std::thread::spawn(move || play(&a));
+    for _ in 0..500 {
+        if !s.0.lock().unwrap().calls.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    (release, pressed)
+}
+
+#[test]
+fn the_overview_tells_a_steam_game_that_is_awaited_from_one_that_is_open() {
+    let (f, s) = steam_world();
+    let a = Arc::new(steam_app(&f, &s));
+    let (release, pressed) = play_held(&a, &s);
+    assert_eq!(
+        play_lock::playing(&a),
+        serde_json::json!({"title": "Dota 2", "key": KEY, "open": false}),
+        "it is starting"
+    );
+    release.store(true, Ordering::SeqCst);
+    let running = pressed.join().unwrap().unwrap().expect("running");
+    assert_eq!(
+        play_lock::playing(&a),
+        serde_json::json!({"title": "Dota 2", "key": KEY, "open": true})
+    );
+    a.watch(running, |_| {});
+    assert!(play_lock::playing(&a).is_null(), "it ended");
+}
+
+#[test]
+fn the_overview_names_no_game_after_a_steam_start_that_was_cancelled_or_failed() {
+    let (f, s) = steam_world();
+    let a = Arc::new(steam_app(&f, &s));
+    let (_release, pressed) = play_held(&a, &s);
+    assert_eq!(play_lock::playing(&a)["open"], false);
+    assert!(a.stop_game());
+    let e = pressed.join().unwrap().err().expect("cancelled");
+    assert_eq!(e.kind, IssueKind::Cancelled);
+    assert!(play_lock::playing(&a).is_null(), "cancelled");
+
+    s.0.lock().unwrap().hold = None;
+    s.0.lock().unwrap().launch_err = Some(SteamIssue::new(IssueKind::NotReady));
+    assert!(play(&a).is_err());
+    assert!(play_lock::playing(&a).is_null(), "failed");
+}
