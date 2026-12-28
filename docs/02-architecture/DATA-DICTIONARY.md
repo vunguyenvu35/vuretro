@@ -157,7 +157,7 @@ Location `<data>/config/game.json`; JSON; owner `vuretro_settings::GameSettings`
 | `rewind` | bool | false | |
 | `fast_forward` | u8 | 4 | one of 2, 3, 4, 8 (snapped down) |
 | `ff_sound` | bool | false | |
-| `resume` | bool | false | save on close, continue next time (uses `.stateauto`, section 11) |
+| `resume` | bool | false | save on close, continue next time (uses `.stateauto`, section 11; no effect for `flycast` and `dolphin`) |
 | `lcd` | bool | false | CRT wins when both on |
 | `scale2x` | bool | false | |
 | `integer_scale` | bool | false | |
@@ -242,12 +242,17 @@ All under `<data>/saves/` (the runner may be started with `--save-dir`, which re
 
 | File | Writer | Content |
 |---|---|---|
-| `<stem>.srm` | runner (`core.load_sram` reads at start; written when the game ends or saves) | the core's save RAM, raw bytes, core-specific |
+| `<stem>.srm` | runner (`Battery` in `runner/src/battery.rs`; read before the core is loaded). A core without save memory may write it itself (`yabause`, at unload) | the core's save RAM, raw bytes, core-specific. Written about 4 s after a change that rests, every 30 s if it never rests, and at the end; by `safe_file::replace` |
+| `<stem>.srm.bak` | `Battery` | the `.srm` from the start of the last session that wrote; made before that session's first write. A blank save makes no copy. Before a blank or cut save is written over a good one, that one is copied here |
+| `<stem>.srm.bak2` | `Battery` | the `.srm.bak` before it. A longer one stays; with a core that offers its save memory late, any good one stays |
 | `<stem>.state<N>` | runner/`play::session` | save state of slot N (1 to `SAVE_SLOTS`); raw core serialisation, core- and version-specific |
 | `<stem>.state<N>.png` | same | picture taken when saving the slot |
-| `<stem>.stateauto` | `play::session` | the resume state ("resume" setting) |
+| `<stem>.stateauto` | `play::session` | the resume state ("resume" setting), written when the game closes, after the `.srm`. Exists only if vuretro wrote no `.srm` after it. Never written for `flycast` and `dolphin` (`core::carries_on`) |
+| `<stem>.stateauto.old` | `Battery` (before it writes the `.srm`), `play::session` | a `.stateauto` that is or may be older than the save, renamed. Not read again; its presence without a `.stateauto` gives the notice at the start |
+| `<stem>.stateauto.bak` | `play::session` | a `.stateauto` that the core rejected or that could not be read, renamed |
+| `.<name>.<pid>-<n>.tmp` | `library::safe_file` | a write in progress, or left by a killed one; removed when a day old (at a start, or at the next save of that slot); not in backups |
 
-The app (`Paths::state_file`, `state_thumb`, `JsonStore::list_slots`) lists slots from the files' modification times (`saved_at`). There is no index file. Not portable across cores or core versions (core's own format). Two ROMs with the same stem share saves (Q-11). Backups include `saves` when chosen.
+The app (`Paths::state_file`, `state_thumb`, `JsonStore::list_slots`) lists slots from the files' modification times (`saved_at`). There is no index file. Not portable across cores or core versions (core's own format). No file has a header or a version. An `.srm` that is there but cannot be read stops the start (`library::saves`); one of 0 bytes loads the first good copy; no `.srm` is a new game. Two ROMs with the same stem share saves (Q-11). Backups include `saves` when chosen.
 
 ## 12. Windows games (Wine)
 

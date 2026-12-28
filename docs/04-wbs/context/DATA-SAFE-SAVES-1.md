@@ -72,7 +72,6 @@ Context note of DATA-SAFE-SAVES-1 (process.md, PRO-37). Branch `design/DATA-SAFE
 - `core::carries_on` holds the two cores that never carry on
 ## Left to do
 - S0b, S0c done (ba): spec revision 3, REQ-SAVE-10 (Stop) for R1; Q-06, Q-08 closed. Q-09: a second Stop does nothing (10e corrected, ba)
-- User guide (C1): carry on does not work for Dreamcast and GameCube (07i)
 - V0 30 (test of R1; merge before PC-HANDOFF-1 run 2b starts on `launcher.rs`), then one sentence in the SAD (ta)
-- E1 to E3 done. V1 45, C1 15. After option A: E4 30
+- E1 to E3 and C1 done (guide, TROUBLESHOOTING, DATA-DICTIONARY). V1 45. After option A: E4 30
 - After the merge (ba): NFR-REL-02 in SRS, "Save RAM" in GLOSSARY and UC-05 still say "every 30 seconds and on exit"
