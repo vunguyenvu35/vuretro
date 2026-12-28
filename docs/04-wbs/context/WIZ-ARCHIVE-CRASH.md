@@ -23,7 +23,7 @@ Context note of WIZ-ARCHIVE-CRASH (process.md, PRO-37). At most 80 lines. Facts 
 
 - Spec: `docs/01-business-analysis/spec/pc-game-removal.md` part D, REQ-LO-10 to 18, note in REQ-LO-04, tests E1 to E3 to add, Q-04 to Q-06 (ba).
 - `wine_installer.rs:3791` ignores an error when it writes `installing`; without the file a running install is offered as "left behind" (ba, Q-05, by reading).
-- Q-04 to Q-06 answered (ta, design rev 2, rules 5 to 7): Disk space is named only where the folder can be listed; no mark, no install; `kept` wins. E1 to E3 accepted.
+- Q-04 to Q-06 answered (ta, design rev 2, rules 5 to 7): Disk space is named only where the folder can be listed; no mark, no install; `kept` wins. E1 to E3 accepted. The spec is in line: REQ-LO-16 has two messages, REQ-LO-19 is new (C12) (ba).
 
 ## Commands and results
 - none run (documents only)

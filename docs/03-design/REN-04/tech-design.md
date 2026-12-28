@@ -1,6 +1,6 @@
 ---
 id: TD-REN-04
-status: draft, revision 2 (answers Q-01 of docs/01-business-analysis/spec/renderer-change.md)
+status: draft, revision 3 (answers Q-01 and Q-03 of docs/01-business-analysis/spec/renderer-change.md)
 date: 2026-12-28
 author-role: ta
 sources: >
@@ -39,7 +39,8 @@ No recipe we ship names a renderer, so only a renderer in a game's profile leads
 
 1. **Settled** means: the renderer marks in `ready` are exactly the wanted one (none for Wine's own) and there is no `renderer:changing`. Then nothing is done.
 2. If not settled, at Play: add `renderer:changing` to `ready`, then **put back**: go through the names of every marked renderer, each only in the folders that renderer uses (D3DMetal: `system32` only), by the table in 2a.
-3. Drop the old marks. Fetch the wanted renderer. **Only then** write its mark and the record (2a), and copy it. So a renderer that was never had leaves no mark.
+3. **An old mark goes only when each of its libraries is done** (Q-03): put back, removed, not there, or left on purpose by the table. If one failed, that mark and its record lines stay, so the next Play finishes it, also when the person changes nothing. The wanted renderer is still tried.
+   Then fetch the wanted renderer. **Only then** write its mark and the record (2a), and copy it. So a renderer that was never had leaves no mark.
 4. Whole: remove `renderer:changing`. Anything failed: it stays, the log says it, and the next Play goes on from there. The game still starts, as today.
 
 **Games that are wrong today are cured at their next Play:** several marks, or one that is not wanted, is "not settled". No migration.
@@ -49,7 +50,7 @@ No recipe we ship names a renderer, so only a renderer in a game's profile leads
 ### 2a. Whose file is it? (answer to Q-01)
 
 A file is **known** when its bytes are the same as one of these, for that name and that folder:
-- **the record**: the SHA-256 of each library vuretro is about to copy, a line each in `ready` (`lib:system32/dxgi.dll=<sha256>`), written before the copy;
+- **the record**: the SHA-256 of each library vuretro is about to copy, a line each in `ready` (`lib:system32/dxgi.dll=<sha256>`), written before the copy. A name may have two lines while a change is not finished;
 - **a release** vuretro has on this disk: `native/wine/<release>` of the pinned releases, `native/gptk`;
 - **the engine** the game is about to use: `lib/wine/x86_64-windows` for `system32`, `i386-windows` for `syswow64`.
 
@@ -61,6 +62,9 @@ A 64-bit file is only compared with 64-bit ones, a 32-bit file with 32-bit ones.
 | known | replaced by the engine's | **removed** | replaced |
 | anything else | **kept beside**, then the engine's | **left there**, logged | **kept beside**, then replaced |
 | a link, or a folder | left, logged | left, logged | left, logged |
+
+**Done or failed?** A link or a folder that was left counts as **done**, and so does a foreign library that was left: it is on purpose, and trying again at every Play would change nothing. It is logged once. If the person takes the link away later, the app sees that only at the next change of renderer. **Failed** is: the engine's folder is missing, a file cannot be read, a copy beside cannot be made, or a copy fails.
+
 
 - **Kept beside** = a copy `<name>.vuretro-kept` in the same folder, then `-2`, `-3`: an earlier one is never written over. If it cannot be made, the file is not changed and the step has failed.
 - vuretro does not put a kept file back or delete it. It goes only when the person removes the game.
@@ -118,8 +122,9 @@ All with a made-up engine, releases and prefix in a temporary folder; each file 
 | R14 | A second unknown file under the same name: `-kept` and `-kept-2` both hold their own text. The kept copy cannot be made: the file is unchanged, `renderer:changing` stays |
 | R15 | The 32-bit release file found in `system32` is not "known" there |
 | R16 | Writing `ready` fails: the old `ready` is whole |
+| R17 | `a_log_over_256_kib_is_emptied_before_the_next_line`: `renderer.log` of 256 KiB and one byte, then one line: only that line is there. At exactly 256 KiB the line is added |
 
-**The BA's tests P1 to P6 are accepted**, with these precisions:
+**The BA's tests P1 to P8 are accepted**, with these precisions:
 
 | ID | Precision |
 |---|---|
@@ -127,6 +132,8 @@ All with a made-up engine, releases and prefix in a temporary folder; each file 
 | P2 | the copy fails because `<name>.vuretro-new` cannot be made (a folder has that name). A kill in the middle is not tested; the rename is what covers it |
 | P3 | (a) and (b) are unchanged under their own names; (c) is in `d3d11.dll.vuretro-kept` and `d3d11.dll` is the engine's. Add (d): the same `d3d11.dll` before a first DXVK: kept too |
 | P4, P5 | as written |
+| P7 | as written; add: `ready` is settled after it, and the next call writes nothing |
+| P8 | as written, both causes; add: after the failed call the mark `dxmt` and `renderer:changing` are there, after the good one neither |
 | P6 | calls `settle_renderer` alone, with no Wine step; besides `ready`, only `logs/renderer.log` differs |
 
 Checks: `cargo fmt --all --check`; clippy and tests of `vuretro-library` and its direct dependents.
@@ -138,8 +145,8 @@ Checks: `cargo fmt --all --check`; clippy and tests of `vuretro-library` and its
 | Run | Who | Minutes | Content |
 |---|---|---|---|
 | 0 | BA | done | `renderer-change.md` |
-| 1 | Engineer | 45 | the comparison of section 5; R1, R2 and P3 committed failing; `renderer_files.rs` (table 2a, record): P1 to P5, R3, R10, R11, R13 to R15 |
-| 2 | Engineer | 45 | `settle_renderer` and its calls, `Ready::write`, the log: R1, R2, R4 to R9, R12, R16, P6; handoff |
+| 1 | Engineer | 45 | the comparison of section 5; R1, R2 and P3 committed failing; `renderer_files.rs` (table 2a, record): P1 to P5, P7 (the files), R3, R10, R11, R13 to R15 |
+| 2 | Engineer | 45 | `settle_renderer` and its calls, `Ready::write`, the log: R1, R2, R4 to R9, R12, R16, R17, P6, P7 (settled), P8; handoff |
 | 3 | Tester | 40 | on a clean extract; tries to make the app lose a foreign file |
 
 Runs 1 and 2 share one merge. **Run 1 can start** once these documents are merged and a build slot is free: Q-01 is answered. Its first step can still stop it (Q-02).

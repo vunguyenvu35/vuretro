@@ -26,6 +26,8 @@ All in `crates/library/src/adapters/`.
 - Spec: `docs/01-business-analysis/spec/renderer-change.md`, REQ-REN-01 to 06, tests P1 to P6 to add (ba).
 - A mark does not prove that a library is vuretro's own: `gptk.rs:364-368` copies only what the import has and only to `system32`; rule 2 writes the wanted mark before the copy; a file can be replaced later (ba, Q-01, by reading).
 - Q-01 answered (ta, design rev 2, section 2a): bytes prove it (record in `ready`, releases on the disk, engine). Unknown files are kept beside or left. P1 to P6 accepted.
+- Spec in line with revision 2; the firm limit holds in every row of table 2a, by reading (ba). New: P7 (link or folder, a row without a test), P8 and Q-03 (rule 3 drops the old marks also when putting back failed: the next Play would not finish it).
+- Q-03 answered (ta, design rev 3, rule 3): an old mark goes only when each of its libraries is done; a link, folder or foreign library left on purpose is done. P7, P8 accepted; R17 tests the emptying of the log.
 - The set-up lines at Play go only to the card (`src-tauri/src/commands/launch.rs`, `pc-preparing`), to no file: `logs/renderer.log` is new.
 
 ## Commands and results
@@ -35,4 +37,4 @@ All in `crates/library/src/adapters/`.
 - `launcher.rs`, the Steam adapter: not involved.
 
 ## Left to do
-- Code: two runs of 45 min, Engineer; first compare a fresh prefix with the engine's files (design, section 5; Q-02). Test, 40 min, Tester. The BA sets Q-01 to answered in the spec.
+- Code: two runs of 45 min, Engineer; first compare a fresh prefix with the engine's files (design, section 5; Q-02). Test, 40 min, Tester.
