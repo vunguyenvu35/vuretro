@@ -89,6 +89,8 @@ struct World {
     /// PIDs whose files cannot be read, and PIDs whose region walk never ends within its budget.
     unreadable: Vec<u32>,
     endless: Vec<u32>,
+    /// PIDs that hold their server's files only as mappings (as PID 10080 on 2026-12-28).
+    mapped: Vec<u32>,
     /// The prefix's server directory cannot be worked out.
     no_server_dir: bool,
     /// For each `ensure`: whether older copies may be deleted.
@@ -194,8 +196,18 @@ impl SteamSys for Fake {
         from: u64,
         _max_calls: u32,
         budget: Duration,
-        _hit: &dyn Fn(&Path) -> bool,
+        hit: &dyn Fn(&Path) -> bool,
     ) -> WalkStep {
+        if self.w.lock().unwrap().mapped.contains(&pid)
+            && hit(Path::new("/private/tmp/.wine-501/server-1-2/tmpmap-1"))
+        {
+            return WalkStep {
+                end: WalkEnd::Hit,
+                next: from + 1,
+                calls: 1,
+                spent: Duration::from_millis(1),
+            };
+        }
         if !self.w.lock().unwrap().endless.contains(&pid) {
             return WalkStep::failed(from);
         }
@@ -235,7 +247,7 @@ impl SteamSys for Fake {
         if w.unreadable.contains(&pid) {
             return None;
         }
-        if w.endless.contains(&pid) {
+        if w.endless.contains(&pid) || w.mapped.contains(&pid) {
             return Some(Vec::new());
         }
         let p = w.procs.iter().find(|p| p.pid == pid)?;
@@ -5646,6 +5658,19 @@ mod leftover {
         ended_and_on_the_copy("play", |c| {
             c.play();
         });
+    }
+
+    // the leftover of 2026-12-28 (PID 10080) had its server's files mapped
+    #[test]
+    fn a_leftover_tied_only_by_its_mapped_files_is_ended_too() {
+        let c = case("mapped");
+        c.orphan();
+        c.bed.w().mapped.push(ORPHAN);
+        c.a.open().unwrap();
+        assert_eq!(c.signals(), [format!("SIGKILL {ORPHAN}")]);
+        assert!(c.on_copy());
+        assert_eq!(c.prunes(), [true]);
+        c.done();
     }
 
     // the start of the setup clears leftovers too (design 4)
