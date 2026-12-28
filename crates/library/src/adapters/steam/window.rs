@@ -1,0 +1,356 @@
+//! Steam's window in the Mac's list of windows (STEAM-STARTING-1, tech design section 2). A window
+//! is Steam's when it is a normal one of a large enough size and belongs to `steamwebhelper.exe`
+//! of the Steam prefix (ADR-011). The list gives owner, layer, size and visibility; titles and
+//! pictures are never asked for. The rule is here, without the machine; the list itself comes from
+//! `window_macos`.
+
+use super::probe::Look;
+use super::{ChildSeen, Drives, Kind, ProcInfo, SteamAdapter};
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+
+/// One window of the list. No title, and no owner's name.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MacWindow {
+    pub pid: u32,
+    /// 0 for a normal window; menus, floating windows and menu-bar items have others.
+    pub layer: i32,
+    pub width: f64,
+    pub height: f64,
+    /// 0 is fully transparent.
+    pub alpha: f64,
+    /// Not minimised, not hidden, and on the Space that is shown.
+    pub on_screen: bool,
+}
+
+/// Which of Steam's programs owns a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WindowOwner {
+    /// `steam.exe`.
+    Steam,
+    /// `steamwebhelper.exe`, Steam's UI.
+    Helper,
+}
+
+/// What the person asked for: how large Steam's window is at least.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowFor {
+    Open,
+    /// Steam may show only its small question.
+    Uninstall,
+}
+
+impl WindowFor {
+    /// The smallest width and height, in points.
+    fn least(self) -> (f64, f64) {
+        match self {
+            WindowFor::Open => (480.0, 300.0),
+            WindowFor::Uninstall => (240.0, 120.0),
+        }
+    }
+}
+
+/// Whether Steam's window is there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowThere {
+    Yes,
+    No,
+    /// The list could not be read.
+    CannotTell,
+}
+
+/// What one look saw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowSeen {
+    pub there: WindowThere,
+    /// `steamwebhelper.exe` runs.
+    pub helper: bool,
+    /// Steam's own update window is on screen: one of `steam.exe` while its UI does not run.
+    pub update: bool,
+    /// Steam's UI runs, and a window of Steam is on screen that does not fit the rule.
+    pub odd: bool,
+}
+
+/// How long a window that is not on screen has to be there before it counts.
+const OFF_SCREEN_STAYS: Duration = Duration::from_secs(1);
+/// The most window lines one opening writes to `steam.log`.
+pub const WINDOW_LINES: usize = 20;
+
+/// A kind of window, as the log tells it: owner, width, height, layer, on screen.
+type Shape = (WindowOwner, i64, i64, i32, bool);
+
+/// The looks of one opening.
+#[derive(Debug, Default)]
+pub struct WindowWatch {
+    /// Since when each process has had a fitting window off screen while being a Dock app.
+    off_screen: HashMap<u32, Duration>,
+    told: HashSet<Shape>,
+}
+
+impl WindowWatch {
+    /// One look, `now` after the press. `windows`: the Mac's list (`None`: it could not be read);
+    /// `owners`: Steam's processes of our prefix; `in_dock`: whether a process is a Dock app.
+    /// `off_screen_counts`: a window that is minimised or on another Space counts too (not for a
+    /// Steam that already ran on the stock engine, which stays a Dock app for good).
+    pub fn look(
+        &mut self,
+        _now: Duration,
+        _windows: Option<&[MacWindow]>,
+        _owners: &HashMap<u32, WindowOwner>,
+        _wanted: WindowFor,
+        _off_screen_counts: bool,
+        _in_dock: &dyn Fn(u32) -> bool,
+    ) -> WindowSeen {
+        let _ = (&self.off_screen, OFF_SCREEN_STAYS, WindowFor::least);
+        WindowSeen {
+            there: WindowThere::No,
+            helper: false,
+            update: false,
+            odd: false,
+        }
+    }
+
+    /// The lines for `steam.log`: each new kind of window of Steam, at most `WINDOW_LINES`.
+    pub fn new_lines(
+        &mut self,
+        _now: Duration,
+        _windows: &[MacWindow],
+        _owners: &HashMap<u32, WindowOwner>,
+    ) -> Vec<String> {
+        let _ = &self.told;
+        Vec::new()
+    }
+}
+
+impl SteamAdapter {
+    /// One look for Steam's window, `since` the press, with `procs`, a look at this user's
+    /// processes. New kinds of Steam's windows go to `steam.log`.
+    pub fn window_look(
+        &self,
+        watch: &mut WindowWatch,
+        _procs: &[ProcInfo],
+        since: Duration,
+        wanted: WindowFor,
+        off_screen_counts: bool,
+    ) -> WindowSeen {
+        watch.look(
+            since,
+            None,
+            &HashMap::new(),
+            wanted,
+            off_screen_counts,
+            &|_| false,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STEAM: u32 = 10;
+    const HELPER: u32 = 20;
+    /// A process that is not Steam's of our prefix.
+    const STRANGER: u32 = 30;
+
+    fn window(pid: u32, width: f64, height: f64) -> MacWindow {
+        MacWindow {
+            pid,
+            layer: 0,
+            width,
+            height,
+            alpha: 1.0,
+            on_screen: true,
+        }
+    }
+
+    fn off_screen(w: MacWindow) -> MacWindow {
+        MacWindow {
+            on_screen: false,
+            ..w
+        }
+    }
+
+    fn both() -> HashMap<u32, WindowOwner> {
+        HashMap::from([(STEAM, WindowOwner::Steam), (HELPER, WindowOwner::Helper)])
+    }
+
+    fn only_steam() -> HashMap<u32, WindowOwner> {
+        HashMap::from([(STEAM, WindowOwner::Steam)])
+    }
+
+    fn secs(s: f64) -> Duration {
+        Duration::from_secs_f64(s)
+    }
+
+    /// One first look of an Open Steam, where every process is a Dock app.
+    fn first(windows: &[MacWindow], owners: &HashMap<u32, WindowOwner>) -> WindowSeen {
+        let mut watch = WindowWatch::default();
+        let wanted = WindowFor::Open;
+        watch.look(secs(5.0), Some(windows), owners, wanted, true, &|_| true)
+    }
+
+    fn seen(there: WindowThere, helper: bool, update: bool, odd: bool) -> WindowSeen {
+        WindowSeen {
+            there,
+            helper,
+            update,
+            odd,
+        }
+    }
+
+    use WindowThere::{CannotTell, No, Yes};
+
+    #[test]
+    fn the_sign_in_and_the_main_window_count() {
+        for (w, h) in [(700.0, 440.0), (1280.0, 800.0), (480.0, 300.0)] {
+            let got = first(&[window(HELPER, w, h)], &both());
+            assert_eq!(got, seen(Yes, true, false, false), "{w} x {h}");
+        }
+    }
+
+    #[test]
+    fn a_window_of_steam_before_its_ui_runs_is_the_update_window() {
+        for (w, h) in [(400.0, 150.0), (700.0, 440.0)] {
+            let got = first(&[window(STEAM, w, h)], &only_steam());
+            assert_eq!(got, seen(No, false, true, false), "{w} x {h}");
+        }
+        let hidden = off_screen(window(STEAM, 400.0, 150.0));
+        assert_eq!(
+            first(&[hidden], &only_steam()),
+            seen(No, false, false, false)
+        );
+    }
+
+    #[test]
+    fn a_window_that_does_not_fit_is_noted_as_odd_only_on_screen_and_with_the_ui() {
+        let odd = [
+            window(HELPER, 479.0, 600.0),
+            window(HELPER, 600.0, 299.0),
+            window(STEAM, 700.0, 440.0),
+        ];
+        for w in odd {
+            assert_eq!(first(&[w], &both()), seen(No, true, false, true), "{w:?}");
+            let hidden = first(&[off_screen(w)], &both());
+            assert_eq!(hidden, seen(No, true, false, false), "{w:?}");
+        }
+    }
+
+    #[test]
+    fn a_toast_a_menu_bar_item_and_a_transparent_window_are_no_window_of_steam() {
+        let big = window(HELPER, 700.0, 440.0);
+        let not_normal = [
+            MacWindow { layer: 3, ..big },
+            MacWindow {
+                layer: 25,
+                ..window(STEAM, 30.0, 24.0)
+            },
+            MacWindow { alpha: 0.0, ..big },
+        ];
+        for w in not_normal {
+            assert_eq!(first(&[w], &both()), seen(No, true, false, false), "{w:?}");
+        }
+        // a small toast on the normal layer: not Steam's window either
+        let toast = first(&[window(HELPER, 300.0, 90.0)], &both());
+        assert_eq!(toast.there, No);
+    }
+
+    #[test]
+    fn a_window_of_a_process_that_is_not_steams_is_nothing() {
+        let got = first(&[window(STRANGER, 1280.0, 800.0)], &both());
+        assert_eq!(got, seen(No, true, false, false));
+    }
+
+    #[test]
+    fn a_minimised_window_counts_after_two_looks_one_second_apart() {
+        let hidden = [off_screen(window(HELPER, 1280.0, 800.0))];
+        let mut watch = WindowWatch::default();
+        let mut at = |t: f64, dock: bool| {
+            let list = Some(&hidden[..]);
+            watch
+                .look(secs(t), list, &both(), WindowFor::Open, true, &|_| dock)
+                .there
+        };
+        assert_eq!(at(10.0, true), No);
+        assert_eq!(at(10.9, true), No);
+        assert_eq!(at(11.0, true), Yes);
+        // not a Dock app in between: the time starts again
+        assert_eq!(at(11.5, false), No);
+        assert_eq!(at(12.0, true), No);
+        assert_eq!(at(12.9, true), No);
+        assert_eq!(at(13.0, true), Yes);
+    }
+
+    #[test]
+    fn a_minimised_window_never_counts_when_the_dock_proves_nothing() {
+        let hidden = [off_screen(window(HELPER, 1280.0, 800.0))];
+        for (counts, dock) in [(false, true), (true, false)] {
+            let mut watch = WindowWatch::default();
+            for t in [1.0, 5.0, 60.0] {
+                let list = Some(&hidden[..]);
+                let wanted = WindowFor::Open;
+                let got = watch.look(secs(t), list, &both(), wanted, counts, &|_| dock);
+                assert_eq!(got, seen(No, true, false, false), "{counts} {dock} {t}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_uninstall_also_takes_steams_small_question() {
+        let mut watch = WindowWatch::default();
+        let mut at = |w: f64, h: f64, wanted| {
+            let list = [window(HELPER, w, h)];
+            watch
+                .look(secs(5.0), Some(&list), &both(), wanted, true, &|_| true)
+                .there
+        };
+        assert_eq!(at(240.0, 120.0, WindowFor::Uninstall), Yes);
+        assert_eq!(at(240.0, 120.0, WindowFor::Open), No);
+        assert_eq!(at(239.0, 120.0, WindowFor::Uninstall), No);
+        assert_eq!(at(240.0, 119.0, WindowFor::Uninstall), No);
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_says_so_and_whether_the_ui_runs() {
+        for (owners, helper) in [(both(), true), (only_steam(), false)] {
+            let mut watch = WindowWatch::default();
+            let wanted = WindowFor::Open;
+            let got = watch.look(secs(5.0), None, &owners, wanted, true, &|_| true);
+            assert_eq!(got, seen(CannotTell, helper, false, false));
+        }
+    }
+
+    #[test]
+    fn the_log_tells_each_new_kind_of_steams_windows_once() {
+        let mut watch = WindowWatch::default();
+        let main = window(HELPER, 1280.4, 800.0);
+        let list = [
+            main,
+            main,
+            off_screen(window(STEAM, 400.0, 150.0)),
+            window(STRANGER, 900.0, 600.0),
+            MacWindow { alpha: 0.0, ..main },
+        ];
+        assert_eq!(
+            watch.new_lines(secs(12.34), &list, &both()),
+            [
+                "window of helper: 1280 x 800, layer 0, on screen, 12.3 s after the press",
+                "window of steam: 400 x 150, layer 0, not on screen, 12.3 s after the press",
+            ]
+        );
+        assert!(watch.new_lines(secs(13.0), &list, &both()).is_empty());
+        let again = [off_screen(main)];
+        assert_eq!(watch.new_lines(secs(14.0), &again, &both()).len(), 1);
+    }
+
+    #[test]
+    fn the_log_gets_at_most_twenty_window_lines() {
+        let mut watch = WindowWatch::default();
+        let mut lines = 0;
+        for i in 0..40 {
+            let list = [window(HELPER, 500.0 + f64::from(i), 400.0)];
+            lines += watch.new_lines(secs(1.0), &list, &both()).len();
+        }
+        assert_eq!(lines, 20);
+    }
+}

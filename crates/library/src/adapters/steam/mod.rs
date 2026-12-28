@@ -49,6 +49,10 @@ mod starting;
 mod tests;
 #[cfg(target_os = "macos")]
 mod tie_macos;
+#[cfg(target_os = "macos")]
+mod window;
+#[cfg(target_os = "macos")]
+mod window_macos;
 
 #[cfg(target_os = "macos")]
 pub use matching::{
@@ -60,6 +64,10 @@ pub use matching::{
 pub use play::SteamGameProcess;
 #[cfg(target_os = "macos")]
 pub use registry::parse_active_user;
+#[cfg(target_os = "macos")]
+pub use window::{
+    MacWindow, WindowFor, WindowOwner, WindowSeen, WindowThere, WindowWatch, WINDOW_LINES,
+};
 
 #[cfg(target_os = "macos")]
 use command::Built;
@@ -258,6 +266,15 @@ pub trait SteamSys: Send + Sync {
     /// Steam's engine, read only (processes of the prefix run): the copy when it is there.
     fn steam_engine_look(&self, stock: &Path) -> EngineChoice {
         EngineChoice::stock(stock, "no-copy-on-this-machine")
+    }
+    /// The Mac's list of windows (STEAM-STARTING-1): owner, layer, size and visibility, never a
+    /// title; `None` when it cannot be read.
+    fn windows(&self) -> Option<Vec<MacWindow>> {
+        None
+    }
+    /// Whether process `pid` is a Dock app now.
+    fn in_dock(&self, _pid: u32) -> bool {
+        false
     }
     /// Add one of the app's own lines to `log` (`steam.log`, kept under its cap): never a value
     /// read from Steam.

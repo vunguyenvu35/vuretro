@@ -116,6 +116,10 @@ struct World {
     signed_in: bool,
     /// The next signal finds that the PID now belongs to another process.
     pid_reused: bool,
+    /// STEAM-STARTING-1: the Mac's list of windows (`None`: it cannot be read), and the PIDs that
+    /// are Dock apps.
+    windows: Option<Vec<MacWindow>>,
+    dock: Vec<u32>,
 }
 
 #[derive(Clone)]
@@ -213,6 +217,12 @@ impl SteamSys for Fake {
             }
         }
         w.procs.clone()
+    }
+    fn windows(&self) -> Option<Vec<MacWindow>> {
+        self.w.lock().unwrap().windows.clone()
+    }
+    fn in_dock(&self, pid: u32) -> bool {
+        self.w.lock().unwrap().dock.contains(&pid)
     }
     fn server_dir(&self, _prefix: &Path) -> Option<ServerDir> {
         (!self.w.lock().unwrap().no_server_dir).then(fake_server)
@@ -7045,5 +7055,224 @@ mod leftover {
             assert!(!s.iter().any(|l| l.contains("-applaunch")), "{s:?}");
             c.done();
         });
+    }
+}
+
+mod window {
+    // STEAM-STARTING-1, run 0: Steam's window through the adapter, with the fake machine: only
+    // Steam's processes of our prefix count, and only their windows reach the log.
+
+    use super::*;
+    use std::time::Instant;
+
+    fn mac_window(pid: u32, width: f64, height: f64) -> MacWindow {
+        MacWindow {
+            pid,
+            layer: 0,
+            width,
+            height,
+            alpha: 1.0,
+            on_screen: true,
+        }
+    }
+
+    fn look(a: &SteamAdapter, bed: &Bed, watch: &mut WindowWatch, at: f64) -> WindowSeen {
+        let procs = bed.w().procs.clone();
+        let since = Duration::from_secs_f64(at);
+        a.window_look(watch, &procs, since, WindowFor::Open, true)
+    }
+
+    fn window_lines(a: &SteamAdapter) -> Vec<String> {
+        let log = std::fs::read_to_string(a.steam_log()).unwrap_or_default();
+        let lines = log.lines().filter(|l| l.contains("window of"));
+        lines.map(String::from).collect()
+    }
+
+    #[test]
+    fn only_the_ui_of_our_prefix_brings_steams_window() {
+        let bed = Bed::new("window-tie");
+        let a = bed.adapter();
+        let ours = a.prefix();
+        let theirs = bed.root.join("porting-kit");
+        let mut watch = WindowWatch::default();
+        bed.w().procs = vec![
+            steam_proc(&ours, 10, "steam.exe"),
+            steam_proc(&theirs, 21, "steamwebhelper.exe"),
+        ];
+        bed.w().windows = Some(vec![mac_window(21, 1280.0, 800.0)]);
+        let seen = look(&a, &bed, &mut watch, 3.0);
+        assert_eq!(seen.there, WindowThere::No);
+        assert!(!seen.helper && !seen.odd && !seen.update, "{seen:?}");
+        assert!(window_lines(&a).is_empty());
+
+        let helper = steam_proc(&ours, 20, "steamwebhelper.exe");
+        bed.w().procs.push(helper);
+        let ui = mac_window(20, 700.0, 440.0);
+        bed.w().windows.as_mut().unwrap().push(ui);
+        let seen = look(&a, &bed, &mut watch, 41.25);
+        assert_eq!(seen.there, WindowThere::Yes);
+        assert!(seen.helper);
+        let lines = window_lines(&a);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let told = "window of helper: 700 x 440, layer 0, on screen, 41.2 s after the press";
+        assert!(lines[0].ends_with(told), "{lines:?}");
+        bed.done();
+    }
+
+    #[test]
+    fn a_minimised_window_counts_only_for_a_dock_app() {
+        let bed = Bed::new("window-dock");
+        let a = bed.adapter();
+        bed.w().procs = vec![steam_proc(&a.prefix(), 20, "steamwebhelper.exe")];
+        let hidden = MacWindow {
+            on_screen: false,
+            ..mac_window(20, 1280.0, 800.0)
+        };
+        bed.w().windows = Some(vec![hidden]);
+        let mut watch = WindowWatch::default();
+        assert_eq!(look(&a, &bed, &mut watch, 1.0).there, WindowThere::No);
+        assert_eq!(look(&a, &bed, &mut watch, 3.0).there, WindowThere::No);
+        bed.w().dock = vec![20];
+        assert_eq!(look(&a, &bed, &mut watch, 4.0).there, WindowThere::No);
+        assert_eq!(look(&a, &bed, &mut watch, 5.0).there, WindowThere::Yes);
+        bed.done();
+    }
+
+    #[test]
+    fn a_mac_that_gives_no_list_cannot_tell() {
+        let bed = Bed::new("window-blind");
+        let a = bed.adapter();
+        bed.w().procs = vec![steam_proc(&a.prefix(), 20, "steamwebhelper.exe")];
+        let seen = look(&a, &bed, &mut WindowWatch::default(), 3.0);
+        assert_eq!(seen.there, WindowThere::CannotTell);
+        assert!(seen.helper);
+        assert!(window_lines(&a).is_empty());
+        bed.done();
+    }
+
+    #[test]
+    fn the_steam_the_app_started_shows_its_update_window_before_it_is_tied() {
+        let bed = Bed::new("window-child");
+        bed.w().engine_on_mac = true;
+        bed.w().helper = false;
+        let a = bed.adapter();
+        set_up(&a);
+        a.open().unwrap();
+        let pid = bed.w().procs[0].pid;
+        bed.w().unreadable.push(pid);
+        bed.w().windows = Some(vec![mac_window(pid, 400.0, 150.0)]);
+        let seen = look(&a, &bed, &mut WindowWatch::default(), 2.0);
+        assert!(seen.update, "{seen:?}");
+        assert_eq!(seen.there, WindowThere::No);
+        bed.done();
+    }
+
+    /// The real list of this Mac, read-only: it can be read, with sizes and layers.
+    #[test]
+    #[ignore]
+    fn real_window_list_of_this_mac() {
+        let sys = real::RealSys::new(Paths::new(std::env::temp_dir().join("vuretro-no-data")));
+        let at = Instant::now();
+        let all = sys.windows().expect("the list of windows");
+        let took = at.elapsed();
+        let mut kinds = std::collections::BTreeMap::new();
+        for w in &all {
+            *kinds.entry((w.layer, w.on_screen)).or_insert(0) += 1;
+        }
+        println!("{} windows in {took:?}", all.len());
+        for ((layer, on_screen), n) in kinds {
+            println!("  layer {layer}, on screen {on_screen}: {n}");
+        }
+    }
+
+    /// Every window of the Wine prefix `VURETRO_TEST_STEAM_PREFIX`, read-only, for
+    /// `VURETRO_LOOK_SECS` seconds, twice a second: a row for each one that comes or goes, with
+    /// the time since `VURETRO_LOOK_T0` (seconds since the epoch), its program, layer, size,
+    /// transparency, on screen, and whether its process is a Dock app. No title and no name.
+    /// The person or a script starts Steam; this test starts and stops nothing. Run by exact name:
+    /// `cargo test -p vuretro-library --lib -- --ignored --exact --nocapture adapters::steam::tests::window::real_windows_of_a_steam_start`
+    #[test]
+    #[ignore]
+    fn real_windows_of_a_steam_start() {
+        let number = |name: &str| std::env::var(name).ok()?.parse::<f64>().ok();
+        let prefix = std::env::var_os("VURETRO_TEST_STEAM_PREFIX").expect("the prefix to look at");
+        let secs = number("VURETRO_LOOK_SECS").unwrap_or(5.0);
+        let now = || {
+            let epoch = std::time::SystemTime::UNIX_EPOCH;
+            epoch.elapsed().unwrap().as_secs_f64()
+        };
+        let t0 = number("VURETRO_LOOK_T0").unwrap_or_else(now);
+        // the adapter's own data folder, with the prefix under test linked into it
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path());
+        let link = command::prefix_of(&paths);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&prefix, &link).unwrap();
+        let sys = Arc::new(real::RealSys::new(paths.clone()));
+        let a = SteamAdapter::with_shared_sys(paths, sys.clone());
+        let mut watch = WindowWatch::default();
+        let mut before: Vec<String> = Vec::new();
+        let mut last = None;
+        let (mut costs, mut lists) = (Vec::new(), Vec::new());
+        let end = Instant::now() + Duration::from_secs_f64(secs);
+        while Instant::now() < end {
+            let t = (now() - t0).max(0.0);
+            let procs = sys.processes();
+            let at = Instant::now();
+            let since = Duration::from_secs_f64(t);
+            let seen = a.window_look(&mut watch, &procs, since, WindowFor::Open, true);
+            costs.push(at.elapsed());
+            let at = Instant::now();
+            let all = sys.windows().unwrap_or_default();
+            lists.push(at.elapsed());
+            let drives = Drives::c_only(&link);
+            let every = probe::Look {
+                drives: &drives,
+                game: None,
+                others: true,
+            };
+            let ours = probe::tied(sys.as_ref(), &a.tie, &link, &procs, true, &every);
+            let mut rows: Vec<String> = Vec::new();
+            for w in &all {
+                let Some(p) = ours.iter().find(|p| p.pid == w.pid) else {
+                    continue;
+                };
+                let program = program_of(&p.cmd).unwrap_or_default();
+                rows.push(format!(
+                    "{} ({}) | {} | {} x {} | alpha {} | {} | {}",
+                    program.rsplit('\\').next().unwrap_or_default(),
+                    w.pid,
+                    w.layer,
+                    w.width,
+                    w.height,
+                    w.alpha,
+                    if w.on_screen { "on screen" } else { "hidden" },
+                    if sys.in_dock(w.pid) { "Dock" } else { "-" },
+                ));
+            }
+            rows.sort();
+            let gone = before.iter().filter(|r| !rows.contains(r));
+            gone.for_each(|r| println!("{t:6.1} | gone | {r}"));
+            let new = rows.iter().filter(|r| !before.contains(r));
+            new.for_each(|r| println!("{t:6.1} | here | {r}"));
+            before = rows;
+            if last != Some(seen) {
+                println!("{t:6.1} | rule | {seen:?}");
+                last = Some(seen);
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        costs.sort();
+        lists.sort();
+        println!(
+            "{} looks: median {:?}, slowest {:?}; the list alone: median {:?}, slowest {:?}",
+            costs.len(),
+            costs[costs.len() / 2],
+            costs[costs.len() - 1],
+            lists[lists.len() / 2],
+            lists[lists.len() - 1],
+        );
+        let log = std::fs::read_to_string(a.steam_log()).unwrap_or_default();
+        println!("steam.log of this watch:\n{log}");
     }
 }
