@@ -76,7 +76,7 @@ New pure module `crates/core/src/steam_opening.rs`: a state machine fed with loo
 | `window` | section 2 says Yes, after the request was handed over |
 | `unknown` | the 30 s rule: the list cannot be read and `steamwebhelper.exe` was first seen 30 s ago; or an odd window was on screen for 30 s in a row. The card goes, no failure |
 | `closed` (F1) | the start failed; or, after the hand-over, `steam.exe`, the app's child and the Wine server were all gone for 10 s in a row with no window seen |
-| `noWindow` (F2) | 300 s without a window, not counting the time with the update window; **never later than 900 s after the press**. If the list cannot be read and Steam's UI process has not come, at 900 s, because an update cannot be seen then. The watch goes on every 2 s, for at most 30 minutes, and turns this end into `window` if it comes |
+| `noWindow` (F2) | 300 s without a window, not counting the time with the update window; **never later than 900 s after the press**. If the list cannot be read and Steam's UI process has not come, at 900 s, because an update cannot be seen then. Once the UI process was seen with an unreadable list, F2 is never claimed: the 30 s rule ends the opening, even after 900 s (UI process at 890 s: `unknown` at 920 s). The watch goes on every 2 s, for at most 30 minutes, and turns this end into `window` if it comes |
 | none | vuretro quits, or the start was cancelled: `opening` is emptied, nothing shows |
 
 - **A Steam that restarts itself** (its own update): the 10 s of "gone" cover the gap, as in Play. A leftover service does **not** count as Steam here; only the three named above do.
@@ -145,7 +145,7 @@ Privacy: owners and sizes of other apps' windows pass through memory and are dro
 |---|---|---|---|
 | 0 | `window_macos.rs`, the ignored read-only test and the log lines | S1: the rule on given lists (sign-in, main, update by `steam.exe`, toast, minimised, other Space, another prefix, odd size, unreadable). S2, ignored: prints the kinds of windows on this Mac | 40 |
 | | *The user opens Steam once with that build; sizes and owner are read from the log* | | 5 (user) |
-| 1 | state machine, fields, run and notice | S3: every row of section 3 with a fake clock (2.9 s, 3 s, 120 s, 300 s, a 9 s gap, a 10 s gap, late window, update window for 340 s and without end (640 s, 900 s), an odd window for 29 s and 31 s, no window for 200 s after the UI process came, `CannotTell` with and without the UI process). S4: the notice per reason, once per run, not on a hand-off, kept through a gap of 9 s, ended after 10 s, also long after it was drawn | 45 |
+| 1 | state machine, fields, run and notice | S3: every row of section 3 with a fake clock (2.9 s, 3 s, 120 s, 300 s, a 9 s gap, a 10 s gap, late window, update window for 340 s and without end (640 s, 900 s), an odd window for 29 s and 31 s, no window for 200 s after the UI process came, `CannotTell` without the UI process, and with it at 60 s, 870 s and 890 s). S4: the notice per reason, once per run, not on a hand-off, kept through a gap of 9 s, ended after 10 s, also long after it was drawn | 45 |
 | 2 | adapter and shell: `Started`, thread, `publish`, command | S5: begin is sent before the engine is chosen; a joined press keeps its number; a quit empties it; order of states | 40 |
 | 3 | `steamOpening.js`, mock scripts | S6: `node --test`: each row of the screen spec's sections 3, 5, 6; a reload in every stage; B1 and B2 | 35 |
 | 4 | the card, both places, failure card | VSS-1 to 13, 15 to 17, 19 to 21, 25, headless | 45 |
