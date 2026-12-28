@@ -1,6 +1,6 @@
 ---
 id: SPEC-RENDERER-CHANGE
-status: review (decided on recommendation, approved in advance by the user's word of the evening of 2026-12-28, CD-046 section 8; still in the final review. Q-01 is answered; Q-02 is the first step of run 1; Q-03 is for the TA before run 2)
+status: review (decided on recommendation, approved in advance by the user's word of the evening of 2026-12-28, CD-046 section 8; still in the final review. Q-01 and Q-03 are answered; Q-02 is the first step of run 1)
 date: 2026-12-28
 author-role: ba
 sources: docs/04-wbs/backlog.md (REN-04); docs/03-design/REN-04/tech-design.md (revision 2 at 5780a1f: rules 1 to 4, table 2a, tests R1 to R16); docs/04-wbs/context/REN-04.md; docs/06-governance/decisions/CD-046.md (section 8, on main); firm limits from the coordinator, 2026-12-28; BA read of the code in this worktree, not run (wine_installer.rs, gptk.rs)
@@ -63,7 +63,7 @@ Source: documentation (rules 2 to 4; section 4).
 | 04c | Given the engine's folder of libraries is missing, Then no library is changed and the log says so | R8 |
 | 04d | Given a copy fails, Then no library is left half written under its real name | P2 (a kill in the middle is not tested) |
 | 04e | Given the game's file `ready` cannot be written, Then the old one is whole | R16 |
-| 04f | Given Wine's own libraries could not all be put back, When the game is started again and the cause is gone, Then the rest is put back, also when the person did not change the renderer again | P8; see Q-03 |
+| 04f | Given Wine's own libraries could not all be put back, When the game is started again and the cause is gone, Then the rest is put back, also when the person did not change the renderer again | P8 (Q-03, answered: design rule 3) |
 
 ### REQ-REN-05: Only vuretro's own libraries are removed or lost
 Source: limit; documentation (table 2a). The check of the limit is below.
@@ -99,7 +99,7 @@ Source: documentation (section 3).
 |---|---|---|
 | 06a | Given the renderer was changed, When the person presses Play, Then there is no question and no reinstall, and the set-up card names the renderer that was there before | R2 (add: the line) |
 | 06b | Given a change was made or failed, Then the log has the time, the game's folder name, the renderer before and after, and each library that was put back, removed, kept beside or left | R13 (kept and left); R2 and R6 (add: the rest) |
-| 06c | Given a log over 256 KiB, When a line is written, Then the log is emptied first | no test named; for run 2 |
+| 06c | Given a log over 256 KiB, When a line is written, Then the log is emptied first | R17 (run 2) |
 
 ## Tests that came from this spec
 Made-up files in a temporary folder, as R1 to R16. The design makes P2, P3 and P6 more exact (section 5); its wording counts.
@@ -129,9 +129,10 @@ The design says that a fresh Windows holds the same libraries as the engine's fo
 ## Questions
 **Answered: Q-01, how does vuretro prove that a library is its own?** By its content, never by a mark: the record, a release on the disk, or the engine (the TA, 2026-12-28, design section 2a). A foreign library is kept beside or left. D3DMetal is looked at in `system32` only, and a renderer's mark is written only once it is there to be copied. See REQ-REN-05.
 
+**Answered: Q-03, are the old marks dropped when putting back failed?** No. An old mark goes only when each of its libraries is done: put back, removed, not there, or left on purpose. A link, a folder or a foreign library that was left counts as done, so it is not tried again at every Play (the TA, 2026-12-28, design revision 3, rule 3). See 04f.
+
 | ID | Open question | Recommendation | Who, when |
 |---|---|---|---|
-| Q-03 | Rule 3 drops the old marks, and rule 2 works only through the marked renderers. If putting back failed (the engine's folder is missing, or a copy beside cannot be made), are the old marks dropped all the same? Then the next Play does not know what to put back, and the mix stays. Nothing is lost, but the game is not cured | An old mark goes only when all its libraries are put back or left on purpose. Say also whether a link that was left counts as done; otherwise every Play tries again | TA, before run 2 |
 | Q-02 | Does a fresh Windows hold the engine's libraries, byte for byte? | The Engineer compares first and stops if not (design, section 5) | Engineer, start of run 1 |
 
 ## Not verified
