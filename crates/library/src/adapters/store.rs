@@ -1,5 +1,8 @@
+use super::safe_file;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use vuretro_controls::{macros, macros::MacroConfig, ControlsConfig};
 use vuretro_core::model::{GameMeta, Settings, SlotInfo, SAVE_SLOTS};
@@ -17,18 +20,26 @@ impl JsonStore {
     pub fn new(paths: Paths) -> Self {
         JsonStore { paths }
     }
-}
 
-fn write_json<T: Serialize>(path: &Path, value: &T) {
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
+    fn save<T: Serialize>(&self, path: &Path, value: &T) {
+        self.save_with(path, value, |f, bytes| f.write_all(bytes));
     }
-    if let Ok(text) = serde_json::to_string_pretty(value) {
-        let _ = std::fs::write(path, text);
+
+    /// `write` puts the bytes in the file; the tests pass one that fails.
+    fn save_with<T: Serialize>(
+        &self,
+        path: &Path,
+        value: &T,
+        write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+    ) {
+        if let Ok(bytes) = serde_json::to_vec_pretty(value) {
+            let _ = safe_file::replace(path, |f| write(f, &bytes));
+        }
     }
 }
 
 fn read_json<T: for<'a> Deserialize<'a> + Default>(path: &Path) -> T {
+    safe_file::sweep_tmp(path);
     std::fs::read_to_string(path)
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
@@ -40,13 +51,13 @@ impl Store for JsonStore {
         read_json(&self.paths.settings_file())
     }
     fn save_settings(&self, settings: &Settings) {
-        write_json(&self.paths.settings_file(), settings);
+        self.save(&self.paths.settings_file(), settings);
     }
     fn load_meta(&self) -> HashMap<String, GameMeta> {
         read_json(&self.paths.library_file())
     }
     fn save_meta(&self, meta: &HashMap<String, GameMeta>) {
-        write_json(&self.paths.library_file(), meta);
+        self.save(&self.paths.library_file(), meta);
     }
     fn load_controls(&self) -> ControlsConfig {
         vuretro_controls::load(&self.paths.controls_file())
@@ -419,5 +430,169 @@ mod tests {
         let paths = Paths::new(dir.path());
         std::fs::write(paths.settings_file(), "{ not json").unwrap();
         assert_eq!(JsonStore::new(paths).load_settings(), Settings::default());
+    }
+
+    fn played(n: usize, secs: u64) -> HashMap<String, GameMeta> {
+        (0..n)
+            .map(|i| {
+                let m = GameMeta {
+                    play_secs: secs,
+                    ..Default::default()
+                };
+                (format!("/roms/game-{i}.nes"), m)
+            })
+            .collect()
+    }
+
+    fn log_of(paths: &Paths) -> String {
+        std::fs::read_to_string(paths.logs_dir().join("data.log")).unwrap_or_default()
+    }
+
+    fn leftovers(dir: &Path) -> Vec<PathBuf> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "tmp"))
+            .collect()
+    }
+
+    /// T11, REQ-DATA-07a, 08a, 09a
+    #[test]
+    fn a_save_on_a_full_disk_keeps_the_old_file_and_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path());
+        let store = JsonStore::new(paths.clone());
+        store.save_meta(&played(3, 1));
+        assert_eq!(log_of(&paths), "", "a good save writes no line");
+
+        store.save_with(&paths.library_file(), &played(3, 2), |f, bytes| {
+            f.write_all(&bytes[..bytes.len() / 2])?;
+            Err(io::ErrorKind::StorageFull.into())
+        });
+        assert_eq!(store.load_meta(), played(3, 1));
+        assert!(leftovers(dir.path()).is_empty());
+        let log = log_of(&paths);
+        assert_eq!(log.lines().count(), 1, "{log:?}");
+        assert!(
+            log.ends_with(" library.json: not saved, StorageFull\n"),
+            "{log:?}"
+        );
+        let time = log.split(" library.json").next().unwrap();
+        assert!(httpdate::parse_http_date(time).is_ok(), "{time:?}");
+
+        store.save_meta(&played(3, 3));
+        assert_eq!(store.load_meta(), played(3, 3));
+        assert_eq!(log_of(&paths), log);
+    }
+
+    /// REQ-DATA-09, 11b: the settings are reported under their own name, and nothing of them.
+    #[test]
+    fn a_failed_save_of_the_settings_is_reported_without_their_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path());
+        std::fs::write(paths.settings_file(), "{}").unwrap();
+        let mut mode = std::fs::metadata(paths.settings_file())
+            .unwrap()
+            .permissions();
+        mode.set_readonly(true);
+        std::fs::set_permissions(paths.settings_file(), mode).unwrap();
+        JsonStore::new(paths.clone()).save_settings(&Settings {
+            rom_dir: Some("/made-up-folder".into()),
+            screenscraper: Some(vuretro_core::model::ScreenScraperLogin {
+                user: "made-up-user".into(),
+                password: "s3cret-made-up".into(),
+            }),
+            ..Default::default()
+        });
+        assert_eq!(
+            std::fs::read_to_string(paths.settings_file()).unwrap(),
+            "{}"
+        );
+        let log = log_of(&paths);
+        assert!(
+            log.contains(" settings.json: not saved, PermissionDenied"),
+            "{log:?}"
+        );
+        assert!(!log.contains("made-up"), "{log:?}");
+    }
+
+    /// N3, REQ-DATA-09c
+    #[test]
+    fn a_log_that_grew_too_large_is_emptied_before_the_next_line() {
+        for (size, lines) in [(256 * 1024 + 1, 1), (256 * 1024, 2)] {
+            let dir = tempfile::tempdir().unwrap();
+            let paths = Paths::new(dir.path());
+            std::fs::create_dir_all(paths.logs_dir()).unwrap();
+            let mut old = "x".repeat(size - 1);
+            old.push('\n');
+            std::fs::write(paths.logs_dir().join("data.log"), old).unwrap();
+            std::fs::create_dir(paths.library_file()).unwrap();
+            JsonStore::new(paths.clone()).save_meta(&played(1, 1));
+            let log = log_of(&paths);
+            assert_eq!(log.lines().count(), lines, "{size}");
+            assert!(log.lines().last().unwrap().contains("not saved"));
+        }
+    }
+
+    /// T15, REQ-DATA-13
+    #[test]
+    fn saves_at_the_same_time_leave_one_whole_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path());
+        let stores = [JsonStore::new(paths.clone()), JsonStore::new(paths.clone())];
+        // each version has its own number in every entry, and its own length
+        let whole = |bytes: &[u8]| {
+            let m: HashMap<String, GameMeta> = serde_json::from_slice(bytes).expect("a whole file");
+            let secs = m.values().next().unwrap().play_secs;
+            assert!(m.values().all(|g| g.play_secs == secs));
+            assert_eq!(m.len(), 100 + secs as usize);
+        };
+        stores[0].save_meta(&played(100, 0));
+        let saving = std::sync::atomic::AtomicUsize::new(4);
+        std::thread::scope(|s| {
+            for t in 0..4usize {
+                let (store, saving) = (&stores[t % 2], &saving);
+                s.spawn(move || {
+                    for i in 0..50 {
+                        let n = t * 50 + i;
+                        store.save_meta(&played(100 + n, n as u64));
+                    }
+                    saving.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                });
+            }
+            s.spawn(|| {
+                while saving.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+                    whole(&std::fs::read(paths.library_file()).unwrap());
+                }
+            });
+        });
+        whole(&std::fs::read(paths.library_file()).unwrap());
+        assert!(leftovers(dir.path()).is_empty());
+        assert_eq!(log_of(&paths), "");
+    }
+
+    /// T17, REQ-DATA-14: for both files, when the app loads.
+    #[test]
+    fn loading_removes_what_a_stopped_save_left_a_day_ago() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = JsonStore::new(Paths::new(dir.path()));
+        for name in [
+            ".library.json.9-1.tmp",
+            ".settings.json.9-2.tmp",
+            "library.json.bak",
+        ] {
+            File::create(dir.path().join(name))
+                .unwrap()
+                .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(90_000))
+                .unwrap();
+        }
+        std::fs::write(dir.path().join(".library.json.9-3.tmp"), "fresh").unwrap();
+        store.load_settings();
+        store.load_meta();
+        assert_eq!(
+            leftovers(dir.path()),
+            [dir.path().join(".library.json.9-3.tmp")]
+        );
+        assert!(dir.path().join("library.json.bak").exists());
     }
 }

@@ -19,6 +19,7 @@ mod pc_art;
 mod pc_profile;
 mod pc_recipes;
 mod pe_info;
+mod safe_file;
 mod screenscraper;
 pub mod steam;
 mod storage;
