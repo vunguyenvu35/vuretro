@@ -6178,4 +6178,47 @@ mod leftover {
         assert_eq!(c.starts(), ["start steam -silent", "start steam"]);
         c.done();
     }
+
+    // a Steam started by Uninstall in Steam is followed like any other cold start: while it is not
+    // tied to the prefix yet, the next press sees it by the app's child
+    #[test]
+    fn a_steam_started_by_uninstall_is_seen_before_it_is_tied() {
+        let c = case("uninstall-followed");
+        {
+            // only `steam.exe` (PID 500), and its files cannot be read yet
+            let mut w = c.bed.w();
+            w.helper = false;
+            w.unreadable.push(500);
+        }
+        c.a.uninstall(570).unwrap();
+        c.a.open().unwrap();
+        c.one_cold_start();
+        // a hand-off's own process does not take its place
+        c.a.open().unwrap();
+        c.one_cold_start();
+        c.done();
+    }
+
+    // T15: Steam ends at once, and a leftover that cannot be ended is still there
+    #[test]
+    fn a_leftover_does_not_keep_play_waiting_for_a_steam_that_did_not_start() {
+        let c = case("play-fails");
+        c.orphan();
+        {
+            let mut w = c.bed.w();
+            w.immortal.push(ORPHAN);
+            w.steam_starts = false;
+        }
+        let (e, _) = c.play();
+        assert_eq!(e.kind, IssueKind::SteamDidNotStart);
+        assert!(c.waited() <= 15.0, "{}", c.waited());
+        c.done();
+        // another program of the prefix may be Steam's own update: it is waited for, as before
+        let c = case("play-updates");
+        c.put(win(900, r"C:\Program Files (x86)\Steam\update.exe", 0));
+        c.bed.w().steam_starts = false;
+        let (e, _) = c.play();
+        assert_eq!(e.kind, IssueKind::NotReady);
+        c.done();
+    }
 }
