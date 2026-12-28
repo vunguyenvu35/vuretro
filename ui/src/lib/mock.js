@@ -139,7 +139,8 @@ const steamNow = {
 // also when Play starts it. Without it Steam opens as before and the three fields of ADR-013 stay empty.
 const steamOpenHash = typeof location !== 'undefined' ? /steamopen=([\w-]+)(?:,(leftover|other))?/.exec(location.hash) : null;
 const steamOpens = steamOpenPlayer(steamOpenHash?.[1], { notice: steamOpenHash?.[2], log: STEAM_LOG, set: (state) => steamSet(state ?? steamNow.state) });
-if (steamOpens.state) steamNow.state = steamOpens.state;
+// with an explicit "#steam=" too, the page goes through the setup first and the case starts at its sign-in step
+if (steamOpens.state && !/[#,]steam=/.test(location.hash)) steamNow.state = steamOpens.state;
 const steamStatusNow = () => ({ available: steamNow.state !== 'unavailable', state: steamNow.state, games: steamGamesMock ? MOCK_STEAM_GAMES.length : 0, ...steamOpens.fields() });
 const steamProgress = (p) => steamProgressFns.forEach((fn) => fn(p));
 /** The `steam-setup-progress` listener of the page: a running setup of the mock reports its step once. */
@@ -633,7 +634,7 @@ mock.setup_steam = async () => {
     steamSet('incomplete');
     throw { kind: steamRoute.slice(7), log: STEAM_LOG, logShown: STEAM_LOG.replace(/^\/Users\/me\//, '~/') };
   }
-  steamSet(steamRoute === 'ready' ? 'ready' : 'signedOut');
+  steamSet(steamRoute === 'ready' ? 'ready' : steamOpens.state === 'stopped' ? 'stopped' : 'signedOut');
   return steamStatusNow();
 };
 mock.cancel_steam_setup = async () => {

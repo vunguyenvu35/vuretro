@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
+import { dialogSign } from '../lib/steamOpening.js';
 
 const LOG = '/Users/me/Library/Application Support/dev.vuvn.vuretro/logs/steam.log';
 const SHOWN = '~/Library/Application Support/dev.vuvn.vuretro/logs/steam.log';
@@ -80,7 +81,8 @@ test('sign in, ready and failed (SD13-SD21, SF*, VST-24..VST-27)', async () => {
   ]);
   const s = text(signin);
   assert.match(s, /^Sign in to Steam /);
-  assert.ok(s.includes('Steam’s window is open. Sign in there with your Steam account name and password, or scan the QR code with the Steam mobile app.'));
+  assert.ok(s.includes('Sign in in Steam’s window with your Steam account name and password, or scan the QR code with the Steam mobile app. The window can take a minute to appear. If you do not see it, press Open Steam.'));
+  assert.ok(!s.includes('window is open'));
   assert.ok(s.includes('Vuretro never sees your password. If Steam asks for a code, it is in your email or in the Steam mobile app.'));
   assert.deepEqual(buttons(signin), ['Open Steam', 'Close']);
   const r = text(ready);
@@ -98,6 +100,31 @@ test('sign in, ready and failed (SD13-SD21, SF*, VST-24..VST-27)', async () => {
   assert.deepEqual(buttons(failed), ['Show in folder', 'Close', 'Try again']);
   assert.ok(!text(failedNoLog).includes('Show in folder'));
   assert.deepEqual(buttons(failedNoLog), ['Close', 'Try again']);
+});
+
+test('sign in: opening, longer than usual and failed in the dialog itself (STEAM-STARTING-1 4.1)', async () => {
+  const end = { id: 1, result: 'closed', log: LOG, logShown: SHOWN };
+  const [open, slow, failed, noLog] = await draw([
+    { phase: 'signin', signin: dialogSign('opening') },
+    { phase: 'signin', signin: dialogSign('opening', { slow: true }) },
+    { phase: 'signin', signin: dialogSign('failed', { end }) },
+    { phase: 'signin', signin: dialogSign('failed', { end: { ...end, log: null, logShown: null } }) },
+  ]);
+  const small = 'Vuretro never sees your password.';
+  for (const html of [open, slow]) {
+    assert.ok(text(html).includes('Opening Steam… This'));
+    assert.ok(text(html).includes(small));
+    assert.match(html, /role="status"[^>]*aria-live="polite"/);
+    assert.match(html, /role="progressbar"[^>]*aria-label="Opening Steam"/);
+    assert.doesNotMatch(html, /aria-valuenow|<button[^>]*disabled/);
+    assert.deepEqual(buttons(html), ['Opening Steam…', 'Close']);
+  }
+  assert.ok(text(slow).includes('This is taking longer than usual.'));
+  assert.match(failed, /role="alert"/);
+  assert.ok(text(failed).includes('Steam did not open Steam closed before its window appeared. The log below may say more.'));
+  assert.ok(text(failed).includes(SHOWN) && !text(failed).includes(small));
+  assert.deepEqual(buttons(failed), ['Show in folder', 'Try again', 'Close']);
+  assert.deepEqual(buttons(noLog), ['Try again', 'Close']);
 });
 
 test('no field for an account name, a password or a code in any state (REQ-STEAM-08, VST-71)', async () => {
