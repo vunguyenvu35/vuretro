@@ -10,7 +10,7 @@ links: DATA-SAFE-SAVES-1 (docs/04-wbs/backlog.md); docs/03-design/DATA-SAFE-SAVE
 
 **Status.** The user chose to do this item on 2026-12-28 ("Thêm cả ba"). The seven choices of the design (section 8) are decided on recommendation: two earlier copies, of battery saves only; a save that cannot be read stops the start of the game; a save is written 2 to 4 s after the game saved; after a crash the game starts from its own last save, and Dreamcast and GameCube never carry on; a failed save is told in the title bar; Stop closes the game properly; quitting vuretro leaves a console game open. They stand under the user's approval in advance for the evening of 2026-12-28: "Tôi duyệt mọi khuyến nghị của bạn trong tối nay. Mục tiêu là làm xong tính năng này xong mai report cho tôi" (CD-046, section 8). ADR-016 (how the app asks a game to close) is taken on the main session's recommendation under the same word. The user has not looked at this text, the choices or the ADR one by one, so all of it stays in the final review and can still be undone.
 
-**Revision 4 (2026-12-29).** Takes in the TA's rulings after run E1 (design, section 12). Changed: 03a, 03b, 03c, 04a, 04c, 04d. New: 03e, 04g, 04h, 04i. Each is marked **(R4)**: added on the TA's ruling, for the user's final review. No ID was reused.
+**Revision 4 (2026-12-29).** Takes in the TA's rulings after the runs E1 to E3 (design, sections 12 and 13). Changed: 03a, 03b, 03c, 04a, 04c, 04d. New: 03e, 04g, 04h, 04i. Each is marked **(R4)**: added on the TA's ruling, for the user's final review. No ID was reused.
 
 **Revision 3 (2026-12-28).** REQ-SAVE-10 (Stop) is new and is built first, as its own run and merge. REQ-SAVE-02, 03, 05 and 07 and the limits changed; Q-06, Q-08 and Q-09 are closed. No ID was reused.
 
@@ -80,7 +80,7 @@ Source: documentation; choice 3.
 
 | ID | Criterion | Test |
 |---|---|---|
-| 02a | Given the save memory changed once and then rests, Then it is in the file within 4 s, also when the person pauses right after | B4 |
+| 02a | Given the save memory changed once and then rests, Then it is in the file within about 4 s (a few pictures of the game more are allowed), also when the person pauses right after | B4 |
 | 02b | Given the memory changes at every check, Then it is written every 30 s | B4 |
 | 02c | Given the memory did not change for 10 minutes, or was never changed since the start, Then nothing is written | B3; B8 |
 | 02d | Given the person saves in the game and presses Stop, with no wait, When they start it again, with carry on switched on or off, Then the save is there | A2; real machine (design, section 5) |
@@ -92,7 +92,7 @@ Source: documentation; choice 1.
 | ID | Criterion | Test |
 |---|---|---|
 | 03a | Given a save exists, When the first write of a session comes, Then the first copy equals the save as it was at the start; later ordinary writes of that session do not touch it. The one exception is 04c. **(R4)** A save whose last bytes become 0xFF, and change back, is an ordinary write | B5; B30 |
-| 03b | Given three sessions with three different saves, Then the two copies hold the saves of the last two starts. A session with no write, or that starts from the same save as the first copy, moves nothing. **(R4)** Except 04i | B22 |
+| 03b | Given three sessions with three different saves, Then the two copies hold the saves of the last two starts. A session with no write, or that starts from the same save as the first copy, moves nothing. **(R4)** Except 04i, and except a core that leaves out the 0xFF at the end (`genesis_plus_gx`): there the second copy can be older than the last two starts, and is still a good save | B22 |
 | 03c | Given a backup with saves is made and restored, Then the save and its earlier copies are back. **(R4)** Given a temporary file of an interrupted save is in `saves/`, Then the backup does not hold it, and holds the whole save beside it | B14 |
 | 03d | Given the default Saturn core, which writes `<game>.srm` itself when the game is unloaded, Then the first copy holds the save from the start of the session. REQ-SAVE-01, 02 and 04c cannot hold for this core | B28 |
 | 03e | **(R4)** Given two sessions that start from saves of the same length which differ only in the 0xFF bytes at the end, Then the copies move on as in 03b: the first copy moves to the second and is not dropped | B30 |
@@ -189,6 +189,8 @@ Source: documentation (design, section 4).
 - **The game was still saving.** vuretro sees only the memory, not when the game has finished. If a game pauses for 2 s or more in the middle of saving, never rests, or the person pauses or stops it in that moment (Stop does not wait for the game to finish saving), the file can hold a half-made save. The next write mends it; if there is none, the earlier copy is the way back.
 - **Two copies only.** Three sessions that write a bad save that is not blank replace both. A game that erases and rewrites its save several times in one session can do so at once. A backup is the only longer protection.
 - **(R4) A core that offers its save memory only after the start** (none is known) starts every session without the person's save, as before this item. Only the log says so. The second copy, once good, stays (04i). What stays open: if both copies were already good when such a core first ran, the save from before it is in the first copy for one session only.
+- **(R4) The same kind of core, in a session that ends before its memory comes,** can push out the oldest copy. The save itself and the first copy stay. No core is known to do this.
+- **(R4) Saturn:** when the runner ends the session with an error of its own (for example, the window fails), the core still writes its save and no copy is made (03d).
 - **(R4) An erased save can come back** when the core stops saying where its memory is (04h). The TA believes that `genesis_plus_gx` keeps saying it, from memory, not looked up.
 - **Loading an old save state or rewinding** also brings back the battery save of that moment, and it is now written within seconds.
 - **Full screen** hides the title bar: a failed save is seen only when the person leaves full screen. If they press Stop from there, they never see it.
