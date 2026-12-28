@@ -179,6 +179,23 @@ impl RoadRashInstaller {
         }
     }
 
+    /// The files of the Windows games of the library, or `None` ("not known completely") when the
+    /// settings file on the disk does not say for certain which folder is linked, or names one whose
+    /// Windows games are not among them: they would look removed (SEC-AUDIT-1.3, R14).
+    fn if_complete<'a>(&self, library_pc: Option<&'a [PathBuf]>) -> Option<&'a [PathBuf]> {
+        let library = library_pc?;
+        let Some(linked) = super::store::linked_folder_on_disk(&self.paths)? else {
+            return Some(library);
+        };
+        let linked = Path::new(&linked);
+        let complete = linked.is_dir()
+            && (library.iter().any(|p| p.starts_with(linked))
+                || !crate::scan::scan(linked)
+                    .iter()
+                    .any(|g| g.system == "windows"));
+        complete.then_some(library)
+    }
+
     /// Take an unpacked archive that waits, away from the table.
     fn take_job(&self, job: &str) -> Option<crate::archive::job::Job> {
         self.jobs.lock().unwrap().remove(job)
@@ -426,7 +443,7 @@ impl NativeInstaller for RoadRashInstaller {
         &self,
         library_pc: Option<&[std::path::PathBuf]>,
     ) -> vuretro_core::storage::StorageReport {
-        super::storage::report(&self.paths, library_pc)
+        super::storage::report(&self.paths, self.if_complete(library_pc))
     }
 
     fn clean_storage(
@@ -434,7 +451,7 @@ impl NativeInstaller for RoadRashInstaller {
         name: &str,
         library_pc: Option<&[std::path::PathBuf]>,
     ) -> Result<u64, String> {
-        super::storage::clean(&self.paths, name, library_pc)
+        super::storage::clean(&self.paths, name, self.if_complete(library_pc))
     }
 
     fn run_pc_tool(&self, disc: &Path, tool: &str) -> Result<(), String> {

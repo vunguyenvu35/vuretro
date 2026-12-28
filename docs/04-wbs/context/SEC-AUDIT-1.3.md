@@ -38,23 +38,24 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - Really full small disk images (16 MB, HFS+ and ExFAT, removed again): old file whole, no temporary file, the next save works. **On HFS+ the line in `data.log` could not be written either: the same disk is full**
 - E2 (engineer, 2026-12-28), tests b0b55fa: 21 of 22 new tests red (N1 held already); code 2e32204; 9 breaks of the code, all caught after one test was made stronger
 - **Timing of section 5 not measured:** the Mac had a load of 35 to 80. The test is there: `cargo test --release -p vuretro-library --test data_files -- --ignored --nocapture budget`
-## E1 and E2 are done; what E3 needs
-- `store.rs`: one lock `files` holds a `State` per file (`NotLoaded`, `Clean`, `CopyDue`, `Unreadable`) and the lines the log could not take. It is not re-entrant
-- `look::<T>` reads, copies and sets the state; `may_write_over::<T>` is the one gate before a write. Marks go after it and before `safe_file::replace` in `save_with`: copy, marks, write. An `Err` there becomes the line `not saved, <kind>`
-- What the marks need is known only inside `look::<Settings>`: `found.bad`, `value.is_none()`, `newer`, missing, unreadable. After it the state is mostly `Clean`: **E3 must keep "marks are due" apart from `State`**, and the `rom_dir` of the last load or good save
-- A missing file is `Clean`, with no log line (N1); the marks are due there too when game folders exist
-- For the second check in `native_installer.rs`: `parse::<Settings>(&bytes)` in `store.rs` reads without copying, logging or changing a state
-- `lenient::read` gives the record and `Found { bad, unknown }`; it names no field
-- Tests: `crates/library/tests/data_files.rs`, public API only, `Bed` makes the folder
+- E3 (engineer, 2026-12-28), tests a3f4fcf: 10 of 11 new tests red (N16 held already). `kept_games.rs`; one line of N13 was corrected in the code commit: after a new start a healthy file names the link again, so a folder that no game uses may be offered
+- The checks of E1 and E2 ran in the shared `cargo-target/root`; they were repeated with E3 in `cargo-target/sec-audit-13`
+## How step 1 is built (for the Tester, the TA and E4)
+- `store.rs`: one lock `files` holds a `State` per file, the linked folder of the file, `marks_due` and the lines the log could not take. It is not re-entrant
+- Load: `look` = `read_and_copy`, then `looked` (settings: decides if marks are due and makes them at once). Save: `may_write_over`, `before_write` (marks), `safe_file::replace`, `written`
+- `Read` says how much was understood: `Whole`, `Newer`, `Lost`; `known_link` turns it into "the link is certain or not", for the store and for the second check
+- `storage.rs`: `protect_all`, `is_kept`. `native_installer.rs`: `if_complete` is the second check
+- Tests, public API only: `data_files.rs` (R1 to R13), `kept_games.rs` (R14)
 ## For the TA: add to the design
 - **R9, accepted by the coordinator 2026-12-28:** a full disk can also refuse the log line. It then waits in memory (8 lines at most, the first ones; a line that waits already is not repeated) and is written with the next line or the next save that works. It keeps the time of the failure
 - **R10:** a new copy is always named after the newest one, also when the clock was set back; else the next copy would push it out before older ones
 - **R6:** a file that can be read again is still not written over before it is loaded again: memory holds defaults, not its content
 - R9's "state kept in the store" (the result of the last save) comes with E4: nothing reads it before
+- **R14, when:** the marks are made at the load already, as the copies are, not only before the next save: a restored file is good and may never be saved. A failed try at the load writes no log line; the save after it does
 ## Do not read again
 - `~/Library/Application Support/dev.vuvn.vuretro`: never open it for this item
 - the callers in `service.rs`: they do not change in step 1
 ## Left to do
 - S0b BA done: spec takes in tech-design 12 (REQ-DATA-19 in step 1, REQ-DATA-20 new); exception in REQ-LO-01 of `pc-game-removal.md`
-- E1, E2 done; E3 45, one merge (E1 is never merged alone); V1 Tester 45, C1 TA 20
+- E1, E2, E3 done; the one handoff 25 (clean extract, timing), one merge; V1 Tester 45, C1 TA 20
 - Step 2 after STEAM-STARTING-1: A1 15, D1 35, E4 45, E5 40, V2 40

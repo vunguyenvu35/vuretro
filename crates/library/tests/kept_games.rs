@@ -180,7 +180,10 @@ fn without_the_marks_the_settings_are_not_saved() {
             .contains(" settings.json: not saved, PermissionDenied"));
         assert!(b.marked("road-rash"), "the others are marked all the same");
         b.nothing_to_clean(&app);
-        b.nothing_to_clean(&b.app());
+        // a new start: the healthy file still names the linked folder, so its game is known again
+        // and only what no game uses is offered
+        let rest: &[&str] = if text == HEALTHY { &["old-game"] } else { &[] };
+        assert_eq!(offered(&b.app()), rest);
         chmod(0o755);
         app.set_rom_dir(None);
         assert!(b.settings_text().contains("\"rom_dir\": null"));

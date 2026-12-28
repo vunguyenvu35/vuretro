@@ -1,5 +1,5 @@
 use super::lenient::{self, Found};
-use super::safe_file;
+use super::{safe_file, storage};
 use serde::Serialize;
 use serde_json::Value;
 use std::borrow::Cow;
@@ -28,6 +28,10 @@ pub struct JsonStore {
 struct Files {
     settings: State,
     library: State,
+    /// The linked folder that the settings file named when it was last read or written.
+    linked: Option<String>,
+    /// The linked folder may be lost, and the game folders are not marked yet (R14).
+    marks_due: bool,
     /// Lines that `data.log` could not take, for example because the disk is full.
     unlogged: Vec<String>,
 }
@@ -47,6 +51,16 @@ enum State {
     Unreadable(io::ErrorKind),
 }
 
+/// How much of a file was understood.
+#[derive(Clone, Copy, PartialEq)]
+enum Read {
+    Whole,
+    /// All but fields that this version does not know.
+    Newer,
+    /// Damaged, unreadable or missing.
+    Lost,
+}
+
 /// One of the two files that are read part by part and never written over without a copy.
 trait DataFile: Serialize + Default {
     /// The first part of the names of its copies.
@@ -55,6 +69,13 @@ trait DataFile: Serialize + Default {
     fn state(files: &mut Files) -> &mut State;
     /// `None`: nothing of it can be used.
     fn read(raw: &Value) -> (Option<Self>, Found);
+    /// After each look at the file: `self` is what the app goes on with.
+    fn looked(&self, _read: Read, _files: &mut Files, _paths: &Paths) {}
+    /// What must be done before the file is written over; an error stops the save.
+    fn before_write(&self, _files: &mut Files, _paths: &Paths) -> io::Result<()> {
+        Ok(())
+    }
+    fn written(&self, _files: &mut Files) {}
 }
 
 impl DataFile for Settings {
@@ -67,6 +88,57 @@ impl DataFile for Settings {
     }
     fn read(raw: &Value) -> (Option<Self>, Found) {
         lenient::read(raw)
+    }
+    fn looked(&self, read: Read, files: &mut Files, paths: &Paths) {
+        let before = std::mem::replace(&mut files.linked, linked(self));
+        let unlinked = before.is_some() && before != files.linked;
+        if unlinked || known_link(self, read).is_none() {
+            files.marks_due = true;
+        }
+        // now, because a restored file is good and may never be saved; when it fails, the next
+        // save tries again, and does not write without the marks
+        let _ = self.before_write(files, paths);
+    }
+    fn before_write(&self, files: &mut Files, paths: &Paths) -> io::Result<()> {
+        let unlinked = files.linked.is_some() && files.linked != linked(self);
+        if unlinked || files.marks_due {
+            storage::protect_all(paths)?;
+            files.marks_due = false;
+        }
+        Ok(())
+    }
+    fn written(&self, files: &mut Files) {
+        files.linked = linked(self);
+    }
+}
+
+fn linked(settings: &Settings) -> Option<String> {
+    settings.rom_dir.clone().filter(|d| !d.is_empty())
+}
+
+/// The linked folder, when a file read like this says it for certain. `None`: there may be one that
+/// we cannot read. A newer version may keep it under another name (Q-08).
+fn known_link(settings: &Settings, read: Read) -> Option<Option<String>> {
+    match (read, linked(settings)) {
+        (Read::Whole, link) => Some(link),
+        (Read::Newer, Some(link)) => Some(Some(link)),
+        _ => None,
+    }
+}
+
+/// The linked folder that the settings file on the disk names, as [`known_link`] says. Only reads.
+pub(super) fn linked_folder_on_disk(paths: &Paths) -> Option<Option<String>> {
+    let bytes = std::fs::read(paths.settings_file()).ok()?;
+    let (settings, found) = parse::<Settings>(&bytes);
+    let read = how_read(&settings, found);
+    known_link(&settings?, read)
+}
+
+fn how_read<T>(value: &Option<T>, found: Found) -> Read {
+    match value {
+        Some(_) if found == Found::default() => Read::Whole,
+        Some(_) if found.bad == 0 => Read::Newer,
+        _ => Read::Lost,
     }
 }
 
@@ -116,31 +188,38 @@ impl JsonStore {
         self.look::<T>(&mut self.files())
     }
 
-    /// Reads the file and learns whether a save may write over it. What was not understood is
-    /// copied first (R4).
+    /// Reads the file and learns whether a save may write over it.
     fn look<T: DataFile>(&self, files: &mut Files) -> T {
+        let (value, read) = self.read_and_copy::<T>(files);
+        value.looked(read, files, &self.paths);
+        value
+    }
+
+    /// What was not understood is copied first (R4).
+    fn read_and_copy<T: DataFile>(&self, files: &mut Files) -> (T, Read) {
         let path = T::path(&self.paths);
         safe_file::sweep_tmp(&path);
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 *T::state(files) = State::Clean;
-                return T::default();
+                return (T::default(), Read::Lost);
             }
             Err(e) => {
                 *T::state(files) = State::Unreadable(e.kind());
                 self.log(files, &path, &format!("unreadable, {}", error_kind(&e)));
-                return T::default();
+                return (T::default(), Read::Lost);
             }
         };
         let (value, found) = parse::<T>(&bytes);
         *T::state(files) = State::Clean;
-        let newer = value.is_some() && found.bad == 0;
+        let read = how_read(&value, found);
+        let newer = read == Read::Newer;
         let what = match &value {
-            None => "damaged, whole file".to_string(),
-            Some(_) if found == Found::default() => return value.unwrap_or_default(),
+            Some(_) if read == Read::Whole => return (value.unwrap_or_default(), read),
             Some(_) if newer => format!("newer, {} unknown", found.unknown),
             Some(_) => format!("damaged, {} bad, {} unknown", found.bad, found.unknown),
+            None => "damaged, whole file".to_string(),
         };
         let copy = match self.copy::<T>(&bytes, newer) {
             Ok(name) => format!("copy {name}"),
@@ -150,7 +229,7 @@ impl JsonStore {
             }
         };
         self.log(files, &path, &format!("{what}, {copy}"));
-        value.unwrap_or_default()
+        (value.unwrap_or_default(), read)
     }
 
     fn copy<T: DataFile>(&self, bytes: &[u8], newer: bool) -> io::Result<String> {
@@ -179,10 +258,14 @@ impl JsonStore {
         let path = T::path(&self.paths);
         let saved = self
             .may_write_over::<T>(files, &path)
+            .and_then(|()| value.before_write(files, &self.paths))
             .and_then(|()| Ok(serde_json::to_vec_pretty(value)?))
             .and_then(|bytes| safe_file::replace(&path, |f| write(f, &bytes)));
         match saved {
-            Ok(()) => self.write_log(files),
+            Ok(()) => {
+                value.written(files);
+                self.write_log(files);
+            }
             Err(e) => self.log(files, &path, &format!("not saved, {}", error_kind(&e))),
         }
     }

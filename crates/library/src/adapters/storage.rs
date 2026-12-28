@@ -2,6 +2,7 @@
 //! (they are made again when needed). Nothing is cleaned that holds a game, a save or a setting.
 
 use std::collections::HashSet;
+use std::io;
 use std::path::{Path, PathBuf};
 use vuretro_core::paths::Paths;
 use vuretro_core::storage::{StorageItem, StorageReport};
@@ -80,6 +81,7 @@ pub fn report(paths: &Paths, library_pc: Option<&[PathBuf]>) -> StorageReport {
             is_game_id(&name)
                 && !ids.contains(&name)
                 && !native.join("pc").join(&name).join(INSTALLING).exists()
+                && !is_kept(&native.join("pc").join(&name))
         });
         if left {
             let clean = format!("{LEFTOVER}{name}");
@@ -198,6 +200,41 @@ const LEFTOVER: &str = "leftover:";
 /// The file an installer leaves in a game's folder while it works.
 const INSTALLING: &str = "installing";
 
+/// The mark of a game's folder that must stay (an empty file): it was there when the linked folder
+/// was no longer known, so its game may only look removed (SEC-AUDIT-1.3, R14). The app never takes
+/// a mark away; it goes with the folder when the person removes the game.
+const KEPT: &str = "kept";
+
+fn is_kept(folder: &Path) -> bool {
+    std::fs::symlink_metadata(folder.join(KEPT)).is_ok()
+}
+
+/// Marks every game folder that is there now. All are tried; the first failure is returned.
+pub(super) fn protect_all(paths: &Paths) -> io::Result<()> {
+    let entries = match std::fs::read_dir(paths.native_dir().join("pc")) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let mut result = Ok(());
+    for entry in entries {
+        let marked = entry.and_then(|e| {
+            // the type of the entry itself: a link is not followed
+            let folder = e.file_type()?.is_dir() && e.file_name().to_str().is_some_and(is_game_id);
+            if !folder || is_kept(&e.path()) {
+                return Ok(());
+            }
+            match std::fs::write(e.path().join(KEPT), "") {
+                // the folder went away meanwhile
+                Err(gone) if gone.kind() == io::ErrorKind::NotFound => Ok(()),
+                made => made,
+            }
+        });
+        result = result.and(marked);
+    }
+    result
+}
+
 /// The ids (folder names in `native/pc`) of the games, as the app makes them from their files.
 fn game_ids(library_pc: &[PathBuf]) -> HashSet<String> {
     library_pc
@@ -215,7 +252,8 @@ fn is_game_id(s: &str) -> bool {
 
 /// Delete the folder `native/pc/<id>` of a game that is not in the library any more, with its
 /// Windows, its files and its saves. Only a real folder that is a direct child of `native/pc`, that
-/// no library game uses, that no installer works in and that nothing runs from. The room it gave
+/// no library game uses, that is not marked as kept, that no installer works in and that nothing runs
+/// from. The room it gave
 /// back; a folder that is gone already gives 0.
 fn clean_leftover(paths: &Paths, id: &str, library_pc: Option<&[PathBuf]>) -> Result<u64, String> {
     if !is_game_id(id) {
@@ -238,6 +276,11 @@ fn clean_leftover(paths: &Paths, id: &str, library_pc: Option<&[PathBuf]>) -> Re
     }
     if path.join(INSTALLING).exists() {
         return Err("An installer is working in this folder".into());
+    }
+    if is_kept(&path) {
+        return Err(
+            "This folder may belong to a game of a folder that was linked: it stays".into(),
+        );
     }
     if copies_in_use(&path) {
         return Err("A game is running from this folder: close it first".into());
