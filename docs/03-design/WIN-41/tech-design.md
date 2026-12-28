@@ -1,6 +1,6 @@
 ---
 id: TD-WIN-41
-status: ready (build after RAISE-WRONG-WINE-1)
+status: ready, not built (on hold by the user's word of 2026-12-29; build after RAISE-WRONG-WINE-1)
 date: 2026-12-29
 author-role: ta
 sources: main at e8e4520 (src-tauri/src/front.rs, src-tauri/src/commands/launch.rs, crates/library/src/adapters/{wine_installer,game_fixes}.rs, crates/library/data/game_windows.json); docs/01-business-analysis/spec/pc-game-window.md; docs/08-implementation/reports/engineer/2026-12-10-handoff-win-41-ggst-window.md; tauri 2.12.6 source (Monitor::work_area)
