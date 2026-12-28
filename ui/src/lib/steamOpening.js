@@ -217,6 +217,7 @@ export function createSteamOpening({ report = () => {}, now = () => performance.
         if (guess?.answered) finish();
         return update();
       }
+      if (st.seq < last?.seq) return view; // made before the last one, arrived after it (design 5.1, C6)
       last = st;
       takeOpening(st);
       takeNotice(st.engineNotice);
@@ -275,6 +276,8 @@ export function createSteamOpening({ report = () => {}, now = () => performance.
         if (token.action === 'uninstall' || issue.kind === 'notSetUp') return uninstallToast(issue, { game, settingUp });
         return { text: ST.busy, kind: 'info' };
       }
+      // the call never reached the backend, so no status will tell (C8)
+      if (error && !issueOf(error) && !current) return { text: ST.notStarted, kind: 'error' };
       return !issue && token.action === 'uninstall' && !token.carded ? uninstallToast(null) : null;
     },
 

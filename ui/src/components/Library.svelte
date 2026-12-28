@@ -1,6 +1,7 @@
 <script>
   import { chooseCover, resetCover, regenerateCovers, runInstaller, pcTool, openPcFolder, openPcWizard, openPcSettings, retryBase, baseFailedOf, uninstallSteam } from '../lib/store.svelte.js';
   import { openSteam } from '../lib/steam.svelte.js';
+  import { steamView } from '../lib/steamOpening.svelte.js';
   import { isSteam, isOpen, sourceWords, showsFileRow, showsCoresButton, closeFirst } from '../lib/steamGames.js';
 import { gameScope } from '../lib/scope.js';
 import { hasGameSettings } from '../lib/settingsTabs.js';
@@ -233,7 +234,7 @@ import { app, play, refresh, importRoms, removeRom, removeMany, toggleFavorite, 
       ], `${pickedGames.length} selected`);
     }
     if (!app.selecting) app.selected = g.path;
-    openMenu(e, gameMenuItems(g, menuActions, { baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing, open: isOpen(app, g) }), g.title);
+    openMenu(e, gameMenuItems(g, menuActions, { baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing, open: isOpen(app, g), steamOpening: steamView.now.row }), g.title);
     if (g.system === 'windows' && !isSteam(g)) addDriveEntries(g), addRetryEntry(g);
   }
 

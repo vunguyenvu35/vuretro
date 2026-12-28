@@ -100,6 +100,15 @@ const goneMock = typeof location !== "undefined" && location.hash.includes("gone
 /** The `game-exited` listener of the page: outside Tauri it gets the `#quickexit=` payload once, 600 ms after it subscribed. */
 export function mockGameExitedListen(fn) {
   if (goneMock) goneMock.exited = fn;
+  // STEAM-STARTING-1: ui-shots puts another card beside the opening one (the setup card, a message card)
+  if (typeof location !== 'undefined' && location.hash.includes('steamopen=')) {
+    globalThis.mockCards = {
+      preparing: (line) => preparingFns.forEach((f) => f(line)),
+      prepared: () => preparedFns.forEach((f) => f({ baseStep: false })),
+      quickExit: (kind) => fn({ quickExit: { ...MOCK_QUICK_EXITS[kind], logShown: '~/native.log' } }),
+      exited: () => fn(null),
+    };
+  }
   const q = quickExitKind ? MOCK_QUICK_EXITS[quickExitKind] : null;
   if (!q) return () => {};
   const t = setTimeout(() => fn({ quickExit: { ...q, logShown: q.log.replace(/^\/Users\/me\//, '~/') } }), 600);
@@ -631,10 +640,14 @@ mock.cancel_steam_setup = async () => {
   if (steamNow.state === 'settingUp') steamSet('incomplete');
 };
 mock.open_steam = async () => {
+  if (typeof window !== 'undefined') window.__openCalls = (window.__openCalls ?? 0) + 1; // counted for ui-shots (VSS-12)
   if (steamOpenHash) return steamOpens.press('open');
   if (steamNow.state === 'stopped') steamSet('starting');
 };
-mock.steam_sign_shown = async (a) => steamOpens.signShown(a);
+mock.steam_sign_shown = async (a) => {
+  if (typeof window !== 'undefined') (window.__steamSigns ??= []).push(a.sign);
+  steamOpens.signShown(a);
+};
 mock.steam_space = async () => ({ bytes: 2_300_000_000 });
 mock.remove_steam = async () => {
   if (steamNow.state === 'settingUp') throw { kind: 'busy', log: null, logShown: null };
