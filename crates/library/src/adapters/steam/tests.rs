@@ -4069,12 +4069,17 @@ mod play {
         let a = adapter(sys.clone(), clock);
         // STEAM-TRAY-1: a start takes the resolved engine
         let wine = EngineChoice::stock(Path::new("/x/bin/wine"), "stock");
-        a.start(&wine, command::SteamArg::Uninstall(570)).unwrap();
-        assert!(!a.probe().steam, "the uninstall hand-off");
+        // an Uninstall that starts Steam from cold is followed (REQ-STEAMPATCH-39, DEF-034); one
+        // handed to a Steam that runs is not
         a.start(&wine, command::SteamArg::Shutdown).unwrap();
         assert!(!a.probe().steam, "the shutdown hand-off");
         a.start(&wine, command::SteamArg::AppLaunch(570)).unwrap();
         assert!(!a.probe().steam, "the -applaunch hand-off");
+        let clock = Arc::new(FakeClock::default());
+        let sys = Arc::new(FakeSys::new(clock.clone(), Box::new(|_| steam_procs())));
+        let a = adapter(sys.clone(), clock);
+        a.start(&wine, command::SteamArg::Uninstall(570)).unwrap();
+        assert_eq!(a.child_seen(&[]), ChildSeen::None, "the uninstall hand-off");
     }
 
     /// The tie lines of a Play failure in `notes`.
@@ -6189,7 +6194,6 @@ mod leftover {
     // a Steam started by Uninstall in Steam is followed like any other cold start: while it is not
     // tied to the prefix yet, the next press sees it by the app's child
     #[test]
-    #[ignore = "DEF-034: waits for a ruling, `a_hand_off_child_is_never_steam` expects the opposite"]
     fn a_steam_started_by_uninstall_is_seen_before_it_is_tied() {
         let c = case("uninstall-followed");
         {
