@@ -59,7 +59,7 @@ All in `crates/library/src/adapters/`.
 ## Run 4 (engineer, 2026-12-29): D1 to D4 of test r1
 - `library_folders`: in DXMT's copy, Wine's own are those of `copied_engine`; the copy is only `known`. Without that engine: a folder that is not there, so nothing is put back.
 - `settle_renderer`: `dxmt` is in `ready` before the fetch; `mark_part_left` sets `renderer:part-left` from the disk in the second and the last write. The first write leaves it.
-- `keep`: whole under `.vuretro-new`, then `hard_link` to a free `.vuretro-kept` name. On a disk without hard links a foreign library cannot be kept, so that change stays unfinished (T2).
+- `keep`: whole under `.vuretro-new`, then `hard_link` to a free `.vuretro-kept` name. On a disk without hard links (tried on exFAT): `create_new` under the kept name, compared by bytes.
 - Left open: Wine puts the copy's libraries in, DXMT's release is gone, and a renderer outside the copy is chosen: they are not known then (kept beside, `winemetal.dll` left). By reading.
 
 ## Commands and results
