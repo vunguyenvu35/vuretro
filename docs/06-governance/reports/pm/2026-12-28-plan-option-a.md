@@ -21,11 +21,11 @@ The user chose it on 2026-12-28: "A: bản hoàn chỉnh Mac". The list is fixed
 
 ## 0. The evening of 2026-12-28: order, and what may start
 The user approved tonight's recommendations in advance and expects a report on 2026-12-29 (CD-046 section 8). The order is the coordinator's.
-1. **STEAM-STARTING-1 with DEF-034 slice B: merged 2026-12-29 (1174783)**; it is in the local build for the user, `vuretro-builds/2026-12-29-ef01b77/`. The folder `crates/library/src/adapters/steam/` is free again.
-2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** RAISE-WRONG-WINE-1 (same file) may start now.
+1. **STEAM-STARTING-1 with DEF-034 slice B: merged 2026-12-29 (1174783)**; it is in the local builds for the user, `vuretro-builds/2026-12-29-ef01b77/` and, with all merges up to PC-HANDOFF-1, `vuretro-builds/2026-12-29-6f9ce7a/` (not started by the team). The folder `crates/library/src/adapters/steam/` is free again.
+2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** RAISE-WRONG-WINE-1 (same file) is in progress with WIN-41 on one branch, `design/RAISE-WIN41`; they are merged together.
 3. **SEC-AUDIT-1.3 step 1: merged 2026-12-29 (ef01b77)**, in the same build. DATA-SAFE-SAVES-1 E1 to E3 and SCAN-UNREADABLE-1 may start.
 4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** **E1 to E3: merged 2026-12-29 (868a941).** **SCAN-UNREADABLE-1: merged 2026-12-29 (9147dce).**
-5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **REN-04: merged 2026-12-29 (2707cff).** **May start now:** PC-HANDOFF-1 run 1b, PLAY-LOCK-01. SEC-AUDIT-1.3 step 2 may start too, but not beside PLAY-LOCK-01 (same page files). SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
+5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **REN-04: merged 2026-12-29 (2707cff).** **PC-HANDOFF-1: merged 2026-12-29 (6283a17).** **In progress:** PLAY-LOCK-01, RAISE-WRONG-WINE-1 with WIN-41. SEC-AUDIT-1.3 step 2 may start, but not beside PLAY-LOCK-01 (same page files). SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
 
 Rust builds take turns, Steam first (the coordinator, same evening: start one only when fewer than three run).
 
@@ -59,20 +59,20 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | DATA-SAFE-SAVES-1 R1 (Stop closes a console game properly) | done | **merged 2026-12-28 (62ea62f)** | none |
 | | DATA-SAFE-SAVES-1, E1 to E3 | done | **merged 2026-12-29 (868a941)**; E4 after option A | none |
 | | SCAN-UNREADABLE-1, code | done | **merged 2026-12-29 (9147dce)** | none |
-| | RAISE-WRONG-WINE-1 | E2 T1 | **may start now** (DEF-033 with PANIC-CARD-1 is merged) | none, unless it needs a new native call |
+| | RAISE-WRONG-WINE-1 | E2 T1 | **in progress** on `design/RAISE-WIN41`, before WIN-41 on the same branch; one merge for both | none (level 1 stands, no new native call) |
 | | REN-04 and WIZ-ARCHIVE-CRASH, designs | TA2 | nothing | CRASH: yes, if anything is removed without asking |
 | | WIZ-ARCHIVE 3b, repeat of the flaky test | T1 | a quiet Mac: **no other build for 30 min**; P-11 | P-11 |
 | **Tester round** | what the team can cover of the 18 tries (section 4) | T4 | STEAM-STARTING-1 and slice B merged for the Steam part; the rest can start when a build slot is free | none |
 | **3** | PLAY-LOCK-01 | E5 D1 T2 | STEAM-STARTING-1 merged | spec and screens approved; question 5 of section 5 |
 | | SEC-AUDIT-1.3 with 1.2, step 2 (the notices, ADR-014) | TA1 D1 E2 T1 | STEAM-STARTING-1 merged; not beside PLAY-LOCK-01 (same page files) | none (on recommendation) |
-| | PC-HANDOFF-1, code | E6 TA1 T1 | **started** (run 1b); `launcher.rs` is free since 868a941, so runs 1a, 2c and 3 may follow; the TA checks the short plan | none (on recommendation) |
+| | PC-HANDOFF-1, code | done | **merged 2026-12-29 (6283a17)** | none |
 | | DEF-035 | done | **merged 2026-12-29 (5d47cbf)** | none |
 | | SEC-AUDIT-1.1, design, spec and words | TA1 BA1 D1 | design revision 3 and spec **ready** (bfa1c77) | ADR-015 accepted by the user (CD-048) |
 | **4** | WIZ-ARCHIVE 3b (rebase, new test round), then 4b | E4 T3 | wave 2 repeat; PLAY-LOCK-01 merged | none (spec and screens approved) |
 | | REN-04, code | done | **merged 2026-12-29 (2707cff)** | none; ADR-017 applied on recommendation, Proposed, final review |
-| | WIN-41, the open part (centring, guide note) | TA1 E2 T1 | nothing (P-25 = A on recommendation) | none |
+| | WIN-41, the open part (centring, guide note) | TA1 E2 T1 | RAISE-WRONG-WINE-1, on the same branch; one merge for both (P-25 = A on recommendation) | none |
 | **5** | WIZ-ARCHIVE step 2, then 5b | E3 D1 T2 | 4b merged (REN-04 is, 2707cff) | none |
-| | WIZ-ARCHIVE-CRASH, code | E1 T1 | PC-HANDOFF-1 (`wine_procs/`), 3b and step 2 merged | as wave 2 |
+| | WIZ-ARCHIVE-CRASH, code | E1 T1 | 3b and step 2 merged (`wine_procs/` is on `main`) | as wave 2 |
 | | SEC-AUDIT-1.1, code | E3 T1 | SEC-AUDIT-1.3 step 1 and 4b merged | none (CD-048) |
 | | STEAM-1 slice 4 (guide, contracts, clean-up by the TA's list) | done | **merged 2026-12-29 (367cc1a)** | none |
 | **Build 2** | final build, the user's last tries, full suite | PM1 T1 | all above. The condition for any next build (DATA-SAFE-SAVES-1 with the guide's exception for the memory cards) is met: 868a941 | **"test all"** and the user's final yes |
@@ -83,11 +83,11 @@ The rows add up to about 93 runs. The designs of 2026-12-28 added 15: 8 for SEC-
 
 | Files | Items, in this order |
 |---|---|
-| `crates/library/src/adapters/steam/` | DEF-034 A, STEAM-STARTING-1 with B, DEF-035, STEAM-1 slice 4 (all merged), then PC-HANDOFF-1 (run 1b moves the look at processes to a folder of its own) |
+| `crates/library/src/adapters/steam/` | DEF-034 A, STEAM-STARTING-1 with B, DEF-035, STEAM-1 slice 4 PC-HANDOFF-1 (all merged; the look at the processes is in `adapters/wine_procs/` now) |
 | `crates/core/src/service.rs`, `ports.rs`, `model.rs` | STEAM-STARTING-1 (`ports.rs`, `service/steam.rs`), PLAY-LOCK-01, WIZ-ARCHIVE 3b, 4b, SEC-AUDIT-1.1 |
 | `crates/library/src/adapters/store.rs` | SEC-AUDIT-1.3 with 1.2 (one change), then SEC-AUDIT-1.1 |
-| `crates/library/src/adapters/launcher.rs` | DATA-SAFE-SAVES-1 E3 (merged), then PC-HANDOFF-1 runs 1a, 2c, 3 |
-| `crates/library/src/adapters/wine_installer.rs` | REN-04 (merged), PC-HANDOFF-1, WIN-41, WIZ-ARCHIVE step 2, WIZ-ARCHIVE-CRASH: one at a time |
+| `crates/library/src/adapters/launcher.rs` | DATA-SAFE-SAVES-1 E3, PC-HANDOFF-1 (both merged) |
+| `crates/library/src/adapters/wine_installer.rs` | REN-04 (merged), WIN-41, WIZ-ARCHIVE step 2, WIZ-ARCHIVE-CRASH: one at a time |
 | `src-tauri/src/commands/launch.rs`, `front.rs` | DEF-033 with PANIC-CARD-1, RAISE-WRONG-WINE-1, WIN-41 |
 | `src-tauri/src/main.rs` | STEAM-STARTING-1, SEC-AUDIT-1.3 step 2, WIZ-ARCHIVE 3b (its branch already conflicts here), SEC-AUDIT-1.1 |
 | `ui/src/App.svelte`, `lib/mock.js`, `lib/store.svelte.js` | STEAM-STARTING-1, then PLAY-LOCK-01 and SEC-AUDIT-1.3 step 2 one after the other, WIZ-ARCHIVE 5b |

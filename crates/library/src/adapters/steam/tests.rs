@@ -1,6 +1,7 @@
 //! STEAM-1 slice 1 with a fake machine: no Wine, no Steam, no installer, no network. Every test
 //! works in a folder of its own under the OS temp folder, never in the person's data folder.
 
+use super::super::wine_procs;
 use super::command::{
     self, build, Action, AppDefault, AppExe, SteamArg, APPDEFAULTS, INSTALLER_EXE, STEAM_EXE,
 };
@@ -209,10 +210,11 @@ fn steam_proc(prefix: &Path, pid: u32, program: &str) -> ProcInfo {
         } else {
             OTHER_PREFIX
         },
+        wine: false,
     }
 }
 
-impl SteamSys for Fake {
+impl ProcSys for Fake {
     fn processes(&self) -> Vec<ProcInfo> {
         let mut w = self.w.lock().unwrap();
         w.lists += 1;
@@ -224,12 +226,6 @@ impl SteamSys for Fake {
             }
         }
         w.procs.clone()
-    }
-    fn windows(&self) -> Option<Vec<MacWindow>> {
-        self.w.lock().unwrap().windows.clone()
-    }
-    fn in_dock(&self, pid: u32) -> bool {
-        self.w.lock().unwrap().dock.contains(&pid)
     }
     fn server_dir(&self, _prefix: &Path) -> Option<ServerDir> {
         (!self.w.lock().unwrap().no_server_dir).then(fake_server)
@@ -303,6 +299,15 @@ impl SteamSys for Fake {
         Some(vec![PathBuf::from(format!(
             "/private/tmp/.wine-501/{server}/tmpmap-1"
         ))])
+    }
+}
+
+impl SteamSys for Fake {
+    fn windows(&self) -> Option<Vec<MacWindow>> {
+        self.w.lock().unwrap().windows.clone()
+    }
+    fn in_dock(&self, pid: u32) -> bool {
+        self.w.lock().unwrap().dock.contains(&pid)
     }
     fn free_space(&self, _path: &Path) -> Option<u64> {
         self.w.lock().unwrap().free
@@ -449,6 +454,7 @@ impl SteamSys for Fake {
                 pid: 600,
                 cmd: vec![r"C:\Program Files (x86)\Steam\steamapps\common\a game\game.exe".into()],
                 start_time: 0,
+                wine: false,
             }),
             // only what the prefix's own server reaches (DEF-034)
             "server -k" => {
@@ -485,6 +491,7 @@ impl SteamSys for Fake {
                     pid: 502,
                     cmd: vec!["/x/wswine.bundle/bin/wineserver".into()],
                     start_time: 0,
+                    wine: false,
                 });
             }
         }
@@ -1164,6 +1171,7 @@ fn the_probe_ties_processes_by_the_prefixs_server_and_classifies_by_program() {
         pid,
         cmd: vec![cmd.into()],
         start_time,
+        wine: false,
     };
     let p = look(vec![win(1, r"C:\PROGRAM FILES (X86)\STEAM\Steam.exe", 0)]);
     assert!(p.steam && !p.helper && p.any);
@@ -1199,13 +1207,16 @@ fn the_probe_ties_processes_by_the_prefixs_server_and_classifies_by_program() {
 fn without_the_prefixs_server_directory_nothing_is_the_prefixs() {
     // the prefix cannot be read: fail closed (ADR-011)
     struct Blind(Fake);
-    impl SteamSys for Blind {
+    impl ProcSys for Blind {
         fn processes(&self) -> Vec<ProcInfo> {
             self.0.processes()
         }
         fn descriptor_paths(&self, pid: u32) -> Option<Vec<PathBuf>> {
             self.0.descriptor_paths(pid)
         }
+    }
+
+    impl SteamSys for Blind {
         fn free_space(&self, p: &Path) -> Option<u64> {
             self.0.free_space(p)
         }
@@ -1251,6 +1262,7 @@ fn without_the_prefixs_server_directory_nothing_is_the_prefixs() {
             pid: 2,
             cmd: vec!["/x/bin/wineserver".into()],
             start_time: 0,
+            wine: false,
         },
     ];
     let procs = bed.w().procs.clone();
@@ -1514,6 +1526,7 @@ fn quitting_sends_steams_own_shutdown_before_the_prefix_server_stop_and_nothing_
         pid: 7,
         cmd: vec!["/x/bin/wineserver".into()],
         start_time: 0,
+        wine: false,
     });
     bed.w().calls.clear();
     a.shutdown();
@@ -2328,7 +2341,7 @@ fn the_prefix_is_made_with_the_one_builders_environment() {
 #[test]
 fn a_look_at_the_processes_reads_no_environment_and_each_process_once() {
     use sysinfo::UpdateKind;
-    let k = real::refresh_kind();
+    let k = wine_procs::real::refresh_kind();
     assert_eq!(k.environ(), UpdateKind::Never);
     assert_eq!(k.cmd(), UpdateKind::OnlyIfNotSet);
     assert_eq!(k.user(), UpdateKind::OnlyIfNotSet);
@@ -2622,6 +2635,7 @@ fn a_cold_start_writes_three_values_then_starts_steam_on_the_same_engine() {
         pid: 502,
         cmd: vec![bin.join("wineserver").to_string_lossy().into_owned()],
         start_time: 0,
+        wine: false,
     }];
     bed.w().seq.clear();
     a.open().unwrap();
@@ -2971,11 +2985,13 @@ fn the_prefix_tie_does_not_depend_on_the_engine_path() {
                 pid: 502,
                 cmd: vec![bin.join("wineserver").to_string_lossy().into_owned()],
                 start_time: 0,
+                wine: false,
             },
             ProcInfo {
                 pid: 503,
                 cmd: vec![bin.join("wine64-preloader").to_string_lossy().into_owned()],
                 start_time: 0,
+                wine: false,
             },
         ]
     };
@@ -3002,6 +3018,7 @@ mod play {
     use super::super::probe::{tied, Look};
     use super::super::real::{self, RealSys};
     use super::super::*;
+    use super::wine_procs::real::keep_user;
     use super::FakeChild;
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex};
@@ -3122,6 +3139,7 @@ mod play {
             pid,
             cmd: cmd.iter().map(|s| s.to_string()).collect(),
             start_time: 0,
+            wine: false,
         }
     }
 
@@ -3495,11 +3513,11 @@ mod play {
     #[test]
     fn processes_of_an_unknown_user_are_never_kept() {
         // TA conformance slice 3, M3: fail closed
-        assert!(!real::keep_user(None::<&u32>, Some(&501)));
-        assert!(!real::keep_user(None::<&u32>, None));
-        assert!(real::keep_user(Some(&501u32), Some(&501)));
-        assert!(!real::keep_user(Some(&501u32), Some(&502)));
-        assert!(!real::keep_user(Some(&501u32), None));
+        assert!(!keep_user(None::<&u32>, Some(&501)));
+        assert!(!keep_user(None::<&u32>, None));
+        assert!(keep_user(Some(&501u32), Some(&501)));
+        assert!(!keep_user(Some(&501u32), Some(&502)));
+        assert!(!keep_user(Some(&501u32), None));
     }
 
     // ---- signed in (tech design 4.2 step 2; RULE-WINE-29) ----
@@ -3620,7 +3638,7 @@ mod play {
         }
     }
 
-    impl SteamSys for FakeSys {
+    impl ProcSys for FakeSys {
         fn processes(&self) -> Vec<ProcInfo> {
             *self.probes.lock().unwrap() += 1;
             let gone = self.gone.lock().unwrap().clone();
@@ -3629,6 +3647,44 @@ mod play {
                 .filter(|p| !gone.contains(&p.pid))
                 .collect()
         }
+        fn server_dir(&self, prefix: &Path) -> Option<ServerDir> {
+            *self.server_reads.lock().unwrap() += 1;
+            (prefix == Path::new(PREFIX)).then(our_server)
+        }
+        fn descriptor_paths(&self, pid: u32) -> Option<Vec<PathBuf>> {
+            HOLDS.with(|h| h.borrow().get(&pid).cloned().flatten())
+        }
+        fn region_walk(
+            &self,
+            pid: u32,
+            from: u64,
+            max_calls: u32,
+            budget: Duration,
+            hit: &dyn Fn(&Path) -> bool,
+        ) -> WalkStep {
+            fake_regions(pid, from, max_calls, budget, hit)
+        }
+        fn now_secs(&self) -> u64 {
+            self.clock.now().as_secs()
+        }
+        fn alive(&self, pid: u32, start_time: u64) -> bool {
+            *self.alive_checks.lock().unwrap() += 1;
+            let gone = self.gone.lock().unwrap().clone();
+            (self.procs)(self.t())
+                .iter()
+                .any(|p| p.pid == pid && p.start_time == start_time && !gone.contains(&pid))
+        }
+        fn processes_of(&self, pids: &[u32]) -> Vec<ProcInfo> {
+            // a look at these PIDs only: not counted as a full look
+            let gone = self.gone.lock().unwrap().clone();
+            (self.procs)(self.t())
+                .into_iter()
+                .filter(|p| pids.contains(&p.pid) && !gone.contains(&p.pid))
+                .collect()
+        }
+    }
+
+    impl SteamSys for FakeSys {
         fn free_space(&self, _path: &Path) -> Option<u64> {
             None
         }
@@ -3716,26 +3772,6 @@ mod play {
             }
             (self.active)(self.t()).ok_or_else(|| "the key is not there".to_string())
         }
-        fn server_dir(&self, prefix: &Path) -> Option<ServerDir> {
-            *self.server_reads.lock().unwrap() += 1;
-            (prefix == Path::new(PREFIX)).then(our_server)
-        }
-        fn descriptor_paths(&self, pid: u32) -> Option<Vec<PathBuf>> {
-            HOLDS.with(|h| h.borrow().get(&pid).cloned().flatten())
-        }
-        fn region_walk(
-            &self,
-            pid: u32,
-            from: u64,
-            max_calls: u32,
-            budget: Duration,
-            hit: &dyn Fn(&Path) -> bool,
-        ) -> WalkStep {
-            fake_regions(pid, from, max_calls, budget, hit)
-        }
-        fn now_secs(&self) -> u64 {
-            self.clock.now().as_secs()
-        }
         fn drive_links(&self, _prefix: &Path) -> Vec<(char, PathBuf)> {
             self.drives.clone()
         }
@@ -3747,21 +3783,6 @@ mod play {
         }
         fn steam_engine_look(&self, stock: &Path) -> EngineChoice {
             self.steam_engine_ensure(stock, false)
-        }
-        fn alive(&self, pid: u32, start_time: u64) -> bool {
-            *self.alive_checks.lock().unwrap() += 1;
-            let gone = self.gone.lock().unwrap().clone();
-            (self.procs)(self.t())
-                .iter()
-                .any(|p| p.pid == pid && p.start_time == start_time && !gone.contains(&pid))
-        }
-        fn processes_of(&self, pids: &[u32]) -> Vec<ProcInfo> {
-            // a look at these PIDs only: not counted as a full look
-            let gone = self.gone.lock().unwrap().clone();
-            (self.procs)(self.t())
-                .into_iter()
-                .filter(|p| pids.contains(&p.pid) && !gone.contains(&p.pid))
-                .collect()
         }
         fn signal(&self, pid: u32, kill: bool) {
             self.calls.lock().unwrap().push(format!(
@@ -4208,6 +4229,7 @@ mod play {
                     pid: 300,
                     cmd: vec!["/x/wswine.bundle/bin/wine".into(), "steam.exe".into()],
                     start_time: if t < 20.0 { 0 } else { 50 },
+                    wine: false,
                 }]
             }),
         );
@@ -5379,6 +5401,7 @@ mod play {
                     pid: *pid,
                     cmd: cmd.clone(),
                     start_time: *start,
+                    wine: false,
                 })
                 .collect();
             v.sort_by_key(|p| p.pid);
@@ -5402,18 +5425,21 @@ mod play {
                             vec![PENTASMA.into()]
                         },
                         start_time: 100,
+                        wine: false,
                     },
                     // an old loader-named process: never read again
                     ProcInfo {
                         pid: 201,
                         cmd: vec!["wine64-preloader".into()],
                         start_time: 10,
+                        wine: false,
                     },
                     // a young process that matched at once: never read again
                     ProcInfo {
                         pid: 202,
                         cmd: vec![STEAM_WIN.into()],
                         start_time: 100,
+                        wine: false,
                     },
                 ]
             }),
@@ -5773,6 +5799,7 @@ mod leftover {
             pid,
             cmd: vec![program.into()],
             start_time,
+            wine: false,
         }
     }
 
@@ -6767,7 +6794,7 @@ mod leftover {
         wine: PathBuf,
     }
 
-    impl SteamSys for Only {
+    impl ProcSys for Only {
         fn processes(&self) -> Vec<ProcInfo> {
             self.real.processes_of(&self.pids)
         }
@@ -6801,6 +6828,9 @@ mod leftover {
             assert!(self.pids.contains(&pid));
             self.real.signal_if(pid, start_time, kill)
         }
+    }
+
+    impl SteamSys for Only {
         fn free_space(&self, _: &Path) -> Option<u64> {
             None
         }
@@ -6853,6 +6883,7 @@ mod leftover {
 
     #[test]
     fn of_two_real_processes_only_the_one_of_our_prefix_is_ended() {
+        let _lock = crate::adapters::wine_procs::tests::stand_ins(false);
         use std::os::unix::process::{CommandExt, ExitStatusExt};
         let root = temp("left-real");
         let paths = Paths::new(root.join("data"));
@@ -6861,7 +6892,7 @@ mod leftover {
         let mut children = Children(Vec::new());
         for prefix in [&ours, &other] {
             std::fs::create_dir_all(prefix).unwrap();
-            let dir = super::super::tie_macos::server_dir(prefix).unwrap();
+            let dir = wine_procs::tie_macos::server_dir(prefix).unwrap();
             let held = root.join("tmp").join(dir.uid_dir()).join(dir.server());
             std::fs::create_dir_all(&held).unwrap();
             let file = held.join("tmpmap-1");
@@ -7353,11 +7384,13 @@ mod window {
                     pid: 9,
                     cmd: vec![r"C:\windows\regedit.exe".into()],
                     start_time: 0,
+                    wine: false,
                 },
                 ProcInfo {
                     pid: 502,
                     cmd: vec!["/x/bin/wineserver".into()],
                     start_time: 0,
+                    wine: false,
                 },
             ];
             assert_eq!(start(&a).unwrap(), cold(StartEngine::Leftover));
@@ -7420,6 +7453,7 @@ mod window {
             pid: 502,
             cmd: vec!["/x/bin/wineserver".into()],
             start_time: 0,
+            wine: false,
         };
         bed.w().procs.push(server);
         assert_eq!(facts(2.0), (No, false, false, true));
@@ -7435,6 +7469,7 @@ mod window {
             pid: 9,
             cmd: vec![r"C:\windows\system32\winedevice.exe".into()],
             start_time: 0,
+            wine: false,
         }];
         assert_eq!(facts(7.0), (No, false, false, false));
         bed.done();

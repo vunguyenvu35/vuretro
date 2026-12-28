@@ -67,6 +67,9 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 45 | **[ngày 2026-12-29, chưa duyệt]** REN-04: nếu chỗ của một thư viện là một liên kết hoặc thư mục, app để nguyên và chỉ báo **một lần**, ở lần đổi renderer đó | Không đụng vào thứ bạn tự đặt, không báo lặp lại mỗi lần Play. Game có thể chạy không đúng | Báo ở mọi lần Play | |
 | 46 | **[ngày 2026-12-29, chưa duyệt]** SCAN-UNREADABLE-1 (nói rõ thêm dòng 20): nếu bạn chỉ liên kết một thư mục và chưa từng thêm hoặc cài game nào vào vuretro, thì Disk space không mời dọn thư mục game nào | App chưa có thư mục `roms` nên không chắc đã thấy hết game. Chỉ tốn dung lượng, không mất save, và ít người gặp | Coi như không có game riêng và vẫn mời dọn | |
 | 47 | **[ngày 2026-12-29, chưa duyệt]** SCAN-UNREADABLE-1, giới hạn: ổ rời đã rút mà thư mục gắn ổ còn một file thường, thì game trên ổ đó vẫn trông như đã xóa và có thể được mời dọn | App không phân biệt được với một thư mục bình thường. Clean vẫn hỏi lại trước khi xóa | Nhớ ổ nào chứa game và không mời dọn khi thiếu ổ (tốn thêm công) | |
+| 48 | **[ngày 2026-12-29, chưa duyệt]** PC-HANDOFF-1 (con số thật của dòng 11 và 16): một chương trình còn sót mà không làm gì thì được bỏ qua sau khoảng **11 phút** kể từ khi trình khởi động của game đóng, hoặc khoảng **10 phút** sau khi game đóng. "Playing" tắt, và chương trình đó **không bị tắt** | Bạn không phải bấm Stop vì một chương trình quên đóng | Đổi con số, hoặc chờ mãi tới khi bấm Stop | |
+| 49 | **[ngày 2026-12-29, chưa duyệt]** PC-HANDOFF-1: chương trình từng hiện cửa sổ thì **không bao giờ** bị bỏ qua. Khi app không chắc, "Playing" vẫn bật và bạn bấm Stop để kết thúc | Không bao giờ nhầm một game đang chờ bạn là đã xong. Đôi khi phải bấm Stop bằng tay | Bỏ qua sau một thời gian dài; có thể mất nút Stop của game đang chạy | |
+| 50 | **[ngày 2026-12-29, chưa duyệt]** PC-HANDOFF-1, giới hạn (R8): các con số 1%, 60 giây, 10 phút được chọn, chưa đo. Một game dùng dưới 1% bộ xử lý ở mọi phút, và không lần nào app nhìn thấy cửa sổ của nó (khoảng mười một lần nhìn), vẫn có thể bị coi là đã xong | Rất hiếm. Game chạy tiếp, không mất gì; chỉ mất nút Stop và thời gian chơi từ lúc đó | Đo với game thật rồi chỉnh | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
@@ -126,7 +129,7 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 **Không nằm trong phần này:** 13 mục nhỏ về Steam đã ghi lại (có trong [kế hoạch](2026-12-28-plan-option-a.md), phần 0a). STEAM-LGPL-REL-1 chỉ cần làm trước khi đưa bản build cho người khác. PC-HANDOFF-1 và RAISE-WRONG-WINE-1 vẫn làm trong danh sách 37, nhưng không giữ tính năng Steam mở.
 
 ## B. Buổi thử cuối, chỉ bạn làm được (khoảng 35 phút, nghỉ giữa chừng được)
-**Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau. **Bản thử ngày 2026-12-29** (chưa phải bản cuối; có thẻ "Opening Steam…" và SEC-AUDIT-1.3 bước 1, chưa có bước 2): `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-ef01b77/Vuretro.app`. Các bước thử của bản này nằm trong `THU-NGHIEM.md` cạnh app; bước nào đã đạt ở đó và không có thay đổi sau đó thì không phải làm lại.
+**Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau. **Bản thử mới nhất:** `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-6f9ce7a/`, có `THU-NGHIEM.md` bên cạnh (chưa ai mở app này). **Bản thử trước đó, ngày 2026-12-29** (chưa phải bản cuối; có thẻ "Opening Steam…" và SEC-AUDIT-1.3 bước 1, chưa có bước 2): `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-ef01b77/Vuretro.app`. Các bước thử của bản này nằm trong `THU-NGHIEM.md` cạnh app; bước nào đã đạt ở đó và không có thay đổi sau đó thì không phải làm lại.
 
 **Bắt đầu (2 phút)**
 
@@ -150,9 +153,11 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 | 6c | Nếu bạn có game chạy từ đĩa (PS2, Saturn, Dreamcast, GameCube): bấm Stop và bấm giờ tới khi cửa sổ game mất. Nên dùng game mà bạn không tiếc file save | Mất mấy giây? Gần 10 giây trở lên thì báo nhóm | DATA-SAFE-SAVES-1 |
 | 6d | Trong lúc làm 6a đến 6c, nhìn thanh tiêu đề của cửa sổ game | Có câu nào về save không, ví dụ "the game's save could not be written" hoặc "started from the game's own last save"? Nếu có, chép lại và ghi bạn vừa làm gì | DATA-SAFE-SAVES-1 |
 | 6e | Mở một game Mega Drive, Master System hoặc Game Gear, nếu bạn có | Game có mở lên không, hay tắt ngay? | GENESIS-CRASH-1 |
-| 6f | Với một game Windows dùng Direct3D 11: chọn renderer DXMT rồi Play; đổi sang renderer của Wine rồi Play; đổi lại DXMT rồi Play | Cả ba lần game có lên hình không? Có thẻ báo nào không? Gửi nhóm `~/Library/Application Support/dev.vuvn.vuretro/logs/renderer.log` | REN-04 |
+| 6f | Với một game Windows dùng Direct3D 11: chọn renderer DXMT rồi Play; đổi sang renderer của Wine rồi Play; đổi lại DXMT rồi Play | Hai lần với DXMT game có lên hình như nhau không? (Với renderer của Wine, game Direct3D 11 có thể không lên hình, đó không phải lỗi.) Có thẻ báo nào không? Gửi nhóm `~/Library/Application Support/dev.vuvn.vuretro/logs/renderer.log` | REN-04 |
 | 6g | Chỉ khi máy chưa từng tải DXVK: tắt mạng, chọn DXVK cho một game Windows rồi Play, sau đó thoát game và bật mạng lại | Game có vẫn mở không? Sau khi thoát, thẻ có nói "DXVK could not be added" và đọc có dễ hiểu không? | REN-04 |
 | 6h | Nếu muốn: liên kết một thư mục game nằm trong Documents. Khi macOS hỏi quyền thì từ chối. Mở Settings, Data, Disk space, nhưng **đừng bấm Clean**. Sau đó cho phép lại trong System Settings | Có mục "Left behind by a removed game" nào không? (không được có) | SCAN-UNREADABLE-1 |
+| 6i | Play một game Windows **có trình khởi động riêng** (launcher mở trước, rồi game mới lên). Chơi vài phút, bấm Stop. Nếu tiện, làm lại và thoát bằng menu của game | "Playing" có còn suốt lúc chơi không? Stop có tắt game không? Thời gian chơi có đúng không? | PC-HANDOFF-1 |
+| 6j | Play rồi thoát một game Windows bình thường | "Playing" có tắt nhanh như trước không? | PC-HANDOFF-1 |
 
 **Phần 2: Steam (khoảng 15 phút)**
 
@@ -179,6 +184,7 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - Khôi phục bản sao lưu trên dữ liệu thật.
 - SEC-AUDIT-1.3 bước 1 (đọc và lưu thư viện an toàn): mới chạy với dữ liệu giả, chưa chạy trong app hoặc với thư viện thật. Lưu bị lỗi hiện chỉ thấy trong `logs/data.log`.
 - File save mà 11 bộ giả lập mặc định tự ghi (có Saturn, DS, Dreamcast, GameCube, PS2, PSP, 3DS): mới biết qua đọc code và tài liệu, và vuretro chưa bảo vệ đủ.
+- Game Windows có trình khởi động riêng (PC-HANDOFF-1): thử với Wine thật và chương trình nhỏ tự làm. Chưa thử với game thật, game toàn màn hình, hoặc khi máy ngủ giữa chừng (bước 6i, 6j).
 - Thư mục game không đọc được (SCAN-UNREADABLE-1): thử với thư mục thật và ảnh đĩa nhỏ. Chưa thử trong app, với ổ USB thật, ổ mạng, iCloud, hoặc khi chính macOS từ chối quyền (bước 6h).
 - Đổi renderer của game Windows (REN-04): thử với file tự làm, Wine thật ngoài app và trang thử với dữ liệu mẫu. Chưa thử trong app, với game thật, hoặc với DXVK, DXMT, D3DMetal thật (bước 6f, 6g). Game từng đổi renderer bằng bản cũ mà không còn dấu nào thì app không tự sửa được.
 - Stop đóng game máy console đúng cách, và ghi save an toàn với hai bản sao: mới chạy với bộ giả lập giả và, không có cửa sổ, với ba bộ thật (Game Boy, Game Boy Advance, và Mega Drive chỉ sau khi người kiểm tra tạm sửa lỗi GENESIS-CRASH-1 trong bản riêng), dùng game tự làm. Chưa thử trong app hoặc với game thật (bước 6a đến 6d).

@@ -11,12 +11,14 @@
 //! server directory as regular files (`tmpmap-*`, type REG), and its Unix sockets carry no path
 //! (`->0x...`). A process whose only tie is a socket would be "not ours".
 
+use super::matching::LOADERS;
 use super::{ServerDir, WalkEnd, WalkStep};
 use std::ffi::CStr;
 use std::mem::size_of;
 use std::os::raw::{c_char, c_int, c_void};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// `PROC_PIDFDVNODEPATHINFO` of `<sys/proc_info.h>` (not in the `libc` crate).
 const PROC_PIDFDVNODEPATHINFO: c_int = 2;
@@ -195,9 +197,12 @@ pub(super) fn region_paths(
 /// Whether process `pid` still runs and started at `start_time` (seconds since the epoch, as the
 /// process table gives it): one `proc_pidinfo(PROC_PIDTBSDINFO)` call, for the steady follow.
 pub(super) fn alive(pid: u32, start_time: u64) -> bool {
-    let Ok(pid) = c_int::try_from(pid) else {
-        return false;
-    };
+    bsd_info(pid).is_some_and(|info| info.pbi_start_tvsec == start_time)
+}
+
+/// The kernel's short record of process `pid`; `None` when it cannot be read.
+fn bsd_info(pid: u32) -> Option<libc::proc_bsdinfo> {
+    let pid = c_int::try_from(pid).ok()?;
     // SAFETY: an all-zero struct of plain integers and byte arrays is valid.
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     let size = size_of::<libc::proc_bsdinfo>() as c_int;
@@ -211,7 +216,64 @@ pub(super) fn alive(pid: u32, start_time: u64) -> bool {
             size,
         )
     };
-    n == size && info.pbi_start_tvsec == start_time
+    (n == size).then_some(info)
+}
+
+/// Whether process `pid`, still the one that started at `start_time`, runs under the short name of
+/// a Wine loader. `pbi_comm` holds 15 characters, so the longest name is there without its last.
+pub(super) fn is_loader(pid: u32, start_time: u64) -> bool {
+    bsd_info(pid).is_some_and(|info| {
+        let name: Vec<u8> = info
+            .pbi_comm
+            .iter()
+            .map(|c| *c as u8)
+            .take_while(|c| *c != 0)
+            .collect();
+        info.pbi_start_tvsec == start_time
+            && LOADERS
+                .iter()
+                .any(|l| name == l.as_bytes()[..l.len().min(info.pbi_comm.len() - 1)])
+    })
+}
+
+/// The processor time (user and system) of process `pid`, still the one that started at `start_time`.
+/// The kernel counts it in ticks. How many make a second is asked of `hw.tbfrequency`, because
+/// `mach_timebase_info` tells a program under Rosetta that a tick is a nanosecond, which it is not.
+pub(super) fn cpu_time(pid: u32, start_time: u64) -> Option<Duration> {
+    let id = c_int::try_from(pid).ok()?;
+    // SAFETY: an all-zero struct of plain integers is valid.
+    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    // SAFETY: the flavour asks for exactly this struct, which the call fills.
+    let failed = unsafe {
+        libc::proc_pid_rusage(
+            id,
+            libc::RUSAGE_INFO_V2,
+            &mut info as *mut libc::rusage_info_v2 as *mut libc::rusage_info_t,
+        )
+    };
+    // asked after it: the time is of this process, and not of one that got its PID since
+    if failed != 0 || !alive(pid, start_time) {
+        return None;
+    }
+    let ticks = u128::from(info.ri_user_time) + u128::from(info.ri_system_time);
+    let nanos = ticks * 1_000_000_000 / u128::from(ticks_per_second()?);
+    Some(Duration::from_nanos(u64::try_from(nanos).ok()?))
+}
+
+fn ticks_per_second() -> Option<u64> {
+    let mut ticks: u64 = 0;
+    let mut size = size_of::<u64>();
+    // SAFETY: the name ends with a NUL, and `ticks` is `size` bytes; nothing is set.
+    let failed = unsafe {
+        libc::sysctlbyname(
+            c"hw.tbfrequency".as_ptr(),
+            &mut ticks as *mut u64 as *mut c_void,
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    (failed == 0 && size == size_of::<u64>() && ticks > 0).then_some(ticks)
 }
 
 /// Send SIGKILL (`kill`) or SIGTERM to process `pid`, only when it still runs and started at
@@ -230,7 +292,7 @@ pub(super) fn signal_if(pid: u32, start_time: u64, kill: bool) -> bool {
 }
 
 /// The Wine server directory of `prefix`: `stat` of the folder and this user's ID.
-pub(super) fn server_dir(prefix: &Path) -> Option<ServerDir> {
+pub(in crate::adapters) fn server_dir(prefix: &Path) -> Option<ServerDir> {
     let meta = std::fs::metadata(prefix).ok()?;
     // SAFETY: getuid has no preconditions and cannot fail.
     let uid = unsafe { libc::getuid() };

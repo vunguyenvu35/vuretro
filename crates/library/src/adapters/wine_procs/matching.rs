@@ -26,6 +26,21 @@ pub struct ProcInfo {
     pub cmd: Vec<String>,
     /// When it started (seconds since the epoch): with the PID, which process it is.
     pub start_time: u64,
+    /// Whether its short name is one of Wine's loaders. Read for games only: always false in a look
+    /// for Steam.
+    pub wine: bool,
+}
+
+/// Which processes a look takes for Wine's (tech design PC-HANDOFF-1, section 3). The owner of a look
+/// hands it in once; without one it is Steam's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Rule {
+    /// The first argument is a Windows path; arguments that said something are never read again.
+    #[default]
+    Steam,
+    /// Also a process with the short name of a Wine loader, whatever its arguments say (a game can
+    /// show `game.exe`); the arguments of a young process are read again at every look.
+    Games,
 }
 
 /// The process table a look reads (sysinfo's on the real machine): a command line is read when
@@ -44,7 +59,37 @@ pub trait ProcTable {
 #[derive(Debug, Default)]
 pub struct ArgvRecheck {
     pending: Vec<u32>,
+    rule: Rule,
 }
+
+impl ArgvRecheck {
+    pub fn new(rule: Rule) -> ArgvRecheck {
+        ArgvRecheck {
+            pending: Vec::new(),
+            rule,
+        }
+    }
+
+    /// Whether the arguments of `p` are to be read again at the next look. For games every young
+    /// process: it can show its parent's arguments for a moment (RULE-WINE-82), so the last read
+    /// comes after its first 5 s.
+    fn asks_again(&self, p: &ProcInfo, now: u64) -> bool {
+        now.saturating_sub(p.start_time) < SETTLED_SECS
+            && (self.rule == Rule::Games || needs_reread(&p.cmd))
+    }
+
+    /// The young of `procs`, read by a look at some processes only, are read again too.
+    pub fn add(&mut self, procs: &[ProcInfo], now: u64) {
+        for p in procs {
+            if self.asks_again(p, now) && !self.pending.contains(&p.pid) {
+                self.pending.push(p.pid);
+            }
+        }
+    }
+}
+
+/// The names of Wine's loader.
+pub(super) const LOADERS: [&str; 4] = ["wine", "wine64", "wine-preloader", "wine64-preloader"];
 
 /// Whether a command line says nothing yet: empty, or the name of Wine's loader (`wine`,
 /// `wine64`, `wine-preloader`, `wine64-preloader`) or of `start.exe`, before Wine rewrites it.
@@ -54,11 +99,7 @@ pub fn needs_reread(cmd: &[String]) -> bool {
     };
     let name = file_name(first.trim_start_matches('"'));
     let name = name.split(' ').next().unwrap_or_default();
-    name.is_empty()
-        || matches!(
-            name,
-            "wine" | "wine64" | "wine-preloader" | "wine64-preloader" | "start.exe"
-        )
+    name.is_empty() || name == "start.exe" || LOADERS.contains(&name)
 }
 
 /// One look at `table`: the young unrecognised processes of the last look are read again first,
@@ -71,7 +112,7 @@ pub fn look(table: &mut dyn ProcTable, recheck: &mut ArgvRecheck, now: u64) -> V
     let procs = table.list();
     recheck.pending = procs
         .iter()
-        .filter(|p| now.saturating_sub(p.start_time) < SETTLED_SECS && needs_reread(&p.cmd))
+        .filter(|p| recheck.asks_again(p, now))
         .map(|p| p.pid)
         .collect();
     procs
@@ -96,6 +137,13 @@ pub fn is_candidate(cmd: &[String]) -> bool {
     };
     let b = first.trim_start_matches('"').as_bytes();
     b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\'
+}
+
+impl Rule {
+    /// Whether `p` is looked at: the tie alone then decides whether it is the prefix's.
+    pub fn takes(self, p: &ProcInfo) -> bool {
+        (self == Rule::Games && p.wine) || is_candidate(&p.cmd)
+    }
 }
 
 /// The program of a Wine process: its first argument up to and including the first `.exe` (any
@@ -248,6 +296,7 @@ enum Verdict {
 /// server name).
 #[derive(Default)]
 pub struct Tie {
+    rule: Rule,
     verdicts: Mutex<HashMap<u32, (u64, String, Verdict)>>,
     regions: Mutex<RegionStats>,
 }
@@ -289,6 +338,13 @@ fn order(kind: Kind) -> u8 {
 }
 
 impl Tie {
+    pub fn new(rule: Rule) -> Tie {
+        Tie {
+            rule,
+            ..Tie::default()
+        }
+    }
+
     /// The candidates of `procs` that hold `server` open, by their descriptors only (every one of
     /// them is looked at).
     pub fn ours<'a>(
@@ -332,7 +388,7 @@ impl Tie {
         if full {
             verdicts.retain(|pid, _| procs.iter().any(|p| p.pid == *pid));
         }
-        let candidates: Vec<&ProcInfo> = procs.iter().filter(|p| is_candidate(&p.cmd)).collect();
+        let candidates: Vec<&ProcInfo> = procs.iter().filter(|p| self.rule.takes(p)).collect();
         self.regions
             .lock()
             .unwrap_or_else(|e| e.into_inner())

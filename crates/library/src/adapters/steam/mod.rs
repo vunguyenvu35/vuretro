@@ -11,11 +11,11 @@
 //! The games Steam installed (slice 2) are read from its manifests by `library`, with the
 //! KeyValues reader `vdf`: plain file reading, built on every platform with `guard`. The setup,
 //! client, probe, command builder and removal (slice 1) are macOS only, and so is Play (slice 3):
-//! which processes are the prefix's (`matching`, ADR-011: they hold its Wine server directory
-//! open, read by `tie_macos`), whether someone is signed in (`registry`), and the game started
-//! through Steam and followed by its own processes (`play`). `starting` guards a start under way,
-//! `leftover` ends what an earlier Steam left running, `window` looks for Steam's window, and
-//! `engine_copy` makes Steam's own patched copy of the engine.
+//! which processes are the prefix's (`wine_procs::matching`, ADR-011: they hold its Wine server
+//! directory open, read by `wine_procs::tie_macos`), whether someone is signed in (`registry`),
+//! and the game started through Steam and followed by its own processes (`play`). `starting`
+//! guards a start under way, `leftover` ends what an earlier Steam left running, `window` looks for
+//! Steam's window, and `engine_copy` makes Steam's own patched copy of the engine.
 
 pub mod guard;
 pub mod library;
@@ -31,8 +31,6 @@ pub mod engine_copy;
 mod leftover;
 #[cfg(target_os = "macos")]
 mod log;
-#[cfg(target_os = "macos")]
-mod matching;
 #[cfg(target_os = "macos")]
 mod play;
 #[cfg(target_os = "macos")]
@@ -50,12 +48,14 @@ mod starting;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
 #[cfg(target_os = "macos")]
-mod tie_macos;
-#[cfg(target_os = "macos")]
 mod window;
 #[cfg(target_os = "macos")]
 mod window_macos;
 
+#[cfg(target_os = "macos")]
+use super::wine_procs::matching;
+#[cfg(target_os = "macos")]
+pub use super::wine_procs::ProcSys;
 #[cfg(target_os = "macos")]
 pub use matching::{
     classify, is_candidate, look, needs_reread, program_of, ArgvRecheck, Drives, Kind, ProcInfo,
@@ -152,9 +152,7 @@ pub(crate) enum ChildSeen {
 
 #[cfg(target_os = "macos")]
 /// What the adapter needs from the machine. The real one is `real::RealSys`.
-pub trait SteamSys: Send + Sync {
-    /// The processes of this user.
-    fn processes(&self) -> Vec<ProcInfo>;
+pub trait SteamSys: ProcSys {
     /// The bytes free on the volume of `path`; `None` when it cannot be read.
     fn free_space(&self, path: &Path) -> Option<u64>;
     /// The Wine of the Sikarugir engine, when it is on the Mac (never fetches).
@@ -200,49 +198,6 @@ pub trait SteamSys: Send + Sync {
     fn query(&self, _cmd: &Built, _limit: Duration, _log: &Path) -> Result<String, String> {
         Err("this machine cannot run a query".into())
     }
-    /// The prefix's Wine server directory, from `stat` of the prefix and this user's ID; worked
-    /// out at each probe (the prefix may have been made again). `None`: it cannot be read.
-    fn server_dir(&self, _prefix: &Path) -> Option<ServerDir> {
-        None
-    }
-    /// The paths of the files a process holds open; `None` when they cannot be read. Paths
-    /// only: no file is opened, no content read.
-    fn descriptor_paths(&self, _pid: u32) -> Option<Vec<PathBuf>> {
-        None
-    }
-    /// Walk a process's file-backed memory regions from address `from` until `hit` is true for
-    /// one's path, within `max_calls` calls and `budget` of time (the region pass; revision
-    /// 2026-12-23). Paths only.
-    fn region_walk(
-        &self,
-        _pid: u32,
-        from: u64,
-        _max_calls: u32,
-        _budget: Duration,
-        _hit: &dyn Fn(&Path) -> bool,
-    ) -> WalkStep {
-        WalkStep::failed(from)
-    }
-    /// Now, in seconds since the epoch (the clock of process start times).
-    fn now_secs(&self) -> u64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs())
-    }
-    /// Whether process `pid` still runs with this start time (a check of one process, for the
-    /// steady follow; TA r9 test result ruling 1).
-    fn alive(&self, pid: u32, start_time: u64) -> bool {
-        self.processes_of(&[pid])
-            .iter()
-            .any(|p| p.start_time == start_time)
-    }
-    /// Those of `pids` that still run, as they are now (a look at these processes only).
-    fn processes_of(&self, pids: &[u32]) -> Vec<ProcInfo> {
-        self.processes()
-            .into_iter()
-            .filter(|p| pids.contains(&p.pid))
-            .collect()
-    }
     /// The prefix's drive letters (`<prefix>/dosdevices/<x>:`) and where each leads. Empty when
     /// they cannot be read (then only `C:` is known).
     fn drive_links(&self, _prefix: &Path) -> Vec<(char, PathBuf)> {
@@ -250,11 +205,6 @@ pub trait SteamSys: Send + Sync {
     }
     /// Send SIGTERM (`kill` false) or SIGKILL (`kill` true) to one process, by its PID.
     fn signal(&self, _pid: u32, _kill: bool) {}
-    /// Send SIGTERM or SIGKILL (`kill`) to process `pid`, only while it is still the one that
-    /// started at `start_time` (checked right before the signal). Whether it was sent.
-    fn signal_if(&self, _pid: u32, _start_time: u64, _kill: bool) -> bool {
-        false
-    }
     /// `path` with every link and `.`/`..` resolved; `None` when it does not exist.
     fn canonical(&self, path: &Path) -> Option<PathBuf> {
         std::fs::canonicalize(path).ok()
