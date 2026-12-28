@@ -741,7 +741,7 @@ mod tests {
         let Some(dir) = std::env::var_os("VURETRO_TEST_KILLED_COPY").map(PathBuf::from) else {
             return;
         };
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while std::time::Instant::now() < end {
             put_in(
                 &big_pc(&dir),
@@ -780,7 +780,9 @@ mod tests {
                 .stderr(std::process::Stdio::null())
                 .spawn()
                 .unwrap();
-            while left().is_empty() && copier.try_wait().unwrap().is_none() {
+            while left().is_empty() {
+                let ended = copier.try_wait().unwrap();
+                assert_eq!(ended, None, "it ended, and no unfinished copy was seen");
                 std::thread::yield_now();
             }
             copier.kill().unwrap();

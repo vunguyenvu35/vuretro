@@ -6396,7 +6396,7 @@ exit 0
 
         /// The change of renderer alone, with these releases. It has to work.
         fn change(&mut self, renderer: &str) -> Vec<Outcome> {
-            let (outcomes, error) = self.settle(renderer, |s| Ok(s));
+            let (outcomes, error) = self.settle(renderer, Ok);
             assert_eq!(error, None, "{renderer}");
             assert_eq!(renderer_files::failure(&outcomes), None, "{renderer}");
             outcomes
