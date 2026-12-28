@@ -280,6 +280,15 @@ fn write_beside(path: &Path, bytes: &[u8], mode: Option<&fs::Permissions>) -> io
 /// A copy that is cut never has the name of a kept one: it gets it when it is whole. By a link and
 /// not by `rename`, which would write over what took the name meanwhile.
 fn keep(path: &Path, bytes: &[u8]) -> io::Result<String> {
+    keep_with(path, bytes, |new, kept| fs::hard_link(new, kept))
+}
+
+/// `keep`, with the call that gives the whole copy a second name.
+fn keep_with(
+    path: &Path,
+    bytes: &[u8],
+    link: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<String> {
     let named = |file: &Path| {
         let name = file.file_name().unwrap_or_default();
         name.to_string_lossy().into_owned()
@@ -298,7 +307,7 @@ fn keep(path: &Path, bytes: &[u8]) -> io::Result<String> {
     let mut names = (1..).map(|n| beside(path, KEPT, n));
     let kept = loop {
         let file = names.next().expect("there is always a next name");
-        match fs::hard_link(&new, &file) {
+        match link(&new, &file) {
             Ok(()) => break Ok(named(&file)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => break Err(e),
@@ -778,6 +787,30 @@ mod tests {
             );
             put_back(&big_pc(&dir), &["x.dll"], &Record::default());
         }
+    }
+
+    /// D3 of the first test: a disk without hard links (exFAT) can keep a library beside too. An
+    /// empty file that a cut copy left does not count, and no taken name is written over.
+    #[test]
+    fn a_disk_without_hard_links_keeps_a_library_beside_too() {
+        let pc = Pc::new();
+        let path = pc.x64.target.join("d3d11.dll");
+        let no_links = |_: &Path, _: &Path| Err(io::ErrorKind::Unsupported.into());
+        pc.write("d3d11.dll.vuretro-kept", "");
+        pc.write("d3d11.dll.vuretro-kept-2", "theirs");
+        let before = pc.names();
+        for _ in 0..2 {
+            let kept = keep_with(&path, b"mine", no_links).unwrap();
+            assert_eq!(kept, "d3d11.dll.vuretro-kept-3");
+            assert_eq!(pc.text(&kept).unwrap(), "mine");
+            assert_eq!(
+                pc.names().len(),
+                before.len() + 1,
+                "one copy, no other file"
+            );
+        }
+        assert_eq!(pc.text("d3d11.dll.vuretro-kept").unwrap(), "");
+        assert_eq!(pc.text("d3d11.dll.vuretro-kept-2").unwrap(), "theirs");
     }
 
     /// Not a test by itself: the process that the next test kills. A library of someone else is
