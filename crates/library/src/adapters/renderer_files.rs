@@ -304,17 +304,32 @@ fn keep_with(
         }
     }
     let new = write_beside(path, bytes, None)?;
-    let mut names = (1..).map(|n| beside(path, KEPT, n));
-    let kept = loop {
-        let file = names.next().expect("there is always a next name");
-        match link(&new, &file) {
-            Ok(()) => break Ok(named(&file)),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => break Err(e),
-        }
-    };
+    let linked = first_free(path, |file| link(&new, file));
     let _ = fs::remove_file(&new);
-    kept
+    if let Ok(file) = linked {
+        return Ok(named(&file));
+    }
+    // a disk without links (exFAT): a copy under the name itself. One that is cut there is not
+    // taken for a kept one later, because its bytes are not the same
+    let file = first_free(path, |file| write_new(file, bytes, None))?;
+    if fs::read(&file)? != bytes {
+        return Err(io::Error::other("the copy is not the same"));
+    }
+    Ok(named(&file))
+}
+
+/// Give what `make` makes the first free name of a kept copy of `path`. `make` refuses a name that
+/// is taken.
+fn first_free(path: &Path, make: impl Fn(&Path) -> io::Result<()>) -> io::Result<PathBuf> {
+    let mut n = 1;
+    loop {
+        let file = beside(path, KEPT, n);
+        match make(&file) {
+            Ok(()) => return Ok(file),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// Give `path` the content `bytes` in one step, with the mode of `source`: a copy that is cut
