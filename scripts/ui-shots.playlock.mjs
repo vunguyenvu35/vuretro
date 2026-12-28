@@ -14,6 +14,8 @@ const ROUTES = {
   'library:play-lock:menu': `library,playing=${SHOOTER}`,
   'library:play-lock:starting': `library,playing=starting-${SHOOTER}`,
   'library:play-lock:native': 'native,playing=demo',
+  'library:play-lock:welcome': 'library,empty,playing=demo',
+  'home:play-lock:welcome': 'home,empty,playing=demo',
   'home:play-lock:open': `home,playing=${SHOOTER}`,
   'home:play-lock:confirm': `home,playing=${SHOOTER}`,
   'home:play-lock:other': `home,playing=${REALMS}`,
@@ -41,7 +43,8 @@ export async function runPlayLock(page, sc, size, waitFor) {
   const mouse = (type, x, y, extra = {}) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...extra });
   const tools = { page, bad, want, mouse, waitFor, size };
   await waitFor(page, `!!globalThis.mockLock`, 'the mock');
-  await (sc.kind === 'home' ? runHome(tools, sc) : runLibrary(tools, sc));
+  if (sc.variant === 'welcome') await runWelcome(tools);
+  else await (sc.kind === 'home' ? runHome(tools, sc) : runLibrary(tools, sc));
   if (bad.length) throw new Error(bad.join('; '));
   return ` (${size.w}x${size.h}: looks, reasons, presses and calls checked)`;
 }
@@ -130,6 +133,17 @@ async function runNative({ page, want, waitFor }) {
   await sleep(100);
   want('toast', await page.evaluate(TOASTS), ['Demo is open. Close it to play another game.']);
   want('calls', await page.evaluate(`mockLock.calls`), []);
+}
+
+/** An empty library while the demo is open: "Play demo" is its own control, off, and one Stop is there. */
+async function runWelcome({ page, want, waitFor }) {
+  await waitFor(page, `!!document.querySelector('.held')`, 'the first-run page');
+  const b = await page.evaluate(look(`document.querySelector('.held')`));
+  want('the demo button', [b.text, b.aria, b.disabled], ['Playing', 'true', false]);
+  await page.evaluate(`document.querySelector('.held').click()`);
+  await sleep(150);
+  want('a press', [await page.evaluate(`mockLock.calls`), await page.evaluate(TOASTS)], [[], []]);
+  want('Stop buttons', await page.evaluate(`[...document.querySelectorAll('button')].filter((x) => /^Stop( game)?$/.test(x.textContent.trim())).length`), 1);
 }
 
 const PILL = `document.querySelector('[data-play]')`;

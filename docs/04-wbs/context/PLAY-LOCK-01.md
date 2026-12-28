@@ -27,9 +27,24 @@ Context note of PLAY-LOCK-01 (process.md, PRO-37). At most 80 lines. Facts with 
 - `playLock.test.js` runs the real store on Vite's server side, with a backend of the test behind `api`.
 - `quickExit.test.js` fixes the text of the `game-exited` handler in `App.svelte`: leave its first four lines.
 
+## Run 3 (engineer, 2026-12-29): Library and the shared places
+- `playLook(app, key)` gives a control its words and shape, `lockNote(app, key)` the reason for a menu, a cover or a save slot. `.btn.held` (app.css) and `LockLabel.svelte` draw it.
+- The game menu's rows read the lock while the menu is open (getters in `lockPlay`, `gameMenu.js`).
+- Off Home the toasts stand on the Playing banner (`above` of `Toasts.svelte`): before, the reason covered Stop for its 4 s.
+
+## Run 4 (engineer, 2026-12-29): Home
+- `press(from)` in `Home.svelte` is the one way in for the pill and the tile. `homePill` (playLock.js) says what the pill is, `shelfHolding` (homeShelf.js) where the open game is.
+- `home.starting` is gone: `busy(app)` says it. The pill keeps the focus through start, open and end.
+- `ConfirmDialog`: `glyph: 'warn'`; a click beside it no longer takes the focus away afterwards.
+- The pill unlocks from `game-exited` or an overview, never from the press of Stop.
+
+## Run 4b (engineer, 2026-12-29): the set-up before Play
+- `prepare_pc` holds the claim `play:<path>` in `installing`; `set_up_for_play` in `service.rs` reads it when the slot is empty.
+
 ## Commands
-- `node --test ui/src/lib/playLock.test.js`; `cargo test -p vuretro-core --test service play_lock`; `npm run build`, then `node scripts/ui-shots.mjs --item PLAY-LOCK-01 --out <scratch> home:keys` (one scenario at a time).
+- `node --test ui/src/lib/playLock.test.js ui/src/lib/playLock.render.test.js ui/src/lib/playLock.home.test.js`; `cargo test -p vuretro-core --test service play_lock`.
+- `npm run build`, then one scenario at a time: `node scripts/ui-shots.mjs --item PLAY-LOCK-01 --out <scratch> library:play-lock:grid` (also list, menu, starting, native, welcome) and `home:play-lock:open` (also confirm, other, jump, menu, demo, starting, steam-wait, welcome); `--size 1000x640`.
+- `npm test` hung twice: one render test (`launchcard`, then `Shelf.render`, both untouched) did not end its Vite server. Run again, all pass; cause not known.
 
 ## Left to do
-- Runs 3, 4 and 5 of the plan. `playingNote` loses its last reader with the banner's new second line (run 3).
-- For the TA: T1 to T7 of the plan, section 2. For the Designer: T8.
+- Run 5 of the plan. The wizard's locked "Play now" has no page scenario. `playingNote` has no reader (its text is fixed by `quickExit.test.js`).
