@@ -88,11 +88,12 @@ Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn 
 ## B. Buổi thử cuối, chỉ bạn làm được (khoảng 35 phút, nghỉ giữa chừng được)
 **Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau. **Bản thử ngày 2026-12-29** (chưa phải bản cuối; có thẻ "Opening Steam…" và SEC-AUDIT-1.3 bước 1, chưa có bước 2): `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-ef01b77/Vuretro.app`. Các bước thử của bản này nằm trong `THU-NGHIEM.md` cạnh app; bước nào đã đạt ở đó và không có thay đổi sau đó thì không phải làm lại.
 
-**Trước khi mở vuretro (1 phút)**
+**Bắt đầu (2 phút)**
 
 | # | Bạn làm | Câu hỏi | Mục |
 |---|---|---|---|
 | 0 | Mở Terminal, chạy `ps -axo pid,lstart,command \| grep -iE '[s]team\.exe\|[s]teamwebhelper\|[w]inedevice\|[w]ineserver'`. Đừng tự tắt tiến trình nào | Có dòng nào hiện ra không? Nếu có, chép lại cho nhóm. Không có gì cũng là bình thường | DEF-034 |
+| 0a | Mở vuretro, nhìn qua thư viện và Settings | Game, mục yêu thích, thời gian chơi và cài đặt có y như trước không? Nếu thiếu gì: thoát app, không đổi gì thêm, gửi nhóm `~/Library/Application Support/dev.vuvn.vuretro/logs/data.log` | SEC-AUDIT-1.3 |
 
 **Phần 1: game (khoảng 20 phút, chưa mở Steam)**
 
