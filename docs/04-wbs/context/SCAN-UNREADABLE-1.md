@@ -29,5 +29,5 @@ Context note of SCAN-UNREADABLE-1 (process.md, PRO-37). Designed on branch `desi
 ## Do not read again
 - the other callers of `scan_all`: they only show or add
 ## Left to do
-- S0b BA 10: spec takes in tech-design 9
+- S0b done: 03c and 03h changed, 03i (log) new, Q-04 to Q-06 closed (ba)
 - After SEC-AUDIT-1.3 step 1: E1 45, V1 30

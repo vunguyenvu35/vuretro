@@ -3,14 +3,14 @@ id: TD-DATA-SAFE-SAVES-1
 status: review
 date: 2026-12-28
 author-role: ta
-sources: docs/04-wbs/backlog.md (DATA-SAFE-SAVES-1); docs/06-governance/decisions/CD-046.md; code of main at 5a1bedc, read only (crates/runner/src/core.rs, files.rs, real.rs, main.rs, headless.rs; crates/play/src/session.rs, ports.rs; crates/library/src/adapters/launcher.rs; crates/core/src/service.rs, paths.rs; scripts/smoke.sh); docs/01-business-analysis/spec/game-saves.md
-links: docs/01-business-analysis/spec/game-saves.md; docs/04-wbs/context/DATA-SAFE-SAVES-1.md; the design of SEC-AUDIT-1.3 (branch design/SEC-AUDIT-1.3, not on main yet)
+sources: docs/04-wbs/backlog.md (DATA-SAFE-SAVES-1); docs/06-governance/decisions/CD-046.md; code of main at 5a1bedc, read only (crates/runner/src/core.rs, files.rs, real.rs, main.rs, headless.rs; crates/play/src/session.rs, ports.rs; crates/library/src/adapters/launcher.rs; crates/core/src/service.rs, paths.rs; scripts/smoke.sh); docs/01-business-analysis/spec/game-saves.md; docs/01-business-analysis/reports/domain-expert/2026-12-28-research-core-own-saves.md (D1 to D7)
+links: docs/01-business-analysis/spec/game-saves.md; docs/02-architecture/adr/ADR-016-close-request-to-the-runner.md; docs/04-wbs/context/DATA-SAFE-SAVES-1.md; the design of SEC-AUDIT-1.3 (branch design/SEC-AUDIT-1.3, not on main yet)
 ---
 Role: ta
 
 # Tech design: DATA-SAFE-SAVES-1, a game's save is whole or the old one stays
 
-**Battery save**: `saves/<game>.srm`, what the game itself saves. **Save state**: `saves/<game>.state1` to `.state10`, and `.stateauto` to carry on from. The choices are taken on recommendation, for the user's final review. Revision 2 (2026-12-28) answers Q-01 to Q-05 and Q-07 of the BA's spec `game-saves.md` (section 11). The coordinating session gave its recommendations and reports that the user approved tonight's recommendations in advance.
+**Battery save**: `saves/<game>.srm`, what the game itself saves. **Save state**: `saves/<game>.state1` to `.state10`, and `.stateauto` to carry on from. The choices are taken on recommendation, for the user's final review. Revision 2 (2026-12-28) answers Q-01 to Q-05 and Q-07 of the BA's spec `game-saves.md` (section 11). Revision 3 (2026-12-28) adds the proper Stop (S12, section 2b, built first), the cores that write their own files (D1 to D7 of the Domain expert) and Q-08. The coordinating session gave its recommendations and reports that the user approved tonight's recommendations in advance.
 
 ## 1. Is the fault real? Yes, and there are more ways to lose a save
 
@@ -28,6 +28,9 @@ Read from the code, not run.
 | F8 | When a newer core rejects `.stateauto`, the game starts over, and closing it overwrites the rejected state | `session.rs:239-245`, `:954` |
 | F9 | **"Carry on where I left off" can bring back an older save.** Stop and a crash write no carry-on state, so an old one stays. The next start loads the newer battery save and then the old state, with its older battery memory, which is then saved | `session.rs:239`, `:931` |
 | F10 | A start error of the runner reaches the person only in the first 1.5 s. Later it is lost: `watch` drops the reason, and the page does not show it | `service.rs:36`, `watch`; `SaveSlots.svelte:18` is the only listener |
+| F11 | **Five default cores write their save only when the game is unloaded** (Saturn, Neo Geo Pocket, Lynx, the machine memory of FBNeo and MAME 2003-Plus). Stop kills the runner before that, so **everything saved in the session is lost** | Domain expert, section 2; `launcher.rs:77` |
+| F12 | A core without save memory writes its own files, and for seven default cores a state holds that card. Dreamcast shares one card between all games | Domain expert, sections 2 and 4 |
+| F13 | `genesis_plus_gx` reports 64 KiB before the first frame, then only up to the last byte that is not 0xFF, and 0 for a blank save | Domain expert, D6 |
 
 ## 2. The rules
 
@@ -43,29 +46,68 @@ Read from the code, not run.
 | S8 | **A save state keeps its exact bytes.** No header, no version, no conversion: states made earlier or by another core version are handed to the core as today, and the core decides. |
 | S9 | **A carry-on state that the core rejects or that cannot be read** is renamed to `.stateauto.bak` before a new one is written. If it cannot be renamed, no new one is written. |
 | S10 | **A failed battery save is told** in the title bar and stays there until a save works again, so it is seen at the latest when the person leaves full screen. It is tried again every 30 s and at the end, without a new change in the game. Each failure is logged. |
-| S11 | **Carrying on never puts an older state over a newer battery save.** Section 2a. |
+| S11 | **Carrying on never puts an older state over a newer save**, whoever writes the save. Section 2a. |
+| S12 | **Stop closes the game properly, and kills it only when it does not answer.** Section 2b. |
+| S13 | **0xFF at the end does not count (F13).** For "changed", "blank" and "shorter", two saves are compared without the run of 0xFF at their end. What is written is still exactly what the core gives. |
+| S14 | **A core that writes `<game>.srm` itself** (`yabause`): vuretro never writes that file, so S1, S2 and S6 cannot hold. The bytes read before the core is loaded (S5) become `.bak` by S3 and S4 once the core is seen to offer no save memory. |
 
 ## 2a. Carrying on (S11, Q-01)
 
-**No clock decides, order does.** A `.stateauto` may exist only if no battery save was written after it:
-1. Before the first battery write of a session, an existing `.stateauto` is renamed to `.stateauto.old`, also when carry on is switched off (it may be switched on again later).
-2. A normal close writes the battery save first, then the new `.stateauto`, as today.
+**No clock decides, order does.** A `.stateauto` may exist only if nothing was saved after it. The runner sees at the start, before the first frame, whether the core offers save memory:
 
-So after Stop or a crash: if the game had saved, there is no `.stateauto`, and the next start uses the battery save. If it had not, the old state is still there and still right.
+| Core | When an existing `.stateauto` is renamed to `.stateauto.old` |
+|---|---|
+| 1. Offers save memory | before the first battery write of the session |
+| 2. Offers none (it may write its own files, unseen) | once the first frame has run, whether it was loaded or not (a Stop before that changes nothing) |
+| 3. `flycast`, `dolphin` | at the start, **without loading it**; a close writes no new one |
 
-**A second look, for what step 1 cannot know** (states left by today's version, a save put back by hand, a rename that failed): if `.srm` was changed more than 10 s after `.stateauto`, it is not carried on, and the state is renamed to `.stateauto.old`. File times can be wrong, so this is only the second look. When it is wrong, the person starts from their battery save and the state is still in the folder.
+- This also happens when carry on is switched off (it may be switched on again later: 07g).
+- A normal close, and now Stop too (2b), writes the battery save first and then a new `.stateauto`. So 2 costs something only after a crash or a kill: the person starts from the game's last save, and the state is still there as `.stateauto.old`.
+- 3 is needed because another game can write to the shared Dreamcast card in between. For GameCube it is not known whether a state holds other games' saves, so it is treated the same until somebody looks. The two names are a constant in the runner.
 
-**What the person gets instead:** the game starts from its own last save. The title bar says: "started from the game's last save: it is newer than the place you left off".
+**Why this and not D2 and D3 (a list of files and their times):** it needs no list of folders for ten cores and trusts no clock. **Why not D4:** it takes carrying on from six cores, Neo Geo among them; this takes it from two.
+
+**A second look, for what the order cannot know** (states left by today's version, a rename that failed): if `.srm` was changed more than 10 s after `.stateauto`, it is not carried on and is set aside. File times can be wrong, so this is only the second look. `yabause` writes its `.srm` a moment after the state; 2b ends within 10 s of the request, so it stays inside.
+
+**A save put back or taken away by hand (Q-08).** The BA is right: a renamed file keeps its old time and the second look misses it.
+- **Now:** the message of S5 and TROUBLESHOOTING say to move `<game>.stateauto` out too.
+- **After option A (run E4):** a close also keeps a plain copy of the save file beside the state, `<game>.stateauto.srm` (0 bytes: there was no save file). At the start the state is used only if `<game>.srm` equals that copy, or both say "none". No clock and no new format. Without a copy (older version) the second look decides. It does not help the cores of rows 2 and 3.
+
+**What the person gets instead:** the game starts from its own last save. The title bar says, once: "started from the game's own last save, not from where you left off". (Changed: "newer" is not known for rows 2 and 3.)
+
+**To put a set-aside state back** (for TROUBLESHOOTING): rename `<game>.stateauto.old` to a free slot, for example `<game>.state10`, start the game and load that slot. It brings back the save of that moment too, so copy `<game>.srm` first. Under its old name it may be set aside again.
 
 Rejected: loading the state and then putting the battery memory back (the game may hold the old save in its own memory and write it again); a header or a stamp in the state (S8).
 
-**Cost:** after Stop, a person with carry on switched on starts from their last save in the game. Before, they started from an even older place.
+**Cost:** only after a crash or a kill does a person with carry on switched on start from their last save in the game. After Stop they carry on from the moment of Stop.
+
+## 2b. Stop (S12, D1; ADR-016 Proposed)
+
+1. The app starts a console game with a pipe on its standard input. Stop writes one line there, `{"vuretro":1,"command":"close"}`, and returns at once.
+2. A thread in the runner reads the lines and sets a flag. The session looks at it at every frame, where it looks whether the window is open. So it works while paused and while "Quit the game?" is open, and asks nothing.
+3. The game then closes as if its window was closed: play time, battery save, `.stateauto`, core unloaded.
+4. **Two limits, both in `Runner::poll`:** the `exit` event must come within **3 s** of Stop (the game loop was left), and the process must end within **10 s** of Stop. Otherwise it is killed, as today. A hung core costs 3 s; a slow core gets time to write.
+5. Stop pressed again more than 1 s later kills at once. A double click does not.
+6. If the line cannot be written (the runner is gone), it is killed.
+
+| Case | What happens |
+|---|---|
+| Stop while the core or the game is still loading | the runner cannot answer: killed at 3 s. If loading ends first, no frame is run and **nothing is saved**: a state made before the first frame is no place to carry on from |
+| The core hangs in the game, or in a write | killed at 3 s; S1 keeps the old battery save and state whole |
+| The core hangs while it unloads | battery save and state are written already; killed at 10 s; its own file is lost |
+| The window's close button, Esc twice, Cmd+Q in the game | as today: already a proper close |
+| **Quitting vuretro during a console game** | as today: the game stays open, and the person closes it by its window. Nothing is lost. The end of the pipe is not a request to close. The play time of that session is lost, as today |
+| The game's own Dock icon > Quit, or logging out of the Mac | not checked: the system ends the runner by another way (`applicationWillTerminate`), probably without the last save. Row for the PM |
+| Windows, Steam and native games; previews | not touched |
+
+**What the person sees while Stop waits:** the game stands still, its window goes, then the "Playing" banner goes. The window is dropped before the core, so only the banner waits for a slow unload. Usually well under a second (not measured). Nothing new is drawn. If a trial shows long waits, "Closing..." on the button is a small later item for the Designer.
 
 **What each event does, after the change**
 
 | Event | Battery save | Save state |
 |---|---|---|
-| The core crashes, or Stop | whole; at most about 4 s of changes missing (30 s if the memory never rests) | whole: old or new |
+| Stop | whole, up to the moment of Stop | whole: a new `.stateauto` if carry on is on |
+| The core crashes, or is killed at the limit | whole; at most about 4 s of changes missing (30 s if the memory never rests). The cores of F11 lose the session | whole: old or new |
 | Kill during a write | the old one; the leftover temporary file goes at the next start | the old one |
 | Full disk | the old one; title bar | the old one; "save failed", as today |
 | Power cut | old or new; if the file came out empty, the earlier copy (S7) | old or new |
@@ -74,7 +116,7 @@ Rejected: loading the state and then putting the battery memory back (the game m
 **No earlier copy for save states:** there are ten slots, and saving over one is the person's own act. The files can be tens of MB.
 
 **Words** (the Designer or the PM may change them)
-- S5, as the start error the page shows today: "vuretro cannot open the saved game of {title}, so the game was not started. Nothing was changed. The file is {path, with ~ for the home folder}. Let your account read it, then press Play again. To start the game new, move the file to another folder."
+- S5, as the start error the page shows today: "vuretro cannot open the saved game of {title}, so the game was not started. Nothing was changed. The file is {path, with ~ for the home folder}. Let your account read it, then press Play again. To start the game new, move the file to another folder, and also {game}.stateauto if it is there."
 - S10, in the title bar, where "running slowly" shows today: "the game's save could not be written: {the disk is full / no permission}".
 
 ## 3. Where the safe write lives
@@ -89,11 +131,14 @@ If the `config/` files are done later, `controls` and `settings` need it too; th
 | `crates/runner/src/battery.rs` (new) | `Battery`: what was read, what was last written, the two checks, the copy. Takes bytes and a clock, knows no core: testable without one |
 | `crates/runner/src/core.rs` | `load_sram` and `save_sram` go through `Battery`; a read error is an error |
 | `crates/runner/src/files.rs` | `DiskFiles::write` calls `safe_file::replace` |
-| `crates/play/src/ports.rs`, `session.rs` | `Emulator::autosave_sram(path, now)`, by default `save_sram`; the 2 s check, S9, S10, S11; `Files` gains `rename` |
-| `crates/library/src/adapters/launcher.rs` | S5 at the top of `spawn`, for console games only: the file is read once; an error is returned as the start error, which the page already shows |
+| `crates/play/src/ports.rs`, `session.rs` | `Emulator::autosave_sram(path, now)`, by default `save_sram`; `Emulator::has_save_memory()`; the 2 s check, S9, S10, S11; `Files` gains `rename`. R1: nothing is saved when no frame was run |
+| `crates/core/src/protocol.rs` (R1) | the line of S12: written by the app, read by the runner |
+| `crates/runner/src/close.rs` (new, R1) | the reading thread and the flag (an atomic of its own, not the frontend's lock). On only with `--events` |
+| `crates/runner/src/screen.rs`, `gl_screen.rs`, `headless.rs` (R1) | `is_open` and the headless loop look at the flag |
+| `crates/library/src/adapters/launcher.rs` | S5 at the top of `spawn`, for console games only: the file is read once; an error is returned as the start error, which the page already shows. R1: `Runner` gets the pipe, the time of Stop and "exit was seen" (set by the reading thread); `stop` asks, `poll` holds the limits, `wait` too. With no pipe, `stop` is as today |
 | `crates/runner/src/main.rs`, `headless.rs` | S5 again before the core is loaded; headless saves by the same path |
 
-Not touched: `service.rs`, `core/src/ports.rs`, `src-tauri`, the page.
+Not touched: `service.rs` (its `watch` already asks every 100 ms after Stop), `core/src/ports.rs`, `src-tauri`, the page.
 
 ## 4. Cost
 
@@ -132,8 +177,8 @@ Made-up files in temporary folders. All can run in CI, except where said.
 | B12 | `.stateauto` rejected: after closing, `.stateauto.bak` holds the old bytes. **Red today** | S9 |
 | B13 | Ten failed battery saves: one notice; one that works, then a failure: a second notice | S10 |
 | B14 | Backup and restore carry `.srm` and its copies | S3 |
-| B15 | Carry on, then a changed battery and no close (as Stop): no `.stateauto`, `.stateauto.old` holds it; the next start loads no state and shows the notice. **Red today** | S11 |
-| B16 | Carry on, no battery change, no close: the state is still there and is loaded. A normal close: the new state is written after the battery save and is loaded next time | S11 |
+| B15 | Core with save memory: carry on, then a changed battery and a kill: no `.stateauto`, `.stateauto.old` holds it; the next start loads no state and shows the notice. **Red today** | S11 |
+| B16 | The same core, no battery change, a kill: the state is still there and is loaded. A normal close: the new state is written after the battery save and is loaded next time | S11 |
 | B17 | `.srm` 1 minute newer than `.stateauto`: not loaded, renamed. 5 s newer, or older: loaded | S11 |
 | B18 | `ProcessLauncher::spawn` with an unreadable `.srm` and a runner that would sleep: the error comes at once, names the file, no process was started; readable again: it starts. **Red today** | S5 |
 | B19 | Good save, one session writes a new one, then it is erased in the same session: `.bak` holds the one that was erased, `.bak2` the one before | S6 |
@@ -142,29 +187,49 @@ Made-up files in temporary folders. All can run in CI, except where said.
 | B22 | Three sessions with three different saves: `.bak` and `.bak2` hold the last two starts; a session with no write, or with the same save, moves nothing | S3 |
 | B23 | `.stateauto` that cannot be read: battery save used, kept as `.stateauto.bak`; if the rename fails, no new state is written and the old one is unchanged | S9 |
 | B24 | A failed save, no further change, the cause is gone: written at the next try. The title keeps the text until then, also after full screen | S10 |
+| B25 | **07g:** carry on switched off, a `.stateauto` is there, the game saves: it is set aside; carry on back on: not loaded. **Red today** | S11 |
+| B26 | Save memory of 64 KiB that shrinks after the first frame to its last byte that is not 0xFF, or to 0 when blank, with nothing played: no write, no copy, no message. One real change: written | S13 |
+| B27 | Core without save memory: the state is loaded and then set aside; a kill: next start loads none; a close: a new one is there. `flycast`, `dolphin`: never loaded, never written | S11 |
+| B28 | A core without save memory and a good `.srm` that it writes at unload: `.bak` holds the one from the start | S14 |
+
+**Run R1 (Stop):**
+
+| # | Test |
+|---|---|
+| A1 | A made-up core that writes a file at unload, run without a window: after Stop the file is there. **Red today** (D7) |
+| A2 | Stop: the battery save and, with carry on, `.stateauto` of that moment are there. **Red today** |
+| A3 | A process that ignores the line: alive at 2.9 s, killed at 3 s (made-up clock or short limits) (D7) |
+| A4 | A process that reports `exit` and then hangs: killed at 10 s, not at 3 s; its play time counts |
+| A5 | A second Stop after 1 s kills at once; within 1 s it does not |
+| A6 | The close request while paused and while the quit question is open: closes, asks nothing |
+| A7 | The close request before the first frame: nothing in `saves/` changes |
+| A8 | The pipe ends without a line: the game goes on. Other lines are skipped. A Windows game: `stop` as today (the existing tests stay) |
 
 `make smoke` (the fake core, two runs, the battery counts on) stays green unchanged.
 
-**Real machine, by the user or the Tester with a free test ROM:** save in the game, wait 5 s, press Stop, start again: the save is there.
+**Real machine, by the user or the Tester with a free test ROM:** save in the game, press Stop, start again: the save is there. Also once with a Neo Geo Pocket or Lynx game, whose core saves only at unload, and once while the game is paused.
 
 ## 6. Level, ADR, dependencies
 
 - **Level 2** (the backlog says 1; the PM records it): the criteria need more than three sentences, and S5 changes what the person sees. Kept lean: the BA turns S1 to S10 into a short spec.
-- **No ADR:** formats unchanged, no dependency, no change between app and runner. `.srm.bak`, `.srm.bak2`, `.stateauto.bak` and `.stateauto.old` go into the DATA-DICTIONARY after the merge.
-- **Waits for SEC-AUDIT-1.3 step 1** (E1 to E3, one merge). Does **not** wait for STEAM-STARTING-1. Run E3 writes in `launcher.rs`: one writer at a time with PC-HANDOFF-1 and REN-04 (PM plan, section 2).
+- **ADR-016 (Proposed) for S12 only:** a line from the app to the runner is a new contract between two modules. **The user decides it.** The rest needs none: formats unchanged, no dependency. `.srm.bak`, `.srm.bak2`, `.stateauto.bak` and `.stateauto.old` go into the DATA-DICTIONARY after the merge.
+- **R1 waits for no other item**: it needs no `safe_file`, and no open branch has changes in its files. E1 to E3 wait for SEC-AUDIT-1.3 step 1 (one merge).
+- **Order in `launcher.rs`: R1, then PC-HANDOFF-1 (its runs 2b and 3 change `Runner` too), REN-04, then E3** (only `spawn`). One writer at a time. If PC-HANDOFF-1 were to start first, R1 waits for its merge.
 
 ## 7. The split
 
 | Run | Role | Work | Minutes |
 |---|---|---|---|
-| S0 | BA | Spec: done. S0b: take in section 11 (03a, 03b, 04c, 04e, 05d, 07b, 07c, 08a, 08c) | 15 |
-| E1 | Engineer | Short plan; B1, B2, B5 to B11, B19 to B22 red; `safe_file` made public, states, `battery.rs` | 45 |
+| S0c | BA | Spec: a requirement for S12 first (10 min, before R1), then 02d, 07b to 07g, the limits and Q-06, Q-08 | 20 |
+| **R1** | Engineer | **Stop (S12): A1 to A8. Own branch, own merge. Can start tonight** once S0c has the requirement and the PM has recorded the decision on ADR-016 | 45 |
+| V0 | Tester | R1: fmt; clippy and tests of `core`, `library`, `runner`, `play`; build of `src-tauri`; `make smoke` | 30 |
+| E1 | Engineer | Short plan; B1, B2, B5 to B11, B19 to B22, B26 red; `safe_file` made public, states, `battery.rs` | 45 |
 | E2 | Engineer | B3, B4, B13, B14, B24; `session.rs`: the checks, the notice, the tries | 40 |
-| E3 | Engineer | B12, B15 to B18, B23; carrying on, S5 in launcher and runner, timing, handoff | 40 |
-| V1 | Tester | fmt; clippy and tests of `library`, `runner`, `play`; build of `src-tauri`; `make smoke`; S1, S6 and S11 broken on purpose | 45 |
-| C1 | TA | Conformance, DATA-DICTIONARY, TROUBLESHOOTING lines (how to put a copy back) | 15 |
+| E3 | Engineer | B12, B15 to B18, B23, B25, B27, B28; carrying on, S14, S5 in the launcher, timing, handoff | 45 |
+| V1 | Tester | as V0, plus S1, S6 and S11 broken on purpose | 45 |
+| C1 | TA | Conformance, DATA-DICTIONARY, SAD, TROUBLESHOOTING lines (a copy or a state put back) | 15 |
 
-One branch, one merge. If E1 does not fit, `battery.rs` is its own run.
+Four Engineer runs. E1 to E3 are one branch and one merge. **After option A:** E4, 30 min, Q-08 in the code. **If E1 or E3 does not fit,** these go to E4 first, in this order: the second copy `.srm.bak2` (S3), then S14.
 
 ## 8. Choices, taken on recommendation
 
@@ -173,13 +238,18 @@ One branch, one merge. If E1 does not fit, `battery.rs` is its own run.
 | 1 | Earlier copies | Two, of battery saves only | One: the old progress is gone at the first save of the second session after a new game. Or also for each state slot (disk space) |
 | 2 | A save that cannot be read | The game does not start, with a message | Start blank and save nothing: hours of play lost |
 | 3 | When to save | Soon after the game saved (2 to 4 s) | Every 30 s as today: saving in the game and pressing Stop loses the save |
-| 4 | Carrying on after Stop or a crash | From the game's own last save, if the game had saved since | From the older place, as today: the newer save can be lost |
+| 4 | Carrying on after a crash or a kill | From the game's own last save, if it may have saved since. **Dreamcast and GameCube never carry on** | From the older place, as today: the newer save can be lost, on Dreamcast for all games |
 | 5 | A failed save in full screen | The text waits in the title bar until the person leaves full screen | A picture drawn over the game: a new part of the screen, its own item |
+| 6 | Stop | The game closes properly; killed after 3 s without an answer, 10 s in all | Killed at once, as today: five systems lose the whole session |
+| 7 | Quitting vuretro during a console game | The game stays open, as today | It closes too: one more hook in `main.rs`, and a surprise for the person |
 
 ## 9. Limits, and one finding for the PM
 
-- **Some cores write their own files** into `saves/` (memory cards, whole folders). vuretro does not see those writes; nothing here protects them. Which cores do so was not checked.
-- **Carrying on with a core that writes its own files:** S11 sees only `.srm`. An older state can still bring back an older memory card. Part of the Domain expert's question (Q-06).
+- **Cores that write their own files** (list: the Domain expert's report, section 2): no safe write, no earlier copy, no message. S12 lets them finish and S11 keeps an old card from coming back. After a crash, five of them still lose the session. Loading a save slot by hand brings back its older card; for Dreamcast that touches all games.
+- A core with save memory **and** files of its own (card 2, disk images) is treated by row 1 of S11. By the report the PlayStation cards are not in a state; for the others this was not read.
+- FBNeo's shared memory card (off by default) has the fault of row 3 when a person switches it on.
+- A save that fails at Stop is only in the log: the title bar is gone.
+- **Findings for the PM:** the backup leaves out `system/`, where the shared cards of Dreamcast and PS2 lie by the documentation; the Dock's Quit and logging out (2b).
 - A game that erases and rewrites its save several times in one session can push both copies out.
 - Loading an old save state also brings back the battery memory of that time, and it is then saved, as today. The earlier copy is the way back.
 - A restore of a backup still writes plainly (`archive.rs:153`); a safety copy is made first.
@@ -188,7 +258,7 @@ One branch, one merge. If E1 does not fit, `battery.rs` is its own run.
 
 ## 10. Not verified
 
-Nothing of vuretro was built or run. No real core was killed, no real full disk or power cut tried. The timing is not the Rust code and was taken on a busy Mac. Windows and Linux not tried. The user's data folder was not opened.
+Nothing of vuretro was built or run. The limits of 3 s and 10 s are estimates; no core was timed while it closes. What the cores do is taken from the Domain expert's reading. No real core was killed, no real full disk or power cut tried. The timing is not the Rust code and was taken on a busy Mac. Windows and Linux not tried. The user's data folder was not opened.
 
 ## 11. Answers to the BA's questions
 
@@ -200,5 +270,8 @@ Nothing of vuretro was built or run. No real core was killed, no real full disk 
 | Q-04 | As the BA wrote in 04e and 04f (S7) |
 | Second copy | Yes, `.srm.bak2`: one rename and a few KiB. Old progress lasts one session longer (S3) |
 | Q-05 | 07b as written (S9); 05d see Q-02 |
-| Q-06 | Domain expert |
+| Q-06 | Answered by the Domain expert; taken in as S11 (rows 2 and 3), S12, S13, S14. No core option is changed for the person |
 | Q-07 | Kept in the title bar, but it stays until a save works (S10) |
+| Q-08 | Right. The words and the guide name `<game>.stateauto` now; the code follows in E4 (2a) |
+| 07g | B25 |
+| Set-aside state | Text for the guide in 2a |

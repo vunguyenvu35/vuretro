@@ -28,12 +28,16 @@ Context note of DATA-SAFE-SAVES-1 (process.md, PRO-37). Branch `design/DATA-SAFE
 - Q-01: Stop does not write `.stateauto` (`session.rs` `finish`), so with carry on switched on an older state can replace a newer save at the next start (ba, reading)
 - Q-02: `service.rs` `begin` shows a start error for 1.5 s only; the page ignores a later one (`onGameEvent` is used by `SaveSlots.svelte` alone) (ba, reading)
 - Previews run with a scratch save folder (`launcher.rs:232`): they do not touch saves (ba)
+- Revision 3 (ta): S12 Stop asks first (2b, ADR-016 Proposed), S11 by kind of core, S13 (0xFF tail), S14 (`yabause`); Q-08: words now, code in E4 after option A
+- Quitting vuretro leaves a console game open: no hook exists, and the runner ignores a closed output (ta, reading)
+- `gl_menu.rs:82`: Cmd+Q in the game is a proper close; the Dock's Quit was not checked (ta)
 ## Commands and results
 - Python stand-in, busy Mac: 128 KiB 8 ms, 16 MiB 25 ms median with sync (tech-design 4)
 - `node scripts/docs-linkcheck.mjs`: no new problem. cargo, the app: not run
 ## Do not read again
-- `service.rs`, `core/src/ports.rs`: not changed by this item
+- `service.rs`, `core/src/ports.rs`: not changed by this item (`watch` polls every 100 ms after Stop, so the limits fit in `Runner::poll`)
 ## Left to do
-- S0b BA 15: spec takes in tech-design 11
-- After SEC-AUDIT-1.3 step 1: E1 45, E2 40, E3 40 (`launcher.rs`: not beside PC-HANDOFF-1), V1 45, C1 15
+- S0b done (ba). S0c BA 20: requirement for S12 first, then 07b to 07g, limits, Q-06, Q-08
+- R1 45 (Stop, no dependency; before PC-HANDOFF-1 in `launcher.rs`; needs the decision on ADR-016), V0 30
+- After SEC-AUDIT-1.3 step 1: E1 45, E2 40, E3 45 (after PC-HANDOFF-1 and REN-04), V1 45, C1 15. After option A: E4 30
 - After the merge (ba): NFR-REL-02 in SRS, "Save RAM" in GLOSSARY and UC-05 still say "every 30 seconds and on exit"
