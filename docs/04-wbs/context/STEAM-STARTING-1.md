@@ -25,6 +25,13 @@ Context note of STEAM-STARTING-1 (process.md, PRO-37). At most 80 lines: shorten
 - B1 or B2 by "is a game open now", not by the button used: the BA adjusts REQ-STEAMPATCH-38 and AC-25.
 - T1 is replaced; T10 for Open Steam and Uninstall becomes the message card; T2 only when Steam already ran.
 
+## Findings and decisions (ta, 2026-12-28; `tech-design.md`, ADR-013 Proposed)
+- Steam's window = layer 0, at least 480 x 300, owned by `steamwebhelper.exe` of the prefix; the update window is `steam.exe`'s (inference). Owner and sizes are confirmed in run 0 on the user's Mac, before the screens are built.
+- The backend owns every limit; its clock does not count sleep. The 300 s stand still while the update window shows, at most 15 min.
+- Fields `opening`, `openEnd`, `engineNotice`, command `steam_sign_shown`. B1/B2 by "is a game open now": agreed; BA lines in design section 9.
+- Needed from DEF-034 slice A: design section 6. `client.rs` `start` detaches a cold Uninstall start: it has to be followed.
+- `PlayOps::prefix_seen` counts any tied process: a leftover that cannot be ended would keep Play waiting up to 210 s. For the Engineer of DEF-034.
+
 ## Commands and results
 - `sh docs/03-design/STEAM-STARTING-1/render-mockup.sh`: headless Chrome, board.png looked at.
 - No cargo, no npm; no app was started.
@@ -34,6 +41,6 @@ Context note of STEAM-STARTING-1 (process.md, PRO-37). At most 80 lines: shorten
 
 ## Left to do
 - User approves the look (spec section 11), through the PM. The backlog row still says New: PM.
-- ta: spec section 8 (window check without a permission, state from the press, outcome, `stockEngine`), 30 to 40 min.
+- The user: ADR-013. Engineer: runs 0 to 5 of design section 8, after slice A.
 - ba: requirements of A, the change in REQ-STEAMPATCH-38, 20 min.
 - Engineer, then Tester: after the design; slice A of DEF-034 merges first.
