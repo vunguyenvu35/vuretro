@@ -549,6 +549,54 @@ test('no B for none, for a backend without the field, or on another system', () 
   assert.equal(page(status({ available: false, state: 'unavailable' })).note(), null);
 });
 
+test('B is drawn only on what holds now: a new opening or a Play press that arrives late does not let it flash', () => {
+  for (const next of [(c) => c.context({ playWait: true }), (c) => c.status({ ...opening('quiet', { id: 2 }), engineNotice: 'other' })]) {
+    const p = page();
+    p.c.press('open');
+    p.at(100);
+    p.c.status(ended('window', { engineNotice: 'other' })); // A lingers until 1000 ms
+    p.t += 5000; // the page was not ticked
+    next(p.c);
+    assert.equal(p.note(), null);
+    assert.deepEqual(p.calls, []);
+  }
+});
+
+test('a backend that answers a report at once does not disturb the page', () => {
+  const calls = [];
+  const c = createSteamOpening({ now: () => 0, report: (sign) => (calls.push(sign), c.status(status())) });
+  c.status(ended('window', { engineNotice: 'other' }));
+  assert.equal(c.view.notice, null, 'the last status counts');
+  c.status(ended('closed', {}, { id: 2 }));
+  const app = { quickExit: null };
+  c.syncMessage(app);
+  app.quickExit = null;
+  c.syncMessage(app);
+  c.syncMessage(app);
+  assert.deepEqual(calls, ['notice', 'failure']);
+});
+
+test('a failure does not keep the notice from a later run that Play starts', () => {
+  const p = page(opening());
+  const app = { quickExit: null };
+  p.c.status(ended('closed', { engineNotice: 'leftover' }));
+  p.c.syncMessage(app);
+  p.c.status(ended('closed')); // that run is over
+  p.c.status(ended('closed', { engineNotice: 'leftover' })); // Play started Steam, the card is still there
+  assert.equal(p.note(), null);
+  app.quickExit = null;
+  p.c.syncMessage(app);
+  assert.ok(p.note());
+});
+
+test('X on one opening does not hide the next one', () => {
+  const p = page(opening());
+  p.c.hide();
+  p.c.status(ended('window'));
+  p.c.status(opening('opening', { id: 2 }));
+  assert.equal(p.text(), S2);
+});
+
 // ---- a reload in every stage
 test('a reload: every stage comes back in its true state', () => {
   const rows = [
