@@ -6705,6 +6705,22 @@ exit 0
         game.is("d3d11.dll", "wine");
     }
 
+    /// REN-04: nor is one put back. `ready` would still say DXMT, and going back to DXMT would look
+    /// like nothing to do.
+    #[test]
+    fn without_the_mark_of_a_change_on_the_disk_nothing_is_put_back() {
+        let mut game = Renderers::new("ren-mark");
+        game.change("dxmt");
+        std::fs::remove_file(game.done()).unwrap();
+        std::fs::create_dir(game.done()).unwrap();
+        let (outcomes, error) = game.settle("wined3d", Ok);
+        assert_eq!(outcomes, []);
+        assert!(error.is_some());
+        for name in DXMT.dlls {
+            game.is(name, "dxmt");
+        }
+    }
+
     /// REN-04: the record is on the disk before the first library is copied.
     #[test]
     fn the_record_is_written_before_the_libraries() {
