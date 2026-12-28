@@ -1,7 +1,7 @@
 //! Start, Open Steam and the shutdown (tech design 4.3, 4.5). No keystroke, click or
 //! Accessibility call: a second `steam.exe` hands the request to the running client.
 
-use super::command::{self, Action, SteamArg, APPDEFAULTS};
+use super::command::{self, Action, AppDefault, AppExe, SteamArg, APPDEFAULTS};
 use super::{leftover::Server, log, probe, ChildSeen, EngineChoice, ProcInfo, SteamAdapter};
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -14,7 +14,9 @@ use vuretro_core::steam_opening::{StartEngine, Started};
 const SHARED_LOOK_AGE: Duration = Duration::from_secs(12);
 
 /// The most one write of a Mac Driver value may take (STEAM-TRAY-1, tech design 4): on a cold
-/// prefix the first one also starts the Wine server, which `steam.exe` then uses.
+/// prefix the first one also starts the Wine server, which `steam.exe` then uses. With a new
+/// engine copy that took 4.2 s to more than 5 s (DEF-035). Not longer than `SHUTDOWN_START`: a
+/// quit waits that long for a start to give up, and a write is not cut short.
 pub(super) const APPDEFAULT_WRITE: Duration = Duration::from_secs(5);
 
 /// What a start with `engine` did; `cold`: it started Steam itself.
@@ -84,25 +86,54 @@ impl SteamAdapter {
     }
 
     /// Write the patched Mac driver's values (`ShowInDock`, `ShowTrayIcon` = `n` for `steam.exe`,
-    /// `DockWhileWindow` = `y` for `steamwebhelper.exe`) before Steam itself starts; inert on the stock driver. A failure is one line
-    /// in `steam.log` and the start goes on. Nothing more is written once it is `given_up`.
+    /// `DockWhileWindow` = `y` for `steamwebhelper.exe`) before Steam itself starts; inert on the
+    /// stock driver. A write that ran out of time before a later one worked was held up by the
+    /// Wine server's start: it is tried once more, now that the server answers (DEF-035). What is
+    /// still missing is named in one line of `steam.log` and the start goes on; every cold start
+    /// writes all of them. Nothing more is written once it is `given_up`.
     fn write_app_defaults(&self, wine: &Path, given_up: &dyn Fn() -> bool) {
-        let mut failed = None;
+        let write = |exe: AppExe, value: AppDefault| {
+            let action = Action::SetAppDefault(exe, value);
+            let built = command::build(&self.paths, wine, self.sys.machine(), action);
+            self.sys
+                .run(&built, APPDEFAULT_WRITE, &self.steam_log(), None)
+        };
+        let mut missing: Vec<(AppExe, AppDefault, String)> = Vec::new();
+        // how many of `missing` failed before a write that worked
+        let mut held_up = 0;
         for (exe, value) in APPDEFAULTS {
             if given_up() {
                 return;
             }
-            let action = Action::SetAppDefault(*exe, *value);
-            let built = command::build(&self.paths, wine, self.sys.machine(), action);
-            if let Err(e) = self
-                .sys
-                .run(&built, APPDEFAULT_WRITE, &self.steam_log(), None)
-            {
-                failed.get_or_insert(e);
+            match write(*exe, *value) {
+                Ok(()) => held_up = missing.len(),
+                Err(e) => missing.push((*exe, *value, e)),
             }
         }
-        if let Some(e) = failed {
-            self.note(&format!("Steam's Dock settings could not be written: {e}"));
+        for _ in 0..held_up {
+            if given_up() {
+                return;
+            }
+            let (exe, value, first) = missing.remove(0);
+            if let Err(e) = write(exe, value) {
+                // the server does not answer again: no further wait
+                missing.insert(0, (exe, value, e));
+                break;
+            }
+            let (exe, value) = (exe.name(), value.name());
+            self.note(&format!(
+                "{exe} {value} was written at the second try; the first: {first}"
+            ));
+        }
+        if !missing.is_empty() {
+            let names: Vec<String> = missing
+                .iter()
+                .map(|(exe, value, e)| format!("{} {} ({e})", exe.name(), value.name()))
+                .collect();
+            self.note(&format!(
+                "Steam's Dock settings could not be written: {}; the next start of Steam writes them",
+                names.join(", ")
+            ));
         }
     }
 
