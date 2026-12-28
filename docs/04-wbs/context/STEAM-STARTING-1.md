@@ -32,6 +32,12 @@ Context note of STEAM-STARTING-1 (process.md, PRO-37). At most 80 lines: shorten
 - Needed from DEF-034 slice A: design section 6. `client.rs` `start` detaches a cold Uninstall start: it has to be followed.
 - `PlayOps::prefix_seen` counts any tied process: a leftover that cannot be ended would keep Play waiting up to 210 s. For the Engineer of DEF-034.
 
+## Approval and alignment (designer, 2026-12-28)
+- The user approved the look and option A: "Duyệt, hiện suốt" (relayed). Screen spec = approved, aligned with 1b53349 in the lines marked "(TD)", new VSS-26 to 29.
+- Not set up / setup running give the existing T13, T4, T5d. Today `openSteam` gives T10 for both, which wrongly advises removing Steam.
+- B goes when Steam was gone for 10 s, not at once: a shorter gap is a restart (VSS-20 changed).
+- Open for the ta: design section 4 watches Steam for only 15 s after B is drawn; B can stay longer behind another app. Watch while B is drawn.
+
 ## Commands and results
 - `sh docs/03-design/STEAM-STARTING-1/render-mockup.sh`: headless Chrome, board.png looked at.
 - No cargo, no npm; no app was started.
@@ -40,7 +46,8 @@ Context note of STEAM-STARTING-1 (process.md, PRO-37). At most 80 lines: shorten
 - STEAM-1 screen spec, except 2.3, 2.7, 2.8, 4.3, 4.4 and 6.
 
 ## Left to do
-- User approves the look (spec section 11), through the PM. The backlog row still says New: PM.
+- The backlog row: PM.
+- ta: the watch of Steam while B is drawn, 5 min.
 - The user: ADR-013. Engineer: runs 0 to 5 of design section 8, after slice A.
 - ba: requirements of A, the change in REQ-STEAMPATCH-38, 20 min.
 - Engineer, then Tester: after the design; slice A of DEF-034 merges first.

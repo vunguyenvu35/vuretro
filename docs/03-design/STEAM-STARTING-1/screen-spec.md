@@ -1,6 +1,6 @@
 ---
 id: SCREEN-STEAM-STARTING-1
-status: draft (in review; the user approves the look, section 11)
+status: approved 2026-12-28 by the user (section 11, option A); not built
 date: 2026-12-28
 author-role: designer
 sources: >
@@ -13,6 +13,8 @@ links: STEAM-STARTING-1, DEF-034 (docs/04-wbs/backlog.md); mockup.html, mockup/b
 Role: designer
 
 # Screen spec: Steam is opening, and the notice when it runs without the fix
+
+**Approval:** the user, 2026-12-28, "Duyệt, hiện suốt" (in chat, relayed by the coordinator), to "Duyệt hình mẫu, thẻ "Opening Steam…" hiện suốt lúc chờ chứ?", after seeing `mockup/board.png`. The same day this spec was aligned with the [TA's design](tech-design.md) (TD-STEAM-STARTING-1, 1b53349) in the lines marked "(TD)"; the look did not change.
 
 ![Nine numbered pictures: the opening card in the Library, with the menu open and on Home; the notice after it; the longer wait; the uninstall text; two more notice texts; and the failure card.](mockup/board.png)
 
@@ -51,13 +53,17 @@ Rejected: only a new label in the menu (the menu closes at the press); a dialog 
 | A0 Steam already runs | Open Steam or Uninstall in Steam, Steam runs, and its window comes within 3 s | nothing |
 | A1 opening [1][3] | Steam does not run: at once, at most 100 ms after `t0`. Steam runs but no window after 3 s: at 3 s | card, text S2 (Uninstall: S3 [6]) |
 | A2 longer than usual [5] | 120 s after `t0`, still no window | same card, the text becomes S4; nothing else moves |
-| A3 window there | the window is on screen | the card goes at most 1 s later, but never before it was visible for 1 s; no message |
-| A4 failed [9] | the start fails, or Steam is gone for 10 s with no window seen, or 300 s after `t0` | the card goes; the message card shows F1 or F2 |
+| A3 window there | the window is there | the card goes at most 1 s later, but never before it was visible for 1 s; no message |
+| A3b window cannot be told (TD) | macOS does not give the list of windows | the card goes 30 s after Steam's own interface process came up; no message and no failure. The one case where the card can go before the window |
+| A4 failed [9] | the start fails, or Steam is gone for 10 s with no window seen, or no window 300 s after `t0` | the card goes; the message card shows F1 or F2 |
+| A4b Steam updates itself (TD) | Steam's update window is on screen | the 300 s stand still, for at most 15 minutes in all. The card stays, with S4 from 120 s on |
+| A4c not a failure (TD) | Steam is not set up any more, or its setup is running | the card goes at once, also before its 1 s; the existing toast shows: T13 (not set up), T4 (setup running; T5d for Uninstall in Steam). No failure card |
 | A5 vuretro quits | any time | nothing, no message |
 | A6 hidden | X was pressed | no card; the menu row still says "Opening Steam…"; A4 and B still show |
 
-- A window that comes after F2 closes that message card by itself.
-- If the page is reloaded, A comes back in its true state and with its true time.
+- A window that comes up to 30 minutes after F2 closes that message card by itself (TD); B then follows if it is due.
+- An Uninstall in Steam pressed during an Open Steam joins it: the text becomes S3 (TD).
+- If the page is reloaded, A comes back in its true state and with its true time. A failure card that was not closed comes back too (TD). It is over when the person closes it, at the next opening, when the window comes, or when a newer message card replaces it.
 - The person may change page or go to Home and back: the card follows to that page's place, with no new announcement and no restart of its time.
 - 120 s rests on one measured start (about 60 s). Adjust it when more starts are known.
 - "Steam does not run" is what the backend finds, not only what the page remembers. If the page believed that Steam runs but the backend starts it cold, A1 shows as soon as the backend says so.
@@ -78,7 +84,7 @@ Rejected: only a new label in the menu (the menu closes at the press); a dialog 
 | After Play | when Play's own card has gone. Off Home it may show while the game is open; on Home the Playing banner has the slot, so B comes when the game ends |
 | Failed start | no B |
 | Stays | 12 s, counted only while vuretro is the front app, B is visible and nothing covers it. The count stands still while the pointer or the focus is in it |
-| Goes | after the 12 s, by X, by Esc when the focus is inside, or when Steam stops. After that, not again in this run |
+| Goes | after the 12 s, by X, by Esc when the focus is inside, or when Steam has been gone for 10 s (TD: a shorter gap is Steam restarting itself). After that, not again in this run |
 | Second sentence | only when something still running prevented the copy. B1 if no game is open [4]; B2 if any game is open in vuretro [8]. It follows the present state, also while B is visible |
 | Tone | information: a circle with "i" in `--muted`. No warning sign, no sound |
 
@@ -136,6 +142,8 @@ The failure card has the existing Open Steam button, and the log row when there 
 
 ## 8. What the backend must tell the page
 
+Answered by the [TA's design](tech-design.md), sections 2 to 5; ADR-013 has the fields. One request is open: Steam has to be watched for as long as B is drawn, not only for 15 s after. B's 12 s stand still while another app is in front, so B can be on screen much longer, and would then say "Steam is running" about a Steam that has stopped.
+
 In plain words, for the TA. Names and shapes are the TA's.
 
 1. **Steam's window is there.** Not "the process runs": on the user's Mac `steam.exe` came at 21 s and the window much later. It means a normal window of Steam's Windows that a person can see: the sign-in window or the main window. Steam's small update window does not count, because the wait goes on after it. A minimised window, or one on another Space, counts. The menu-bar icon does not. The check must not make macOS ask for a permission.
@@ -168,12 +176,16 @@ Headless page with the mock, 1280 x 800 unless stated, tolerance 1 px and, for t
 | VSS-17 | Fix missing: no B while A shows; B at most 300 ms after A has gone, with the same left, bottom and width |
 | VSS-18 | B stays 12 s (+/- 0.3) with the window in front. Window in the background for 30 s: B is still there and then takes its remaining time. The same with the pointer or the focus in it |
 | VSS-19 | B text: other reason = B0 only; cause to act on = B0 + B1, with a game open B0 + B2. Override, start on the fix, Steam found running, failed start: no B |
-| VSS-20 | B shows once per Steam run, also after a page reload; again in the next run without the fix. Steam stops while B shows: B goes within 2.5 s |
+| VSS-20 | B shows once per Steam run, also after a page reload; again in the next run without the fix. Steam stops while B shows, also after B was on screen for 60 s in the background: B goes 10 to 13 s after Steam stopped. A gap of 9 s: B stays |
 | VSS-21 | Section 6: for each row, the number of cards drawn in the place is at most 1, and it is the one named there |
 | VSS-22 | Contrast of title and text to the card is at least 4.5:1, of the X and the info icon at least 3:1 |
 | VSS-23 | `role="status"` and polite; S2 and S4 are each put into the live region once; the bar has the name "Opening Steam" and no `aria-valuenow` |
 | VSS-24 | Reduced motion: no animation on the card or the bar |
 | VSS-25 | No text contains `.exe`, a path (except the log row), an engine name or a reason code |
+| VSS-26 | (TD) Window list not readable: the card is there 29 s after Steam's interface process came up and gone at 31 s; no failure card |
+| VSS-27 | (TD) Update window on screen from 60 s to 400 s: no failure card at 300 s; F2 comes 640 s after the press (+/- 3 s). Update window on screen without end: F2 comes at 1200 s (+/- 3 s) |
+| VSS-28 | (TD) Not set up: T13. Setup running: T4, for Uninstall T5d. In each case one toast, no card 200 ms after the answer, no failure card, no T10 |
+| VSS-29 | (TD) Reload while a failure card shows: it is back with the same text and log row. Reload after it was closed or replaced: it is not. Window reported after F2: the card is gone within 3 s |
 
 On the user's Mac, by the user's own press: V-M1, the card is there from the press until Steam's window and goes at most about 1 s after it; V-M2, macOS asks for no permission.
 
@@ -183,14 +195,10 @@ On the user's Mac, by the user's own press: V-M1, the card is there from the pre
 - The mockup's menu leaves out the linked-folder row, and its icons are simplified.
 - No real-page screenshot yet; the comparison with the mockup is filled in after the build.
 
-## 11. For the user
+## 11. Decision of the user (closed)
+**A, 2026-12-28, "Duyệt, hiện suốt":** the card as drawn stays for the whole wait and can be hidden with X. Not chosen, B: the card goes after 10 s and only the menu row says it.
 
-| Option | What it means | Recommendation |
-|---|---|---|
-| A | the card as drawn: visible for the whole wait, can be hidden with X | **recommended**: it answers "nothing happens" for as long as nothing happens |
-| B | the card goes after 10 s; then only the menu row says "Opening Steam…" | calmer, but most of the minute is silent again |
-
-Nothing else is the user's to choose. Q-25 of the DEF-034 spec (a Steam left running after a crash) is already with the PM.
+Q-25 of the DEF-034 spec (a Steam left running after a crash) is a separate question, with the PM.
 
 ## 12. Not verified
-Nothing was run in the app, with Steam, with a screen reader or with a gamepad. The one-minute wait is one start on one Mac. Whether Steam's update window can be told from its real window is a question for the TA.
+Nothing was run in the app, with Steam, with a screen reader or with a gamepad. The one-minute wait is one start on one Mac. That Steam's update window can be told from its real window is an inference of the TA; the first real start with the Engineer's run 0 confirms or corrects it.
