@@ -130,7 +130,14 @@ In full screen you do not see the title bar. The text about a save that failed i
 1. Look at the file that the message names. Connect the disk, let the cloud service finish, or allow your account to read the file (on a Mac: select it, **File ▸ Get Info**, **Sharing & Permissions**).
 2. Press Play again. The game starts with your save.
 
-To play without that save, move `<game>.srm` to another folder, and `<game>.stateauto` too if it is there. The game then starts new. The moved save is not changed, so you can put it back later. To use an earlier save instead, follow the next steps.
+To play without that save, move `<game>.srm` to another folder, and `<game>.stateauto` too if it is there. The game then starts new. The moved save is not changed, so you can put it back later. To use an earlier save instead, follow "Get an earlier save back" below.
+
+To put the moved save back after you played without it:
+
+1. Close the game.
+2. Move the `<game>.srm` that is in `saves` now to a second folder, and the `<game>.stateauto` too if there is one. They are the new game; keep them if you may want it again. Do not leave the `.stateauto` there: a game that carries on goes on from it, and writes the save of the new game over the one you put back.
+3. Move your `<game>.srm` back to `saves`, and its `<game>.stateauto` if you moved one.
+4. Start the game and load the save in its menu.
 
 #### Get an earlier save back
 
@@ -138,8 +145,9 @@ To play without that save, move `<game>.srm` to another folder, and `<game>.stat
 2. Open **File ▸ Show Data Folder**, then the folder `saves`.
 3. Copy every file whose name begins with the name of the game to another folder. If something goes wrong, you can put them back.
 4. Move `<game>.srm` out of `saves`. Move `<game>.stateauto` out too, if it is there: otherwise a game that carries on goes on from it, and brings the save back that you want to replace.
-5. Rename `<game>.srm.bak` to `<game>.srm`. If that is not the save you are looking for, do the same with `<game>.srm.bak2`.
+5. Rename `<game>.srm.bak` to `<game>.srm`.
 6. Start the game and load the save in its menu.
+7. If that is not the save you are looking for, close the game and do step 4 again: the try has made a new `<game>.srm`, and maybe a new `<game>.stateauto`. Then copy `<game>.srm.bak2` from the folder of step 3 to `saves`, rename it to `<game>.srm`, and start the game. Take it from that folder, because the one in `saves` may have been written over.
 
 vuretro does not take an earlier save by itself, with one exception: when `<game>.srm` is completely empty (0 bytes). If neither file is the right one, look in your backups (**Settings ▸ Data ▸ Back up…** makes them; [USAGE](USAGE.md#backup-restore-and-export)).
 
@@ -154,7 +162,7 @@ vuretro does not take an earlier save by itself, with one exception: when `<game
 
 On Dreamcast this also brings back the memory card of that moment, for all games.
 
-Sources: `crates/library/src/saves.rs`, `crates/play/src/session.rs` (`carry_on`, `set_state_aside`, `autosave_sram`, `why_not_written`), `crates/runner/src/battery.rs`, `crates/runner/src/core.rs` (`carries_on`); [game-saves](../01-business-analysis/spec/game-saves.md). The messages are copied from the code; the steps were not tried with a real game.
+Sources: `crates/library/src/saves.rs`, `crates/play/src/session.rs` (`carry_on`, `set_state_aside`, `autosave_sram`, `why_not_written`), `crates/runner/src/battery.rs`, `crates/runner/src/core.rs` (`carries_on`); [game-saves](../01-business-analysis/spec/game-saves.md). The messages are copied from the code; the steps to put a moved save back and to get an earlier save back were tried with a made-up core, with **Carry on where I left off** on; none was tried with a real game.
 
 ## 4. Reset safely
 

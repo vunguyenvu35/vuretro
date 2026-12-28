@@ -250,7 +250,7 @@ All under `<data>/saves/` (the runner may be started with `--save-dir`, which re
 | `<stem>.stateauto` | `play::session` | the resume state ("resume" setting), written when the game closes, after the `.srm`. Exists only if vuretro wrote no `.srm` after it. Never written for `flycast` and `dolphin` (`core::carries_on`) |
 | `<stem>.stateauto.old` | `Battery` (before it writes the `.srm`), `play::session` | a `.stateauto` that is or may be older than the save, renamed. Not read again; its presence without a `.stateauto` gives the notice at the start |
 | `<stem>.stateauto.bak` | `play::session` | a `.stateauto` that the core rejected or that could not be read, renamed |
-| `.<name>.<pid>-<n>.tmp` | `library::safe_file` | a write in progress, or left by a killed one; removed when a day old (at a start, or at the next save of that slot); not in backups |
+| `.<name>.<pid>-<n>.tmp` | `library::safe_file` (of a name longer than 218 bytes, only its first whole letters up to there) | a write in progress, or left by a killed one; removed when a day old (at a start, or at the next save of that slot); not in backups |
 
 The app (`Paths::state_file`, `state_thumb`, `JsonStore::list_slots`) lists slots from the files' modification times (`saved_at`). There is no index file. Not portable across cores or core versions (core's own format). No file has a header or a version. An `.srm` that is there but cannot be read stops the start (`library::saves`); one of 0 bytes loads the first good copy; no `.srm` is a new game. Two ROMs with the same stem share saves (Q-11). Backups include `saves` when chosen.
 

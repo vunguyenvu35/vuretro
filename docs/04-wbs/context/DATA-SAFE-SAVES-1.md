@@ -70,6 +70,8 @@ Context note of DATA-SAFE-SAVES-1 (process.md, PRO-37). Branch `design/DATA-SAFE
 - Tests 25d0f40 (17 red); 19 breaks, all caught. Handoff of E1 to E3: `docs/08-implementation/reports/engineer/2026-12-29-handoff-DATA-SAFE-SAVES-1.md`
 - `Battery::save` sets the state aside right before it writes the save; `Session::begin`, `carry_on` and `set_state_aside` do the rest, after the first frame (10g). S14 copies at the end, before the core is unloaded
 - `core::carries_on` holds the two cores that never carry on
+## r1 of the Tester (FAIL by guide step G1): fixed, waits for r2
+- Long names: `safe_file::part_for_tmp` cuts the temporary name at 218 bytes; writing and cleaning both use it. Copies are never cut: from 247 letters a save has none (handoff, section 6)
 ## Left to do
 - S0b, S0c done (ba): spec revision 3, REQ-SAVE-10 (Stop) for R1; Q-06, Q-08 closed. Q-09: a second Stop does nothing (10e corrected, ba)
 - V0 30 (test of R1; merge before PC-HANDOFF-1 run 2b starts on `launcher.rs`), then one sentence in the SAD (ta)

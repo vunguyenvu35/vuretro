@@ -80,3 +80,33 @@ cargo test --release --locked -p vuretro-runner --bin vuretro-runner -- --ignore
 - A game that pauses for 2 s in the middle of saving can still leave a half-made save until its next write (limit named in the spec).
 - The real data folder was not opened.
 - **Left for others:** user guide, TROUBLESHOOTING and DATA-DICTIONARY (C1); a save put back by hand beside a state (E4, Q-08). PC-HANDOFF-1 builds on `launcher.rs`: the change is the first lines of `spawn` and one test.
+
+## 6. Fix round after the Tester's r1 (2026-12-29)
+Code head `4737c09`; on top of it only documents. Report: `docs/05-quality/reports/tester/2026-12-29-test-DATA-SAFE-SAVES-1-r1.md`. X1 was not touched.
+
+| Defect | What changed | Check again |
+|---|---|---|
+| G1 | TROUBLESHOOTING, "The game does not start because of its save": steps to put a moved save back; the new `.srm` and `.stateauto` go to a second folder first | the guide's steps, carry on switched on |
+| G2 | "Get an earlier save back": step 7 repeats step 4 and takes `.srm.bak2` from the copies of step 3 | the same |
+| C1 | The temporary name takes at most 218 bytes of the file's name, cut between two letters (`safe_file::part_for_tmp`). Writing and cleaning use the same function. Names up to 218 bytes are as before; `is_tmp` (backup) did not have to change | `cargo test --locked -p vuretro-library --lib safe_file` |
+| T1 | Two tests: the length of an erased save; a copy that stops halfway (error and kill) leaves both copies | `cargo test --locked -p vuretro-runner battery` |
+
+**Walked through:** G1 and G2 with the real session and files, carry on switched on, and a copy of the made-up core whose states hold the save (scratch folder, not in the repository). G1 by the old text: the game had 20 and the file became 20 (the defect). By the new text: 3 and 3, and the new game's 20 is in the second folder. G2: the first try had save 2, the second save 1; `.srm.bak2` in `saves` had been written over by then.
+
+**Very long names, my choice: the copies are not cut.** Their names are in the guide, and two games whose names begin alike would share one copy. In letters of one byte, with `.srm`:
+| Letters in the name | What happens |
+|---|---|
+| to 241 | everything works |
+| 242 to 245 | a `.stateauto` cannot get its other name; it stays. The times of the two files still keep the game from going on from it, except when the save is only moments newer |
+| from 246 | no place to carry on from (as before this item) |
+| from 247 | no copies. An ordinary save is written, and the log says that it has no copy. What needs a copy first is refused, and the title bar tells it: erasing the save, a save from a core with too little room for the old one, and one from late memory over a good save. The old save stays |
+| from 252 | `.srm` itself does not fit (as before) |
+
+So no good save is lost for want of a copy, but a player with such a name cannot erase a save in the game. That is new against main, where it was erased without a copy. If that is not wanted, it is a rule of the design (TA).
+
+**Self-check (not a PASS confirmation),** clean `git archive` extract of `4737c09`:
+- fmt, clippy `-D warnings` (the five crates, all targets): clean. Tests: `core` 131 (1 ignored), 4, 233; `library` 797 (24 ignored), 25 (1 ignored), 16, 16; `play` 123; `runner` 121 (4 ignored), `saves` 8, `stop` 5; `src-tauri` check ok, 51. All passed.
+- Skipped: smoke (start and arguments not changed), clippy of `src-tauri` and npm (no file changed there), full suite (not asked for).
+- Seen failing first (`aa35b81`): 4 tests for long names. The two of T1 passed at once, as the code was right; they catch the Tester's two breaks. 7 breaks on purpose. The first run missed two: a cut inside a letter, for which the test was made stricter (`4737c09`), and a break that changed nothing in fact, replaced by a limit one byte shorter. Then all were caught. No expected value of an older test was changed.
+
+**Not verified:** Linux and Windows (names there are counted in bytes and UTF-16 units; the cut is by bytes, which is the smaller of the two); disks with a shorter limit than 255; a real game.
