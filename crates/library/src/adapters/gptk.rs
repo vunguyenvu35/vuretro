@@ -144,6 +144,10 @@ pub fn auto_import(paths: &Paths) -> Option<Result<String, String>> {
     if imported(paths) {
         return None;
     }
+    // no test looks through the folders of the person
+    if cfg!(test) {
+        return None;
+    }
     let source = find_source()?;
     Some(import(paths, &source))
 }
