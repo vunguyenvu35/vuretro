@@ -1,10 +1,11 @@
 //! The look at Wine's processes, for every prefix (ADR-011): which processes run (`real`), which
 //! hold a prefix's Wine server folder open or mapped (`matching`, read by `tie_macos`), whether
 //! that prefix's server runs and which are its services (`prefix`), and which programs keep a game's
-//! session open (`class`). Nothing here starts a process. macOS only.
+//! session open (`class`), and which of the Mac's apps are a prefix's (`apps`). Nothing here starts a process. macOS only.
 //!
 //! Everything that touches the machine goes through `ProcSys`, so its users are tested with fakes.
 
+pub mod apps;
 pub mod class;
 pub mod matching;
 pub mod prefix;

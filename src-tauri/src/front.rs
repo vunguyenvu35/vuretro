@@ -104,6 +104,50 @@ mod appkit {
         f(app, sel_registerName(c"isActive".as_ptr())) != 0
     }
 
+    unsafe fn get(o: Id, name: &std::ffi::CStr) -> Id {
+        let f: extern "C" fn(Id, Sel) -> Id = transmute(objc_msgSend as *const ());
+        f(o, sel_registerName(name.as_ptr()))
+    }
+    unsafe fn number(o: Id, name: &std::ffi::CStr) -> isize {
+        let f: extern "C" fn(Id, Sel) -> isize = transmute(objc_msgSend as *const ());
+        f(o, sel_registerName(name.as_ptr()))
+    }
+    unsafe fn workspace() -> Id {
+        get(objc_getClass(c"NSWorkspace".as_ptr()), c"sharedWorkspace")
+    }
+
+    /// The PID of the app in front. In an autorelease pool, as the next one.
+    pub unsafe fn front_pid() -> Option<u32> {
+        let front = get(workspace(), c"frontmostApplication");
+        if front.is_null() {
+            return None;
+        }
+        u32::try_from(number(front, c"processIdentifier")).ok()
+    }
+
+    /// The PIDs of the apps with a Dock icon whose program is named `wine`, in macOS's order.
+    pub unsafe fn wine_pids() -> Vec<u32> {
+        let at: extern "C" fn(Id, Sel, usize) -> Id = transmute(objc_msgSend as *const ());
+        let apps = get(workspace(), c"runningApplications");
+        let mut pids = Vec::new();
+        for i in 0..number(apps, c"count") as usize {
+            let app = at(apps, sel_registerName(c"objectAtIndex:".as_ptr()), i);
+            let url = get(app, c"executableURL");
+            if url.is_null() || number(app, c"activationPolicy") != 0 {
+                continue;
+            }
+            let path = get(get(url, c"path"), c"UTF8String") as *const c_char;
+            if !path.is_null()
+                && std::ffi::CStr::from_ptr(path)
+                    .to_string_lossy()
+                    .ends_with("/wine")
+            {
+                pids.extend(u32::try_from(number(app, c"processIdentifier")));
+            }
+        }
+        pids
+    }
+
     pub unsafe fn yield_to(app: Id, bundle: &str) {
         if app.is_null() || !responds_to_yield(app) {
             return;
@@ -143,6 +187,30 @@ impl Activation for AppKitActivation {
     fn yield_to(&self, bundle: &str) {
         // SAFETY: see `appkit`.
         unsafe { appkit::yield_to(appkit::ns_app(), bundle) }
+    }
+}
+
+/// The app in front.
+#[cfg(target_os = "macos")]
+fn front_app() -> Option<u32> {
+    // SAFETY: an autorelease pool around the messages; see `appkit`.
+    unsafe {
+        let pool = appkit::objc_autoreleasePoolPush();
+        let pid = appkit::front_pid();
+        appkit::objc_autoreleasePoolPop(pool);
+        pid
+    }
+}
+
+/// The Wine apps with a Dock icon, of every prefix.
+#[cfg(target_os = "macos")]
+fn wine_apps() -> Vec<u32> {
+    // SAFETY: an autorelease pool around the messages; see `appkit`.
+    unsafe {
+        let pool = appkit::objc_autoreleasePoolPush();
+        let pids = appkit::wine_pids();
+        appkit::objc_autoreleasePoolPop(pool);
+        pids
     }
 }
 
@@ -225,11 +293,78 @@ pub fn keep_yielding_to_wine(_app: tauri::AppHandle) {}
 /// A renewal of the yield, given to [`raise_wine_game`] for a Windows game.
 pub type Renewal = Box<dyn Fn() + Send>;
 
+/// Which of these processes are proven to be of the started game's prefix. One that is not given
+/// back may only not be proven yet.
+pub type Ours = Box<dyn Fn(&[u32]) -> Vec<u32> + Send>;
+
+/// What one look for the game's app tells the raise to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Round {
+    /// The person is in another program: leave them there.
+    Elsewhere,
+    /// Nothing is proven to be the game's yet: look again.
+    Wait,
+    /// Bring this app to the front.
+    Raise(u32),
+}
+
+/// What to do when `front` is the app in front, `me` is vuretro, and `apps` are the Wine apps with
+/// a Dock icon, in macOS's order. `ours` is asked only when there is such an app.
+// used by the macOS raise and by the tests on every OS
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn choose(
+    front: Option<u32>,
+    me: u32,
+    apps: &[u32],
+    ours: impl FnOnce(&[u32]) -> Vec<u32>,
+) -> Round {
+    let _ = ours;
+    if front != Some(me) {
+        return Round::Elsewhere;
+    }
+    apps.first().map_or(Round::Wait, |pid| Round::Raise(*pid))
+}
+
+/// Whether the front may still be handed to `game`: the proof took a moment, in which the person can
+/// have gone to another program. The game may have taken the front itself.
+// used by the macOS raise and by the tests on every OS
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn still_free(_front: Option<u32>, _me: u32, _game: u32) -> bool {
+    true
+}
+
+/// The app whose window is zoomed: the last of `apps`.
+// used by the macOS zoom and by the tests on every OS
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn choose_for_zoom(apps: &[u32], ours: impl FnOnce(&[u32]) -> Vec<u32>) -> Option<u32> {
+    let _ = ours;
+    apps.last().copied()
+}
+
+/// Look again after each `wait`, at most `rounds` times, while the answer is [`Round::Wait`]. Gives
+/// the last answer: `Wait` when nothing was proven in all that time.
+// used by the macOS raise and by the tests on every OS
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn search(rounds: u32, mut wait: impl FnMut(), mut look: impl FnMut() -> Round) -> Round {
+    for _ in 0..rounds {
+        wait();
+        let round = look();
+        if round != Round::Wait {
+            return round;
+        }
+    }
+    Round::Wait
+}
+
 /// Wait for the game's app to appear and hand it the front, renewing the yield to Wine first
 /// when `renew` is given (a Windows game). Slow: run it on a thread.
 #[cfg(target_os = "macos")]
-pub fn raise_wine_game(asked: Option<std::path::PathBuf>, renew: Option<Renewal>) {
-    use std::ffi::{c_char, c_void, CStr, CString};
+pub fn raise_wine_game(
+    asked: Option<std::path::PathBuf>,
+    renew: Option<Renewal>,
+    ours: Ours,
+) -> Round {
+    use std::ffi::{c_char, c_void, CString};
     use std::mem::transmute;
     use std::time::Duration;
 
@@ -261,10 +396,6 @@ pub fn raise_wine_game(asked: Option<std::path::PathBuf>, renew: Option<Renewal>
         let f: extern "C" fn(Id, Sel) -> isize = transmute(objc_msgSend as *const ());
         f(o, sel(name))
     }
-    unsafe fn msg_at(o: Id, name: &str, i: usize) -> Id {
-        let f: extern "C" fn(Id, Sel, usize) -> Id = transmute(objc_msgSend as *const ());
-        f(o, sel(name), i)
-    }
     unsafe fn msg_pid(o: Id, name: &str, pid: i32) -> Id {
         let f: extern "C" fn(Id, Sel, i32) -> Id = transmute(objc_msgSend as *const ());
         f(o, sel(name), pid)
@@ -272,72 +403,6 @@ pub fn raise_wine_game(asked: Option<std::path::PathBuf>, renew: Option<Renewal>
     unsafe fn msg_opts(o: Id, name: &str, opts: usize) {
         let f: extern "C" fn(Id, Sel, usize) -> u8 = transmute(objc_msgSend as *const ());
         f(o, sel(name), opts);
-    }
-    unsafe fn text(s: Id) -> String {
-        if s.is_null() {
-            return String::new();
-        }
-        let p = msg(s, "UTF8String") as *const c_char;
-        if p.is_null() {
-            String::new()
-        } else {
-            CStr::from_ptr(p).to_string_lossy().into_owned()
-        }
-    }
-
-    let me = std::process::id() as isize;
-    // up to a minute: the first start of a game sets it up before Wine opens its window
-    for _ in 0..120 {
-        std::thread::sleep(Duration::from_millis(500));
-        // SAFETY: see above.
-        let done = unsafe {
-            let pool = objc_autoreleasePoolPush();
-            let workspace = msg(objc_getClass(c"NSWorkspace".as_ptr()), "sharedWorkspace");
-            let front = msg(workspace, "frontmostApplication");
-            let still_ours = !front.is_null() && msg_int(front, "processIdentifier") == me;
-            let mut result = None;
-            if !still_ours {
-                // the user is in another program: leave them there
-                result = Some(0);
-            } else {
-                let apps = msg(workspace, "runningApplications");
-                let count = msg_int(apps, "count") as usize;
-                for i in 0..count {
-                    let app = msg_at(apps, "objectAtIndex:", i);
-                    // a Wine program with a window: a regular app whose file is named wine
-                    let regular = msg_int(app, "activationPolicy") == 0;
-                    let url = msg(app, "executableURL");
-                    let path = if url.is_null() {
-                        String::new()
-                    } else {
-                        text(msg(url, "path"))
-                    };
-                    if regular && path.ends_with("/wine") {
-                        // the yield may have run out while the game got ready
-                        if let Some(renew) = &renew {
-                            renew();
-                        }
-                        // all windows, ignoring the other apps
-                        msg_opts(app, "activateWithOptions:", 3);
-                        result = Some(msg_int(app, "processIdentifier") as i32);
-                        break;
-                    }
-                }
-            }
-            objc_autoreleasePoolPop(pool);
-            result
-        };
-        if let Some(game) = done {
-            if game > 0 {
-                // the window of the game is made some seconds after the app is
-                std::thread::sleep(Duration::from_millis(2500));
-                give_frame(game);
-                // the frame is put on by now: put the window in the middle of the screen
-                std::thread::sleep(Duration::from_millis(1000));
-                center_window(game, asked.as_deref());
-            }
-            return;
-        }
     }
 
     /// Take the front for a moment and hand it back to the game (a program of `game`'s pid), if
@@ -369,6 +434,51 @@ pub fn raise_wine_game(asked: Option<std::path::PathBuf>, renew: Option<Renewal>
             objc_autoreleasePoolPop(pool);
         }
     }
+
+    let me = std::process::id();
+    // up to a minute: the first start of a game sets it up before Wine opens its window
+    let found = search(
+        120,
+        || std::thread::sleep(Duration::from_millis(500)),
+        || {
+            let round = choose(front_app(), me, &wine_apps(), &ours);
+            let Round::Raise(game) = round else {
+                return round;
+            };
+            // the yield may have run out while the game got ready
+            if let Some(renew) = &renew {
+                renew();
+            }
+            if !still_free(front_app(), me, game) {
+                return Round::Elsewhere;
+            }
+            // SAFETY: see above.
+            unsafe {
+                let pool = objc_autoreleasePoolPush();
+                let app = msg_pid(
+                    objc_getClass(c"NSRunningApplication".as_ptr()),
+                    "runningApplicationWithProcessIdentifier:",
+                    game as i32,
+                );
+                if !app.is_null() {
+                    // all windows, ignoring the other apps
+                    msg_opts(app, "activateWithOptions:", 3);
+                }
+                objc_autoreleasePoolPop(pool);
+            }
+            round
+        },
+    );
+    if let Round::Raise(game) = found {
+        let game = game as i32;
+        // the window of the game is made some seconds after the app is
+        std::thread::sleep(Duration::from_millis(2500));
+        give_frame(game);
+        // the frame is put on by now: put the window in the middle of the screen
+        std::thread::sleep(Duration::from_millis(1000));
+        center_window(game, asked.as_deref());
+    }
+    found
 }
 
 /// Ask macOS for the permission of Accessibility (the system shows its own dialog, which takes the
@@ -545,7 +655,7 @@ fn center_window(pid: i32, asked: Option<&std::path::Path>) {
 /// Accessibility for the app: the first time macOS asks for it, and until it is given nothing
 /// is done (the game keeps its window). Slow: run it on a thread.
 #[cfg(target_os = "macos")]
-pub fn zoom_wine_window() {
+pub fn zoom_wine_window(ours: Ours) {
     use std::ffi::{c_char, c_void, CString};
     use std::time::Duration;
 
@@ -594,18 +704,8 @@ pub fn zoom_wine_window() {
         fn CFArrayGetValueAtIndex(array: Cf, index: isize) -> Cf;
         fn CFRelease(cf: Cf);
     }
-    #[link(name = "objc")]
-    extern "C" {
-        fn objc_getClass(name: *const c_char) -> *mut c_void;
-        fn sel_registerName(name: *const c_char) -> *mut c_void;
-        fn objc_msgSend();
-        fn objc_autoreleasePoolPush() -> *mut c_void;
-        fn objc_autoreleasePoolPop(pool: *mut c_void);
-    }
-    #[link(name = "AppKit", kind = "framework")]
-    extern "C" {}
 
-    // SAFETY: calls of the system's C and Objective-C interfaces with the signatures they are
+    // SAFETY: calls of the system's C interfaces with the signatures they are
     // documented with; the strings are made and given back here, and the elements that were
     // copied are released.
     unsafe {
@@ -630,44 +730,6 @@ pub fn zoom_wine_window() {
             return;
         }
 
-        // the pid of the Wine program that has windows
-        let wine_pid = || -> Option<i32> {
-            let sel = |n: &str| {
-                let c = CString::new(n).unwrap();
-                sel_registerName(c.as_ptr())
-            };
-            let msg: extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                std::mem::transmute(objc_msgSend as *const ());
-            let msg_i: extern "C" fn(*mut c_void, *mut c_void) -> isize =
-                std::mem::transmute(objc_msgSend as *const ());
-            let msg_at: extern "C" fn(*mut c_void, *mut c_void, usize) -> *mut c_void =
-                std::mem::transmute(objc_msgSend as *const ());
-            let pool = objc_autoreleasePoolPush();
-            let workspace = msg(
-                objc_getClass(c"NSWorkspace".as_ptr()),
-                sel("sharedWorkspace"),
-            );
-            let apps = msg(workspace, sel("runningApplications"));
-            let mut found = None;
-            for i in 0..msg_i(apps, sel("count")) as usize {
-                let app = msg_at(apps, sel("objectAtIndex:"), i);
-                let url = msg(app, sel("executableURL"));
-                if url.is_null() || msg_i(app, sel("activationPolicy")) != 0 {
-                    continue;
-                }
-                let path = msg(msg(url, sel("path")), sel("UTF8String")) as *const c_char;
-                if !path.is_null()
-                    && std::ffi::CStr::from_ptr(path)
-                        .to_string_lossy()
-                        .ends_with("/wine")
-                {
-                    found = Some(msg_i(app, sel("processIdentifier")) as i32);
-                }
-            }
-            objc_autoreleasePoolPop(pool);
-            found
-        };
-
         let (windows, zoom_button, press, size_attr) = (
             string("AXWindows"),
             string("AXZoomButton"),
@@ -677,8 +739,10 @@ pub fn zoom_wine_window() {
         // up to a minute and a half: the first start sets the game up before its window opens
         for _ in 0..180 {
             std::thread::sleep(Duration::from_millis(500));
-            let Some(pid) = wine_pid() else { continue };
-            let app = AXUIElementCreateApplication(pid);
+            let Some(pid) = choose_for_zoom(&wine_apps(), &ours) else {
+                continue;
+            };
+            let app = AXUIElementCreateApplication(pid as i32);
             let mut list: Cf = std::ptr::null();
             if AXUIElementCopyAttributeValue(app, windows, &mut list) == 0 && !list.is_null() {
                 let mut pressed = false;
@@ -727,10 +791,16 @@ pub fn zoom_wine_window() {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn zoom_wine_window() {}
+pub fn zoom_wine_window(_ours: Ours) {}
 
 #[cfg(not(target_os = "macos"))]
-pub fn raise_wine_game(_asked: Option<std::path::PathBuf>, _renew: Option<Renewal>) {}
+pub fn raise_wine_game(
+    _asked: Option<std::path::PathBuf>,
+    _renew: Option<Renewal>,
+    _ours: Ours,
+) -> Round {
+    Round::Elsewhere
+}
 
 #[cfg(test)]
 mod tests {
@@ -850,5 +920,91 @@ mod tests {
             },
         );
         assert_eq!(asked, 4);
+    }
+    // ---- RAISE-WRONG-WINE-1: only the started game's own app ----
+
+    const ME: u32 = 1;
+    const STEAM: u32 = 10;
+    const GAME: u32 = 20;
+    const GAME_TOO: u32 = 21;
+
+    /// The proof: the game's apps, whatever is asked.
+    fn ours(asked: &[u32]) -> Vec<u32> {
+        let mut ours = asked.to_vec();
+        ours.retain(|pid| [GAME, GAME_TOO].contains(pid));
+        ours
+    }
+
+    fn nothing_proven(_: &[u32]) -> Vec<u32> {
+        Vec::new()
+    }
+
+    // R1 (REQ-FRONT-01, -02)
+    #[test]
+    fn the_game_is_raised_also_when_steam_is_older() {
+        let raised = |apps: &[u32]| choose(Some(ME), ME, apps, ours);
+        assert_eq!(raised(&[STEAM, GAME]), Round::Raise(GAME));
+        assert_eq!(raised(&[GAME, STEAM]), Round::Raise(GAME));
+        // several of the game: the first
+        assert_eq!(raised(&[STEAM, GAME, GAME_TOO]), Round::Raise(GAME));
+    }
+
+    // R2 (REQ-FRONT-02, -04, -05)
+    #[test]
+    fn steam_alone_is_never_raised_and_the_search_goes_on_to_its_end() {
+        let mut looks = 0;
+        let found = search(
+            120,
+            || {},
+            || {
+                looks += 1;
+                choose(Some(ME), ME, &[STEAM], ours)
+            },
+        );
+        assert_eq!((found, looks), (Round::Wait, 120));
+        // the game's app is there, and its proof comes at the third look
+        let mut looks = 0;
+        let found = search(
+            120,
+            || {},
+            || {
+                looks += 1;
+                let proof = if looks < 3 { nothing_proven } else { ours };
+                choose(Some(ME), ME, &[STEAM, GAME], proof)
+            },
+        );
+        assert_eq!((found, looks), (Round::Raise(GAME), 3));
+    }
+
+    // R3 (REQ-FRONT-01, -02)
+    #[test]
+    fn the_zoom_takes_the_last_app_of_the_game_and_never_steam() {
+        assert_eq!(choose_for_zoom(&[GAME, STEAM], ours), Some(GAME));
+        assert_eq!(
+            choose_for_zoom(&[GAME, GAME_TOO, STEAM], ours),
+            Some(GAME_TOO)
+        );
+        assert_eq!(choose_for_zoom(&[STEAM], ours), None);
+        assert_eq!(choose_for_zoom(&[GAME], nothing_proven), None);
+    }
+
+    // R5 (REQ-FRONT-06, guard)
+    #[test]
+    fn nothing_is_raised_or_proven_while_the_person_is_elsewhere() {
+        let not_asked = |_: &[u32]| -> Vec<u32> { panic!("no proof is needed") };
+        for front in [None, Some(99), Some(GAME)] {
+            assert_eq!(choose(front, ME, &[GAME], not_asked), Round::Elsewhere);
+        }
+        assert_eq!(choose(Some(ME), ME, &[], not_asked), Round::Wait);
+        assert_eq!(choose_for_zoom(&[], not_asked), None);
+    }
+
+    // R5: the person left while the proof was made
+    #[test]
+    fn the_front_is_looked_at_again_after_the_proof() {
+        assert!(still_free(Some(ME), ME, GAME));
+        assert!(still_free(Some(GAME), ME, GAME), "the game took it itself");
+        assert!(!still_free(Some(99), ME, GAME));
+        assert!(!still_free(None, ME, GAME));
     }
 }

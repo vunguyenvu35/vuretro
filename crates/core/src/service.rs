@@ -115,6 +115,9 @@ pub struct Running {
     /// The folder a Windows game was started from (`None` for every other kind of game): where a
     /// quick exit's cause is looked for (PC-QUICKEXIT-1).
     program_dir: Option<PathBuf>,
+    /// The Wine prefix a Windows game of the library was started in (`None` for every other kind of
+    /// game): only a window of this prefix is the game's (RAISE-WRONG-WINE-1).
+    wine_prefix: Option<PathBuf>,
     /// What the last preparation of a Windows game said (none for every other kind of game). What
     /// a line means is for the caller to know (ADR-017).
     setup_lines: Vec<String>,
@@ -131,6 +134,11 @@ impl Running {
     /// Whether the window of the game is to be made as big as the screen allows once it is open.
     pub fn zoom(&self) -> bool {
         self.zoom
+    }
+
+    /// The Wine prefix of a Windows game started from the library; `None` for every other game.
+    pub fn wine_prefix(&self) -> Option<&Path> {
+        self.wine_prefix.as_deref()
     }
 
     /// The lines of the preparation this game was started with: the last one, just before the start.
@@ -2456,6 +2464,7 @@ impl App {
             pending: Vec::new(),
             zoom: false,
             program_dir: None,
+            wine_prefix: None,
             setup_lines: Vec::new(),
         };
         for event in &early {
