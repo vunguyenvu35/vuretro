@@ -46,9 +46,20 @@ Context note of DATA-SAFE-SAVES-1 (process.md, PRO-37). Branch `design/DATA-SAFE
 - The runner has no switch for its data folder: a test that starts it must set `HOME`, or it makes `config/` in the real one. `scripts/smoke.sh` does not set it
 - Not tried on Windows: a thread that reads the input pipe can hold up the loading of a library there
 - Build folder: `CARGO_TARGET_DIR=.claude/cargo-target/safe-saves` (absolute), never the shared `root`
+## E1 (whole saves, two copies): built, not merged alone, waits for E2 and E3
+- Plan: `docs/08-implementation/reports/engineer/2026-12-29-plan-DATA-SAFE-SAVES-1-E1.md`. Tests b50d8c5 (26 red), code ac7771b; 24 breaks of the code, all caught
+- `runner/src/battery.rs`: `Battery::open` (before the core is loaded), `to_load`, `loaded(memory)`, `save(memory)`. `save` writes only a change; after an error the next call tries again. No clock in it: E2 adds the 2 s checks and the 30 s limit
+- `Battery.start` holds the bytes of the start until their copy is made; `room == Some(0)` is a core without save memory. E3 needs both for S14 and `has_save_memory`
+- `library/src/saves.rs`: `read` and `unreadable` (the words of S5), for the launcher in E3. A link that leads nowhere counts as unreadable
+- The runner already refuses to start with an unreadable save (E1 needed an answer to the error); the look in the launcher is E3
+- **For the TA:** an erased save can come as 0 bytes (`genesis_plus_gx`). S13 says write what the core gives, S7 would then bring the copy back. Built: it is written as 0xFF, as long as the memory was at the start (04a, 04e)
+- **For the TA:** by S13 "shorter" also holds when the last bytes of an ordinary save turn to 0xFF; that makes an extra copy in the session and can push the oldest one out
+- A core that offers save memory only after the start gets nothing written (before: written at the end, never loaded). Not known whether one exists
+- A leftover temporary file goes at a start (states: at the next save of the slot) once it is a day old, the rule of `safe_file`; the design says "at the next start". A backup made before that takes it along (E2, B14)
+- Full disk in tests: `ulimit -f` in a process of its own, no disk is filled. Test core: `VURETRO_TEST_TRIMMED_SAVE`, `_SAVE_AT`; it counts frames in two bytes now
 ## Left to do
 - S0b, S0c done (ba): spec revision 3, REQ-SAVE-10 (Stop) for R1; Q-06, Q-08 closed. Q-09: a second Stop does nothing (10e corrected, ba)
 - User guide (C1): carry on does not work for Dreamcast and GameCube (07i)
 - V0 30 (test of R1; merge before PC-HANDOFF-1 run 2b starts on `launcher.rs`), then one sentence in the SAD (ta)
-- After SEC-AUDIT-1.3 step 1: E1 45, E2 40, E3 45 (after PC-HANDOFF-1 and REN-04), V1 45, C1 15. After option A: E4 30
+- E1 done. E2 40, E3 45 (after PC-HANDOFF-1 and REN-04), V1 45, C1 15. After option A: E4 30
 - After the merge (ba): NFR-REL-02 in SRS, "Save RAM" in GLOSSARY and UC-05 still say "every 30 seconds and on exit"
