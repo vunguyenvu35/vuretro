@@ -27,6 +27,8 @@ const LIBRARY = {
   lift: 'steamopen=closedlog',
   retry: 'steamopen=closed',
   everywhere: 'steamopen=cold',
+  above: 'steamopen=cold',
+  setup: 'steamopen=cold',
   'dialog-signin': 'steam=signedOut,steamopen=cold',
   'dialog-opening': 'steam=signedOut,steamopen=nowindow',
   'dialog-failed': 'steam=signedOut,steamopen=closedlog',
@@ -34,7 +36,7 @@ const LIBRARY = {
   wide: 'steamopen=cold',
 };
 // on Home the Steam game of `steamplay=` is the one in front, so its "…" menu has the Open Steam row
-const HOME = { '': 'steamplay=w1,steamopen=cold', notice: 'steamplay=w1,steamopen=cold,leftover', failed: 'steamplay=w1,steamopen=closedlog', game: 'steamplay=fast,steamopen=cold', 'failed-game': 'steamplay=fast,steamopen=closedlog' };
+const HOME = { '': 'steamplay=w1,steamopen=cold', notice: 'steamplay=w1,steamopen=cold,leftover', failed: 'steamplay=w1,steamopen=closedlog', setup: 'steamplay=w1,steamopen=cold', game: 'steamplay=fast,steamopen=cold', 'failed-game': 'steamplay=fast,steamopen=closedlog' };
 const name = (kind) => (v) => `${kind}:steam-opening${v ? `:${v}` : ''}`;
 export const STEAM_OPENING_SCENARIOS = [...Object.keys(LIBRARY).map(name('library')), ...Object.keys(HOME).map(name('home'))];
 
@@ -396,7 +398,7 @@ async function order(d, page, bad) {
   await sleep(100);
   await d.expect('A after Play’s card', { a: S2, play: null });
   await d.other(`preparing('Installing corefonts (winetricks)')`);
-  await d.expect('the setup card', { a: null, setup: /^Setting the game up/ });
+  await d.expect('the setup card', { a: S2, setup: /^Setting the game up/ });
   await d.other('prepared()');
   await d.expect('after the setup card', { a: S2, setup: null });
   // a message card, off Home
@@ -858,6 +860,58 @@ async function everywhere(d, page, bad) {
   await d.expect('AC-ST-14, Play’s card', { play: /^Waiting for Steam sign-in/, calls: 1 });
 }
 
+/** VSS-37: the setup card or the core download card is there; the opening card stands above it. */
+async function above(d, page, bad) {
+  const BOX = `(() => { const b = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+    return { so: b(document.querySelector('.so')), other: b([...document.querySelectorAll('.banner')].find((e) => !e.querySelector('.stop'))), h: innerHeight, w: innerWidth, frame: b(document.querySelector('[data-frame]')), same: document.querySelector('.so') === window.__card }; })()`;
+  const near = (what, got, want) => Math.abs(got - want) > 1 && bad.push(`${what} is ${got.toFixed(1)} (wanted ${want.toFixed(1)})`);
+  const others = { 'the setup card': [() => d.other(`preparing('Installing corefonts (winetricks)')`), 'prepared()'], 'the download card': [() => d.other(`downloading('snes9x_libretro')`), 'downloaded()'] };
+  const pages = [['library', 224, {}], ['library', 64, { rail: true }], ['library', 440, { side: 440 }], ['home', 0, {}]];
+  for (const [name, [show, end]] of Object.entries(others)) {
+    for (const [view, side, o] of pages) {
+      const home = view === 'home';
+      const what = `VSS-37, ${name}, ${home ? 'Home' : `sidebar ${side}`}`;
+      // Play a game first when its core is fetched; then, for Home, go there: the Steam game is in front
+      const boot = async () => {
+        const core = name === 'the download card';
+        await d.load(home ? `${core ? 'library' : 'home'},steamplay=w1,steamopen=cold,leftover` : 'library,steamopen=cold,leftover', o);
+        if (core) await d.other('holdLaunch()'), await d.play('Sample Adventure');
+        if (core && home) await page.evaluate(`document.querySelector('.homerow').click()`), await sleep(400);
+        await show();
+      };
+      await boot();
+      const before = (await page.evaluate(BOX)).other;
+      if (!before) { bad.push(`${what}: it is not drawn`); continue; }
+      await (home ? d.gameMenu(null) : d.menu());
+      const { took } = await d.timed(home ? `[...document.querySelectorAll('.menu button')].find((b) => b.textContent.trim() === 'Open Steam').click()` : `(${ROW}).click()`, `document.querySelector('.so')`);
+      if (took === null) bad.push(`${what}: no card within 90 ms`);
+      await d.expect(what, { a: S2, b: null });
+      const m = await page.evaluate(`(window.__card = document.querySelector('.so'), ${BOX})`);
+      if (!m.so) continue;
+      const meets = m.so.left < before.right;
+      if (overlap(m.so, m.other)) bad.push(`${what}: they overlap`);
+      near(`${what}: its top`, m.other.top, before.top);
+      if (home) {
+        if (m.other.top - m.so.bottom < 9.5) bad.push(`${what}: the gap is ${(m.other.top - m.so.bottom).toFixed(1)}`);
+        if (m.frame && overlap(m.so, m.frame)) bad.push(`${what}: it covers the shelf frame`);
+      } else near(`${what}: the bottom`, m.so.bottom, meets ? m.other.top - 10 : m.h - 20);
+      if (side === 440 && m.w === 1000 && meets) bad.push(`${what}: they meet`);
+      // it goes: A is at its usual place, and is still the same element (nothing is read again)
+      await d.other(end);
+      const after = await page.evaluate(BOX);
+      if (!after.so || !after.same) bad.push(`${what}: the card was drawn anew`);
+      await d.place(`${what}, after it`, home);
+      // B waits for the other card
+      await boot();
+      await (home ? d.openOnHome() : d.open());
+      await d.skip(10_300);
+      await d.expect(`${what}, B is due`, { a: null, b: null, signs: [] });
+      await d.other(end);
+      await d.expect(`${what}, B after it`, { b: B1, signs: ['notice'] });
+    }
+  }
+}
+
 export async function runSteamOpening(page, sc, size, waitFor, base) {
   const bad = [];
   const v = sc.variant ?? '';
@@ -873,6 +927,7 @@ export async function runSteamOpening(page, sc, size, waitFor, base) {
     lift: [lift, 'VSS-32, 33, 36'],
     retry: [retry, 'VSS-34, 35'],
     everywhere: [everywhere, 'AC-ST-14'],
+    above: [above, 'VSS-37'],
   };
   if (walks[v]) {
     const more = await walks[v][0](d, page, bad);
@@ -885,6 +940,7 @@ export async function runSteamOpening(page, sc, size, waitFor, base) {
       await page.evaluate(`document.querySelector('section.home [data-play]').click()`);
       await d.skip(900);
     } else if (game) await d.play('Sample Runner');
+    if (v === 'setup') await d.other(`preparing('Installing corefonts (winetricks)')`);
     if (v === 'wide') await d.other(`quickExit('unknown')`);
     if (v.startsWith('dialog')) {
       await d.signIn();
@@ -903,8 +959,8 @@ export async function runSteamOpening(page, sc, size, waitFor, base) {
     await sleep(300);
     const want = { longer: { a: S4 }, uninstall: { a: S3 }, notice: { b: B1 }, 'notice-other': { b: B0 }, 'notice-game': { b: B2 }, failed: { a: null, qx: /^Steam did not open/ }, 'failed-game': { qx: /^Steam did not open/, playing: 1 }, game: { a: S2, playing: 1 } }[v] ?? (v.startsWith('dialog') ? { a: null, qx: null } : null) ?? { a: S2 };
     await d.expect(v || 'the card', want);
-    note = v.startsWith('dialog') ? 'measured by :dialog' : game || v === 'wide' ? 'measured by :lift' : 'the message card reads F0 and F1';
-    if (v !== 'failed' && !game && v !== 'wide' && !v.startsWith('dialog')) {
+    note = v.startsWith('dialog') ? 'measured by :dialog' : v === 'setup' ? 'measured by :above' : game || v === 'wide' ? 'measured by :lift' : 'the message card reads F0 and F1';
+    if (v !== 'failed' && !game && v !== 'wide' && v !== 'setup' && !v.startsWith('dialog')) {
       if (v === '' && !home) {
         // VSS-3: the same place on the other pages
         for (const tile of ['Settings', 'Controls', 'Cores']) {

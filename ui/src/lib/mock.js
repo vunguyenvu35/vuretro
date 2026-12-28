@@ -67,6 +67,13 @@ export function mockPreparingListen(fn) {
   preparingFns.add(fn);
   return () => preparingFns.delete(fn);
 }
+let coreDownloading = () => {};
+let launchHeld = null; // ends the launch that waits for its core: (error) => void
+/** The `core-downloading` listener of the page: outside Tauri only ui-shots sends it (`mockCards.downloading`). */
+export function mockCoreDownloadingListen(fn) {
+  coreDownloading = fn;
+  return () => {};
+}
 export function mockPreparedListen(fn) {
   preparedFns.add(fn);
   return () => preparedFns.delete(fn);
@@ -107,6 +114,10 @@ export function mockGameExitedListen(fn) {
       prepared: () => preparedFns.forEach((f) => f({ baseStep: false })),
       quickExit: (kind) => fn({ quickExit: { ...MOCK_QUICK_EXITS[kind], logShown: '~/native.log' } }),
       exited: () => fn(null),
+      // the next launch waits for its core, until `downloaded`
+      holdLaunch: () => (launchHeld = () => {}),
+      downloading: (core) => coreDownloading(core),
+      downloaded: () => launchHeld('The core could not be fetched'),
     };
   }
   const q = quickExitKind ? MOCK_QUICK_EXITS[quickExitKind] : null;
@@ -402,7 +413,7 @@ const mock = {
   set_core_options: async () => {},
   toggle_favorite: async () => true,
   import_bios: async ({ paths }) => paths.map((p) => ({ source: p, ok: false, message: 'Not available in browser preview' })),
-  launch_game: async () => { if (slowLaunch) await new Promise((r) => setTimeout(r, 900)); },
+  launch_game: async () => { if (launchHeld) await new Promise((_, no) => (launchHeld = no)); if (slowLaunch) await new Promise((r) => setTimeout(r, 900)); },
   // Stop waiting during a mock Play through Steam: the launch is cancelled, as the backend's waits do
   stop_game: async () => {
     if (steamPending) steamPending({ kind: 'cancelled', log: null, logShown: null });

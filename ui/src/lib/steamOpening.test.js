@@ -699,11 +699,11 @@ test('A and Play’s card: A stays until Play’s card is drawn, and comes back 
   assert.equal(p.text(), S4);
 });
 
-test('the setup or download card, and Steam’s own setup, win over A and B', () => {
+test('Q-05: A shows beside the setup or download card; Steam’s own setup wins over it; B waits for both', () => {
   for (const other of ['setup', 'steamSetup']) {
     const a = page(opening());
     a.c.context({ [other]: true });
-    assert.equal(a.text(), null, other);
+    assert.equal(a.text(), other === 'setup' ? S2 : null, other);
     const b = noticed();
     b.c.context({ [other]: true });
     assert.equal(b.note(), null, other);
@@ -904,6 +904,14 @@ test('P6: off Home the card stands above what its right edge would reach, 10 px 
   assert.equal(lift(260, m, g), 230, 'right 630, the banner begins at 620');
   assert.equal(lift(440, null, { width: 150, height: 60 }), 0, 'a short banner is not reached');
   assert.equal(lift(440, null, null), 0);
+  // Q-05: over the setup or download card (left 20), when its left edge is left of that card's right edge
+  const s = { width: 350, height: 100 };
+  const up = (side, o = {}) => cardLift({ winW: 1000, side, setup: s, ...o });
+  assert.equal(up(224), 110);
+  assert.equal(up(64), 110);
+  assert.equal(up(440), 0);
+  assert.equal(up(300, { message: m }), 160, 'the higher of the two places');
+  assert.equal(up(300, { playing: { width: 360, height: 40 } }), 110);
   assert.equal(lift(440, m, g, 1280), 0);
 });
 
@@ -928,10 +936,9 @@ test('at most one card is in the place, in the order of the spec, for every comb
     p.c.context({ play: on.play, setup: on.setup, message: on.message, components: on.components, playing: on.playing, home: on.home });
     p.c.status({ ...(on.opening ? opening() : status({ state: 'ready' })), engineNotice: on.notice ? 'other' : 'none' });
     const v = p.c.view;
-    const higher = on.play || on.setup;
-    const a = on.opening && !higher;
+    const a = on.opening && !on.play;
     assert.equal(!!v.opening, a, JSON.stringify(on));
-    assert.equal(!!v.notice, on.notice && !on.opening && !higher && !on.message && !on.components, JSON.stringify(on));
+    assert.equal(!!v.notice, on.notice && !on.opening && !on.play && !on.setup && !on.message && !on.components, JSON.stringify(on));
     assert.equal(v.hideMessage, a && on.home, JSON.stringify(on));
     assert.equal(v.hideComponents, a || (on.home && on.message), JSON.stringify(on));
   }

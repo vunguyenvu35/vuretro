@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { mock, DEFAULT_GAME, mockArchiveListen, mockGameExitedListen, mockSteamProgressListen, mockSteamStateListen, mockPreparingListen, mockPreparedListen } from './mock.js';
+import { mock, DEFAULT_GAME, mockArchiveListen, mockGameExitedListen, mockSteamProgressListen, mockSteamStateListen, mockPreparingListen, mockPreparedListen, mockCoreDownloadingListen } from './mock.js';
 import { launchCall } from './steamPlay.js';
 import { pickerOptions } from './pcarchive.js';
 import { withSteamLocks } from './steamGames.js';
@@ -241,7 +241,7 @@ export const api = {
   /** a 2.4G receiver is plugged in but its pad is asleep (true) or awake / gone (false) */
   onDongleWaiting: (fn) => on('dongle-waiting', fn),
   onCoreProgress: (fn) => on('core-progress', fn),
-  onCoreDownloading: (fn) => on('core-downloading', fn),
+  onCoreDownloading: (fn) => (inTauri ? on('core-downloading', fn) : Promise.resolve(mockCoreDownloadingListen(fn))),
   onPadButton: (fn) => on('pad-button', fn),
   onCoversUpdated: (fn) => on('covers-updated', fn),
   onCoversDone: (fn) => on('covers-done', fn),
