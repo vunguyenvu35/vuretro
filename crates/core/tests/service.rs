@@ -2864,6 +2864,13 @@ impl NativeInstaller for FakeNative {
             }
         }
         log("copying the game");
+        if disc.to_string_lossy().contains("counted") {
+            // which preparation of this game it is
+            let name = format!("prepare {}", disc.display());
+            let before = self.runs.lock().unwrap();
+            let n = before.iter().filter(|r| **r == name).count() + 1;
+            log(&format!("preparation {n}"));
+        }
         self.runs
             .lock()
             .unwrap()
@@ -3256,6 +3263,27 @@ fn a_windows_game_is_prepared_ahead_of_play_with_what_it_does_told_and_other_gam
         .any(|r| r.starts_with("prepare ")));
     // a game of another system is left alone
     assert!(!app.prepare_pc("/roms/psx/a.cue", |_| {}).unwrap());
+}
+
+// REN-04 (R28, ADR-017): one Play prepares twice, and the game that runs has what the last one said
+#[test]
+fn a_running_windows_game_has_the_lines_of_its_last_preparation_and_a_console_game_has_none() {
+    let (pc, _, _) = pc_world(false);
+    pc.install_core("wine", |_| {}).unwrap();
+    let rom = "/roms/pc/counted.iso";
+    let told = Mutex::new(Vec::new());
+    pc.prepare_pc(rom, |l| told.lock().unwrap().push(l.to_string()))
+        .unwrap();
+    assert_eq!(told.lock().unwrap()[1], "preparation 1");
+    let running = pc.launch_game(rom.into(), None).unwrap().expect("it runs");
+    assert_eq!(
+        running.setup_lines(),
+        ["copying the game", "preparation 2"],
+        "the last preparation, and only that one"
+    );
+    pc.wait_for_exit(running);
+    let demo = app(&ready_world()).launch_demo().unwrap().unwrap();
+    assert!(demo.setup_lines().is_empty());
 }
 
 // STEAM-KEYFOCUS-1 (tech design 9 M1, T10): the shell yields the front to Wine only when

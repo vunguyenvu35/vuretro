@@ -49,6 +49,32 @@ export const MOCK_QUICK_EXITS = {
   // STEAM-1 slice 3: a game Steam started that closed by itself at 4 s (QXS1, whatever the cause)
   steamgame: { game: 'steam:1245620', runSecs: 4, cause: 'unknown', files: [], log: QX_LOG },
 };
+/** A `game-exited` payload as the backend sends it (ADR-007, ADR-017; gameExited.contract.json). */
+const gameExited = (quickExit, graphics = null) => ({ quickExit: quickExit && { ...quickExit, logShown: quickExit.log.replace(/^\/Users\/me\//, '~/') }, graphics });
+
+// REN-04: "#quickexit=dxvk" (or parts, with the long title) lets ui-shots play a Windows game whose graphics parts could not
+// be changed: Play shows the set-up card until `mockPlay.start()`, and `mockPlay.end()` ends the game with the sentence. As in
+// the app, the sentence is no line of `pc-preparing`.
+const MOCK_GRAPHICS = {
+  dxvk: "DXVK could not be added. Until it is, the game uses Wine's own graphics. vuretro tries again the next time you press Play.",
+  parts: 'Some graphics parts could not be changed. Until they are, the game may not run as it should. vuretro tries again the next time you press Play.',
+};
+const graphicsText = MOCK_GRAPHICS[quickExitKind] ?? null;
+function mockGraphicsPlay(path) {
+  const say = (line) => preparingFns.forEach((f) => f(line));
+  say('Starting');
+  say(`Putting back Wine's own Direct3D libraries (before: ${quickExitKind === 'dxvk' ? 'DXMT' : 'DXVK'})`);
+  return new Promise((resolve) => {
+    globalThis.mockPlay = {
+      start: () => {
+        preparedFns.forEach((f) => f({ baseStep: false }));
+        resolve();
+      },
+      end: () => gameExitedFn(gameExited(null, { game: path, text: graphicsText })),
+    };
+  });
+}
+let gameExitedFn = () => {};
 
 // STEAM-1 slice 3: "#steamplay=<case>" scripts Play on the mock Steam game (the backend's `pc-preparing` lines L1-L3 and
 // its answer): w1, w2 and w3 stop in that wait state until Stop waiting; fast starts the game 800 ms after Play (no card);
@@ -107,12 +133,13 @@ const goneMock = typeof location !== "undefined" && location.hash.includes("gone
 /** The `game-exited` listener of the page: outside Tauri it gets the `#quickexit=` payload once, 600 ms after it subscribed. */
 export function mockGameExitedListen(fn) {
   if (goneMock) goneMock.exited = fn;
+  gameExitedFn = fn;
   // STEAM-STARTING-1: ui-shots puts another card beside the opening one (the setup card, a message card)
   if (typeof location !== 'undefined' && location.hash.includes('steamopen=')) {
     globalThis.mockCards = {
       preparing: (line) => preparingFns.forEach((f) => f(line)),
       prepared: () => preparedFns.forEach((f) => f({ baseStep: false })),
-      quickExit: (kind) => fn({ quickExit: { ...MOCK_QUICK_EXITS[kind], logShown: '~/native.log' } }),
+      quickExit: (kind) => fn({ quickExit: { ...MOCK_QUICK_EXITS[kind], logShown: '~/native.log' }, graphics: null }),
       exited: () => fn(null),
       // the next launch waits for its core, until `downloaded`
       holdLaunch: () => (launchHeld = () => {}),
@@ -122,7 +149,7 @@ export function mockGameExitedListen(fn) {
   }
   const q = quickExitKind ? MOCK_QUICK_EXITS[quickExitKind] : null;
   if (!q) return () => {};
-  const t = setTimeout(() => fn({ quickExit: { ...q, logShown: q.log.replace(/^\/Users\/me\//, '~/') } }), 600);
+  const t = setTimeout(() => fn(gameExited(q)), 600);
   return () => clearTimeout(t);
 }
 
@@ -197,7 +224,9 @@ const mockOverview = () => {
   }
   if (homeMock && noSystems) o = { ...o, systems: o.systems.map((s) => ({ ...s, enabled: false })) };
   if (withSteamGame) o = { ...o, games: [...o.games, MOCK_STEAM_GAME], systems: o.systems.map((s) => (s.id === 'windows' ? { ...s, game_count: s.game_count + 1 } : s)) };
-  if (quickExitKind === 'long') o = { ...o, games: o.games.map((g) => (g.path === QX_GAME ? { ...g, title: QX_LONG_TITLE } : g)) };
+  if (quickExitKind === 'long' || quickExitKind === 'parts') o = { ...o, games: o.games.map((g) => (g.path === QX_GAME ? { ...g, title: QX_LONG_TITLE } : g)) };
+  // on Home the Windows game is the one in front, so Play starts it
+  if (homeMock && graphicsText) o = { ...o, games: o.games.map((g) => (g.path === QX_GAME ? { ...g, last_played: Date.now() / 1000 - 60 } : g)) };
   // "#home,onesys" keeps only the Neo Geo games: a library with a single system (UI-40: no System button)
   if (homeMock && oneSystem) o = { ...o, games: o.games.filter((g) => g.system === 'neogeo') };
   if (steamGamesMock) {
@@ -413,7 +442,7 @@ const mock = {
   set_core_options: async () => {},
   toggle_favorite: async () => true,
   import_bios: async ({ paths }) => paths.map((p) => ({ source: p, ok: false, message: 'Not available in browser preview' })),
-  launch_game: async () => { if (launchHeld) await new Promise((_, no) => (launchHeld = no)); if (slowLaunch) await new Promise((r) => setTimeout(r, 900)); },
+  launch_game: async ({ path } = {}) => { if (graphicsText) return mockGraphicsPlay(path); if (launchHeld) await new Promise((_, no) => (launchHeld = no)); if (slowLaunch) await new Promise((r) => setTimeout(r, 900)); },
   // Stop waiting during a mock Play through Steam: the launch is cancelled, as the backend's waits do
   stop_game: async () => {
     if (steamPending) steamPending({ kind: 'cancelled', log: null, logShown: null });
