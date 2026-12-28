@@ -225,16 +225,38 @@ pub async fn run_pc_installer(
     let core = shell.app.clone();
     let events = app.clone();
     blocking(move || {
-        let _ = events.emit("pc-preparing", "Starting");
-        let done = core.run_pc_installer(&path, |line| {
-            let _ = events.emit("pc-preparing", line.trim());
-        });
-        if !matches!(&done, Err(e) if e == vuretro_core::service::PC_BUSY) {
-            let _ = events.emit("pc-prepared", Prepared { base_step: false });
-        }
-        done
+        run_installer_step(
+            || {
+                let _ = events.emit("pc-preparing", "Starting");
+                core.run_pc_installer(&path, |line| {
+                    let _ = events.emit("pc-preparing", line.trim());
+                })
+            },
+            || {
+                let _ = events.emit("pc-prepared", Prepared { base_step: false });
+            },
+        )
     })
     .await?
+}
+
+/// What the person reads when vuretro itself failed while the installer ran (a panic).
+#[cfg_attr(not(test), allow(dead_code))]
+const INSTALLER_BROKE: &str =
+    "Something went wrong in vuretro while the installer was running. Try running the installer again.";
+
+/// Run the installer (`work`), then say that it ended (`prepared`), so that the page takes the
+/// "Setting the game up" card away. The busy answer says nothing: the card on screen is the one
+/// of the earlier run.
+fn run_installer_step(
+    work: impl FnOnce() -> Result<String, String>,
+    prepared: impl FnOnce(),
+) -> Result<String, String> {
+    let done = work();
+    if !matches!(&done, Err(e) if e == vuretro_core::service::PC_BUSY) {
+        prepared();
+    }
+    done
 }
 
 /// Try the Windows components of a game again at once (the ones that failed). The page sees the
@@ -485,6 +507,47 @@ mod tests {
         .unwrap();
         renew();
         assert!(called.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    // ---- DEF-033: every end of "Run the installer" takes the card away ----
+
+    /// What the person gets when `work` ends, and how many times `pc-prepared` was sent.
+    fn installer_step(
+        work: impl FnOnce() -> Result<String, String>,
+    ) -> (Result<String, String>, usize) {
+        let sent = std::cell::Cell::new(0);
+        let result = run_installer_step(work, || sent.set(sent.get() + 1));
+        (result, sent.get())
+    }
+
+    #[test]
+    fn a_panic_in_the_installer_step_takes_the_card_away_with_a_plain_message() {
+        // caught here too, so that a step that lets the panic through fails on the count
+        let sent = std::cell::Cell::new(0);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_installer_step(|| panic!("forced by the test"), || sent.set(sent.get() + 1))
+        }));
+        assert_eq!(sent.get(), 1, "pc-prepared is sent once after a panic");
+        let message = result
+            .expect("the panic does not leave the step")
+            .expect_err("a panic is a failure");
+        assert_eq!(message, INSTALLER_BROKE);
+        for raw in ["panic", "task", "forced by the test"] {
+            assert!(!message.contains(raw), "{raw} in {message}");
+        }
+    }
+
+    #[test]
+    fn an_installer_that_ends_sends_pc_prepared_once_and_keeps_its_answer() {
+        for answer in [Ok("GAME.EXE".to_string()), Err("no installer".to_string())] {
+            assert_eq!(installer_step(|| answer.clone()), (answer.clone(), 1));
+        }
+    }
+
+    #[test]
+    fn a_busy_installer_step_sends_nothing() {
+        let busy = Err(vuretro_core::service::PC_BUSY.to_string());
+        assert_eq!(installer_step(|| busy.clone()), (busy.clone(), 0));
     }
 
     // ---- PC-QUICKEXIT-1 (ADR-007, tech design 4 and 10 rows 9-10) ----
