@@ -70,7 +70,7 @@ With PC-HANDOFF-1: `the_other_games_stay_locked_until_the_game_that_a_launcher_s
 - For a person to try: start a console game, a Windows game and a Steam game; look at the other games on Home and in the Library; stop from the pill, the notice and `⌘⌥Q`; restore a backup during a game (the page loads again).
 
 ## 6. The hanging `npm test`
-- Any test that starts a Vite server could hang, not only this item's. Seen in `launchcard`, `Shelf.render` and `baseRetry`, then in six more under stress. This item adds three such files, which makes it more likely.
-- Before the fix: full suite 1 hang in 15 on this branch, 0 in 15 on main; the Vite tests alone, side by side, 6 hangs in about 18 rounds on this branch.
-- The hung process had no server or timer left in five of six cases, only its pipes: it waited for something that never answers.
+- Any test that starts a Vite server could hang, not only this item's. Seen in `launchcard`, `Shelf.render`, `ArtPlate`, `SteamWaitCard` and `baseRetry`, and in others under stress; never in one of this item's three. This item adds three such files, which makes it more likely.
+- Before the fix: full suite 2 hangs in 15 on this branch, 0 in 15 on main; the Vite tests alone, side by side, 6 hangs in about 18 rounds on this branch.
+- The hung process had no server or timer left in 6 of 7 cases under stress, only its pipes: it waited for something that never answers.
 - The fix: under Node's test runner, `vite.config.js` starts no packages scan, no file watcher and no browser socket. After it: 0 hangs in 10 stress rounds and in 5 full runs. Which of the three was the cause is not known; the scan shares one folder between all test processes, so it is the likely one.
