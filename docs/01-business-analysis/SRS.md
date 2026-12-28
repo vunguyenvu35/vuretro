@@ -62,7 +62,7 @@ Status as each spec's front matter states it on 2026-12-23. "approved" is the st
 | [base-runtimes-retry](./spec/base-runtimes-retry.md) | review | REQ-BASE |
 | [pc-quickexit](./spec/pc-quickexit.md) | approved (2026-12-21, revision 2) | REQ-QEXIT |
 | [steam](./spec/steam.md) | approved (2026-12-21) | REQ-STEAM |
-| [play-lock](./spec/play-lock.md) | approved (2026-12-23); built, in test, not merged (2026-12-29); the additions of 2026-12-29 are for the final review | REQ-LOCK |
+| [play-lock](./spec/play-lock.md) | approved (2026-12-23); built (2026-12-29); the additions of 2026-12-29 are for the final review | REQ-LOCK |
 | [keyfocus](./spec/keyfocus.md) | approved (2026-12-23) | REQ-KEYFOCUS |
 | [steam-engine-patch](./spec/steam-engine-patch.md) | draft (on `main` since 0a05bdf; build in progress, not merged, per the backlog row STEAM-TRAY-1) | REQ-STEAMPATCH |
 
