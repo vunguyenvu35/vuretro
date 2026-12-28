@@ -83,7 +83,14 @@ Why an orphan is safe to end: a Wine process cannot work without its server (eac
 
 **PID reuse.** PID and start time (seconds) are checked right before the signal. What remains is a reuse within microseconds: accepted.
 
-**Races.** `engine_lock` covers two starts inside the app. A Steam started elsewhere always has its server before its first service, so a service with no server is never a start in progress. The 5 s age is a second guard for the signal.
+**One start at a time** (ruling of 2026-12-28). A second press while nothing shows is normal behaviour and must be harmless. It is not today: `engine_lock` covers only the choice of the engine, so until `steam.exe` is there a second press rotates the log, writes the values and spawns again. The log of 2026-12-28 shows two such starts 8 s apart, and the user confirmed the second press ("Có bấm lại"). This design can add 7 s to that gap and ends processes in it, so the rule belongs here:
+- One lock, `starting`, is held from before `prepare_engine()` until the spawned `steam.exe` is followed (`follow_child`), or the start failed. Open Steam, Uninstall in Steam and Play take it; Play lets go of it at once when Steam already runs. Setup already refuses Open Steam by its claim.
+- Whoever waited for it looks again. If Steam is there now (the app's child counts), it is not a cold start: no clearing, no values, no log rotation. A waiting Open Steam whose first start was also Open Steam is then done, with nothing sent. Any other request is handed to the running Steam as today (Open Steam after Play's silent start, Uninstall, `-applaunch`).
+- If the first start failed, the one that waited makes its own attempt.
+- Play's `stop` ends its wait for the lock.
+- Quit: `shut_down` sets `stopping` before its first look, and a start checks it just before the spawn and gives up as `cancelled` (the page shows nothing for that). Otherwise a start still under way could spawn Steam after the quit had closed it.
+
+**Other races.** A Steam started elsewhere always has its server before its first service, so a service with no server is never a start in progress. The 5 s age is a second guard for the signal.
 
 **At vuretro start: nothing.** The app may be adopting a live Steam (ADR-008), and the next cold start clears orphans anyway.
 
@@ -158,6 +165,9 @@ Change the fake first: `server -k` ends only processes marked as reached by the 
 | T8 | Quit and cold start leave every other process of the list alone | fake |
 | T9 | Steam running: Open Steam sends no signal and makes no copy (REQ-STEAMPATCH-11) | fake |
 | T10 | Two real processes started by the test (its own binary, `arg0` = `C:\windows\system32\winedevice.exe`, SIGTERM ignored), each holding a file in its own temporary `server-<dev>-<ino>`: only the one of our temporary prefix ends | real, no Wine, macOS |
+| T12 | Two Open Steam at once, the first held in its first registry write: one engine line, three writes, one spawn, one log rotation; both answer Ok. **Fails before the fix** | fake, two threads |
+| T13 | Open Steam during Play's cold start: one cold start, then one hand-off. The first start fails: the second tries itself. Play's Stop ends its wait for the lock | fake, two threads |
+| T14 | Quit during a cold start: no `steam.exe` is spawned afterwards | fake, two threads |
 | T11 | The notice: `stockEngine` per reason, once per run, nothing for the override | core and UI unit tests |
 
 **Only with a real Steam (the user, one round):** quit with Steam open, then no `winedevice.exe` whose folder is Steam's; `steam.log` says `the patched copy` on the next start. A real orphan cannot be made on demand without killing a wineserver, so its end on a real one stays unverified until it recurs.
@@ -176,9 +186,9 @@ Change the fake first: `server -k` ends only processes marked as reached by the 
 | **B. Every time Steam runs without the fix, except the support override (recommended)** | the user always knows; a trial round is not wasted again | a Mac that can never make the copy shows it at each Steam start |
 | C. Never, log only | no screen work, no ADR | misses criterion 3 of DEF-034 |
 
-Decided by the TA: SIGKILL without SIGTERM; no signal while a server lives; nothing at vuretro start; the copy is made whenever no server and no Steam is there (Q-22, Q-23); one shared limit of 7 s (Q-24).
+Decided by the TA: SIGKILL without SIGTERM; no signal while a server lives; nothing at vuretro start; the copy is made whenever no server and no Steam is there (Q-22, Q-23); one shared limit of 7 s (Q-24); one start of Steam at a time (criterion 2 of DEF-035 moves here).
 
-**Not part of DEF-034, each for a row of its own:** the missing sign while Steam starts (section 4), and a Mac Driver value that is not written within `APPDEFAULT_WRITE` (5 s; seen once on 2026-12-28, on the first start of the new copy). That one has another cause and another fix, and it leaves a prefix without the values with the wrong Dock state for one start.
+**Not part of DEF-034, each for a row of its own:** the missing sign while Steam starts (section 4), and a Mac Driver value that is not written within `APPDEFAULT_WRITE` (5 s; seen once on 2026-12-28, on the first start of the new copy). That one (DEF-035) needs another fix, and it leaves a prefix without the values with the wrong Dock state for one start. The second press does not explain its timeout: the line is stamped 4 s after the second start was logged, and a write is given 5 s, so the write began before the second start and belongs to the first.
 
 ## 11. Not verified
 
