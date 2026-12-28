@@ -49,7 +49,7 @@ Read from the code, not run.
 | S11 | **Carrying on never puts an older state over a newer save**, whoever writes the save. Section 2a. |
 | S12 | **Stop closes the game properly, and kills it only when it does not answer.** Section 2b. |
 | S13 | **0xFF at the end does not count (F13).** For "changed", "blank" and "shorter", two saves are compared without the run of 0xFF at their end. What is written is still exactly what the core gives, with one exception: a core that had save memory at the start and now gives 0 bytes **with** a pointer has an erased save, and it is written as 0xFF, as long as the memory was at the start; a file of 0 bytes would bring the copy back (S7). 0 bytes **without** a pointer says nothing: nothing is written. |
-| S14 | **A core that writes `<game>.srm` itself** (`yabause`): vuretro never writes that file, so S1, S2 and S6 cannot hold. The bytes read before the core is loaded (S5) become `.bak` by S3 and S4 once the core is seen to offer no save memory. |
+| S14 | **A core that writes `<game>.srm` itself** (`yabause`): vuretro never writes that file, so S1, S2 and S6 cannot hold. The bytes read before the core is loaded (S5) become `.bak` by S3 and S4 at the end of the session, before the core is unloaded, if the core never offered save memory. |
 | S15 | **Save memory that a core offers only after the start** is written, as before this item, but never at the cost of what is there. While it is blank, nothing is written. Once it is not: a **good** save from the start must be in `.bak` first, whatever its length; no copy: not written, and told (S10). A blank or missing one needs no copy and is written over. For such a core a good `.bak2` stays: only `.bak` is replaced. The log says once that the save was not loaded. A core that never offers any is left alone (S14). |
 
 ## 2a. Carrying on (S11, Q-01)
@@ -60,7 +60,7 @@ Read from the code, not run.
 |---|---|
 | 1. Offers save memory | before the first battery write of the session |
 | 2. Offers none (it may write its own files, unseen) | once the first frame has run, whether it was loaded or not (a Stop before that changes nothing) |
-| 3. `flycast`, `dolphin` | at the start, **without loading it**; a close writes no new one |
+| 3. `flycast`, `dolphin` | once the first frame has run, **without loading it**; a close writes no new one |
 
 - This also happens when carry on is switched off (it may be switched on again later: 07g).
 - A normal close, and now Stop too (2b), writes the battery save first and then a new `.stateauto`. So 2 costs something only after a crash or a kill: the person starts from the game's last save, and the state is still there as `.stateauto.old`.
@@ -74,7 +74,7 @@ Read from the code, not run.
 - **Now:** the message of S5 and TROUBLESHOOTING say to move `<game>.stateauto` out too.
 - **After option A (run E4):** a close also keeps a plain copy of the save file beside the state, `<game>.stateauto.srm` (0 bytes: there was no save file). At the start the state is used only if `<game>.srm` equals that copy, or both say "none". No clock and no new format. Without a copy (older version) the second look decides. It does not help the cores of rows 2 and 3.
 
-**What the person gets instead:** the game starts from its own last save. The title bar says, once: "started from the game's own last save, not from where you left off". (Changed: "newer" is not known for rows 2 and 3.)
+**What the person gets instead:** the game starts from its own last save. The title bar says, at each start that finds a set-aside state and no newer one: "started from the game's own last save, not from where you left off". (Changed: "newer" is not known for rows 2 and 3.)
 
 **To put a set-aside state back** (for TROUBLESHOOTING): rename `<game>.stateauto.old` to a free slot, for example `<game>.state10`, start the game and load that slot. It brings back the save of that moment too, so copy `<game>.srm` first. Under its old name it may be set aside again.
 
@@ -304,3 +304,20 @@ Taken on recommendation, for the final review where the person can notice them.
 - **B7 in the runner already:** right; the read error needed an answer. The look in the launcher stays in E3 (B18).
 - **`crates/library/src/saves.rs`:** right; launcher and runner must say the same words. It belongs in the table of section 3.
 - **The counter of the made-up core in two bytes:** right; with one byte, 256 frames looked like no change. The smoke test reads 200, which is the same in both.
+
+## 13. Rulings after E2, E2b and E3 (code 3080eb3, by reading)
+
+The numbers are those of the handoff `2026-12-29-handoff-DATA-SAFE-SAVES-1.md`, section 4. **No code change is required.**
+
+| # | Ruling |
+|---|---|
+| 1 | Accepted, better than the design: only the write knows that it comes. If the write then fails, the state is set aside all the same; it is kept, and nothing newer is lost |
+| 2 | Accepted: 10g goes before "at the start". Section 2a is corrected |
+| 3 | Accepted, S14 is corrected. Such a core writes at unload, which comes after the copy, also after a Stop. If the runner ends the session with an error of its own (the window fails), the core still writes and there is no copy: a limit |
+| 4 | **A named limit, no code.** A core with late memory whose session ends before that memory comes is taken for one that writes its own file, and the oldest copy can go. The save itself and the copy before it stay. No core is known to do this. The one-line cure (keep a good `.bak2` for every core without memory) would hit Saturn, a real default core: its second copy would stay at the oldest save for ever, and the save before an accidental new game would be gone one session earlier |
+| 5 | Accepted as built: with a core that leaves out the 0xFF at the end, `.bak2` can be older than "the last two starts". It is still a good save |
+| 6 | Accepted: after a second crash it is true again. Section 2a is corrected |
+| 7 | Accepted: a few frames over 4 s are not a loss, and when the memory is again what the file holds, nothing is unsaved |
+| 8 | Accepted: only the test command runs without a window and with the person's saves |
+
+**Conformance of E2, E2b and E3:** conforms to S2, S4, S6, S9 to S11 and S13 to S15 with the corrections above, and to S5 in the launcher. Read: `battery.rs`, the changes in `session.rs`, `core.rs`, `ports.rs`, `launcher.rs`, `archive.rs`, `safe_file.rs`. The tests were not judged, nothing was run, not a PASS.
