@@ -1,0 +1,39 @@
+---
+id: CONTEXT-STEAM-STARTING-1
+status: draft
+date: 2026-12-28
+author-role: designer
+sources: docs/03-design/STEAM-STARTING-1/screen-spec.md
+links: docs/04-wbs/backlog.md (STEAM-STARTING-1, DEF-034)
+---
+Context note of STEAM-STARTING-1 (process.md, PRO-37). At most 80 lines: shorten or drop what is no longer needed. Facts with their place, no conclusions about PASS.
+
+## Read, and what it says (designer, 2026-12-28, code at dae0428)
+- `ui/src/lib/steam.svelte.js` `openSteam`: toast T1 only after `open_steam` has answered, 4.2 s; T10 on failure. `RUNNING` states give no toast.
+- `ui/src/lib/steam.js` `rowLabel`: "Open Steam" for every state after setup. The row is in `Sidebar.svelte` (Add games "…" menu); a Steam game's menu row is in `gameMenu.js`.
+- `SteamWaitCard.svelte`: Play's card, left 20 / bottom 20, 350 wide; it covers Add games and "…". On Home the slot above Play. Its 1 s delay is `WAIT_DELAY_MS`.
+- `DownloadBanner.svelte`: the notice that goes after 12 s and stops counting under the pointer or the focus; pattern for notice B.
+- `QuickExitCard.svelte`: message card with Open Steam and log rows; `covered` hides it on Home; used for the failure.
+- `App.svelte:85`: sidebar width = `SIDEBAR_RAIL` or `app.sidebarW`. Smallest app window 1000 x 640.
+- `crates/library/src/adapters/steam/setup.rs`: setup's "window process is up" means `steam.exe` and `steamwebhelper.exe` run. That is a process check, not a window.
+- `crates/library/src/adapters/steam/command.rs:59`: `steamwebhelper.exe` shows Steam's windows. No `CGWindowList` use in the Rust code.
+- DEF-034 (branch defect/DEF-034): `stockEngine` none / leftover / other; one start at a time; up to 10 s more.
+
+## Findings and decisions (designer)
+- One place for A (opening) and B (notice), beside the sidebar; A first, then B. Spec sections 2 and 6.
+- B's time runs only while vuretro is in front, because Steam's window has just covered it.
+- B1 or B2 by "is a game open now", not by the button used: the BA adjusts REQ-STEAMPATCH-38 and AC-25.
+- T1 is replaced; T10 for Open Steam and Uninstall becomes the message card; T2 only when Steam already ran.
+
+## Commands and results
+- `sh docs/03-design/STEAM-STARTING-1/render-mockup.sh`: headless Chrome, board.png looked at.
+- No cargo, no npm; no app was started.
+
+## Do not read again
+- STEAM-1 screen spec, except 2.3, 2.7, 2.8, 4.3, 4.4 and 6.
+
+## Left to do
+- User approves the look (spec section 11), through the PM. The backlog row still says New: PM.
+- ta: spec section 8 (window check without a permission, state from the press, outcome, `stockEngine`), 30 to 40 min.
+- ba: requirements of A, the change in REQ-STEAMPATCH-38, 20 min.
+- Engineer, then Tester: after the design; slice A of DEF-034 merges first.
