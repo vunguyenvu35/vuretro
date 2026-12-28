@@ -12,6 +12,8 @@ Role: pm
 
 The user chose it on 2026-12-28: "A: bản hoàn chỉnh Mac". The list of 34 is fixed (CD-046 section 5). The backlog holds the states; this file holds only the order. The PM updates it after each merge.
 
+**No stops until the final review** (the user, 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt"; reading and limits: CD-046 section 6). A choice with an expert recommendation follows it and goes into the [final review](final-review-option-a.md). In the table below, "approval by the user before code" now stops work only for what CD-046 section 6 keeps with the user: here the ADR of SEC-AUDIT-1.1, anything that deletes the user's files (WIZ-ARCHIVE-CRASH), and "test all".
+
 **Rules for every wave**
 - One run is 45 minutes or less, one role (PRO-37). At most **two Rust builds at a time** on this Mac: a Tester or PM build counts too. Docs-only runs (BA, TA, Designer) do not count.
 - One writer per set of files (section 2). One merge at a time; `CHANGELOG.md` is joined at the merge.
@@ -26,19 +28,19 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | DEF-033 | E1 T1 | nothing | none |
 | | SEC-AUDIT-1.3 with 1.2, repair rule | TA1 | nothing | only if the TA proposes a new message or loses anything |
 | | PC-HANDOFF-1, ruling | TA1 | nothing | only if the TA raises it to level 2 |
-| **2** | STEAM-STARTING-1 with DEF-034 slice B | E6 D1 T2 | slice A merged. **After run 0 the user opens Steam once on that build (5 min); run 4 waits for it** | none for the screens (approved); Q-25 (P-32) for slice B |
+| **2** | STEAM-STARTING-1 with DEF-034 slice B | E6 D1 T2 | slice A merged. **Run 0 ends with one Steam start by the Engineer in the team's test prefix (section 4); run 4 waits for its log** | none for the screens (approved); Q-25 (P-32) for slice B |
 | | SEC-AUDIT-1.3 with 1.2, code | E2 T1 | the TA's rule | as above |
 | | RAISE-WRONG-WINE-1 | E2 T1 | DEF-033 merged (same file) | none, unless it needs a new native call |
 | | REN-04 and WIZ-ARCHIVE-CRASH, designs | TA2 | nothing | CRASH: yes, if anything is removed without asking |
 | | WIZ-ARCHIVE 3b, repeat of the flaky test | T1 | a quiet Mac: **no other build for 30 min**; P-11 | P-11 |
-| **Build 1** | a local build for the user | PM1 | STEAM-STARTING-1 and slice B merged | none (no tag, no release) |
+| **Tester round** | what the team can cover of the 18 tries (section 4) | T4 | STEAM-STARTING-1 and slice B merged for the Steam part; the rest can start when a build slot is free | none |
 | **3** | PLAY-LOCK-01 | E5 D1 T2 | STEAM-STARTING-1 merged | spec and screens approved; question 5 of section 5 |
 | | PC-HANDOFF-1, code | E1 T1 | the TA's ruling | as wave 1 |
 | | DEF-035 | E1 T1 | STEAM-STARTING-1 merged | none |
 | | SEC-AUDIT-1.1, design | TA1 | SEC-AUDIT-1.3 merged | **yes: an ADR** (where the password is kept) |
 | **4** | WIZ-ARCHIVE 3b (rebase, new test round), then 4b | E4 T3 | wave 2 repeat; PLAY-LOCK-01 merged | none (spec and screens approved) |
 | | REN-04, code | E2 T1 | PC-HANDOFF-1 merged (same file) | only if the design changes what the user sees |
-| | WIN-41, the open part (centring, guide note) | TA1 E2 T1 | the user's GGST try and P-25 | P-25 |
+| | WIN-41, the open part (centring, guide note) | TA1 E2 T1 | nothing (P-25 = A on recommendation) | none |
 | **5** | WIZ-ARCHIVE step 2, then 5b | E3 D1 T2 | 4b and REN-04 merged | none |
 | | WIZ-ARCHIVE-CRASH, code | E1 T1 | 3b and step 2 merged | as wave 2 |
 | | SEC-AUDIT-1.1, code | E2 T1 | ADR accepted; 4b merged | the ADR |
@@ -68,31 +70,54 @@ Both Steam items stay in `adapters/steam/`, `core/src/steam*.rs`, `ports.rs`, `c
 2. **SEC-AUDIT-1.3 with 1.2, TA** (docs only, about 35 min). One bad entry in `library.json` makes the whole library read as empty, and the next save can overwrite it (`read_json`, `write_json` in `crates/library/src/adapters/store.rs`). Write a short rule the Engineer can test: a bad entry is kept aside and the rest loads; the damaged file is copied before any overwrite (name, how many copies); a whole file that cannot be read; the same for `settings.json`; write to a temporary file, then rename; how a failed write is reported without changing `ports.rs` or `service.rs` in the first step. Say whether the person must be told, whether an ADR or level 2 is needed, and split the code into runs of 45 minutes. Use made-up files only; never open the user's data folder.
 3. **PC-HANDOFF-1, TA** (docs only, about 30 min). A launcher that starts the game and then ends makes the app stop the whole Windows of that game (`wineserver -k`; `spec()` in `wine_installer.rs`, `Runner::cleanup` in `launcher.rs`). Read the row, the Domain expert's answer Q-05 (`2026-12-21-quickexit-answers.md`) and ADR-007. Decide how the app sees that other programs of the same prefix still run, what it waits for and how long, that Stop still ends everything, and what happens to the quick-exit card and the play time. Rule on level 1 or 2 and on REQ-QEXIT-06, which describes today's behaviour. Name the failing test with a stand-in `wine`. Nothing is run with real Wine.
 
-## 4. The user's part
-All 18 tries, in sessions of 15 minutes or less: [trial list](2026-12-28-trial-option-a.md). The installed build 49f0d16 holds the code of `main` (only documents changed since), so 15 of the 18, and half of STEAM-KEYFOCUS-1, can be tried on it today. STEAM-TRAY-1, STEAM-DOCK-2 and the Steam half of STEAM-KEYFOCUS-1 wait for build 1.
+## 4. The 18 tries: what the Tester can cover
+Session 1 was done on 2026-12-28 ("Đều được"; [record](2026-12-28-trial-option-a.md)). The team covers what it can with made-up data and its own folders; the rest is one session in the [final review](final-review-option-a.md). The app itself always opens the user's data folder, and clicking in it for the user is not allowed. So the Tester uses headless Chrome with sample data, tests in temporary folders, and the backend with a data folder of its own (`VURETRO_DATA`, existing ignored tests).
+
+| Item | The Tester can cover | Cannot, and why |
+|---|---|---|
+| WIZ-PICKER-TEXT | Done | nothing |
+| SET-13, UI-39, UI-40 | the "Look" cases left, in headless Chrome: sizes, narrow window, light theme, forced colours, keyboard, mouse drag, simulated gamepad; backup and restore in a temporary folder | real gamepad and trackpad, native menu: hardware and the real app |
+| UI-PCART | list, details, Continue card; the icon taken from a sample program | a real new game in the real app |
+| UI-LAUNCHCARD-TEXT | the card with real winetricks lines and a long string | a real first launch seen on the screen |
+| ZIP-PROGRESS | the texts for 17 GB | what the user saw on 14 December |
+| ZIP-SPACE | a real unpack onto a small disk image that is too small (to be tried) | nothing more, if that works |
+| ZIP-ZSTD | nothing left on the Mac | Windows and Linux compile check: no machine, CI is off |
+| BASE-RETRY, BASE-CABEXTRACT | the real tools in a new prefix with a stand-in game; the second start installs nothing | playing BlazBlue (the user's game); an Intel Mac |
+| PC-QUICKEXIT-1 | a small Windows program that ends within 15 s, through the backend; the card in headless Chrome | both together in the real app |
+| STEAM-TRAY-1, STEAM-DOCK-2 | in the test prefix: engine line, one Dock icon by `lsappinfo`, close by command, reopen, nothing left after a stop | the X while Steam is in front, minimize, Cmd+H, Spaces, full screen, the menu bar, a game's keys: need a person's hand and eye |
+| STEAM-KEYFOCUS-1 | nothing beyond the tests that exist | needs a real key press in a real game |
+| WIN-42, GFX-09, POS-10 | nothing | the user's own games; POS-10 also needs the Accessibility permission |
+
+So 7 items can be covered but for hardware or the real screen (SET-13, UI-39, UI-40, UI-PCART, UI-LAUNCHCARD-TEXT, ZIP-PROGRESS, ZIP-SPACE), 5 in part, 4 not at all; ZIP-ZSTD has nothing left on the Mac and WIZ-PICKER-TEXT is Done. A Tester PASS on a part does not close the row; the final review does.
+
+**The Steam start of STEAM-STARTING-1 run 0: by the Engineer, in the team's test prefix.** The records show it is possible: the [handoff of 2026-12-24](../../../08-implementation/reports/engineer/2026-12-24-handoff-steam-tray-1-steam-dock-2-r1.md), addendum "Team checks on r3.1", has five cold starts there without the user, "Steam signed in by itself", with scripts `60-starts.sh` and those of the r3 spike. The prefix is `dev.vuvn.vuretro-steamtest/e1-sikarugir`, a folder of its own beside the app's ([trial](../../../01-business-analysis/reports/domain-expert/2026-12-23-winemac-trial.md)). Limits:
+- That Steam is signed in with **the user's account**. Start, read the window list, stop; no store, install, purchase or setting, and no account name in a log.
+- Only when the user's own vuretro and Steam are not running. Never stop a process the Engineer did not start.
+- It shows the main window, and maybe the small 700 x 440 one seen on 2026-12-24. The sign-in window, Steam's update window and the uninstall question will probably not come; they stay unverified, and the design's fallback covers them.
+- Whether the prefix is still there was not checked by the PM. If it is gone or signed out, stop and report; do not sign in.
 
 ## 5. Questions that A needs
+**Rows 1 to 6: decided on recommendation 2026-12-28, for the final review.** The user has not approved them.
+
 | # | Question | Recommendation (PM; opinion unless said) | Needed before |
 |---|---|---|---|
 | 1 | P-32: after a crash of vuretro, the notice about the missing Dock fix shows only at the next start of Steam. Fine? | Yes: rare, no harm, more code otherwise | DEF-034 slice B |
 | 2 | P-11: repeat the flaky archive test on a quiet Mac (30 min, the team pauses), rather than install another toolchain | A, repeat first: it changes nothing on the Mac | WIZ-ARCHIVE 3b |
-| 3 | P-25: the look of the GGST window | A: centred, normal title bar, the green button does not change the size. Answer after the GGST try. The game cannot be set to Windowed automatically, so it stays one choice in the game's own options | WIN-41 |
+| 3 | P-25: the look of the GGST window | A: centred, normal title bar, the green button does not change the size. The game cannot be set to Windowed automatically, so it stays one choice in the game's own options | WIN-41 |
 | 4 | T-02, T-03 and a full disk: may they stay "not tried" for A? (`cabextract` downloaded outside the app, an Intel Mac, an archive on a full disk) | Yes: A is for this Mac; the app fetched its own copy and it ran here on 2026-12-15 | closing BASE-CABEXTRACT, BASE-RETRY, ZIP-SPACE |
 | 5 | PLAY-LOCK-01 adds one field to the data the page reads. Is a line in the interface document enough, without an ADR? | Yes (also the TA's proposal: additive, already decided in CD-036) | PLAY-LOCK-01 |
+| 6 | ZIP-ZSTD: may the compile check on Windows and Linux be left out? | Yes: A is for the Mac only; the check comes back with option C or a release for those systems | closing ZIP-ZSTD |
 
 Later, when the design is there: the ADR of SEC-AUDIT-1.1, WIZ-ARCHIVE-CRASH if it removes anything, and "test all" at the end. **Not needed for A:** P-10, P-12 to P-24, P-26 to P-30. P-22 (how leftovers of an unpack show in Disk space) belongs to WIZ-ARCHIVE-STORAGE, which is not one of the 34.
 
-## 6. Doubts about states (nothing changed; for the PM's next pass)
-- **Merged, but the row says Selected or In progress; Awaiting test fits:** UI-39, UI-40, UI-PCART, BASE-CABEXTRACT, PC-QUICKEXIT-1, WIN-42, STEAM-TRAY-1, STEAM-DOCK-2. **No state word from the list, only "Merged" or "PASS":** SET-13, WIZ-PICKER-TEXT, ZIP-ZSTD, BASE-RETRY.
-- **No state column at all** (the state sits in the criteria): ZIP-SPACE, ZIP-PROGRESS, UI-LAUNCHCARD-TEXT.
-- **In work, but the row says Selected:** DEF-034, STEAM-STARTING-1.
-- **WIZ-ARCHIVE-5B3B** says "Pending" and "not Selected by this line"; the parent row says 3b is Selected and in progress. Its 3b branch has no worktree and nobody works on it. The choice of A covers it. Its name leaves out 4b and step 2, which the parent still owes; this plan counts them.
-- **WIZ-PICKER-TEXT:** its text said that archives go through Add games. WIZ-ARCHIVE has since changed the wizard to take archives, so the old criterion cannot be met. The try checks today's text.
-- **ZIP-ZSTD:** the WIZ-ARCHIVE row records the real 17.4 GB archive installed and running on 2026-12-14, while the ZIP rows say it was never tried. Its criterion also asks for a compile check on Ubuntu and Windows, never done; for A (Mac only) the user can waive it.
+## 6. States
+Corrected on 2026-12-28 where the records settle them: 14 merged items now say Awaiting test (three of them had no state column), the items in work say In progress, and WIZ-ARCHIVE-5B3B says Selected. WIZ-PICKER-TEXT is Done.
+
+Still in doubt, nothing changed:
+- **WIZ-ARCHIVE-5B3B:** its name leaves out 4b and step 2, which the parent row still owes; this plan counts them.
 - **BASE-RETRY:** no approval of its spec text is recorded. GFX-09 and POS-10 have no Tester report that this pass found.
 - **SEC-AUDIT-1.3** is level 1; it may touch how data is stored, so the TA rules on the level.
 - **STEAM-1:** slice 4 says "cleanup" without a list; the TA names it before the run.
-- **PLAY-LOCK-01:** its row mentions "ADR-013", a number since used for STEAM-STARTING-1 (question 5).
 
 ## 7. Not verified
 Nothing was built or run. File overlaps come from designs, branch file lists and reading; an item without a design may touch more. That DEF-034 round 2 stays in its files is from its branch today.

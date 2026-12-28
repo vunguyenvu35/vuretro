@@ -1,0 +1,76 @@
+---
+id: FINAL-REVIEW-OPTION-A
+status: open, filled in while the work goes on
+date: 2026-12-28
+author-role: pm
+language: Vietnamese, an exception to the English rule for documents, because the user reads and answers it
+sources: docs/06-governance/decisions/CD-046.md (section 6); docs/06-governance/PENDING-DECISIONS.md; docs/04-wbs/backlog.md; docs/06-governance/reports/pm/2026-12-28-trial-option-a.md; docs/06-governance/reports/pm/2026-12-24-trial-steam-user-round.md
+links: docs/06-governance/reports/pm/2026-12-28-plan-option-a.md
+---
+Role: pm
+
+# Bản tổng duyệt cho bản hoàn chỉnh trên Mac
+
+Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Chưa cần làm gì bây giờ**: công việc còn đang chạy, nhóm sẽ báo khi có bản cuối.
+
+Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 34 mục.
+
+## A. Quyết định theo khuyến nghị, chờ tổng duyệt
+Bạn **chưa duyệt** các mục này. Nhóm làm theo khuyến nghị để không phải dừng.
+
+| # | Quyết định | Nghĩa là gì | Muốn đổi lại thì sao | Ý bạn |
+|---|---|---|---|---|
+| 1 | P-32: nếu vuretro bị tắt đột ngột khi Steam đang chạy thiếu bản vá icon, thông báo chỉ hiện ở lần mở Steam sau | Có thể có một lúc Steam hiện hai icon mà app không nói gì | Làm thêm một bước kiểm tra khi app mở lại; cần sửa code | |
+| 2 | P-11: chạy lại bài kiểm tra lúc được lúc không của phần giải nén khi máy rảnh, chưa cài thêm công cụ | Nếu không lặp lại, coi là do máy lúc đó quá tải; nguyên nhân thật vẫn chưa biết | Cho phép cài bộ công cụ khác rồi đo lại | |
+| 3 | P-25: cửa sổ GUILTY GEAR STRIVE nằm giữa, có thanh tiêu đề, nút xanh không đổi cỡ | Muốn toàn màn hình phải chọn trong game. Bạn cũng phải tự chọn Windowed một lần trong game | Đổi để nút xanh phóng toàn màn hình; cần sửa code và thử lại | |
+| 4 | T-02: không thử trường hợp công cụ `cabextract` được tải ngoài app | App tự tải bản của nó, và đã chạy trên máy bạn ngày 2026-12-15 | Thử sau, không phải sửa gì trước | |
+| 5 | T-03: không thử trên Mac chip Intel | Chỉ cam kết cho máy của bạn | Cần một máy Mac Intel | |
+| 6 | Ổ đĩa đầy khi giải nén: được để "chưa thử" nếu nhóm không giả lập được | App có kiểm tra chỗ trống, nhưng mới chỉ chạy trong bài kiểm tra tự động | Thử trên một ổ gần đầy | |
+| 7 | PLAY-LOCK-01: chỉ ghi dữ liệu mới vào tài liệu giao tiếp, không viết bản quyết định kiến trúc riêng | Chỉ ảnh hưởng tài liệu, app không khác gì | Viết thêm một tài liệu ngắn | |
+| 8 | ZIP-ZSTD: bỏ qua việc build thử trên Windows và Linux | Bản này chỉ dành cho Mac; chưa biết hai hệ kia có build được không | Bật lại hệ thống build tự động trên GitHub rồi sửa nếu lỗi | |
+
+PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
+
+## B. Buổi thử cuối, chỉ bạn làm được (khoảng 30 phút, nghỉ giữa chừng được)
+**Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau.
+
+**Phần 1: game (khoảng 15 phút, chưa mở Steam)**
+
+| # | Bạn làm | Câu hỏi | Mục |
+|---|---|---|---|
+| 1 | Play Need for Speed Most Wanted 2012, không bấm chuột, không chuyển app, bấm phím mũi tên | Có thanh tiêu đề ngay không? Phím có dùng được ngay không? | GFX-09, STEAM-KEYFOCUS-1 |
+| 2 | Thoát, Play lần nữa. Nếu macOS hỏi quyền Accessibility thì bạn tự quyết định; không cho thì bỏ qua câu này | Cửa sổ có ở giữa không? | POS-10 |
+| 3 | Play BlazBlue Centralfiction, chơi một trận ngắn, thoát rồi Play lại | Chơi được không? Lần hai có vào thẳng, không cài lại không? | BASE-RETRY, BASE-CABEXTRACT |
+| 4 | Play KC Ultimate Masters, xem hình. Mở lại và thoát bằng menu của game trong 15 giây | Hình có đúng không? Có thông báo game đóng sớm không? (Game này có thể tự tắt, lỗi đã biết WIN-45) | WIN-42, PC-QUICKEXIT-1 |
+| 5 | Mở GUILTY GEAR STRIVE, chọn Windowed trong game | Có ba nút, nằm giữa không? Tay cầm có dùng được không? | WIN-41 |
+| 6 | Ở Home, dùng trackpad và tay cầm lướt qua vài game | Có mượt và chọn đúng không? | UI-39, UI-40, SET-13 |
+
+**Phần 2: Steam (khoảng 15 phút)**
+
+| # | Bạn làm | Câu hỏi | Mục |
+|---|---|---|---|
+| 7 | Bấm Open Steam, chờ cửa sổ | Có thẻ "Opening Steam…" cho tới khi cửa sổ hiện không? Có một icon trong Dock và không có mục Steam trên thanh menu không? | STEAM-STARTING-1, STEAM-TRAY-1 |
+| 8 | Thu nhỏ Steam rồi bấm icon; nhấn Cmd+H, chờ 5 giây rồi bấm icon; chuyển qua lại app khác 3 lần, thêm 1 lần khi Steam ở Space khác | Icon có luôn còn và Steam có hiện lại không? Cmd+H có ẩn được Steam không? | STEAM-DOCK-2 |
+| 9 | Để Steam toàn màn hình 30 giây rồi đóng bằng nút X | Icon có mất sau khoảng 2 giây, không còn Space trống không? | STEAM-DOCK-2 |
+| 10 | Play một game Steam từ vuretro, bấm phím ngay, rồi bấm Stop | Chỉ có icon của game không? Phím có dùng được ngay không? | STEAM-KEYFOCUS-1, STEAM-DOCK-2 |
+| 11 | Thoát vuretro, mở Activity Monitor, tìm `steam` và `wine` | Còn tiến trình nào của Steam hoặc `winedevice.exe` không? | STEAM-TRAY-1, DEF-034 |
+| 12 | Nếu muốn, không tính trong 30 phút: mở cửa hàng, cài một game nhỏ; chơi 5 phút toàn màn hình; chơi một game Direct3D 11 | Có chạy được không? | STEAM-TRAY-1 |
+
+## C. Chưa bao giờ được kiểm tra
+Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và ghi rõ bằng chứng nào.
+- Mọi bước ở phần B, trên bản cuối.
+- **Buổi thử 1** chỉ có một câu trả lời "Đều được" cho sáu câu hỏi, không có bản ghi. Những điểm chưa hỏi: [kết quả buổi 1](2026-12-28-trial-option-a.md).
+- Windows, Linux, Mac chip Intel, và một Mac chưa từng cài vuretro. Tất cả chỉ chạy trên một máy.
+- Trình đọc màn hình và tay cầm thật trong app.
+- Khôi phục bản sao lưu trên dữ liệu thật.
+- Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.
+- Steam: đăng nhập lại và Big Picture (bạn đã cho bỏ qua), thông báo của Steam hiện lên khi đang chơi, cửa sổ Steam tự cập nhật, một tiến trình Wine sót lại thật.
+- Nguyên nhân KC Ultimate Masters tự tắt (WIN-45, không nằm trong 34 mục).
+- Toàn bộ bộ kiểm tra tự động ("test all"): chưa chạy, cần bạn nói.
+
+## D. Câu trả lời của bạn
+| Phần | Ngày | Trả lời |
+|---|---|---|
+| A | | |
+| B | | |
+| Bản này là hoàn chỉnh cho Mac chưa? | | |
