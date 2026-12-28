@@ -26,6 +26,8 @@ impl Bed {
             fs::write(b.game(id).join("prefix/save"), vec![1u8; 9000]).unwrap();
         }
         b.folder("linked", "Road Rash.pcgame");
+        // the app's own library: without it nothing is known completely (SCAN-UNREADABLE-1)
+        fs::create_dir_all(b.paths.roms_dir()).unwrap();
         b
     }
     /// With this text as `settings.json`; `LINK` in it stands for the linked folder.
