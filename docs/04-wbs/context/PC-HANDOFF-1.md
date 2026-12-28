@@ -27,8 +27,8 @@ Adapters are in `crates/library/src/adapters/`.
 - DEF-034's look is reused from a new `adapters/wine_procs/`; moved only when DEF-034 slice A and STEAM-STARTING-1 are merged.
 - Services never hold a session, so a `winedevice.exe` without a wineserver does not either.
 - Run 0 is written (ba, 2026-12-28): `docs/01-business-analysis/spec/pc-quickexit.md` revision 3, REQ-QEXIT-06 and -18 to -25, each criterion with its H test. UC-28 follows it.
-- Design section 9: option B taken on recommendation, for the final review; not approved by the user (REQ-QEXIT-25).
-- Q-10 and Q-11 answered (ta, design section 9): only programs that were never busy are let go, judged per program; `poll` answers `Err`, which `App::watch` already takes as an end without a card. The BA still corrects REQ-QEXIT-25.
+- Design section 9: option B taken on recommendation, under the user's word of 2026-12-28 (CD-046); stays in the final review (REQ-QEXIT-25).
+- Q-10 and Q-11 answered (ta, design section 9): only programs that were never busy are let go, judged per program; `poll` answers `Err`, which `App::watch` already takes as an end without a card. REQ-QEXIT-25 is corrected and both are closed (ba); bare names are in REQ-QEXIT-18 and -19. No test yet for sleep, nor for the log line and the unlocked Play after letting go.
 - Domain expert, 644ae78: a game can show a bare name (`game.exe`); the tie is a mapped file, not an open one; a new process can show its parent's arguments; up to five services stay when a server is killed. Design sections 3 and 8 follow it.
 - `remove_one` (`service.rs`) and `remove_installed` (`wine_installer.rs`) refuse nothing while a game or a leftover runs: a row of its own.
 - SIGTERM (DEF-034's open question): the only one in the code is Stop of a Steam game, by the game's PIDs (`steam/play.rs`). Wine's services and server call `setsid`, so a signal to a process group misses them.
@@ -46,6 +46,5 @@ Adapters are in `crates/library/src/adapters/`.
 
 ## Left to do
 - Useful, not blocking: mapped files of one real game, read only, for the time of the walk (domain-expert, 5 min).
-- REQ-QEXIT-25 corrected, Q-10 and Q-11 closed (ba, 10 min), before run 3.
 - Runs 1, 2a, 2b, 3 and the test: design section 11.
 - After the merge: SAD, `wine_procs/` and the follow (ta, 15 min).

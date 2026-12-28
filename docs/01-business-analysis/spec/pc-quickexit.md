@@ -1,7 +1,7 @@
 ---
 id: SPEC-PC-QUICKEXIT
 status: >
-  review for revision 3 (REQ-QEXIT-06 and REQ-QEXIT-18..25, item PC-HANDOFF-1, not built): decided on recommendation, for the final review; not approved by the stakeholder.
+  review for revision 3 (REQ-QEXIT-06 and REQ-QEXIT-18..25, item PC-HANDOFF-1, not built): decided on recommendation, under the stakeholder's word of 2026-12-28 that approves the recommendations of that evening in advance (CD-046, section 8); the stakeholder has not seen this text, so it stays in the final review.
   Revision 2, everything else: approved (built: merged to main as 8cb013c on 2026-12-21 after Tester PASS r2, per the backlog row PC-QUICKEXIT-1; not Done until the stakeholder sees the card on a real quick exit)
 date: 2026-12-28
 revised: 2026-12-23, DOCREF-SPECFIX-1 (BA): status note and proposed priorities only; no requirement changed
@@ -92,16 +92,19 @@ Added in revision 2 (from the Domain expert's answers of 2026-12-21; same move t
   - Review check: no window, Accessibility or screen-capture check takes part in the decision.
 
 ### How long a session lasts (revision 3, PC-HANDOFF-1; decided on recommendation, for the final review)
-A session is the time the app shows "Playing" for a PC game on macOS. "The game's Windows" is the prefix of that library entry. The exact classes and names are in the table of TD-PC-HANDOFF-1 section 2, how the processes are seen is in its section 3; neither is repeated here. H1 to H16 are the tests of its section 8. Source of all of these, unless said otherwise: that design (code reading, no real launcher game run).
+A session is the time the app shows "Playing" for a PC game on macOS. "The game's Windows" is the prefix of that library entry. The exact classes and names are in the table of TD-PC-HANDOFF-1 section 2, how the processes are seen is in its section 3; neither is repeated here. H1 to H20 are the tests of its section 8, I1 to I8 those of its section 9. Source of all of these, unless said otherwise: that design (code reading, and the Domain expert's runs with Wine's own programs; no real launcher game run).
 
 - REQ-QEXIT-18 (session rule): While the process Play started runs, nothing changes. Once it has ended, the session lasts until no program of the game's Windows that was started since Play is left, or Stop.
   - Given the launcher has ended and the game runs, Then "Playing" stays, Stop works, Play of other games stays locked, and `wineserver -k` has not run (H1).
   - Given a chain of launchers, or a game that restarts itself, Then the session does not end in between (H8).
+  - Given a launcher that starts the game by its bare name, so that the process shows `game.exe`, `Game.exe -dx11` or a name in quotes and no Windows path, Then it holds the session and Stop ends it, like any game (H17; observation, RULE-WINE-82).
+  - Given a new game process that for a moment shows no arguments, or those of its launcher (`cmd.exe`), Then the session does not end, and it counts as a game once its own name shows (H18).
   - Given the last program ends and nothing else is left, Then the session ends within 1 s, `game-exited` comes once, and `wineserver -k` runs once (H2, H15).
   - Given an ordinary game with no launcher ends, Then no wait is added before `wineserver -k` (H5, H14; one ordinary game on a real Mac).
   - Given a launcher that stays open after the game, Then the session lasts until it is closed or Stop, as before (reading; no test in the design).
 - REQ-QEXIT-19 (what does not hold a session): Wine's own services never hold a session, with or without a running wineserver. Crash reporters, anti-cheat services and Wine's helper programs are waited for at most 5 s after the launcher or the last program ended. An updater holds the session until another program has been seen, then counts like a crash reporter.
-  - Given only services are left, Then the session ends at the first look (H5).
+  - Given only services are left, Then the session ends at the first look (H5). Given up to five services left from an earlier server, Then the same, and they are gone afterwards (H20).
+  - Given a bare name that is one of Wine's own programs (list in the design, section 2; for example `cmd`, `start.exe`, `CMD.EXE`), Then it is waited for at most 5 s. Any other bare name, also `command.exe` or `starter.exe`, holds the session like a game (H19).
   - Given only a crash reporter is left, Then the session is still open just before 5 s, is over at 5 s, and the reporter is ended (H6).
   - Given an updater that runs before the game, Then the session is held; given it is still there after the game, Then it is over after 5 s (H7).
   - Given a game program named `CrashBandicoot.exe`, `Patchwork.exe` or `GameConfig.exe`, Then it holds the session like any game (H12).
@@ -122,16 +125,21 @@ A session is the time the app shows "Playing" for a PC game on macOS. "The game'
   - Given vuretro was quit during a game and Play is pressed again, When the new session ends by itself, Then the older program still runs and `wineserver -k` has not run (H10).
   - Given the same, When Stop is pressed, Then both are ended (H10).
   - Given only an older service is left, Then `wineserver -k` runs as usual (H10).
-- REQ-QEXIT-25 (option B of TD-PC-HANDOFF-1 section 9, taken on the TA's recommendation; numbers are a hypothesis, Q-10 and Q-11): When the programs that hold a session after the launcher ended stay almost idle for 10 minutes, the app ends the session and leaves them alone.
-  - "Almost idle", proposed measure: in each of 10 minutes in a row, all programs that hold the session together used under 0.6 s of processor time (user and system), which is 1 % of one core. The first minute starts no earlier than the end of the launcher. One busier minute, or a new program, starts the count again. Time in which the Mac sleeps does not count.
-  - Given 10 such minutes, Then the session ends; given 9 and then a minute of 0.6 s or more, Then it does not.
-  - Given the Mac slept for an hour with the game open, Then that hour ends nothing.
-  - Given the process Play started still runs, Then this rule never applies: a game with no hand-off can stay paused for ever.
-  - Given the session ended this way, Then no program was ended or signalled and `wineserver -k` did not run; Play is unlocked; the log has a line that says why.
-  - Given the same, Then no quick-exit message is shown, whatever the counted time, because the program has not closed.
-  - Given the same, Then the 10 idle minutes are not in the play time; the time before them is.
-  - A paused game keeps running and keeps its progress when the session ends. What it still loses, and what could end it later, is in Q-11.
-  - The design has no test for this requirement yet; each line above needs one before run 3.
+- REQ-QEXIT-25 (option B of TD-PC-HANDOFF-1 section 9, taken on the TA's recommendation; the limits are chosen, not measured: hypothesis): When, after the launcher ended, only programs that never did any work hold a session for 10 minutes, the app ends the session and leaves them alone. A game that was really played is never let go, however long it is paused.
+  - **Busy** is judged for each program by itself, in minutes counted from the end of the launcher. A program is busy, for the rest of its life, once it used 1 % of one core or more (0.6 s of processor time, user and system) in one minute. The first minute after its own start does not count. A program that had used more than 60 s at the first look is busy too.
+  - Given every program that holds the session was there for 10 minutes in a row, past its own first minute, and never busy, Then the session ends at 10 min and not at 9 min 59 s (I1).
+  - Given a game that was busy for one minute and is then paused for 3 hours, Then the session does not end (I2).
+  - Given a game played for an hour ends and a quiet program stays, Then the session ends 10 min later, and the play time runs to the end of the game (I3).
+  - Given a program that worked only in its first minute, Then it is still let go. Given one with more than 60 s of processor time at the first look, Then never (I4).
+  - Given a new program, or one whose processor time cannot be read, Then the 10 minutes start again (I5).
+  - Given the Mac slept for an hour with the game open, Then that hour ends nothing (reading; no test in the design).
+  - Given the process Play started still runs, Then this rule never applies: a game with no hand-off can stay paused for ever (I6).
+  - Given the session ended this way, Then no program was ended or signalled, not even a service, and `wineserver -k` did not run (I1); Play is unlocked, and the log has a line that says why (reading; no test in the design names them).
+  - Given the same, Then no quick-exit message is shown, whatever the counted time, because the program has not closed (I7).
+  - Given the same, Then the 10 quiet minutes are not in the play time; the time before them is (I3, I7).
+  - The processor time is measured right: a program that works for 2 s is measured as 2 s, within 20 % (I8).
+  - Afterwards the program counts as an older one (REQ-QEXIT-24): the next Play of that game does not stop it, Stop does. A setup step that fails at that Play can end it too, as today.
+  - Limit: a leftover that was busy once holds the session until it ends or Stop.
 
 ### What the person sees
 - REQ-QEXIT-07 (decision; source: backlog row, UI-LAUNCHCARD-TEXT; Designer screen spec approved 2026-12-21): On a quick exit the app shows one plain message, in English (the app's UI language), that says the game closed right after it started. Exact wording (strings QX1..QX7), placement, lifetime, dismissal (including D-5 = A: on Home the first Esc/B closes the message and the next one acts as today) and look are those of the screen spec docs/03-design/PC-QUICKEXIT-1/screen-spec.md (Q-09 closed in revision 2); this spec does not repeat them.
@@ -174,8 +182,8 @@ Each requirement above is covered by at least one automated test, without Wine a
 7. Message mapping (REQ-QEXIT-07, -08, -10): each cause (none, OnlineFix, Steam marker) maps to its Designer string and the log path; the raw-line fixture of REQ-QEXIT-10 never appears in it; the Steam-marker-only text has no emulator sentence and the OnlineFix text has it (REQ-QEXIT-07, QX4 ruling).
 8. Log line (REQ-QEXIT-09): after a fake quick exit the log's last line holds the seconds, the status and the cause; after a normal run the log is unchanged.
 9. UI (REQ-QEXIT-07, -11): a component test that, given the quick-exit data from the backend, the message renders with the path, is reachable by role or live region, and that Play is not disabled by it.
-10. Session rule (REQ-QEXIT-06, -18 to -24): H1 to H15 of TD-PC-HANDOFF-1 section 8, as named at each criterion. H1 is seen failing first. H13 and H16 protect how the processes are seen and Steam; they belong to no single requirement.
-11. Almost idle (REQ-QEXIT-25): one test per criterion with a fake clock and fake processor times; to be added to the design before run 3.
+10. Session rule (REQ-QEXIT-06, -18 to -24): H1 to H15 and H17 to H20 of TD-PC-HANDOFF-1 section 8, as named at each criterion. H1 is seen failing first. H13 and H16 protect how the processes are seen and Steam; they belong to no single requirement.
+11. Quiet programs (REQ-QEXIT-25): I1 to I8 of its section 9, as named at each criterion.
 Scope of checks follows CD-006 (the changed crates and their dependents, the touched components, `npm run build`).
 
 ## Out of scope
@@ -192,7 +200,7 @@ Scope of checks follows CD-006 (the changed crates and their dependents, the tou
 ## Why the architecture changes (decided in revision 2: ADR-007, option A, approved by the stakeholder 2026-12-21: the quick-exit data is a payload on `game-exited`; no new event, no stored data)
 The layers stay: detection is in the core/library (where the run ends and where the game's folder is known), the message is in the page. But the page is told today only `game-exited` with an empty payload, and `App::watch()` throws away the exit value and the run time. To show the message, the backend must hand the page the quick-exit result (run time, cause, log path): either a payload on `game-exited` or a new event. That is a change of the event interface in INTERFACE-SPEC.md, so the TA must decide it and say whether it needs an ADR (process.md: "changes an API"). Outcome (revision 2): the TA proposed ADR-007 and the stakeholder chose option A, a payload on `game-exited`. No stored data format, recipe or profile format changes; no dependency is needed (a directory listing and a text search in a file).
 
-Revision 3: the architecture does not change (TA, TD-PC-HANDOFF-1 section 6: no command, event, stored format or port changes; no ADR). REQ-QEXIT-25 may need the core to know that a session ended without a program ending (Q-10, point 4); the TA rules on that before run 3.
+Revision 3: the architecture does not change (TA, TD-PC-HANDOFF-1 section 6: no command, event, stored format or port changes; no ADR). REQ-QEXIT-25 needs no change in the core either: `App::watch` already has an end that is not "ended by itself" (design, section 9).
 
 ## Level (for the PM)
 I see reasons to raise this item to level 2 (process.md escalation conditions): it changes what the person sees by default (a new message after a launch), it changes an interface (the `game-exited` payload or a new event), and the criteria do not fit in 1-3 sentences. It also needs the Designer (wording, placement) and the TA (event contract, Q-04, Q-05, Q-07, Q-08). The work itself is small. My recommendation was level 2 with a light flow (Designer screen spec and TA note in parallel after this spec is approved).
@@ -201,19 +209,9 @@ Decision (stakeholder, 2026-12-21, "theo khuyến nghị, duyệt hết"): level
 
 ## Open questions
 
-### Revision 3 (open; for the TA, before run 3; runs 1 and 2 do not wait)
-- Q-10: "Almost idle" is not exact enough in TD-PC-HANDOFF-1 section 9. REQ-QEXIT-25 holds the BA's proposal; the TA confirms or corrects:
-  1. "Under 1 % for 10 minutes" can mean an average or every part of it. An average lets a game that works for 5 s in 10 minutes count as idle. Proposed: every single minute.
-  2. A clock that runs while the Mac sleeps would end the session of a game left open overnight. Proposed: sleep does not count.
-  3. Section 4 says that `wait` always ends the prefix, with SIGKILL for what is left. For this end it must do neither, and the design does not say so.
-  4. With the idle time not counted, a launcher that ends at 2 s and leaves only an idle program gives a time of 2 s, so the quick-exit card would appear 10 minutes later and say that the game closed. The core decides on time and Stop only, so it needs a way to know.
-  5. No processor use of a real paused game or of a real leftover program was measured. 1 % and 10 minutes are a hypothesis (Domain expert).
-- Q-11: Does a paused game lose nothing? Not fully. The app cannot tell a paused game that was handed off from an unknown leftover. If the rule ends its session, the progress is kept, but:
-  1. Stop, the lock on other games and all play time after the pause are lost for that run.
-  2. If the person presses Play for the same game again and then Stop, the paused game is ended too (REQ-QEXIT-20, -24).
-  3. A setup step that fails at that next Play can run `wineserver -k` on the same prefix (read in `wine_installer.rs`, two places). Whether removing the game while it still runs is refused was not checked.
-
-  BA's proposal: the rule covers only programs that were never busy since the launcher ended (no single minute at or above the limit). A game that was really played is then never let go while paused, and a leftover that was always idle still is. A leftover that was busy once would hold the session until Stop, as in option A.
+### Revision 3 (closed by the TA, 2026-12-28; TD-PC-HANDOFF-1 section 9; decided on recommendation)
+- Q-10 (what is "almost idle", and what happens at that end?): CLOSED. Judged per program and per minute, not as an average; sleep does not count; nothing is ended or signalled; no card, through an end that `App::watch` already knows. The limits (1 %, first minute, 60 s, 10 min) are chosen, not measured. Applied in REQ-QEXIT-25.
+- Q-11 (does a paused game lose anything?): CLOSED. A game that was busy once is never let go, so it loses nothing. What is left is a game so light that it never reaches the limit: it would be let go while it runs, keep its progress, and lose Stop and its play time from then on. Removing a game while it runs is not refused, today or after this item; the TA proposes a row of its own.
 
 ### For the stakeholder (closed 2026-12-21)
 - Q-01: CLOSED, decision A (stakeholder, 2026-12-21, "theo khuyến nghị, duyệt hết"): tell only after a quick exit; no notice before the first launch. The table is kept for the record.
@@ -276,10 +274,10 @@ Not consulted live by me in this task; the rules above come from the Domain expe
 - How other OnlineFix releases behave (documentation only), and whether any of them show a window before quitting.
 - I did not read ARCHITECTURE.md in full, nor the page code that handles `game-exited` beyond `api.js`.
 - Revision 2 rests on hypotheses the Domain expert names as not run: the desktop-mode exit status (RULE-WINE-08), the desktop lifetime after a hand-off (RULE-WINE-09), and the 10-20 s range behind T = 15 s (only the 4 s BBTAG case is measured). None of them changes a requirement if wrong: the status is recorded only, the hand-off was out of scope then, and T is the stakeholder's decision.
-- Revision 3: nothing was run, and no launcher game was tried. That the default engine (Wine Staging) shows its processes as the design expects is still to be checked (TD-PC-HANDOFF-1 section 10). If it does not, REQ-QEXIT-18 fails there and the game is stopped as before.
+- Revision 3: the BA ran nothing. The Domain expert saw on both engines (Wine Staging and Sikarugir) how the processes show themselves, with Wine's own programs only. No real game or launcher was tried, and the limits of REQ-QEXIT-25 were not measured (TD-PC-HANDOFF-1 section 10).
 - The TA notes the same rule would apply to the Windows build (game run without Wine); REQ-QEXIT-13 speaks of Wine, and that path is untested (tech design). Not ruled on here; the PM may raise it if it matters.
 
 ## Revisions
 - Revision 1 (2026-12-21): approved by the stakeholder, "theo khuyến nghị, duyệt hết" (Q-01 = A, Q-02 = A, level 2 light flow).
-- Revision 3 (2026-12-28, BA, PC-HANDOFF-1): REQ-QEXIT-06 no longer accepts that a hand-off ends the game; REQ-QEXIT-18..25 added (session rule, what does not hold it, Stop, times, exit status, launcher under 0.6 s, older programs, almost idle); RULE-WINE-09 marked as history for the direct start; Q-10 and Q-11 opened. Decided on recommendation, for the final review: the stakeholder told the team on 2026-12-28 to go on by itself ("Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt"). It is not an approval of this text or of option B.
+- Revision 3 (2026-12-28, BA, PC-HANDOFF-1): REQ-QEXIT-06 no longer accepts that a hand-off ends the game; REQ-QEXIT-18..25 added (session rule, what does not hold it, Stop, times, exit status, launcher under 0.6 s, older programs, quiet programs); RULE-WINE-09 marked as history for the direct start; Q-10 and Q-11 opened. Corrected the same day to the TA's design at df50f5a: REQ-QEXIT-25 judges each program by itself and never lets a played game go; criteria for a game shown by a bare name added to REQ-QEXIT-18 and -19; Q-10 and Q-11 closed. Decided on recommendation. The stakeholder wrote in chat on the evening of 2026-12-28: "Tôi duyệt mọi khuyến nghị của bạn trong tối nay. Mục tiêu là làm xong tính năng này xong mai report cho tôi" (CD-046, section 8). They have not seen this text, so it stays in the final review.
 - Revision 2 (2026-12-21, BA): applies the stakeholder's answer to the TA's and Designer's decision points, quoted: "theo khuyến nghị, duyệt hết" (D-1 = A: T = 15 s strict; D-2 = A: keep `WINEDEBUG=-all`, REQ-QEXIT-05 optional; ADR-007 = A: payload on `game-exited`; screen spec approved; D-5 = A: on Home the first Esc/B closes the message). Changes: REQ-QEXIT-01 (T = 15 s, strict, fixed in code, boundary 14 999 / 15 000 ms); REQ-QEXIT-03 (status recorded only); REQ-QEXIT-04 (exact names, `OnlineFix64.dll` excluded for now); REQ-QEXIT-05 (marker absent by default; optional match); REQ-QEXIT-06 (PC-HANDOFF-1); REQ-QEXIT-07 (screen spec referenced; BA ruling on QX4: the Steam-marker-only message has no emulator sentence); REQ-QEXIT-09 (status only in the log line); REQ-QEXIT-15 (ADR-007); REQ-QEXIT-17 (time only); RULE-WINE-07..11 recorded; Q-03..Q-09 closed; tests 1, 4, 6, 7 adjusted. Status stays approved: no requirement was widened beyond what the stakeholder approved; the QX4 ruling narrows the wording to the approved REQ-QEXIT-12 limit.
