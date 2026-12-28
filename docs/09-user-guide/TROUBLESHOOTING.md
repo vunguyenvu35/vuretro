@@ -31,12 +31,16 @@ In the app, **File ▸ Show Data Folder** and **Show BIOS Folder** open them ([U
 | `roms/`, `system/` | imported games; BIOS files |
 | `native/pc/<id>/` | one Windows game with its own Windows and its saves |
 | `native/pc/<id>/winetricks.out` | log of the last Windows-component runs of that game (section 3) |
+| `native/steam/` | Steam for Windows, the games it installed and the saves they keep on this Mac (Mac only) |
 | `logs/runner.log`, `logs/native.log` | logs (below) |
+| `logs/steam.log`, `logs/steam.log.1`, `logs/steam-setup.log` | logs of Steam (Mac only; below) |
 
 ## 2. Logs and how to read them
 
 - `logs/runner.log`: the output of the last console game (the runner). The file is created again at every launch, so it only holds the last game (`launcher.rs`, `spawn`). When a game fails to start, the app shows the end of it ([USAGE](USAGE.md) section 10).
 - `logs/native.log`: the same for the last Windows game started as a native program (`launcher.rs`, `spawn_native`; `Paths::native_log`). After a Windows game closed by itself right after it started, its last line starts with `[vuretro]` and says why (section 3, "A Windows game closes right after it starts").
+- `logs/steam.log` (Mac only): what happened since Steam was last started from vuretro. `logs/steam.log.1` is the same for the run before.
+- `logs/steam-setup.log` (Mac only): the steps of setting up Steam, and why one failed.
 - Read them with any text editor; the last lines say why the game stopped.
 - More detail for developers: start from a terminal with `RUST_LOG=debug` (or `RUST_LOG=trace` for environment calls a core makes that are not supported) ([DEVELOPMENT](../08-implementation/DEVELOPMENT.md), "Debugging"). `RUST_LOG=debug make demo` runs only the runner with the fake test core and a dummy ROM, so it cannot show a problem with your own game. For a real game, start the app from a terminal with the variable set, for example `RUST_LOG=debug make dev` (the app starts the runner without clearing its environment, so it inherits the variable; the debug lines then go to `logs/runner.log`; not verified by running it).
 - Slow games: while a game runs the window title shows "(slow: about N fps)" if the computer cannot keep up ([USAGE](USAGE.md), "3D systems").
@@ -69,11 +73,48 @@ When a Windows game you started with Play ends by itself within 15 seconds, the 
 
 | What the card says | What it means | What to do |
 |---|---|---|
-| "OnlineFix files were found next to the game …" | The game's folder holds `OnlineFix.dll` or `OnlineFix.ini`. Such a copy needs the Windows Steam client running, which vuretro does not provide | Use a release with a built-in Steam emulator, which runs without the Steam client |
-| "It could not reach the Steam client." | The log of that launch holds the Steam API's failure line | This copy needs the Windows Steam client running |
+| "OnlineFix files were found next to the game …" | The game's folder holds `OnlineFix.dll` or `OnlineFix.ini`. Such a copy needs a Windows Steam client running beside it. The Steam that vuretro sets up on a Mac does not help: it runs apart from your other Windows games and serves only the games installed in it | Use a release with a built-in Steam emulator, which runs without the Steam client |
+| "It could not reach the Steam client." | The log of that launch holds the Steam API's failure line | This copy needs a Windows Steam client running beside it. The Steam that vuretro sets up on a Mac runs apart and serves only the games installed in it |
 | "It ran for N seconds. No known cause was found …" | The app found nothing it knows | Read the log (below) |
 
 The card gives the log of that launch, `<data>/logs/native.log`, with **Show in folder**. The next Windows game or native macOS program you start replaces that file, so copy it first if you want to keep it. Its last line, starting with `[vuretro]`, says how long the game ran, the exit status the app saw and the likely cause. By default Wine writes almost nothing to this log; for more detail start the app from a terminal with `VURETRO_WINEDEBUG` set (for example `VURETRO_WINEDEBUG=err+all,+seh`), which also lets the app see the Steam failure line. Sources: `crates/core/src/quickexit.rs`, `ui/src/lib/quickExit.js`, `crates/library/src/adapters/wine_installer.rs` (`VURETRO_WINEDEBUG`).
+
+### Steam (Mac)
+
+How to set up and use Steam is in [PC-INSTALL, "Steam"](PC-INSTALL.md#steam). When there is a log, the place of the log is shown under the message, with **Show in folder**. A wrong password or a Steam Guard problem is shown by Steam in its own window; vuretro adds nothing to it.
+
+**While Steam is being set up**
+
+| Message | What it means | What to do |
+|---|---|---|
+| "Steam could not be downloaded" | Steam's installer did not arrive from Valve | Check the internet connection, then press **Try again** |
+| "The Steam installer did not pass the safety check" | The downloaded file was not what vuretro expects from Valve. It was not run, and it was deleted | Try again later. If it keeps happening, vuretro may need an update |
+| "The Windows engine could not be downloaded" | The part that runs Windows programs did not arrive | Check the internet connection, then press **Try again** |
+| "Steam closed right after it started" | Steam was installed, but ended at its first start | Press **Try again**; setup picks up where it stopped |
+| "Steam’s window did not appear" | Steam started but showed no window in time | Press **Try again** |
+| "Not enough free space" | The message says how much Steam needs and how much is free | Free some space, then press **Try again** |
+| "Steam could not be installed" | Another step of the setup failed | Press **Try again**; setup picks up where it stopped |
+
+**When you open Steam**
+
+| Message | What it means | What to do |
+|---|---|---|
+| "Steam did not open": "Steam closed before its window appeared. Open Steam to try again." | Steam started and ended again | Press **Open Steam** |
+| "Steam did not open": "Steam is running, but its window has not appeared. Open Steam to try again." | Steam runs, but you cannot see it yet | Press **Open Steam**. If that does not help, quit and reopen vuretro (finish your game first) |
+
+**When you press Play on a Steam game**
+
+| Message | What it means | What to do |
+|---|---|---|
+| "Steam was not signed in" | Steam waited for a sign-in, so the game did not start | Press **Open Steam**, sign in in Steam's window, then press Play again |
+| "Steam did not start" | Steam closed or showed no window | Press Play to try again |
+| "<game> did not start": "Steam did not start the game in time. …" | Steam is running but the game did not open. A download may still be running, or Steam has a question for you | Press **Open Steam** and look at its window |
+| "Steam was not ready" | Steam did not get ready in time | Press **Open Steam** to see what it is doing, then press Play again |
+| "<game> did not start": "Something went wrong while starting it through Steam. …" | vuretro found no reason it knows | Press Play to try again; if it stays, look at `logs/steam.log` |
+
+If Steam works but its Store shows "We are unable to reach the server", see [the known issue in PC-INSTALL](PC-INSTALL.md#known-issue-steams-store-shows-we-are-unable-to-reach-the-server).
+
+Sources: `ui/src/lib/steam.js` (`failure`), `ui/src/lib/steamOpening.js` (`failureCard`), `ui/src/lib/steamPlay.js` (`playFailure`). Read from the code; the messages were not brought up in the real app for this page.
 
 ### Archive install in the Windows-game wizard (`.zip`, `.7z`, `.rar`)
 

@@ -49,6 +49,10 @@ Put the disc image (`.iso`) of a Windows game in a folder named `pc` (or `window
 
 Many Windows games need more than this, so other discs are best-effort; one with several programs and no `autorun.inf` says it cannot tell which to start. While a game is open the app shows **Playing … Stop** in the corner; Stop ends the game, and so does **⌘⌥Q** (Ctrl+Alt+Q elsewhere) from any program: the keys are taken only while a game is open, and if another program holds them the Stop button still works. The Dock shows the icon inside the game's program: for Road Rash the copy of the program on your computer gets that icon redrawn as a Mac icon (a rounded tile; the disc and the original file are not touched); for other games the copy of the game's program gets the same icon when it can be patched (a packed or protected program is left as it was and keeps its own, which may look garbled). The Dock still names the program `wine`, and the title of Road Rash's window is "Road Rash — Wine" to say what runs it.
 
+### Steam games (Mac)
+
+On a Mac you can play the Windows games you own on Steam: choose **Set up Steam…** in the **Add games** menu, sign in in Steam's own window and install your games there. They appear in your library by themselves. See [PC-INSTALL, "Steam"](PC-INSTALL.md#steam).
+
 ### Native games (programs of their own)
 
 Some games are not run by a core but are programs of their own, such as the native port of Road Rash. They are in **Native games** in the sidebar, and are started as they are: they keep their own saves and controls (Vuretro's save states, rewind and macros do not reach them).
@@ -91,6 +95,8 @@ A system runs on one core (chosen on its card in **Cores & BIOS**), but some sys
 Removing deletes the copy in vuretro's library together with its play history and preview. Games read from a linked folder cannot be removed from here.
 
 A Windows game also has a Windows of its own in vuretro's data folder, and the game's **saves are kept inside it**. Removing a Windows game deletes its Windows, its files and its saves with it, so the box that asks first says so (and cannot be undone); the installer, archive or disc image you added it from is never touched. The box names how many Windows games are among several you picked.
+
+A Steam game is uninstalled by Steam: choose **Uninstall in Steam…** in its menu and confirm in Steam's window ([PC-INSTALL, "Steam"](PC-INSTALL.md#steam)).
 
 - Select several: `⌘`/`Ctrl`-click, `Shift`-click for a range, `⌘A` / `Ctrl+A` for all imported games, or the **Select** button.
 - `Delete` or `⌫` removes the selected game(s) after you confirm.
@@ -227,6 +233,7 @@ Everything lives in one data folder:
 | `screenshots/` | Screenshots from `F12` |
 | `covers/` | Preview images |
 | `config/` | Controls, macros, game settings, per-core options |
+| `native/steam/` | Steam for Windows, its games and the saves they keep on this Mac (Mac only; [PC-INSTALL, "Steam"](PC-INSTALL.md#steam)) |
 | `logs/runner.log` | Output of the last game (shown when a game fails to start) |
 
 **File ▸ Show Data Folder** and **Show BIOS Folder** open these in your file manager. Back up `saves/` to keep your progress.
@@ -278,6 +285,8 @@ The files are `config/overrides.json` and `config/controls/<system>.json` and `c
 ## Backup, restore and export
 
 On **Settings**, the **Data** tab (also **Data and backup…** in the Add games menu of the sidebar) has a **Backup and export** section with three buttons, and a **Disk space** section. Disk space lists what takes room, biggest first. A group **Left behind by a removed game** shows the folders of Windows games that are no longer in your library (for example removed with an older version); each has its size and a **Clean** button that, after asking, deletes the folder with its Windows and saves. Only a folder that no game of your library uses is offered, and not while a game runs from it or an installer works in it. If a linked folder cannot be read (an unplugged drive), nothing is offered, because its games would look removed.
+
+On a Mac with Steam set up, Disk space also has a row for Steam and its games. **Remove Steam…** in that row deletes Steam, its games and the saves they keep on this Mac; saves that are only on this Mac are lost ([PC-INSTALL, "Steam"](PC-INSTALL.md#steam)).
 
 - **Back up…** saves one `.zip` file with your settings, favorites, collections, play time, controls, macros, cheats, core options, per-system and per-game choices and DAT files. Tick **Game saves and save states** to include saves (on by default) and **Cover pictures** to include previews and downloaded or chosen art (off by default: large, and previews can be made again). **Your games, BIOS files and cores are never included.**
 - **Restore…** brings a backup back, for example on a new computer. It shows what the file holds and asks first. Before anything is replaced, a copy of your current state is saved in the `backups` folder of the data folder (`before-restore-<time>.zip`). Games, BIOS and cores are not touched. The app reloads afterwards.
