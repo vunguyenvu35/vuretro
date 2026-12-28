@@ -118,7 +118,7 @@ The choice between B1 and B2 by "is a game open now" refines REQ-STEAMPATCH-38, 
 | Also there | What happens |
 |---|---|
 | Play's Steam card (W1 to W3) | it wins, in its own place; A is not drawn, but its time goes on. A stays until Play's card is drawn (1 s), so there is no gap |
-| Setup card or core download card | it wins; A and B wait |
+| Setup card or core download card | (Q-05) it keeps its place, and A stands above it (section 6.1). B waits |
 | "Windows components" notice | A wins over it; B waits for it |
 | Message card (quick exit, failed Play) | off Home it is bottom right: A shows as usual, B waits until it is closed. On Home A takes the slot; the message card is kept and comes back after A. B waits |
 | Playing banner | it always keeps its place, uncovered, because of its Stop button. A, B and the failure card stand above it where they would meet (section 6.1) |
@@ -126,7 +126,7 @@ The choice between B1 and B2 by "is a game open now" refines REQ-STEAMPATCH-38, 
 | Steam's dialog | during setup it has its own steps, and A does not show. At the sign-in step the dialog itself is the sign (section 4.1). While it is open, B waits |
 | A and B due together | A first, then B in the same place, at most 300 ms after A has gone |
 
-Order when several are due: Play's card, setup or download, A, message card, components notice, B.
+Order when several are due: Play's card, A (above a setup or download card), message card, components notice, B.
 
 ### 6.1 A game is open, or the window is narrow (P2, P6, H)
 One rule: **the Playing banner never moves and is never covered; the failure card stands above it, and A and B stand above both where they would meet.** Heights are measured on the page, as `--qx-lift` does today; a card that moves does so at once, without animation.
@@ -136,7 +136,9 @@ One rule: **the Playing banner never moves and is never covered; the failure car
 | Failure card, off Home, a game open (P2) | right 20 and 380 wide as today; its bottom edge 10 px above the top of the Playing banner. Without a game: bottom 20 as today. Toasts stay 10 px above the card |
 | A, B or the failure card, on Home, a game open (P2, H) | left and width as always; its bottom edge 12u above the top of the Playing banner. The highest line stays the one of section 7, so the largest height is smaller by the banner's height + 12u; what does not fit scrolls inside the card. A toast covers only the banner; it hides none of these cards |
 | A or B, off Home, when its right edge would pass the left edge of a message card or of the Playing banner (P6) | left and width as always; its bottom edge 10 px above the top of that card (the higher one if both are there). Otherwise bottom 20 |
+| A, while the setup card or the core download card shows (Q-05) | left and width as always. Off Home, when its left edge is left of that card's right edge: its bottom edge 10 px above the top of that card; with the rule above also due, the higher of the two places. On Home: its bottom edge is the higher of its usual place and 10 px above the top of that card, whose own place (left 20, bottom 20) does not change |
 
+- (Q-05) Why now: it was the last place where a press showed nothing but a changed menu row, and preparing a Windows game can take minutes. The parts exist: the other card publishes its size as the Playing banner does, and `cardLift` gets one more box. B and the failure card do not change.
 - (H) So Open Steam on Home with a game open shows A, like everywhere else. It does not disturb the game: the game has its own window, and the card takes no focus, makes no sound and does not bring vuretro to the front.
 - When the game ends or starts, the cards go to their other place at once; their time and their announcement do not start again.
 - Unchanged: toasts lie over the Playing banner off Home for their few seconds, and may lie over A in a narrow window.
@@ -238,6 +240,7 @@ Headless page with the mock, 1280 x 800 unless stated, tolerance 1 px and, for t
 | VSS-34 | (P3) A failure card shows, Steam running or stopped, press its Open Steam: at most 100 ms later the failure card is gone and A with S2 is drawn; samples every 16 ms show none with neither. Window after 0.2 s: A goes between 1.0 and 1.2 s after the press. The menu row reads S1 meanwhile |
 | VSS-35 | (P4) F2 shows and the status becomes `stopped`: at most 100 ms later the text is F4 (+ F3 with a log), the card has not moved by more than its change of height, and no text says "is running". Status running again without an opening: F2 |
 | VSS-36 | (P6) 1000 x 640, sidebar 224, 300 and 440, with a message card and with a Playing banner of its full 360 px: overlap with A is 0 px, and A's bottom is 20 at 224, and 10 px above the other card at 300 and 440. The same for B with the Playing banner |
+| VSS-37 | (Q-05) The setup card shows, then the core download card: Open Steam draws A at most 100 ms later, in the Library (sidebar 224 and rail) and on Home, at 1280 x 800 and 1000 x 640. Overlap of the two cards 0 px; gap 10 px off Home, at least 10 px on Home; the other card has not moved. Sidebar 440 at 1000 x 640: they do not meet, A's bottom is 20. The other card goes: A is at its usual place at once and is not announced again. A due B is not drawn before the other card has gone |
 
 On the user's Mac, by the user's own press: V-M1, the card is there from the press until Steam's window and goes at most about 1 s after it; V-M2, macOS asks for no permission.
 
@@ -263,6 +266,11 @@ No picture shows: the notice with the rail, the "no window" failure text, the no
 
 **After the page test (P1 to P6, H):** the mockup was not drawn again; the dialog and the cards above the Playing banner use existing parts only. Wanted real pictures, both sizes unless stated: dialog D0, D1, D3 (1280 x 800); failure with a game open, Library and Home; A on Home with a game open; A with a 440 px sidebar and a message card (1000 x 640). The designer looks at them before the merge.
 
+**Second look (designer, 2026-12-28, head 0501339):** the 11 new and changed pictures were looked at: the dialog in D0, D1 and D3, the failure with a game open (Library and Home, both sizes), A on Home with a game open (both sizes), the 440 px sidebar, and the failure picture taken again. All match sections 4.1 and 6.1; nothing has to be fixed before the merge. The specks are gone. Accepted as they are:
+- Home at 1000 x 640 with a game open: the last line of the log path is cut at the card's edge and has to be scrolled to; Open Steam and Show in folder are fully visible.
+- The dialog in D3 keeps the turning ring at "Sign in in Steam’s window": that step is still to be done.
+- In the Library the failure card and the Playing banner lie over the details panel; X takes the failure card away.
+
 ## 11. Decision of the user (closed)
 **A, 2026-12-28, "Duyệt, hiện suốt":** the card as drawn stays for the whole wait and can be hidden with X. Not chosen, B: the card goes after 10 s and only the menu row says it.
 
@@ -270,3 +278,12 @@ Q-25 of the DEF-034 spec (a Steam left running after a crash) is a separate ques
 
 ## 12. Not verified
 Nothing was run in the app, with Steam, with a screen reader or with a gamepad. The one-minute wait is one start on one Mac. That Steam's update window can be told from its real window is an inference of the TA; the first real start with the Engineer's run 0 confirms or corrects it.
+
+## 13. For an item of its own: Play's sign-in card (W2 of STEAM-1)
+W2 says "Steam’s window is open" as soon as Steam's process runs and nobody is signed in, which can be well before the window. Not part of this item. The text that is true at every moment, for the backlog row:
+
+| # | Now | New |
+|---|---|---|
+| W2, text | `Steam’s window is open. Sign in there with your account name and password, or scan the QR code with the Steam mobile app. {title} starts when you are signed in.` | `Sign in in Steam’s window with your account name and password, or scan the QR code with the Steam mobile app. The window can take a minute to appear. {title} starts when you are signed in.` |
+
+Title, bar and buttons stay. Check: the card's text never contains "window is open"; it is at most one line higher than today at 350 px, and on Home it still ends below the shelf frame + 16u at 1000 x 640.
