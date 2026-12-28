@@ -50,7 +50,7 @@ Vì sao câu trả lời và file khác nhau: chưa biết, cần hỏi bạn. L
 - Sau mỗi lần đóng, một app khác nằm trên cùng. Từ 08:45:06 đến 08:46:37 bạn chuyển qua lại giữa Steam và app khác vài lần, icon không mất.
 - Bản ghi không cho biết: thanh menu có mục Steam hay không (chỉ có lời bạn), gõ được ngay hay không, Cmd-Tab nhìn bằng mắt, và thời gian chính xác từ lúc bấm X tới lúc icon mất.
 - **Bước 4 đến 7: chưa tính.** Bạn trả lời "Đều được" lúc khoảng 08:47:45, còn bản ghi không thấy cửa sổ Steam nào được mở sau 08:46:40. Chưa rõ vì sao.
-- Còn lại: bước 3 đến 9 và phần còn lại của bước 10. Phiên chính đề nghị làm bước 3 đến 9 trên bản build tiếp theo, có sẵn bản sửa DEF-034; bạn chưa trả lời.
+- Còn lại: bước 3 đến 9 và phần còn lại của bước 10. Kế hoạch: làm bước 3 đến 9 trên bản build tiếp theo, có bản sửa DEF-034, câu báo khi Steam chạy thiếu bản vá, và thông báo Steam đang mở (STEAM-STARTING-1).
 
 ## Các bước
 
