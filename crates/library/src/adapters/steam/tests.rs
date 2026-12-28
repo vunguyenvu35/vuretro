@@ -97,6 +97,12 @@ struct World {
     prunes: Vec<bool>,
     /// The next registry write tells it was reached, then waits until it is let go on.
     hold: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
+    /// The same for the next wait for the server's end, at a quit.
+    hold_server_wait: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
+    /// What happens on the machine right before the n-th look at the processes from now.
+    at_look: Option<(usize, fn(&mut World))>,
+    /// The same, counted from the server's end at a quit.
+    at_look_after_stop: Option<(usize, fn(&mut World))>,
     /// The same for the next making of the copy.
     hold_ensure: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
     /// The same for the next sign-in check.
@@ -195,7 +201,15 @@ fn steam_proc(prefix: &Path, pid: u32, program: &str) -> ProcInfo {
 
 impl SteamSys for Fake {
     fn processes(&self) -> Vec<ProcInfo> {
-        self.w.lock().unwrap().procs.clone()
+        let mut w = self.w.lock().unwrap();
+        if let Some((n, change)) = w.at_look.take() {
+            if n <= 1 {
+                change(&mut w);
+            } else {
+                w.at_look = Some((n - 1, change));
+            }
+        }
+        w.procs.clone()
     }
     fn server_dir(&self, _prefix: &Path) -> Option<ServerDir> {
         (!self.w.lock().unwrap().no_server_dir).then(fake_server)
@@ -351,7 +365,17 @@ impl SteamSys for Fake {
                 go_on.recv().unwrap();
             }
         }
+        if l == "server -w" {
+            let hold = self.w.lock().unwrap().hold_server_wait.take();
+            if let Some((reached, go_on)) = hold {
+                reached.send(()).unwrap();
+                go_on.recv().unwrap();
+            }
+        }
         let mut w = self.w.lock().unwrap();
+        if l == "server -w" {
+            w.at_look = w.at_look_after_stop.take();
+        }
         w.seq.push(l.clone());
         w.all.push(cmd.clone());
         if l.starts_with("appdefault ") {
@@ -6037,6 +6061,22 @@ mod leftover {
         }
     }
 
+    /// Run `body` on a thread of its own, at most 30 s: a wait that never ends fails the test
+    /// instead of hanging the run.
+    fn in_time(body: impl FnOnce() + Send + 'static) {
+        let (over, wait) = mpsc::channel::<()>();
+        let run = std::thread::spawn(move || {
+            let _over = over;
+            body();
+        });
+        // the sender goes with the thread, whether it ended or panicked
+        let ended = wait.recv_timeout(Duration::from_secs(30));
+        assert_eq!(ended, Err(mpsc::RecvTimeoutError::Disconnected), "it hangs");
+        if let Err(panic) = run.join() {
+            std::panic::resume_unwind(panic);
+        }
+    }
+
     /// Time enough for a second request to come to its wait (or, without one, to run through).
     fn let_the_second_come() {
         std::thread::sleep(Duration::from_millis(150));
@@ -6078,141 +6118,157 @@ mod leftover {
     // T12 (AC-26)
     #[test]
     fn a_second_open_steam_during_the_first_joins_it() {
-        let c = case("twice");
-        std::fs::create_dir_all(c.a.steam_log().parent().unwrap()).unwrap();
-        std::fs::write(c.a.steam_log(), "the run before\n").unwrap();
-        let (first, second) = c.both(|| c.a.open(), || c.a.open());
-        assert!(first.is_ok() && second.is_ok(), "{first:?} {second:?}");
-        c.one_cold_start();
-        assert_eq!(c.starts(), ["start steam"]);
-        // the log was started anew once
-        let before = std::fs::read_to_string(c.a.steam_log().with_extension("log.1")).unwrap();
-        assert!(before.contains("the run before"), "{before}");
-        // a press after that is handed over, as ever
-        c.a.open().unwrap();
-        assert_eq!(c.starts(), ["start steam", "start steam"]);
-        c.done();
+        in_time(|| {
+            let c = case("twice");
+            std::fs::create_dir_all(c.a.steam_log().parent().unwrap()).unwrap();
+            std::fs::write(c.a.steam_log(), "the run before\n").unwrap();
+            let (first, second) = c.both(|| c.a.open(), || c.a.open());
+            assert!(first.is_ok() && second.is_ok(), "{first:?} {second:?}");
+            c.one_cold_start();
+            assert_eq!(c.starts(), ["start steam"]);
+            // the log was started anew once
+            let before = std::fs::read_to_string(c.a.steam_log().with_extension("log.1")).unwrap();
+            assert!(before.contains("the run before"), "{before}");
+            // a press after that is handed over, as ever
+            c.a.open().unwrap();
+            assert_eq!(c.starts(), ["start steam", "start steam"]);
+            c.done();
+        });
     }
 
     // T13 (AC-27)
     #[test]
     fn open_steam_during_plays_start_is_handed_over_once() {
-        let c = case("play-open");
-        let (_, open) = c.both(|| c.play(), || c.a.open());
-        open.unwrap();
-        c.one_cold_start();
-        assert_eq!(c.starts(), ["start steam -silent", "start steam"]);
-        c.done();
+        in_time(|| {
+            let c = case("play-open");
+            let (_, open) = c.both(|| c.play(), || c.a.open());
+            open.unwrap();
+            c.one_cold_start();
+            assert_eq!(c.starts(), ["start steam -silent", "start steam"]);
+            c.done();
+        });
     }
 
     #[test]
     fn open_steam_during_an_uninstalls_start_is_handed_over_once() {
-        let c = case("uninstall-open");
-        let (first, open) = c.both(|| c.a.uninstall(570), || c.a.open());
-        first.unwrap();
-        open.unwrap();
-        c.one_cold_start();
-        assert_eq!(
-            c.starts(),
-            ["start steam -- steam://uninstall/570", "start steam"]
-        );
-        c.done();
+        in_time(|| {
+            let c = case("uninstall-open");
+            let (first, open) = c.both(|| c.a.uninstall(570), || c.a.open());
+            first.unwrap();
+            open.unwrap();
+            c.one_cold_start();
+            assert_eq!(
+                c.starts(),
+                ["start steam -- steam://uninstall/570", "start steam"]
+            );
+            c.done();
+        });
     }
 
     #[test]
     fn play_waits_for_an_open_steam_and_then_runs_the_game() {
-        let c = case("open-play");
-        c.bed.w().signed_in = true;
-        let (open, (play, _)) = c.both(|| c.a.open(), || c.launch());
-        open.unwrap();
-        play.expect("the game runs");
-        c.one_cold_start();
-        assert_eq!(c.starts(), ["start steam"]);
-        let s = seq(&c.bed);
-        let handed = s.iter().filter(|l| *l == "steam -applaunch 570");
-        assert_eq!(handed.count(), 1, "{s:?}");
-        c.done();
+        in_time(|| {
+            let c = case("open-play");
+            c.bed.w().signed_in = true;
+            let (open, (play, _)) = c.both(|| c.a.open(), || c.launch());
+            open.unwrap();
+            play.expect("the game runs");
+            c.one_cold_start();
+            assert_eq!(c.starts(), ["start steam"]);
+            let s = seq(&c.bed);
+            let handed = s.iter().filter(|l| *l == "steam -applaunch 570");
+            assert_eq!(handed.count(), 1, "{s:?}");
+            c.done();
+        });
     }
 
     #[test]
     fn an_uninstall_waits_for_an_open_steam_and_is_then_handed_over() {
-        let c = case("open-uninstall");
-        let (open, uninstall) = c.both(|| c.a.open(), || c.a.uninstall(570));
-        open.unwrap();
-        uninstall.unwrap();
-        c.one_cold_start();
-        assert_eq!(
-            c.starts(),
-            ["start steam", "start steam -- steam://uninstall/570"]
-        );
-        c.done();
+        in_time(|| {
+            let c = case("open-uninstall");
+            let (open, uninstall) = c.both(|| c.a.open(), || c.a.uninstall(570));
+            open.unwrap();
+            uninstall.unwrap();
+            c.one_cold_start();
+            assert_eq!(
+                c.starts(),
+                ["start steam", "start steam -- steam://uninstall/570"]
+            );
+            c.done();
+        });
     }
 
     #[test]
     fn when_the_first_start_fails_the_one_that_waited_tries_itself() {
-        let c = case("first-fails");
-        c.bed.w().spawn_fails_once = true;
-        let (first, second) = c.both(|| c.a.open(), || c.a.open());
-        assert_eq!(first.unwrap_err().kind, IssueKind::SteamDidNotStart);
-        second.unwrap();
-        assert_eq!(c.starts(), ["start steam", "start steam"]);
-        assert_eq!(c.prunes().len(), 2, "a cold start of its own");
-        // and it is over: the next press is only handed over
-        c.a.open().unwrap();
-        assert_eq!(c.prunes().len(), 2);
-        c.done();
+        in_time(|| {
+            let c = case("first-fails");
+            c.bed.w().spawn_fails_once = true;
+            let (first, second) = c.both(|| c.a.open(), || c.a.open());
+            assert_eq!(first.unwrap_err().kind, IssueKind::SteamDidNotStart);
+            second.unwrap();
+            assert_eq!(c.starts(), ["start steam", "start steam"]);
+            assert_eq!(c.prunes().len(), 2, "a cold start of its own");
+            // and it is over: the next press is only handed over
+            c.a.open().unwrap();
+            assert_eq!(c.prunes().len(), 2);
+            c.done();
+        });
     }
 
     #[test]
     fn stop_waiting_ends_a_play_that_waits_for_another_start() {
-        let c = case("stop-wait");
-        let held = Held::new(&c);
-        std::thread::scope(|s| {
-            let held = held;
-            let open = s.spawn(|| c.a.open());
-            held.reached();
-            let play = s.spawn(|| c.play().0);
-            let_the_second_come();
-            c.clock.stop.store(true, Ordering::SeqCst);
-            // the first start is still held: Play did not wait for its end
-            let until = std::time::Instant::now() + Duration::from_secs(5);
-            while !play.is_finished() && std::time::Instant::now() < until {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            let ended = play.is_finished();
-            held.go_on();
-            assert!(ended);
-            assert_eq!(play.join().unwrap().kind, IssueKind::Cancelled);
-            open.join().unwrap().unwrap();
+        in_time(|| {
+            let c = case("stop-wait");
+            let held = Held::new(&c);
+            std::thread::scope(|s| {
+                let held = held;
+                let open = s.spawn(|| c.a.open());
+                held.reached();
+                let play = s.spawn(|| c.play().0);
+                let_the_second_come();
+                c.clock.stop.store(true, Ordering::SeqCst);
+                // the first start is still held: Play did not wait for its end
+                let until = std::time::Instant::now() + Duration::from_secs(5);
+                while !play.is_finished() && std::time::Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let ended = play.is_finished();
+                held.go_on();
+                assert!(ended);
+                assert_eq!(play.join().unwrap().kind, IssueKind::Cancelled);
+                open.join().unwrap().unwrap();
+            });
+            c.one_cold_start();
+            assert_eq!(c.starts(), ["start steam"]);
+            c.done();
         });
-        c.one_cold_start();
-        assert_eq!(c.starts(), ["start steam"]);
-        c.done();
     }
 
     // while Play waits for the sign-in, its own start is over: Open Steam is not held up
     #[test]
     fn a_play_that_waits_for_steam_does_not_hold_up_open_steam() {
-        let c = case("play-waits");
-        let (tell, asked) = mpsc::channel();
-        let (go_on, wait) = mpsc::channel();
-        c.bed.w().hold_query = Some((tell, wait));
-        std::thread::scope(|s| {
-            let play = s.spawn(|| c.play().0);
-            asked.recv_timeout(Duration::from_secs(10)).unwrap();
-            let open = s.spawn(|| c.a.open());
-            let until = std::time::Instant::now() + Duration::from_secs(5);
-            while !open.is_finished() && std::time::Instant::now() < until {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            let ended = open.is_finished();
-            go_on.send(()).unwrap();
-            assert!(ended);
-            open.join().unwrap().unwrap();
-            assert_eq!(play.join().unwrap().kind, IssueKind::NotReady);
+        in_time(|| {
+            let c = case("play-waits");
+            let (tell, asked) = mpsc::channel();
+            let (go_on, wait) = mpsc::channel();
+            c.bed.w().hold_query = Some((tell, wait));
+            std::thread::scope(|s| {
+                let play = s.spawn(|| c.play().0);
+                asked.recv_timeout(Duration::from_secs(10)).unwrap();
+                let open = s.spawn(|| c.a.open());
+                let until = std::time::Instant::now() + Duration::from_secs(5);
+                while !open.is_finished() && std::time::Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let ended = open.is_finished();
+                go_on.send(()).unwrap();
+                assert!(ended);
+                open.join().unwrap().unwrap();
+                assert_eq!(play.join().unwrap().kind, IssueKind::NotReady);
+            });
+            assert_eq!(c.starts(), ["start steam -silent", "start steam"]);
+            c.done();
         });
-        assert_eq!(c.starts(), ["start steam -silent", "start steam"]);
-        c.done();
     }
 
     // a Steam started by Uninstall in Steam is followed like any other cold start: while it is not
@@ -6412,104 +6468,110 @@ mod leftover {
     // T14
     #[test]
     fn a_quit_or_a_remove_during_a_cold_start_starts_nothing_afterwards() {
-        type Start = fn(&Case) -> IssueKind;
-        let starts: [Start; 3] = [
-            |c| c.a.open().unwrap_err().kind,
-            |c| c.a.uninstall(570).unwrap_err().kind,
-            |c| c.play().0.kind,
-        ];
-        for step in [Step::ServerWait, Step::Copy, Step::Write] {
-            for start in starts {
-                for remove in [false, true] {
-                    let c = case("quit-start");
-                    let held = c.hold_in(step);
-                    std::thread::scope(|s| {
-                        let held = held;
-                        let first = s.spawn(|| start(&c));
-                        held.reached();
-                        // one more that waits for the turn
-                        let second = s.spawn(|| c.a.open());
-                        let_the_second_come();
-                        assert!(c.a.has_processes(), "{step:?}: the quit must close it");
-                        let quit = s.spawn(|| {
-                            if remove {
-                                c.a.remove().unwrap();
-                            } else {
-                                c.a.shutdown();
-                            }
+        in_time(|| {
+            type Start = fn(&Case) -> IssueKind;
+            let starts: [Start; 3] = [
+                |c| c.a.open().unwrap_err().kind,
+                |c| c.a.uninstall(570).unwrap_err().kind,
+                |c| c.play().0.kind,
+            ];
+            for step in [Step::ServerWait, Step::Copy, Step::Write] {
+                for start in starts {
+                    for remove in [false, true] {
+                        let c = case("quit-start");
+                        let held = c.hold_in(step);
+                        std::thread::scope(|s| {
+                            let held = held;
+                            let first = s.spawn(|| start(&c));
+                            held.reached();
+                            // one more that waits for the turn
+                            let second = s.spawn(|| c.a.open());
+                            let_the_second_come();
+                            assert!(c.a.has_processes(), "{step:?}: the quit must close it");
+                            let quit = s.spawn(|| {
+                                if remove {
+                                    c.a.remove().unwrap();
+                                } else {
+                                    c.a.shutdown();
+                                }
+                            });
+                            let_the_second_come();
+                            assert!(!quit.is_finished(), "{step:?}: the start is waited for");
+                            held.go_on();
+                            quit.join().unwrap();
+                            assert_eq!(first.join().unwrap(), IssueKind::Cancelled, "{step:?}");
+                            let second = second.join().unwrap().unwrap_err();
+                            assert!(
+                                second.kind == IssueKind::Cancelled
+                                    || remove && second.kind == IssueKind::NotSetUp,
+                                "{second:?}"
+                            );
                         });
-                        let_the_second_come();
-                        assert!(!quit.is_finished(), "{step:?}: the start is waited for");
-                        held.go_on();
-                        quit.join().unwrap();
-                        assert_eq!(first.join().unwrap(), IssueKind::Cancelled, "{step:?}");
-                        let second = second.join().unwrap().unwrap_err();
-                        assert!(
-                            second.kind == IssueKind::Cancelled
-                                || remove && second.kind == IssueKind::NotSetUp,
-                            "{second:?}"
-                        );
-                    });
-                    let held_write = usize::from(step == Step::Write);
-                    assert_eq!(c.wine().len(), held_write, "{step:?}: {:?}", c.wine());
-                    assert!(!c.a.has_processes());
-                    c.done();
+                        let held_write = usize::from(step == Step::Write);
+                        assert_eq!(c.wine().len(), held_write, "{step:?}: {:?}", c.wine());
+                        assert!(!c.a.has_processes());
+                        c.done();
+                    }
                 }
             }
-        }
+        });
     }
 
     // T14: a start that does not give up in time holds the quit up no longer, and still ends
     #[test]
     fn a_quit_goes_on_when_a_start_does_not_give_up_in_time() {
-        let mut c = case("quit-late");
-        c.a.timing.shutdown_start = Duration::from_millis(200);
-        let held = c.hold_in(Step::Write);
-        std::thread::scope(|s| {
-            let held = held;
-            let first = s.spawn(|| c.a.open());
-            held.reached();
-            c.server();
-            let t = std::time::Instant::now();
-            c.a.shutdown();
-            let took = t.elapsed();
-            assert!(took >= Duration::from_millis(200), "{took:?}");
-            assert!(took < Duration::from_secs(3), "{took:?}");
-            assert!(seq(&c.bed).contains(&"server -k".to_string()));
-            held.go_on();
-            let e = first.join().unwrap().unwrap_err();
-            assert_eq!(e.kind, IssueKind::Cancelled);
+        in_time(|| {
+            let mut c = case("quit-late");
+            c.a.timing.shutdown_start = Duration::from_millis(200);
+            let held = c.hold_in(Step::Write);
+            std::thread::scope(|s| {
+                let held = held;
+                let first = s.spawn(|| c.a.open());
+                held.reached();
+                c.server();
+                let t = std::time::Instant::now();
+                c.a.shutdown();
+                let took = t.elapsed();
+                assert!(took >= Duration::from_millis(200), "{took:?}");
+                assert!(took < Duration::from_secs(3), "{took:?}");
+                assert!(seq(&c.bed).contains(&"server -k".to_string()));
+                held.go_on();
+                let e = first.join().unwrap().unwrap_err();
+                assert_eq!(e.kind, IssueKind::Cancelled);
+            });
+            assert_eq!(c.wine(), ["appdefault ShowInDock"]);
+            // the app goes on after a Remove: a new press is served
+            c.a.open().unwrap();
+            assert_eq!(c.starts(), ["start steam"]);
+            c.done();
         });
-        assert_eq!(c.wine(), ["appdefault ShowInDock"]);
-        // the app goes on after a Remove: a new press is served
-        c.a.open().unwrap();
-        assert_eq!(c.starts(), ["start steam"]);
-        c.done();
     }
 
     // T14: what the start took is taken off Steam's own time to close
     #[test]
     fn a_quit_takes_the_wait_for_a_start_off_steams_own_time() {
-        let mut c = case("quit-sum");
-        c.a.timing.shutdown_start = Duration::from_millis(300);
-        c.a.timing.shutdown_steam = Duration::from_millis(500);
-        let held = c.hold_in(Step::Write);
-        std::thread::scope(|s| {
-            let held = held;
-            let first = s.spawn(|| c.a.open());
-            held.reached();
-            // Steam of an earlier start is there and does not close
-            c.put(steam_proc(&c.a.prefix(), 500, "steam.exe"));
-            c.bed.w().steam_obeys_shutdown = false;
-            let t = std::time::Instant::now();
-            c.a.shutdown();
-            let took = t.elapsed();
-            assert!(took >= Duration::from_millis(480), "{took:?}");
-            assert!(took < Duration::from_millis(750), "{took:?}");
-            held.go_on();
-            assert!(first.join().unwrap().is_err());
+        in_time(|| {
+            let mut c = case("quit-sum");
+            c.a.timing.shutdown_start = Duration::from_millis(300);
+            c.a.timing.shutdown_steam = Duration::from_millis(500);
+            let held = c.hold_in(Step::Write);
+            std::thread::scope(|s| {
+                let held = held;
+                let first = s.spawn(|| c.a.open());
+                held.reached();
+                // Steam of an earlier start is there and does not close
+                c.put(steam_proc(&c.a.prefix(), 500, "steam.exe"));
+                c.bed.w().steam_obeys_shutdown = false;
+                let t = std::time::Instant::now();
+                c.a.shutdown();
+                let took = t.elapsed();
+                assert!(took >= Duration::from_millis(480), "{took:?}");
+                assert!(took < Duration::from_millis(750), "{took:?}");
+                held.go_on();
+                assert!(first.join().unwrap().is_err());
+            });
+            c.done();
         });
-        c.done();
     }
 
     // AC-20: Play's line is sent before its waits, once
@@ -6701,5 +6763,280 @@ mod leftover {
         drop(a);
         drop(children);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    // ---- r2: the setup's first start, a press during a close, and what the r1 test found open ----
+
+    impl Case {
+        /// The setup is done but for the first start of Steam.
+        fn before_first_start(&self) {
+            std::fs::write(self.a.prefix().join("system.reg"), "WINE REGISTRY\n").unwrap();
+            std::fs::write(
+                self.a.state_file(),
+                r#"{"version":1,"engine":"sikarugir-10.0","done":["engine","prefix","windows10","installer"]}"#,
+            )
+            .unwrap();
+        }
+        fn setup(&self) -> Result<(), vuretro_core::steam::SteamIssue> {
+            self.a.setup(&self.clock.stop, &|_, _| ()).map(|_| ())
+        }
+        fn cancel(&self) {
+            self.clock.stop.store(true, Ordering::SeqCst);
+        }
+    }
+
+    // T-1 (AC-28): Stop, or a quit (the core cancels the setup, then closes Steam)
+    #[test]
+    fn a_setup_that_is_stopped_in_its_first_start_starts_no_steam() {
+        in_time(|| {
+            let c = case("setup-stop");
+            c.before_first_start();
+            let held = c.hold_in(Step::Write);
+            std::thread::scope(|s| {
+                let held = held;
+                let setup = s.spawn(|| c.setup());
+                held.reached();
+                c.cancel();
+                held.go_on();
+                let e = setup.join().unwrap().unwrap_err();
+                assert_eq!(e.kind, IssueKind::Cancelled);
+            });
+            assert_eq!(c.wine(), ["appdefault ShowInDock"]);
+            c.done();
+        });
+    }
+
+    #[test]
+    fn a_quit_waits_for_the_setups_first_start_to_give_up() {
+        in_time(|| {
+            // with and without the core's cancel: the close alone is enough
+            for cancel in [true, false] {
+                let c = case("setup-quit");
+                c.before_first_start();
+                let held = c.hold_in(Step::Write);
+                std::thread::scope(|s| {
+                    let held = held;
+                    let setup = s.spawn(|| c.setup());
+                    held.reached();
+                    assert!(c.a.has_processes());
+                    if cancel {
+                        c.cancel();
+                    }
+                    let quit = s.spawn(|| c.a.shutdown());
+                    let_the_second_come();
+                    assert!(!quit.is_finished(), "the start is waited for");
+                    held.go_on();
+                    quit.join().unwrap();
+                    let e = setup.join().unwrap().unwrap_err();
+                    assert_eq!(e.kind, IssueKind::Cancelled);
+                });
+                assert_eq!(c.wine(), ["appdefault ShowInDock"]);
+                assert!(!c.a.has_processes());
+                c.done();
+            }
+        });
+    }
+
+    #[test]
+    fn a_setups_first_start_that_outlives_the_quit_starts_nothing() {
+        in_time(|| {
+            let mut c = case("setup-late");
+            c.a.timing.shutdown_start = Duration::from_millis(200);
+            c.before_first_start();
+            let held = c.hold_in(Step::Write);
+            std::thread::scope(|s| {
+                let held = held;
+                let setup = s.spawn(|| c.setup());
+                held.reached();
+                c.cancel();
+                c.a.shutdown();
+                held.go_on();
+                let e = setup.join().unwrap().unwrap_err();
+                assert_eq!(e.kind, IssueKind::Cancelled);
+            });
+            assert_eq!(c.wine(), ["appdefault ShowInDock"]);
+            assert!(c.bed.w().procs.is_empty());
+            c.done();
+        });
+    }
+
+    #[test]
+    fn a_setup_that_is_not_stopped_still_makes_its_first_start() {
+        let c = case("setup-goes-on");
+        c.before_first_start();
+        c.setup().unwrap();
+        c.one_cold_start_of_setup();
+        // its Steam is seen, and the turn was given back
+        c.a.open().unwrap();
+        assert_eq!(c.starts(), ["start steam", "start steam"]);
+        c.one_cold_start_of_setup();
+        c.done();
+    }
+
+    impl Case {
+        fn one_cold_start_of_setup(&self) {
+            let s = seq(&self.bed);
+            let writes = s.iter().filter(|l| l.starts_with("appdefault"));
+            assert_eq!(writes.count(), 3, "{s:?}");
+        }
+    }
+
+    // T-2: a press that comes while Steam is being closed, after it ended
+    #[test]
+    fn a_request_during_a_close_does_not_start_steam_again() {
+        in_time(|| {
+            type Start = fn(&Case) -> Option<IssueKind>;
+            let ways: [Start; 3] = [
+                |c| c.a.open().err().map(|e| e.kind),
+                |c| c.a.uninstall(570).err().map(|e| e.kind),
+                |c| c.launch().0.err().map(|e| e.kind),
+            ];
+            for start in ways {
+                let c = case("press-in-close");
+                c.a.open().unwrap();
+                c.bed.w().seq.clear();
+                let (held, hook) = Held::hook();
+                c.bed.w().hold_server_wait = Some(hook);
+                std::thread::scope(|s| {
+                    let held = held;
+                    let quit = s.spawn(|| c.a.shutdown());
+                    held.reached();
+                    let kind = start(&c);
+                    held.go_on();
+                    quit.join().unwrap();
+                    assert_eq!(kind, Some(IssueKind::Cancelled));
+                });
+                assert_eq!(c.wine(), Vec::<String>::new());
+                assert!(!c.a.has_processes());
+                // after the close (Remove Steam) the app goes on
+                c.a.open().unwrap();
+                assert_eq!(c.starts(), ["start steam"]);
+                c.done();
+            }
+        });
+    }
+
+    // a start given up before Steam starts still tells what it ended, at once
+    #[test]
+    fn a_start_given_up_early_still_writes_what_it_ended() {
+        in_time(|| {
+            let c = case("notes-early");
+            c.orphan();
+            let held = c.hold_in(Step::Copy);
+            std::thread::scope(|s| {
+                let held = held;
+                let open = s.spawn(|| c.a.open());
+                held.reached();
+                let quit = s.spawn(|| c.a.shutdown());
+                let_the_second_come();
+                held.go_on();
+                quit.join().unwrap();
+                let e = open.join().unwrap().unwrap_err();
+                assert_eq!(e.kind, IssueKind::Cancelled);
+            });
+            let log = c.log();
+            assert_eq!(log.matches("ended 1 leftover").count(), 1, "{log}");
+            c.done();
+        });
+    }
+
+    /// Changes of the machine between the look and the signal, after which `ORPHAN` is no leftover.
+    const CHANGES: [(&str, fn(&mut World)); 4] = [
+        ("unreadable", |w| w.unreadable.push(ORPHAN)),
+        ("other-prefix", |w| w.procs[0].start_time = OTHER_PREFIX),
+        ("program", |w| w.procs[0].cmd = vec![GAME.into()]),
+        ("server", |w| {
+            w.procs
+                .push(win(SERVER, "/x/wswine.bundle/bin/wineserver", 0))
+        }),
+    ];
+
+    // A6, A7: the proof and the server check are repeated right before the signal
+    #[test]
+    fn what_changed_between_the_look_and_the_signal_is_not_ended() {
+        for (name, change) in CHANGES {
+            let c = case(name);
+            c.orphan();
+            // the first look finds the leftover, the second is the one before the signal
+            c.bed.w().at_look = Some((2, change));
+            c.a.open().unwrap();
+            assert!(c.bed.w().at_look.is_none(), "{name}: it did change");
+            assert_eq!(c.signals(), Vec::<String>::new(), "{name}");
+            assert!(c.listed(ORPHAN), "{name}");
+            c.done();
+        }
+    }
+
+    // A8: the same at a quit, where a program ends too and the server does not matter
+    #[test]
+    fn what_is_no_longer_ours_right_before_the_signal_is_not_ended_at_quit() {
+        for (name, change) in &CHANGES[..2] {
+            let c = case(name);
+            c.orphan();
+            c.bed.w().at_look_after_stop = Some((2, *change));
+            c.a.shutdown();
+            assert!(c.bed.w().at_look.is_none(), "{name}: it did change");
+            assert_eq!(c.signals(), Vec::<String>::new(), "{name}");
+            assert!(c.listed(ORPHAN), "{name}");
+            c.done();
+        }
+    }
+
+    // A13: outside a cold start too, an older copy stays beside a leftover
+    #[test]
+    fn the_engine_of_a_later_command_keeps_the_older_copy_beside_a_leftover() {
+        let c = case("engine-for");
+        c.orphan();
+        let stock = c.bed.fake.engine.clone();
+        assert_eq!(c.a.engine_for(&stock).wine, c.copy);
+        c.bed.w().procs.clear();
+        assert_eq!(c.a.engine_for(&stock).wine, c.copy);
+        assert_eq!(c.prunes(), [false, true]);
+        assert_eq!(c.signals(), Vec::<String>::new());
+        c.done();
+    }
+
+    // B5b: a Play that finds Steam running has no start to make and keeps no turn
+    #[test]
+    fn a_play_with_steam_running_does_not_hold_up_open_steam() {
+        in_time(|| {
+            let c = case("play-running");
+            c.put(steam_proc(&c.a.prefix(), 500, "steam.exe"));
+            let (held, hook) = Held::hook();
+            c.bed.w().hold_query = Some(hook);
+            std::thread::scope(|s| {
+                let held = held;
+                let play = s.spawn(|| c.play().0);
+                held.reached();
+                c.a.open().unwrap();
+                held.go_on();
+                assert_eq!(play.join().unwrap().kind, IssueKind::NotReady);
+            });
+            assert_eq!(c.starts(), ["start steam"]);
+            c.done();
+        });
+    }
+
+    // C9: the sign-in is answered after Steam was closed: the game is not handed over
+    #[test]
+    fn a_game_is_not_handed_to_a_steam_that_was_closed_meanwhile() {
+        in_time(|| {
+            let c = case("applaunch-late");
+            c.bed.w().signed_in = true;
+            let (held, hook) = Held::hook();
+            c.bed.w().hold_query = Some(hook);
+            std::thread::scope(|s| {
+                let held = held;
+                let play = s.spawn(|| c.launch().0);
+                held.reached();
+                c.a.shutdown();
+                held.go_on();
+                let e = play.join().unwrap().unwrap_err();
+                assert_eq!(e.kind, IssueKind::Cancelled);
+            });
+            let s = seq(&c.bed);
+            assert!(!s.iter().any(|l| l.contains("-applaunch")), "{s:?}");
+            c.done();
+        });
     }
 }
