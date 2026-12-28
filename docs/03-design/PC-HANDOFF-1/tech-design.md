@@ -104,6 +104,13 @@ New `adapters/handoff.rs`: a pure state machine over `ProcSys` and a clock. `Run
 | `stop` | as today: `wineserver -k`, then the started process is killed. `Handoff` is marked as stopped |
 | `ran_for` | `None` while the started process runs. After it ended: from the start until it or the last program was gone. The waiting of rule 4 is never counted |
 
+**On the launcher of DATA-SAFE-SAVES-1** (this item is built on its branch, or on `main` after its merge; `Runner` changed there since this was written):
+- `Runner` has `requests`, `asked`, `limits`, `left` and `passed` for console games. In `spawn_native` `requests` is `None`, so `stop` kills at once and the limits of 3 s and 10 s never apply to a Windows game. That stays so: set `follow` only there, mark the stop in that branch of `stop`, and never set `asked`.
+- `wait` first holds the limits of a console game that was asked to close. Leave that loop as it is; the follow comes after it and only with `follow`.
+- `poll` calls `end_if_overdue` while the process runs; nothing to add there.
+- The look at the save at the top of `spawn` is for console games only and is not repeated in `spawn_native`.
+- The tests of Stop and of the unreadable save in `launcher.rs` stay green unchanged.
+
 **Ending the prefix** (in `wait`, for a normal end and for Stop): `wineserver -k`, once. Then look every 100 ms, at most 2 s, until nothing is tied. What is still there gets SIGKILL through `signal_if`, with the tie, PID and start time proven again just before it; then at most 1 s more. This is needed because a handed-off game is not our child, so `child.kill()` cannot reach it. It also ends services left without a server, up to five, which `-k` cannot reach. SIGKILL and not SIGTERM: Sikarugir's controller `winedevice.exe` ignores SIGTERM (RULE-WINE-87). It widens nothing: `-k` is meant to end all of these. The wineserver itself is never signalled, because it saves the registry.
 
 **Exit status.** `Exit.code` is `None` after a hand-off, because the launcher's status says nothing about the game. The log line then reads "not known", which `log_line` already supports. With no hand-off it is unchanged.
