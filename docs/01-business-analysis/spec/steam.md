@@ -156,6 +156,7 @@ Every requirement that depends on these is gated by G-1 (section 8).
   - vuretro itself never deletes a Steam game's files.
   - Check (automated, fake Steam): "Remove" on a Steam game issues the request to open Steam's uninstall for that app ID, and no file under the Steam setup is deleted or changed by vuretro.
 - **REQ-STEAM-14** (decision): "Open Steam" starts Steam, or brings its window forward if it is already running (without UI automation). The person then browses the store, installs, updates or uninstalls games, and manages their account there. Games are installed only in Steam's window.
+  - What the person sees until Steam's window is there, and when it does not come: [steam-starting.md](steam-starting.md) (STEAM-STARTING-1, 2026-12-28, in review).
 
 ### 5.6 Playing a Steam game
 - **REQ-STEAM-15** (hypothesis, Q-10 TA, Q-23 DE): Play on a Steam game.

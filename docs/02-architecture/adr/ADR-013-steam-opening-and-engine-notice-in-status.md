@@ -28,6 +28,8 @@ Option A: `SteamStatus` gets `opening`, `openEnd` and `engineNotice` (the `stock
 
 *Clarified 2026-12-28 (TA), after the acceptance: `engineNotice` reads `shown`, not empty, once the notice was drawn, so that the page can tell when that Steam run ends. Fields and command are as accepted.*
 
+*Clarified 2026-12-28 (TA), spec Q-04: `openEnd.result` has a fourth value, `unknown`: vuretro could not tell the window and the card went by the 30 s rule. It is not a failure, and the notice follows it. Same fields.*
+
 ## Consequences (good, bad, follow-up work, remaining risks)
 - Good: the times and the causes are decided in one place and tested without a page. A page that ignores the fields works as before.
 - Good: no stored file changes, so there is no version and no migration. No new dependency.

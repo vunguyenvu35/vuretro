@@ -22,7 +22,7 @@ Role: ta
 2. Steam's window is found in the Mac's window list: a normal window of a large enough size that belongs to **`steamwebhelper.exe` of our prefix**. Steam's update window belongs to `steam.exe`, so it does not count.
 3. The list gives owner, layer, size and visibility. Titles and pictures are never asked for, so macOS asks for no permission (documentation).
 4. `SteamStatus` gets three fields and there is one new command (ADR-013). Nothing is stored.
-5. If the window cannot be told, the card goes 30 s after Steam's UI process came up, and no failure is claimed.
+5. If the window cannot be told, the card goes after 30 s (section 2), and no failure is claimed.
 
 ## 2. Is Steam's window there?
 
@@ -40,6 +40,8 @@ Role: ta
 - **Yes, on screen:** the owner is `steamwebhelper.exe`, tied to our prefix (ADR-011), and the window is at least 480 x 300 points. For Uninstall 240 x 120, because Steam may show only its small question.
 - **Yes, not on screen** (minimised, or on another Space): such a window is in the full list, and its process is a Dock app (`activationPolicy` Regular), at two looks 1 s apart. On the patched copy that is exactly the driver's own rule. On the stock engine a Dock app stays one for good, so there this line counts only in a cold start.
 - **CannotTell:** the list could not be read.
+- **Odd window** (`No`, but noted): `steamwebhelper.exe` runs, and a window of it or of `steam.exe` is on screen that does not fit the rule.
+- **Update window:** a window of `steam.exe` while no `steamwebhelper.exe` runs. Steam updates itself before it starts its UI.
 - Toasts are kept out by layer and size, the menu-bar item by layer.
 
 **Order of a look, to keep it cheap:** list first; only owners with a fitting window are then checked for program and tie. Budget: at most 10 ms a look, twice a second, only while an opening is in progress. Nothing runs otherwise.
@@ -49,7 +51,7 @@ Role: ta
 | Case | What the person sees |
 |---|---|
 | The list cannot be read | the card goes 30 s after `steamwebhelper.exe` was first seen; no message. On the user's one measured start that is about when the window came |
-| Steam's window has another size than expected | before F2 is claimed, any helper window on screen of any size counts as the window. So the card may stay too long, but no false failure is shown |
+| Steam's window has another size, layer or owner than expected (spec Q-03) | an odd window that stays on screen for 30 s in a row ends the card, without a message. A slow but normal start is not cut short: it has no Steam window on screen after the UI process came up. At the moment of F2 an odd window counts at once, so no false failure is shown |
 | Steam draws its update window from the helper one day | the card goes too early, as if Steam were open |
 | The window is there but still black | the card is already gone. The app cannot tell black from drawn (as STEAM-1) |
 
@@ -72,12 +74,13 @@ New pure module `crates/core/src/steam_opening.rs`: a state machine fed with loo
 | End | When |
 |---|---|
 | `window` | section 2 says Yes, after the request was handed over |
+| `unknown` | the 30 s rule: the list cannot be read and `steamwebhelper.exe` was first seen 30 s ago; or an odd window was on screen for 30 s in a row. The card goes, no failure |
 | `closed` (F1) | the start failed; or, after the hand-over, `steam.exe`, the app's child and the Wine server were all gone for 10 s in a row with no window seen |
-| `noWindow` (F2) | 300 s without a window. The watch goes on every 2 s, for at most 30 minutes, and turns this end into `window` if it comes |
+| `noWindow` (F2) | 300 s without a window, not counting the time with the update window; **never later than 900 s after the press**. If the list cannot be read and Steam's UI process has not come, at 900 s, because an update cannot be seen then. The watch goes on every 2 s, for at most 30 minutes, and turns this end into `window` if it comes |
 | none | vuretro quits, or the start was cancelled: `opening` is emptied, nothing shows |
 
 - **A Steam that restarts itself** (its own update): the 10 s of "gone" cover the gap, as in Play. A leftover service does **not** count as Steam here; only the three named above do.
-- **Steam's update window on screen:** the 300 s stand still, for at most 15 minutes, because a slow download is not a failure. The text S4 still comes at 120 s.
+- **Steam's update window on screen:** the 300 s stand still, because a slow download is not a failure. 15 minutes from the press is the whole limit, as the user was told (spec Q-02). The text S4 still comes at 120 s.
 - **A sleeping Mac:** the backend's clock (`SystemClock`, Rust's `Instant`) does not count sleep on macOS. All limits live there, so no failure appears on waking. The page never compares wall-clock times.
 - `notSetUp` and `busy` are not an opening that failed: `opening` is emptied and one toast shows. A card the page had already drawn goes at once; its 1 s minimum does not hold here (VSS-28).
 
@@ -92,12 +95,13 @@ New pure module `crates/core/src/steam_opening.rs`: a state machine fed with loo
 ```ts
 type SteamStatus = { /* as today */
   opening: null | { id: number; action: "open" | "uninstall"; stage: "quiet" | "opening" | "slow" };
-  openEnd: null | { id: number; result: "window" | "closed" | "noWindow"; log: string | null; logShown: string | null };
+  openEnd: null | { id: number; result: "window" | "unknown" | "closed" | "noWindow"; log: string | null; logShown: string | null };
   engineNotice: "none" | "leftover" | "other" | "shown";   // leftover, other: due; shown: drawn in this run
 };
 steam_sign_shown({ sign: "notice" | "failure", id: number | null }): void
 ```
 - `openEnd` stays until the next opening, or until the page says that its failure card was closed **or replaced by another message**. A failure therefore comes back after a reload (VSS-29).
+- `unknown` is not a failure: the card goes, and the notice follows as after `window`. After `closed` and `noWindow` it does not; it follows when `noWindow` turns into `window`.
 - For Open Steam and Uninstall the page takes the result from the status, not from the rejected call, except `notSetUp` and `busy`.
 - On other systems the fields are `null`, `null`, `none`.
 
@@ -139,9 +143,9 @@ Privacy: owners and sizes of other apps' windows pass through memory and are dro
 
 | Run | Content | Tests | Minutes |
 |---|---|---|---|
-| 0 | `window_macos.rs`, the ignored read-only test and the log lines | S1: the rule on given lists (sign-in, main, update by `steam.exe`, toast, minimised, other Space, another prefix, unreadable). S2, ignored: prints the kinds of windows on this Mac | 40 |
+| 0 | `window_macos.rs`, the ignored read-only test and the log lines | S1: the rule on given lists (sign-in, main, update by `steam.exe`, toast, minimised, other Space, another prefix, odd size, unreadable). S2, ignored: prints the kinds of windows on this Mac | 40 |
 | | *The user opens Steam once with that build; sizes and owner are read from the log* | | 5 (user) |
-| 1 | state machine, fields, run and notice | S3: every row of section 3 with a fake clock (2.9 s, 3 s, 120 s, 300 s, a 9 s gap, a 10 s gap, late window, update window, `CannotTell`). S4: the notice per reason, once per run, not on a hand-off, kept through a gap of 9 s, ended after 10 s, also long after it was drawn | 45 |
+| 1 | state machine, fields, run and notice | S3: every row of section 3 with a fake clock (2.9 s, 3 s, 120 s, 300 s, a 9 s gap, a 10 s gap, late window, update window for 340 s and without end (640 s, 900 s), an odd window for 29 s and 31 s, no window for 200 s after the UI process came, `CannotTell` with and without the UI process). S4: the notice per reason, once per run, not on a hand-off, kept through a gap of 9 s, ended after 10 s, also long after it was drawn | 45 |
 | 2 | adapter and shell: `Started`, thread, `publish`, command | S5: begin is sent before the engine is chosen; a joined press keeps its number; a quit empties it; order of states | 40 |
 | 3 | `steamOpening.js`, mock scripts | S6: `node --test`: each row of the screen spec's sections 3, 5, 6; a reload in every stage; B1 and B2 | 35 |
 | 4 | the card, both places, failure card | VSS-1 to 13, 15 to 17, 19 to 21, 25, headless | 45 |

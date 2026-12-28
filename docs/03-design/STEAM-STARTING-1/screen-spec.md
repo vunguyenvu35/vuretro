@@ -183,7 +183,7 @@ Headless page with the mock, 1280 x 800 unless stated, tolerance 1 px and, for t
 | VSS-24 | Reduced motion: no animation on the card or the bar |
 | VSS-25 | No text contains `.exe`, a path (except the log row), an engine name or a reason code |
 | VSS-26 | (TD) Window list not readable: the card is there 29 s after Steam's interface process came up and gone at 31 s; no failure card |
-| VSS-27 | (TD) Update window on screen from 60 s to 400 s: no failure card at 300 s; F2 comes 640 s after the press (+/- 3 s). Update window on screen without end: F2 comes at 1200 s (+/- 3 s) |
+| VSS-27 | (TD) Update window on screen from 60 s to 400 s: no failure card at 300 s; F2 comes 640 s after the press (+/- 3 s). Update window on screen without end: F2 comes at 900 s (+/- 3 s) |
 | VSS-28 | (TD) Not set up: T13. Setup running: T4, for Uninstall T5d. In each case one toast, no card 200 ms after the answer, no failure card, no T10 |
 | VSS-29 | (TD) Reload while a failure card shows: it is back with the same text and log row. Reload after it was closed or replaced: it is not. Window reported after F2: the card is gone within 3 s |
 
