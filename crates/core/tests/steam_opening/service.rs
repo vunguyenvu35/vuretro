@@ -61,6 +61,8 @@ struct Machine {
     /// Run inside the next request, before it answers.
     during: Option<Hook>,
     panics: bool,
+    /// Every look at Steam from this second on panics.
+    looks_panic_from: Option<f64>,
     games: Vec<SteamGame>,
     launch_fails: bool,
     asks: Vec<(f64, WindowAsk)>,
@@ -78,12 +80,17 @@ struct Bed {
 struct Host(Arc<Mutex<Machine>>);
 struct Hands(Arc<Mutex<Machine>>);
 
+/// A look that panics must not break the machine for the test.
+fn lock(m: &Mutex<Machine>) -> std::sync::MutexGuard<'_, Machine> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 impl Clock for Hands {
     fn now(&self) -> Duration {
-        self.0.lock().unwrap().now
+        lock(&self.0).now
     }
     fn sleep(&self, d: Duration) {
-        self.0.lock().unwrap().now += d;
+        lock(&self.0).now += d;
     }
 }
 
@@ -95,19 +102,24 @@ impl Machine {
         let past = self.timetable.iter().rev().find(|(t, _)| *t <= self.secs());
         past.map_or(GONE, |(_, l)| *l)
     }
+    fn seen(&self) -> WindowLook {
+        let broken = self.looks_panic_from.is_some_and(|t| self.secs() >= t);
+        assert!(!broken, "a bug in the look");
+        self.look()
+    }
 }
 
 impl Host {
     fn request(&self) -> Result<Started, SteamIssue> {
         let hook = {
-            let mut m = self.0.lock().unwrap();
+            let mut m = lock(&self.0);
             m.requests += 1;
             m.during.take()
         };
         if let Some(hook) = hook {
             hook();
         }
-        let mut m = self.0.lock().unwrap();
+        let mut m = lock(&self.0);
         if m.panics {
             drop(m);
             panic!("a bug in the start");
@@ -123,7 +135,7 @@ impl SteamHost for Host {
     fn status(&self) -> SteamStatus {
         SteamStatus {
             available: true,
-            state: self.0.lock().unwrap().state,
+            state: lock(&self.0).state,
             games: 0,
         }
     }
@@ -134,7 +146,7 @@ impl SteamHost for Host {
         self.request()
     }
     fn games(&self) -> Vec<SteamGame> {
-        self.0.lock().unwrap().games.clone()
+        lock(&self.0).games.clone()
     }
     fn remove(&self) -> Result<u64, SteamIssue> {
         Ok(1)
@@ -151,26 +163,26 @@ impl SteamHost for Host {
             started(answer);
         }
         // stopped by the person, after Steam was started
-        assert!(self.0.lock().unwrap().launch_fails);
+        assert!(lock(&self.0).launch_fails);
         Err(SteamIssue::new(IssueKind::Cancelled))
     }
     fn window_look(&self, ask: &WindowAsk) -> WindowLook {
-        let mut m = self.0.lock().unwrap();
+        let mut m = lock(&self.0);
         let at = m.secs();
         m.asks.push((at, *ask));
-        m.look()
+        m.seen()
     }
     fn steam_alive(&self) -> bool {
-        let mut m = self.0.lock().unwrap();
+        let mut m = lock(&self.0);
         let at = m.secs();
         m.alive.push(at);
-        m.look().steam
+        m.seen().steam
     }
     fn steam_there(&self) -> bool {
-        let mut m = self.0.lock().unwrap();
+        let mut m = lock(&self.0);
         let at = m.secs();
         m.there.push(at);
-        m.look().steam
+        m.seen().steam
     }
     fn log_path(&self) -> Option<String> {
         Some(LOG.into())
@@ -204,6 +216,7 @@ impl Bed {
             answers: Vec::new(),
             during: None,
             panics: false,
+            looks_panic_from: None,
             games: vec![SteamGame {
                 app_id: 570,
                 name: "Dota 2".into(),
@@ -240,7 +253,7 @@ impl Bed {
         self.app.get().unwrap()
     }
     fn m(&self) -> std::sync::MutexGuard<'_, Machine> {
-        self.m.lock().unwrap()
+        lock(&self.m)
     }
     fn answers(&self, answers: Vec<Result<Started, SteamIssue>>) {
         self.m().answers = answers;
@@ -1157,4 +1170,70 @@ fn a_host_that_tells_nothing_still_opens_steam() {
     assert!(a.steam_opening_tick().next.is_some());
     assert!(a.steam_status().opening.is_some());
     assert_eq!(a.steam_status().engine_notice, EngineNotice::None);
+}
+
+// ---- faults found by the test of the Rust side (r1) ----
+
+// T8: no limit may depend on a look that works
+#[test]
+fn an_opening_whose_looks_always_panic_still_keeps_its_limits() {
+    let bed = Bed::new();
+    bed.answers(vec![cold(StartEngine::Other)]);
+    bed.m().looks_panic_from = Some(0.0);
+    bed.open();
+    bed.go(120.0);
+    assert_eq!(bed.stage(), Some(OpenStage::Slow));
+    bed.go(899.0);
+    assert_eq!(bed.stage(), Some(OpenStage::Slow), "as an unreadable list");
+    bed.go(900.0);
+    assert_eq!(bed.result(), Some(OpenResult::NoWindow));
+    // the watches after it go on and end as well
+    bed.go(900.0 + 31.0 * 60.0);
+    let looks = bed.m().asks.len();
+    bed.go(900.0 + 40.0 * 60.0);
+    assert_eq!(bed.m().asks.len(), looks);
+}
+
+#[test]
+fn a_look_that_panics_is_no_sign_that_steam_closed_and_hides_no_notice() {
+    let bed = Bed::opened_without_the_fix();
+    bed.m().looks_panic_from = Some(5.0);
+    bed.go(60.0);
+    assert_eq!(bed.notice(), EngineNotice::Leftover);
+    bed.m().looks_panic_from = None;
+    bed.times(&[(0.0, GONE)]);
+    bed.go(80.0);
+    assert_eq!(bed.notice(), EngineNotice::None);
+}
+
+// T6: the window of a Steam that was closing ended the opening while a joined press still waited
+#[test]
+fn a_joined_press_that_starts_steam_after_the_window_was_seen_is_an_opening_of_its_own() {
+    let bed = Bed::running();
+    bed.times(&[(0.0, WINDOW)]);
+    bed.during(|b| {
+        // the second press: handed to the Steam that is closing, whose window is still seen
+        b.answers(vec![warm(), cold(StartEngine::Leftover)]);
+        b.open();
+        b.go(1.0);
+        assert_eq!(b.result(), Some(OpenResult::Window));
+        b.times(&[(0.0, GONE), (1.5, UP), (20.0, WINDOW)]);
+    });
+    bed.open();
+    let again = bed.opening().expect("Steam is opening again");
+    assert_eq!((again.id, again.stage), (2, OpenStage::Opening));
+    assert_eq!(bed.end(), None);
+    bed.go(19.0);
+    assert_eq!(bed.notice(), EngineNotice::None);
+    bed.go(21.0);
+    assert_eq!(bed.result(), Some(OpenResult::Window));
+    assert_eq!(bed.notice(), EngineNotice::Leftover);
+}
+
+#[test]
+fn a_start_that_ends_after_steam_was_closed_by_vuretro_opens_nothing() {
+    let bed = Bed::new();
+    bed.during(|b| b.a().steam_shutdown());
+    bed.open();
+    assert_eq!((bed.opening(), bed.end()), (None, None));
 }
