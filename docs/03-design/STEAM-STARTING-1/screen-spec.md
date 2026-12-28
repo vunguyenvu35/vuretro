@@ -63,7 +63,8 @@ Rejected: only a new label in the menu (the menu closes at the press); a dialog 
 
 - A window that comes up to 30 minutes after F2 closes that message card by itself (TD); B then follows if it is due.
 - An Uninstall in Steam pressed during an Open Steam joins it: the text becomes S3 (TD).
-- If the page is reloaded, A comes back in its true state and with its true time. A failure card that was not closed comes back too (TD). It is over when the person closes it, at the next opening, when the window comes, or when a newer message card replaces it.
+- The 1 s minimum holds only for A3 and A3b. A failure (A4) or a refusal (A4c) takes the card away at once, because a message takes its place.
+- If the page is reloaded, A comes back in its true state and with its true time. A failure card that was not closed comes back too (TD). It is over when the person closes it, at the next opening, when the person starts a game (as every message card today), when the window comes, or when a newer message card replaces it.
 - The person may change page or go to Home and back: the card follows to that page's place, with no new announcement and no restart of its time.
 - 120 s rests on one measured start (about 60 s). Adjust it when more starts are known.
 - "Steam does not run" is what the backend finds, not only what the page remembers. If the page believed that Steam runs but the backend starts it cold, A1 shows as soon as the backend says so.
@@ -134,7 +135,7 @@ No new colour. The app has a dark theme only, so there is no light variant to ch
 
 The failure card has the existing Open Steam button, and the log row when there is a log. These texts replace toast T1 and, for Open Steam and Uninstall in Steam, toast T10 of STEAM-1. T2 stays only when Steam already ran.
 
-**Keyboard and pad.** No card takes the focus. After a press in the Add games menu the focus goes to the "…" button. Tab reaches the X after the page. Esc does nothing to A. If the X had the focus when its card goes, the focus moves to the "…" button (with the sidebar folded: the rail's Add games button), or to Play on Home. The cards are no pad stops, as in STEAM-1 section 6; they go by themselves. The failure card keeps its own rules (B or Esc closes it on Home).
+**Keyboard and pad.** No card takes the focus. After a press in the Add games menu the focus goes to the "…" button. Tab reaches the X after the page. Esc does nothing to A. If the X had the focus when its card goes, the focus moves to the first of these that is shown and can be pressed. Off Home: "…", Add games (the rail has no "…"), the first control of the sidebar. On Home: Play, "…", the first control of the top bar. The cards are no pad stops, as in STEAM-1 section 6; they go by themselves. The failure card keeps its own rules (B or Esc closes it on Home).
 
 **Screen reader.** The card is `role="status"`, polite. It is read once at A1, once at A2, and B once. The bar is a `progressbar` named "Opening Steam", with no value. Changing page reads nothing again.
 
@@ -166,11 +167,11 @@ Headless page with the mock, 1280 x 800 unless stated, tolerance 1 px and, for t
 | VSS-7 | Text at 119 s is S2, at 121 s S4; left, bottom and width do not change |
 | VSS-8 | Window reported at 10 s: card gone by 11 s, no toast. Window reported 200 ms after the card appeared: it goes between 1.0 and 1.2 s after it appeared |
 | VSS-9 | `steam.exe` reported running, no window: the card stays |
-| VSS-10 | Start fails: card gone, the message card shows F0 and F1, still there after 60 s. At 300 s with no window: F0 and F2. Log row only with a log. No T1 or T10 toast |
+| VSS-10 | Start fails, also 200 ms after the card appeared: card gone within 100 ms, the message card shows F0 and F1, still there after 60 s. At 300 s with no window: F0 and F2. Log row only with a log. No T1 or T10 toast |
 | VSS-11 | From A1 to the end the rows read S1 and are not disabled; after it "Open Steam" |
 | VSS-12 | A second press by mouse, Enter and pad A during A1: 0 further `open_steam` calls and one card. After X, a press shows the card again |
 | VSS-13 | X on A: card gone, no backend call; B or a failure still shows later |
-| VSS-14 | The focused element is the same before and after A1, A2, B and a failure appear. Focus on X when the card goes: the focus is then on "…" (Home: Play), never on `body` |
+| VSS-14 | The focused element is the same before and after A1, A2, B and a failure appear. Focus on X when the card goes: the focus is then on "…" (rail: Add games; Home: Play; Home with a Play that cannot be pressed: "…"), never on `body`. Last resort, when none of these can be pressed (an import is running; Home without games): the first control of the sidebar or of the top bar |
 | VSS-15 | Uninstall in Steam, Steam stopped: text S3 and no T2. Steam running: T2 and no card |
 | VSS-16 | Play on a Steam game during A: exactly one of the two cards is drawn at every sample (every 50 ms) and there is no sample with none |
 | VSS-17 | Fix missing: no B while A shows; B at most 300 ms after A has gone, with the same left, bottom and width |
@@ -185,7 +186,7 @@ Headless page with the mock, 1280 x 800 unless stated, tolerance 1 px and, for t
 | VSS-26 | (TD) Window list not readable: the card is there 29 s after Steam's interface process came up and gone at 31 s. List readable, interface process running, an unrecognised Steam window on screen: the card is there after 29 s in a row and gone after 31 s; if that window goes at 20 s and comes back, the 30 s start again. Interface process running and no Steam window for 200 s: the card stays. No message and no failure card in any of these; B follows if it is due |
 | VSS-27 | (TD) Update window on screen from 60 s to 400 s: no failure card at 300 s; F2 comes 640 s after the press (+/- 3 s). Update window on screen without end: F2 comes 900 s after the press (+/- 3 s) |
 | VSS-28 | (TD) Not set up: T13. Setup running: T4, for Uninstall T5d. In each case one toast, no card 200 ms after the answer, no failure card, no T10 |
-| VSS-29 | (TD) Reload while a failure card shows: it is back with the same text and log row. Reload after it was closed or replaced: it is not. Window reported after F2: the card is gone within 3 s |
+| VSS-29 | (TD) Reload while a failure card shows: it is back with the same text and log row. Reload after it was closed or replaced, or after a game was started: it is not. Starting a game while it shows: it goes at once. Window reported after F2: the card is gone within 3 s |
 
 On the user's Mac, by the user's own press: V-M1, the card is there from the press until Steam's window and goes at most about 1 s after it; V-M2, macOS asks for no permission.
 
@@ -193,7 +194,21 @@ On the user's Mac, by the user's own press: V-M1, the card is there from the pre
 - With a very wide sidebar in a 1000 px window, the card can come near a message card or toast at the bottom right. At the default sidebar the gap is 6 px (594 to 600).
 - Play's own card still covers Add games. It is not changed here; proposed to the PM as an item of its own.
 - The mockup's menu leaves out the linked-folder row, and its icons are simplified.
-- No real-page screenshot yet; the comparison with the mockup is filled in after the build.
+- The card covers the lower left of the page, in the Library often a tile's title. Accepted: the tile above the card still shows its picture and can be pressed, X takes the card away, and it goes by itself. Room below the grid would move the page twice for each opening.
+
+### Real page against the mockup (designer, 2026-12-28, head 7fb4322)
+All 17 pictures in `real/` were looked at: 12 at 1280 x 800, 5 at 1000 x 640. Read from the pictures, not measured in the page.
+
+| Seen | Verdict |
+|---|---|
+| Place, size, spacing, wrapping and texts of the card, the notice and the failure card, with the sidebar, the rail and on Home | as the mockup and section 7 |
+| Add games, "…", Play, the shelf and the panel | never covered |
+| Menu row "Opening Steam…" | as specified; the card stands beside the open menu |
+| Last resort of VSS-14 (an import is running; Home without games) | read in `App.svelte` `focusAfterCard`: not built, the focus would be lost. Rare and small; may follow the merge |
+| `library-steam-opening-failed.png`: small black specks on some letters, also on tile names that this item does not touch; not in the 1000 x 640 picture | taken for a fault of that one screenshot, not proven; take it again before the merge |
+| `library-steam-opening-notice-game.png`: a toast lies over the Playing banner | existing behaviour |
+
+No picture shows: the notice with the rail, the "no window" failure text, the notice on Home after a game, a sidebar dragged wide.
 
 ## 11. Decision of the user (closed)
 **A, 2026-12-28, "Duyệt, hiện suốt":** the card as drawn stays for the whole wait and can be hidden with X. Not chosen, B: the card goes after 10 s and only the menu row says it.

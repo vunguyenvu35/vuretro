@@ -20,5 +20,6 @@ pub mod registry;
 pub mod service;
 pub mod steam;
 pub mod steam_library;
+pub mod steam_opening;
 pub mod steam_play;
 pub mod storage;

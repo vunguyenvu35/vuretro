@@ -5,7 +5,9 @@
   import logo from '../lib/logo-mark.svg';
   import Icon from './Icon.svelte';
   import { steam, steamRow } from '../lib/steam.svelte.js';
-  import { rowLabel, rowTitle } from '../lib/steam.js';
+  import { rowTitle } from '../lib/steam.js';
+  import { openRowLabel } from '../lib/steamOpening.js';
+  import { steamView } from '../lib/steamOpening.svelte.js';
   import { tick, untrack, onDestroy } from 'svelte';
   import { slide, fade } from 'svelte/transition';
   import { flip } from 'svelte/animate';
@@ -152,7 +154,7 @@
   let menu = $state(false);
   let moreBtn = $state(null);
   // STEAM-1: the Steam row, only on a build that has Steam (2.1)
-  const steamLabel = $derived(rowLabel(steam.status));
+  const steamLabel = $derived(openRowLabel(steam.status, steamView.now));
   function run(action) {
     menu = false;
     action();

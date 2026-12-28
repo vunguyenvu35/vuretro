@@ -5,6 +5,7 @@
 use super::App;
 use crate::steam::{IssueKind, SteamIssue, SteamState};
 use crate::steam_library::{parse_key, SteamGame};
+use crate::steam_opening::OpenAction;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -48,19 +49,22 @@ impl App {
             .steam
             .as_deref()
             .ok_or_else(|| SteamIssue::new(IssueKind::NotMac))?;
-        if self.steam_claimed() || self.steam_game_open(key) {
-            return Err(SteamIssue::new(IssueKind::Busy));
-        }
-        if matches!(
-            steam.status().state,
-            SteamState::NotSetUp | SteamState::Incomplete
-        ) {
-            return Err(SteamIssue::new(IssueKind::NotSetUp));
-        }
-        let listed = parse_key(key)
-            .filter(|id| steam.games().iter().any(|g| g.app_id == *id))
-            .ok_or_else(|| SteamIssue::new(IssueKind::NotInstalled))?;
-        steam.uninstall(listed)
+        let checks = || {
+            if self.steam_claimed() || self.steam_game_open(key) {
+                return Err(SteamIssue::new(IssueKind::Busy));
+            }
+            let state = steam.status().state;
+            if matches!(state, SteamState::NotSetUp | SteamState::Incomplete) {
+                return Err(SteamIssue::new(IssueKind::NotSetUp));
+            }
+            let listed = parse_key(key)
+                .filter(|id| steam.games().iter().any(|g| g.app_id == *id))
+                .ok_or_else(|| SteamIssue::new(IssueKind::NotInstalled))?;
+            Ok((state, listed))
+        };
+        self.steam_press(steam, OpenAction::Uninstall, checks, |listed| {
+            steam.uninstall_started(listed)
+        })
     }
 
     /// The supervisor's look at the manifests: `true` when they changed since the last look (the

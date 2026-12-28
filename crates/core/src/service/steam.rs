@@ -4,9 +4,12 @@
 use super::{App, Busy};
 use crate::ports::SteamHost;
 use crate::steam::{IssueKind, SetupStep, SteamIssue, SteamState, SteamStatus};
+use crate::steam_opening::{
+    Due, OpenAction, OpeningTick, Press, Started, SteamPageStatus, SteamSign, SteamSigns,
+};
 use crate::steam_play::WatchStep;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 
 /// The claim every Steam action that changes the setup holds.
 const CLAIM: &str = "steam";
@@ -39,7 +42,30 @@ impl App {
     }
 
     /// The state of Steam now (one look at its processes).
-    pub fn steam_status(&self) -> SteamStatus {
+    pub fn steam_status(&self) -> SteamPageStatus {
+        self.numbered_status(|| self.steam_look())
+    }
+
+    /// The status for the page: `look` and the signs of the same moment, with the next number.
+    fn numbered_status(&self, look: impl FnOnce() -> SteamStatus) -> SteamPageStatus {
+        let mut seq = self.steam_seq.lock().unwrap_or_else(|e| e.into_inner());
+        let steam = look();
+        *seq += 1;
+        let signs = self.steam_signs();
+        SteamPageStatus {
+            steam,
+            seq: *seq,
+            opening: signs.opening(),
+            open_end: signs.end().cloned(),
+            engine_notice: signs.notice(),
+        }
+    }
+
+    pub(super) fn steam_signs(&self) -> MutexGuard<'_, SteamSigns> {
+        self.steam_signs.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn steam_look(&self) -> SteamStatus {
         let Ok(host) = self.steam_host() else {
             return SteamStatus::unavailable();
         };
@@ -68,7 +94,7 @@ impl App {
     pub fn setup_steam(
         &self,
         progress: &(dyn Fn(SetupStep, Option<u8>) + Sync),
-    ) -> Result<SteamStatus, SteamIssue> {
+    ) -> Result<SteamPageStatus, SteamIssue> {
         let host = self.steam_host()?;
         let Some(_busy) = Busy::claim(&self.installing, CLAIM) else {
             return Err(SteamIssue::new(IssueKind::Busy));
@@ -84,7 +110,7 @@ impl App {
         {
             self.open_sign_in_watch();
         }
-        done
+        done.map(|steam| self.numbered_status(|| steam))
     }
 
     /// Stop the setup that runs at the next step boundary (what was done stays).
@@ -97,14 +123,75 @@ impl App {
     /// Start Steam with its window, or bring the running one forward.
     pub fn open_steam(&self) -> Result<(), SteamIssue> {
         let host = self.steam_host()?;
-        if self.steam_claimed() {
-            return Err(SteamIssue::new(IssueKind::Busy));
-        }
-        match host.status().state {
-            SteamState::NotSetUp | SteamState::Incomplete | SteamState::Unavailable => {
-                Err(SteamIssue::new(IssueKind::NotSetUp))
+        let checks = || {
+            if self.steam_claimed() {
+                return Err(SteamIssue::new(IssueKind::Busy));
             }
-            _ => host.open(),
+            match host.status().state {
+                SteamState::NotSetUp | SteamState::Incomplete | SteamState::Unavailable => {
+                    Err(SteamIssue::new(IssueKind::NotSetUp))
+                }
+                state => Ok((state, ())),
+            }
+        };
+        self.steam_press(host, OpenAction::Open, checks, |()| host.open_started())
+    }
+
+    /// A press that opens Steam: the opening begins (or is joined) before anything else, then
+    /// `checks` (the state of Steam and what to ask for), then `ask`. A panic counts as a start
+    /// that failed.
+    pub(super) fn steam_press<T>(
+        &self,
+        host: &dyn SteamHost,
+        action: OpenAction,
+        checks: impl FnOnce() -> Result<(SteamState, T), SteamIssue>,
+        ask: impl FnOnce(T) -> Result<Started, SteamIssue>,
+    ) -> Result<(), SteamIssue> {
+        struct Pressed<'a> {
+            app: &'a App,
+            press: Press,
+            log: Option<String>,
+            answered: bool,
+        }
+        impl Pressed<'_> {
+            fn failed(&mut self, kind: IssueKind, log: Option<String>) {
+                self.answered = true;
+                let log = log.or_else(|| self.log.take());
+                self.app.steam_signs().failed(&self.press, kind, log);
+            }
+        }
+        impl Drop for Pressed<'_> {
+            fn drop(&mut self) {
+                if !self.answered {
+                    self.failed(IssueKind::Other, None);
+                }
+            }
+        }
+        let stopped = self.steam_last_state() == Some(SteamState::Stopped);
+        let press = self.steam_signs().begin(self.steam_now(), action, stopped);
+        let mut pressed = Pressed {
+            app: self,
+            press,
+            log: None,
+            answered: false,
+        };
+        pressed.log = host.log_path();
+        let asked = checks().and_then(|(state, what)| {
+            let stopped = state == SteamState::Stopped;
+            self.steam_signs().passed(&mut pressed.press, stopped);
+            ask(what)
+        });
+        match asked {
+            Ok(started) => {
+                pressed.answered = true;
+                let now = self.steam_now();
+                self.steam_signs().handed_over(now, &pressed.press, started);
+                Ok(())
+            }
+            Err(e) => {
+                pressed.failed(e.kind, e.log.clone());
+                Err(e)
+            }
         }
     }
 
@@ -123,6 +210,7 @@ impl App {
         let Some(_busy) = Busy::claim(&self.installing, CLAIM) else {
             return Err(SteamIssue::new(IssueKind::Busy));
         };
+        self.steam_signs().closing();
         host.remove()
     }
 
@@ -136,6 +224,7 @@ impl App {
     /// Close Steam when the app quits: a setup that runs is stopped, then Steam's own shutdown,
     /// then the prefix's server (bounded by the adapter).
     pub fn steam_shutdown(&self) {
+        self.steam_signs().closing();
         let was_setting_up = self.steam_cancel.lock().unwrap().is_some();
         self.cancel_steam_setup();
         if was_setting_up {
@@ -153,7 +242,7 @@ impl App {
     /// The supervisor's look: the status when it changed since the last look, else `None`. The
     /// same look drives the sign-in watch (one probe per look, seam 8 b): when it sees the
     /// sign-in, the status is `ready` at once.
-    pub fn steam_tick(&self) -> Option<SteamStatus> {
+    pub fn steam_tick(&self) -> Option<SteamPageStatus> {
         self.steam.as_ref()?;
         let mut now = self.steam_status();
         let runs = match now.state {
@@ -166,14 +255,58 @@ impl App {
             if self.steam_sign_in_tick(runs) == WatchStep::Ready
                 && now.state == SteamState::SignedOut
             {
-                now.state = SteamState::Ready;
+                now.steam.state = SteamState::Ready;
             }
         }
         let mut last = self.steam_last.lock().unwrap();
-        if last.as_ref() == Some(&now) {
+        if last.as_ref().is_some_and(|l| l.says_the_same(&now)) {
             return None;
         }
         *last = Some(now.clone());
         Some(now)
+    }
+
+    /// One step of the watch over an opening and over a Steam that runs without the fix: what is
+    /// due is looked at, nothing else. One thread at a time calls it.
+    pub fn steam_opening_tick(&self) -> OpeningTick {
+        let Ok(host) = self.steam_host() else {
+            return OpeningTick {
+                changed: false,
+                next: None,
+            };
+        };
+        let at = self.steam_now();
+        let due = self.steam_signs().due(at);
+        let changed = match due {
+            Due::Nothing => false,
+            Due::Window(ask) => {
+                let look = host.window_look(&ask);
+                let log = host.log_path();
+                self.change_signs(|s| s.looked(ask.id, at, &look, log))
+            }
+            Due::Run { missing } => {
+                let steam = (!missing && host.steam_alive()) || host.steam_there();
+                self.change_signs(|s| s.run_looked(at, steam))
+            }
+        };
+        OpeningTick {
+            changed,
+            next: self.steam_signs().next(self.steam_now()),
+        }
+    }
+
+    /// Whether `change` changed something the page is told.
+    fn change_signs(&self, change: impl FnOnce(&mut SteamSigns)) -> bool {
+        let mut signs = self.steam_signs();
+        let told = |s: &SteamSigns| (s.opening(), s.end().cloned(), s.notice());
+        let before = told(&signs);
+        change(&mut signs);
+        told(&signs) != before
+    }
+
+    /// The page says that a sign was drawn (the notice; its `id` is not read), or closed or
+    /// replaced (the failure of opening `id`).
+    pub fn steam_sign_shown(&self, sign: SteamSign, id: Option<u64>) {
+        self.steam_signs().shown(sign, id);
     }
 }
