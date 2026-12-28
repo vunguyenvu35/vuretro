@@ -1,7 +1,7 @@
 ---
 id: TD-PLAY-LOCK-01
 status: review
-date: 2026-12-23
+date: 2026-12-29 (first version 2026-12-23; section 7 holds the rulings on the build)
 author-role: ta
 sources: docs/06-governance/decisions/CD-036.md (P-02 A, P-03 A, P-06 A, P-09 c); docs/01-business-analysis/spec/play-lock.md (REQ-LOCK-01..11); docs/03-design/PLAY-LOCK-01/screen-spec.md (sections 3, 4, 10); docs/03-design/PLAY-LOCK-01/tech-note.md; code read only, nothing run: main at b9e1d21 (crates/core/src/service.rs, crates/core/src/model.rs, src-tauri/src/commands/launch.rs, src-tauri/src/commands/pc.rs, ui/src/lib/store.svelte.js, ui/src/App.svelte, ui/src/lib/gameMenu.js, ui/src/components/Library.svelte, PcWizard.svelte, Backup.svelte) and branch feature/STEAM-1-slice3-play at 7464f82 (crates/core/src/service.rs, crates/core/src/service/steam_play.rs, src-tauri/src/commands/steam_play.rs, ui/src/lib/store.svelte.js, ui/src/lib/steamPlay.js, ui/src/lib/steamGames.js); docs/02-architecture/INTERFACE-SPEC.md
 links: docs/04-wbs/backlog.md (PLAY-LOCK-01, STEAM-1), docs/02-architecture/INTERFACE-SPEC.md (get_overview), docs/03-design/STEAM-1/tech-design.md (6.2)
@@ -54,7 +54,7 @@ The slot becomes `playing: Mutex<Option<InSlot>>` with `struct InSlot { title: S
 
 | Where | Change |
 |---|---|
-| `begin()` take (`s3 service.rs:2363-2369`) | `*playing = Some(InSlot { title: name, key: track.clone().or(demo_key), open: false })`. The refusal text uses `open.title`, so the text is unchanged (REQ-LOCK-08) |
+| `begin()` take (`s3 service.rs:2363-2369`) | `*playing = Some(InSlot { title: name, key: track.clone(), open: false })`. The refusal text uses `open.title`, so the text is unchanged (REQ-LOCK-08) |
 | `begin()` hand-over (`s3 service.rs:2440`, `slot.1 = false`) | set `open = true` in the same place. Every way out before that point frees the slot through the slice-3 `Slot` drop guard, panics included. The guard's type changes from `&Mutex<Option<String>>` to `&Mutex<Option<InSlot>>` |
 | `finish()` (`s3 service.rs:2542`) | unchanged (`= None`) |
 | `overview()` (`main service.rs:706`) | `playing: self.playing.lock().unwrap().as_ref().map(PlayingView::from)`. One short lock and one clone |
@@ -70,7 +70,9 @@ Every game kind passes through `begin()`, so P-02 A is covered with no per-kind 
 | native | `launch_native`, `service.rs:2289` | `Some("native:<id>")` | none (not waited for) |
 | demo | `launch_demo` -> `start(.., track None)`, `service.rs:2308` | `None`. `track` stays `None`, so the demo still adds no play time | up to 1.5 s |
 
-The `title` of the demo is the stem of its file, `demo` (`paths.rs:131`). This is a wording point for the Designer, raised in section 5.
+The slot's `title` is the file name, the native game's name or Steam's name, never a name the person gave a game. The demo's is `demo`; the page says `Demo` for the key `null` (S19).
+
+**A Windows game that is being set up counts as starting** (T7). `prepare_pc` is called only by Play. It runs for minutes before `begin()`, so the slot is empty. While it runs, it also holds the claim `play:<path>` in the busy set, and `overview()` gives `{title: file stem, key: path, open: false}` for it when the slot is empty. Retry and the disc installer make no such claim, so they do not lock (P-03 A). Nothing is refused because of it (REQ-LOCK-08).
 
 ### 2.3 Page (store) reconcile
 
@@ -79,16 +81,18 @@ The `title` of the demo is the stem of its file, `demo` (`paths.rs:131`). This i
 | `overview.playing` | Effect |
 |---|---|
 | `null` | Clear `playing`, `playingPath`, and any restored start. A press in flight (`app.launching` set by a press on this page) is left alone: its `finally` owns it |
-| `{open: true}` | `playing = title`, `playingPath = key` (null for the demo) |
-| `{open: false}` and no press in flight | Restore the start: `launching = {path: key, title, restored: true}`. For a `steam:` key, also restore `steamWait = {path, title, since: now, restored: true}`, so that "Stop waiting" exists again. Without it, a reload during the wait leaves no way to stop: `STOP_KEYS` are registered only in `watch()`, `launch.rs:96` |
+| `{open: true}` | `playing` = the title of the library game with that key, else the slot's title, `Demo` for the key null; `playingPath = key` |
+| `{open: false}` and no press in flight | Restore the start: `launching = {path: key, title, restored: true}`. For a `steam:` key, also restore `steamWait = {path, title, since: 0, restored: true}` (the card is there at once, screen spec 4.6), so that "Stop waiting" exists again. Without it, a reload during the wait leaves no way to stop: `STOP_KEYS` are registered only in `watch()`, `launch.rs:96` |
 
-Stale answers. `overview()` is slow (it scans) and two calls can overlap, so an old answer can arrive after a newer event. Rule: keep one counter, `app.playEpoch`. Increase it on every Play press, every launch answer (ok or error), and every `game-exited`. `refresh()` reads it before the call and applies `playing` only if it has not changed. The rest of the overview is applied as today.
+Stale answers. `overview()` is slow (it scans) and two calls can overlap, so an old answer can arrive after a newer event. Rule: keep one counter, `app.playEpoch`. Increase it on every Play press, every launch answer (ok or error), and at the start of every `refresh()`, which `game-exited` calls at once. `refresh()` keeps the number and applies `playing` only if it has not changed: only the newest question counts. The rest of the overview is applied as today.
 
 A restored start has no press whose answer will arrive, so it is re-checked on `pc-prepared` (emitted at the end of every Steam play, `s3 commands/steam_play.rs:29`), on `game-exited`, and by a `refresh()` every 5 s while `launching.restored` holds. That timer runs only in the rare case of a reload during a start.
 
 The existing set in `play()` after `launchGame` stays, because it gives the fastest feedback; `refresh()` then confirms it. `playNative()` and `runDemo()` (`store.svelte.js:680, 690`) get the same set after their answer (`playingPath` `native:<id>` / `null`) plus a `refresh()`. The overview corrects them in any case. `playingNote` is not restored. After F-3 nothing reads it (screen spec 4.4).
 
-What is not restored: the Windows setup phase (`prepare_pc`, minutes). It is outside the slot, so `playing` is `null` then. The next `pc-preparing` line after a reload brings the setup card back, as today (tech-note section 1). Starting is not locked until that line arrives.
+The Windows setup phase is restored too, through the claim of section 2.2. The lines of `pc-preparing` bring back the card only; they never lock, because Retry sends the same ones. Between the end of the set-up and `begin()` the overview says `null` for a moment (the yield, at most 250 ms). So after `pc-prepared` with no press waiting, the page asks at once, after 1 s and after 5 s.
+
+What is not restored: the download of a core before a console game starts. `pc-prepared` ends that phase as well, so the game is found when it opens.
 
 ### 2.4 Documents to update (Engineer, in the same change)
 
@@ -117,13 +121,14 @@ Slice 3 changes the same lines: the `begin()` take/free, the `Slot` guard, `fini
 |---|---|---|
 | R1 | The demo has `key: null` and no tile, so on Home, where the banner has no Stop (CD-036), the demo has no Stop control. Esc and ⌘⌥Q remain. Its banner title after a reload is `demo` | Designer: wording, and whether this is acceptable |
 | R2 | Backup restore reloads the page while a game may run (`Backup.svelte:49`, no guard). This design makes that safe for the lock. Whether Restore should be refused while a game runs is a separate question | PM: backlog if wanted |
-| R3 | A reload during the Windows setup phase (`prepare_pc`) is not locked until the next `pc-preparing` line | accepted limit (tech-note) |
+| R3 | A reload during the download of a core: no lock until the game starts. A game played in that time wins, and the first one is then refused by the slot, with no message | accepted limit; short, and only after a reload |
 | R4 | A restored Steam wait card shows its timings from the reload, not from the press | Designer: confirm that this is acceptable |
 
 ## 6. Tests
 
 Unit tests with fakes, deterministic, run in CI:
-- `crates/core/tests/service.rs`:
+- `crates/core/tests/play_lock/service.rs`:
+  - while `prepare_pc` works (a fake installer that waits), `playing` is `{key path, open false}`; after it, after a failure and after a panic it is `None`; during Retry and the disc installer it is `None`;
   - `overview().playing` is `None` at start;
   - after a libretro `launch_game` it is `{title "a", key "/data/roms/snes/a.sfc", open true}`, and `None` after `wait_for_exit`;
   - native gives `key "native:<id>"`;
@@ -136,6 +141,27 @@ Unit tests with fakes, deterministic, run in CI:
 - A render test: with `#playing=<key>` the Home pill reads `Stop game`, and the Library button reads `Playing`.
 
 Real machine (Tester, macOS): start a libretro game and a Steam game, restore a backup (page reload), and check that the pill, lock and banner come back. Reload during a Steam wait shows the wait card with Stop waiting. Quit the game while the page is reloading, and the lock lifts at the next refresh.
+
+## 7. Rulings on the build (2026-12-29, read at f0a34a6, nothing run)
+
+| # | Ruling |
+|---|---|
+| T1 to T4 | Confirmed; sections 2.2, 2.3 and 6 are corrected |
+| T5 | Confirmed, and better than the design: it also orders two questions that overlap |
+| T6 | Confirmed |
+| T7 | Confirmed that lines must not lock. The feared case, a game that opens later than 5 s after `pc-prepared`, does not occur in practice: `begin()` takes the slot before the last preparation and the start, at most about 250 ms after `pc-prepared`, and the page asks every 5 s while it sees a start. **The real hole is the set-up before it:** the slot is empty for minutes, and the backend accepts another game too. Closed by the claim of section 2.2 |
+
+**To change in code before the merge**
+1. `crates/core/src/service.rs`, `prepare_pc`, right after the claim `pc:{path}`: `let _starting = Busy::claim(&self.installing, &format!("play:{path}"));`
+2. The same file, `overview()`, after the line that reads the slot: when it is `None`, look in `installing` for a key with the prefix `play:` and give the view of section 2.2. In a statement of its own, so that the two locks are never held together.
+3. `ui/src/lib/store.svelte.js`, `onPrepared`: `refresh().then(() => { setTimeout(refresh, 1000); recheckPlaying(); })`.
+4. Tests of section 6, red first; in `playLock.test.js` the start that is found 1 s after `pc-prepared`. One clause in INTERFACE-SPEC `get_overview`: "`open: false` while it starts or, for a Windows game, is set up for Play".
+
+**Beside PC-HANDOFF-1** (`design/PC-HANDOFF-1` at 8361a4d). Nothing here takes the end of the started process for the end of the game: the slot is freed only in `finish()`, after `poll` and `wait` of the followed session, and the page unlocks only on `game-exited` or an overview that says `null`. What a person may notice:
+- After Stop the lock stays up to about 3 s longer, while what is left is ended. The controls must go on reading `overview.playing` and `game-exited`, never a timer from the press of Stop.
+- A quiet leftover that is let go lifts the lock although a program still runs. That is the rule of that item.
+- A launcher that ends well at once is "open", not "already finished", so `play()` gets a real game.
+- A native game that hands over to another program still frees the slot early, as today.
 
 ## Honesty note
 Nothing was run (no build, no app, no tests). Line numbers are from the two commits named above and will move. I did not check whether a release build allows a devtools reload. P-09 (c) is read from the code only: no installer was run beside a game.

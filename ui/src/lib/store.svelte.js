@@ -4,7 +4,7 @@ import { pressSteam, steamView } from './steamOpening.svelte.js';
 import { iconWanted } from './pcIcons.js';
 import { isAgainLine, noticeAfterSetup, retryRefusedText } from './baseRetry.js';
 import { missingCovers, nextSorts, summarizeBios, summarizeImport, summarizeRemoval } from './library.js';
-import { toast, confirmDialog, ctx, dlg } from './ui.svelte.js';
+import { toast, toasts, confirmDialog, ctx, dlg } from './ui.svelte.js';
 import { clampSidebar, parseSidebar } from './layout.js';
 import { parseTab } from './settingsTabs.js';
 import { settingsOriginFor } from './homeNav.js';
@@ -13,6 +13,7 @@ import { home, homeInput } from './homeState.svelte.js';
 import { launchStarts, escapeClosesCard } from './quickExit.js';
 import { isSteamKey, createSteamPlays, pressSteamPlay, steamOpened } from './steamPlay.js';
 import { steamKeys, addedToast } from './steamGames.js';
+import { DEMO, RACE_LINE, alreadyOpen, applyPlaying, endPress, refusal, startPress } from './playLock.js';
 
 function readLayout() {
   try {
@@ -90,9 +91,10 @@ export const app = $state({
   baseFailed: {}, // path -> true while a failure of the base step is recorded (the menu item)
   quickExit: null, // the `quickExit` of the last game-exited while its card is shown (PC-QUICKEXIT-1, see quickExit.js)
   steamWait: null, // { id, path, title, since } while a Play press waits for Steam and the game it starts (STEAM-1, the wait card)
-  playing: null,
+  launching: null, // { id, path, title } from a press of Play until its answer; { path, title, restored } when a reload found a game starting (playLock.js)
+  playEpoch: 0, // counts presses, their answers and questions to the backend: an old overview says nothing about the open game
+  playing: null, // the title of the game that is open, so it can be stopped from the app
   playingPath: null, // the key of the game that is open (STEAM-1: an open game is told by its key, not its title)
-  playingNote: '', // what runs it, when it is not a core of the app ("wine") // the title of the game that is open, so it can be stopped from the app
   nativeInstall: { running: false, step: '', log: [] }, // setting Road Rash up from the disc
   native: [], // games that are programs of their own: { id, name, exe, args }
   sidebarFolded: readFlag('vuretro.sidebarFolded'), // the sidebar is a rail of icons
@@ -341,14 +343,25 @@ function startCoreChores() {
   }, 3000);
 }
 
+const RECHECK_MS = 5000;
+let playRecheck = 0;
+/** Ask once more in a moment: a game that no press of this page waits for only shows in the overview. */
+function recheckPlaying() {
+  clearTimeout(playRecheck);
+  playRecheck = setTimeout(refresh, RECHECK_MS);
+}
 export async function refresh() {
+  const epoch = ++app.playEpoch;
   try {
-    app.overview = await api.overview();
+    const overview = await api.overview();
+    app.overview = overview;
+    applyPlaying(app, overview, epoch);
     identifyLater();
     if (startSelect && !app.selected) app.selected = app.overview.games.find((g) => g.blocked)?.path ?? app.overview.games[0]?.path ?? null;
   } catch (e) {
     toast(String(e), 'error');
   }
+  if (app.launching?.restored) recheckPlaying();
   app.loaded = true;
   startCoreChores();
   loadNative();
@@ -491,6 +504,13 @@ export function onPreparing(line) {
 /** `pc-prepared`: the card goes; the notice is read once if this run showed the card and ran a base step. */
 export async function onPrepared(payload) {
   const [cardShown, path] = [app.cardShown, app.preparingPath];
+  // after a reload no press waits for this set-up: its game opens now or in a moment
+  if (!app.retrying && (!app.launching || app.launching.restored)) {
+    refresh().then(() => {
+      setTimeout(refresh, 1000);
+      recheckPlaying();
+    });
+  }
   app.preparing = null;
   app.retrying = false;
   app.cardShown = false;
@@ -526,22 +546,35 @@ export async function retryBase(game) {
   }
 }
 
+/**
+ * Whether Play may go on for the game of `key`: not while another is open or starting (PLAY-LOCK-01). Says why in one plain
+ * line, not again while that line is on the screen; the busy game's own Play says nothing.
+ */
+function mayPlay(key) {
+  const no = refusal(app, key);
+  if (no?.line) sayOnce(no.line);
+  return !no;
+}
+const sayOnce = (line) => toasts.some((t) => t.text === line) || toast(line);
+/** A launch the backend refused or could not do. */
+const launchFailed = (e) => (alreadyOpen(e) ? sayOnce(RACE_LINE) : toast(String(e), 'error'));
+
 export async function play(game, slot = null) {
+  if (!mayPlay(game.path)) return;
   if (game.blocked) return toast(game.blocked, 'error');
   if (isSteamKey(game.path)) return playSteam(game);
   launchStarts(app);
   app.baseNotice = null;
   app.preparingPath = game.path;
+  const press = startPress(app, game.path, game.title);
   warnIfNoPad(game);
   try {
     await api.launchGame(game.path, slot);
-    app.playing = game.title;
-    app.playingPath = game.path;
-    // a Windows game runs in Wine, which the Dock shows as "wine"
-    app.playingNote = game.system === 'windows' ? 'wine' : '';
+    endPress(app, press, true);
     toast(`Started ${game.title}`);
   } catch (e) {
-    toast(String(e), 'error');
+    endPress(app, press, false);
+    launchFailed(e);
   } finally {
     app.downloading = null;
   }
@@ -555,8 +588,8 @@ const steamPlays = createSteamPlays();
  * own press; a failure is its card or toast (busy worded by its cause), never the raw answer.
  */
 async function playSteam(game) {
-  if (app.steamWait?.path === game.path) return; // VST-47c: before anything else changes
   launchStarts(app);
+  const press = startPress(app, game.path, game.title);
   warnIfNoPad(game);
   const r = await pressSteamPlay(game, {
     state: app,
@@ -565,7 +598,7 @@ async function playSteam(game) {
     // Steam is being set up (slice 1's state): T14, nothing is asked of the backend
     settingUp: () => steam.running || steam.status?.state === 'settingUp',
   });
-  if (r.ignored) return;
+  endPress(app, press, r.ok);
   if (r.ok) {
     steamOpened(app, game);
     toast(`Started ${game.title}`);
@@ -710,23 +743,34 @@ export async function removeNative(game) {
 }
 
 export async function playNative(game) {
+  const key = `native:${game.id}`;
+  if (!mayPlay(key)) return;
   launchStarts(app);
+  const press = startPress(app, key, game.name);
   try {
     await api.launchNative(game.id);
+    endPress(app, press, true);
     toast(`Started ${game.name}`);
   } catch (e) {
-    toast(String(e), 'error');
+    endPress(app, press, false);
+    launchFailed(e);
   }
+  refresh();
 }
 
 export async function runDemo() {
+  if (!mayPlay(null)) return;
   launchStarts(app);
+  const press = startPress(app, null, DEMO);
   try {
     await api.launchDemo();
+    endPress(app, press, true);
     toast('Demo started: arrow keys move the square, Esc quits');
   } catch (e) {
-    toast(String(e), 'error');
+    endPress(app, press, false);
+    launchFailed(e);
   }
+  refresh();
 }
 
 /** Copy BIOS files into the app's system folder. */

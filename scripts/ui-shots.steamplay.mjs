@@ -64,7 +64,7 @@ const MEASURE = (sel) => `(() => {
     focusKept: !!card && !card.contains(document.activeElement),
     u: parseFloat(root.getPropertyValue('--home-u')) || 1, slot: parseFloat(root.getPropertyValue('--home-slot')) || 0,
     play: b(q('[data-play]')), more: b(q('[data-more]')), panel: b(q('.panel')), frame: b(q('[data-frame]')), bar: b(q('[data-bar]')),
-    playText: q('[data-play]')?.textContent.trim() ?? null, playDisabled: !!q('[data-play]')?.disabled,
+    playText: q('[data-play]')?.textContent.trim() ?? null, playDisabled: q('[data-play]')?.getAttribute('aria-disabled') === 'true', // PLAY-LOCK-01 4.1 (c): off, but it keeps the focus
     text: card ? card.innerText.replace(/\\s+/g, ' ').trim() : '',
   };
 })()`;

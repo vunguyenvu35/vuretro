@@ -5,12 +5,14 @@
 
 use super::super::handoff::Handoff;
 use super::super::wine_procs::{matching::Rule, real::RealProcs, tests::stand_ins, tie_macos};
+use super::super::{FsCatalog, FsLocator, JsonStore};
 use super::{ProcessLauncher, Runner, LIMITS};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vuretro_core::paths::Paths;
-use vuretro_core::ports::{Exit, GameProcess, Launcher, NativeSpec};
+use vuretro_core::ports::{Exit, GameProcess, Launcher, NativeInstaller, NativeSpec};
+use vuretro_core::service::App;
 use vuretro_core::steam_play::Clock;
 
 const MAPS: &str = "VURETRO_TEST_FOLLOW_MAPS";
@@ -462,4 +464,85 @@ fn after_letting_go_nothing_is_ended_and_the_log_says_so() {
         text.ends_with("\n[vuretro] the session ended: 1 quiet programs were left alone\n"),
         "{text}"
     );
+}
+
+/// Gives the core the program that Play of a Windows game starts.
+struct Plays(NativeSpec);
+impl NativeInstaller for Plays {
+    fn missing_tools(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn install_tools(&self, _: &dyn Fn(&str)) -> Result<(), String> {
+        Err("not here".into())
+    }
+    fn install_road_rash(&self, _: &Path, _: &dyn Fn(&str)) -> Result<(), String> {
+        Err("not here".into())
+    }
+    fn pc_ready(&self) -> bool {
+        true
+    }
+    fn install_pc_runtime(&self, _: &dyn Fn(&str)) -> Result<(), String> {
+        Ok(())
+    }
+    fn prepare_pc_game(&self, _: &Path, _: &dyn Fn(&str)) -> Result<NativeSpec, String> {
+        Ok(self.0.clone())
+    }
+    fn run_pc_installer(&self, _: &Path, _: &dyn Fn(&str)) -> Result<String, String> {
+        Err("not here".into())
+    }
+}
+
+// PLAY-LOCK-01 with this item: the page's lock is the slot of the core, and the slot stays with the
+// game that the launcher left behind
+#[test]
+fn the_other_games_stay_locked_until_the_game_that_a_launcher_started_has_ended() {
+    let bed = Bed::new();
+    let data = bed.dir.path().join("data");
+    let roms = data.join("roms");
+    std::fs::create_dir_all(roms.join("pc")).unwrap();
+    let game = |name: &str| {
+        let at = roms.join("pc").join(name);
+        std::fs::write(&at, b"disc").unwrap();
+        at.display().to_string()
+    };
+    let (first, second) = (game("First.iso"), game("Second.iso"));
+    let paths = Paths::new(&data);
+    let app = App::new(
+        paths.clone(),
+        Box::new(JsonStore::new(paths.clone())),
+        Box::new(FsCatalog::new(paths.clone())),
+        Box::new(FsLocator::new(paths.clone())),
+        Box::new(ProcessLauncher::new(paths)),
+    )
+    .with_native_installer(Box::new(Plays(
+        bed.spec(&(bed.game() + "exit 0"), &bed.reaches("game")),
+    )));
+    let running = app.launch_game(first.clone(), None).unwrap().expect("runs");
+    bed.wait_for("game");
+    std::thread::scope(|scope| {
+        let watch = scope.spawn(|| app.watch(running, |_| {}));
+        // the launcher has ended long before this
+        std::thread::sleep(Duration::from_millis(1_500));
+        let playing = app.overview().playing.expect("still the open game");
+        assert_eq!(
+            (playing.key.as_deref(), playing.open),
+            (Some(first.as_str()), true)
+        );
+        assert_eq!(
+            app.launch_game(second.clone(), None).err().unwrap(),
+            "First is already open. Close it before you open another game."
+        );
+        assert!(!watch.is_finished());
+        assert!(bed.alive("game"), "the refused press did nothing to it");
+        bed.end("game");
+        watch.join().unwrap();
+    });
+    assert!(app.overview().playing.is_none());
+    // the place is free: the next press starts the second game
+    std::fs::remove_file(bed.file("game", "end")).unwrap();
+    let next = app.launch_game(second.clone(), None).unwrap();
+    assert_eq!(app.overview().playing.unwrap().key, Some(second));
+    app.stop_game();
+    app.watch(next.expect("runs"), |_| {});
+    assert!(app.overview().playing.is_none());
 }

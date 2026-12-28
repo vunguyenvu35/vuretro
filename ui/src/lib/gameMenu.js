@@ -6,6 +6,16 @@ import { OPENING_TITLE } from './steamOpening.js';
 
 const SEP = { separator: true };
 
+/**
+ * PLAY-LOCK-01: while `lock()` gives a reason the Play rows are off and the reason stands under the title. Both are read when
+ * drawn: a menu that is open when the game ends is free at once.
+ */
+function lockPlay(items, lock) {
+  if (!lock()) return items;
+  const rows = items.map((i) => (/^(Play|Continue from slot)\b/.test(i.label ?? '') ? { ...i, get disabled() { return i.disabled || !!lock(); } } : i));
+  return [{ get note() { return lock(); } }, ...rows];
+}
+
 /** Tools to look into the Windows of a game that runs under Wine (it must have been played once). */
 /** "Retry Windows components": only for a game whose base step has a recorded failure; off while it is set up or a game runs. */
 export function retryItem(g, a, busy = false) {
@@ -76,8 +86,13 @@ function steamMenuItems(g, a, { home, cover, open, steamOpening }) {
  * from slot N" per save slot in `slots` (only when there is one: for a game without save states Play
  * already does it), then `cover` (default true: "Set a cover…" for any game), favorite, Rename…,
  * Show in folder, Apply patch…, the Wine tools, Remove. No Play entry, no Select…, no hints.
+ * `lock()` says why no game can be started now, if so (lockNote in playLock.js).
  */
-export function gameMenuItems(g, actions, { home = false, slots = [], cover = true, baseFailed = false, busy = false, open = false, steamOpening = () => false } = {}) {
+export function gameMenuItems(g, actions, { lock = () => null, ...opts } = {}) {
+  return lockPlay(menuItems(g, actions, opts), lock);
+}
+
+function menuItems(g, actions, { home = false, slots = [], cover = true, baseFailed = false, busy = false, open = false, steamOpening = () => false }) {
   const a = actions;
   if (isSteam(g)) return steamMenuItems(g, a, { home, cover, open, steamOpening });
   const blocked = !!g.blocked;

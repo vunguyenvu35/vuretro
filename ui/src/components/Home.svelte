@@ -13,11 +13,12 @@
   import { openSteam } from '../lib/steam.svelte.js';
   import { steamView } from '../lib/steamOpening.svelte.js';
   import { isSteam, isOpen } from '../lib/steamGames.js';
-  import { ctx, dlg, openMenu, openMenuAt, confirmDialog, toast } from '../lib/ui.svelte.js';
+  import { ctx, dlg, openMenu, openMenuAt, confirmDialog, answerDialog, toast } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';
   import { removeCopy } from '../lib/removal.js';
   import { gameMenuItems, insertRetryItem } from '../lib/gameMenu.js';
-  import { homeTabs, homeShelf, keepFocus, restoreFocus, rememberFocus } from '../lib/homeShelf.js';
+  import { homeTabs, homeShelf, keepFocus, restoreFocus, rememberFocus, shelfHolding } from '../lib/homeShelf.js';
+  import { busy, homePill, lockNote } from '../lib/playLock.js';
   import { homeState, homeMove, firstFocus } from '../lib/homeFocus.js';
   import { systemMenuRows, showSystemControl, validSystem, systemButton, homeEmptyMessage, indexAfterSystemChange } from '../lib/homeSystem.js';
   import { homeInfo, captionLine, playAction } from '../lib/homeInfo.js';
@@ -57,7 +58,6 @@
   // Opening: the first time the first tile of Games, afterwards what R78 remembers (the neighbour if the game is gone).
   home.query = '';
   home.searchOpen = false;
-  home.starting = null;
   home.systemOpen = false;
   let cur = $state(0);
   let dragging = $state(false); // the shelf is being dragged with the pointer (UI-32)
@@ -137,7 +137,8 @@
   // UI-39: while the shelf is dragged the title and info line are those of the tile under the frame (`view`); everything else (hero, Play, panel) stays on the start game until release
   const capGame = $derived(view != null ? (list[view] ?? game) : game);
   const capLine = $derived(capGame ? captionLine(capGame, { systemName: sysName(capGame.system) }) : '');
-  const action = $derived(game ? playAction(game, slotList, loaded, home.starting === game.path) : null);
+  const action = $derived(game ? playAction(game, slotList, loaded) : null);
+  const pill = $derived(game ? homePill(app, game) : null); // what the pill says while a game is open or starting (PLAY-LOCK-01)
 
   // the newest save state's picture for the panel, kept only when it is plausible (the hero rule, R22)
   let thumb = $state(null);
@@ -250,21 +251,51 @@
   });
 
   // ---- starting a game ------------------------------------------------------------------------------------------
-  async function startGame(g, slot = null) {
-    if (!g || home.starting || app.playing) return; // R75: a second press cannot start a second copy
-    if (g.blocked) return play(g); // says why, as in the Library
-    home.starting = g.path;
-    if (document.activeElement === playEl) focusTile(); // a button that turns disabled cannot keep the focus
-    try {
-      await play(g, slot);
-    } finally {
-      home.starting = null;
-    }
+  /**
+   * A press on the pill or on the current tile. While a game is open or starting nothing starts (R75, PLAY-LOCK-01 4.2): another
+   * game leads to the open one, whose tile leads to its pill, whose press asks before it stops the game.
+   */
+  function press(from) {
+    if (!game) return;
+    if (!pill) return play(game, action?.slot ?? null); // a blocked game says why, as in the Library
+    if (pill.kind === 'locked') return showBusyGame();
+    if (pill.kind === 'stop') return from === 'tile' ? playEl?.focus({ preventScroll: true }) : askStop();
   }
+
+  /** The focus goes to the game that is open or starting, on a wider shelf when this one does not list it. */
+  function showBusyGame() {
+    const { key } = busy(app);
+    const to = shelfHolding(ov, { tab: home.tab, query: home.query, system }, key, nowSecs());
+    if (!to) return play(game); // on no shelf: the refusal says which game it is
+    if (home.query !== to.query) [home.query, home.searchOpen] = [to.query, false];
+    [home.tab, home.system, cur] = [to.tab, to.system, to.index];
+    seen = { list: [], path: key, at: to.index };
+    motionWindow();
+    focusTile();
+  }
+
+  let asking = $state(null); // the key of the game the open question is about
+  async function askStop() {
+    const { key, title } = busy(app);
+    opener = playEl; // the focus comes back to the pill, whatever the answer
+    asking = key;
+    const yes = await confirmDialog({
+      title: `Stop ${title}?`, message: 'The game closes at once. Anything it has not saved is lost.', note: isSteam(game) ? 'Steam stays open.' : '',
+      confirmLabel: 'Stop game', cancelLabel: 'Keep playing', danger: true, glyph: 'warn',
+    });
+    asking = null;
+    if (!yes || app.playingPath !== key) return;
+    // the pill changes when the app says that the game is gone, never from this press
+    api.stopGame().catch((e) => toast(String(e), 'error'));
+  }
+  // the game ended by itself while the question was open: nothing is left to ask
+  $effect(() => {
+    if (asking && app.playingPath !== asking) untrack(() => answerDialog(false));
+  });
 
   // ---- the "..." menu: one definition shared with the Library (gameMenu.js) ---------------------------------------
   const menuActions = {
-    play: (g, slot) => startGame(g, slot ?? null),
+    play: (g, slot) => play(g, slot ?? null),
     favorite: (g) => toggleFavorite(g),
     rename: (g) => (home.renaming = g.path),
     reveal: (g) => api.reveal(g.path),
@@ -280,7 +311,7 @@
     openSteam: () => openSteam(),
     uninstallSteam: (g) => uninstallSteam(g),
   };
-  const itemsFor = (g) => gameMenuItems(g, menuActions, { home: true, baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing, open: isOpen(app, g), steamOpening: () => steamView.now.row, slots: slots.path === g.path && slots.loaded ? slots.list : [] });
+  const itemsFor = (g) => gameMenuItems(g, menuActions, { home: true, lock: () => lockNote(app, g.path), baseFailed: !!app.baseFailed[g.path], busy: !!app.preparing || !!app.playing, open: isOpen(app, g), steamOpening: () => steamView.now.row, slots: slots.path === g.path && slots.loaded ? slots.list : [] });
 
   /** "Open X: drive" for each drive besides C: of a Windows game, added to the menu that is open (as the Library does). */
   /** "Retry Windows components" when a failure of the base step is recorded: read after the menu opened, added to it. */
@@ -595,17 +626,17 @@
   {:else}
     <Shelf
       {list} {cur} tab={home.tab} {covers} {icons} {u} {still} locked={overlay} bind:dragging bind:view onrefocus={focusTile}
-      onpick={(i) => { go(i); focusTile(); }} onplay={() => startGame(game, action?.slot ?? null)} oncontext={tileMenu}
+      onpick={(i) => { go(i); focusTile(); }} onplay={() => press('tile')} oncontext={tileMenu}
       onstep={(n) => { go(Math.min(list.length - 1, Math.max(0, cur + n))); }}
     />
     {#if game && info && action}
       <InfoBlock {game} {info} title={capGame.title} line={capLine} hasSlots={loaded && slotList.length > 0} {thumb} />
-      <Actions bind:play={playEl} bind:more={moreEl} {game} {action} open={ctx.open && ctx.home} onplay={() => startGame(game, action.slot)} onmore={openMore} />
+      <Actions bind:play={playEl} bind:more={moreEl} {game} {action} {pill} open={ctx.open && ctx.home} onplay={() => press('pill')} onmore={openMore} />
     {/if}
   {/if}
 
   <div class="hints" aria-hidden="true">
-    {#if noGames || home.systemOpen}<span><kbd>A</kbd> Select</span>{:else if action && !action.disabled}<span><kbd>A</kbd> {action.label === 'Resume' ? 'Resume' : 'Play'}</span>{/if}
+    {#if noGames || home.systemOpen}<span><kbd>A</kbd> Select</span>{:else if action && !action.disabled && !pill}<span><kbd>A</kbd> {action.label === 'Resume' ? 'Resume' : 'Play'}</span>{/if}
     <span><kbd>B</kbd> Back</span>
   </div>
 </section>

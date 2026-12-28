@@ -70,6 +70,10 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 48 | **[ngày 2026-12-29, chưa duyệt]** PC-HANDOFF-1 (con số thật của dòng 11 và 16): một chương trình còn sót mà không làm gì thì được bỏ qua sau khoảng **11 phút** kể từ khi trình khởi động của game đóng, hoặc khoảng **10 phút** sau khi game đóng. "Playing" tắt, và chương trình đó **không bị tắt** | Bạn không phải bấm Stop vì một chương trình quên đóng | Đổi con số, hoặc chờ mãi tới khi bấm Stop | |
 | 49 | **[ngày 2026-12-29, chưa duyệt]** PC-HANDOFF-1: chương trình từng hiện cửa sổ thì **không bao giờ** bị bỏ qua. Khi app không chắc, "Playing" vẫn bật và bạn bấm Stop để kết thúc | Không bao giờ nhầm một game đang chờ bạn là đã xong. Đôi khi phải bấm Stop bằng tay | Bỏ qua sau một thời gian dài; có thể mất nút Stop của game đang chạy | |
 | 50 | **[ngày 2026-12-29, chưa duyệt]** PC-HANDOFF-1, giới hạn (R8): các con số 1%, 60 giây, 10 phút được chọn, chưa đo. Một game dùng dưới 1% bộ xử lý ở mọi phút, và không lần nào app nhìn thấy cửa sổ của nó (khoảng mười một lần nhìn), vẫn có thể bị coi là đã xong | Rất hiếm. Game chạy tiếp, không mất gì; chỉ mất nút Stop và thời gian chơi từ lúc đó | Đo với game thật rồi chỉnh | |
+| 51 | **[ngày 2026-12-29, chưa duyệt]** PLAY-LOCK-01: khi một game **đang mở lên**, bấm Play game khác thì hiện một câu riêng: "A is still starting. Only one game can be open." | Nói đúng lý do, thay vì nói game đã mở | Dùng chung một câu với lúc game đã mở | |
+| 52 | **[ngày 2026-12-29, chưa duyệt]** PLAY-LOCK-01: khi bạn bấm Play mà game Windows còn đang được cài đặt lần đầu (có thể vài phút), các game khác cũng bị khóa, kể cả sau khi trang của app tải lại | Không mở nhầm hai game. Trong lúc đó không có nút hủy | Chỉ khóa khi game đã mở | |
+| 53 | **[ngày 2026-12-29, chưa duyệt]** PLAY-LOCK-01, giới hạn: nếu trang của app tải lại đúng lúc đang tải bộ giả lập cho game A, các game khác chưa bị khóa tới khi A mở | Rất hiếm. Nếu bạn mở game B lúc đó thì B chạy, còn A không mở và không có thông báo | Cho app nhớ cả lúc đang tải (thêm việc) | |
+| 54 | **[ngày 2026-12-29, chưa duyệt]** PLAY-LOCK-01, giới hạn: với game Windows có trình khởi động riêng, sau khi bấm Stop các game khác còn khóa thêm khoảng 3 giây | App chờ phần còn lại của game tắt hẳn rồi mới mở khóa | Mở khóa ngay khi bấm Stop; có thể có hai game cùng chạy trong chốc lát | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
@@ -114,6 +118,12 @@ Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn 
 - DXMT-EMPTY-DESKTOP-1: chương trình không mở được để lại màn hình trống và "Playing".
 - STEAM-PREP-PANIC-1, STEAM-SIGNIN-TEXT-1, và hai việc của nhóm: TEST-HOMEPAD-1, SMOKE-DATA-1.
 
+Thêm ngày 2026-12-29, từ bài kiểm tra PLAY-LOCK-01 (đều nhỏ, nhóm chưa đề nghị thêm):
+- PL-T1: nếu app lỡ mất tin "game đã tắt", mọi nút Play bị khóa và Stop không gỡ được; bấm yêu thích một game thì hết. Chưa tìm thấy cách nào để việc này xảy ra thật. Người kiểm tra khuyên sửa sớm.
+- PL-T2: ở Home, khi ô tìm kiếm làm ẩn game đang mở thì không thấy nút Stop nào.
+- DLG-FOCUS-BACK-1: trong Library, đóng hộp hỏi lại bằng Escape thì đóng luôn cả khung chi tiết.
+- TOAST-OPEN-TICK-1: thông báo "… is open" có dấu tích xanh, trông như thành công.
+
 ### Tính năng Steam dừng ở đâu
 Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc tính năng steam feature phải co điểm dừng". **Bạn đã đồng ý** với điểm dừng này cùng ngày: "Đồng ý, cứ làm tiếp tới khi xong" ([CD-046](../../decisions/CD-046.md), phần 9). Danh sách 37 mục không đổi.
 
@@ -129,7 +139,7 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 **Không nằm trong phần này:** 13 mục nhỏ về Steam đã ghi lại (có trong [kế hoạch](2026-12-28-plan-option-a.md), phần 0a). STEAM-LGPL-REL-1 chỉ cần làm trước khi đưa bản build cho người khác. PC-HANDOFF-1 và RAISE-WRONG-WINE-1 vẫn làm trong danh sách 37, nhưng không giữ tính năng Steam mở.
 
 ## B. Buổi thử cuối, chỉ bạn làm được (khoảng 35 phút, nghỉ giữa chừng được)
-**Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau. **Bản thử mới nhất:** `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-6f9ce7a/`, có `THU-NGHIEM.md` bên cạnh (chưa ai mở app này). **Bản thử trước đó, ngày 2026-12-29** (chưa phải bản cuối; có thẻ "Opening Steam…" và SEC-AUDIT-1.3 bước 1, chưa có bước 2): `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-ef01b77/Vuretro.app`. Các bước thử của bản này nằm trong `THU-NGHIEM.md` cạnh app; bước nào đã đạt ở đó và không có thay đổi sau đó thì không phải làm lại.
+**Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau. **Bản thử mới nhất:** `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-6f9ce7a/`, có `THU-NGHIEM.md` bên cạnh (chưa ai mở app này). **Bản thử trước đó, ngày 2026-12-29** (chưa phải bản cuối; có thẻ "Opening Steam…" và SEC-AUDIT-1.3 bước 1, chưa có bước 2): `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-ef01b77/Vuretro.app`. Các bước thử của bản này nằm trong `THU-NGHIEM.md` cạnh app; bước nào đã đạt ở đó và không có thay đổi sau đó thì không phải làm lại. **Bước 6k đến 6n cần một bản build mới hơn** (PLAY-LOCK-01 vào `main` sau bản `2026-12-29-6f9ce7a`); PM chép chúng vào `THU-NGHIEM.md` của bản build kế tiếp.
 
 **Bắt đầu (2 phút)**
 
@@ -158,6 +168,10 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 | 6h | Nếu muốn: liên kết một thư mục game nằm trong Documents. Khi macOS hỏi quyền thì từ chối. Mở Settings, Data, Disk space, nhưng **đừng bấm Clean**. Sau đó cho phép lại trong System Settings | Có mục "Left behind by a removed game" nào không? (không được có) | SCAN-UNREADABLE-1 |
 | 6i | Play một game Windows **có trình khởi động riêng** (launcher mở trước, rồi game mới lên). Chơi vài phút, bấm Stop. Nếu tiện, làm lại và thoát bằng menu của game | "Playing" có còn suốt lúc chơi không? Stop có tắt game không? Thời gian chơi có đúng không? | PC-HANDOFF-1 |
 | 6j | Play rồi thoát một game Windows bình thường | "Playing" có tắt nhanh như trước không? | PC-HANDOFF-1 |
+| 6k | Mở một game máy console. Trong lúc nó chạy, bấm Play một game khác ở Library rồi ở Home. Làm lại với một game Windows đang mở, và với một game Steam đang mở (khi tới Phần 2) | Game thứ hai có không mở, và app có nói rõ game nào đang mở không? Không được có thông báo đỏ | PLAY-LOCK-01 |
+| 6l | Tắt game đang mở bằng ba cách, mỗi lần một cách: nút "Stop game" ở Home (app hỏi lại trước), nút Stop trên thanh "Playing" ở Library, và phím `⌘⌥Q` | Game có tắt không? Các game khác có mở khóa ngay không? | PLAY-LOCK-01 |
+| 6m | Khi làm bước 6i (game có trình khởi động riêng), bấm Play một game khác sau khi trình khởi động đã đóng mà game còn chạy | Game khác có vẫn bị khóa tới khi game này tắt không? | PLAY-LOCK-01, PC-HANDOFF-1 |
+| 6n | Nếu muốn. Khôi phục sẽ thay file save và cài đặt bằng bản trong file sao lưu, nên: lưu và thoát mọi game, tạo **một bản sao lưu mới**, mở một game máy console nhưng **không lưu gì trong game**, rồi khôi phục đúng bản vừa tạo | Trang tải lại xong, app có còn nói game đó đang mở và còn nút Stop không? | PLAY-LOCK-01 |
 
 **Phần 2: Steam (khoảng 15 phút)**
 
@@ -186,6 +200,7 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - File save mà 11 bộ giả lập mặc định tự ghi (có Saturn, DS, Dreamcast, GameCube, PS2, PSP, 3DS): mới biết qua đọc code và tài liệu, và vuretro chưa bảo vệ đủ.
 - Game Windows có trình khởi động riêng (PC-HANDOFF-1): thử với Wine thật và chương trình nhỏ tự làm. Chưa thử với game thật, game toàn màn hình, hoặc khi máy ngủ giữa chừng (bước 6i, 6j).
 - Thư mục game không đọc được (SCAN-UNREADABLE-1): thử với thư mục thật và ảnh đĩa nhỏ. Chưa thử trong app, với ổ USB thật, ổ mạng, iCloud, hoặc khi chính macOS từ chối quyền (bước 6h).
+- Khóa game khác khi một game đang mở (PLAY-LOCK-01): thử bằng bài kiểm tra tự động và trang thử với dữ liệu mẫu trong Chrome. Chưa thử trong app, với game thật, Steam, phím tắt Stop hoặc tay cầm thật (bước 6k đến 6n).
 - Đổi renderer của game Windows (REN-04): thử với file tự làm, Wine thật ngoài app và trang thử với dữ liệu mẫu. Chưa thử trong app, với game thật, hoặc với DXVK, DXMT, D3DMetal thật (bước 6f, 6g). Game từng đổi renderer bằng bản cũ mà không còn dấu nào thì app không tự sửa được.
 - Stop đóng game máy console đúng cách, và ghi save an toàn với hai bản sao: mới chạy với bộ giả lập giả và, không có cửa sổ, với ba bộ thật (Game Boy, Game Boy Advance, và Mega Drive chỉ sau khi người kiểm tra tạm sửa lỗi GENESIS-CRASH-1 trong bản riêng), dùng game tự làm. Chưa thử trong app hoặc với game thật (bước 6a đến 6d).
 - Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.

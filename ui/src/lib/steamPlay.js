@@ -36,7 +36,7 @@ export function isSteamLine(line) {
   return waitState(line) !== null;
 }
 
-/** W1-W5: the card of a wait state for the game `title`; `body` is the W2 style (the sentence to act on). */
+/** W1-W5: the card of a wait state for the game `title` (W2b: the page was loaded again and does not know the state); `body` is the W2 style (the sentence to act on). */
 export function waitCard(state, title) {
   const t = name(title);
   if (state === 'W1') {
@@ -58,6 +58,15 @@ export function waitCard(state, title) {
       body: false,
       openSteam: true,
       label: `Starting ${t}`,
+    };
+  }
+  if (state === 'W2b') {
+    return {
+      title: 'Waiting for Steam…',
+      text: `If Steam’s window asks you to sign in, sign in there with your account name and password, or scan the QR code with the Steam mobile app. ${t} starts when Steam is ready.`,
+      body: true,
+      openSteam: true,
+      label: 'Waiting for Steam',
     };
   }
   return null;
@@ -169,5 +178,4 @@ export async function pressSteamPlay(game, { state, plays, launch, settingUp = (
 export function steamOpened(state, game) {
   state.playing = game.title;
   state.playingPath = game.path;
-  state.playingNote = 'wine';
 }

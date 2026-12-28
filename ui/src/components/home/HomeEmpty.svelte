@@ -3,8 +3,11 @@
   import { onMount } from 'svelte';
   import { app, pickRomFiles, pickRomFolder, openPcWizard, runDemo, refresh } from '../../lib/store.svelte.js';
   import { WELCOME } from '../../lib/welcome.js';
+  import { playLook } from '../../lib/playLock.js';
+  import LockLabel from '../LockLabel.svelte';
 
   const ov = $derived(app.overview);
+  const look = $derived(playLook(app, null)); // the demo
   const noFolder = $derived(!ov?.rom_dir && !ov?.games?.length);
   let first = $state();
   onMount(() => first?.focus({ preventScroll: true }));
@@ -20,7 +23,7 @@
     <button class="b" data-zone="welcome" onclick={pickRomFolder}>{WELCOME.importFolder}</button>
     <button class="b" data-zone="welcome" onclick={openPcWizard}>{WELCOME.addWindows}</button>
     {#if ov?.rom_dir}<button class="b" data-zone="welcome" onclick={refresh}>Rescan</button>{/if}
-    {#if ov?.demo_available}<button class="b" data-zone="welcome" onclick={runDemo}>Try the demo</button>{/if}
+    {#if ov?.demo_available}<button class="b" class:held={look} data-zone="welcome" aria-disabled={look ? 'true' : undefined} title={look?.label} onclick={runDemo}>{#if look}<LockLabel {look} />{:else}Try the demo{/if}</button>{/if}
   </div>
 </section>
 
@@ -31,6 +34,7 @@
   .buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(16 * var(--u)); margin-top: calc(12 * var(--u)); }
   .b { --s: 1; height: calc(72 * var(--u)); padding: 0 calc(36 * var(--u)); border: 0; border-radius: calc(36 * var(--u)); font-size: calc(26 * var(--u)); font-weight: 600; background: color-mix(in srgb, var(--text) 14%, var(--surface-2)); color: var(--text); transform: scale(var(--s)); transition: transform .15s; }
   .b.main { background: var(--accent); color: #090b10; }
-  .b:hover { filter: brightness(1.12); }
+  .b.held { display: inline-flex; align-items: center; gap: calc(12 * var(--u)); max-width: calc(600 * var(--u)); background: #131724; color: var(--text-2); outline: 1.5px solid rgba(232, 234, 240, .3); cursor: not-allowed; }
+  .b:hover:not(.held) { filter: brightness(1.12); }
   .b:focus-visible, :global(:root[data-input='pad']) .b:focus { --s: 1.04; outline: none; box-shadow: 0 0 0 calc(var(--gap) / var(--s)) var(--bg), 0 0 0 calc((var(--gap) + var(--ring)) / var(--s)) var(--accent); }
 </style>

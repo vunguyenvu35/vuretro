@@ -76,6 +76,15 @@ function mockGraphicsPlay(path) {
 }
 let gameExitedFn = () => {};
 
+// PLAY-LOCK-01: the one playing slot, as the backend keeps it. "#playing=<key>" is a page reloaded while that game is open
+// ("demo": the demo), "#playing=starting-<key>" while it starts; a key with a comma or a space is percent-encoded.
+let mockPlaying = null;
+function mockOpen(key, title, open = true) {
+  title ??= mockOverview().games.find((g) => g.path === key)?.title ?? key;
+  mockPlaying = { title, key, open };
+}
+const playingRoute = typeof location !== "undefined" ? /[#,]playing=(starting-)?([^,]+)/.exec(location.hash) : null;
+
 // STEAM-1 slice 3: "#steamplay=<case>" scripts Play on the mock Steam game (the backend's `pc-preparing` lines L1-L3 and
 // its answer): w1, w2 and w3 stop in that wait state until Stop waiting; fast starts the game 800 ms after Play (no card);
 // issue-<kind> rejects with that SteamIssue after 1.2 s. With it, or with "#quickexit=steamgame", the library has one Steam
@@ -132,6 +141,8 @@ function mockSteamPlay() {
 const goneMock = typeof location !== "undefined" && location.hash.includes("gonegames") ? {} : null;
 /** The `game-exited` listener of the page: outside Tauri it gets the `#quickexit=` payload once, 600 ms after it subscribed. */
 export function mockGameExitedListen(fn) {
+  const page = fn;
+  fn = (payload) => ((mockPlaying = null), page(payload));
   if (goneMock) goneMock.exited = fn;
   gameExitedFn = fn;
   // STEAM-STARTING-1: ui-shots puts another card beside the opening one (the setup card, a message card)
@@ -351,7 +362,7 @@ const homeSlots = (path) => {
 };
 const homeThumb = (path, slot) => (path === '/roms/snes/adventure.sfc' ? art(256, 224, 1, 'black') : art(256, 192, 11 * slot, 'scene'));
 
-let mockNative = [];
+let mockNative = playingRoute ? [{ id: 'sample-native', name: 'Sample Native Game', exe: '/games/sample/play', args: [], cover: null }] : []; // PLAY-LOCK-01
 // "#archive=<name>" in the address gives the wizard an archive to take (WIZ-ARCHIVE step 5a); "#archive" alone is
 // "arena". Names: arena (a 17.6 GB installed game), small (100 MB, 7z), rar (17.6 GB rar), installer,
 // disc, tight (an installer with little room left), assumed (size unknown), moved (staging beside the library),
@@ -403,10 +414,10 @@ const mock = {
     return g;
   },
   remove_native_game: async (a) => { mockNative = mockNative.filter((x) => x.id !== a.id); },
-  launch_native: async () => {},
+  launch_native: async ({ id }) => mockOpen(`native:${id}`, mockNative.find((g) => g.id === id)?.name),
   get_overview: async () => {
     if (lateLoad) await new Promise((r) => setTimeout(r, lateLoad));
-    return withoutGone(mockOverview());
+    return { ...withoutGone(mockOverview()), playing: mockPlaying };
   },
   set_rom_dir: async () => {},
   set_system_enabled: async () => {},
@@ -442,13 +453,14 @@ const mock = {
   set_core_options: async () => {},
   toggle_favorite: async () => true,
   import_bios: async ({ paths }) => paths.map((p) => ({ source: p, ok: false, message: 'Not available in browser preview' })),
-  launch_game: async ({ path } = {}) => { if (graphicsText) return mockGraphicsPlay(path); if (launchHeld) await new Promise((_, no) => (launchHeld = no)); if (slowLaunch) await new Promise((r) => setTimeout(r, 900)); },
+  launch_game: async ({ path } = {}) => { if (graphicsText) return mockGraphicsPlay(path).then(() => mockOpen(path)); if (launchHeld) await new Promise((_, no) => (launchHeld = no)); if (slowLaunch) await new Promise((r) => setTimeout(r, 900)); mockOpen(path); },
   // Stop waiting during a mock Play through Steam: the launch is cancelled, as the backend's waits do
   stop_game: async () => {
     if (steamPending) steamPending({ kind: 'cancelled', log: null, logShown: null });
+    else if (mockPlaying) gameExitedFn(gameExited(null));
     return true;
   },
-  play_steam_game: () => (steamOpens.played(), mockSteamPlay()),
+  play_steam_game: ({ key } = {}) => (steamOpens.played(), mockSteamPlay().then(() => mockOpen(key ?? MOCK_STEAM_GAME.path))),
   run_pc_installer: async () => 'GAME.EXE',
   run_pc_tool: async () => {},
   open_pc_folder: async () => {},
@@ -543,7 +555,7 @@ const mock = {
     const program = 'C:\\Program Files\\' + (profile.name || 'Game') + '\\' + pick.split('/').pop();
     return { entry: '/roms/pc/' + (profile.name || 'Game') + '.pcgame', program, programs: [program], profile, protection: [], notes: [], runtimes_failed: archiveScenario?.runtimesFailed === true };
   },
-  launch_demo: async () => {},
+  launch_demo: async () => mockOpen(null, 'demo'),
 };
 
 // ---- controls ----
@@ -753,6 +765,17 @@ if (goneMock) {
   wrap('get_overview', () => { if (goneMock.fail) throw 'the library cannot be read'; });
   for (const cmd of ['get_controls_for', 'get_controls_for_game', 'default_controls', 'get_game_override']) wrap(cmd, () => goneMock.slow && new Promise((r) => setTimeout(r, goneMock.slow)));
   for (const cmd of ['set_controls', 'set_controls_for', 'set_controls_for_game', 'set_game_settings', 'set_system_override', 'set_game_override', 'set_macros']) wrap(cmd, (a) => void goneMock.writes.push({ cmd, ...structuredClone(a) }));
+}
+
+if (playingRoute) {
+  const key = decodeURIComponent(playingRoute[2]);
+  mockOpen(key === 'demo' ? null : key, key === 'demo' ? 'demo' : undefined, !playingRoute[1]);
+  // ui-shots: what was asked of the backend about playing, and the game ending by itself
+  const lockMock = (globalThis.mockLock = { calls: [], end: () => gameExitedFn(gameExited(null)) });
+  for (const cmd of ['launch_game', 'play_steam_game', 'launch_native', 'launch_demo', 'stop_game']) {
+    const real = mock[cmd];
+    mock[cmd] = (a) => (lockMock.calls.push(cmd), real(a));
+  }
 }
 
 export { mock, DEFAULT_GAME };

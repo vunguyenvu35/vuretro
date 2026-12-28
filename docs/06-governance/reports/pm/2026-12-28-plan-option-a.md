@@ -14,7 +14,7 @@ The user chose it on 2026-12-28: "A: bản hoàn chỉnh Mac". The list is fixed
 
 **No stops until the final review** (the user, 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt"; reading and limits: CD-046 section 6). A choice with an expert recommendation follows it and goes into the [final review](final-review-option-a.md). In the table below, "approval by the user before code" now stops work only for what CD-046 section 6 keeps with the user: here anything that deletes the user's files (WIZ-ARCHIVE-CRASH), and "test all".
 
-**HOLD (the user, 2026-12-29: "Làm xong phần hiện tại thif merge vào main và hold lại"; [CD-046](../../decisions/CD-046.md) section 10).** PLAY-LOCK-01 and RAISE-WRONG-WINE-1 are finished, tested and merged; then option A pauses. WIN-41, SEC-AUDIT-1.x and WIZ-ARCHIVE start only on the user's word, whatever the table below says.
+**HOLD (the user, 2026-12-29: "Làm xong phần hiện tại thif merge vào main và hold lại"; [CD-046](../../decisions/CD-046.md) section 10).** PLAY-LOCK-01 (merged 2026-12-29, 5669f95) and RAISE-WRONG-WINE-1 are finished, tested and merged; then option A pauses. WIN-41, SEC-AUDIT-1.x and WIZ-ARCHIVE start only on the user's word, whatever the table below says.
 
 **Rules for every wave**
 - One run is 45 minutes or less, one role (PRO-37). One Rust build at a time (process.md, PRO-40).
@@ -27,7 +27,7 @@ The user approved tonight's recommendations in advance and expects a report on 2
 2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** RAISE-WRONG-WINE-1 (same file) is in progress on `design/RAISE-WIN41`; it is merged by itself before the hold.
 3. **SEC-AUDIT-1.3 step 1: merged 2026-12-29 (ef01b77)**, in the same build. DATA-SAFE-SAVES-1 E1 to E3 and SCAN-UNREADABLE-1 may start.
 4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** **E1 to E3: merged 2026-12-29 (868a941).** **SCAN-UNREADABLE-1: merged 2026-12-29 (9147dce).**
-5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **REN-04: merged 2026-12-29 (2707cff).** **PC-HANDOFF-1: merged 2026-12-29 (6283a17).** **In progress:** PLAY-LOCK-01, RAISE-WRONG-WINE-1; the rest is on hold. After the hold: SEC-AUDIT-1.3 step 2 not beside PLAY-LOCK-01 (same page files). SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
+5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **REN-04: merged 2026-12-29 (2707cff).** **PC-HANDOFF-1: merged 2026-12-29 (6283a17).** **PLAY-LOCK-01: merged 2026-12-29 (5669f95).** **In progress:** RAISE-WRONG-WINE-1; the rest is on hold. SEC-AUDIT-1.1 still waits for WIZ-ARCHIVE 4b.
 
 ## 0a. Where the Steam feature stops
 The user, 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc tính năng steam feature phải co điểm dừng". **Decided by the user** the same day, after the coordinator told them the stopping point: "Đồng ý, cứ làm tiếp tới khi xong" ([CD-046](../../decisions/CD-046.md) section 9). The fixed list of 37 does not change, and option A goes on in the order of this plan.
@@ -63,8 +63,8 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | REN-04 and WIZ-ARCHIVE-CRASH, designs | TA2 | nothing | CRASH: yes, if anything is removed without asking |
 | | WIZ-ARCHIVE 3b, repeat of the flaky test | T1 | a quiet Mac: **no other build for 30 min**; P-11 | P-11 |
 | **Tester round** | what the team can cover of the 18 tries (section 4) | T4 | STEAM-STARTING-1 and slice B merged for the Steam part; the rest can start when a build slot is free | none |
-| **3** | PLAY-LOCK-01 | E5 D1 T2 | STEAM-STARTING-1 merged | spec and screens approved; question 5 of section 5 |
-| | SEC-AUDIT-1.3 with 1.2, step 2 (the notices, ADR-014) | TA1 D1 E2 T1 | STEAM-STARTING-1 merged; not beside PLAY-LOCK-01 (same page files) | none (on recommendation) |
+| **3** | PLAY-LOCK-01 | done | **merged 2026-12-29 (5669f95)** | none; four additions in the final review |
+| | SEC-AUDIT-1.3 with 1.2, step 2 (the notices, ADR-014) | TA1 D1 E2 T1 | **on hold**; STEAM-STARTING-1 and PLAY-LOCK-01 merged | none (on recommendation) |
 | | PC-HANDOFF-1, code | done | **merged 2026-12-29 (6283a17)** | none |
 | | DEF-035 | done | **merged 2026-12-29 (5d47cbf)** | none |
 | | SEC-AUDIT-1.1, design, spec and words | TA1 BA1 D1 | design revision 3 and spec **ready** (bfa1c77) | ADR-015 accepted by the user (CD-048) |

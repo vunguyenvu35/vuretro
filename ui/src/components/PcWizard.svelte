@@ -6,6 +6,7 @@
   import { app, refresh, play, closePcWizard } from '../lib/store.svelte.js';
   import { toast, confirmDialog } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';
+  import { lockNote } from '../lib/playLock.js';
   import Select from './Select.svelte';
   import {
     newWizard, stepsOf, STEP_TITLES, nextStep, prevStep, canGoNext, canGoBack,
@@ -332,6 +333,7 @@
     }
   }
 
+  const locked = $derived(w.result ? lockNote(app, w.result.entry) : null); // PLAY-LOCK-01: another game is open or starting
   async function playNow() {
     await refresh();
     const g = app.overview?.games.find((x) => x.path === w.result.entry);
@@ -561,14 +563,14 @@
       </div>
 
       <footer>
-        {#if !gate.ok && w.step !== 'install' && !busy}<span class="why">{gate.why}</span>{/if}
+        {#if w.step === 'summary' && locked}<span class="why">{locked}</span>{:else if !gate.ok && w.step !== 'install' && !busy}<span class="why">{gate.why}</span>{/if}
         <span class="grow"></span>
         {#if w.step !== 'summary'}<button class="btn" type="button" class:ring={archives} bind:this={cancelBtn} disabled={busy && arc.phase === 'stopping'} onclick={cancel}>{busy ? card?.cancelLabel : 'Cancel'}</button>{/if}
         {#if cfg.mode === 'settings'}
           <button class="btn primary" type="button" disabled={saving || !sizeOk} onclick={saveSettings}>Save</button>
         {:else if w.step === 'summary'}
           <button class="btn" type="button" onclick={closePcWizard}>Done</button>
-          <button class="btn primary" type="button" onclick={playNow}>Play</button>
+          <button class="btn primary playnow" type="button" disabled={!!locked} onclick={playNow}>Play</button>
         {:else}
           <button class="btn" class:primary={!!w.archiveError} type="button" disabled={busy || !canGoBack(w)} onclick={back}>Back</button>
           {#if w.step === 'install' && w.error && w.installer}
@@ -654,5 +656,6 @@
   .result .file { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   /* only the buttons of the archive path (screen-spec 5); the old wizard keeps the look it had */
   .btn.ring:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .playnow:disabled { opacity: .45; }
   .why { color: var(--faint); font-size: 12px; }
 </style>
