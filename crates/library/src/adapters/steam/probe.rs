@@ -3,7 +3,7 @@
 //! then classified by its Windows program only. The supervisor, Play and Stop use this one rule.
 //! No environment and no credential is read, and no Wine process is started.
 
-use super::super::wine_procs::look::is_wineserver;
+use super::super::wine_procs::prefix::is_wineserver;
 use super::matching::{
     classify as kind_of, Drives, Kind, ProcInfo, ServerDir, Tie, Walks, WALK_BUDGET,
 };

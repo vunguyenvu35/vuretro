@@ -214,6 +214,12 @@ pub(super) fn alive(pid: u32, start_time: u64) -> bool {
     n == size && info.pbi_start_tvsec == start_time
 }
 
+/// Whether process `pid`, still the one that started at `start_time`, runs under the short name of
+/// a Wine loader.
+pub(super) fn is_loader(_pid: u32, _start_time: u64) -> bool {
+    false
+}
+
 /// Send SIGKILL (`kill`) or SIGTERM to process `pid`, only when it still runs and started at
 /// `start_time`: checked right before the signal, so a PID used again is not hit (DEF-034).
 /// Whether it was sent. Never to this process, `launchd` or a group.

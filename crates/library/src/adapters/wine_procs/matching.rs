@@ -31,6 +31,18 @@ pub struct ProcInfo {
     pub wine: bool,
 }
 
+/// Which processes a look takes for Wine's (tech design PC-HANDOFF-1, section 3). The owner of a look
+/// hands it in once; without one it is Steam's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Rule {
+    /// The first argument is a Windows path; arguments that said something are never read again.
+    #[default]
+    Steam,
+    /// Also a process with the short name of a Wine loader, whatever its arguments say (a game can
+    /// show `game.exe`); the arguments of a young process are read again at every look.
+    Games,
+}
+
 /// The process table a look reads (sysinfo's on the real machine): a command line is read when
 /// a process is first seen, and again only when asked (TA r9 test result ruling 4).
 pub trait ProcTable {
@@ -47,6 +59,16 @@ pub trait ProcTable {
 #[derive(Debug, Default)]
 pub struct ArgvRecheck {
     pending: Vec<u32>,
+    rule: Rule,
+}
+
+impl ArgvRecheck {
+    pub fn new(rule: Rule) -> ArgvRecheck {
+        ArgvRecheck {
+            pending: Vec::new(),
+            rule,
+        }
+    }
 }
 
 /// Whether a command line says nothing yet: empty, or the name of Wine's loader (`wine`,
@@ -251,6 +273,7 @@ enum Verdict {
 /// server name).
 #[derive(Default)]
 pub struct Tie {
+    rule: Rule,
     verdicts: Mutex<HashMap<u32, (u64, String, Verdict)>>,
     regions: Mutex<RegionStats>,
 }
@@ -292,6 +315,13 @@ fn order(kind: Kind) -> u8 {
 }
 
 impl Tie {
+    pub fn new(rule: Rule) -> Tie {
+        Tie {
+            rule,
+            ..Tie::default()
+        }
+    }
+
     /// The candidates of `procs` that hold `server` open, by their descriptors only (every one of
     /// them is looked at).
     pub fn ours<'a>(

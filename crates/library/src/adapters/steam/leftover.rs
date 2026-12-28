@@ -4,7 +4,7 @@
 //! prefix's now: `matching::Tie` with nothing remembered, repeated right before the signal.
 //! Nothing here starts a process.
 
-use super::super::wine_procs::look::{is_service, server_state, tied_now, Server};
+use super::super::wine_procs::prefix::{is_service, server_state, tied_now, Server};
 use super::matching::{classify, is_candidate, Drives, Kind};
 use super::{ChildSeen, EngineChoice, ProcInfo, SteamAdapter};
 use std::cell::Cell;

@@ -5,7 +5,7 @@
 
 use super::super::wine_procs::real::RealProcs;
 use super::super::{engines, machine, wine_installer};
-use super::matching::{ServerDir, WalkStep};
+use super::matching::{Rule, ServerDir, WalkStep};
 use super::{engine_copy, Built, ChildNow, EngineChoice, ProcInfo, ProcSys, Spawned, SteamSys};
 use crate::archive::staging::{FreeSpace, SysinfoFreeSpace};
 use std::io::Read;
@@ -28,7 +28,7 @@ impl RealSys {
     pub fn new(paths: Paths) -> RealSys {
         RealSys {
             paths,
-            procs: RealProcs::new(),
+            procs: RealProcs::new(Rule::Steam),
             steam_engine_stock: engine_copy::stock_forced(
                 std::env::var(engine_copy::OVERRIDE_VAR).ok().as_deref(),
             ),

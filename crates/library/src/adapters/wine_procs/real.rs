@@ -1,7 +1,7 @@
 //! The processes of the real machine: the one process table (sysinfo) with its reads, the tie to a
 //! prefix (`tie_macos`) and signals by PID. No environment is ever read (ADR-011).
 
-use super::matching::{look, ArgvRecheck, ProcTable};
+use super::matching::{look, ArgvRecheck, ProcTable, Rule};
 use super::{tie_macos, ProcInfo, ProcSys, ServerDir, WalkStep};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -17,10 +17,10 @@ pub struct RealProcs {
 }
 
 impl RealProcs {
-    pub fn new() -> RealProcs {
+    pub fn new(rule: Rule) -> RealProcs {
         RealProcs {
             table: std::sync::Mutex::new(sysinfo::System::new()),
-            recheck: std::sync::Mutex::new(ArgvRecheck::default()),
+            recheck: std::sync::Mutex::new(ArgvRecheck::new(rule)),
         }
     }
 }
