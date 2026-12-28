@@ -25,7 +25,10 @@ mod tests;
 const PASSING: Duration = Duration::from_secs(5);
 /// How often the programs that keep the session open are asked whether they still run.
 const FOLLOW: Duration = Duration::from_millis(500);
-/// How often a full look is taken while only an updater keeps the session open: has the game come?
+/// How often a full look is taken while something is waited for.
+const WAIT: Duration = Duration::from_millis(250);
+/// How often a full look is taken while only an updater or a program in doubt keeps the session
+/// open: has the game come?
 const SEEK: Duration = Duration::from_secs(2);
 /// The region-walk time of one look.
 const LOOK_WALK: Duration = Duration::from_millis(500);
@@ -65,6 +68,8 @@ pub struct Handoff {
     ended: bool,
     /// What keeps the session open.
     held: Vec<Key>,
+    /// What is held may be the prefix's or not: no look could be completed.
+    in_doubt: bool,
     /// Another program than an updater was seen: updaters are only waited for now.
     program_seen: bool,
     /// When the started process or the last program was gone.
@@ -102,6 +107,7 @@ impl Handoff {
             started,
             ended: false,
             held: Vec::new(),
+            in_doubt: false,
             program_seen: false,
             quiet_since: started,
             next_check: started,
@@ -140,9 +146,11 @@ impl Handoff {
             self.held.retain(|(pid, start)| sys.alive(*pid, *start));
             if self.held.is_empty() {
                 self.quiet_since = now;
-            } else if self.program_seen || now < self.next_look {
+            } else if (self.program_seen && !self.in_doubt) || now < self.next_look {
                 return false;
             }
+        } else if now < self.next_look {
+            return false;
         }
         self.look(now)
     }
@@ -189,14 +197,13 @@ impl Handoff {
 
     /// A full look: what keeps the session open now, or that it is over.
     fn look(&mut self, now: Duration) -> bool {
-        self.next_look = now + SEEK;
         let mut procs = self.sys.processes();
         procs.retain(|p| Rule::Games.takes(p));
         let there: HashSet<Key> = procs.iter().map(key).collect();
         self.first_seen.retain(|k, _| there.contains(k));
         self.elsewhere.retain(|k| there.contains(k));
-        for k in there {
-            self.first_seen.entry(k).or_insert(now);
+        for k in &there {
+            self.first_seen.entry(*k).or_insert(now);
         }
         procs.retain(|p| !self.elsewhere.contains(&key(p)));
 
@@ -208,8 +215,8 @@ impl Handoff {
             None => (Vec::new(), procs, false),
         };
         let mut seen = self.sort(&tied, now);
-        // an updater that ended since it was asked
-        if !self.held.is_empty() && !self.held.iter().any(|k| seen.updaters.contains(k)) {
+        // what was held ended since it was asked
+        if !self.held.is_empty() && !self.held.iter().any(|k| there.contains(k)) {
             self.quiet_since = now;
         }
         // a new process without a tie may be the game; what was cut may be a program from before
@@ -234,17 +241,35 @@ impl Handoff {
         }
         self.older_lives = seen.older || maybe_older;
         self.program_seen |= !seen.programs.is_empty();
-        if !starting && self.ends(&seen, complete, now) {
-            self.held.clear();
-            return self.end(match complete {
-                false => Some("the look was cut short"),
-                true => self.followed.then_some("no program left"),
-            });
-        }
-        self.held = seen.programs;
+        self.held = std::mem::take(&mut seen.programs);
         if !self.program_seen {
-            self.held.extend(seen.updaters);
+            self.held.append(&mut seen.updaters);
         }
+        self.in_doubt = false;
+        if !starting && self.held.is_empty() && self.ends(&seen, complete, now) {
+            if !complete {
+                // doubt goes to the game: what no look could decide about keeps the session open
+                for p in &untied {
+                    if !self.before.contains(&key(p)) && is_program(p) {
+                        self.held.push(key(p));
+                    }
+                }
+            }
+            if self.held.is_empty() {
+                return self.end(match complete {
+                    false => Some("the look was cut short"),
+                    true => self.followed.then_some("no program left"),
+                });
+            }
+            self.in_doubt = true;
+        }
+        self.next_look = if !self.held.is_empty() {
+            now + SEEK
+        } else if now < self.quiet_since + PASSING {
+            (now + WAIT).min(self.quiet_since + PASSING)
+        } else {
+            now + WAIT
+        };
         if !self.held.is_empty() {
             self.next_check = now + FOLLOW;
             if !self.followed {

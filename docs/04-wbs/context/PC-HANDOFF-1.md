@@ -57,7 +57,7 @@ Adapters are in `crates/library/src/adapters/`.
 - A new process without a tie or a name gets its own 5 s from when it was first seen; one that holds another prefix's server is told apart, so Steam beside a game adds no wait.
 - `prefix::tied_now(sys, rule, ...)` starts afresh (2c: `Rule::Games` after `-k` and before SIGKILL); `tied_with` goes on with a kept `Tie`.
 - `native.log` gets no line when nothing followed the started process, but for a look that was cut short.
-- Ta review of 2b (same note as 2a's): the six deviations are accepted. First in 2c, `handoff.rs`: a program still undecided after 5 s holds the session (after the BA corrects REQ-QEXIT-19), and a full look every 250 ms while waiting, not at every poll.
+- Ta review of 2b: the six deviations are accepted. Its two changes are made (own commit after 7ee6d1a): a new program still undecided after 5 s holds the session (`in_doubt`, a full look every 2 s), and a look every 250 ms while waiting.
 - 2c takes away both `expect(dead_code)`: on `impl Handoff` and on `class_of`.
 
 ## Commands and results
