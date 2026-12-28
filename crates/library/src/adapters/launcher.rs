@@ -1,4 +1,5 @@
 use super::bundle;
+use crate::saves;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -225,6 +226,14 @@ impl ProcessLauncher {
 
 impl Launcher for ProcessLauncher {
     fn spawn(&self, spec: &LaunchSpec) -> Result<Box<dyn GameProcess>, String> {
+        // Looked at here, so the reason comes at once, however slow the core is. The runner looks
+        // again and does not play over a save that it cannot read.
+        let game = spec.rom.file_stem().unwrap_or_default().to_string_lossy();
+        let save = self.paths.saves_dir().join(format!("{game}.srm"));
+        saves::read(&save).map_err(|e| {
+            log::error!("cannot read {}: {e}", save.display());
+            saves::unreadable(&game, &save)
+        })?;
         let log_path = self.paths.runner_log();
         if let Some(dir) = log_path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;

@@ -35,6 +35,9 @@ impl Emulator for core::Core {
     fn autosave_sram(&self, path: &Path, now: Instant) -> Result<Autosave> {
         core::Core::autosave_sram(self, path, now)
     }
+    fn has_save_memory(&self) -> bool {
+        core::Core::has_save_memory(self)
+    }
     fn next_disc(&self) -> Option<String> {
         let cb = crate::frontend::with(|fe| fe.disk)?;
         Some(crate::disc::swap_to_next(&cb))

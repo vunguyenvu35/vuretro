@@ -60,8 +60,13 @@ pub struct Core {
 }
 
 /// Whether a game of this core may carry on from where it was left (S11).
-pub fn carries_on(_core_stem: &str) -> bool {
-    true
+///
+/// On Dreamcast all games share one memory card and a state holds the whole card, so an old state
+/// would bring back old saves of every game. Whether that is so for GameCube is not known.
+pub fn carries_on(core_stem: &str) -> bool {
+    !["flycast", "dolphin"]
+        .iter()
+        .any(|core| core_stem.starts_with(core))
 }
 
 unsafe fn sym<T: Copy>(lib: &Library, name: &str) -> Result<T> {
@@ -276,16 +281,25 @@ impl Core {
         without: T,
         act: impl FnOnce(&mut Battery, &[u8]) -> std::io::Result<T>,
     ) -> Result<T> {
-        let Some(ram) = self.sram() else {
-            return Ok(without);
-        };
+        let ram = self.sram();
         let mut battery = self.battery.borrow_mut();
         let battery = match &mut *battery {
             Some(b) => b,
             // nothing was loaded into this core: what it has now counts as changed
             none => none.insert(Battery::open(path, &path.to_string_lossy())?),
         };
+        let ram = match ram {
+            Some(ram) => ram,
+            // none now and none before: as if it were empty
+            None if battery.is_without_memory() => &[],
+            None => return Ok(without),
+        };
         act(battery, ram).with_context(|| format!("cannot write {}", path.display()))
+    }
+
+    /// Whether the core lets us save for it, as far as is known at the start.
+    pub fn has_save_memory(&self) -> bool {
+        self.sram().is_some_and(|ram| !ram.is_empty())
     }
 
     pub fn load_state(&self, data: &[u8]) -> bool {

@@ -32,6 +32,13 @@ const REWIND_EVERY: u64 = 2;
 const REWIND_BYTES: usize = 64 * 1024 * 1024;
 /// How often the game's save memory is looked at.
 pub const SAVE_LOOK: Duration = Duration::from_secs(2);
+/// What is put after the name of a state that is or may be older than the game's own save, and of
+/// one that the core rejected or that cannot be read.
+const OLDER: &str = ".old";
+const UNUSABLE: &str = ".bak";
+/// A save this much newer than the state was not made by the same closing of the game.
+const STATE_AFTER_SAVE: Duration = Duration::from_secs(10);
+const SET_ASIDE_AGAIN: Duration = Duration::from_secs(30);
 /// How often the play time so far is reported.
 const PROGRESS_EVERY: Duration = Duration::from_secs(30);
 
@@ -123,6 +130,9 @@ pub struct Session {
     deadline: Instant,
     /// When the save memory is looked at next.
     next_save_look: Instant,
+    /// What to put after the name of the state to carry on from, which is not to be used again.
+    set_aside: Option<&'static str>,
+    next_set_aside: Instant,
     /// Why the last battery save failed, until one works.
     save_failed: Option<String>,
 
@@ -209,6 +219,8 @@ impl Session {
             frame_time: Duration::from_secs_f64(1.0 / cfg.fps),
             deadline: Instant::now(),
             next_save_look: Instant::now() + SAVE_LOOK,
+            set_aside: None,
+            next_set_aside: Instant::now(),
             save_failed: None,
             rewind,
             frames_run: 0,
@@ -252,21 +264,66 @@ impl Session {
         Ok(())
     }
 
-    /// Load the chosen slot, or carry on from where the game was left.
+    /// Load the chosen slot, or carry on from where the game was left (S11): never from a state
+    /// that is or may be older than the game's own save. Such a state is set aside, but not before
+    /// the first frame: a game that is closed until then changes nothing.
     fn begin(&mut self) -> Result<()> {
+        if !self.carries_on || !self.emulator.has_save_memory() {
+            // nobody can tell whether such a core saves something from now on
+            self.set_aside = Some(OLDER);
+        }
         if let Some(n) = self.start_slot.take() {
             self.slot = n;
             let note = self.apply(Act::LoadState)?;
             self.notice = note.map(|t| (t, Instant::now()));
-        } else if self.settings.resume && self.auto_state_path().is_file() {
-            let path = self.auto_state_path();
-            let note = match self.load_state_file(&path) {
-                Loaded::Yes => "carried on from where you left off",
-                _ => "could not carry on from the last game: starting over",
-            };
-            self.notice = Some((note.to_string(), Instant::now()));
+        } else if self.settings.resume {
+            self.notice = self.carry_on().map(|t| (t.to_string(), Instant::now()));
         }
         Ok(())
+    }
+
+    /// Load the state of the last game when it is the right one. Returns what to tell.
+    fn carry_on(&mut self) -> Option<&'static str> {
+        const OWN_SAVE: &str = "started from the game's own last save, not from where you left off";
+        let path = self.auto_state_path();
+        let state = self.files.modified(&path);
+        if !self.carries_on {
+            return state.map(|_| OWN_SAVE);
+        }
+        let Some(state) = state else {
+            // one that was set aside, and no new one: the last game did not end properly
+            let older = self.files.modified(&with_end(&path, OLDER));
+            return older.map(|_| OWN_SAVE);
+        };
+        // the order of the writes should have set it aside; this catches states of older versions
+        let save = self.files.modified(&self.sram_path);
+        if save.is_some_and(|save| save > state + STATE_AFTER_SAVE) {
+            self.set_aside = Some(OLDER);
+            return Some(OWN_SAVE);
+        }
+        if matches!(self.load_state_file(&path), Loaded::Yes) {
+            return Some("carried on from where you left off");
+        }
+        self.set_aside = Some(UNUSABLE);
+        Some("could not carry on from the last game: starting over")
+    }
+
+    /// Give the state that is not to be carried on from its other name. When that fails it is
+    /// tried again later.
+    fn set_state_aside(&mut self) {
+        let Some(end) = self.set_aside else { return };
+        let now = Instant::now();
+        let path = self.auto_state_path();
+        match self.files.rename(&path, &with_end(&path, end)) {
+            Ok(()) => log::info!("the state to carry on from is kept as {end}"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                log::warn!("cannot set the state to carry on from aside: {e}");
+                self.next_set_aside = now + SET_ASIDE_AGAIN;
+                return;
+            }
+        }
+        self.set_aside = None;
     }
 
     /// One pass of the loop: handle input, then either show the paused picture or run the core.
@@ -320,6 +377,9 @@ impl Session {
             pace(&mut self.deadline, self.frame_time);
         } else {
             self.run_core()?;
+            if Instant::now() >= self.next_set_aside {
+                self.set_state_aside();
+            }
             pace(&mut self.deadline, self.frame_time * self.plan.stretch);
         }
         Ok(())
@@ -969,7 +1029,7 @@ impl Session {
     /// Say that the game was left, then save the preview image, the save RAM and, when asked, the
     /// place to carry on from. A game that has not run one frame has nothing to save, and a state
     /// of it would replace a good one.
-    fn finish(&self) {
+    fn finish(&mut self) {
         self.events.emit(Event::Exit {
             played_secs: self.played.as_secs(),
         });
@@ -986,12 +1046,15 @@ impl Session {
                 }
             }
         }
+        self.set_state_aside();
         match self.emulator.save_sram(&self.sram_path) {
             Ok(0) => {}
             Ok(n) => log::info!("saved {n} bytes of save RAM"),
-            Err(e) => log::error!("cannot save save RAM: {e}"),
+            Err(e) => log::error!("cannot save save RAM: {e:#}"),
         }
-        if self.settings.resume {
+        if self.set_aside == Some(UNUSABLE) {
+            log::warn!("the state that could not be used stays, no new one is written");
+        } else if self.settings.resume && self.carries_on {
             match self.emulator.save_state() {
                 Some(state) => match self.files.write(&self.auto_state_path(), &state) {
                     Ok(_) => log::info!("saved the game to carry on from it next time"),
@@ -1001,6 +1064,12 @@ impl Session {
             }
         }
     }
+}
+
+fn with_end(path: &Path, end: &str) -> PathBuf {
+    let mut name = path.to_path_buf().into_os_string();
+    name.push(end);
+    name.into()
 }
 
 /// The reason a save failed, in words for the title bar.

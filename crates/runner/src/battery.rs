@@ -1,5 +1,6 @@
 //! A console game's battery save on the disk (`saves/<game>.srm`) and its two earlier copies
-//! (`.srm.bak`, `.srm.bak2`): the rules S1 to S7, S13 and S15 of DATA-SAFE-SAVES-1. Takes bytes and
+//! (`.srm.bak`, `.srm.bak2`): the rules S1 to S7, S13 to S15, and the part of S11 that
+//! belongs to a write, of DATA-SAFE-SAVES-1. Takes bytes and
 //! knows no core.
 
 use anyhow::{Context, Result};
@@ -94,7 +95,18 @@ impl Battery {
 
     /// Write `memory` if the game changed it. Returns the bytes written. On an error the save on
     /// the disk is as it was, and the next call tries again.
+    ///
+    /// Called at the end for every core: one that never offered memory may write this file itself
+    /// when it is unloaded, right after this, so the save from the start is copied now (S14).
     pub fn save(&mut self, memory: &[u8]) -> io::Result<usize> {
+        if self.is_without_memory() && memory.is_empty() {
+            if let Some(start) = self.start.take_if(|start| !is_blank(start)) {
+                if let Err(e) = self.keep(&start, false) {
+                    log::warn!("cannot keep a copy of the save from the start: {e}");
+                    self.start = Some(start);
+                }
+            }
+        }
         if self.is_saved(memory) {
             return Ok(0);
         }
@@ -114,7 +126,7 @@ impl Battery {
                 log::warn!("the core offered its save memory too late to load the save into it");
                 self.said_late = true;
             }
-            if let Err(e) = self.keep(&start) {
+            if let Err(e) = self.keep(&start, late) {
                 if late {
                     // the game never saw this save, so what it has is no progress on it
                     self.start = Some(start);
@@ -128,9 +140,11 @@ impl Battery {
         if let Some(old) = saves::read(&self.path)? {
             let no_room = |room| !late && without_tail(&old).len() > room;
             if !is_blank(&old) && (is_blank(bytes) || self.room.is_some_and(no_room)) {
-                self.keep(&old)?;
+                self.keep(&old, late)?;
             }
         }
+        self.set_state_aside();
+        step();
         safe_file::replace(&self.path, |f| {
             step();
             f.write_all(bytes)?;
@@ -178,6 +192,24 @@ impl Battery {
         }
     }
 
+    /// A state to carry on from holds an older save than the one that is written now, so it gets
+    /// another name first (S11). The save is worth more: a failure is only logged, and the times
+    /// of the two files tell at the next start.
+    fn set_state_aside(&self) {
+        let state = self.path.with_extension("stateauto");
+        match std::fs::rename(&state, self.path.with_extension("stateauto.old")) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                log::warn!("cannot set {} aside: {e}", state.display());
+            }
+            _ => {}
+        }
+    }
+
+    /// The core has not offered any save memory so far.
+    pub fn is_without_memory(&self) -> bool {
+        self.is_late() && self.seen.is_none()
+    }
+
     fn is_late(&self) -> bool {
         self.room == Some(0)
     }
@@ -186,7 +218,7 @@ impl Battery {
     /// second is a good one that is longer. With late memory every session starts without its save,
     /// so there a good second copy, the oldest, always stays. There is always a whole copy of what
     /// was there.
-    fn keep(&self, save: &[u8]) -> io::Result<()> {
+    fn keep(&self, save: &[u8], late: bool) -> io::Result<()> {
         let (first, second) = (self.copy(1), self.copy(2));
         let before = saves::read(&first)?;
         if before.as_deref() == Some(save) {
@@ -196,7 +228,7 @@ impl Battery {
         let moves = before.is_some_and(|before| {
             !is_blank(&before)
                 && !oldest.is_some_and(|oldest| {
-                    !is_blank(&oldest) && (self.is_late() || is_longer(&oldest, &before))
+                    !is_blank(&oldest) && (late || is_longer(&oldest, &before))
                 })
         });
         safe_file::replace(&first, |f| {
@@ -639,7 +671,8 @@ pub(crate) mod tests {
         for save in [B, &B[..10]] {
             let s = Saves::with(&[("game.srm", A)]);
             let (mut battery, _) = s.start(&[]);
-            for blank in [&[][..], ZERO, FF] {
+            battery.look(&[], Instant::now()).unwrap(); // not there yet
+            for blank in [ZERO, FF] {
                 assert_eq!(battery.save(blank).unwrap(), 0);
             }
             assert_eq!((s.srm(), s.names()), (some(A), vec!["game.srm".into()]));
