@@ -45,10 +45,14 @@ Context note of STEAM-STARTING-1 (process.md, PRO-37). At most 80 lines: shorten
 ## Run 0 (engineer, 2026-12-28; handoff `docs/08-implementation/reports/engineer/2026-12-28-handoff-steam-starting-1-run-0-r1.md`)
 - `steam/window.rs`: the rule and the log lines; `steam/window_macos.rs`: the list and the Dock check. `SteamAdapter::window_look(watch, procs, since, wanted, off_screen_counts)` answers `WindowSeen { there, helper, update, odd }`. Nothing in the app calls it yet: run 2 does, with one `WindowWatch` per opening and the same `procs` as its other checks.
 - One start in the test prefix (r3.1 copy, signed in, busy Mac): helper process seen at 37.9 s, main window (1152 x 721) and a second one (630 x 397) at 77.1 s, both of the helper, layer 0, on screen. No window of `steam.exe` was seen.
-- **For the TA before run 1:** the helper has a hidden 500 x 500 window from 46.9 s, on layer 0, 30 s before Steam's window. It fits the size, so the line "Yes, not on screen" is true as soon as the helper is a Dock app for 1 s. Five other Mac processes and Wine's explorer have the same one, so it is not Steam's. Proposal: a hidden window of exactly 500 x 500 never counts. Not built: it changes the design.
-- The 30 s rule for an unreadable list would have ended the card at about 68 s, 9 s before the window.
-- Open for the TA: does an odd window count on another layer than 0? The rule's first line says no (built so), its table "another size, layer or owner" says yes.
-- Cost of a look without the process list: median 4.3 ms, slowest 133 ms on a busy Mac (budget 10 ms).
+- The helper has a hidden 500 x 500 window from 46.9 s, as other Mac apps do. The TA ruled on this and the limits: design section 2.1 (W1 to W4). W1 is built.
+
+## Run 2 (engineer, 2026-12-28; handoff `docs/08-implementation/reports/engineer/2026-12-28-handoff-steam-starting-1-run-2-r1.md`)
+- Adapter: `open_started`, `uninstall_started`, `launch_started`, `window_look`, `steam_alive`, `steam_there`, `log_path` (`steam/mod.rs`; the looks are in `steam/window.rs`, `look_for_opening`).
+- Core: `App::on_steam_news(tell)` is called on the pressing thread at the press, before Steam is asked, and at every later change by a press, Play, quit, Remove Steam or `steam_sign_shown`. `steam_news()` gives the status when the page was not told it yet. `steam_tick` = `steam_watched_look` (can take seconds) + `steam_news_of`, which looks again when any status was numbered since.
+- Shell: `commands/steam.rs`: `publish` is the only sender of `steam-state` (one lock over make and send); `watch_openings` is the one thread, at least 100 ms between looks; `steam_sign_shown({sign, id})`; `logShown` is filled in answers and events.
+- A look with the process list took 32 and 44 ms (median, debug build, load 56 and 70), so by W4 the list is read every 2 s while Steam runs. Without Steam it is read at every look, so that a restart of 9 s does not look like 10 s.
+- src-tauri without `ui/dist`: `TAURI_CONFIG='{"build":{"frontendDist":"<folder with an index.html>"}}'`.
 
 ## Commands and results
 - `sh docs/03-design/STEAM-STARTING-1/render-mockup.sh`: headless Chrome, board.png looked at.
@@ -58,6 +62,6 @@ Context note of STEAM-STARTING-1 (process.md, PRO-37). At most 80 lines: shorten
 
 ## Left to do
 - The backlog row: PM.
-- ta: the two points of run 0 above.
-- Engineer: runs 1 to 5 of design section 8.
+- ta: INTERFACE-SPEC 2.8 (the status fields, `steam_sign_shown`), with the merge.
+- Engineer: join the page's branch (conflict in `docs/01-business-analysis/spec/steam.md`), then a try of the whole in the app.
 - Engineer, then Tester: after the design; slice A of DEF-034 merges first.
