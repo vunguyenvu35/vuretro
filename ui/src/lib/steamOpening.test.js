@@ -740,6 +740,22 @@ test('a message card: off Home A shows beside it, on Home A takes the place and 
   }
 });
 
+test('R1: a failure on Home waits behind Play’s card and comes back after it; off Home both have their own place', () => {
+  for (const home of [false, true]) {
+    const p = page(opening());
+    p.c.context({ home, playWait: true, play: true });
+    p.at(5000);
+    p.c.status(ended('closed', {}, { log: '/Users/me/logs/steam.log', logShown: '~/logs/steam.log' }));
+    p.c.context({ message: true });
+    assert.ok(p.c.view.failure);
+    assert.equal(p.c.view.hideMessage, home);
+    p.c.context({ playWait: false, play: false });
+    assert.ok(p.c.view.failure, 'kept');
+    assert.equal(p.c.view.hideMessage, false);
+    assert.deepEqual(p.calls, []);
+  }
+});
+
 test('H: with a game open A and B show on Home too (they stand above its banner), and a toast hides neither nor stops B', () => {
   const p = page(status());
   p.c.context({ home: true, playing: true, toast: true });
@@ -939,7 +955,7 @@ test('at most one card is in the place, in the order of the spec, for every comb
     const a = on.opening && !on.play;
     assert.equal(!!v.opening, a, JSON.stringify(on));
     assert.equal(!!v.notice, on.notice && !on.opening && !on.play && !on.setup && !on.message && !on.components, JSON.stringify(on));
-    assert.equal(v.hideMessage, a && on.home, JSON.stringify(on));
+    assert.equal(v.hideMessage, (a || on.play) && on.home, JSON.stringify(on));
     assert.equal(v.hideComponents, a || (on.home && on.message), JSON.stringify(on));
   }
 });

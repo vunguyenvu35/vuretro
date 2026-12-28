@@ -422,6 +422,15 @@ async function order(d, page, bad) {
   await d.expect('the message is back after A', { a: null, b: null, qx: /closed right after/ });
   await d.x('.qx .x');
   await d.expect('B on Home', { b: B1 });
+  // Home: the opening fails with a log while Play waits: Play's card alone, then the failure (page test r2, R1)
+  await d.load('home,steamplay=w1,steamopen=closedlog');
+  await d.openOnHome();
+  await page.evaluate(`document.querySelector('section.home [data-play]').click()`);
+  await d.skip(3000);
+  await d.expect('R1, a failure behind Play’s card', { a: null, qx: null, play: /^Starting Steam/ });
+  await page.evaluate(`[...document.querySelectorAll('.sw button')].find((b) => b.textContent.trim() === 'Stop waiting').click()`);
+  await sleep(100);
+  await d.expect('R1, the failure after Play’s card', { play: null, qx: /^Steam did not open/ });
   // Home: the Playing banner keeps the place; a toast lies over it, and B's time stands still under it
   await d.load('home,steamplay=fast,steamopen=cold,leftover');
   await page.evaluate(`document.querySelector('section.home [data-play]').click()`);
