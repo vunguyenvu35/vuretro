@@ -3,14 +3,14 @@ id: TD-SEC-AUDIT-1.3
 status: review
 date: 2026-12-28
 author-role: ta
-sources: docs/04-wbs/backlog.md (SEC-AUDIT-1.3, 1.2, 1.1); docs/06-governance/reports/pm/2026-12-28-plan-option-a.md (section 3); docs/02-architecture/DATA-DICTIONARY.md (sections 2, 3, Q-2, Q-4); code of main at 9622034, read only (store.rs, service.rs, ports.rs, model.rs, archive.rs, storage.rs, native_installer.rs, files.rs, session.rs); docs/01-business-analysis/spec/data-files.md (Q-01 to Q-07, N1 to N11); docs/01-business-analysis/spec/pc-game-removal.md (REQ-LO-01 to 04)
+sources: docs/04-wbs/backlog.md (SEC-AUDIT-1.3, 1.2, 1.1); docs/06-governance/reports/pm/2026-12-28-plan-option-a.md (section 3); docs/02-architecture/DATA-DICTIONARY.md (sections 2, 3, Q-2, Q-4); code of main at 9622034, read only (store.rs, service.rs, ports.rs, model.rs, archive.rs, storage.rs, native_installer.rs, files.rs, session.rs); docs/01-business-analysis/spec/data-files.md (Q-01 to Q-08, N1 to N11); the user in chat, 2026-12-28 (choice 5); docs/01-business-analysis/spec/pc-game-removal.md (REQ-LO-01 to 04)
 links: docs/01-business-analysis/spec/data-files.md; docs/04-wbs/context/SEC-AUDIT-1.3.md; docs/02-architecture/ARCHITECTURE.md (section 7); docs/02-architecture/SECURITY-PRIVACY.md (section 7)
 ---
 Role: ta
 
 # Tech design: SEC-AUDIT-1.3 with 1.2, no data lost through a damaged file or a half-finished save
 
-Covers `settings.json` and `library.json` only. Step 1 is the safe reading and saving, and the protection of Windows games' folders. Step 2 is the message to the person. Revision 2 (2026-12-28) answers the BA's Q-01 to Q-07 (section 12). The choices are taken on recommendation, for the user's final review; the user has not approved them one by one.
+Covers `settings.json` and `library.json` only. Step 1 is the safe reading and saving, and the protection of Windows games' folders. Step 2 is the message to the person. Revision 2 (2026-12-28) answers the BA's Q-01 to Q-07 (section 12). The choices are taken on recommendation, for the user's final review; the user has not approved them one by one, except choice 5: **approved by the user on 2026-12-28** (section 10).
 
 ## 1. Does the code really do this? Yes
 
@@ -68,14 +68,15 @@ Two more facts shape the rule:
 
 | Moment | Why |
 |---|---|
-| `settings.json` was damaged, could not be read, or is missing while game folders exist | the linked folder may have been in it. A `newer` file does not count |
+| `settings.json` was damaged, could not be read, or is missing while game folders exist | the linked folder may have been in it |
+| `settings.json` is from a newer version and has no linked folder that we can read (Q-08) | the newer version may keep it under another name. A newer file with a readable linked folder sets no marks |
 | a load after a restore gives another linked folder than before | the restored file is good, but the old link is gone |
-| a save changes or removes the linked folder | the person unlinked a folder; they did not remove its games |
+| a save changes or removes the linked folder | the person unlinked a folder; they did not remove its games. Approved by the user (choice 5) |
 
 **Order:** copy, marks, write. If a mark cannot be made, the settings are not saved (R9), so the next start sees the same old file and tries again.
 
 **A second check, for the run in which marking failed** (a full disk is just when a person opens Disk space). `native_installer.rs:425-437` hands `library_pc` to `storage.rs`; it passes "unknown" instead when:
-- `settings.json` is missing, unreadable or damaged on disk; or
+- `settings.json` is missing, unreadable or damaged on disk, or newer without a readable linked folder; or
 - the file names a linked folder that is not there, or whose Windows games are not in `library_pc`. The folder is scanned for this only when `library_pc` has no file below it.
 
 "Unknown" already means: nothing is left behind and nothing is cleaned (REQ-LO-03). So a person who never saved a setting is offered no leftovers until the first save; agreeing to install a Windows game is such a save.
@@ -137,7 +138,7 @@ The app speaks English. "Show folder" opens `damaged/`.
 | Library, whole | **Your library information could not be read.** Play time, favorites, names and collections start again from empty. Your games and saves are not affected. A copy of the damaged file was kept. [Show folder] |
 | Settings, part or whole | **Your settings file was damaged.** Some settings are back to their standard values. If you had linked a folder, link it again to see its games. Your games and saves are not affected. A copy of the damaged file was kept. [Show folder] |
 | A file cannot be opened | **vuretro cannot open its {library / settings} file.** The file was left as it is. Changes you make now will not be kept. Close vuretro, make sure your account can open the file, then start vuretro again. [Show folder: the data folder] |
-| A save failed | **Your last changes are not saved yet.** {The disk is full. Free some space. / vuretro could not write to its data folder.} vuretro tries again at your next change. Until then, closing it loses them. |
+| A save failed | **Your last changes are not saved yet.** {The disk is full. Free some space. / vuretro could not write to its data folder.} vuretro tries again at your next change. Until then, closing it can lose them. |
 
 "A copy was kept" shows only when it is true. The start notice shows only when this start made a new copy, or could make none: that is "once per damaged file" (16f) with nothing more to store. The save notice shows once, until a save works again.
 
@@ -206,6 +207,10 @@ Temporary folders and made-up data only. No app, no Wine. All in `vuretro-librar
 | N18 | `{}` loads with defaults, no copy; a file with a byte-order mark loads whole, no copy | E2 | R1, R3 |
 | N19 | A save failed, the cause is gone, `retry()`: the change is in the file; nothing pending: no write | E4 | R8 |
 
+| N20 | A marked game folder with a saves file: "Remove from library" (`remove_pc_game`) deletes the folder, mark included; another marked folder stays | E3 | R14 (19h) |
+| N21 | The last `retry()` fails: it returns, once, with no wait and no panic, and the quit step still says "go on". Real closing is checked by the Tester in V2 | E4 | R8 (20c) |
+| N22 | Newer settings without a readable linked folder: marked, and unknown until saved. Newer with a linked folder: no marks | E3 | R14 (Q-08) |
+
 The existing tests of `store.rs` and `storage.rs` stay green unchanged. **Real machine:** none for step 1. A real full disk and a power cut are not tried; T11 stands for the first.
 
 ## 7. Other files saved the same way (listed, not in this item)
@@ -246,10 +251,10 @@ Already safe (temporary, then rename): `pc_profile.rs`, the program icons, Steam
 
 | Run | Role | Work | Minutes |
 |---|---|---|---|
-| S0 | BA | Spec `data-files.md`: done. S0b: take in section 12 (19a and 19b to step 1, R8, R10, `{}`, the mark), and the exception in REQ-LO-01 | 15 |
+| S0 | BA | Spec `data-files.md`: done. S0b, section 12 and the exception in REQ-LO-01: done | 0 |
 | E1 | Engineer | Short plan. T11, T12, T14, T15, T17, N2, N3 red, then `safe_file.rs`, saving through it, `data.log` | 45 |
 | E2 | Engineer | T1 to T10, T13, T16, T18 to T20, N1, N17, N18 red, then `lenient.rs`, copies, states; timing | 45 |
-| E3 | Engineer | N10 to N16 red, then the marks and the second check; handoff | 45 |
+| E3 | Engineer | N10 to N16, N20, N22 (N10, N11, N14, N22 red first), then the marks and the second check; handoff | 45 |
 | V1 | Tester | fmt; clippy and tests of `vuretro-library`; build and tests of its dependent `src-tauri`; two or three rules broken on purpose, R14 among them | 45 |
 | C1 | TA | Conformance; DATA-DICTIONARY 1 to 3, Q-2, Q-4; TROUBLESHOOTING lines for its owner | 20 |
 | | | **Step 2, after STEAM-STARTING-1 is merged; ADR-014 needs the user** | |
@@ -259,11 +264,13 @@ Already safe (temporary, then rename): `pc_profile.rs`, the program icons, Steam
 | E5 | Engineer | The page and the mock | 40 |
 | V2 | Tester | Step 2 | 40 |
 
-**E1 can start now**; S0b must be done before E2. E1, E2 and E3 share one branch and one merge. If E2 does not fit, `lenient.rs` with T1 to T4, T6 and T9 is its own run.
+**E1 can start now**, then E2 and E3. E3 is not split and has no switch: the user has decided choice 5. E1, E2 and E3 share one branch and one merge. If E2 does not fit, `lenient.rs` with T1 to T4, T6 and T9 is its own run.
 
 Step 1 changes `store.rs`, `storage.rs`, `native_installer.rs`, `adapters/mod.rs` and two new files. None is in the file list of STEAM-STARTING-1, DEF-034 or PC-HANDOFF-1 (PM plan, section 2). WIZ-ARCHIVE 3b (wave 4) also changes `native_installer.rs`, in other places; it is rebased later anyway.
 
-## 10. Choices, taken on recommendation, for the user's final review
+## 10. Choices
+
+**Choice 5 is approved by the user**, in chat, 2026-12-28: "Thôi mời dọn", to the question "Khi bạn bỏ liên kết thư mục game, app thôi mời dọn game Windows trong đó chứ?". They were told: the clean-up button can then not lose saves; folders that really were left behind at that time must be deleted by hand; "Remove from library" still deletes a game. This changes their decision of 2026-12-07 (Q2 = a, REQ-LO-01). For an unlinked folder that holds. For every case it is too strong: the two gaps named at the end of 2a stay open (a folder that cannot be listed; a restore when no mark can be made). The other five are taken on recommendation, for the user's final review.
 
 | # | Choice | Taken | The other way |
 |---|---|---|---|
@@ -271,7 +278,7 @@ Step 1 changes `store.rs`, `storage.rs`, `native_installer.rs`, `adapters/mod.rs
 | 2 | Damaged copies to keep | 5 per file, the oldest always | All, for ever |
 | 3 | Copies of files from a newer version | Counted apart, also 5 | In the same 5: a damaged copy can be pushed out |
 | 4 | Folders marked `kept` | Never offered for cleaning again; some room may stay taken | Unmark when the game is seen again: more room, a little more risk |
-| 5 | **The person unlinks or changes the linked folder themselves** | Its Windows games are protected too. This changes today's behaviour (REQ-LO-01) | As today: Disk space offers them, saves included, as "left behind by a removed game" |
+| 5 | **The person unlinks or changes the linked folder themselves** | **Approved by the user.** Its Windows games are protected too | Not chosen: as today, Disk space offers them, saves included, as "left behind by a removed game" |
 | 6 | Closing the app | One more try to save | Changes since the failed save are lost |
 
 ## 11. Not verified
@@ -293,3 +300,4 @@ Step 1 changes `store.rs`, `storage.rs`, `native_installer.rs`, `adapters/mod.rs
 | Q-05 | Both sentences added to the proposed words; the Designer decides the final ones |
 | Q-06 | `{}` is not damage and loads with defaults; the byte-order mark is skipped, no copy (R2, R3) |
 | Q-07 | Step 1 may be merged alone; a build handed over with it needs the sentence of section 4; the final build needs step 2 |
+| Q-08 | Yes, as the BA recommends: a newer settings file with no linked folder that we can read sets the marks (2a, N22). The only cost is that of every mark: a real leftover of that moment is no longer offered |
