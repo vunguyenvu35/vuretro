@@ -42,15 +42,22 @@ Context note of STEAM-STARTING-1 (process.md, PRO-37). At most 80 lines: shorten
 - The user, "Duyệt, hiện suốt" (relayed): the screens. ADR-013 was accepted separately the same day. The spec: "Duyệt", same day (its D-03), except the 900 s case with an unreadable window list, which the user was not told.
 - REQ-STEAMSTART-01..11, AC-ST-01..13, AC-ST-A1..A3. Q-02 to Q-04 closed (ta): 15 min in all; the 30 s rule also for an odd window on screen; its end is `unknown`.
 
+## Run 0 (engineer, 2026-12-28; handoff `docs/08-implementation/reports/engineer/2026-12-28-handoff-steam-starting-1-run-0-r1.md`)
+- `steam/window.rs`: the rule and the log lines; `steam/window_macos.rs`: the list and the Dock check. `SteamAdapter::window_look(watch, procs, since, wanted, off_screen_counts)` answers `WindowSeen { there, helper, update, odd }`. Nothing in the app calls it yet: run 2 does, with one `WindowWatch` per opening and the same `procs` as its other checks.
+- One start in the test prefix (r3.1 copy, signed in, busy Mac): helper process seen at 37.9 s, main window (1152 x 721) and a second one (630 x 397) at 77.1 s, both of the helper, layer 0, on screen. No window of `steam.exe` was seen.
+- **For the TA before run 1:** the helper has a hidden 500 x 500 window from 46.9 s, on layer 0, 30 s before Steam's window. It fits the size, so the line "Yes, not on screen" is true as soon as the helper is a Dock app for 1 s. Five other Mac processes and Wine's explorer have the same one, so it is not Steam's. Proposal: a hidden window of exactly 500 x 500 never counts. Not built: it changes the design.
+- The 30 s rule for an unreadable list would have ended the card at about 68 s, 9 s before the window.
+- Open for the TA: does an odd window count on another layer than 0? The rule's first line says no (built so), its table "another size, layer or owner" says yes.
+- Cost of a look without the process list: median 4.3 ms, slowest 133 ms on a busy Mac (budget 10 ms).
+
 ## Commands and results
 - `sh docs/03-design/STEAM-STARTING-1/render-mockup.sh`: headless Chrome, board.png looked at.
-- No cargo, no npm; no app was started.
 
 ## Do not read again
 - STEAM-1 screen spec, except 2.3, 2.7, 2.8, 4.3, 4.4 and 6.
 
 ## Left to do
 - The backlog row: PM.
-- ta: the watch of Steam while B is drawn, 5 min.
-- The user: ADR-013. Engineer: runs 0 to 5 of design section 8, after slice A.
+- ta: the two points of run 0 above.
+- Engineer: runs 1 to 5 of design section 8.
 - Engineer, then Tester: after the design; slice A of DEF-034 merges first.
