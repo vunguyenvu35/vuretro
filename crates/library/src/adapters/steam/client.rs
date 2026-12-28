@@ -92,12 +92,11 @@ impl SteamAdapter {
     }
 
     /// Start `steam.exe` with `arg`. When Steam does not run yet its log starts anew, the one before
-    /// kept as `steam.log.1`. Only a
-    /// start of Steam itself (`Silent`, `Plain`) is followed as the app's `steam.exe`; a
-    /// hand-off is let go.
+    /// kept as `steam.log.1`. Only a start of Steam itself (`Silent`, `Plain`) is
+    /// followed as the app's `steam.exe`; a hand-off is let go.
     /// When Steam itself starts, its engine is named in the log and the Mac driver's values are
-    /// written first (STEAM-TRAY-1); a hand-off writes nothing. Whether
-    /// it was such a cold start. The caller holds the turn (`turn_to_start`).
+    /// written first (STEAM-TRAY-1); a hand-off writes nothing. Whether it was
+    /// such a cold start. The caller holds the turn (`turn_to_start`).
     pub(super) fn start(&self, engine: &EngineChoice, arg: SteamArg) -> Result<bool, String> {
         let steam_log = self.steam_log();
         let wine = engine.wine.as_path();
@@ -112,7 +111,7 @@ impl SteamAdapter {
         let built = command::build(&self.paths, wine, self.sys.machine(), Action::Steam(arg));
         let child = self.sys.spawn(&built, &steam_log)?;
         match arg {
-            SteamArg::Silent | SteamArg::Plain => self.follow_child(child),
+            SteamArg::Silent | SteamArg::Plain if cold => self.follow_child(child),
             _ => child.detach(),
         }
         Ok(cold)

@@ -45,7 +45,7 @@ struct PrefixLook {
 }
 
 /// Windows' own background services, from the system folders only.
-fn is_service(p: &ProcInfo) -> bool {
+pub(super) fn is_service(p: &ProcInfo) -> bool {
     let Some(program) = program_of(&p.cmd) else {
         return false;
     };

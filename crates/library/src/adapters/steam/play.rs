@@ -6,6 +6,7 @@
 //! SIGKILL to those still there after `stop_grace`. Steam and its wineserver are never touched.
 
 use super::command::{self, Action, SteamArg};
+use super::leftover::is_service;
 use super::matching::{classify, Drives, Kind, ProcInfo, RegionStats, Tie};
 use super::probe::{server_seen, tied, tied_to, Look};
 use super::registry::parse_active_user;
@@ -38,7 +39,7 @@ struct PlayOps<'a> {
 
 impl PlayOps<'_> {
     /// What each process of the Steam prefix is, now; Steam and the game are walked first and
-    /// "other" only when `others`. With it, the `steam.exe` the app started, as this look sees it.
+    /// "other" only when `others`, Windows' own services left out. With it, the `steam.exe` the app started, as this look sees it.
     fn look(&self, others: bool) -> (Vec<Kind>, ChildSeen, bool) {
         let procs = self.a.sys.processes();
         let server = self.a.sys.server_dir(&self.a.prefix());
@@ -56,6 +57,7 @@ impl PlayOps<'_> {
             &look,
         )
         .into_iter()
+        .filter(|p| !(others && is_service(p)))
         .map(|p| classify(p, &self.drives, self.install_dir))
         .collect();
         let server_seen = others && server_seen(self.a.sys.as_ref(), server.as_ref(), &procs);
@@ -85,7 +87,8 @@ impl LaunchOps for PlayOps<'_> {
             ChildSeen::Exited(_) => SteamChild::Exited,
         }
     }
-    // anything of the prefix: a tied process of any kind, its wineserver, or the app's child
+    // a tied program (Steam's own update too), the prefix's wineserver, or the app's child; not a
+    // service alone: a dead session may have left it (DEF-034)
     fn prefix_seen(&self) -> bool {
         let (kinds, child, server) = self.look(true);
         !kinds.is_empty() || server || matches!(child, ChildSeen::Running(_))
