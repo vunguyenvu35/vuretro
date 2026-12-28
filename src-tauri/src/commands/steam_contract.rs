@@ -2,6 +2,8 @@
 //! goes through the real `App` and the shell's own step to the page; what comes out as JSON is
 //! `ui/src/lib/steamOpening.contract.json`. The page's test (`steamOpening.contract.test.js`) feeds
 //! that file to the page's module, and checks the calls in it, which are made here in return.
+//! The closed lists of names (failure kinds, setup steps, states, wait lines) are in
+//! `ui/src/lib/steam.contract.json`, read by `steam.contract.test.js`.
 //! After a wanted change: `VURETRO_WRITE_CONTRACT=1 cargo test ... contract`, then the page's test.
 
 use super::steam::{for_page, status_for_page};
@@ -12,15 +14,21 @@ use std::time::Duration;
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::SteamHost;
 use vuretro_core::service::App;
-use vuretro_core::steam::{IssueKind, SteamIssue, SteamState, SteamStatus};
+use vuretro_core::steam::{IssueKind, SetupStep, SteamIssue, SteamState, SteamStatus};
 use vuretro_core::steam_library::SteamGame;
 use vuretro_core::steam_opening::*;
-use vuretro_core::steam_play::Clock;
+use vuretro_core::steam_play::{
+    Clock, LINE_STEAM_LAUNCHING, LINE_STEAM_SIGN_IN, LINE_STEAM_STARTING,
+};
 use vuretro_library::adapters::{FsCatalog, FsLocator, JsonStore, ProcessLauncher};
 
 const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../ui/src/lib/steamOpening.contract.json"
+);
+const NAMES_FILE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../ui/src/lib/steam.contract.json"
 );
 const LOG: &str = "/Users/me/logs/steam.log";
 
@@ -249,6 +257,44 @@ fn the_contract_file_is_what_the_app_says_and_takes_what_the_page_says() {
         std::fs::write(FILE, serde_json::to_string_pretty(&made).unwrap() + "\n").unwrap();
         return;
     }
+    assert_eq!(made, file, "see the head of this file");
+}
+
+/// Every value of an enum, from one list written by hand. The `match` has no `_`: a new value does
+/// not compile until it is in the list, and then `steam.contract.test.js` asks what the page says.
+macro_rules! every {
+    ($kind:ident: $($value:ident),+ $(,)?) => {{
+        let listed = |v: $kind| match v {
+            $($kind::$value => v,)+
+        };
+        [$(listed($kind::$value)),+]
+    }};
+}
+
+#[test]
+fn the_names_the_page_knows_are_the_ones_the_app_sends() {
+    let kinds = every!(IssueKind: NotMac, Busy, NotSetUp, NoSpace, EngineDownload,
+        InstallerDownload, InstallerUnverified, InstallFailed, SteamDidNotStart, NoWindow,
+        NotReady, NotSignedIn, NotInstalled, GameDidNotStart, Cancelled, Other);
+    let steps = every!(SetupStep: Space, Engine, Prefix, Windows10, Download, Install, FirstStart);
+    let states = every!(SteamState: Unavailable, NotSetUp, Incomplete, SettingUp, Stopped,
+        Starting, SignedOut, Ready, Stopping);
+    let made = json!({
+        "about": "Made by src-tauri/src/commands/steam_contract.rs; read by steam.contract.test.js.",
+        "kinds": kinds,
+        "steps": steps,
+        "states": states,
+        "waitLines": [LINE_STEAM_STARTING, LINE_STEAM_SIGN_IN, LINE_STEAM_LAUNCHING],
+    });
+    if std::env::var_os("VURETRO_WRITE_CONTRACT").is_some() {
+        std::fs::write(
+            NAMES_FILE,
+            serde_json::to_string_pretty(&made).unwrap() + "\n",
+        )
+        .unwrap();
+        return;
+    }
+    let file: Value = serde_json::from_str(&std::fs::read_to_string(NAMES_FILE).unwrap()).unwrap();
     assert_eq!(made, file, "see the head of this file");
 }
 
