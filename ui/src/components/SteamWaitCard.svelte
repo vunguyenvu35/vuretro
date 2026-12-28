@@ -5,8 +5,8 @@
   // Off Home it sits where the setup card does; on Home in the banner slot, as the Playing banner and the quick-exit card.
   import { waitState, waitCard, WAIT_DELAY_MS } from '../lib/steamPlay.js';
 
-  /** `wait`: {path, title, since} while a Steam game is being started (null otherwise); `line`: the last `pc-preparing`. */
-  let { wait = null, line = null, home = false, delay = WAIT_DELAY_MS, onopensteam, onstop } = $props();
+  /** `wait`: {path, title, since} while a Steam game is being started (null otherwise); `line`: the last `pc-preparing`; `drawn`: whether the card is there. */
+  let { wait = null, line = null, home = false, delay = WAIT_DELAY_MS, drawn = $bindable(false), onopensteam, onstop } = $props();
 
   let late = $state(delay <= 0);
   $effect(() => {
@@ -25,6 +25,9 @@
   });
 
   const c = $derived(wait && late ? waitCard(waitState(line), wait.title) : null);
+  $effect(() => {
+    drawn = !!c;
+  });
 </script>
 
 {#if c}

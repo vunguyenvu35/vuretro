@@ -5,9 +5,10 @@
   import { cardText, QX_DISMISS } from '../lib/quickExit.js';
 
   /** `qx`: the `quickExit` of `game-exited` (null: nothing drawn); `title`: the game's library title or null. */
+  // `above`: the height of the Playing banner while a game is open; the card stands on it (STEAM-STARTING-1 6.1). `size`: its own.
   // STEAM-1 2.8 / 2.9: a Steam game's card has an Open Steam row under the body, and a failed Play through Steam has the log
   // row only when there is a log
-  let { qx, title = null, home = false, covered = false, ondismiss, onreveal, onopensteam = () => {} } = $props();
+  let { qx, title = null, home = false, covered = false, ondismiss, onreveal, onopensteam = () => {}, above = null, size = $bindable(null) } = $props();
   const uid = $props.id();
   const t = $derived(qx ? cardText(qx, title) : null);
 
@@ -16,11 +17,16 @@
   let box = $state(null);
   $effect(() => {
     const h = box?.[0]?.blockSize ?? 0;
-    const lift = t && !home ? h + 10 : 0;
+    const lift = t && !home ? h + 10 + (above === null ? 0 : above + 10) : 0;
     const s = document.documentElement.style;
     if (lift) s.setProperty('--qx-lift', `${lift}px`);
     else s.removeProperty('--qx-lift');
     return () => s.removeProperty('--qx-lift');
+  });
+
+  $effect(() => {
+    const b = t ? box?.[0] : null;
+    size = b ? { width: b.inlineSize, height: b.blockSize } : null;
   });
 
   function onkeydown(e) {
@@ -34,7 +40,7 @@
 {#if t}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <!-- a status card, not a control: the listener only lets Esc close it from inside; the buttons are Show in folder and the X -->
-  <div class={['qx', home && 'qh', covered && 'covered']} role="status" aria-live="polite" aria-labelledby="{uid}-t" bind:borderBoxSize={box} {onkeydown}>
+  <div class={['qx', home && 'qh', covered && 'covered']} style:--over={above === null ? null : home ? `calc(${above}px + 12 * var(--home-u, 1px))` : `${above + 10}px`} role="status" aria-live="polite" aria-labelledby="{uid}-t" bind:borderBoxSize={box} {onkeydown}>
     <span class="chip" aria-hidden="true">
       <svg viewBox="0 0 20 20"><path d="M10 3.2l7.2 12.6H2.8L10 3.2zM10 8.4v3.4m0 2.2v.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
     </span>
@@ -58,7 +64,7 @@
 <style>
   /* 3.1: off Home, the Playing banner's corner, desktop px */
   .qx {
-    position: fixed; right: 20px; bottom: 20px; z-index: 40; box-sizing: border-box; width: min(380px, calc(100vw - 40px)); max-height: calc(100vh - 40px); overflow-y: auto;
+    position: fixed; right: 20px; bottom: calc(20px + var(--over, 0px)); z-index: 40; box-sizing: border-box; width: min(380px, calc(100vw - 40px)); max-height: calc(100vh - 40px - var(--over, 0px)); overflow-y: auto;
     display: grid; grid-template-columns: 30px minmax(0, 1fr) 24px; column-gap: 12px; align-items: start;
     background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 12px 14px 14px; box-shadow: 0 8px 28px rgba(0, 0, 0, .35);
     color: var(--text); animation: qx-in .2s ease-out;
@@ -91,8 +97,8 @@
      (frame bottom = 5vh + (100 + 184 + 11.04)u + gap + ring), so the tallest it may be is (Play top - 24u) - that line */
   .qx.qh {
     --u: var(--home-u, 1px); --gap: max(2px, calc(3 * var(--u))); --ring: max(3px, calc(4 * var(--u)));
-    left: 5vw; right: auto; bottom: calc(5vh + 152 * var(--u)); z-index: 4; width: var(--home-slot, calc(760 * var(--u)));
-    max-height: calc(90vh - 463.04 * var(--u) - var(--gap) - var(--ring));
+    left: 5vw; right: auto; bottom: calc(5vh + 152 * var(--u) + var(--over, 0px)); z-index: 4; width: var(--home-slot, calc(760 * var(--u)));
+    max-height: calc(90vh - 463.04 * var(--u) - var(--gap) - var(--ring) - var(--over, 0px));
     grid-template-columns: calc(36 * var(--u)) minmax(0, 1fr) calc(40 * var(--u)); column-gap: calc(12 * var(--u)); row-gap: calc(8 * var(--u));
     border: 0; border-radius: calc(20 * var(--u)); padding: calc(16 * var(--u)) calc(16 * var(--u)) calc(20 * var(--u)) calc(24 * var(--u));
     box-shadow: inset 0 0 0 1px var(--border), 0 8px 28px rgba(0, 0, 0, .35);

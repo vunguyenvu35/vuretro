@@ -3,6 +3,7 @@
 
 import * as F from './pcarchive.fixtures.js';
 import { OVERRIDABLE_FIELDS } from './settingsTabs.js';
+import { steamOpenPlayer } from './steamOpening.fixtures.js';
 
 const mockBios = (system, file, required, note, state = 'missing') => ({ system, file, required, note, state });
 const emptyMock = typeof location !== "undefined" && location.hash.includes("empty");
@@ -66,6 +67,13 @@ export function mockPreparingListen(fn) {
   preparingFns.add(fn);
   return () => preparingFns.delete(fn);
 }
+let coreDownloading = () => {};
+let launchHeld = null; // ends the launch that waits for its core: (error) => void
+/** The `core-downloading` listener of the page: outside Tauri only ui-shots sends it (`mockCards.downloading`). */
+export function mockCoreDownloadingListen(fn) {
+  coreDownloading = fn;
+  return () => {};
+}
 export function mockPreparedListen(fn) {
   preparedFns.add(fn);
   return () => preparedFns.delete(fn);
@@ -99,6 +107,19 @@ const goneMock = typeof location !== "undefined" && location.hash.includes("gone
 /** The `game-exited` listener of the page: outside Tauri it gets the `#quickexit=` payload once, 600 ms after it subscribed. */
 export function mockGameExitedListen(fn) {
   if (goneMock) goneMock.exited = fn;
+  // STEAM-STARTING-1: ui-shots puts another card beside the opening one (the setup card, a message card)
+  if (typeof location !== 'undefined' && location.hash.includes('steamopen=')) {
+    globalThis.mockCards = {
+      preparing: (line) => preparingFns.forEach((f) => f(line)),
+      prepared: () => preparedFns.forEach((f) => f({ baseStep: false })),
+      quickExit: (kind) => fn({ quickExit: { ...MOCK_QUICK_EXITS[kind], logShown: '~/native.log' } }),
+      exited: () => fn(null),
+      // the next launch waits for its core, until `downloaded`
+      holdLaunch: () => (launchHeld = () => {}),
+      downloading: (core) => coreDownloading(core),
+      downloaded: () => launchHeld('The core could not be fetched'),
+    };
+  }
   const q = quickExitKind ? MOCK_QUICK_EXITS[quickExitKind] : null;
   if (!q) return () => {};
   const t = setTimeout(() => fn({ quickExit: { ...q, logShown: q.log.replace(/^\/Users\/me\//, '~/') } }), 600);
@@ -124,7 +145,14 @@ const steamStateFns = new Set();
 const steamNow = {
   state: { notSetUp: 'notSetUp', incomplete: 'incomplete', stopped: 'stopped', working: 'settingUp', engine40: 'settingUp', nonmac: 'unavailable' }[steamRoute] ?? 'notSetUp',
 };
-const steamStatusNow = () => ({ available: steamNow.state !== 'unavailable', state: steamNow.state, games: steamGamesMock ? MOCK_STEAM_GAMES.length : 0 });
+// STEAM-STARTING-1: "#steamopen=<case>" plays how Steam opens after Open Steam or Uninstall in Steam (the cases are in
+// steamOpening.fixtures.js; "at-..." loads the page in that stage). ",leftover" or ",other" after it: that run has no Dock fix,
+// also when Play starts it. Without it Steam opens as before and the three fields of ADR-013 stay empty.
+const steamOpenHash = typeof location !== 'undefined' ? /steamopen=([\w-]+)(?:,(leftover|other))?/.exec(location.hash) : null;
+const steamOpens = steamOpenPlayer(steamOpenHash?.[1], { notice: steamOpenHash?.[2], log: STEAM_LOG, set: (state) => steamSet(state ?? steamNow.state) });
+// with an explicit "#steam=" too, the page goes through the setup first and the case starts at its sign-in step
+if (steamOpens.state && !/[#,]steam=/.test(location.hash)) steamNow.state = steamOpens.state;
+const steamStatusNow = () => ({ available: steamNow.state !== 'unavailable', state: steamNow.state, games: steamGamesMock ? MOCK_STEAM_GAMES.length : 0, ...steamOpens.fields() });
 const steamProgress = (p) => steamProgressFns.forEach((fn) => fn(p));
 /** The `steam-setup-progress` listener of the page: a running setup of the mock reports its step once. */
 export function mockSteamProgressListen(fn) {
@@ -385,13 +413,13 @@ const mock = {
   set_core_options: async () => {},
   toggle_favorite: async () => true,
   import_bios: async ({ paths }) => paths.map((p) => ({ source: p, ok: false, message: 'Not available in browser preview' })),
-  launch_game: async () => { if (slowLaunch) await new Promise((r) => setTimeout(r, 900)); },
+  launch_game: async () => { if (launchHeld) await new Promise((_, no) => (launchHeld = no)); if (slowLaunch) await new Promise((r) => setTimeout(r, 900)); },
   // Stop waiting during a mock Play through Steam: the launch is cancelled, as the backend's waits do
   stop_game: async () => {
     if (steamPending) steamPending({ kind: 'cancelled', log: null, logShown: null });
     return true;
   },
-  play_steam_game: () => mockSteamPlay(),
+  play_steam_game: () => (steamOpens.played(), mockSteamPlay()),
   run_pc_installer: async () => 'GAME.EXE',
   run_pc_tool: async () => {},
   open_pc_folder: async () => {},
@@ -596,6 +624,7 @@ mock.reveal_path = async () => {};
 mock.steam_uninstall_game = async () => {
   // counted for ui-shots (VST-61b: none while the game is open or starting)
   if (typeof window !== 'undefined') window.__uninstallCalls = (window.__uninstallCalls ?? 0) + 1;
+  if (steamOpenHash) await steamOpens.press('uninstall');
   return null;
 };
 
@@ -616,14 +645,20 @@ mock.setup_steam = async () => {
     steamSet('incomplete');
     throw { kind: steamRoute.slice(7), log: STEAM_LOG, logShown: STEAM_LOG.replace(/^\/Users\/me\//, '~/') };
   }
-  steamSet(steamRoute === 'ready' ? 'ready' : 'signedOut');
+  steamSet(steamRoute === 'ready' ? 'ready' : steamOpens.state === 'stopped' ? 'stopped' : 'signedOut');
   return steamStatusNow();
 };
 mock.cancel_steam_setup = async () => {
   if (steamNow.state === 'settingUp') steamSet('incomplete');
 };
 mock.open_steam = async () => {
+  if (typeof window !== 'undefined') window.__openCalls = (window.__openCalls ?? 0) + 1; // counted for ui-shots (VSS-12)
+  if (steamOpenHash) return steamOpens.press('open');
   if (steamNow.state === 'stopped') steamSet('starting');
+};
+mock.steam_sign_shown = async (a) => {
+  if (typeof window !== 'undefined') (window.__steamSigns ??= []).push(a.sign);
+  steamOpens.signShown(a);
 };
 mock.steam_space = async () => ({ bytes: 2_300_000_000 });
 mock.remove_steam = async () => {

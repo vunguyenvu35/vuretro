@@ -248,6 +248,7 @@ fn main() {
             open_steam,
             steam_space,
             remove_steam,
+            steam_sign_shown,
         ])
         .build(tauri::generate_context!())
         .expect("error while running vuretro")

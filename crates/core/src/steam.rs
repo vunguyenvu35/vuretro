@@ -63,6 +63,12 @@ pub mod limits {
     pub const REMOVE_SERVER: Duration = Duration::from_secs(10);
     /// Shutdown: `wineserver -k` itself (it only signals).
     pub const SHUTDOWN_KILL: Duration = Duration::from_secs(2);
+    /// Shutdown: what is left after `wineserver -k` is ended by force, and given this long to go
+    /// (DEF-034).
+    pub const SHUTDOWN_LEFTOVER: Duration = Duration::from_secs(2);
+    /// Shutdown: how long a start of Steam under way is given to give up; what it takes is taken
+    /// off Steam's own time (DEF-034).
+    pub const SHUTDOWN_START: Duration = Duration::from_secs(5);
     /// Quit: how long a running setup is given to let go after Stop, before Steam is closed.
     pub const SHUTDOWN_SETUP: Duration = Duration::from_secs(3);
     /// Quit: the whole wait for Steam, everything included (ADR-008).
@@ -71,7 +77,8 @@ pub mod limits {
     /// The wait for Steam's own end at quit: what the 35 s leave after the other steps, at
     /// most `SHUTDOWN_STEAM`.
     pub fn quit_steam_wait() -> Duration {
-        let others = SHUTDOWN_SETUP + SHUTDOWN_HANDOFF + SHUTDOWN_KILL + SHUTDOWN_SERVER;
+        let others =
+            SHUTDOWN_SETUP + SHUTDOWN_HANDOFF + SHUTDOWN_KILL + SHUTDOWN_SERVER + SHUTDOWN_LEFTOVER;
         QUIT.saturating_sub(others).min(SHUTDOWN_STEAM)
     }
 }
@@ -470,7 +477,10 @@ mod tests {
             "Steam still gets time to close: {wait:?}"
         );
         assert!(wait <= SHUTDOWN_STEAM);
-        assert!(SHUTDOWN_SETUP + SHUTDOWN_HANDOFF + wait + SHUTDOWN_KILL + SHUTDOWN_SERVER <= QUIT);
+        let after = SHUTDOWN_KILL + SHUTDOWN_SERVER + SHUTDOWN_LEFTOVER;
+        assert!(SHUTDOWN_SETUP + SHUTDOWN_HANDOFF + wait + after <= QUIT);
+        // a start under way is waited for within Steam's own time
+        assert!(SHUTDOWN_START < wait);
     }
     use std::cell::RefCell;
 

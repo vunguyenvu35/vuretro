@@ -222,6 +222,8 @@ The register with proposals, reasons and conditions is [adr/README.md](adr/READM
 | ADR-010 | Steam games keyed `steam:<appid>`, played through `play_steam_game` | Accepted 2026-12-21; F1's prefix tie superseded in part by ADR-011 | built: library slice 2 5e3f3fc, Play slice 3 35150c3 (8 Steam commands in `commands/steam*.rs`) |
 | ADR-011 | a Steam process is tied by the prefix's Wine server directory | Accepted 2026-12-22 | built, slice 3 35150c3 (`adapters/steam/matching.rs`, `tie_macos.rs`; `libc` on macOS) |
 | ADR-012 | a patched `winemac.so` on a vuretro-made copy of the Steam engine (Steam's Dock and menu-bar icons) | **Accepted** 2026-12-23 ([CD-038](../06-governance/decisions/CD-038.md), recorded in 0a05bdf); scope from CD-037 (hide Steam's menu-bar icon, D1 + P-a2; constraint C-1: no DXMT/D3DMetal on that engine copy) and CD-041 (D3: the Dock icon only while Steam has a window); delivery R2 (the binary in `vendor/wine-winemac/`, embedded in the macOS app); five acceptance checks on the packaged build with the stakeholder's own Steam, after the merge (CD-041 section 7) | built, merged cdc92fc (2026-12-24; `adapters/steam/engine_copy.rs`, `STEAM_WINEMAC` in `engines.rs`, driver r3.1); not released; the stakeholder's round is open |
+| ADR-013 | the Steam status tells the page that Steam is opening, how that ended, and whether this run has the Dock fix (`opening`, `openEnd`, `engineNotice`, `seq`) and `steam_sign_shown` | Accepted 2026-12-28; `seq` on recommendation, for the final review | built, merged 1174783 (`core/steam_opening.rs`, `adapters/steam/window.rs`, `commands/steam.rs`); one real Steam start in the team's prefix, not in the app |
+| ADR-016 | the app asks the runner to close with one line on its standard input | Accepted 2026-12-28 on recommendation (CD-046), for the final review | built, merged 62ea62f (`core/protocol.rs`, `adapters/launcher.rs`); not tried with real games |
 
 Points of ADR-008..ADR-011 that depended on gate G-1 are recorded in `docs/03-design/STEAM-1/tech-design.md` section 14 and its revisions. STEAM-KEYFOCUS-1 (`front.rs`, section 4.4) changed no contract between modules and has no ADR. Section 12 holds the design they changed.
 
@@ -276,6 +278,7 @@ With `--events` the runner writes one JSON object per line to its standard outpu
 - `played_secs` counts the time the game was running, not paused.
 - Cores are C code and may print to the same output, so a reader skips every line that is not one of these, and a writer starts its line on a fresh one. An event or a version a reader does not know is skipped, so a newer runner does not break an older app.
 - Without `--events` nothing is written (a person running the runner from a terminal does not want JSON between the log lines). The session reports through the `Events` port, so it stays free of any output code.
+- The other way there is one line: on Stop the app writes `{"vuretro":1,"command":"close"}` to the runner's standard input, the runner closes as if its window was closed, and the app kills it if it has not left the game after 3 s or not ended after 10 s (ADR-016).
 
 ### Layers
 

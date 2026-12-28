@@ -2,6 +2,7 @@
 //! (they are made again when needed). Nothing is cleaned that holds a game, a save or a setting.
 
 use std::collections::HashSet;
+use std::io;
 use std::path::{Path, PathBuf};
 use vuretro_core::paths::Paths;
 use vuretro_core::storage::{StorageItem, StorageReport};
@@ -80,6 +81,7 @@ pub fn report(paths: &Paths, library_pc: Option<&[PathBuf]>) -> StorageReport {
             is_game_id(&name)
                 && !ids.contains(&name)
                 && !native.join("pc").join(&name).join(INSTALLING).exists()
+                && !is_kept(&native.join("pc").join(&name))
         });
         if left {
             let clean = format!("{LEFTOVER}{name}");
@@ -198,6 +200,41 @@ const LEFTOVER: &str = "leftover:";
 /// The file an installer leaves in a game's folder while it works.
 const INSTALLING: &str = "installing";
 
+/// The mark of a game's folder that must stay (an empty file): it was there when the linked folder
+/// was no longer known, so its game may only look removed (SEC-AUDIT-1.3, R14). The app never takes
+/// a mark away; it goes with the folder when the person removes the game.
+const KEPT: &str = "kept";
+
+fn is_kept(folder: &Path) -> bool {
+    std::fs::symlink_metadata(folder.join(KEPT)).is_ok()
+}
+
+/// Marks every game folder that is there now. All are tried; the first failure is returned.
+pub(super) fn protect_all(paths: &Paths) -> io::Result<()> {
+    let entries = match std::fs::read_dir(paths.native_dir().join("pc")) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let mut result = Ok(());
+    for entry in entries {
+        let marked = entry.and_then(|e| {
+            // the type of the entry itself: a link is not followed
+            let folder = e.file_type()?.is_dir() && e.file_name().to_str().is_some_and(is_game_id);
+            if !folder || is_kept(&e.path()) {
+                return Ok(());
+            }
+            match std::fs::write(e.path().join(KEPT), "") {
+                // the folder went away meanwhile
+                Err(gone) if gone.kind() == io::ErrorKind::NotFound => Ok(()),
+                made => made,
+            }
+        });
+        result = result.and(marked);
+    }
+    result
+}
+
 /// The ids (folder names in `native/pc`) of the games, as the app makes them from their files.
 fn game_ids(library_pc: &[PathBuf]) -> HashSet<String> {
     library_pc
@@ -215,7 +252,8 @@ fn is_game_id(s: &str) -> bool {
 
 /// Delete the folder `native/pc/<id>` of a game that is not in the library any more, with its
 /// Windows, its files and its saves. Only a real folder that is a direct child of `native/pc`, that
-/// no library game uses, that no installer works in and that nothing runs from. The room it gave
+/// no library game uses, that is not marked as kept, that no installer works in and that nothing runs
+/// from. The room it gave
 /// back; a folder that is gone already gives 0.
 fn clean_leftover(paths: &Paths, id: &str, library_pc: Option<&[PathBuf]>) -> Result<u64, String> {
     if !is_game_id(id) {
@@ -239,15 +277,85 @@ fn clean_leftover(paths: &Paths, id: &str, library_pc: Option<&[PathBuf]>) -> Re
     if path.join(INSTALLING).exists() {
         return Err("An installer is working in this folder".into());
     }
+    if is_kept(&path) {
+        return Err(
+            "This folder may belong to a game of a folder that was linked: it stays".into(),
+        );
+    }
     if copies_in_use(&path) {
         return Err("A game is running from this folder: close it first".into());
     }
+    check_deletable(&path)?;
     let before = size_of(&path);
     match std::fs::remove_dir_all(&path) {
         Ok(()) => Ok(before),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(before),
-        Err(e) => Err(format!("cannot delete {}: {e}", path.display())),
+        Err(e) => Err(format!(
+            "cannot delete all of {}, a part of it may be gone: {e}",
+            path.display()
+        )),
     }
+}
+
+/// Whether all of `folder` can be deleted, seen before anything of it is (R15): every folder in it
+/// can be listed and changed, and nothing in it is locked. Links are not followed.
+fn check_deletable(folder: &Path) -> Result<(), String> {
+    let refuse = |at: Option<&Path>| {
+        let at = at.unwrap_or(folder).display();
+        Err(format!(
+            "Nothing was deleted: {at} is locked or cannot be changed"
+        ))
+    };
+    if folder.parent().is_some_and(|d| !can_change(d)) {
+        return refuse(folder.parent());
+    }
+    for entry in walkdir::WalkDir::new(folder).follow_links(false) {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => return refuse(e.path()),
+        };
+        let locked = entry.metadata().map_or(true, |m| is_locked(&m));
+        if locked || (entry.file_type().is_dir() && !can_change(entry.path())) {
+            return refuse(Some(entry.path()));
+        }
+    }
+    Ok(())
+}
+
+/// Whether entries of `folder` can be listed and taken away. An access list that forbids only that
+/// is not seen.
+#[cfg(target_os = "macos")]
+fn can_change(folder: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(folder.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `path` is a C string that lives through the call; `access` only reads it
+    unsafe { libc::access(path.as_ptr(), libc::R_OK | libc::W_OK | libc::X_OK) == 0 }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn can_change(folder: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(folder).is_ok_and(|m| m.permissions().mode() & 0o700 == 0o700)
+}
+
+#[cfg(not(unix))]
+fn can_change(_folder: &Path) -> bool {
+    true
+}
+
+/// Locked in the Finder, or by the system: `chflags` uchg, uappnd, schg, sappnd, restricted, sunlnk.
+#[cfg(target_os = "macos")]
+fn is_locked(meta: &std::fs::Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    const LOCKS: u32 = 0x2 | 0x4 | 0x2_0000 | 0x4_0000 | 0x8_0000 | 0x10_0000;
+    meta.st_flags() & LOCKS != 0
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_locked(_meta: &std::fs::Metadata) -> bool {
+    false
 }
 
 #[cfg(test)]
@@ -585,6 +693,51 @@ mod tests {
         assert!(pc.join("megaman-x8").is_dir());
         assert!(sibling.is_ok(), "{sibling:?}");
         assert!(clean(&paths, "leftover:megaman-x8", Some(&lib)).is_ok());
+        assert!(!pc.join("megaman-x8").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// N28, R15: a folder deep inside that cannot be changed, or a locked file, and nothing is
+    /// deleted: not even the save that could be.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_deleted_whole_is_not_deleted_in_part() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, paths, pc) = pc_world("in-part", &["megaman-x8"]);
+        let deep = pc.join("megaman-x8/prefix/drive_c/deep");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("file"), "x").unwrap();
+        let chmod = |mode| {
+            std::fs::set_permissions(&deep, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let refused = |why: &str| {
+            let e = clean(&paths, "leftover:megaman-x8", Some(&[])).expect_err(why);
+            assert!(e.contains("Nothing was deleted"), "{why}: {e}");
+            assert!(pc.join("megaman-x8/prefix/save").is_file(), "{why}");
+        };
+        chmod(0o555);
+        let root = std::fs::write(deep.join("try"), "").is_ok();
+        if !root {
+            refused("a folder that cannot be changed");
+            chmod(0o000);
+            refused("a folder that cannot be listed");
+        }
+        chmod(0o755);
+        assert!(deep.join("file").is_file());
+        #[cfg(target_os = "macos")]
+        {
+            let lock = |flag: &str| {
+                let done = std::process::Command::new("/usr/bin/chflags")
+                    .arg(flag)
+                    .arg(deep.join("file"))
+                    .status();
+                assert!(done.unwrap().success());
+            };
+            lock("uchg");
+            refused("a locked file");
+            lock("nouchg");
+        }
+        assert!(clean(&paths, "leftover:megaman-x8", Some(&[])).is_ok());
         assert!(!pc.join("megaman-x8").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }

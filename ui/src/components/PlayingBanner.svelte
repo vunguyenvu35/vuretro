@@ -3,6 +3,14 @@
   import { toast, toasts } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';
 
+  /** `size`: its {width, height} in px while a game is open, else null; the cards that would meet it stand above it. */
+  let { size = $bindable(null) } = $props();
+  let box = $state(null);
+  $effect(() => {
+    const b = app.playing ? box?.[0] : null;
+    size = b ? { width: b.inlineSize, height: b.blockSize } : null;
+  });
+
   // the keys that stop the game from anywhere (registered by the app while a game is open)
   const keys = /Mac/i.test(navigator.platform) ? '⌘⌥Q' : 'Ctrl+Alt+Q';
 
@@ -21,7 +29,7 @@
 
 {#if app.playing}
   <!-- on Home a toast covers the banner for its few seconds; the banner is then not drawn (it would show as half a line above the toast, 15.3) but stays in place, so Stop keeps working -->
-  <div class="banner" class:onhome={app.view === 'home'} class:covered={app.view === 'home' && toasts.length > 0} role="status" aria-live="polite" title={full}>
+  <div class="banner" class:onhome={app.view === 'home'} class:covered={app.view === 'home' && toasts.length > 0} role="status" aria-live="polite" title={full} bind:borderBoxSize={box}>
     <span class="name"
       ><span class="t" title="Playing {app.playing}"><strong>Playing</strong> {app.playing}</span><small title={note}>{note}</small></span
     >

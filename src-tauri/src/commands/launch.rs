@@ -141,21 +141,15 @@ pub async fn launch_game(
         }
         // A Windows game is set up from its disc the first time (minutes): the page is told
         // what is going on, and Play below finds it ready.
-        let _ = events.emit("pc-preparing", "Starting");
-        let base_step = std::cell::Cell::new(false);
-        let prepared = core.prepare_pc(&path, |line| {
-            base_step.set(base_step.get() || is_base_step_line(line.trim()));
-            let _ = events.emit("pc-preparing", line.trim());
-        });
-        // an earlier press of Play is setting this game up: its banner stays
-        if !matches!(&prepared, Err(e) if e == vuretro_core::service::PC_BUSY) {
-            let _ = events.emit(
-                "pc-prepared",
-                Prepared {
-                    base_step: base_step.get(),
-                },
-            );
-        }
+        let prepared = prepare_step(
+            |log| core.prepare_pc(&path, log),
+            |line| {
+                let _ = events.emit("pc-preparing", line);
+            },
+            |payload| {
+                let _ = events.emit("pc-prepared", payload);
+            },
+        );
         // a Windows game asks for the front when its window shows: the app lets Wine have it
         // (macOS 14+, only while the app is in front)
         let windows_game = matches!(prepared, Ok(true));
@@ -192,6 +186,53 @@ pub async fn launch_game(
     Ok(())
 }
 
+/// Do a step that shows the "Setting the game up" card (`work`), then say once that it ended
+/// (`prepared`), so that the page takes the card away: after a panic too, which becomes the plain
+/// message `broke`. The busy answer says nothing: the card on screen is the one of the earlier run.
+fn setup_step<T>(
+    broke: &str,
+    work: impl FnOnce() -> Result<T, String>,
+    prepared: impl FnOnce(&Result<T, String>),
+) -> Result<T, String> {
+    // `work` is used up by the call, so nothing half done is looked at after a panic
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .unwrap_or_else(|_| Err(broke.into()));
+    if !matches!(&done, Err(e) if e == vuretro_core::service::PC_BUSY) {
+        prepared(&done);
+    }
+    done
+}
+
+/// What the person reads when vuretro itself failed while a game was set up for Play (a panic).
+const PREPARE_BROKE: &str =
+    "Something went wrong in vuretro while setting the game up. Press Play to try again.";
+
+/// Set a game up for Play (`work`, given where its lines go): the page is told the lines
+/// (`preparing`), then once that it ended (`prepared`), with whether a base step was tried. When
+/// an earlier press of Play is setting this game up, its banner stays.
+fn prepare_step(
+    work: impl FnOnce(&dyn Fn(&str)) -> Result<bool, String>,
+    preparing: impl Fn(&str),
+    prepared: impl FnOnce(Prepared),
+) -> Result<bool, String> {
+    let base_step = std::cell::Cell::new(false);
+    setup_step(
+        PREPARE_BROKE,
+        || {
+            preparing("Starting");
+            work(&|line| {
+                base_step.set(base_step.get() || is_base_step_line(line.trim()));
+                preparing(line.trim());
+            })
+        },
+        |_| {
+            prepared(Prepared {
+                base_step: base_step.get(),
+            })
+        },
+    )
+}
+
 /// The steps after a game was prepared: a failed preparation is given back as it is (nothing is
 /// yielded or launched); a Windows game made ready (`Ok(true)`) yields the front to Wine, then is
 /// launched; any other game is only launched.
@@ -225,16 +266,31 @@ pub async fn run_pc_installer(
     let core = shell.app.clone();
     let events = app.clone();
     blocking(move || {
-        let _ = events.emit("pc-preparing", "Starting");
-        let done = core.run_pc_installer(&path, |line| {
-            let _ = events.emit("pc-preparing", line.trim());
-        });
-        if !matches!(&done, Err(e) if e == vuretro_core::service::PC_BUSY) {
-            let _ = events.emit("pc-prepared", Prepared { base_step: false });
-        }
-        done
+        run_installer_step(
+            || {
+                let _ = events.emit("pc-preparing", "Starting");
+                core.run_pc_installer(&path, |line| {
+                    let _ = events.emit("pc-preparing", line.trim());
+                })
+            },
+            || {
+                let _ = events.emit("pc-prepared", Prepared { base_step: false });
+            },
+        )
     })
     .await?
+}
+
+/// What the person reads when vuretro itself failed while the installer ran (a panic).
+const INSTALLER_BROKE: &str =
+    "Something went wrong in vuretro while the installer was running. Try running the installer again.";
+
+/// Run the installer (`work`), then say once that it ended (`prepared`).
+fn run_installer_step(
+    work: impl FnOnce() -> Result<String, String>,
+    prepared: impl FnOnce(),
+) -> Result<String, String> {
+    setup_step(INSTALLER_BROKE, work, |_| prepared())
 }
 
 /// Try the Windows components of a game again at once (the ones that failed). The page sees the
@@ -249,20 +305,40 @@ pub async fn retry_pc_base(
     let core = shell.app.clone();
     let events = app.clone();
     blocking(move || {
-        let done = core.retry_pc_base(&path, |line| {
-            let _ = events.emit("pc-preparing", line.trim());
-        });
-        if !matches!(&done, Err(e) if e == vuretro_core::service::PC_BUSY) {
-            let _ = events.emit(
-                "pc-prepared",
-                Prepared {
-                    base_step: matches!(done, Ok(true)),
-                },
-            );
-        }
-        done.map(|_| ())
+        retry_step(
+            |log| core.retry_pc_base(&path, log),
+            |line| {
+                let _ = events.emit("pc-preparing", line);
+            },
+            |payload| {
+                let _ = events.emit("pc-prepared", payload);
+            },
+        )
     })
     .await?
+}
+
+/// What the person reads when vuretro itself failed while the components were tried again.
+const RETRY_BROKE: &str =
+    "Something went wrong in vuretro while adding the Windows components. Try again.";
+
+/// Try the Windows components again (`work`), with the same calls as [`prepare_step`]; the base
+/// step counts only when something was retried.
+fn retry_step(
+    work: impl FnOnce(&dyn Fn(&str)) -> Result<bool, String>,
+    preparing: impl Fn(&str),
+    prepared: impl FnOnce(Prepared),
+) -> Result<(), String> {
+    setup_step(
+        RETRY_BROKE,
+        || work(&|line| preparing(line.trim())),
+        |done| {
+            prepared(Prepared {
+                base_step: matches!(done, Ok(true)),
+            })
+        },
+    )
+    .map(|_| ())
 }
 
 /// The Windows components of a game that failed, and whether a log of the tries is kept (read
@@ -485,6 +561,180 @@ mod tests {
         .unwrap();
         renew();
         assert!(called.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    // ---- DEF-033: every end of "Run the installer" takes the card away ----
+
+    /// What the person gets when `work` ends, and how many times `pc-prepared` was sent.
+    fn installer_step(
+        work: impl FnOnce() -> Result<String, String>,
+    ) -> (Result<String, String>, usize) {
+        let sent = std::cell::Cell::new(0);
+        let result = run_installer_step(work, || sent.set(sent.get() + 1));
+        (result, sent.get())
+    }
+
+    #[test]
+    fn a_panic_in_the_installer_step_takes_the_card_away_with_a_plain_message() {
+        // caught here too, so that a step that lets the panic through fails on the count
+        let sent = std::cell::Cell::new(0);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_installer_step(|| panic!("forced by the test"), || sent.set(sent.get() + 1))
+        }));
+        assert_eq!(sent.get(), 1, "pc-prepared is sent once after a panic");
+        let message = result
+            .expect("the panic does not leave the step")
+            .expect_err("a panic is a failure");
+        assert_eq!(message, INSTALLER_BROKE);
+        for raw in ["panic", "task", "forced by the test"] {
+            assert!(!message.contains(raw), "{raw} in {message}");
+        }
+    }
+
+    #[test]
+    fn an_installer_that_ends_sends_pc_prepared_once_and_keeps_its_answer() {
+        for answer in [Ok("GAME.EXE".to_string()), Err("no installer".to_string())] {
+            assert_eq!(installer_step(|| answer.clone()), (answer.clone(), 1));
+        }
+    }
+
+    #[test]
+    fn a_busy_installer_step_sends_nothing() {
+        let busy = Err(vuretro_core::service::PC_BUSY.to_string());
+        assert_eq!(installer_step(|| busy.clone()), (busy.clone(), 0));
+    }
+
+    // ---- PANIC-CARD-1: the same for Play and for "Retry Windows components" ----
+
+    /// What the page is sent during a step, in order: the lines, and `pc-prepared` with its payload.
+    #[derive(Default)]
+    struct Page(RefCell<Vec<String>>);
+
+    impl Page {
+        fn line(&self, line: &str) {
+            self.0.borrow_mut().push(line.to_string());
+        }
+        fn prepared(&self, payload: Prepared) {
+            let payload = serde_json::to_string(&payload).unwrap();
+            self.0.borrow_mut().push(format!("prepared {payload}"));
+        }
+        fn sent(&self) -> Vec<String> {
+            self.0.borrow().clone()
+        }
+    }
+
+    const DONE: &str = r#"prepared {"baseStep":false}"#;
+    const DONE_WITH_BASE: &str = r#"prepared {"baseStep":true}"#;
+
+    /// Run a step that may let a panic through (`None`), so that the test fails on what was sent.
+    fn caught<T>(step: impl FnOnce() -> T) -> Option<T> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(step)).ok()
+    }
+
+    fn assert_plain(message: &str) {
+        for raw in ["panic", "task", "forced by the test"] {
+            assert!(!message.contains(raw), "{raw} in {message}");
+        }
+    }
+
+    #[test]
+    fn a_panic_while_a_game_is_set_up_for_play_takes_the_card_away_with_a_plain_message() {
+        // before any base step, and after one was tried: the page is told which
+        for (line, done) in [("Copying the game", DONE), (LINE_BASE_STEP, DONE_WITH_BASE)] {
+            let page = Page::default();
+            let result = caught(|| {
+                prepare_step(
+                    |log| {
+                        log(line);
+                        panic!("forced by the test")
+                    },
+                    |l| page.line(l),
+                    |p| page.prepared(p),
+                )
+            });
+            assert_eq!(page.sent(), ["Starting", line, done]);
+            assert_eq!(result, Some(Err(PREPARE_BROKE.to_string())));
+        }
+        assert_plain(PREPARE_BROKE);
+    }
+
+    #[test]
+    fn a_panic_while_the_components_are_retried_takes_the_card_away_with_a_plain_message() {
+        let page = Page::default();
+        let result = caught(|| {
+            retry_step(
+                |log| {
+                    log(LINE_BASE_AGAIN);
+                    panic!("forced by the test")
+                },
+                |l| page.line(l),
+                |p| page.prepared(p),
+            )
+        });
+        assert_eq!(page.sent(), [LINE_BASE_AGAIN, DONE]);
+        assert_eq!(result, Some(Err(RETRY_BROKE.to_string())));
+        assert_plain(RETRY_BROKE);
+    }
+
+    #[test]
+    fn a_setup_for_play_that_ends_or_is_busy_sends_what_it_did_before() {
+        let busy = vuretro_core::service::PC_BUSY;
+        for (line, answer, sent) in [
+            (
+                " Copying the game\n",
+                Ok(true),
+                &["Copying the game", DONE][..],
+            ),
+            (LINE_BASE_STEP, Ok(true), &[LINE_BASE_STEP, DONE_WITH_BASE]),
+            (LINE_BASE_STEP, Err("x"), &[LINE_BASE_STEP, DONE_WITH_BASE]),
+            ("", Ok(false), &[DONE]),
+            ("", Err(busy), &[]),
+        ] {
+            let answer: Result<bool, String> = answer.map_err(str::to_string);
+            let page = Page::default();
+            let result = prepare_step(
+                |log| {
+                    if !line.is_empty() {
+                        log(line);
+                    }
+                    answer.clone()
+                },
+                |l| page.line(l),
+                |p| page.prepared(p),
+            );
+            assert_eq!(result, answer);
+            assert_eq!(page.sent(), [&["Starting"], sent].concat());
+        }
+    }
+
+    #[test]
+    fn a_retry_that_ends_or_is_busy_sends_what_it_did_before() {
+        let busy = vuretro_core::service::PC_BUSY;
+        for (line, answer, sent) in [
+            (
+                LINE_BASE_AGAIN,
+                Ok(true),
+                &[LINE_BASE_AGAIN, DONE_WITH_BASE][..],
+            ),
+            (LINE_BASE_AGAIN, Err("x"), &[LINE_BASE_AGAIN, DONE]),
+            ("", Ok(false), &[DONE]),
+            ("", Err(busy), &[]),
+        ] {
+            let answer: Result<bool, String> = answer.map_err(str::to_string);
+            let page = Page::default();
+            let result = retry_step(
+                |log| {
+                    if !line.is_empty() {
+                        log(line);
+                    }
+                    answer.clone()
+                },
+                |l| page.line(l),
+                |p| page.prepared(p),
+            );
+            assert_eq!(result, answer.map(|_| ()));
+            assert_eq!(page.sent(), sent);
+        }
     }
 
     // ---- PC-QUICKEXIT-1 (ADR-007, tech design 4 and 10 rows 9-10) ----

@@ -6,6 +6,7 @@
    */
   import { STEPS, stepRows, failure, NEED_TEXT } from '../lib/steam.js';
   import { formatBytes } from '../lib/layout.js';
+  import { dialogSign } from '../lib/steamOpening.js';
 
   let {
     phase = null,
@@ -14,6 +15,8 @@
     issue = null,
     incomplete = false,
     failedAt = 0,
+    /** what the sign-in step says (STEAM-STARTING-1, screen spec 4.1) */
+    signin = dialogSign('idle'),
     onsetup = () => {},
     onclose = () => {},
     onstop = () => {},
@@ -33,9 +36,14 @@
 
   let box = $state();
   let focusBtn = $state();
+  let openBtn = $state(); // takes the focus itself: WebKit gives a clicked button none
   $effect(() => {
     phase;
     focusBtn?.focus();
+  });
+
+  $effect(() => {
+    if (signin.state === 'failed') openBtn?.scrollIntoView({ block: 'nearest' }); // a log row can make the box scroll
   });
 
   function onkeydown(e) {
@@ -64,6 +72,11 @@
 </script>
 
 <svelte:window {onkeydown} />
+
+{#snippet logrow(log, shown)}
+  <div class="logrow"><span class="lbl">Log</span><button class="sb" onclick={() => onreveal(log)}>Show in folder</button></div>
+  <div class="path">{shown ?? log}</div>
+{/snippet}
 
 {#if phase}
   <div class="scrim" role="presentation">
@@ -120,19 +133,27 @@
 
       {#if phase === 'working'}
         <p class="foot">You can close this window. Setup keeps going, and Steam’s window opens when it is ready.</p>
+      {:else if phase === 'signin' && signin.state === 'failed'}
+        <div class="notice" role="alert"><span class="w" aria-hidden="true">⚠</span><b>{signin.title}</b><span>{signin.text}</span></div>
+        {#if signin.log}{@render logrow(signin.log, signin.logShown)}{/if}
       {:else if phase === 'signin'}
         <div class="callout">
-          Steam’s window is open. Sign in there with your Steam account name and password, or scan the QR code with the Steam mobile app.
+          {#if signin.state === 'opening'}
+            <div class="say" role="status" aria-live="polite">
+              <b>{signin.title}</b>
+              <div class="bar" role="progressbar" aria-label={signin.label}><span class="busy"></span></div>
+              {signin.text}
+            </div>
+          {:else}
+            <div class="say">{signin.text}</div>
+          {/if}
           <small>Vuretro never sees your password. If Steam asks for a code, it is in your email or in the Steam mobile app.</small>
         </div>
       {:else if phase === 'ready'}
         <p class="lead">Install your games in Steam’s window. When Steam has finished installing a game, it appears in your library by itself, under PC (Windows).</p>
       {:else if phase === 'failed' && notice}
         <div class="notice" role="alert"><span class="w" aria-hidden="true">⚠</span><b>{notice.title}</b><span>{notice.line}</span></div>
-        {#if issue?.log}
-          <div class="logrow"><span class="lbl">Log</span><button class="sb" onclick={() => onreveal(issue.log)}>Show in folder</button></div>
-          <div class="path">{issue.logShown ?? issue.log}</div>
-        {/if}
+        {#if issue?.log}{@render logrow(issue.log, issue.logShown)}{/if}
       {/if}
 
       <div class="btns">
@@ -144,7 +165,7 @@
           <span class="sp"></span>
           <button class="b" bind:this={focusBtn} onclick={onclose}>Close</button>
         {:else if phase === 'signin'}
-          <button class="b" onclick={onopen}>Open Steam</button>
+          <button class="b" bind:this={openBtn} onclick={() => (openBtn.focus(), onopen())}>{signin.button}</button>
           <button class="b" bind:this={focusBtn} onclick={onclose}>Close</button>
         {:else if phase === 'ready'}
           <button class="b primary" bind:this={focusBtn} onclick={onclose}>Close</button>
@@ -184,6 +205,9 @@
   .bar span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
   .bar .busy { width: 35%; animation: slide 1.2s ease-in-out infinite alternate; }
   .callout { margin-top: 16px; padding: 12px 14px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); font-size: 13px; line-height: 19px; color: var(--text); }
+  .say { min-height: 79px; } /* the tallest state, so that the buttons stay where they are */
+  .say b { display: block; font-weight: 600; }
+  .say .bar { margin: 8px 0; }
   .callout small { display: block; margin-top: 6px; font-size: 12px; line-height: 17px; color: var(--text-2); }
   .notice { margin-top: 16px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--bad); background: color-mix(in srgb, var(--bad) 6%, var(--surface)); display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 10px; font-size: 13px; line-height: 19px; }
   .notice .w { grid-column: 1; grid-row: 1 / 3; color: var(--bad); font-weight: 700; }

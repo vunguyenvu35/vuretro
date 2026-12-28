@@ -86,6 +86,8 @@ When the dialog is closed and setup reaches the sign-in step, Steam's own window
 ### 2.3 Open Steam
 Three places, all only for someone who has Steam: the Add games menu row (2.1), a Steam game's menu (2.6), and the buttons on the Steam wait and message cards (2.7, 2.8) and the dialog's sign-in state. It runs `open_steam` (TA): starts Steam, or brings its window forward through Steam itself (no UI automation). When Steam was not running: toast T1 (Steam takes some seconds to show a window). When it fails (`open_steam` or `steam_uninstall_game` rejects, any kind but `cancelled`): error toast T10. (`busy` cannot reach it from the menu row: during setup the row reads SM2 and opens the dialog.)
 
+**Planned change (STEAM-STARTING-1, approved 2026-12-28, not built):** a card replaces T1, and a message card replaces T10 for Open Steam and Uninstall in Steam; see [its spec](../STEAM-STARTING-1/screen-spec.md). Until it is built, the text above holds.
+
 ### 2.4 Space and Remove Steam: Settings > Data > Disk space
 A **Steam** group in the existing Disk space list (`Storage.svelte`), present only when a Steam setup exists (the list already hides empty groups). Sorted by size with the other groups (the existing rule). One hint line and one row: "Steam and 3 games", its bar and size, and a **Remove Steam…** button in the place of "Clean" (mockup `data-steam`). REQ-STEAM-23 (space shown) and REQ-STEAM-25 (remove) in the one place where the app already says what takes room and where things are removed; no new tab or page.
 

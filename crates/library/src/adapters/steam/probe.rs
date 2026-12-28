@@ -74,7 +74,7 @@ pub fn server_seen(sys: &dyn SteamSys, server: Option<&ServerDir>, procs: &[Proc
 }
 
 /// Whether `p` is a Wine server (`.../bin/wineserver`, a Mac program).
-fn is_wineserver(p: &ProcInfo) -> bool {
+pub(super) fn is_wineserver(p: &ProcInfo) -> bool {
     p.cmd
         .first()
         .and_then(|a| a.rsplit('/').next())

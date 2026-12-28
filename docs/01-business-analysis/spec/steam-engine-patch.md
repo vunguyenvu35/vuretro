@@ -1,7 +1,8 @@
 ---
 id: SPEC-STEAM-ENGINE-PATCH
-status: approved
+status: approved (sections 1-14 on 2026-12-23; section 15 and every line marked "DEF-034" on 2026-12-28; REQ-STEAMPATCH-39 and AC-26..28 by a second approval the same day)
 date: 2026-12-23
+revised: 2026-12-28, DEF-034 (BA): section 15 added; lines marked "DEF-034" added to REQ-STEAMPATCH-04, -08, -10, -11, AC-06 and section 7. Same day (TA): the lines marked "TA ruling" in section 15 (Q-22, Q-23, Q-24), checked by the BA. Same day (BA): approval recorded, notice = option B, lines marked "with slice B" added to REQ-STEAMPATCH-10 and AC-05
 author-role: ba
 sources: >
   CD-035 (the stakeholder, 2026-12-23: "theo khuyến nghị, làm K1 và thử nghiệm winemac.so đã vá", option A; constraints: LGPL source
@@ -45,6 +46,8 @@ Role: ba
 Status: **approved** by the stakeholder, 2026-12-23, "Duyệt" (in chat, relayed by the coordinator), with the addendum of section 14. They approved on a summary and a link to this file while the merge order and r3.1 were still being written in; what the final text adds to that summary is reported to them through the PM. Backlog item: [STEAM-TRAY-1](../../04-wbs/backlog.md), level 2. This spec adds to the approved [steam.md](steam.md) and does not change it. Where a requirement here touches a REQ-STEAM-NN, it says so.
 
 **Addendum 2026-12-23 (STEAM-DOCK-2, CD-041):** section 14 adds REQ-STEAMPATCH-21..31. It reverses D-Q03: Steam's Dock icon shows only while a Steam window is shown or minimized, or Steam is hidden. STEAM-TRAY-1 and STEAM-DOCK-2 merge together (D-07). The binary to ship is patch **r3.1**; r3 failed its trial and is not used. The stakeholder's own checks come after the merge (D-05, D-07). Where sections 1-13 still describe the D-Q03 behaviour, section 14 wins.
+
+**Change 2026-12-28 (DEF-034), approved** by the stakeholder, 2026-12-28, "Duyệt, có báo" (in chat, relayed by the coordinator; section 15 says to which question). Section 15 adds REQ-STEAMPATCH-32..37 (leftover processes of Steam's Windows; slice A) and REQ-STEAMPATCH-38 (a notice; slice B). It also changes REQ-STEAM-26 of [steam.md](steam.md). Slice B is a second change: a line marked "with slice B" holds from that change on, and until then the line it replaces holds.
 
 Sourcing labels:
 - **decision**: the stakeholder's choice, quoted.
@@ -132,6 +135,7 @@ The RULE-WINE IDs are those of the named Domain-expert reports; `spec/domain-win
 - **REQ-STEAMPATCH-04** (decision; source: CD-037 Q2; REQ-STEAM-19, -26): Steam's lifecycle is unchanged.
   - Steam is started only when needed, keeps running after Stop and after a game ends, and is closed when vuretro quits: Steam's own shutdown first, the prefix's wineserver after.
   - No Steam or Wine process of the Steam setup is left after vuretro has quit.
+    - **DEF-034 (approved 2026-12-28):** this includes a process that ignores a normal request to end. How, and the exceptions: REQ-STEAMPATCH-36.
   - Hiding `steam.exe` from the Dock removes its Dock "Quit". vuretro does not use it.
 - **REQ-STEAMPATCH-05** (decision; source: CD-035, ADR-012 criteria 5-6): Steam and its games behave as before. The patch changes only the Dock icon of `steam.exe` and whether Steam's tray icon becomes a menu-bar item.
   - Unchanged: Steam's first start and self-update, sign-in in Steam's window, library, store page, game install and uninstall in Steam, Play from vuretro with the wait card, the lock, play time, Stop, the process tie of ADR-011, and the keyboard-focus behaviour of STEAM-KEYFOCUS-1.
@@ -161,6 +165,7 @@ The RULE-WINE IDs are those of the named Domain-expert reports; `spec/domain-win
   - **Clone or nothing** (TA design, alignment A-1). The copy shares the stock engine's data, so only a few MB are new (observation, spike step 4; TA budget ≤ 10 MB). Where the disk cannot share the files (a volume that is not APFS), no copy is made and Steam runs on the stock engine (REQ-STEAMPATCH-10). A full 1 GB copy is never made, so the Steam setup's space check (REQ-STEAM-05) does not change.
   - The copy lives in its own folder of vuretro's data folder, `native/steam-engine/<pin>-<sha12>/`. It is never listed as an engine, and it is outside `engine-copies/`, whose DXMT cleanup must never remove it (TA design 3.1, alignment A-2).
   - When it is made (Q-08, answered by the TA design 3.5): at the engine step of Steam setup, and at every cold Steam start before the values and `steam.exe`, synchronously. When the copy is already there this costs ≤ 15 ms. The first time per pin it costs the clone, budget ≤ 3 s, once per Mac. A start never waits longer: any failure means the stock engine for that run.
+    - **DEF-034 (approved 2026-12-28):** these figures are for making the copy only. Clearing leftovers, or waiting for the Wine server to end, comes on top, within the limits of REQ-STEAMPATCH-37.
   - Making the copy never makes a Steam start fail (REQ-STEAMPATCH-10).
   - The person sees no extra step, prompt, progress or setting for it.
 - **REQ-STEAMPATCH-09** (decision; source: ADR-012 "Who uses it"; tech design 3.3): The stored engine name of the Steam setup stays `sikarugir-10.0`. `state.json` and every other stored format are unchanged, and nothing needs a version bump or a migration step. The copy is an implementation detail of how that engine is run for Steam.
@@ -173,7 +178,10 @@ The RULE-WINE IDs are those of the named Domain-expert reports; `spec/domain-win
   - the copy is missing, half-made, or its mark does not match the pinned SHA;
   - the copy cannot be made (the disk cannot share the files, or a write fails);
   - the support override `VURETRO_STEAM_ENGINE=stock` is set (TA design 14; diagnosis only, not in the UI);
-  - only if Q-A = R1 (download): the download failed or the network is off.
+  - only if Q-A = R1 (download): the download failed or the network is off;
+  - **DEF-034 (approved 2026-12-28):** there is no usable copy yet, and Steam's Windows is still in use (REQ-STEAMPATCH-35), so the copy cannot be made now. A leftover (REQ-STEAMPATCH-32), or a dead program other than `steam.exe` whose Wine server is certainly gone, is **not** such a reason.
+
+  **DEF-034, with slice B (approved 2026-12-28):** "with no error shown to the person" becomes "with no error, and with the notice of REQ-STEAMPATCH-38". The support override shows nothing.
 
   In each case:
   - the two defects come back for that run (two Dock icons, the menu-bar item) and nothing else changes;
@@ -183,6 +191,7 @@ The RULE-WINE IDs are those of the named Domain-expert reports; `spec/domain-win
 - **REQ-STEAMPATCH-11** (decision; source: ADR-012 "Rollback"): The engine is never switched under a running Steam.
   - The switch (stock to copy, or copy to stock) takes effect at the next Steam start.
   - With Steam running, preparing or removing the copy does not touch the running processes.
+  - **DEF-034 (approved 2026-12-28):** a leftover process (REQ-STEAMPATCH-32) is not a running Steam. It does not delay the switch to the next start, or to any later one.
 - **REQ-STEAMPATCH-12** (decision; source: the caller's brief "existing Steam installs move over automatically"; REQ-STEAM-07, -10): A Steam setup made before this change moves over by itself.
   - Given a Steam setup made by an earlier vuretro, with a saved login, When the person uses Open Steam or Play after updating vuretro, Then Steam starts on the copy (once it is ready) with the values written, and the person does not set up Steam again, does not sign in again, and loses no game.
   - The first cold start after the update makes the copy (≤ 3 s, REQ-STEAMPATCH-08) and runs on it. It runs on the stock engine only on a fallback of REQ-STEAMPATCH-10. The clone keeps the engine's file dates, so Wine does not show its "configuration is being updated" window on the switch (TA design; to be seen at AC-A1).
@@ -250,8 +259,8 @@ The RULE-WINE IDs are those of the named Domain-expert reports; `spec/domain-win
 | AC-02 | REQ-STEAMPATCH-07 | No command built for an imported game's prefix, and no other code path, writes either value. A fixture stock-engine folder is byte-identical (SHA of every file and link) after making, using and removing the copy. |
 | AC-03 | REQ-STEAMPATCH-07, -08 | Only the Steam path's engine lookup can return the copy. The engine chosen for every regular PC game, including one set to `sikarugir-10.0`, is the stock engine. |
 | AC-04 | REQ-STEAMPATCH-08, -10 | With a fixture engine and a fixture patched build: a copy is marked usable only after the replaced file's SHA matches. A copy with no mark, a wrong mark or a half-made copy is not used, and the Steam start resolves to the stock engine with one log line. |
-| AC-05 | REQ-STEAMPATCH-10 | A SHA mismatch, no pairing for the pin, a volume that cannot clone, a write failure, and the override `VURETRO_STEAM_ENGINE=stock` each give: Steam starts on the stock engine, no message to the person, one `steam.log` line with the reason, and no full copy is ever made. Only if Q-A = R1: a failed download gives the same, with at most one download attempt per session. |
-| AC-06 | REQ-STEAMPATCH-11 | With Steam reported running, no copy is made, replaced or removed under it, and the engine choice changes only at the next start. |
+| AC-05 | REQ-STEAMPATCH-10 | A SHA mismatch, no pairing for the pin, a volume that cannot clone, a write failure, and the override `VURETRO_STEAM_ENGINE=stock` each give: Steam starts on the stock engine, no message to the person, one `steam.log` line with the reason, and no full copy is ever made. Only if Q-A = R1: a failed download gives the same, with at most one download attempt per session. **DEF-034, with slice B (approved 2026-12-28):** "no message to the person" becomes "the notice of REQ-STEAMPATCH-38 (AC-25), and no message for the override". |
+| AC-06 | REQ-STEAMPATCH-11 | With Steam reported running, no copy is made, replaced or removed under it, and the engine choice changes only at the next start. **DEF-034 (approved 2026-12-28):** a leftover process alone does not count as Steam running (AC-17). |
 | AC-07 | REQ-STEAMPATCH-09, -12 | A `state.json` written by the previous version is read unchanged, the setup is not redone, and its `engine` stays `sikarugir-10.0`. |
 | AC-08 | REQ-STEAMPATCH-13 | A unit test fails if the stock-engine pin has a patched-build constant from another pin, or a pairing without a SHA. A pin change or a patched-SHA change leads the Steam copy's cleanup to remove the old copy. The DXMT copy cleanup and the storage cleanup never touch `native/steam-engine/`. |
 | AC-09 | REQ-STEAMPATCH-15 | No Steam setup or start step installs DXMT or D3DMetal files into the Steam prefix, or sets a DXMT/D3DMetal override or environment in it. |
@@ -300,6 +309,7 @@ Source: ADR-012 exit criteria as amended on 2026-12-23; Engineer r2 trial steps.
 | vuretro uninstalled (data folder deleted) | nothing left elsewhere | REQ-STEAMPATCH-17 |
 | vuretro downgraded | the same Steam setup runs on stock; the values are ignored | REQ-STEAMPATCH-12 |
 | vuretro killed by force | as today: Steam keeps running until the next vuretro start and quit (tech design 4.5); the copy is unaffected | REQ-STEAMPATCH-04 |
+| DEF-034 (approved 2026-12-28): a background process of Steam's Windows is left from an earlier session | cleared at the next cold start; Steam runs on the copy, also if the process cannot be ended | REQ-STEAMPATCH-32..35 |
 
 ## 8. Non-goals
 
@@ -629,3 +639,161 @@ The architecture **changes only inside ADR-012's existing decision**: the same p
 - The stakeholder's words "giữ icon khi Cmd+H" and "Gộp chung một lần" are as relayed by the coordinator.
 - I could not ask the Domain expert directly in this task. RULE-WINE-72..80 are copied from the DE study as written; RULE-STP-06 is my wording of the DE's B-trial observation and needs the DE's confirmation (Q-10).
 - No reference source with a restricted licence was read. Nothing to log in `CLEANROOM-LOG.md`.
+
+## 15. Change DEF-034: leftover processes of Steam's Windows (status: approved 2026-12-28)
+
+**Approval:** the stakeholder, 2026-12-28, "Duyệt, có báo" (in chat, relayed by the coordinator), to the question "Duyệt cách sửa DEF-034, có báo khi Steam chạy thiếu bản vá chứ?". It approves the main fix (slice A) and chooses option B for the notice (slice B). They approved on a summary: leftovers are cleared at Open Steam and at quit; a running Steam game ends at quit, as today; nothing else is touched; at worst about 10 seconds more (a design limit, not measured); a Mac that can never use the fix sees the sentence at every Steam start.
+
+Sources: backlog row DEF-034; the stakeholder, 2026-12-28, "Sửa luôn" (relayed by the coordinator; it selected the fix); [TA design](../../03-design/DEF-034/tech-design.md) (TD-DEF-034).
+
+### 15.1 Problem
+
+A background process left from an earlier session (seen: `winedevice.exe`, alive from 2026-12-23 to 2026-12-28) made vuretro believe that Steam was running. So vuretro never made the Steam engine copy, and Steam ran without the Dock and menu bar fix at every start. Nothing told the person. The process ignored a normal request to end (observation, backlog DEF-034). What left it behind is not known, so the requirements do not depend on it.
+
+Words used here:
+- **Steam's Windows**: the Steam prefix of section 3 and the processes that run in it.
+- **Wine server**: the one process that every Windows program of a prefix needs to work.
+- **Cold start**: vuretro starts Steam while Steam is not running (Open Steam, Play, Uninstall in Steam). The start of Steam setup follows the same rules.
+- **Steam is there**: `steam.exe` of Steam's Windows, or the Steam process this vuretro started, is in the process list. Steam's web helper alone does not count; it is treated as "another program".
+
+Rules used:
+- RULE-WINE-67 (Domain expert, 2026-12-23, as cited by the TA): a leftover does not stop a new Wine server from starting, and Wine's own stop command does not reach it.
+- RULE-STP-07 (documentation: Wine 10.0 source read by the TA; **hypothesis** for Sikarugir's build, Q-20): a Windows process whose Wine server is gone can do no more work and has nothing left to save.
+
+### 15.2 Requirements of the main fix
+
+This is slice A. It does not depend on the notice of section 15.4 (slice B).
+
+- **REQ-STEAMPATCH-32** (source: TA design 3): **What a leftover is.** A process is a leftover only when **all** of these are shown at that moment, not remembered from an earlier look:
+  1. it is a Windows process of the same Mac user;
+  2. it is proven to belong to Steam's Windows of this vuretro. Its name, its folder or the engine it runs from is not proof;
+  3. it is one of Windows' own background services: `winedevice`, `services`, `plugplay`, `svchost`, `rpcss`, `explorer` or `conhost`, from the Windows system folder;
+  4. the Wine server of Steam's Windows is certainly not running. "Cannot tell" counts as running;
+  5. it is at least 5 seconds old. **(TA ruling, Q-23)** The age only decides whether the process may be ended. A younger one is not ended, and it does not hold up the copy either (REQ-STEAMPATCH-35).
+- **REQ-STEAMPATCH-33** (source: TA design 3, 4, 8; backlog criterion 2): **What is never ended.**
+  - At a cold start, or at any time while vuretro stays open, this fix never ends:
+    - Steam or its helpers;
+    - a game or any other program that is not in the list of REQ-STEAMPATCH-32, even if it looks dead;
+    - anything while the Wine server runs or may be running.
+  - At any time, quit included, it never ends:
+    - a process of another prefix (each imported Windows game has its own);
+    - a process of another app or another Mac user;
+    - a process that cannot be proven to belong to Steam's Windows.
+  - The proof is repeated just before a process is ended. If the process has changed or its number now belongs to another process, nothing is ended.
+- **REQ-STEAMPATCH-34** (source: TA design 4): **When leftovers are cleared.** At every cold start, before the engine is chosen, and at quit (REQ-STEAMPATCH-36).
+  - Nothing is cleared when vuretro itself starts, or when Open Steam or Play finds Steam already running.
+  - A leftover is ended by force at once, because it ignores a normal request. There is one attempt per start.
+  - `steam.log` gets one line with how many were ended or could not be ended, without paths or command lines. The person is asked nothing.
+- **REQ-STEAMPATCH-35** (source: TA design 2, 4): **A leftover never keeps Steam from the fix.**
+  - At a cold start with only leftovers, the copy is made if it is missing and Steam starts on it, **also when a leftover could not be ended**.
+  - **(TA ruling, Q-22, Q-23)** When the Wine server is certainly not running and Steam is not there, nothing else holds up the copy: not a dead game, not another dead program such as `reg.exe`, not a background service younger than 5 s. The copy is made if it is missing, Steam starts on it, and that process is not ended.
+  - **(TA ruling)** An older copy is deleted only when the check of the process list was complete and no process of Steam's Windows is left. Until a later cold start finds that, both copies stay (about 10 MB more). This sets the moment for the removal in REQ-STEAMPATCH-13 and -30.
+  - If the Wine server runs or may be running, with background services only or with nothing else, a ready copy is used at once. If there is no copy, vuretro waits for the server to end by itself (REQ-STEAMPATCH-37), then goes on as above. If it does not end in time, Steam starts on the stock engine for that run.
+  - **(TA ruling, Q-22)** No copy is made, and there is no wait, in two cases: Steam is there; or a game or another program is there while the Wine server runs or may be running. A ready copy is used, otherwise the stock engine for that run (REQ-STEAMPATCH-10, -11). A dead `steam.exe` falls under the first case until vuretro quits: the one leftover this fix does not get past at a start (not seen so far).
+  - The other reasons of REQ-STEAMPATCH-10 are unchanged.
+- **REQ-STEAMPATCH-36** (source: TA design 5; REQ-STEAM-26; backlog criterion 1): **Quit.** When vuretro quits, or Remove Steam runs:
+  - Steam is first asked to close, then Wine's own stop is used, as today. Only then is every process that is still there **and** proven to belong to Steam's Windows ended by force. This includes a Steam or a Steam game that did not close; quitting vuretro already stops them today.
+  - Afterwards no process of Steam's Windows is left. Two exceptions, each with a line in `steam.log`: the Wine server is not ended by force, because it saves Steam's settings; and a process that macOS does not end.
+  - A crash or a forced quit of vuretro does not run these steps. The next cold start clears what is a leftover by then.
+- **REQ-STEAMPATCH-37** (source: TA design 4, 5; budgets, **not measured**): **Time limits.** The time added to a cold start is at most:
+
+  | Situation | Added time, at most |
+  |---|---|
+  | No Windows program is running on the Mac | 20 ms |
+  | Other Windows programs are running | 0.5 s |
+  | Leftovers, whether they end or not, the check of the process list included (TA ruling, Q-24) | 1 s |
+  | The Wine server is still running and there is no copy yet (expected only at a first start after an update; TA ruling, Q-24) | 6 s |
+  | All of the above together (TA ruling, Q-24) | 7 s |
+
+  - Making the copy (at most 3 s, once per version of the fix) comes on top. **(TA ruling, Q-24)** The other waits share one limit of 7 s, so the longest possible addition is 10 s, copy included.
+  - **(TA ruling, Q-24)** During Play, the existing "Starting Steam…" card also covers these waits, once they last longer than 1 s. Its Stop waiting ends the wait and gives up that Play with no message, as today: the game is not started and Play works again.
+  - Quit takes at most 35 s in all, as today. Within that, Steam gets 13 s instead of 15 s to close by itself. Closing took 7 s when it was seen (backlog STEAM-TRAY-1).
+- **REQ-STEAMPATCH-39** (decision, **approved 2026-12-28**: the stakeholder, "Duyệt" (in chat, relayed by the coordinator), to "Thêm quy tắc "mỗi lúc chỉ một lần khởi động Steam" vào DEF-034 chứ?"; added after the approval of the rest of section 15; source: TA design 4, "One start at a time"; observation: two starts 8 s apart in `steam.log` of 2026-12-28, and the stakeholder's "Có bấm lại", both as relayed): **One start at a time.** While vuretro is starting Steam, another Open Steam, Play or Uninstall in Steam does not start Steam a second time. It waits for the first start.
+  - If the first start worked:
+    - an Open Steam that waited for another Open Steam needs nothing more;
+    - Play and Uninstall in Steam go on with the Steam that was started;
+    - an Open Steam pressed during the start of a Play or an Uninstall in Steam is passed on to that Steam, so that Steam's window shows.
+  - If the first start failed, the waiting one tries once itself.
+  - Stop waiting ends a Play that waits here, as in REQ-STEAMPATCH-37.
+  - If vuretro quits meanwhile, Steam is not started, and no message shows.
+    - **Clarification (TA ruling, 2026-12-28; not part of the stakeholder's approval):** the same holds when Remove Steam runs meanwhile: the start under way is given up, and Steam is not started (TA design 5).
+
+### 15.3 Acceptance criteria of the main fix
+
+Automated, with stand-in processes (no Wine, no Steam). The stand-in for Wine's stop command must be able to leave a process alive; today's cannot, which hid this defect.
+
+| ID | Covers | Given / When / Then |
+|---|---|---|
+| AC-17 | REQ-STEAMPATCH-32, -34, -35 | Given a leftover `winedevice.exe` that ignores a normal request, no Wine server and no copy, When Steam is started by Open Steam, by Play and by Uninstall in Steam (one run each), Then the leftover is gone, the copy is made, Steam starts on it, and the log has the line with the count. This fails on the code before the fix |
+| AC-18 | REQ-STEAMPATCH-35, -37 | Given a leftover that cannot be ended, When Steam is started, Then Steam still starts on the copy, at most 1 s is added (copy not counted; TA ruling, Q-24), and the log says it could not be ended. An older copy, if there is one, is still there; it is deleted at the next cold start that finds no process of Steam's Windows |
+| AC-19 | REQ-STEAMPATCH-32, -33 | Given, one at a time: a `winedevice.exe` of another prefix; one that cannot be read; one younger than 5 s; one whose check was cut short; a game; another program of Steam's Windows; a process whose number was reused, When Steam is started, Then none is ended. **(TA ruling, Q-22, Q-23)** Each run has no Wine server, no Steam there and no copy: the copy is made and Steam starts on it. An older copy is kept when the process belongs to Steam's Windows or the check was cut short |
+| AC-20 | REQ-STEAMPATCH-33, -35, -37 | Given background services with the Wine server running, or not known to be gone, and no copy, When Steam is started, Then nothing is ended and vuretro waits at most 6 s (TA ruling, Q-24). If the server ends, the copy is made and used; if not, Steam starts on the stock engine. With a ready copy there is no wait and Steam starts on it. With no copy and a game or another program there, there is no wait and Steam starts on the stock engine. When the server ends late and a leftover then cannot be ended, all added time is at most 7 s, copy not counted. During Play, the "Starting Steam…" line is sent before the wait, and Stop waiting ends the wait without starting the game (TA ruling) |
+| AC-21 | REQ-STEAMPATCH-11, -33, -34 | Given Steam running, When Open Steam is used, Then nothing is ended and no copy is made. When vuretro starts, nothing is ended |
+| AC-22 | REQ-STEAMPATCH-36, -37 | Given a process of Steam's Windows that survives Wine's stop and ignores a normal request, When vuretro quits, Then it is gone, Steam was asked to close first, and all waits add up to at most 35 s. The same for Remove Steam |
+| AC-23 | REQ-STEAMPATCH-33 | Given other processes in the list (another prefix, another app), When Steam is started and when vuretro quits, Then all of them are still there |
+| AC-24 | REQ-STEAMPATCH-32, -33 | Given two real test processes named like `winedevice.exe` that ignore a normal request, one tied to a temporary prefix of the test and one to another, When the first prefix is cleared, Then only the first process ends (macOS, no Wine) |
+| AC-26 | REQ-STEAMPATCH-39 (approved 2026-12-28, "Duyệt"; T12) | Given an Open Steam that is still starting Steam, When Open Steam is pressed again, Then Steam is started once, the log has one engine line and is renewed once, the three Dock values (REQ-STEAMPATCH-06, -29) are written once, and both presses end without an error. This fails on the code before the fix |
+| AC-27 | REQ-STEAMPATCH-39 (approved 2026-12-28, "Duyệt"; T13) | Given a Play that is still starting Steam, When Open Steam is pressed, Then Steam is started once, and the Open Steam is then passed on to it once. Given an Open Steam that is still starting Steam, When Play is pressed, Then Steam is started once, and the game starts after that. Given a first start that fails, Then the waiting one makes one attempt of its own. Given a Play that waits for another start, When Stop waiting is pressed, Then its wait ends and the game is not started |
+| AC-28 | REQ-STEAMPATCH-39, -36 (approved 2026-12-28, "Duyệt"; T14) | Given vuretro is starting Steam and `steam.exe` is not there yet, When vuretro quits, Then `steam.exe` is not started afterwards and no message shows. **Clarification (TA ruling, 2026-12-28; not part of the stakeholder's approval):** the same when Remove Steam runs instead of a quit; the start that was given up shows no message, and Remove Steam's own messages stay as today |
+
+On the stakeholder's Mac:
+
+| ID | Covers | Given / When / Then |
+|---|---|---|
+| AC-A10 | REQ-STEAMPATCH-35, -36 | Given Steam open, When vuretro quits, Then no process of Steam's Windows is left, `winedevice.exe` included; When vuretro and Steam are started again, Then `steam.log` says `the patched copy` |
+| AC-A11 | REQ-STEAMPATCH-37 | Given Steam is started from cold on a real Mac, When `steam.log` is read (by the team), Then it gives the added time in milliseconds, without the copy, and that time is within the row of the time table that applied. A row that did not occur is reported as not measured, which is not a fail |
+
+Clearing a real leftover cannot be tried on demand. It stays **not verified** on a real one until it happens again.
+
+### 15.4 The notice when Steam runs without the fix (slice B): approved 2026-12-28, option B
+
+The stakeholder chose **B** on 2026-12-28: "Duyệt, có báo". It is built as a second change (slice B), after the main fix. The table is kept as the record of what was offered.
+
+| Option | When the notice shows | For | Against |
+|---|---|---|---|
+| A | only when something still running prevented the copy | rare; the person can always act on it | other causes stay silent |
+| **B (chosen; recommended by the TA and the BA)** | every time vuretro starts Steam without the fix, except with the support override | the person always knows why the Dock looks different | a Mac that can never have the copy shows it at each Steam start |
+| C | never; log only | no screen work | backlog criterion 3 of DEF-034 is not met |
+
+Requirement and check:
+
+- **REQ-STEAMPATCH-38** (decision, approved 2026-12-28, with slice B; source: "Duyệt, có báo"; TA design 6; backlog criterion 3): When vuretro starts Steam on the stock engine for any reason of REQ-STEAMPATCH-10 except the support override, it shows one short notice.
+  - It shows once per Steam run, whichever way vuretro started Steam: Open Steam, Uninstall in Steam or Play. After Open Steam and Uninstall in Steam it comes when the card "Opening Steam…" has gone without a failure (REQ-STEAMSTART-04, -07). After Play it comes when Play's own card has gone. It is not shown again after a reload of the page. A start that failed gives no notice; if Steam's window still comes later, the notice follows then. It goes when Steam has been gone for 10 s. How long it stays and what goes before it: STEAM-STARTING-1 screen spec, sections 5 and 6.
+  - It is information, not an error, and it stops nothing.
+  - Text, first sentence, always: **"Steam is running without Vuretro's fix for the Dock and menu bar."**
+  - Second sentence, only when something still running prevented the copy. It is chosen by whether a game is open in vuretro **now**, not by the button that was used, and it changes if that changes while the notice shows (screens approved 2026-12-28, "Duyệt, hiện suốt"):
+    - no game open: **"To bring the fix back, quit and reopen Vuretro, then open Steam."**
+    - a game open: **"To bring the fix back, finish your game, then quit and reopen Vuretro."** Quitting vuretro stops the running game, so the notice must not ask for it at once. A game started from Steam's own window is not known to vuretro, so the first sentence may show then.
+  - No reason code, path or engine name is shown. The Designer has the last word on length and place, and keeps the meaning.
+  - A Steam that already runs when vuretro starts (after a crash or a forced quit) gives no notice (TA design 6: set at a cold start only). The person is told at the next cold start that has no fix. The stakeholder was told of this limit on 2026-12-28 and has not answered (Q-25).
+- **AC-25** (approved 2026-12-28, with slice B; the choice of the sentence and the reload added with STEAM-STARTING-1; covers REQ-STEAMPATCH-38, automated): Given a cold start by Open Steam, by Uninstall in Steam and by Play (one run each), When Steam runs without the fix, Then each reason gives the first sentence once per Steam run, after the opening card or Play's card has gone, and not again after a page reload. Only "something still running" gives the second sentence: the first form with no game open, the second form with a game open, also when that changes while the notice shows. The next Steam run without the fix gives it again. The override, a start on the copy, a failed start, a hand-off to a running Steam and a Steam found running when vuretro starts give nothing. VSS-17 to VSS-20 of STEAM-STARTING-1.
+
+These lines change with slice B, not with the main fix. Until slice B is merged, the old wording holds and is what the Tester checks:
+
+| Line | Change with slice B | Where it stands |
+|---|---|---|
+| REQ-STEAMPATCH-10, "with no error shown to the person" | "with no error, and with the notice of REQ-STEAMPATCH-38" | written there, marked "with slice B" |
+| AC-05, "no message to the person" | "the notice of REQ-STEAMPATCH-38 (AC-25), and no message for the override" | written there, marked "with slice B" |
+| Sections 9 and 14.6, no IPC field is added | the Steam status gets the field for this notice (`engineNotice`), together with those for the opening card and one command | ADR-013 |
+| `PC-INSTALL.md`, "Steam in the Dock and the menu bar", "with no message" | names the notice and what to do | a hidden comment under that paragraph, marked "with slice B"; it replaces the paragraph's first sentence when slice B is merged |
+
+### 15.5 Architecture
+
+The main fix changes no component, stored format or screen contract, and needs no ADR (TA design 10). The notice (slice B) needs the field `engineNotice` in the Steam status and the command that reports it as shown (ADR-013).
+
+### 15.6 Open questions
+
+| ID | Question | For | Answer, or what holds until then |
+|---|---|---|---|
+| Q-20 | Does RULE-STP-07 hold for Sikarugir's build? | Domain expert | hypothesis; the limits of REQ-STEAMPATCH-33 apply whatever the answer |
+| Q-21 | When is the notice shown: A, B or C? | the stakeholder, through the PM | **Closed 2026-12-28: B**, "Duyệt, có báo" |
+| Q-22 | A dead game or other program without a Wine server is not a leftover as defined here. Can the copy be made in that case too, without ending the program? | TA | **Answered (TA ruling, 2026-12-28): yes.** The copy is made and nothing is ended (REQ-STEAMPATCH-35). One case stays: a dead `steam.exe` is still taken for a running Steam until vuretro quits (not seen so far) |
+| Q-23 | A background service younger than 5 s with no Wine server is not ended. Is the copy made then? TA design section 4 step 3 says yes; the table of section 3 can be read as no. | TA, before the tests | **Answered (TA ruling, 2026-12-28): yes, the copy is made**; the service is not ended (REQ-STEAMPATCH-32, -35) |
+| Q-24 | What does the person see during a wait of several seconds after Open Steam? | Designer, in an item of its own | **Answered for this change (TA ruling, 2026-12-28).** Play shows the existing card (REQ-STEAMPATCH-37). After Open Steam nothing shows until Steam was started, then one message for about 4 s, then nothing until Steam's window. This is so today without any leftover: about a minute on the stakeholder's Mac on 2026-12-28, taken for a failure. The sign that Steam is still starting is STEAM-STARTING-1 (steam-starting.md). |
+| Q-25 | A Steam that kept running without the fix after vuretro crashed gives no notice when vuretro opens again. Is that acceptable? | the stakeholder, through the PM, before slice B is built | **Not answered.** On 2026-12-28 the stakeholder was told that we recommend accepting it, and to say so if they disagree; they have not answered this point. Until they do: as REQ-STEAMPATCH-38, no notice until the next cold start without the fix |
+
+### 15.7 Not verified
+
+- The BA ran nothing. The facts are from the backlog row and the TA design; the time limits are budgets, not measurements.
+- What left the process behind on 2026-12-23, and whether a normal quit can do it, is not known.
+- The Domain expert was not asked in this task (Q-20). No restricted source was read; nothing to log in `CLEANROOM-LOG.md`.
