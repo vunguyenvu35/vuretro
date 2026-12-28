@@ -66,9 +66,13 @@ Context note of DATA-SAFE-SAVES-1 (process.md, PRO-37). Branch `design/DATA-SAFE
 - Tests 18dad50 (10 red), code in the commit after it; 13 breaks, all caught
 - `Core::sram`: 0 bytes with a pointer is an erased save, no pointer says nothing. `Battery.seen` is `None` until late memory (S15) is first written
 - Test core: `VURETRO_TEST_SAVE_RAM_FROM`, `_UNTIL` (when it offers its memory), `_ERASE_AT`. For E3: `_FROM` with a frame never reached is a core without save memory
+## E3 (carrying on, S5 in the launcher, S14): built; E1 to E3 wait for the Tester
+- Tests 25d0f40 (17 red); 19 breaks, all caught. Handoff of E1 to E3: `docs/08-implementation/reports/engineer/2026-12-29-handoff-DATA-SAFE-SAVES-1.md`
+- `Battery::save` sets the state aside right before it writes the save; `Session::begin`, `carry_on` and `set_state_aside` do the rest, after the first frame (10g). S14 copies at the end, before the core is unloaded
+- `core::carries_on` holds the two cores that never carry on
 ## Left to do
 - S0b, S0c done (ba): spec revision 3, REQ-SAVE-10 (Stop) for R1; Q-06, Q-08 closed. Q-09: a second Stop does nothing (10e corrected, ba)
 - User guide (C1): carry on does not work for Dreamcast and GameCube (07i)
 - V0 30 (test of R1; merge before PC-HANDOFF-1 run 2b starts on `launcher.rs`), then one sentence in the SAD (ta)
-- E1, E2, E2b done. E3 45 (after PC-HANDOFF-1 and REN-04), V1 45, C1 15. After option A: E4 30
+- E1 to E3 done. V1 45, C1 15. After option A: E4 30
 - After the merge (ba): NFR-REL-02 in SRS, "Save RAM" in GLOSSARY and UC-05 still say "every 30 seconds and on exit"
