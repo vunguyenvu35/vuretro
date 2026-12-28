@@ -34,7 +34,7 @@ Role: tester
 **PL-T1, minor: when the end of a game is not told to the page, Stop does not free it.**
 - Steps: a game is open; it ends and `game-exited` does not reach the page (simulated); press Stop in the notice.
 - Seen: `stop_game` answers that nothing is open, and the page ignores that. After 11 s the notice still says "Playing" and every Play is locked. In the random model 20 of 100 runs with half of these events dropped ended locked.
-- Way out today: anything that reloads the list (a favourite, menu Refresh, an import) or the page. All three free it at once.
+- Way out today: anything that reloads the list (a favourite: tried, it frees at once; menu Refresh and an import: read, the same call) or the page.
 - Why minor: I found no real way to lose the event. A reload just as the game ends lost it 26 times in the model and the page recovered each time, because it asks after it loads. By reading only: a panic in the thread that watches the game would also lose it, and before `finish()` it would keep the slot too; that code is older than this item.
 - Suggestion: ask again (`refresh`) when Stop is answered with "nothing is open".
 
