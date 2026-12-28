@@ -19,6 +19,8 @@ pub struct Setup<'a> {
     pub a: &'a SteamAdapter,
     pub record: SetupRecord,
     pub cancel: &'a AtomicBool,
+    /// The closings of Steam when the setup began (`closed_since`).
+    pub noted: u64,
     /// The engine of the Steam prefix (Steam's copy or the stock one), once resolved.
     pub choice: Option<EngineChoice>,
     /// The stock engine's Wine, once fetched (the template prefix is made from it).
@@ -265,16 +267,30 @@ impl Setup<'_> {
         let engine = self.choice()?;
         let steam_log = self.a.steam_log();
         let with_steam_log = |kind| SteamIssue::new(kind).with_log(steam_log.to_string_lossy());
-        if let Err(e) = self.a.start(&engine, SteamArg::Plain) {
-            self.note(&format!("Steam could not be started: {e}"));
-            return Err(with_steam_log(IssueKind::SteamDidNotStart));
+        // a start like any other (DEF-034): one at a time, given up when the setup is stopped or
+        // Steam is closed, and a quit waits for that
+        let given_up = || self.stopped() || self.a.closed_since(self.noted);
+        let cancelled = || Err(SteamIssue::new(IssueKind::Cancelled));
+        let Some(turn) = self.a.turn_to_start(&given_up) else {
+            return cancelled();
+        };
+        match self.a.start_unless(&engine, SteamArg::Plain, &given_up) {
+            Ok(true) => turn.started(true),
+            Ok(false) => {}
+            Err(_) if given_up() => return cancelled(),
+            Err(e) => {
+                self.note(&format!("Steam could not be started: {e}"));
+                return Err(with_steam_log(IssueKind::SteamDidNotStart));
+            }
         }
+        // Steam is followed: only its window is waited for
+        drop(turn);
         let t = self.a.timing;
         let started = Instant::now();
         let mut gone_since: Option<Instant> = None;
         loop {
-            if self.cancel.load(Ordering::SeqCst) {
-                return Err(SteamIssue::new(IssueKind::Cancelled));
+            if given_up() {
+                return cancelled();
             }
             let p = self.a.probe();
             if p.steam && p.helper {
