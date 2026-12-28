@@ -111,7 +111,7 @@ test('Esc / B closes the card only when it is shown and nothing else takes the k
 
 test('App.svelte: the one game-exited listener reads the payload, keeps what it did, and mounts the card with reveal', () => {
   const a = src('../App.svelte');
-  assert.match(a, /api\.onGameExited\(\(payload\) => \{\s*app\.playing = null;\s*app\.playingNote = '';\s*refresh\(\);\s*showQuickExit\(app, payload\);/);
+  assert.match(a, /api\.onGameExited\(\(payload\) => \{\s*app\.playing = null;\s*refresh\(\);\s*showQuickExit\(app, payload\);/);
   assert.match(a, /import QuickExitCard from '\.\/components\/QuickExitCard\.svelte'/);
   assert.equal((a.match(/<QuickExitCard /g) ?? []).length, 1);
   assert.match(a, /onreveal=\{\(\) => api\.reveal\(app\.quickExit\.log\)\}/);

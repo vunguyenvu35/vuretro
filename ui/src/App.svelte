@@ -74,7 +74,6 @@
     // after it started is explained (PC-QUICKEXIT-1)
     api.onGameExited((payload) => {
       app.playing = null;
-      app.playingNote = '';
       refresh();
       showQuickExit(app, payload);
       app.playingPath = null;

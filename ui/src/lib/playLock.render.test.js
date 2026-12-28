@@ -29,9 +29,9 @@ before(async () => {
 after(() => vite.close());
 beforeEach(() => {
   Object.assign(app, { overview: { systems, games: [A, B, W, S], demo_available: true, runner_found: true, rom_dir: null }, loaded: true, selected: null, layout: 'grid', view: 'library', native: [{ id: 'one', name: 'One', exe: '/x' }] });
-  Object.assign(app, { playing: null, playingPath: null, playingNote: '', launching: null, preparing: null, preparingPath: null, quickExit: null });
+  Object.assign(app, { playing: null, playingPath: null, launching: null, preparing: null, preparingPath: null, quickExit: null });
 });
-const open = (game) => Object.assign(app, { playing: game.title, playingPath: game.path, playingNote: game.system === 'windows' ? 'wine' : '' });
+const open = (game) => Object.assign(app, { playing: game.title, playingPath: game.path });
 const DEMO = { title: 'Demo', path: null };
 
 test('playLook: the words and the shape of each case', () => {

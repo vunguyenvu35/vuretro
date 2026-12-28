@@ -178,5 +178,4 @@ export async function pressSteamPlay(game, { state, plays, launch, settingUp = (
 export function steamOpened(state, game) {
   state.playing = game.title;
   state.playingPath = game.path;
-  state.playingNote = 'wine';
 }

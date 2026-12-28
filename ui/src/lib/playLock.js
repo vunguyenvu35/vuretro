@@ -92,7 +92,7 @@ export function applyPlaying(state, overview, epoch) {
   if (now && !now.open) {
     if (pressed) return;
     const title = titleOf(overview, now);
-    [state.playing, state.playingPath, state.playingNote] = [null, null, ''];
+    [state.playing, state.playingPath] = [null, null];
     if (state.launching?.path === now.key) return;
     state.launching = { path: now.key, title, restored: true };
     // `since: 0`: the wait card is there at once (screen spec 4.6, R4)
@@ -101,7 +101,6 @@ export function applyPlaying(state, overview, epoch) {
   }
   if (state.launching?.restored) state.launching = null;
   if (state.steamWait?.restored) state.steamWait = null;
-  if (now?.key !== state.playingPath || !now) state.playingNote = '';
   state.playing = now && titleOf(overview, now);
   state.playingPath = now && now.key;
 }

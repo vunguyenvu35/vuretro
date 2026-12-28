@@ -95,7 +95,6 @@ export const app = $state({
   playEpoch: 0, // counts presses, their answers and questions to the backend: an old overview says nothing about the open game
   playing: null, // the title of the game that is open, so it can be stopped from the app
   playingPath: null, // the key of the game that is open (STEAM-1: an open game is told by its key, not its title)
-  playingNote: '', // what runs it, when it is not a core of the app ("wine")
   nativeInstall: { running: false, step: '', log: [] }, // setting Road Rash up from the disc
   native: [], // games that are programs of their own: { id, name, exe, args }
   sidebarFolded: readFlag('vuretro.sidebarFolded'), // the sidebar is a rail of icons
@@ -572,8 +571,6 @@ export async function play(game, slot = null) {
   try {
     await api.launchGame(game.path, slot);
     endPress(app, press, true);
-    // a Windows game runs in Wine, which the Dock shows as "wine"
-    app.playingNote = game.system === 'windows' ? 'wine' : '';
     toast(`Started ${game.title}`);
   } catch (e) {
     endPress(app, press, false);
