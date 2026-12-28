@@ -55,12 +55,18 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 33 | **[duyệt trước]** SEC-AUDIT-1.3: khôi phục bản sao lưu bị **từ chối**, không đổi gì, khi app không đánh dấu giữ lại được các thư mục game Windows đang có | Không có file save nào bị mời dọn nhầm sau khi khôi phục. Bạn phải sửa quyền của thư mục đó rồi khôi phục lại | Vẫn khôi phục và chỉ cảnh báo; có thể mất file save nếu bấm dọn nhầm | |
 | 34 | **[duyệt trước]** SEC-AUDIT-1.3: file thư viện hoặc file cài đặt không có lúc mở app mà xuất hiện sau đó (ví dụ ổ đĩa được cắm lại) thì app **không ghi đè**. Thay đổi của lần chạy đó bị mất | Dữ liệu cũ của bạn còn nguyên. Tạm thời app chưa báo trên màn hình, chỉ ghi vào `logs/data.log` | Ghi đè bằng dữ liệu mới; có thể mất cả thư viện cũ | |
 | 35 | **[duyệt trước]** SEC-AUDIT-1.3: thư mục được giữ lại vẫn chiếm tên của game. Cài lại game cùng tên thì app từ chối và nói thư mục cũ nằm ở đâu | File save trong đó không bị đụng tới. Tạm thời phải chọn tên khác; cách giải phóng tên sẽ làm ở bước 2 | Dùng lại thư mục cũ, hoặc hỏi bạn có xóa không | |
+| 36 | **[ngày 2026-12-29, chưa duyệt]** STEAM-1 (REQ-STEAM-27): quy tắc về phạm vi Steam lấy từ báo cáo của chuyên gia Wine ngày 2026-12-21, thay cho file `spec/domain-wine.md` mà bản bạn duyệt có nhắc tới. File đó chưa có và sẽ làm riêng (RULE-WINE-RENUM-1) | Chỉ ảnh hưởng tài liệu, app không khác gì | Làm file đó ngay, trước khi đóng tính năng Steam | |
+| 37 | **[ngày 2026-12-29, chưa duyệt]** STEAM-STARTING-1 (R8): khi hết thời gian chờ, nếu Steam đã tắt và chỉ còn tiến trình nền của Wine, app báo Steam **đã đóng**. Nếu lần kiểm tra cuối của app bị lỗi, thẻ "Opening Steam…" mất đi mà **không báo gì** | App không nói Steam đang chạy khi không chắc. Đổi lại, ở trường hợp hiếm thứ hai bạn không được báo lý do | Thêm một câu báo chung; cần sửa code | |
+| 38 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3 bước 2 (REQ-DATA-21): khi bạn liên kết một thư mục game mà app không lưu được cài đặt, nhóm nghiêng về **giữ lại** các game Windows trong đó, không mời dọn | File save không bị xóa nhầm. Đổi lại, một thư mục thật sự bỏ đi lúc đó có thể không còn được mời dọn, phải tự xóa | Mời dọn như bây giờ; có thể mất file save nếu bấm nhầm | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
 **Tối 2026-12-28** bạn viết: "Tôi duyệt mọi khuyến nghị của bạn trong tối nay. Mục tiêu là làm xong tính năng này xong mai report cho tôi" ([CD-046](../../decisions/CD-046.md), phần 8). Khuyến nghị đưa ra từ lúc đó tới hết tối vẫn được ghi vào bảng trên với dấu **[duyệt trước]**, và bạn vẫn đổi lại được. Trong các dòng 1 đến 21, có trước lời này, chỉ những dòng được làm lại hoặc xác nhận trong tối đó mang dấu. Lời này không gồm: phát hành, xóa dữ liệu của bạn, và thay đổi bảo mật hoặc quyền ngoài ADR-015.
 
+**Từ ngày 2026-12-29** lời duyệt trước đó không còn áp dụng. Dòng ghi **[ngày 2026-12-29, chưa duyệt]** là nhóm làm theo khuyến nghị dựa trên lời bạn "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt", và **còn chờ bạn xác nhận**.
+
 ### Bạn đã tự quyết định, không cần duyệt lại
+- 2026-12-29, "Đồng ý, cứ làm tiếp tới khi xong": điểm dừng của tính năng Steam (xem "Tính năng Steam dừng ở đâu" bên dưới), và nhóm làm tiếp danh sách 37 mục theo thứ tự trong kế hoạch. Phát hành, dữ liệu của bạn, thay đổi bảo mật ngoài ADR-015 và thêm việc vào danh sách vẫn phải hỏi bạn ([CD-046](../../decisions/CD-046.md), phần 9).
 - 2026-12-28, "Thôi mời dọn": khi bạn bỏ liên kết thư mục game, app không mời dọn game Windows trong đó nữa ([CD-047](../../decisions/CD-047.md)). Nhóm hiểu là đổi sang thư mục khác cũng vậy; câu hỏi lúc đó không nói rõ điểm này.
 - 2026-12-28, "Cho phép": app thôi lưu mật khẩu ScreenScraper và xóa mật khẩu cũ khỏi file của vuretro ([CD-048](../../decisions/CD-048.md)). Bản sao lưu bạn cất ở nơi khác và Time Machine không được dọn; nếu từng nhập mật khẩu, nên đổi nó trên trang ScreenScraper.
 - 2026-12-28, "Thêm cả ba": ba việc mới vào danh sách, nên danh sách là 37 mục ([CD-046](../../decisions/CD-046.md), phần 7): lưu file save của game an toàn (DATA-SAFE-SAVES-1); không coi game là đã xóa khi app không đọc được thư mục (SCAN-UNREADABLE-1); khung "Setting the game up…" không bị kẹt khi bấm Play (PANIC-CARD-1).
@@ -86,20 +92,16 @@ Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn 
 - STEAM-PREP-PANIC-1, STEAM-SIGNIN-TEXT-1, và hai việc của nhóm: TEST-HOMEPAD-1, SMOKE-DATA-1.
 
 ### Tính năng Steam dừng ở đâu
-Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc tính năng steam feature phải co điểm dừng". Dưới đây là **cách nhóm hiểu lời bạn, bạn chưa xác nhận**; sai chỗ nào thì sửa chỗ đó. Danh sách 37 mục không đổi.
+Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc tính năng steam feature phải co điểm dừng". **Bạn đã đồng ý** với điểm dừng này cùng ngày: "Đồng ý, cứ làm tiếp tới khi xong" ([CD-046](../../decisions/CD-046.md), phần 9). Danh sách 37 mục không đổi.
 
 **Xong khi đủ ba việc:**
-1. Sửa xong lỗi Dock có thể hiện hai icon ở lần mở Steam đầu tiên (DEF-035), đã kiểm tra và đã vào `main`.
+1. Sửa xong lỗi Dock có thể hiện hai icon ở lần mở Steam đầu tiên (DEF-035), đã kiểm tra và đã vào `main`. **Xong ngày 2026-12-29**, nhưng bản thử `2026-12-29-ef01b77` chưa có bản sửa này. Việc của bạn: ở lần mở Steam đầu tiên trên một bản build mới hơn, Dock chỉ có một icon Steam (bước 7).
 2. Phần cuối của STEAM-1: cập nhật hướng dẫn, tài liệu giao tiếp, và dọn code theo một danh sách chốt trước. Không thêm gì mới.
 3. Bạn trả lời các bước Steam (Phần 1 của `THU-NGHIEM.md` cạnh bản thử), và lỗi nặng nào gặp ở đó được sửa xong.
 
 **Sau đó chỉ làm tiếp khi:** Steam không mở hoặc game Steam không chạy; mất game, file save hoặc cài đặt; còn tiến trình sót sau khi thoát; phím không vào game; hoặc vuretro nói sai về Steam. Mọi thứ khác chỉ được ghi lại, không làm nếu bạn chưa nói.
 
 **Không nằm trong phần này:** 13 mục nhỏ về Steam đã ghi lại (có trong [kế hoạch](2026-12-28-plan-option-a.md), phần 0a). STEAM-LGPL-REL-1 chỉ cần làm trước khi đưa bản build cho người khác. PC-HANDOFF-1 và RAISE-WRONG-WINE-1 vẫn làm trong danh sách 37, nhưng không giữ tính năng Steam mở.
-
-| Câu hỏi | Ý bạn |
-|---|---|
-| Điểm dừng này có đúng ý bạn không? | |
 
 ## B. Buổi thử cuối, chỉ bạn làm được (khoảng 35 phút, nghỉ giữa chừng được)
 **Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau. **Bản thử ngày 2026-12-29** (chưa phải bản cuối; có thẻ "Opening Steam…" và SEC-AUDIT-1.3 bước 1, chưa có bước 2): `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-ef01b77/Vuretro.app`. Các bước thử của bản này nằm trong `THU-NGHIEM.md` cạnh app; bước nào đã đạt ở đó và không có thay đổi sau đó thì không phải làm lại.
