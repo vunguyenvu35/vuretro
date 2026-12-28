@@ -31,10 +31,26 @@ const PASSING: [&str; 8] = [
     "easyanticheat",
 ];
 
-/// Wine's own programs, which can show a bare name (`cmd`, `start.exe`).
-const WINES_OWN: [&str; 12] = [
-    "cmd", "start", "wineboot", "rundll32", "msiexec", "winedbg", "conhost", "explorer", "reg",
-    "regedit", "regsvr32", "winecfg",
+/// Wine's own programs, which can show a bare name (`cmd`, `start.exe`). A service without its folder
+/// is one of them: else it would keep "Playing" on for ever.
+const WINES_OWN: [&str; 17] = [
+    "cmd",
+    "start",
+    "wineboot",
+    "rundll32",
+    "msiexec",
+    "winedbg",
+    "conhost",
+    "explorer",
+    "reg",
+    "regedit",
+    "regsvr32",
+    "winecfg",
+    "services",
+    "winedevice",
+    "plugplay",
+    "svchost",
+    "rpcss",
 ];
 
 /// What `p` is. `young`: it was first seen at most 5 s ago, on the session's own clock. When in

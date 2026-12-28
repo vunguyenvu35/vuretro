@@ -5,7 +5,7 @@
 //! Nothing here starts a process.
 
 use super::super::wine_procs::prefix::{is_service, server_state, tied_now, Server};
-use super::matching::{classify, is_candidate, Drives, Kind};
+use super::matching::{classify, is_candidate, Drives, Kind, Rule};
 use super::{ChildSeen, EngineChoice, ProcInfo, SteamAdapter};
 use std::cell::Cell;
 use std::path::Path;
@@ -70,7 +70,7 @@ impl SteamAdapter {
             Kind::Helper => 1,
             _ => 2,
         });
-        let (tied, complete) = tied_now(self.sys.as_ref(), &dir, &order, walk);
+        let (tied, complete) = tied_now(self.sys.as_ref(), Rule::Steam, &dir, &order, walk);
         look.complete = complete;
         for p in tied {
             look.tied.push(p.clone());
@@ -181,9 +181,15 @@ impl SteamAdapter {
         is_service(now)
             && self.sys.now_secs().saturating_sub(now.start_time) >= ORPHAN_AGE_SECS
             && self.server_state(&procs) == Server::No
-            && !tied_now(self.sys.as_ref(), &dir, std::slice::from_ref(now), walk)
-                .0
-                .is_empty()
+            && !tied_now(
+                self.sys.as_ref(),
+                Rule::Steam,
+                &dir,
+                std::slice::from_ref(now),
+                walk,
+            )
+            .0
+            .is_empty()
     }
 
     /// Whether `p` still is a process of the prefix, right now: tied to it, or the `steam.exe` the
@@ -197,9 +203,15 @@ impl SteamAdapter {
             return true;
         }
         self.sys.server_dir(&self.prefix()).is_some_and(|dir| {
-            !tied_now(self.sys.as_ref(), &dir, std::slice::from_ref(now), walk)
-                .0
-                .is_empty()
+            !tied_now(
+                self.sys.as_ref(),
+                Rule::Steam,
+                &dir,
+                std::slice::from_ref(now),
+                walk,
+            )
+            .0
+            .is_empty()
         })
     }
 

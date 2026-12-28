@@ -1,7 +1,7 @@
 //! What a look at a prefix's processes tells beside the tie itself: whether its Wine server runs,
 //! which programs are Windows' own services, and who is tied to it right now (DEF-034).
 
-use super::matching::{program_of, Kind, Tie, WalkEnd, Walks};
+use super::matching::{program_of, Kind, Rule, Tie, WalkEnd, Walks};
 use super::{ProcInfo, ProcSys, ServerDir};
 use std::cell::Cell;
 use std::path::Path;
@@ -48,12 +48,27 @@ pub fn is_service(p: &ProcInfo) -> bool {
 }
 
 /// Those of `procs` that hold `server` now, with nothing remembered from an earlier look, and
-/// whether every walk came to its end. `walk` is the time left for walks.
+/// whether every walk came to its end. `rule`: which of them are looked at; `walk`: the time left
+/// for walks.
 pub fn tied_now<'a>(
     sys: &dyn ProcSys,
+    rule: Rule,
     server: &ServerDir,
     procs: &'a [ProcInfo],
     walk: &Cell<Duration>,
+) -> (Vec<&'a ProcInfo>, bool) {
+    tied_with(sys, &Tie::new(rule), server, procs, walk, sys.now_secs())
+}
+
+/// The same, with what `tie` remembers: a walk that was cut goes on. `now`: what the ages of
+/// `procs` are taken from.
+pub fn tied_with<'a>(
+    sys: &dyn ProcSys,
+    tie: &Tie,
+    server: &ServerDir,
+    procs: &'a [ProcInfo],
+    walk: &Cell<Duration>,
+    now: u64,
 ) -> (Vec<&'a ProcInfo>, bool) {
     let cut = Cell::new(false);
     let regions = |pid: u32, from: u64, max: u32, budget, hit: &dyn Fn(&Path) -> bool| {
@@ -71,13 +86,13 @@ pub fn tied_now<'a>(
         others: true,
         budget: walk.get(),
     };
-    let tied = Tie::default().ours_with_regions(
+    let tied = tie.ours_with_regions(
         procs,
         Some(server),
         &|pid| sys.descriptor_paths(pid),
         &walks,
         false,
-        sys.now_secs(),
+        now,
     );
     // without time left, a process may not have been walked at all
     (tied, !cut.get() && !walk.get().is_zero())

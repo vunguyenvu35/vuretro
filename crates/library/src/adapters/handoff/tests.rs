@@ -73,8 +73,12 @@ impl Mac {
     fn at(&self) -> u64 {
         *self.now.lock().unwrap()
     }
+    /// A process is not there before its start.
     fn there(&self) -> Vec<P> {
-        (self.procs)(self.at())
+        let at = self.at();
+        let mut procs = (self.procs)(at);
+        procs.retain(|p| p.start * 1_000 <= at as i64);
+        procs
     }
     fn info(p: P, fresh: bool) -> ProcInfo {
         let cmd = match p.stale {

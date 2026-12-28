@@ -51,6 +51,14 @@ Adapters are in `crates/library/src/adapters/`.
 - For 2b (ta review, 2026-12-29, `docs/02-architecture/reports/ta/2026-12-29-ta-review-pc-handoff-1.md`): hand the rule to `prefix::tied_now`; add five bare service names to `WINES_OWN`; the steady follow asks `alive` only, never `processes_of`. The plan and 2a's four deviations are accepted.
 - Unused until 2c: `#[cfg_attr(not(test), expect(dead_code, reason = "used from run 2c"))]` on the outermost item only; what it calls counts as used.
 
+## Run 2b: when the session is over (engineer, 2026-12-29)
+- `adapters/handoff.rs` `Handoff`: `new(sys, clock, prefix)` right **before** the spawn (it remembers the Wine processes there then: "older" is by PID and start time in that list, not by comparing start times, which fails when the wall clock is set back, H22). Then, only once the started process has ended: `is_over()` at every `poll`. Also `stop()`, `ran_for()`, `handed_off()` (then `code` is `None`), `ends_prefix()` (whether `wait` may run `-k`), `take_notes()` (lines for `native.log`).
+- Follow: `alive` every 0.5 s. A full look when all are gone, and every 2 s while only an updater holds. `processes_of` once, right before the end: the last question for names.
+- A new process without a tie or a name gets its own 5 s from when it was first seen; one that holds another prefix's server is told apart, so Steam beside a game adds no wait.
+- `prefix::tied_now(sys, rule, ...)` starts afresh (2c: `Rule::Games` after `-k` and before SIGKILL); `tied_with` goes on with a kept `Tie`.
+- `native.log` gets no line when nothing followed the started process, but for a look that was cut short.
+- 2c takes away both `expect(dead_code)`: on `impl Handoff` and on `class_of`.
+
 ## Commands and results
 - `ps`, read only, 2026-12-28: no Wine, Steam or vuretro process.
 - `node scripts/docs-linkcheck.mjs` before the documents: 142 problems; after: 142, none in the files of this item.
@@ -61,5 +69,5 @@ Adapters are in `crates/library/src/adapters/`.
 
 ## Left to do
 - Useful, not blocking: mapped files of one real game, read only, for the time of the walk (domain-expert, 5 min).
-- Runs 2b, 1a, 2c, 3 and the test, with files and what may run beside them: design section 11. By size level 2 (PM).
+- Runs 1a, 2c, 3 and the test, with files and what may run beside them: design section 11. By size level 2 (PM).
 - After the merge: SAD, `wine_procs/` and the follow (ta, 15 min).
