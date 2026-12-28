@@ -1,9 +1,9 @@
 ---
 id: SPEC-STEAM-STARTING
-status: approved 2026-12-28 by the stakeholder, "Duyệt" (section 1), except the lines marked "added by the TA's design"; the lines marked "(D-04)" were decided on recommendation after the page test, approved in advance by the user's word of 2026-12-28 (CD-046 section 8), and are in the final review
+status: approved (built: merged to main as 1174783 on 2026-12-29 after the Tester's PASS; the stakeholder's own checks AC-ST-A1 to A3 open). Approved 2026-12-28 by the stakeholder, "Duyệt" (section 1), except the lines marked "added by the TA's design"; the lines marked "(D-04)" were decided on recommendation after the page test, approved in advance by the user's word of 2026-12-28 (CD-046 section 8), and are in the final review
 date: 2026-12-28
 author-role: ba
-revised: 2026-12-28 (TA), REQ-STEAMSTART-06 and -07, AC-ST-08 and -09, Q-02 to Q-04. Same day (BA), these checked; the unreadable list without a UI process added (REQ-STEAMSTART-06, AC-ST-10); the limit for an unrecognised window that is not on the screen written out (REQ-STEAMSTART-07, AC-ST-09); AC-ST-08 made more exact; approval recorded. Same day (BA), after the page test: the lines marked "(D-04)" in REQ-STEAMSTART-02, -06, -09, AC-ST-02 and -07, and REQ-STEAMSTART-12 to -14, AC-ST-14 to -18, Q-05, Q-06
+revised: 2026-12-28 (TA), REQ-STEAMSTART-06 and -07, AC-ST-08 and -09, Q-02 to Q-04. Same day (BA), these checked; the unreadable list without a UI process added (REQ-STEAMSTART-06, AC-ST-10); the limit for an unrecognised window that is not on the screen written out (REQ-STEAMSTART-07, AC-ST-09); AC-ST-08 made more exact; approval recorded. Same day (BA), after the page test: the lines marked "(D-04)" in REQ-STEAMSTART-02, -06, -09, AC-ST-02 and -07, and REQ-STEAMSTART-12 to -14, AC-ST-14 to -18, Q-05, Q-06. 2026-12-29 (BA), after the merge: the Engineer's lines in REQ-STEAMSTART-06 and -09 checked and reworded; the other half of ruling R8 added to REQ-STEAMSTART-06 and -07; AC-ST-19 added; the lines of Q-05 confirmed
 sources: >
   the stakeholder, 2026-12-28, relayed by the coordinator: "bấm open steam nhưng không lên", "Có bấm lại", "Làm luôn thông báo Steam
   đang mở", and "Duyệt, hiện suốt" (the screens); docs/03-design/STEAM-STARTING-1/screen-spec.md (Designer);
@@ -15,7 +15,7 @@ Role: ba
 
 # Steam is opening: the person sees it from the press until Steam's window is there (STEAM-STARTING-1)
 
-This spec says what must be true. How it looks, the exact texts (S1 to S5, F0 to F4, DT0 to DT6) and the measures (VSS-1 to VSS-36) are in the [screen spec](../../03-design/STEAM-STARTING-1/screen-spec.md). The notice about the Dock and menu bar fix is not here: it is REQ-STEAMPATCH-38 in steam-engine-patch.md.
+This spec says what must be true. How it looks, the exact texts (S1 to S5, F0 to F4, DT0 to DT6) and the measures (VSS-1 to VSS-37) are in the [screen spec](../../03-design/STEAM-STARTING-1/screen-spec.md). The notice about the Dock and menu bar fix is not here: it is REQ-STEAMPATCH-38 in steam-engine-patch.md.
 
 ## 1. Problem and decisions
 
@@ -55,7 +55,10 @@ Words:
   - **No window (F2):** Steam runs, but no window came within 300 s. The 300 s stand still while Steam's update window shows. Even then the message comes at the latest 15 minutes after the press (Q-02). Time in which the Mac sleeps does not count.
   - **Added by the TA's design, 2026-12-28; not part of the stakeholder's approval:** if the Mac does not let vuretro read its list of windows, an update cannot be seen. As long as Steam's UI process has not come, F2 then waits until 15 minutes (900 s) after the press. Once that process has come, REQ-STEAMSTART-07 applies.
   - F2 is not shown when, at that moment, Steam's UI process runs and a window of Steam that vuretro does not recognise is on the screen. The card then goes without a message (REQ-STEAMSTART-07). The update window is not meant here: it shows while the UI process does not run.
-  - At the limit, Steam itself is not there although its Wine server still is: that is F1 (closed), not F2. (Added by the Engineer, 2026-12-28, by the TA's ruling R8; for the BA to check.)
+  - **Added by the TA's design, 2026-12-28 (ruling R8, tech design 5.3); not part of the stakeholder's approval:** when the time for F2 comes, vuretro says only what its last look found:
+    - Steam itself is gone, although its Wine server still runs: F1 (closed), not F2;
+    - the look itself failed: no message, the card goes (REQ-STEAMSTART-07);
+    - F2 only when that look found Steam running.
   - If the window comes within 30 minutes after F2, the message goes by itself.
   - After a reload of the page, a message that was not closed or replaced is back.
   - (D-04) If Steam closes while the "no window" message shows, the message says that Steam is closed (F4). It never says that Steam is running when vuretro knows that it is not.
@@ -63,11 +66,15 @@ Words:
   - Each opening ends with at most one message. The old short messages for these cases no longer show (screen spec 7).
 - **REQ-STEAMSTART-07** (D-02; TA design 2): **When vuretro cannot tell.** No failure is claimed, and the notice of REQ-STEAMPATCH-38 can still follow (Q-04). The card goes:
   - 60 s after Steam's UI process was first seen, if the Mac does not let vuretro read its list of windows. The stakeholder was told about 30 s (D-02); changed after the first real start, where the window came 39 s after that process: decided on recommendation, approved in advance by the user's word of 2026-12-28 (CD-046), for the final review;
-  - when Steam's UI process runs and a window of Steam that does not fit the rule (Q-01) has been on the screen for 30 s in a row (TA ruling, Q-03). A slow start without any window keeps its card.
+  - when Steam's UI process runs and a window of Steam that does not fit the rule (Q-01) has been on the screen for 30 s in a row (TA ruling, Q-03). A slow start without any window keeps its card;
+  - when the time for F2 comes and vuretro's last look failed, so that it does not know whether Steam runs. Added by the TA's design (ruling R8), not part of the stakeholder's approval.
 
   Limit: if the window that does not fit the rule is minimised or on another Space, vuretro does not notice it. The card then stays up to 5 minutes, and F2 shows although Steam has a window (D-03).
 - **REQ-STEAMSTART-08** (D-02; REQ-STEAMPATCH-39): **What is not a failed opening.** If Steam is not set up or is busy, the card goes and the existing message shows. If vuretro quits or the start is given up, nothing shows.
-- **REQ-STEAMSTART-09** (screen spec 6): **One card at a time in one place.** Play's own card comes before this one: the wait goes on behind it, and there is no moment without a sign between the two. On Home the card of a failed opening waits behind Play's card too. The setup card and the core download card keep their place, and this card stands above them (Q-05); only the notice waits for them. (Text by the Engineer, 2026-12-28, as built; for the BA to check.) (D-04) The banner of an open game is not one of these cards: it stays, and this card stands above it (REQ-STEAMSTART-14).
+- **REQ-STEAMSTART-09** (screen spec 6): **Never two cards in the same place.**
+  - Play's own card comes before the opening card: the wait goes on behind it, and there is no moment without a sign between the two. On Home the card of a failed opening waits behind Play's card too.
+  - The setup card and the core download card keep their place. The opening card does not wait for them: it stands above them where they would meet (Q-05). The notice of REQ-STEAMPATCH-38 waits until they are gone.
+  - (D-04) The banner of an open game keeps its place too, and the opening card stands above it (REQ-STEAMSTART-14).
 - **REQ-STEAMSTART-10** (TA design 2, 7): **Nothing is kept.** An opening is not stored on disk. `steam.log` gets at most 20 lines per opening about Steam's own windows (owner, size, on screen or not, time) and nothing about other apps. vuretro looks for the window only during an opening, and after F2 as above.
 - **REQ-STEAMSTART-11**: **User guide.** `PC-INSTALL.md`, "To open Steam", says in one sentence that opening can take a minute or more and that a card shows until Steam's window is there.
 - **REQ-STEAMSTART-12** (D-04; page test P1, P3 and spec question): **No press of Open Steam shows nothing.** Wherever Open Steam is pressed (a menu, a game's menu, a card, the dialog; in the Library, on another page or on Home; with or without a game open), within 3 s the person sees one of these: Steam's window, a sign that Steam is opening, or a message why not.
@@ -103,6 +110,7 @@ Automated, with a stand-in Steam and a stand-in clock. The times belong to vuret
 | AC-ST-16 | -02, -13 (D-04) | Given the dialog "Sign in to Steam", with Steam stopped and with Steam running, When Open Steam is pressed, Then the dialog shows at most 100 ms later that Steam is opening, and one start is asked for. In no state does the dialog say that Steam's window is open. Given a failure, Then it shows in the dialog with Try again. Given the dialog is closed during the opening, Then the card shows at once and nothing is started again. VSS-30, -31, -31b |
 | AC-ST-17 | -14 (D-04) | Given a game is open, When the opening card, the notice or the failure card shows, in the Library and on Home, at 1280 x 800 and 1000 x 640, Then it overlaps the game's banner by 0 px and a click on Stop reaches Stop. VSS-32, -33, -36 |
 | AC-ST-18 | -06 (D-04) | Given the "no window" message shows, When Steam closes, Then the text is F4 and no text says that Steam is running. VSS-35 |
+| AC-ST-19 | -06, -07 (added by the TA's design, R8) | Given Steam itself is gone but its Wine server still runs, When 300 s have passed, Then F1 shows and not F2. Given every look fails, When 900 s have passed, Then the card goes and no failure shows. Tests: `at_the_limit_a_steam_that_is_gone_is_closed_and_not_running_without_a_window`, `an_opening_whose_looks_always_panic_still_keeps_its_limits` |
 
 The other VSS criteria of the card (place, size, contrast, focus, screen reader, motion) are pass/fail as the screen spec states them. VSS-17 to VSS-20 belong to the notice (AC-25).
 
@@ -139,6 +147,7 @@ It changes a contract between modules: the Steam status gets three fields, and t
 
 ## 7. Not verified
 
+- Two known weak points against REQ-STEAMSTART-03 (the card stays for the whole wait), logged and not cured: a window of Steam seen for about 7 s before the main window could end the card early if it stayed 30 s (STEAM-OPEN-ODDWIN-1); one failed look, once Steam's UI process has run for 60 s, ends the card at once (STEAM-OPEN-BADLOOK-1). No failure is claimed in either.
 - The BA ran nothing. The length of the wait rests on one start on one Mac, and so do the limits of 30 s, 120 s and 300 s.
 - Which process owns Steam's update window is an inference of the TA.
 - That macOS asks for no permission is documentation, not tried from vuretro.
