@@ -371,6 +371,9 @@ impl Launcher for ProcessLauncher {
     }
 }
 
+#[cfg(all(test, target_os = "macos"))]
+mod follow;
+
 #[cfg(test)]
 mod tests {
     use super::*;
