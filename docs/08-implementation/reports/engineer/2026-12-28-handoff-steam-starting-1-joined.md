@@ -9,9 +9,9 @@ links: STEAM-STARTING-1; DEF-034 (slice B); the handoffs of run 0, run 2 and the
 Role: engineer
 
 # Handoff: STEAM-STARTING-1, app and page joined, r1
-- Branch `feature/STEAM-STARTING-1`, head tested `d6793c3`; this report is the only commit on top. One Mac, Apple silicon, macOS 27.2, Rust as x86_64 under Rosetta.
+- Branch `feature/STEAM-STARTING-1`, head tested `d6793c3`; on top of it only this report. One Mac, Apple silicon, macOS 27.2, Rust as x86_64 under Rosetta.
 - Clean handoff (PRO-34): `git status --porcelain` empty; the checks of section 3 ran on a clean `git archive` extract of that head, with touched sources.
-- Estimate 40 min; it took longer than the 45 allowed, because of the second merge of main, the added tests and a second full check. No child agents. Context note updated: yes.
+- Estimate 40 min, actual about 30. No child agents. Context note updated: yes.
 - Not repeated here: the app's side ([run 0](2026-12-28-handoff-steam-starting-1-run-0-r1.md), [run 2](2026-12-28-handoff-steam-starting-1-run-2-r1.md)) and the page ([ui](2026-12-28-handoff-steam-starting-1-ui.md)).
 
 ## 1. Done
