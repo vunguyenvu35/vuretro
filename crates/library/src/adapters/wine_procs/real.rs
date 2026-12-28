@@ -3,6 +3,7 @@
 
 use super::matching::{look, ArgvRecheck, ProcTable, Rule};
 use super::{tie_macos, ProcInfo, ProcSys, ServerDir, WalkStep};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -14,13 +15,22 @@ pub struct RealProcs {
     table: std::sync::Mutex<sysinfo::System>,
     /// The young processes whose command line is read again at the next look.
     recheck: std::sync::Mutex<ArgvRecheck>,
+    rule: Rule,
+    /// For games: which processes run under the short name of a Wine loader. Read when a process is
+    /// first seen, and again whenever its arguments are.
+    loaders: std::sync::Mutex<Loaders>,
 }
+
+/// By PID and start time.
+type Loaders = HashMap<(u32, u64), bool>;
 
 impl RealProcs {
     pub fn new(rule: Rule) -> RealProcs {
         RealProcs {
             table: std::sync::Mutex::new(sysinfo::System::new()),
             recheck: std::sync::Mutex::new(ArgvRecheck::new(rule)),
+            rule,
+            loaders: Default::default(),
         }
     }
 }
@@ -41,37 +51,77 @@ pub(in crate::adapters) fn keep_user<U: PartialEq>(me: Option<&U>, user: Option<
 }
 
 /// sysinfo's table as a look reads it: only this user's processes are listed.
-struct Table<'a>(&'a mut sysinfo::System);
+struct Table<'a> {
+    sys: &'a mut sysinfo::System,
+    /// `None` under Steam's rule: no short name is read.
+    loaders: Option<&'a mut Loaders>,
+}
+
+impl Table<'_> {
+    /// This user's processes.
+    fn kept(&self) -> impl Iterator<Item = (u32, &sysinfo::Process)> {
+        let me = sysinfo::get_current_pid()
+            .ok()
+            .and_then(|pid| self.sys.process(pid))
+            .and_then(|p| p.user_id().cloned());
+        self.sys
+            .processes()
+            .iter()
+            .filter(move |(_, p)| keep_user(me.as_ref(), p.user_id()))
+            .map(|(pid, p)| (pid.as_u32(), p))
+    }
+
+    /// Read the short names of the processes not known yet, and drop those that are gone.
+    fn read_names(&mut self) {
+        if self.loaders.is_none() {
+            return;
+        }
+        let kept: HashSet<_> = self.kept().map(|(pid, p)| (pid, p.start_time())).collect();
+        if let Some(known) = self.loaders.as_mut() {
+            known.retain(|key, _| kept.contains(key));
+            for (pid, start) in kept {
+                known
+                    .entry((pid, start))
+                    .or_insert_with(|| tie_macos::is_loader(pid, start));
+            }
+        }
+    }
+
+    /// The short names of `pids` are read anew by the next `read_names`.
+    fn forget_names(&mut self, pids: &[u32]) {
+        if let Some(known) = self.loaders.as_mut() {
+            known.retain(|(pid, _), _| !pids.contains(pid));
+        }
+    }
+}
 
 impl ProcTable for Table<'_> {
     fn refresh_all(&mut self) {
-        self.0
+        self.sys
             .refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, refresh_kind());
+        self.read_names();
     }
     fn reread(&mut self, pids: &[u32]) {
         let some: Vec<sysinfo::Pid> = pids.iter().map(|p| sysinfo::Pid::from_u32(*p)).collect();
         let again = refresh_kind().with_cmd(sysinfo::UpdateKind::Always);
-        self.0
+        self.sys
             .refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&some), false, again);
+        self.forget_names(pids);
     }
     fn list(&self) -> Vec<ProcInfo> {
-        let sys = &*self.0;
-        let me = sysinfo::get_current_pid()
-            .ok()
-            .and_then(|pid| sys.process(pid))
-            .and_then(|p| p.user_id().cloned());
-        sys.processes()
-            .iter()
-            .filter(|(_, p)| keep_user(me.as_ref(), p.user_id()))
+        self.kept()
             .map(|(pid, p)| ProcInfo {
-                pid: pid.as_u32(),
+                pid,
                 cmd: p
                     .cmd()
                     .iter()
                     .map(|s| s.to_string_lossy().into_owned())
                     .collect(),
                 start_time: p.start_time(),
-                wine: false,
+                wine: self
+                    .loaders
+                    .as_ref()
+                    .is_some_and(|known| known.get(&(pid, p.start_time())) == Some(&true)),
             })
             .collect()
     }
@@ -83,7 +133,19 @@ impl RealProcs {
     fn read_all(&self) -> Vec<ProcInfo> {
         let mut sys = self.table.lock().unwrap_or_else(|e| e.into_inner());
         let mut recheck = self.recheck.lock().unwrap_or_else(|e| e.into_inner());
-        look(&mut Table(&mut sys), &mut recheck, self.now_secs())
+        let mut loaders = self.loaders.lock().unwrap_or_else(|e| e.into_inner());
+        look(
+            &mut self.table_of(&mut sys, &mut loaders),
+            &mut recheck,
+            self.now_secs(),
+        )
+    }
+
+    fn table_of<'a>(&self, sys: &'a mut sysinfo::System, loaders: &'a mut Loaders) -> Table<'a> {
+        Table {
+            sys,
+            loaders: (self.rule == Rule::Games).then_some(loaders),
+        }
     }
 
     /// The processes of this user in `pids` (and the app's own, for its user), from the one table.
@@ -92,9 +154,21 @@ impl RealProcs {
         sys.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::Some(pids),
             true,
-            refresh_kind(),
+            match self.rule {
+                Rule::Steam => refresh_kind(),
+                Rule::Games => refresh_kind().with_cmd(sysinfo::UpdateKind::Always),
+            },
         );
-        Table(&mut sys).list()
+        let mut loaders = self.loaders.lock().unwrap_or_else(|e| e.into_inner());
+        let mut table = self.table_of(&mut sys, &mut loaders);
+        if self.rule == Rule::Games {
+            let pids: Vec<u32> = pids.iter().map(|p| p.as_u32()).collect();
+            table.forget_names(&pids);
+            table.read_names();
+            let mut recheck = self.recheck.lock().unwrap_or_else(|e| e.into_inner());
+            recheck.add(&table.list(), self.now_secs());
+        }
+        table.list()
     }
 }
 

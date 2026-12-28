@@ -38,12 +38,18 @@ Adapters are in `crates/library/src/adapters/`.
 - For the PM, a possible new row: the play time of a session is lost when vuretro is quit during a Windows game.
 
 ## Run 1b: the move (engineer, 2026-12-29)
-- `wine_procs/`: `mod.rs` (trait `ProcSys`), `matching.rs`, `tie_macos.rs`, `real.rs` (`RealProcs`), `look.rs` (`Server`, `server_state`, `is_wineserver`, `is_service`, `tied_now`). `SteamSys: ProcSys`; `RealSys` holds a `RealProcs` and passes its seven calls on; `now_secs` is the trait's own in both.
+- `wine_procs/`: `mod.rs` (trait `ProcSys`), `matching.rs`, `tie_macos.rs`, `real.rs` (`RealProcs`), `prefix.rs` (called `look.rs` until 2a; `Server`, `server_state`, `is_wineserver`, `is_service`, `tied_now`). `SteamSys: ProcSys`; `RealSys` holds a `RealProcs` and passes its seven calls on; `now_secs` is the trait's own in both.
 - `ProcInfo.wine` is there and always false (`Table::list` in `real.rs`).
-- Two names `look`: the module `wine_procs::look` and the function `matching::look`.
 - `steam/mod.rs` imports `matching` only: outside the tests nothing in Steam uses `tie_macos`, and the import would be a warning.
-- For 2a: `RealProcs::new()` takes no rule yet; `Tie::ours_with_regions` calls `is_candidate(&p.cmd)` itself, so the wider rule has to reach it without a change for Steam. Code that only 2c will call is dead code for `-D warnings`.
 - Order of runs: 2a, 2b, then 1a, 2c, 3 (plan: `docs/08-implementation/reports/engineer/2026-12-29-plan-PC-HANDOFF-1.md`).
+
+## Run 2a: the rule for games (engineer, 2026-12-29)
+- `matching::Rule` (`Steam` is the default, `Games`) is handed in once: `RealProcs::new(rule)`, `ArgvRecheck::new(rule)`, `Tie::new(rule)`. For the TA to look at: `Tie` and `ArgvRecheck` keep it, so no call in Steam changed.
+- `class::class_of(p, young)`: 2b decides `young` on the session's clock (first seen at most 5 s ago).
+- `pbi_comm` holds 15 characters: `wine64-preloader` shows as `wine64-preloade`; `is_loader` knows it.
+- Under `Games` a short name is read again whenever the arguments are; `processes_of` always reads the arguments of its PIDs.
+- For 2b: `prefix::tied_now` makes a `Tie` of Steam's rule; a look for games needs the rule handed in there too.
+- Unused until 2c: `#[cfg_attr(not(test), expect(dead_code, reason = "used from run 2c"))]` on the outermost item only; what it calls counts as used.
 
 ## Commands and results
 - `ps`, read only, 2026-12-28: no Wine, Steam or vuretro process.
@@ -55,5 +61,5 @@ Adapters are in `crates/library/src/adapters/`.
 
 ## Left to do
 - Useful, not blocking: mapped files of one real game, read only, for the time of the walk (domain-expert, 5 min).
-- Runs 1a, 2a, 2b, 2c, 3 and the test, with files and what may run beside them: design section 11. By size level 2 (PM).
+- Runs 2b, 1a, 2c, 3 and the test, with files and what may run beside them: design section 11. By size level 2 (PM).
 - After the merge: SAD, `wine_procs/` and the follow (ta, 15 min).

@@ -11,6 +11,7 @@
 //! server directory as regular files (`tmpmap-*`, type REG), and its Unix sockets carry no path
 //! (`->0x...`). A process whose only tie is a socket would be "not ours".
 
+use super::matching::LOADERS;
 use super::{ServerDir, WalkEnd, WalkStep};
 use std::ffi::CStr;
 use std::mem::size_of;
@@ -195,9 +196,12 @@ pub(super) fn region_paths(
 /// Whether process `pid` still runs and started at `start_time` (seconds since the epoch, as the
 /// process table gives it): one `proc_pidinfo(PROC_PIDTBSDINFO)` call, for the steady follow.
 pub(super) fn alive(pid: u32, start_time: u64) -> bool {
-    let Ok(pid) = c_int::try_from(pid) else {
-        return false;
-    };
+    bsd_info(pid).is_some_and(|info| info.pbi_start_tvsec == start_time)
+}
+
+/// The kernel's short record of process `pid`; `None` when it cannot be read.
+fn bsd_info(pid: u32) -> Option<libc::proc_bsdinfo> {
+    let pid = c_int::try_from(pid).ok()?;
     // SAFETY: an all-zero struct of plain integers and byte arrays is valid.
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     let size = size_of::<libc::proc_bsdinfo>() as c_int;
@@ -211,13 +215,24 @@ pub(super) fn alive(pid: u32, start_time: u64) -> bool {
             size,
         )
     };
-    n == size && info.pbi_start_tvsec == start_time
+    (n == size).then_some(info)
 }
 
 /// Whether process `pid`, still the one that started at `start_time`, runs under the short name of
-/// a Wine loader.
-pub(super) fn is_loader(_pid: u32, _start_time: u64) -> bool {
-    false
+/// a Wine loader. `pbi_comm` holds 15 characters, so the longest name is there without its last.
+pub(super) fn is_loader(pid: u32, start_time: u64) -> bool {
+    bsd_info(pid).is_some_and(|info| {
+        let name: Vec<u8> = info
+            .pbi_comm
+            .iter()
+            .map(|c| *c as u8)
+            .take_while(|c| *c != 0)
+            .collect();
+        info.pbi_start_tvsec == start_time
+            && LOADERS
+                .iter()
+                .any(|l| name == l.as_bytes()[..l.len().min(info.pbi_comm.len() - 1)])
+    })
 }
 
 /// Send SIGKILL (`kill`) or SIGTERM to process `pid`, only when it still runs and started at

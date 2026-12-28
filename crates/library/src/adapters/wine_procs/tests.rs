@@ -228,9 +228,9 @@ impl ProcTable for FakeTable {
     }
 }
 
-/// The first argument at each of the looks at `times`, and the reads made.
-fn looks(rule: Rule, times: &[u64]) -> (Vec<String>, usize) {
-    let mut table = FakeTable {
+/// A process that shows no arguments at first, then its parent's, then its own.
+fn new_game() -> FakeTable {
+    FakeTable {
         truth: |now| match now {
             100 => vec![],
             101..=103 => vec!["cmd.exe"],
@@ -239,7 +239,12 @@ fn looks(rule: Rule, times: &[u64]) -> (Vec<String>, usize) {
         now: 0,
         known: HashMap::new(),
         reads: 0,
-    };
+    }
+}
+
+/// The first argument at each of the looks at `times`, and the reads made.
+fn looks(rule: Rule, times: &[u64]) -> (Vec<String>, usize) {
+    let mut table = new_game();
     let mut recheck = ArgvRecheck::new(rule);
     let mut seen = Vec::new();
     for now in times {
@@ -263,6 +268,19 @@ fn a_young_process_that_showed_its_parents_arguments_is_read_again() {
     let (seen, reads) = looks(Rule::Steam, &[101, 103, 104]);
     assert_eq!(seen, ["cmd.exe"; 3]);
     assert_eq!(reads, 1);
+}
+
+#[test]
+fn a_young_process_first_seen_by_a_look_at_some_processes_is_read_again_too() {
+    for (rule, name) in [(Rule::Games, "game.exe"), (Rule::Steam, "cmd.exe")] {
+        let mut table = new_game();
+        table.now = 101;
+        table.refresh_all();
+        let mut recheck = ArgvRecheck::new(rule);
+        recheck.add(&table.list(), 101);
+        table.now = 160;
+        assert_eq!(look(&mut table, &mut recheck, 160)[0].cmd, [name]);
+    }
 }
 
 // ---- the short name, of real processes started by this test ----
