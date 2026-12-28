@@ -1,6 +1,6 @@
 ---
 id: ADR-013
-status: proposed
+status: accepted
 date: 2026-12-28
 author-role: ta
 sources: docs/03-design/STEAM-STARTING-1/screen-spec.md section 8; docs/03-design/STEAM-STARTING-1/tech-design.md; DEF-034 tech design section 10 (branch defect/DEF-034)
@@ -9,8 +9,8 @@ links: STEAM-STARTING-1; DEF-034 (slice B); ADR-004; ADR-007; ADR-008; ADR-011; 
 Role: ta
 
 # ADR-013: The Steam status tells the page that Steam is opening, how that ended, and whether this run has the Dock fix
-- Status: Proposed
-- Date: 2026-12-28   Proposed by (role): ta   Decided by: the user (open)   Links: [design](../../03-design/STEAM-STARTING-1/tech-design.md), [screen spec](../../03-design/STEAM-STARTING-1/screen-spec.md)
+- Status: Accepted (2026-12-28); not built yet
+- Date: 2026-12-28   Proposed by (role): ta   Decided by: the user (vuvn), 2026-12-28, "Duyệt", to "Duyệt cách làm ADR-013: phần lõi app theo dõi việc mở Steam?" (in chat, relayed by the coordinator), after a table of the three options with option A recommended   Links: [design](../../03-design/STEAM-STARTING-1/tech-design.md), [screen spec](../../03-design/STEAM-STARTING-1/screen-spec.md)
 
 ## Context (problem, forces, constraints)
 Two signs need facts that the page does not get today: "Steam is opening" (STEAM-STARTING-1) and "Steam runs without the fix" (DEF-034, option B). They must survive a page reload, and they must be the same for Open Steam, Uninstall in Steam and Play. A contract between modules changes, so it needs an ADR.
@@ -24,7 +24,7 @@ Two signs need facts that the page does not get today: "Steam is opening" (STEAM
 | C. The page keeps it all | no contract change | cannot see the window, the cause or a cold start; forgets on a reload | does not meet the screen spec |
 
 ## Decision (one sentence)
-Proposed, option A: `SteamStatus` gets `opening`, `openEnd` and `engineNotice` (the `stockEngine` of the DEF-034 design, now empty once the notice was shown), all in memory only, and the command `steam_sign_shown` tells the backend that a sign was shown or closed.
+Option A: `SteamStatus` gets `opening`, `openEnd` and `engineNotice` (the `stockEngine` of the DEF-034 design, now empty once the notice was shown), all in memory only, and the command `steam_sign_shown` tells the backend that a sign was shown or closed.
 
 ## Consequences (good, bad, follow-up work, remaining risks)
 - Good: the times and the causes are decided in one place and tested without a page. A page that ignores the fields works as before.

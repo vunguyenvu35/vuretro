@@ -1,6 +1,6 @@
 ---
 id: TD-STEAM-STARTING-1
-status: draft (the user has not approved the screens; ADR-013 is Proposed)
+status: ready
 date: 2026-12-28
 author-role: ta
 sources: >
@@ -14,6 +14,8 @@ links: STEAM-STARTING-1; DEF-034 (slice B); ADR-013; ADR-011; ADR-012; docs/04-w
 Role: ta
 
 # Tech design: Steam is opening, and the notice when it runs without the fix
+
+**Approved by the user, 2026-12-28** (in chat, relayed by the coordinator): ADR-013, "Duyệt", to "Duyệt cách làm ADR-013: phần lõi app theo dõi việc mở Steam?"; the screens, "Duyệt, hiện suốt" (the card stays for the whole wait).
 
 ## 1. Summary
 1. The backend owns the opening: it starts at the press, decides every time limit and how it ends. The page only draws it.
@@ -144,7 +146,7 @@ Privacy: owners and sizes of other apps' windows pass through memory and are dro
 | 4 | the card, both places, failure card | VSS-1 to 13, 15 to 17, 19 to 21, 25, headless | 45 |
 | 5 | focus, front-app timing, screen reader, motion, pictures, handoff | VSS-14, 18, 22 to 24 | 35 |
 
-Runs 0 to 2 wait for the merge of slice A; run 3 and later also for the user's yes to the screens. Only on a real Mac: V-M1, V-M2, sleep during an opening, Steam's own update.
+All runs wait for the merge of slice A; run 4 also for the log of run 0. Only on a real Mac: V-M1, V-M2, sleep during an opening, Steam's own update.
 
 ## 9. For the BA
 - **REQ-STEAMPATCH-38:** the second sentence is chosen by "is a game open in vuretro now"; "replaces *Starting Steam…*" becomes "comes after the opening card".
