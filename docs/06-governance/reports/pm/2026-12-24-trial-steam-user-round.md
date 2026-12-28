@@ -24,7 +24,7 @@ Role: pm
 | 1 | Bấm **Open Steam** trong vuretro | Không phải cài lại, không phải đăng nhập, không có cửa sổ "Wine configuration is being updated", game vẫn còn. Dock có **một** icon Steam, thanh menu **không** có mục Steam. Cửa sổ Steam nằm trên cùng, gõ được ngay không cần bấm vào | **Được** (2026-12-28: "Đều được", bản 49f0d16). Theo mô tả đã hỏi: một icon trong Dock, thanh menu không có mục Steam, cửa sổ nằm trên cùng, gõ được ngay. Các điểm khác của bước này chưa được hỏi riêng |
 | 1b | Mở file `~/Library/Application Support/dev.vuvn.vuretro/logs/steam.log` | Có dòng `the patched copy (sikarugir-10.0, winemac 84012d627121)`. **Nếu thấy `the stock engine`: chép lại lý do trong ngoặc và dừng ở đây**, vì các bước sau sẽ thử nhầm bản | Chưa có kết quả |
 | 2 | Đang dùng Steam thì đóng cửa sổ bằng nút **X**, rồi bấm Open Steam. Làm **3 lần** | Icon mất sau khoảng 2 giây, Steam không còn trong Cmd-Tab, thanh menu là của app khác. Mở lại thì Steam nằm trên cùng và gõ được ngay | **Được** (2026-12-28: "Đều được", bản 49f0d16). Theo mô tả đã hỏi: đóng bằng X khi đang dùng Steam rồi Open Steam, 3 lần, icon mất sau khoảng 2 giây. Các điểm khác của bước này chưa được hỏi riêng |
-| 3 | Đóng cửa sổ Steam, chơi một game Steam từ vuretro, rồi bấm **Stop** | Chỉ có icon của game, phím dùng được ngay không cần bấm chuột. Sau Stop không có icon Steam. Nếu có thông báo của Steam hiện lên, xem game có còn nhận phím không | |
+| 3 | Đóng cửa sổ Steam, chơi một game Steam từ vuretro, rồi bấm **Stop** | Chỉ có icon của game, phím dùng được ngay không cần bấm chuột. Sau Stop không có icon Steam. Nếu có thông báo của Steam hiện lên, xem game có còn nhận phím không | **Được** (2026-12-28: "Được", bản 49f0d16). Theo mô tả đã hỏi: Dock chỉ có icon của game, phím dùng được ngay không cần bấm chuột, sau Stop không có icon Steam. Chưa có kết quả: có thông báo của Steam hiện lên trong lúc chơi hay không |
 | 4 | Thu nhỏ cửa sổ Steam, rồi bấm icon Steam | Icon vẫn còn, cửa sổ hiện lại | |
 | 5 | Ẩn Steam bằng Cmd+H (nếu không ẩn thì chọn Hide trong menu), chờ ít nhất 5 giây, rồi bấm icon | Icon vẫn còn, Steam hiện lại. Ghi lại Cmd+H có ẩn được Steam không | |
 | 6 | Bấm icon Steam rồi chuyển qua lại với app khác 3 lần, thêm 1 lần khi Steam ở Space khác | Icon không mất | |
@@ -34,7 +34,7 @@ Role: pm
 | 10 | Các việc còn lại đã hẹn: mở cửa hàng và cài một game; mở Steam 5 lần; chơi 5 phút toàn màn hình; chơi một game Direct3D 11 trên Steam | Đều chạy được | |
 | 11 | **Làm cuối cùng, vì phải đăng xuất:** đăng nhập lại cho tới cửa sổ chính, rồi vào và ra Big Picture | Icon không chớp tắt | |
 
-Bước 2 là quan trọng nhất: đóng bằng nút X khi đang dùng Steam chưa từng được chạy trên bản này trước lần thử của bạn, và bản trước đã lỗi ở một lần đóng thật. Còn mở: bước 1b và các bước 3 đến 11.
+Bước 2 là quan trọng nhất: đóng bằng nút X khi đang dùng Steam chưa từng được chạy trên bản này trước lần thử của bạn, và bản trước đã lỗi ở một lần đóng thật. Còn mở: bước 1b, phần thông báo của bước 3, và các bước 4 đến 11.
 
 ## Nếu icon không mất sau khi đóng cửa sổ
 1. Chờ thêm khoảng 3 giây. Trường hợp hiếm có thể mất gần 5 giây.
