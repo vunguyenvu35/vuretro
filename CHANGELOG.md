@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- **PC games:** when a fault inside vuretro stops the setup of a Windows game after you press Play, or **Retry Windows components**, the "Setting the game up…" card now goes away and a plain message says to try again, instead of a card that stays and a technical message (PANIC-CARD-1). Checked with automated tests and a forced fault only; not yet seen in the real app or with a real game.
 - **PC games:** when **Run the disc's installer…** fails because of a fault inside vuretro, the "Setting the game up…" card now goes away and a plain message says to run the installer again, instead of a card that stays and a technical message (DEF-033). Checked with automated tests and a forced fault only; not yet seen in the real app or with a real installer.
 - **PC games:** a disc or disc image whose `autorun.inf` names its installer with a space after the equals sign (`open = setup.exe`) no longer makes the installer search fail, and an installer named in quotes is found (DEF-030). Checked with automated tests on made-up folders and disc images only; not yet tried with a real disc or in the real app.
 - **Macros:** a long macro name with accented letters or emoji no longer stops all macros from being saved and loaded; a name keeps up to 60 characters, whatever the letters (DEF-029). Checked with automated tests on real files in a temporary folder only; not yet tried in the real app.
