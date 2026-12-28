@@ -265,6 +265,153 @@ fn a_restore_that_drops_the_linked_folder_marks_the_games() {
     b.both_marked(false);
 }
 
+/// A backup with these entries, in this order. The entry whose content holds `BREAK` is damaged: it
+/// can be found but not read.
+fn backup_of(b: &Bed, entries: &[(&str, &str)]) -> String {
+    use std::io::Write;
+    let path = b.link("made.zip");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    let plain =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let manifest = r#"{"format": 1, "app_version": "0", "created": 0, "includes": []}"#;
+    for (name, text) in [("manifest.json", manifest)].iter().chain(entries) {
+        zip.start_file(*name, plain).unwrap();
+        zip.write_all(text.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+    let mut bytes = fs::read(&path).unwrap();
+    if let Some(at) = bytes.windows(5).position(|w| w == b"BREAK") {
+        bytes[at] = b'X';
+        fs::write(&path, bytes).unwrap();
+    }
+    path
+}
+
+const OLD_LIBRARY: &str = r#"{"/a": {"last_played": 1, "play_secs": 2, "favorite": true}}"#;
+
+/// N25, REQ-DATA-19j
+#[test]
+fn a_restore_that_fails_halfway_keeps_the_old_settings_and_protects_the_games() {
+    let cases = [
+        ("{}", "{}", "BREAK"),
+        ("{}", r#"{"BREAK": {}}"#, "a save"),
+        (r#"{"fetch_art": "BREAK"}"#, "{}", "a save"),
+    ];
+    for (settings, library, save) in cases {
+        let b = Bed::with(HEALTHY);
+        fs::write(b.paths.library_file(), OLD_LIBRARY).unwrap();
+        let zip = backup_of(
+            &b,
+            &[
+                ("data/settings.json", settings),
+                ("data/library.json", library),
+                ("data/config/game.json", "{}"),
+                ("data/saves/z.srm", save),
+            ],
+        );
+        let app = b.app();
+        app.restore_backup(&zip).unwrap_err();
+        assert_eq!(b.settings_text(), b.text(HEALTHY), "{settings}");
+        assert_eq!(
+            fs::read_to_string(b.paths.library_file()).unwrap(),
+            OLD_LIBRARY
+        );
+        assert!(!offered(&app).contains(&"road-rash".to_string()));
+        assert!(!offered(&b.app()).contains(&"road-rash".to_string()));
+        let settings_bad = settings.contains("BREAK");
+        b.both_marked(!settings_bad);
+        if settings_bad {
+            assert!(!b.paths.data_dir().join("config/game.json").exists());
+            assert!(!b.paths.data_dir().join("saves/z.srm").exists());
+        }
+    }
+}
+
+/// N25: the settings that count are the last ones of the backup, under any spelling of the path.
+#[test]
+fn a_restore_puts_the_settings_last_whatever_their_place_and_spelling() {
+    let b = Bed::with(HEALTHY);
+    let zip = backup_of(
+        &b,
+        &[
+            ("data/settings.json", &b.text(HEALTHY)),
+            ("data/settings.json/.", "{}"),
+            ("data/library.json", "{}"),
+        ],
+    );
+    let app = b.app();
+    app.restore_backup(&zip).unwrap();
+    assert_eq!(b.settings_text(), "{}");
+    b.both_marked(true);
+    b.nothing_to_clean(&app);
+}
+
+/// N26, REQ-DATA-19k
+#[cfg(unix)]
+#[test]
+fn without_the_marks_a_backup_that_drops_the_link_is_not_restored() {
+    use std::os::unix::fs::PermissionsExt;
+    let b = Bed::with(HEALTHY);
+    fs::write(b.paths.library_file(), OLD_LIBRARY).unwrap();
+    let chmod = |mode| {
+        fs::set_permissions(b.game("old-game"), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    chmod(0o555);
+    if fs::write(b.game("old-game").join("try"), "").is_ok() {
+        return; // root writes everywhere
+    }
+    let app = b.app();
+    let entries = |settings: &str| {
+        backup_of(
+            &b,
+            &[
+                ("data/config/game.json", "{}"),
+                ("data/library.json", "{}"),
+                ("data/settings.json", settings),
+            ],
+        )
+    };
+    for settings in ["{}", r#"{"rom_dir": 5}"#, r#"{"rom_dir": "/another"}"#] {
+        let e = app.restore_backup(&entries(settings)).unwrap_err();
+        assert!(e.contains("nothing was restored"), "{e}");
+        assert_eq!(b.settings_text(), b.text(HEALTHY));
+        assert_eq!(
+            fs::read_to_string(b.paths.library_file()).unwrap(),
+            OLD_LIBRARY
+        );
+        assert!(!b.paths.data_dir().join("config/game.json").exists());
+    }
+    app.restore_backup(&entries(&b.text(HEALTHY))).unwrap();
+    assert_eq!(
+        fs::read_to_string(b.paths.library_file()).unwrap(),
+        "{}",
+        "with the same link it works without marks"
+    );
+    chmod(0o755);
+}
+
+/// N27, REQ-DATA-19l: a case of the Tester (r1, D3).
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_folder_inside_the_old_one_offers_nothing_when_marks_fail() {
+    use std::os::unix::fs::PermissionsExt;
+    let b = Bed::with(HEALTHY);
+    b.folder("linked/sub", "Other.pcgame");
+    let chmod = |mode| {
+        for id in ["road-rash", "old-game"] {
+            fs::set_permissions(b.game(id), fs::Permissions::from_mode(mode)).unwrap();
+        }
+    };
+    chmod(0o555);
+    if fs::write(b.game("old-game").join("try"), "").is_ok() {
+        return; // root writes everywhere
+    }
+    let app = b.app();
+    app.set_rom_dir(Some(b.link("linked/sub")));
+    b.nothing_to_clean(&app);
+    chmod(0o755);
+}
+
 /// The second check of the design, 2a, by itself: it must hold also when no mark could be made.
 /// N15, REQ-DATA-19f, and the settings files that say nothing certain.
 #[test]

@@ -360,6 +360,67 @@ fn a_file_that_cannot_be_read_is_not_replaced_until_it_was_loaded() {
     }
 }
 
+/// N23, REQ-DATA-06b: the file is on a disk that is away when the app starts.
+#[cfg(unix)]
+#[test]
+fn a_linked_file_that_comes_back_after_the_load_is_not_written_over() {
+    let text = format!("{{{GOOD}}}");
+    let check = |file: PathBuf, b: &Bed, load: &dyn Fn(), save: &dyn Fn()| {
+        let (disk, away) = (b.1.data_dir().join("disk"), b.1.data_dir().join("away"));
+        fs::create_dir(&away).unwrap();
+        fs::write(away.join("mine.json"), &text).unwrap();
+        std::os::unix::fs::symlink(disk.join("mine.json"), &file).unwrap();
+        load();
+        let line = format!(" {}: unreadable, NotFound", name(&file));
+        assert_eq!(b.log().matches(&line).count(), 1, "{}", b.log());
+        fs::rename(&away, &disk).unwrap();
+        save();
+        let now = fs::read_to_string(disk.join("mine.json")).unwrap();
+        assert_eq!(now, text, "byte for byte");
+        let line = format!(" {}: not saved, NotFound", name(&file));
+        assert_eq!(b.log().matches(&line).count(), 1, "{}", b.log());
+        load();
+        save();
+        let now = fs::read_to_string(disk.join("mine.json")).unwrap();
+        assert_ne!(now, text, "saving works after a new load");
+        assert!(fs::symlink_metadata(&file).unwrap().is_symlink());
+    };
+    let b = Bed::new();
+    check(b.1.library_file(), &b, &|| drop(b.2.load_meta()), &|| {
+        b.2.save_meta(&one("/new", 1))
+    });
+    let b = Bed::new();
+    check(
+        b.1.settings_file(),
+        &b,
+        &|| drop(b.2.load_settings()),
+        &|| b.2.save_settings(&Settings::default()),
+    );
+}
+
+/// N24, REQ-DATA-06c: no file at the start, and another program puts one there.
+#[test]
+fn a_file_that_appears_after_the_load_is_not_written_over() {
+    let b = Bed::new();
+    b.2.load_meta();
+    b.2.load_settings();
+    b.no_trace();
+    for file in [b.1.library_file(), b.1.settings_file()] {
+        fs::write(&file, "of another program").unwrap();
+    }
+    b.2.save_meta(&one("/new", 1));
+    b.2.save_settings(&Settings::default());
+    for file in [b.1.library_file(), b.1.settings_file()] {
+        assert_eq!(fs::read(&file).unwrap(), b"of another program");
+        let line = format!(" {}: not saved, AlreadyExists", name(&file));
+        assert!(b.log().contains(&line), "{}", b.log());
+        fs::remove_file(&file).unwrap();
+    }
+    b.2.save_meta(&one("/new", 1));
+    b.2.save_meta(&one("/new", 2));
+    assert_eq!(b.2.load_meta(), one("/new", 2));
+}
+
 /// T13, REQ-DATA-10a, 10b, 10c. All within a second or two, so names are taken.
 #[test]
 fn the_first_and_the_four_latest_damaged_copies_stay() {

@@ -916,4 +916,24 @@ mod tests {
         );
         assert!(dir.path().join("library.json.bak").exists());
     }
+
+    /// N24, R6: a first save that failed is no load: the file that then appears is not ours.
+    #[test]
+    fn a_first_save_that_failed_does_not_allow_to_write_over_a_file_that_appears() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path());
+        let store = JsonStore::new(paths.clone());
+        store.load_meta();
+        store.save_with(&played(1, 1), |_, _| Err(io::ErrorKind::StorageFull.into()));
+        std::fs::write(paths.library_file(), "of another program").unwrap();
+        store.save_meta(&played(1, 2));
+        assert_eq!(
+            std::fs::read(paths.library_file()).unwrap(),
+            b"of another program"
+        );
+        std::fs::remove_file(paths.library_file()).unwrap();
+        store.save_meta(&played(1, 3));
+        store.save_meta(&played(1, 4));
+        assert_eq!(store.load_meta(), played(1, 4));
+    }
 }

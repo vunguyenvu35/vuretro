@@ -632,6 +632,51 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// N28, R15: a folder deep inside that cannot be changed, or a locked file, and nothing is
+    /// deleted: not even the save that could be.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_deleted_whole_is_not_deleted_in_part() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, paths, pc) = pc_world("in-part", &["megaman-x8"]);
+        let deep = pc.join("megaman-x8/prefix/drive_c/deep");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("file"), "x").unwrap();
+        let chmod = |mode| {
+            std::fs::set_permissions(&deep, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let refused = |why: &str| {
+            let e = clean(&paths, "leftover:megaman-x8", Some(&[])).expect_err(why);
+            assert!(e.contains("Nothing was deleted"), "{why}: {e}");
+            assert!(pc.join("megaman-x8/prefix/save").is_file(), "{why}");
+        };
+        chmod(0o555);
+        let root = std::fs::write(deep.join("try"), "").is_ok();
+        if !root {
+            refused("a folder that cannot be changed");
+            chmod(0o000);
+            refused("a folder that cannot be listed");
+        }
+        chmod(0o755);
+        assert!(deep.join("file").is_file());
+        #[cfg(target_os = "macos")]
+        {
+            let lock = |flag: &str| {
+                let done = std::process::Command::new("/usr/bin/chflags")
+                    .arg(flag)
+                    .arg(deep.join("file"))
+                    .status();
+                assert!(done.unwrap().success());
+            };
+            lock("uchg");
+            refused("a locked file");
+            lock("nouchg");
+        }
+        assert!(clean(&paths, "leftover:megaman-x8", Some(&[])).is_ok());
+        assert!(!pc.join("megaman-x8").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// E0d (WIZ-ARCHIVE step 3a): what the storage report shows of the hidden folders that an
     /// archive unpack makes under `native/pc`. This pins what is true TODAY, to be seen by the TA
     /// and the Designer (WIZ-ARCHIVE-STORAGE): `.arc-<job>`, `.del-<job>` and `.iso-<id>` are
