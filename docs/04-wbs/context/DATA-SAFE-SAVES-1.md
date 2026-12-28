@@ -57,9 +57,17 @@ Context note of DATA-SAFE-SAVES-1 (process.md, PRO-37). Branch `design/DATA-SAFE
 - A core that offers save memory only after the start gets nothing written (before: written at the end, never loaded). Not known whether one exists
 - A leftover temporary file goes at a start (states: at the next save of the slot) once it is a day old, the rule of `safe_file`; the design says "at the next start". A backup made before that takes it along (E2, B14)
 - Full disk in tests: `ulimit -f` in a process of its own, no disk is filled. Test core: `VURETRO_TEST_TRIMMED_SAVE`, `_SAVE_AT`; it counts frames in two bytes now
+## E2 (when to save, a failed save, the backup): built, not merged alone
+- Tests d1ff11a (13 red), code 589633b; 14 breaks, all caught
+- `Session::autosave_sram` asks every 2 s (`SAVE_LOOK`), also while paused, never before the first frame; two looks are never closer together, also after sleep, so a write comes about 4 s after the change. `Battery::look(memory, now)` holds the rules: same at two looks, 30 s at the latest, 30 s after an error
+- `ports::Autosave`: `Saved` (the file needs nothing) clears the title text, `Waiting` leaves it. A change taken back after a failure counts as `Saved`
+- The text is put after the game's name in the title, before "paused" and the notices
+- `safe_file::is_tmp`: the backup leaves out exactly our temporary files (ruling 3)
+- Cost, release, load 12 on the Mac, 128 KiB: a look 5 us, a look at a change 35 us, a write 4 ms median, 14 ms p95 (09a: 16). `what_a_look_costs` in `battery.rs` measures it again
+- `VURETRO_TEST_TRIMMED_SAVE` with `_SAVE_AT` gives a memory that rests: use it for E3's kills
 ## Left to do
 - S0b, S0c done (ba): spec revision 3, REQ-SAVE-10 (Stop) for R1; Q-06, Q-08 closed. Q-09: a second Stop does nothing (10e corrected, ba)
 - User guide (C1): carry on does not work for Dreamcast and GameCube (07i)
 - V0 30 (test of R1; merge before PC-HANDOFF-1 run 2b starts on `launcher.rs`), then one sentence in the SAD (ta)
-- E1 done. E2 40, E3 45 (after PC-HANDOFF-1 and REN-04), V1 45, C1 15. After option A: E4 30
+- E1, E2 done. E2b 20 (design 12), E3 45 (after PC-HANDOFF-1 and REN-04), V1 45, C1 15. After option A: E4 30
 - After the merge (ba): NFR-REL-02 in SRS, "Save RAM" in GLOSSARY and UC-05 still say "every 30 seconds and on exit"
