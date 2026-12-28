@@ -203,6 +203,18 @@ pub struct WindowLook {
     pub server: bool,
 }
 
+impl WindowLook {
+    /// A look that failed: as a list that cannot be read, and Steam is not said to be gone.
+    pub const FAILED: WindowLook = WindowLook {
+        there: WindowThere::CannotTell,
+        helper: false,
+        odd: false,
+        update: false,
+        steam: true,
+        server: true,
+    };
+}
+
 /// `SteamStatus` as the page gets it (ADR-013): the look of the host, with the signs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -416,6 +428,8 @@ struct Run {
 #[derive(Debug, Default)]
 pub struct SteamSigns {
     last_id: u64,
+    /// The openings up to this one ended because vuretro closed Steam.
+    closed_to: u64,
     current: Option<Current>,
     end: Option<OpenEnd>,
     late: Option<Late>,
@@ -505,6 +519,11 @@ impl SteamSigns {
 
     /// Steam has the request of the press.
     pub fn handed_over(&mut self, now: Duration, press: &Press, started: Started) {
+        // the window of a Steam that was just closing ended the opening while this press waited,
+        // and now it started Steam anew: that is an opening too
+        let over = self.current.is_none() && press.id > self.closed_to;
+        let again = (started.cold && over).then(|| self.begin(now, press.action, true));
+        let press = again.as_ref().unwrap_or(press);
         if let Some(c) = self.current_of(press.id) {
             c.waiting = c.waiting.saturating_sub(1);
             if started.cold {
@@ -695,6 +714,7 @@ impl SteamSigns {
     /// vuretro itself closes Steam: the opening is over without an end, and so is the run. An old
     /// failure goes too: it would speak of a Steam that is no more (R6).
     pub fn closing(&mut self) {
+        self.closed_to = self.last_id;
         self.current = None;
         self.end = None;
         self.late = None;

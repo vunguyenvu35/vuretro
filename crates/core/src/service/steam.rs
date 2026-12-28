@@ -6,6 +6,7 @@ use crate::ports::SteamHost;
 use crate::steam::{IssueKind, SetupStep, SteamIssue, SteamState, SteamStatus};
 use crate::steam_opening::{
     Due, OpenAction, OpeningTick, Press, Started, SteamPageStatus, SteamSign, SteamSigns,
+    WindowLook,
 };
 use crate::steam_play::WatchStep;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,6 +14,12 @@ use std::sync::{Arc, MutexGuard};
 
 /// The claim every Steam action that changes the setup holds.
 const CLAIM: &str = "steam";
+
+/// A look at the machine, `None` when it panicked: a bug in a look must not keep an opening from
+/// its limits.
+fn looked<T>(look: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(look)).ok()
+}
 
 impl App {
     /// Let the app set up and run Steam (macOS builds).
@@ -336,12 +343,14 @@ impl App {
         let changed = match due {
             Due::Nothing => false,
             Due::Window(ask) => {
-                let look = host.window_look(&ask);
-                let log = host.log_path();
+                let look = looked(|| host.window_look(&ask)).unwrap_or(WindowLook::FAILED);
+                let log = looked(|| host.log_path()).flatten();
                 self.change_signs(|s| s.looked(ask.id, at, &look, log))
             }
             Due::Run { missing } => {
-                let steam = (!missing && host.steam_alive()) || host.steam_there();
+                // a look that failed says nothing: Steam is taken to run still
+                let look = || (!missing && host.steam_alive()) || host.steam_there();
+                let steam = looked(look).unwrap_or(true);
                 self.change_signs(|s| s.run_looked(at, steam))
             }
         };

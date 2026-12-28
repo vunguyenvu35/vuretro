@@ -244,7 +244,7 @@ fn watch_openings(app: AppHandle, core: Arc<App>) {
     std::thread::spawn(move || {
         let tick = || {
             let tick = std::panic::AssertUnwindSafe(|| core.steam_opening_tick());
-            // a bug in one look must not leave the card there for good
+            // `App` catches a look that panics; this keeps the thread alive for anything else
             Some(std::panic::catch_unwind(tick).unwrap_or(OpeningTick {
                 changed: true,
                 next: Some(Duration::from_secs(1)),
