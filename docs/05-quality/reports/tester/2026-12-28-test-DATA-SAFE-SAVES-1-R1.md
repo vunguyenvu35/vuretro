@@ -10,7 +10,7 @@ Role: tester
 
 # Test report: DATA-SAFE-SAVES-1 run R1 (Stop closes a console game properly), r1
 - Covers: branch head `dca4e52`, code `2118104`, **as merged in a scratch clone with main `876b1c8`** (`git archive` extract of that trial merge). Worktree clean at the start.
-- Environment: one Mac, macOS, 15 cores, load 29 to 76 during the run. Time: estimate 40 min, actual about 75 min, over the limit of 45; the Tauri lint alone took 15 min on the busy machine. No child agents.
+- Environment: one Mac, macOS, 15 cores, load 29 to 76 during the run. Time: estimate 40 min, actual about 80 min in two parts, over the limit of 45; the Tauri lint alone took 15 min on the busy machine. No child agents.
 
 ## 1. Verdict: PASS. All criteria 10a to 10k hold with a made-up core, 0 defects; nothing was tried with a real game
 
@@ -24,6 +24,7 @@ Role: tester
 | tests of core, play, library, runner | run: 1,239 passed, 0 failed, 24 ignored |
 | `src-tauri`: clippy `-D warnings`, all targets (includes the check build) | run: clean. `ui/dist` was a one-line stub |
 | `src-tauri`: tests | run: 34 passed, 0 failed (all tests of that crate; it has few) |
+| Second trial merge, with main `f9d8ffd` (DEF-033 merged meanwhile): `src-tauri` fmt, clippy, all tests | run: clean; 41 passed, 0 failed. `crates/` is byte for byte what was tested above, so its tests were not repeated |
 | New tests on the failing-test commit `b983969` | run: 11 fail, as the handoff says |
 | Faults put in on purpose | run: section 4 |
 | New and changed tests 10 times, load 37 to 76 | run: 10 of 10 rounds green (1,130 passed, 0 failed) |
@@ -82,4 +83,4 @@ Defects: none.
 - A real slow disk, full disk or power cut. Battery saves are not yet written safely (runs E1 to E3), so a kill during a write can still cut one.
 
 ## 7. Recommendation
-Merge, with both CHANGELOG lines kept. **Main moved to `f9d8ffd` (DEF-033) during this test; that merge was not built.** It conflicts in `CHANGELOG.md` only, and its one code file, `src-tauri/src/commands/launch.rs`, is not touched by this branch. After the merge, run clippy and the tests of `src-tauri` again; the four crates are the same as tested here. Put the tries of section 6 and the timing of O1 into the final session.
+Merge, with both CHANGELOG lines kept. Main moved to `f9d8ffd` during this test; the merge with it was tried too (section 2) and conflicts in `CHANGELOG.md` only. If main moves again, compare the merged diff first. Put the tries of section 6 and the timing of O1 into the final session.
