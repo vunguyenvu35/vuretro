@@ -385,6 +385,31 @@ mod tests {
         }
     }
 
+    // W1: every AppKit app may have this window; it says nothing about Steam
+    #[test]
+    fn a_hidden_window_of_the_size_every_mac_app_has_never_counts() {
+        for wanted in [WindowFor::Open, WindowFor::Uninstall] {
+            let at = |w: MacWindow| {
+                let mut watch = WindowWatch::default();
+                let mut look = |t| {
+                    let list = [w];
+                    let owners = both();
+                    watch.look(secs(t), Some(&list), &owners, wanted, true, &|_| true)
+                };
+                look(1.0);
+                look(60.0)
+            };
+            let apps_own = window(HELPER, 500.0, 500.0);
+            let nothing = seen(No, true, false, false);
+            assert_eq!(at(off_screen(apps_own)), nothing, "{wanted:?}");
+            assert_eq!(at(apps_own).there, Yes, "on screen, {wanted:?}");
+            for (w, h) in [(500.0, 501.0), (501.0, 500.0)] {
+                let other = off_screen(window(HELPER, w, h));
+                assert_eq!(at(other).there, Yes, "{w} x {h}, {wanted:?}");
+            }
+        }
+    }
+
     #[test]
     fn an_uninstall_also_takes_steams_small_question() {
         let mut watch = WindowWatch::default();
