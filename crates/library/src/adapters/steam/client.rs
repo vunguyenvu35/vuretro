@@ -96,11 +96,13 @@ impl SteamAdapter {
     /// start of Steam itself (`Silent`, `Plain`) is followed as the app's `steam.exe`; a
     /// hand-off is let go.
     /// When Steam itself starts, its engine is named in the log and the Mac driver's values are
-    /// written first (STEAM-TRAY-1); a hand-off writes nothing.
-    pub(super) fn start(&self, engine: &EngineChoice, arg: SteamArg) -> Result<(), String> {
+    /// written first (STEAM-TRAY-1); a hand-off writes nothing. Whether
+    /// it was such a cold start. The caller holds the turn (`turn_to_start`).
+    pub(super) fn start(&self, engine: &EngineChoice, arg: SteamArg) -> Result<bool, String> {
         let steam_log = self.steam_log();
         let wine = engine.wine.as_path();
-        if !self.probe().steam {
+        let cold = !self.probe().steam;
+        if cold {
             // the run before stays readable in `steam.log.1` (TA r9 test result ruling 3)
             log::rotate(&steam_log, log::STEAM_CAP);
             self.write_cold_notes();
@@ -113,7 +115,7 @@ impl SteamAdapter {
             SteamArg::Silent | SteamArg::Plain => self.follow_child(child),
             _ => child.detach(),
         }
-        Ok(())
+        Ok(cold)
     }
 
     /// Run a short Wine command of the Steam prefix and wait for it, at most `limit`.
@@ -164,8 +166,20 @@ impl SteamAdapter {
         let Some(stock) = self.sys.engine_wine() else {
             return Err(SteamIssue::new(IssueKind::NotSetUp));
         };
+        let Some(turn) = self.turn_to_start(&|| false) else {
+            return Err(SteamIssue::new(IssueKind::Cancelled));
+        };
+        if arg == SteamArg::Plain && turn.opened_meanwhile && self.probe().steam {
+            // the press before this one opened Steam, with its window
+            return Ok(());
+        }
         let engine = self.prepare_engine(&stock, None);
-        self.start(&engine, arg).map_err(|e| {
+        let started = self.start(&engine, arg).map(|cold| {
+            if cold {
+                turn.started(arg == SteamArg::Plain);
+            }
+        });
+        started.map_err(|e| {
             log::line(
                 &self.steam_log(),
                 &format!("Steam could not be started: {e}"),

@@ -43,6 +43,8 @@ mod registry;
 mod remove;
 #[cfg(target_os = "macos")]
 mod setup;
+#[cfg(target_os = "macos")]
+mod starting;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
 #[cfg(target_os = "macos")]
@@ -326,6 +328,8 @@ pub struct SteamAdapter {
     shared_look: SharedLook,
     /// One making of Steam's engine copy at a time (STEAM-TRAY-1, tech design 3.2).
     engine_lock: std::sync::Mutex<()>,
+    /// One start of Steam at a time (DEF-034).
+    starting: starting::Starting,
     /// What the last cold start did before the engine was chosen (DEF-034), until it is written
     /// to `steam.log`.
     cold_notes: std::sync::Mutex<Vec<String>>,
@@ -363,6 +367,7 @@ impl SteamAdapter {
             child: std::sync::Mutex::new(None),
             shared_look: SharedLook::default(),
             engine_lock: std::sync::Mutex::new(()),
+            starting: starting::Starting::default(),
             cold_notes: std::sync::Mutex::new(Vec::new()),
         }
     }

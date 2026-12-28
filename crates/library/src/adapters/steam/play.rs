@@ -9,9 +9,11 @@ use super::command::{self, Action, SteamArg};
 use super::matching::{classify, Drives, Kind, ProcInfo, RegionStats, Tie};
 use super::probe::{server_seen, tied, tied_to, Look};
 use super::registry::parse_active_user;
+use super::starting::Turn;
 use super::{ChildSeen, SharedLook, SteamAdapter, SteamSys};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use vuretro_core::ports::{Exit, GameProcess};
@@ -29,6 +31,9 @@ struct PlayOps<'a> {
     install_dir: Option<&'a Path>,
     drives: Drives,
     app_id: u32,
+    /// The turn to start Steam, given back as soon as Steam is there or its start is over.
+    turn: RefCell<Option<Turn<'a>>>,
+    stop: &'a AtomicBool,
 }
 
 impl PlayOps<'_> {
@@ -67,7 +72,11 @@ impl LaunchOps for PlayOps<'_> {
     // 2026-12-23, ruling 3)
     fn steam_running(&self) -> bool {
         let (kinds, child, _) = self.look(false);
-        kinds.contains(&Kind::Steam) || matches!(child, ChildSeen::Running(_))
+        let running = kinds.contains(&Kind::Steam) || matches!(child, ChildSeen::Running(_));
+        if running {
+            self.turn.take();
+        }
+        running
     }
     fn child(&self) -> SteamChild {
         match self.a.child_seen(&self.a.sys.processes()) {
@@ -86,9 +95,16 @@ impl LaunchOps for PlayOps<'_> {
     }
     // a failure's own text goes to steam.log, never to the page (TA conformance slice 3, S4)
     fn start_steam(&self) -> Result<(), String> {
+        let turn = self.turn.take();
+        // Steam ended since Play saw it run: a start needs a turn of its own
+        let turn = turn.or_else(|| self.a.turn_to_start(&|| self.stop.load(Ordering::SeqCst)));
+        let turn = turn.ok_or("stopped")?;
         self.a
             .start(self.engine, SteamArg::Silent)
-            .inspect(|()| {
+            .map(|cold| {
+                if cold {
+                    turn.started(false);
+                }
                 // the log started anew with Steam: Play's line goes in it again (TA r9 ruling 3)
                 self.a.note(&format!("Play: app {}", self.app_id));
             })
@@ -238,6 +254,10 @@ impl SteamAdapter {
             self.note_failure(before);
             return Err(SteamIssue::new(IssueKind::NotSetUp));
         };
+        let Some(turn) = self.turn_to_start(&|| stop.load(Ordering::SeqCst)) else {
+            self.note(&format!("Play: app {} ended with Cancelled", game.app_id));
+            return Err(SteamIssue::new(IssueKind::Cancelled));
+        };
         let engine = self.prepare_engine(&stock, Some(stop));
         let drives = self.drives();
         let ops = PlayOps {
@@ -247,6 +267,8 @@ impl SteamAdapter {
             install_dir: Some(&install_dir),
             drives: drives.clone(),
             app_id: game.app_id,
+            turn: RefCell::new(Some(turn)),
+            stop,
         };
         self.note(&format!("Play: app {}", game.app_id));
         let first_seen = wait_and_launch(
@@ -273,6 +295,7 @@ impl SteamAdapter {
                 _ => e.with_log(self.steam_log().to_string_lossy()),
             }
         })?;
+        drop(ops);
         self.note(&format!("Play: app {} is running", game.app_id));
         Ok(Box::new(
             SteamGameProcess::new(
