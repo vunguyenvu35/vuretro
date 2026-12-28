@@ -1,6 +1,6 @@
 ---
 id: TD-REN-04
-status: draft, revision 6 (with the screen spec: sections 3, 5 and 6; answers Q-01 to Q-05 of docs/01-business-analysis/spec/renderer-change.md)
+status: draft, revision 7 (how the sentence reaches the page: sections 3a, 5 and 6; answers Q-01 to Q-05 of docs/01-business-analysis/spec/renderer-change.md)
 date: 2026-12-28
 author-role: ta
 sources: >
@@ -100,6 +100,7 @@ No new screen and no new setting. While it works, the set-up card says that Wine
 | DXMT | Play stops (`resolve_wine`, `dxmt_engine`), as today; nothing was changed | T3. Today it is only "download failed: ...", which does not name DXMT |
 | D3DMetal | Play stops (`with_d3dmetal`), as today | the messages of `gptk::check`, unchanged: they say what to do |
 | any, when a library could not be put back or copied | the game starts; the next Play goes on | T2 |
+| D3DMetal at an install, chosen by hand, no toolkit | the game is installed; Play then stops with the reason | the sentence of `gptk::check`, in the notes, in place of T2 (section 3a) |
 
 **The words and the place are the Designer's** ([screen spec](./screen-spec.md), sections 1 and 2): T1 and T2 on the message card once the game has ended, not a toast, because the game's window would hide it; T3 the error toast of Play; T4 the set-up card. At an install, the whole text is in the notes of the result.
 
@@ -109,7 +110,7 @@ No new screen and no new setting. While it works, the set-up card says that Wine
 | T2 | any other change that is not finished (`renderer:changing` is there) |
 | T2b | a change that is finished, but a link or a folder was left in the place of a library. **Once**, at that change: `Some graphics parts could not be changed. The game may not run as it should.` This is T2 without the part that would not be true: nothing is tried again. The Designer confirms it |
 
-T1, T2 and T2b are lines of `pc-preparing`, constants in Rust and in the page, compared whole. The page shows no other raw line.
+T1, T2 and T2b are constants in Rust only. They come out of the preparation as lines, but the page gets them with the end of the game (section 3a).
 
 **A part that was left (Q-04 a).** It counts as done, so nothing is tried again, but `ready` gets the mark `renderer:part-left`. It is written with the end of the change and goes at the start of the next one. It is only for a link or a folder: a foreign library that Wine does not have, left under its own name, takes no part's place. It is not a renderer mark, so rule 1 does not look at it.
 
@@ -129,6 +130,29 @@ The same for every renderer, **DXMT included (Q-04 b)**. DXMT may well work with
 
 **The log has to be made.** The lines at Play go only to the card and are gone after it (`launch.rs`, `pc-preparing`); the app writes them nowhere. So every "the log says so" here is a line in a new `logs/renderer.log`: time, game folder name, renderer before and after, and each file put back, removed, kept or left. Emptied when over 256 KiB.
 
+### 3a. How T1, T2 and T2b reach the page
+**With the end of the game, not during Play.** `pc-preparing` has no path, and one Play prepares twice (`prepare_pc`, then `launch_pc`). The card is shown at `game-exited`, so that event carries the sentence (ADR-017, proposed):
+
+`{ "quickExit": null | {...}, "graphics": null | { "game": path, "text": sentence } }`. Both keys are always there.
+
+| Step | Where |
+|---|---|
+| `launch_pc` keeps the lines of its preparation in `Running` (`setup_lines()`); every other start has none. `core` does not know what they mean | `crates/core/src/service.rs` |
+| `prepare_step` holds T1, T2 and T2b back: they are not sent as `pc-preparing`. It gives back which one came. T4, the start line and all others go on as today | `launch.rs` |
+| Which sentence is true: the one of the last preparation; when it has none, T2b if the first had it; else none | `launch.rs`, a pure function |
+| The sentence goes to `watch` as an argument, and into `Exited` at the end. The other three callers give none | `launch.rs`, `steam_play.rs` |
+
+- T2b is the exception because it is said once, at the change: the second preparation has nothing to do. T1 and T2 come again as long as they are true.
+- A start that fails sends no `game-exited`, so the text is dropped. A refused press on another game changes nothing. Both rows of the screen spec hold without code in the page.
+- This takes the place of the proposal "How" in section 2 of the screen spec. The words, the place and the order of the cards stay the Designer's.
+- `showQuickExit`: a failed Steam message in the place stays when there is only `graphics`. With a quick exit too: one card, one sentence more. Else a card of its own; the rest as for a quick exit.
+
+**Two entries in `renderer.log` are accepted.** The second comes only when the first did not finish, and both tries took place.
+
+**D3DMetal at an install.** T2 promises another try, but the person has to do something first. So in `install_into`: when the sentence is T2, the renderer is D3DMetal and `gptk::check` gives an error, that error is the note. A copy that failed with the toolkit there stays T2. DXMT stays T2 too: the next Play does fetch it again.
+
+**Limit: a link that was left can be forgotten.** When that change was not finished and another renderer is then chosen, `renderer:part-left` is not written. No single line cures it: the mark would have to be written before the end, and taken back when the person has removed the link meanwhile. Nothing is lost; only the sentence and the words in the start line are missing.
+
 ## 4. Where it goes
 
 | Place | Change |
@@ -141,9 +165,9 @@ The same for every renderer, **DXMT included (Q-04 b)**. DXMT may well work with
 | `adapters/renderer_log.rs` (new, small) | one function: the lines for some outcomes, added to `logs/renderer.log` |
 | `Ready::write` | through `safe_file::replace`, which is on main since SEC-AUDIT-1.3. This item adds writes at a moment when a crash would cost the whole record |
 
-- `launcher.rs`, `spec()`, the ports, the events and `Launch` do not change. The page changes in the files of run 2d.
-- Stored format: new lines in `ready` (`renderer:changing`, `renderer:part-left`, `lib:...`). Older versions ignore marks they do not know, and keep them. **No ADR.**
-- **Level: 1 proposed** (the row says 2): one adapter, no contract, a few sentences in places that exist. The PM decides.
+- `launcher.rs`, `spec()`, the ports and `Launch` do not change. One payload grows, `game-exited` (section 3a, ADR-017). The page changes in the files of run 2d.
+- Stored format: new lines in `ready` (`renderer:changing`, `renderer:part-left`, `lib:...`). Older versions ignore marks they do not know, and keep them; no ADR for this. The payload has one: ADR-017.
+- **Level: 2**, as the row says: revision 7 changes a contract with the page.
 - Performance: settled costs a comparison of strings; no file is read. A change reads and copies at most about 13 names in two folders; budget 2 s without the download, measured from the log times.
 - Other systems: Linux uses the same paths. On Windows `prepare_with` returns before this code.
 
@@ -174,7 +198,10 @@ All with a made-up engine, releases and prefix in a temporary folder; each file 
 | R21 | A game set up already, D3DMetal chosen and not to be had: Play gives the error, and the libraries and marks are as before. DXMT: the error is T3 |
 | R22 | Which sentence: DXVK without a mark gives T1; an old mark left, or a copy that failed, gives T2, also with DXMT; a whole change gives none |
 | R23 | The start line in every row of its table in section 3, with DXVK, DXMT and Wine's own |
-| R24 | Page: T4 for the raw line `Putting back Wine's own Direct3D libraries (before: DXMT)`; T1, T2 and T2b are kept for the message card and do not open the set-up card; any other line is not kept; the card's title and body are those of the screen spec; the constants are the same in `wine_installer.rs` and `launchcard.js` (the test reads both) |
+| R24 | Page: T4 for the raw line `Putting back Wine's own Direct3D libraries (before: DXMT)`; its beginning is the same in `wine_installer.rs` and `launchcard.js` (the test reads both) |
+| R28 | Rust, `launch.rs`: T1, T2 and T2b are not sent as `pc-preparing`, all other lines are, in order. Which sentence: T1 then none gives none; T1 then T1 gives T1; T2 then T2b gives T2b; T2b then none gives T2b. `core`: the lines of the last preparation are in `Running`, and a console game has none |
+| R29 | **The contract:** a test in `launch.rs` makes the payloads with the real `Exited` and the real constants: nothing, T1, T2, T2b, and T1 with a quick exit. They must be the same as `ui/src/lib/gameExited.contract.json` (`VURETRO_WRITE_CONTRACT=1` writes it, as for ADR-013). `gameExited.contract.test.js` gives each to `showQuickExit` and `cardText` and compares title and body with the screen spec's words. In 2e: the mock's payloads must be among them. The test is added to `test` in `package.json` |
+| R30 | An install with D3DMetal chosen and not to be had: the note is the sentence of `gptk::check`, and T2 is not there |
 | R25 | An install with DXVK that cannot be had: T1 is in the notes of the result |
 | R26 | The engine's folder is gone, DXMT was in, DXVK is wanted (04c): DXVK's libraries are in, `winemetal.dll` is still there, the marks are `dxmt`, `dxvk` and `renderer:changing`; the folder back, the next call: only DXVK |
 | R27 | `d3d11.dll` is a link, DXVK is put in: `renderer:part-left` is there, T2b comes once, the second start says nothing and writes nothing, and its line still says "not all parts changed". The next change without the link: the mark is gone |
@@ -207,14 +234,15 @@ Checks: `cargo fmt --all --check`; clippy and tests of `vuretro-library` and its
 | 2a | Engineer | 45 | `renderer_files.rs`: the unfinished copy (2b), P2, R18 (in place of the two tests about `.vuretro-new`). `wine_installer.rs`: `settle_renderer` with the fetch as an argument, called by the tests only. R1, R2 (no longer ignored), R4 to R9, R12, P5, P7 (settled), P8 |
 | 2b | Engineer | 45 | Play uses the rule. `wine_installer.rs`: `renderer_source`; the calls in `prepare_with` (two) and `install_into`; the renderer blocks of `apply_profile` and `apply_recipe` go, and `install_unix_lib` with them; `with_d3dmetal` before the change; T3; `Ready::write` through `safe_file::replace`, **first of all**. R16, R19, R20, R21, P6 |
 | 2c | Engineer | 40 | Rust: what is true is known. New `renderer_log.rs` (a line in `mod.rs`); `wine_installer.rs`: `renderer:part-left` in `settle_renderer`, the start line, T1, T2 and T2b as lines and in the install's notes; `renderer_files.rs`: one constant for "a link or a folder". R17, R22, R23, R25 to R27, 06b |
-| 2d | Engineer | 45 | The page: `launchcard.js` (T4, the three constants), `quickExit.js` (the card's words, the added sentence), `store.svelte.js` (`onPreparing`, `play`), `App.svelte` only if the order at `game-exited` asks for it, `mock.js`, `scripts/ui-shots` (three scenarios). R24, V9 to V11 and V8 as unit tests; `CHANGELOG.md`, handoff |
+| 2d | Engineer | 45 | Rust first: `service.rs` (`setup_lines`), `launch.rs` (hold back, which sentence, payload), `steam_play.rs` (one argument), `wine_installer.rs` (the D3DMetal note): R28 to R30. Then the page: `launchcard.js` (T4), `quickExit.js` (the card's words, the added sentence), the comment in `api.js`, `gameExited.contract.json` and its test: R24, V8, V11. Commit |
+| 2e | Engineer | 25 | `mock.js` and three `ui-shots` scenarios (V1 to V7); `CHANGELOG.md`, handoff |
 | 3 | Tester | 40 | on a clean extract; tries to make the app lose a foreign file |
 
-Runs 1 and 2a to 2d share one merge; none is merged alone. 1 and 2a are built (842c6f0, 3026a36), 2b is at work and none of this changes it.
+Runs 1 and 2a to 2e share one merge; none is merged alone. 1 to 2c are built (15f34b6).
 
-**Cut, so that it fits:** the scenario `library:quick-exit:dxvk-closed` is not made; V8 is a unit test of the words, and the card itself has its pictures already. If 2d still runs out of time, the pictures go to a run of 20 minutes, not the unit tests.
+**Cut:** the scenario `library:quick-exit:dxvk-closed` is not made; V8 is a unit test. V9 and V10 hold because of the payload: V9 is `launch_after_prepare` as tested today (a failed start watches nothing), V10 is the `game` in R29. No change in `store.svelte.js` or `App.svelte`.
 
-**Shared files:** only `wine_installer.rs` and `gptk.rs`.
+**Shared files:** `wine_installer.rs`, `gptk.rs`, and in 2d `service.rs`, `launch.rs`, `steam_play.rs`, `quickExit.js`, in 2e `mock.js`. PLAY-LOCK-01 and SEC-AUDIT-1.3 step 2 are not started: they begin after this merge, or the later one merges `main` first.
 - TD-PC-HANDOFF-1 changes `launcher.rs` and `adapters/steam/`, not the functions above. DATA-SAFE-SAVES-1 changes `ProcessLauncher::spawn`. **So REN-04 does not need to wait for either.** The plan's "same file" does not hold for this design.
 - Never beside WIN-41 or WIZ-ARCHIVE step 2 (`wine_installer.rs`). WIZ-ARCHIVE-CRASH comes later, in `install_game_logged`.
 
