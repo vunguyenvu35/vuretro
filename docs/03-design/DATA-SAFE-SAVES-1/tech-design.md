@@ -321,3 +321,12 @@ The numbers are those of the handoff `2026-12-29-handoff-DATA-SAFE-SAVES-1.md`, 
 | 8 | Accepted: only the test command runs without a window and with the person's saves |
 
 **Conformance of E2, E2b and E3:** conforms to S2, S4, S6, S9 to S11 and S13 to S15 with the corrections above, and to S5 in the launcher. Read: `battery.rs`, the changes in `session.rs`, `core.rs`, `ports.rs`, `launcher.rs`, `archive.rs`, `safe_file.rs`. The tests were not judged, nothing was run, not a PASS.
+
+**After the Tester's r1: very long file names (C1, code 4737c09).** Accepted: the temporary name takes at most 218 bytes of the file's name. The names of the copies are **not** cut, because two games whose names begin alike would share one copy. The named limit, in letters of one byte without the ending:
+
+| Letters | What the player loses |
+|---|---|
+| 242 to 245 | a state cannot be set aside, so only the second look (10 s) keeps an older one from being used |
+| from 246 | no carrying on, as before this item |
+| from 247 | no earlier copies. Ordinary saves are written. What needs a copy first (S6, S15) is refused and told: the player cannot erase a save in the game, which was possible before, without a copy. The old save stays. Way out: a shorter file name |
+| from 252 | no save at all, as before this item |
