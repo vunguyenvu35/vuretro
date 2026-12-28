@@ -6,7 +6,7 @@ author-role: pm
 sources: scripts/docs-reference/build.sh; scripts/docs-export/build.sh and export.py; docs/08-implementation/reports/engineer/2026-12-23-handoff-docs-export.md; docs/05-quality/reports/tester/2026-12-23-test-report-doc-export-1-r2.md
 links: docs/04-wbs/backlog.md (DOCREF-RESHOOT-1 criterion 4, DOC-EXPORT-1)
 ---
-Context note of DOCREF-RESHOOT-1 (criterion 4) and DOC-EXPORT-1 (process.md, PRO-37): one rebuild of the Word files. Facts with their place, no conclusions about PASS. Branch `docs/DOC-REBUILD`, worktree `.claude/worktrees/eng-docrebuild`, cut from main 1acfbd9.
+Context note of DOCREF-RESHOOT-1 (criterion 4) and DOC-EXPORT-1 (process.md, PRO-37): one rebuild of the Word files. Facts with their place, no conclusions about PASS. Branch DOC-REBUILD (prefix "docs/"), worktree `.claude/worktrees/eng-docrebuild`, cut from main 1acfbd9.
 
 ## Read, and what it says
 - `scripts/docs-reference/build.sh`: builds `docs/presentation/vuretro-reference-2026-12-23.docx` (Vietnamese, 10 Markdown inputs, list in `prep.py:16-25`). Needs pandoc, python3, zip. The cover names commit 68672eb, from which the chapters were compiled: leave `REF_COMMIT` alone.
@@ -33,7 +33,7 @@ node scripts/docs-linkcheck.mjs                     # 142 problems on main, exit
 ```
 ## What to look at
 - Reference file: the build check in `post.py` reports nothing; the styles `Caption` and `CaptionedFigure` have `spacing` before `jc` in `word/styles.xml` (F7 of the Tester's report); the pictures inside are today's (`display.png`, `rail-tip-hover.png`, `home-open.png`: compare SHA-256 with the sources).
-- Export: 32 files and 32 rows in the index; `spec/macro-keys.docx` is there; ARCHITECTURE, DATA-DICTIONARY, INTERFACE-SPEC, SECURITY-PRIVACY and the ADR file hold the text of DOCREF-IFDD-2 (search for `cdc92fc`).
+- Export: 32 files and 32 rows in the index; a `macro-keys.docx` is among the specs; ARCHITECTURE, DATA-DICTIONARY, INTERFACE-SPEC, SECURITY-PRIVACY and the ADR file hold the text of DOCREF-IFDD-2 (search for `cdc92fc`).
 - Look at the first page and one table page of the reference file, `macro-keys`, `ARCHITECTURE` and `DATA-DICTIONARY` as pictures, by a way that opens no app, and say which way.
 ## Known limits, not to be fixed here
 - About 15 warnings "smallest text prints at 5.2 to 5.8 pt" (DOC-EXPORT-2 N4), and the last `seq-steam` page with only the participant row and legend (F4). A new warning, or a figure under 5 pt, is reported.
@@ -44,5 +44,5 @@ node scripts/docs-linkcheck.mjs                     # 142 problems on main, exit
 ## Do not read again
 - The r1 report of DOC-EXPORT-1, the scripts beyond the lines named here, the exported Markdown: the build reads them.
 ## Left to do
-- Part 1, reference file: 10 to 15 min, engineer. Part 2, export: 20 to 25 min, engineer. Two commits, each with its outputs named, then a short handoff `docs/08-implementation/reports/engineer/2026-12-28-handoff-doc-rebuild.md`. If part 1 takes over 20 min, hand back after it.
+- Part 1, reference file: 10 to 15 min, engineer. Part 2, export: 20 to 25 min, engineer. Two commits, each with its outputs named, then a short handoff `2026-12-28-handoff-doc-rebuild.md` in the Engineer reports folder. If part 1 takes over 20 min, hand back after it.
 - Then the PM: review, merge, close both rows, delete this note, remove the worktree (10 min).
