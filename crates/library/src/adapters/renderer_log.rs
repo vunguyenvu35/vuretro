@@ -1,22 +1,56 @@
 //! `logs/renderer.log`: what a change of a game's renderer did to its libraries (REN-04). It is for
 //! finding out afterwards; the person is told what matters to them on the page.
 
-use super::renderer_files::Outcome;
+use super::renderer_files::{Outcome, What};
+use std::fs::OpenOptions;
+use std::io::{self, Write};
+use std::time::SystemTime;
 use vuretro_core::paths::Paths;
 
 /// The log is emptied before the next lines when it is larger than this.
 const LIMIT: u64 = 256 * 1024;
 
-// STUB-BEGIN
-/// Add one change to the log.
-pub(super) fn add(_: &Paths, _: &str, _: &str, _: &[Outcome]) {
-    let _ = LIMIT;
+/// Add one change of the renderer of `game` (the name of its folder) to the log: `change` says from
+/// which to which and how it ended; then a line for each library that something was done to. A log
+/// that cannot be written stops nothing.
+pub(super) fn add(paths: &Paths, game: &str, change: &str, outcomes: &[Outcome]) {
+    let time = httpdate::fmt_http_date(SystemTime::now());
+    let libraries = outcomes.iter().filter_map(|o| {
+        let what = match &o.what {
+            What::Nothing => return None,
+            What::PutBack => "Wine's own put back".to_string(),
+            What::PutIn => "the renderer's put in".to_string(),
+            What::Removed => "removed".to_string(),
+            What::Left(why) => format!("left as it is: {why}"),
+            What::Failed(why) => format!("failed: {why}"),
+        };
+        let kept = match &o.kept {
+            Some(name) => format!("; what was there is kept as {name}"),
+            None => String::new(),
+        };
+        Some(format!("{}/{}: {what}{kept}", o.folder, o.name))
+    });
+    let text: String = std::iter::once(change.to_string())
+        .chain(libraries)
+        .map(|l| format!("{time} {game}: {}\n", l.replace(['\n', '\r'], " ")))
+        .collect();
+    let _ = write(paths, &text);
 }
-// STUB-END
+
+fn write(paths: &Paths, text: &str) -> io::Result<()> {
+    std::fs::create_dir_all(paths.logs_dir())?;
+    let mut log = OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(paths.logs_dir().join("renderer.log"))?;
+    if log.metadata()?.len() > LIMIT {
+        log.set_len(0)?;
+    }
+    log.write_all(text.as_bytes())
+}
 
 #[cfg(test)]
 mod tests {
-    use super::super::renderer_files::What;
     use super::*;
 
     fn outcome(name: &str, what: What, kept: Option<&str>) -> Outcome {

@@ -19,7 +19,8 @@ use super::native_installer::{find_tool, run, search_path};
 use super::pc_profile;
 use super::pc_recipes::{self, Recipe};
 use super::pe_info;
-use super::renderer_files::{self, Folder, Outcome, Record};
+use super::renderer_files::{self, Folder, Outcome, Record, What};
+use super::renderer_log;
 use super::safe_file;
 use crate::iso::Iso;
 use sha2::{Digest, Sha256};
@@ -676,18 +677,25 @@ fn start(
     s
 }
 
-/// The renderer and the arguments a game is started with, for the log.
-fn launch_line(spec: &NativeSpec, launch: &Launch, _marks: &[String]) -> String {
-    let renderer = if launch.dxmt {
-        "DXMT"
+/// The renderer and the arguments a game is started with, for the log. It names what the marks of
+/// the game prove to be there, not what was asked for.
+fn launch_line(spec: &NativeSpec, launch: &Launch, marks: &[String]) -> String {
+    let wanted = if launch.dxmt {
+        "dxmt"
     } else if launch.dxvk {
-        "DXVK"
+        "dxvk"
     } else if launch.dxvk9 {
-        "DXVK (Direct3D 9)"
+        "dxvk9"
     } else if launch.overrides.iter().any(|o| o == gptk::OVERRIDES) {
-        "D3DMetal"
+        gptk::RENDERER
     } else {
-        "Wine's own"
+        "wined3d"
+    };
+    let name = renderer_name(wanted);
+    let renderer = match Parts::of(wanted, marks) {
+        Parts::Whole => name.to_string(),
+        Parts::NoDxvk => format!("{} (DXVK could not be added)", renderer_name("wined3d")),
+        Parts::Unfinished | Parts::Left => format!("{name}, not all parts changed"),
     };
     format!(
         "Starting the game with the renderer: {renderer}; Wine arguments: {}",
@@ -933,7 +941,7 @@ fn put_back_renderer(folders: &[Folder], mark: &str, record: &Record) -> Vec<Out
 
 // What Play says about a game's graphics parts, for the page (REN-04; the words are those of its
 // screen spec). They are lines of `pc-preparing` like any other, compared whole; each is one
-// literal on one line, for the test of the page that reads them here.
+// whole literal, for the test of the page that reads them here.
 //
 // - Of the three sentences at most one comes in a preparation: after `LINE_PUTTING_BACK` and the
 //   lines of a download, before the line "Starting the game with the renderer: ...", which is the
@@ -955,6 +963,50 @@ pub const LINE_PUTTING_BACK: &str = "Putting back Wine's own Direct3D libraries"
 
 /// The mark in `ready` of a change of renderer that is not finished.
 const CHANGING: &str = "renderer:changing";
+/// The mark in `ready` of a change that is finished, but for a link or a folder that was left in
+/// the place of a library. It is written with the end of the change and goes with the next one.
+const PART_LEFT: &str = "renderer:part-left";
+
+/// How much of the renderer a game is to use is in its Windows, by the marks in `ready`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Parts {
+    Whole,
+    /// Nothing of DXVK: Wine's own libraries are there.
+    NoDxvk,
+    /// The change is not finished: it goes on at the next start.
+    Unfinished,
+    /// It is finished, with a part that was left as it is.
+    Left,
+}
+
+impl Parts {
+    fn of(wanted: &str, marks: &[String]) -> Parts {
+        let has = |mark: &str| marks.iter().any(|m| m == mark);
+        let dxvk = ["dxvk", "dxvk9"].contains(&wanted);
+        if has(CHANGING) {
+            if dxvk && !marks.iter().any(|m| libraries_of(m).is_some()) {
+                Parts::NoDxvk
+            } else {
+                Parts::Unfinished
+            }
+        } else if has(PART_LEFT) {
+            Parts::Left
+        } else {
+            Parts::Whole
+        }
+    }
+}
+
+/// The name of a renderer (by its id, which is its mark) as the person and the logs read it.
+fn renderer_name(renderer: &str) -> &'static str {
+    match renderer {
+        "dxmt" => "DXMT",
+        "dxvk" => "DXVK",
+        "dxvk9" => "DXVK (Direct3D 9)",
+        gptk::RENDERER => "D3DMetal",
+        _ => "Wine's own",
+    }
+}
 
 /// Where the libraries of a renderer for one folder of a Windows are.
 struct RendererSource {
@@ -968,14 +1020,14 @@ struct RendererSource {
 /// it has them already (then nothing is read). `ready` is written to `done` before each step that
 /// it must know of: a change that is cut or that fails keeps the mark `CHANGING`, and the next
 /// call goes on from there. `fetch` gives the libraries of `wanted`; it is only asked when they
-/// are to be put in. Gives what was done with each library, and why the change stopped, if it did.
+/// are to be put in. `log` is told when libraries of another renderer were replaced. Gives what was done with each library, and why the change stopped, if it did.
 fn settle_renderer(
     folders: &[Folder],
     wanted: &str,
     ready: &mut Ready,
     done: &Path,
     fetch: impl FnOnce() -> Result<Vec<RendererSource>, String>,
-    _log: &dyn Fn(&str),
+    log: &dyn Fn(&str),
 ) -> (Vec<Outcome>, Option<String>) {
     let wanted = libraries_of(wanted).map(|(mark, ..)| mark);
     let mut old: Vec<&'static str> = ready
@@ -990,6 +1042,7 @@ fn settle_renderer(
     let mut outcomes = Vec::new();
     let result = (|| {
         if !ready.marks.iter().any(|m| m == CHANGING) {
+            ready.marks.retain(|m| m != PART_LEFT);
             ready.marks.push(CHANGING.into());
             ready.write(done)?;
         }
@@ -998,12 +1051,23 @@ fn settle_renderer(
         // libraries with it, but for those that a mark that stays has too
         let record = Record::of(&ready.marks);
         let before = old.clone();
+        let mut replaced = Vec::new();
         old.retain(|mark| {
             let back = put_back_renderer(folders, mark, &record);
+            let done = |o: &Outcome| matches!(o.what, What::PutBack | What::Removed);
+            if wanted != Some(*mark) && back.iter().any(done) {
+                replaced.push(renderer_name(mark));
+            }
             let failed = renderer_files::failure(&back).is_some();
             outcomes.extend(back);
             failed
         });
+        if !replaced.is_empty() {
+            log(&format!(
+                "{LINE_PUTTING_BACK} (before: {})",
+                replaced.join(", ")
+            ));
+        }
         let mut forget: Vec<String> = before.iter().flat_map(|m| files_of(m)).collect();
         let stay: Vec<String> = old.iter().flat_map(|m| files_of(m)).collect();
         forget.retain(|f| !stay.contains(f));
@@ -1032,6 +1096,10 @@ fn settle_renderer(
         }
         if renderer_files::failure(&outcomes).is_none() {
             ready.marks.retain(|m| m != CHANGING);
+            let left = |o: &Outcome| o.what == What::Left(renderer_files::NOT_A_FILE);
+            if outcomes.iter().any(left) {
+                ready.marks.push(PART_LEFT.into());
+            }
             ready.write(done)?;
         }
         Ok(())
@@ -1072,7 +1140,8 @@ fn renderer_source(
 /// Give the Windows of a game the libraries of the renderer it is to use (`settle_renderer`). The
 /// game goes on without what could not be done, and the next call tries again. `done` is the
 /// game's file `ready`, which has to be there: one that is made here would make a half-made game
-/// look ready.
+/// look ready. What was done is in `logs/renderer.log`. Gives the sentence for the person when not
+/// all is as they chose it.
 fn change_renderer(
     paths: &Paths,
     env: &WineEnv,
@@ -1082,6 +1151,16 @@ fn change_renderer(
     log: &dyn Fn(&str),
 ) -> Option<&'static str> {
     let folders = library_folders(paths, &env.wine, &env.prefix);
+    let mut before: Vec<&str> = ready
+        .marks
+        .iter()
+        .filter(|m| libraries_of(m).is_some())
+        .map(|m| renderer_name(m))
+        .collect();
+    if before.is_empty() {
+        before.push(renderer_name("wined3d"));
+    }
+    let before = before.join(", ");
     let (outcomes, stopped) = settle_renderer(
         &folders,
         wanted,
@@ -1090,11 +1169,30 @@ fn change_renderer(
         || renderer_source(paths, wanted, &folders, log),
         log,
     );
-    if let Some(e) = stopped.or_else(|| renderer_files::failure(&outcomes)) {
-        log(&format!("Could not set up the renderer: {e}"));
+    let parts = Parts::of(wanted, &ready.marks);
+    // a change that has nothing to do, as going on with one that was cut before its first library,
+    // has no outcome either: it needs no line
+    let changed = !outcomes.is_empty() || stopped.is_some();
+    if changed {
+        let end = match (&stopped, parts) {
+            (Some(why), _) => format!("not finished: {why}"),
+            (None, Parts::Whole | Parts::Left) => "done".into(),
+            (None, _) => "not finished".into(),
+        };
+        let game = env.prefix.parent().and_then(Path::file_name);
+        renderer_log::add(
+            paths,
+            &game.unwrap_or_default().to_string_lossy(),
+            &format!("{before} -> {}: {end}", renderer_name(wanted)),
+            &outcomes,
+        );
     }
-    super::renderer_log::add(paths, "", "", &outcomes);
-    None
+    match parts {
+        Parts::Whole => None,
+        Parts::NoDxvk => Some(LINE_DXVK_NOT_ADDED),
+        Parts::Unfinished => Some(LINE_PARTS_NOT_CHANGED),
+        Parts::Left => changed.then_some(LINE_PARTS_LEFT),
+    }
 }
 
 /// The name of the folder that holds the copy of an engine that has DXMT: from where the engine is.
@@ -2217,7 +2315,9 @@ pub fn prepare_with(
         // for every game, also one whose profile was reset; after what can refuse this Play, so
         // that a refused one changes no library
         let wanted = recipe.map_or("wined3d", |r| r.renderer.as_str());
-        change_renderer(paths, &env, wanted, &mut ready, &done, log);
+        if let Some(said) = change_renderer(paths, &env, wanted, &mut ready, &done, log) {
+            log(said);
+        }
         if let Some(recipe) = recipe.filter(|r| r.revision != ready.revision()) {
             if disc.exists() {
                 match refresh(paths, &env, recipe, disc, &game, icon, &mut ready, log) {
@@ -2289,7 +2389,9 @@ pub fn prepare_with(
     .with_machine_env(engine_id.as_deref())
     .with_engine_env(engine_env);
     let launch = with_d3dmetal(paths, Some(recipe), launch)?;
-    change_renderer(paths, &env, &recipe.renderer, &mut ready, &done, log);
+    if let Some(said) = change_renderer(paths, &env, &recipe.renderer, &mut ready, &done, log) {
+        log(said);
+    }
     Ok(start(&wine, &root, &ready, &launch, log))
 }
 
@@ -3189,6 +3291,25 @@ fn apply_winetricks_within(
     Ok(outcome)
 }
 
+/// `engines::locate_or_fetch`; no test fetches an engine.
+fn locate_or_fetch_engine(
+    paths: &Paths,
+    engine: Option<&str>,
+    log: &dyn Fn(&str),
+) -> Result<PathBuf, String> {
+    #[cfg(test)]
+    if let Some(why) = NO_RENDERER.with(|n| n.borrow().clone()) {
+        return engines::locate(paths, engine).map_err(|e| {
+            if engine == Some(engines::SIKARUGIR) {
+                why
+            } else {
+                e
+            }
+        });
+    }
+    engines::locate_or_fetch(paths, engine, log)
+}
+
 /// What the person reads when DXMT cannot be had (T3 of the screen spec of REN-04), before the
 /// reason.
 const NO_DXMT: &str = "DXMT could not be set up, and this game does not start without it: ";
@@ -3202,15 +3323,18 @@ fn resolve_wine(
 ) -> Result<(Option<String>, PathBuf), String> {
     let renderer = profile.and_then(|p| p.renderer.as_deref());
     let engine_id = engines::engine_for(profile.and_then(|p| p.engine.as_deref()), renderer);
-    #[cfg(test)]
-    if engine_id.as_deref() == Some(engines::SIKARUGIR) {
-        if let Some(why) = NO_RENDERER.with(|n| n.borrow().clone()) {
-            engines::locate(paths, engine_id.as_deref()).map_err(|_| why)?;
+    let no_dxmt = |e: String| format!("{NO_DXMT}{e}");
+    // the engine of Sikarugir is there for DXMT
+    let for_dxmt = renderer == Some("dxmt") && engine_id.as_deref() == Some(engines::SIKARUGIR);
+    let mut wine = locate_or_fetch_engine(paths, engine_id.as_deref(), log).map_err(|e| {
+        if for_dxmt {
+            no_dxmt(e)
+        } else {
+            e
         }
-    }
-    let mut wine = engines::locate_or_fetch(paths, engine_id.as_deref(), log)?;
+    })?;
     if renderer == Some("dxmt") {
-        wine = dxmt_engine(paths, &wine, log).map_err(|e| format!("{NO_DXMT}{e}"))?;
+        wine = dxmt_engine(paths, &wine, log).map_err(no_dxmt)?;
     }
     Ok((engine_id, wine))
 }
@@ -4490,7 +4614,10 @@ fn install_into(
     let done = root.join("ready");
     ready.write(&done)?;
     pc_profile::write(root, &chosen)?;
-    change_renderer(paths, &env, &effective.renderer, &mut ready, &done, log);
+    // the person reads the result, not the lines of the way there
+    notes.extend(
+        change_renderer(paths, &env, &effective.renderer, &mut ready, &done, log).map(String::from),
+    );
     std::fs::create_dir_all(entry.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
     // the library shows this as the size of the game: the file itself is a few bytes
     let size = activity(root).1;
