@@ -62,7 +62,7 @@ Status as each spec's front matter states it on 2026-12-23. "approved" is the st
 | [base-runtimes-retry](./spec/base-runtimes-retry.md) | review | REQ-BASE |
 | [pc-quickexit](./spec/pc-quickexit.md) | approved (2026-12-21, revision 2) | REQ-QEXIT |
 | [steam](./spec/steam.md) | approved (2026-12-21) | REQ-STEAM |
-| [play-lock](./spec/play-lock.md) | approved (2026-12-23) | REQ-LOCK |
+| [play-lock](./spec/play-lock.md) | approved (2026-12-23); built, in test, not merged (2026-12-29); the additions of 2026-12-29 are for the final review | REQ-LOCK |
 | [keyfocus](./spec/keyfocus.md) | approved (2026-12-23) | REQ-KEYFOCUS |
 | [steam-engine-patch](./spec/steam-engine-patch.md) | draft (on `main` since 0a05bdf; build in progress, not merged, per the backlog row STEAM-TRAY-1) | REQ-STEAMPATCH |
 
@@ -149,8 +149,8 @@ Specs that use their own id scheme, not `REQ-` (listed here so they are not lost
 The play-lock spec has no sub-headings under "Requirements"; the rows group its requirement titles.
 | Ids | Statement | Spec |
 |---|---|---|
-| REQ-LOCK-01 to 05 | While a game is open or starting every way to start another game is locked and stays visible; every kind counts as open (native games and the demo too); what stays free; Stop is never locked, one Stop per view | [play-lock](./spec/play-lock.md) "Requirements" |
-| REQ-LOCK-06 to 10 | The lock lifts at once; a race never shows backend jargon; the backend refusal stays as the safety net; the page knows a game is open after a reload; no setting | [play-lock](./spec/play-lock.md) "Requirements" |
+| REQ-LOCK-01 to 05 | While a game is open or starting every way to start another game is locked and stays visible, with a line of its own while the other game is still starting (S20); every kind counts as open (native games and the demo too); what stays free; Stop is never locked, one Stop per view | [play-lock](./spec/play-lock.md) "Requirements" |
+| REQ-LOCK-06 to 10 | The lock lifts at once when the game has ended (limit: about 3 s after Stop for a game with a launcher); a race never shows backend jargon; the backend refusal stays as the safety net; after a reload the page knows a game is open, or being set up by Play (limit: not while a core is downloading); no setting | [play-lock](./spec/play-lock.md) "Requirements" |
 | REQ-LOCK-11 to 14 | The primary play button shows the state (Home "Stop game" with a confirm, Library "Playing"); a press on the open game's own Play reaches nothing; the Playing banner's second line is the stop keys only; scope limits | [play-lock](./spec/play-lock.md) "Requirements" |
 
 Domain rules (not REQ ids): DR-LOCK-01 to 03 in play-lock.
