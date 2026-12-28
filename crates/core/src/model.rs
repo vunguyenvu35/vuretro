@@ -493,6 +493,18 @@ pub struct GameView {
     pub steam: Option<crate::steam_library::SteamEntry>,
 }
 
+/// The game in the one playing slot, as the page gets it (PLAY-LOCK-01).
+#[derive(Clone, Debug, Serialize)]
+pub struct PlayingView {
+    /// The name in "<title> is already open": the game's file or program, not a name the person
+    /// gave it.
+    pub title: String,
+    /// The key the page plays it by: its path, `steam:<appid>` or `native:<id>`; none for the demo.
+    pub key: Option<String>,
+    /// `false` while it is starting.
+    pub open: bool,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Overview {
     pub data_dir: String,
@@ -516,6 +528,8 @@ pub struct Overview {
     pub screenscraper_user: Option<String>,
     /// Collection names in use, sorted.
     pub collections: Vec<String>,
+    /// The game that is starting or open now, if one is.
+    pub playing: Option<PlayingView>,
 }
 
 /// Join scanned games with their system status and bookkeeping. Games of a system that

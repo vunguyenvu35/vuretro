@@ -7,7 +7,9 @@ use crate::model::{
     assess, CoreChoice, CoreOptionView, MachineInfo, NativeGame, NativeGameView, ScopedControls,
     ScopedSettings, SlotInfo,
 };
-use crate::model::{game_views, CompiledMove, GameMeta, Outcome, Overview, Settings, SystemView};
+use crate::model::{
+    game_views, CompiledMove, GameMeta, Outcome, Overview, PlayingView, Settings, SystemView,
+};
 use crate::paths::Paths;
 use crate::pcprofile::{
     ArchiveIssue, ArchiveOutcome, ArchivePlan, ArchiveProgress, PcEngine, PcInstallError,
@@ -291,8 +293,8 @@ pub struct App {
     art_missing: Mutex<HashSet<String>>,
     /// Cores being downloaded right now.
     installing: Mutex<HashSet<String>>,
-    /// The game that is open now (its name): only one can be at a time.
-    playing: Mutex<Option<String>>,
+    /// The game that is starting or open now: only one can be at a time.
+    playing: Mutex<Option<InSlot>>,
     /// The user asked to stop the game that is open; its watcher ends it.
     stop_requested: AtomicBool,
     /// The sign-in watch after a Steam setup (STEAM-1 slice 3).
@@ -330,6 +332,24 @@ pub struct App {
     steam_seq: Mutex<u64>,
     /// Called when a press, a Play or the page changed what the signs of Steam say.
     steam_news: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
+}
+
+/// The game in the one playing slot (PLAY-LOCK-01).
+struct InSlot {
+    title: String,
+    key: Option<String>,
+    /// Handed over as [`Running`]; `false` while it starts.
+    open: bool,
+}
+
+impl From<&InSlot> for PlayingView {
+    fn from(game: &InSlot) -> Self {
+        PlayingView {
+            title: game.title.clone(),
+            key: game.key.clone(),
+            open: game.open,
+        }
+    }
 }
 
 impl App {
@@ -780,6 +800,8 @@ impl App {
         collections.dedup();
         let mut games = game_views(scanned, &systems, &meta, &roms_dir);
         games.extend(crate::steam_library::steam_views(&steam, &systems, &meta));
+        // asked last: the scan above can take longer than a game
+        let playing = self.playing.lock().unwrap().as_ref().map(PlayingView::from);
 
         Overview {
             data_dir: self.paths.data_dir().to_string_lossy().into_owned(),
@@ -798,6 +820,7 @@ impl App {
             art_sources: self.art.iter().map(|a| a.id()).collect(),
             screenscraper_user: settings.screenscraper.as_ref().map(|l| l.user.clone()),
             collections,
+            playing,
         }
     }
 
@@ -2387,15 +2410,20 @@ impl App {
             let mut playing = self.playing.lock().unwrap();
             if let Some(open) = playing.as_ref() {
                 return Err(format!(
-                    "{open} is already open. Close it before you open another game."
+                    "{} is already open. Close it before you open another game.",
+                    open.title
                 ));
             }
-            *playing = Some(name);
+            *playing = Some(InSlot {
+                title: name,
+                key: track.clone(),
+                open: false,
+            });
             self.stop_requested.store(false, Ordering::SeqCst);
         }
         // The place is given back on every way out, a panic included (TA conformance STEAM-1
         // slice 3, S5): only a game handed over as `Running` keeps it.
-        struct Slot<'a>(&'a Mutex<Option<String>>, bool);
+        struct Slot<'a>(&'a Mutex<Option<InSlot>>, bool);
         impl Drop for Slot<'_> {
             fn drop(&mut self) {
                 if self.1 {
@@ -2462,6 +2490,9 @@ impl App {
             running.note(event);
         }
         running.pending = early;
+        if let Some(game) = self.playing.lock().unwrap().as_mut() {
+            game.open = true;
+        }
         slot.1 = false;
         Ok(Some(running))
     }
