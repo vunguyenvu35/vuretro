@@ -3,7 +3,7 @@
 //! No disk, process, window list or clock here: the service feeds looks and the time of each. All
 //! in memory.
 
-use crate::steam::SteamStatus;
+use crate::steam::{IssueKind, SteamStatus};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -136,8 +136,13 @@ impl StartEngine {
     pub const OVERRIDE: &'static str = "override";
 
     /// From the adapter's choice: the patched copy, or why the stock engine.
-    pub fn of(_patched: bool, _reason: Option<&str>) -> StartEngine {
-        StartEngine::Fine
+    pub fn of(patched: bool, reason: Option<&str>) -> StartEngine {
+        match reason {
+            _ if patched => StartEngine::Fine,
+            Some(Self::OVERRIDE) => StartEngine::Fine,
+            Some(Self::NO_COPY) => StartEngine::Leftover,
+            _ => StartEngine::Other,
+        }
     }
 }
 
@@ -215,6 +220,16 @@ impl std::ops::Deref for SteamPageStatus {
     }
 }
 
+impl SteamPageStatus {
+    /// Whether the page would learn nothing from `other`: the number alone is no news.
+    pub fn says_the_same(&self, other: &SteamPageStatus) -> bool {
+        self.steam == other.steam
+            && self.opening == other.opening
+            && self.open_end == other.open_end
+            && self.engine_notice == other.engine_notice
+    }
+}
+
 /// What one tick of the watch did (`App::steam_opening_tick`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OpeningTick {
@@ -222,4 +237,443 @@ pub struct OpeningTick {
     pub changed: bool,
     /// When the next tick is due; `None`: nothing to watch until the next start of Steam.
     pub next: Option<Duration>,
+}
+
+/// A press, from its begin until Steam was asked.
+#[derive(Debug)]
+pub struct Press {
+    /// The opening it began or joined.
+    id: u64,
+    action: OpenAction,
+    joined: bool,
+    /// It counts in the opening's `uninstalls`.
+    counted: bool,
+}
+
+/// What a tick has to look at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Due {
+    Nothing,
+    /// Steam's window, and with it its processes.
+    Window(WindowAsk),
+    /// Whether Steam still runs. `missing`: the last look did not find it.
+    Run {
+        missing: bool,
+    },
+}
+
+/// The opening in progress. Times are the clock's.
+#[derive(Debug)]
+struct Current {
+    id: u64,
+    began: Duration,
+    stage: OpenStage,
+    /// What the press that began it asked for.
+    asked: OpenAction,
+    /// The uninstalls that joined it, passed their checks and did not fail.
+    uninstalls: u32,
+    /// Steam does not run yet, or was started for it.
+    cold: bool,
+    /// Since when a request is with Steam: only looks from then on can end the opening.
+    handed: Option<Duration>,
+    next: Duration,
+    helper_since: Option<Duration>,
+    odd_since: Option<Duration>,
+    gone_since: Option<Duration>,
+    /// The last look, whether it saw the update window, and the time with it so far.
+    looked: Duration,
+    updating: bool,
+    updated: Duration,
+}
+
+impl Current {
+    fn action(&self) -> OpenAction {
+        if self.uninstalls > 0 {
+            OpenAction::Uninstall
+        } else {
+            self.asked
+        }
+    }
+
+    fn found_cold(&mut self) {
+        self.cold = true;
+        self.stage = self.stage.max(OpenStage::Opening);
+    }
+
+    /// Take a look in: how the opening ends with it, or `None` and its stage goes on.
+    fn look(&mut self, at: Duration, look: &WindowLook) -> Option<OpenResult> {
+        if self.updating {
+            self.updated += at.saturating_sub(self.looked);
+        }
+        self.looked = at;
+        self.updating = look.update;
+        if look.helper {
+            self.helper_since.get_or_insert(at);
+        }
+        since(&mut self.odd_since, look.odd, at);
+        since(&mut self.gone_since, !look.steam && !look.server, at);
+        let ended = if self.handed.is_some_and(|h| at >= h) {
+            self.ended(at, look)
+        } else {
+            None
+        };
+        if ended.is_none() {
+            self.go_on(at);
+        }
+        ended
+    }
+
+    fn ended(&self, at: Duration, look: &WindowLook) -> Option<OpenResult> {
+        let lasts =
+            |from: Option<Duration>, limit| from.is_some_and(|f| at.saturating_sub(f) >= limit);
+        let blind = look.there == WindowThere::CannotTell;
+        if look.there == WindowThere::Yes {
+            return Some(OpenResult::Window);
+        }
+        if lasts(self.gone_since, limits::GONE) {
+            return Some(OpenResult::Closed);
+        }
+        if lasts(self.odd_since, limits::CANNOT_TELL)
+            || blind && lasts(self.helper_since, limits::CANNOT_TELL)
+        {
+            return Some(OpenResult::Unknown);
+        }
+        let waited = at.saturating_sub(self.began);
+        let too_long = if blind {
+            // an update cannot be seen; with the UI process there, only the 30 s apply
+            self.helper_since.is_none() && waited >= limits::LONGEST
+        } else {
+            waited.saturating_sub(self.updated) >= limits::NO_WINDOW || waited >= limits::LONGEST
+        };
+        match too_long {
+            false => None,
+            true if look.odd => Some(OpenResult::Unknown),
+            true => Some(OpenResult::NoWindow),
+        }
+    }
+
+    fn go_on(&mut self, at: Duration) {
+        let waited = at.saturating_sub(self.began);
+        let by_time = if waited >= limits::SLOW {
+            OpenStage::Slow
+        } else if waited >= limits::QUIET {
+            OpenStage::Opening
+        } else {
+            OpenStage::Quiet
+        };
+        self.stage = self.stage.max(by_time);
+        self.next = at + limits::LOOK;
+        // the last look before the card is made right at 3 s
+        let quiet_ends = self.began + limits::QUIET;
+        if at < quiet_ends {
+            self.next = self.next.min(quiet_ends);
+        }
+    }
+}
+
+/// Keep since when `holds` holds without a break.
+fn since(from: &mut Option<Duration>, holds: bool, at: Duration) {
+    if holds {
+        from.get_or_insert(at);
+    } else {
+        *from = None;
+    }
+}
+
+/// The watch for a window that comes after `noWindow`.
+#[derive(Debug)]
+struct Late {
+    id: u64,
+    action: OpenAction,
+    began: Duration,
+    cold: bool,
+    until: Duration,
+    next: Duration,
+}
+
+/// A Steam run that has something to say: vuretro started it without the fix.
+#[derive(Debug)]
+struct Run {
+    cause: EngineNotice,
+    shown: bool,
+    /// Not before a window was seen (C1).
+    held: bool,
+    gone_since: Option<Duration>,
+    next: Duration,
+}
+
+/// The opening, its end and the Steam run: everything the signs are made of.
+#[derive(Debug, Default)]
+pub struct SteamSigns {
+    last_id: u64,
+    current: Option<Current>,
+    end: Option<OpenEnd>,
+    late: Option<Late>,
+    run: Option<Run>,
+}
+
+impl SteamSigns {
+    pub fn opening(&self) -> Option<Opening> {
+        self.current.as_ref().map(|c| Opening {
+            id: c.id,
+            action: c.action(),
+            stage: c.stage,
+        })
+    }
+
+    pub fn end(&self) -> Option<&OpenEnd> {
+        self.end.as_ref()
+    }
+
+    pub fn notice(&self) -> EngineNotice {
+        match &self.run {
+            None => EngineNotice::None,
+            Some(run) if run.shown => EngineNotice::Shown,
+            Some(run) if run.held => EngineNotice::None,
+            Some(run) => run.cause,
+        }
+    }
+
+    /// A press: a new opening, or the one in progress joined. `stopped`: Steam did not run when
+    /// it was last seen.
+    pub fn begin(&mut self, now: Duration, action: OpenAction, stopped: bool) -> Press {
+        let joined = self.current.is_some();
+        if !joined {
+            self.last_id += 1;
+            self.end = None;
+            self.current = Some(Current {
+                id: self.last_id,
+                began: now,
+                stage: if stopped {
+                    OpenStage::Opening
+                } else {
+                    OpenStage::Quiet
+                },
+                asked: action,
+                uninstalls: 0,
+                cold: stopped,
+                handed: None,
+                next: now,
+                helper_since: None,
+                odd_since: None,
+                gone_since: None,
+                looked: now,
+                updating: false,
+                updated: Duration::ZERO,
+            });
+        }
+        Press {
+            id: self.last_id,
+            action,
+            joined,
+            counted: false,
+        }
+    }
+
+    fn current_of(&mut self, id: u64) -> Option<&mut Current> {
+        self.current.as_mut().filter(|c| c.id == id)
+    }
+
+    /// The press passed its checks, and Steam is asked next. `stopped`: Steam does not run.
+    pub fn passed(&mut self, press: &mut Press, stopped: bool) {
+        let Some(c) = self.current_of(press.id) else {
+            return;
+        };
+        if stopped {
+            c.found_cold();
+        }
+        if press.joined && press.action == OpenAction::Uninstall {
+            c.uninstalls += 1;
+            press.counted = true;
+        }
+    }
+
+    /// Steam has the request of the press.
+    pub fn handed_over(&mut self, now: Duration, press: &Press, started: Started) {
+        if let Some(c) = self.current_of(press.id) {
+            if started.cold {
+                // what was seen before was not this Steam
+                c.found_cold();
+                c.handed = Some(now);
+                (c.helper_since, c.odd_since, c.gone_since) = (None, None, None);
+            } else {
+                c.handed.get_or_insert(now);
+            }
+            self.late = None;
+        }
+        self.started(now, started, true);
+    }
+
+    /// The press was refused, cancelled or failed. Only the press that began the opening ends it;
+    /// a refusal or a cancelled start leaves no end.
+    pub fn failed(&mut self, press: &Press, kind: IssueKind, log: Option<String>) {
+        let Some(c) = self.current_of(press.id) else {
+            return;
+        };
+        if press.joined {
+            if press.counted {
+                c.uninstalls -= 1;
+            }
+            return;
+        }
+        self.current = None;
+        use IssueKind::*;
+        if !matches!(kind, NotSetUp | Busy | NotInstalled | Cancelled) {
+            self.finish(press.id, OpenResult::Closed, log);
+            self.late = None;
+        }
+    }
+
+    /// Play started Steam: such a run is not held.
+    pub fn started_by_play(&mut self, now: Duration, started: Started) {
+        self.started(now, started, false);
+    }
+
+    fn started(&mut self, now: Duration, started: Started, held: bool) {
+        if !started.cold {
+            return;
+        }
+        let cause = match started.engine {
+            StartEngine::Fine => None,
+            StartEngine::Leftover => Some(EngineNotice::Leftover),
+            StartEngine::Other => Some(EngineNotice::Other),
+        };
+        self.run = cause.map(|cause| Run {
+            cause,
+            shown: false,
+            held,
+            gone_since: None,
+            next: now + limits::RUN_LOOK,
+        });
+    }
+
+    /// The end of opening `id`; the notice is held after a failure and released otherwise.
+    fn finish(&mut self, id: u64, result: OpenResult, log: Option<String>) {
+        self.end = Some(OpenEnd {
+            id,
+            result,
+            log: log.filter(|_| result.is_failure()),
+            log_shown: None,
+        });
+        self.hold(result.is_failure());
+    }
+
+    fn hold(&mut self, held: bool) {
+        if let Some(run) = &mut self.run {
+            run.held = held;
+        }
+    }
+
+    /// What is to be looked at now.
+    pub fn due(&self, now: Duration) -> Due {
+        let ask = |id, action, began, cold| {
+            Due::Window(WindowAsk {
+                id,
+                action,
+                since: now.saturating_sub(began),
+                cold,
+            })
+        };
+        match (&self.current, &self.late) {
+            (Some(c), _) if now >= c.next => return ask(c.id, c.action(), c.began, c.cold),
+            (None, Some(l)) if now >= l.next => return ask(l.id, l.action, l.began, l.cold),
+            _ => {}
+        }
+        match &self.run {
+            Some(run) if now >= run.next => Due::Run {
+                missing: run.gone_since.is_some(),
+            },
+            _ => Due::Nothing,
+        }
+    }
+
+    /// How long until something is due; `None`: nothing is watched.
+    pub fn next(&self, now: Duration) -> Option<Duration> {
+        let window = match (&self.current, &self.late) {
+            (Some(c), _) => Some(c.next),
+            (None, late) => late.as_ref().map(|l| l.next),
+        };
+        let run = self.run.as_ref().map(|r| r.next);
+        let next = window.into_iter().chain(run).min()?;
+        Some(next.saturating_sub(now))
+    }
+
+    /// The look that was due for opening `id`, begun at `at`. `log`: what a failure points at.
+    pub fn looked(&mut self, id: u64, at: Duration, look: &WindowLook, log: Option<String>) {
+        self.run_looked(at, look.steam);
+        if let Some(c) = self.current_of(id) {
+            let Some(result) = c.look(at, look) else {
+                return;
+            };
+            if result == OpenResult::NoWindow {
+                self.late = Some(Late {
+                    id,
+                    action: c.action(),
+                    began: c.began,
+                    cold: c.cold,
+                    until: at + limits::LATE,
+                    next: at + limits::LATE_LOOK,
+                });
+            }
+            self.current = None;
+            self.finish(id, result, log);
+            return;
+        }
+        let Some(late) = self.late.as_mut().filter(|l| l.id == id) else {
+            return;
+        };
+        late.next = at + limits::LATE_LOOK;
+        let over = at >= late.until;
+        if look.there == WindowThere::Yes {
+            self.late = None;
+            self.hold(false);
+            // a failure the person closed is never sent again (C2)
+            if self.end.as_ref().is_some_and(|e| e.id == id) {
+                self.finish(id, OpenResult::Window, None);
+            }
+        } else if over {
+            self.late = None;
+        }
+    }
+
+    /// Whether Steam (`steam.exe` or the app's child) runs, seen at `at`.
+    pub fn run_looked(&mut self, at: Duration, steam: bool) {
+        let Some(run) = &mut self.run else {
+            return;
+        };
+        since(&mut run.gone_since, !steam, at);
+        run.next = at
+            + match steam {
+                true => limits::RUN_LOOK,
+                false => limits::MISSING_LOOK,
+            };
+        if run
+            .gone_since
+            .is_some_and(|g| at.saturating_sub(g) >= limits::GONE)
+        {
+            self.run = None;
+        }
+    }
+
+    /// The page drew the notice, or its failure card was closed or replaced (C5).
+    pub fn shown(&mut self, sign: SteamSign, id: Option<u64>) {
+        match sign {
+            SteamSign::Notice => {
+                if let Some(run) = &mut self.run {
+                    run.shown = true;
+                }
+            }
+            SteamSign::Failure => {
+                self.end
+                    .take_if(|e| e.result.is_failure() && Some(e.id) == id);
+            }
+        }
+    }
+
+    /// vuretro itself closes Steam: the opening is over without an end, and so is the run.
+    pub fn closing(&mut self) {
+        self.current = None;
+        self.late = None;
+        self.run = None;
+    }
 }
