@@ -11,9 +11,9 @@ Role: pm
 
 # Bản tổng duyệt cho bản hoàn chỉnh trên Mac
 
-Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Ngày 2026-12-29** công việc tạm dừng một lúc rồi chạy tiếp theo lời bạn ("Làm tiếp cho xong đi"): trong 42 mục (37 mục cũ và 5 mục bạn thêm cùng ngày) có 5 mục xong, 27 mục chờ bạn thử, 10 mục chưa xong. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
+Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Ngày 2026-12-29** công việc tạm dừng một lúc rồi chạy tiếp theo lời bạn ("Làm tiếp cho xong đi"): trong 43 mục (37 mục cũ và 6 mục bạn thêm cùng ngày) có 5 mục xong, 27 mục chờ bạn thử, 11 mục chưa xong. Theo lời bạn ("Chỉ làm nốt"), nhóm chỉ làm xong các phần dở gần xong; phần còn lại hoãn tới khi hạn mức tuần được đặt lại, 2027-01-03 19:00. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
 
-Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 42 mục.
+Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 43 mục.
 
 ## A. Quyết định theo khuyến nghị, chờ tổng duyệt
 Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt trước]** là "đã duyệt trước theo lời bạn ngày 2026-12-28" (giải thích dưới bảng): bạn chưa xem từng dòng và vẫn đổi lại được. Các dòng còn lại bạn **chưa duyệt**.
@@ -100,6 +100,8 @@ PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 **Từ ngày 2026-12-29** lời duyệt trước đó không còn áp dụng. Dòng ghi **[ngày 2026-12-29, chưa duyệt]** là nhóm làm theo khuyến nghị dựa trên lời bạn "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt", và **còn chờ bạn xác nhận**.
 
 ### Bạn đã tự quyết định, không cần duyệt lại
+- 2026-12-29, "Chỉ làm nốt": làm xong WIN-41, WIZ-ARCHIVE bước 3b và BACKUP-OVERWRITE-1, rồi tạm dừng tới 2027-01-03 19:00. Làm tiếp khi bạn duyệt thứ tự ([kế hoạch](2026-12-28-plan-option-a.md), phần 0).
+- 2026-12-29, "Sửa luôn": sửa lỗi bản sao lưu có thể thiếu file save mà không báo (BACKUP-SAVES-SKIPPED-1). Danh sách thành 43 mục ([CD-046](../../decisions/CD-046.md), phần 14).
 - 2026-12-29, "Làm cả thẻ nhớ": sau khi biết game Dreamcast và PS2 hiện chưa chơi được, bạn chọn làm hết ngay: thẻ nhớ, câu chữ trong hộp, và sửa lỗi tạo bản sao lưu mới bị hỏng thì mất cả bản cũ (BACKUP-OVERWRITE-1). Danh sách thành 42 mục ([CD-046](../../decisions/CD-046.md), phần 13). Thẻ nhớ chưa thể thử với game thật cho tới khi hai máy này chơi được.
 - 2026-12-29, "Bỏ luôn": thẻ báo game OnlineFix tự tắt không còn khuyên dùng bản có sẵn trình giả lập Steam (QUICKEXIT-EMULATOR-1). Đã kiểm tra và đã vào `main`; bản build hiện có chưa có thay đổi này.
 - 2026-12-29, "Làm xong phần hiện tại thif merge vào main và hold lại": xong PLAY-LOCK-01 và RAISE-WRONG-WINE-1 thì tạm dừng ([CD-046](../../decisions/CD-046.md), phần 10).
@@ -124,7 +126,7 @@ Nhóm **không tự làm** việc ngoài danh sách, vì danh sách là cố đ�
 
 | Việc | Vì sao | Cỡ | Khuyến nghị | Ý bạn |
 |---|---|---|---|---|
-| **BACKUP-SAVES-SKIPPED-1: bản sao lưu có thể thiếu file save mà không báo** | Nếu app không mở được một thư mục trong `saves`, thư mục đó bị bỏ qua, không một lời nào. Bản sao an toàn trước khi khôi phục cũng vậy. Bạn tưởng save đã được giữ mà thật ra không. Thấy khi đọc code, chưa chạy thử | Nhỏ (ước lượng) | **Thêm**, làm cùng phần sao lưu đang làm. Đây là ý kiến | |
+| **BACKUP-SAVES-SKIPPED-1: bản sao lưu có thể thiếu file save mà không báo** | Nếu app không mở được một thư mục trong `saves`, thư mục đó bị bỏ qua, không một lời nào. Bản sao an toàn trước khi khôi phục cũng vậy. Bạn tưởng save đã được giữ mà thật ra không. Thấy khi đọc code, chưa chạy thử | Nhỏ (ước lượng) | **Thêm**, làm cùng phần sao lưu đang làm. Đây là ý kiến | **Đồng ý, 2026-12-29; hoãn tới sau 2027-01-03** |
 | GENESIS-CRASH-1: game **Mega Drive, Master System và Game Gear** làm trình chạy game tắt ngay khi mở | Lỗi nặng: cả ba hệ máy có thể không chơi được. Thấy với bản bộ giả lập trong `cores/offline` và ba game tự làm, **chưa thử trong app** | Nhỏ: 1 lần sửa, 1 lần kiểm tra | **Thêm** | **Đồng ý, 2026-12-29; đã sửa và đã vào `main`, chờ bạn thử (6e, 6p)** |
 | SAVE-NAME-CLASH-1: hai game trùng tên file ở hai hệ máy phải có file save riêng | Hiện chúng dùng chung file save và các ô save, nên ghi đè lên nhau và có thể mất save. Thấy khi đọc code, chưa chạy thử | lớn hơn các việc trước: phải chuyển các file save đang có, cần thiết kế riêng | Thêm vào, ưu tiên cao | |
 

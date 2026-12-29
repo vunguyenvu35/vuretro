@@ -20,36 +20,47 @@ The user chose it on 2026-12-28: "A: bản hoàn chỉnh Mac". The list is fixed
 - Each code item: Engineer, Tester PASS, PM merge and clean-up.
 
 ## 0. Resumed 2026-12-29: the open items
-The hold of 2026-12-29 is lifted: told that 7 of the 37 items are open and that going on starts with WIN-41, the user answered **"Làm tiếp cho xong đi"** ([CD-046](../../decisions/CD-046.md) section 11). It covers these seven items only. **WIN-41 is in work** (branch `design/WIN-41`); the others follow in the order below.
+The hold of 2026-12-29 is lifted: told that 7 of the 37 items are open and that going on starts with WIN-41, the user answered **"Làm tiếp cho xong đi"** ([CD-046](../../decisions/CD-046.md) section 11). It covers these seven items only. **WIN-41 is in work** (branch `design/WIN-41`); the others follow in the order below, after the pause.
 
 The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, làm luôn"**, CD-046 section 12). Four rows join the list, to be done now: GENESIS-CRASH-1 (level 1, merged the same day), BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (one item, level 2) and DOC-ONLINEFIX-1 (done).
 
-**The 42 items: 5 done, 27 waiting for the user's try, 10 open.** (BACKUP-OVERWRITE-1 joined on 2026-12-29, CD-046 section 13.)
+**The 43 items: 5 done, 27 waiting for the user's try, 11 open.** (BACKUP-OVERWRITE-1 and BACKUP-SAVES-SKIPPED-1 joined on 2026-12-29, CD-046 sections 13 and 14.)
 - Done (5): WIZ-PICKER-TEXT, DEF-033, DEF-035, PANIC-CARD-1, DOC-ONLINEFIX-1.
 - Merged, waiting for the user's try (27): the other 17 of the 18 tries (CD-046 section 3, part 2); DEF-034, STEAM-STARTING-1, STEAM-1, PLAY-LOCK-01, PC-HANDOFF-1, RAISE-WRONG-WINE-1, REN-04, DATA-SAFE-SAVES-1, SCAN-UNREADABLE-1, GENESIS-CRASH-1.
-- Open (10): BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-OVERWRITE-1, WIN-41, SEC-AUDIT-1.3, SEC-AUDIT-1.2, WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B, WIZ-ARCHIVE-CRASH, SEC-AUDIT-1.1.
+- Open (11): BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-OVERWRITE-1, BACKUP-SAVES-SKIPPED-1, WIN-41, SEC-AUDIT-1.3, SEC-AUDIT-1.2, WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B, WIZ-ARCHIVE-CRASH, SEC-AUDIT-1.1.
 
 **On `main`, but not in the newest build `vuretro-builds/2026-12-29-6f9ce7a/`:** PLAY-LOCK-01 (5669f95), RAISE-WRONG-WINE-1 (14be1c6), QUICKEXIT-EMULATOR-1 (0bea974b) and GENESIS-CRASH-1 (8f4466a5). Their tries need the next build.
 
 **Two branches exist only on this Mac:** `wiz-archive-step3b` and `design/SEC-AUDIT-1.1`. They were on GitHub, which is public, for about two minutes on 2026-12-29 and were removed at the user's word ("Gỡ khỏi GitHub"). **Do not push them as branches again without asking the user.** There is no other copy.
 
-**The order:**
+**Paused 2026-12-29:** the user chose "Chỉ làm nốt" (CD-046 section 14). State of the branches at 08:03; all are only on this Mac.
 
-| # | Item | Where it stands | First step |
-|---|---|---|---|
-| now | BACKUP-SYSTEM-1 with BACKUP-WORDS-1 and BACKUP-OVERWRITE-1 | **in work**, one piece on `design/BACKUP-SYSTEM-1` (P-37 = B); rules and the TA's design written there. Before SEC-AUDIT-1.1 (same files: `backup.rs`, `archive.rs`, `Backup.svelte`) | Designer; then Engineer |
-| 1 | WIN-41 | **in work**; design and rules on `main` (`docs/03-design/WIN-41/`); guide text in 52e1dc1, see `docs/04-wbs/context/WIN-41.md` | Engineer |
-| 2 | SEC-AUDIT-1.3 step 2, with 1.2 | step 1 on `main`; design on `main`; ADR-014 not written; REQ-DATA-21 open (Q-09) | TA: ADR-014 and Q-09; then Designer |
-| 3 | WIZ-ARCHIVE 3b | branch `wiz-archive-step3b` (48137f1), **only on this Mac**; failed its test three times; conflicts with `main` in `main.rs` (the order of the steps at quitting) and `native_installer.rs` | repeat the flaky test on a quiet Mac (P-11), then rebase |
-| 4 | WIZ-ARCHIVE 4b, then 2, then 5b | designed, not built | after 3b |
-| 5 | WIZ-ARCHIVE-CRASH | design and rules on `main`; no code | after 3b and step 2; nothing is deleted without a click |
-| 6 | SEC-AUDIT-1.1 | design, rules and ADR-015 on branch `design/SEC-AUDIT-1.1` (7cda1d1), **only on this Mac** | Engineer, after 4b |
-| 7 | Tester round on the 18 tries | what the team can cover: section 4 | Tester |
-| 8 | "test all" and the last build | needs the user's word "test all" | PM, Tester |
+**To be finished before the pause:**
+
+| Item | Branch, last commit | Next step |
+|---|---|---|
+| Build process (PRO-41) | merged (5e04ece0) | done |
+| WIN-41 | `design/WIN-41`, 9e835ae9 | Tester, then merge |
+| WIZ-ARCHIVE 3b | `design/WIZ-ARCHIVE-3B`, 695dc825; `design/WIZ-ARCHIVE-3B-D`, 0b7551da | finish 3b-B and 3b-D, Tester, one merge |
+| BACKUP-OVERWRITE-1 (run B1) | `design/BACKUP-SYSTEM-1`, tests in 299b11f6 | Engineer, Tester; merged alone |
+
+**Deferred until 2027-01-03 19:00, proposed order; it goes on only when the user has approved it:**
+
+| # | Item | Branch, last commit | Next step | Minutes left (planning) |
+|---|---|---|---|---|
+| 1 | SEC-AUDIT-1.3 step 2, with 1.2 | `design/SEC-AUDIT-1.3-S2`, 9b8d821f; screens on `design/NOTICES-RESUME`, af2ee2b1 | rest of E4 and E5, then E6, E7, test | E4 part of 45, E5 45, E6 30, E7 40, Tester 45, TA 20 |
+| 2 | BACKUP-SAVES-SKIPPED-1 | `design/BACKUP-SYSTEM-1`, design in aada89d7 | run B1b, after B1 is merged | 45, and its test |
+| 3 | BACKUP-SYSTEM-1 with BACKUP-WORDS-1 | the same | B2 to B6, test; B5 needs place 1 merged | B2 to B5 45 each, B6 25, Tester 40 |
+| 4 | WIZ-ARCHIVE 4b, 2, 5b | designs on `design/WIZ-ARCHIVE-RESUME`, 2e1a23d7 | 4b-1, after 3b is merged; step 2 after WIN-41 | 4b 45 + 25 + test 35; 2 45 + 30; 5b 45 + 30 + 40 |
+| 5 | WIZ-ARCHIVE-CRASH | design on `main`; words on `design/NOTICES-RESUME`, af2ee2b1 | Engineer, after 3b and step 2 | 45 + 25, Tester 35 |
+| 6 | SEC-AUDIT-1.1 | `design/SEC-AUDIT-1.1`, f87f9977 | Engineer, after 4b and the backup item (same files) | 45 + 45 + 45, Tester 45, TA 20 |
+| 7 | Tester round on the tries (section 4), then a new app build | none | Tester, then PM | not estimated |
+
+Not in the list: the code map (CODEMAP-1) and the other New rows. Tokens are not known. "test all" still needs the user's word.
 
 **Waits for the user:**
 - the tries with the build (`THU-NGHIEM.md` beside it); the next build adds steps 6e, 6k to 6p and 10a to 10d of the [final review](final-review-option-a.md);
-- BACKUP-SAVES-SKIPPED-1: may it join the list? (final review, first question);
+- the order after the pause (table above);
 - the final review, rows 1 to 70;
 - TOOLCHAIN-ARM64-1: may the Apple Silicon Rust toolchain be installed for a try?
 
