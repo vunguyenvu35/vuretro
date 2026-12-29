@@ -50,7 +50,7 @@ test('VQ-42: each cause draws QX1 + its body + QX5 + the path + QX7, in that ord
   ]);
   assert.equal(
     text(fix),
-    `BlazBlue Cross Tag Battle closed right after it started OnlineFix files were found next to the game (OnlineFix.dll, OnlineFix.ini). This copy needs the Windows Steam client running. A release with a built-in Steam emulator runs without it. Log (the next launch replaces it) Show in folder ${SHOWN} ✕`,
+    `BlazBlue Cross Tag Battle closed right after it started OnlineFix files were found next to the game (OnlineFix.dll, OnlineFix.ini). This copy needs the Windows Steam client running. Log (the next launch replaces it) Show in folder ${SHOWN} ✕`,
   );
   assert.equal(text(steam), `Sample Tycoon closed right after it started It could not reach the Steam client. This copy needs the Windows Steam client running. Log (the next launch replaces it) Show in folder ${SHOWN} ✕`);
   assert.equal(text(unknown), `Mega Man X8 closed right after it started It ran for 4 seconds. No known cause was found; the log below may say more. Log (the next launch replaces it) Show in folder ${SHOWN} ✕`);
