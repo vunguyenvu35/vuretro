@@ -1,0 +1,28 @@
+---
+id: CONTEXT-BACKUP-SYSTEM-1
+status: draft
+date: 2026-12-29
+author-role: ba
+sources: docs/01-business-analysis/spec/backup.md
+links: docs/04-wbs/backlog.md (BACKUP-SYSTEM-1, BACKUP-WORDS-1)
+---
+Context note of BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (process.md, PRO-37). At most 80 lines. Facts with their place, no conclusions about PASS.
+
+## Read, and what it says
+- `docs/01-business-analysis/reports/domain-expert/2026-12-29-research-memory-cards-in-backup.md`: names, sizes, when the cores write; read in source, not run (domain expert)
+- `crates/core/src/backup.rs`: `FORMAT` 1, `ALLOWED`, `includes()`, `restore_target()` looks at the first folder only (ba, read)
+- `crates/library/src/adapters/archive.rs`: backup walks each include with links not followed and drops folders it cannot open without a word; restore writes settings and library in one step, all others in place (ba, read)
+- `crates/core/src/service.rs`: `create_backup` and `restore_backup` do not look at `playing`; `begin` takes the one place; `set_up_for_play` covers a Windows game in set-up (ba, read)
+- `ui/src/components/Backup.svelte`: all texts of the box; the page reloads 0.9 s after a restore; `includes` decides the word "saves" in the question (ba, read)
+## Findings and decisions
+- P-34 = B (user, CD-046 section 12): cards in, words clear, Windows and Steam saves not added
+- Dreamcast and PS2 games are locked today: `HARDWARE_RENDERER = false` (`service.rs`), `blocked_reason` (`model.rs`). `launch_game` itself does not check it; the page does (ba, read; spec Q-01, Q-07)
+- Out of scope, seen on the way: `create_backup` empties an existing file of the chosen name before the new backup is whole, and deletes it on failure. The offered name changes only once a day, so a failed second backup of a day can destroy the first. For the backlog
+## Commands and results
+- none (no shell)
+## Do not read again
+- CD-046 other sections: only section 12 concerns this item
+## Left to do
+- technical design with Q-03 to Q-08: ta
+- texts T1 to T9: designer
+- tests, code, guide lines listed in the spec: engineer; then tester
