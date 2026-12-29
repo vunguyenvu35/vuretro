@@ -6,7 +6,7 @@
 
 use crate::state::Shell;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::UpdaterExt;
 
 /// Why an update is not installed now. The words are proposed in tech-design 11f; the Designer
@@ -66,6 +66,9 @@ pub async fn install_update(app: AppHandle, shell: State<'_, Shell>) -> Result<(
         )
         .await
         .map_err(|e| e.to_string())?;
+    // here too: when tauri cannot send its events, the restart passes no other place that saves
+    let last = app.clone();
+    let _ = super::blocking(move || last.state::<Shell>().save_before_closing()).await;
     app.restart()
 }
 

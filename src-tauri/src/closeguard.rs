@@ -4,6 +4,8 @@
 //! The strings are the Designer's (screen spec, S14); `strings_equal_the_screen_spec` pins them.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Once;
+use std::time::Duration;
 
 pub const TITLE: &str = "Quit while unpacking?";
 pub const MESSAGE: &str = "An archive is still being unpacked. Quit and discard the partial files?";
@@ -110,6 +112,26 @@ impl CloseGuard {
     }
 }
 
+/// So long at most the quit waits for the last try to save.
+const LAST_TRY: Duration = Duration::from_secs(2);
+
+/// The last try to save the changes that wait (SEC-AUDIT-1.3, REQ-DATA-20). Every way out of the
+/// app asks for it, and some pass two of them, as the restart of an update does: it is made once.
+pub struct LastTry(Once);
+
+impl Default for LastTry {
+    fn default() -> LastTry {
+        LastTry(Once::new())
+    }
+}
+
+impl LastTry {
+    /// `save` gets the time it may take. While one is running, a second call waits for its end.
+    pub fn run(&self, save: impl FnOnce(Duration)) {
+        self.0.call_once_force(|_| save(LAST_TRY));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,6 +233,39 @@ mod tests {
             "the second request passes"
         );
         assert_eq!(quit(SteamQuit::Closed, false), Exit::Allow);
+    }
+
+    /// REQ-DATA-20d: a drive that does not answer costs its 2 s once, whatever the way out.
+    #[test]
+    fn the_last_try_is_made_once_and_gets_two_seconds() {
+        let last = LastTry::default();
+        let mut limits = Vec::new();
+        last.run(|limit| limits.push(limit));
+        last.run(|limit| limits.push(limit));
+        assert_eq!(limits, [Duration::from_secs(2)]);
+    }
+
+    /// A quit while the try of an update is still running must not cut it off.
+    #[test]
+    fn a_second_way_out_waits_for_the_try_that_runs() {
+        use std::sync::mpsc;
+        let (last, ended) = (LastTry::default(), AtomicBool::new(false));
+        let (begins, begun) = mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                last.run(|_| {
+                    begins.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(200));
+                    ended.store(true, Ordering::SeqCst);
+                });
+            });
+            begun.recv().unwrap();
+            last.run(never_twice);
+            assert!(ended.load(Ordering::SeqCst));
+        });
+    }
+    fn never_twice(_: Duration) {
+        panic!("one try is enough");
     }
 
     #[test]

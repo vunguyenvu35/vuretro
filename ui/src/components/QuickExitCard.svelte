@@ -2,15 +2,28 @@
   // PC-QUICKEXIT-1 (screen spec docs/03-design/PC-QUICKEXIT-1/screen-spec.md): a Windows game closed by itself right after
   // it started. Information only: it takes no focus, blocks nothing and stays until X, Esc / B, the next launch or the next
   // quick exit (2.2). Off Home it sits in the Playing banner's corner; on Home in the banner / toast slot (2.1).
-  import { cardText, QX_DISMISS } from '../lib/quickExit.js';
+  import { cardText, QX_BUTTON, QX_DISMISS } from '../lib/quickExit.js';
 
   /** `qx`: the `quickExit` of `game-exited` (null: nothing drawn); `title`: the game's library title or null. */
   // `above`: the height of the Playing banner while a game is open; the card stands on it (STEAM-STARTING-1 6.1). `size`: its own.
   // STEAM-1 2.8 / 2.9: a Steam game's card has an Open Steam row under the body, and a failed Play through Steam has the log
   // row only when there is a log
-  let { qx, title = null, home = false, covered = false, ondismiss, onreveal, onopensteam = () => {}, above = null, size = $bindable(null) } = $props();
+  let { qx, title = null, home = false, covered = false, ondismiss, onreveal, onopensteam = () => {}, onfocuslost = () => {}, onshow = () => {}, data = null, floor = null, above = null, size = $bindable(null) } = $props();
+  // SEC-AUDIT-1.3: `data`, a card of dataNotices.js, stands here with its own words instead of `qx`; `floor`: on Home without games,
+  // the bottom of the lowest button in px: the card is under it; `onshow(path)`: its Show in folder; `onfocuslost()`: the button that had the focus went with the card
   const uid = $props.id();
-  const t = $derived(qx ? cardText(qx, title) : null);
+  const t = $derived(data ? { ...data, button: QX_BUTTON } : qx ? cardText(qx, title) : null);
+
+  let focused = null;
+  $effect.pre(() => {
+    void t;
+    focused = document.activeElement?.closest('.qx') ? document.activeElement : null;
+  });
+  $effect(() => {
+    void t;
+    if (focused && !focused.isConnected) onfocuslost();
+    focused = null;
+  });
 
   // 2.3: off Home the toast stack (Toasts.svelte) sits above the card, its lowest toast 10 px over the card's top (the stack's
   // own gap). The card publishes its border-box height + 10 as --qx-lift; on Home, or with no card, the lift is taken back.
@@ -38,9 +51,10 @@
 </script>
 
 {#if t}
+{#key data?.key}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <!-- a status card, not a control: the listener only lets Esc close it from inside; the buttons are Show in folder and the X -->
-  <div class={['qx', home && 'qh', covered && 'covered']} style:--over={above === null ? null : home ? `calc(${above}px + 12 * var(--home-u, 1px))` : `${above + 10}px`} role="status" aria-live="polite" aria-labelledby="{uid}-t" bind:borderBoxSize={box} {onkeydown}>
+  <div class={['qx', home && 'qh', home && floor !== null && 'he', covered && 'covered']} style:--over={above === null ? null : home ? `calc(${above}px + 12 * var(--home-u, 1px))` : `${above + 10}px`} style:--he-floor={floor === null ? null : `${floor}px`} role="status" aria-live="polite" aria-labelledby="{uid}-t" bind:borderBoxSize={box} {onkeydown}>
     <span class="chip" aria-hidden="true">
       <svg viewBox="0 0 20 20"><path d="M10 3.2l7.2 12.6H2.8L10 3.2zM10 8.4v3.4m0 2.2v.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
     </span>
@@ -49,16 +63,17 @@
     {#if t.openSteam}
       <button class="reveal opensteam" onclick={onopensteam}>Open Steam</button>
     {/if}
-    {#if t.path}
+    {#if t.path || t.show}
       <div class="logrow">
-        <span class="loglabel">{t.label}</span>
-        <button class="reveal" onclick={onreveal}>{t.button}</button>
+        <span class={['loglabel', t.mono && 'mono']}>{t.label}</span>
+        <button class="reveal" onclick={() => (data ? onshow(t.show) : onreveal())}>{t.button}</button>
       </div>
-      <span class="path">{t.path}</span>
+      {#if t.path}<span class="path">{t.path}</span>{/if}
     {/if}
     <!-- screen spec 5: last in the DOM so Tab reaches "Show in folder" first; drawn in row 1, column 3 by its own grid place -->
     <button class="x" onclick={ondismiss} aria-label={QX_DISMISS}>✕</button>
   </div>
+{/key}
 {/if}
 
 <style>
@@ -85,6 +100,8 @@
   .body { margin: 6px 0 0; font-size: 13px; line-height: 19px; font-weight: 400; color: var(--text-2); }
   .logrow { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
   .loglabel { font-size: 12px; line-height: 17px; color: var(--muted); }
+  .loglabel.mono { font-family: var(--font-mono); }
+  .logrow:has(> .mono) { gap: 6px; } /* SEC-AUDIT-1.3, mockup 11: both file names in one line */
   .reveal {
     flex: none; height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: color-mix(in srgb, var(--text) 8%, transparent);
     color: var(--text); font-size: 12px; font-weight: 500; cursor: pointer;
@@ -103,6 +120,8 @@
     border: 0; border-radius: calc(20 * var(--u)); padding: calc(16 * var(--u)) calc(16 * var(--u)) calc(20 * var(--u)) calc(24 * var(--u));
     box-shadow: inset 0 0 0 1px var(--border), 0 8px 28px rgba(0, 0, 0, .35);
   }
+  /* SEC-AUDIT-1.3: Home without games has no Play: at the bottom, and never higher than 8 px under the lowest button */
+  .qx.he { bottom: 5vh; width: min(calc(1280 * var(--u)), 90vw); max-height: calc(95vh - var(--he-floor) - 8px); }
   .qh .chip { width: calc(36 * var(--u)); height: calc(36 * var(--u)); border-radius: calc(10 * var(--u)); }
   .qh .chip svg { width: calc(24 * var(--u)); height: calc(24 * var(--u)); }
   .qh .title { font-size: calc(24 * var(--u)); line-height: calc(30 * var(--u)); padding-top: calc(3 * var(--u)); }

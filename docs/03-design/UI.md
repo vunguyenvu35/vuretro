@@ -50,6 +50,8 @@ macOS only. A person who never sets Steam up sees one thing: the row **Set up St
 
 **While Steam opens (STEAM-STARTING-1, approved 2026-12-28, not built; [spec](STEAM-STARTING-1/screen-spec.md)):** one card "Opening Steam…" from the press until Steam's window is there, beside the sidebar (on Home: the slot above Play), never over the place of the press; the menu row says the same. The notice that Steam runs without the Dock fix (DEF-034) takes the same place after it, never together. A notice due when another app comes in front counts its time only while vuretro is in front.
 
+**Damaged or unsaved data (SEC-AUDIT-1.3 step 2, draft 2026-12-29, not approved, not built; [spec](SEC-AUDIT-1.3/screen-spec.md)):** one card in the layout and place of the message card says that the library or settings file was damaged, cannot be opened, or that the last changes are not saved. No timer, no repair and nothing that deletes; "Show in folder" is its only button. What can still be lost goes before every other message. On Home without games the card stands at the bottom margin, clear of the Import buttons.
+
 Rules it sets for any later store client: one entry in the Add games menu and nowhere else until it is set up; the source is words after the system name; credentials only in the client's own window; a launch wait on Home uses the banner slot.
 
 ### Home (couch screen) — built (UI-09; scale and selection frame changed by UI-39, system filter UI-40)

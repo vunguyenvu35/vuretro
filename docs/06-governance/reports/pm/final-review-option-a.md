@@ -11,7 +11,7 @@ Role: pm
 
 # Bản tổng duyệt cho bản hoàn chỉnh trên Mac
 
-Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Ngày 2026-12-29** công việc tạm dừng một lúc rồi chạy tiếp theo lời bạn ("Làm tiếp cho xong đi"): trong 43 mục (37 mục cũ và 6 mục bạn thêm cùng ngày) có 5 mục xong, 29 mục chờ bạn thử, 9 mục chưa xong. Theo lời bạn ("Chỉ làm nốt"), nhóm chỉ làm xong các phần dở gần xong; phần còn lại hoãn tới khi hạn mức tuần được đặt lại, 2027-01-03 19:00. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
+Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Ngày 2026-12-29** công việc tạm dừng một lúc rồi chạy tiếp theo lời bạn ("Làm tiếp cho xong đi"): trong 43 mục (37 mục cũ và 6 mục bạn thêm cùng ngày) có 5 mục xong, 31 mục chờ bạn thử, 7 mục chưa xong. Bạn đã duyệt thứ tự và cho làm tiếp ("Duyệt thứ tự", "Tiếp tục"); khi chạm hạn mức tuần thì phần còn lại chờ tới 2027-01-03 19:10. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
 
 Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 43 mục.
 
@@ -90,6 +90,9 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 68 | **[ngày 2026-12-29, chưa duyệt, đã làm]** BACKUP-OVERWRITE-1, thiết kế: bản sao lưu mới được **đọc lại để kiểm tra** rồi mới tính là xong | Chắc chắn file mở được. Sao lưu lâu hơn một chút, chưa đo | Tin là đã ghi đúng | |
 | 69 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** BACKUP-SYSTEM-1, thiết kế: **không tạo hình xem trước** cho game Dreamcast và PS2, kể cả sau này khi chơi được | Tạo hình xem trước phải chạy game và có thể đụng tới thẻ nhớ thật | Tạo hình trên một bản sao của thẻ; nhiều việc hơn | |
 | 70 | **[ngày 2026-12-29, chưa duyệt, đã làm]** WIZ-ARCHIVE bước 3b: khi vuretro **cập nhật rồi tự mở lại**, app không đóng Steam. Bản mới thấy Steam đang chạy, nhận lại, và đóng nó khi bạn thoát. Quy tắc bạn đã duyệt (REQ-STEAM-26) nói Steam được đóng khi vuretro thoát. **Câu hỏi: tự mở lại sau cập nhật có được coi là "không phải thoát" không?** | Không phải chờ, và game Steam đang chơi không bị tắt. Nếu bản mới không mở lên được, Steam còn mở tới khi bạn mở rồi thoát vuretro, hoặc khởi động lại máy | Đóng Steam trước khi cập nhật: chờ thêm tới 35 giây, và game Steam đang chơi bị tắt | |
+| 71 | **[ngày 2026-12-29, chưa duyệt, đã làm]** SEC-AUDIT-1.3 bước 2, ADR-014 (quyết định kiến trúc, còn ở trạng thái đề xuất): app báo bằng thẻ khi file thư viện hoặc cài đặt bị hỏng, hoặc khi thay đổi chưa lưu được; khi đóng app, thử lưu thêm một lần, chờ tối đa 2 giây. Nếu lúc liên kết một thư mục mà không lưu được cài đặt, game Windows trong đó không bị mời dọn sau khi mở lại | Trước đây chỉ có log nói. Bốn trường hợp hiếm chưa được bảo vệ (ghi trong data-files.md, phần Limits). Đôi khi bạn phải tự xóa một thư mục thừa | Chỉ ghi log như trước; chờ lâu hơn khi đóng | |
+| 72 | **[ngày 2026-12-29, chưa duyệt, đã làm]** SEC-AUDIT-1.3 bước 2: sáu chỗ code làm khác bản thiết kế ([thiết kế, 14.10](../../../03-design/SEC-AUDIT-1.3/tech-design.md)). Kiến trúc sư chấp nhận cả sáu; riêng chỗ thứ sáu (thử lưu lần cuối) còn thiếu khi **cập nhật trên Windows** (UPDATE-WIN-LASTTRY-1) | Năm chỗ đầu là chi tiết bên trong. Trên Mac không thiếu gì theo thiết kế | Sửa code cho đúng bản thiết kế đầu | |
+| 73 | **[ngày 2026-12-29, chưa duyệt, đang làm]** BACKUP-SAVES-SKIPPED-1 (lựa chọn 5a, C-13): khi bản sao lưu mới **thiếu** thứ gì mà tên file đã có, bản cũ được giữ nguyên, bản mới nằm bên cạnh với chữ "(not complete)" | Không mất bản cũ còn đủ. Thư mục có thêm file | Từ chối, chỉ giữ bản cũ; hoặc thay bản cũ và mất những save chỉ có trong đó | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
@@ -154,6 +157,9 @@ Thêm ngày 2026-12-29, phần lớn từ việc đọc code, chưa ai thử tr�
 - QUIT-DOCK-LOGOUT-1: thoát từ Dock hoặc đăng xuất Mac thì app không hỏi gì và không đóng Steam, cả sau bước 3b.
 - RUNNER-NULL-ENV-1 và CORE-LOG-VALUES-1: hai việc nhỏ trong trình chạy game máy console. QUICKEXIT-MOCKUP-1: hình thiết kế cũ cần vẽ lại.
 - EXPORT-OVERWRITE-1: "Export…" làm trống file cũ trước khi ghi xong file mới. Xuất lại được nên nhẹ.
+- DEF-SEC13S2-01: khôi phục bị dừng giữa chừng, rồi đóng app, có thể ghi thư viện cũ đè lên thư viện vừa khôi phục. App có báo khôi phục lỗi, và khôi phục lại được. Người kiểm tra đã làm ra lỗi này với file tự tạo.
+- NOTICE-WORDS-1: câu "Your changes are saved now." nói hơi quá khi còn một file chưa lưu được; ở cửa sổ nhỏ, thẻ che một phần dòng "Last played" trên Home.
+- UPDATE-WIN-LASTTRY-1 (chỉ Windows), và ba việc của nhóm: SHOTS-STEAMOPEN-1, DATADICT-STEP1-1, TEST-HOME-IGNORED-1.
 - RESTORE-QUIT-1: thoát vuretro khi đang khôi phục thì việc khôi phục dừng giữa chừng, và lần mở sau không nói gì.
 
 ### Tính năng Steam dừng ở đâu
@@ -179,6 +185,7 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 |---|---|---|---|
 | 0 | Mở Terminal, chạy `ps -axo pid,lstart,command \| grep -iE '[s]team\.exe\|[s]teamwebhelper\|[w]inedevice\|[w]ineserver'`. Đừng tự tắt tiến trình nào | Có dòng nào hiện ra không? Nếu có, chép lại cho nhóm. Không có gì cũng là bình thường | DEF-034 |
 | 0a | Mở vuretro, nhìn qua thư viện và Settings | Game, mục yêu thích, thời gian chơi và cài đặt có y như trước không? Nếu thiếu gì: thoát app, không đổi gì thêm, gửi nhóm `~/Library/Application Support/dev.vuvn.vuretro/logs/data.log` | SEC-AUDIT-1.3 |
+| 0b | Cần bản build mới. Bật hoặc tắt yêu thích một game, đóng vuretro bằng nút đỏ rồi mở lại. Nếu muốn, làm lại với menu Quit, Cmd+Q và Quit trong Dock | Yêu thích có còn đúng không? App có đóng nhanh như trước không? Có thẻ nào nói thư viện hoặc cài đặt bị hỏng hay chưa lưu không? (Bình thường không có; nếu có, chụp lại, đừng xóa file nào.) Bước này chỉ thử lúc mọi thứ bình thường: tự tạo lỗi lưu là khó, nên bạn **không cần thử**, và nhóm **chưa bao giờ** đóng app thật khi có lỗi lưu | SEC-AUDIT-1.3, SEC-AUDIT-1.2 |
 
 **Phần 1: game (khoảng 20 phút, chưa mở Steam)**
 
@@ -188,7 +195,7 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 | 2 | Thoát, Play lần nữa. Nếu macOS hỏi quyền Accessibility thì bạn tự quyết định; không cho thì bỏ qua câu này | Cửa sổ có ở giữa không? | POS-10 |
 | 3 | Play BlazBlue Centralfiction, chơi một trận ngắn, thoát rồi Play lại | Chơi được không? Lần hai có vào thẳng, không cài lại không? | BASE-RETRY, BASE-CABEXTRACT |
 | 4 | Play KC Ultimate Masters, xem hình. Mở lại và thoát bằng menu của game trong 15 giây | Hình có đúng không? Có thông báo game đóng sớm không? (Game này có thể tự tắt, lỗi đã biết WIN-45) | WIN-42, PC-QUICKEXIT-1 |
-| 5 | Cần bản build mới hơn `2026-12-29-6f9ce7a`. Mở GUILTY GEAR STRIVE **từ thư viện PC của vuretro, không qua Steam**, chọn Windowed trong game, thoát rồi mở lại. Sau đó chọn một lần cỡ lớn hơn màn hình | Có thanh tiêu đề với ba nút, nằm giữa và đứng yên một phút không? Tay cầm và bàn phím có dùng được ngay không? Nút xanh, thu nhỏ và nút đỏ có đúng không? Cỡ quá lớn có được thu vừa màn hình không? **Câu hỏi còn chờ bạn: bạn có bản trong thư viện PC hay bản Steam?** Bản mở qua Steam không được đưa vào giữa | WIN-41 |
+| 5 | Cần bản build mới hơn `2026-12-29-6f9ce7a`. Mở GUILTY GEAR STRIVE **từ thư viện PC của vuretro, không qua Steam**, chọn Windowed trong game, thoát rồi mở lại. Sau đó chọn một lần cỡ lớn hơn màn hình | Có thanh tiêu đề với ba nút, nằm giữa và đứng yên một phút không? Tay cầm và bàn phím có dùng được ngay không? Nút xanh, thu nhỏ và nút đỏ có đúng không? Cỡ quá lớn có được thu vừa màn hình không? Bản mở qua Steam không được đưa vào giữa | WIN-41 |
 | 6 | Ở Home, dùng trackpad và tay cầm lướt qua vài game | Có mượt và chọn đúng không? | UI-39, UI-40, SET-13 |
 | 6a | Mở một game máy console, lưu trong game, bấm Stop trong vuretro ngay, rồi mở lại. Nếu bạn có game Saturn, Neo Geo Pocket hoặc Lynx, làm thêm một lần với game đó | Lần lưu vừa rồi có còn không? | DATA-SAFE-SAVES-1 |
 | 6b | Như 6a, nhưng tạm dừng game (phím P) sau khi lưu rồi mới bấm Stop | Game có tự đóng và lần lưu có còn không? | DATA-SAFE-SAVES-1 |
@@ -237,7 +244,8 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - Windows, Linux, Mac chip Intel, và một Mac chưa từng cài vuretro. Tất cả chỉ chạy trên một máy.
 - Trình đọc màn hình và tay cầm thật trong app.
 - Khôi phục bản sao lưu trên dữ liệu thật.
-- SEC-AUDIT-1.3 bước 1 (đọc và lưu thư viện an toàn): mới chạy với dữ liệu giả, chưa chạy trong app hoặc với thư viện thật. Lưu bị lỗi hiện chỉ thấy trong `logs/data.log`.
+- SEC-AUDIT-1.3 bước 1 (đọc và lưu thư viện an toàn): mới chạy với dữ liệu giả, chưa chạy trong app hoặc với thư viện thật. Từ bước 2, app báo lưu lỗi bằng thẻ.
+- SEC-AUDIT-1.3 bước 2 (thẻ báo và lần lưu cuối khi đóng app): thử bằng bài kiểm tra tự động và trang thử với dữ liệu mẫu trong Chrome. **Chưa ai đóng app thật khi có thay đổi chưa lưu được**, bằng bất cứ cách nào (nút đỏ, menu, Cmd+Q, Dock, đăng xuất, cập nhật). Cũng chưa thử với đĩa đầy thật, ổ mạng bị treo, hoặc nút Show in folder trong Finder.
 - File save mà 11 bộ giả lập mặc định tự ghi (có Saturn, DS, Dreamcast, GameCube, PS2, PSP, 3DS): mới biết qua đọc code và tài liệu, và vuretro chưa bảo vệ đủ.
 - Game Windows có trình khởi động riêng (PC-HANDOFF-1): thử với Wine thật và chương trình nhỏ tự làm. Chưa thử với game thật, game toàn màn hình, hoặc khi máy ngủ giữa chừng (bước 6i, 6j).
 - Thư mục game không đọc được (SCAN-UNREADABLE-1): thử với thư mục thật và ảnh đĩa nhỏ. Chưa thử trong app, với ổ USB thật, ổ mạng, iCloud, hoặc khi chính macOS từ chối quyền (bước 6h).

@@ -13,7 +13,7 @@ mod menu;
 mod platform;
 mod state;
 
-use closeguard::{CloseGuard, Verdict};
+use closeguard::{CloseGuard, LastTry, Verdict};
 use state::Shell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,8 +21,8 @@ use std::sync::{Arc, Mutex};
 use vuretro_core::paths::Paths;
 use vuretro_core::service::App;
 use vuretro_library::adapters::{
-    BuildbotInstaller, DevLogin, FsCatalog, FsLocator, JsonStore, PcArtFiles, ProcessLauncher,
-    RoadRashInstaller, ScreenScraperArt, SysMachine, ThumbnailsArt, ZipBackup,
+    BuildbotInstaller, DataHealth, DevLogin, FsCatalog, FsLocator, JsonStore, PcArtFiles,
+    ProcessLauncher, RoadRashInstaller, ScreenScraperArt, SysMachine, ThumbnailsArt, ZipBackup,
 };
 
 fn app_paths() -> Paths {
@@ -59,11 +59,13 @@ fn pc_installer(paths: Paths) -> RoadRashInstaller {
     }
 }
 
-fn build_app() -> App {
+fn build_app() -> (App, DataHealth) {
     let paths = app_paths();
+    let store = JsonStore::new(paths.clone());
+    let data = store.health();
     let app = App::new(
         paths.clone(),
-        Box::new(JsonStore::new(paths.clone())),
+        Box::new(store),
         Box::new(FsCatalog::new(paths.clone())),
         Box::new(FsLocator::new(paths.clone())),
         Box::new(ProcessLauncher::new(paths.clone())),
@@ -81,10 +83,11 @@ fn build_app() -> App {
         app_paths(),
     )));
     // ScreenScraper needs developer credentials issued to the project; without them it is off.
-    match DevLogin::from_env() {
+    let app = match DevLogin::from_env() {
         Some(dev) => app.with_art_source(Box::new(ScreenScraperArt::new(dev))),
         None => app,
-    }
+    };
+    (app, data)
 }
 
 /// REQ-WIZA-44: ask once whether to quit while an archive is being unpacked (the Designer's S14
@@ -116,8 +119,11 @@ fn ask_to_quit(app: &tauri::AppHandle, guard: &Arc<CloseGuard>) {
 
 fn main() {
     let pad_names_file = app_paths().config_dir().join("pad_names.json");
+    let (app, data) = build_app();
     let shell = Shell {
-        app: Arc::new(build_app()),
+        app: Arc::new(app),
+        data,
+        last_try: LastTry::default(),
         pads: Arc::new(Mutex::new(Vec::new())),
         dongle_waiting: Arc::default(),
         pad_names: Arc::new(Mutex::new(vuretro_controls::padnames::load(
@@ -131,8 +137,8 @@ fn main() {
     let dongle_waiting = shell.dongle_waiting.clone();
 
     use commands::{
-        backup::*, config::*, cores::*, covers::*, launch::*, library::*, pc::*, steam::*,
-        steam_library::*, steam_play::*, update::*,
+        backup::*, config::*, cores::*, covers::*, data::data_notices, launch::*, library::*,
+        pc::*, steam::*, steam_library::*, steam_play::*, update::*,
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -175,6 +181,7 @@ fn main() {
             // the staging lock and the sweep of what a dead app left (REQ-WIZA-43); returns at once
             core.start_up();
             commands::steam::watch(app.handle().clone(), core);
+            commands::data::watch(app.handle().clone(), &app.state::<Shell>().data);
             gamepad::spawn(
                 app.handle().clone(),
                 pads.clone(),
@@ -300,6 +307,7 @@ fn main() {
             steam_space,
             remove_steam,
             steam_sign_shown,
+            data_notices,
         ])
         .build(tauri::generate_context!())
         .expect("error while running vuretro")
@@ -319,8 +327,11 @@ static STEAM_CLOSING: AtomicBool = AtomicBool::new(false);
 fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent, guard: &Arc<CloseGuard>) {
     use closeguard::{on_exit, Exit, SteamQuit};
     use tauri::Manager;
-    let tauri::RunEvent::ExitRequested { code, api, .. } = event else {
-        return;
+    let (code, api) = match event {
+        tauri::RunEvent::ExitRequested { code, api, .. } => (code, api),
+        // also without a request: "Quit" in the Dock and a logout end the app at once
+        tauri::RunEvent::Exit => return app.state::<Shell>().save_before_closing(),
+        _ => return,
     };
     let core = app.state::<Shell>().app.clone();
     let steam = if STEAM_CLOSED.load(Ordering::SeqCst) {
@@ -337,7 +348,7 @@ fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent, guard: &Arc<Clos
     }
     let unpack = || guard.request(core.archive_job_running());
     match on_exit(steam, restart, unpack, || core.steam_needs_shutdown()) {
-        Exit::Allow => {}
+        Exit::Allow => app.state::<Shell>().save_before_closing(),
         Exit::Hold => api.prevent_exit(),
         Exit::Ask => {
             api.prevent_exit();

@@ -15,8 +15,9 @@ export const home = $state({
 /**
  * What Home tells the rest of the app (UI-31): its data-state ('loading' | 'empty' | 'shelf' | 'empty-tab', null when Home
  * is not open) and when its first tile got the focus (performance.now(), 0 = not yet). The update toast reads it (R89).
+ * `emptyFloor`: without games, the bottom of its lowest button in px; a data notice stays under it (SEC-AUDIT-1.3).
  */
-export const homeStatus = $state({ state: null, firstFocusAt: 0 });
+export const homeStatus = $state({ state: null, firstFocusAt: 0, emptyFloor: 0 });
 
 /**
  * The gamepad hook: Home sets `handle(cmd) -> boolean` while it is mounted; App.svelte passes it to `startGamepadNav`

@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { mock, DEFAULT_GAME, mockArchiveListen, mockGameExitedListen, mockSteamProgressListen, mockSteamStateListen, mockPreparingListen, mockPreparedListen, mockCoreDownloadingListen } from './mock.js';
+import { mock, DEFAULT_GAME, mockArchiveListen, mockGameExitedListen, mockSteamProgressListen, mockSteamStateListen, mockPreparingListen, mockPreparedListen, mockCoreDownloadingListen, mockDataNoticeListen } from './mock.js';
 import { launchCall } from './steamPlay.js';
 import { pickerOptions } from './pcarchive.js';
 import { withSteamLocks } from './steamGames.js';
@@ -230,6 +230,13 @@ export const api = {
   onSteamSetupProgress: (fn) => (inTauri ? on('steam-setup-progress', fn) : Promise.resolve(mockSteamProgressListen(fn))),
   /** `SteamStatus`, when the state changed */
   onSteamState: (fn) => (inTauri ? on('steam-state', fn) : Promise.resolve(mockSteamStateListen(fn))),
+  /**
+   * Which data files are damaged and which changes are not saved (SEC-AUDIT-1.3, ADR-014; dataNotices.contract.json):
+   * `{seq, start: [{id, file, kind, games, copied, show}], unsaved: [{id, file, tries, why}]}`, always whole. Subscribe first, then
+   * ask, and keep the highest `seq`. Outside Tauri the mock answers and sends it (`#data=`).
+   */
+  dataNotices: () => call('data_notices'),
+  onDataNotice: (fn) => (inTauri ? on('data-notice', fn) : Promise.resolve(mockDataNoticeListen(fn))),
   onPcPrepared: (fn) => (inTauri ? on('pc-prepared', fn) : Promise.resolve(mockPreparedListen(fn))),
   onPcInstallLog: (fn) => on('pc-install-log', fn),
   /** {job, phase, files_done, files_total, bytes_done, bytes_total|null}, at most four a second */

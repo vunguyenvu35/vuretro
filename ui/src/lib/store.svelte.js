@@ -9,7 +9,9 @@ import { clampSidebar, parseSidebar } from './layout.js';
 import { parseTab } from './settingsTabs.js';
 import { settingsOriginFor } from './homeNav.js';
 import { viewFromHash, escapeTarget, overlayOpen, inField, START_VIEW } from './shellNav.js';
-import { home, homeInput } from './homeState.svelte.js';
+import { home, homeInput, homeStatus } from './homeState.svelte.js';
+import { messagePlace } from './dataNotices.js';
+import { dataCards, dismissDataCard, folderLinkAnswered, folderUnlinked, linkingFolder } from './dataNotices.svelte.js';
 import { launchStarts, escapeClosesCard } from './quickExit.js';
 import { isSteamKey, createSteamPlays, pressSteamPlay, steamOpened } from './steamPlay.js';
 import { steamKeys, addedToast } from './steamGames.js';
@@ -145,9 +147,9 @@ export function escapeBack(e) {
     view: app.view, homeSearch: home.searchOpen, homeRename: !!home.renaming, homeSystem: home.systemOpen,
   });
   // the quick-exit card is a layer: the first Escape (or B) closes it and does nothing else (PC-QUICKEXIT-1, D-5 = A)
-  if (escapeClosesCard({ key: e.key, defaultPrevented: e.defaultPrevented, overlayOpen: overlay, inField: inField(t), shown: !!app.quickExit && !steamView.now.hideMessage })) {
+  if (escapeClosesCard({ key: e.key, defaultPrevented: e.defaultPrevented, overlayOpen: overlay, inField: inField(t), shown: !!app.quickExit && !steamView.now.hideMessage || !!messageNow() })) {
     e.preventDefault();
-    app.quickExit = null;
+    closeMessage();
     return;
   }
   const to = escapeTarget({
@@ -161,6 +163,26 @@ export function escapeBack(e) {
   if (!to) return;
   e.preventDefault();
   app.view = to;
+}
+
+/**
+ * What has the place of the message card, see `messagePlace`: a data notice (SEC-AUDIT-1.3), 'message' for `app.quickExit`, or null.
+ * `behind`: also when a Steam card of Home stands before it.
+ */
+export function messageNow({ behind = false } = {}) {
+  return messagePlace({
+    cards: dataCards({ loaded: app.loaded, linked: !!app.overview?.rom_dir, dataDir: app.overview?.data_dir ?? '' }),
+    message: !!app.quickExit,
+    hidden: !behind && steamView.now.hideMessage,
+    demoOnEmptyHome: app.view === 'home' && homeStatus.state === 'empty' && !!app.playing,
+  });
+}
+
+/** X or Escape on the card that is there. */
+export function closeMessage() {
+  const at = messageNow();
+  if (at === 'message') app.quickExit = null;
+  else if (at) dismissDataCard(at);
 }
 
 /** A click on the heading of a sort: see `nextSorts`. With `add` (Shift) it joins the sorts already there. */
@@ -397,7 +419,12 @@ export async function pickRomFolder() {
 export async function linkFolder() {
   const dir = await api.pickFolder('Choose a folder to read ROMs from');
   if (!dir) return;
-  await api.setRomDir(dir);
+  linkingFolder();
+  try {
+    await api.setRomDir(dir);
+  } finally {
+    await folderLinkAnswered();
+  }
   app.busy = true;
   await refresh();
   app.busy = false;
@@ -405,6 +432,7 @@ export async function linkFolder() {
 }
 export async function unlinkFolder() {
   await api.setRomDir(null);
+  folderUnlinked();
   await refresh();
   toast('Folder unlinked. Imported games stay in the library.');
 }

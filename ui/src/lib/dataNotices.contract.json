@@ -1,0 +1,175 @@
+{
+  "about": "Made by src-tauri/src/commands/data.rs; read by the tests of the page.",
+  "files": [
+    "library",
+    "settings"
+  ],
+  "kinds": [
+    "part",
+    "whole",
+    "unreadable",
+    "away"
+  ],
+  "told": [
+    {
+      "notices": {
+        "seq": 0,
+        "start": [],
+        "unsaved": []
+      },
+      "what": "all is well"
+    },
+    {
+      "notices": {
+        "seq": 2,
+        "start": [
+          {
+            "copied": false,
+            "file": "settings",
+            "games": null,
+            "id": 1,
+            "kind": "unreadable",
+            "show": "/Users/me/Library/Application Support/dev.vuvn.vuretro/settings.json"
+          },
+          {
+            "copied": true,
+            "file": "library",
+            "games": 2,
+            "id": 2,
+            "kind": "part",
+            "show": "/Users/me/Library/Application Support/dev.vuvn.vuretro/damaged/library-1798500000.json"
+          }
+        ],
+        "unsaved": []
+      },
+      "what": "the library is damaged, the settings cannot be opened"
+    },
+    {
+      "notices": {
+        "seq": 4,
+        "start": [
+          {
+            "copied": false,
+            "file": "settings",
+            "games": null,
+            "id": 1,
+            "kind": "unreadable",
+            "show": "/Users/me/Library/Application Support/dev.vuvn.vuretro/settings.json"
+          },
+          {
+            "copied": true,
+            "file": "library",
+            "games": 2,
+            "id": 2,
+            "kind": "part",
+            "show": "/Users/me/Library/Application Support/dev.vuvn.vuretro/damaged/library-1798500000.json"
+          }
+        ],
+        "unsaved": [
+          {
+            "file": "settings",
+            "id": 3,
+            "tries": 2,
+            "why": "unreadable"
+          }
+        ]
+      },
+      "what": "two saves of the settings were refused"
+    },
+    {
+      "notices": {
+        "seq": 5,
+        "start": [
+          {
+            "copied": false,
+            "file": "settings",
+            "games": null,
+            "id": 1,
+            "kind": "unreadable",
+            "show": "/Users/me/Library/Application Support/dev.vuvn.vuretro/settings.json"
+          },
+          {
+            "copied": true,
+            "file": "library",
+            "games": 2,
+            "id": 2,
+            "kind": "part",
+            "show": "/Users/me/Library/Application Support/dev.vuvn.vuretro/damaged/library-1798500000.json"
+          }
+        ],
+        "unsaved": [
+          {
+            "file": "settings",
+            "id": 3,
+            "tries": 2,
+            "why": "unreadable"
+          },
+          {
+            "file": "library",
+            "id": 4,
+            "tries": 1,
+            "why": "cannotWrite"
+          }
+        ]
+      },
+      "what": "the library cannot be written either"
+    },
+    {
+      "notices": {
+        "seq": 6,
+        "start": [
+          {
+            "copied": false,
+            "file": "settings",
+            "games": null,
+            "id": 1,
+            "kind": "unreadable",
+            "show": "/Users/me/Library/Application Support/dev.vuvn.vuretro/settings.json"
+          },
+          {
+            "copied": true,
+            "file": "library",
+            "games": 2,
+            "id": 2,
+            "kind": "part",
+            "show": "/Users/me/Library/Application Support/dev.vuvn.vuretro/damaged/library-1798500000.json"
+          }
+        ],
+        "unsaved": [
+          {
+            "file": "settings",
+            "id": 3,
+            "tries": 2,
+            "why": "unreadable"
+          }
+        ]
+      },
+      "what": "the library is saved, the settings still wait"
+    },
+    {
+      "notices": {
+        "seq": 7,
+        "start": [
+          {
+            "copied": true,
+            "file": "library",
+            "games": 2,
+            "id": 2,
+            "kind": "part",
+            "show": "/Users/me/Library/Application Support/dev.vuvn.vuretro/damaged/library-1798500000.json"
+          }
+        ],
+        "unsaved": []
+      },
+      "what": "all is saved, the damage was not closed"
+    }
+  ],
+  "whys": [
+    "diskFull",
+    "cannotWrite",
+    "unreadable",
+    "away",
+    "appeared",
+    "notMarked"
+  ]
+}
