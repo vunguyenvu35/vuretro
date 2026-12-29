@@ -50,7 +50,7 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 **Waits for the user:**
 - the tries with the build (`THU-NGHIEM.md` beside it); the next build adds steps 6e, 6k to 6p and 10a to 10d of the [final review](final-review-option-a.md);
 - BACKUP-SAVES-SKIPPED-1: may it join the list? (final review, first question);
-- the final review, rows 1 to 69;
+- the final review, rows 1 to 70;
 - TOOLCHAIN-ARM64-1: may the Apple Silicon Rust toolchain be installed for a try?
 
 ## 0b. The evening of 2026-12-28: the order then (history)
