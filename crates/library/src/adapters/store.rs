@@ -33,6 +33,13 @@ struct Files {
     linked: Option<String>,
     /// The linked folder may be lost, and the game folders are not marked yet (R14).
     marks_due: bool,
+    /// The linked folder of the last save of the settings that failed, when the file names another
+    /// one or none (R16).
+    unsaved_link: Option<String>,
+    /// The note about it is on the disk.
+    noted: bool,
+    /// `data.log` has a line that the note could not be made.
+    note_failure_told: bool,
     /// Lines that `data.log` could not take, for example because the disk is full.
     unlogged: Vec<String>,
 }
@@ -79,7 +86,9 @@ trait DataFile: Serialize + Default {
     fn before_write(&self, _files: &mut Files, _paths: &Paths) -> io::Result<()> {
         Ok(())
     }
-    fn written(&self, _files: &mut Files) {}
+    fn written(&self, _files: &mut Files, _paths: &Paths) {}
+    /// A save of it failed.
+    fn not_written(&self, _files: &mut Files) {}
 }
 
 impl DataFile for Settings {
@@ -96,23 +105,51 @@ impl DataFile for Settings {
     fn looked(&self, read: Read, files: &mut Files, paths: &Paths) -> io::Result<()> {
         let before = std::mem::replace(&mut files.linked, linked(self));
         let unlinked = before.is_some() && before != files.linked;
-        if unlinked || known_link(self, read).is_none() {
+        files.noted = storage::link_is_unsaved(paths);
+        let link_lost = files.noted || files.unsaved_link.is_some();
+        if unlinked || link_lost || known_link(self, read).is_none() {
             files.marks_due = true;
         }
         // now, because a restored file is good and may never be saved; when it fails, the next
         // save tries again, and does not write without the marks
-        self.before_write(files, paths)
+        self.before_write(files, paths)?;
+        files.forget_unsaved_link(paths);
+        Ok(())
     }
     fn before_write(&self, files: &mut Files, paths: &Paths) -> io::Result<()> {
         let unlinked = files.linked.is_some() && files.linked != linked(self);
-        if unlinked || files.marks_due {
+        // the games of a link that was never saved, and that this save does not name
+        let lost = files.unsaved_link.is_some() && files.unsaved_link != linked(self);
+        if unlinked || lost || files.marks_due {
             storage::protect_all(paths)?;
             files.marks_due = false;
         }
         Ok(())
     }
-    fn written(&self, files: &mut Files) {
+    fn written(&self, files: &mut Files, paths: &Paths) {
         files.linked = linked(self);
+        files.forget_unsaved_link(paths);
+    }
+    fn not_written(&self, files: &mut Files) {
+        let link = linked(self);
+        if link.is_none() || link == files.linked {
+            return; // an earlier link that waits keeps its note
+        }
+        if files.unsaved_link.is_some() && files.unsaved_link != link {
+            files.marks_due = true;
+        }
+        files.unsaved_link = link;
+    }
+}
+
+impl Files {
+    /// The link is saved, or the game folders are marked.
+    fn forget_unsaved_link(&mut self, paths: &Paths) {
+        if self.noted || self.unsaved_link.is_some() {
+            self.noted = !storage::remove_unsaved_link_note(paths);
+        }
+        self.unsaved_link = None;
+        self.note_failure_told = false;
     }
 }
 
@@ -286,10 +323,32 @@ impl JsonStore {
         match saved {
             Ok(()) => {
                 *T::state(files) = State::Clean;
-                value.written(files);
+                value.written(files, &self.paths);
                 self.write_log(files);
             }
-            Err(e) => self.log(files, &path, &format!("not saved, {}", error_kind(&e))),
+            Err(e) => {
+                value.not_written(files);
+                self.log(files, &path, &format!("not saved, {}", error_kind(&e)));
+            }
+        }
+        self.note_unsaved_link(files);
+    }
+
+    /// Leaves the note that a linked folder is not saved (R16). When it cannot be made, the game
+    /// folders that are there are marked, and every later save tries again.
+    fn note_unsaved_link(&self, files: &mut Files) {
+        if files.unsaved_link.is_none() || files.noted {
+            return;
+        }
+        match storage::note_unsaved_link(&self.paths) {
+            Ok(()) => files.noted = true,
+            Err(e) => {
+                let _ = storage::protect_all(&self.paths);
+                if !std::mem::replace(&mut files.note_failure_told, true) {
+                    let what = format!("link not noted, {}", error_kind(&e));
+                    self.log(files, &self.paths.settings_file(), &what);
+                }
+            }
         }
     }
 

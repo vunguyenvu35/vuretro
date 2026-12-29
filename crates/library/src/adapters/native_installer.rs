@@ -202,7 +202,11 @@ impl RoadRashInstaller {
     /// that is there could look removed: the settings file on the disk does not say for certain which
     /// folder is linked (SEC-AUDIT-1.3, R14), the app's own library or that folder cannot be read
     /// whole (SCAN-UNREADABLE-1), or one of them has a Windows game that is not among `library_pc`.
+    /// Nor is it known while a linked folder waits to be saved (R16).
     fn if_complete<'a>(&self, library_pc: Option<&'a [PathBuf]>) -> Option<&'a [PathBuf]> {
+        if super::storage::link_is_unsaved(&self.paths) {
+            return None;
+        }
         let linked = super::store::linked_folder_on_disk(&self.paths)?.map(PathBuf::from);
         let roms = self.paths.roms_dir();
         let (mut games, listing) = scan_listed(&roms);
