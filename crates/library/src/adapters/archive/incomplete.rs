@@ -301,6 +301,7 @@ fn a_place_on_a_drive_that_is_away_is_told_once() {
 
     // it goes while the backup is made, also after something of it could not be read
     let b = Bed::new();
+    fs::write(b.data("saves/aaa"), "x").unwrap();
     if !b.lock("saves/aaa") {
         return;
     }
