@@ -5,12 +5,13 @@
 //   settings:data:backup-question  the longest question before a restore (VBK-19, VBK-21)
 //   settings:data:backup-long      its message scrolls by key and by pad, title and buttons stay (VBK-21b)
 //   settings:data:backup-fits      three questions that fit, with their places in the note, to compare two builds (VBK-21c)
+//   settings:data:backup-pad       a question that fits: the pad stays inside it, and is free after it (PAD-CONFIRM-BEHIND-1)
 //   settings:data:backup-refused   each refusal, whole (VBK-20, VBK-21)
 //   settings:data:backup-times     20 s for Back up and Restore, 8 s for Export (VBK-17c); takes 21 s
 //   home:backup-line               line 1 is whole on Home (VBK-22)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export const BACKUP_SCENARIOS = ['settings:data:backup-made', 'settings:data:backup-question', 'settings:data:backup-long', 'settings:data:backup-fits', 'settings:data:backup-refused', 'settings:data:backup-times', 'home:backup-line'];
+export const BACKUP_SCENARIOS = ['settings:data:backup-made', 'settings:data:backup-question', 'settings:data:backup-long', 'settings:data:backup-fits', 'settings:data:backup-pad', 'settings:data:backup-refused', 'settings:data:backup-times', 'home:backup-line'];
 export const isBackupScenario = (sc) => (sc?.kind === 'settings' && sc.tab === 'data' && String(sc.variant).startsWith('backup-')) || (sc?.kind === 'home' && sc.tab === 'backup-line');
 
 /** Made up, as long as they can be: a path of 60 characters without a space, in the place with the longest name. */
@@ -154,6 +155,48 @@ export async function runBackup(page, sc, waitFor, openSettings) {
         }
       }
     }
+  } else if (sc.variant === 'backup-pad') {
+    const { FAKE_PAD, hold } = await import('./ui-shots.home.mjs'); // here for the same reason
+    await page.evaluate(`(() => { ${FAKE_PAD}
+      globalThis.padClicks = [];
+      addEventListener('click', (e) => padClicks.push(!!e.target.closest('.dialog')), true); return true; })()`);
+    const stick = async (x, y) => {
+      await page.evaluate(`(() => { window.__pad.ax = [${x}, ${y}]; return true; })()`);
+      await sleep(60);
+      await page.evaluate(`(() => { window.__pad.ax = [0, 0]; return true; })()`);
+      await sleep(90);
+    };
+    const by = {
+      pad: { up: () => hold(page, 'up', 60), down: () => hold(page, 'down', 60), left: () => hold(page, 'left', 60), right: () => hold(page, 'right', 60) },
+      stick: { up: () => stick(0, -1), down: () => stick(0, 1), left: () => stick(-1, 0), right: () => stick(1, 0) },
+    };
+    const focus = () => page.evaluate(`({ inside: !!document.activeElement?.closest('.dialog'), name: document.activeElement?.textContent.trim().slice(0, 40), open: !!document.querySelector('.dialog'), clicks: padClicks.splice(0) })`);
+    await says({});
+    for (const [what, go] of Object.entries(by)) {
+      await restore();
+      await sleep(350);
+      const first = await focus();
+      if (first.name !== 'Cancel') bad.push(`${what}: the first focus is on "${first.name}"`);
+      const steps = [['up', 'Cancel'], ['down', 'Cancel'], ['left', 'Cancel'], ['right', 'Restore'], ['right', 'Restore'], ['up', 'Restore'], ['down', 'Restore'], ['left', 'Cancel']];
+      for (const [dir, want] of steps) {
+        await go[dir]();
+        const f = await focus();
+        if (!f.inside || f.name !== want) bad.push(`${what} ${dir}: the focus is on "${f.name}", wanted "${want}"`);
+      }
+      await hold(page, 'a', 60);
+      const shut = await focus();
+      if (shut.open || JSON.stringify(shut.clicks) !== '[true]') bad.push(`${what} A: open ${shut.open}, clicks in the question ${JSON.stringify(shut.clicks)}`);
+      await sleep(250);
+      const seen = new Set();
+      for (const dir of ['down', 'down', 'right', 'down']) {
+        await go[dir]();
+        seen.add((await focus()).name);
+      }
+      if (seen.size < 2) bad.push(`${what}: after the question the focus moved only over ${JSON.stringify([...seen])}`);
+    }
+    await restore();
+    await sleep(350);
+    await by.pad.down();
   } else if (sc.variant === 'backup-fits') {
     const places = {};
     await says({});

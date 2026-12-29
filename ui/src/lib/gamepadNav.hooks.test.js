@@ -3,6 +3,7 @@
 // browser so the real startGamepadNav loop runs under node:test.
 import test, { beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { readShoulders, readPad, startGamepadNav, holdMessage, scrollMessage } from './gamepadNav.js';
 
 const pad = (pressed = [], axes = [0, 0]) => ({ buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: pressed.includes(i) })), axes });
@@ -57,11 +58,11 @@ function el(name, x, { inert = false } = {}) {
 }
 
 beforeEach(() => {
-  env = { pad: null, queries: 0, events: [], rafs: [], elements: [] };
+  env = { pad: null, queries: 0, events: [], rafs: [], elements: [], modals: [] };
   env.doc = {
     activeElement: null,
     documentElement: { dataset: {} },
-    querySelectorAll: () => ((env.queries++), env.elements),
+    querySelectorAll: (sel) => (sel === '[aria-modal="true"]' ? env.modals : (env.queries++, env.elements)),
     dispatchEvent: (e) => env.events.push(e),
   };
   setGlobal('window', { addEventListener() {}, removeEventListener() {} });
@@ -272,4 +273,86 @@ test('VBK-21c: a message that fits, or none, takes no command', () => {
   holdMessage(message(900));
   for (const other of ['left', 'right', 'a', 'b', 'lb']) assert.equal(scrollMessage(other), false, other);
   holdMessage(null);
+});
+
+// ---- PAD-CONFIRM-BEHIND-1: while a dialog is open the pad stays inside it --------------------------------------------
+const LEFT = 14;
+const modal = (role, ...inside) => ({ role, matches: (sel) => sel === `[role="${role}"]`, contains: (e) => inside.includes(e) });
+const place = (e, x, y) => ((e.r = { x, y, width: 10, height: 10 }), e);
+
+/** Two buttons of a dialog, side by side, with a control of the page on every side, nearer than the other button. */
+function dialogOverPage(role) {
+  const [no, yes] = [place(el('no', 0), 100, 100), place(el('yes', 0), 160, 100)];
+  const page = [[100, 80], [100, 120], [80, 100], [120, 100], [160, 80], [160, 120], [180, 100]].map(([x, y], i) => place(el(`page ${i}`, 0), x, y));
+  env.elements = [...page, no, yes];
+  env.modals = [modal(role, no, yes)];
+  env.doc.activeElement = no;
+  return { no, yes, page };
+}
+let clock = 0;
+const tap = (buttons) => {
+  frame((clock += 1000), buttons);
+  frame((clock += 10), []);
+};
+/** The stick instead of buttons. */
+const tilt = (axes) => {
+  env.pad = pad([], axes);
+  env.rafs.pop()((clock += 1000));
+  frame((clock += 10), []);
+};
+
+/** The dialogs that open over a page, by the role that their own source gives them. */
+const DIALOGS = ['ConfirmDialog', 'Modal', 'SteamDialog', 'CoreOptions', 'PcWizard', 'home/RenameDialog'];
+for (const name of DIALOGS) {
+  test(`PAD-CONFIRM-BEHIND-1: ${name}: no direction leaves it, and A presses only what is in it`, () => {
+    const source = readFileSync(new URL(`../components/${name}.svelte`, import.meta.url), 'utf8');
+    const role = /role="((?:alert)?dialog)" aria-modal="true"/.exec(source)?.[1];
+    assert.ok(role, 'it says that it is modal');
+    const { no, yes, page } = dialogOverPage(role);
+    startGamepadNav(() => false);
+    for (const go of [() => tap([UP]), () => tap([DOWN]), () => tap([LEFT]), () => tilt([0, -1]), () => tilt([0, 1]), () => tilt([-1, 0])]) {
+      go();
+      assert.equal(env.doc.activeElement, no);
+    }
+    tap([RIGHT]);
+    assert.equal(env.doc.activeElement, yes);
+    for (const go of [() => tap([UP]), () => tap([DOWN]), () => tap([RIGHT]), () => tilt([1, 0])]) {
+      go();
+      assert.equal(env.doc.activeElement, yes);
+    }
+    tap([A]);
+    tilt([-1, 0]);
+    assert.equal(env.doc.activeElement, no);
+    assert.equal(yes.clicks, 1);
+
+    // the focus is behind it, for whatever reason: A presses nothing, a direction brings it in
+    env.doc.activeElement = page[0];
+    tap([A]);
+    assert.equal(page[0].clicks, 0);
+    tap([DOWN]);
+    assert.equal(env.doc.activeElement, no);
+
+    // closed: as before
+    env.modals = [];
+    env.elements = page;
+    env.doc.activeElement = page[0];
+    tap([DOWN]);
+    assert.equal(env.doc.activeElement, page[1]);
+    tap([A]);
+    assert.equal(page[1].clicks, 1);
+  });
+}
+
+test('PAD-CONFIRM-BEHIND-1: a question over another dialog has the pad, wherever it stands in the page', () => {
+  const { no, yes, page } = dialogOverPage('alertdialog');
+  const [question] = env.modals;
+  env.modals = [question, modal('dialog', ...page)];
+  startGamepadNav(() => false);
+  tap([DOWN]);
+  assert.equal(env.doc.activeElement, no);
+  tap([RIGHT]);
+  assert.equal(env.doc.activeElement, yes);
+  env.modals = [modal('dialog', ...page)];
+  tap([UP]);
+  assert.ok(page.includes(env.doc.activeElement), 'the other one has it again');
 });
