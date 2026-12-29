@@ -152,15 +152,118 @@ pub const NOTHING_READ: &str = "No backup was made: nothing could be read";
 impl LeftOut {
     /// `file`: the path in the data folder, with `/`. None when it is in no covered place.
     pub fn new(file: &str, folder: bool, why: Why) -> Option<LeftOut> {
-        let _ = (file, folder, why);
-        None
+        let top = file.split('/').next()?;
+        let (area, name) = match top {
+            "settings.json" => (Area::Settings, "Settings"),
+            "library.json" => (Area::Library, "Library"),
+            "config" => (Area::Config, "Controls"),
+            "dats" => (Area::Dats, "Game names"),
+            "saves" => (Area::Saves, "Game saves"),
+            "covers" => (Area::Covers, "Cover pictures"),
+            _ => return None,
+        };
+        let place = if why == Why::Away {
+            // it can go away halfway
+            format!("{name}, all or in part")
+        } else if file == top {
+            name.to_string()
+        } else {
+            let kind = if folder { "folder " } else { "" };
+            format!("{name} ({kind}{})", short(file))
+        };
+        Some(LeftOut {
+            area,
+            file: file.to_string(),
+            folder,
+            show: None,
+            place,
+            why,
+        })
     }
 }
 
-/// The content of [`MISSING`] for `left_out` and `more` others.
-pub fn missing_list(left_out: &[LeftOut], more: usize) -> String {
-    let _ = (left_out, more);
-    String::new()
+/// A path for reading: one line, at most 60 characters, with its end, where the file name is.
+fn short(path: &str) -> String {
+    let line = |c: char| match c {
+        // these can also start a line, or turn the reading order
+        '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}' => '\u{FFFD}',
+        c if c.is_control() => '\u{FFFD}',
+        c => c,
+    };
+    let path: Vec<char> = path.chars().map(line).collect();
+    match path.len() {
+        0..=60 => path.iter().collect(),
+        n => path[..20]
+            .iter()
+            .chain(&['…'])
+            .chain(&path[n - 39..])
+            .collect(),
+    }
+}
+
+/// So many places are listed; the others are counted.
+pub const LISTED: usize = 200;
+/// The list in a backup is never longer, in bytes.
+pub const LONGEST_LIST: usize = 256 * 1024;
+
+#[derive(Serialize, Deserialize)]
+struct MissingEntry {
+    area: Area,
+    file: String,
+    folder: bool,
+    why: Why,
+}
+
+#[derive(Serialize, Deserialize)]
+struct MissingList {
+    left_out: Vec<MissingEntry>,
+    more: usize,
+}
+
+/// The content of [`MISSING`] for `left_out` and `more` others. What makes it too long is only
+/// counted.
+pub fn missing_list(left_out: &[LeftOut], more: usize) -> Result<String, serde_json::Error> {
+    let mut entries = Vec::new();
+    let mut room = LONGEST_LIST - 100; // for what is around the entries
+    for l in left_out {
+        let entry = MissingEntry {
+            area: l.area,
+            file: l.file.clone(),
+            folder: l.folder,
+            why: l.why,
+        };
+        let size = serde_json::to_string(&entry)?.len() + 1;
+        if size > room {
+            break;
+        }
+        room -= size;
+        entries.push(entry);
+    }
+    let more = more + (left_out.len() - entries.len());
+    serde_json::to_string(&MissingList {
+        left_out: entries,
+        more,
+    })
+}
+
+/// The places in the content of [`MISSING`], and how many more. `(empty, 1)` when it is not
+/// understood as a whole or names nothing: then something is missing, and nobody knows what.
+pub fn read_missing_list(text: &[u8]) -> (Vec<LeftOut>, usize) {
+    let read = || {
+        let list: MissingList = serde_json::from_slice(text).ok()?;
+        let of = |e: &MissingEntry| {
+            // the words are made here, never taken from the file
+            LeftOut::new(&e.file, e.folder, e.why).filter(|l| l.area == e.area)
+        };
+        let mut all: Vec<LeftOut> = list.left_out.iter().map(of).collect::<Option<_>>()?;
+        let over = all.len().saturating_sub(LISTED);
+        all.truncate(LISTED);
+        (!all.is_empty()).then(|| (all, list.more.saturating_add(over)))
+    };
+    match text.len() {
+        0..=LONGEST_LIST => read().unwrap_or((Vec::new(), 1)),
+        _ => (Vec::new(), 1),
+    }
 }
 
 /// The path of a backup entry inside the data folder, if it is safe to write there: it must

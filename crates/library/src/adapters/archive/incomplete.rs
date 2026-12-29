@@ -85,7 +85,7 @@ impl Bed {
     fn lock(&self, name: &str) -> bool {
         use std::os::unix::fs::PermissionsExt;
         let path = self.data(name);
-        fs::set_permissions(&path, fs::Permissions::from_mode(0)).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
         self.locked.borrow_mut().push(path.clone());
         File::open(path).is_err()
     }

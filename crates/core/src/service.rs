@@ -485,7 +485,7 @@ impl App {
             .data_dir()
             .join("backups")
             .join(format!("before-restore-{}.zip", now()));
-        archive
+        let safety = archive
             .create_backup(
                 &safety,
                 &BackupOptions {
@@ -497,7 +497,13 @@ impl App {
                 now(),
             )
             .map_err(|e| backup::no_safety_copy(&e))?;
-        let summary = archive.restore_backup(Path::new(src), &safety)?;
+        // BACKUP-SAVES-SKIPPED-1: run B1b-2 looks at what the restore would replace (10d) and has
+        // words for it. Until then a copy that lacks anything stops the restore, as before.
+        if !safety.left_out.is_empty() {
+            let _ = std::fs::remove_file(&safety.path);
+            return Err(backup::no_safety_copy(""));
+        }
+        let summary = archive.restore_backup(Path::new(src), Path::new(&safety.path))?;
         *self.settings.lock().unwrap() = self.store.load_settings();
         *self.meta.lock().unwrap() = self.store.load_meta();
         Ok(summary)

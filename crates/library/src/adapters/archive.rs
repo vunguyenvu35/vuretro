@@ -1,10 +1,12 @@
 use crate::safe_file;
 use std::cell::Cell;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
 use std::path::Path;
 use vuretro_core::backup::{
-    restore_target, BackupContents, BackupManifest, BackupSummary, FORMAT, NO_ROOM,
+    missing_list, read_missing_list, restore_target, BackupContents, BackupManifest, BackupSummary,
+    LeftOut, Why, FORMAT, LISTED, LONGEST_LIST, MISSING, NOTHING_READ, NO_ROOM,
 };
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::Archive;
@@ -51,6 +53,8 @@ enum Doing {
     /// Making a file beside the chosen place.
     Opening,
     Writing,
+    /// Not one file could be read.
+    NothingRead,
     Checking,
     /// The file is whole: it is forced to the disk and gets its name.
     Naming,
@@ -58,7 +62,8 @@ enum Doing {
 
 impl ZipBackup {
     /// The backup is written beside `dest`, read back, and only then takes that name: an older
-    /// backup there stays as it is when anything fails (BACKUP-OVERWRITE-1).
+    /// backup there stays as it is when anything fails (BACKUP-OVERWRITE-1), and also when the new
+    /// one lacks something; that one gets a free name beside it (BACKUP-SAVES-SKIPPED-1).
     fn create(
         &self,
         dest: &Path,
@@ -79,30 +84,43 @@ impl ZipBackup {
             includes: includes.iter().map(|s| s.to_string()).collect(),
         };
         let doing = Cell::new(Doing::Opening);
-        let mut written = Vec::new();
-        safe_file::replace(dest, |file| {
+        let mut made = Made::default();
+        let write = |file: &mut File| {
             doing.set(Doing::Writing);
             let manifest = serde_json::to_string_pretty(&manifest)?;
-            written = self.write_zip(file, dest, &manifest, includes, at)?;
+            made = self.write_zip(file, dest, &manifest, includes, at)?;
+            if made.written.is_empty() && !made.left_out.is_empty() {
+                doing.set(Doing::NothingRead);
+                return Err(io::Error::other("nothing could be read"));
+            }
             at(Step::Written(file))?;
             doing.set(Doing::Checking);
-            check(file, &manifest, &written)?;
+            check(file, &manifest, &made)?;
             doing.set(Doing::Naming);
-            Ok(())
-        })
-        .map_err(|e| {
+            Ok(match made.left_out.is_empty() {
+                true => safe_file::Name::This,
+                false => safe_file::Name::Free,
+            })
+        };
+        let used = safe_file::replace_or_beside(dest, write, not_complete).map_err(|e| {
             log::warn!("no backup was made: {e}");
             why_not(&e, doing.get(), dest, older)
         })?;
+        // a link keeps its own name in the answer
+        let asked = used == dest || std::fs::canonicalize(dest).is_ok_and(|real| real == used);
+        let path = if asked { dest } else { &used };
         Ok(BackupSummary {
-            path: dest.to_string_lossy().into_owned(),
-            files: written.len(),
-            bytes: written.iter().map(|(_, size)| size).sum(),
-            ..Default::default()
+            path: path.to_string_lossy().into_owned(),
+            files: made.written.len(),
+            bytes: made.written.iter().map(|(_, size)| size).sum(),
+            older_kept: !asked,
+            left_out: made.left_out,
+            left_out_more: made.left_out_more,
         })
     }
 
-    /// The name and the size of each file that is in the zip now, without the manifest.
+    /// Writes what is in the covered places now. An error is one of the new file: what cannot be
+    /// read is left out and told.
     fn write_zip(
         &self,
         out: &mut File,
@@ -110,12 +128,12 @@ impl ZipBackup {
         manifest: &str,
         includes: &[&str],
         at: &dyn Fn(Step) -> io::Result<()>,
-    ) -> io::Result<Vec<(String, u64)>> {
+    ) -> io::Result<Made> {
         // the older backup, when it is in a folder that is backed up, by its own place
         let older = std::fs::canonicalize(dest).ok();
         let is_older = |path: &Path| {
             older.as_ref().is_some_and(|older| {
-                older.file_name() == path.file_name()
+                [older.file_name(), dest.file_name()].contains(&path.file_name())
                     && std::fs::canonicalize(path).is_ok_and(|p| p == *older)
             })
         };
@@ -123,53 +141,254 @@ impl ZipBackup {
         let opts = zip::write::SimpleFileOptions::default();
         zip.start_file(MANIFEST, opts)?;
         zip.write_all(manifest.as_bytes())?;
-        let mut written = Vec::new();
-        for inc in includes {
-            for entry in walkdir::WalkDir::new(self.paths.data_dir().join(inc))
-                .follow_links(false)
-                .into_iter()
-                .filter_map(Result::ok)
-                .filter(|e| e.file_type().is_file())
-                // the icons of programs are read again from the programs when missing; a
-                // leftover of a killed save has the whole old file beside it, and the backup
-                // itself is still such a file
-                .filter(|e| {
-                    let n = e.file_name().to_string_lossy();
-                    !(n.ends_with(".icon") || n.ends_with(".icon.tmp") || safe_file::is_tmp(&n))
-                })
-                .filter(|e| !is_older(e.path()))
-            {
-                let path = entry.path();
-                let rel = path
-                    .strip_prefix(self.paths.data_dir())
-                    .map_err(io::Error::other)?;
-                let name = format!(
-                    "data/{}",
-                    rel.components()
-                        .map(|c| c.as_os_str().to_string_lossy())
-                        .collect::<Vec<_>>()
-                        .join("/")
-                );
-                zip.start_file(name.as_str(), opts)?;
-                at(Step::Opening(path))?;
-                let mut src = File::open(path)
-                    .map_err(|e| io::Error::new(e.kind(), err("cannot read a file", e)))?;
-                let size = io::copy(&mut src, &mut zip)?;
-                written.push((name, size));
-                at(Step::Added)?;
+        let mut made = Made::default();
+        for (place, was_there) in includes
+            .iter()
+            .map(|place| (place, self.is_there(place)))
+            .collect::<Vec<_>>()
+        {
+            let mut left_out = Vec::new();
+            if was_there {
+                for found in self.files_of(place) {
+                    let (rel, why) = match found {
+                        Found::File(rel) => (rel, None),
+                        Found::Other { rel, folder, why } => (rel, Some((folder, why))),
+                    };
+                    let path = self.paths.data_dir().join(&rel);
+                    if is_older(&path) {
+                        continue;
+                    }
+                    let not_read = match why {
+                        Some(why) => Some(why),
+                        None => match add_file(&mut zip, &path, &rel, at)? {
+                            Added::All(size) => {
+                                made.written.push((format!("data/{rel}"), size));
+                                at(Step::Added)?;
+                                None
+                            }
+                            Added::Gone => None,
+                            Added::NotRead => Some((false, Why::Unreadable)),
+                        },
+                    };
+                    if let Some((folder, why)) = not_read {
+                        left_out.extend(self.left_out(&rel, folder, why));
+                    }
+                }
+                // its drive was taken out: one line for the place, whatever failed before
+                let gone = std::fs::metadata(self.paths.data_dir().join(place))
+                    .is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+                if gone {
+                    left_out = Vec::from_iter(self.left_out(place, false, Why::Away));
+                }
             }
+            made.left_out.extend(left_out);
+        }
+        made.left_out_more = made.left_out.len().saturating_sub(LISTED);
+        made.left_out.truncate(LISTED);
+        if !made.left_out.is_empty() {
+            let list = missing_list(&made.left_out, made.left_out_more)?;
+            zip.start_file(MISSING, opts)?;
+            zip.write_all(list.as_bytes())?;
+            made.list = Some(list.len() as u64);
         }
         zip.finish()?;
-        Ok(written)
+        Ok(made)
+    }
+
+    /// Something has this name in the data folder, also a link that leads nowhere, or nobody can
+    /// tell.
+    fn is_there(&self, rel: &str) -> bool {
+        !std::fs::symlink_metadata(self.paths.data_dir().join(rel))
+            .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    }
+
+    fn left_out(&self, rel: &str, folder: bool, why: Why) -> Option<LeftOut> {
+        let show = self.is_there(rel).then(|| {
+            let path = self.paths.data_dir().join(rel);
+            path.to_string_lossy().into_owned()
+        });
+        LeftOut::new(rel, folder, why).map(|l| LeftOut { show, ..l })
+    }
+
+    /// What is in a covered place, in the order of the names. The place itself may be a link, as
+    /// the app follows it; a link deeper could lead out of it, or in a circle.
+    fn files_of(&self, place: &str) -> Vec<Found> {
+        let data = self.paths.data_dir();
+        let not_read = |rel: String, folder| Found::Other {
+            rel,
+            folder,
+            why: Why::Unreadable,
+        };
+        let mut found = Vec::new();
+        let mut folders = match std::fs::metadata(data.join(place)) {
+            Ok(m) if m.is_dir() => vec![place.to_string()],
+            Ok(m) if m.is_file() => return vec![Found::File(place.into())],
+            Ok(_) => {
+                let (rel, folder, why) = (place.into(), false, Why::NotFile);
+                return vec![Found::Other { rel, folder, why }];
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return found, // away
+            Err(_) => return vec![not_read(place.into(), false)],
+        };
+        while let Some(folder) = folders.pop() {
+            let mut entries = Vec::new();
+            let listed = std::fs::read_dir(data.join(&folder)).and_then(|all| {
+                for entry in all {
+                    entries.push(entry?);
+                }
+                Ok(())
+            });
+            match listed {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue, // removed meanwhile
+                Err(_) => found.push(not_read(folder.clone(), true)),
+                Ok(()) => {}
+            }
+            entries.sort_by_key(|e| e.file_name());
+            let mut inner = Vec::new();
+            for entry in entries {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let rel = format!("{folder}/{name}");
+                let kind = match entry.file_type() {
+                    Ok(kind) if kind.is_dir() => {
+                        inner.push(rel);
+                        continue;
+                    }
+                    kind => kind,
+                };
+                // the icons of programs are read again from the programs when missing; a leftover
+                // of a killed save has the whole old file beside it, and the backup itself is
+                // still such a file
+                if name.ends_with(".icon")
+                    || name.ends_with(".icon.tmp")
+                    || safe_file::is_tmp(&name)
+                {
+                    continue;
+                }
+                let why = match kind {
+                    Ok(kind) if kind.is_file() => {
+                        found.push(Found::File(rel));
+                        continue;
+                    }
+                    Ok(kind) if kind.is_symlink() => Why::Link,
+                    Ok(_) => Why::NotFile,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                    Err(_) => Why::Unreadable,
+                };
+                let folder = false;
+                found.push(Found::Other { rel, folder, why });
+            }
+            folders.extend(inner.into_iter().rev());
+        }
+        found
     }
 }
 
-/// Reads the new zip back: it holds the manifest and the files that were written, each with its
-/// name and size, and all of their bytes are right (the zip has a check sum of each).
-fn check(file: &mut File, manifest: &str, written: &[(String, u64)]) -> io::Result<()> {
+/// What a covered place has, by its path in the data folder with `/`.
+enum Found {
+    File(String),
+    /// It cannot go into a backup.
+    Other {
+        rel: String,
+        folder: bool,
+        why: Why,
+    },
+}
+
+/// What a new zip holds, and what it does not.
+#[derive(Default)]
+struct Made {
+    /// The name and the size of each file of the data folder.
+    written: Vec<(String, u64)>,
+    left_out: Vec<LeftOut>,
+    left_out_more: usize,
+    /// The size of [`MISSING`], when it is there.
+    list: Option<u64>,
+}
+
+enum Added {
+    All(u64),
+    /// Removed since it was listed: nobody misses it.
+    Gone,
+    NotRead,
+}
+
+/// Puts one file into the zip, whole or not at all. An error is one of the zip.
+fn add_file(
+    zip: &mut zip::ZipWriter<&mut File>,
+    path: &Path,
+    rel: &str,
+    at: &dyn Fn(Step) -> io::Result<()>,
+) -> io::Result<Added> {
+    at(Step::Opening(path))?;
+    let mut src = match File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Added::Gone),
+        Err(e) => {
+            log::warn!("not in the backup: {rel}: {e}");
+            return Ok(Added::NotRead);
+        }
+    };
+    zip.start_file(
+        format!("data/{rel}"),
+        zip::write::SimpleFileOptions::default(),
+    )?;
+    let mut part = vec![0; 64 * 1024];
+    let mut size = 0;
+    loop {
+        match at(Step::Reading(size)).and_then(|()| src.read(&mut part)) {
+            Ok(0) => return Ok(Added::All(size)),
+            Ok(n) => {
+                size += n as u64;
+                at(Step::Writing(size))?;
+                zip.write_all(&part[..n])?;
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => {
+                log::warn!("not in the backup: {rel}: {e}");
+                zip.abort_file()?;
+                return Ok(Added::NotRead);
+            }
+        }
+    }
+}
+
+/// The `n`th name, from 1 on, for a backup that is not complete, when `name` is taken: `x (not
+/// complete).zip`, `x (not complete 2).zip`. A name that already ends so gets only the next number.
+fn not_complete(name: &OsStr, n: u32) -> Option<OsString> {
+    const WORDS: &str = " (not complete";
+    let name = name.to_string_lossy();
+    let (stem, zip) = match name
+        .len()
+        .checked_sub(4)
+        .and_then(|i| name.split_at_checked(i))
+    {
+        Some((stem, end)) if end.eq_ignore_ascii_case(".zip") => (stem, end),
+        _ => (&*name, ".zip"),
+    };
+    let said = || {
+        let (stem, number) = stem.strip_suffix(')')?.rsplit_once(WORDS)?;
+        match number.strip_prefix(' ') {
+            Some(number) => Some((stem, number.parse::<u32>().ok()?.max(1))),
+            None => number.is_empty().then_some((stem, 1)),
+        }
+    };
+    let (stem, before) = said().unwrap_or((stem, 0));
+    let number = match before.checked_add(n)? {
+        1 => String::new(),
+        n => format!(" {n}"),
+    };
+    let end = format!("{WORDS}{number}){zip}");
+    let room = safe_file::LONGEST_NAME - end.len();
+    Some(format!("{}{end}", safe_file::cut(stem, room)).into())
+}
+
+/// Reads the new zip back: it holds the manifest, the files that were written and the list of what
+/// is missing, each with its name and size, and all of their bytes are right (the zip has a check sum of each).
+fn check(file: &mut File, manifest: &str, made: &Made) -> io::Result<()> {
     let wrong = |what: String| Err(io::Error::new(io::ErrorKind::InvalidData, what));
     let mut zip = zip::ZipArchive::new(BufReader::new(file))?;
-    if zip.len() != written.len() + 1 {
+    let list = made.list.map(|size| (MISSING.to_string(), size));
+    if zip.len() != 1 + made.written.len() + usize::from(list.is_some()) {
         return wrong(format!("{} files in the zip", zip.len()));
     }
     let mut text = Vec::new();
@@ -177,7 +396,7 @@ fn check(file: &mut File, manifest: &str, written: &[(String, u64)]) -> io::Resu
     if text != manifest.as_bytes() {
         return wrong("another manifest".into());
     }
-    for (i, (name, size)) in written.iter().enumerate() {
+    for (i, (name, size)) in made.written.iter().chain(&list).enumerate() {
         let mut entry = zip.by_index(i + 1)?;
         // the end of the content is where the check sum is compared
         let read = io::copy(&mut entry, &mut io::sink())?;
@@ -196,8 +415,9 @@ fn why_not(e: &io::Error, doing: Doing, dest: &Path, older: bool) -> String {
         io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
     );
     // the file that has the name may not be written; another one could be made beside it
-    let locked = || {
-        std::fs::symlink_metadata(dest).is_ok() && File::options().write(true).open(dest).is_err()
+    let there = || match std::fs::symlink_metadata(dest) {
+        Ok(_) => File::options().write(true).open(dest).err(),
+        Err(_) => None,
     };
     let mut text = match doing {
         Doing::Checking => "The new backup could not be read back\n\
@@ -210,14 +430,25 @@ fn why_not(e: &io::Error, doing: Doing, dest: &Path, older: bool) -> String {
             };
             format!("{NO_ROOM}\n{beside}Free some space, or save it in another place.")
         }
-        Doing::Opening if !locked() => {
-            let beside = match older {
-                true => "It could not make a new file beside the older one. ",
-                false => "",
-            };
-            format!("Vuretro cannot save a backup in this folder\n{beside}Choose another folder.")
-        }
-        Doing::Opening | Doing::Naming => err("cannot create the backup file", e),
+        Doing::Opening => match there().map(|e| e.kind()) {
+            Some(io::ErrorKind::PermissionDenied) => "The file you chose is read-only\n\
+                 Vuretro did not replace it. Save under another name, or in another folder."
+                .to_string(),
+            None | Some(io::ErrorKind::ReadOnlyFilesystem) => {
+                let beside = match older {
+                    true => "It could not make a new file beside the older one. ",
+                    false => "",
+                };
+                format!(
+                    "Vuretro cannot save a backup in this folder\n{beside}Choose another folder."
+                )
+            }
+            Some(_) => err("cannot create the backup file", e),
+        },
+        Doing::NothingRead => format!(
+            "{NOTHING_READ}\nCheck that the Vuretro data folder can be opened, then back up again."
+        ),
+        Doing::Naming => err("cannot create the backup file", e),
         Doing::Writing => e.to_string(),
     };
     if older {
@@ -252,10 +483,24 @@ impl Archive for ZipBackup {
             .map_err(|e| err("cannot read the manifest", e))?;
         let manifest = serde_json::from_str(&text)
             .map_err(|_| "the backup manifest is damaged".to_string())?;
+        drop(entry);
+        let (missing, missing_more) = match zip.by_name(MISSING) {
+            Err(zip::result::ZipError::FileNotFound) => (Vec::new(), 0),
+            entry => {
+                let mut text = Vec::new();
+                let read = entry
+                    .map_err(io::Error::from)
+                    .and_then(|e| e.take(LONGEST_LIST as u64 + 1).read_to_end(&mut text));
+                match read {
+                    Ok(_) => read_missing_list(&text),
+                    Err(_) => read_missing_list(b""),
+                }
+            }
+        };
         Ok(BackupContents {
             manifest,
-            missing: Vec::new(),
-            missing_more: 0,
+            missing,
+            missing_more,
         })
     }
 
