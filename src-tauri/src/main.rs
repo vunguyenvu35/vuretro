@@ -5,6 +5,7 @@
 //! the use cases of `vuretro-core`, and those are handed to Tauri.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod closeguard;
 mod commands;
 mod front;
 mod gamepad;
@@ -12,6 +13,7 @@ mod menu;
 mod platform;
 mod state;
 
+use closeguard::{CloseGuard, Verdict};
 use state::Shell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -85,6 +87,40 @@ fn build_app() -> App {
     }
 }
 
+/// REQ-WIZA-44: a request to close the window or to quit. While an archive is being unpacked it
+/// is stopped and the person is asked once (the Designer's S14 strings); `true` means stopped.
+/// Until the page shows this as its own dialog (step 5b) the question is the system's, with the
+/// same words.
+fn hold_for_unpack<R: tauri::Runtime>(app: &tauri::AppHandle<R>, guard: &Arc<CloseGuard>) -> bool {
+    use tauri::Manager;
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    let running = app.state::<Shell>().app.archive_job_running();
+    match guard.request(running) {
+        Verdict::Allow => false,
+        Verdict::Hold => true,
+        Verdict::Ask => {
+            let (handle, guard) = (app.clone(), guard.clone());
+            app.dialog()
+                .message(closeguard::MESSAGE)
+                .title(closeguard::TITLE)
+                .buttons(MessageDialogButtons::OkCancelCustom(
+                    closeguard::QUIT_LABEL.into(),
+                    closeguard::KEEP_LABEL.into(),
+                ))
+                .show(move |quit| {
+                    if quit {
+                        // the partial files are removed by the sweep at the next start
+                        guard.quit_chosen();
+                        handle.exit(0);
+                    } else {
+                        guard.keep_chosen();
+                    }
+                });
+            true
+        }
+    }
+}
+
 fn main() {
     let pad_names_file = app_paths().config_dir().join("pad_names.json");
     let shell = Shell {
@@ -96,6 +132,7 @@ fn main() {
         ))),
         pad_names_file,
     };
+    let guard = Arc::new(CloseGuard::new());
     let pads = shell.pads.clone();
     let pad_names = shell.pad_names.clone();
     let dongle_waiting = shell.dongle_waiting.clone();
@@ -121,9 +158,23 @@ fn main() {
         .manage(shell)
         .menu(menu::build)
         .on_menu_event(|app, event| menu::handle(app, event.id().as_ref()))
+        .on_window_event({
+            let guard = guard.clone();
+            move |window, event| {
+                use tauri::Manager;
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    if hold_for_unpack(window.app_handle(), &guard) {
+                        api.prevent_close();
+                    }
+                }
+            }
+        })
         .setup(move |app| {
             use tauri::Manager;
-            commands::steam::watch(app.handle().clone(), app.state::<Shell>().app.clone());
+            let core = app.state::<Shell>().app.clone();
+            // the staging lock and the sweep of what a dead app left (REQ-WIZA-43); returns at once
+            core.start_up();
+            commands::steam::watch(app.handle().clone(), core);
             gamepad::spawn(
                 app.handle().clone(),
                 pads.clone(),
@@ -252,7 +303,7 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("error while running vuretro")
-        .run(on_run_event);
+        .run(move |app, event| on_run_event(app, event, &guard));
 }
 
 /// Steam was closed for the quit (the next request to quit passes).
@@ -262,13 +313,17 @@ static STEAM_CLOSING: AtomicBool = AtomicBool::new(false);
 
 /// STEAM-1 (REQ-STEAM-26): a quit while Steam or its setup runs closes Steam first, with the
 /// windows hidden, then quits; the wait is bounded by the adapter.
-fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
+fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent, guard: &Arc<CloseGuard>) {
     use commands::steam::{quit_step, QuitStep};
     use tauri::Manager;
     let tauri::RunEvent::ExitRequested { api, .. } = event else {
         return;
     };
     if STEAM_CLOSING.load(Ordering::SeqCst) && !STEAM_CLOSED.load(Ordering::SeqCst) {
+        api.prevent_exit();
+        return;
+    }
+    if hold_for_unpack(app, guard) {
         api.prevent_exit();
         return;
     }
