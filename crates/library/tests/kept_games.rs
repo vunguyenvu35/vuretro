@@ -672,11 +672,13 @@ fn a_link_that_was_replaced_before_it_was_saved_keeps_its_games() {
         b.settings_writable(saved);
         app.set_rom_dir(next.map(|n| b.link(n)));
         if next.is_some() && !saved {
-            // the second link is saved at last: the first one must not be forgotten by then
+            b.play("late-game"); // still a game of the first link, for example an install that ends
+                                 // the second link is saved at last: the first one must not be forgotten by then
             b.play("another");
             b.settings_writable(true);
             app.set_fetch_art(true);
             assert!(b.settings_text().contains(&b.link("other")));
+            b.is_safe("late-game");
         }
         for _ in 0..2 {
             b.is_safe("new-game");
@@ -767,4 +769,20 @@ fn a_restore_and_a_save_also_mark_while_the_note_is_there() {
     app.set_fetch_art(true);
     b.both_marked(true);
     assert!(!b.note().exists());
+}
+
+/// REQ-DATA-21c: a failed save that changes no link protects nothing more.
+#[cfg(unix)]
+#[test]
+fn a_failed_save_of_another_setting_leaves_no_note() {
+    for settings in ["{}", HEALTHY] {
+        let Some(b) = Bed::that_cannot_save(settings) else {
+            return;
+        };
+        let app = b.app();
+        app.set_fetch_art(true);
+        assert!(!b.note().exists(), "{settings}");
+        b.both_marked(false);
+        assert!(offered(&app).contains(&"old-game".to_string()));
+    }
 }
