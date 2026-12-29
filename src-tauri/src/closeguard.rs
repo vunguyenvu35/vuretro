@@ -181,27 +181,21 @@ mod tests {
 
     #[test]
     fn q3_while_steam_is_closing_nothing_is_asked() {
-        for restart in [false, true] {
-            let got = on_exit(
-                SteamQuit::Closing,
-                restart,
-                never("the unpack"),
-                never("Steam"),
-            );
-            assert_eq!(got, Exit::Hold);
-        }
+        let got = on_exit(
+            SteamQuit::Closing,
+            false,
+            never("the unpack"),
+            never("Steam"),
+        );
+        assert_eq!(got, Exit::Hold);
     }
 
     #[test]
-    fn q4_a_restart_is_never_held_by_the_question() {
-        let restart =
-            |steam_runs| on_exit(SteamQuit::Idle, true, never("the unpack"), || steam_runs);
-        assert_eq!(restart(false), Exit::Allow);
-        assert_eq!(restart(true), Exit::CloseSteam);
-        // the quit after Steam was closed for a restart has an ordinary code: with the windows
-        // hidden nobody could answer a question any more
-        let after = on_exit(SteamQuit::Closed, false, never("the unpack"), || true);
-        assert_eq!(after, Exit::Allow);
+    fn q4_a_restart_always_passes_and_nothing_is_looked_at() {
+        for steam in [SteamQuit::Idle, SteamQuit::Closing, SteamQuit::Closed] {
+            let got = on_exit(steam, true, never("the unpack"), never("Steam"));
+            assert_eq!(got, Exit::Allow, "{steam:?}");
+        }
     }
 
     #[test]
