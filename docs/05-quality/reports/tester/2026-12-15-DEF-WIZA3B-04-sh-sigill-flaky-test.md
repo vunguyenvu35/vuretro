@@ -6,7 +6,7 @@ Role: tester
 - Commit: de1f677 (code equals dc3e57b). Environment: macOS (Darwin 27.2.0), debug build, clean `git archive` extract, machine load average about 10-13 from other agents (no synthetic load in the plain runs).
 - Frequency: sometimes. Full library lib suite, plain runs: 2 of 20, 2 of 40, 1 of 60 (5 of 120); with `--skip a_process_started_beside` 1 of 80; with 10 busy-loop processes added 0 of 5. Base 3a16227 (same machine, same session, same method): 0 of 60 and 0 of 120. The test alone, 100 repeats: 0 failures.
 - Found in: round 3, repeat runs of the library lib suite.
-- Owner: Engineer. Status: new.
+- Owner: Engineer. Status: closed 2026-12-29 as "not seen again on the merged code"; no cause claimed ([test 3b](2026-12-29-test-WIZ-ARCHIVE-3b-r1.md)).
 
 ## 1. Steps to reproduce
 1. `git archive de1f677 | tar -x -C <empty dir>`; touch `crates/core/src/lib.rs` and `crates/library/src/lib.rs`; with the PRO-32 prefix build `cargo test --offline -p vuretro-library --lib --no-run`.

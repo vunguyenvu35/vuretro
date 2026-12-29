@@ -29,7 +29,7 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 - Merged, waiting for the user's try (28): the 18 tries (CD-046 section 3, part 2), WIN-41 among them; DEF-034, STEAM-STARTING-1, STEAM-1, PLAY-LOCK-01, PC-HANDOFF-1, RAISE-WRONG-WINE-1, REN-04, DATA-SAFE-SAVES-1, SCAN-UNREADABLE-1, GENESIS-CRASH-1.
 - Open (10): BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-OVERWRITE-1, BACKUP-SAVES-SKIPPED-1, SEC-AUDIT-1.3, SEC-AUDIT-1.2, WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B, WIZ-ARCHIVE-CRASH, SEC-AUDIT-1.1.
 
-**On `main`, but not in the newest build `vuretro-builds/2026-12-29-6f9ce7a/`:** PLAY-LOCK-01 (5669f95), RAISE-WRONG-WINE-1 (14be1c6), QUICKEXIT-EMULATOR-1 (0bea974b), GENESIS-CRASH-1 (8f4466a5) and WIN-41 (7fc79845). Their tries need the next build.
+**On `main`, but not in the newest build `vuretro-builds/2026-12-29-6f9ce7a/`:** PLAY-LOCK-01 (5669f95), RAISE-WRONG-WINE-1 (14be1c6), QUICKEXIT-EMULATOR-1 (0bea974b), GENESIS-CRASH-1 (8f4466a5), WIN-41 (7fc79845) and WIZ-ARCHIVE 3b (01096f74, with QUIT-CMDQ-STEAM-1). Their tries need the next build.
 
 **Two branches exist only on this Mac:** `wiz-archive-step3b` and `design/SEC-AUDIT-1.1`. They were on GitHub, which is public, for about two minutes on 2026-12-29 and were removed at the user's word ("Gỡ khỏi GitHub"). **Do not push them as branches again without asking the user.** There is no other copy.
 
@@ -41,7 +41,7 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 |---|---|---|
 | Build process (PRO-41) | merged (5e04ece0) | done |
 | WIN-41 | merged (7fc79845) | the user's try, with the next build |
-| WIZ-ARCHIVE 3b | `design/WIZ-ARCHIVE-3B`, 695dc825; `design/WIZ-ARCHIVE-3B-D`, 0b7551da | finish 3b-B and 3b-D, Tester, one merge |
+| WIZ-ARCHIVE 3b | merged (01096f74) | the user's try, with the next build; the row stays open for 4b, 2 and 5b |
 | BACKUP-OVERWRITE-1 (run B1) | `design/BACKUP-SYSTEM-1`, tests in 299b11f6 | Engineer, Tester; merged alone |
 
 **Deferred until 2027-01-03 19:00, proposed order; it goes on only when the user has approved it:**
@@ -51,15 +51,15 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 | 1 | SEC-AUDIT-1.3 step 2, with 1.2 | `design/SEC-AUDIT-1.3-S2`, 7df6a1af; screens on `design/NOTICES-RESUME`, af2ee2b1 | E5 (E4 is done), then E6, E7, test | E5 45, E6 30, E7 40, Tester 45, TA 20 |
 | 2 | BACKUP-SAVES-SKIPPED-1 | `design/BACKUP-SYSTEM-1`, design in aada89d7 | run B1b, after B1 is merged: the Designer's two plain lines, then the Engineer | Engineer 45, and its test |
 | 3 | BACKUP-SYSTEM-1 with BACKUP-WORDS-1 | the same | B2 to B6, test; B5 needs place 1 merged | B2 to B5 45 each, B6 25, Tester 40 |
-| 4 | WIZ-ARCHIVE 4b, 2, 5b | designs on `design/WIZ-ARCHIVE-RESUME`, 2e1a23d7 | 4b-1, after 3b is merged; step 2 (WIN-41 is merged) | 4b 45 + 25 + test 35; 2 45 + 30; 5b 45 + 30 + 40 |
-| 5 | WIZ-ARCHIVE-CRASH | design on `main`; words on `design/NOTICES-RESUME`, af2ee2b1 | Engineer, after 3b and step 2 | 45 + 25, Tester 35 |
+| 4 | WIZ-ARCHIVE 4b, 2, 5b | designs on `main` (tech-design, section 11g) | 4b-1, then step 2 (3b and WIN-41 are merged) | 4b 45 + 25 + test 35; 2 45 + 30; 5b 45 + 30 + 40 |
+| 5 | WIZ-ARCHIVE-CRASH | design on `main`; words on `design/NOTICES-RESUME`, af2ee2b1 | Engineer, after step 2 (3b is merged) | 45 + 25, Tester 35 |
 | 6 | SEC-AUDIT-1.1 | `design/SEC-AUDIT-1.1`, f87f9977 | Engineer, after 4b and the backup item (same files) | 45 + 45 + 45, Tester 45, TA 20 |
 | 7 | Tester round on the tries (section 4), then a new app build | none | Tester, then PM | not estimated |
 
 Not in the list: the code map (CODEMAP-1) and the other New rows. Tokens are not known. "test all" still needs the user's word.
 
 **Waits for the user:**
-- the tries with the build (`THU-NGHIEM.md` beside it); the next build adds step 5 and steps 6e, 6k to 6p and 10a to 10d of the [final review](final-review-option-a.md);
+- the tries with the build (`THU-NGHIEM.md` beside it); the next build adds steps 5, 11, 11e and 11f and steps 6e, 6k to 6p and 10a to 10d of the [final review](final-review-option-a.md);
 - the order after the pause (table above);
 - WIN-41: which copy of Guilty Gear -Strive- do you own, PC library or Steam? (asked, not answered yet);
 - the final review, rows 1 to 70;
