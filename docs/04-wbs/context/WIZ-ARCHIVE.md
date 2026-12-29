@@ -39,3 +39,4 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 ## Open, for the PM
 - The question at quitting: keep the system's dialog (recommended) or the app's own box (11g).
 - Dock > Quit and logging out neither ask nor close Steam (11f): a row.
+- Ruling after 3b-A (11f, 2): a restart by an update leaves Steam running and the next start takes it over. Slice 3b-D makes `on_exit` answer `Allow` first for a restart; today it starts to close Steam and the app ends under it.

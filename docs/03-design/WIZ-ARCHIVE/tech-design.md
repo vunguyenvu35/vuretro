@@ -600,7 +600,16 @@ Why this order: the question can be taken back, closing Steam cannot; and step 4
 **An update that restarts the app** comes as `ExitRequested` with `RESTART_EXIT_CODE`. It must never be held by the question: tauri has then already marked the app "restart on exit", and the thread of `restart()` never returns. So:
 - `install_update` refuses **before the download** while an archive is being unpacked. The page shows the text as it shows other update errors. Proposed: "An archive is still being unpacked. Install the update when it is done." (the Designer confirms).
 - An unpack that began during the download is stopped without a question: rare, and the archive itself is untouched.
-- The Steam step stays: after it `app.exit(0)` still restarts, because the mark is kept.
+- **Steam is left running** (ruling of 2026-12-29, after 3b-A; the first text here, "the Steam step stays", was wrong). tauri ignores `prevent_exit` for a restart, so the app cannot wait there. `on_exit` answers `Allow` for a restart before it looks at anything, and nothing is hidden or closed. The new vuretro finds Steam by its processes, as after a crash (STEAM-1 tech design 4.1), and closes it when the person quits.
+
+| Option | For | Against |
+|---|---|---|
+| Close Steam in `install_update` before `restart()` | nothing runs for the seconds between the two versions | up to 35 s more after the download, with a text of its own; ends a Steam game that is being played; a Steam that does not close needs one more rule; Steam has to start again afterwards |
+| **Leave it (chosen)** | no wait, nothing can hang; the way after a crash is used, which is built; opens nothing of Steam again | if the new version does not start, Steam stays open until vuretro is started and quit, or the Mac restarts |
+
+What is built today, on `main` too, is neither: the thread that closes Steam starts, and the app ends under it. Steam may get `-shutdown` or not, and the new vuretro may meet a Steam that is just going. So the ruling needs a small change (slice 3b-D). A Steam **setup** that runs at that moment ends as after a crash and goes on from its marks.
+
+Look at this again if a new version must change Steam's engine or Windows at its first start: then Steam has to be closed first.
 
 ### 3. `main.rs`: how to resolve it
 Neither side alone. `closeguard.rs` gets the one decision, pure, and `main.rs` only carries it out:
@@ -640,6 +649,7 @@ The failure is the `sh` of a test that dies, not vuretro's code. No retry is add
 |---|---|---|---|---|
 | 3b-A | Engineer | 40 | the merge; `closeguard.rs`, `main.rs`, `menu.rs`, `commands/steam.rs` (`quit_step` goes), `commands/update.rs`, `native_installer.rs`; handoff | Q1 to Q7, failing first |
 | 3b-B | Tester | 40 | none | the repeat of point 5 |
+| 3b-D | Engineer | 15 | `closeguard.rs` (`on_exit`: `if restart { return Exit::Allow; }` as the first line), its comment and the one of `on_run_event`; Q4. After 3b-B, before 3b-C; 3b-B stays valid, no file of `crates/` changes | Q4, failing first |
 | 3b-C | Tester | 40 | none | the round: core, library, runner, `src-tauri`; two real processes and the lock; kill during an unpack, then start |
 
 | ID | Test (`closeguard.rs` unless named) |
@@ -647,14 +657,14 @@ The failure is the `sh` of a test that dies, not vuretro's code. No retry is add
 | Q1 | An unpack runs and Steam runs: `Ask`, and `steam_runs` is not called |
 | Q2 | After Quit: `CloseSteam`; after Steam was closed: `Allow`. After Keep working: `Ask` again |
 | Q3 | Steam is closing: `Hold`, and neither question is asked |
-| Q4 | Restart: never `Ask`; `CloseSteam` when Steam runs |
+| Q4 | Restart: always `Allow`, for `Idle`, `Closing` and `Closed`; neither the unpack nor Steam is looked at |
 | Q5 | No unpack: as `quit_step` today (its old cases) |
 | Q6 | `menu.rs`: the source has no `.quit()`, and has the item `quit` with `CmdOrCtrl+Q` |
 | Q7 | `update.rs`, a small function: refused while an unpack runs, else not |
 
 **3b does not wait for WIN-41.** They meet only in `ports.rs` and `service.rs`, in other places; the later one merges `main` first. `main.rs` is free now; SEC-AUDIT-1.3 step 2 and 1.1 also want it, so one at a time.
 
-**Only a real run shows:** Cmd+Q, the red button and the menu during an unpack; the same with Steam open; that the dialog comes to the front.
+**Only a real run shows:** Cmd+Q, the red button and the menu during an unpack; the same with Steam open; that the dialog comes to the front; an update with Steam open: Steam stays, the new vuretro shows it as running, and Cmd+Q then closes it.
 
 ## 11g. Steps 4b, 2 and 5b against today's code (TA, 2026-12-29)
 
