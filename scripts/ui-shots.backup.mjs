@@ -71,7 +71,16 @@ export async function runBackup(page, sc, waitFor, openSettings) {
   };
   const fits = async (what) => bad.push(...fitProblems(await page.evaluate(MEASURE(what, '.toast', ['.toast', '.toast .body'], ['.toast']))));
 
-  await openSettings(page, 'data');
+  const settings = async () => {
+    if (sc.kind === 'settings') return openSettings(page, 'data');
+    // a Home scenario starts with no remembered tab
+    await page.evaluate(`(() => { document.querySelector('.tile[title^="Settings"]').click(); return true; })()`);
+    await waitFor(page, `!!document.querySelector('#stab-data')`, 'the tabs');
+    await page.evaluate(`(() => { document.querySelector('#stab-data').click(); return true; })()`);
+    await waitFor(page, `!!document.querySelector('#spanel-data')`, 'the Data tab');
+  };
+  if (sc.kind === 'home') await waitFor(page, `!!document.querySelector('.tile[title^="Settings"]')`, 'the Settings tile');
+  await settings();
   await waitFor(page, `[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Back up…')`, 'the Back up button');
   if (sc.variant === 'backup-made') {
     for (const count of [250, 3]) {
@@ -132,7 +141,7 @@ export async function runBackup(page, sc, waitFor, openSettings) {
   } else {
     for (const [what, text] of [['made', made(3)], ['made', REFUSALS.made[0].join('\n')], ['made', REFUSALS.made[1].join('\n')], ['restored', REFUSALS.restored[2].join('\n')]]) {
       await clear();
-      if (!(await page.evaluate(`!!document.querySelector('#spanel-data')`))) await openSettings(page, 'data');
+      if (!(await page.evaluate(`!!document.querySelector('#spanel-data')`))) await settings();
       await says({ [what]: text });
       if (what === 'made') await press('Back up…');
       else await restore().then(() => press('Restore'));
