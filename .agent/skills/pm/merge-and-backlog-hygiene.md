@@ -15,8 +15,9 @@ After a Tester PASS on a level 1 or 2 branch, after any merge, and when closing 
 ## Steps
 1. Merge only with a PASS test report (or, for the scoped small work, the Tester's recorded verdict). No PASS, no merge (AGENT.md, process.md step 5).
 2. Put the verdict in the merge message in one sentence of user-visible change, then the Tester line: what was run with counts, "0 defects", the open points, and "not yet checked in the app" when nobody looked on screen. Examples: a279847, 6dfd03a, 2f6eec5.
-3. Before the push, compare the merge with the tree named in the test report (process.md, "How often", PRO-40). Same code: no check is repeated, and the merge record says so. Other code: run the decision-table checks for the merged diff with the build command of PRO-40. The full suite only when the user says "test all". If a check fails, stop all other merges.
+3. Before the push, compare the merge with the tree named in the test report (process.md, "How often", PRO-40). Same code: no check is repeated, and the merge record says so. Other code: run the decision-table checks for the merged diff with the build command of PRO-40 and PRO-41. The full suite only when the user says "test all". If a check fails, stop all other merges.
 4. Push to `main` without `--force`; fix mistakes with a new commit, never rewrite handed-over history (PRO-22). Never push before PASS. CI is off by the user's choice: say so, do not claim a CI result.
+   After a merge with code: `git tag -a good/<ID>` on it, with the checks run and the page's key in the text (PRO-41). Never move, force or push it.
 5. Update the backlog, PLAN and CHANGELOG in the same session (see below).
 6. Clean up the item's worktrees and merged branch by process.md PRO-36, before reporting the item done. Read-only checks first: `git worktree list --porcelain` (lock), `git -C <path> status --porcelain --ignored`, `git merge-base --is-ancestor <head> main`, `lsof` and `ps` for the path. Then `git worktree remove <path>` and `git branch -d <branch>`. List what is kept and why.
 
