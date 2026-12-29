@@ -10,6 +10,8 @@ Role: ta
 
 # Tech design: archives in the PC install wizard (WIZ-ARCHIVE, with ZIP-SPACE and ZIP-PROGRESS)
 
+**What is left is in 11f (step 3b, quitting) and 11g (steps 4b, 2, 5b), of 2026-12-29. Where they differ from older sections, they count.**
+
 **Decisions made (2026-12-14, the stakeholder: "theo khuyến nghị, chấp nhận hết")**: (1) ADR-004 is Accepted as recommended (A1, B1, C1, D1, E); (2) the rar cancel limit is accepted: rar stops after the current entry, the message says so, no custom FFI (section 3.1 option A); (3) REQ-WIZA-58 runtimes apply to both the archive case (b) and the existing picked-folder branch, one shared `PlaceSource::Folder` path (section 5.3, the "not recommended" alternative is rejected). Nothing in sections 3.1, 3.2 to 3.4 and 5.3 is open any more.
 
 Level 2. Nothing here was built or run (see "Not verified"). Evidence labels: **read** (source or file read in this session), **opinion** (my judgement, no evidence), **rev-3** (a rule that revision 3 of the spec took from the Domain-expert report and the stakeholder confirmed; the facts behind some of them stay hypotheses until a real run, and the design says which).
@@ -653,6 +655,105 @@ The failure is the `sh` of a test that dies, not vuretro's code. No retry is add
 **3b does not wait for WIN-41.** They meet only in `ports.rs` and `service.rs`, in other places; the later one merges `main` first. `main.rs` is free now; SEC-AUDIT-1.3 step 2 and 1.1 also want it, so one at a time.
 
 **Only a real run shows:** Cmd+Q, the red button and the menu during an unpack; the same with Steam open; that the dialog comes to the front.
+
+## 11g. Steps 4b, 2 and 5b against today's code (TA, 2026-12-29)
+
+Read at main 8640b5d2, nothing run. Where this differs from sections 4 to 7, 11 or 11a, this counts. Line numbers move; the names count.
+
+### Step 4b: the question
+| The design says | The code | Correction |
+|---|---|---|
+| `resolve` continues as Game | `Decision::Ask(Vec<Choice>)` drops the game's folder and what is to be pruned, which `Found::Game` needs | `Decision::Ask { choices, root, prune }`. For a picked program they are used exactly as for a game that was clear. The whole `root` is moved, also when a second program or the installer lies in it: taking only the program's own folder could lose `Data/` beside `Bin/` |
+| `choices: [{rel, what, preselected}]` | `ArchiveChoice` is the same, but the screen shows a size in each row (T41) | add `size: u64` to `Choice` and `ArchiveChoice`; `decide` has it. Nothing sends `ask` yet, so no reader breaks |
+| the job waits in the job map | `Job.found` says what was found, and `install_job_files` in `wine_installer.rs` matches it | **a second map**, `asking`, in `native_installer.rs`, with its own type (staging, archive, name, choices, root, prune). An open question then cannot be installed, by its type, and **`wine_installer.rs` is not touched** |
+| the stale jobs are discarded at the next unpack | only `jobs` | both maps; `discard_pc_archive` looks in both |
+
+`resolve_pc_archive(job, choice)`: claims `pc-install` like the unpack (else `Busy`); compares `choice` with the stored rows and never uses it as a path; reads the installer or disc with `inspect_installer`; moves the job to `jobs`; answers with `installer`, `disc` or `game`. An unknown choice or a failed read removes the staging and gives `Io`, as at the unpack. An unknown job: `Io`, nothing is touched. "None of these" is `discard_pc_archive`, no new command.
+
+**4b may be merged before 5b:** today's page already turns `ask` into the failure notice and discards the job (`archiveReducer`, `orphan`).
+
+REQ-WIZA-32 is built in the backend; one figure on the page is wrong (5b). REQ-WIZA-52 to 54 need nothing more in this step. Not in it: WIZ-ARCHIVE-4A-ZIPPROT, `pc_archive_status` (no one needs it).
+
+Files: `archive/decide.rs`, `archive/job.rs`, `adapters/native_installer.rs`, `core` `pcprofile.rs`, `ports.rs`, `service.rs`, `src-tauri` `commands/pc.rs` and the list in `main.rs`.
+
+| ID | Test |
+|---|---|
+| A1 | `decide`: the ask rows carry the size, and `root` and `prune` equal those of the same tree without the second program |
+| A2 | Two programs: `ask`, staging kept; resolve the second; install: that program plays first |
+| A3 | Installer and game: resolve each; the right `Found`, the right `info` |
+| A4 | A `choice` that is not a row, also `../x` and an absolute path: `Io`, staging gone, nothing outside read |
+| A5 | Install while the question is open: refused, nothing changed. Discard while open: staging gone. A new unpack: the old question's staging gone |
+| A6 | `core`: resolve while an install runs gives `Busy`, and the question stays open |
+| A7 | The JSON of `ask` and of the three answers, as section 6 has it with `size` |
+
+### Step 2: the honest copy branch
+| The design says | The code | Correction |
+|---|---|---|
+| 4.3: the check is in `install_into`, before `copy_tree` | by then the engine was fetched, `<id>/` and the whole Windows were made. REQ-WIZA-70 wants no folder at all | the check goes into `install_game_logged`, for a chosen file in the "installed already" branch, **after the name checks and before `locate_or_fetch`** |
+| 4.3: `preinstalled` is forced to false for `.msi` | then the installer would run although the person said "installed already"; REQ-WIZA-72 wants the message of REQ-WIZA-70 | the spec counts: `.msi` with that choice gives the message, nothing is run. For the BA: the sentence "No game program (.exe) was found in this folder" is untrue when a game program lies beside the `.msi` |
+| REQ-WIZA-71: the text of `rank_installed` is replaced in the copy branch | `rank_installed` fails only when there is **no** program at all; with only helpers it succeeds and a helper becomes the game | after `Place::Copy`: when no new program is a real one, the text of REQ-WIZA-71. After `Place::Move`, where the files were not copied: the text of `NoGameProgram`. The installer branch keeps its behaviour and its text |
+| `has_game_program` new | `programs_under`, `is_helper` and `in_installer_engine` are there | the function is these three together, over a folder; it follows no links |
+| `copy_tree` needs a guard against link loops | still so (`is_dir()` follows links); `copy_root` uses it for disc folders too | links are followed as today, but a link to a folder that is being copied already (the list of real folders above it) is left out, with a log line. That also ends two links that point to each other |
+
+Two callers must not change: discs that are folders (`copy_root`) and the archive's move. `gptk.rs` has a `copy_tree` of its own: not touched.
+
+Files: `wine_installer.rs` only. Its texts reach the page as they are.
+
+| ID | Test |
+|---|---|
+| B1 | A folder with `readme.txt`, `data.bin`, `a.dll`, and one with only `unins000.exe`: the message; no engine is asked for, no `<id>/`, the list of `native/` as before |
+| B2 | `.msi` with "installed already": the message, Wine is not called |
+| B3 | The programs are gone after the copy, and only a helper is left after the copy: the text of 71, nothing is added |
+| B4 | An installer that leaves nothing: the old text; the three tests that hold it today stay as they are |
+| B5 | A link to its own parent folder, and two links in a circle: the copy ends, all real files are there. A plain link to a file and to another folder: copied as today |
+
+### Step 5b: the page and the guides
+Built already in 5a: the result cards, the tight-space block, all failure texts. Left:
+
+| Part | What the code needs |
+|---|---|
+| The question (S8, T40 to T43) | `archiveReducer`: phase `asking` with the rows and the choice; `TEMP_ASK` goes. `isBusy` stays false in it. A radio list in `PcWizard.svelte`; Next calls `resolvePcArchive`, then the existing hand-over |
+| **Leaving while the question is open** | `releaseArchive` knows the job only through `w.archive`, which is set after the hand-over. In `asking` it must take `arc.outcome.job`, else Cancel, another file and closing the wizard leave the files until the next unpack or start |
+| REQ-WIZA-32, one figure | the text "about N GB is assumed" uses `unpacked_bytes`; the spec wants N **with the margin**: `plan.space.needed` |
+| `mock.js`, `api.js` | `resolve_pc_archive`; a scenario `#archive=ask`. The backlog rows WIZ-ARCHIVE-MOCK and -SHOTS stay their own, but for this one picture |
+| Guides | `PC-INSTALL.md` has its archive part (REQ-WIZA-60). Take out "(hypothesis: ...)" there. **`USAGE.md` has no word about archives of Windows games** (REQ-WIZA-61): one sentence in its Windows part. REQ-WIZA-62 is done |
+
+**The question at quitting (S14): a choice for the PM and the Designer.**
+
+| Option | For | Against | Cost |
+|---|---|---|---|
+| **A. Keep the system's dialog of 3b (recommended)** | same words; also answers when the page hangs or is hidden; built | does not look like the app's own boxes (VW42) | 0 |
+| B. The app's own box, as the screen spec and 11e have it | one look | one more event and one more command for the answer; a page that does not answer would make vuretro impossible to quit, so it needs a second way out | 40 min and a test round |
+
+With A: VW42 is checked by the words only, 11e point 1 ("no system dialog left") falls, and the event `pc-archive-close-asked` goes out of INTERFACE-SPEC. The plan below assumes A.
+
+| ID | Test |
+|---|---|
+| C1 | Reducer: `ask`, choose, answer, failure, reset; a late answer of an older file is dropped |
+| C2 | Cancel, another file and closing in `asking` each discard the job, once |
+| C3 | "None of these": discarded, T43, the file button has the focus |
+| C4 | Words T40 to T43; at most 5 rows and the last one; arrow keys, Enter, the pad (VW20 to VW28) |
+| C5 | The assumed size is the figure with the margin |
+| C6 | `USAGE.md` and `PC-INSTALL.md`: the text search of REQ-WIZA-60 and 61, by reading |
+
+### Order and slices
+| # | Slice | Who | Min | Waits for |
+|---|---|---|---|---|
+| 1 | 3b-A, 3b-B, 3b-C (11f) | Engineer, Tester | 40, 40, 40 | nothing |
+| 2 | 4b-1: `decide`, `job`, the map, A1 to A5 | Engineer | 45 | 3b merged (same places in `job.rs`, `native_installer.rs`) |
+| 3 | 4b-2: `core`, command, A6, A7, handoff | Engineer | 25 | 4b-1 |
+| 4 | test of 4b | Tester | 35 | 4b-2 |
+| 5 | 2: B1 to B5, handoff | Engineer | 45 | **WIN-41 merged** (`wine_installer.rs`: one item at a time) |
+| 6 | test of 2 | Tester | 30 | slice 5 |
+| 7 | 5b-1: reducer, list, leaving, C1 to C5 | Engineer | 45 | 4b merged |
+| 8 | 5b-2: mock, one picture scenario, guides, changelog, handoff | Engineer | 30 | 5b-1 |
+| 9 | test of 5b | Tester | 40 | 5b-2 |
+| 10 | WIZ-ARCHIVE-CRASH | | | 3b and 2 merged, as before |
+
+- **Only step 2 must wait for WIN-41.** 3b and 4b meet it in `ports.rs` and `service.rs` only: WIN-41 adds a field to `NativeSpec` and `Running`, these add methods beside the archive ones. The later one merges `main` first.
+- Step 2 and 4b share no file, so step 2 may go first if WIN-41 is merged first. 5b needs 4b, not 2.
+- No new ADR: ADR-004 names the command and the outcome; `size` is a new field of a row that no build has sent. INTERFACE-SPEC 2.3 follows after the merge of 4b (TA).
+- **Real runs that no test replaces:** an archive with an installer and a game in it; a picked folder without a program; a kill during an unpack and the next start.
 
 ## 12. Risks, deviations to raise, and items for the PM
 
