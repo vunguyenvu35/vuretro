@@ -1,4 +1,4 @@
-use super::data_health::DataHealth;
+use super::data_health::{self, DataHealth, DataNotices, Notices, StartKind, Why};
 use super::lenient::{self, Found};
 use super::storage;
 use crate::safe_file;
@@ -29,13 +29,21 @@ pub(super) struct DataFiles {
     paths: Paths,
     /// Loads and saves of the library and the settings follow one another (R13).
     files: Mutex<Files>,
+    listener: Mutex<Option<Listener>>,
 }
+
+type Listener = Arc<dyn Fn(&DataNotices) + Send + Sync>;
 
 /// What is known about the two files between a load and the next save.
 #[derive(Default)]
 struct Files {
     settings: State,
     library: State,
+    /// What the last failed save should have written, until a save works or a load puts something
+    /// else in its place: a restored file must not get the old values back.
+    waiting_settings: Option<Settings>,
+    waiting_library: Option<Library>,
+    notices: Notices,
     /// The linked folder that the settings file named when it was last read or written.
     linked: Option<String>,
     /// The linked folder may be lost, and the game folders are not marked yet (R14).
@@ -50,6 +58,8 @@ struct Files {
     /// Lines that `data.log` could not take, for example because the disk is full.
     unlogged: Vec<String>,
 }
+
+type Library = HashMap<String, GameMeta>;
 
 /// Whether a save may write over the file.
 #[derive(Default, Clone, Copy)]
@@ -77,13 +87,19 @@ enum Read {
 }
 
 /// One of the two files that are read part by part and never written over without a copy.
-pub(super) trait DataFile: Serialize + Default {
+trait DataFile: Serialize + Default + Clone {
     /// The first part of the names of its copies.
     const STEM: &'static str;
+    const FILE: data_health::DataFile;
     fn path(paths: &Paths) -> PathBuf;
     fn state(files: &mut Files) -> &mut State;
+    fn waiting(files: &mut Files) -> &mut Option<Self>;
     /// `None`: nothing of it can be used.
     fn read(raw: &Value) -> (Option<Self>, Found);
+    /// The library: how many of its entries lost something. `replaced`: some byte was not valid.
+    fn damaged_games(_raw: &Value, _replaced: bool) -> Option<usize> {
+        None
+    }
     /// After each look at the file: `self` is what the app goes on with. An error: the game folders
     /// could not be marked.
     fn looked(&self, _read: Read, _files: &mut Files, _paths: &Paths) -> io::Result<()> {
@@ -100,11 +116,15 @@ pub(super) trait DataFile: Serialize + Default {
 
 impl DataFile for Settings {
     const STEM: &'static str = "settings";
+    const FILE: data_health::DataFile = data_health::DataFile::Settings;
     fn path(paths: &Paths) -> PathBuf {
         paths.settings_file()
     }
     fn state(files: &mut Files) -> &mut State {
         &mut files.settings
+    }
+    fn waiting(files: &mut Files) -> &mut Option<Self> {
+        &mut files.waiting_settings
     }
     fn read(raw: &Value) -> (Option<Self>, Found) {
         lenient::read(raw)
@@ -180,9 +200,9 @@ pub(super) fn linked_folder_on_disk(paths: &Paths) -> Option<Option<String>> {
 }
 
 fn linked_folder_in(settings_file: &[u8]) -> Option<Option<String>> {
-    let (settings, found) = parse::<Settings>(settings_file);
-    let read = how_read(&settings, found);
-    known_link(&settings?, read)
+    let Parsed { value, found, .. } = parse::<Settings>(settings_file);
+    let read = how_read(&value, found);
+    known_link(&value?, read)
 }
 
 /// Before the settings file is replaced by one with these bytes, as a restore does: marks the game
@@ -204,13 +224,17 @@ fn how_read<T>(value: &Option<T>, found: Found) -> Read {
     }
 }
 
-impl DataFile for HashMap<String, GameMeta> {
+impl DataFile for Library {
     const STEM: &'static str = "library";
+    const FILE: data_health::DataFile = data_health::DataFile::Library;
     fn path(paths: &Paths) -> PathBuf {
         paths.library_file()
     }
     fn state(files: &mut Files) -> &mut State {
         &mut files.library
+    }
+    fn waiting(files: &mut Files) -> &mut Option<Self> {
+        &mut files.waiting_library
     }
     fn read(raw: &Value) -> (Option<Self>, Found) {
         let mut all = Found::default();
@@ -226,6 +250,14 @@ impl DataFile for HashMap<String, GameMeta> {
         }
         (Some(games), all)
     }
+    fn damaged_games(raw: &Value, replaced: bool) -> Option<usize> {
+        let mark = char::REPLACEMENT_CHARACTER;
+        let damaged = |(path, entry): &(&String, &Value)| {
+            lenient::read::<GameMeta>(entry).1.bad > 0
+                || (replaced && (path.contains(mark) || entry.to_string().contains(mark)))
+        };
+        Some(raw.as_object()?.iter().filter(damaged).count())
+    }
 }
 
 /// `logs/data.log` is emptied before the next line when it is larger than this.
@@ -238,6 +270,7 @@ impl JsonStore {
         let data = Arc::new(DataFiles {
             paths: paths.clone(),
             files: Mutex::default(),
+            listener: Mutex::default(),
         });
         JsonStore { paths, data }
     }
@@ -249,6 +282,7 @@ impl JsonStore {
 
     /// See [`DataFiles::save_with`].
     #[cfg(test)]
+    #[allow(private_bounds)] // the tests beside this file only call it
     pub(super) fn save_with<T: DataFile>(
         &self,
         value: &T,
@@ -264,12 +298,46 @@ impl DataFiles {
         self.files.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    pub(super) fn notices(&self) -> DataNotices {
+        self.files().notices.now.clone()
+    }
+
+    pub(super) fn on_change(&self, f: Listener) {
+        *self.listener.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    /// Does `work` under the lock. When that changed the notices, the listener is told after the
+    /// lock is released, so it may ask for them.
+    fn with_files<R>(&self, work: impl FnOnce(&mut Files) -> R) -> R {
+        let mut files = self.files();
+        let before = files.notices.now.clone();
+        let result = work(&mut files);
+        let changed = files.notices.now != before;
+        let now = changed.then(|| {
+            files.notices.now.seq += 1;
+            files.notices.now.clone()
+        });
+        drop(files);
+        if let Some(now) = now {
+            // a copy: this lock is not held either while it runs
+            let listener = (self.listener.lock())
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            if let Some(tell) = listener {
+                tell(&now);
+            }
+        }
+        result
+    }
+
     fn load<T: DataFile>(&self) -> T {
-        self.look::<T>(&mut self.files())
+        self.with_files(|files| self.look::<T>(files))
     }
 
     /// Reads the file and learns whether a save may write over it.
     fn look<T: DataFile>(&self, files: &mut Files) -> T {
+        *T::waiting(files) = None;
+        files.notices.loaded(T::FILE);
         let (value, read) = self.read_and_copy::<T>(files);
         if let Err(e) = value.looked(read, files, &self.paths) {
             let what = format!("games not marked, {}", error_kind(&e));
@@ -291,11 +359,20 @@ impl DataFiles {
             }
             Err(e) => {
                 *T::state(files) = State::Unreadable(e.kind());
+                let (kind, show) = match leads_nowhere(&path) {
+                    true => (StartKind::Away, None),
+                    false => (StartKind::Unreadable, Some(path.as_path())),
+                };
+                files.notices.found(T::FILE, kind, None, show);
                 self.log(files, &path, &format!("unreadable, {}", error_kind(&e)));
                 return (T::default(), Read::Lost);
             }
         };
-        let (value, found) = parse::<T>(&bytes);
+        let Parsed {
+            value,
+            found,
+            games,
+        } = parse::<T>(&bytes);
         *T::state(files) = State::Clean;
         let read = how_read(&value, found);
         let newer = read == Read::Newer;
@@ -305,18 +382,30 @@ impl DataFiles {
             Some(_) => format!("damaged, {} bad, {} unknown", found.bad, found.unknown),
             None => "damaged, whole file".to_string(),
         };
-        let copy = match self.copy::<T>(&bytes, newer) {
-            Ok(name) => format!("copy {name}"),
+        // `Some`: to be told, with the copy if there is one; the same damage is told once
+        let (copy, tell) = match self.copy::<T>(&bytes, newer) {
+            Ok((copy, new)) => (
+                format!("copy {}", name_of(&copy)),
+                new.then_some(Some(copy)),
+            ),
             Err(e) => {
                 *T::state(files) = State::CopyDue { newer };
-                format!("no copy, {}", error_kind(&e))
+                (format!("no copy, {}", error_kind(&e)), Some(None))
             }
         };
+        if let (Some(copy), false) = (tell, newer) {
+            let (kind, games) = match value {
+                Some(_) => (StartKind::Part, games),
+                None => (StartKind::Whole, None),
+            };
+            files.notices.found(T::FILE, kind, games, copy.as_deref());
+        }
         self.log(files, &path, &format!("{what}, {copy}"));
         (value.unwrap_or_default(), read)
     }
 
-    fn copy<T: DataFile>(&self, bytes: &[u8], newer: bool) -> io::Result<String> {
+    /// The copy, and whether it is new.
+    fn copy<T: DataFile>(&self, bytes: &[u8], newer: bool) -> io::Result<(PathBuf, bool)> {
         let kind = if newer { "-newer" } else { "" };
         let dir = self.paths.data_dir().join("damaged");
         safe_file::keep_copy(
@@ -325,38 +414,113 @@ impl DataFiles {
             &format!("{}{kind}", T::STEM),
             SystemTime::now(),
         )
+        .map(|(name, new)| (dir.join(name), new))
     }
 
     fn save<T: DataFile>(&self, value: &T) {
         self.save_with(value, |f, bytes| f.write_all(bytes));
     }
 
-    /// `write` puts the bytes in the file; the tests pass one that fails.
+    /// `write` puts the bytes in the file; the tests pass one that fails. A save that works also
+    /// saves the other file, if it waits.
     fn save_with<T: DataFile>(
         &self,
         value: &T,
         write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
     ) {
-        let mut files = self.files();
-        let files = &mut *files;
+        self.with_files(|files| {
+            if self.try_save(files, value, true, write) {
+                self.save_waiting(files);
+            }
+            self.note_unsaved_link(files);
+        });
+    }
+
+    /// One more try for all that waits; nothing is written when nothing does.
+    pub(super) fn retry(&self) {
+        self.with_files(|files| {
+            self.save_waiting(files);
+            self.note_unsaved_link(files);
+        });
+    }
+
+    fn save_waiting(&self, files: &mut Files) {
+        self.save_if_waiting::<Settings>(files);
+        self.save_if_waiting::<Library>(files);
+    }
+
+    fn save_if_waiting<T: DataFile>(&self, files: &mut Files) {
+        // cloned: it must still wait when the try ends in a panic
+        if let Some(value) = T::waiting(files).clone() {
+            self.try_save(files, &value, false, |f, bytes| f.write_all(bytes));
+        }
+    }
+
+    /// Whether it worked. If not, the value waits. `asked`: the app wants this save.
+    fn try_save<T: DataFile>(
+        &self,
+        files: &mut Files,
+        value: &T,
+        asked: bool,
+        write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+    ) -> bool {
         let path = T::path(&self.paths);
-        let saved = self
-            .may_write_over::<T>(files, &path)
-            .and_then(|()| value.before_write(files, &self.paths))
-            .and_then(|()| Ok(serde_json::to_vec_pretty(value)?))
-            .and_then(|bytes| safe_file::replace(&path, |f| write(f, &bytes)));
+        let saved = self.write_over(files, value, &path, write);
         match saved {
             Ok(()) => {
                 *T::state(files) = State::Clean;
+                *T::waiting(files) = None;
+                files.notices.saved(T::FILE);
                 value.written(files, &self.paths);
                 self.write_log(files);
+                true
             }
-            Err(e) => {
+            Err((why, e)) => {
+                if asked {
+                    *T::waiting(files) = Some(value.clone());
+                }
                 value.not_written(files);
-                self.log(files, &path, &format!("not saved, {}", error_kind(&e)));
+                // our own tries come with every change: one line for each cause
+                if files.notices.not_saved(T::FILE, why, asked) || asked {
+                    self.log(files, &path, &format!("not saved, {}", error_kind(&e)));
+                }
+                false
             }
         }
-        self.note_unsaved_link(files);
+    }
+
+    fn write_over<T: DataFile>(
+        &self,
+        files: &mut Files,
+        value: &T,
+        path: &Path,
+        write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+    ) -> Result<(), (Why, io::Error)> {
+        // a full disk is the cause at any stage; a link that leads nowhere next to it
+        let because = |why: Why| {
+            move |e: io::Error| match e.kind() {
+                io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => (Why::DiskFull, e),
+                _ if leads_nowhere(path) => (Why::Away, e),
+                _ => (why, e),
+            }
+        };
+        if let Err(e) = self.may_write_over::<T>(files, path) {
+            let why = match *T::state(files) {
+                State::Unreadable(io::ErrorKind::AlreadyExists) => Why::Appeared,
+                // the link led nowhere at the load
+                State::Unreadable(io::ErrorKind::NotFound) => Why::Away,
+                State::Unreadable(_) => Why::Unreadable,
+                _ => Why::CannotWrite,
+            };
+            return Err(because(why)(e));
+        }
+        value
+            .before_write(files, &self.paths)
+            .map_err(because(Why::NotMarked))?;
+        serde_json::to_vec_pretty(value)
+            .map_err(io::Error::from)
+            .and_then(|bytes| safe_file::replace(path, |f| write(f, &bytes)))
+            .map_err(because(Why::CannotWrite))
     }
 
     /// Leaves the note that a linked folder is not saved (R16). When it cannot be made, the game
@@ -385,9 +549,10 @@ impl DataFiles {
             State::NotLoaded | State::Clean => {}
             State::CopyDue { newer } => match std::fs::read(path) {
                 Ok(bytes) => {
-                    let name = self.copy::<T>(&bytes, newer)?;
+                    let (copy, _) = self.copy::<T>(&bytes, newer)?;
+                    files.notices.copied(T::FILE, &copy);
                     let kind = if newer { "newer" } else { "damaged" };
-                    self.log(files, path, &format!("{kind}, copy {name}"));
+                    self.log(files, path, &format!("{kind}, copy {}", name_of(&copy)));
                     *T::state(files) = State::Clean;
                 }
                 Err(_) if nothing_at(path) => {
@@ -405,8 +570,7 @@ impl DataFiles {
     /// One line in `logs/data.log`: the app has no other log. `what` never holds a key or a value
     /// of the file, nor the text of a parser's error, which can quote them (R9).
     fn log(&self, files: &mut Files, file: &Path, what: &str) {
-        let name = file.file_name().unwrap_or_default().to_string_lossy();
-        let line = format!(" {name}: {what}\n");
+        let line = format!(" {}: {what}\n", name_of(file));
         // a line that waits already is not repeated: a failing save comes with every change
         let waits = files.unlogged.iter().any(|l| l.ends_with(&line));
         if !waits && files.unlogged.len() < UNLOGGED_LIMIT {
@@ -453,6 +617,16 @@ fn nothing_at(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
 }
 
+/// Whether this is a link to a place that is not there.
+fn leads_nowhere(path: &Path) -> bool {
+    let gone = std::fs::metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+    gone && !nothing_at(path)
+}
+
+fn name_of(file: &Path) -> Cow<'_, str> {
+    file.file_name().unwrap_or_default().to_string_lossy()
+}
+
 /// The system's kind and number of an error, never its text.
 pub(super) fn error_kind(e: &io::Error) -> String {
     match e.raw_os_error() {
@@ -461,19 +635,37 @@ pub(super) fn error_kind(e: &io::Error) -> String {
     }
 }
 
-/// `None`: not JSON, or not a record at the top. An invalid byte inside a text is replaced and
-/// counts as damage; a byte-order mark at the start does not (R3).
-fn parse<T: DataFile>(bytes: &[u8]) -> (Option<T>, Found) {
+struct Parsed<T> {
+    /// `None`: not JSON, or not a record at the top.
+    value: Option<T>,
+    found: Found,
+    /// The library: so many entries lost something.
+    games: Option<usize>,
+}
+
+/// An invalid byte inside a text is replaced and counts as damage; a byte-order mark at the start
+/// does not (R3).
+fn parse<T: DataFile>(bytes: &[u8]) -> Parsed<T> {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     let text = String::from_utf8_lossy(bytes);
-    let replaced = usize::from(matches!(text, Cow::Owned(_)));
-    match serde_json::from_str(&text) {
-        Ok(raw) => {
-            let (value, mut found) = T::read(&raw);
-            found.bad += replaced;
-            (value, found)
-        }
-        Err(_) => (None, Found::default()),
+    let replaced = matches!(text, Cow::Owned(_));
+    let Ok(raw) = serde_json::from_str(&text) else {
+        return Parsed {
+            value: None,
+            found: Found::default(),
+            games: None,
+        };
+    };
+    let (value, mut found) = T::read(&raw);
+    found.bad += usize::from(replaced);
+    // counted only when needed: it reads every entry again
+    let games = (found.bad > 0)
+        .then(|| T::damaged_games(&raw, replaced))
+        .flatten();
+    Parsed {
+        value,
+        found,
+        games,
     }
 }
 

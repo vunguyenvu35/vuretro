@@ -3,7 +3,8 @@
 //! the files themselves are in `store.rs`.
 use super::store::DataFiles;
 use serde::Serialize;
-use std::sync::Arc;
+use std::path::Path;
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 /// One of the two files.
@@ -75,23 +76,118 @@ pub struct DataNotices {
     pub unsaved: Vec<UnsavedNotice>,
 }
 
+/// Keeps the state up to date. A change of it is a change of `now`; the store gives it its `seq`.
+#[derive(Default)]
+pub(super) struct Notices {
+    pub now: DataNotices,
+    last_id: u64,
+    /// Failed saves of the library and of the settings; they never go back.
+    tries: [u64; 2],
+}
+
+impl Notices {
+    fn next_id(&mut self) -> u64 {
+        self.last_id += 1;
+        self.last_id
+    }
+
+    /// The file was loaded: what was known of it is no longer true, and nothing of it waits.
+    pub fn loaded(&mut self, file: DataFile) {
+        self.now.start.retain(|n| n.file != file);
+        self.now.unsaved.retain(|n| n.file != file);
+    }
+
+    /// `loaded` found it like this. `show`: the copy, or the file that cannot be opened.
+    pub fn found(
+        &mut self,
+        file: DataFile,
+        kind: StartKind,
+        games: Option<usize>,
+        show: Option<&Path>,
+    ) {
+        let id = self.next_id();
+        self.now.start.push(StartNotice {
+            id,
+            file,
+            kind,
+            games,
+            copied: show.is_some() && matches!(kind, StartKind::Part | StartKind::Whole),
+            show: show.map(text),
+        });
+    }
+
+    /// The copy that a load could not make is there now.
+    pub fn copied(&mut self, file: DataFile, copy: &Path) {
+        for n in self.now.start.iter_mut().filter(|n| n.file == file) {
+            n.copied = true;
+            n.show = Some(text(copy));
+        }
+    }
+
+    pub fn saved(&mut self, file: DataFile) {
+        self.now.unsaved.retain(|n| n.file != file);
+        let not_opened = [StartKind::Unreadable, StartKind::Away];
+        self.now
+            .start
+            .retain(|n| n.file != file || !not_opened.contains(&n.kind));
+    }
+
+    /// A save failed; `asked`: the app wanted it, it is not our own new try. Returns whether this
+    /// is news: it begins, or the cause is another one.
+    pub fn not_saved(&mut self, file: DataFile, why: Why, asked: bool) -> bool {
+        self.tries[file as usize] += u64::from(asked);
+        let tries = self.tries[file as usize];
+        let same = |n: &&mut UnsavedNotice| n.file == file && n.why == why;
+        if let Some(known) = self.now.unsaved.iter_mut().find(same) {
+            known.tries = tries;
+            return false;
+        }
+        let id = self.next_id();
+        self.now.unsaved.retain(|n| n.file != file);
+        self.now.unsaved.push(UnsavedNotice {
+            id,
+            file,
+            tries,
+            why,
+        });
+        true
+    }
+}
+
+fn text(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
 /// A handle on the data files of a [`super::JsonStore`], for those who do not have the store.
 #[derive(Clone)]
 pub struct DataHealth(pub(super) Arc<DataFiles>);
 
 impl DataHealth {
     pub fn notices(&self) -> DataNotices {
-        DataNotices::default()
+        self.0.notices()
     }
 
     /// `f` gets the new state after each change, on the thread that made the change; it replaces
     /// the `f` of before. No lock of the store is held then, but the caller's own may be: `f` must
     /// not call `App`. A state with a lower `seq` can come after a newer one.
-    pub fn on_change(&self, _f: impl Fn(&DataNotices) + Send + Sync + 'static) {}
+    pub fn on_change(&self, f: impl Fn(&DataNotices) + Send + Sync + 'static) {
+        self.0.on_change(Arc::new(f));
+    }
 
     /// Tries once more to save what waits, as before closing. Returns when that is done, well or
     /// not, or when the time is up. Writes nothing when nothing waits.
-    pub fn retry_within(&self, _limit: Duration) {}
+    pub fn retry_within(&self, limit: Duration) {
+        let (done, wait) = mpsc::channel();
+        let data = self.0.clone();
+        // a thread of its own: a drive that does not answer must not hold up the closing
+        let started = std::thread::Builder::new().spawn(move || {
+            data.retry();
+            let _ = done.send(());
+        });
+        if started.is_ok() {
+            let _ = wait.recv_timeout(limit);
+        }
+    }
 }
 
 #[cfg(test)]

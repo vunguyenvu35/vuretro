@@ -510,3 +510,20 @@ fn the_notices_have_the_names_of_the_contract() {
         })
     );
 }
+
+/// N40: no lock at all is held, so a listener that is slow or replaces itself blocks nobody.
+#[test]
+fn the_listener_may_put_another_in_its_place() {
+    let b = Bed::library("{}");
+    let (tell, told) = mpsc::channel();
+    let health = b.health.clone();
+    b.health.on_change(move |_| {
+        health.on_change(|_| {});
+        let _ = tell.send(());
+    });
+    let store = b.store;
+    std::thread::spawn(move || {
+        store.save_with(&played(1), |_, _| Err(io::ErrorKind::StorageFull.into()));
+    });
+    told.recv_timeout(LONG).expect("told, and not blocked");
+}
