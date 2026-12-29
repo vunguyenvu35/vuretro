@@ -422,7 +422,7 @@ fn a_list_that_cannot_be_read_says_that_something_is_missing() {
             "{what}"
         );
         // a restore does not write it, and is still possible
-        b.backup.restore_backup(&b.dest(), Path::new("")).unwrap();
+        b.backup.restore_after_copy(&b.dest()).unwrap();
         assert!(!b.data(MISSING).exists());
     }
 }

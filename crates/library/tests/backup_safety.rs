@@ -274,7 +274,10 @@ fn the_safety_copy_holds_the_covers_that_are_replaced() {
     let b = Bed::new();
     b.app.restore_backup(&b.zip()).unwrap();
     assert_eq!(b.read("covers/a.png"), "in the backup");
-    b.app.restore_backup(b.copy().to_str().unwrap()).unwrap();
+    // the next copy can fall into the same second and get the same name
+    let copy = b.dir.path().join("copy.zip");
+    fs::rename(b.copy(), &copy).unwrap();
+    b.app.restore_backup(copy.to_str().unwrap()).unwrap();
     assert_eq!(b.read("covers/a.png"), "newer");
     assert_eq!(b.read("saves/a.srm"), "newer");
 }

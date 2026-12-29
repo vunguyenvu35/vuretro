@@ -16,12 +16,50 @@ pub fn no_safety_copy(e: &str) -> String {
     if e.starts_with(NO_ROOM) {
         "Not enough room for a copy of what you have now\n\
          Nothing was restored. Free some space, then restore again."
+    } else if e.starts_with(NOTHING_READ) {
+        "Nothing was restored, and nothing was changed\n\
+         Vuretro could not read what you have now, so it could not copy it first.\n\
+         Check that the Vuretro data folder can be opened, then restore again."
     } else {
         "Vuretro could not make a copy of what you have now\n\
          Nothing was restored. Check that your account can change the “backups” folder, then \
          restore again."
     }
     .to_string()
+}
+
+/// The message of a restore that was refused, because it would replace `lost` (one or more) and the
+/// safety copy does not hold that.
+pub fn not_copied(lost: &[LeftOut]) -> String {
+    let (what, last) = match lost {
+        [one] => (
+            "this first, and the restore would replace it",
+            match one.why {
+                Why::Unreadable => {
+                    "Check that it can be opened, or move it to another folder, then restore again."
+                }
+                Why::Link | Why::NotFile => "Move it to another folder, then restore again.",
+                Why::Away => {
+                    "It leads to a place that is not there. If that is a drive, connect it, then \
+                     restore again."
+                }
+            },
+        ),
+        _ => (
+            "these first, and the restore would replace them",
+            "Check these places, or move them to another folder, then restore again.",
+        ),
+    };
+    let shown = if lost.len() > 3 { 2 } else { lost.len() };
+    let mut text =
+        format!("Nothing was restored, and nothing was changed\nVuretro could not copy {what}:\n");
+    for l in &lost[..shown] {
+        text += &format!("{}\n", l.place);
+    }
+    if lost.len() > shown {
+        text += &format!("and {} more\n", lost.len() - shown);
+    }
+    text + last
 }
 
 /// Top-level entries of the data folder a backup may hold. Anything else in a backup file
@@ -162,8 +200,9 @@ impl LeftOut {
             "covers" => (Area::Covers, "Cover pictures"),
             _ => return None,
         };
-        let place = if why == Why::Away {
-            // it can go away halfway
+        // a single file is there or not; a folder can go away halfway
+        let single = matches!(area, Area::Settings | Area::Library);
+        let place = if why == Why::Away && !single {
             format!("{name}, all or in part")
         } else if file == top {
             name.to_string()

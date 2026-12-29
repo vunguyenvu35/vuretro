@@ -479,7 +479,7 @@ impl App {
     /// (`backups/before-restore-<time>.zip`), and what the app holds in memory is reloaded.
     pub fn restore_backup(&self, src: &str) -> Result<BackupSummary, String> {
         let archive = self.archive()?;
-        self.inspect_backup(src)?;
+        let contents = self.inspect_backup(src)?;
         let safety = self
             .paths
             .data_dir()
@@ -490,19 +490,14 @@ impl App {
                 &safety,
                 &BackupOptions {
                     saves: true,
-                    covers: false,
+                    // large, so only when the restore replaces them
+                    covers: contents.manifest.includes.iter().any(|i| i == "covers"),
                 }
                 .includes(),
                 env!("CARGO_PKG_VERSION"),
                 now(),
             )
             .map_err(|e| backup::no_safety_copy(&e))?;
-        // BACKUP-SAVES-SKIPPED-1: run B1b-2 looks at what the restore would replace (10d) and has
-        // words for it. Until then a copy that lacks anything stops the restore, as before.
-        if !safety.left_out.is_empty() {
-            let _ = std::fs::remove_file(&safety.path);
-            return Err(backup::no_safety_copy(""));
-        }
         let summary = archive.restore_backup(Path::new(src), Path::new(&safety.path))?;
         *self.settings.lock().unwrap() = self.store.load_settings();
         *self.meta.lock().unwrap() = self.store.load_meta();

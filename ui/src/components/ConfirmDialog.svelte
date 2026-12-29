@@ -71,7 +71,7 @@
     box-shadow: 0 0 0 6px color-mix(in srgb, var(--tone) 8%, transparent), 0 8px 28px color-mix(in srgb, var(--tone) 28%, transparent);
   }
   h2 { font-size: 20px; letter-spacing: -.01em; margin: 0 0 8px; overflow-wrap: anywhere; }
-  .msg { margin: 0 auto; max-width: 32ch; color: var(--muted); font-size: 14px; line-height: 1.5; white-space: pre-line; }
+  .msg { margin: 0 auto; max-width: 32ch; color: var(--muted); font-size: 14px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 
   .warn {
     display: flex; align-items: flex-start; gap: 10px; text-align: left; margin: 18px 0 0; padding: 11px 14px;

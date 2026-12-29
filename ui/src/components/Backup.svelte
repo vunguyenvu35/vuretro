@@ -4,17 +4,21 @@
   import { app } from '../lib/store.svelte.js';
   import { toast, confirmDialog } from '../lib/ui.svelte.js';
   import { backupFileName, formatBytes } from '../lib/layout.js';
+  import { notAllText, missingLine } from '../lib/backupText.js';
 
   let saves = $state(true);
   let covers = $state(false);
   let busy = $state(false);
 
-  async function run(job) {
+  /** These texts have several lines to act on (screen spec of BACKUP-SYSTEM-1, 3c, until B5). */
+  const LONG_ERROR = 20000;
+
+  async function run(job, errorMs) {
     busy = true;
     try {
       await job();
     } catch (e) {
-      toast(String(e), 'error');
+      toast(String(e), 'error', errorMs);
     }
     busy = false;
   }
@@ -24,8 +28,10 @@
       const dest = await api.pickSavePath('Save a backup', backupFileName(), 'zip', 'Vuretro backup');
       if (!dest) return;
       const s = await api.createBackup(dest, saves, covers);
-      toast(`Backup saved: ${s.files} files, ${formatBytes(s.bytes)}\n${s.path}`);
-    });
+      const lacks = notAllText(s);
+      if (lacks) toast(lacks, 'error', LONG_ERROR);
+      else toast(`Backup saved: ${s.files} files, ${formatBytes(s.bytes)}\n${s.path}`);
+    }, LONG_ERROR);
 
   const restore = () =>
     run(async () => {
@@ -38,9 +44,10 @@
         message: [
           `• Made on ${when} by Vuretro ${m.app_version}.`,
           `• Replaces your current settings, favorites, collections, controls, cheats and${m.includes.includes('saves') ? ' saves' : ' (no saves in this backup)'} with the ones in the backup.`,
+          missingLine(m),
           '• Your games, BIOS files and cores are not touched.',
           '• A copy of what you have now is saved first, in the "backups" folder of the Vuretro data folder.',
-        ].join('\n'),
+        ].filter(Boolean).join('\n'),
         confirmLabel: 'Restore',
         danger: true,
       });
@@ -53,7 +60,7 @@
       });
       toast(`Restored ${s.files} files. Reloading…`);
       setTimeout(() => location.reload(), 900);
-    });
+    }, LONG_ERROR);
 
   const exportCsv = () =>
     run(async () => {

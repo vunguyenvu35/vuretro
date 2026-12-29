@@ -1,12 +1,14 @@
 use crate::safe_file;
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
 use std::path::Path;
 use vuretro_core::backup::{
-    missing_list, read_missing_list, restore_target, BackupContents, BackupManifest, BackupSummary,
-    LeftOut, Why, FORMAT, LISTED, LONGEST_LIST, MISSING, NOTHING_READ, NO_ROOM,
+    missing_list, no_safety_copy, not_copied, read_missing_list, restore_target, BackupContents,
+    BackupManifest, BackupSummary, LeftOut, Why, FORMAT, LISTED, LONGEST_LIST, MISSING,
+    NOTHING_READ, NO_ROOM,
 };
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::Archive;
@@ -195,6 +197,86 @@ impl ZipBackup {
         Ok(made)
     }
 
+    /// An error when one of `targets`, which a restore replaces, is there and is not in the safety
+    /// copy. What else the copy lacks is only logged: the restore does not touch it.
+    fn check_copied(&self, targets: &[&Path], safety: &Path) -> Result<(), String> {
+        let (held, lacks, more) = self.held_by(safety).map_err(|e| {
+            log::warn!("the copy before a restore cannot be read: {e}");
+            no_safety_copy("")
+        })?;
+        let mut same = None; // looked up only when a name is not enough
+        let mut lost: Vec<LeftOut> = Vec::new();
+        for target in targets {
+            let Some(rel) = self.rel(target) else {
+                continue;
+            };
+            let name = rel.rsplit('/').next().unwrap_or_default();
+            if held.contains(&rel) || left_on_purpose(name) {
+                continue;
+            }
+            let Some((folder, why)) = in_the_way(target, self.paths.data_dir()) else {
+                continue;
+            };
+            let same = same.get_or_insert_with(|| {
+                let all = held.iter().map(|rel| self.paths.data_dir().join(rel));
+                all.filter_map(|path| identity(&path))
+                    .collect::<HashSet<_>>()
+            });
+            if identity(target).is_some_and(|id| same.contains(&id)) {
+                continue; // another spelling of a file that is held
+            }
+            // the copy knows best why, and names a folder once
+            let above = |l: &&LeftOut| {
+                rel.strip_prefix(&l.file)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            };
+            let told = lacks.iter().find(above).cloned();
+            let Some(told) = told.or_else(|| LeftOut::new(&rel, folder, why)) else {
+                continue;
+            };
+            if !lost.iter().any(|l| l.file == told.file) {
+                lost.push(told);
+            }
+        }
+        if !lost.is_empty() {
+            return Err(not_copied(&lost));
+        }
+        if !lacks.is_empty() || more > 0 {
+            let places: Vec<&str> = lacks.iter().map(|l| l.place.as_str()).take(5).collect();
+            let line = format!(
+                "{} backups: the copy before a restore lacks {} place(s) that the restore does not change: {}\n",
+                httpdate::fmt_http_date(std::time::SystemTime::now()),
+                lacks.len() + more,
+                places.join(", ")
+            );
+            // a log that cannot be written stops no restore
+            let _ = super::store::append_log(&self.paths, &line);
+        }
+        Ok(())
+    }
+
+    /// The files a backup holds, by their path in the data folder, and what it says it lacks.
+    fn held_by(&self, zip: &Path) -> io::Result<(HashSet<String>, Vec<LeftOut>, usize)> {
+        let mut zip = zip::ZipArchive::new(File::open(zip)?)?;
+        let mut held = HashSet::new();
+        for i in 0..zip.len() {
+            let entry = zip.by_index(i)?;
+            let name = entry.name().map(|n| n.into_owned()).unwrap_or_default();
+            if let Some(rel) = name.strip_prefix("data/") {
+                held.insert(rel.to_string());
+            }
+        }
+        let (lacks, more) = missing_in(&mut zip);
+        Ok((held, lacks, more))
+    }
+
+    /// The path in the data folder, with `/`.
+    fn rel(&self, path: &Path) -> Option<String> {
+        let rel = path.strip_prefix(self.paths.data_dir()).ok()?;
+        let parts = rel.components().map(|c| c.as_os_str().to_string_lossy());
+        Some(parts.collect::<Vec<_>>().join("/"))
+    }
+
     /// Something has this name in the data folder, also a link that leads nowhere, or nobody can
     /// tell.
     fn is_there(&self, rel: &str) -> bool {
@@ -255,13 +337,7 @@ impl ZipBackup {
                     }
                     kind => kind,
                 };
-                // the icons of programs are read again from the programs when missing; a leftover
-                // of a killed save has the whole old file beside it, and the backup itself is
-                // still such a file
-                if name.ends_with(".icon")
-                    || name.ends_with(".icon.tmp")
-                    || safe_file::is_tmp(&name)
-                {
+                if left_on_purpose(&name) {
                     continue;
                 }
                 let why = match kind {
@@ -280,6 +356,59 @@ impl ZipBackup {
             folders.extend(inner.into_iter().rev());
         }
         found
+    }
+}
+
+/// Files that no backup needs: the icons of programs are read again from the programs when missing;
+/// a leftover of a killed save has the whole old file beside it, and a backup that is being
+/// written is still such a file.
+fn left_on_purpose(name: &str) -> bool {
+    name.ends_with(".icon") || name.ends_with(".icon.tmp") || safe_file::is_tmp(name)
+}
+
+/// What a file written to `target` would replace or run into, if anything: whether that is a folder,
+/// and why it is in no backup.
+fn in_the_way(target: &Path, data: &Path) -> Option<(bool, Why)> {
+    match std::fs::symlink_metadata(target) {
+        Ok(m) if m.is_dir() => Some((true, Why::NotFile)),
+        Ok(m) if m.is_symlink() => Some((false, Why::Link)),
+        Ok(m) if m.is_file() => Some((false, Why::Unreadable)),
+        Ok(_) => Some((false, Why::NotFile)),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Some((false, Why::Unreadable)),
+        // nothing, unless a folder above is a link that leads nowhere
+        Err(_) => target
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| *dir != data)
+            .find(|dir| std::fs::symlink_metadata(dir).is_ok())
+            .filter(|dir| std::fs::metadata(dir).is_err())
+            .map(|_| (false, Why::Away)),
+    }
+}
+
+/// Tells whether two paths are the same file, whatever the spelling.
+#[cfg(unix)]
+fn identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.dev(), m.ino()))
+}
+
+#[cfg(not(unix))]
+fn identity(path: &Path) -> Option<std::path::PathBuf> {
+    std::fs::canonicalize(path).ok()
+}
+
+/// What a backup says it lacks, and how many more: see [`read_missing_list`].
+fn missing_in(zip: &mut zip::ZipArchive<File>) -> (Vec<LeftOut>, usize) {
+    let entry = match zip.by_name(MISSING) {
+        Err(zip::result::ZipError::FileNotFound) => return (Vec::new(), 0),
+        entry => entry.map_err(io::Error::from),
+    };
+    let mut text = Vec::new();
+    match entry.and_then(|e| e.take(LONGEST_LIST as u64 + 1).read_to_end(&mut text)) {
+        Ok(_) => read_missing_list(&text),
+        Err(_) => read_missing_list(b""),
     }
 }
 
@@ -484,19 +613,7 @@ impl Archive for ZipBackup {
         let manifest = serde_json::from_str(&text)
             .map_err(|_| "the backup manifest is damaged".to_string())?;
         drop(entry);
-        let (missing, missing_more) = match zip.by_name(MISSING) {
-            Err(zip::result::ZipError::FileNotFound) => (Vec::new(), 0),
-            entry => {
-                let mut text = Vec::new();
-                let read = entry
-                    .map_err(io::Error::from)
-                    .and_then(|e| e.take(LONGEST_LIST as u64 + 1).read_to_end(&mut text));
-                match read {
-                    Ok(_) => read_missing_list(&text),
-                    Err(_) => read_missing_list(b""),
-                }
-            }
-        };
+        let (missing, missing_more) = missing_in(&mut zip);
         Ok(BackupContents {
             manifest,
             missing,
@@ -504,7 +621,7 @@ impl Archive for ZipBackup {
         })
     }
 
-    fn restore_backup(&self, src: &Path, _safety: &Path) -> Result<BackupSummary, String> {
+    fn restore_backup(&self, src: &Path, safety: &Path) -> Result<BackupSummary, String> {
         let file = File::open(src).map_err(|e| err("cannot open the file", e))?;
         let mut zip = zip::ZipArchive::new(file).map_err(|e| err("cannot read the backup", e))?;
         if zip.len() > MAX_ENTRIES {
@@ -530,6 +647,9 @@ impl Archive for ZipBackup {
             }
             entries.push((i, self.paths.data_dir().join(rel)));
         }
+        // before anything is written, also a mark in a folder
+        let targets: Vec<&Path> = entries.iter().map(|(_, target)| target.as_path()).collect();
+        self.check_copied(&targets, safety)?;
         // the settings name the linked folder: they are read first and written last, so a restore
         // that stops halfway leaves the old ones, and the games of a folder that the new ones do
         // not name are protected before anything changes (SEC-AUDIT-1.3, R14)
@@ -602,6 +722,17 @@ impl Archive for ZipBackup {
 
 #[cfg(test)]
 mod incomplete;
+
+#[cfg(test)]
+impl ZipBackup {
+    /// As the app does it: with a copy of what is there now.
+    fn restore_after_copy(&self, src: &Path) -> Result<BackupSummary, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("copy.zip");
+        self.create_backup(&copy, vuretro_core::backup::ALLOWED, "1", 1)?;
+        self.restore_backup(src, &copy)
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -708,7 +839,7 @@ mod tests {
             .unwrap();
         let fresh = dir.path().join("fresh");
         let s = ZipBackup::new(Paths::new(&fresh))
-            .restore_backup(&dest, Path::new(""))
+            .restore_after_copy(&dest)
             .unwrap();
         assert_eq!(s.files, 5, "{:?}", names(&dest));
         for (name, body) in saves.into_iter().chain([("saves/zelda.srm", "sram")]) {
@@ -733,7 +864,7 @@ mod tests {
 
         let fresh = dir.path().join("fresh");
         let s = ZipBackup::new(Paths::new(&fresh))
-            .restore_backup(&dest, Path::new(""))
+            .restore_after_copy(&dest)
             .unwrap();
         assert_eq!(s.files, 5);
         assert_eq!(
@@ -770,7 +901,7 @@ mod tests {
         }
         let fresh = dir.path().join("fresh");
         let s = ZipBackup::new(Paths::new(&fresh))
-            .restore_backup(&evil, Path::new(""))
+            .restore_after_copy(&evil)
             .unwrap();
         assert_eq!(s.files, 1, "only data/settings.json is safe");
         assert!(fresh.join("settings.json").exists());
