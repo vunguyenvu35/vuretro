@@ -18,11 +18,15 @@ Context note of BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (process.md, PRO-37). At mos
 - P-34 = B (user, CD-046 section 12): cards in, words clear, Windows and Steam saves not added
 - Dreamcast and PS2 games are locked today: `HARDWARE_RENDERER = false` (`service.rs`), `blocked_reason` (`model.rs`). `launch_game` itself does not check it; the page does (ba, read; spec Q-01, Q-07)
 - Out of scope, seen on the way: `create_backup` empties an existing file of the chosen name before the new backup is whole, and deletes it on failure. The offered name changes only once a day, so a failed second backup of a day can destroy the first. For the backlog
+- Scope decided by the user, 2026-12-29: "Làm cả thẻ nhớ": cards, words, and BACKUP-OVERWRITE-1
+- `App::core_options` also starts a core with a game, with the real `system` and `saves` (`service.rs`; ta, read)
+- On a Mac a path answers to other upper and lower case: list the folder and compare names (ta)
 ## Commands and results
 - none (no shell)
 ## Do not read again
 - CD-046 other sections: only section 12 concerns this item
 ## Left to do
-- technical design with Q-03 to Q-08: ta
+- technical design: done (ta, 2026-12-29), `docs/03-design/BACKUP-SYSTEM-1/tech-design.md`, ADR-018 Proposed. Runs B1 to B6; B1 can start now, B4 waits for WIZ-ARCHIVE 3b, B5 for step 2 of SEC-AUDIT-1.3 and the Designer; SEC-AUDIT-1.1 after all
+- REQ-BACKUP-09 (tech-design 8) into the spec: ba
 - texts T1 to T9: designer
 - tests, code, guide lines listed in the spec: engineer; then tester

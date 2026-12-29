@@ -1,0 +1,225 @@
+---
+id: TD-BACKUP-SYSTEM-1
+status: review
+date: 2026-12-29
+author-role: ta
+sources: docs/01-business-analysis/spec/backup.md; docs/01-business-analysis/reports/domain-expert/2026-12-29-research-memory-cards-in-backup.md; docs/04-wbs/backlog.md (BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-OVERWRITE-1); code of main at 0ed8edfa, read only (backup.rs, archive.rs, safe_file.rs, service.rs, launcher.rs, runner/src/main.rs, frontend.rs, Backup.svelte, ui.svelte.js); design/SEC-AUDIT-1.1 (tech-design, P7, P8, section 13); design/SEC-AUDIT-1.3-S2; design/WIZ-ARCHIVE-3B
+links: docs/02-architecture/adr/ADR-018-backup-format-2-for-memory-cards.md; docs/04-wbs/context/BACKUP-SYSTEM-1.md
+---
+Role: ta
+
+# Tech design: a backup with the memory cards, honest words, and no older backup lost
+
+BACKUP-SYSTEM-1, BACKUP-WORDS-1 and BACKUP-OVERWRITE-1, one piece of work, level 2. The user chose the scope on 2026-12-29 ("Làm cả thẻ nhớ"). The choices below are on recommendation, for the final review. Read from the code; nothing was built or run.
+
+## 1. Answers to the spec's questions
+
+| Q | Answer |
+|---|---|
+| Q-03 | **69,206,016 bytes** (64 x 1,081,344), as the BA proposes. A card is held in memory while it is copied, so there must be a limit |
+| Q-04 | **Yes**: `safe_file::replace`, as for settings and library. It follows a link, so links are refused before it (section 3) |
+| Q-05 | **In `backups/`**: `before-restore-<time>-<file name>`, with the time of the safety copy, `-2`, `-3` when taken. It does not end in `.zip`, so SEC-AUDIT-1.1 (P8) never opens it |
+| Q-06 | **Format 2 when a good card is in the file, else 1** (ADR-018, Proposed). The question gets its consoles from the names and sizes in the zip |
+| Q-07 | **It cannot be ruled out, so it is prevented** (section 5). A preview gives the core the real `system` folder, and only `saves` is a scratch folder. It has no window, so a core that asks for the graphics card is told no; whether Flycast or pcsx2 has made or opened a card before that was not read. The page asks for no preview of a locked game; the backend does not check. **Found beside it:** the page of core options also starts the core with a game of the library, with the real `system` and `saves` |
+| Q-08 | **No.** After vuretro quits, nothing tells the next start which game window is still open. It stays a limit. A restore then leaves the card whole, but what that game saves later is lost |
+
+## 2. A new backup never harms the older one (BACKUP-OVERWRITE-1)
+
+`create_backup` goes through `safe_file::replace(dest, ..)`:
+
+1. A temporary file `.<name>.<pid>-<n>.tmp` beside the chosen place. The zip is written into it.
+2. **Check:** the same open file is read back as a zip. The manifest parses; the number of entries, each name and each size are those written; every entry is read to its end, which checks its CRC.
+3. Force to the disk, then rename onto the chosen name. Any error before that: the temporary file is removed, and the older backup is byte for byte the same.
+
+| Case | What happens |
+|---|---|
+| Full disk | Fails, old one whole. It needs room for both at once: the message says that there is not enough room and that the older backup is unchanged |
+| No second file can be made in that folder | Fails, old one whole; the message asks for another folder. **It never writes in place instead** |
+| The chosen file is read-only, or a folder | Fails, nothing changed |
+| The chosen name is a link | The file it leads to is replaced, the link stays |
+| External drive (exFAT, FAT) | Rename replaces. Taken out during the work: the old one is whole; a hidden `.tmp` can stay, and goes at the next backup of the same name a day later (`sweep_tmp`) |
+| Network drive | The same. Some do not support the full sync: see below |
+| Quit or crash | The old one is whole; a hidden `.tmp` can stay |
+| Safety copy before a restore | The same code. If it is not whole and checked, nothing is restored |
+| The backup is saved inside a folder that is backed up | The temporary file (`is_tmp`) and the chosen name are skipped |
+
+**Sync.** Today a backup is not synced. A full sync that a drive does not support (`ENOTSUP`, `EINVAL`, `ENOTTY`) must not make a backup fail that works today: `safe_file` then tries a plain `fsync`, and goes on if that is not supported either. Every other sync error still fails. This also helps a data folder on such a drive.
+
+**`create_tmp`** opens the file for reading too, for the check. The same need is in SEC-AUDIT-1.1 (P8).
+
+**Messages** (English, by the Designer): no room; no file can be made there; everything else as today. Each says that the older backup is unchanged, but only when there was one.
+
+## 3. The cards
+
+**One rule, in `core/src/backup.rs`, pure:** `card(rel: &str) -> Option<Card>` (16 names, exact) and `Card::good_size(u64) -> bool`. `Card { console: "dreamcast" | "ps2", rel, file }`. Not a pattern: a table of the 16 names.
+- `restore_target` gives a path for `data/system/...` only when `card(..)` knows it; otherwise as today.
+- `ALLOWED` and `includes()` do not get `system`: a folder there would be walked. The service passes `cards: bool` (= the tick) beside `includes`.
+
+**Backup.** The folders `system/dc` and `system/pcsx2/memcards` are **listed**, and the names compared as they are on the disk. Asking for a path is not enough: on a Mac `VMU_SAVE_A1.BIN` answers to `vmu_save_A1.bin`.
+
+| Found | Result |
+|---|---|
+| Folder not there | nothing said, nothing made |
+| Folder there, cannot be listed | left out, told: console, no file name |
+| `system`, `dc`, `pcsx2` or `memcards` is a link | each card name behind it: left out, told as `link` |
+| Card name, but a link, a folder, or a wrong size | left out, told |
+| Good card | read whole, size checked again, written. A read error fails the backup (03f) |
+
+The good cards are known before the manifest is written, so it can say format 2.
+
+**Restore, in this order:**
+1. Read everything that decides: the settings (as today) and the list of entries.
+2. Marks of the linked folder (as today).
+3. **The cards, before all other files:** a failed write then leaves everything else as it was.
+4. The other files; `library.json`; `settings.json` last (as today).
+
+For each card entry:
+- Read it into memory, at most its good size plus one byte. A wrong size, a wrong CRC, or more or fewer bytes than declared: not restored, told, go on.
+- A link in place of the card or of a folder on its way, or a folder at its place: not restored, told, go on.
+- **The old file is held by the safety copy only when it is a good card with exactly this name.** If it is not, copy it to the place of Q-05 first, and sync. If that fails: not restored, told.
+- Then `safe_file::replace`. A write error stops the restore, as for any other file: the card is the whole old one or the whole new one.
+
+`service.rs` makes one time for the safety copy and for the kept files and passes it on.
+
+### Contract
+
+```
+Archive::create_backup(dest, includes, cards: bool, app_version, created) -> BackupSummary
+Archive::inspect_backup(src) -> BackupContents   // the manifest's fields, flattened, and `cards`
+Archive::restore_backup(src, stamp: u64) -> BackupSummary
+
+BackupContents: format, app_version, created, includes, cards: ["dreamcast" | "ps2"]
+BackupSummary:  path, files, bytes,
+                cards_left_out: [ { console, file: string | null, why: "size" | "link" | "notFile" | "unreadable" | "damaged" | "notKept" } ],
+                cards_kept:     [ { console, file, kept } ]     // kept: path in the data folder
+```
+
+`notKept`: the old file could not be put aside. `damaged`: the entry of the zip. The texts are made in the page; no sentence comes from the backend here. SEC-AUDIT-1.1 adds `may_hold_password` to the same summary.
+
+## 4. One message that outlives the reload (also for SEC-AUDIT-1.1)
+
+`ui/src/lib/afterReload.js`, used by both items:
+- `leave(notices)` writes a list to the page's `sessionStorage`, key `vuretro.afterReload`. It holds **codes and data, never a sentence**: `{ code: 'cards', leftOut, kept }`, and later `{ code: 'password' }`. No password, and no path but that of `cards_kept`.
+- `take()` reads the list and removes it, so a second reload shows nothing again. Broken content or an unknown code is ignored.
+- `App.svelte` calls `take()` once, after its listeners are set, and shows the notices one below the other.
+- **Time:** the notice of a card stays until the person closes it (03e). The line of SEC-AUDIT-1.1 stays 12 s, as designed there.
+- The reload stays at 0.9 s, for the reason given there: until it reloads, the page can write old values over restored ones. Nothing to say: nothing is stored.
+- If the storage refuses, the notice is shown in a box that blocks the page, and the reload comes when it is closed.
+
+A backup does not reload the page: its notice is shown at once by the same function. Rejected: keeping the message in the backend (a new command for something the page knows already).
+
+SEC-AUDIT-1.1, E4: adds its code and its text, nothing else.
+
+## 5. A game, a backup and a restore exclude one another
+
+- `App` gets a claim `data:` in the set `installing`, beside `play:`. Lock order: **`playing`, then `installing`**; nothing takes them the other way round.
+- `create_backup` and `restore_backup` start with `begin_data_work()`: under both locks, no game in the slot and no `play:` claim; then the claim is set. Else an error that names the game. It is given back when dropped, also after an error or a panic.
+- `begin` looks for the `data:` claim while it holds `playing`, before it takes the slot; `prepare_pc` looks for it and sets `play:` under the same lock. Each refuses with T8.
+- `set_up_for_play` is not changed: it looks only for `play:`.
+- The page looks at `playing` before it opens a file window (07a). The backend is the guard (07b).
+- **Q-07:** `plan_covers` skips `dreamcast` and `ps2`, also when they are unlocked one day: a preview must not play on the person's only card. `core_options` passes no game for the cores of these two, and refuses while a backup or restore works. That the two cores tell their options without a game is an assumption; if one does not, its page of options is empty until it is unlocked. The Engineer checks it only if the cores are installed.
+
+## 6. Files, slices, and what waits
+
+| Run | Work | Files | Min | Waits for |
+|---|---|---|---|---|
+| **B1** | Section 2: O1 to O8 | `safe_file.rs`, `archive.rs` | 45 | nothing. **Can start now and be merged alone** |
+| B2 | The rule, the cards into a backup, format, `inspect`: C1 to C7 | `backup.rs`, `archive.rs`, `ports.rs`, `service.rs` (its two backup functions), the fake in `core/tests/service.rs` | 45 | B1 |
+| B3 | The restore: C8 to C15 | the same | 45 | B2 |
+| B4 | Section 5: G1 to G6 | `service.rs`, `core/tests/service.rs` | 45 | B3, and **WIZ-ARCHIVE 3b merged** (it changes `Busy` and `service.rs`) |
+| B5 | The page: P1 to P6 | `Backup.svelte`, `afterReload.js`, `App.svelte`, `mock.js` | 45 | B4, the Designer's spec, and **step 2 of SEC-AUDIT-1.3 merged** (`App.svelte`, `mock.js`) |
+| B6 | The lines of the guide listed in the spec, CHANGELOG, handoff | `docs/09-user-guide/`, `CHANGELOG.md` | 25 | B5 |
+| V | Tester: core, library, the page; rules broken on purpose (the list, the check, the order, both locks) | | 45 | B6 |
+| C | TA: conformance; DATA-DICTIONARY 14, INTERFACE-SPEC, comments of the SAD | | 20 | V |
+
+- `store.rs` and `main.rs` are not touched. Step 2 of SEC-AUDIT-1.3 changes `keep_copy` in `safe_file.rs`; B1 changes `replace` and `create_tmp`. Different places; whoever merges second runs both sets of tests.
+- `ports.rs`: WIZ-ARCHIVE 3b adds one method to another trait. No waiting.
+- **SEC-AUDIT-1.1 comes after all of this**: it changes the same functions of `archive.rs`, `backup.rs` and `Backup.svelte`.
+- Texts that would promise cards must not be merged before B3. If the words shall go first, only the sentence on Windows and Steam saves may go alone.
+
+## 7. Tests
+
+Temporary folders and made-up files. All can run in CI. "Red": red on 0ed8edfa.
+
+| # | Test | Rule |
+|---|---|---|
+| O1 | An older backup, then a new one that fails at an unreadable file (unix): the older one is byte for byte the same, no temporary file. **Red** | 09a |
+| O2 | The same with a writer that says "disk full" halfway. **Red** | 09a |
+| O3 | A folder of mode 0555 that holds the older one (unix): refused, unchanged. **Red** | 09b |
+| O4 | The written file is changed before the check (a hook of the test): refused, older one unchanged. **Red** | 09c |
+| O5 | All works: the new one replaces the older one, mode kept, opens, every entry equal | 09d |
+| O6 | No older file and a failure: nothing at the chosen name, no temporary file | 09a |
+| O7 | A safety copy that fails: nothing restored, every file unchanged | 04d |
+| O8 | A sync that is "not supported" passes; one that says "input/output error" fails | section 2 |
+| C1 | `card()` and `restore_target` on the 16 names and on **every name of the refused list**, one table | 01 |
+| C2 | Sizes of 01d and 01e, and 69,206,016 good, 70,287,360 not | 01d, 01e |
+| C3 | **Into a backup:** all 16 cards and every refused file on the disk, the refused ones with 131,072 bytes: the zip has exactly the 16 of `system/`, byte for byte. Names that differ only in case are put in a run of their own | 01a, 01b |
+| C4 | Tick off: none. No `system/` folder: as today, no folder made, no message. Any value of the two core options: the cards are in | 02 |
+| C5 | Wrong size, link, folder, linked `system`, a folder that cannot be listed: rest saved, each told with its `why`. A good card that cannot be read: fails | 03a, 03b, 03f |
+| C6 | With a card: format 2, which the rule `format > 1` of today refuses. Without: format 1 | 06b, 06c |
+| C7 | `inspect` names the consoles of good cards only, also when the manifest says something else | 05a, 05b |
+| C8 | **Out of a backup:** a zip with every refused name: none written; files of those names on the disk are unchanged | 01c |
+| C9 | A1 replaced byte for byte; a card not in the zip unchanged; the safety copy holds the old ones, and restoring it brings them back | 04a to 04c |
+| C10 | A backup from before this item, kept as a fixed file: restored as today, cards unchanged, nothing told | 06a |
+| C11 | An entry with a wrong size; one that declares a good size and holds one byte more, one less; one with a wrong CRC: card unchanged, told, rest restored | 03c, 03d |
+| C12 | An old file of a wrong size, and one whose name differs in case: kept in `backups/` byte for byte, told; when it cannot be kept, the card is not restored | 04f |
+| C13 | Links at the card, at `dc` and at `system`: the outside is unchanged | 04g |
+| C14 | The first card cannot be written (read-only): the restore fails; settings, library, saves unchanged | 04e, section 3 |
+| C15 | A writer that stops halfway in a card: the whole old card | 04e |
+| G1 | A game open, starting, or a Windows game being set up: both functions refuse, the archive was not called | 07b |
+| G2 | While the archive works: a console game, a Windows game, a native game, the demo and a Steam game are refused; afterwards they start; also after an error and a panic | 07c |
+| G3 | The game ends in any way: both work again | 07d |
+| G4 | Play and a backup at the same time, 200 rounds on two threads: never both, no deadlock (time limit) | 07b, 07c |
+| G5 | `plan_covers` makes no job for the two systems; another system as today | 07f |
+| G6 | `core_options` gives no game for the two cores, and refuses during the work | 07f |
+| P1 | A game open: no file window, message with its name; Export works | 07a, 07e |
+| P2 | The question: no card, Dreamcast, PS2, both | 05 |
+| P3 | The words of the row; no "all saves" in the app or the guide | 08 |
+| P4 | `leave`, then a new page: shown once, the card's notice stays, the second reload shows nothing; broken content; storage refuses | 03e |
+| P5 | Two codes at once, one of them unknown | section 4 |
+| P6 | A backup that left a card out: told at once | 03a |
+
+**Budget.** The check reads the backup once more. Aim: a backup with 500 MB of saves takes at most twice as long as today; the time is in the handoff, not in a test. Listing two folders costs nothing worth measuring.
+
+**On this Mac, by the Tester, without a game:** a small full disk image, attached and checked first, with an older backup on it; an exFAT image; a restore in the real app with a made-up data folder: does the message survive the reload in its web view?
+
+**Only a real game can show** (not possible while the systems are locked): that the installed cores use these names and sizes; that a restored card is read again; that a card of 64 MB is accepted; that the page of options and an open game do not touch a card in another way.
+
+## 8. For the BA: BACKUP-OVERWRITE-1
+
+> ### REQ-BACKUP-09: A new backup never harms the older one (decision: the user, 2026-12-29)
+> | ID | Criterion |
+> |---|---|
+> | 09a | Given an older backup of the chosen name, When the new backup fails at any point (full disk, a file that cannot be read, the drive is taken out), Then the older one is byte for byte the same. Without an older one there is no file of that name. Except after a crash or a drive taken out, no half file stays |
+> | 09b | Given a folder where no second file can be made, Then the backup is refused, the message says so, and the older one is unchanged |
+> | 09c | Given the new file cannot be read back whole, Then it does not take the name, the backup fails with a message, and the older one is unchanged |
+> | 09d | Given the new backup is whole, Then it takes the name in one step, and "Backup saved" is said only then |
+> | 09e | The same holds for the safety copy before a restore; if it fails, nothing is restored |
+> | 09f | When a backup fails and there was an older one, Then the message says that the older one is unchanged |
+
+Limits: it needs room for both files for a moment. After a crash or a drive taken out, a hidden file `.<name>….tmp` can stay in that folder. "Read back" does not prove that the drive itself keeps it.
+
+Other lines of the spec: Q-03 to Q-08 are answered in section 1; 04f: a file whose name differs only in case counts as "not good"; 07f: no preview is made for the two consoles, and the page of options does not start their games.
+
+## 9. For the Designer
+Codes that need words: `why` (`size`, `link`, `notFile`, `unreadable` with and without a file name, `damaged`, `notKept`); `cards_kept`; the three failures of section 2 with and without an older backup; T7 and T8 as in the spec. The notice of a card has no timer.
+
+## 10. Choices for the final review
+
+| # | Choice | Taken | The other way |
+|---|---|---|---|
+| 1 | Format of a backup with cards | ADR-018, option A | its table |
+| 2 | No second file possible in the folder | refuse | write in place, and risk the older one |
+| 3 | A new backup is read back before it counts | yes; it takes longer | trust the write |
+| 4 | No previews of Dreamcast and PS2 games, also later | yes | previews on a copy of the cards: more work |
+
+## 11. Seen beside the way, for the backlog (not in this item)
+- A folder inside `saves/` that cannot be opened is left out of a backup without a word (`archive.rs`, `filter_map(Result::ok)`), also of the safety copy.
+- A restore writes all other files in place (known from the test of SEC-AUDIT-1.3).
+- **Export…** also empties an existing file of the chosen name first (`write_text`). It can be made again, so it is minor.
+- Quitting vuretro during a restore stops it halfway. The question of WIZ-ARCHIVE 3b at quitting could cover it.
+
+## 12. Not verified
+- Nothing was built or run. How Flycast and pcsx2 behave without a window was not read in their source.
+- That Rust's full sync fails on some network drives is general knowledge, not tried here.
+- Rename onto an existing file on a network drive was not tried. Windows and Linux were not tried.
