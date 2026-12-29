@@ -440,10 +440,12 @@ pub trait CoreInstaller: Send + Sync {
 pub trait Archive: Send + Sync {
     /// Zip the given data-folder entries into `dest`; what cannot be read is left out and told. A
     /// backup that lacks something never replaces a file: the summary has the name that was used.
+    /// `cards`: also the shared memory cards.
     fn create_backup(
         &self,
         dest: &Path,
         includes: &[&str],
+        cards: bool,
         app_version: &str,
         created: u64,
     ) -> Result<crate::backup::BackupSummary, String>;

@@ -463,6 +463,7 @@ impl App {
         self.archive()?.create_backup(
             Path::new(dest),
             &options.includes(),
+            false,
             env!("CARGO_PKG_VERSION"),
             now(),
         )
@@ -496,6 +497,7 @@ impl App {
                     covers: contents.manifest.includes.iter().any(|i| i == "covers"),
                 }
                 .includes(),
+                false,
                 env!("CARGO_PKG_VERSION"),
                 now(),
             )

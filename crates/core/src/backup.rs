@@ -5,8 +5,15 @@ use crate::model::GameView;
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
 
-/// Version of the backup layout. A newer one is refused by an older app.
-pub const FORMAT: u32 = 1;
+/// The newest backup layout this version reads. A newer one is refused by an older app.
+pub const FORMAT: u32 = 2;
+
+/// The layout of a new backup. Only one with a memory card needs an app that knows the cards; any
+/// other can still be opened by an older app (ADR-018).
+pub fn format_for(cards: bool) -> u32 {
+    let _ = cards;
+    1
+}
 
 /// The first line of the message of a backup that has not enough room.
 pub const NO_ROOM: &str = "Not enough room for the backup";
@@ -38,7 +45,9 @@ pub fn not_copied(lost: &[LeftOut]) -> String {
                 Why::Unreadable => {
                     "Check that it can be opened, or move it to another folder, then restore again."
                 }
-                Why::Link | Why::NotFile => "Move it to another folder, then restore again.",
+                Why::Link | Why::NotFile | Why::Size => {
+                    "Move it to another folder, then restore again."
+                }
                 Why::Away => {
                     "It leads to a place that is not there. If that is a drive, connect it, then \
                      restore again."
@@ -72,6 +81,44 @@ pub const ALLOWED: &[&str] = &[
     "saves",
     "covers",
 ];
+
+/// A console that keeps memory cards of all its games in the `system` folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Console {
+    Dreamcast,
+    Ps2,
+}
+
+/// A shared memory card. Of the `system` folder only these go into a backup or out of one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Card {
+    pub console: Console,
+    /// The path in the data folder, with `/`.
+    pub rel: &'static str,
+    pub file: &'static str,
+}
+
+/// The folders of the cards.
+pub const CARD_FOLDERS: [(Console, &str); 2] = [
+    (Console::Dreamcast, "system/dc"),
+    (Console::Ps2, "system/pcsx2/memcards"),
+];
+
+/// No card is larger, in bytes.
+pub const LARGEST_CARD: u64 = 64 * 1_081_344;
+
+/// The card with exactly this path in the data folder.
+pub fn card(_rel: &str) -> Option<Card> {
+    None
+}
+
+impl Card {
+    /// Only a file of such a size is a whole card.
+    pub fn good_size(&self, _size: u64) -> bool {
+        false
+    }
+}
 
 /// What the user chose to include.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -127,6 +174,8 @@ pub enum Area {
     Dats,
     Saves,
     Covers,
+    /// A shared memory card.
+    Card,
 }
 
 /// Why something is not in a backup.
@@ -140,19 +189,26 @@ pub enum Why {
     Away,
     /// No file, folder or link.
     NotFile,
+    /// A memory card that is not whole.
+    Size,
 }
 
 /// Something of a covered place that a backup does not hold.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LeftOut {
     pub area: Area,
-    /// The path in the data folder, with `/`.
-    pub file: String,
+    /// The path in the data folder, with `/`; also of a card.
+    #[serde(skip)]
+    pub path: String,
+    /// Of a memory card only.
+    pub console: Option<Console>,
+    /// The path in the data folder; of a card the file name, and none for the folder of the cards.
+    pub file: Option<String>,
     pub folder: bool,
     /// The full path, to show it in its folder; none for what a backup file lists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show: Option<String>,
-    /// For reading: `Game saves (saves/snes/Zelda.srm)`.
+    /// For reading: `Game saves (saves/snes/Zelda.srm)`; of a card only the path.
     pub place: String,
     pub why: Why,
 }
@@ -175,6 +231,8 @@ pub struct BackupSummary {
 pub struct BackupContents {
     #[serde(flatten)]
     pub manifest: BackupManifest,
+    /// The consoles whose good cards are in the file, whatever the manifest says.
+    pub cards: Vec<Console>,
     /// What was left out when it was made.
     pub missing: Vec<LeftOut>,
     /// So many more. With an empty `missing`: something is missing, and the list cannot be read.
@@ -212,7 +270,9 @@ impl LeftOut {
         };
         Some(LeftOut {
             area,
-            file: file.to_string(),
+            path: file.to_string(),
+            console: None,
+            file: Some(file.to_string()),
             folder,
             show: None,
             place,
@@ -267,7 +327,7 @@ pub fn missing_list(left_out: &[LeftOut], more: usize) -> Result<String, serde_j
     for l in left_out {
         let entry = MissingEntry {
             area: l.area,
-            file: l.file.clone(),
+            file: l.path.clone(),
             folder: l.folder,
             why: l.why,
         };
@@ -428,6 +488,154 @@ mod tests {
         ] {
             assert_eq!(ok(bad), None, "{bad}");
         }
+    }
+
+    /// The 16 names of REQ-BACKUP-01.
+    fn card_names() -> Vec<(Console, String)> {
+        let vmu = ["A1", "A2", "B1", "B2", "C1", "C2", "D1", "D2"]
+            .map(|p| (Console::Dreamcast, format!("system/dc/vmu_save_{p}.bin")));
+        let slots = [
+            "001",
+            "002",
+            "-Multitap1-Slot02",
+            "-Multitap1-Slot03",
+            "-Multitap1-Slot04",
+            "-Multitap2-Slot02",
+            "-Multitap2-Slot03",
+            "-Multitap2-Slot04",
+        ];
+        let mcd = slots.map(|s| (Console::Ps2, format!("system/pcsx2/memcards/Mcd{s}.ps2")));
+        vmu.into_iter().chain(mcd).collect()
+    }
+
+    /// C1: 01, 01f
+    #[test]
+    fn of_the_system_folder_only_the_sixteen_cards_are_known() {
+        for (console, name) in card_names() {
+            let found = card(&name).expect(&name);
+            assert_eq!((found.console, found.rel), (console, name.as_str()));
+            assert_eq!(Some(found.file), name.rsplit('/').next());
+            let folder = CARD_FOLDERS.iter().find(|(c, _)| *c == console).unwrap().1;
+            assert_eq!(format!("{folder}/{}", found.file), name);
+            let target = restore_target(&format!("data/{name}"));
+            assert_eq!(target, Some(PathBuf::from(&name)));
+        }
+        for bad in [
+            "system/dc/dc_boot.bin",
+            "system/dc/dc_flash.bin",
+            "system/dc/dc_bios.bin",
+            "system/dc/dc_nvmem.bin",
+            "system/vmu_save_A1.bin",
+            "system/dc/vmu_save_E1.bin",
+            "system/dc/vmu_save_A3.bin",
+            "system/dc/VMU_SAVE_A1.BIN",
+            "system/dc/vmu_save_A1.bin.bak",
+            "system/dc/data/x.bin",
+            "system/pcsx2/bios/x.bin",
+            "system/pcsx2/bios/x.nvm",
+            "system/pcsx2/memcards/bios.bin",
+            "system/pcsx2/memcards/Mcd001.id",
+            "system/pcsx2/memcards/Mcd003.ps2",
+            "system/pcsx2/memcards/x/Mcd001.ps2",
+            "system/pcsx2/cheats/x.pnach",
+            "system/neogeo.zip",
+            // other spellings of a card
+            "System/dc/vmu_save_A1.bin",
+            "system//dc/vmu_save_A1.bin",
+            "system/./dc/vmu_save_A1.bin",
+            "system/dc/../dc/vmu_save_A1.bin",
+            "system/dc/vmu_save_A1.bin/",
+            "system/dc/vmu_save_A1.bin/x",
+            "system\\dc\\vmu_save_A1.bin",
+            "/system/dc/vmu_save_A1.bin",
+            "system/dc",
+            "system",
+        ] {
+            assert_eq!(card(bad), None, "{bad}");
+            assert_eq!(restore_target(&format!("data/{bad}")), None, "{bad}");
+        }
+        assert!(!ALLOWED.contains(&"system"), "it would be walked");
+    }
+
+    /// C2: 01d, 01e
+    #[test]
+    fn only_a_whole_card_has_a_good_size() {
+        for (console, name) in card_names() {
+            let card = card(&name).expect(&name);
+            let sizes = [
+                (0, false, false),
+                (131_071, false, false),
+                (131_072, true, true),
+                (131_073, false, false),
+                (1_081_344, false, false),
+                (4_194_304, false, false),
+                (7_569_408, false, false),
+                (8_388_608, false, false),
+                (8_650_752, false, true),
+                (8_650_753, false, false),
+                (17_301_504, false, true),
+                (69_206_016, false, true),
+                (70_287_360, false, false),
+                (u64::MAX, false, false),
+            ];
+            for (size, dreamcast, ps2) in sizes {
+                let good = match console {
+                    Console::Dreamcast => dreamcast,
+                    Console::Ps2 => ps2,
+                };
+                assert_eq!(card.good_size(size), good, "{name}: {size}");
+            }
+        }
+        assert_eq!(LARGEST_CARD, 69_206_016);
+    }
+
+    /// C5: 03a, 03b; the list in the backup names a card by its path
+    #[test]
+    fn a_card_that_was_left_out_is_named_and_read_back() {
+        let of = |path: &str, folder, why| LeftOut::new(path, folder, why).expect(path);
+        let all = [
+            of("system/dc/vmu_save_A1.bin", false, Why::Size),
+            of("system/pcsx2/memcards/Mcd002.ps2", true, Why::NotFile),
+            of("system/pcsx2/memcards", true, Why::Unreadable),
+        ];
+        let seen = all.each_ref().map(|l| (l.area, l.console, l.file.clone()));
+        assert_eq!(
+            seen,
+            [
+                (
+                    Area::Card,
+                    Some(Console::Dreamcast),
+                    Some("vmu_save_A1.bin".into())
+                ),
+                (
+                    Area::Card,
+                    Some(Console::Ps2),
+                    Some("Mcd002.ps2".to_string())
+                ),
+                (Area::Card, Some(Console::Ps2), None),
+            ]
+        );
+        let list = missing_list(&all, 0).unwrap();
+        assert_eq!(read_missing_list(list.as_bytes()), (all.to_vec(), 0));
+        // nothing else of that folder can be named
+        assert_eq!(
+            LeftOut::new("system/neogeo.zip", false, Why::Unreadable),
+            None
+        );
+        assert_eq!(LeftOut::new("system/dc", false, Why::Unreadable), None);
+        // a file of a covered place has no console
+        let save = of("saves/a.srm", false, Why::Link);
+        assert_eq!(
+            (save.console, save.file.as_deref()),
+            (None, Some("saves/a.srm"))
+        );
+    }
+
+    /// C6: ADR-018
+    #[test]
+    fn only_a_card_asks_for_the_newer_format() {
+        assert_eq!((format_for(false), format_for(true)), (1, 2));
+        assert_eq!(FORMAT, 2);
     }
 
     /// S14; screen spec, 3c

@@ -6,8 +6,8 @@ use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
 use std::path::Path;
 use vuretro_core::backup::{
-    missing_list, no_safety_copy, not_copied, read_missing_list, restore_target, BackupContents,
-    BackupManifest, BackupSummary, LeftOut, Why, FORMAT, LISTED, LONGEST_LIST, MISSING,
+    format_for, missing_list, no_safety_copy, not_copied, read_missing_list, restore_target,
+    BackupContents, BackupManifest, BackupSummary, LeftOut, Why, LISTED, LONGEST_LIST, MISSING,
     NOTHING_READ, NO_ROOM,
 };
 use vuretro_core::paths::Paths;
@@ -70,6 +70,7 @@ impl ZipBackup {
         &self,
         dest: &Path,
         includes: &[&str],
+        cards: bool,
         app_version: &str,
         created: u64,
         at: &dyn Fn(Step) -> io::Result<()>,
@@ -80,7 +81,7 @@ impl ZipBackup {
         }
         safe_file::sweep_tmp(dest);
         let manifest = BackupManifest {
-            format: FORMAT,
+            format: format_for(cards),
             app_version: app_version.to_string(),
             created,
             includes: includes.iter().map(|s| s.to_string()).collect(),
@@ -227,14 +228,14 @@ impl ZipBackup {
             }
             // the copy knows best why, and names a folder once
             let above = |l: &&LeftOut| {
-                rel.strip_prefix(&l.file)
+                rel.strip_prefix(&l.path)
                     .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
             };
             let told = lacks.iter().find(above).cloned();
             let Some(told) = told.or_else(|| LeftOut::new(&rel, folder, why)) else {
                 continue;
             };
-            if !lost.iter().any(|l| l.file == told.file) {
+            if !lost.iter().any(|l| l.path == told.path) {
                 lost.push(told);
             }
         }
@@ -591,10 +592,11 @@ impl Archive for ZipBackup {
         &self,
         dest: &Path,
         includes: &[&str],
+        cards: bool,
         app_version: &str,
         created: u64,
     ) -> Result<BackupSummary, String> {
-        self.create(dest, includes, app_version, created, &|_| Ok(()))
+        self.create(dest, includes, cards, app_version, created, &|_| Ok(()))
     }
 
     fn inspect_backup(&self, src: &Path) -> Result<BackupContents, String> {
@@ -616,6 +618,7 @@ impl Archive for ZipBackup {
         let (missing, missing_more) = missing_in(&mut zip);
         Ok(BackupContents {
             manifest,
+            cards: Vec::new(),
             missing,
             missing_more,
         })
@@ -726,6 +729,8 @@ impl Archive for ZipBackup {
 }
 
 #[cfg(test)]
+mod cards;
+#[cfg(test)]
 mod incomplete;
 
 #[cfg(test)]
@@ -734,7 +739,7 @@ impl ZipBackup {
     fn restore_after_copy(&self, src: &Path) -> Result<BackupSummary, String> {
         let dir = tempfile::tempdir().unwrap();
         let copy = dir.path().join("copy.zip");
-        self.create_backup(&copy, vuretro_core::backup::ALLOWED, "1", 1)?;
+        self.create_backup(&copy, vuretro_core::backup::ALLOWED, true, "1", 1)?;
         self.restore_backup(src, &copy)
     }
 }
@@ -781,6 +786,7 @@ mod tests {
             .create_backup(
                 &dest,
                 &["settings.json", "library.json", "config", "saves"],
+                true,
                 "9.9",
                 123,
             )
@@ -800,7 +806,7 @@ mod tests {
         let m = b.inspect_backup(&dest).unwrap().manifest;
         assert_eq!(
             (m.format, m.app_version.as_str(), m.created),
-            (FORMAT, "9.9", 123)
+            (1, "9.9", 123)
         );
     }
 
@@ -815,7 +821,7 @@ mod tests {
         }
         let dest = dir.path().join("b.zip");
         ZipBackup::new(Paths::new(&src))
-            .create_backup(&dest, &["covers"], "1", 1)
+            .create_backup(&dest, &["covers"], true, "1", 1)
             .unwrap();
         assert_eq!(names(&dest), ["data/covers/zelda.png", "manifest.json"]);
     }
@@ -840,7 +846,7 @@ mod tests {
         }
         let dest = dir.path().join("b.zip");
         ZipBackup::new(Paths::new(&src))
-            .create_backup(&dest, &["saves"], "1", 1)
+            .create_backup(&dest, &["saves"], true, "1", 1)
             .unwrap();
         let fresh = dir.path().join("fresh");
         let s = ZipBackup::new(Paths::new(&fresh))
@@ -862,6 +868,7 @@ mod tests {
             .create_backup(
                 &dest,
                 &["settings.json", "config", "saves", "covers"],
+                true,
                 "1",
                 1,
             )
@@ -955,7 +962,9 @@ mod tests {
         // a directory where the file should go makes the create fail up front
         let dest = dir.path().join("blocked");
         std::fs::create_dir_all(&dest).unwrap();
-        assert!(b.create_backup(&dest, &["settings.json"], "1", 1).is_err());
+        assert!(b
+            .create_backup(&dest, &["settings.json"], true, "1", 1)
+            .is_err());
         assert!(dest.is_dir());
     }
 
@@ -994,7 +1003,7 @@ mod tests {
                 self.at("out/b.zip")
             }
             fn make(&self) -> Result<BackupSummary, String> {
-                self.backup.create_backup(&self.dest(), &ALL, "1", 1)
+                self.backup.create_backup(&self.dest(), &ALL, true, "1", 1)
             }
             /// The only file in the folder is the older one, as it was.
             #[track_caller]
@@ -1056,7 +1065,7 @@ mod tests {
                     Step::Written(_) => Err(io::Error::other("made up")),
                     _ => Ok(()),
                 };
-                let made = b.backup.create(&b.dest(), &ALL, "1", 1, &fails);
+                let made = b.backup.create(&b.dest(), &ALL, true, "1", 1, &fails);
                 let e = made.unwrap_err();
                 assert!(e.starts_with("made up"), "{e}");
                 assert_eq!(e.ends_with(&format!("\n{UNCHANGED}")), older, "{e}");
@@ -1079,7 +1088,10 @@ mod tests {
                         Step::Added if at_the_end => Ok(()),
                         _ => Err(io::ErrorKind::StorageFull.into()),
                     };
-                    let e = b.backup.create(&b.dest(), &ALL, "1", 1, &full).unwrap_err();
+                    let e = b
+                        .backup
+                        .create(&b.dest(), &ALL, true, "1", 1, &full)
+                        .unwrap_err();
                     assert_eq!(e, FULL[usize::from(!older)]);
                     if older {
                         b.older_is_whole();
@@ -1144,7 +1156,7 @@ mod tests {
                         }
                         Ok(())
                     };
-                    let made = b.backup.create(&b.dest(), &ALL, "1", 1, &spoilt);
+                    let made = b.backup.create(&b.dest(), &ALL, true, "1", 1, &spoilt);
                     let e = made.expect_err(&format!("spoil {n}"));
                     assert_eq!(e, NOT_READ[usize::from(!older)], "spoil {n}");
                     if older {
@@ -1184,7 +1196,7 @@ mod tests {
                     Step::Written(file) => rewrite(file, zip),
                     _ => Ok(()),
                 };
-                let made = b.backup.create(&b.dest(), &ALL, "1", 1, &swap);
+                let made = b.backup.create(&b.dest(), &ALL, true, "1", 1, &swap);
                 assert_eq!(made.unwrap_err(), NOT_READ[0], "zip {n}");
                 b.older_is_whole();
             }
@@ -1212,7 +1224,10 @@ mod tests {
                 assert_eq!(std::fs::read(b.dest())?, OLD);
                 Ok(())
             };
-            let s = b.backup.create(&b.dest(), &ALL, "1", 1, &look).unwrap();
+            let s = b
+                .backup
+                .create(&b.dest(), &ALL, true, "1", 1, &look)
+                .unwrap();
             assert_eq!(files_in(&b.at("out")), ["b.zip"]);
             let mut zip = zip::ZipArchive::new(File::open(b.dest()).unwrap()).unwrap();
             assert_eq!(zip.len(), s.files + 1);
@@ -1278,7 +1293,7 @@ mod tests {
             }
             for dest in places {
                 std::fs::write(b.at("data/saves/b.zip"), OLD).unwrap();
-                let s = b.backup.create_backup(&dest, &ALL, "1", 1).unwrap();
+                let s = b.backup.create_backup(&dest, &ALL, true, "1", 1).unwrap();
                 assert_eq!(s.files, 5, "{:?}", names(&dest));
                 assert!(!names(&dest).iter().any(|n| n.contains("b.zip")));
             }

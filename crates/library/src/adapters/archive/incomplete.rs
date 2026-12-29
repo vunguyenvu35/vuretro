@@ -67,7 +67,7 @@ impl Bed {
             saves: true,
             covers: true,
         };
-        self.backup.create(dest, &all.includes(), "1", 1, at)
+        self.backup.create(dest, &all.includes(), true, "1", 1, at)
     }
     fn make(&self) -> BackupSummary {
         self.make_with(&self.dest(), &|_| Ok(())).unwrap()
@@ -315,7 +315,7 @@ fn a_place_on_a_drive_that_is_away_is_told_once() {
     fs::rename(b.at("away"), b.data("saves")).unwrap();
     assert_eq!(s.left_out.len(), 1, "{:?}", s.left_out);
     let told = &s.left_out[0];
-    assert_eq!((told.file.as_str(), told.why), ("saves", Why::Away));
+    assert_eq!((told.path.as_str(), told.why), ("saves", Why::Away));
     assert_eq!(told.show, None, "it cannot be shown");
 }
 

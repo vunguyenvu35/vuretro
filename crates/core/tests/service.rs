@@ -83,6 +83,8 @@ struct World {
     folder_bios: Vec<PathBuf>,
     /// What the fake archive was asked to do, in order.
     archive_calls: Vec<String>,
+    /// Whether each backup was asked to take the memory cards.
+    cards_asked: Vec<bool>,
     backup_format: u32,
     /// What a backup fails with.
     backup_fails: Option<String>,
@@ -1987,6 +1989,7 @@ impl Archive for FakeArchive {
         &self,
         dest: &Path,
         includes: &[&str],
+        cards: bool,
         _v: &str,
         _t: u64,
     ) -> Result<vuretro_core::backup::BackupSummary, String> {
@@ -1996,6 +1999,7 @@ impl Archive for FakeArchive {
             dest.display().to_string().replace('\\', "/"),
             includes.join(",")
         ));
+        self.0 .0.lock().unwrap().cards_asked.push(cards);
         if let Some(e) = self.0 .0.lock().unwrap().backup_fails.clone() {
             return Err(e);
         }
@@ -2017,6 +2021,7 @@ impl Archive for FakeArchive {
                 created: 5,
                 includes: self.0 .0.lock().unwrap().backup_includes.clone(),
             },
+            cards: vec![],
             missing: vec![],
             missing_more: 0,
         })
@@ -2094,6 +2099,22 @@ fn restoring_makes_a_safety_copy_first_and_reloads_what_the_app_holds() {
         a.toggle_favorite("/x".into()),
         "toggling again starts from the restored state"
     );
+}
+
+// REQ-BACKUP-02a, 02c, 04c: the tick decides; the copy before a restore always has the cards
+#[test]
+fn memory_cards_go_with_the_tick_and_into_every_safety_copy() {
+    let f = ready_world();
+    let a = backup_app(&f);
+    for saves in [true, false] {
+        let options = BackupOptions {
+            saves,
+            covers: false,
+        };
+        a.create_backup("/out/b.zip", options).unwrap();
+    }
+    a.restore_backup("/in/b.zip").unwrap();
+    assert_eq!(f.0.lock().unwrap().cards_asked, [true, false, true]);
 }
 
 // REQ-BACKUP-09e, 09f; screen spec, 3b
