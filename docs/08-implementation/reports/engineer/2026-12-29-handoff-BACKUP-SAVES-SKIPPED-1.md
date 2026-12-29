@@ -11,7 +11,7 @@ Role: engineer
 # Handoff: BACKUP-SAVES-SKIPPED-1 r1 (runs B1b-1 and B1b-2 together)
 - Branch `design/BACKUP-SAVES-SKIPPED-1`. Tested head `02c51668`, tree `415ade7e`, `main` c8c058c1 merged in; after it only this report and the context note. One Mac, macOS.
 - Clean handoff (PRO-34): `git status --porcelain` empty: yes; cargo checks ran on a clean `git archive` extract of `02c51668`.
-- Page build (PRO-41): key `0ed39b0fc9aeb9d2`.
+- Page build (PRO-41): key `fe6e343a2aa73e72`. Take the page (`get`) before the page tests: those that start Vite make a `node_modules/.vite` in the worktree, which changes the key; remove it then.
 - Time (PRO-37): B1b-1 22 min, B1b-2 about 15 min. No child agents. Context note updated: yes.
 - **One criterion is not met: VBK-21 for the restore question (section 4, point 1).**
 
@@ -35,9 +35,9 @@ P="-p vuretro-core -p vuretro-library -p vuretro-play -p vuretro-runner"   # bas
 cargo fmt --all --check; cargo clippy --locked --all-targets $P -- -D warnings; cargo test --locked --no-fail-fast $P
 cargo test --locked -p vuretro-library --lib archive::incomplete; cargo test --locked -p vuretro-library --test backup_safety
 (cd src-tauri && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)   # target folder tauri
-node --test ui/src/lib/backupText.test.js scripts/ui-shots.backup.test.mjs
 tools/build-once.sh get
 node scripts/ui-shots.mjs --out <folder> --size 1000x640 settings:data:backup-made settings:data:backup-question settings:data:backup-refused settings:data:backup-times home:backup-line
+node --test ui/src/lib/backupText.test.js scripts/ui-shots.backup.test.mjs
 ```
 
 ## 3. Self-check results (not a PASS confirmation)
