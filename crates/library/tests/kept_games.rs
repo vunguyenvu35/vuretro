@@ -511,3 +511,95 @@ fn a_save_without_a_load_also_marks_the_games() {
     JsonStore::new(b.paths.clone()).save_settings(&Settings::default());
     b.both_marked(true);
 }
+
+/// R16: a link that could not be saved. `settings.json` may not be written, and is healthy.
+#[cfg(unix)]
+impl Bed {
+    /// `None`: this account writes everywhere (root), so nothing can be tried.
+    fn that_cannot_save(settings: &str) -> Option<Self> {
+        let b = Bed::with(settings);
+        // an app library that is empty while no folder is linked is not known completely, and then
+        // nothing is offered for that reason alone (SCAN-UNREADABLE-1)
+        let nes = b.paths.roms_dir().join("nes");
+        fs::create_dir_all(&nes).unwrap();
+        fs::write(nes.join("a.nes"), "x").unwrap();
+        assert!(offered(&b.app()).contains(&"old-game".to_string()));
+        b.settings_writable(false);
+        let open = fs::OpenOptions::new()
+            .write(true)
+            .open(b.paths.settings_file());
+        open.is_err().then_some(b)
+    }
+    fn settings_writable(&self, yes: bool) {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if yes { 0o644 } else { 0o444 };
+        fs::set_permissions(self.paths.settings_file(), fs::Permissions::from_mode(mode)).unwrap();
+    }
+    /// The folder that a game gets when it is played for the first time.
+    fn play(&self, id: &str) {
+        fs::create_dir_all(self.game(id).join("prefix")).unwrap();
+        fs::write(self.game(id).join("prefix/save"), vec![1u8; 9000]).unwrap();
+    }
+    /// The game's folder is not offered, cleaning it is refused, and its save is there.
+    #[track_caller]
+    fn is_safe(&self, id: &str) {
+        let app = self.app();
+        assert!(!offered(&app).contains(&id.to_string()), "{id} is offered");
+        assert!(app.clean_storage(&format!("leftover:{id}")).is_err());
+        assert!(self.game(id).join("prefix/save").is_file(), "{id}");
+    }
+}
+
+/// N30, REQ-DATA-21a
+#[cfg(unix)]
+#[test]
+fn a_link_that_was_not_saved_does_not_offer_its_games() {
+    let Some(b) = Bed::that_cannot_save("{}") else {
+        return;
+    };
+    b.app().set_rom_dir(Some(b.link("linked")));
+    assert_eq!(b.settings_text(), "{}");
+    b.is_safe("road-rash");
+}
+
+/// N31, REQ-DATA-21a
+#[cfg(unix)]
+#[test]
+fn nor_a_game_that_was_first_played_after_the_save_failed() {
+    let Some(b) = Bed::that_cannot_save("{}") else {
+        return;
+    };
+    b.folder("linked", "New Game.pcgame");
+    b.app().set_rom_dir(Some(b.link("linked")));
+    b.play("new-game");
+    b.is_safe("new-game");
+}
+
+/// N32, REQ-DATA-21a: a game folder that is there before the change.
+#[cfg(unix)]
+#[test]
+fn a_change_of_the_link_that_was_not_saved_does_not_offer_the_new_games() {
+    let Some(b) = Bed::that_cannot_save(HEALTHY) else {
+        return;
+    };
+    b.folder("other", "Another.pcgame");
+    b.play("another");
+    b.app().set_rom_dir(Some(b.link("other")));
+    assert_eq!(b.settings_text(), b.text(HEALTHY));
+    b.is_safe("another");
+    b.is_safe("road-rash");
+}
+
+/// N32 with N31: the game folder is made after the change.
+#[cfg(unix)]
+#[test]
+fn nor_a_new_game_of_the_changed_link_that_was_first_played_after_it() {
+    let Some(b) = Bed::that_cannot_save(HEALTHY) else {
+        return;
+    };
+    b.folder("other", "Another.pcgame");
+    b.app().set_rom_dir(Some(b.link("other")));
+    b.play("another");
+    b.is_safe("another");
+    b.is_safe("road-rash");
+}
