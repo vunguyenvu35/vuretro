@@ -10,10 +10,10 @@ Role: engineer
 
 # Handoff: BACKUP-OVERWRITE-1 (run B1 of BACKUP-SYSTEM-1), r1
 
-- Branch: `design/BACKUP-SYSTEM-1`. Tested head `5bdca7f0`, tree `1011ce71`, with `main` 46b47544 merged in; on top of it only this report and the context note. One Mac, macOS.
+- Branch: `design/BACKUP-SYSTEM-1`. Tested head `be2c2cdc`, tree `2f134904`, with `main` 994d3d96 (WIN-41) merged in; on top of it only this report and the context note. One Mac, macOS.
 - **B1 only.** B2 to B6 are not begun. No memory card goes into a backup, and nothing the person sees in the app or the CHANGELOG speaks of them; the spec and design in `docs/` do.
-- Clean handoff (PRO-34): `git status --porcelain` empty: yes. Section 3 ran on clean `git archive` extracts: the whole set at `4b782b56`, then `vuretro-library` again at `5bdca7f0`, which differs only in one test in `archive.rs`.
-- Time (PRO-37): estimate 35 min, actual about 35 min, with waiting for the lock. No child agents. Context note updated: yes.
+- Clean handoff (PRO-34): `git status --porcelain` empty: yes. Section 3 ran on a clean `git archive` extract of `be2c2cdc`.
+- Time (PRO-37): estimate 35 min, actual about 40 min, with waiting for the lock. No child agents. Context note updated: yes.
 - Page build (PRO-41): none, the page did not change.
 
 ## 1. Done
@@ -41,19 +41,18 @@ cargo test --release --locked -p vuretro-library --lib -- --ignored --nocapture 
 O7: `library/tests/backup_safety.rs` and `core/tests/service.rs`. O8: `safe_file.rs`.
 
 ## 3. Self-check results (not a PASS confirmation)
-| Check | Head | Result |
-|---|---|---|
-| `cargo fmt --all --check` | both | clean |
-| clippy `-D warnings`, core, library, play, runner | `4b782b56` | clean |
-| tests of the same four crates | `4b782b56` | exit 0, none failed (library lib 938 passed, 28 ignored; core lib 131, service 249) |
-| `src-tauri`: `cargo test` (debug, an empty page instead of `ui/dist`) | `4b782b56` | 63 passed |
-| clippy and tests of `vuretro-library` | `5bdca7f0` | clean; exit 0, none failed (lib 938 passed, 28 ignored) |
-| `src-tauri` clippy; UI tests and page build | | skipped: neither was changed |
+| Check | Result |
+|---|---|
+| `cargo fmt --all --check` | clean |
+| clippy `-D warnings`, core, library, play, runner | clean |
+| tests of the same four crates | exit 0, none failed (library lib 940 passed, 28 ignored; core lib 131, service 250) |
+| `src-tauri`: `cargo test` (debug, an empty page instead of `ui/dist`) | 81 passed |
+| `src-tauri` clippy; UI tests and page build | skipped: this item changed neither |
 
 - **Seen failing first** (`299b11f6`): 9 tests in `archive.rs`, one in `backup_safety.rs` and one in `core/tests/service.rs`. For O2 and O4 today's code first got a place where a test can step in; it changes nothing by itself. O7 failed for its words only: nothing was restored before either. In O9 only the words were new, as the TA says. O8 tests a new function, so it has no red run.
 - **One assertion of mine was wrong** and was corrected after the code: it looked for "older" and found it in "folder". No expected value of an older test was changed.
 - **Broken on purpose** (lost data, PRO-40): seven breaks: no check at all, content not read to its end, number of files not compared, names not compared, the older backup taken into the new one, the line about an older one always there, a failed sync accepted. Six were caught at once. The number of files was missed at first; the test got a case for it (`5bdca7f0`) and now catches it.
-- **Time,** 500 MB of saves, release build, three runs each: before 7.0 to 7.3 s, now 8.2 to 8.4 s, about 1.16 times (limit: twice). Another role's builds waited for the same lock meanwhile.
+- **Time** (measured at `4b782b56`, same product code), 500 MB of saves, release build, three runs each: before 7.0 to 7.3 s, now 8.2 to 8.4 s, about 1.16 times (limit: twice). Another role's builds waited for the same lock meanwhile.
 
 ## 4. Deviations and points for others
 1. **`service.rs` and `core/src/backup.rs` changed too,** for the words of a failed safety copy. The archive still answers with a text, so the service knows "no room" by its first line, a shared constant. `BackupError` of B4 can replace that.
