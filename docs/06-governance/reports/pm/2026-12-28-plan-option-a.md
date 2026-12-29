@@ -24,14 +24,14 @@ The hold of 2026-12-29 is lifted: told that 7 of the 37 items are open and that 
 
 The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, làm luôn"**, CD-046 section 12). Four rows join the list, to be done now: GENESIS-CRASH-1 (level 1, merged the same day), BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (one item, level 2) and DOC-ONLINEFIX-1 (done).
 
-**The 43 items: 5 done, 31 waiting for the user's try, 7 open.** (BACKUP-OVERWRITE-1 and BACKUP-SAVES-SKIPPED-1 joined on 2026-12-29, CD-046 sections 13 and 14.)
+**The 43 items: 5 done, 32 waiting for the user's try, 6 open.** (BACKUP-OVERWRITE-1 and BACKUP-SAVES-SKIPPED-1 joined on 2026-12-29, CD-046 sections 13 and 14.)
 - Done (5): WIZ-PICKER-TEXT, DEF-033, DEF-035, PANIC-CARD-1, DOC-ONLINEFIX-1.
-- Merged, waiting for the user's try (31): the 18 tries (CD-046 section 3, part 2), WIN-41 among them; DEF-034, STEAM-STARTING-1, STEAM-1, PLAY-LOCK-01, PC-HANDOFF-1, RAISE-WRONG-WINE-1, REN-04, DATA-SAFE-SAVES-1, SCAN-UNREADABLE-1, GENESIS-CRASH-1, BACKUP-OVERWRITE-1, SEC-AUDIT-1.3, SEC-AUDIT-1.2.
-- Open (7): BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-SAVES-SKIPPED-1 (in progress), WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B, WIZ-ARCHIVE-CRASH, SEC-AUDIT-1.1.
+- Merged, waiting for the user's try (32): the 18 tries (CD-046 section 3, part 2), WIN-41 among them; DEF-034, STEAM-STARTING-1, STEAM-1, PLAY-LOCK-01, PC-HANDOFF-1, RAISE-WRONG-WINE-1, REN-04, DATA-SAFE-SAVES-1, SCAN-UNREADABLE-1, GENESIS-CRASH-1, BACKUP-OVERWRITE-1, SEC-AUDIT-1.3, SEC-AUDIT-1.2, BACKUP-SAVES-SKIPPED-1.
+- Open (6): BACKUP-SYSTEM-1, BACKUP-WORDS-1, WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B, WIZ-ARCHIVE-CRASH, SEC-AUDIT-1.1.
 
-**On `main`, but not in the newest build `vuretro-builds/2026-12-29-6f9ce7a/`:** PLAY-LOCK-01 (5669f95), RAISE-WRONG-WINE-1 (14be1c6), QUICKEXIT-EMULATOR-1 (0bea974b), GENESIS-CRASH-1 (8f4466a5), WIN-41 (7fc79845), WIZ-ARCHIVE 3b (01096f74, with QUIT-CMDQ-STEAM-1), BACKUP-OVERWRITE-1 (6d397490) and SEC-AUDIT-1.3 step 2 with 1.2 (f2540865). Their tries need the next build.
+**On `main`, but not in the newest build `vuretro-builds/2026-12-29-6f9ce7a/`:** PLAY-LOCK-01 (5669f95), RAISE-WRONG-WINE-1 (14be1c6), QUICKEXIT-EMULATOR-1 (0bea974b), GENESIS-CRASH-1 (8f4466a5), WIN-41 (7fc79845), WIZ-ARCHIVE 3b (01096f74, with QUIT-CMDQ-STEAM-1), BACKUP-OVERWRITE-1 (6d397490), SEC-AUDIT-1.3 step 2 with 1.2 (f2540865) and BACKUP-SAVES-SKIPPED-1 (a47bdff6). Their tries need the next build.
 
-**Only on this Mac, no other copy:** `design/SEC-AUDIT-1.1` and `design/BACKUP-SAVES-SKIPPED-1` (the other two are merged and removed). `design/SEC-AUDIT-1.1` and `wiz-archive-step3b` were on GitHub, which is public, for about two minutes on 2026-12-29 and were removed at the user's word ("Gỡ khỏi GitHub"). **Do not push either as a branch again without asking the user.** Corrected the same day: since the merge of WIZ-ARCHIVE 3b (01096f74) all commits of `wiz-archive-step3b` are in `main` and so public; the branch itself was deleted on 2026-12-29 at the user's word.
+**Only on this Mac, no other copy:** `design/SEC-AUDIT-1.1` and `defect/PAD-CONFIRM-BEHIND-1` (in progress, outside the 43). `design/SEC-AUDIT-1.1` and `wiz-archive-step3b` were on GitHub, which is public, for about two minutes on 2026-12-29 and were removed at the user's word ("Gỡ khỏi GitHub"). **Do not push either as a branch again without asking the user.** Corrected the same day: since the merge of WIZ-ARCHIVE 3b (01096f74) all commits of `wiz-archive-step3b` are in `main` and so public; the branch itself was deleted on 2026-12-29 at the user's word.
 
 **Paused 2026-12-29:** the user chose "Chỉ làm nốt" (CD-046 section 14). **The pause is complete: all four items below are merged.**
 
@@ -49,8 +49,8 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 | # | Item | Branch, last commit | Next step | Minutes left (planning) |
 |---|---|---|---|---|
 | 1 | SEC-AUDIT-1.3 step 2, with 1.2 | merged (f2540865) | the user's try, with the next build | 0 |
-| 2 | BACKUP-SAVES-SKIPPED-1 (in progress) | `design/BACKUP-SAVES-SKIPPED-1`, last seen 3b635d1c | B1b-1, then B1b-2, then the test; never merged apart | B1b-2 35, and the test |
-| 3 | BACKUP-SYSTEM-1 with BACKUP-WORDS-1 | none yet; spec, design and ADR-018 (Proposed) on `main`, not built | B2 to B6, test; B2 after B1b; B5 may start (place 1 is merged) | B2 to B5 45 each, B6 25, Tester 40 |
+| 2 | BACKUP-SAVES-SKIPPED-1 | merged (a47bdff6) | the user's try, with the next build | 0 |
+| 3 | BACKUP-SYSTEM-1 with BACKUP-WORDS-1 | none yet; spec, design and ADR-018 (Proposed) on `main`, not built | **Next: B2** (B1b, WIZ-ARCHIVE 3b and place 1 are merged), then B3 to B6 in turn, test | B2 to B5 45 each, B6 25, Tester 40 |
 | 4 | WIZ-ARCHIVE 4b, 2, 5b | designs on `main` (tech-design, section 11g) | 4b-1, then step 2 (3b and WIN-41 are merged) | 4b 45 + 25 + test 35; 2 45 + 30; 5b 45 + 30 + 40 |
 | 5 | WIZ-ARCHIVE-CRASH | design on `main`; words on `main` too (f2540865) | Engineer, after step 2 (3b is merged) | 45 + 25, Tester 35 |
 | 6 | SEC-AUDIT-1.1 | `design/SEC-AUDIT-1.1`, f87f9977 | Engineer, after 4b and the backup item (same files) | 45 + 45 + 45, Tester 45, TA 20 |
@@ -59,7 +59,7 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 Not in the list: the code map (CODEMAP-1) and the other New rows. Tokens are not known. "test all" still needs the user's word.
 
 **Waits for the user:**
-- the tries with the build (`THU-NGHIEM.md` beside it); the next build adds steps 0b, 5, 11, 11e and 11f and steps 6e, 6k to 6q and 10a to 10d of the [final review](final-review-option-a.md);
+- the tries with the build (`THU-NGHIEM.md` beside it); the next build adds steps 0b, 5, 11, 11e and 11f and steps 6e, 6k to 6r and 10a to 10d of the [final review](final-review-option-a.md);
 - Guilty Gear -Strive- (WIN-41): the user will play it and give feedback; do not ask again;
 - the final review, rows 1 to 73;
 - TOOLCHAIN-ARM64-1: may the Apple Silicon Rust toolchain be installed for a try?
