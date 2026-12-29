@@ -32,4 +32,4 @@ Context note of WIZ-ARCHIVE-CRASH (process.md, PRO-37). At most 80 lines. Facts 
 - `launcher.rs`: not involved.
 
 ## Left to do
-- REQ-LO-04 and new entries: done (ba). Words, 10 min, Designer; code, 45 and 25 min, Engineer; test, 35 min, Tester. After SEC-AUDIT-1.3 step 1, PC-HANDOFF-1, REN-04, WIZ-ARCHIVE 3b and step 2.
+- REQ-LO-04 and new entries: done (ba). Words: done, `docs/03-design/WIZ-ARCHIVE-CRASH/screen-spec.md`, checks VWC-1 to 6; they replace the proposals of tech-design 3 (designer, 2026-12-29). Code, 45 and 25 min, Engineer; test, 35 min, Tester. After SEC-AUDIT-1.3 step 1, PC-HANDOFF-1, REN-04, WIZ-ARCHIVE 3b and step 2.
