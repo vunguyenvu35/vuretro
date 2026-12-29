@@ -766,7 +766,12 @@ mod tests {
                 }),
                 other(&|d| std::fs::write(d.join("saves/zelda.srm"), "longer").unwrap()),
             ];
-            for (n, zip) in others.iter().enumerate() {
+            // one file more at the end, which only the number of files shows
+            let mut more = zip::ZipWriter::new_append(io::Cursor::new(other(&|_| ()))).unwrap();
+            more.start_file("data/saves/z", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            let more = more.finish().unwrap().into_inner();
+            for (n, zip) in others.iter().chain([&more]).enumerate() {
                 let b = Bed::with_older();
                 let swap = |now: Step| match now {
                     Step::Written(file) => rewrite(file, zip),
