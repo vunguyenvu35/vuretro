@@ -8,5 +8,5 @@ PROFILE="$(mktemp -d "${TMPDIR:-/tmp}/notices.XXXXXX")"
 trap 'rm -rf "${PROFILE:?}"' EXIT
 mkdir -p "$DIR/mockup"
 "$CHROME" --headless=new --disable-gpu --hide-scrollbars --no-first-run --user-data-dir="$PROFILE" \
-  --force-device-scale-factor=1 --window-size=1400,1500 --screenshot="$DIR/mockup/board.png" "file://$DIR/mockup.html" >/dev/null 2>&1
-echo "mockup/board.png (1400x1500)"
+  --force-device-scale-factor=1 --window-size=1400,2010 --screenshot="$DIR/mockup/board.png" "file://$DIR/mockup.html" >/dev/null 2>&1
+echo "mockup/board.png (1400x2010)"

@@ -61,6 +61,6 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - Step 2 after STEAM-STARTING-1: A1 15, D1 35, E4 45, E5 40, V2 40
 
 ## Step 2, the notices (designer, 2026-12-29, branch design/NOTICES-RESUME)
-- Screen spec: `docs/03-design/SEC-AUDIT-1.3/screen-spec.md`, criteria VDN-1 to 20; its section 8 lists nine assumptions for ADR-014 (A1 to A9), section 11 three points for the BA (16c, 18a, D4 not designed)
+- Screen spec: `docs/03-design/SEC-AUDIT-1.3/screen-spec.md`, criteria VDN-1 to 20; revision 2 follows tech-design 14.4 and 14.5 (branch design/SEC-AUDIT-1.3-S2); its section 8 asks the TA for one change: the reason per file in `unsaved`; section 11 has the points for the BA
 - The card counts as the message card (`QuickExitCard`) for `cardLift`, `--qx-lift` and the order of cards; new places only on Home without games (`HomeEmpty.svelte`)
-- `Backup.svelte` reloads the page after a restore: a closed card must stay closed over a reload, a new load can bring a new one
+- `Backup.svelte` reloads the page after a restore: that load drops what waited, so no "saved now" toast during a restore
