@@ -704,6 +704,33 @@ mod env_tests {
         assert!(!call(RETRO_ENVIRONMENT_SET_VARIABLE, &mut var));
     }
 
+    // GENESIS-CRASH-1: `genesis_plus_gx` does this for every game that is not on a disc
+    #[test]
+    fn a_core_can_take_its_disc_control_back_with_null() {
+        init("/s", "/v", AudioFeed::detached(), HashMap::new());
+        let mut cb = retro_disk_control_callback {
+            set_eject_state: None,
+            get_eject_state: None,
+            get_image_index: None,
+            set_image_index: None,
+            get_num_images: None,
+            replace_image_index: None,
+            add_image_index: None,
+        };
+        assert!(call(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE, &mut cb));
+        assert!(with(|fe| fe.disk.is_some()));
+        for _ in 0..2 {
+            let known = unsafe {
+                environment_cb(
+                    RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE,
+                    std::ptr::null_mut(),
+                )
+            };
+            assert!(known, "the call is known, also with null");
+            assert!(with(|fe| fe.disk.is_none()), "no disc can be changed");
+        }
+    }
+
     #[test]
     fn what_we_cannot_do_is_refused() {
         let mut none = ();
