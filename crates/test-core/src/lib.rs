@@ -244,6 +244,13 @@ pub unsafe extern "C" fn retro_load_game(_game: *const retro_game_info) -> bool 
         ),
         None => false,
     };
+    // `VURETRO_TEST_NO_DISCS=1`: say with null that this game has no discs, like `genesis_plus_gx`
+    if let (true, Some(env)) = (std::env::var_os("VURETRO_TEST_NO_DISCS").is_some(), env) {
+        env(
+            RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE,
+            std::ptr::null_mut(),
+        );
+    }
     // `VURETRO_TEST_HW=1`: draw with OpenGL, like a 3D core. A frontend that cannot give a
     // context makes the core fall back to the plain picture.
     if let (true, Some(env)) = (std::env::var_os("VURETRO_TEST_HW").is_some(), env) {
