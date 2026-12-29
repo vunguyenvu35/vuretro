@@ -156,6 +156,7 @@ export async function runBackup(page, sc, waitFor, openSettings) {
     }
   } else if (sc.variant === 'backup-fits') {
     const places = {};
+    await says({});
     for (const [what, open] of [['short', 'Clean'], ['warn', 'Remove Steam…'], ['restore', 'Restore…']]) {
       await page.evaluate(`(() => { [...document.querySelectorAll('[role=alertdialog] button')].find((b) => b.textContent.trim() === 'Cancel')?.click(); return true; })()`);
       await sleep(250);
