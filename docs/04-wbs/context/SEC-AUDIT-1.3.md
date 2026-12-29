@@ -38,7 +38,6 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - Really full small disk images (16 MB, HFS+ and ExFAT, removed again): old file whole, no temporary file, the next save works. **On HFS+ the line in `data.log` could not be written either: the same disk is full**
 - E2 (engineer, 2026-12-28), tests b0b55fa: 21 of 22 new tests red (N1 held already); code 2e32204; 9 breaks of the code, all caught after one test was made stronger
 - E3 (engineer, 2026-12-28), tests a3f4fcf: 10 of 11 new tests red (N16 held already). `kept_games.rs`; one line of N13 was corrected in the code commit: after a new start a healthy file names the link again, so a folder that no game uses may be offered
-- The checks of E1 and E2 ran in the shared `cargo-target/root`; they were repeated with E3 in `cargo-target/sec-audit-13`
 - Handoff run: main 876b1c8 merged in; code head bddaab2; a mark that fails at a load is logged (`games not marked`). All 10 breaks of E3 caught; scoped checks green on a clean extract. Results: `docs/08-implementation/reports/engineer/2026-12-28-handoff-SEC-AUDIT-1.3-r1.md`
 - Time budget, release, load 1.6 before the build, p95: save 5.3 ms, good load 7.5 ms, damaged load 42.6 ms (2,000 games)
 - E3b (engineer): tests ee7a3b2, all 9 red; code 6b067fb with main 219bf81; 10 breaks caught; clean extract green. Handoff: `2026-12-28-handoff-SEC-AUDIT-1.3-r2.md`. `Clean` is now set only by a load that worked, a copy, or a save that worked; `store::protect_before_new_settings` serves the restore (SEC-AUDIT-1.1 E3 changes the bytes of its step 1 in `archive.rs`)
@@ -58,10 +57,18 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 ## Left to do
 - S0b BA done: spec takes in tech-design 12 (REQ-DATA-19 in step 1, REQ-DATA-20 new); exception in REQ-LO-01 of `pc-game-removal.md`
 - E1, E2, E3 and their handoff done; V1 r1 FAIL. E3b done. V1b Tester 25, then one merge; C1 TA 15 (conformance done)
-- Step 2 (ta, 2026-12-29): tech-design 14, ADR-014 Proposed. E4 45 (R16, can start now), E5 45, E6 30, E7 40, V2 45, C2 20
+- Step 2 (ta, 2026-12-29): tech-design 14, ADR-014 Proposed. E4 done (below), E5 45, E6 30, E7 40, V2 45, C2 20
 ## Step 2, what to know
 - Q-09 settled: an empty `native/pc/.link-unsaved` while a link is not saved; next start marks, then removes it. Four limits in 14.2
 - `pending` must be cleared by a load, or closing after a restore writes old values over the restored files (N39)
 - `app.restart()` may not send `ExitRequested`: `update.rs` calls the last try itself (not verified)
 - Texts still needed: table 14.5. No delete button for kept folders: idea only (14.8)
 - Spec wording for the BA: 14.9
+## Paused after E4 (engineer, 2026-12-29, at the user's word)
+- **Done:** E4, rule R16 (`store.rs` `not_written`, `forget_unsaved_link`, `note_unsaved_link`; `storage.rs`; `if_complete`). Tests N30 to N37 and two more in `kept_games.rs`, red first
+- **Last tested:** 9b8d821f, tree f07fc04d: fmt, clippy, all tests of `vuretro-library` green (lib 928); 10 breaks of R16 caught. Not run: dependents, `src-tauri`, clean extract, the app, Windows, Linux
+- **N32 is red today only for a game folder made after the change.** One that is there already is marked by step 1 before the write fails: that test is a guard. The spec (21a) calls N32 red without this (ta, ba)
+- **These tests need a game in the app's own library:** an empty one with no link offers nothing (SCAN-UNREADABLE-1), and they would pass for that reason
+- When the note cannot be made, each later failed try marks the folders again; the log has one line
+- **Left:** E5 (not begun; from the design at f83f9329: `unsaved` is a list, N43 new), E6, D1, E7, V2, C2. **Next:** E5; `retry_within` must also call `note_unsaved_link` (14.2, "at closing")
+- The shared build folder can hold another checkout's `vuretro-core`: `touch` the sources inside the lock, not before it
