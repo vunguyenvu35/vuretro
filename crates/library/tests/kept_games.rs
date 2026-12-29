@@ -786,3 +786,28 @@ fn a_failed_save_of_another_setting_leaves_no_note() {
         assert!(offered(&app).contains(&"old-game".to_string()));
     }
 }
+
+/// 14.2, "at closing": the note that could not be made is tried again by the last try.
+#[cfg(unix)]
+#[test]
+fn the_last_try_at_closing_leaves_the_note_that_could_not_be_made() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(b) = Bed::that_cannot_save("{}") else {
+        return;
+    };
+    let pc = b.paths.native_dir().join("pc");
+    let chmod = |mode| fs::set_permissions(&pc, fs::Permissions::from_mode(mode)).unwrap();
+    chmod(0o555);
+    let store = JsonStore::new(b.paths.clone());
+    let mut settings = store.load_settings();
+    settings.rom_dir = Some(b.link("linked"));
+    store.save_settings(&settings);
+    assert!(!b.note().exists());
+    chmod(0o755);
+    b.play("new-game");
+    store
+        .health()
+        .retry_within(std::time::Duration::from_secs(20));
+    assert!(b.note().is_file());
+    b.is_safe("new-game");
+}

@@ -1,3 +1,4 @@
+use super::data_health::DataHealth;
 use super::lenient::{self, Found};
 use super::storage;
 use crate::safe_file;
@@ -8,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 use vuretro_controls::{macros, macros::MacroConfig, ControlsConfig};
 use vuretro_core::model::{GameMeta, Settings, SlotInfo, SAVE_SLOTS};
@@ -19,6 +20,12 @@ use vuretro_settings::GameSettings;
 
 /// Keeps the app's data as JSON files (and preview images) under the data folder.
 pub struct JsonStore {
+    paths: Paths,
+    data: Arc<DataFiles>,
+}
+
+/// The library and the settings file: shared by the store and its [`DataHealth`].
+pub(super) struct DataFiles {
     paths: Paths,
     /// Loads and saves of the library and the settings follow one another (R13).
     files: Mutex<Files>,
@@ -70,7 +77,7 @@ enum Read {
 }
 
 /// One of the two files that are read part by part and never written over without a copy.
-trait DataFile: Serialize + Default {
+pub(super) trait DataFile: Serialize + Default {
     /// The first part of the names of its copies.
     const STEM: &'static str;
     fn path(paths: &Paths) -> PathBuf;
@@ -228,12 +235,30 @@ const UNLOGGED_LIMIT: usize = 8;
 
 impl JsonStore {
     pub fn new(paths: Paths) -> Self {
-        JsonStore {
-            paths,
+        let data = Arc::new(DataFiles {
+            paths: paths.clone(),
             files: Mutex::default(),
-        }
+        });
+        JsonStore { paths, data }
     }
 
+    /// What the person must be told about these files, and the last try to save them.
+    pub fn health(&self) -> DataHealth {
+        DataHealth(self.data.clone())
+    }
+
+    /// See [`DataFiles::save_with`].
+    #[cfg(test)]
+    pub(super) fn save_with<T: DataFile>(
+        &self,
+        value: &T,
+        write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+    ) {
+        self.data.save_with(value, write);
+    }
+}
+
+impl DataFiles {
     fn files(&self) -> MutexGuard<'_, Files> {
         // a lock that a panic left behind is taken over: a save must not stop the app
         self.files.lock().unwrap_or_else(|e| e.into_inner())
@@ -454,16 +479,16 @@ fn parse<T: DataFile>(bytes: &[u8]) -> (Option<T>, Found) {
 
 impl Store for JsonStore {
     fn load_settings(&self) -> Settings {
-        self.load()
+        self.data.load()
     }
     fn save_settings(&self, settings: &Settings) {
-        self.save(settings);
+        self.data.save(settings);
     }
     fn load_meta(&self) -> HashMap<String, GameMeta> {
-        self.load()
+        self.data.load()
     }
     fn save_meta(&self, meta: &HashMap<String, GameMeta>) {
-        self.save(meta);
+        self.data.save(meta);
     }
     fn load_controls(&self) -> ControlsConfig {
         vuretro_controls::load(&self.paths.controls_file())

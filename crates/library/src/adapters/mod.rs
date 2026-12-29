@@ -5,6 +5,7 @@ mod art;
 mod bundle;
 mod cabextract;
 mod catalog;
+mod data_health;
 mod dirs;
 mod engines;
 mod game_fixes;
@@ -36,6 +37,9 @@ mod wine_procs;
 pub use archive::ZipBackup;
 pub use art::ThumbnailsArt;
 pub use catalog::FsCatalog;
+pub use data_health::{
+    DataFile, DataHealth, DataNotices, StartKind, StartNotice, UnsavedNotice, Why,
+};
 pub use dirs::system_paths;
 pub use installer::BuildbotInstaller;
 pub use launcher::ProcessLauncher;

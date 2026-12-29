@@ -661,3 +661,42 @@ fn budget() {
         ..Default::default()
     });
 }
+
+/// N39, REQ-DATA-20e, through the app and a real backup.
+#[test]
+fn closing_after_a_restore_does_not_bring_back_a_change_that_was_not_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = Paths::new(dir.path().join("data"));
+    let store = JsonStore::new(p.clone());
+    let health = store.health();
+    let a = App::new(
+        p.clone(),
+        Box::new(store),
+        Box::new(FsCatalog::new(p.clone())),
+        Box::new(FsLocator::new(p.clone())),
+        Box::new(ProcessLauncher::new(p.clone())),
+    )
+    .with_archive(Box::new(ZipBackup::new(p.clone())));
+    a.toggle_favorite("/roms/a.nes".into());
+    let zip = dir.path().join("backup.zip");
+    let options = BackupOptions {
+        saves: true,
+        covers: false,
+    };
+    a.create_backup(zip.to_str().unwrap(), options).unwrap();
+    let backed_up = fs::read(p.library_file()).unwrap();
+
+    let read_only = |yes| {
+        let mut mode = fs::metadata(p.library_file()).unwrap().permissions();
+        mode.set_readonly(yes);
+        fs::set_permissions(p.library_file(), mode).unwrap();
+    };
+    read_only(true);
+    a.toggle_favorite("/roms/b.nes".into());
+    assert_eq!(health.notices().unsaved.len(), 1);
+    read_only(false);
+    a.restore_backup(zip.to_str().unwrap()).unwrap();
+    assert_eq!(health.notices().unsaved, []);
+    health.retry_within(std::time::Duration::from_secs(20));
+    assert_eq!(fs::read(p.library_file()).unwrap(), backed_up);
+}
