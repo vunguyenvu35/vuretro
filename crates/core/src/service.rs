@@ -453,7 +453,7 @@ impl App {
     }
 
     /// Back up settings, favorites, controls, cheats and the rest of what the user set up
-    /// (and, if chosen, saves and cover pictures). ROMs, BIOS files and cores are never
+    /// (and, if chosen, saves with the memory cards, and cover pictures). ROMs, BIOS files and cores are never
     /// included: they are big, and they are the user's own files.
     pub fn create_backup(
         &self,
@@ -463,7 +463,7 @@ impl App {
         self.archive()?.create_backup(
             Path::new(dest),
             &options.includes(),
-            false,
+            options.saves,
             env!("CARGO_PKG_VERSION"),
             now(),
         )
@@ -497,7 +497,7 @@ impl App {
                     covers: contents.manifest.includes.iter().any(|i| i == "covers"),
                 }
                 .includes(),
-                false,
+                true,
                 env!("CARGO_PKG_VERSION"),
                 now(),
             )

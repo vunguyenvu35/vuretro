@@ -11,8 +11,10 @@ pub const FORMAT: u32 = 2;
 /// The layout of a new backup. Only one with a memory card needs an app that knows the cards; any
 /// other can still be opened by an older app (ADR-018).
 pub fn format_for(cards: bool) -> u32 {
-    let _ = cards;
-    1
+    match cards {
+        true => 2,
+        false => 1,
+    }
 }
 
 /// The first line of the message of a backup that has not enough room.
@@ -72,7 +74,8 @@ pub fn not_copied(lost: &[LeftOut]) -> String {
 }
 
 /// Top-level entries of the data folder a backup may hold. Anything else in a backup file
-/// is ignored on restore (ROMs, BIOS and cores are never part of one).
+/// is ignored on restore (ROMs, BIOS and cores are never part of one), but for the [`CARDS`]:
+/// `system` is not here, because the folders named here are taken whole.
 pub const ALLOWED: &[&str] = &[
     "settings.json",
     "library.json",
@@ -96,7 +99,6 @@ pub struct Card {
     pub console: Console,
     /// The path in the data folder, with `/`.
     pub rel: &'static str,
-    pub file: &'static str,
 }
 
 /// The folders of the cards.
@@ -108,15 +110,56 @@ pub const CARD_FOLDERS: [(Console, &str); 2] = [
 /// No card is larger, in bytes.
 pub const LARGEST_CARD: u64 = 64 * 1_081_344;
 
+/// All cards there are: a table and not a pattern, because everything else beside them (BIOS,
+/// flash memory, cheats) stays out.
+pub const CARDS: [Card; 16] = [
+    dreamcast("system/dc/vmu_save_A1.bin"),
+    dreamcast("system/dc/vmu_save_A2.bin"),
+    dreamcast("system/dc/vmu_save_B1.bin"),
+    dreamcast("system/dc/vmu_save_B2.bin"),
+    dreamcast("system/dc/vmu_save_C1.bin"),
+    dreamcast("system/dc/vmu_save_C2.bin"),
+    dreamcast("system/dc/vmu_save_D1.bin"),
+    dreamcast("system/dc/vmu_save_D2.bin"),
+    ps2("system/pcsx2/memcards/Mcd001.ps2"),
+    ps2("system/pcsx2/memcards/Mcd002.ps2"),
+    ps2("system/pcsx2/memcards/Mcd-Multitap1-Slot02.ps2"),
+    ps2("system/pcsx2/memcards/Mcd-Multitap1-Slot03.ps2"),
+    ps2("system/pcsx2/memcards/Mcd-Multitap1-Slot04.ps2"),
+    ps2("system/pcsx2/memcards/Mcd-Multitap2-Slot02.ps2"),
+    ps2("system/pcsx2/memcards/Mcd-Multitap2-Slot03.ps2"),
+    ps2("system/pcsx2/memcards/Mcd-Multitap2-Slot04.ps2"),
+];
+
+const fn dreamcast(rel: &'static str) -> Card {
+    let console = Console::Dreamcast;
+    Card { console, rel }
+}
+
+const fn ps2(rel: &'static str) -> Card {
+    let console = Console::Ps2;
+    Card { console, rel }
+}
+
 /// The card with exactly this path in the data folder.
-pub fn card(_rel: &str) -> Option<Card> {
-    None
+pub fn card(rel: &str) -> Option<Card> {
+    CARDS.into_iter().find(|card| card.rel == rel)
 }
 
 impl Card {
-    /// Only a file of such a size is a whole card.
-    pub fn good_size(&self, _size: u64) -> bool {
-        false
+    pub fn file(&self) -> &'static str {
+        self.rel.rsplit('/').next().unwrap_or(self.rel)
+    }
+
+    /// Only a file of such a size is a whole card. A PS2 card is one of a PS1, or has 8 MB or
+    /// more, with the check data of each page.
+    pub fn good_size(&self, size: u64) -> bool {
+        const MB: u64 = LARGEST_CARD / 64;
+        match (self.console, size) {
+            (_, 131_072) => true,
+            (Console::Dreamcast, _) => false,
+            (Console::Ps2, _) => size % MB == 0 && (8 * MB..=LARGEST_CARD).contains(&size),
+        }
     }
 }
 
@@ -248,6 +291,28 @@ pub const NOTHING_READ: &str = "No backup was made: nothing could be read";
 impl LeftOut {
     /// `file`: the path in the data folder, with `/`. None when it is in no covered place.
     pub fn new(file: &str, folder: bool, why: Why) -> Option<LeftOut> {
+        let folder_of_cards = || {
+            CARD_FOLDERS
+                .iter()
+                .find(|(_, path)| folder && *path == file)
+        };
+        let of_card = match (card(file), folder_of_cards()) {
+            (Some(card), _) => Some((card.console, Some(card.file().to_string()))),
+            (None, Some((console, _))) => Some((*console, None)),
+            (None, None) => None,
+        };
+        if let Some((console, name)) = of_card {
+            return Some(LeftOut {
+                area: Area::Card,
+                path: file.to_string(),
+                console: Some(console),
+                file: name,
+                folder,
+                show: None,
+                place: file.to_string(),
+                why,
+            });
+        }
         let top = file.split('/').next()?;
         let (area, name) = match top {
             "settings.json" => (Area::Settings, "Settings"),
@@ -367,7 +432,7 @@ pub fn read_missing_list(text: &[u8]) -> (Vec<LeftOut>, usize) {
 
 /// The path of a backup entry inside the data folder, if it is safe to write there: it must
 /// start with `data/`, stay inside it (no `..`, no absolute or drive paths, no backslash
-/// tricks) and begin with one of the [`ALLOWED`] entries.
+/// tricks) and begin with one of the [`ALLOWED`] entries, or be a memory card.
 pub fn restore_target(entry: &str) -> Option<PathBuf> {
     let rel = entry.strip_prefix("data/")?;
     if rel.is_empty() || rel.contains('\\') || rel.contains('\0') || rel.contains(':') {
@@ -379,6 +444,9 @@ pub fn restore_target(entry: &str) -> Option<PathBuf> {
         Component::Normal(p) => p.to_str()?,
         _ => return None,
     };
+    if card(rel).is_some() {
+        return Some(path.to_path_buf());
+    }
     if !ALLOWED.contains(&first) || !parts.all(|c| matches!(c, Component::Normal(_))) {
         return None;
     }
@@ -514,9 +582,9 @@ mod tests {
         for (console, name) in card_names() {
             let found = card(&name).expect(&name);
             assert_eq!((found.console, found.rel), (console, name.as_str()));
-            assert_eq!(Some(found.file), name.rsplit('/').next());
+            assert_eq!(Some(found.file()), name.rsplit('/').next());
             let folder = CARD_FOLDERS.iter().find(|(c, _)| *c == console).unwrap().1;
-            assert_eq!(format!("{folder}/{}", found.file), name);
+            assert_eq!(format!("{folder}/{}", found.file()), name);
             let target = restore_target(&format!("data/{name}"));
             assert_eq!(target, Some(PathBuf::from(&name)));
         }

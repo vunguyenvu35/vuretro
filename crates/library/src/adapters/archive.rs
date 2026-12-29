@@ -1,14 +1,14 @@
 use crate::safe_file;
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
 use std::path::Path;
 use vuretro_core::backup::{
     format_for, missing_list, no_safety_copy, not_copied, read_missing_list, restore_target,
-    BackupContents, BackupManifest, BackupSummary, LeftOut, Why, LISTED, LONGEST_LIST, MISSING,
-    NOTHING_READ, NO_ROOM,
+    BackupContents, BackupManifest, BackupSummary, Card, Console, LeftOut, Why, CARDS,
+    CARD_FOLDERS, LARGEST_CARD, LISTED, LONGEST_LIST, MISSING, NOTHING_READ, NO_ROOM,
 };
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::Archive;
@@ -80,18 +80,22 @@ impl ZipBackup {
             return Err("cannot create the backup file: a folder has this name".into());
         }
         safe_file::sweep_tmp(dest);
-        let manifest = BackupManifest {
-            format: format_for(cards),
-            app_version: app_version.to_string(),
-            created,
-            includes: includes.iter().map(|s| s.to_string()).collect(),
-        };
         let doing = Cell::new(Doing::Opening);
         let mut made = Made::default();
         let write = |file: &mut File| {
             doing.set(Doing::Writing);
-            let manifest = serde_json::to_string_pretty(&manifest)?;
-            made = self.write_zip(file, dest, &manifest, includes, at)?;
+            let mut cards = match cards {
+                true => self.cards(at)?,
+                false => Cards::default(),
+            };
+            // one card is in memory by now, so the format says what the file will really hold
+            let manifest = serde_json::to_string_pretty(&BackupManifest {
+                format: format_for(cards.first.is_some()),
+                app_version: app_version.to_string(),
+                created,
+                includes: includes.iter().map(|s| s.to_string()).collect(),
+            })?;
+            made = self.write_zip(file, dest, &manifest, &mut cards, includes, at)?;
             if made.written.is_empty() && !made.left_out.is_empty() {
                 doing.set(Doing::NothingRead);
                 return Err(io::Error::other("nothing could be read"));
@@ -129,6 +133,7 @@ impl ZipBackup {
         out: &mut File,
         dest: &Path,
         manifest: &str,
+        cards: &mut Cards,
         includes: &[&str],
         at: &dyn Fn(Step) -> io::Result<()>,
     ) -> io::Result<Made> {
@@ -145,6 +150,18 @@ impl ZipBackup {
         zip.start_file(MANIFEST, opts)?;
         zip.write_all(manifest.as_bytes())?;
         let mut made = Made::default();
+        let mut next = cards.first.take();
+        while let Some((card, content)) = next {
+            let name = format!("data/{}", card.rel);
+            zip.start_file(&name, opts)?;
+            at(Step::Writing(0))?;
+            zip.write_all(&content)?;
+            made.written.push((name, content.len() as u64));
+            at(Step::Added)?;
+            drop(content); // never two of them in memory
+            next = self.next_card(cards, at)?;
+        }
+        made.left_out.append(&mut cards.left_out);
         for (place, was_there) in includes
             .iter()
             .map(|place| (place, self.is_there(place)))
@@ -293,6 +310,91 @@ impl ZipBackup {
         LeftOut::new(rel, folder, why).map(|l| LeftOut { show, ..l })
     }
 
+    /// The memory cards that are there, with the first good one read. Their folders are listed and
+    /// the names compared: a Mac also answers to a name in other case, and then it is no card.
+    fn cards(&self, at: &dyn Fn(Step) -> io::Result<()>) -> io::Result<Cards> {
+        let mut cards = Cards::default();
+        let mut good = Vec::new();
+        for (console, folder) in CARD_FOLDERS {
+            let path = self.paths.data_dir().join(folder);
+            let linked = path
+                .ancestors()
+                .take_while(|dir| *dir != self.paths.data_dir())
+                .any(Path::is_symlink);
+            let mut found = HashMap::new();
+            let listed = std::fs::read_dir(&path).and_then(|all| {
+                for entry in all {
+                    let entry = entry?;
+                    found.insert(entry.file_name(), entry);
+                }
+                Ok(())
+            });
+            let not_listed = match listed.map_err(|e| e.kind()) {
+                // a link that leads nowhere: its drive is away
+                Err(io::ErrorKind::NotFound) => linked.then_some(Why::Away),
+                Err(io::ErrorKind::NotADirectory) | Ok(()) => None,
+                Err(_) => Some(Why::Unreadable),
+            };
+            if let Some(why) = not_listed {
+                cards.left_out.extend(self.left_out(folder, true, why));
+            }
+            for card in CARDS.into_iter().filter(|card| card.console == console) {
+                let Some(entry) = found.get(OsStr::new(card.file())) else {
+                    continue;
+                };
+                let (folder, why) = match entry.metadata() {
+                    _ if linked => (false, Why::Link),
+                    Ok(m) if m.is_symlink() => (false, Why::Link),
+                    Ok(m) if !m.is_file() => (m.is_dir(), Why::NotFile),
+                    Ok(m) if !card.good_size(m.len()) => (false, Why::Size),
+                    Ok(_) => {
+                        good.push(card);
+                        continue;
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue, // removed meanwhile
+                    Err(_) => (false, Why::Unreadable),
+                };
+                cards.left_out.extend(self.left_out(card.rel, folder, why));
+            }
+        }
+        cards.others = good.into_iter();
+        cards.first = self.next_card(&mut cards, at)?;
+        Ok(cards)
+    }
+
+    /// The next card that can be read and is whole; the ones before it are told.
+    fn next_card(
+        &self,
+        cards: &mut Cards,
+        at: &dyn Fn(Step) -> io::Result<()>,
+    ) -> io::Result<Option<(Card, Vec<u8>)>> {
+        while let Some(card) = cards.others.next() {
+            let path = self.paths.data_dir().join(card.rel);
+            at(Step::Opening(&path))?;
+            let mut content = Vec::new();
+            let read = File::open(&path).and_then(|file| {
+                at(Step::Reading(0))?;
+                file.take(LARGEST_CARD + 1).read_to_end(&mut content)
+            });
+            let why = match read {
+                Ok(size) if card.good_size(size as u64) => return Ok(Some((card, content))),
+                Ok(_) => Why::Size,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    if path.parent().is_some_and(Path::exists) {
+                        continue; // removed since it was listed: nobody misses it
+                    }
+                    Why::Away
+                }
+                Err(e) => {
+                    log::warn!("not in the backup: {}: {e}", card.rel);
+                    Why::Unreadable
+                }
+            };
+            cards.left_out.extend(self.left_out(card.rel, false, why));
+        }
+        Ok(None)
+    }
+
     /// What is in a covered place, in the order of the names. The place itself may be a link, as
     /// the app follows it; a link deeper could lead out of it, or in a circle.
     fn files_of(&self, place: &str) -> Vec<Found> {
@@ -411,6 +513,16 @@ fn missing_in(zip: &mut zip::ZipArchive<File>) -> (Vec<LeftOut>, usize) {
         Ok(_) => read_missing_list(&text),
         Err(_) => read_missing_list(b""),
     }
+}
+
+/// The memory cards for a new zip.
+#[derive(Default)]
+struct Cards {
+    /// Read before the zip is begun: with it, the backup surely holds a card.
+    first: Option<(Card, Vec<u8>)>,
+    /// They look good, and are read one after the other when they are written.
+    others: std::vec::IntoIter<Card>,
+    left_out: Vec<LeftOut>,
 }
 
 /// What a covered place has, by its path in the data folder with `/`.
@@ -616,9 +728,18 @@ impl Archive for ZipBackup {
             .map_err(|_| "the backup manifest is damaged".to_string())?;
         drop(entry);
         let (missing, missing_more) = missing_in(&mut zip);
+        let mut cards: Vec<Console> = Vec::new();
+        for card in CARDS {
+            let good = zip
+                .by_name(&format!("data/{}", card.rel))
+                .is_ok_and(|entry| entry.is_file() && card.good_size(entry.size()));
+            if good && !cards.contains(&card.console) {
+                cards.push(card.console);
+            }
+        }
         Ok(BackupContents {
             manifest,
-            cards: Vec::new(),
+            cards,
             missing,
             missing_more,
         })
