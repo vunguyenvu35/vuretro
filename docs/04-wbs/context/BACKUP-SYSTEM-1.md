@@ -23,6 +23,7 @@ Context note of BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (process.md, PRO-37). At mos
 - On a Mac a path answers to other upper and lower case: list the folder and compare names (ta)
 - A backup holds no saves of native games, only the list of added programs in `settings.json` (`service.rs` `launch_native`, `launcher.rs` `spawn_native`; ta, read). Rulings on the screen spec: tech-design 4 and 9
 - BACKUP-SAVES-SKIPPED-1 (user, 2026-12-29, "Sửa luôn"): tech-design 2a, run B1b after B1. `cards_left_out` is now `left_out`, for all places; `restore_backup` gets the path of the safety copy. `native/pc` is not in a backup (ta)
+- B1b, rulings (ta, 2026-12-29, tech-design 2a): an incomplete backup goes beside the older file (09g); `missing` empty with `missing_more` 1 = the list cannot be read; refusals are whole texts until B4; two runs, B1b-1 and B1b-2, merged only together
 ## Commands and results
 - none (no shell)
 - B1 (engineer, 2026-12-29): O1 to O10 done, tested head be2c2cdc; results in the handoff `2026-12-29-handoff-BACKUP-OVERWRITE-1.md`. B2 to B6 not begun, deferred at the user's word
