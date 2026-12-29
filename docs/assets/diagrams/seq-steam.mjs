@@ -1,7 +1,7 @@
 // Source of seq-steam.svg. Run: node docs/assets/diagrams/seq-steam.mjs
 // Content mirrors ARCHITECTURE.md section 5.4 (Steam: set up, play a Steam game, quit; macOS). Style: docs/03-design/DIAGRAM-STYLE.md
-// Added 2026-12-23 (DOCREF-SAD-2). Checked against main at f115e30: src-tauri/src/commands/steam.rs (setup_steam, watch,
-// quit_step), steam_play.rs (play_steam_game, yield_if_seen), main.rs (on_run_event), crates/core/src/service/steam*.rs,
+// Added 2026-12-23 (DOCREF-SAD-2). Checked against main at f115e30: src-tauri/src/commands/steam.rs (setup_steam, watch),
+// closeguard.rs (on_exit, 2026-12-29), steam_play.rs (play_steam_game, yield_if_seen), main.rs (on_run_event), crates/core/src/service/steam*.rs,
 // crates/core/src/steam.rs (limits), crates/library/src/adapters/steam/ (command.rs, play.rs).
 import { Diagram, sequence, title, legend, finish } from './diagram-kit-seq.mjs';
 const d = new Diagram(1660, 0, 'Steam: set up, play a Steam game, quit (sequence, macOS)',
@@ -46,7 +46,7 @@ const { bottom } = sequence(d, { lifelines: L, hh: 80, hw: 200, steps: [
   { close: true },
   { open: 'Quit vuretro while Steam runs' },
   { m: 1, from: 'P', to: 'UI', text: 'Quit' },
-  { m: 1, from: 'SH', to: 'SH', text: 'ExitRequested, quit_step: prevent the exit, hide the windows', max: 44 },
+  { m: 1, from: 'SH', to: 'SH', text: 'ExitRequested, on_exit: prevent the exit, hide the windows', max: 44 },
   { m: 1, from: 'SH', to: 'APP', text: 'steam_shutdown' },
   { m: 1, from: 'APP', to: 'AD', text: 'shutdown' },
   { m: 1, from: 'AD', to: 'ST', text: '-shutdown, then wineserver -k (Steam prefix only), 35 s at most', max: 34 },

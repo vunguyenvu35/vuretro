@@ -2939,6 +2939,10 @@ impl NativeInstaller for FakeNative {
             .lock()
             .unwrap()
             .push(format!("unpack {}", file.display()));
+        // a file named `panic` makes the unpack panic (its cancel flag must not outlive it)
+        if file.to_string_lossy().contains("panic") {
+            panic!("the unpack panicked");
+        }
         // a file named `wait` runs until it is cancelled
         if file.to_string_lossy().contains("wait") {
             for _ in 0..500 {
@@ -2968,6 +2972,9 @@ impl NativeInstaller for FakeNative {
     }
     fn discard_pc_archive(&self, job: &str) {
         self.runs.lock().unwrap().push(format!("discard {job}"));
+    }
+    fn start_up(&self) {
+        self.runs.lock().unwrap().push("start_up".into());
     }
     fn install_pc_archive(
         &self,
@@ -3780,6 +3787,36 @@ fn an_archive_unpack_hands_its_reports_on_and_one_runs_at_a_time() {
         3,
         "the Busy one never reached the installer"
     );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_panicking_unpack_gives_the_job_back_and_the_next_one_has_a_clean_flag() {
+    // WIZ-ARCHIVE-4A-CANCELRESET
+    let (app, root, _runs) = native_world("archive-panic", vec![], false);
+    let app = Arc::new(app);
+    let a2 = app.clone();
+    let died =
+        std::thread::spawn(move || a2.unpack_pc_archive("/dl/panic.zip", "P", &|_| {})).join();
+    assert!(died.is_err(), "the fake panics");
+    assert!(
+        !app.archive_job_running(),
+        "a dead job is not running: the close guard must not ask for it"
+    );
+    // a cancel with nothing running must not carry over to the next job
+    app.cancel_pc_archive();
+    assert!(app.unpack_pc_archive("/dl/g.zip", "G", &|_| {}).is_ok());
+    assert!(!app.archive_job_running());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn start_up_goes_to_the_port_once() {
+    let (app, root, runs) = native_world("archive-startup", vec![], false);
+    app.start_up();
+    assert_eq!(runs.lock().unwrap().as_slice(), ["start_up"]);
     std::fs::remove_dir_all(root).unwrap();
 }
 

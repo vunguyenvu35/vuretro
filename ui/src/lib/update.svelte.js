@@ -1,5 +1,5 @@
 // Updates of the app itself. `status` is one of: idle, checking, current (this is the latest),
-// available, installing, error. The check is also made once at start (unless switched off),
+// available, installing, error (`failed` says which action it was: check or install). The check is also made once at start (unless switched off),
 // quietly: it shows a pill in the sidebar and one text-only toast (updateNotice.svelte.js), never a dialog.
 import { api } from './api.js';
 
@@ -12,7 +12,7 @@ const read = () => {
   }
 };
 
-export const update = $state({ status: 'idle', version: '', notes: '', error: '', percent: null, auto: read() });
+export const update = $state({ status: 'idle', version: '', notes: '', error: '', failed: '', percent: null, auto: read() });
 
 export function setAutoCheck(on) {
   update.auto = on;
@@ -37,6 +37,7 @@ export async function checkForUpdate({ quiet = false } = {}) {
     }
   } catch (e) {
     update.status = quiet ? 'idle' : 'error';
+    update.failed = 'check';
     update.error = String(e);
   }
 }
@@ -52,6 +53,7 @@ export async function installUpdate() {
     await api.installUpdate(); // the app restarts into the new version when this succeeds
   } catch (e) {
     update.status = 'error';
+    update.failed = 'install';
     update.error = String(e);
   } finally {
     off();

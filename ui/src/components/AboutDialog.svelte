@@ -36,7 +36,7 @@
     {:else if update.status === 'checking'}
       <span class="muted">Checking for updates…</span>
     {:else}
-      <span class="muted">{update.status === 'current' ? 'You are on the latest version.' : update.status === 'error' ? `Could not check: ${update.error}` : ''}</span>
+      <span class="muted">{update.status === 'current' ? 'You are on the latest version.' : update.status === 'error' ? `Could not ${update.failed}: ${update.error}` : ''}</span>
       <button class="link" onclick={() => checkForUpdate()}>Check for updates</button>
     {/if}
   </div>

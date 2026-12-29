@@ -11,3 +11,4 @@ pub mod job;
 pub mod plan;
 pub mod rank;
 pub mod staging;
+pub mod sweep;

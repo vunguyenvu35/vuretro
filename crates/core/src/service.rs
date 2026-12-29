@@ -107,6 +107,23 @@ impl Drop for Busy<'_> {
     }
 }
 
+/// The cancel flag of the archive job that runs, given back when the job ends, also when it
+/// panics (a dead job is not running, and its flag must not reach the next one).
+struct CancelSlot<'a>(&'a Mutex<Option<Arc<AtomicBool>>>);
+
+impl<'a> CancelSlot<'a> {
+    fn fill(slot: &'a Mutex<Option<Arc<AtomicBool>>>, flag: Arc<AtomicBool>) -> CancelSlot<'a> {
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(flag);
+        CancelSlot(slot)
+    }
+}
+
+impl Drop for CancelSlot<'_> {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
 /// A game that is running; hand it back to [`App::wait_for_exit`] on a thread.
 pub struct Running {
     process: Box<dyn GameProcess>,
@@ -2067,22 +2084,35 @@ impl App {
             return Err(ArchiveIssue::Busy);
         };
         let cancel = Arc::new(AtomicBool::new(false));
-        *self.archive_cancel.lock().unwrap() = Some(cancel.clone());
-        let done = installer.unpack_pc_archive(Path::new(file), name, &cancel, progress);
-        *self.archive_cancel.lock().unwrap() = None;
-        done
+        let _slot = CancelSlot::fill(&self.archive_cancel, cancel.clone());
+        installer.unpack_pc_archive(Path::new(file), name, &cancel, progress)
     }
 
     /// Stop the archive unpack that runs (no argument: one job at a time).
     pub fn cancel_pc_archive(&self) {
-        if let Some(flag) = self.archive_cancel.lock().unwrap().as_ref() {
+        if let Some(flag) = self
+            .archive_cancel
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
             flag.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Start-up work of the archive wizard (lock and sweep of leftovers); returns at once.
+    pub fn start_up(&self) {
+        if let Some(installer) = &self.native_installer {
+            installer.start_up();
         }
     }
 
     /// Whether an archive is being unpacked (the close guard of 3b asks).
     pub fn archive_job_running(&self) -> bool {
-        self.archive_cancel.lock().unwrap().is_some()
+        self.archive_cancel
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
     }
 
     /// Remove the staging of a job that will not be installed.

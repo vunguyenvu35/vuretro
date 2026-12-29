@@ -139,6 +139,22 @@ pub struct RoadRashInstaller {
     jobs: std::sync::Mutex<std::collections::HashMap<String, crate::archive::job::Job>>,
     /// Why the library was not known completely at the last look, as the log has it.
     unread: std::sync::Mutex<Option<String>>,
+    /// The staging lock of this app instance (WIZ-ARCHIVE 3b), taken by `start_up`.
+    staging_lock: std::sync::Mutex<StagingLockState>,
+    /// Closed while the start-up sweep runs; an unpack waits for it.
+    sweep_gate: crate::archive::sweep::Gate,
+}
+
+/// Who holds the staging lock.
+enum StagingLockState {
+    /// `start_up` did not run (tools and tests): nothing is blocked.
+    NotTaken,
+    /// Kept for the life of the installer: the lock is given back when it is dropped.
+    Held(#[allow(dead_code)] std::sync::Arc<crate::archive::sweep::StagingLock>),
+    /// Another app instance holds it: this one does not sweep and does not stage.
+    Contended,
+    /// The lock file cannot be opened: no sweep; staging is left to fail on its own.
+    Unavailable,
 }
 
 /// Whether the wizard offers archives: on since the page (5a) and the unpack are in.
@@ -195,6 +211,8 @@ impl RoadRashInstaller {
             raw_gamepads: std::sync::atomic::AtomicBool::new(false),
             jobs: std::sync::Mutex::new(std::collections::HashMap::new()),
             unread: std::sync::Mutex::new(None),
+            staging_lock: std::sync::Mutex::new(StagingLockState::NotTaken),
+            sweep_gate: crate::archive::sweep::Gate::new(),
         }
     }
 
@@ -237,6 +255,11 @@ impl RoadRashInstaller {
             }
         }
         *told = reason;
+    }
+
+    /// Return when the start-up sweep is over (tests and the unpack wait for it).
+    pub fn wait_for_sweep(&self) {
+        self.sweep_gate.wait();
     }
 
     /// Take an unpacked archive that waits, away from the table.
@@ -349,6 +372,8 @@ impl NativeInstaller for RoadRashInstaller {
         entry_dir: &Path,
         log: &dyn Fn(&str),
     ) -> Result<vuretro_core::pcprofile::PcInstalled, String> {
+        // the start-up sweep removes `.iso-*`: never run an install beside it
+        self.sweep_gate.wait();
         super::wine_installer::install_game(&self.paths, file, profile, entry_dir, log)
     }
 
@@ -375,6 +400,36 @@ impl NativeInstaller for RoadRashInstaller {
         crate::archive::job::inspect(&env, file)
     }
 
+    fn start_up(&self) {
+        use crate::archive::sweep::{sweep, take_lock, Locked};
+        let mut state = self.staging_lock.lock().unwrap_or_else(|e| e.into_inner());
+        if matches!(*state, StagingLockState::Held(_)) {
+            return;
+        }
+        let pc_dir = self.paths.native_dir().join("pc");
+        match take_lock(&pc_dir) {
+            Ok(Locked::Held(lock)) => {
+                let lock = std::sync::Arc::new(lock);
+                *state = StagingLockState::Held(lock.clone());
+                // closed here, not in the thread: no unpack can slip in before the sweep starts
+                let hold = self.sweep_gate.hold();
+                std::thread::spawn(move || {
+                    sweep(&pc_dir, &lock);
+                    drop(lock);
+                    drop(hold);
+                });
+            }
+            Ok(Locked::Contended) => {
+                log::info!("another vuretro holds the staging lock: no cleanup, no unpacking here");
+                *state = StagingLockState::Contended;
+            }
+            Err(e) => {
+                log::warn!("cannot open the staging lock: {e}");
+                *state = StagingLockState::Unavailable;
+            }
+        }
+    }
+
     fn unpack_pc_archive(
         &self,
         file: &Path,
@@ -383,6 +438,13 @@ impl NativeInstaller for RoadRashInstaller {
         progress: &(dyn Fn(&vuretro_core::pcprofile::ArchiveProgress) + Sync),
     ) -> Result<vuretro_core::pcprofile::ArchiveOutcome, vuretro_core::pcprofile::ArchiveIssue>
     {
+        if matches!(
+            *self.staging_lock.lock().unwrap_or_else(|e| e.into_inner()),
+            StagingLockState::Contended
+        ) {
+            return Err(vuretro_core::pcprofile::ArchiveIssue::Busy);
+        }
+        self.sweep_gate.wait();
         // a job that was never installed or discarded is not coming back: one at a time
         let stale: Vec<_> = self.jobs.lock().unwrap().drain().map(|(_, j)| j).collect();
         for job in stale {
@@ -430,6 +492,8 @@ impl NativeInstaller for RoadRashInstaller {
         entry_dir: &Path,
         log: &dyn Fn(&str),
     ) -> Result<vuretro_core::pcprofile::PcInstalled, vuretro_core::pcprofile::PcInstallError> {
+        // installer and disc outcomes also unpack a disc beside the games (`.iso-*`)
+        self.sweep_gate.wait();
         let Some(job) = self.take_job(job) else {
             return Err(
                 "this unpacked archive is not there any more: choose the file again".into(),
@@ -781,5 +845,196 @@ mod tests {
             .join("native/pc")
             .join(format!(".arc-{second}"))
             .exists());
+    }
+
+    // --- step 3b: lock and sweep ----------------------------------------------------------------
+
+    fn leftover(pc: &Path, job: &str) -> PathBuf {
+        let d = pc.join(format!(".arc-{job}"));
+        std::fs::create_dir_all(d.join("content")).unwrap();
+        let m = crate::archive::staging::Marker {
+            v: 1,
+            job: job.into(),
+            started: 1,
+            archive: "/nowhere/a.zip".into(),
+            app: "1".into(),
+        };
+        std::fs::write(d.join("marker.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+        std::fs::write(d.join("content/big.bin"), vec![0u8; 4096]).unwrap();
+        d
+    }
+
+    fn game_zip(dir: &Path) -> PathBuf {
+        let file = dir.join("Cool-Game.zip");
+        crate::archive::fixtures::zip_with(
+            &file,
+            &[
+                ("Cool Game/cool.exe", "MZ"),
+                ("Cool Game/a.pak", "a"),
+                ("Cool Game/steam_emu.ini", "i"),
+            ],
+        );
+        file
+    }
+
+    fn quiet_cancel() -> std::sync::atomic::AtomicBool {
+        std::sync::atomic::AtomicBool::new(false)
+    }
+
+    #[test]
+    fn start_up_removes_what_a_dead_app_left_and_keeps_the_games() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let pc = data.join("native/pc");
+        std::fs::create_dir_all(pc.join("mygame")).unwrap();
+        std::fs::write(pc.join("mygame/g.exe"), "x").unwrap();
+        let old = leftover(&pc, "0123456789abcdef");
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        r.start_up();
+        r.wait_for_sweep();
+        assert!(!old.exists());
+        assert!(pc.join("mygame/g.exe").is_file());
+    }
+
+    #[test]
+    fn a_second_app_instance_does_not_sweep_and_does_not_stage() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let pc = data.join("native/pc");
+        std::fs::create_dir_all(&pc).unwrap();
+        let file = game_zip(dir.path());
+        let first = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        let second = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        first.start_up();
+        first.wait_for_sweep();
+        // a staging of the live first instance, made after its sweep
+        let live = leftover(&pc, "aaaaaaaaaaaaaaaa");
+        second.start_up();
+        second.wait_for_sweep();
+        assert!(live.exists(), "the second instance must not sweep");
+        let got = second.unpack_pc_archive(&file, "Cool Game", &quiet_cancel(), &|_| {});
+        assert_eq!(
+            got.unwrap_err(),
+            vuretro_core::pcprofile::ArchiveIssue::Busy
+        );
+        assert!(live.exists());
+        // the first one can still unpack
+        assert!(first
+            .unpack_pc_archive(&file, "Cool Game", &quiet_cancel(), &|_| {})
+            .is_ok());
+    }
+
+    #[test]
+    fn when_the_first_instance_is_gone_the_next_one_takes_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let pc = data.join("native/pc");
+        std::fs::create_dir_all(&pc).unwrap();
+        let file = game_zip(dir.path());
+        let first = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        first.start_up();
+        first.wait_for_sweep();
+        drop(first);
+        let old = leftover(&pc, "0123456789abcdef");
+        let second = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        second.start_up();
+        second.wait_for_sweep();
+        assert!(!old.exists());
+        assert!(second
+            .unpack_pc_archive(&file, "Cool Game", &quiet_cancel(), &|_| {})
+            .is_ok());
+    }
+
+    #[test]
+    fn without_start_up_an_unpack_still_works() {
+        // tests and tools that never call start_up
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let file = game_zip(dir.path());
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        assert!(r
+            .unpack_pc_archive(&file, "Cool Game", &quiet_cancel(), &|_| {})
+            .is_ok());
+    }
+
+    #[test]
+    fn an_install_waits_for_the_start_up_sweep_and_goes_on_when_it_is_over() {
+        // D6: the sweep removes `.iso-*`, so an installer run must not start while it runs
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let r = std::sync::Arc::new(RoadRashInstaller::new(Paths::new(data.to_str().unwrap())));
+        let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let hold = r.sweep_gate.hold();
+        let t = {
+            let (r, started) = (r.clone(), started.clone());
+            std::thread::spawn(move || {
+                // the file does not exist: the install ends in an error, after the wait
+                let _ = r.install_pc_game(
+                    Path::new("/nowhere/setup.exe"),
+                    &vuretro_core::pcprofile::PcProfile::default(),
+                    &data.join("roms/pc"),
+                    &|_| started.store(true, std::sync::atomic::Ordering::SeqCst),
+                );
+                started.store(true, std::sync::atomic::Ordering::SeqCst);
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(
+            !started.load(std::sync::atomic::Ordering::SeqCst),
+            "it did not wait"
+        );
+        drop(hold);
+        t.join().unwrap();
+        assert!(started.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn an_archive_install_waits_for_the_start_up_sweep_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let r = std::sync::Arc::new(RoadRashInstaller::new(Paths::new(data.to_str().unwrap())));
+        let finished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let hold = r.sweep_gate.hold();
+        let t = {
+            let (r, finished) = (r.clone(), finished.clone());
+            std::thread::spawn(move || {
+                // no such job: it ends in an error, but only after the wait
+                let _ = r.install_pc_archive(
+                    "no-such-job",
+                    "",
+                    &vuretro_core::pcprofile::PcProfile::default(),
+                    &data.join("roms/pc"),
+                    &|_| {},
+                );
+                finished.store(true, std::sync::atomic::Ordering::SeqCst);
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(
+            !finished.load(std::sync::atomic::Ordering::SeqCst),
+            "it did not wait"
+        );
+        drop(hold);
+        t.join().unwrap();
+        assert!(finished.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn an_install_with_the_gate_open_goes_on_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        let started = std::time::Instant::now();
+        let _ = r.install_pc_game(
+            Path::new("/nowhere/setup.exe"),
+            &vuretro_core::pcprofile::PcProfile::default(),
+            &data.join("roms/pc"),
+            &|_| {},
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 }
