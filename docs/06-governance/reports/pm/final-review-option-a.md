@@ -11,9 +11,9 @@ Role: pm
 
 # Bản tổng duyệt cho bản hoàn chỉnh trên Mac
 
-Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Từ 2026-12-29 công việc tạm dừng theo lời bạn** ("Làm xong phần hiện tại thif merge vào main và hold lại"): trong 37 mục có 4 mục xong, 26 mục chờ bạn thử, 7 mục chưa xong. Nhóm chỉ làm tiếp khi bạn nói. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
+Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Ngày 2026-12-29** công việc tạm dừng một lúc rồi chạy tiếp theo lời bạn ("Làm tiếp cho xong đi"): trong 41 mục (37 mục cũ và 4 mục bạn thêm cùng ngày) có 5 mục xong, 26 mục chờ bạn thử, 10 mục đang được làm nốt. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
 
-Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 37 mục.
+Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 41 mục.
 
 ## A. Quyết định theo khuyến nghị, chờ tổng duyệt
 Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt trước]** là "đã duyệt trước theo lời bạn ngày 2026-12-28" (giải thích dưới bảng): bạn chưa xem từng dòng và vẫn đổi lại được. Các dòng còn lại bạn **chưa duyệt**.
@@ -86,33 +86,36 @@ PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
 ### Bạn đã tự quyết định, không cần duyệt lại
 - 2026-12-29, "Làm xong phần hiện tại thif merge vào main và hold lại": xong PLAY-LOCK-01 và RAISE-WRONG-WINE-1 thì tạm dừng ([CD-046](../../decisions/CD-046.md), phần 10).
+- 2026-12-29, "Làm tiếp cho xong đi": làm nốt 7 mục chưa xong ([CD-046](../../decisions/CD-046.md), phần 11).
+- 2026-12-29, "Đồng ý cả ba câu, làm luôn": sửa lỗi GENESIS-CRASH-1; thêm thẻ nhớ Dreamcast và PS2 vào bản sao lưu, và hộp "Back up…" nói rõ không có save của game Windows và Steam; bỏ lời khuyên về OnlineFix trong hướng dẫn (đã bỏ). Danh sách thành 41 mục ([CD-046](../../decisions/CD-046.md), phần 12).
 - 2026-12-29, "Áp dụng": mỗi lúc chỉ chạy một lần build, ở mức ưu tiên thấp, để máy đỡ nóng ([quy trình](../../process.md), PRO-40).
 - 2026-12-29, "Đồng ý, cứ làm tiếp tới khi xong": điểm dừng của tính năng Steam (xem "Tính năng Steam dừng ở đâu" bên dưới), và nhóm làm tiếp danh sách 37 mục theo thứ tự trong kế hoạch. Phát hành, dữ liệu của bạn, thay đổi bảo mật ngoài ADR-015 và thêm việc vào danh sách vẫn phải hỏi bạn ([CD-046](../../decisions/CD-046.md), phần 9).
 - 2026-12-28, "Thôi mời dọn": khi bạn bỏ liên kết thư mục game, app không mời dọn game Windows trong đó nữa ([CD-047](../../decisions/CD-047.md)). Nhóm hiểu là đổi sang thư mục khác cũng vậy; câu hỏi lúc đó không nói rõ điểm này.
 - 2026-12-28, "Cho phép": app thôi lưu mật khẩu ScreenScraper và xóa mật khẩu cũ khỏi file của vuretro ([CD-048](../../decisions/CD-048.md)). Bản sao lưu bạn cất ở nơi khác và Time Machine không được dọn; nếu từng nhập mật khẩu, nên đổi nó trên trang ScreenScraper.
 - 2026-12-28, "Thêm cả ba": ba việc mới vào danh sách, nên danh sách là 37 mục ([CD-046](../../decisions/CD-046.md), phần 7): lưu file save của game an toàn (DATA-SAFE-SAVES-1); không coi game là đã xóa khi app không đọc được thư mục (SCAN-UNREADABLE-1); khung "Setting the game up…" không bị kẹt khi bấm Play (PANIC-CARD-1).
 
-### Hai câu hỏi cho bạn
-Không câu nào chặn việc đang làm. Nếu bạn chưa trả lời, nhóm giữ nguyên như bây giờ.
+### Hai câu hỏi bạn đã trả lời, và một câu mới
+Hai câu đầu: bạn đã đồng ý ngày 2026-12-29. Câu cuối còn chờ bạn; nó không chặn việc nào.
 
 | Câu hỏi | Bây giờ | Các lựa chọn | Khuyến nghị | Ý bạn |
 |---|---|---|---|---|
-| Bản sao lưu nên chứa những gì? | Có save của game máy console. **Không** có save của game Windows và Steam, và theo tài liệu thì không có thẻ nhớ của Dreamcast và PS2. Hộp "Back up…" không nói điều này; hướng dẫn đã nói phần game Windows và Steam | A: chỉ sửa câu chữ trong hộp. B: A, và thêm thẻ nhớ Dreamcast, PS2. C: thêm cả save của game Windows và Steam (bản sao lưu có thể rất lớn, cần thiết kế) | B: ít việc, và giữ được save dễ mất. Đây là ý kiến, chưa đo dung lượng | |
-| Hướng dẫn có nên khuyên dùng "bản có sẵn trình giả lập Steam" khi thấy file OnlineFix không? | Có, trong phần xử lý sự cố; không nêu nguồn nào | A: bỏ lời khuyên, chỉ nói bản này không chạy được ở đây và game mua trên Steam có thể cài qua Steam. B: giữ nguyên | A: hợp với quy tắc bạn đã duyệt là app không chỉ đường tới bản crack | |
+| Bản sao lưu nên chứa những gì? | Có save của game máy console. **Không** có save của game Windows và Steam, và theo tài liệu thì không có thẻ nhớ của Dreamcast và PS2. Hộp "Back up…" không nói điều này; hướng dẫn đã nói phần game Windows và Steam | A: chỉ sửa câu chữ trong hộp. B: A, và thêm thẻ nhớ Dreamcast, PS2. C: thêm cả save của game Windows và Steam (bản sao lưu có thể rất lớn, cần thiết kế) | B: ít việc, và giữ được save dễ mất. Đây là ý kiến, chưa đo dung lượng | **B, 2026-12-29** |
+| Hướng dẫn có nên khuyên dùng "bản có sẵn trình giả lập Steam" khi thấy file OnlineFix không? | Có, trong phần xử lý sự cố; không nêu nguồn nào | A: bỏ lời khuyên, chỉ nói bản này không chạy được ở đây và game mua trên Steam có thể cài qua Steam. B: giữ nguyên | A: hợp với quy tắc bạn đã duyệt là app không chỉ đường tới bản crack | **A, 2026-12-29; đã bỏ** |
+| Thẻ trong app khi game OnlineFix tự tắt cũng có câu khuyên đó ("A release with a built-in Steam emulator runs without it."). Có bỏ luôn không? | Còn trong app; bạn đã duyệt câu này ngày 2026-12-21 | A: bỏ, cho giống hướng dẫn. B: giữ | A (QUICKEXIT-EMULATOR-1) | |
 
 ### Đề nghị thêm vào danh sách, cần bạn chọn
-Nhóm **chưa làm** việc này, vì danh sách 37 mục là cố định.
+Nhóm **không tự làm** việc ngoài danh sách, vì danh sách là cố định.
 
 | Việc | Vì sao | Cỡ | Khuyến nghị | Ý bạn |
 |---|---|---|---|---|
-| GENESIS-CRASH-1: game **Mega Drive, Master System và Game Gear** làm trình chạy game tắt ngay khi mở | Lỗi nặng: cả ba hệ máy có thể không chơi được. Thấy với bản bộ giả lập trong `cores/offline` và ba game tự làm, **chưa thử trong app** | Nhỏ: 1 lần sửa, 1 lần kiểm tra | **Thêm.** Nhóm đã hỏi bạn ngày 2026-12-29 và chờ câu trả lời | |
+| GENESIS-CRASH-1: game **Mega Drive, Master System và Game Gear** làm trình chạy game tắt ngay khi mở | Lỗi nặng: cả ba hệ máy có thể không chơi được. Thấy với bản bộ giả lập trong `cores/offline` và ba game tự làm, **chưa thử trong app** | Nhỏ: 1 lần sửa, 1 lần kiểm tra | **Thêm** | **Đồng ý, 2026-12-29; đang làm** |
 | SAVE-NAME-CLASH-1: hai game trùng tên file ở hai hệ máy phải có file save riêng | Hiện chúng dùng chung file save và các ô save, nên ghi đè lên nhau và có thể mất save. Thấy khi đọc code, chưa chạy thử | lớn hơn các việc trước: phải chuyển các file save đang có, cần thiết kế riêng | Thêm vào, ưu tiên cao | |
 
 ### Việc tìm thấy thêm, không nằm trong danh sách
 Đã ghi vào danh sách chờ, nhóm không đề nghị thêm: LIB-UNREADABLE-MSG-1 (báo rõ hơn khi không đọc được thư mục game; người kiểm tra thấy đáng làm, vì chỉ một liên kết hỏng cũng dừng mọi lời mời dọn mà chỉ log nói lý do), CORE-OWN-SAVES-1 (11 bộ giả lập mặc định tự ghi file save riêng; vuretro chưa bảo vệ đủ các file đó), SS-ENV-1, DOC-LEFTBEHIND-1, DATA-SAFE-CONFIG-1, SINGLE-INSTANCE-1, IMPORT-SAVE-1, QUIT-PLAYTIME-1 (thoát vuretro khi đang chơi game Windows thì mất thời gian chơi của lần đó).
 
 Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn mục đầu có thể làm mất save hoặc file nên đáng xem trước:
-- BACKUP-SYSTEM-1: bản sao lưu không có thẻ nhớ chung của Dreamcast và PS2 (theo tài liệu, chưa thử).
+- BACKUP-SYSTEM-1: bản sao lưu không có thẻ nhớ chung của Dreamcast và PS2 (theo tài liệu, chưa thử). **Đã vào danh sách ngày 2026-12-29.**
 - SATURN-SAVE-FORMAT-1: đổi bộ giả lập Saturn có thể làm mất save.
 - REMOVE-RUNNING-1: xóa được một game Windows khi nó đang chạy.
 - CLOSE-SAVE-1: thoát game từ icon của nó trong Dock, hoặc đăng xuất Mac, có thể mất lần lưu cuối (chưa kiểm tra).
@@ -214,7 +217,7 @@ Danh sách tính tới 2026-12-28. Nhóm bớt dòng khi có bằng chứng, và
 - Stop đóng game máy console đúng cách, và ghi save an toàn với hai bản sao: mới chạy với bộ giả lập giả và, không có cửa sổ, với ba bộ thật (Game Boy, Game Boy Advance, và Mega Drive chỉ sau khi người kiểm tra tạm sửa lỗi GENESIS-CRASH-1 trong bản riêng), dùng game tự làm. Chưa thử trong app hoặc với game thật (bước 6a đến 6d).
 - Lần mở đầu tiên của một game Windows mới, nhìn tận mắt trên bản này.
 - Steam: đăng nhập lại và Big Picture (bạn đã cho bỏ qua), thông báo của Steam hiện lên khi đang chơi, cửa sổ Steam tự cập nhật, thẻ "Opening Steam…" trong app thật (nhóm mới mở Steam thật một lần, ngoài app), thông báo Steam chạy thiếu bản vá, bản sửa DEF-034 (phần A đã vào `main` ngày 2026-12-28, mới chạy trong bài kiểm tra tự động) trên một tiến trình Wine sót lại thật và trên Steam thật (hai lần gặp ngày 2026-12-28 đều được dừng bằng tay, theo lời bạn).
-- Nguyên nhân KC Ultimate Masters tự tắt (WIN-45, không nằm trong 37 mục).
+- Nguyên nhân KC Ultimate Masters tự tắt (WIN-45, không nằm trong danh sách).
 - Toàn bộ bộ kiểm tra tự động ("test all"): chưa chạy, cần bạn nói.
 
 ## D. Câu trả lời của bạn

@@ -74,7 +74,7 @@ When a Windows game you started with Play ends by itself within 15 seconds, the 
 
 | What the card says | What it means | What to do |
 |---|---|---|
-| "OnlineFix files were found next to the game …" | The game's folder holds `OnlineFix.dll` or `OnlineFix.ini`. Such a copy needs a Windows Steam client running beside it. The Steam that vuretro sets up on a Mac does not help: it runs apart from your other Windows games and serves only the games installed in it | Use a release with a built-in Steam emulator, which runs without the Steam client |
+| "OnlineFix files were found next to the game …" | The game's folder holds `OnlineFix.dll` or `OnlineFix.ini`. Such a copy needs a Windows Steam client running beside it. The Steam that vuretro sets up on a Mac does not help: it runs apart from your other Windows games and serves only the games installed in it | This copy cannot run here. A game that you bought on Steam can be installed through Steam ([PC-INSTALL, "Steam"](PC-INSTALL.md#steam)) |
 | "It could not reach the Steam client." | The log of that launch holds the Steam API's failure line | This copy needs a Windows Steam client running beside it. The Steam that vuretro sets up on a Mac runs apart and serves only the games installed in it |
 | "It ran for N seconds. No known cause was found …" | The app found nothing it knows | Read the log (below) |
 
