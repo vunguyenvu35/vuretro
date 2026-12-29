@@ -1290,7 +1290,7 @@ mod tests {
 
     // W6 (REQ-WIN-02 c)
     #[test]
-    fn a_window_stays_on_the_display_that_holds_its_middle() {
+    fn a_window_stays_on_the_display_that_shows_the_largest_part_of_it() {
         let right = Display {
             whole: area(1440.0, 0.0, 1920.0, 1080.0),
             usable: area(1440.0, 25.0, 1920.0, 1055.0),
@@ -1303,12 +1303,128 @@ mod tests {
         let at = |x, y| place(&displays, area(x, y, 1280.0, 720.0));
         assert_eq!(at(1440.0, 25.0), Place::Move(1760.0, 192.0));
         assert_eq!(at(-1920.0, -75.0), Place::Move(-1600.0, 92.0));
-        // over two displays: the one with its middle
+        // over two displays: the one with the larger part
         assert_eq!(at(700.0, 25.0), Place::Move(80.0, 102.0));
         assert_eq!(at(900.0, 25.0), Place::Move(1760.0, 192.0));
         // on none
         assert_eq!(at(9000.0, 0.0), Place::Stay);
         assert_eq!(place(&[], area(0.0, 0.0, 9.0, 9.0)), Place::Stay);
+    }
+
+    /// The display with a notch, with a Dock that leaves `usable`.
+    fn notched(usable: Area) -> Display {
+        Display {
+            whole: area(0.0, 0.0, 1512.0, 982.0),
+            usable,
+        }
+    }
+
+    // W8 (Q-04, REQ-WIN-02 c)
+    #[test]
+    fn a_window_much_bigger_than_the_screen_is_zoomed_and_not_left_alone() {
+        let huge = |x, y| area(x, y, 3840.0, 2160.0);
+        let dock_below = notched(area(0.0, 38.0, 1512.0, 864.0));
+        let beside = Display {
+            whole: area(1440.0, 0.0, 1920.0, 1080.0),
+            usable: area(1440.0, 25.0, 1920.0, 1055.0),
+        };
+        let both = [small(0.0), beside];
+        let places = [
+            place(&[dock_below], huge(0.0, 38.0)),
+            // its corner and its middle are on no display
+            place(&[small(0.0)], huge(-10.0, 30.0)),
+            place(&both, huge(0.0, 25.0)),
+        ];
+        assert_eq!(places, [Place::Zoom; 3], "W8a, W8b, W8c");
+    }
+
+    // W8d (REQ-WIN-02 c, guard)
+    #[test]
+    fn a_window_mostly_on_a_bigger_display_goes_to_its_middle() {
+        let bigger = Display {
+            whole: area(1440.0, 0.0, 3840.0, 2160.0),
+            usable: area(1440.0, 25.0, 3840.0, 2135.0),
+        };
+        let window = area(0.0, 25.0, 3200.0, 1800.0);
+        assert_eq!(
+            place(&[small(0.0), bigger], window),
+            Place::Move(1760.0, 192.0)
+        );
+    }
+
+    // W9 (REQ-WIN-02)
+    #[test]
+    fn a_window_too_wide_for_a_dock_at_the_side_stands_away_from_the_dock() {
+        let left = notched(area(80.0, 38.0, 1432.0, 944.0));
+        let right = notched(area(0.0, 38.0, 1432.0, 944.0));
+        let places = [
+            place(&[left], area(0.0, 38.0, 1480.0, 828.0)),
+            place(&[right], area(20.0, 38.0, 1480.0, 828.0)),
+        ];
+        let away = [Place::Move(32.0, 96.0), Place::Move(0.0, 96.0)];
+        assert_eq!(places, away, "W9a, W9b");
+    }
+
+    // W10 (REQ-WIN-02 a)
+    #[test]
+    fn a_window_near_its_place_is_moved_when_a_part_of_it_is_hidden() {
+        // the title bar is under the menu bar
+        let hidden = area(80.0, 15.0, 1280.0, 828.0);
+        assert_eq!(place(&[small(70.0)], hidden), Place::Move(80.0, 25.0));
+        let seen = area(80.0, 30.0, 1280.0, 828.0);
+        assert_eq!(place(&[small(70.0)], seen), Place::Stay);
+    }
+
+    // W10c (REQ-WIN-02 a)
+    #[test]
+    fn a_window_near_its_place_is_moved_when_its_side_is_off_the_display() {
+        let off = area(-8.0, 112.0, 1440.0, 700.0);
+        assert_eq!(place(&[small(0.0)], off), Place::Move(0.0, 112.0));
+    }
+
+    // ---- What only the source shows: the calls to macOS need a game ----
+
+    /// The macOS body of the function `name`, without comments and on one line.
+    fn body_of(name: &str) -> String {
+        let source = include_str!("front.rs");
+        let start = format!("pub fn {name}(");
+        let lines = source.lines().skip_while(|l| !l.starts_with(&start));
+        let code = lines.take_while(|l| *l != "}").map(str::trim);
+        let code: Vec<_> = code.filter(|l| !l.starts_with("//")).collect();
+        code.join(" ")
+    }
+
+    // W5 (REQ-WIN-03)
+    #[test]
+    fn the_raise_centres_only_when_it_is_told_to() {
+        let raise = body_of("raise_wine_game");
+        assert!(raise.contains(
+            "if centre { std::thread::sleep(Duration::from_millis(1000)); \
+             center_window(game, asked.as_deref()); }"
+        ));
+        assert_eq!(raise.matches("center_window(").count(), 1);
+    }
+
+    // R3 (REQ-FRONT-01)
+    #[test]
+    fn the_zoom_takes_its_app_only_with_the_proof() {
+        let zoom = body_of("zoom_wine_window");
+        assert!(zoom.contains("let Some(pid) = choose_for_zoom(&wine_apps(), &ours) else {"));
+        assert!(zoom.contains("AXUIElementCreateApplication(pid as i32)"));
+        assert_eq!(zoom.matches("wine_apps()").count(), 1);
+        assert_eq!(zoom.matches("AXUIElementCreateApplication(").count(), 2);
+    }
+
+    // W7 (REQ-WIN-02 d)
+    #[test]
+    fn the_wait_for_a_window_to_centre_asks_whether_the_game_still_runs() {
+        let zoom = body_of("zoom_wine_window");
+        for step in [
+            "let go_on = || centre.as_ref().is_none_or(|c| (c.still_runs)());",
+            "look_until_done(waits(centre.is_some()), std::thread::sleep, go_on,",
+        ] {
+            assert!(zoom.contains(step), "{step}");
+        }
     }
 
     // W7 (REQ-WIN-02 d, REQ-WIN-09)
