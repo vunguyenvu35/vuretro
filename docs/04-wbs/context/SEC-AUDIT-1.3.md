@@ -57,7 +57,7 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 ## Left to do
 - S0b BA done: spec takes in tech-design 12 (REQ-DATA-19 in step 1, REQ-DATA-20 new); exception in REQ-LO-01 of `pc-game-removal.md`
 - E1, E2, E3 and their handoff done; V1 r1 FAIL. E3b done. V1b Tester 25, then one merge; C1 TA 15 (conformance done)
-- Step 2 (ta, 2026-12-29): tech-design 14, ADR-014 Proposed. E4 done (below), E5 45, E6 30, E7 40, V2 45, C2 20
+- Step 2 (ta, 2026-12-29): tech-design 14, ADR-014 Proposed. E4 and E5 done (below), E6 30, E7 40, V2 45, C2 20
 ## Step 2, what to know
 - Q-09 settled: an empty `native/pc/.link-unsaved` while a link is not saved; next start marks, then removes it. Four limits in 14.2
 - `pending` must be cleared by a load, or closing after a restore writes old values over the restored files (N39)
@@ -70,5 +70,11 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - **N32 is red today only for a game folder made after the change.** One that is there already is marked by step 1 before the write fails: that test is a guard. The spec (21a) calls N32 red without this (ta, ba)
 - **These tests need a game in the app's own library:** an empty one with no link offers nothing (SCAN-UNREADABLE-1), and they would pass for that reason
 - When the note cannot be made, each later failed try marks the folders again; the log has one line
-- **Left:** E5 (not begun; from the design at f83f9329: `unsaved` is a list, N43 new), E6, D1, E7, V2, C2. **Next:** E5; `retry_within` must also call `note_unsaved_link` (14.2, "at closing")
+- **Left:** E6, D1, E7, V2, C2. **Next:** E6
 - The shared build folder can hold another checkout's `vuretro-core`: `touch` the sources inside the lock, not before it
+## E5 (engineer, 2026-12-29): what E6 needs
+- From `vuretro_library::adapters`: `JsonStore::health(&self) -> DataHealth` (take it in `main.rs` **before** the store is boxed for `App`); `DataHealth` is `Clone + Send + Sync`: `notices() -> DataNotices`, `on_change(impl Fn(&DataNotices) + Send + Sync + 'static)`, `retry_within(Duration)`
+- `DataNotices { seq, start, unsaved }` is `Serialize` with the names of 14.4 (`diskFull`, `notMarked`...); `id` is a number, unique over both lists
+- One listener: a second `on_change` replaces the first. It runs on the thread of the save, no store lock held; it only emits, never calls `App`. Events can come out of order: `seq`. Loads are done before a listener can be set: the page asks once
+- The last try, `retry_within(Duration::from_secs(2))`, in two places: `main.rs` `on_run_event` at `Exit::Allow` (main renamed the design's `QuitStep::Proceed`, `closeguard.rs`), and `commands/update.rs` just before `app.restart()`. It returns nothing and never changes the quit. A comment in `main.rs` says a restart also passes `on_run_event`: then a hanging drive could cost 2 x 2 s (not tried; ta)
+- Inside: `Files.waiting_settings`, `waiting_library` are the design's `pending`; `look` (every load) clears them; `try_save(.., asked)`: `asked = false` is our own new try, not counted, and logged only when its cause is new. Tests: `data_health/tests.rs`
