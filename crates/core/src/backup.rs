@@ -444,6 +444,10 @@ mod tests {
             place("saves", true, Why::Away),
             "Game saves, all or in part"
         );
+        // a single file is there or not
+        for (file, name) in [("settings.json", "Settings"), ("library.json", "Library")] {
+            assert_eq!(place(file, false, Why::Away), name);
+        }
         for other in ["system/a.bin", "", "savesx/a", "../saves/a"] {
             assert_eq!(LeftOut::new(other, false, Why::Link), None, "{other}");
         }

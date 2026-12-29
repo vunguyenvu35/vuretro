@@ -87,7 +87,7 @@ struct World {
     /// What a backup fails with.
     backup_fails: Option<String>,
     backup_name: Option<String>,
-    backup_lacks: Vec<vuretro_core::backup::LeftOut>,
+    backup_includes: Vec<String>,
     safety_used: Option<String>,
     art_calls: Vec<(String, String)>,
     dat_entries: usize,
@@ -2005,7 +2005,6 @@ impl Archive for FakeArchive {
             path: w.backup_name.clone().unwrap_or(asked),
             files: 3,
             bytes: 30,
-            left_out: w.backup_lacks.clone(),
             ..Default::default()
         })
     }
@@ -2016,7 +2015,7 @@ impl Archive for FakeArchive {
                 format,
                 app_version: "1".into(),
                 created: 5,
-                includes: vec![],
+                includes: self.0 .0.lock().unwrap().backup_includes.clone(),
             },
             missing: vec![],
             missing_more: 0,
@@ -2109,6 +2108,10 @@ fn a_restore_without_a_safety_copy_says_that_nothing_was_restored_and_why() {
             "cannot read a file: Permission denied\nYour older backup is unchanged.",
             "Vuretro could not make a copy of what you have now\nNothing was restored. Check that your account can change the “backups” folder, then restore again.",
         ),
+        (
+            "No backup was made: nothing could be read\nCheck that the Vuretro data folder can be opened, then back up again.",
+            "Nothing was restored, and nothing was changed\nVuretro could not read what you have now, so it could not copy it first.\nCheck that the Vuretro data folder can be opened, then restore again.",
+        ),
     ];
     for (cause, told) in cases {
         let f = ready_world();
@@ -2140,23 +2143,20 @@ fn a_restore_uses_the_safety_copy_under_the_name_it_got() {
     assert_eq!(used.as_deref(), Some("/data/backups/another.zip"));
 }
 
-/// Until a restore looks at what exactly the copy lacks (10d, run B1b-2), any gap stops it.
+/// S11: 10e
 #[test]
-fn a_safety_copy_that_lacks_something_stops_the_restore() {
-    use vuretro_core::backup::{Area, LeftOut, Why};
-    let f = ready_world();
-    let a = backup_app(&f);
-    f.0.lock().unwrap().backup_lacks = vec![LeftOut {
-        area: Area::Saves,
-        file: "saves/a.srm".into(),
-        folder: false,
-        show: None,
-        place: "Game saves (saves/a.srm)".into(),
-        why: Why::Unreadable,
-    }];
-    let e = a.restore_backup("/in/b.zip").unwrap_err();
-    assert!(e.contains("Nothing was restored."), "{e}");
-    assert_eq!(f.0.lock().unwrap().safety_used, None);
+fn the_safety_copy_has_the_covers_when_the_backup_has_them() {
+    for covers in [false, true] {
+        let f = ready_world();
+        let a = backup_app(&f);
+        if covers {
+            f.0.lock().unwrap().backup_includes = vec!["settings.json".into(), "covers".into()];
+        }
+        a.restore_backup("/in/b.zip").unwrap();
+        let calls = f.0.lock().unwrap().archive_calls.clone();
+        assert_eq!(calls[0].contains("covers"), covers, "{calls:?}");
+        assert!(calls[0].contains("saves"), "{calls:?}");
+    }
 }
 
 #[test]
