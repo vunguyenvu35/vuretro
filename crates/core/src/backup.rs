@@ -158,7 +158,7 @@ impl Card {
         match (self.console, size) {
             (_, 131_072) => true,
             (Console::Dreamcast, _) => false,
-            (Console::Ps2, _) => size % MB == 0 && (8 * MB..=LARGEST_CARD).contains(&size),
+            (Console::Ps2, _) => size.is_multiple_of(MB) && (8 * MB..=LARGEST_CARD).contains(&size),
         }
     }
 }
