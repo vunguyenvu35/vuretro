@@ -11,7 +11,7 @@ Role: pm
 
 # Bản tổng duyệt cho bản hoàn chỉnh trên Mac
 
-Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Ngày 2026-12-29** công việc tạm dừng một lúc rồi chạy tiếp theo lời bạn ("Làm tiếp cho xong đi"): trong 41 mục (37 mục cũ và 4 mục bạn thêm cùng ngày) có 5 mục xong, 26 mục chờ bạn thử, 10 mục đang được làm nốt. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
+Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Ngày 2026-12-29** công việc tạm dừng một lúc rồi chạy tiếp theo lời bạn ("Làm tiếp cho xong đi"): trong 41 mục (37 mục cũ và 4 mục bạn thêm cùng ngày) có 5 mục xong, 27 mục chờ bạn thử, 9 mục chưa xong. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
 
 Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 41 mục.
 
@@ -82,7 +82,7 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 60 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3, thiết kế: thẻ đó ở lại tới khi bạn đóng, kể cả khi đang mở game. Riêng thẻ "chưa lưu" tự mất khi đã lưu được | Không bỏ lỡ, vì chuyện file hỏng chỉ được báo một lần | Tự mất sau vài giây | |
 | 61 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3, thiết kế: khi lưu lại được, app báo "Your changes are saved now." | Bạn biết chắc đã lưu | Thẻ chỉ mất đi, không nói gì | |
 | 62 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3, thiết kế: "chưa lưu" được báo **trước** "game tự tắt ngay sau khi mở" | Ổ đĩa đầy có thể chính là lý do game tắt | Đổi thứ tự | |
-| 63 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3, thiết kế: file không mở được, hoặc nằm trên ổ chưa cắm, thì báo một lần lúc mở app. Có báo thêm một lần ở thay đổi đầu tiên sau khi bạn đóng thẻ hay không: **nhóm chưa chốt**, hai bản thiết kế đang khác nhau | Báo thêm thì bạn được nhắc rằng thay đổi mới không được giữ; không báo thêm thì ít bị làm phiền | Đổi sang cách kia | |
+| 63 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3, thiết kế: file không mở được, hoặc nằm trên ổ chưa cắm, thì báo lúc mở app, và **báo thêm một lần** ở lần lưu bị từ chối đầu tiên sau khi bạn đóng thẻ | App không giấu bạn việc thay đổi mới không được giữ. Đổi lại, bạn thấy thêm một thẻ | Chỉ báo lúc mở app | |
 | 64 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** WIZ-ARCHIVE-CRASH và SEC-AUDIT-1.1, thiết kế: câu chữ cho lần cài bị dở trong Disk space, và cho việc app không lưu mật khẩu ScreenScraper nữa | Chỉ là câu chữ, không có màn hình mới. App không hỏi mật khẩu lúc mở; bạn nhập lại ở Cores & BIOS khi cần | Đổi câu chữ | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
@@ -112,19 +112,29 @@ Bạn đã đồng ý cả hai ngày 2026-12-29.
 | Bản sao lưu nên chứa những gì? | Có save của game máy console. **Không** có save của game Windows và Steam, và theo tài liệu thì không có thẻ nhớ của Dreamcast và PS2. Hộp "Back up…" không nói điều này; hướng dẫn đã nói phần game Windows và Steam | A: chỉ sửa câu chữ trong hộp. B: A, và thêm thẻ nhớ Dreamcast, PS2. C: thêm cả save của game Windows và Steam (bản sao lưu có thể rất lớn, cần thiết kế) | B: ít việc, và giữ được save dễ mất. Đây là ý kiến, chưa đo dung lượng | **B, 2026-12-29** |
 | Hướng dẫn có nên khuyên dùng "bản có sẵn trình giả lập Steam" khi thấy file OnlineFix không? | Có, trong phần xử lý sự cố; không nêu nguồn nào | A: bỏ lời khuyên, chỉ nói bản này không chạy được ở đây và game mua trên Steam có thể cài qua Steam. B: giữ nguyên | A: hợp với quy tắc bạn đã duyệt là app không chỉ đường tới bản crack | **A, 2026-12-29; đã bỏ** |
 
+### Một câu đang hỏi lại bạn (P-37)
+Câu hỏi về bản sao lưu lúc trước **thiếu một điều**: game Dreamcast và PS2 hiện **chưa chơi được** trong app, nên app chưa tạo ra thẻ nhớ nào. Nhóm cũng thấy thêm một lỗi khi đọc code (chưa chạy thử): tạo bản sao lưu mới trùng tên bản cũ mà bị lỗi giữa chừng thì **mất cả bản cũ** (BACKUP-OVERWRITE-1).
+
+| Lựa chọn | Được gì | Mất gì |
+|---|---|---|
+| **A. Làm ngay câu chữ trong hộp và lỗi mất bản cũ; thẻ nhớ để sau (PM khuyên, là ý kiến)** | Có ích cho mọi bản sao lưu ngay bây giờ | Thẻ nhớ bạn tự chép vào từ nơi khác chưa được sao lưu |
+| B. Làm hết ngay | Có sẵn khi hai máy này chơi được; người phân tích khuyên cách này | Nhiều việc hơn, và chưa thể thử với game thật |
+
+Ý bạn: (chưa trả lời)
+
 ### Đề nghị thêm vào danh sách, cần bạn chọn
 Nhóm **không tự làm** việc ngoài danh sách, vì danh sách là cố định.
 
 | Việc | Vì sao | Cỡ | Khuyến nghị | Ý bạn |
 |---|---|---|---|---|
-| GENESIS-CRASH-1: game **Mega Drive, Master System và Game Gear** làm trình chạy game tắt ngay khi mở | Lỗi nặng: cả ba hệ máy có thể không chơi được. Thấy với bản bộ giả lập trong `cores/offline` và ba game tự làm, **chưa thử trong app** | Nhỏ: 1 lần sửa, 1 lần kiểm tra | **Thêm** | **Đồng ý, 2026-12-29; đang làm** |
+| GENESIS-CRASH-1: game **Mega Drive, Master System và Game Gear** làm trình chạy game tắt ngay khi mở | Lỗi nặng: cả ba hệ máy có thể không chơi được. Thấy với bản bộ giả lập trong `cores/offline` và ba game tự làm, **chưa thử trong app** | Nhỏ: 1 lần sửa, 1 lần kiểm tra | **Thêm** | **Đồng ý, 2026-12-29; đã sửa và đã vào `main`, chờ bạn thử (6e, 6p)** |
 | SAVE-NAME-CLASH-1: hai game trùng tên file ở hai hệ máy phải có file save riêng | Hiện chúng dùng chung file save và các ô save, nên ghi đè lên nhau và có thể mất save. Thấy khi đọc code, chưa chạy thử | lớn hơn các việc trước: phải chuyển các file save đang có, cần thiết kế riêng | Thêm vào, ưu tiên cao | |
 
 ### Việc tìm thấy thêm, không nằm trong danh sách
 Đã ghi vào danh sách chờ, nhóm không đề nghị thêm: LIB-UNREADABLE-MSG-1 (báo rõ hơn khi không đọc được thư mục game; người kiểm tra thấy đáng làm, vì chỉ một liên kết hỏng cũng dừng mọi lời mời dọn mà chỉ log nói lý do), CORE-OWN-SAVES-1 (11 bộ giả lập mặc định tự ghi file save riêng; vuretro chưa bảo vệ đủ các file đó), SS-ENV-1, DOC-LEFTBEHIND-1, DATA-SAFE-CONFIG-1, SINGLE-INSTANCE-1, IMPORT-SAVE-1, QUIT-PLAYTIME-1 (thoát vuretro khi đang chơi game Windows thì mất thời gian chơi của lần đó).
 
 Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn mục đầu có thể làm mất save hoặc file nên đáng xem trước:
-- BACKUP-SYSTEM-1: bản sao lưu không có thẻ nhớ chung của Dreamcast và PS2 (theo tài liệu, chưa thử). **Đã vào danh sách ngày 2026-12-29.**
+- BACKUP-SYSTEM-1: bản sao lưu không có thẻ nhớ chung của Dreamcast và PS2 (theo tài liệu, chưa thử). **Đã vào danh sách ngày 2026-12-29.** Phạm vi đang được hỏi lại (xem dưới).
 - SATURN-SAVE-FORMAT-1: đổi bộ giả lập Saturn có thể làm mất save.
 - REMOVE-RUNNING-1: xóa được một game Windows khi nó đang chạy.
 - CLOSE-SAVE-1: thoát game từ icon của nó trong Dock, hoặc đăng xuất Mac, có thể mất lần lưu cuối (chưa kiểm tra).
@@ -180,9 +190,9 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 | 6 | Ở Home, dùng trackpad và tay cầm lướt qua vài game | Có mượt và chọn đúng không? | UI-39, UI-40, SET-13 |
 | 6a | Mở một game máy console, lưu trong game, bấm Stop trong vuretro ngay, rồi mở lại. Nếu bạn có game Saturn, Neo Geo Pocket hoặc Lynx, làm thêm một lần với game đó | Lần lưu vừa rồi có còn không? | DATA-SAFE-SAVES-1 |
 | 6b | Như 6a, nhưng tạm dừng game (phím P) sau khi lưu rồi mới bấm Stop | Game có tự đóng và lần lưu có còn không? | DATA-SAFE-SAVES-1 |
-| 6c | Nếu bạn có game chạy từ đĩa (PS2, Saturn, Dreamcast, GameCube): bấm Stop và bấm giờ tới khi cửa sổ game mất. Nên dùng game mà bạn không tiếc file save | Mất mấy giây? Gần 10 giây trở lên thì báo nhóm | DATA-SAFE-SAVES-1 |
+| 6c | Nếu bạn có game chạy từ đĩa (PlayStation, Saturn): bấm Stop và bấm giờ tới khi cửa sổ game mất. Nên dùng game mà bạn không tiếc file save | Mất mấy giây? Gần 10 giây trở lên thì báo nhóm | DATA-SAFE-SAVES-1 |
 | 6d | Trong lúc làm 6a đến 6c, nhìn thanh tiêu đề của cửa sổ game | Có câu nào về save không, ví dụ "the game's save could not be written" hoặc "started from the game's own last save"? Nếu có, chép lại và ghi bạn vừa làm gì | DATA-SAFE-SAVES-1 |
-| 6e | Mở một game Mega Drive, Master System hoặc Game Gear, nếu bạn có | Game có mở lên không, hay tắt ngay? | GENESIS-CRASH-1 |
+| 6e | Mở một game Mega Drive, một game Master System và một game Game Gear, nếu bạn có. Cần bản build mới hơn `2026-12-29-6f9ce7a` | Từng game có mở lên, có hình và tiếng không, hay tắt ngay? | GENESIS-CRASH-1 |
 | 6f | Với một game Windows dùng Direct3D 11: chọn renderer DXMT rồi Play; đổi sang renderer của Wine rồi Play; đổi lại DXMT rồi Play | Hai lần với DXMT game có lên hình như nhau không? (Với renderer của Wine, game Direct3D 11 có thể không lên hình, đó không phải lỗi.) Có thẻ báo nào không? Gửi nhóm `~/Library/Application Support/dev.vuvn.vuretro/logs/renderer.log` | REN-04 |
 | 6g | Chỉ khi máy chưa từng tải DXVK: tắt mạng, chọn DXVK cho một game Windows rồi Play, sau đó thoát game và bật mạng lại | Game có vẫn mở không? Sau khi thoát, thẻ có nói "DXVK could not be added" và đọc có dễ hiểu không? | REN-04 |
 | 6h | Nếu muốn: liên kết một thư mục game nằm trong Documents. Khi macOS hỏi quyền thì từ chối. Mở Settings, Data, Disk space, nhưng **đừng bấm Clean**. Sau đó cho phép lại trong System Settings | Có mục "Left behind by a removed game" nào không? (không được có) | SCAN-UNREADABLE-1 |
@@ -193,6 +203,7 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 | 6m | Khi làm bước 6i (game có trình khởi động riêng), bấm Play một game khác sau khi trình khởi động đã đóng mà game còn chạy | Game khác có vẫn bị khóa tới khi game này tắt không? | PLAY-LOCK-01, PC-HANDOFF-1 |
 | 6n | Nếu muốn. Khôi phục sẽ thay file save và cài đặt bằng bản trong file sao lưu, nên: lưu và thoát mọi game, tạo **một bản sao lưu mới**, mở một game máy console nhưng **không lưu gì trong game**, rồi khôi phục đúng bản vừa tạo | Trang tải lại xong, app có còn nói game đó đang mở và còn nút Stop không? | PLAY-LOCK-01 |
 | 6o | Play một game Windows dùng D3DMetal, nếu bạn có | Game có tự lên trước không? Thanh tiêu đề và vị trí cửa sổ có đúng không? | RAISE-WRONG-WINE-1 |
+| 6p | Mở một game nhiều đĩa, nếu bạn có (ví dụ game PlayStation có file `.m3u`), rồi bấm F11 hoặc chọn "Change Disc" trong menu của game | Game có đổi sang đĩa kế tiếp không? | GENESIS-CRASH-1 |
 
 **Phần 2: Steam (khoảng 15 phút)**
 
