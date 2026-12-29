@@ -413,14 +413,17 @@ Command `data_notices` and event `data-notice` carry the same thing, always whol
              games: number | null,      // library, part: entries with something lost
              copied: boolean,           // a copy exists
              show: string | null } ],   // the copy, or the file that cannot be opened; null when not there
-  unsaved: null | { id, files: ["library" | "settings"],
-                    why: "diskFull" | "cannotWrite" | "unreadable" | "away" | "appeared" | "notMarked" } }
+  unsaved: [ { id, file: "library" | "settings",   // at most one per file; empty: all is saved
+               tries: number,             // failed saves of this file since it began
+               why: "diskFull" | "cannotWrite" | "unreadable" | "away" | "appeared" | "notMarked" } ] }
 ```
 
 - The page subscribes first, then asks, and keeps the highest `seq`. Closing a notice is by `id`, in the page's memory only.
-- An event goes out only when the content changed, so 100 failed saves give one (18b). `f` is called after the lock of the store is released; it only emits and must not call `App`, whose settings lock may be held.
+- An event goes out only when the content changed. 100 failed saves give 100 events with the same `id` and a growing `tries`, so the page still shows one notice (18b). `f` is called after the lock of the store is released; it only emits and must not call `App`, whose settings lock may be held.
 - `start`: one entry per file, set by each load. `part` and `whole` only when this load made a **new** copy, or could make none (16f). `newer`: no entry (16e). `unreadable`: at every start while it lasts.
-- `unsaved`: there while `pending` holds something. A new `id` when it begins again after a save that worked (18c). With two causes, the settings' one is told.
+- `unsaved`: one entry for each file that waits in `pending`, each with its own cause: one cause for both would hide a full disk for the library behind settings that cannot be opened. A new `id` when it begins again after a save that worked (18c), or when `why` changes.
+- `tries` counts only saves that the app asked for, not our own new tries of a waiting file (14.3). The page needs it to know that a save was refused **after** a notice was closed: `id` and `why` stay the same then.
+- `copied` and `show` follow the present: when a later try makes the copy, `copied` becomes true and an event goes out, with the same `id`, also when the write after it fails. A save that works removes an `unreadable` or `away` entry of that file: it is no longer true.
 - "Show folder" uses today's `reveal_path` with `show`: the Finder opens `damaged/` with the copy selected. No new command.
 
 | `why` | From |
@@ -446,7 +449,9 @@ Command `data_notices` and event `data-notice` carry the same thing, always whol
 | 11 | settings are among `files` and the person may just have linked a folder | whether one more sentence is wanted: link it again after a restart |
 | 12 | saved again after a notice | whether the notice just goes, or says it |
 
-Two rules for the page: a failed save says "**can** lose them", because of the last try; and one file has one notice at a time. While the notice of state 5 or 6 is open, `unsaved` for the same file stays hidden; once it was closed, the next failed save is told once (18a).
+Rules for the page:
+- `diskFull`, `cannotWrite` and `notMarked` say that closing "**can** lose" the changes, because of the last try. `appeared`, `unreadable` and `away` say that changes "are not kept" and what to do: the last try is refused too, unless that file is gone by then.
+- One file has one notice at a time. While the notice of state 5 or 6 is open, `unsaved` for the same file stays hidden. When it is closed, the page remembers `tries` of that file (0 when there is no entry); the entry is shown once `tries` is higher, and closing it by `id` ends it (18a, "told once"). The other file is told at any time.
 
 ### 14.6 Failure cases and tests
 
@@ -462,15 +467,16 @@ Temporary folders and made-up data; all can run in CI except V2. "Red" means red
 | N35 | Link B fails, link C is saved, or the link is removed again (saved, and not saved): B's folder is never offered | same | R16 |
 | N36 | `.link-unsaved` cannot be made (`native/pc` mode 0555, unix): the folders there are marked, one log line; made at the next save of the library once it can be | same | R16 |
 | N37 | At a load the marks fail: `.link-unsaved` stays, nothing is offered; the next load marks and removes it. A restore while it is there: marked | same | R16 |
-| N4 to N8 | the start entries, as in section 6; also `away`, and `games` counts entries, not fields | `data_health` tests; page | 16, 17 |
-| N9 | 100 failed saves: one change told; a good save: `unsaved` null; a new failure: new `id`. Each `why` once | same | 18 |
+| N4 to N8 | the start entries, as in section 6; also `away`, and `games` counts entries, not fields. No copy at the load, a later save makes it: `copied` true, `show` set, same `id`, one event. An `unreadable` entry goes when a save works | `data_health` tests; page | 16, 17 |
+| N9 | 100 failed saves: one entry, same `id`, `tries` 100; a good save: no entry; a new failure or another `why`: new `id`. Each `why` once. Settings that cannot be opened, then a full disk for the library: two entries, each with its cause; the library is saved: only the settings' entry stays, its `tries` unchanged | same | 18 |
 | N19 | Pending written by `retry_within`; nothing waiting: the file is not touched | `data_health` tests | 20a, 20b |
 | N21 | The last try fails, or the lock is held by another thread: returns within the time, no panic | same | 20c |
 | N38 | The settings fail, the cause goes, a library save: both files are written | same | R8 |
 | N39 | A save fails, a restore loads new files, `retry_within`: the restored files are unchanged | same | R8 |
+| N43 | A save of the settings fails, a restore loads new files, then a save of the library works: `settings.json` is byte for byte the restored one | same | R8 (20e) |
 | N40 | The callback may call `notices()` without blocking | same | 14.4 |
 | N41 | One JSON example, read by a Rust test and a page test | `commands/data.rs`, `ui/src/lib/dataNotices.contract.json` | ADR-014 |
-| N42 | Page: an older `seq` is dropped; closing by `id`; the one-notice rule; `App.svelte` subscribes before it asks | `dataNotices.test.js` | 14.4, 14.5 |
+| N42 | Page: an older `seq` is dropped; closing by `id`; the one-notice rule: refused while the start notice is open, nothing; after it is closed, nothing until the next refused save, then once; the library is told meanwhile; `App.svelte` subscribes before it asks | `dataNotices.test.js` | 14.4, 14.5 |
 
 **By the Tester in the real app (V2), with a made-up data folder, never the user's:** closing by the menu, by the window, and with Steam running if the machine allows it; a small full disk image (check that it is attached first, r2 report section 7). Not covered by any test: a hanging network folder, Windows, an update's restart.
 
@@ -481,7 +487,7 @@ Temporary folders and made-up data; all can run in CI except V2. "Red" means red
 | Run | Role | Work | Min |
 |---|---|---|---|
 | E4 | Engineer | R16: N30 to N37. `store.rs`, `storage.rs`, `native_installer.rs`. **Needs neither ADR-014 nor the Designer; can start now, and can be merged alone** | 45 |
-| E5 | Engineer | `data_health.rs`, `pending`, the last try: N4 to N9 (backend), N19, N21, N38 to N40 | 45 |
+| E5 | Engineer | `data_health.rs`, `pending`, the last try: N4 to N9 (backend), N19, N21, N38 to N40, N43 | 45 |
 | E6 | Engineer | `src-tauri`: handle, command, event, the two places of the last try, N41; mock data | 30 |
 | D1 | Designer | on its own branch, at the same time | |
 | E7 | Engineer | the page: N42, N4 to N9 on the page; handoff | 40 |
@@ -503,4 +509,4 @@ One after the other: E4, E5, E6, E7. E5 to E7 build on ADR-014 while it is Propo
 ### 14.9 For the BA (the TA does not change the spec)
 - **Q-09, answered:** REQ-DATA-21 is kept by R16, also for a game folder made after the failed save, except in the four cases of 14.2, which belong in "Limits". It is no longer a hypothesis without limits.
 - Tests: 21a = N30 to N32, N36; 21b = N33, N35, N37; 21c = N16, N34.
-- 16f, "a copy was kept", means a new copy at that start. The states `away`, `appeared` and `notMarked` have no criterion yet; 17a and 18a cover them in general.
+- 16f, "a copy was kept", means a new copy at that start. 20e = N39 (at closing) and N43 (at the next change). 18a holds without the exception; for `appeared`, `unreadable` and `away` its words are "are not kept", not "can lose".
