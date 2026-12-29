@@ -7,7 +7,7 @@ sources: >
   docs/01-business-analysis/spec/backup.md at 07129f4 (T1 to T9, REQ-BACKUP-01 to 08); tech-design.md at 3b0a974 (TA: contract, codes, rulings in section 9); PLAY-LOCK-01 and PC-QUICKEXIT-1 screen specs;
   SEC-AUDIT-1.1 and SEC-AUDIT-1.3 screen specs on the branch design/NOTICES-RESUME at d7d98f5; code read at a93a700, not run: Backup, ConfirmDialog,
   Toasts, QuickExitCard (.svelte), ui.svelte.js, store.svelte.js. No reference product was used.
-links: BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-OVERWRITE-1 (docs/04-wbs/backlog.md); mockup.html, mockup/board.png
+links: BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-OVERWRITE-1, BACKUP-SAVES-SKIPPED-1 (docs/04-wbs/backlog.md); mockup.html, mockup/board.png
 ---
 Role: designer
 
@@ -91,6 +91,76 @@ The error toast of today (8 s; it waits under the pointer), one line of the toas
 
 The backend sends these texts whole (`BackupError.text`), with a line break between the lines.
 
+## 3c. Something could not be read (run B1b, BACKUP-SAVES-SKIPPED-1)
+Two plain lines and the refusals, in the toast and the question the app has. No new layout, so no picture. No text speaks of memory cards. In all of them line 1 alone tells the outcome, because on Home a toast is cut to one line.
+
+**`{place}`** is a name, then the path the backend gives, in brackets: `Game saves (saves/snes/Zelda.srm)`; for a folder `Game saves (folder saves/snes)`.
+
+| Path begins with | Name |
+|---|---|
+| `settings.json` / `library.json` | `Settings` / `Library` |
+| `config` / `dats` | `Controls` / `Game names` |
+| `saves` / `covers` | `Game saves` / `Cover pictures` |
+
+- The path is the covered place itself (`saves`, `settings.json`): the name alone. With `why` = `away`: `Game saves, all or in part`, because the drive can go away halfway.
+- A path of more than 60 characters: its first 20, `…`, its last 39. The end has the file name.
+- **How many:** n = the length of the list + the number beyond it (`left_out_more`, `missing_more`). n = 1: one. n = 2 or 3: all. n = 4 or more: the first two, then `and {n - 2} more`.
+
+### a. The backup was made, but something is not in it
+One toast of kind `error`, **in place of** the usual one: no "Backup saved: 214 files, 3 MB", no path of the backup, no green mark. Made in the page from `left_out`.
+
+| Line | One | Several, many |
+|---|---|---|
+| 1 | `Backup saved, but not everything is in it` | the same |
+| 2 | `Not in it: {place}` | `Not in it:`, then each `{place}` on a line of its own, then `and {n - 2} more` |
+| last | by `why`, below | by `why`, below |
+
+| `why` | Last line, one | Last line, several |
+|---|---|---|
+| `unreadable` | `Check that it can be opened, then back up again.` | all `unreadable`: `Check that they can be opened, then back up again.` |
+| `away` | `It leads to a place that is not there. If that is a drive, connect it, then back up again.` | all `away`: `They lead to places that are not there. If that is a drive, connect it, then back up again.` |
+| `link` | `It is a link, and a backup does not follow it. Put the real file or folder there, then back up again.` | any other mix: `Check these places, then back up again.` |
+| `notFile` | `It is not a normal file or folder. Move it away, then back up again.` | as above |
+
+"All" is judged on the entries in the list. With an empty `left_out` the usual toast stays as it is.
+
+### b. The question before a restore
+One more line in the message, directly after the line "• Replaces …". Made in the page from `missing`. With nothing missing it is not there.
+
+| | Text |
+|---|---|
+| One | `• Not in this backup: {place}. What is not in it stays as it is on this computer.` |
+| Several | `• Not in this backup: {place}; {place}. What is not in it stays as it is on this computer.` |
+| Many | `• Not in this backup: {place}; {place}; and {n - 2} more. What is not in it stays as it is on this computer.` |
+| The list cannot be read | `• Something is not in this backup, but the list of it cannot be read. What is not in it stays as it is on this computer.` |
+
+It does not say why: at a restore that cannot be repaired any more. Title, buttons and the focus on Cancel stay.
+
+### c. Refusals
+Error toast of today; the backend sends the whole text, with line breaks, so it needs the names of `{place}` too.
+
+| What | Line 1 | Then |
+|---|---|---|
+| The chosen file exists and may not be written | `The file you chose is read-only` | `Vuretro did not replace it. Save under another name, or in another folder.` / `Your older backup is unchanged.` |
+| Backup: nothing at all could be read | `No backup was made: nothing could be read` | `Check that the Vuretro data folder can be opened, then back up again.` / with an older backup: `Your older backup is unchanged.` |
+| Restore: the safety copy lacks something the restore would replace, one | `Nothing was restored, and nothing was changed` | `Vuretro could not copy this first, and the restore would replace it:` / `{place}` / the last line, below |
+| the same, several or many | the same | `Vuretro could not copy these first, and the restore would replace them:` / each `{place}` on its own line / `and {n - 2} more` / `Check these places, or move them to another folder, then restore again.` |
+| Restore: nothing could be read for the safety copy | the same | `Vuretro could not read what you have now, so it could not copy it first.` / `Check that the Vuretro data folder can be opened, then restore again.` |
+
+Last line for one: `unreadable`: `Check that it can be opened, or move it to another folder, then restore again.` `link`, `notFile`: `Move it to another folder, then restore again.` `away`: `It leads to a place that is not there. If that is a drive, connect it, then restore again.`
+
+- Read-only: only when the file itself is the obstacle. A read-only drive gives "Vuretro cannot save a backup in this folder" (3b). The raw "cannot create the backup file: …" is no longer shown for a read-only file.
+- "Vuretro could not make a copy of what you have now", with the “backups” folder (3b), stays for errors in **writing** the safety copy, and only for them.
+- What the safety copy lacks and the restore does not touch: no text on the screen, only the line in `logs/data.log`.
+
+### What B5 replaces
+Toast (a) goes; the message card of section 3 takes its place, for files and cards together, with all names, "Show in folder", and no timer. Its words are written before B5. Line (b) stays in the question, after line 2 of T4. The refusals (c) stay.
+
+**Until B5 the message goes after 8 s** (it waits under the pointer), so 10a's "until the person closes it" is met only with B5. What is missing also stands in the backup, and line (b) tells it again.
+
+### Fit
+`.msg` of `ConfirmDialog` needs `overflow-wrap: anywhere` (toasts have it), or a long path runs out of the dialog. It is the only style change. The Engineer checks the longest texts in the page with the mock at 1000 x 640: three places and many, each path of 60 characters without a space, `folder` in front, all in `covers/` (the longest name).
+
 ## 4. Order
 One card at a time; closing one shows the next within 300 ms.
 
@@ -128,6 +198,17 @@ Page with the mock, 1280 x 800 unless stated; +/- 1 px, times +/- 100 ms.
 | VBK-14 | No text of the page says "all saves" or "all console saves", or that a Dreamcast or PS2 game can be played. No text holds a full path or a size in bytes; the existing toast `Backup saved` with its path is the exception |
 | VBK-15 | Each row of section 3b, with and without an older backup: lines exact; `Your older backup is unchanged.` is last, and only when there was one; not cut at 1000 x 640; no `Backup saved` toast |
 | VBK-16 | The storage of the page refuses: one dialog with all texts, no reload before `Close`, the reload after it |
+
+Run B1b (section 3c), in Settings, data made up:
+
+| ID | Check |
+|---|---|
+| VBK-17 | `left_out` with n = 1, 2, 3, 4 and 250 (200 listed): text (a) exact, with `and 2 more` at 4 and `and 248 more` at 250; exactly one toast, kind `error`; no "files", no size, no path of the backup in it. n = 0: the usual toast, unchanged |
+| VBK-18 | Each `why` alone, two alike, and a mix: last line exact. Each of the six names; a whole place without brackets; `away` on `saves`; a path of 60 characters whole, one of 61 shortened to 60 |
+| VBK-19 | `missing` with n = 0, 1, 2, 4, and a list that cannot be read: line (b) exact, directly after "• Replaces", absent at 0; focus on Cancel |
+| VBK-20 | Each refusal of (c): lines exact. `Your older backup is unchanged.` is last where it stands. No "permission denied", no "cannot create the backup file" for a read-only file; the word "backups" is in none of the texts of (c) |
+| VBK-21 | Longest texts (section 3c, Fit) at 1000 x 640: toast and dialog lie whole in the window, at least 20 px free above and below (+/- 1); on `.toast`, `.body`, `.dialog` and `.msg` `scrollWidth` = `clientWidth`, and on `.toast` `scrollHeight` = `clientHeight`; both buttons of the question visible without scrolling |
+| VBK-22 | On Home at 1000 x 640 line 1 of (a) and (c) is whole: the right edge of its text is left of the ellipsis |
 
 ## 8. For the user's final review
 Not seen by the user yet; all decided on recommendation. The BA's choices C-1 to C-6 are in the spec.
