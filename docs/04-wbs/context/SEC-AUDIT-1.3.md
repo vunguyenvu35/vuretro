@@ -78,3 +78,9 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - One listener: a second `on_change` replaces the first. It runs on the thread of the save, no store lock held; it only emits, never calls `App`. Events can come out of order: `seq`. Loads are done before a listener can be set: the page asks once
 - The last try, `retry_within(Duration::from_secs(2))`, in two places: `main.rs` `on_run_event` at `Exit::Allow` (main renamed the design's `QuitStep::Proceed`, `closeguard.rs`), and `commands/update.rs` just before `app.restart()`. It returns nothing and never changes the quit. A comment in `main.rs` says a restart also passes `on_run_event`: then a hanging drive could cost 2 x 2 s (not tried; ta)
 - Inside: `Files.waiting_settings`, `waiting_library` are the design's `pending`; `look` (every load) clears them; `try_save(.., asked)`: `asked = false` is our own new try, not counted, and logged only when its cause is new. Tests: `data_health/tests.rs`
+- Step 2 after STEAM-STARTING-1: A1 15, D1 35, E4 45, E5 40, V2 40
+
+## Step 2, the notices (designer, 2026-12-29, branch design/NOTICES-RESUME)
+- Screen spec: `docs/03-design/SEC-AUDIT-1.3/screen-spec.md`, criteria VDN-1 to 20; final revision (4), in line with tech-design 14.4 and 14.5 at f83f932 (branch design/SEC-AUDIT-1.3-S2) and the BA's final 16a to 18f; no request is open
+- The card counts as the message card (`QuickExitCard`) for `cardLift`, `--qx-lift` and the order of cards; new places only on Home without games (`HomeEmpty.svelte`)
+- `Backup.svelte` reloads the page after a restore: that load drops what waited, so no "saved now" toast during a restore
