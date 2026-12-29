@@ -91,7 +91,9 @@ Why not refuse: one folder that stays broken would stop every second backup of a
 - What the copy lacks but the restore does not touch does not stop it: one line in `logs/data.log`, no notice, because nothing of it can be lost.
 - The cards keep their own rule (section 3): put aside, or that card alone is not restored.
 - On a new computer nothing is there, so nothing stops the restore.
-- **`covers/`: the safety copy takes them too when the backup holds any.** Today it never does, though a restore replaces pictures that the person chose. It needs more room for a moment.
+- **`covers/`: the safety copy takes them too when the backup holds any.** Today it never does, though a restore replaces pictures that the person chose. It needs more room for a moment. Whether it holds any is read from `includes` in its manifest: every version that could write covers has named them there (checked in every commit that changed `backup.rs` or `archive.rs`, from the first, 5e217c02). A zip with covers and without that word was changed by hand or made elsewhere; if it would replace a cover, it is refused like anything else that was not copied, and that is right.
+- **The name of a safety copy is always a free one** (ruling of 2026-12-29): `before-restore-<time>.zip`, and when that second is taken, the next one that is free. So a safety copy never replaces another, not even the one that is being restored.
+- **A refused restore takes its safety copy away again** (ruling of 2026-12-29). Nothing was changed, so it holds only what is there anyway, and the message asks to try again: with large saves each try would fill the disk. Only the file that this very try made, and only when the check above refuses, before the first write. After any other error it stays. If it cannot be removed, it stays, and the message is the same. This is safe only with the free name of the line before: both or neither.
 
 Why refuse here and not above: a restore destroys, is rare, and can be made later; the person can repair the folder first or move it away.
 
@@ -243,6 +245,9 @@ Temporary folders and made-up files. All can run in CI. "Red": red on 0ed8edfa.
 | S12 | A complete older backup, then one with an unreadable file under the same name: the older one byte for byte the same; the new one beside it, passes its check, has `missing.json`; `path` and `older_kept` say so. Once more: a third file, both others unchanged. The free name is a folder or a link: the next one. All readable again: the older one is replaced, `older_kept` false. No older file: the chosen name. A file that appears under the chosen name during the work (hook): kept. An error while naming: no new file, no empty one | 09g |
 | S13 | The safety copy got another name than asked: the restore uses that one | 10d |
 | S14 | `place`: each area, file, folder, the place itself, `away`, 60 and 61 characters, not ASCII, a line break in the name. `missing.json` with a `why` that is not known, an empty list, a list too long for the limit when written | 10a, 10c |
+| S15 | A refused restore (S9), twice: `backups/` holds the same files as before, byte for byte, an older safety copy and a file of the person's own among them; the data is unchanged. A restore that works, and one that fails while it writes: the safety copy is there. **Red** | 10d |
+| S16 | A safety copy is restored at once, in the second in which it was made, once accepted and once refused: that copy is there byte for byte, and what it holds is what gets restored. The name of this second and of the next one taken: the third is used. **Red** | 09e |
+| S17 | A zip with covers that its `includes` does not name: refused when a cover is there, nothing changed; restored when none is. A guard, green already | 10d, 10e |
 | P8 | The toast and the question for one, three, four and more places and for the list that cannot be read; the name of the new file when `older_kept`; 20 s. Seen in the page at 1000 x 640 with the longest texts | 10a, 10c, 09g |
 | C1 | `card()` and `restore_target` on the 16 names and on **every name of the refused list**, one table | 01 |
 | C2 | Sizes of 01d and 01e, and 69,206,016 good, 70,287,360 not | 01d, 01e |
