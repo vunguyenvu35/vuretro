@@ -77,7 +77,8 @@ For each card entry:
 - Read it into memory, at most its good size plus one byte. A wrong size, a wrong CRC, or more or fewer bytes than declared: not restored, told, go on.
 - A link in place of the card or of a folder on its way, or a folder at its place: not restored, told, go on.
 - **The old file is held by the safety copy only when it is a good card with exactly this name.** If it is not, copy it to the place of Q-05 first, and sync. If that fails: not restored, told.
-- Then `safe_file::replace`. A write error stops the restore, as for any other file: the card is the whole old one or the whole new one.
+- **A name that differs only in case** (Q-09): a replace on a Mac keeps the old name (tried on this Mac's disk, 2026-12-29: after the replace the file was still `VMU_SAVE_A1.BIN`, with the new content). So, after the old file is put aside and **before** the replace, it is renamed to the exact name. If that fails: not restored, told as `notKept`. On a disk where upper and lower case are two files, the other file is not in the way and stays.
+- Then `safe_file::replace`. A write error stops the restore, as for any other file: the card is the whole old one or the whole new one. **The error carries `cards_kept`** (D-1): whatever stops the restore after an old card was put aside, the person is told where it is.
 
 `service.rs` makes one time for the safety copy and for the kept files and passes it on.
 
@@ -86,18 +87,19 @@ For each card entry:
 ```
 Archive::create_backup(dest, includes, cards: bool, app_version, created) -> BackupSummary
 Archive::inspect_backup(src) -> BackupContents   // the manifest's fields, flattened, and `cards`
-Archive::restore_backup(src, stamp: u64) -> BackupSummary
+Archive::restore_backup(src, stamp: u64) -> BackupSummary, or RestoreFailed { text, cards_kept }
 
 BackupContents: format, app_version, created, includes, cards: ["dreamcast" | "ps2"]
 BackupSummary:  path, files, bytes,
                 cards_left_out: [ { console, file: string | null, show: string | null,
                                     why: "size" | "link" | "notFile" | "unreadable" | "damaged" | "notKept" } ],
                 cards_kept:     [ { console, file, kept, show } ]
-BackupError:    { code: "gameOpen" | "working" | "failed", game: string | null, text }
+BackupError:    { code: "gameOpen" | "working" | "failed", game: string | null, text, cards_kept }   // cards_kept: [] but after a restore that stopped
 ```
 
 - `show` is a full path for `reveal_path`: the file, or the folder when `file` is null (`system/dc` or `system/pcsx2/memcards`). It is null when a **restore** left the card out as `damaged`. `kept` is the new file name.
-- `create_backup` and `restore_backup` (commands) return `BackupError` in place of a text. `gameOpen` carries the title, for T7. `failed` carries the whole sentence, those of section 2 included, with "the older backup is unchanged" when there was one. `inspect_backup` and the trait `Archive` keep their texts.
+- `create_backup` and `restore_backup` (commands) return `BackupError` in place of a text. `gameOpen` carries the title, for T7. `failed` carries the whole sentence, those of section 2 included, with "the older backup is unchanged" when there was one. `inspect_backup` and `Archive::create_backup` keep their texts.
+- **A restore that stopped with `cards_kept`:** the page shows the error as always and, at once, the message card T9 for the kept cards, until it is closed. No reload follows, so nothing is left in `afterReload`. The words of T9 are true here too: **no new text**. T6 is not shown, because "everything else was restored" would be untrue.
 - **Play (T8) needs no new error type.** The page knows that it started a backup or a restore (`app.dataWork`) and answers a press itself. The backend is the guard: its refusal is the text of T8, word for word, so the page shows no raw error.
 - B4 brings `BackupError` and, in `Backup.svelte`, the one line that shows its `text`; the rest of the page is B5.
 
@@ -135,11 +137,11 @@ SEC-AUDIT-1.1, E4: adds its code, its title and its text, nothing else. Its sect
 
 | Run | Work | Files | Min | Waits for |
 |---|---|---|---|---|
-| **B1** | Section 2: O1 to O8 | `safe_file.rs`, `archive.rs` | 45 | nothing. **Can start now and be merged alone** |
-| B2 | The rule, the cards into a backup, format, `inspect`: C1 to C7 | `backup.rs`, `archive.rs`, `ports.rs`, `service.rs` (its two backup functions), the fake in `core/tests/service.rs` | 45 | B1 |
-| B3 | The restore: C8 to C15 | the same | 45 | B2 |
+| **B1** | Section 2: O1 to O10 | `safe_file.rs`, `archive.rs` | 45 | nothing. **Can start now and be merged alone** |
+| B2 | The rule, the cards into a backup, format, `inspect`: C1 to C7, C16 | `backup.rs`, `archive.rs`, `ports.rs`, `service.rs` (its two backup functions), the fake in `core/tests/service.rs` | 45 | B1 |
+| B3 | The restore: C8 to C15, C17 | the same | 45 | B2 |
 | B4 | Section 5: G1 to G7 | `service.rs`, `commands/backup.rs`, one line of `Backup.svelte`, `core/tests/service.rs` | 45 | B3, and **WIZ-ARCHIVE 3b merged** (it changes `Busy` and `service.rs`) |
-| B5 | The page: P1 to P6 | `Backup.svelte`, `afterReload.js`, `App.svelte`, `mock.js` | 45 | B4, the Designer's spec, and **step 2 of SEC-AUDIT-1.3 merged** (`App.svelte`, `mock.js`) |
+| B5 | The page: P1 to P7 | `Backup.svelte`, `afterReload.js`, `App.svelte`, `mock.js` | 45 | B4, the Designer's spec, and **step 2 of SEC-AUDIT-1.3 merged** (`App.svelte`, `mock.js`) |
 | B6 | The lines of the guide listed in the spec, CHANGELOG, handoff | `docs/09-user-guide/`, `CHANGELOG.md` | 25 | B5 |
 | V | Tester: core, library, the page; rules broken on purpose (the list, the check, the order, both locks) | | 45 | B6 |
 | C | TA: conformance; DATA-DICTIONARY 14, INTERFACE-SPEC, comments of the SAD | | 20 | V |
@@ -163,6 +165,8 @@ Temporary folders and made-up files. All can run in CI. "Red": red on 0ed8edfa.
 | O6 | No older file and a failure: nothing at the chosen name, no temporary file | 09a |
 | O7 | A safety copy that fails: nothing restored, every file unchanged | 04d |
 | O8 | A sync that is "not supported" passes; one that says "input/output error" fails | section 2 |
+| O9 | The chosen file is read-only: refused, unchanged, no temporary file. Today it is refused too, but the file is then deleted: **red** | 09b |
+| O10 | The words of a failure: with an older backup it says that it is unchanged; without one it does not speak of an older one; no room is named in both | 09f |
 | C1 | `card()` and `restore_target` on the 16 names and on **every name of the refused list**, one table | 01 |
 | C2 | Sizes of 01d and 01e, and 69,206,016 good, 70,287,360 not | 01d, 01e |
 | C3 | **Into a backup:** all 16 cards and every refused file on the disk, the refused ones with 131,072 bytes: the zip has exactly the 16 of `system/`, byte for byte. Names that differ only in case are put in a run of their own | 01a, 01b |
@@ -174,10 +178,12 @@ Temporary folders and made-up files. All can run in CI. "Red": red on 0ed8edfa.
 | C9 | A1 replaced byte for byte; a card not in the zip unchanged; the safety copy holds the old ones, and restoring it brings them back | 04a to 04c |
 | C10 | A backup from before this item, kept as a fixed file: restored as today, cards unchanged, nothing told | 06a |
 | C11 | An entry with a wrong size; one that declares a good size and holds one byte more, one less; one with a wrong CRC: card unchanged, told, rest restored; one line each in `data.log` | 03c, 03d |
-| C12 | An old file of a wrong size, and one whose name differs in case: kept in `backups/` byte for byte, told; when it cannot be kept, the card is not restored | 04f |
+| C12 | An old file of a wrong size, and one whose name differs in case: kept in `backups/` byte for byte, told; when it cannot be kept, the card is not restored. **After an old `VMU_SAVE_A1.BIN` the listed name is `vmu_save_A1.bin`, and a new backup holds the card** (only on a disk that ignores case; else skipped, and said so) | 04f, Q-09 |
 | C13 | Links at the card, at `dc` and at `system`: the outside is unchanged | 04g |
 | C14 | The first card cannot be written (read-only): the restore fails; settings, library, saves unchanged | 04e, section 3 |
 | C15 | A writer that stops halfway in a card: the whole old card | 04e |
+| C16 | Cards of single games in `saves/` (`x.A1.bin`, `x.ps2`) and shared cards: both are in the backup; tick off: neither | 02b |
+| C17 | A1 on the disk is not good and is put aside, then B1 cannot be written: the error carries A1 with its new name and path, and that file is there byte for byte | 04f, D-1 |
 | G1 | A game open, starting, or a Windows game being set up: both functions refuse with `gameOpen` and the title, the archive was not called | 07b |
 | G2 | While the archive works: a console game, a Windows game, a native game, the demo and a Steam game are refused; afterwards they start; also after an error and a panic | 07c |
 | G3 | The game ends in any way: both work again | 07d |
@@ -191,6 +197,7 @@ Temporary folders and made-up files. All can run in CI. "Red": red on 0ed8edfa.
 | P4 | `leave`, then a new page: shown; a further reload before it is closed: shown again; closed: never again. A later restore with nothing to say clears it. Broken content; storage refuses | 03e |
 | P5 | Three notices: one at a time, in order; an unknown code is skipped | section 4 |
 | P6 | A backup that left a card out: told at once | 03a |
+| P7 | A restore that stopped with a kept card: the error and T9, no T6, no reload; without one: only the error | 04f, D-1 |
 
 **Budget.** The check reads the backup once more. Aim: a backup with 500 MB of saves takes at most twice as long as today; the time is in the handoff, not in a test. Listing two folders costs nothing worth measuring.
 
