@@ -25,8 +25,8 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 
 ## 3b-A, built 2026-12-29 (Engineer), branch `design/WIZ-ARCHIVE-3B`
 - `closeguard::on_exit` decides, `on_run_event` in `main.rs` carries out, `ask_to_quit` shows the system's dialog. `quit_step` is gone.
-- **Differs from 11f:** tauri ignores `prevent_exit` for a restart (`tauri-2.12.6/src/app.rs`, `ExitRequestApi`). So after an update Steam is not closed first, on main neither; the app restarts at once. For the TA.
-- The page writes "Could not check: " before every update error, also before the refusal (`AboutDialog.svelte`). For the Designer.
+- tauri ignores `prevent_exit` for a restart (`tauri-2.12.6/src/app.rs`, `ExitRequestApi`). Since 3b-D (branch `design/WIZ-ARCHIVE-3B-D`) `on_exit` answers `Allow` first for one, and Steam is left running.
+- About names the action that failed: "Could not check" or "Could not install" (`update.failed`, 3b-D).
 - DEF-WIZA3B-04 was not looked at: slice 3b-B.
 
 ## Facts for 4b, 2 and 5b
@@ -39,4 +39,4 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 ## Open, for the PM
 - The question at quitting: keep the system's dialog (recommended) or the app's own box (11g).
 - Dock > Quit and logging out neither ask nor close Steam (11f): a row.
-- Ruling after 3b-A (11f, 2): a restart by an update leaves Steam running and the next start takes it over. Slice 3b-D makes `on_exit` answer `Allow` first for a restart; today it starts to close Steam and the app ends under it.
+- Ruling after 3b-A (11f, 2): a restart by an update leaves Steam running and the next start takes it over. Built in 3b-D.
