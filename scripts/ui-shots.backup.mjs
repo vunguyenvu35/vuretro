@@ -74,6 +74,9 @@ const MEASURE = (what, box, wide, high) => `(() => {
 })()`;
 const TOASTS = `[...document.querySelectorAll('.toast')].map((t) => ({ error: t.classList.contains('error'), text: [...t.querySelectorAll('.line')].map((l) => l.textContent) }))`;
 
+/** One press in ms: seen also when the headless page draws slowly, and shorter than the first repeat (380). */
+const PRESS = 180;
+
 export async function runBackup(page, sc, waitFor, openSettings) {
   const bad = [];
   const says = (mock) => page.evaluate(`(() => { Object.assign(globalThis.mockBackup, { dest: ${JSON.stringify(DEST)}, src: '/x/b.zip', made: undefined, holds: undefined, restored: undefined, exported: undefined }, ${JSON.stringify(mock)}); return true; })()`);
@@ -139,7 +142,7 @@ export async function runBackup(page, sc, waitFor, openSettings) {
     let q = await look();
     if (q.longer <= 63) bad.push(`the message is only ${q.longer} px longer than its area: use a lower window`);
     if (q.scrollTop !== 0 || !faded(q)) bad.push(`at first: scrolled ${q.scrollTop}, fade "${q.mask}" (VBK-21b)`);
-    const presses = { key: (dir) => key(page, dir === 'down' ? 'ArrowDown' : 'ArrowUp'), pad: (dir) => hold(page, dir, 60) };
+    const presses = { key: (dir) => key(page, dir === 'down' ? 'ArrowDown' : 'ArrowUp'), pad: (dir) => hold(page, dir, PRESS).then(() => sleep(PRESS)) };
     for (const [by, go] of Object.entries(presses)) {
       for (const dir of ['down', 'up', 'down']) {
         for (let n = 0; n < 40; n++) {
@@ -160,14 +163,15 @@ export async function runBackup(page, sc, waitFor, openSettings) {
     await page.evaluate(`(() => { ${FAKE_PAD}
       globalThis.padClicks = [];
       addEventListener('click', (e) => padClicks.push(!!e.target.closest('.dialog')), true); return true; })()`);
+    const tap = (name) => hold(page, name, PRESS).then(() => sleep(PRESS));
     const stick = async (x, y) => {
       await page.evaluate(`(() => { window.__pad.ax = [${x}, ${y}]; return true; })()`);
-      await sleep(60);
+      await sleep(PRESS);
       await page.evaluate(`(() => { window.__pad.ax = [0, 0]; return true; })()`);
-      await sleep(90);
+      await sleep(PRESS);
     };
     const by = {
-      pad: { up: () => hold(page, 'up', 60), down: () => hold(page, 'down', 60), left: () => hold(page, 'left', 60), right: () => hold(page, 'right', 60) },
+      pad: { up: () => tap('up'), down: () => tap('down'), left: () => tap('left'), right: () => tap('right') },
       stick: { up: () => stick(0, -1), down: () => stick(0, 1), left: () => stick(-1, 0), right: () => stick(1, 0) },
     };
     const focus = () => page.evaluate(`({ inside: !!document.activeElement?.closest('.dialog'), name: document.activeElement?.textContent.trim().slice(0, 40), open: !!document.querySelector('.dialog'), clicks: padClicks.splice(0) })`);
@@ -184,7 +188,7 @@ export async function runBackup(page, sc, waitFor, openSettings) {
         if (!f.inside || f.name !== want) bad.push(`${what} ${dir}: the focus is on "${f.name}", wanted "${want}"`);
       }
       if (bad.length) break; // A would press something of the page
-      await hold(page, 'a', 60);
+      await tap('a');
       const shut = await focus();
       if (shut.open || JSON.stringify(shut.clicks) !== '[true]') bad.push(`${what} A: open ${shut.open}, clicks in the question ${JSON.stringify(shut.clicks)}`);
       await sleep(250);
