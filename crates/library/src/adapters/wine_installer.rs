@@ -661,7 +661,7 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
             .map(|bin| bin.join("wineserver").to_string_lossy().into_owned())
             .map(|server| vec![server, "-k".into()]),
         zoom,
-        centre: false,
+        centre: !launch.framed && game_fixes::centres_window(program),
     }
 }
 

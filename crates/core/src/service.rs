@@ -2150,6 +2150,7 @@ impl App {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.to_string());
         let zoom = std::cell::Cell::new(false);
+        let centre = std::cell::Cell::new(false);
         let dir = std::cell::RefCell::new(None);
         let prefix = std::cell::RefCell::new(None);
         let said = std::cell::RefCell::new(Vec::new());
@@ -2158,6 +2159,7 @@ impl App {
                 said.borrow_mut().push(line.to_string())
             })?;
             zoom.set(spec.zoom);
+            centre.set(spec.centre);
             // the folder it is started in: the one asked for, else the program's own (as spawn_native)
             *dir.borrow_mut() = spec
                 .cwd
@@ -2169,6 +2171,7 @@ impl App {
         })?;
         if let Some(r) = running.as_mut() {
             r.zoom = zoom.get();
+            r.centre = centre.get();
             r.program_dir = dir.into_inner();
             r.wine_prefix = prefix.into_inner();
             r.setup_lines = said.into_inner();

@@ -1,5 +1,5 @@
 use super::blocking;
-use crate::front::{Area, Round};
+use crate::front::{Area, Centre, Display, Round};
 use crate::platform;
 use crate::state::Shell;
 use std::path::{Path, PathBuf};
@@ -205,7 +205,7 @@ pub async fn launch_game(
     let Windows {
         raise,
         zoom,
-        centre: _centre,
+        centre,
     } = windows.unwrap_or_default();
     // what `watch` makes of the count; read before it, because the game may end at once
     let start = STARTS.load(Ordering::SeqCst) + 1;
@@ -225,7 +225,7 @@ pub async fn launch_game(
         let log = shell.app.paths().native_log();
         std::thread::spawn(move || {
             raise_and_tell(
-                || crate::front::raise_wine_game(asked, renew, ours_of(&prefix)),
+                || crate::front::raise_wine_game(asked, renew, ours_of(&prefix), !centre),
                 || STARTS.load(Ordering::SeqCst) == start,
                 &log,
             )
@@ -233,7 +233,12 @@ pub async fn launch_game(
     }
     if let Some(prefix) = zoom {
         // a game that takes the whole display for its window is zoomed to what the screen holds
-        std::thread::spawn(move || crate::front::zoom_wine_window(ours_of(&prefix)));
+        // and one that fits is centred, for a game that asks for it
+        let place = centre.then(|| Centre {
+            displays: displays_of(&app),
+            still_runs: Box::new(move || STARTS.load(Ordering::SeqCst) == start),
+        });
+        std::thread::spawn(move || crate::front::zoom_wine_window(ours_of(&prefix), place));
     }
     Ok(())
 }
@@ -253,24 +258,37 @@ struct Windows {
 
 /// Only a game with a prefix of its own has a window to look for: a console game has none.
 fn windows_of(prefix: Option<&Path>, zoom: bool, centre: bool) -> Windows {
-    let _ = centre;
     let prefix = prefix.map(Path::to_path_buf);
     Windows {
+        centre: centre && zoom && prefix.is_some(),
         zoom: prefix.clone().filter(|_| zoom),
         raise: prefix,
-        centre: false,
     }
 }
 
 /// A rectangle of a display in points: Tauri tells it in the pixels of that display.
 fn in_points(at: (i32, i32), size: (u32, u32), scale: f64) -> Area {
-    let _ = scale;
     Area {
-        x: at.0.into(),
-        y: at.1.into(),
-        width: size.0.into(),
-        height: size.1.into(),
+        x: f64::from(at.0) / scale,
+        y: f64::from(at.1) / scale,
+        width: f64::from(size.0) / scale,
+        height: f64::from(size.1) / scale,
     }
+}
+
+/// The displays of the machine now; none when they cannot be read (then no window is moved).
+fn displays_of(app: &AppHandle) -> Vec<Display> {
+    let monitors = app.available_monitors().unwrap_or_default();
+    let area = |at: tauri::PhysicalPosition<i32>, size: tauri::PhysicalSize<u32>, scale| {
+        in_points((at.x, at.y), (size.width, size.height), scale)
+    };
+    monitors
+        .iter()
+        .map(|m| Display {
+            whole: area(*m.position(), *m.size(), m.scale_factor()),
+            usable: area(m.work_area().position, m.work_area().size, m.scale_factor()),
+        })
+        .collect()
 }
 
 /// The proof that an app is of the game's prefix.

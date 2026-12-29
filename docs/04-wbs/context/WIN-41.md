@@ -9,9 +9,20 @@ links: docs/04-wbs/backlog.md (WIN-41)
 Context note of WIN-41 (process.md, PRO-37). At most 80 lines. Facts with their place, no conclusions about PASS.
 
 ## State (engineer, 2026-12-29)
-- **Not built, on hold** by the user's word of 2026-12-29. The design and the spec are written; there is no code and no test of W1 to W7.
-- **The guide text is kept in commit 52e1dc1**, not on `main`: the part "Guilty Gear -Strive- in a window (Mac)" of `docs/09-user-guide/PC-INSTALL.md` (before "Safety"), and the pointer to it in the row "A Windows game window is too big, or has no title bar" of `TROUBLESHOOTING.md`. Put both back with the code: `git show 52e1dc1:docs/09-user-guide/PC-INSTALL.md`. The commit stays reachable through the merge of `design/RAISE-WIN41`.
+- The hold was lifted by the user on 2026-12-29. Built on `design/WIN-41` from `main` at 7f6d8c2; the guide text of 52e1dc1 is back.
+- Nobody has seen the game in Windowed mode. If its window then has no title bar, it has no zoom button either: vuretro never finds it, and nothing is moved.
 
-## What RAISE-WRONG-WINE-1 left ready for it
-- `src-tauri/src/front.rs`: `zoom_wine_window(ours)` takes the game's app from `choose_for_zoom`; `raise_wine_game(asked, renew, ours)` is where the centring is switched off for a `centre` game; `search(rounds, wait, look)` is the loop with a stand-in for the clock.
-- `src-tauri/src/commands/launch.rs`: `STARTS` is the counter each start raises (W7 needs it too); `windows_of` decides which searches a start begins.
+## The design against `main` with RAISE-WRONG-WINE-1 and PLAY-LOCK-01
+- It fits. `available_monitors()` of an `AppHandle` runs on the main thread by itself (tauri-runtime-wry 2.12.4, `event_loop_window_getter`), so `launch_game` may call it.
+- `STARTS` counts ends as well as starts now, so the wait of 10 minutes also ends when the game itself has ended.
+
+## Where things are
+- `crates/library/data/game_windows.json` `centre`; `game_fixes.rs` `centres_window`; `NativeSpec.centre`, `Running::centre()`.
+- `src-tauri/src/front.rs`: `place` (the rule), `put_in_the_middle` (the one second try), `waits` and `look_until_done` (the wait), all pure; `zoom_wine_window(ours, centre)` uses them. The last argument of `raise_wine_game` is false for this game, so only one thread moves its window.
+- `src-tauri/src/commands/launch.rs`: `windows_of`, `in_points`, `displays_of`.
+
+## Small choices inside the design, for the TA
+1. The second try works out the middle again, for a window that came back with another size.
+2. A window wider than what a Dock at the side leaves is centred on the whole display; the design names only a Dock below.
+3. A window whose place or size cannot be read is looked at again; for the other games it is zoomed, as before.
+4. For the other games the wait does not end early: they are not changed (REQ-WIN-09).

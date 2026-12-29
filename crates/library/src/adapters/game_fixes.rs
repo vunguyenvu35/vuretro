@@ -112,8 +112,10 @@ pub fn own_window_args(program: &str) -> Vec<String> {
 
 /// Whether the window of a game that wants its own window is put in the middle of its display.
 pub fn centres_window(program: &str) -> bool {
-    let _ = program;
-    false
+    let name = program.rsplit(['\\', '/']).next().unwrap_or(program);
+    windows()
+        .iter()
+        .any(|w| w.centre && w.program.eq_ignore_ascii_case(name))
 }
 
 static DESKTOPS: OnceLock<Vec<OwnWindow>> = OnceLock::new();

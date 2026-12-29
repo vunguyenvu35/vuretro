@@ -414,8 +414,32 @@ pub enum Place {
 // used by the macOS zoom and by the tests on every OS
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn place(displays: &[Display], window: Area) -> Place {
-    let _ = (displays, window);
-    Place::Stay
+    let middle = (
+        window.x + window.width / 2.0,
+        window.y + window.height / 2.0,
+    );
+    let holds = |a: &Area| {
+        (a.x..a.x + a.width).contains(&middle.0) && (a.y..a.y + a.height).contains(&middle.1)
+    };
+    let Some(Display { whole, usable }) = displays.iter().find(|d| holds(&d.whole)) else {
+        return Place::Stay;
+    };
+    let below_menu_bar = whole.y + whole.height - usable.y;
+    if window.width > whole.width || window.height > below_menu_bar {
+        return Place::Zoom;
+    }
+    let across = if window.width <= usable.width {
+        usable
+    } else {
+        whole
+    };
+    let x = (across.x + (across.width - window.width) / 2.0).floor();
+    // one that does not fit above the Dock stands just below the menu bar
+    let y = (usable.y + (usable.height - window.height).max(0.0) / 2.0).floor();
+    if (window.x - x).abs() <= 10.0 && (window.y - y).abs() <= 10.0 {
+        return Place::Stay;
+    }
+    Place::Move(x, y)
 }
 
 /// Put `window` at its place with `put`; when `look_later` then finds it exactly where it was, the
@@ -430,7 +454,10 @@ pub fn put_in_the_middle(
 ) {
     if let Place::Move(x, y) = place(displays, window) {
         put(x, y);
-        let _ = look_later();
+        let back = look_later().filter(|now| (now.x, now.y) == (window.x, window.y));
+        if let Some(Place::Move(x, y)) = back.map(|now| place(displays, now)) {
+            put(x, y);
+        }
     }
 }
 
@@ -439,8 +466,8 @@ pub fn put_in_the_middle(
 // used by the macOS zoom and by the tests on every OS
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn waits(centre: bool) -> impl Iterator<Item = std::time::Duration> {
-    let _ = centre;
-    std::iter::repeat_n(std::time::Duration::from_millis(500), 180)
+    let every = |ms, times| std::iter::repeat_n(std::time::Duration::from_millis(ms), times);
+    every(500, 180).chain(every(2000, if centre { 255 } else { 0 }))
 }
 
 /// Look after each of `waits` until `look` says that it is done, or `go_on` that nobody waits.
@@ -452,22 +479,23 @@ pub fn look_until_done(
     go_on: impl Fn() -> bool,
     mut look: impl FnMut() -> bool,
 ) {
-    let _ = go_on;
     for wait in waits {
         sleep(wait);
-        if look() {
+        if !go_on() || look() {
             return;
         }
     }
 }
 
 /// Wait for an app that is proven to be the game's (`ours`) and hand it the front, renewing the
-/// yield to Wine first when `renew` is given (a Windows game). Gives how the search ended. Slow: run it on a thread.
+/// yield to Wine first when `renew` is given (a Windows game). With `centre` its window is then put in
+/// the middle when it is in the corner. Gives how the search ended. Slow: run it on a thread.
 #[cfg(target_os = "macos")]
 pub fn raise_wine_game(
     asked: Option<std::path::PathBuf>,
     renew: Option<Renewal>,
     ours: Ours,
+    centre: bool,
 ) -> Round {
     use std::ffi::{c_char, c_void, CString};
     use std::mem::transmute;
@@ -585,9 +613,11 @@ pub fn raise_wine_game(
         // the window of the game is made some seconds after the app is
         std::thread::sleep(Duration::from_millis(2500));
         give_frame(game);
-        // the frame is put on by now: put the window in the middle of the screen
-        std::thread::sleep(Duration::from_millis(1000));
-        center_window(game, asked.as_deref());
+        if centre {
+            // the frame is put on by now: put the window in the middle of the screen
+            std::thread::sleep(Duration::from_millis(1000));
+            center_window(game, asked.as_deref());
+        }
     }
     found
 }
@@ -758,15 +788,16 @@ fn center_window(pid: i32, asked: Option<&std::path::Path>) {
     }
 }
 
-/// Make the window of the Wine game (an app that is proven to be the game's, `ours`) as big as the screen allows, as a double click on its title bar
-/// does (the zoom button of the window). The game takes the size of the whole display for its
+/// Make the window of the Wine game (an app that is proven to be the game's, `ours`) as big as the
+/// screen allows, as a double click on its title bar does (the zoom button of the window). The game takes the size of the whole display for its
 /// window, which on a Retina Mac is more than the screen holds. A window that fits on the screen
 /// already (a game set to 1024 × 768 in its own settings) is left as it is: zoomed, the picture
 /// would only be stretched. It needs the permission of
 /// Accessibility for the app: the first time macOS asks for it, and until it is given nothing
-/// is done (the game keeps its window). Slow: run it on a thread.
+/// is done (the game keeps its window). With `centre` a window that fits is put in the middle of its
+/// display (WIN-41). Slow: run it on a thread.
 #[cfg(target_os = "macos")]
-pub fn zoom_wine_window(ours: Ours) {
+pub fn zoom_wine_window(ours: Ours, centre: Option<Centre>) {
     use std::ffi::{c_char, c_void, CString};
     use std::time::Duration;
 
@@ -778,7 +809,9 @@ pub fn zoom_wine_window(ours: Ours) {
         fn AXIsProcessTrustedWithOptions(options: Cf) -> u8;
         fn AXUIElementCreateApplication(pid: i32) -> Cf;
         fn AXUIElementCopyAttributeValue(element: Cf, attribute: Cf, value: *mut Cf) -> i32;
+        fn AXUIElementSetAttributeValue(element: Cf, attribute: Cf, value: Cf) -> i32;
         fn AXUIElementPerformAction(element: Cf, action: Cf) -> i32;
+        fn AXValueCreate(kind: u32, value: *const c_void) -> Cf;
         fn AXValueGetValue(value: Cf, kind: u32, out: *mut c_void) -> u8;
     }
     #[repr(C)]
@@ -841,22 +874,53 @@ pub fn zoom_wine_window(ours: Ours) {
             return;
         }
 
-        let (windows, zoom_button, press, size_attr) = (
+        let (windows, zoom_button, press, size_attr, position) = (
             string("AXWindows"),
             string("AXZoomButton"),
             string("AXPress"),
             string("AXSize"),
+            string("AXPosition"),
         );
-        // up to a minute and a half: the first start sets the game up before its window opens
-        for _ in 0..180 {
-            std::thread::sleep(Duration::from_millis(500));
+        // two numbers of a window: its place (1, `kAXValueTypeCGPoint`) or its size (2)
+        let pair = |window: Cf, attribute: Cf, kind: u32| -> Option<[f64; 2]> {
+            let mut value: Cf = std::ptr::null();
+            if AXUIElementCopyAttributeValue(window, attribute, &mut value) != 0 || value.is_null()
+            {
+                return None;
+            }
+            let mut two = [0.0f64; 2];
+            let read = AXValueGetValue(value, kind, two.as_mut_ptr() as *mut c_void) != 0;
+            CFRelease(value);
+            read.then_some(two)
+        };
+        let area = |window: Cf| {
+            let ([x, y], [width, height]) =
+                (pair(window, position, 1)?, pair(window, size_attr, 2)?);
+            Some(Area {
+                x,
+                y,
+                width,
+                height,
+            })
+        };
+        let put = |window: Cf, x: f64, y: f64| {
+            let to = [x, y];
+            let value = AXValueCreate(1, to.as_ptr() as *const c_void);
+            if !value.is_null() {
+                AXUIElementSetAttributeValue(window, position, value);
+                CFRelease(value);
+            }
+        };
+        let go_on = || centre.as_ref().is_none_or(|c| (c.still_runs)());
+        // the first start sets the game up before its window opens
+        look_until_done(waits(centre.is_some()), std::thread::sleep, go_on, || {
             let Some(pid) = choose_for_zoom(&wine_apps(), &ours) else {
-                continue;
+                return false;
             };
             let app = AXUIElementCreateApplication(pid as i32);
             let mut list: Cf = std::ptr::null();
+            let mut done = false;
             if AXUIElementCopyAttributeValue(app, windows, &mut list) == 0 && !list.is_null() {
-                let mut pressed = false;
                 for i in 0..CFArrayGetCount(list) {
                     let window = CFArrayGetValueAtIndex(list, i);
                     let mut button: Cf = std::ptr::null();
@@ -867,6 +931,24 @@ pub fn zoom_wine_window(ours: Ours) {
                         // if it is bigger than what the screen holds (with the menu bar and the
                         // title bar taken out)
                         std::thread::sleep(Duration::from_secs(2));
+                        if let Some(centre) = &centre {
+                            // one that cannot be read is looked at again
+                            if let Some(now) = area(window) {
+                                if place(&centre.displays, now) == Place::Zoom {
+                                    done = AXUIElementPerformAction(button, press) == 0;
+                                } else {
+                                    let later = || {
+                                        std::thread::sleep(Duration::from_secs(5));
+                                        area(window)
+                                    };
+                                    let put = |x, y| put(window, x, y);
+                                    put_in_the_middle(&centre.displays, now, put, later);
+                                    done = true;
+                                }
+                            }
+                            CFRelease(button);
+                            break;
+                        }
                         let mut fits = false;
                         let mut value: Cf = std::ptr::null();
                         if AXUIElementCopyAttributeValue(window, size_attr, &mut value) == 0
@@ -885,30 +967,28 @@ pub fn zoom_wine_window(ours: Ours) {
                             }
                             CFRelease(value);
                         }
-                        pressed = fits || AXUIElementPerformAction(button, press) == 0;
+                        done = fits || AXUIElementPerformAction(button, press) == 0;
                         CFRelease(button);
                         break;
                     }
                 }
                 CFRelease(list);
-                if pressed {
-                    CFRelease(app);
-                    return;
-                }
             }
             CFRelease(app);
-        }
+            done
+        });
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn zoom_wine_window(_ours: Ours) {}
+pub fn zoom_wine_window(_ours: Ours, _centre: Option<Centre>) {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn raise_wine_game(
     _asked: Option<std::path::PathBuf>,
     _renew: Option<Renewal>,
     _ours: Ours,
+    _centre: bool,
 ) -> Round {
     Round::Elsewhere
 }
