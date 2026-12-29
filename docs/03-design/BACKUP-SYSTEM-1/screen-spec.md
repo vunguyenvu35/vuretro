@@ -169,9 +169,9 @@ Toast (a) goes; the message card of section 3 takes its place, for files and car
 `.msg` of `ConfirmDialog` needs `overflow-wrap: anywhere` (toasts have it), or a long path runs out of the dialog.
 
 **A question taller than the window: its message scrolls** (every `ConfirmDialog`; the Engineer's finding at 1000 x 640). Icon, title, warning, note and buttons never shrink or move out of sight.
-- `.dialog`: `display: flex; flex-direction: column; max-height: calc(100vh - 48px)`. `.msg`: `flex: 0 1 auto; min-height: 63px; overflow-y: auto` (63 px: three lines). All other parts: `flex: none`.
+- `.dialog`: `display: flex; flex-direction: column; max-height: calc(100vh - 48px)`. `.msg`: `flex: 0 1 auto; min-height: 0; overflow-y: auto`. All other parts: `flex: none`.
 - While there is more below, the last 24 px of `.msg` fade out (`mask-image`), because a Mac hides its scroll bars. At the end of the text there is no fade.
-- The focus stays on the buttons. While the message is longer than its area, Up and Down on the keyboard and on the pad (D-pad, stick) scroll it by 63 px a press; Left, Right, Tab, Enter, A, B and Esc do what they do today. The wheel scrolls it too. The screen reader reads the whole message, as today.
+- The focus stays on the buttons. While the message is longer than its area, Up and Down on the keyboard and on the pad (D-pad, stick) scroll it by 63 px (three lines) a press; Left, Right, Tab, Enter, A, B and Esc do what they do today. The wheel scrolls it too. The screen reader reads the whole message, as today.
 - The names in the question are not cut further: they are what the person decides on.
 - A question that fits does not change in any way: same size, same places, no fade, Up and Down as today.
 
