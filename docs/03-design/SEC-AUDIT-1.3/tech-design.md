@@ -4,13 +4,13 @@ status: review
 date: 2026-12-28
 author-role: ta
 sources: docs/04-wbs/backlog.md (SEC-AUDIT-1.3, 1.2, 1.1); docs/06-governance/reports/pm/2026-12-28-plan-option-a.md (section 3); docs/02-architecture/DATA-DICTIONARY.md (sections 2, 3, Q-2, Q-4); code of main at 9622034, read only (store.rs, service.rs, ports.rs, model.rs, archive.rs, storage.rs, native_installer.rs, files.rs, session.rs); docs/01-business-analysis/spec/data-files.md (Q-01 to Q-08, N1 to N11); the user in chat, 2026-12-28 (choice 5); docs/01-business-analysis/spec/pc-game-removal.md (REQ-LO-01 to 04)
-links: docs/01-business-analysis/spec/data-files.md; docs/04-wbs/context/SEC-AUDIT-1.3.md; docs/02-architecture/ARCHITECTURE.md (section 7); docs/02-architecture/SECURITY-PRIVACY.md (section 7)
+links: docs/02-architecture/adr/ADR-014-data-notices-in-one-status.md; docs/01-business-analysis/spec/data-files.md; docs/04-wbs/context/SEC-AUDIT-1.3.md; docs/02-architecture/ARCHITECTURE.md (section 7); docs/02-architecture/SECURITY-PRIVACY.md (section 7)
 ---
 Role: ta
 
 # Tech design: SEC-AUDIT-1.3 with 1.2, no data lost through a damaged file or a half-finished save
 
-Covers `settings.json` and `library.json` only. Step 1 is the safe reading and saving, and the protection of Windows games' folders. Step 2 is the message to the person. Revision 2 (2026-12-28) answers the BA's Q-01 to Q-07 (section 12). The choices are taken on recommendation, for the user's final review; the user has not approved them one by one, except choice 5: **approved by the user on 2026-12-28** (section 10).
+Covers `settings.json` and `library.json` only. Step 1 is the safe reading and saving, and the protection of Windows games' folders. Step 2 is the message to the person. **Step 2 is section 14 (2026-12-29).** Revision 2 (2026-12-28) answers the BA's Q-01 to Q-07 (section 12). The choices are taken on recommendation, for the user's final review; the user has not approved them one by one, except choice 5: **approved by the user on 2026-12-28** (section 10).
 
 ## 1. Does the code really do this? Yes
 
@@ -154,8 +154,8 @@ The app speaks English. "Show folder" opens `damaged/`.
 
 "A copy was kept" shows only when it is true. The start notice shows only when this start made a new copy, or could make none: that is "once per damaged file" (16f) with nothing more to store. The save notice shows once, until a save works again.
 
-### Step 2, outline
-`JsonStore::health()` returns a shared handle taken in `main.rs` before the store goes into `App`; command `data_notices` for the page at start; event `data-notice` when a save fails or works again. The handle also keeps the last bytes that could not be saved, and `retry()` writes them by R4 to R7; `on_run_event` in `main.rs` calls it at `ExitRequested`, once, and never holds up the quit (Q-04). A forced quit or a crash is not covered. `ports.rs` and `service.rs` stay as they are. Touches `main.rs`, `state.rs`, a new command file, `App.svelte` and `mock.js`, so it goes after STEAM-STARTING-1, one writer at a time with PLAY-LOCK-01. **Also for step 2 (D4):** a way to free a marked folder from the page. It deletes saves, so it asks by name and needs the user's yes to the idea first. Rejected: `Store::save_*` returning `Result`; about 25 call sites and several commands would change for the same message.
+### Step 2
+Designed in section 14. Rejected: `Store::save_*` returning `Result` (ADR-014, option C).
 
 ## 5. Budget and platforms
 
@@ -283,14 +283,9 @@ Already safe (temporary, then rename): `pc_profile.rs`, the program icons, Steam
 | V1b | Tester | r2: N23 to N29, `data_files`, `kept_games`, the scoped checks | 25 |
 | V1 | Tester | fmt; clippy and tests of `vuretro-library`; build and tests of its dependent `src-tauri`; two or three rules broken on purpose, R14 among them | 45 |
 | C1 | TA | Conformance; DATA-DICTIONARY 1 to 3, Q-2, Q-4; TROUBLESHOOTING lines for its owner | 20 |
-| | | **Step 2, after STEAM-STARTING-1 is merged; ADR-014 needs the user** | |
-| A1 | TA | ADR-014 for the user | 15 |
-| D1 | Designer | Notices, words, mockup | 35 |
-| E4 | Engineer | Handle, command, event, retry at closing | 45 |
-| E5 | Engineer | The page and the mock | 40 |
-| V2 | Tester | Step 2 | 40 |
+| | | **Step 2: section 14.7** | |
 
-**E1 can start now**, then E2 and E3. E3 is not split and has no switch: the user has decided choice 5. E1, E2 and E3 share one branch and one merge. If E2 does not fit, `lenient.rs` with T1 to T4, T6 and T9 is its own run.
+**E1 could start at once**, then E2 and E3. E3 is not split and has no switch: the user has decided choice 5. E1, E2 and E3 share one branch and one merge. If E2 does not fit, `lenient.rs` with T1 to T4, T6 and T9 is its own run.
 
 Step 1 changes `store.rs`, `storage.rs`, `native_installer.rs`, `adapters/mod.rs` and two new files. None is in the file list of STEAM-STARTING-1, DEF-034 or PC-HANDOFF-1 (PM plan, section 2). WIZ-ARCHIVE 3b (wave 4) also changes `native_installer.rs`, in other places; it is rebased later anyway.
 
@@ -337,7 +332,7 @@ Each rule leans to keeping. Taken on recommendation, for the final review.
 | D1 | A file that was not loaded is never written over: not there at the load and there at the save = refuse (R6) | Copying it first and then writing would keep the bytes, but the app would show an empty library at every start. The price: the changes of this session are lost, and until step 2 only the log says so |
 | D2 | Both: marks before the restore writes anything, and `settings.json` last and whole (2a). No `service.rs` | The order alone leaves a gap between the last file and the load; the marks alone leave a cut settings file |
 | D3 | The second check asks for every Windows game of the linked folder (2a), and Clean checks before it deletes (R15) | Either one stops this case; R15 also covers every other locked folder. The price: one more scan of the linked folder when Disk space is opened |
-| D4 | No freeing by itself. The message says where the folder is; a way to free it is for step 2 (section 4) | It may hold saves |
+| D4 | No freeing by itself. The message says where the folder is; a way to free it is an idea for the final review (section 14.8) | It may hold saves |
 | D5 | Accepted, written in R3: a copy is kept | Reading around it needs a reader of our own |
 
 **The message of D4**, when the folder is there and the entry is not: `The folder of an earlier game named "{name}" is still there and may hold its saves: native/pc/{id} in the data folder. Choose another name`. When the entry is there, today's text stays.
@@ -351,3 +346,161 @@ Each rule leans to keeping. Taken on recommendation, for the final review.
 **Still open after this:** a file that was loaded well and is then changed by another program is written over, as today (the last save wins).
 
 **Conformance of E1 to E3:** conforms, by reading `store.rs`, `safe_file.rs` and the changes in `storage.rs` and `native_installer.rs`; `lenient.rs` was not read line by line. The four additions of the handoff (section 4) are accepted and written into R6, R9, R10 and 2a. D1 to D3 are faults of this design, not of the code: it did what was asked. Not a PASS.
+
+## 14. Step 2: the notices, one more try at closing, and a link that was not saved
+
+Written 2026-12-29 on main at 8640b5d; code read, nothing run. Contract: [ADR-014](../../02-architecture/adr/ADR-014-data-notices-in-one-status.md), Proposed. All choices here are on recommendation, for the final review. Nothing in this section changes a permission or a security rule, so there is no question for the user on that.
+
+### 14.1 Components
+
+| Part | What |
+|---|---|
+| `crates/library/src/adapters/data_health.rs` (new) | the types of 14.4; `DataHealth`, a handle that can be cloned: `notices()`, `on_change(f)`, `retry_within(Duration)` |
+| `store.rs` | paths and `Mutex<Files>` go into one `Arc` that `JsonStore` and `DataHealth` share; `JsonStore::health()`. `Files` gains `pending` and `unsaved_link` |
+| `storage.rs` | the file `.link-unsaved`: make, look, remove |
+| `native_installer.rs` | `if_complete` is `None` while that file is there |
+| `safe_file.rs` | `keep_copy` also says whether the copy is new |
+| `src-tauri`: `state.rs`, `main.rs`, `commands/data.rs` (new), `commands/update.rs` | the handle in `Shell`, the command, the event, the last try |
+| `ui`: `api.js`, `mock.js`, `lib/dataNotices.js` (new), one component, `App.svelte` | the page, after the Designer's screen spec |
+
+`ports.rs`, `service.rs` and `Cargo.toml` stay as they are.
+
+### 14.2 A link that was not saved (Q-09, REQ-DATA-21)
+
+**Cause.** The file on the disk is healthy and names no folder, or the old one. At the next start nothing says that another folder was linked.
+
+**Rule R16.** When the settings are not saved and the linked folder in memory is not the one the file names, vuretro leaves an empty file `native/pc/.link-unsaved`. While it is there, no folder is called left behind. The next start marks every game folder (R14) and then removes it.
+
+It lies in `native/pc` because every new game folder is made there: where a game folder can be made, this file normally can be too. So a folder made after the failed save is covered without touching the code that makes it.
+
+| Moment | What `store.rs` does, under its lock |
+|---|---|
+| A save of the settings fails; the link in memory is a folder and not `files.linked` | make the file (and `native/pc` if needed); remember the link in `unsaved_link`. If the file cannot be made: `protect_all` now, for the folders that are there; log once `link not noted, <kind>`; try again at every later save of either file and at closing |
+| As above, but `unsaved_link` holds another folder | also `marks_due = true` |
+| A save of the settings goes ahead | marks first, as today, and **also** when the file is there and `unsaved_link` is not the link being saved |
+| It worked | remove the file. When the same link was saved after all, no marks were made: a real leftover is still offered (21c) |
+| A load of the settings (start, restore) | the file is there: `marks_due = true`, marks, then remove it. Marks fail: it stays, and the next load or save tries again |
+
+- If the file cannot be removed, that is not an error of the save: it stays, and nothing is offered. This leans to keeping.
+- `is_game_id` refuses the name (it has a dot), and `report` and `protect_all` look at folders only.
+- It holds nothing: no path, no name. It is not in a backup.
+
+**Is REQ-DATA-21 kept in every case? No. These limits remain**, and the notice of a failed save is then the only guard:
+1. This file could not be made (a full disk), room came back, a game folder was made, and vuretro was killed or crashed before any later save or the last try. A full disk alone is not enough: a new game folder cannot be made on it either.
+2. A game folder of the new link was there already without a mark, and neither this file nor a mark could be made. Folders that lost their link since step 1 have a mark.
+3. vuretro is killed between the failed save and the making of this file.
+4. The person deletes `.link-unsaved` by hand.
+
+Rejected: writing the link to a second settings file (two sources for one fact); marking all folders at every failed save (real leftovers would never be offered again after a passing fault); a mark at each place that makes a game folder (`wine_installer.rs` and `windows_pc.rs`, easy to forget one).
+
+### 14.3 What waits, and the last try (R8)
+
+- `pending` holds the `Settings` or the library that the last failed save should have written. A save of that file that works, or a **load** of it, clears it. The load matters: after a restore, an old value must never be written over the restored file.
+- **A save of one file that works tries the other one, if it waits.** Without this, "tries again at your next change" would be false for a setting followed by a favorite.
+- Every try goes through `save_with`, so R4 to R7, R14 and R16 hold.
+- `retry_within(2 s)` works on its own thread and returns when done or when the time is up. It never panics and never waits longer: a network folder can hang. A write that is cut off leaves the old file whole (R7).
+- **Where it is called:** `on_run_event`, when the quit goes ahead (`QuitStep::Proceed`), so after Steam was closed; and in `commands/update.rs` just before `app.restart()`, because it is not certain that a restart sends `ExitRequested`. With nothing waiting it writes nothing. Its result never changes the quit.
+- Not covered: a forced quit and a crash, also while Steam is being closed.
+
+### 14.4 The contract
+
+Command `data_notices` and event `data-notice` carry the same thing, always whole:
+
+```
+{ seq: number,
+  start: [ { id, file: "library" | "settings",
+             kind: "part" | "whole" | "unreadable" | "away",
+             games: number | null,      // library, part: entries with something lost
+             copied: boolean,           // a copy exists
+             show: string | null } ],   // the copy, or the file that cannot be opened; null when not there
+  unsaved: null | { id, files: ["library" | "settings"],
+                    why: "diskFull" | "cannotWrite" | "unreadable" | "away" | "appeared" | "notMarked" } }
+```
+
+- The page subscribes first, then asks, and keeps the highest `seq`. Closing a notice is by `id`, in the page's memory only.
+- An event goes out only when the content changed, so 100 failed saves give one (18b). `f` is called after the lock of the store is released; it only emits and must not call `App`, whose settings lock may be held.
+- `start`: one entry per file, set by each load. `part` and `whole` only when this load made a **new** copy, or could make none (16f). `newer`: no entry (16e). `unreadable`: at every start while it lasts.
+- `unsaved`: there while `pending` holds something. A new `id` when it begins again after a save that worked (18c). With two causes, the settings' one is told.
+- "Show folder" uses today's `reveal_path` with `show`: the Finder opens `damaged/` with the copy selected. No new command.
+
+| `why` | From |
+|---|---|
+| `diskFull` | `StorageFull` or a full quota, at any stage |
+| `notMarked` | the marks (R14) failed for another reason; settings only |
+| `unreadable`, `away` | the file could not be read at the load; or it is a link that leads nowhere |
+| `appeared` | the file was not there at the load and is there now (R6) |
+| `cannotWrite` | everything else, a copy that could not be made included |
+
+### 14.5 States that need a text (for the Designer)
+
+| # | State | The proposed words |
+|---|---|---|
+| 1 to 3 | library `part`, library `whole`, settings `part` or `whole` | section 4 |
+| 4 | the same with `copied: false` | without the copy sentence and without the button; the file stays as it is until a copy can be made |
+| 5 | `unreadable`, per file | section 4 |
+| 6 | `away`, per file: the file is a link to a place that is not there, for example a drive that is not connected | new: connect it, then start vuretro again |
+| 7 | unsaved, `diskFull` | section 4 |
+| 8 | unsaved, `cannotWrite` | section 4 |
+| 9 | unsaved, `appeared`: a file of that name came after the start; it was left as it is | new: changes of this run are not kept; start vuretro again to use that file |
+| 10 | unsaved, `notMarked`: settings not saved because the game folders in `native/pc` cannot be changed | new |
+| 11 | settings are among `files` and the person may just have linked a folder | whether one more sentence is wanted: link it again after a restart |
+| 12 | saved again after a notice | whether the notice just goes, or says it |
+
+Two rules for the page: a failed save says "**can** lose them", because of the last try; and one file has one notice at a time. While the notice of state 5 or 6 is open, `unsaved` for the same file stays hidden; once it was closed, the next failed save is told once (18a).
+
+### 14.6 Failure cases and tests
+
+Temporary folders and made-up data; all can run in CI except V2. "Red" means red on 8640b5d.
+
+| # | Test | Where | Rule |
+|---|---|---|---|
+| N30 | `settings.json` read-only and healthy, no link: link a folder with a game that has a game folder; new store: not offered, Clean refused, the save is there. **Red** | `kept_games.rs` | 21a |
+| N31 | As N30, the game folder is made after the failed save. **Red** | same | 21a |
+| N32 | As N30 for a change from folder A to B. **Red** for B | same | 21a |
+| N33 | After N30 the file can be written, another setting is saved, a third start: still not offered | same | 21b |
+| N34 | The first save fails, the next one with the same link works: no `.link-unsaved`, no marks, a real leftover is offered and cleaned | same | 21c |
+| N35 | Link B fails, link C is saved, or the link is removed again (saved, and not saved): B's folder is never offered | same | R16 |
+| N36 | `.link-unsaved` cannot be made (`native/pc` mode 0555, unix): the folders there are marked, one log line; made at the next save of the library once it can be | same | R16 |
+| N37 | At a load the marks fail: `.link-unsaved` stays, nothing is offered; the next load marks and removes it. A restore while it is there: marked | same | R16 |
+| N4 to N8 | the start entries, as in section 6; also `away`, and `games` counts entries, not fields | `data_health` tests; page | 16, 17 |
+| N9 | 100 failed saves: one change told; a good save: `unsaved` null; a new failure: new `id`. Each `why` once | same | 18 |
+| N19 | Pending written by `retry_within`; nothing waiting: the file is not touched | `data_health` tests | 20a, 20b |
+| N21 | The last try fails, or the lock is held by another thread: returns within the time, no panic | same | 20c |
+| N38 | The settings fail, the cause goes, a library save: both files are written | same | R8 |
+| N39 | A save fails, a restore loads new files, `retry_within`: the restored files are unchanged | same | R8 |
+| N40 | The callback may call `notices()` without blocking | same | 14.4 |
+| N41 | One JSON example, read by a Rust test and a page test | `commands/data.rs`, `ui/src/lib/dataNotices.contract.json` | ADR-014 |
+| N42 | Page: an older `seq` is dropped; closing by `id`; the one-notice rule; `App.svelte` subscribes before it asks | `dataNotices.test.js` | 14.4, 14.5 |
+
+**By the Tester in the real app (V2), with a made-up data folder, never the user's:** closing by the menu, by the window, and with Steam running if the machine allows it; a small full disk image (check that it is attached first, r2 report section 7). Not covered by any test: a hanging network folder, Windows, an update's restart.
+
+**Budget:** nothing new on a save that works, apart from one look for `.link-unsaved` when a link waits; `if_complete` gets one file look. The last try takes at most 2 s, and only when something waits. The copy in memory is about as large as the file (0.5 MB for 2,000 games).
+
+### 14.7 Slices
+
+| Run | Role | Work | Min |
+|---|---|---|---|
+| E4 | Engineer | R16: N30 to N37. `store.rs`, `storage.rs`, `native_installer.rs`. **Needs neither ADR-014 nor the Designer; can start now, and can be merged alone** | 45 |
+| E5 | Engineer | `data_health.rs`, `pending`, the last try: N4 to N9 (backend), N19, N21, N38 to N40 | 45 |
+| E6 | Engineer | `src-tauri`: handle, command, event, the two places of the last try, N41; mock data | 30 |
+| D1 | Designer | on its own branch, at the same time | |
+| E7 | Engineer | the page: N42, N4 to N9 on the page; handoff | 40 |
+| V2 | Tester | scoped checks of `vuretro-library`, `src-tauri` and the page; rules broken on purpose, R16 and the clearing of `pending` among them; the real app | 45 |
+| C2 | TA | conformance; DATA-DICTIONARY (`.link-unsaved`), INTERFACE-SPEC, SAD | 20 |
+
+One after the other: E4, E5, E6, E7. E5 to E7 build on ADR-014 while it is Proposed; as for ADR-017, the PM decides whether to build before the user's word. SEC-AUDIT-1.1 changes `store.rs` and `main.rs` too and comes after. WIZ-ARCHIVE and WIZ-ARCHIVE-CRASH also change `native_installer.rs`: one at a time, and their Clean must go through `if_complete` too.
+
+### 14.8 For the final review
+
+| # | Choice | Taken | The other way |
+|---|---|---|---|
+| 1 | ADR-014 | option A | the ADR's table |
+| 2 | A link that was not saved | games kept (R16); a real leftover of that moment may need deleting by hand | offered as today; one wrong click can cost saves |
+| 3 | The limits of 14.2 | accepted | none known without a second store |
+| 4 | The last try | at most 2 s | longer: the quit can seem stuck |
+| 5 | **Idea, not designed: a way in the app to free a kept folder** and its name (D4) | left out | a button that asks by name before it deletes; it deletes saves, so the user must want it first |
+
+### 14.9 For the BA (the TA does not change the spec)
+- **Q-09, answered:** REQ-DATA-21 is kept by R16, also for a game folder made after the failed save, except in the four cases of 14.2, which belong in "Limits". It is no longer a hypothesis without limits.
+- Tests: 21a = N30 to N32, N36; 21b = N33, N35, N37; 21c = N16, N34.
+- 16f, "a copy was kept", means a new copy at that start. The states `away`, `appeared` and `notMarked` have no criterion yet; 17a and 18a cover them in general.

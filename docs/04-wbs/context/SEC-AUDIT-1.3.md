@@ -58,4 +58,10 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 ## Left to do
 - S0b BA done: spec takes in tech-design 12 (REQ-DATA-19 in step 1, REQ-DATA-20 new); exception in REQ-LO-01 of `pc-game-removal.md`
 - E1, E2, E3 and their handoff done; V1 r1 FAIL. E3b done. V1b Tester 25, then one merge; C1 TA 15 (conformance done)
-- Step 2 after STEAM-STARTING-1: A1 15, D1 35, E4 45, E5 40, V2 40
+- Step 2 (ta, 2026-12-29): tech-design 14, ADR-014 Proposed. E4 45 (R16, can start now), E5 45, E6 30, E7 40, V2 45, C2 20
+## Step 2, what to know
+- Q-09 settled: an empty `native/pc/.link-unsaved` while a link is not saved; next start marks, then removes it. Four limits in 14.2
+- `pending` must be cleared by a load, or closing after a restore writes old values over the restored files (N39)
+- `app.restart()` may not send `ExitRequested`: `update.rs` calls the last try itself (not verified)
+- Texts still needed: table 14.5. No delete button for kept folders: idea only (14.8)
+- Spec wording for the BA: 14.9
