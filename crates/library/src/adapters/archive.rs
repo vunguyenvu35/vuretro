@@ -27,18 +27,33 @@ fn err(what: &str, e: impl std::fmt::Display) -> String {
     format!("{what}: {e}")
 }
 
-impl Archive for ZipBackup {
-    fn create_backup(
+/// Where [`ZipBackup::create`] is, for a test that spoils the file or ends the work there.
+enum Step<'a> {
+    /// Another file is in the zip.
+    Added,
+    /// The zip is finished.
+    Written(&'a mut File),
+}
+
+impl ZipBackup {
+    fn create(
         &self,
         dest: &Path,
         includes: &[&str],
         app_version: &str,
         created: u64,
+        at: &dyn Fn(Step) -> std::io::Result<()>,
     ) -> Result<BackupSummary, String> {
         if let Some(dir) = dest.parent() {
             std::fs::create_dir_all(dir).map_err(|e| err("cannot create the folder", e))?;
         }
-        let file = File::create(dest).map_err(|e| err("cannot create the backup file", e))?;
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(dest)
+            .map_err(|e| err("cannot create the backup file", e))?;
         let result = (|| -> Result<(usize, u64), String> {
             let mut zip = zip::ZipWriter::new(file);
             let opts = zip::write::SimpleFileOptions::default();
@@ -88,9 +103,11 @@ impl Archive for ZipBackup {
                     let mut src = File::open(path).map_err(|e| err("cannot read a file", e))?;
                     bytes += std::io::copy(&mut src, &mut zip).map_err(|e| e.to_string())?;
                     files += 1;
+                    at(Step::Added).map_err(|e| e.to_string())?;
                 }
             }
-            zip.finish().map_err(|e| e.to_string())?;
+            let mut file = zip.finish().map_err(|e| e.to_string())?;
+            at(Step::Written(&mut file)).map_err(|e| e.to_string())?;
             Ok((files, bytes))
         })();
         match result {
@@ -104,6 +121,18 @@ impl Archive for ZipBackup {
                 Err(e)
             }
         }
+    }
+}
+
+impl Archive for ZipBackup {
+    fn create_backup(
+        &self,
+        dest: &Path,
+        includes: &[&str],
+        app_version: &str,
+        created: u64,
+    ) -> Result<BackupSummary, String> {
+        self.create(dest, includes, app_version, created, &|_| Ok(()))
     }
 
     fn inspect_backup(&self, src: &Path) -> Result<BackupManifest, String> {
@@ -435,5 +464,355 @@ mod tests {
         std::fs::create_dir_all(&dest).unwrap();
         assert!(b.create_backup(&dest, &["settings.json"], "1", 1).is_err());
         assert!(dest.is_dir());
+    }
+
+    /// BACKUP-OVERWRITE-1: a new backup never harms the older one. The names O1 to O8 are those of
+    /// docs/03-design/BACKUP-SYSTEM-1/tech-design.md, section 7.
+    mod over_an_older_one {
+        use super::*;
+        use std::io::{self, Seek};
+        use std::path::PathBuf;
+
+        const ALL: [&str; 4] = ["settings.json", "library.json", "config", "saves"];
+        const OLD: &[u8] = b"the older backup";
+
+        struct Bed {
+            dir: tempfile::TempDir,
+            backup: ZipBackup,
+        }
+        impl Bed {
+            fn new() -> Bed {
+                let dir = tempfile::tempdir().unwrap();
+                let src = dir.path().join("data");
+                data(&src);
+                std::fs::create_dir(dir.path().join("out")).unwrap();
+                let backup = ZipBackup::new(Paths::new(&src));
+                Bed { dir, backup }
+            }
+            fn with_older() -> Bed {
+                let b = Bed::new();
+                std::fs::write(b.dest(), OLD).unwrap();
+                b
+            }
+            fn at(&self, name: &str) -> PathBuf {
+                self.dir.path().join(name)
+            }
+            fn dest(&self) -> PathBuf {
+                self.at("out/b.zip")
+            }
+            fn make(&self) -> Result<BackupSummary, String> {
+                self.backup.create_backup(&self.dest(), &ALL, "1", 1)
+            }
+            /// The only file in the folder is the older one, as it was.
+            #[track_caller]
+            fn older_is_whole(&self) {
+                assert_eq!(files_in(&self.at("out")), ["b.zip"]);
+                assert_eq!(std::fs::read(self.dest()).unwrap(), OLD);
+            }
+        }
+
+        fn files_in(dir: &Path) -> Vec<String> {
+            let mut v: Vec<String> = std::fs::read_dir(dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            v.sort();
+            v
+        }
+
+        fn rewrite(file: &mut File, bytes: &[u8]) -> io::Result<()> {
+            file.set_len(0)?;
+            file.rewind()?;
+            file.write_all(bytes)
+        }
+
+        const UNCHANGED: &str = "Your older backup is unchanged.";
+        /// Screen spec, 3b: the lines of a failure, with an older backup of that name and without.
+        const FULL: [&str; 2] = [
+            "Not enough room for the backup\nThe new backup needs room beside the older one. Free some space, or save it in another place.\nYour older backup is unchanged.",
+            "Not enough room for the backup\nFree some space, or save it in another place.",
+        ];
+        const FOLDER: [&str; 2] = [
+            "Vuretro cannot save a backup in this folder\nIt could not make a new file beside the older one. Choose another folder.\nYour older backup is unchanged.",
+            "Vuretro cannot save a backup in this folder\nChoose another folder.",
+        ];
+        const NOT_READ: [&str; 2] = [
+            "The new backup could not be read back\nIt was not kept. Try again, or save it in another place.\nYour older backup is unchanged.",
+            "The new backup could not be read back\nIt was not kept. Try again, or save it in another place.",
+        ];
+
+        #[cfg(unix)]
+        fn chmod(path: &Path, mode: u32) {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+
+        /// O1, O6, O10: 09a, 09f
+        #[cfg(unix)]
+        #[test]
+        fn a_file_that_cannot_be_read_fails_the_new_backup_only() {
+            for older in [true, false] {
+                let b = if older { Bed::with_older() } else { Bed::new() };
+                let save = b.at("data/saves/zelda.srm");
+                chmod(&save, 0o000);
+                if File::open(&save).is_ok() {
+                    return; // root reads everything
+                }
+                let e = b.make().unwrap_err();
+                assert!(e.starts_with("cannot read a file: "), "{e}");
+                assert_eq!(e.ends_with(&format!("\n{UNCHANGED}")), older, "{e}");
+                assert_eq!(e.contains("older"), older, "{e}");
+                if older {
+                    b.older_is_whole();
+                } else {
+                    assert!(files_in(&b.at("out")).is_empty());
+                }
+            }
+        }
+
+        /// O2, O6, O10: 09a, 09f
+        #[test]
+        fn a_disk_that_fills_up_fails_the_new_backup_only() {
+            for older in [true, false] {
+                for at_the_end in [false, true] {
+                    let b = if older { Bed::with_older() } else { Bed::new() };
+                    let full = |now: Step| match now {
+                        Step::Added if at_the_end => Ok(()),
+                        _ => Err(io::ErrorKind::StorageFull.into()),
+                    };
+                    let e = b.backup.create(&b.dest(), &ALL, "1", 1, &full).unwrap_err();
+                    assert_eq!(e, FULL[usize::from(!older)]);
+                    if older {
+                        b.older_is_whole();
+                    } else {
+                        assert!(files_in(&b.at("out")).is_empty());
+                    }
+                }
+            }
+        }
+
+        /// O3, O10: 09b, 09f
+        #[cfg(unix)]
+        #[test]
+        fn a_folder_that_takes_no_second_file_is_refused() {
+            for older in [true, false] {
+                let b = if older { Bed::with_older() } else { Bed::new() };
+                chmod(&b.at("out"), 0o555);
+                let root = File::create(b.at("out/try")).is_ok();
+                let made = b.make();
+                chmod(&b.at("out"), 0o755);
+                if root {
+                    return; // root writes everywhere
+                }
+                assert_eq!(made.unwrap_err(), FOLDER[usize::from(!older)]);
+                if older {
+                    b.older_is_whole();
+                } else {
+                    assert!(files_in(&b.at("out")).is_empty());
+                }
+            }
+        }
+
+        /// O4, O10: 09c, 09f. Every byte counts: the content of a file, a name, the list at the end.
+        #[test]
+        fn a_new_backup_that_cannot_be_read_back_whole_does_not_take_the_name() {
+            let good = Bed::new();
+            good.make().unwrap();
+            let bytes = std::fs::read(good.dest()).unwrap();
+            let find = |what: &[u8]| bytes.windows(what.len()).position(|w| w == what).unwrap();
+            let last_name = bytes.len() - 30;
+            // the packed content comes after the name of the entry
+            let content = find(b"data/saves/zelda.srm") + b"data/saves/zelda.srm".len() + 1;
+            let spoils: [&dyn Fn(&mut Vec<u8>); 6] = [
+                &|z| z[content] ^= 0xFF,
+                &|z| z[last_name] ^= 0xFF,
+                &|z| z.truncate(z.len() / 2),
+                &|z| z.clear(),
+                &|z| z[find(b"manifest.json") + 14] ^= 0xFF,
+                &|z| z.truncate(z.len() - 1),
+            ];
+            for (n, spoil) in spoils.iter().enumerate() {
+                for older in [true, false] {
+                    let b = if older { Bed::with_older() } else { Bed::new() };
+                    let spoilt = |now: Step| {
+                        if let Step::Written(file) = now {
+                            let mut zip = Vec::new();
+                            file.rewind()?;
+                            file.read_to_end(&mut zip)?;
+                            spoil(&mut zip);
+                            rewrite(file, &zip)?;
+                        }
+                        Ok(())
+                    };
+                    let made = b.backup.create(&b.dest(), &ALL, "1", 1, &spoilt);
+                    let e = made.expect_err(&format!("spoil {n}"));
+                    assert_eq!(e, NOT_READ[usize::from(!older)], "spoil {n}");
+                    if older {
+                        b.older_is_whole();
+                    } else {
+                        assert!(files_in(&b.at("out")).is_empty());
+                    }
+                }
+            }
+        }
+
+        /// O4: a zip that is whole, but is not the one that was to be written.
+        #[test]
+        fn a_new_backup_with_other_files_does_not_take_the_name() {
+            let other = |change: &dyn Fn(&Path)| {
+                let b = Bed::new();
+                change(&b.at("data"));
+                b.make().unwrap();
+                std::fs::read(b.dest()).unwrap()
+            };
+            let others = [
+                other(&|d| std::fs::remove_file(d.join("saves/zelda.srm")).unwrap()),
+                other(&|d| std::fs::write(d.join("saves/more.srm"), "x").unwrap()),
+                other(&|d| {
+                    std::fs::rename(d.join("saves/zelda.srm"), d.join("saves/zeldb.srm")).unwrap()
+                }),
+                other(&|d| std::fs::write(d.join("saves/zelda.srm"), "longer").unwrap()),
+            ];
+            for (n, zip) in others.iter().enumerate() {
+                let b = Bed::with_older();
+                let swap = |now: Step| match now {
+                    Step::Written(file) => rewrite(file, zip),
+                    Step::Added => Ok(()),
+                };
+                let made = b.backup.create(&b.dest(), &ALL, "1", 1, &swap);
+                assert_eq!(made.unwrap_err(), NOT_READ[0], "zip {n}");
+                b.older_is_whole();
+            }
+        }
+
+        /// O5: 09d
+        #[test]
+        fn a_whole_new_backup_takes_the_place_of_the_older_one() {
+            let b = Bed::with_older();
+            #[cfg(unix)]
+            chmod(&b.dest(), 0o600);
+            // names and contents that a zip may keep in another way
+            let odd = ["saves/Pokémon 日本 [!].srm", "saves/empty.srm", "saves/.x"];
+            for name in odd {
+                std::fs::write(b.at("data").join(name), "").unwrap();
+            }
+            #[cfg(unix)]
+            std::fs::write(b.at(r"data/saves/back\slash.srm"), "b").unwrap();
+            let big: Vec<u8> = (0..3_000_000u32)
+                .map(|i| (i.wrapping_mul(i) >> 7) as u8)
+                .collect();
+            std::fs::write(b.at("data/saves/big.state1"), &big).unwrap();
+            // nothing has the name before the new one is whole
+            let look = |_: Step| {
+                assert_eq!(std::fs::read(b.dest())?, OLD);
+                Ok(())
+            };
+            let s = b.backup.create(&b.dest(), &ALL, "1", 1, &look).unwrap();
+            assert_eq!(files_in(&b.at("out")), ["b.zip"]);
+            let mut zip = zip::ZipArchive::new(File::open(b.dest()).unwrap()).unwrap();
+            assert_eq!(zip.len(), s.files + 1);
+            for i in 0..zip.len() {
+                let mut entry = zip.by_index(i).unwrap();
+                let name = entry.name().unwrap().into_owned();
+                let mut bytes = Vec::new();
+                entry.read_to_end(&mut bytes).unwrap();
+                if name != MANIFEST {
+                    assert_eq!(bytes, std::fs::read(b.at(&name)).unwrap(), "{name}");
+                }
+            }
+            assert_eq!(b.backup.inspect_backup(&b.dest()).unwrap().created, 1);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(b.dest()).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o600);
+            }
+        }
+
+        /// O9, section 2 and 09b: a read-only file, a folder, a link. A file is told by the message of
+        /// today, because another one could be made in that folder.
+        #[cfg(unix)]
+        #[test]
+        fn what_has_the_chosen_name_is_replaced_only_when_it_may_be() {
+            let b = Bed::with_older();
+            chmod(&b.dest(), 0o444);
+            if File::options().write(true).open(b.dest()).is_err() {
+                let e = b.make().unwrap_err();
+                assert!(e.starts_with("cannot create the backup file: "), "{e}");
+                assert!(e.ends_with(&format!("\n{UNCHANGED}")), "{e}");
+                b.older_is_whole();
+            }
+
+            let b = Bed::new();
+            std::fs::create_dir(b.dest()).unwrap();
+            let e = b.make().unwrap_err();
+            assert!(!e.contains("older"), "{e}");
+            assert!(b.dest().is_dir());
+            assert_eq!(files_in(&b.at("out")), ["b.zip"]);
+
+            let b = Bed::new();
+            std::fs::write(b.at("real.zip"), OLD).unwrap();
+            std::os::unix::fs::symlink("../real.zip", b.dest()).unwrap();
+            b.make().unwrap();
+            assert!(b.dest().is_symlink());
+            assert_eq!(names(&b.at("real.zip")).len(), 6);
+        }
+
+        /// Section 2: the backup is saved inside a folder that is backed up.
+        #[test]
+        fn a_backup_in_a_folder_that_is_backed_up_does_not_hold_itself_or_the_older_one() {
+            let b = Bed::new();
+            let mut places = vec![b.at("data/saves/b.zip")];
+            #[cfg(unix)]
+            {
+                // the same folder by another way
+                std::os::unix::fs::symlink("data", b.at("way")).unwrap();
+                places.push(b.at("way/saves/b.zip"));
+            }
+            for dest in places {
+                std::fs::write(b.at("data/saves/b.zip"), OLD).unwrap();
+                let s = b.backup.create_backup(&dest, &ALL, "1", 1).unwrap();
+                assert_eq!(s.files, 5, "{:?}", names(&dest));
+                assert!(!names(&dest).iter().any(|n| n.contains("b.zip")));
+            }
+        }
+
+        /// Section 2: what a stopped backup left goes a day later, and only that.
+        #[test]
+        fn a_leftover_of_a_stopped_backup_is_swept() {
+            let b = Bed::with_older();
+            for (name, hours) in [(".b.zip.12-3.tmp", 25), (".b.zip.12-4.tmp", 1)] {
+                let f = File::create(b.at("out").join(name)).unwrap();
+                let age = std::time::Duration::from_secs(hours * 3600);
+                f.set_modified(std::time::SystemTime::now() - age).unwrap();
+            }
+            b.make().unwrap();
+            assert_eq!(files_in(&b.at("out")), [".b.zip.12-4.tmp", "b.zip"]);
+        }
+
+        /// The budget of the design, section 7.
+        #[test]
+        #[ignore = "measures time with 500 MB; run it by name, in a release build"]
+        fn what_a_backup_costs() {
+            let b = Bed::new();
+            let mut x = 1u64;
+            for n in 0..50 {
+                let mut bytes = Vec::with_capacity(10 << 20);
+                while bytes.len() < 10 << 20 {
+                    x = x
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    // half of it can be packed
+                    bytes.extend_from_slice(&((x >> 32) as u32).to_le_bytes());
+                    bytes.extend_from_slice(&[0; 4]);
+                }
+                std::fs::write(b.at(&format!("data/saves/{n}.state1")), bytes).unwrap();
+            }
+            for _ in 0..3 {
+                let start = std::time::Instant::now();
+                b.make().unwrap();
+                println!("500 MB of saves: {:?}", start.elapsed());
+            }
+        }
     }
 }
