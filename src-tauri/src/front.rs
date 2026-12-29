@@ -438,7 +438,8 @@ pub fn place(displays: &[Display], window: Area) -> Place {
     // one too wide for what a Dock at the side leaves stands at the other edge of the display
     let x = (usable.x + (usable.width - window.width) / 2.0)
         .floor()
-        .clamp(whole.x, right(whole) - window.width);
+        .min(right(whole) - window.width)
+        .max(whole.x);
     // one that does not fit above the Dock stands just below the menu bar
     let y = (usable.y + (usable.height - window.height).max(0.0) / 2.0).floor();
     let near = (window.x - x).abs() <= 10.0 && (window.y - y).abs() <= 10.0;
