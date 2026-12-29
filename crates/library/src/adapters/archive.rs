@@ -715,7 +715,8 @@ mod tests {
             let last_name = bytes.len() - 30;
             // the packed content comes after the name of the entry
             let content = find(b"data/saves/zelda.srm") + b"data/saves/zelda.srm".len() + 1;
-            let spoils: [&dyn Fn(&mut Vec<u8>); 6] = [
+            type Spoil<'a> = &'a dyn Fn(&mut Vec<u8>);
+            let spoils: [Spoil; 6] = [
                 &|z| z[content] ^= 0xFF,
                 &|z| z[last_name] ^= 0xFF,
                 &|z| z.truncate(z.len() / 2),

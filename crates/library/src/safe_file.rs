@@ -71,12 +71,9 @@ fn sync_with(
 
 fn is_not_supported(e: &io::Error) -> bool {
     // `ENOTTY`, and the `ENOTSUP` of macOS, have no kind of their own
-    let number = match e.raw_os_error() {
-        Some(25) => cfg!(unix),
-        Some(45) => cfg!(target_os = "macos"),
-        _ => false,
-    };
-    number
+    let number = |n| e.raw_os_error() == Some(n);
+    (cfg!(unix) && number(25))
+        || (cfg!(target_os = "macos") && number(45))
         || matches!(
             e.kind(),
             io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput
