@@ -179,4 +179,18 @@ mod tests {
             .iter()
             .any(|(_, a)| a.eq_ignore_ascii_case("CmdOrCtrl+H")));
     }
+
+    #[test]
+    fn q6_quit_is_our_own_item_so_that_the_app_can_ask_and_close_steam_first() {
+        // the ready-made item of macOS ends the app without `ExitRequested`
+        let code = SRC.split("#[cfg(test)]").next().unwrap();
+        assert!(!code.contains(".quit()"));
+        let got = accelerators();
+        assert!(
+            got.contains(&("quit".to_string(), "CmdOrCtrl+Q".to_string())),
+            "{got:?}"
+        );
+        assert!(code.contains("\"Quit Vuretro\""));
+        assert!(code.contains("\"quit\" => app.exit(0)"));
+    }
 }

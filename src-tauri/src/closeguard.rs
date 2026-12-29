@@ -20,6 +20,40 @@ pub enum Verdict {
     Hold,
 }
 
+/// How far closing Steam for the quit has come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SteamQuit {
+    /// Not begun.
+    Idle,
+    /// It is being closed now.
+    Closing,
+    /// It was closed: the next request passes.
+    Closed,
+}
+
+/// What the app does with a request to quit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    /// Quit now.
+    Allow,
+    /// Stay, and ask nothing: Steam is being closed, or the question is on the screen.
+    Hold,
+    /// Stay and ask about the unpack.
+    Ask,
+    /// Stay, hide the windows, close Steam on a thread, then quit.
+    CloseSteam,
+}
+
+/// The order at quitting (tech-design 11f, 2).
+pub fn on_exit(
+    _steam: SteamQuit,
+    _restart: bool,
+    _unpack: impl FnOnce() -> Verdict,
+    _steam_runs: impl FnOnce() -> bool,
+) -> Exit {
+    Exit::Allow // not built yet
+}
+
 #[derive(Default)]
 pub struct CloseGuard {
     confirmed: AtomicBool,
@@ -97,6 +131,71 @@ mod tests {
         assert_eq!(g.request(true), Verdict::Ask);
         g.keep_chosen();
         assert_eq!(g.request(false), Verdict::Allow);
+    }
+
+    fn never<T>(what: &'static str) -> impl FnOnce() -> T {
+        move || panic!("{what} must not be looked at here")
+    }
+
+    #[test]
+    fn q1_the_unpack_question_comes_before_steam_is_looked_at() {
+        let g = CloseGuard::new();
+        let got = on_exit(SteamQuit::Idle, false, || g.request(true), never("Steam"));
+        assert_eq!(got, Exit::Ask);
+        // a second Cmd+Q while the question is open: no second question, Steam is left alone
+        let got = on_exit(SteamQuit::Idle, false, || g.request(true), never("Steam"));
+        assert_eq!(got, Exit::Hold);
+    }
+
+    #[test]
+    fn q2_quit_goes_on_to_steam_and_keep_working_ends_the_quit() {
+        let g = CloseGuard::new();
+        let ask = || on_exit(SteamQuit::Idle, false, || g.request(true), || true);
+        assert_eq!(ask(), Exit::Ask);
+        g.keep_chosen();
+        assert_eq!(ask(), Exit::Ask, "keep working: the next quit asks again");
+        g.quit_chosen();
+        assert_eq!(ask(), Exit::CloseSteam);
+        let last = on_exit(SteamQuit::Closed, false, || g.request(true), || true);
+        assert_eq!(last, Exit::Allow);
+    }
+
+    #[test]
+    fn q3_while_steam_is_closing_nothing_is_asked() {
+        for restart in [false, true] {
+            let got = on_exit(
+                SteamQuit::Closing,
+                restart,
+                never("the unpack"),
+                never("Steam"),
+            );
+            assert_eq!(got, Exit::Hold);
+        }
+    }
+
+    #[test]
+    fn q4_a_restart_is_never_held_by_the_question() {
+        let restart =
+            |steam_runs| on_exit(SteamQuit::Idle, true, never("the unpack"), || steam_runs);
+        assert_eq!(restart(false), Exit::Allow);
+        assert_eq!(restart(true), Exit::CloseSteam);
+        // the quit after Steam was closed for a restart has an ordinary code: with the windows
+        // hidden nobody could answer a question any more
+        let after = on_exit(SteamQuit::Closed, false, never("the unpack"), || true);
+        assert_eq!(after, Exit::Allow);
+    }
+
+    #[test]
+    fn q5_without_an_unpack_steam_is_closed_first_only_once_and_only_when_it_runs() {
+        let quit = |steam, runs| on_exit(steam, false, || Verdict::Allow, || runs);
+        assert_eq!(quit(SteamQuit::Idle, false), Exit::Allow);
+        assert_eq!(quit(SteamQuit::Idle, true), Exit::CloseSteam);
+        assert_eq!(
+            quit(SteamQuit::Closed, true),
+            Exit::Allow,
+            "the second request passes"
+        );
+        assert_eq!(quit(SteamQuit::Closed, false), Exit::Allow);
     }
 
     #[test]
