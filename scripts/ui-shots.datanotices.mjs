@@ -40,6 +40,8 @@ const MEASURE = `(() => {
     welcome: [...document.querySelectorAll('.empty button')].map((e) => ({ what: e.textContent.trim(), ...b(e) })),
     buttons: [...card.querySelectorAll('button, a')].map((e) => e.getAttribute('aria-label') ?? e.textContent.trim()),
     title: q('.qx .title').textContent, body: q('.qx .body').textContent, label: q('.qx .loglabel')?.textContent ?? '',
+    labelLines: (() => { const e = q('.qx .loglabel'); return e ? Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)) : 0; })(),
+    labelMuted: (() => { const e = q('.qx .loglabel'); if (!e) return true; const p = document.createElement('i'); p.style.color = 'var(--muted)'; e.append(p); const same = getComputedStyle(p).color === getComputedStyle(e).color; p.remove(); return same; })(),
   };
 })()`;
 
@@ -89,6 +91,7 @@ export async function runDataNotice(page, sc, size, waitFor) {
   const u = home ? m.u : 1;
   const want = home ? [36 * u, 40 * u] : [30, 24];
   if (Math.abs(m.chip.width - want[0]) > 1 || Math.abs(m.x.width - want[1]) > 1) bad.push(`chip ${m.chip.width}, X ${m.x.width} (wanted ${want})`);
+  if (m.labelLines > 1 || !m.labelMuted) bad.push(`the label "${m.label}" has ${m.labelLines} lines, muted: ${m.labelMuted} (mockup 9 to 11: one muted line)`);
   const names = m.label ? 'Show in folder,Dismiss' : 'Dismiss';
   if (m.buttons.join() !== names) bad.push(`the buttons are ${m.buttons} (wanted ${names}, VDN-19)`);
   if (bad.length) throw new Error(bad.join('; '));

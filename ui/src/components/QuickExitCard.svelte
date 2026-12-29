@@ -100,7 +100,8 @@
   .body { margin: 6px 0 0; font-size: 13px; line-height: 19px; font-weight: 400; color: var(--text-2); }
   .logrow { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
   .loglabel { font-size: 12px; line-height: 17px; color: var(--muted); }
-  .loglabel.mono { font-family: var(--font-mono); color: var(--text); }
+  .loglabel.mono { font-family: var(--font-mono); }
+  .logrow:has(> .mono) { gap: 6px; } /* SEC-AUDIT-1.3, mockup 11: both file names in one line */
   .reveal {
     flex: none; height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: color-mix(in srgb, var(--text) 8%, transparent);
     color: var(--text); font-size: 12px; font-weight: 500; cursor: pointer;
