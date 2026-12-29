@@ -1,6 +1,6 @@
 ---
 id: SPEC-PC-WINDOW
-status: draft (built in part: per the backlog row WIN-41, partly merged 2026-12-10 with Tester PASS for the scoped code checks only; a first centring for every Wine game is on main since c6dc0fc, the one that suits GGST is designed and not built, on hold by the user, 2026-12-29; CD-014 Q1 = A by the user, Q2 = A on recommendation, for the final review; nobody has seen GGST in Windowed mode yet; not approved)
+status: draft (built in part: per the backlog row WIN-41, partly merged 2026-12-10 with Tester PASS for the scoped code checks only; a first centring for every Wine game is on main since c6dc0fc, the one that suits GGST is built on branch design/WIN-41, 2026-12-29, the hold lifted by the user, not yet checked on a real run; CD-014 Q1 = A by the user, Q2 = A on recommendation, for the final review; nobody has seen GGST in Windowed mode yet; not approved)
 date: 2026-12-23
 author-role: ba
 sources: docs/03-design/WIN-41/tech-design.md of 2026-12-29 (BA: REQ-WIN-02, 03, 07, 12, the part "What is there now", Q-01, Q-02, Q-04, Q-07); DOCREF-SPECFIX-1 of 2026-12-23 (status note, REQ-WIN-12 corrected per C-05 of docs/02-architecture/reports/ta/2026-12-23-docref-engine-facts-1.md, Q-07, Q-08, DR-WIN prefix note, proposed priorities; no requirement meaning changed); backlog WIN-41; user request 2026-12-10 (user decision); CD-014 (open); docs/09-user-guide/PC-INSTALL.md; crates/core/src/pcprofile.rs (WINDOW_MODES frame/desktop/zoom); crates/library/src/adapters/wine_installer.rs `spec` (~534-568) and `Launch.zoom` (~444-469); crates/core/src/service.rs ~1790 (zoom of the window by the app); observation by the user of GGST (top-left, jump to centre, back)
@@ -16,7 +16,7 @@ Status draft. Nothing here is approved; the user approves.
 
 ## What is there now, and what is open (2026-12-29)
 - **Already on `main`:** GGST starts in a window of its own. vuretro also centres the window of every Wine game, but it tries only once, about 3.5 s after the game appears, and only when the window is in the top-left corner. That is not enough for GGST (design, section 1). The backlog row says that centring is not built; that is not right.
-- **Not built, on hold by the user, 2026-12-29; for GGST only:** the centring of REQ-WIN-02 and 03.
+- **Built on branch `design/WIN-41`, 2026-12-29 (the user lifted the hold); for GGST only:** the centring of REQ-WIN-02 and 03. Not yet checked on a real run.
 - **Windowed is one choice in the game's own options.** The person makes it once and the game remembers it. vuretro cannot make it, because the game's settings file is encrypted. Until it is made the game is in full screen, and REQ-WIN-01 to 08 do not apply.
 - **Nobody has seen GGST in Windowed mode yet**, neither the team nor the user. That the window then has a title bar is a hypothesis. **If it has none, nothing here helps and the item returns to the user.**
 - The window's size is the one the person chooses in the game. The 1280x800 of REQ-WIN-04 and the new `window` value of REQ-WIN-10 come from the first plan and are not how it was built (a list in `game_windows.json`).
@@ -82,7 +82,7 @@ Added 2026-12-23 (DOCREF-SPECFIX-1). This spec had no M/S/C priority. The BA's p
 | Requirement | Proposed | Reason |
 |---|---|---|
 | REQ-WIN-01, 03, 05, 08, 09 | M | The user's request (title bar, no jump, close works, input works) and no regression for other games |
-| REQ-WIN-02 | M | The user's request (centred); the part for GGST is not built yet |
+| REQ-WIN-02 | M | The user's request (centred); the part for GGST is built on branch design/WIN-41, not yet checked on a real run |
 | REQ-WIN-04, 06, 10 | S | Size, minimise and the profile value support the main request |
 | REQ-WIN-07 | C | Nothing is built for it (CD-014 Q2 = A, on recommendation) |
 | REQ-WIN-11 | M | Platform guard (subject to Q-08) |
