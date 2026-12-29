@@ -21,6 +21,7 @@ Context note of BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (process.md, PRO-37). At mos
 - Scope decided by the user, 2026-12-29: "Làm cả thẻ nhớ": cards, words, and BACKUP-OVERWRITE-1
 - `App::core_options` also starts a core with a game, with the real `system` and `saves` (`service.rs`; ta, read)
 - On a Mac a path answers to other upper and lower case: list the folder and compare names (ta)
+- A backup holds no saves of native games, only the list of added programs in `settings.json` (`service.rs` `launch_native`, `launcher.rs` `spawn_native`; ta, read). Rulings on the screen spec: tech-design 4 and 9
 ## Commands and results
 - none (no shell)
 ## Do not read again

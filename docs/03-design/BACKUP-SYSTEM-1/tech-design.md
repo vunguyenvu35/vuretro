@@ -90,25 +90,37 @@ Archive::restore_backup(src, stamp: u64) -> BackupSummary
 
 BackupContents: format, app_version, created, includes, cards: ["dreamcast" | "ps2"]
 BackupSummary:  path, files, bytes,
-                cards_left_out: [ { console, file: string | null, why: "size" | "link" | "notFile" | "unreadable" | "damaged" | "notKept" } ],
-                cards_kept:     [ { console, file, kept } ]     // kept: path in the data folder
+                cards_left_out: [ { console, file: string | null, show: string | null,
+                                    why: "size" | "link" | "notFile" | "unreadable" | "damaged" | "notKept" } ],
+                cards_kept:     [ { console, file, kept, show } ]
+BackupError:    { code: "gameOpen" | "working" | "failed", game: string | null, text }
 ```
+
+- `show` is a full path for `reveal_path`: the file, or the folder when `file` is null (`system/dc` or `system/pcsx2/memcards`). It is null when a **restore** left the card out as `damaged`. `kept` is the new file name.
+- `create_backup` and `restore_backup` (commands) return `BackupError` in place of a text. `gameOpen` carries the title, for T7. `failed` carries the whole sentence, those of section 2 included, with "the older backup is unchanged" when there was one. `inspect_backup` and the trait `Archive` keep their texts.
+- **Play (T8) needs no new error type.** The page knows that it started a backup or a restore (`app.dataWork`) and answers a press itself. The backend is the guard: its refusal is the text of T8, word for word, so the page shows no raw error.
+- B4 brings `BackupError` and, in `Backup.svelte`, the one line that shows its `text`; the rest of the page is B5.
 
 `notKept`: the old file could not be put aside. `damaged`: the entry of the zip. The texts are made in the page; no sentence comes from the backend here. SEC-AUDIT-1.1 adds `may_hold_password` to the same summary.
 
 ## 4. One message that outlives the reload (also for SEC-AUDIT-1.1)
 
 `ui/src/lib/afterReload.js`, used by both items:
-- `leave(notices)` writes a list to the page's `sessionStorage`, key `vuretro.afterReload`. It holds **codes and data, never a sentence**: `{ code: 'cards', leftOut, kept }`, and later `{ code: 'password' }`. No password, and no path but that of `cards_kept`.
-- `take()` reads the list and removes it, so a second reload shows nothing again. Broken content or an unknown code is ignored.
-- `App.svelte` calls `take()` once, after its listeners are set, and shows the notices one below the other.
-- **Time:** the notice of a card stays until the person closes it (03e). The line of SEC-AUDIT-1.1 stays 12 s, as designed there.
-- The reload stays at 0.9 s, for the reason given there: until it reloads, the page can write old values over restored ones. Nothing to say: nothing is stored.
+- `leave(notices)` replaces the whole list in the page's `sessionStorage`, key `vuretro.afterReload`; with nothing to say it removes it. It holds **codes and data, never a sentence**: `{ code: 'cards', leftOut, kept }`, and later `{ code: 'password' }`. No password; the only paths are the `show` of section 3.
+- `pending()` reads the list. `done(code)` removes one notice **when the person closes it**, not when it is shown, so it also outlives a further reload. Broken content or an unknown code is ignored.
+- `App.svelte` calls `pending()` once, after its listeners are set, and gives the notices to the message card: one at a time, in the order of the screen spec (not restored, kept, password).
+- **No timer for any of them.** The line of SEC-AUDIT-1.1 after a restore stands in the card too, until it is closed (the coordinator with the Designer, 2026-12-29): a toast on Home would cut it. After a backup its toast of 12 s stays.
+- The reload stays at 0.9 s: until it reloads, the page can write old values over restored ones.
 - If the storage refuses, the notice is shown in a box that blocks the page, and the reload comes when it is closed.
+
+**Not kept over a new start of the app.** The storage of the page ends with the app. Keeping it longer is one word (`localStorage`), but then it can be untrue: the next start may have cleaned the password, and the kept card may be gone. The gap is small: the card is on the screen from the reload on, and only quitting without closing it loses it. What the person still finds:
+- the old card, under its name in `backups/`, beside the safety copy;
+- one line per card in `logs/data.log`, written by the restore: `restore: PS2 Mcd001.ps2 not restored, damaged` and `restore: PS2 Mcd001.ps2 kept as before-restore-…`. Disk space can clean the logs;
+- the backup itself: restoring it again tells the same.
 
 A backup does not reload the page: its notice is shown at once by the same function. Rejected: keeping the message in the backend (a new command for something the page knows already).
 
-SEC-AUDIT-1.1, E4: adds its code and its text, nothing else.
+SEC-AUDIT-1.1, E4: adds its code, its title and its text, nothing else. Its section 13 still says 12 s after a restore; it is corrected before its run E1.
 
 ## 5. A game, a backup and a restore exclude one another
 
@@ -126,7 +138,7 @@ SEC-AUDIT-1.1, E4: adds its code and its text, nothing else.
 | **B1** | Section 2: O1 to O8 | `safe_file.rs`, `archive.rs` | 45 | nothing. **Can start now and be merged alone** |
 | B2 | The rule, the cards into a backup, format, `inspect`: C1 to C7 | `backup.rs`, `archive.rs`, `ports.rs`, `service.rs` (its two backup functions), the fake in `core/tests/service.rs` | 45 | B1 |
 | B3 | The restore: C8 to C15 | the same | 45 | B2 |
-| B4 | Section 5: G1 to G6 | `service.rs`, `core/tests/service.rs` | 45 | B3, and **WIZ-ARCHIVE 3b merged** (it changes `Busy` and `service.rs`) |
+| B4 | Section 5: G1 to G7 | `service.rs`, `commands/backup.rs`, one line of `Backup.svelte`, `core/tests/service.rs` | 45 | B3, and **WIZ-ARCHIVE 3b merged** (it changes `Busy` and `service.rs`) |
 | B5 | The page: P1 to P6 | `Backup.svelte`, `afterReload.js`, `App.svelte`, `mock.js` | 45 | B4, the Designer's spec, and **step 2 of SEC-AUDIT-1.3 merged** (`App.svelte`, `mock.js`) |
 | B6 | The lines of the guide listed in the spec, CHANGELOG, handoff | `docs/09-user-guide/`, `CHANGELOG.md` | 25 | B5 |
 | V | Tester: core, library, the page; rules broken on purpose (the list, the check, the order, both locks) | | 45 | B6 |
@@ -161,22 +173,23 @@ Temporary folders and made-up files. All can run in CI. "Red": red on 0ed8edfa.
 | C8 | **Out of a backup:** a zip with every refused name: none written; files of those names on the disk are unchanged | 01c |
 | C9 | A1 replaced byte for byte; a card not in the zip unchanged; the safety copy holds the old ones, and restoring it brings them back | 04a to 04c |
 | C10 | A backup from before this item, kept as a fixed file: restored as today, cards unchanged, nothing told | 06a |
-| C11 | An entry with a wrong size; one that declares a good size and holds one byte more, one less; one with a wrong CRC: card unchanged, told, rest restored | 03c, 03d |
+| C11 | An entry with a wrong size; one that declares a good size and holds one byte more, one less; one with a wrong CRC: card unchanged, told, rest restored; one line each in `data.log` | 03c, 03d |
 | C12 | An old file of a wrong size, and one whose name differs in case: kept in `backups/` byte for byte, told; when it cannot be kept, the card is not restored | 04f |
 | C13 | Links at the card, at `dc` and at `system`: the outside is unchanged | 04g |
 | C14 | The first card cannot be written (read-only): the restore fails; settings, library, saves unchanged | 04e, section 3 |
 | C15 | A writer that stops halfway in a card: the whole old card | 04e |
-| G1 | A game open, starting, or a Windows game being set up: both functions refuse, the archive was not called | 07b |
+| G1 | A game open, starting, or a Windows game being set up: both functions refuse with `gameOpen` and the title, the archive was not called | 07b |
 | G2 | While the archive works: a console game, a Windows game, a native game, the demo and a Steam game are refused; afterwards they start; also after an error and a panic | 07c |
 | G3 | The game ends in any way: both work again | 07d |
 | G4 | Play and a backup at the same time, 200 rounds on two threads: never both, no deadlock (time limit) | 07b, 07c |
+| G7 | The refusal of Play during a backup and during a restore is T8 word for word | 07c |
 | G5 | `plan_covers` makes no job for the two systems; another system as today | 07f |
 | G6 | `core_options` gives no game for the two cores, and refuses during the work | 07f |
 | P1 | A game open: no file window, message with its name; Export works | 07a, 07e |
 | P2 | The question: no card, Dreamcast, PS2, both | 05 |
 | P3 | The words of the row; no "all saves" in the app or the guide | 08 |
-| P4 | `leave`, then a new page: shown once, the card's notice stays, the second reload shows nothing; broken content; storage refuses | 03e |
-| P5 | Two codes at once, one of them unknown | section 4 |
+| P4 | `leave`, then a new page: shown; a further reload before it is closed: shown again; closed: never again. A later restore with nothing to say clears it. Broken content; storage refuses | 03e |
+| P5 | Three notices: one at a time, in order; an unknown code is skipped | section 4 |
 | P6 | A backup that left a card out: told at once | 03a |
 
 **Budget.** The check reads the backup once more. Aim: a backup with 500 MB of saves takes at most twice as long as today; the time is in the handoff, not in a test. Listing two folders costs nothing worth measuring.
@@ -201,8 +214,20 @@ Limits: it needs room for both files for a moment. After a crash or a drive take
 
 Other lines of the spec: Q-03 to Q-08 are answered in section 1; 04f: a file whose name differs only in case counts as "not good"; 07f: no preview is made for the two consoles, and the page of options does not start their games.
 
-## 9. For the Designer
-Codes that need words: `why` (`size`, `link`, `notFile`, `unreadable` with and without a file name, `damaged`, `notKept`); `cards_kept`; the three failures of section 2 with and without an older backup; T7 and T8 as in the spec. The notice of a card has no timer.
+## 9. After the Designer's spec (b4353b1d)
+
+**Native games: a backup does not hold their saves.** Read in the code: a native game is a program, started in its own folder with no save folder given (`launch_native`, `spawn_native`), so it decides itself where it saves. That is its folder (`native/<name>/` or where the person keeps it) or a place of its own in the account. A backup takes none of these. It holds only the **list** of added programs, which is in `settings.json`. A game that is offered from `native/<name>/game.json` is not in that list until it is added.
+
+**The Designer adds**
+1. T1 and line 3 of T4: native games beside Windows and Steam games.
+2. T6 for a card that is **not** damaged in the backup, because "It is damaged in the backup" would be untrue: `link` and `notFile` (there is a link or a folder in its place on this computer), `notKept` (the old card there could not be put aside). One text can serve all three; "Show in folder" is possible here.
+3. The three failures of section 2, each with and without an older backup: no room; no file can be made in that folder; the file could not be read back.
+4. T6 and T9: "also over … a new start of the app" goes (section 4), and VBK-10 stays as it is.
+
+**The BA adds**
+1. 08a and 05e: "Windows, Steam and native games". USAGE 320: the same; USAGE 58 stays true.
+2. A limit: a card notice that was not closed before the app quits is not shown again; the log and `backups/` have it.
+3. 03e: "until the person closes it, or quits the app".
 
 ## 10. Choices for the final review
 
