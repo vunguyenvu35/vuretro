@@ -36,6 +36,15 @@ Context note of BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (process.md, PRO-37). At mos
 - A test that starts Vite leaves `node_modules/.vite` in the worktree and changes the page key: remove it before `build` or `get`
 - A test of the adapter alone restores with `restore_after_copy`; the page is fed by the mock's `#backupmock`
 - `LeftOut::new` makes `place`; words are never read from a backup file. `safe_file::replace_or_beside` takes a free name; `Step` in `archive.rs` lets a test step in before a file is opened, and before each part is read or written
+- B2 (engineer, 2026-12-29), branch `design/BACKUP-SYSTEM-1-B2`: C1 to C7, C16; tests in `crates/library/src/adapters/archive/cards.rs`, `core/src/backup.rs`, `core/tests/service.rs`. **Merged only with B3 to B6.** For B3:
+  - rule: `CARDS`, `card(rel)`, `Card::good_size`, `file()`, `CARD_FOLDERS`, `LARGEST_CARD`, `Console`; `restore_target` knows the 16 names now
+  - **`restore_backup` still treats a card like any other file**: written in place, size and check sum not judged before; a card on the disk that is not good (so not in the safety copy) refuses the **whole** restore through `check_copied`, where the design wants only that card not restored or put aside. B3 takes the cards out of `entries` before `check_copied`
+  - `Why` has `Size`; `Damaged` and `NotKept`, `cards_kept` and `RestoreFailed` come with B3
+  - `LeftOut.path` is the path in the data folder, not sent to the page; `file` is what the page gets (of a card the name, null for its folder)
+  - the safety copy always asks for the cards (`service.rs`); the tick does it for the person's backup
+  - the first good card is read before the manifest is written, so format 2 is never said of a file without a card; one card at a time is in memory (`Cards`, `next_card`)
+  - a test can put cards in with `Bed::put` and `card_of` of `cards.rs`; `restore_after_copy` takes the cards too
+  - gap for TA and Designer: `place` "not for cards", but line (b) of the question is made from `place` of `missing`, which has cards too. Until ruled, `place` of a card is its plain path. Also: a linked card folder that leads nowhere is told as `away`, without a file name; T5 has no words for it
 ## Do not read again
 - CD-046 other sections: only section 12 concerns this item
 ## Left to do
