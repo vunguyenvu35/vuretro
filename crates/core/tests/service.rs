@@ -84,6 +84,8 @@ struct World {
     /// What the fake archive was asked to do, in order.
     archive_calls: Vec<String>,
     backup_format: u32,
+    /// What a backup fails with.
+    backup_fails: Option<String>,
     art_calls: Vec<(String, String)>,
     dat_entries: usize,
 }
@@ -1991,6 +1993,9 @@ impl Archive for FakeArchive {
             dest.display().to_string().replace('\\', "/"),
             includes.join(",")
         ));
+        if let Some(e) = self.0 .0.lock().unwrap().backup_fails.clone() {
+            return Err(e);
+        }
         Ok(vuretro_core::backup::BackupSummary {
             path: dest.to_string_lossy().into(),
             files: 3,
@@ -2073,6 +2078,35 @@ fn restoring_makes_a_safety_copy_first_and_reloads_what_the_app_holds() {
         a.toggle_favorite("/x".into()),
         "toggling again starts from the restored state"
     );
+}
+
+// REQ-BACKUP-09e, 09f; screen spec, 3b
+#[test]
+fn a_restore_without_a_safety_copy_says_that_nothing_was_restored_and_why() {
+    let cases = [
+        (
+            "Not enough room for the backup\nThe new backup needs room beside the older one. Free some space, or save it in another place.\nYour older backup is unchanged.",
+            "Not enough room for a copy of what you have now\nNothing was restored. Free some space, then restore again.",
+        ),
+        (
+            "cannot read a file: Permission denied\nYour older backup is unchanged.",
+            "Vuretro could not make a copy of what you have now\nNothing was restored. Check that your account can change the “backups” folder, then restore again.",
+        ),
+    ];
+    for (cause, told) in cases {
+        let f = ready_world();
+        let a = backup_app(&f);
+        f.0.lock().unwrap().backup_fails = Some(cause.into());
+        assert_eq!(a.restore_backup("/in/b.zip").unwrap_err(), told);
+        let calls = f.0.lock().unwrap().archive_calls.clone();
+        assert!(
+            calls.len() == 1 && calls[0].starts_with("create "),
+            "{calls:?}"
+        );
+        // a backup that the person asked for is told as the archive says it
+        let e = a.create_backup("/out/b.zip", BackupOptions::default());
+        assert_eq!(e.unwrap_err(), cause);
+    }
 }
 
 #[test]

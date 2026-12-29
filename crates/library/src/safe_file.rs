@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 /// A temporary file of a save that is still running is never this old.
 const LEFTOVER_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// Replaces `path` by what `write` puts in the file. The bytes go to a temporary file in the same
+/// Replaces `path` by what `write` puts in the file, which it can also read back. The bytes go to a temporary file in the same
 /// folder, are forced to the disk, and take the name in one step. On any error the old file is as
 /// it was and the temporary file is gone.
 ///
@@ -41,13 +41,64 @@ pub fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> 
             Some(old) if cfg!(unix) && old.is_file() => file.set_permissions(old.permissions()),
             _ => Ok(()),
         })
-        .and_then(|()| file.sync_all());
+        .and_then(|()| sync(&file));
     drop(file); // Windows does not rename an open file
     let done = written.and_then(|()| fs::rename(&tmp, &target));
     if done.is_err() {
         let _ = fs::remove_file(&tmp);
     }
     done
+}
+
+/// Forces the file to the disk. Some drives, mostly in a network, do not know the full sync: the
+/// plain one must do there, and a drive that knows none is written to as before.
+fn sync(file: &File) -> io::Result<()> {
+    sync_with(|| file.sync_all(), || plain_sync(file))
+}
+
+fn sync_with(
+    full: impl FnOnce() -> io::Result<()>,
+    plain: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    match full() {
+        Err(e) if is_not_supported(&e) => match plain() {
+            Err(e) if is_not_supported(&e) => Ok(()),
+            done => done,
+        },
+        done => done,
+    }
+}
+
+fn is_not_supported(e: &io::Error) -> bool {
+    // `ENOTTY`, and the `ENOTSUP` of macOS, have no kind of their own
+    let number = |n| e.raw_os_error() == Some(n);
+    (cfg!(unix) && number(25))
+        || (cfg!(target_os = "macos") && number(45))
+        || matches!(
+            e.kind(),
+            io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput
+        )
+}
+
+/// On macOS `sync_all` asks the drive itself to empty its cache; this one does not.
+#[cfg(target_os = "macos")]
+fn plain_sync(file: &File) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    loop {
+        // SAFETY: the descriptor is open as long as `file` is borrowed
+        if unsafe { libc::fsync(file.as_raw_fd()) } == 0 {
+            return Ok(());
+        }
+        let e = io::Error::last_os_error();
+        if e.kind() != io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn plain_sync(file: &File) -> io::Result<()> {
+    file.sync_data()
 }
 
 /// Removes what a stopped save of `path` left behind: our own exact names, older than a day. Files
@@ -113,7 +164,7 @@ fn create_tmp(target: &Path, private: bool) -> io::Result<(PathBuf, File)> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let name = part_for_tmp(target.file_name().ok_or(io::ErrorKind::InvalidInput)?);
     let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
+    options.read(true).write(true).create_new(true);
     #[cfg(unix)]
     if private {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
@@ -316,6 +367,37 @@ mod tests {
         assert!(written, "the failure must be the rename");
         assert_eq!(names(dir.path()), ["library.json"]);
         assert_eq!(fs::read(file.join("inside")).unwrap(), b"x");
+    }
+
+    /// O8 of BACKUP-SYSTEM-1
+    #[cfg(unix)]
+    #[test]
+    fn a_drive_without_the_full_sync_gets_the_plain_one_and_a_real_error_stays() {
+        let os = |n: i32| move || Err(io::Error::from_raw_os_error(n));
+        const EIO: i32 = 5;
+        let not_supported = match cfg!(target_os = "macos") {
+            true => [22, 25, 45, 102],
+            false => [22, 25, 95, 38],
+        };
+        for n in not_supported {
+            let plain = std::cell::Cell::new(false);
+            let ok = || {
+                plain.set(true);
+                Ok(())
+            };
+            sync_with(os(n), ok).unwrap_or_else(|e| panic!("{n}: {e}"));
+            assert!(plain.get(), "{n}");
+            sync_with(os(n), os(n)).unwrap_or_else(|e| panic!("{n} twice: {e}"));
+            let e = sync_with(os(n), os(EIO)).unwrap_err();
+            assert_eq!(e.raw_os_error(), Some(EIO), "{n}");
+        }
+        for n in [EIO, 28, 13] {
+            let e = sync_with(os(n), || panic!("no second sync")).unwrap_err();
+            assert_eq!(e.raw_os_error(), Some(n));
+        }
+        let (_dir, file) = folder();
+        sync(&File::create(&file).unwrap()).unwrap();
+        plain_sync(&File::create(&file).unwrap()).unwrap();
     }
 
     /// T17: only our own exact names, only old ones, only files.

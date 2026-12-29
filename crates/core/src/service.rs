@@ -496,9 +496,7 @@ impl App {
                 env!("CARGO_PKG_VERSION"),
                 now(),
             )
-            .map_err(|e| {
-                format!("could not make a safety copy first, nothing was restored: {e}")
-            })?;
+            .map_err(|e| backup::no_safety_copy(&e))?;
         let summary = archive.restore_backup(Path::new(src))?;
         *self.settings.lock().unwrap() = self.store.load_settings();
         *self.meta.lock().unwrap() = self.store.load_meta();
