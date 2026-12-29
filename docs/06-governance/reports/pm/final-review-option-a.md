@@ -104,7 +104,7 @@ PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
 ### Bạn đã tự quyết định, không cần duyệt lại
 - 2026-12-29, "Cho phép": nút Clean được xóa bản cài game dở, luôn hỏi trước; save tạo từ trình cài đặt cũng mất, file nguồn của trình cài đặt không bị đụng tới (WIZ-ARCHIVE-CRASH, [CD-046](../../decisions/CD-046.md), phần 16).
-- 2026-12-29, "Sửa luôn": khi một câu hỏi đang mở, tay cầm không bấm được thứ nằm phía sau nữa (PAD-CONFIRM-BEHIND-1, đang làm, ngoài 43 mục).
+- 2026-12-29, "Sửa luôn": khi một câu hỏi đang mở, tay cầm không bấm được thứ nằm phía sau nữa (PAD-CONFIRM-BEHIND-1, đã vào `main`, chờ bạn thử, ngoài 43 mục).
 - 2026-12-29, "Chỉ làm nốt": làm xong WIN-41, WIZ-ARCHIVE bước 3b và BACKUP-OVERWRITE-1, rồi tạm dừng tới 2027-01-03 19:00. Làm tiếp khi bạn duyệt thứ tự ([kế hoạch](2026-12-28-plan-option-a.md), phần 0).
 - 2026-12-29, "Sửa luôn": sửa lỗi bản sao lưu có thể thiếu file save mà không báo (BACKUP-SAVES-SKIPPED-1). Danh sách thành 43 mục ([CD-046](../../decisions/CD-046.md), phần 14).
 - 2026-12-29, "Làm cả thẻ nhớ": sau khi biết game Dreamcast và PS2 hiện chưa chơi được, bạn chọn làm hết ngay: thẻ nhớ, câu chữ trong hộp, và sửa lỗi tạo bản sao lưu mới bị hỏng thì mất cả bản cũ (BACKUP-OVERWRITE-1). Danh sách thành 42 mục ([CD-046](../../decisions/CD-046.md), phần 13). Thẻ nhớ chưa thể thử với game thật cho tới khi hai máy này chơi được.
@@ -159,6 +159,7 @@ Thêm ngày 2026-12-29, phần lớn từ việc đọc code, chưa ai thử tr�
 - QUIT-DOCK-LOGOUT-1: thoát từ Dock hoặc đăng xuất Mac thì app không hỏi gì và không đóng Steam, cả sau bước 3b.
 - RUNNER-NULL-ENV-1 và CORE-LOG-VALUES-1: hai việc nhỏ trong trình chạy game máy console. QUICKEXIT-MOCKUP-1: hình thiết kế cũ cần vẽ lại.
 - EXPORT-OVERWRITE-1: "Export…" làm trống file cũ trước khi ghi xong file mới. Xuất lại được nên nhẹ.
+- DEF-PADSTEAM-01: khi hộp Steam mở trên Home, tay cầm vẫn đi ra các ô phía sau; bấm B thì đóng được hộp. SHOTS-UNSTEADY-1: công cụ chụp hình của nhóm đôi khi chạy lỗi.
 - DEF-BACKUPSKIP-01 (chỉ Linux, phải sửa trước khi phát hành cho Linux): file save có tên lạ bị bỏ khỏi bản sao lưu mà không báo. DEF-BACKUPSKIP-02: câu từ chối khôi phục có thể nêu tên file không có thật. BACKUP-MOVED-FOLDER-1: câu hỏi cho người phân tích.
 - DEF-SEC13S2-01: khôi phục bị dừng giữa chừng, rồi đóng app, có thể ghi thư viện cũ đè lên thư viện vừa khôi phục. App có báo khôi phục lỗi, và khôi phục lại được. Người kiểm tra đã làm ra lỗi này với file tự tạo.
 - NOTICE-WORDS-1: câu "Your changes are saved now." nói hơi quá khi còn một file chưa lưu được; ở cửa sổ nhỏ, thẻ che một phần dòng "Last played" trên Home.
@@ -218,6 +219,7 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 | 6p | Mở một game nhiều đĩa, nếu bạn có (ví dụ game PlayStation có file `.m3u`), rồi bấm F11 hoặc chọn "Change Disc" trong menu của game | Game có đổi sang đĩa kế tiếp không? | GENESIS-CRASH-1 |
 | 6q | Cần bản build mới. Trong Settings, Data, bấm **Back up…** hai lần liền, lưu cùng một tên vào cùng một thư mục | Lần hai có báo "Backup saved" không? Trong thư mục có đúng một file, và mở ra xem được không? (Đừng khôi phục để thử) | BACKUP-OVERWRITE-1 |
 | 6r | Cần bản build mới. Sau bước 6q, bấm **Restore…**, chọn file vừa tạo, đọc câu hỏi rồi bấm **Cancel** (khôi phục thật thì xem bước 6n). Đừng khóa hay đổi quyền file nào của bạn để thử | Câu hỏi có dễ hiểu không, tiêu đề và hai nút có thấy hết không? Có dòng nào nói bản sao lưu thiếu gì không? (Bình thường không có; nếu có, chép lại cho nhóm) | BACKUP-SAVES-SKIPPED-1 |
+| 6s | Cần bản build mới và tay cầm. Trong Settings, Data, dùng tay cầm bấm **Clean** ở một dòng bất kỳ để câu hỏi hiện ra. Bấm đủ bốn hướng, cả cần gạt, vài lần. Xong bấm **B** để đóng, **đừng bấm A** (A trên nút Clean sẽ dọn thật) | Ô chọn có luôn nằm trong câu hỏi không? Sau khi đóng, tay cầm có đi lại trên trang bình thường không? | PAD-CONFIRM-BEHIND-1 |
 
 **Phần 2: Steam (khoảng 15 phút)**
 
