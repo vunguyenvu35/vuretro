@@ -23,6 +23,12 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 - Order at quitting, conflicts, the repeat of the flaky test, slices 3b-A to 3b-C: design, section 11f.
 - Steps 4b, 2 and 5b, corrected against the code, with tests and slices: design, section 11g. Only step 2 waits for WIN-41.
 
+## 3b-A, built 2026-12-29 (Engineer), branch `design/WIZ-ARCHIVE-3B`
+- `closeguard::on_exit` decides, `on_run_event` in `main.rs` carries out, `ask_to_quit` shows the system's dialog. `quit_step` is gone.
+- **Differs from 11f:** tauri ignores `prevent_exit` for a restart (`tauri-2.12.6/src/app.rs`, `ExitRequestApi`). So after an update Steam is not closed first, on main neither; the app restarts at once. For the TA.
+- The page writes "Could not check: " before every update error, also before the refusal (`AboutDialog.svelte`). For the Designer.
+- DEF-WIZA3B-04 was not looked at: slice 3b-B.
+
 ## Facts for 4b, 2 and 5b
 - `Decision::Ask` in `archive/decide.rs` is built and tested, without the game's folder and without sizes; `job.rs` turns it into "not available in this build yet".
 - The page turns `ask` into a failure and discards the job (`ui/src/lib/pcarchive.js`, `archiveReducer`).
