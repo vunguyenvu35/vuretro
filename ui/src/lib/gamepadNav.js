@@ -82,8 +82,17 @@ export function scrollMessage(cmd) {
 
 const FOCUSABLE = 'button:not([disabled]), [role="button"]:not([aria-disabled="true"]), a[href], input:not([disabled]), [role="switch"]';
 
+/** The dialog that has the pad while it is open: a question lies over every other one, else the last in the page. */
+function frontDialog() {
+  const open = [...document.querySelectorAll('[aria-modal="true"]')];
+  return open.find((d) => d.matches('[role="alertdialog"]')) ?? open.at(-1) ?? null;
+}
+
+/** What the pad can reach: only the controls of the open dialog, else those of the page. */
 function focusables() {
+  const dialog = frontDialog();
   return [...document.querySelectorAll(FOCUSABLE)].filter((el) => {
+    if (dialog && !dialog.contains(el)) return false;
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[inert]')
       && !el.closest('[data-no-pad]'); // a card that goes by itself
@@ -95,6 +104,7 @@ function focusables() {
  * that moves its own focus (Home) gets every command first ('up' 'down' 'left' 'right' 'a' 'b', and
  * 'lb' 'rb', which nobody else reads) and returns true when it took it; commands it declines go on
  * as before. Without hooks nothing changes. A question that is too long takes Up and Down before them.
+ * While a dialog is open the pad reaches only what is in it.
  */
 export function startGamepadNav(paused = () => false, hooks = {}) {
   if (typeof window === 'undefined' || !navigator.getGamepads) return () => {};
@@ -118,13 +128,19 @@ export function startGamepadNav(paused = () => false, hooks = {}) {
     }
   };
 
+  /** A presses what has the focus, but nothing behind an open dialog. */
+  const click = () => {
+    const el = document.activeElement;
+    if (frontDialog()?.contains(el) ?? true) el?.click?.();
+  };
+
   const press = (cmd, now) => {
     if (scrollMessage(cmd) || hooks.onCommand?.(cmd)) {
       document.documentElement.dataset.input = 'pad';
       held[cmd] = now;
       return;
     }
-    if (cmd === 'a') document.activeElement?.click?.();
+    if (cmd === 'a') click();
     else if (cmd === 'b') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     else move(cmd);
     held[cmd] = now;
