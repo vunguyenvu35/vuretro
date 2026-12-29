@@ -50,8 +50,7 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 
 **Waits for the user:**
 - the tries with the build (`THU-NGHIEM.md` beside it); the next build adds steps 6k to 6o and 10a to 10d of the [final review](final-review-option-a.md);
-- QUICKEXIT-EMULATOR-1: may the app's card lose the same advice as the guide?
-- the final review, rows 1 to 55;
+- the final review, rows 1 to 64;
 - TOOLCHAIN-ARM64-1: may the Apple Silicon Rust toolchain be installed for a try?
 
 ## 0b. The evening of 2026-12-28: the order then (history)
