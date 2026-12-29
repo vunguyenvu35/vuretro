@@ -89,6 +89,7 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 67 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** BACKUP-OVERWRITE-1, thiết kế: khi thư mục bạn chọn không cho tạo thêm file tạm, app **từ chối** sao lưu đè lên bản cũ | Bản cũ không bao giờ bị hỏng. Bạn phải chọn thư mục khác | Ghi đè thẳng; lỗi giữa chừng thì mất bản cũ | |
 | 68 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** BACKUP-OVERWRITE-1, thiết kế: bản sao lưu mới được **đọc lại để kiểm tra** rồi mới tính là xong | Chắc chắn file mở được. Sao lưu lâu hơn một chút, chưa đo | Tin là đã ghi đúng | |
 | 69 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** BACKUP-SYSTEM-1, thiết kế: **không tạo hình xem trước** cho game Dreamcast và PS2, kể cả sau này khi chơi được | Tạo hình xem trước phải chạy game và có thể đụng tới thẻ nhớ thật | Tạo hình trên một bản sao của thẻ; nhiều việc hơn | |
+| 70 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** WIZ-ARCHIVE bước 3b: khi vuretro **cập nhật rồi tự mở lại**, app không đóng Steam. Bản mới thấy Steam đang chạy, nhận lại, và đóng nó khi bạn thoát. Quy tắc bạn đã duyệt (REQ-STEAM-26) nói Steam được đóng khi vuretro thoát. **Câu hỏi: tự mở lại sau cập nhật có được coi là "không phải thoát" không?** | Không phải chờ, và game Steam đang chơi không bị tắt. Nếu bản mới không mở lên được, Steam còn mở tới khi bạn mở rồi thoát vuretro, hoặc khởi động lại máy | Đóng Steam trước khi cập nhật: chờ thêm tới 35 giây, và game Steam đang chơi bị tắt | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
