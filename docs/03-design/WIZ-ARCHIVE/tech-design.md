@@ -568,6 +568,92 @@ Read from the 3b handoff, `sweep.rs` and `pc.rs` in the 3b worktree; nothing was
 4. **D5: accepted.** Lock file unopenable: no sweep, staging not blocked (the lock, not the sweep, protects the live process; a failed sweep only leaves litter). `NotTaken` blocks nothing (tests and tools).
 5. **D6: real.** `kind_of` maps `.iso-<id>` to `Kind::Iso` and the sweep removes it with no check (sweep.rs line 231), and `install_pc_game` (pc.rs) does not wait on the `Gate`. Smallest fix: `install_pc_game` waits on the same `Gate` before `core.install_pc_game` (inside `blocking`, the unpack command already does). Step 3b fix-up (a few lines plus one test: gate closed, install does not start until it opens); not 5b. Residual: a crash mid ISO install leaves `.iso-*`, swept next start, as intended.
 
+## 11f. Step 3b on today's main: quitting, conflicts, the flaky test (TA, 2026-12-29)
+
+Read: main 8640b5d2; branch `wiz-archive-step3b` (48137f1e), with `git merge-tree` for the conflicts; the sources of tauri 2.12.6, tauri-runtime-wry 2.12.4, tao 0.37.2 and muda 0.20.0 in the cargo folder. Nothing was built or run.
+
+### 1. A finding first: Cmd+Q does not reach the code that asks or closes Steam
+| Way to quit on a Mac | What the libraries do (read) | Reaches `ExitRequested`? |
+|---|---|---|
+| Red button, Close Window | `CloseRequested`, the window goes, then `ExitRequested` without a code | yes |
+| `app.exit(0)`, `app.restart()` from another thread | `ExitRequested` with a code | yes |
+| **Cmd+Q, menu Quit** (`menu.rs:29`, `.quit()`) | muda sends `terminate:`; tao has no `applicationShouldTerminate`, only `applicationWillTerminate`, so the first thing that comes is `RunEvent::Exit` | **no** |
+| Dock > Quit, logging out, restarting the Mac | the same `terminate:` | **no** |
+
+So on `main` today Cmd+Q should leave Steam running (REQ-STEAM-26, NFR-REL-04), and the guard of 3b would not ask either. By reading only; the user's try (final review, "thoát vuretro bằng Cmd+Q") would show it. The conformance note of STEAM-1 slice 1 had left this question open.
+
+**Ruling:** the menu gets an item of our own, id `quit`, text "Quit Vuretro", `CmdOrCtrl+Q`, in the place of `.quit()`. `menu::handle` calls `app.exit(0)` for it. Same look, same key, and all of section 2 then holds for it. **The Dock's Quit and logging out stay as they are**: nothing is asked, Steam stays open and is taken over at the next start, and the partial files go at the next start. Holding back `terminate:` would also stop a logout of the Mac. A row for the PM.
+
+### 2. The order at quitting
+1. **Steam is being closed already:** hold the request, ask nothing.
+2. **The unpack question** (S14), while the window is still there. *Keep working* ends the quit: Steam is not touched and no window is hidden.
+3. **Quit chosen:** `cancel_pc_archive()` at once, so the unpack does not go on writing while Steam closes; then `app.exit(0)`. What the background delete does not finish goes with the sweep at the next start.
+4. **Steam:** hide the windows, `steam_shutdown()` (at most 35 s), `app.exit(0)`. As today.
+5. **Quit.**
+
+Why this order: the question can be taken back, closing Steam cannot; and step 4 hides the window the question belongs to. `steam_needs_shutdown()` looks at processes, so it is asked only when step 2 lets the quit pass.
+
+**The last save has no step.** Quitting leaves a console game open (DATA-SAFE-SAVES-1, choice 7); it saves when its own window closes. If Stop was pressed just before, the runner has its close line and goes on by itself. Do not add a wait. A Windows game stays open too; a Steam game ends with Steam, as today. PLAY-LOCK-01 has no part in this: its state lives in the app and ends with it.
+
+**An update that restarts the app** comes as `ExitRequested` with `RESTART_EXIT_CODE`. It must never be held by the question: tauri has then already marked the app "restart on exit", and the thread of `restart()` never returns. So:
+- `install_update` refuses **before the download** while an archive is being unpacked. The page shows the text as it shows other update errors. Proposed: "An archive is still being unpacked. Install the update when it is done." (the Designer confirms).
+- An unpack that began during the download is stopped without a question: rare, and the archive itself is untouched.
+- The Steam step stays: after it `app.exit(0)` still restarts, because the mark is kept.
+
+### 3. `main.rs`: how to resolve it
+Neither side alone. `closeguard.rs` gets the one decision, pure, and `main.rs` only carries it out:
+```rust
+pub enum SteamQuit { Idle, Closing, Closed }
+pub enum Exit { Allow, Hold, Ask, CloseSteam }
+pub fn on_exit(steam: SteamQuit, restart: bool,
+               unpack: impl FnOnce() -> Verdict, steam_runs: impl FnOnce() -> bool) -> Exit
+```
+- Take `on_run_event` of `main` as the frame, with `on_exit` in place of `quit_step`, which goes with its test (its cases move here). The two statics stay.
+- `on_window_event` of the branch stays: `CloseRequested` asks before the window is destroyed. By `ExitRequested` it is too late for that way.
+- `setup`: both lines, `start_up()` first, then `steam::watch`. They share nothing (`native/pc`, `native/steam`). `start_up` returns at once. Use `app.state::<Shell>().app`, as `main` does; the extra clone `core` goes.
+- The system dialog stays until 5b (11e, D1), with `quit_chosen(); cancel_pc_archive(); exit(0)`.
+
+### 4. `native_installer.rs`: how to resolve it
+Both sides, they do not touch each other:
+- the struct gets `unread` **and** `staging_lock`, `sweep_gate`; `new` sets all three; `enum StagingLockState` after the struct;
+- `if_complete` and `tell_unread` of `main` **and** `wait_for_sweep`.
+
+The sweep needs no look at the library (`if_complete`): it removes only `.arc-`, `.del-` and `.iso-` folders, which hold copies vuretro made, never `<id>/`. `ports.rs`, `service.rs` and `tests/service.rs` merge by themselves. A `kept` mark is never put in them (`crates/library/tests/kept_games.rs`, on main).
+
+### 5. Rebase first? Yes
+**The PM's suggestion is accepted.** A result on the code of 2026-12-14 says nothing about what is merged: `native_installer.rs`, the library's tests and their number changed much. Make a **new branch from `origin/main` and merge `wiz-archive-step3b` into it** (`--no-ff`): the conflicts are resolved once, the old commits stay readable, and the old branch is not moved.
+
+**The repeat** (Tester, quiet Mac, no other build, 40 minutes): test programs of `main` and of the new branch, built one after the other from clean extracts and copied out of the shared folder. Full library suite, run in turns A B A B, without `taskpolicy`. At least 120 runs of the new branch: at the old rate (6 of about 260) at least one failure would then show in about 94 of 100 cases.
+
+| Result | Then |
+|---|---|
+| none in the new branch | DEF-WIZA3B-04 is closed as "not seen again on the merged code", with the figures; no cause is claimed |
+| in both | not of 3b: a row of its own, 3b goes on |
+| only in the new branch | the same pair **for arm64**. The target `aarch64-apple-darwin` is installed (`rustup target list --installed`), so `--target aarch64-apple-darwin` needs no new toolchain, and option B of P-11 is not needed. None there: it comes from running translated programs; accept and name it. There too: back to the Engineer, first the test that starts programs beside the lock, moved to a test program of its own |
+
+The failure is the `sh` of a test that dies, not vuretro's code. No retry is added to the product for it.
+
+### 6. Slices of 3b
+| Slice | Who | Min | Files | Tests |
+|---|---|---|---|---|
+| 3b-A | Engineer | 40 | the merge; `closeguard.rs`, `main.rs`, `menu.rs`, `commands/steam.rs` (`quit_step` goes), `commands/update.rs`, `native_installer.rs`; handoff | Q1 to Q7, failing first |
+| 3b-B | Tester | 40 | none | the repeat of point 5 |
+| 3b-C | Tester | 40 | none | the round: core, library, runner, `src-tauri`; two real processes and the lock; kill during an unpack, then start |
+
+| ID | Test (`closeguard.rs` unless named) |
+|---|---|
+| Q1 | An unpack runs and Steam runs: `Ask`, and `steam_runs` is not called |
+| Q2 | After Quit: `CloseSteam`; after Steam was closed: `Allow`. After Keep working: `Ask` again |
+| Q3 | Steam is closing: `Hold`, and neither question is asked |
+| Q4 | Restart: never `Ask`; `CloseSteam` when Steam runs |
+| Q5 | No unpack: as `quit_step` today (its old cases) |
+| Q6 | `menu.rs`: the source has no `.quit()`, and has the item `quit` with `CmdOrCtrl+Q` |
+| Q7 | `update.rs`, a small function: refused while an unpack runs, else not |
+
+**3b does not wait for WIN-41.** They meet only in `ports.rs` and `service.rs`, in other places; the later one merges `main` first. `main.rs` is free now; SEC-AUDIT-1.3 step 2 and 1.1 also want it, so one at a time.
+
+**Only a real run shows:** Cmd+Q, the red button and the menu during an unpack; the same with Steam open; that the dialog comes to the front.
+
 ## 12. Risks, deviations to raise, and items for the PM
 
 1. REQ-WIZA-41 for rar: bounded by the largest single entry (3.1). Needs the BA/stakeholder to accept the wording or choose option B.
