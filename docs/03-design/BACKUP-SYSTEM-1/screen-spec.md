@@ -102,7 +102,7 @@ Two plain lines and the refusals, in the toast and the question the app has. No 
 | `config` / `dats` | `Controls` / `Game names` |
 | `saves` / `covers` | `Game saves` / `Cover pictures` |
 
-- The path is the covered place itself (`saves`, `settings.json`): the name alone. With `why` = `away`: `Game saves, all or in part`, because the drive can go away halfway.
+- The path is the covered place itself (`saves`, `settings.json`): the name alone. With `why` = `away`: `Game saves, all or in part`, because the drive can go away halfway. Only for the four folders: `settings.json` and `library.json` are one file, in the backup or not, so they stay plain `Settings` and `Library`.
 - A path of more than 60 characters: its first 20, `…`, its last 39. The end has the file name.
 - **How many:** n = the length of the list + the number beyond it (`left_out_more`, `missing_more`). n = 1: one. n = 2 or 3: all. n = 4 or more: the first two, then `and {n - 2} more`.
 
@@ -166,7 +166,16 @@ Toast (a) goes; the message card of section 3 takes its place, for files and car
 **Until B5 the message goes after 20 s** (it waits under the pointer). The same time holds for toast (a) and for every error of Back up and Restore, also those of 3b; an error of Export keeps 8 s. So 10a's "until the person closes it" is met only with B5. What is missing also stands in the backup, and line (b) tells it again.
 
 ### Fit
-`.msg` of `ConfirmDialog` needs `overflow-wrap: anywhere` (toasts have it), or a long path runs out of the dialog. It is the only style change. The Engineer checks the longest texts in the page with the mock at 1000 x 640: three places and many, each path of 60 characters without a space, `folder` in front, all in `covers/` (the longest name); the toast also with `older_kept` and a file name of 60 characters.
+`.msg` of `ConfirmDialog` needs `overflow-wrap: anywhere` (toasts have it), or a long path runs out of the dialog.
+
+**A question taller than the window: its message scrolls** (every `ConfirmDialog`; the Engineer's finding at 1000 x 640). Icon, title, warning, note and buttons never shrink or move out of sight.
+- `.dialog`: `display: flex; flex-direction: column; max-height: calc(100vh - 48px)`. `.msg`: `flex: 0 1 auto; min-height: 63px; overflow-y: auto` (63 px: three lines). All other parts: `flex: none`.
+- While there is more below, the last 24 px of `.msg` fade out (`mask-image`), because a Mac hides its scroll bars. At the end of the text there is no fade.
+- The focus stays on the buttons. While the message is longer than its area, Up and Down on the keyboard and on the pad (D-pad, stick) scroll it by 63 px a press; Left, Right, Tab, Enter, A, B and Esc do what they do today. The wheel scrolls it too. The screen reader reads the whole message, as today.
+- The names in the question are not cut further: they are what the person decides on.
+- A question that fits does not change in any way: same size, same places, no fade, Up and Down as today.
+
+The Engineer checks the longest texts in the page with the mock at 1000 x 640: three places and many, each path of 60 characters without a space, `folder` in front, all in `covers/` (the longest name); the toast also with `older_kept` and a file name of 60 characters.
 
 ## 4. Order
 One card at a time; closing one shows the next within 300 ms.
@@ -216,7 +225,9 @@ Run B1b (section 3c), in Settings, data made up:
 | VBK-18 | Each `why` alone, two alike, and a mix: last line exact. Each of the six names; a whole place without brackets; `away` on `saves`; a path of 60 characters whole, one of 61 shortened to 60 |
 | VBK-19 | `missing` with n = 0, 1, 2, 4, and a list that cannot be read: line (b) exact, directly after "• Replaces", absent at 0; focus on Cancel |
 | VBK-20 | Each refusal of (c): lines exact. `Your older backup is unchanged.` is last where it stands. No "permission denied", no "cannot create the backup file" for a read-only file; the word "backups" is in none of the texts of (c) |
-| VBK-21 | Longest texts (section 3c, Fit) at 1000 x 640: toast and dialog lie whole in the window, at least 20 px free above and below (+/- 1); on `.toast`, `.body`, `.dialog` and `.msg` `scrollWidth` = `clientWidth`, and on `.toast` `scrollHeight` = `clientHeight`; both buttons of the question visible without scrolling |
+| VBK-21 | Longest texts (section 3c, Fit) at 1000 x 640 and 1280 x 800: toast and dialog lie whole in the window, at least 20 px free above and below (+/- 1); on `.toast`, `.body`, `.dialog` and `.msg` `scrollWidth` = `clientWidth`; on `.toast` and `.dialog` `scrollHeight` = `clientHeight` (`.msg` may be higher inside); title and both buttons whole inside `.dialog`, no overlap with `.msg` |
+| VBK-21b | The question with three of the longest names at 1000 x 640: opened at the top (`scrollTop` 0), focus on Cancel, fade of 24 px at the bottom. Down, by key and by pad: `scrollTop` + 63 (+/- 1) a press until the last line is whole in view, then no fade; Up goes back; the focus is on Cancel all the time |
+| VBK-21c | Questions that fit (a short one, one with `warn`, the restore question with nothing missing) at both sizes, before and after the change: `.dialog`, title, `.msg` and buttons at the same place and size (+/- 0.5 px), no fade, `.msg` `scrollHeight` = `clientHeight` |
 | VBK-22 | On Home at 1000 x 640 line 1 of (a) and (c) is whole: the right edge of its text is left of the ellipsis |
 
 ## 8. For the user's final review
