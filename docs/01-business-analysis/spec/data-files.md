@@ -271,6 +271,7 @@ What it costs: while the note is there, nothing at all is offered. After the nex
 - Two copies of vuretro open on one data folder: the last save wins.
 - A file cut in the middle is not repaired by the app. Its copy can be repaired by hand.
 - After a power cut the last change may be gone, but the file is whole.
+- **An update on Windows (REQ-DATA-20):** there the updater ends the process inside `download_and_install`, so changes that wait are lost without a last try (TA, design 14.10; backlog UPDATE-WIN-LASTTRY-1).
 - An import of 1,000 games takes about 4 seconds longer (estimate, not measured).
 - A person who never saved a setting is offered no left-behind folders until the first save. The game folders that are there while the settings file is missing are marked (19c), so they are not offered after it either.
 - The name of a game folder that is still there without its game in the library, marked or not, cannot be used for a new game. The message says where the folder is; the person can choose another name or delete the folder by hand. A way to free it in the app is an idea only, not part of this item; it would delete saves, so the user must want it first (design, section 14.8).
