@@ -84,7 +84,7 @@ A card name that is not a good card is left out and the person is told. Names th
 | 03c | Given a backup whose card entry has a wrong size, When it is restored, Then the card on the disk is unchanged, the rest is restored, and the result names the card that was not |
 | 03d | Given a zip entry that declares a good size but holds more or fewer bytes, Then the card on the disk is unchanged and it is told as in 03c |
 | 03e | The notice stays until the person closes it, or quits the app. It has no timer, and it is there again after every reload of the page until it is closed (revision 2, on the TA's ruling; C-11) |
-| 03f | Given a good card that cannot be read, Then the backup fails with a message, as for any other file today. What is then at the chosen name: 09a (before revision 2: "leaves no file", which was wrong when an older backup was there) |
+| 03f | Given a good card that cannot be read, Then it is left out and told; it no longer fails the backup |
 
 ### REQ-BACKUP-04: A restore replaces whole cards, safely (documentation; 04e and 04f: BA's proposal, confirmed as possible by the TA)
 | ID | Criterion |
@@ -149,6 +149,15 @@ In plain words: the new backup is written as a second file beside the older one,
 | 09e | The same holds for the safety copy before a restore; if it fails, nothing is restored |
 | 09f | When a backup fails and there was an older one of that name, Then the message says that the older one is unchanged. When there was none, it does not speak of one. When the room is not enough, it says that |
 
+### REQ-BACKUP-10: Nothing is left out of a backup without a word (decision: the user, 2026-12-29, "Sửa luôn"; how: on recommendation)
+| ID | Criterion |
+|---|---|
+| 10a | Given a file or a folder that a backup covers cannot be read, When a backup is made, Then the rest is saved, and the result names each missing place and says that it is not in the backup, until the person closes it. If nothing can be read, no backup is made |
+| 10b | The same for a link inside a covered folder, and for a covered place whose drive is not connected. A file that was removed meanwhile, and a place that never existed, are not told |
+| 10c | Given a backup with something missing, When it is chosen for a restore, also on another computer, Then the question says what it does not hold, and that this stays as it is on this computer |
+| 10d | Given the safety copy lacks a file that the restore would replace, Then nothing is restored, no file is changed, and the message names the place. Lacks it something that the restore does not touch, Then the restore goes on. A memory card follows 04f |
+| 10e | Given the backup holds cover pictures, Then the safety copy holds the present ones |
+
 ## Texts the Designer writes
 | No. | Text | For |
 |---|---|---|
@@ -182,6 +191,7 @@ T5 and T6 must be true for every reason, not only for a damaged card: a link or 
 USAGE.md 321, 322 and 324 and PC-INSTALL.md 278 stay true.
 
 ## Limits
+- A backup made before this version says nothing about what it lacks.
 - One game's save cannot be restored without the others on the card.
 - A BIOS or flash dump that a person renamed to `vmu_save_A1.bin`, with exactly that size, passes. Name and size are all that is checked.
 - The Dreamcast's own settings (`dc_nvmem.bin`: clock, language, network account) are not in a backup; the person enters online settings again.
