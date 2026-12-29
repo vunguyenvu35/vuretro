@@ -183,6 +183,7 @@ export async function runBackup(page, sc, waitFor, openSettings) {
         const f = await focus();
         if (!f.inside || f.name !== want) bad.push(`${what} ${dir}: the focus is on "${f.name}", wanted "${want}"`);
       }
+      if (bad.length) break; // A would press something of the page
       await hold(page, 'a', 60);
       const shut = await focus();
       if (shut.open || JSON.stringify(shut.clicks) !== '[true]') bad.push(`${what} A: open ${shut.open}, clicks in the question ${JSON.stringify(shut.clicks)}`);
@@ -194,9 +195,8 @@ export async function runBackup(page, sc, waitFor, openSettings) {
       }
       if (seen.size < 2) bad.push(`${what}: after the question the focus moved only over ${JSON.stringify([...seen])}`);
     }
-    await restore();
+    if (!bad.length) await restore();
     await sleep(350);
-    await by.pad.down();
   } else if (sc.variant === 'backup-fits') {
     const places = {};
     await says({});
