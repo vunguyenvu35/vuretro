@@ -450,8 +450,8 @@ pub trait Archive: Send + Sync {
     /// Read a backup's manifest, and what it says is missing, without restoring anything.
     fn inspect_backup(&self, src: &Path) -> Result<crate::backup::BackupContents, String>;
     /// Write the backup's files into the data folder (only safe, allowed entries). `safety`: the
-    /// copy of what is there now; when the restore would replace something that it does not hold,
-    /// nothing is restored.
+    /// copy of what is there now, made for this restore alone; when the restore would replace
+    /// something that it does not hold, nothing is restored and the copy is removed.
     fn restore_backup(
         &self,
         src: &Path,

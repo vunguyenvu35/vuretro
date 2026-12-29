@@ -649,7 +649,12 @@ impl Archive for ZipBackup {
         }
         // before anything is written, also a mark in a folder
         let targets: Vec<&Path> = entries.iter().map(|(_, target)| target.as_path()).collect();
-        self.check_copied(&targets, safety)?;
+        self.check_copied(&targets, safety).inspect_err(|_| {
+            // nothing was changed, so this copy holds only what is there; its name was a free one
+            if let Err(e) = std::fs::remove_file(safety) {
+                log::warn!("the copy before a refused restore stays: {e}");
+            }
+        })?;
         // the settings name the linked folder: they are read first and written last, so a restore
         // that stops halfway leaves the old ones, and the games of a folder that the new ones do
         // not name are protected before anything changes (SEC-AUDIT-1.3, R14)

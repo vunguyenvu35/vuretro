@@ -477,14 +477,16 @@ impl App {
 
     /// Restore a backup. A safety copy of the current state is made first, next to the data
     /// (`backups/before-restore-<time>.zip`), and what the app holds in memory is reloaded.
+    /// A refused restore removes that copy again, so it must never have the name of another one.
     pub fn restore_backup(&self, src: &str) -> Result<BackupSummary, String> {
         let archive = self.archive()?;
         let contents = self.inspect_backup(src)?;
-        let safety = self
-            .paths
-            .data_dir()
-            .join("backups")
-            .join(format!("before-restore-{}.zip", now()));
+        let copies = self.paths.data_dir().join("backups");
+        let safety = (now()..)
+            .map(|time| copies.join(format!("before-restore-{time}.zip")))
+            // a link that leads nowhere has its name too
+            .find(|path| std::fs::symlink_metadata(path).is_err())
+            .ok_or("no free name for the copy")?;
         let safety = archive
             .create_backup(
                 &safety,
