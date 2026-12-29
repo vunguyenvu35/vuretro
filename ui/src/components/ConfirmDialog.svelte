@@ -1,10 +1,40 @@
 <script>
   import { dlg, answerDialog } from '../lib/ui.svelte.js';
+  import { holdMessage, scrollMessage } from '../lib/gamepadNav.js';
 
   let cancelBtn = $state();
   $effect(() => {
     if (dlg.open) cancelBtn?.focus(); // the safe choice has the focus
   });
+
+  // a message taller than its area scrolls, and fades while there is more below
+  let msg = $state();
+  let long = $state(false);
+  let more = $state(false);
+  function look() {
+    if (!msg) return;
+    long = msg.scrollHeight - msg.clientHeight > 1;
+    more = msg.scrollHeight - msg.clientHeight - msg.scrollTop > 1;
+  }
+  $effect(() => {
+    if (!msg) return;
+    holdMessage(msg);
+    return () => holdMessage(null);
+  });
+  $effect(() => {
+    void [dlg.title, dlg.message, dlg.warn, dlg.note];
+    if (!msg) return;
+    msg.scrollTop = 0;
+    look();
+  });
+
+  /** Before the screen behind the question, which has its own use for the arrows. */
+  function onkeydowncapture(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!scrollMessage({ ArrowUp: 'up', ArrowDown: 'down' }[e.key])) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
 
   function onkeydown(e) {
     if (!dlg.open) return;
@@ -15,7 +45,7 @@
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} {onkeydowncapture} onresize={look} />
 
 {#if dlg.open}
   <!-- preventDefault: else the browser takes the focus away again after the dialog gave it back -->
@@ -29,7 +59,8 @@
         {/if}
       </div>
       <h2 id="dlg-t">{dlg.title}</h2>
-      <p id="dlg-m" class="msg">{dlg.message}</p>
+      <!-- tabindex: Chrome makes a box that scrolls a stop of Tab by itself -->
+      <p id="dlg-m" class="msg" class:more bind:this={msg} tabindex={long ? -1 : undefined} onscroll={look}>{dlg.message}</p>
       {#if dlg.warn}
         <div class="warn" role="note">
           <i aria-hidden="true">!</i>
@@ -55,12 +86,14 @@
   @keyframes fade { from { opacity: 0; } }
   .dialog {
     --tone: var(--accent);
+    display: flex; flex-direction: column; max-height: calc(100vh - 48px);
     width: min(400px, 100%); text-align: center; padding: 30px 26px 24px; outline: none;
     background: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 70%, var(--surface)), var(--surface));
     border: 1px solid var(--border); border-radius: 22px;
     box-shadow: 0 40px 90px rgba(0, 0, 0, .7), 0 0 0 1px rgba(255, 255, 255, .02) inset;
     animation: rise .2s cubic-bezier(.3, .8, .2, 1);
   }
+  .dialog > * { flex: none; }
   .dialog.danger { --tone: #ff5a5f; }
   @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(.97); } }
   @media (prefers-reduced-motion: reduce) { .scrim, .dialog { animation: none; } }
@@ -71,7 +104,9 @@
     box-shadow: 0 0 0 6px color-mix(in srgb, var(--tone) 8%, transparent), 0 8px 28px color-mix(in srgb, var(--tone) 28%, transparent);
   }
   h2 { font-size: 20px; letter-spacing: -.01em; margin: 0 0 8px; overflow-wrap: anywhere; }
-  .msg { margin: 0 auto; max-width: 32ch; color: var(--muted); font-size: 14px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+  .msg { margin: 0 auto; max-width: 32ch; color: var(--muted); font-size: 14px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; outline: none; }
+  .dialog > .msg { flex: 0 1 auto; width: 100%; min-height: 0; overflow-y: auto; }
+  .msg.more { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); }
 
   .warn {
     display: flex; align-items: flex-start; gap: 10px; text-align: left; margin: 18px 0 0; padding: 11px 14px;
