@@ -368,7 +368,7 @@ impl ZipBackup {
         cards: &mut Cards,
         at: &dyn Fn(Step) -> io::Result<()>,
     ) -> io::Result<Option<(Card, Vec<u8>)>> {
-        while let Some(card) = cards.others.next() {
+        for card in cards.others.by_ref() {
             let path = self.paths.data_dir().join(card.rel);
             at(Step::Opening(&path))?;
             let mut content = Vec::new();
