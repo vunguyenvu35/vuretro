@@ -197,7 +197,7 @@ The 9 Steam commands (`commands/steam.rs` 7, `commands/steam_play.rs` 1, `comman
 | `restore_backup` | `src: String` | `BackupSummary` (`String`) | App::restore_backup | async; writes only safe, allowed entries into the data folder |
 | `export_library` | `dest: String` | `usize` (`String`) | App::export_library | async; CSV; returns the rows written |
 | `check_update` | none | `Option<UpdateInfo {version, current, notes}>` (`String`) | shell: `tauri_plugin_updater` | async; HTTPS to the GitHub release `latest.json`; `None`: up to date |
-| `install_update` | none | `()` (`String`) | shell: `tauri_plugin_updater` | async, long; checks again, downloads, verifies the package signature against the public key in `tauri.conf.json`, installs, restarts the app. Emits `update-progress {done, total}` |
+| `install_update` | none | `()` (`String`) | shell: `tauri_plugin_updater` | async, long; refused before anything is downloaded while an archive is being unpacked; checks again, downloads, verifies the package signature against the public key in `tauri.conf.json`, installs, restarts the app. Emits `update-progress {done, total}` |
 
 Totals: library 23, pc 22, config 20, launch 19, covers 10, cores 7, steam 7, backup 4, update 2, steam_play 1, steam_library 1 = 116 (the Steam commands are in section 2.8).
 

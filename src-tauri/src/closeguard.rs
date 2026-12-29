@@ -1,5 +1,6 @@
 //! The close guard (REQ-WIZA-44): closing the window or quitting while an archive is being
-//! unpacked asks once. The decision is pure and tested here; `main.rs` shows the question.
+//! unpacked asks once, and then Steam is closed (REQ-STEAM-26). The decisions are pure and tested
+//! here; `main.rs` carries them out.
 //! The strings are the Designer's (screen spec, S14); `strings_equal_the_screen_spec` pins them.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -44,14 +45,32 @@ pub enum Exit {
     CloseSteam,
 }
 
-/// The order at quitting (tech-design 11f, 2).
+/// The order at quitting (tech-design 11f, 2): the question can be taken back, closing Steam
+/// cannot, so the question comes first and `steam_runs` is looked at only when it lets the quit
+/// pass. A `restart` (an update) is never held by the question.
 pub fn on_exit(
-    _steam: SteamQuit,
-    _restart: bool,
-    _unpack: impl FnOnce() -> Verdict,
-    _steam_runs: impl FnOnce() -> bool,
+    steam: SteamQuit,
+    restart: bool,
+    unpack: impl FnOnce() -> Verdict,
+    steam_runs: impl FnOnce() -> bool,
 ) -> Exit {
-    Exit::Allow // not built yet
+    match steam {
+        SteamQuit::Closing => return Exit::Hold,
+        SteamQuit::Closed => return Exit::Allow,
+        SteamQuit::Idle => {}
+    }
+    if !restart {
+        match unpack() {
+            Verdict::Ask => return Exit::Ask,
+            Verdict::Hold => return Exit::Hold,
+            Verdict::Allow => {}
+        }
+    }
+    if steam_runs() {
+        Exit::CloseSteam
+    } else {
+        Exit::Allow
+    }
 }
 
 #[derive(Default)]

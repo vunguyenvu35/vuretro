@@ -4,8 +4,9 @@
 //! whose signature does not match the public key in `tauri.conf.json`, so only a build made with
 //! the project's private key can ever be installed.
 
+use crate::state::Shell;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_updater::UpdaterExt;
 
 /// Why an update is not installed now. The words are proposed in tech-design 11f; the Designer
@@ -44,7 +45,8 @@ pub async fn check_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> 
 /// Download and install the newer version (progress goes out as `update-progress`), then
 /// restart into it.
 #[tauri::command]
-pub async fn install_update(app: AppHandle) -> Result<(), String> {
+pub async fn install_update(app: AppHandle, shell: State<'_, Shell>) -> Result<(), String> {
+    refuse_while_unpacking(shell.app.archive_job_running())?;
     let update = app
         .updater()
         .map_err(|e| e.to_string())?
@@ -68,8 +70,12 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 }
 
 /// The update restarts the app, so it is refused while an archive is being unpacked.
-fn refuse_while_unpacking(_unpacking: bool) -> Result<(), String> {
-    Ok(()) // not built yet
+fn refuse_while_unpacking(unpacking: bool) -> Result<(), String> {
+    if unpacking {
+        Err(UNPACKING.into())
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(test)]

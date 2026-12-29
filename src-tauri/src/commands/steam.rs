@@ -343,25 +343,6 @@ impl Default for Waker {
 /// The supervisor's waker.
 pub static WATCH: Waker = Waker::new();
 
-/// What the app does with a request to quit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QuitStep {
-    /// Quit now.
-    Proceed,
-    /// Keep the app alive, hide its windows, close Steam on a thread, then quit.
-    CloseSteamFirst,
-}
-
-/// The decision for one `ExitRequested`: `closed` is set once Steam was closed (the second
-/// request passes), `steam_runs` says a process of the Steam prefix runs.
-pub fn quit_step(closed: bool, steam_runs: bool) -> QuitStep {
-    if !closed && steam_runs {
-        QuitStep::CloseSteamFirst
-    } else {
-        QuitStep::Proceed
-    }
-}
-
 /// The issue as the page gets it: `logShown` is the log with the home folder written `~`.
 pub fn for_page(mut issue: SteamIssue, home: Option<&std::path::Path>) -> SteamIssue {
     issue.log_shown = issue
@@ -574,18 +555,6 @@ mod tests {
         let started = std::time::Instant::now();
         w.wait(std::time::Duration::from_secs(20));
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
-    }
-
-    #[test]
-    fn quitting_closes_steam_first_only_once_and_only_when_it_runs() {
-        assert_eq!(quit_step(false, false), QuitStep::Proceed);
-        assert_eq!(quit_step(false, true), QuitStep::CloseSteamFirst);
-        assert_eq!(
-            quit_step(true, true),
-            QuitStep::Proceed,
-            "the second request passes"
-        );
-        assert_eq!(quit_step(true, false), QuitStep::Proceed);
     }
 
     #[test]

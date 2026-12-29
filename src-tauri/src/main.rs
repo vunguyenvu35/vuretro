@@ -87,38 +87,31 @@ fn build_app() -> App {
     }
 }
 
-/// REQ-WIZA-44: a request to close the window or to quit. While an archive is being unpacked it
-/// is stopped and the person is asked once (the Designer's S14 strings); `true` means stopped.
-/// Until the page shows this as its own dialog (step 5b) the question is the system's, with the
-/// same words.
-fn hold_for_unpack<R: tauri::Runtime>(app: &tauri::AppHandle<R>, guard: &Arc<CloseGuard>) -> bool {
+/// REQ-WIZA-44: ask once whether to quit while an archive is being unpacked (the Designer's S14
+/// strings). Until the page shows this as its own dialog (step 5b) the question is the system's,
+/// with the same words.
+fn ask_to_quit(app: &tauri::AppHandle, guard: &Arc<CloseGuard>) {
     use tauri::Manager;
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-    let running = app.state::<Shell>().app.archive_job_running();
-    match guard.request(running) {
-        Verdict::Allow => false,
-        Verdict::Hold => true,
-        Verdict::Ask => {
-            let (handle, guard) = (app.clone(), guard.clone());
-            app.dialog()
-                .message(closeguard::MESSAGE)
-                .title(closeguard::TITLE)
-                .buttons(MessageDialogButtons::OkCancelCustom(
-                    closeguard::QUIT_LABEL.into(),
-                    closeguard::KEEP_LABEL.into(),
-                ))
-                .show(move |quit| {
-                    if quit {
-                        // the partial files are removed by the sweep at the next start
-                        guard.quit_chosen();
-                        handle.exit(0);
-                    } else {
-                        guard.keep_chosen();
-                    }
-                });
-            true
-        }
-    }
+    let (handle, guard) = (app.clone(), guard.clone());
+    app.dialog()
+        .message(closeguard::MESSAGE)
+        .title(closeguard::TITLE)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            closeguard::QUIT_LABEL.into(),
+            closeguard::KEEP_LABEL.into(),
+        ))
+        .show(move |quit| {
+            if quit {
+                guard.quit_chosen();
+                // it must not go on writing while Steam closes; what is left of the partial files
+                // goes at the next start
+                handle.state::<Shell>().app.cancel_pc_archive();
+                handle.exit(0);
+            } else {
+                guard.keep_chosen();
+            }
+        });
 }
 
 fn main() {
@@ -163,8 +156,15 @@ fn main() {
             move |window, event| {
                 use tauri::Manager;
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                    if hold_for_unpack(window.app_handle(), &guard) {
-                        api.prevent_close();
+                    // asked here, while the window is still there
+                    let app = window.app_handle();
+                    match guard.request(app.state::<Shell>().app.archive_job_running()) {
+                        Verdict::Allow => {}
+                        Verdict::Hold => api.prevent_close(),
+                        Verdict::Ask => {
+                            api.prevent_close();
+                            ask_to_quit(app, &guard);
+                        }
                     }
                 }
             }
@@ -311,36 +311,51 @@ static STEAM_CLOSED: AtomicBool = AtomicBool::new(false);
 /// Steam is being closed for the quit.
 static STEAM_CLOSING: AtomicBool = AtomicBool::new(false);
 
-/// STEAM-1 (REQ-STEAM-26): a quit while Steam or its setup runs closes Steam first, with the
-/// windows hidden, then quits; the wait is bounded by the adapter.
+/// A request to quit: `closeguard::on_exit` decides, this carries it out. Closing Steam
+/// (STEAM-1, REQ-STEAM-26) hides the windows first; the wait is bounded by the adapter.
+///
+/// tauri ignores `prevent_exit` for a restart (`ExitRequestApi`), so after an update the app
+/// restarts without waiting for Steam, which the next start takes over.
 fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent, guard: &Arc<CloseGuard>) {
-    use commands::steam::{quit_step, QuitStep};
+    use closeguard::{on_exit, Exit, SteamQuit};
     use tauri::Manager;
-    let tauri::RunEvent::ExitRequested { api, .. } = event else {
+    let tauri::RunEvent::ExitRequested { code, api, .. } = event else {
         return;
     };
-    if STEAM_CLOSING.load(Ordering::SeqCst) && !STEAM_CLOSED.load(Ordering::SeqCst) {
-        api.prevent_exit();
-        return;
-    }
-    if hold_for_unpack(app, guard) {
-        api.prevent_exit();
-        return;
-    }
     let core = app.state::<Shell>().app.clone();
-    let closed = STEAM_CLOSED.load(Ordering::SeqCst);
-    if quit_step(closed, !closed && core.steam_needs_shutdown()) == QuitStep::CloseSteamFirst {
-        api.prevent_exit();
-        STEAM_CLOSING.store(true, Ordering::SeqCst);
-        for window in app.webview_windows().values() {
-            let _ = window.hide();
+    let steam = if STEAM_CLOSED.load(Ordering::SeqCst) {
+        SteamQuit::Closed
+    } else if STEAM_CLOSING.load(Ordering::SeqCst) {
+        SteamQuit::Closing
+    } else {
+        SteamQuit::Idle
+    };
+    let restart = code == Some(tauri::RESTART_EXIT_CODE);
+    if restart {
+        // an unpack that began while the update was downloaded
+        core.cancel_pc_archive();
+    }
+    let unpack = || guard.request(core.archive_job_running());
+    match on_exit(steam, restart, unpack, || core.steam_needs_shutdown()) {
+        Exit::Allow => {}
+        Exit::Hold => api.prevent_exit(),
+        Exit::Ask => {
+            api.prevent_exit();
+            ask_to_quit(app, guard);
         }
-        let app = app.clone();
-        std::thread::spawn(move || {
-            core.steam_shutdown();
-            STEAM_CLOSED.store(true, Ordering::SeqCst);
-            app.exit(0);
-        });
+        Exit::CloseSteam => {
+            api.prevent_exit();
+            STEAM_CLOSING.store(true, Ordering::SeqCst);
+            for window in app.webview_windows().values() {
+                let _ = window.hide();
+            }
+            let app = app.clone();
+            std::thread::spawn(move || {
+                core.steam_shutdown();
+                STEAM_CLOSED.store(true, Ordering::SeqCst);
+                app.exit(0);
+            });
+        }
     }
 }
 
