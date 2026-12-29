@@ -212,8 +212,11 @@ pub unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -> bool 
             true
         }
         RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE => {
-            let cb = *(data as *const retro_disk_control_callback);
-            with(|fe| fe.disk = Some(cb));
+            // null takes an earlier one back: this game has no discs to change
+            let cb = (data as *const retro_disk_control_callback)
+                .as_ref()
+                .copied();
+            with(|fe| fe.disk = cb);
             true
         }
         RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE => {
