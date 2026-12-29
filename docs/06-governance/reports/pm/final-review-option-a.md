@@ -11,9 +11,9 @@ Role: pm
 
 # Bản tổng duyệt cho bản hoàn chỉnh trên Mac
 
-Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Ngày 2026-12-29** công việc tạm dừng một lúc rồi chạy tiếp theo lời bạn ("Làm tiếp cho xong đi"): trong 41 mục (37 mục cũ và 4 mục bạn thêm cùng ngày) có 5 mục xong, 27 mục chờ bạn thử, 9 mục chưa xong. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
+Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Ngày 2026-12-29** công việc tạm dừng một lúc rồi chạy tiếp theo lời bạn ("Làm tiếp cho xong đi"): trong 42 mục (37 mục cũ và 5 mục bạn thêm cùng ngày) có 5 mục xong, 27 mục chờ bạn thử, 10 mục chưa xong. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
 
-Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 41 mục.
+Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 42 mục.
 
 ## A. Quyết định theo khuyến nghị, chờ tổng duyệt
 Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt trước]** là "đã duyệt trước theo lời bạn ngày 2026-12-28" (giải thích dưới bảng): bạn chưa xem từng dòng và vẫn đổi lại được. Các dòng còn lại bạn **chưa duyệt**.
@@ -84,6 +84,11 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 62 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3, thiết kế: "chưa lưu" được báo **trước** "game tự tắt ngay sau khi mở" | Ổ đĩa đầy có thể chính là lý do game tắt | Đổi thứ tự | |
 | 63 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3, thiết kế: file không mở được, hoặc nằm trên ổ chưa cắm, thì báo lúc mở app, và **báo thêm một lần** ở lần lưu bị từ chối đầu tiên sau khi bạn đóng thẻ | App không giấu bạn việc thay đổi mới không được giữ. Đổi lại, bạn thấy thêm một thẻ | Chỉ báo lúc mở app | |
 | 64 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** WIZ-ARCHIVE-CRASH và SEC-AUDIT-1.1, thiết kế: câu chữ cho lần cài bị dở trong Disk space, và cho việc app không lưu mật khẩu ScreenScraper nữa | Chỉ là câu chữ, không có màn hình mới. App không hỏi mật khẩu lúc mở; bạn nhập lại ở Cores & BIOS khi cần | Đổi câu chữ | |
+| 65 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.1 (nói thêm dòng 21): mật khẩu ScreenScraper cũ có thể còn ở **ba chỗ**: (1) file mà app không chắc đâu là mật khẩu, nên để nguyên; (2) bản sao của file hỏng mà bạn đã đổi tên hoặc chuyển đi, app không đụng tới và log cũng không nói; (3) file tạm còn lại khi app bị sập lúc đang lưu, tới khi app dọn nó ở một lần mở sau hơn một ngày | Khi bạn trả lời "Cho phép", nhóm chưa nói với bạn về chỗ (2) và (3). Bạn được báo ngày 2026-12-29, nhưng đó **chưa phải là duyệt**. File tạm không bao giờ vào bản sao lưu. Đổi mật khẩu trên trang ScreenScraper là cách chắc chắn | Dọn file tạm sớm hơn; tìm cả file đã đổi tên (dễ đụng nhầm file của bạn) | |
+| 66 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** BACKUP-SYSTEM-1, ADR-018 (quyết định kiến trúc, còn ở trạng thái đề xuất): bản sao lưu **có thẻ nhớ** mang số định dạng 2, bản không có thẻ vẫn là 1. Nhóm làm theo đề xuất này trước khi bạn duyệt | vuretro bản cũ không mở được file có thẻ nhớ và bảo cập nhật, thay vì bỏ thẻ mà không nói. File không có thẻ vẫn mở được ở bản cũ | Luôn dùng số 2: bản cũ không mở được file mới nào. Giữ số 1: bản cũ bỏ thẻ mà không nói | |
+| 67 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** BACKUP-OVERWRITE-1, thiết kế: khi thư mục bạn chọn không cho tạo thêm file tạm, app **từ chối** sao lưu đè lên bản cũ | Bản cũ không bao giờ bị hỏng. Bạn phải chọn thư mục khác | Ghi đè thẳng; lỗi giữa chừng thì mất bản cũ | |
+| 68 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** BACKUP-OVERWRITE-1, thiết kế: bản sao lưu mới được **đọc lại để kiểm tra** rồi mới tính là xong | Chắc chắn file mở được. Sao lưu lâu hơn một chút, chưa đo | Tin là đã ghi đúng | |
+| 69 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** BACKUP-SYSTEM-1, thiết kế: **không tạo hình xem trước** cho game Dreamcast và PS2, kể cả sau này khi chơi được | Tạo hình xem trước phải chạy game và có thể đụng tới thẻ nhớ thật | Tạo hình trên một bản sao của thẻ; nhiều việc hơn | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 
@@ -94,6 +99,7 @@ PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 **Từ ngày 2026-12-29** lời duyệt trước đó không còn áp dụng. Dòng ghi **[ngày 2026-12-29, chưa duyệt]** là nhóm làm theo khuyến nghị dựa trên lời bạn "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt", và **còn chờ bạn xác nhận**.
 
 ### Bạn đã tự quyết định, không cần duyệt lại
+- 2026-12-29, "Làm cả thẻ nhớ": sau khi biết game Dreamcast và PS2 hiện chưa chơi được, bạn chọn làm hết ngay: thẻ nhớ, câu chữ trong hộp, và sửa lỗi tạo bản sao lưu mới bị hỏng thì mất cả bản cũ (BACKUP-OVERWRITE-1). Danh sách thành 42 mục ([CD-046](../../decisions/CD-046.md), phần 13). Thẻ nhớ chưa thể thử với game thật cho tới khi hai máy này chơi được.
 - 2026-12-29, "Bỏ luôn": thẻ báo game OnlineFix tự tắt không còn khuyên dùng bản có sẵn trình giả lập Steam (QUICKEXIT-EMULATOR-1). Đã kiểm tra và đã vào `main`; bản build hiện có chưa có thay đổi này.
 - 2026-12-29, "Làm xong phần hiện tại thif merge vào main và hold lại": xong PLAY-LOCK-01 và RAISE-WRONG-WINE-1 thì tạm dừng ([CD-046](../../decisions/CD-046.md), phần 10).
 - 2026-12-29, "Làm tiếp cho xong đi": làm nốt 7 mục chưa xong ([CD-046](../../decisions/CD-046.md), phần 11).
@@ -112,21 +118,12 @@ Bạn đã đồng ý cả hai ngày 2026-12-29.
 | Bản sao lưu nên chứa những gì? | Có save của game máy console. **Không** có save của game Windows và Steam, và theo tài liệu thì không có thẻ nhớ của Dreamcast và PS2. Hộp "Back up…" không nói điều này; hướng dẫn đã nói phần game Windows và Steam | A: chỉ sửa câu chữ trong hộp. B: A, và thêm thẻ nhớ Dreamcast, PS2. C: thêm cả save của game Windows và Steam (bản sao lưu có thể rất lớn, cần thiết kế) | B: ít việc, và giữ được save dễ mất. Đây là ý kiến, chưa đo dung lượng | **B, 2026-12-29** |
 | Hướng dẫn có nên khuyên dùng "bản có sẵn trình giả lập Steam" khi thấy file OnlineFix không? | Có, trong phần xử lý sự cố; không nêu nguồn nào | A: bỏ lời khuyên, chỉ nói bản này không chạy được ở đây và game mua trên Steam có thể cài qua Steam. B: giữ nguyên | A: hợp với quy tắc bạn đã duyệt là app không chỉ đường tới bản crack | **A, 2026-12-29; đã bỏ** |
 
-### Một câu đang hỏi lại bạn (P-37)
-Câu hỏi về bản sao lưu lúc trước **thiếu một điều**: game Dreamcast và PS2 hiện **chưa chơi được** trong app, nên app chưa tạo ra thẻ nhớ nào. Nhóm cũng thấy thêm một lỗi khi đọc code (chưa chạy thử): tạo bản sao lưu mới trùng tên bản cũ mà bị lỗi giữa chừng thì **mất cả bản cũ** (BACKUP-OVERWRITE-1).
-
-| Lựa chọn | Được gì | Mất gì |
-|---|---|---|
-| **A. Làm ngay câu chữ trong hộp và lỗi mất bản cũ; thẻ nhớ để sau (PM khuyên, là ý kiến)** | Có ích cho mọi bản sao lưu ngay bây giờ | Thẻ nhớ bạn tự chép vào từ nơi khác chưa được sao lưu |
-| B. Làm hết ngay | Có sẵn khi hai máy này chơi được; người phân tích khuyên cách này | Nhiều việc hơn, và chưa thể thử với game thật |
-
-Ý bạn: (chưa trả lời)
-
 ### Đề nghị thêm vào danh sách, cần bạn chọn
 Nhóm **không tự làm** việc ngoài danh sách, vì danh sách là cố định.
 
 | Việc | Vì sao | Cỡ | Khuyến nghị | Ý bạn |
 |---|---|---|---|---|
+| **BACKUP-SAVES-SKIPPED-1: bản sao lưu có thể thiếu file save mà không báo** | Nếu app không mở được một thư mục trong `saves`, thư mục đó bị bỏ qua, không một lời nào. Bản sao an toàn trước khi khôi phục cũng vậy. Bạn tưởng save đã được giữ mà thật ra không. Thấy khi đọc code, chưa chạy thử | Nhỏ (ước lượng) | **Thêm**, làm cùng phần sao lưu đang làm. Đây là ý kiến | |
 | GENESIS-CRASH-1: game **Mega Drive, Master System và Game Gear** làm trình chạy game tắt ngay khi mở | Lỗi nặng: cả ba hệ máy có thể không chơi được. Thấy với bản bộ giả lập trong `cores/offline` và ba game tự làm, **chưa thử trong app** | Nhỏ: 1 lần sửa, 1 lần kiểm tra | **Thêm** | **Đồng ý, 2026-12-29; đã sửa và đã vào `main`, chờ bạn thử (6e, 6p)** |
 | SAVE-NAME-CLASH-1: hai game trùng tên file ở hai hệ máy phải có file save riêng | Hiện chúng dùng chung file save và các ô save, nên ghi đè lên nhau và có thể mất save. Thấy khi đọc code, chưa chạy thử | lớn hơn các việc trước: phải chuyển các file save đang có, cần thiết kế riêng | Thêm vào, ưu tiên cao | |
 
@@ -134,7 +131,7 @@ Nhóm **không tự làm** việc ngoài danh sách, vì danh sách là cố đ�
 Đã ghi vào danh sách chờ, nhóm không đề nghị thêm: LIB-UNREADABLE-MSG-1 (báo rõ hơn khi không đọc được thư mục game; người kiểm tra thấy đáng làm, vì chỉ một liên kết hỏng cũng dừng mọi lời mời dọn mà chỉ log nói lý do), CORE-OWN-SAVES-1 (11 bộ giả lập mặc định tự ghi file save riêng; vuretro chưa bảo vệ đủ các file đó), SS-ENV-1, DOC-LEFTBEHIND-1, DATA-SAFE-CONFIG-1, SINGLE-INSTANCE-1, IMPORT-SAVE-1, QUIT-PLAYTIME-1 (thoát vuretro khi đang chơi game Windows thì mất thời gian chơi của lần đó).
 
 Thêm tối 2026-12-28. Nhóm chưa đề nghị thêm mục nào, nhưng bốn mục đầu có thể làm mất save hoặc file nên đáng xem trước:
-- BACKUP-SYSTEM-1: bản sao lưu không có thẻ nhớ chung của Dreamcast và PS2 (theo tài liệu, chưa thử). **Đã vào danh sách ngày 2026-12-29.** Phạm vi đang được hỏi lại (xem dưới).
+- BACKUP-SYSTEM-1: bản sao lưu không có thẻ nhớ chung của Dreamcast và PS2 (theo tài liệu, chưa thử). **Đã vào danh sách ngày 2026-12-29.**
 - SATURN-SAVE-FORMAT-1: đổi bộ giả lập Saturn có thể làm mất save.
 - REMOVE-RUNNING-1: xóa được một game Windows khi nó đang chạy.
 - CLOSE-SAVE-1: thoát game từ icon của nó trong Dock, hoặc đăng xuất Mac, có thể mất lần lưu cuối (chưa kiểm tra).
@@ -153,6 +150,8 @@ Thêm ngày 2026-12-29, phần lớn từ việc đọc code, chưa ai thử tr�
 - QUIT-CMDQ-STEAM-1: thoát bằng Cmd+Q hoặc menu Quit có thể để Steam mở. Bước 3b của WIZ-ARCHIVE, đang làm, sẽ sửa.
 - QUIT-DOCK-LOGOUT-1: thoát từ Dock hoặc đăng xuất Mac thì app không hỏi gì và không đóng Steam, cả sau bước 3b.
 - RUNNER-NULL-ENV-1 và CORE-LOG-VALUES-1: hai việc nhỏ trong trình chạy game máy console. QUICKEXIT-MOCKUP-1: hình thiết kế cũ cần vẽ lại.
+- EXPORT-OVERWRITE-1: "Export…" làm trống file cũ trước khi ghi xong file mới. Xuất lại được nên nhẹ.
+- RESTORE-QUIT-1: thoát vuretro khi đang khôi phục thì việc khôi phục dừng giữa chừng, và lần mở sau không nói gì.
 
 ### Tính năng Steam dừng ở đâu
 Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc tính năng steam feature phải co điểm dừng". **Bạn đã đồng ý** với điểm dừng này cùng ngày: "Đồng ý, cứ làm tiếp tới khi xong" ([CD-046](../../decisions/CD-046.md), phần 9). Danh sách 37 mục không đổi.
