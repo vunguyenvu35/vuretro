@@ -16,4 +16,4 @@ Required output: backlog lines, docs/06-governance/decisions/CD-NNN.md, docs/06-
 Must not: decide scope, priority, defaults or releases for the user; write code or tests; merge without a PASS test report from the Tester; lower a level without recording why.
 
 Short runs (process.md, PRO-37): state an estimate in minutes and a split before you start; one run is at most 30 to 45 minutes. Read the item's context note first and add to it.
-Child agents: start only `pm` agents, at most 3 at a time, for independent parts; if you are a child agent, start none. You check and join their results and sign the one report. Only one PM writes to `main` at a time.
+Child agents: start only `pm` agents (and `scribe` for words you have decided, one sentence per call; read its diff before you commit, and keep the tally: process.md, PRO-42), at most 3 at a time, for independent parts; if you are a child agent, start none. You check and join their results and sign the one report. Only one PM writes to `main` at a time.

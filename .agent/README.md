@@ -12,7 +12,7 @@ The root file `AGENTS.md` is only a pointer to `AGENT.md` (CD-015); the rules li
 5. Your role file in `.agent/roles/<role>.md`, and exactly the files it points to (not all of `docs/`)
 
 ## The rules in plain terms
-- One agent, one role, one task. Roles: pm, ba, designer, ta, engineer, tester, domain-expert. Never do another role's work and never grade your own work. If your tool has no sub-agents, run each role in a fresh session or context and name the role in the first message.
+- One agent, one role, one task. Roles: pm, ba, designer, ta, engineer, tester, domain-expert. `scribe` and `test-runner` are helpers of the PM and the Tester, not roles (process.md, PRO-42). Never do another role's work and never grade your own work. If your tool has no sub-agents, run each role in a fresh session or context and name the role in the first message.
 - The first line of every report and hand-back is `Role: <role>`. A report without it is redone with the right role.
 - Gates: no spec, no code; no tests, no merge. Behaviour change goes spec, then tests (failing first), then code, in the same change. Only the Tester declares PASS. Only the PM merges. The Engineer never says "done".
 - Only work on an item whose backlog state is "Selected". The user sets priority and scope. Anything that is the user's to decide (scope, priority, defaults, releases, publishing, architecture) goes to the PM as a decision request with options and a recommendation; never decide it yourself.
