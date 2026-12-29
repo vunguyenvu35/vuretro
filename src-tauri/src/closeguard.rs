@@ -47,24 +47,26 @@ pub enum Exit {
 
 /// The order at quitting (tech-design 11f, 2): the question can be taken back, closing Steam
 /// cannot, so the question comes first and `steam_runs` is looked at only when it lets the quit
-/// pass. A `restart` (an update) is never held by the question.
+/// pass. A `restart` (an update) passes before anything is looked at: tauri does not let it be
+/// held, and Steam is left running for the new version, which takes it over.
 pub fn on_exit(
     steam: SteamQuit,
     restart: bool,
     unpack: impl FnOnce() -> Verdict,
     steam_runs: impl FnOnce() -> bool,
 ) -> Exit {
+    if restart {
+        return Exit::Allow;
+    }
     match steam {
         SteamQuit::Closing => return Exit::Hold,
         SteamQuit::Closed => return Exit::Allow,
         SteamQuit::Idle => {}
     }
-    if !restart {
-        match unpack() {
-            Verdict::Ask => return Exit::Ask,
-            Verdict::Hold => return Exit::Hold,
-            Verdict::Allow => {}
-        }
+    match unpack() {
+        Verdict::Ask => return Exit::Ask,
+        Verdict::Hold => return Exit::Hold,
+        Verdict::Allow => {}
     }
     if steam_runs() {
         Exit::CloseSteam

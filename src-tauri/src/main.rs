@@ -314,8 +314,8 @@ static STEAM_CLOSING: AtomicBool = AtomicBool::new(false);
 /// A request to quit: `closeguard::on_exit` decides, this carries it out. Closing Steam
 /// (STEAM-1, REQ-STEAM-26) hides the windows first; the wait is bounded by the adapter.
 ///
-/// tauri ignores `prevent_exit` for a restart (`ExitRequestApi`), so after an update the app
-/// restarts without waiting for Steam, which the next start takes over.
+/// A restart by an update passes at once (tauri ignores `prevent_exit` for it): no window is
+/// hidden and Steam is left running; the new version finds it by its processes and takes it over.
 fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent, guard: &Arc<CloseGuard>) {
     use closeguard::{on_exit, Exit, SteamQuit};
     use tauri::Manager;
