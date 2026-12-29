@@ -725,6 +725,7 @@ mod tests {
                 cwd: None,
                 env: Vec::new(),
                 zoom: false,
+                centre: false,
                 stop: None,
             })
             .unwrap();
@@ -794,6 +795,7 @@ mod tests {
                 cwd: None,
                 env: Vec::new(),
                 zoom: false,
+                centre: false,
                 stop: Some(vec![
                     "/bin/sh".into(),
                     "-c".into(),
@@ -828,6 +830,7 @@ mod tests {
                 env: vec![("WINEPREFIX".into(), "/some/prefix".into())],
                 stop: None,
                 zoom: false,
+                centre: false,
             })
             .unwrap();
         process.wait();

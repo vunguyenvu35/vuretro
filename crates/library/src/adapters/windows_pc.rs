@@ -194,6 +194,7 @@ pub fn prepare(
             env: Vec::new(),
             stop: None,
             zoom: false,
+            centre: false,
         });
     }
     log("Mounting the disc image");
@@ -219,6 +220,7 @@ pub fn prepare(
         env: Vec::new(),
         stop: Some(dismount_command(disc)),
         zoom: false,
+        centre: false,
     })
 }
 
