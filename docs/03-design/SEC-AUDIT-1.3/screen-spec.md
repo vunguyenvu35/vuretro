@@ -5,7 +5,7 @@ date: 2026-12-29
 author-role: designer
 sources: >
   docs/01-business-analysis/spec/data-files.md, part 2 (REQ-DATA-16 to 18, 20, 21); tech-design.md, section 4 (TA: proposed words), and on the branch
-  design/SEC-AUDIT-1.3-S2 at fbe8c9c section 14 (contract, states) and ADR-014 (Proposed);
+  design/SEC-AUDIT-1.3-S2 at f83f932 section 14 (contract, states) and ADR-014 (Proposed);
   PC-QUICKEXIT-1, STEAM-STARTING-1 and UI-09 screen specs; code read at 8640b5d: QuickExitCard, Toasts, PlayingBanner, HomeEmpty, App (.svelte),
   steamOpening.js, homeLayout.js, store.svelte.js. No reference product was used.
 links: SEC-AUDIT-1.3, SEC-AUDIT-1.2 (docs/04-wbs/backlog.md); mockup.html, mockup/board.png; ../../04-wbs/context/SEC-AUDIT-1.3.md
@@ -14,9 +14,9 @@ Role: designer
 
 # Screen spec: a damaged file, a file that cannot be opened, a save that failed
 
-Revision 2, the same day: the states and the contract of the TA's section 14 replace the assumptions of the first version. Revision 3, the same day: the BA's exception to 18a is taken in (a refused save of a file that could not be opened, or whose drive is away, is not told again), and the text for a drive that is away says until when changes are not kept.
+Final revision (4), the same day. It follows the contract and the page rules of the TA (tech-design 14.4 and 14.5 at f83f932) and the BA's final part 2 of data-files.md (16c, 16d, 17a, 17b, 18a to 18f). It replaces the rules of revisions 2 and 3 where they differ.
 
-![Sixteen numbered pictures: the card on Home, on another page and on Home without games, the toast after a late save, and the other texts of the card.](mockup/board.png)
+![Seventeen numbered pictures: the card on Home, on another page and on Home without games, the toast after a late save, and the other texts of the card.](mockup/board.png)
 
 Rendered from `mockup.html` by `render-mockup.sh`. Numbers in brackets, such as [1], are its pictures.
 
@@ -40,14 +40,16 @@ The person learns, once and in plain words, that something vuretro remembers is 
 | the same, no copy [12] | 4 | `copied` is false | as above, with NOCOPY and no row | X |
 | O cannot be opened [9][10][11] | 5 | `unreadable`; one file or both | N5, N6, N7 | X |
 | A is away [13] | 6 | `away`; one file or both | N10, N11 | X |
-| F not saved yet [2][5][14][15] | 7 to 10 | `diskFull`, `cannotWrite`, `notMarked`, `appeared` | N8 | X, or by itself when that file is saved |
-| F0 saved after all [4] | 12 | a file that F told about is saved | toast N9 | 4.2 s, as every toast |
+| F not saved yet [2][5][14] | 7, 8, 10 | `diskFull`, `cannotWrite`, `notMarked` | N8 | X, or by itself when that file is saved |
+| G not being saved [15][16] | 9; and 5, 6 after O or A was closed | `appeared`; and `unreadable`, `away` | N12 | as F |
+| F0 saved after all [4] | 12 | a file that F or G told about is saved | toast N9 | 4.2 s, as every toast |
 | none | | missing, newer, or all is well | nothing | |
 
 - L1 to A show after the first list of games is on the page, at most 300 ms later. Never over the loading state.
-- F shows at most 1 s after the failed save. A further failure changes nothing while the card shows or after X. If the reason changes while it shows, the text changes in place.
-- **O and A say it already.** While a file cannot be opened or found, a refused save of that same file shows nothing, also after the card was closed: it has said that changes are not kept (18a, exception). A failed save of the other file does show F.
-- Two files with the same trouble: one card. With different troubles: one after the other, in the order of section 6, then settings before library.
+- F and G show at most 1 s after the failed save. A further failure for the same reason changes nothing while the card shows or after X. When the reason changes, the text changes in place, or the card comes again if it was closed (a new `id`).
+- **F and G are two texts on purpose.** In F another try can work. In G none can help in that run, so "tries again" would be a false hope; it says that changes are not kept and what to do.
+- **One file, one card.** While O or A is open, a refused save of that same file shows nothing. When it is closed, the page keeps the last `tries` of that file (0 when it saw none); as soon as `tries` is higher, G shows, once. The other file is told at any time.
+- Both files damaged, both not to be opened, both away, or both with the same reason of F: one card, and X closes both. G is always for one file. Otherwise one after the other, in the order of section 6, then settings before library.
 - F0 shows also when X had closed the card. **Not after a restore:** there the waiting changes are dropped, not saved. The page knows that a restore is running.
 - NOCOPY goes when `copied` becomes true.
 - Starting a game does not close the card, unlike a quick-exit card: L and S are told once only, and must not vanish unread.
@@ -65,7 +67,8 @@ Exact, curly apostrophes. The app's name is written "Vuretro", as on the Steam c
 | N3 | S1 title | `Your settings file was damaged` |
 | | S1 body | `Some settings are back to their standard values.` + LINK + SAFE |
 | N4 | LS title | `Your library and settings were damaged` |
-| | LS body | `Play time, favorites, names or collections may be missing, and some settings are back to their standard values.` + LINK + SAFE |
+| | LS body, library in part | `Play time, favorites, names or collections may be missing for {n} games, and some settings are back to their standard values.` + LINK + SAFE. {n} as in N1 |
+| | LS body, library whole | `Play time, favorites, names and collections start again from empty, and some settings are back to their standard values.` + LINK + SAFE |
 | N5 | O title, library | `Vuretro cannot open its library file` |
 | | body | `The file was left as it is.` + NOW-L + AGAIN |
 | N6 | O title, settings | `Vuretro cannot open its settings file` |
@@ -76,16 +79,19 @@ Exact, curly apostrophes. The app's name is written "Vuretro", as on the Steam c
 | | `diskFull` | `The disk is full, so free some space.` + RETRY + RELINK |
 | | `cannotWrite` | `Vuretro could not write to its data folder. Check that your account can write there.` + RETRY + RELINK |
 | | `notMarked` | `Vuretro could not protect the folders of your Windows games, so your settings are not saved. Check that your account can change that folder.` + RETRY + RELINK |
-| | `appeared` | `A settings file appeared after Vuretro started. It was left as it is, so your last changes are not saved, and closing Vuretro can lose them. To use that file, close Vuretro and start it again.` + RELINK. Library: `A library file` |
 | N9 | F0 toast, info | `Your changes are saved now.` |
 | N10 | A title | `Vuretro cannot find its library file` / `… its settings file` |
 | | body | `It is a link to a place that is not there, for example on a drive that is not connected.` + SEE-L or SEE-S + DRIVE |
 | N11 | A title, both | `Vuretro cannot find two of its files` |
-| | body | `They are links to a place that is not there, for example on a drive that is not connected.` + SEE-B + DRIVE |
+| | body | `The library file and the settings file are links to a place that is not there, for example on a drive that is not connected.` + SEE-B + DRIVE |
+| N12 | G title | `Your changes are not being saved` |
+| | `appeared` | `A settings file appeared after Vuretro started. It was left as it is, and changes you make now are not kept. To use that file, close Vuretro and start it again.` Library: `A library file` |
+| | `unreadable` | `Vuretro could not open its settings file at the start, so changes you make are not kept.` + AGAIN. Library: `its library file` |
+| | `away` | `Vuretro could not find its settings file at the start.` + DRIVE. Library: `its library file` |
 | SAFE | | ` Your game files and saves were not touched.` |
 | NOCOPY | last, when `copied` is false | ` No copy of the file could be made, so it stays as it is, and changes you make are not saved.` Both files: ` No copies of the files could be made, so they stay as they are, and changes you make are not saved.` |
 | LINK | only when no folder is linked now | ` If you had linked a folder, link it again to see its games.` |
-| RELINK [16] | only when the settings wait, and the person linked a folder in this run and those settings were not saved since | ` If the folder you linked is gone after that, link it again.` |
+| RELINK [17] | only when the settings wait, and the person linked a folder in this run and those settings were not saved since | ` If the folder you linked is gone after that, link it again.` |
 | SEE-L | | ` For now, play time, favorites, names and collections do not show.` |
 | NOW-L | | ` For now, play time, favorites, names and collections do not show, and changes you make are not kept.` |
 | SEE-S | | ` For now, Vuretro uses standard settings and does not see a linked folder.` |
@@ -93,7 +99,7 @@ Exact, curly apostrophes. The app's name is written "Vuretro", as on the Steam c
 | SEE-B | | ` For now, your library information and settings are not used.` |
 | NOW-B | | ` For now, your library information and settings are not used, and changes you make are not kept.` |
 | AGAIN | | ` Close Vuretro, make sure your account can open the file, then start Vuretro again.` |
-| DRIVE | | ` Changes you make are not kept until you connect the drive and start Vuretro again.` |
+| DRIVE | | ` Changes you make are not kept until you connect the drive, then close Vuretro and start it again.` |
 | RETRY | | ` Vuretro tries again at your next change and when you close it. Closing it can still lose the changes.` |
 | X | `aria-label` | `Dismiss` |
 
@@ -129,14 +135,14 @@ This card and the message card share one place, so only one shows; the others wa
 | Order | What | Why |
 |---|---|---|
 | 1 | Play's Steam card and "Opening Steam…", **on Home only** (off Home they stand elsewhere) | they answer the press just made and go by themselves |
-| 2 | **F, then O and A** | changes are being lost now, and the person can stop it |
+| 2 | **F, then G, O and A** | changes are being lost now, and the person can stop it |
 | 3 | the message card (quick exit, Steam did not open) | a full disk can be the very reason a game closed, so F comes before it |
 | 4 | **LS, L, S** | it is past; nothing gets worse by waiting |
 | 5 | "Windows components" notice, then the notice about Steam's fix | as today |
 
 - For every other card and for the toasts, this card **counts as the message card**: STEAM-STARTING-1 section 6 and 6.1 and the lift of the toasts hold without change.
 - A toast on Home covers the slot for its few seconds; the card is hidden meanwhile, as the message card is.
-- F arrives while a card of a lower order shows: it takes the place, the other comes back after it.
+- F or G arrives while a card of a lower order shows: it takes the place, the other comes back after it.
 - Dialogs, menus and the wizard are drawn above it.
 - A waiting quick-exit card still ends when a game is started, as today.
 
@@ -148,11 +154,7 @@ This card and the message card share one place, so only one shows; the others wa
 - Fade in 200 ms, gone at once; no fade with reduced motion.
 
 ## 8. What the page is told: the contract of ADR-014
-Used as the TA wrote it (section 14.4), with **one request**:
-
-**`unsaved` should name the reason per file**, as `start` does: a list of `{ id, file, why }`, empty when all is saved. Today it is one entry with one `id` and one `why`, and with two causes only that of the settings is told. The case that goes wrong: the settings file cannot be opened, so it waits for the whole run. That is not told again (18a). Later the disk is full and the library is not saved. `why` is still that of the settings and `id` does not change, so the page cannot tell it, and play time and favorites are lost without a word (against REQ-DATA-18a). "Saved again" cannot be told for the library either. Sections 3 and 9 are written for the list; VDN-13 checks this case. If the TA keeps one entry, this case is a limit for the final review.
-
-To be confirmed, no change wanted: `copied` follows the present, so it becomes true, with an event, when a later try makes the copy.
+Used as the TA wrote it (section 14.4 at f83f932). `start` has one entry per file. `unsaved` is a list of `{ id, file, tries, why }`, at most one entry per file, empty when all is saved. The page uses `tries` for the rule "One file, one card" and closes a card by `id`. `copied` and `show` follow the present: they change, with an event, when a later try makes the copy. No request is open.
 
 ## 9. Measurable criteria
 Page with the mock, 1280 x 800 unless stated; +/- 1 px, times +/- 100 ms. Boxes from `getBoundingClientRect`.
@@ -165,17 +167,17 @@ Page with the mock, 1280 x 800 unless stated; +/- 1 px, times +/- 100 ms. Boxes 
 | VDN-4 | `copied` false: NOCOPY is there, no row and no button. It becomes true while the card shows: NOCOPY goes, the row comes. `show` null: no row. One file with a copy and one without: two cards, one after the other |
 | VDN-5 | Not Home: right 20, bottom 20, width 380; at 720 wide too. Padding, chip 30 x 30 and X 24 x 24 as `QuickExitCard` |
 | VDN-6 | Home, 1280 x 800, 1000 x 640 and 1920 x 1080: left 5 % of the width, bottom = Play top - 24u, width `--home-slot`; overlap with Play, "…", the panel and the shelf frame is 0 px, for the longest texts (N6, N10 settings, N8 `notMarked` with RELINK) |
-| VDN-7 | Home without games, same three sizes, with "Try the demo" shown, for each title N2 to N11: overlap with every button is 0 px, gap at least 8 px; left 5 %, bottom gap 5 % of the height. At 1000 x 640 N3 needs no scrolling |
+| VDN-7 | Home without games, same three sizes, with "Try the demo" shown, for each title N2 to N12: overlap with every button is 0 px, gap at least 8 px; left 5 %, bottom gap 5 % of the height. At 1000 x 640 N3 needs no scrolling |
 | VDN-8 | A game open: 10 px (not Home) or 12u (Home) between the card and the Playing banner; the middle of Stop takes a click. A toast off Home: 10 px above the card |
 | VDN-9 | L1 at start: not in the page while the list loads; there at most 300 ms after the first tiles |
 | VDN-10 | L1 is still there after 60 s, after a change of page and after a game was started and closed. After X it is gone, also after 10 further events with the same `id` |
-| VDN-11 | F at most 1 s after the failed save. Five more failures: one card, read once. After X, a further failure: no card |
+| VDN-11 | F at most 1 s after the failed save. Five more failures: one card, read once. After X, a further failure for the same reason: no card; for another reason: the card again |
 | VDN-12 | Saving works again: F gone within 300 ms and one toast N9; the same toast if X had closed F. No F before: no toast. During a restore: no toast. A later failure: F again |
-| VDN-13 | O for the settings, and A for the settings: five refused saves of the settings show no further card, before and after X. Then a full disk and a library save: F for the library. The library is saved: F goes and N9 shows, although the settings still wait. The same with the two files changed over |
+| VDN-13 | For O and for A, settings: five refused saves while the card is open: no further card. X: still nothing. The next refused save (`tries` higher): G once, with the text of that reason and no "tries again". X, five more: nothing. At any point a full disk and a library save: F for the library; it is saved: F goes and N9 shows, although the settings still wait. The same with the two files changed over |
 | VDN-14 | F with a quick exit at the same time: F shows, the quick-exit card not; X on F: the quick-exit card at most 300 ms later. L1 with a quick exit: the other way round. At every sample (50 ms) at most one of them is drawn |
 | VDN-15 | Home, "Opening Steam…" and L1: only the Steam card; L1 after it. Library: both, with no overlap |
 | VDN-16 | "Show in folder": one `reveal_path` with the path of section 4; the card stays |
-| VDN-16b | RELINK: there after a folder was linked and that save failed, for each reason of F; not there when no folder was linked in this run, when only the library waits, or when the settings were saved since |
+| VDN-16b | RELINK: there after a folder was linked and that save failed, for each reason of F; not there in G, when no folder was linked in this run, when only the library waits, or when the settings were saved since |
 | VDN-17 | The focused element is the same before and after the card appears. Esc on Home: the card goes and Home stays; a second Esc goes to the Library |
 | VDN-18 | Contrast: title, text and label at least 4.5:1 on the card; X and chip icon at least 3:1 |
 | VDN-19 | No button or link of the card deletes, resets or repairs; buttons are "Show in folder" and X only. No text holds a full path, a reason code or "JSON"; the file names and `native/pc` in the label are the one exception |
@@ -190,12 +192,12 @@ Not seen by the user yet; all decided on recommendation.
 | 2 | The card stays until it is closed, also while a game is open | gone after some seconds; it could be missed, and L and S come only once |
 | 3 | "Your changes are saved now." after a late save | the card only goes, and the person has to guess |
 | 4 | An unsaved change is told before "the game closed right after it started" | the other order |
-| 5 | A file that cannot be opened, or whose drive is away, is told once per start; refused saves of it are not told again | once more at the first change after the card was closed |
+| 5 | When a file cannot be opened, or its drive is away: told at the start, and once more at the first change after that card was closed | only at the start |
 
-## 11. For the BA
-Accepted by the BA, 2026-12-29: 16c (no "link it again" while a folder is still linked) and the exception in 18a (section 3, "O and A say it already"). Left:
-- 16d names the button "Show folder". It is now "Show in folder", and picks out the copy in `damaged/` (TA, 14.4).
-- D4, a way to free the name of a kept folder: **not designed**, on the coordinator's instruction (no button that deletes a kept game folder). The existing message in the wizard stays.
+## 11. Compared with the BA's criteria
+Read once against the final text of 16a to 18f, 2026-12-29. Every criterion has its text here. No difference is left.
+
+D4, a way to free the name of a kept folder: **not designed**, on the coordinator's instruction (no button that deletes a kept game folder). The existing message in the wizard stays.
 
 ## 12. Known differences
 None yet: nothing is built. The mockup uses the system font where Inter is not installed, so line breaks can differ. Picture 3 is drawn at 88 %. Its backgrounds are real pages with sample data.

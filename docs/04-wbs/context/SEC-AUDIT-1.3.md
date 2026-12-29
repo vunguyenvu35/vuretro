@@ -61,6 +61,6 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - Step 2 after STEAM-STARTING-1: A1 15, D1 35, E4 45, E5 40, V2 40
 
 ## Step 2, the notices (designer, 2026-12-29, branch design/NOTICES-RESUME)
-- Screen spec: `docs/03-design/SEC-AUDIT-1.3/screen-spec.md`, criteria VDN-1 to 20; revision 2 follows tech-design 14.4 and 14.5 (branch design/SEC-AUDIT-1.3-S2); its section 8 asks the TA for one change: the reason per file in `unsaved`; revision 3 takes in the BA's exceptions to 16c and 18a (a file that could not be opened or whose drive is away is told once, never again in that run)
+- Screen spec: `docs/03-design/SEC-AUDIT-1.3/screen-spec.md`, criteria VDN-1 to 20; final revision (4), in line with tech-design 14.4 and 14.5 at f83f932 (branch design/SEC-AUDIT-1.3-S2) and the BA's final 16a to 18f; no request is open
 - The card counts as the message card (`QuickExitCard`) for `cardLift`, `--qx-lift` and the order of cards; new places only on Home without games (`HomeEmpty.svelte`)
 - `Backup.svelte` reloads the page after a restore: that load drops what waited, so no "saved now" toast during a restore
