@@ -24,16 +24,16 @@ The hold of 2026-12-29 is lifted: told that 7 of the 37 items are open and that 
 
 The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, làm luôn"**, CD-046 section 12). Four rows join the list, to be done now: GENESIS-CRASH-1 (level 1, merged the same day), BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (one item, level 2) and DOC-ONLINEFIX-1 (done).
 
-**The 43 items: 5 done, 28 waiting for the user's try, 10 open.** (BACKUP-OVERWRITE-1 and BACKUP-SAVES-SKIPPED-1 joined on 2026-12-29, CD-046 sections 13 and 14.)
+**The 43 items: 5 done, 29 waiting for the user's try, 9 open.** (BACKUP-OVERWRITE-1 and BACKUP-SAVES-SKIPPED-1 joined on 2026-12-29, CD-046 sections 13 and 14.)
 - Done (5): WIZ-PICKER-TEXT, DEF-033, DEF-035, PANIC-CARD-1, DOC-ONLINEFIX-1.
-- Merged, waiting for the user's try (28): the 18 tries (CD-046 section 3, part 2), WIN-41 among them; DEF-034, STEAM-STARTING-1, STEAM-1, PLAY-LOCK-01, PC-HANDOFF-1, RAISE-WRONG-WINE-1, REN-04, DATA-SAFE-SAVES-1, SCAN-UNREADABLE-1, GENESIS-CRASH-1.
-- Open (10): BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-OVERWRITE-1, BACKUP-SAVES-SKIPPED-1, SEC-AUDIT-1.3, SEC-AUDIT-1.2, WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B, WIZ-ARCHIVE-CRASH, SEC-AUDIT-1.1.
+- Merged, waiting for the user's try (29): the 18 tries (CD-046 section 3, part 2), WIN-41 among them; DEF-034, STEAM-STARTING-1, STEAM-1, PLAY-LOCK-01, PC-HANDOFF-1, RAISE-WRONG-WINE-1, REN-04, DATA-SAFE-SAVES-1, SCAN-UNREADABLE-1, GENESIS-CRASH-1, BACKUP-OVERWRITE-1.
+- Open (9): BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-SAVES-SKIPPED-1, SEC-AUDIT-1.3, SEC-AUDIT-1.2, WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B, WIZ-ARCHIVE-CRASH, SEC-AUDIT-1.1.
 
-**On `main`, but not in the newest build `vuretro-builds/2026-12-29-6f9ce7a/`:** PLAY-LOCK-01 (5669f95), RAISE-WRONG-WINE-1 (14be1c6), QUICKEXIT-EMULATOR-1 (0bea974b), GENESIS-CRASH-1 (8f4466a5), WIN-41 (7fc79845) and WIZ-ARCHIVE 3b (01096f74, with QUIT-CMDQ-STEAM-1). Their tries need the next build.
+**On `main`, but not in the newest build `vuretro-builds/2026-12-29-6f9ce7a/`:** PLAY-LOCK-01 (5669f95), RAISE-WRONG-WINE-1 (14be1c6), QUICKEXIT-EMULATOR-1 (0bea974b), GENESIS-CRASH-1 (8f4466a5), WIN-41 (7fc79845), WIZ-ARCHIVE 3b (01096f74, with QUIT-CMDQ-STEAM-1) and BACKUP-OVERWRITE-1 (6d397490). Their tries need the next build.
 
-**Two branches exist only on this Mac:** `wiz-archive-step3b` and `design/SEC-AUDIT-1.1`. They were on GitHub, which is public, for about two minutes on 2026-12-29 and were removed at the user's word ("Gỡ khỏi GitHub"). **Do not push them as branches again without asking the user.** There is no other copy.
+**Only on this Mac, no other copy:** `design/SEC-AUDIT-1.1`, `design/SEC-AUDIT-1.3-S2` and `design/NOTICES-RESUME`. `design/SEC-AUDIT-1.1` and `wiz-archive-step3b` were on GitHub, which is public, for about two minutes on 2026-12-29 and were removed at the user's word ("Gỡ khỏi GitHub"). **Do not push either as a branch again without asking the user.** Corrected the same day: since the merge of WIZ-ARCHIVE 3b (01096f74) all commits of `wiz-archive-step3b` are in `main` and so public; the branch itself is kept until the user says that it may go.
 
-**Paused 2026-12-29:** the user chose "Chỉ làm nốt" (CD-046 section 14). State of the branches at 08:03; all are only on this Mac.
+**Paused 2026-12-29:** the user chose "Chỉ làm nốt" (CD-046 section 14). **The pause is complete: all four items below are merged.**
 
 **To be finished before the pause:**
 
@@ -42,15 +42,15 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 | Build process (PRO-41) | merged (5e04ece0) | done |
 | WIN-41 | merged (7fc79845) | the user's try, with the next build |
 | WIZ-ARCHIVE 3b | merged (01096f74) | the user's try, with the next build; the row stays open for 4b, 2 and 5b |
-| BACKUP-OVERWRITE-1 (run B1) | `design/BACKUP-SYSTEM-1`, tests in 299b11f6 | Engineer, Tester; merged alone |
+| BACKUP-OVERWRITE-1 (run B1) | merged (6d397490) | the user's try, with the next build |
 
 **Deferred until 2027-01-03 19:00, proposed order; it goes on only when the user has approved it:**
 
 | # | Item | Branch, last commit | Next step | Minutes left (planning) |
 |---|---|---|---|---|
 | 1 | SEC-AUDIT-1.3 step 2, with 1.2 | `design/SEC-AUDIT-1.3-S2`, 7df6a1af; screens on `design/NOTICES-RESUME`, af2ee2b1 | E5 (E4 is done), then E6, E7, test | E5 45, E6 30, E7 40, Tester 45, TA 20 |
-| 2 | BACKUP-SAVES-SKIPPED-1 | `design/BACKUP-SYSTEM-1`, design in aada89d7 | run B1b, after B1 is merged: the Designer's two plain lines, then the Engineer | Engineer 45, and its test |
-| 3 | BACKUP-SYSTEM-1 with BACKUP-WORDS-1 | the same | B2 to B6, test; B5 needs place 1 merged | B2 to B5 45 each, B6 25, Tester 40 |
+| 2 | BACKUP-SAVES-SKIPPED-1 | none yet; design on `main` (tech-design, section 2a) | run B1b: the Designer's lines (backlog row), then the Engineer | Engineer 45, and its test |
+| 3 | BACKUP-SYSTEM-1 with BACKUP-WORDS-1 | none yet; spec, design and ADR-018 (Proposed) on `main`, not built | B2 to B6, test; B2 after B1b, B5 needs place 1 merged | B2 to B5 45 each, B6 25, Tester 40 |
 | 4 | WIZ-ARCHIVE 4b, 2, 5b | designs on `main` (tech-design, section 11g) | 4b-1, then step 2 (3b and WIN-41 are merged) | 4b 45 + 25 + test 35; 2 45 + 30; 5b 45 + 30 + 40 |
 | 5 | WIZ-ARCHIVE-CRASH | design on `main`; words on `design/NOTICES-RESUME`, af2ee2b1 | Engineer, after step 2 (3b is merged) | 45 + 25, Tester 35 |
 | 6 | SEC-AUDIT-1.1 | `design/SEC-AUDIT-1.1`, f87f9977 | Engineer, after 4b and the backup item (same files) | 45 + 45 + 45, Tester 45, TA 20 |
@@ -59,7 +59,7 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 Not in the list: the code map (CODEMAP-1) and the other New rows. Tokens are not known. "test all" still needs the user's word.
 
 **Waits for the user:**
-- the tries with the build (`THU-NGHIEM.md` beside it); the next build adds steps 5, 11, 11e and 11f and steps 6e, 6k to 6p and 10a to 10d of the [final review](final-review-option-a.md);
+- the tries with the build (`THU-NGHIEM.md` beside it); the next build adds steps 5, 11, 11e and 11f and steps 6e, 6k to 6q and 10a to 10d of the [final review](final-review-option-a.md);
 - the order after the pause (table above);
 - WIN-41: which copy of Guilty Gear -Strive- do you own, PC library or Steam? (asked, not answered yet);
 - the final review, rows 1 to 70;
