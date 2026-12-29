@@ -540,6 +540,10 @@ impl Bed {
         fs::create_dir_all(self.game(id).join("prefix")).unwrap();
         fs::write(self.game(id).join("prefix/save"), vec![1u8; 9000]).unwrap();
     }
+    /// The note that a link was not saved.
+    fn note(&self) -> PathBuf {
+        self.game(".link-unsaved")
+    }
     /// The game's folder is not offered, cleaning it is refused, and its save is there.
     #[track_caller]
     fn is_safe(&self, id: &str) {
@@ -557,9 +561,15 @@ fn a_link_that_was_not_saved_does_not_offer_its_games() {
     let Some(b) = Bed::that_cannot_save("{}") else {
         return;
     };
-    b.app().set_rom_dir(Some(b.link("linked")));
+    let app = b.app();
+    app.set_rom_dir(Some(b.link("linked")));
     assert_eq!(b.settings_text(), "{}");
+    assert_eq!(fs::read(b.note()).unwrap(), b"", "it holds nothing");
+    b.nothing_to_clean(&app);
+    b.both_marked(false);
     b.is_safe("road-rash");
+    b.both_marked(true);
+    assert!(!b.note().exists(), "the start that marks takes it away");
 }
 
 /// N31, REQ-DATA-21a
@@ -602,4 +612,159 @@ fn nor_a_new_game_of_the_changed_link_that_was_first_played_after_it() {
     b.play("another");
     b.is_safe("another");
     b.is_safe("road-rash");
+}
+
+/// N33, REQ-DATA-21b
+#[cfg(unix)]
+#[test]
+fn a_link_that_was_lost_keeps_its_games_after_later_saves() {
+    let Some(b) = Bed::that_cannot_save("{}") else {
+        return;
+    };
+    b.app().set_rom_dir(Some(b.link("linked")));
+    b.settings_writable(true);
+    b.app().set_fetch_art(true);
+    assert!(b.settings_text().contains("\"rom_dir\": null"));
+    b.is_safe("road-rash");
+    b.is_safe("road-rash");
+}
+
+/// N34, REQ-DATA-21c
+#[cfg(unix)]
+#[test]
+fn the_same_link_saved_at_a_later_try_protects_nothing_more() {
+    let Some(b) = Bed::that_cannot_save("{}") else {
+        return;
+    };
+    let app = b.app();
+    app.set_rom_dir(Some(b.link("linked")));
+    app.set_fetch_art(true); // the same link again, not saved either
+    b.settings_writable(true);
+    app.set_fetch_art(false);
+    assert!(b.settings_text().contains(&b.link("linked")));
+    assert!(!b.note().exists());
+    b.both_marked(false);
+    for app in [app, b.app()] {
+        assert_eq!(offered(&app), ["old-game"]);
+    }
+    assert!(b.app().clean_storage("leftover:old-game").unwrap() >= 9000);
+    b.is_safe("road-rash");
+}
+
+/// N35: B was not saved, and then another folder or none is linked, saved or not.
+#[cfg(unix)]
+#[test]
+fn a_link_that_was_replaced_before_it_was_saved_keeps_its_games() {
+    for (next, saved) in [
+        (Some("other"), true),
+        (Some("other"), false),
+        (None, true),
+        (None, false),
+    ] {
+        let Some(b) = Bed::that_cannot_save("{}") else {
+            return;
+        };
+        b.folder("other", "Another.pcgame");
+        b.folder("linked", "New Game.pcgame");
+        let app = b.app();
+        app.set_rom_dir(Some(b.link("linked")));
+        b.play("new-game");
+        b.settings_writable(saved);
+        app.set_rom_dir(next.map(|n| b.link(n)));
+        if next.is_some() && !saved {
+            // the second link is saved at last: the first one must not be forgotten by then
+            b.play("another");
+            b.settings_writable(true);
+            app.set_fetch_art(true);
+            assert!(b.settings_text().contains(&b.link("other")));
+        }
+        for _ in 0..2 {
+            b.is_safe("new-game");
+            b.is_safe("road-rash");
+        }
+        assert!(!b.note().exists(), "{next:?} {saved}");
+    }
+}
+
+/// N36, REQ-DATA-21a: the note cannot be made.
+#[cfg(unix)]
+#[test]
+fn without_the_note_the_games_are_marked_and_it_is_tried_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(b) = Bed::that_cannot_save("{}") else {
+        return;
+    };
+    let pc = b.paths.native_dir().join("pc");
+    let chmod = |mode| fs::set_permissions(&pc, fs::Permissions::from_mode(mode)).unwrap();
+    chmod(0o555);
+    let store = JsonStore::new(b.paths.clone());
+    let mut settings = store.load_settings();
+    let library = store.load_meta();
+    b.both_marked(false);
+    settings.rom_dir = Some(b.link("linked"));
+    store.save_settings(&settings);
+    b.both_marked(true);
+    store.save_settings(&settings);
+    store.save_meta(&library);
+    let line = " settings.json: link not noted, PermissionDenied";
+    assert_eq!(b.log().matches(line).count(), 1, "{}", b.log());
+    assert!(!b.note().exists());
+    chmod(0o755);
+    b.play("new-game");
+    store.save_meta(&library);
+    assert!(b.note().is_file());
+    b.is_safe("new-game");
+    b.is_safe("road-rash");
+}
+
+/// N37, REQ-DATA-21b: the marks fail at a start.
+#[cfg(unix)]
+#[test]
+fn a_start_that_cannot_mark_leaves_the_note_for_the_next_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(b) = Bed::that_cannot_save("{}") else {
+        return;
+    };
+    b.app().set_rom_dir(Some(b.link("linked")));
+    let chmod = |mode| {
+        fs::set_permissions(b.game("road-rash"), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    chmod(0o555);
+    b.nothing_to_clean(&b.app());
+    assert!(b.note().is_file());
+    chmod(0o755);
+    b.nothing_to_clean(&b.app());
+    b.both_marked(true);
+    assert!(!b.note().exists());
+}
+
+/// N37 for a restore, and for a save that makes the marks which the start could not make.
+#[cfg(unix)]
+#[test]
+fn a_restore_and_a_save_also_mark_while_the_note_is_there() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(b) = Bed::that_cannot_save("{}") else {
+        return;
+    };
+    let zip = backup_of(&b, &[("data/settings.json", "{}")]);
+    let app = b.app();
+    app.set_rom_dir(Some(b.link("linked")));
+    b.both_marked(false);
+    b.settings_writable(true);
+    app.restore_backup(&zip).unwrap();
+    b.both_marked(true);
+    assert!(!b.note().exists());
+
+    let b = Bed::that_cannot_save("{}").unwrap();
+    b.app().set_rom_dir(Some(b.link("linked")));
+    let chmod = |mode| {
+        fs::set_permissions(b.game("road-rash"), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    chmod(0o555);
+    let app = b.app();
+    chmod(0o755);
+    b.settings_writable(true);
+    app.set_fetch_art(true);
+    b.both_marked(true);
+    assert!(!b.note().exists());
 }
