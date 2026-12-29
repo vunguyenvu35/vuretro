@@ -414,7 +414,7 @@ Command `data_notices` and event `data-notice` carry the same thing, always whol
              copied: boolean,           // a copy exists
              show: string | null } ],   // the copy, or the file that cannot be opened; null when not there
   unsaved: [ { id, file: "library" | "settings",   // at most one per file; empty: all is saved
-               tries: number,             // failed saves of this file since it began
+               tries: number,             // failed saves of this file in this run; never goes back
                why: "diskFull" | "cannotWrite" | "unreadable" | "away" | "appeared" | "notMarked" } ] }
 ```
 
@@ -446,12 +446,12 @@ Command `data_notices` and event `data-notice` carry the same thing, always whol
 | 8 | unsaved, `cannotWrite` | section 4 |
 | 9 | unsaved, `appeared`: a file of that name came after the start; it was left as it is | new: changes of this run are not kept; start vuretro again to use that file |
 | 10 | unsaved, `notMarked`: settings not saved because the game folders in `native/pc` cannot be changed | new |
-| 11 | settings are among `files` and the person may just have linked a folder | whether one more sentence is wanted: link it again after a restart |
+| 11 | `unsaved` has an entry for the settings and the person may just have linked a folder | whether one more sentence is wanted: link it again after a restart |
 | 12 | saved again after a notice | whether the notice just goes, or says it |
 
 Rules for the page:
 - `diskFull`, `cannotWrite` and `notMarked` say that closing "**can** lose" the changes, because of the last try. `appeared`, `unreadable` and `away` say that changes "are not kept" and what to do: the last try is refused too, unless that file is gone by then.
-- One file has one notice at a time. While the notice of state 5 or 6 is open, `unsaved` for the same file stays hidden. When it is closed, the page remembers `tries` of that file (0 when there is no entry); the entry is shown once `tries` is higher, and closing it by `id` ends it (18a, "told once"). The other file is told at any time.
+- One file has one notice at a time. While the notice of state 5 or 6 is open, `unsaved` for the same file stays hidden. When it is closed, the page remembers the last `tries` it saw for that file (0 when it saw none); the entry is shown once `tries` is higher, and closing it by `id` ends it (18a, "told once"). The other file is told at any time.
 
 ### 14.6 Failure cases and tests
 
@@ -468,7 +468,7 @@ Temporary folders and made-up data; all can run in CI except V2. "Red" means red
 | N36 | `.link-unsaved` cannot be made (`native/pc` mode 0555, unix): the folders there are marked, one log line; made at the next save of the library once it can be | same | R16 |
 | N37 | At a load the marks fail: `.link-unsaved` stays, nothing is offered; the next load marks and removes it. A restore while it is there: marked | same | R16 |
 | N4 to N8 | the start entries, as in section 6; also `away`, and `games` counts entries, not fields. No copy at the load, a later save makes it: `copied` true, `show` set, same `id`, one event. An `unreadable` entry goes when a save works | `data_health` tests; page | 16, 17 |
-| N9 | 100 failed saves: one entry, same `id`, `tries` 100; a good save: no entry; a new failure or another `why`: new `id`. Each `why` once. Settings that cannot be opened, then a full disk for the library: two entries, each with its cause; the library is saved: only the settings' entry stays, its `tries` unchanged | same | 18 |
+| N9 | 100 failed saves: one entry, same `id`, `tries` 100; a good save: no entry; a new failure (`tries` 101) or another `why`: new `id`. Each `why` once. Settings that cannot be opened, then a full disk for the library: two entries, each with its cause; the library is saved: only the settings' entry stays, its `tries` unchanged | same | 18 |
 | N19 | Pending written by `retry_within`; nothing waiting: the file is not touched | `data_health` tests | 20a, 20b |
 | N21 | The last try fails, or the lock is held by another thread: returns within the time, no panic | same | 20c |
 | N38 | The settings fail, the cause goes, a library save: both files are written | same | R8 |
