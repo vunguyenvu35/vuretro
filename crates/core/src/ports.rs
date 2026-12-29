@@ -141,6 +141,8 @@ pub struct NativeSpec {
     /// title bar) once it is open: for a game that takes the size of the whole display for its
     /// window. The app does it, for it is the app that has the permission to.
     pub zoom: bool,
+    /// With `zoom`: a window that fits is put in the middle of its display (WIN-41).
+    pub centre: bool,
 }
 
 /// A request to make a preview image without opening a window.
@@ -329,6 +331,9 @@ pub trait NativeInstaller: Send + Sync {
     ) -> Result<crate::pcprofile::ArchiveOutcome, crate::pcprofile::ArchiveIssue> {
         Err(archive_unavailable())
     }
+    /// WIZ-ARCHIVE: once at start-up, in the background: take the staging lock and remove what a
+    /// dead app left (REQ-WIZA-43). Never shows anything.
+    fn start_up(&self) {}
     /// WIZ-ARCHIVE: remove the staging of a job that will not be installed (idempotent).
     fn discard_pc_archive(&self, _job: &str) {}
     /// WIZ-ARCHIVE: install from the staging of `job` (`pick` is the `rel` of the outcome) like

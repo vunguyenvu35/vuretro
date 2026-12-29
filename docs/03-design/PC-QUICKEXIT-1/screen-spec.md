@@ -126,8 +126,8 @@ Placeholders: `{title}` the game's library title; `{n}` the run time; `{files}` 
 | QX2 | body, `cause` = `unknown` | `It ran for {n} seconds. No known cause was found; the log below may say more.` |
 | QX2b | body, no known cause, `{n}` = 1 | `It ran for 1 second. No known cause was found; the log below may say more.` |
 | QX2c | body, no known cause, `runSecs` = 0 | `It ran for less than a second. No known cause was found; the log below may say more.` |
-| QX3 | body, `cause` = `onlineFix` | `OnlineFix files were found next to the game ({files}). This copy needs the Windows Steam client running. A release with a built-in Steam emulator runs without it.` |
-| QX3b | body, OnlineFix, `files` empty | `OnlineFix files were found next to the game. This copy needs the Windows Steam client running. A release with a built-in Steam emulator runs without it.` |
+| QX3 | body, `cause` = `onlineFix` | `OnlineFix files were found next to the game ({files}). This copy needs the Windows Steam client running.` |
+| QX3b | body, OnlineFix, `files` empty | `OnlineFix files were found next to the game. This copy needs the Windows Steam client running.` |
 | QX4 | body, `cause` = `steamClient` (REQ-QEXIT-05) | `It could not reach the Steam client. This copy needs the Windows Steam client running.` |
 | QX5 | log label | `Log (the next launch replaces it)` |
 | QX6 | log path | `logShown` (home folder as `~`), else `log` |
@@ -137,7 +137,7 @@ Placeholders: `{title}` the game's library title; `{n}` the run time; `{files}` 
 Rules:
 - `{n}`: `runSecs` as sent (whole seconds, rounded down by the backend; 0..14 with the approved T = 15 s): 0 gives QX2c, 1 gives QX2b, 2..14 give QX2 with the number as digits. Any other value (not expected) also gives QX2, so no value leaves the body empty.
 - `{files}`: every name the backend sends (exactly as found on disk, sorted; the backend sends at most 4), joined with ", ".
-- QX2 does not guess a cause; it says that none was found (REQ-QEXIT-07). QX3 states the files as a fact about the folder (Q-02 = A). No string has a URL, a site, a release group or advice on where to get a copy (REQ-QEXIT-12). QX4 has no emulator sentence: without OnlineFix files the copy may be a bought Steam game that only needs Steam, and suggesting another release would go beyond REQ-QEXIT-12's limit (see section 10).
+- QX2 does not guess a cause; it says that none was found (REQ-QEXIT-07). QX3 states the files as a fact about the folder (Q-02 = A). No string has a URL, a site, a release group or advice on where to get a copy (REQ-QEXIT-12). No string suggests another release: QX3 and QX3b lost their sentence about one on 2026-12-29 at the stakeholder's word (QUICKEXIT-EMULATOR-1); `mockup.html` and its pictures still show it.
 - No raw tool output ever appears: no Wine or MoltenVK line, no `[S_API FAIL]`, no `c0000409`, no exit code, no hash (REQ-QEXIT-10). The only technical text is the log path.
 - `cause` `unknown`, or any value the UI does not know, gives QX2.
 
@@ -242,7 +242,7 @@ I designed first to an assumed payload `{quick_exit: bool, cause: "onlinefix" | 
 Consequences for this spec: the threshold is T = 15 s (D-1, approved by the stakeholder 2026-12-21; nothing in this design depends on the number beyond the `runSecs` range 0..14 that section 6 covers). ADR-007 option A was accepted on 2026-12-21 with these names, so section 6 and VQ-42 stand as written. The UI reads no log and lists no folder itself; the existing listener keeps working (REQ-QEXIT-15).
 
 ## 10. Open points
-- QX4 (Steam marker only) leaves out the emulator sentence on purpose (section 6). The spec says "same intent, without naming a crack"; I read the intent as "it needs the Steam client". If the BA reads it as requiring the emulator sentence too, the BA tells me and QX4 gets it; no other change.
+- QX4 (Steam marker only) says only that the copy needs the Steam client (section 6), and since 2026-12-29 so do QX3 and QX3b.
 - Esc / B close the card first on Home (section 5): decided, D-5 = A (stakeholder, 2026-12-21). It changes Home's Esc only while the card is shown (UI-09 V114 otherwise unchanged).
 - Not verified: nothing of the real page was rendered with the card (no scenario exists yet); the mockup's fonts are the machine's fallbacks for Inter and JetBrains Mono where those are not installed, so line breaks in the real page may differ by a word; heights in section 3 are from the mockup. Contrast values are computed from the tokens, not measured on screen. No pad or screen reader was tried.
 

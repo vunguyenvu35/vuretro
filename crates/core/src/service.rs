@@ -107,6 +107,23 @@ impl Drop for Busy<'_> {
     }
 }
 
+/// The cancel flag of the archive job that runs, given back when the job ends, also when it
+/// panics (a dead job is not running, and its flag must not reach the next one).
+struct CancelSlot<'a>(&'a Mutex<Option<Arc<AtomicBool>>>);
+
+impl<'a> CancelSlot<'a> {
+    fn fill(slot: &'a Mutex<Option<Arc<AtomicBool>>>, flag: Arc<AtomicBool>) -> CancelSlot<'a> {
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(flag);
+        CancelSlot(slot)
+    }
+}
+
+impl Drop for CancelSlot<'_> {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
 /// A game that is running; hand it back to [`App::wait_for_exit`] on a thread.
 pub struct Running {
     process: Box<dyn GameProcess>,
@@ -118,6 +135,8 @@ pub struct Running {
     pending: Vec<Event>,
     /// The window of the game is to be made as big as the screen allows (see `NativeSpec::zoom`).
     zoom: bool,
+    /// A window that fits is put in the middle of its display (see `NativeSpec::centre`).
+    centre: bool,
     /// The folder a Windows game was started from (`None` for every other kind of game): where a
     /// quick exit's cause is looked for (PC-QUICKEXIT-1).
     program_dir: Option<PathBuf>,
@@ -140,6 +159,11 @@ impl Running {
     /// Whether the window of the game is to be made as big as the screen allows once it is open.
     pub fn zoom(&self) -> bool {
         self.zoom
+    }
+
+    /// Whether a window of the game that fits is to be put in the middle of its display.
+    pub fn centre(&self) -> bool {
+        self.centre
     }
 
     /// The Wine prefix of a Windows game started from the library; `None` for every other game.
@@ -472,9 +496,7 @@ impl App {
                 env!("CARGO_PKG_VERSION"),
                 now(),
             )
-            .map_err(|e| {
-                format!("could not make a safety copy first, nothing was restored: {e}")
-            })?;
+            .map_err(|e| backup::no_safety_copy(&e))?;
         let summary = archive.restore_backup(Path::new(src))?;
         *self.settings.lock().unwrap() = self.store.load_settings();
         *self.meta.lock().unwrap() = self.store.load_meta();
@@ -2060,22 +2082,35 @@ impl App {
             return Err(ArchiveIssue::Busy);
         };
         let cancel = Arc::new(AtomicBool::new(false));
-        *self.archive_cancel.lock().unwrap() = Some(cancel.clone());
-        let done = installer.unpack_pc_archive(Path::new(file), name, &cancel, progress);
-        *self.archive_cancel.lock().unwrap() = None;
-        done
+        let _slot = CancelSlot::fill(&self.archive_cancel, cancel.clone());
+        installer.unpack_pc_archive(Path::new(file), name, &cancel, progress)
     }
 
     /// Stop the archive unpack that runs (no argument: one job at a time).
     pub fn cancel_pc_archive(&self) {
-        if let Some(flag) = self.archive_cancel.lock().unwrap().as_ref() {
+        if let Some(flag) = self
+            .archive_cancel
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
             flag.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Start-up work of the archive wizard (lock and sweep of leftovers); returns at once.
+    pub fn start_up(&self) {
+        if let Some(installer) = &self.native_installer {
+            installer.start_up();
         }
     }
 
     /// Whether an archive is being unpacked (the close guard of 3b asks).
     pub fn archive_job_running(&self) -> bool {
-        self.archive_cancel.lock().unwrap().is_some()
+        self.archive_cancel
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
     }
 
     /// Remove the staging of a job that will not be installed.
@@ -2143,6 +2178,7 @@ impl App {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.to_string());
         let zoom = std::cell::Cell::new(false);
+        let centre = std::cell::Cell::new(false);
         let dir = std::cell::RefCell::new(None);
         let prefix = std::cell::RefCell::new(None);
         let said = std::cell::RefCell::new(Vec::new());
@@ -2151,6 +2187,7 @@ impl App {
                 said.borrow_mut().push(line.to_string())
             })?;
             zoom.set(spec.zoom);
+            centre.set(spec.centre);
             // the folder it is started in: the one asked for, else the program's own (as spawn_native)
             *dir.borrow_mut() = spec
                 .cwd
@@ -2162,6 +2199,7 @@ impl App {
         })?;
         if let Some(r) = running.as_mut() {
             r.zoom = zoom.get();
+            r.centre = centre.get();
             r.program_dir = dir.into_inner();
             r.wine_prefix = prefix.into_inner();
             r.setup_lines = said.into_inner();
@@ -2382,6 +2420,7 @@ impl App {
                 env: Vec::new(),
                 stop: None,
                 zoom: false,
+                centre: false,
             })
         })
     }
@@ -2514,6 +2553,7 @@ impl App {
             played_secs: None,
             pending: Vec::new(),
             zoom: false,
+            centre: false,
             program_dir: None,
             wine_prefix: None,
             setup_lines: Vec::new(),

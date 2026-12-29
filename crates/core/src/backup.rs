@@ -8,6 +8,22 @@ use std::path::{Component, Path, PathBuf};
 /// Version of the backup layout. A newer one is refused by an older app.
 pub const FORMAT: u32 = 1;
 
+/// The first line of the message of a backup that has not enough room.
+pub const NO_ROOM: &str = "Not enough room for the backup";
+
+/// The message of a restore that could not make its safety copy, for the message `e` of that copy.
+pub fn no_safety_copy(e: &str) -> String {
+    if e.starts_with(NO_ROOM) {
+        "Not enough room for a copy of what you have now\n\
+         Nothing was restored. Free some space, then restore again."
+    } else {
+        "Vuretro could not make a copy of what you have now\n\
+         Nothing was restored. Check that your account can change the “backups” folder, then \
+         restore again."
+    }
+    .to_string()
+}
+
 /// Top-level entries of the data folder a backup may hold. Anything else in a backup file
 /// is ignored on restore (ROMs, BIOS and cores are never part of one).
 pub const ALLOWED: &[&str] = &[

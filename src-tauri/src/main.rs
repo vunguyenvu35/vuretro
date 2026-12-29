@@ -5,6 +5,7 @@
 //! the use cases of `vuretro-core`, and those are handed to Tauri.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod closeguard;
 mod commands;
 mod front;
 mod gamepad;
@@ -12,6 +13,7 @@ mod menu;
 mod platform;
 mod state;
 
+use closeguard::{CloseGuard, Verdict};
 use state::Shell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -85,6 +87,33 @@ fn build_app() -> App {
     }
 }
 
+/// REQ-WIZA-44: ask once whether to quit while an archive is being unpacked (the Designer's S14
+/// strings). Until the page shows this as its own dialog (step 5b) the question is the system's,
+/// with the same words.
+fn ask_to_quit(app: &tauri::AppHandle, guard: &Arc<CloseGuard>) {
+    use tauri::Manager;
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    let (handle, guard) = (app.clone(), guard.clone());
+    app.dialog()
+        .message(closeguard::MESSAGE)
+        .title(closeguard::TITLE)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            closeguard::QUIT_LABEL.into(),
+            closeguard::KEEP_LABEL.into(),
+        ))
+        .show(move |quit| {
+            if quit {
+                guard.quit_chosen();
+                // it must not go on writing while Steam closes; what is left of the partial files
+                // goes at the next start
+                handle.state::<Shell>().app.cancel_pc_archive();
+                handle.exit(0);
+            } else {
+                guard.keep_chosen();
+            }
+        });
+}
+
 fn main() {
     let pad_names_file = app_paths().config_dir().join("pad_names.json");
     let shell = Shell {
@@ -96,6 +125,7 @@ fn main() {
         ))),
         pad_names_file,
     };
+    let guard = Arc::new(CloseGuard::new());
     let pads = shell.pads.clone();
     let pad_names = shell.pad_names.clone();
     let dongle_waiting = shell.dongle_waiting.clone();
@@ -121,9 +151,30 @@ fn main() {
         .manage(shell)
         .menu(menu::build)
         .on_menu_event(|app, event| menu::handle(app, event.id().as_ref()))
+        .on_window_event({
+            let guard = guard.clone();
+            move |window, event| {
+                use tauri::Manager;
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    // asked here, while the window is still there
+                    let app = window.app_handle();
+                    match guard.request(app.state::<Shell>().app.archive_job_running()) {
+                        Verdict::Allow => {}
+                        Verdict::Hold => api.prevent_close(),
+                        Verdict::Ask => {
+                            api.prevent_close();
+                            ask_to_quit(app, &guard);
+                        }
+                    }
+                }
+            }
+        })
         .setup(move |app| {
             use tauri::Manager;
-            commands::steam::watch(app.handle().clone(), app.state::<Shell>().app.clone());
+            let core = app.state::<Shell>().app.clone();
+            // the staging lock and the sweep of what a dead app left (REQ-WIZA-43); returns at once
+            core.start_up();
+            commands::steam::watch(app.handle().clone(), core);
             gamepad::spawn(
                 app.handle().clone(),
                 pads.clone(),
@@ -252,7 +303,7 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("error while running vuretro")
-        .run(on_run_event);
+        .run(move |app, event| on_run_event(app, event, &guard));
 }
 
 /// Steam was closed for the quit (the next request to quit passes).
@@ -260,32 +311,51 @@ static STEAM_CLOSED: AtomicBool = AtomicBool::new(false);
 /// Steam is being closed for the quit.
 static STEAM_CLOSING: AtomicBool = AtomicBool::new(false);
 
-/// STEAM-1 (REQ-STEAM-26): a quit while Steam or its setup runs closes Steam first, with the
-/// windows hidden, then quits; the wait is bounded by the adapter.
-fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
-    use commands::steam::{quit_step, QuitStep};
+/// A request to quit: `closeguard::on_exit` decides, this carries it out. Closing Steam
+/// (STEAM-1, REQ-STEAM-26) hides the windows first; the wait is bounded by the adapter.
+///
+/// A restart by an update passes at once (tauri ignores `prevent_exit` for it): no window is
+/// hidden and Steam is left running; the new version finds it by its processes and takes it over.
+fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent, guard: &Arc<CloseGuard>) {
+    use closeguard::{on_exit, Exit, SteamQuit};
     use tauri::Manager;
-    let tauri::RunEvent::ExitRequested { api, .. } = event else {
+    let tauri::RunEvent::ExitRequested { code, api, .. } = event else {
         return;
     };
-    if STEAM_CLOSING.load(Ordering::SeqCst) && !STEAM_CLOSED.load(Ordering::SeqCst) {
-        api.prevent_exit();
-        return;
-    }
     let core = app.state::<Shell>().app.clone();
-    let closed = STEAM_CLOSED.load(Ordering::SeqCst);
-    if quit_step(closed, !closed && core.steam_needs_shutdown()) == QuitStep::CloseSteamFirst {
-        api.prevent_exit();
-        STEAM_CLOSING.store(true, Ordering::SeqCst);
-        for window in app.webview_windows().values() {
-            let _ = window.hide();
+    let steam = if STEAM_CLOSED.load(Ordering::SeqCst) {
+        SteamQuit::Closed
+    } else if STEAM_CLOSING.load(Ordering::SeqCst) {
+        SteamQuit::Closing
+    } else {
+        SteamQuit::Idle
+    };
+    let restart = code == Some(tauri::RESTART_EXIT_CODE);
+    if restart {
+        // an unpack that began while the update was downloaded
+        core.cancel_pc_archive();
+    }
+    let unpack = || guard.request(core.archive_job_running());
+    match on_exit(steam, restart, unpack, || core.steam_needs_shutdown()) {
+        Exit::Allow => {}
+        Exit::Hold => api.prevent_exit(),
+        Exit::Ask => {
+            api.prevent_exit();
+            ask_to_quit(app, guard);
         }
-        let app = app.clone();
-        std::thread::spawn(move || {
-            core.steam_shutdown();
-            STEAM_CLOSED.store(true, Ordering::SeqCst);
-            app.exit(0);
-        });
+        Exit::CloseSteam => {
+            api.prevent_exit();
+            STEAM_CLOSING.store(true, Ordering::SeqCst);
+            for window in app.webview_windows().values() {
+                let _ = window.hide();
+            }
+            let app = app.clone();
+            std::thread::spawn(move || {
+                core.steam_shutdown();
+                STEAM_CLOSED.store(true, Ordering::SeqCst);
+                app.exit(0);
+            });
+        }
     }
 }
 

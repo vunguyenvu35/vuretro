@@ -11,6 +11,7 @@ Role: engineer
 # Handoff — <ID> r<N>
 - Branch:   Commit (head hash, all work committed):   Environment run on:
 - Clean handoff (PRO-34): `git status --porcelain` empty: yes/no; scoped tests run on a clean `git archive` extract of the head above: result:
+- Page build (PRO-41, only when the page changed): key of `tools/build-once.sh build`:   `main` merged in at:
 - Estimate and actual time (PRO-37):   Parts done by child agents:   Context note updated: yes/no
 ## 1. Done (by requirement/task)
 ## 2. How to build, run and check (copy-pasteable commands)

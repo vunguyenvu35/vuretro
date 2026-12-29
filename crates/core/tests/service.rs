@@ -84,6 +84,8 @@ struct World {
     /// What the fake archive was asked to do, in order.
     archive_calls: Vec<String>,
     backup_format: u32,
+    /// What a backup fails with.
+    backup_fails: Option<String>,
     art_calls: Vec<(String, String)>,
     dat_entries: usize,
 }
@@ -1991,6 +1993,9 @@ impl Archive for FakeArchive {
             dest.display().to_string().replace('\\', "/"),
             includes.join(",")
         ));
+        if let Some(e) = self.0 .0.lock().unwrap().backup_fails.clone() {
+            return Err(e);
+        }
         Ok(vuretro_core::backup::BackupSummary {
             path: dest.to_string_lossy().into(),
             files: 3,
@@ -2073,6 +2078,35 @@ fn restoring_makes_a_safety_copy_first_and_reloads_what_the_app_holds() {
         a.toggle_favorite("/x".into()),
         "toggling again starts from the restored state"
     );
+}
+
+// REQ-BACKUP-09e, 09f; screen spec, 3b
+#[test]
+fn a_restore_without_a_safety_copy_says_that_nothing_was_restored_and_why() {
+    let cases = [
+        (
+            "Not enough room for the backup\nThe new backup needs room beside the older one. Free some space, or save it in another place.\nYour older backup is unchanged.",
+            "Not enough room for a copy of what you have now\nNothing was restored. Free some space, then restore again.",
+        ),
+        (
+            "cannot read a file: Permission denied\nYour older backup is unchanged.",
+            "Vuretro could not make a copy of what you have now\nNothing was restored. Check that your account can change the “backups” folder, then restore again.",
+        ),
+    ];
+    for (cause, told) in cases {
+        let f = ready_world();
+        let a = backup_app(&f);
+        f.0.lock().unwrap().backup_fails = Some(cause.into());
+        assert_eq!(a.restore_backup("/in/b.zip").unwrap_err(), told);
+        let calls = f.0.lock().unwrap().archive_calls.clone();
+        assert!(
+            calls.len() == 1 && calls[0].starts_with("create "),
+            "{calls:?}"
+        );
+        // a backup that the person asked for is told as the archive says it
+        let e = a.create_backup("/out/b.zip", BackupOptions::default());
+        assert_eq!(e.unwrap_err(), cause);
+    }
 }
 
 #[test]
@@ -2883,6 +2917,7 @@ impl NativeInstaller for FakeNative {
             }
         }
         log("copying the game");
+        let centre = disc.to_string_lossy().contains("centred");
         if disc.to_string_lossy().contains("counted") {
             // which preparation of this game it is
             let name = format!("prepare {}", disc.display());
@@ -2900,7 +2935,8 @@ impl NativeInstaller for FakeNative {
             cwd: Some(self.root.join("pc/g/game")),
             env: vec![("WINEPREFIX".into(), "/p".into())],
             stop: None,
-            zoom: false,
+            zoom: centre,
+            centre,
         })
     }
 
@@ -2937,6 +2973,10 @@ impl NativeInstaller for FakeNative {
             .lock()
             .unwrap()
             .push(format!("unpack {}", file.display()));
+        // a file named `panic` makes the unpack panic (its cancel flag must not outlive it)
+        if file.to_string_lossy().contains("panic") {
+            panic!("the unpack panicked");
+        }
         // a file named `wait` runs until it is cancelled
         if file.to_string_lossy().contains("wait") {
             for _ in 0..500 {
@@ -2966,6 +3006,9 @@ impl NativeInstaller for FakeNative {
     }
     fn discard_pc_archive(&self, job: &str) {
         self.runs.lock().unwrap().push(format!("discard {job}"));
+    }
+    fn start_up(&self) {
+        self.runs.lock().unwrap().push("start_up".into());
     }
     fn install_pc_archive(
         &self,
@@ -3328,6 +3371,21 @@ fn a_running_windows_game_names_its_prefix_and_every_other_game_has_none() {
     a.add_native_game("Own", &some_program(), vec![]).unwrap();
     let native = a.launch_native("own").unwrap().unwrap();
     assert_eq!(native.wine_prefix(), None);
+}
+
+// WIN-41: the running game says whether its window is to be centred
+#[test]
+fn a_running_windows_game_says_whether_its_window_is_centred() {
+    let (pc, _, _) = pc_world(false);
+    pc.install_core("wine", |_| {}).unwrap();
+    for (rom, centre) in [
+        ("/roms/pc/centred.iso", true),
+        ("/roms/pc/roadrash.iso", false),
+    ] {
+        let running = pc.launch_game(rom.into(), None).unwrap().expect("it runs");
+        assert_eq!((running.zoom(), running.centre()), (centre, centre));
+        pc.wait_for_exit(running);
+    }
 }
 
 // STEAM-KEYFOCUS-1 (tech design 9 M1, T10): the shell yields the front to Wine only when
@@ -3763,6 +3821,36 @@ fn an_archive_unpack_hands_its_reports_on_and_one_runs_at_a_time() {
         3,
         "the Busy one never reached the installer"
     );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_panicking_unpack_gives_the_job_back_and_the_next_one_has_a_clean_flag() {
+    // WIZ-ARCHIVE-4A-CANCELRESET
+    let (app, root, _runs) = native_world("archive-panic", vec![], false);
+    let app = Arc::new(app);
+    let a2 = app.clone();
+    let died =
+        std::thread::spawn(move || a2.unpack_pc_archive("/dl/panic.zip", "P", &|_| {})).join();
+    assert!(died.is_err(), "the fake panics");
+    assert!(
+        !app.archive_job_running(),
+        "a dead job is not running: the close guard must not ask for it"
+    );
+    // a cancel with nothing running must not carry over to the next job
+    app.cancel_pc_archive();
+    assert!(app.unpack_pc_archive("/dl/g.zip", "G", &|_| {}).is_ok());
+    assert!(!app.archive_job_running());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn start_up_goes_to_the_port_once() {
+    let (app, root, runs) = native_world("archive-startup", vec![], false);
+    app.start_up();
+    assert_eq!(runs.lock().unwrap().as_slice(), ["start_up"]);
     std::fs::remove_dir_all(root).unwrap();
 }
 

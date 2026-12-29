@@ -22,13 +22,13 @@ The PM classifies every new request before it enters the backlog:
 | Question, clarification | answered directly; if it leads to a change, it becomes a backlog item |
 | Needs the user's decision | decision request `docs/06-governance/decisions/CD-NNN.md`, with a deadline; the blocked item says which CD |
 
-States: New → Triaged (type, level, requester recorded) → Ready (Definition of Ready met) → Selected (the user's choice) → In progress → Awaiting test → Done; side states Blocked (with the reason, often a CD) and Cancelled (with the reason, never deleted). An agent never starts an item that is not Selected, however small or urgent it looks.
+States: New → Triaged (type, level, requester recorded) → Ready (Definition of Ready met) → Selected (the user's choice) → In progress → Awaiting test → Done; side states Blocked (with the reason, often a CD), Deferred (weekly ceiling, PRO-44: the reset time and what is left) and Cancelled (with the reason, never deleted). An agent never starts an item that is not Selected, however small or urgent it looks.
 
 **Definition of Ready:** requirements or criteria with IDs; acceptance criteria written; the tests planned; no unfinished dependency; no open CD. **Definition of Done:** spec updated; tests green; checked by another role (the Tester); no licence or non-negotiable rule broken; documents (guide, UI.md, ARCHITECTURE, CHANGELOG when the user sees it) updated; and the affected document of the standard set (SRS, SAD, data dictionary, interface spec, test plan, RTM, glossary; PRO-33) is updated and the Tester checks it, or the item says why none is affected.
 
 **One flow, one item.** A flow carries one backlog ID everywhere (at level 2, or where a branch is already used, branch `<type>/<ID>-<short-name>`; reports `<date>-<type>-<ID>-r<N>.md`, in `docs/<NN>/reports/<role>/` of the role that writes them). Anything else found goes to a new item, not into the running flow. An item bigger than about five days is split by the BA/PM into items that can be delivered and tested alone. A flow closes when the user has accepted it, the documents are updated and every follow-up has its own backlog item.
 
-## Seven steps (level 2: a feature)
+## Seven steps (level 2 with the full team; when: PRO-43)
 
 | # | Role | Receives | Produces | Gate to the next step |
 |---|---|---|---|---|
@@ -48,11 +48,27 @@ There are no shortcuts except: no architecture change skips step 2 (the TA recor
 |---|---|---|---|---|
 | 0 Quick fix | typo, wording, a data entry in a JSON file, a library patch bump | under ~30 min; no behaviour change the user sees; no security/data/API impact | Engineer fixes, existing tests green → Tester confirms (runs tests, reads the diff) → PM merges | small-work ticket in the commit/PR text + one backlog line |
 | 1 Small task | minor bug, small tweak | half a day at most; behaviour fits in 1–3 sentences; no escalation condition | PM writes criteria → Engineer writes a failing test, then fixes → Tester tests → PM merges | small-work ticket `docs/06-governance/templates/small-work-ticket.md` |
-| 2 Feature | everything else | size M/L or any escalation condition | the seven steps | the full set |
+| 2 Feature | everything else | size M/L or any escalation condition | the default path (PRO-43, below); the seven steps when a condition of "When the full team is needed" holds | default path: decision request, short spec, handoff and test reports; full team: the full set |
 
-**TA involvement.** The TA enters at level 2 and at any item that changes a data format, an API, a dependency, a performance-sensitive path or cross-platform behaviour: design and ADR proposal after the BA spec and the Designer's design, before the Engineer's plan. At level 0/1 the TA is involved only on escalation.
+**TA involvement.** The TA enters at level 2 with the full team and at any item that changes a data format, an API, a dependency, a performance-sensitive path or cross-platform behaviour: design and ADR proposal after the BA spec and the Designer's design, before the Engineer's plan. At level 0/1 the TA is involved only on escalation.
 
-**Escalation conditions (straight to level 2):** touches authentication, secrets, personal data; changes a stored data format, an API or a profile/recipe format; changes what the user sees by default or needs the stakeholder to decide; criteria cannot be written in 1–3 sentences; the estimate exceeds the level; or it FAILs twice. If a role finds one midway, it stops and asks the PM.
+**Escalation conditions (straight to level 2):** touches authentication, secrets, personal data; changes a stored data format, an API or a profile/recipe format; changes what the user sees by default or needs the stakeholder to decide; criteria cannot be written in 1–3 sentences; the estimate exceeds the level; or it FAILs twice (then see "Limit of FAIL rounds"). If a role finds one midway, it stops and asks the PM.
+
+**Default path for level 2 (PRO-43; handbook 4.8, 4.9).** One agent writes, another checks with a clean context, and every decision is in a file.
+1. The item has its ID and is Selected.
+2. The Engineer writes a short spec with IDs and verifiable criteria in `docs/01-business-analysis/spec/`; the PM checks that the criteria can be verified before code starts, and the user's answers in the decision request are the approval. Business questions go through the PM into a decision request before any code, and the work waits for the answers. What could not be asked is marked as an assumption and listed for confirmation.
+3. An item with a screen keeps the Design gate: the Designer's spec and mockup come first.
+4. The Engineer writes the failing tests, then the code, on a branch, and the handoff report.
+5. The Tester checks with a clean context, then the PM merges. All gates, the scoped checks and the limit of FAIL rounds stay as they are.
+
+**When the full team is needed (PRO-43).** The seven steps apply when any of these holds; the PM writes which one in the backlog line:
+- it touches authentication, permissions, payment, secrets or personal data;
+- it changes a stored data format (also a profile or recipe format), a migration, an API or an ABI;
+- it needs evidence for an audit: a trace from requirement to test and approver;
+- its domain rules are too many for one agent to hold (for example Wine and game compatibility rules that need the domain expert);
+- the score of handbook 4.12 is 9 or more, or it had its second FAIL on the default path.
+
+Items already in progress finish on the path they started on.
 
 **Never skipped, even at level 0:** a backlog item with an ID; work on a branch or in a separate change that the author does not merge alone; all existing tests green; a different agent (the Tester) confirms; a trail (ticket, or a commit that names the item).
 
@@ -67,6 +83,12 @@ There are no shortcuts except: no architecture change skips step 2 (the TA recor
 - Handoff report: "self-check results — not a PASS confirmation"; spec gaps are reported, expected values in tests are never edited to turn them green.
 - Design gate (UI): an item that has a screen (any change a person sees) must have a design before step 3: a screen spec (`docs/03-design/templates/screen-spec.md`) and a mockup image (PNG), both in `docs/03-design/<ITEM>/`. The Designer writes them (since 2026-12-08; the Engineer no longer authors the screen spec), with the visual checks as measurable criteria (element, property, value, tolerance; states expanded/narrow/rail/hover/focus, light/dark); for a UI item at level 1/2 the Designer works before the tests are written, and the Engineer implements to that spec; for a new screen the user approves the design before it is built. The Engineer makes screenshots of the real page with `node scripts/ui-shots.mjs` (after `npm run build`; no app and no user data are touched) and saves them next to the mockup. The Designer reviews them against the mockup and lists differences; the Tester verifies the measurable criteria on them and records the comparison in the test report; a `Look` case is "unrun" only if the screenshot could not be made.
 - Defect rounds are numbered r1, r2…; severities: blocker, major, minor, trivial.
+- **Limit of FAIL rounds (PRO-41).** Only the Tester's FAIL counts, per item, from 2026-12-29 on; earlier ones do not count.
+  - **First:** the Engineer fixes, a new round.
+  - **Second:** the fixing stops. Level 0 or 1 is raised to level 2; a level 2 item is split by the PM with the BA into 2 or 3 smaller ones. Each has its own ID, criteria and test, and stays Selected. Every criterion of the parent is in at least one part, and the parent closes only when all parts have a PASS.
+  - **Third, also in a part:** back to the last good state, and the PM asks the user: another way, less scope, or stop.
+  - **Good state:** after a merge with code that green scoped checks cover (CD-006; not the full suite), the PM sets the annotated tag `good/<ID>` on it. Its text names the checks that were run and the page's key. These tags stay on this Mac and are never pushed. Before the first such tag, the last merge on `main` counts.
+  - **Going back rewrites nothing:** a new branch from the tag; the failed branch and its reports stay. What is already on `main` is taken back with `git revert`. No force-push, and no tag is moved.
 - Batching (PRO-22): several level-0 items of the same kind (five typos, three patch bumps) may share one change, each keeping its own ID in the ticket; never batch different kinds, because one FAIL holds the whole batch.
 - History (PRO-22): never rewrite history that has been handed over or merged (no `--force`, no rebase or amend after handover); fix with a new commit. Amend or rebase only on your own unshared branch.
 - Environment (PRO-22): installing or upgrading tools (toolchain versions, system libraries, global packages) is done only by the PM, with the commands logged in the report; other roles ask for it. Installing the project's own locked dependencies (`npm ci`, `cargo fetch`) is part of building and is allowed to every role.
@@ -86,41 +108,91 @@ There are no shortcuts except: no architecture change skips step 2 (the TA recor
 ## Aids from the handbook v1.1 (reference for the PM; they add no gate)
 **Golden rules (handbook E.2).** The fourteen rules are already in `AGENT.md` and this file; two are read as this project decided: rule 13 ("the PM runs the full suite after every merge") is the scoped check of the decision table (CD-006), and rule 14 (fast lane) is not adopted (CD-003 Q2 A).
 
-**Token economy (handbook 4.11, rules 1-8).** Already in force: levels by the condition table (1), minimal context pack (2), machine checks first, the Tester reads the local check results and the diff (4), short reports (5), batching (7), a second FAIL escalates (8). Not in force and not required: "do not call a second agent" (3; this project keeps the author and the Tester apart, CD-003 Q2 A) and a budget per level (no tokens column, CD-003 Q3 B). Rule 6, a smaller model for level 0-1 work and test reruns and a stronger one for level 2 analysis and design, is a choice of whoever launches the agent; the PM may suggest it in a delegation.
+**Token economy (handbook 4.11, rules 1-8).** Already in force: levels by the condition table (1), minimal context pack (2), machine checks first, the Tester reads the local check results and the diff (4), short reports (5), batching (7), a limit of FAIL rounds (8, PRO-41). Not in force and not required: "do not call a second agent" (3; this project keeps the author and the Tester apart, CD-003 Q2 A) and a budget per level (no tokens column, CD-003 Q3 B). Rule 6, a smaller model for level 0-1 work and test reruns and a stronger one for level 2 analysis and design, is a choice of whoever launches the agent; the PM may suggest it in a delegation.
 
 **Scoring (handbook 4.12; the handbook marks it as reference, not mandatory).** An aid at intake when the level is unclear, never a replacement for the level table or the escalation conditions, which stay a veto above any score. Score 0, 1 or 2 for size (up to 30 lines and 3 files / about half a day / larger), behaviour the user sees (none / one sentence / new or changed flow), clarity of the request (criteria exist / writable in 1-3 sentences / not yet), test coverage of the changed area (full / partial / none), blast radius (1 module / 2-3 / many or external) and reversibility (revert is enough / data or config to clean / hard). Total 0-2: level 0; 3-5: level 1 (one agent works, one checks); 6-8: level 1-2 with the BA, Engineer and Tester; 9-12: level 2, all steps; too big for one item: the BA splits it. The PM may note the score in the backlog line. No anchors yet: pick them at the next retro from past items, and adjust after about 20 items.
 
 ## Delegation instruction (seven parts)
 Role · Task and ID · Read first (point to files, do not paste) · Outputs (file and template) · Limits (what it must not do) · Done criteria (checkable by someone else) · When to stop and report. It also names the context note and asks for the estimate and split (PRO-37). One instruction, one role, one task; a business choice goes first into a decision request. A prompt that builds Rust also carries the command of PRO-40 (below).
 
-**Role guarantee (PRO-19).** Every delegation sets `subagent_type` to the role of the task: pm, ba, designer, ta, engineer, tester or domain-expert; the general-purpose agent is never used for a role's work. The first line of every handoff, test, design and defect report and of every subagent hand-back is `Role: <role name>`. A report without that line is treated as run with the wrong role: the PM or main session re-delegates the task to the right role.
+**Role guarantee (PRO-19).** Every delegation sets `subagent_type` to the role of the task: pm, ba, designer, ta, engineer, tester or domain-expert (only exception: the two helpers of PRO-42); the general-purpose agent is never used for a role's work. The first line of every handoff, test, design and defect report and of every subagent hand-back is `Role: <role name>`. A report without that line is treated as run with the wrong role: the PM or main session re-delegates the task to the right role.
+
+**Two small helpers (PRO-42).** `scribe` and `test-runner` run on a small model (haiku) and take over writing and running, never deciding.
+
+| Helper | Called by | Does | Who decides and checks |
+|---|---|---|---|
+| `scribe` | the PM only | writes the exact words it is given into the backlog, a progress line or the CHANGELOG, in the PM's worktree | the PM decides state, level and words, reads the whole `git diff` before the commit, and commits |
+| `test-runner` | the Tester only | runs the exact commands it is given and reports exit codes, printed counts and failures | the Tester chooses the commands, reads the output file and not only the report, and alone says PASS or FAIL |
+
+- **The call:** one complete sentence of task with all paths, words or commands, no background story; a new agent each time, never continued. No estimate, no context note.
+- **They are helpers, not roles.** They own no step, no gate and no document. The caller answers for the result, and the step still belongs to the caller's role (PRO-19): a role's work is never given to them. `subagent_type` is the helper's name, the report starts with `Role: scribe` or `Role: test-runner`, and the caller's report names what a helper did.
+- **One level deep:** the caller is the role's own agent, not a child of it. They count among the 3 agents at a time and start none. A test-runner's heavy commands take the lock of PRO-41.
+- **When not:** if writing the call takes as long as the work, do it yourself. A wrong result is done again by the caller, not by a second call.
+- **Tally**, one line per use, kept by the PM from the callers' reports. After about five uses the PM tells the coordinator the numbers.
+
+| Date | Helper | Task | Right first time, or done again (why) |
+|---|---|---|---|
 
 **Master-expert framing (PRO-20).** Every delegation prompt opens with one sentence that states the role as a master expert in its field (for the Designer, in the domain of the screen being asked for), and then gives the `Role: <role>` first-line instruction. The role definitions in `.claude/agents/` (canonical) and their tool-neutral copy in `.agent/roles/` carry the same framing.
 
 **Short runs, child agents, shared context (PRO-37).**
 - **Estimate first.** Before starting, each agent states an estimate in minutes and its split. One run lasts at most 30 to 45 minutes, and so does a single long command (a build, a soak); anything larger is split before it starts. A run that overruns stops at a clean point and hands back what is done, the evidence and what is left. This is an estimate of one run, not of the plan (CD-004 Q1 B stays).
-- **Child agents.** A role may start child agents of its own role only, one level deep (the prompt tells the child that it is one, and a child starts none), at most 3 at a time. Parallel only for independent parts; one writer per set of files, each writer in its own worktree; Rust builds take turns (PRO-40). The parent checks and joins the results, signs the one report and names the parts; its children's worktrees fall under PRO-36.
+- **Child agents.** A role may start child agents of its own role only (the PM also a `scribe`, the Tester also a `test-runner`, PRO-42), one level deep (the prompt tells the child that it is one, and a child starts none), at most 3 at a time. Parallel only for independent parts; one writer per set of files, each writer in its own worktree; Rust builds take turns (PRO-40). The parent checks and joins the results, signs the one report and names the parts; its children's worktrees fall under PRO-36.
 - **No gate is skipped.** One parent Tester gives the single verdict and rechecks the evidence of the parts. Only the PM merges, and only one PM writes to `main` at a time.
 - **Shared context.** Each item has one context note, `context/<ID>.md` beside the backlog in `docs/04-wbs/`, on the item's branch (template `templates/context-note.md`, at most 80 lines): what was read and what it says (`file:line`), findings, decisions, commands with results, what not to read again. Every agent of the cycle reads it first. One writer at a time: a child, or a role without write access, puts its lines in its hand-back and the parent or the next writer adds them. At level 0 the ticket or the backlog row serves. The PM deletes the note at the clean-up of PRO-36, once what must last is in the spec, the ADR or the reports.
 - **Continue or start fresh.** An agent that already knows the item is continued by message while its context is not too full; otherwise a fresh one starts with the note.
-- **Independence.** A Tester may take facts from the note (where things are, how to run them), never the Engineer's conclusions as proof.
+- **Independence, clean context (PRO-43; handbook 4.4).** The Tester reads the spec, the diff, the handoff report and the check results, not the Engineer's conversation, drafts or reasoning. From the context note the Tester takes only facts (where things are, how to run them), never a conclusion as proof. The first test round of an item is a new Tester agent. For an item that needs the full team, use another model for the Tester when the tool allows it, and name the model in the test report.
 - What enforces it: the `Agent` tool in the role files only makes it possible. "Same role only" and "one level" are written rules, because Claude Code ignores a type limit such as `Agent(engineer)` inside a subagent and has no time limit setting (its documentation, read 2026-12-24, not tried here). A hook could enforce the role; none is added.
 
-**Light builds: one at a time, in shared folders (PRO-40, with PRO-32).** The Mac must not overheat. Every role that builds Rust uses this command (macOS; elsewhere plain `cargo`):
+**Weekly ceiling of the account (PRO-44; handbook 4.14).** All projects share one weekly limit; the ceiling is 80 %. A hook on this Mac (`~/.claude/usage-guard/`, outside this repository) measures it and acts:
+
+| Weekly use | Handing out work | What the team does |
+|---|---|---|
+| up to 75 % | allowed; a warning when use is ahead of an even pace | ahead of the pace: priority items only |
+| from 75 % | blocked, except to finish an item in progress: put `[finish <ID>]` in the instruction or message | bring running work to a safe stop |
+| from 80 % | all blocked; a running agent has 15 more tool calls to commit and hand off, then stops | only the user can reopen |
+
+- A blocked hand-out is not tried again in another way. The PM records the item as **Deferred** with the reset time and what is left to do.
+- After the reset the PM proposes one order for the Deferred items; they go on when the user has approved it, not all at once.
+- `~/.claude/usage-guard/usage-guard.py status` shows the figure. Only the user runs `allow-until`.
+
+**Heavy work off this Mac (PRO-45; handbook 4.15).** Work that needs neither interaction nor this Mac may move to CI or a cloud session. Scoped checks while working, macOS app builds, signing, real games and Wine, and any private data (saves, ROMs, BIOS files) stay here. CI is off: before it is switched on again, the user sets a monthly spending limit. Green CI replaces a run by hand, never the Tester's PASS or the PM's merge.
+
+**Light builds: one heavy job on the whole Mac, shared builds (PRO-40, PRO-41, with PRO-32).** The Mac must not overheat. Every role runs heavy work only through `tools/build-once.sh` (macOS; elsewhere plain `cargo` and `npm`). Rust, from the root of the worktree or extract:
 
 ```
+export BUILD_ROLE=engineer        # or tester, pm
 C=/Users/vunguyenvu/Projects/myapp/vuretro/.claude/cargo-target
-lockf -k $C/.one-build taskpolicy -c utility env CARGO_BUILD_JOBS=3 CARGO_TARGET_DIR=$C/root \
-  CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1" cargo ...
+tools/build-once.sh run taskpolicy -c utility env CARGO_BUILD_JOBS=3 \
+  CARGO_TARGET_DIR=$C/root CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1" cargo ...
 ```
 
-- **One build at a time,** low priority, 3 jobs. A second one waits for the lock by itself. A script that builds (`scripts/smoke.sh`, an app build) runs under the same lock as a whole; nothing inside it takes the lock again, or it waits for ever. `cargo fmt` builds nothing and needs no lock.
+- **One lock,** the script's own; the old one (`.one-build`) is gone since 2026-12-29. A branch without the script calls that of the main checkout by its full path; `run` works from any folder.
+- **Heavy** is: every `cargo` command except `cargo fmt`, `scripts/smoke.sh`, an app build, the whole `npm test`, a long set of page pictures. Single `node --test` files are not.
+- **One at a time,** for all projects of this user account, low priority, 3 jobs. A second one waits by itself and names the holder. After 30 minutes it gives up with exit 75: report it, never build outside the script. A long wait belongs in the background. A script that builds runs under one hold as a whole. The stakeholder's `make dev` does not take the lock.
 - **Two shared folders:** `root` for the workspace, `tauri` for `src-tauri` (its own workspace). None per item or per extract. They are git-ignored and apart from `target/`, which belongs to the stakeholder's `make dev`.
-- **Old builds:** cargo takes a source file with an older time for built, also when another checkout built it. So a set of checks that decides (handoff, test, merge) first touches the sources of its checkout or extract (`find crates src-tauri/src -name '*.rs' -exec touch {} +`) and then runs as one script under one hold of the lock. While working, touch and repeat when a result looks strange.
+- **Old builds:** cargo takes a source file with an older time for built, also when another checkout built it. So a set of checks that decides (handoff, test, merge) runs as one script under one hold of the lock, and **the first line of that script** touches the sources of its checkout or extract (`find crates src-tauri/src -name '*.rs' -exec touch {} +`). Not before the lock: while waiting for it another checkout's build can come between (seen 2026-12-29). While working, touch and repeat when a result looks strange.
 - **A test that fails only because it is slow** is repeated alone without `taskpolicy`, still under the lock, and the report names it.
-- **App builds are collected:** one for several items.
+- **App builds are collected:** one for several items, never one per handoff.
 
-A prompt that builds Rust carries the command (`templates/delegation-prompts.md`); the PM corrects one without it.
+**One built page for three roles (PRO-41).** `ui/dist` is built once and reused; `build-once.conf` says what belongs to it. The key comes from the content of the page's sources, so a commit of documents or Rust keeps it.
+
+| Role | Command | When |
+|---|---|---|
+| Engineer | `tools/build-once.sh build` | before the handoff, after the last commit and with `main` merged in; the handoff names the key |
+| Tester | `tools/build-once.sh get` | before the page pictures. The Tester still runs every test and judges alone |
+| Tester, one exception | `tools/build-once.sh build`, once | only when `main` changed the page during the test: merge `main` in a detached worktree and build there; the report says so |
+| PM | `tools/build-once.sh build` | only when a page is needed after the merge |
+
+- **No private files in `ui/dist` of a worktree:** our version of the script deletes what others added there (BUILD-ONCE-UPDATE-1).
+- **`get` finds nothing (exit 3)** in any other case: the handoff goes back to the Engineer.
+- **Where the Tester works:** the page in a clean worktree at the stated head (`get` needs a git checkout, and one under `.claude/worktrees/`, where the page finds `node_modules`), Rust in the clean extract of PRO-34.
+- **Never `build` or `get` in the main checkout:** its `ui/dist` belongs to the stakeholder's `make dev`. The script refuses it (exit 5); leave it there.
+- **An older `ui/dist` in your own worktree** is refused once in the same way. Look at it, then move it to `target/` of that worktree (git-ignored); do not delete it.
+- **Not seen by the key:** packages changed by hand in `node_modules` (their list is seen). For Rust nothing is stored; cores (`cores/`) and downloads are outside too.
+- **Handling the script:** do not pipe its output into `head` (it then says wrongly that nothing is stored). Set another `HOME` behind `run`, not before it, or the lock is another one. If only the script is ended, its command goes on and keeps the lock until it is done; the holder then shows as `?`. End the whole group, and only your own.
+
+A prompt that builds carries the command (`templates/delegation-prompts.md`); the PM corrects one without it.
 
 ## Who owns which file
 | File / folder | Owner |
@@ -162,6 +234,7 @@ Terms. "Crate checks" for a changed crate `X` = `cargo fmt --all --check` (cheap
 | `ui/src/**`, `ui/index.html`, `vite.config.js`, `svelte.config.js`, `package*.json` | `node --test` on the test files of the touched components, and `npm run build`; no cargo (`ui/dist` is git-ignored and only embedded when the app is built) |
 | a change a person sees | the UI row plus the ui-shots scenarios of the touched screen (Design gate), not all of them |
 | `scripts/*.mjs` | `node --test scripts/ui-shots.test.mjs` |
+| `tools/build-once.sh`, `build-once.conf` | `bash -n`; `build` in one worktree, `get` in another, `status`, and a second command that waits |
 | `scripts/*.sh`, `Makefile`, `cores/*.sh` | `make smoke` when smoke or the Makefile changed; otherwise `bash -n` and a safe offline run |
 | `.github/workflows/**` | cannot run locally: read the diff, check the YAML, report "workflow not run"; run locally only the commands of ci.yml that changed |
 | `.githooks/**` | run the hook on a staged `.rs` and on a staged non-`.rs` change |
@@ -175,7 +248,7 @@ Who decides: the Engineer runs the scoped checks for the handoff and names them.
 - The PM does not repeat it when the merge holds the same code: `git diff --quiet <tested tree> <merge> -- . ':!docs' ':!*.md'` finds no difference. If it finds one, the PM runs the scoped set. The Tester's PASS is needed before every merge.
 - Breaking code on purpose and long random runs: only for the rules that matter most (lost data, a wrong process ended, security). Pictures: once, on the final head.
 
-**Clean handoff (PRO-34).** Before a handoff the Engineer runs `git status --porcelain` in the worktree (the output must be empty: every fix is committed) and runs the scoped tests on a clean `git archive` extract of the handoff head commit (extract into an empty directory, not into the worktree), and states the head hash and the result in the handoff. The Tester starts by checking that `git status` of the worktree is clean and tests a clean extract of the stated head. A fix found uncommitted at intake, or a head that differs from the stated one, is reported as a defect against the handoff and is not tested; the handoff goes back to the Engineer. Reason: WIZ-ARCHIVE 3b r1 (DEF-WIZA3B-01) and r2 (DEF-WIZA3B-03) were tested without a fix that lived only in the worktree.
+**Clean handoff (PRO-34).** Before a handoff the Engineer runs `git status --porcelain` in the worktree (the output must be empty: every fix is committed) and runs the scoped tests on a clean `git archive` extract of the handoff head commit (extract into an empty directory, not into the worktree), and states the head hash and the result in the handoff. The Tester starts by checking that `git status` of the worktree is clean and tests a clean extract of the stated head; the page is tested in a clean worktree at that head (PRO-41). A fix found uncommitted at intake, or a head that differs from the stated one, is reported as a defect against the handoff and is not tested; the handoff goes back to the Engineer. Reason: WIZ-ARCHIVE 3b r1 (DEF-WIZA3B-01) and r2 (DEF-WIZA3B-03) were tested without a fix that lived only in the worktree.
 
 ## Cadence (PRO-22)
 - **Session start:** read `AGENT.md`, this file, `docs/00-overview/context.md`, the backlog and the latest reports in the `reports/<role>/` folders of `docs/`.
@@ -223,3 +296,8 @@ Who decides: the Engineer runs the scoped checks for the handoff and names them.
 | 2026-12-23 | PRO-36: worktree cleanup after every merged item, with its safe conditions (section "Rules that go with it"); `AGENT.md`, `pm.md` with its `.agent/` copy, and the PM skill point to it | the user (vuvn), "Ghi chú vào, sau mỗi tính năng làm xong phải dọn worktree tránh để rác", 2026-12-23; docs-only, no Tester run |
 | 2026-12-24 | PRO-37: estimate and split before starting, one run at most 30 to 45 minutes; child agents of the same role, one level, at most 3 at a time; one context note per item, shared by its agents (section "Delegation instruction"); new template `context-note.md`, `delegation-prompts.md` and the handoff template follow. The number 3, the place and the 80 lines are the PM's proposals. `AGENT.md`, the seven role files (the `Agent` tool) and their `.agent/` copy follow | the user (vuvn), 2026-12-24, as relayed by the main session: "1 process chạy tối đa 30 phút tới 45 phút. Tất cả task của mỗi agent trước khi làm phải estimation trước để slipt ra [...] đảm bảo context được share với nhau giữa các agent"; "tôi cập nhật lại agent được phép chia agent con để thực hiện nhưng cùng vai trò"; the role files and `AGENT.md`, after a summary of the patch: "Áp dụng"; docs-only, no Tester run |
 | 2026-12-29 | PRO-40: light builds, so that the Mac does not overheat: one Rust build at a time under a lock, low priority, 3 jobs; the shared folders `root` and `tauri` only (replaces the folders per extract of PRO-35 and settles the proposal PRO-39 the other way); the whole scoped set once by the Engineer and once by the Tester on the merged tree, not again by the PM when the code is the same; breaking on purpose, random runs and pictures limited; app builds collected. The PM added from PRO-39's evidence: a deciding set touches its sources and holds the lock as a whole. `AGENT.md`, the role files of engineer, tester and pm with their `.agent/` copies, two skills and `templates/delegation-prompts.md` follow | the user (vuvn), 2026-12-29, relayed by the main session: "Việc làm và build liên tục làm máy khá nóng tìm giải pháp để đảm bào hoàn thành dự án nhưng tránh build liên tục làm máy qua tải", then "Áp dụng" to the proposal; docs-only, no Tester run |
+| 2026-12-29 | PRO-41: one heavy job at a time on the whole Mac through `tools/build-once.sh` (from the user's handbook, section 4.13, after commit 2a6c0b6, with its safety fix of 2026-12-29, unchanged), with both locks during the changeover; the built page `ui/dist` is built once and reused by the Tester and the PM; a limit of FAIL rounds with `good/<ID>` tags (section 4.5). PRO-40 stays: low priority, 3 jobs, shared folders, touched sources, scoped checks. Not taken over: the full suite after every merge, blocking builds by a hook, the fast lane. `AGENT.md`, the role files of engineer, tester and pm with their `.agent/` copies, two skills, `templates/delegation-prompts.md` and the handoff template follow. Five points settled as the PM recommended: the tag after the scoped checks, which it names; the Tester builds the page once only when `main` changed it during the test; the page in a clean worktree, Rust in the extract; FAILs count from this day; `good/` tags stay on this Mac. | the user (vuvn), 2026-12-29, relayed by the coordinator: "Áp dụng trọn", and after the trial and the five recommendations "Merge và đẩy"; tried by the PM, no Tester run |
+| 2026-12-29 | PRO-41, two corrections: the sources are touched inside the lock, as the first line of the script, not before it; no private files in `ui/dist` of a worktree until the newer script is taken over (BUILD-ONCE-UPDATE-1) | the coordinator, from use the same day: another checkout's build came between the touch and the lock |
+| 2026-12-29 | PRO-41, the changeover is over: the old lock `.one-build` is out of the command, the script's own lock stays | the coordinator: all agents that knew only the old lock have handed back |
+| 2026-12-29 | PRO-42: two helpers on a small model, `scribe` (for the PM) and `test-runner` (for the Tester), as an exception to "child agents of its own role only"; with a tally. From the user's handbook (`templates/en/agents/`), made narrower: scribe has no Bash and does not commit, test-runner does not run the full suite by itself. `AGENT.md`, the role files of pm and tester and the `.agent` copy follow | the user (vuvn), 2026-12-29, relayed by the coordinator: "Thêm ngay", and, told what the two may do and that neither has run yet, "Merge và đẩy". The first real use comes in a session started after this merge |
+| 2026-12-29 | PRO-43: level 2 takes the default path (one agent writes, one checks with a clean context); the seven steps only on the listed conditions. PRO-44: the weekly ceiling and the state Deferred. PRO-45: heavy work that does not need this Mac may leave it. From the user's handbook, commit 675d41a, sections 4.4, 4.8, 4.9, 4.14, 4.15. Kept as decided here: Design gate, scoped checks (CD-006), two agents at level 0 (CD-003 Q2 A), no tokens column (CD-003 Q3 B), so the handbook's "review minutes" column is not taken over either. Not in this change: the newer build script (BUILD-ONCE-UPDATE-1, deferred) | the user (vuvn), 2026-12-29, in chat: "pull source mới nhất về và apply cho alphodos và vuretro" |

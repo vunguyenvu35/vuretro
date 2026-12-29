@@ -10,6 +10,8 @@ Role: ta
 
 # Tech design: archives in the PC install wizard (WIZ-ARCHIVE, with ZIP-SPACE and ZIP-PROGRESS)
 
+**What is left is in 11f (step 3b, quitting) and 11g (steps 4b, 2, 5b), of 2026-12-29. Where they differ from older sections, they count.**
+
 **Decisions made (2026-12-14, the stakeholder: "theo khuyến nghị, chấp nhận hết")**: (1) ADR-004 is Accepted as recommended (A1, B1, C1, D1, E); (2) the rar cancel limit is accepted: rar stops after the current entry, the message says so, no custom FFI (section 3.1 option A); (3) REQ-WIZA-58 runtimes apply to both the archive case (b) and the existing picked-folder branch, one shared `PlaceSource::Folder` path (section 5.3, the "not recommended" alternative is rejected). Nothing in sections 3.1, 3.2 to 3.4 and 5.3 is open any more.
 
 Level 2. Nothing here was built or run (see "Not verified"). Evidence labels: **read** (source or file read in this session), **opinion** (my judgement, no evidence), **rev-3** (a rule that revision 3 of the spec took from the Domain-expert report and the stakeholder confirmed; the facts behind some of them stay hypotheses until a real run, and the design says which).
@@ -567,6 +569,201 @@ Read from the 3b handoff, `sweep.rs` and `pc.rs` in the 3b worktree; nothing was
 3. **D3: accepted, R1 amended.** "Target gone" means gone while its parent exists. If the parent is missing (unmounted volume) the pointer is kept and logged, because deleting it would orphan a staging on that volume forever.
 4. **D5: accepted.** Lock file unopenable: no sweep, staging not blocked (the lock, not the sweep, protects the live process; a failed sweep only leaves litter). `NotTaken` blocks nothing (tests and tools).
 5. **D6: real.** `kind_of` maps `.iso-<id>` to `Kind::Iso` and the sweep removes it with no check (sweep.rs line 231), and `install_pc_game` (pc.rs) does not wait on the `Gate`. Smallest fix: `install_pc_game` waits on the same `Gate` before `core.install_pc_game` (inside `blocking`, the unpack command already does). Step 3b fix-up (a few lines plus one test: gate closed, install does not start until it opens); not 5b. Residual: a crash mid ISO install leaves `.iso-*`, swept next start, as intended.
+
+## 11f. Step 3b on today's main: quitting, conflicts, the flaky test (TA, 2026-12-29)
+
+Read: main 8640b5d2; branch `wiz-archive-step3b` (48137f1e), with `git merge-tree` for the conflicts; the sources of tauri 2.12.6, tauri-runtime-wry 2.12.4, tao 0.37.2 and muda 0.20.0 in the cargo folder. Nothing was built or run.
+
+### 1. A finding first: Cmd+Q does not reach the code that asks or closes Steam
+| Way to quit on a Mac | What the libraries do (read) | Reaches `ExitRequested`? |
+|---|---|---|
+| Red button, Close Window | `CloseRequested`, the window goes, then `ExitRequested` without a code | yes |
+| `app.exit(0)`, `app.restart()` from another thread | `ExitRequested` with a code | yes |
+| **Cmd+Q, menu Quit** (`menu.rs:29`, `.quit()`) | muda sends `terminate:`; tao has no `applicationShouldTerminate`, only `applicationWillTerminate`, so the first thing that comes is `RunEvent::Exit` | **no** |
+| Dock > Quit, logging out, restarting the Mac | the same `terminate:` | **no** |
+
+So on `main` today Cmd+Q should leave Steam running (REQ-STEAM-26, NFR-REL-04), and the guard of 3b would not ask either. By reading only; the user's try (final review, "thoát vuretro bằng Cmd+Q") would show it. The conformance note of STEAM-1 slice 1 had left this question open.
+
+**Ruling:** the menu gets an item of our own, id `quit`, text "Quit Vuretro", `CmdOrCtrl+Q`, in the place of `.quit()`. `menu::handle` calls `app.exit(0)` for it. Same look, same key, and all of section 2 then holds for it. **The Dock's Quit and logging out stay as they are**: nothing is asked, Steam stays open and is taken over at the next start, and the partial files go at the next start. Holding back `terminate:` would also stop a logout of the Mac. A row for the PM.
+
+### 2. The order at quitting
+1. **Steam is being closed already:** hold the request, ask nothing.
+2. **The unpack question** (S14), while the window is still there. *Keep working* ends the quit: Steam is not touched and no window is hidden.
+3. **Quit chosen:** `cancel_pc_archive()` at once, so the unpack does not go on writing while Steam closes; then `app.exit(0)`. What the background delete does not finish goes with the sweep at the next start.
+4. **Steam:** hide the windows, `steam_shutdown()` (at most 35 s), `app.exit(0)`. As today.
+5. **Quit.**
+
+Why this order: the question can be taken back, closing Steam cannot; and step 4 hides the window the question belongs to. `steam_needs_shutdown()` looks at processes, so it is asked only when step 2 lets the quit pass.
+
+**The last save has no step.** Quitting leaves a console game open (DATA-SAFE-SAVES-1, choice 7); it saves when its own window closes. If Stop was pressed just before, the runner has its close line and goes on by itself. Do not add a wait. A Windows game stays open too; a Steam game ends with Steam, as today. PLAY-LOCK-01 has no part in this: its state lives in the app and ends with it.
+
+**An update that restarts the app** comes as `ExitRequested` with `RESTART_EXIT_CODE`. It must never be held by the question: tauri has then already marked the app "restart on exit", and the thread of `restart()` never returns. So:
+- `install_update` refuses **before the download** while an archive is being unpacked. The page shows the text as it shows other update errors. Proposed: "An archive is still being unpacked. Install the update when it is done." (the Designer confirms).
+- An unpack that began during the download is stopped without a question: rare, and the archive itself is untouched.
+- **Steam is left running** (ruling of 2026-12-29, after 3b-A; the first text here, "the Steam step stays", was wrong). tauri ignores `prevent_exit` for a restart, so the app cannot wait there. `on_exit` answers `Allow` for a restart before it looks at anything, and nothing is hidden or closed. The new vuretro finds Steam by its processes, as after a crash (STEAM-1 tech design 4.1), and closes it when the person quits.
+
+| Option | For | Against |
+|---|---|---|
+| Close Steam in `install_update` before `restart()` | nothing runs for the seconds between the two versions | up to 35 s more after the download, with a text of its own; ends a Steam game that is being played; a Steam that does not close needs one more rule; Steam has to start again afterwards |
+| **Leave it (chosen)** | no wait, nothing can hang; the way after a crash is used, which is built; opens nothing of Steam again | if the new version does not start, Steam stays open until vuretro is started and quit, or the Mac restarts |
+
+What is built today, on `main` too, is neither: the thread that closes Steam starts, and the app ends under it. Steam may get `-shutdown` or not, and the new vuretro may meet a Steam that is just going. So the ruling needs a small change (slice 3b-D). A Steam **setup** that runs at that moment ends as after a crash and goes on from its marks.
+
+Look at this again if a new version must change Steam's engine or Windows at its first start: then Steam has to be closed first.
+
+### 3. `main.rs`: how to resolve it
+Neither side alone. `closeguard.rs` gets the one decision, pure, and `main.rs` only carries it out:
+```rust
+pub enum SteamQuit { Idle, Closing, Closed }
+pub enum Exit { Allow, Hold, Ask, CloseSteam }
+pub fn on_exit(steam: SteamQuit, restart: bool,
+               unpack: impl FnOnce() -> Verdict, steam_runs: impl FnOnce() -> bool) -> Exit
+```
+- Take `on_run_event` of `main` as the frame, with `on_exit` in place of `quit_step`, which goes with its test (its cases move here). The two statics stay.
+- `on_window_event` of the branch stays: `CloseRequested` asks before the window is destroyed. By `ExitRequested` it is too late for that way.
+- `setup`: both lines, `start_up()` first, then `steam::watch`. They share nothing (`native/pc`, `native/steam`). `start_up` returns at once. Use `app.state::<Shell>().app`, as `main` does; the extra clone `core` goes.
+- The system dialog stays until 5b (11e, D1), with `quit_chosen(); cancel_pc_archive(); exit(0)`.
+
+### 4. `native_installer.rs`: how to resolve it
+Both sides, they do not touch each other:
+- the struct gets `unread` **and** `staging_lock`, `sweep_gate`; `new` sets all three; `enum StagingLockState` after the struct;
+- `if_complete` and `tell_unread` of `main` **and** `wait_for_sweep`.
+
+The sweep needs no look at the library (`if_complete`): it removes only `.arc-`, `.del-` and `.iso-` folders, which hold copies vuretro made, never `<id>/`. `ports.rs`, `service.rs` and `tests/service.rs` merge by themselves. A `kept` mark is never put in them (`crates/library/tests/kept_games.rs`, on main).
+
+### 5. Rebase first? Yes
+**The PM's suggestion is accepted.** A result on the code of 2026-12-14 says nothing about what is merged: `native_installer.rs`, the library's tests and their number changed much. Make a **new branch from `origin/main` and merge `wiz-archive-step3b` into it** (`--no-ff`): the conflicts are resolved once, the old commits stay readable, and the old branch is not moved.
+
+**The repeat** (Tester, quiet Mac, no other build, 40 minutes): test programs of `main` and of the new branch, built one after the other from clean extracts and copied out of the shared folder. Full library suite, run in turns A B A B, without `taskpolicy`. At least 120 runs of the new branch: at the old rate (6 of about 260) at least one failure would then show in about 94 of 100 cases.
+
+| Result | Then |
+|---|---|
+| none in the new branch | DEF-WIZA3B-04 is closed as "not seen again on the merged code", with the figures; no cause is claimed |
+| in both | not of 3b: a row of its own, 3b goes on |
+| only in the new branch | the same pair **for arm64**. The target `aarch64-apple-darwin` is installed (`rustup target list --installed`), so `--target aarch64-apple-darwin` needs no new toolchain, and option B of P-11 is not needed. None there: it comes from running translated programs; accept and name it. There too: back to the Engineer, first the test that starts programs beside the lock, moved to a test program of its own |
+
+The failure is the `sh` of a test that dies, not vuretro's code. No retry is added to the product for it.
+
+### 6. Slices of 3b
+| Slice | Who | Min | Files | Tests |
+|---|---|---|---|---|
+| 3b-A | Engineer | 40 | the merge; `closeguard.rs`, `main.rs`, `menu.rs`, `commands/steam.rs` (`quit_step` goes), `commands/update.rs`, `native_installer.rs`; handoff | Q1 to Q7, failing first |
+| 3b-B | Tester | 40 | none | the repeat of point 5 |
+| 3b-D | Engineer | 15 | `closeguard.rs` (`on_exit`: `if restart { return Exit::Allow; }` as the first line), its comment and the one of `on_run_event`; Q4. After 3b-B, before 3b-C; 3b-B stays valid, no file of `crates/` changes | Q4, failing first |
+| 3b-C | Tester | 40 | none | the round: core, library, runner, `src-tauri`; two real processes and the lock; kill during an unpack, then start |
+
+| ID | Test (`closeguard.rs` unless named) |
+|---|---|
+| Q1 | An unpack runs and Steam runs: `Ask`, and `steam_runs` is not called |
+| Q2 | After Quit: `CloseSteam`; after Steam was closed: `Allow`. After Keep working: `Ask` again |
+| Q3 | Steam is closing: `Hold`, and neither question is asked |
+| Q4 | Restart: always `Allow`, for `Idle`, `Closing` and `Closed`; neither the unpack nor Steam is looked at |
+| Q5 | No unpack: as `quit_step` today (its old cases) |
+| Q6 | `menu.rs`: the source has no `.quit()`, and has the item `quit` with `CmdOrCtrl+Q` |
+| Q7 | `update.rs`, a small function: refused while an unpack runs, else not |
+
+**3b does not wait for WIN-41.** They meet only in `ports.rs` and `service.rs`, in other places; the later one merges `main` first. `main.rs` is free now; SEC-AUDIT-1.3 step 2 and 1.1 also want it, so one at a time.
+
+**Only a real run shows:** Cmd+Q, the red button and the menu during an unpack; the same with Steam open; that the dialog comes to the front; an update with Steam open: Steam stays, the new vuretro shows it as running, and Cmd+Q then closes it.
+
+## 11g. Steps 4b, 2 and 5b against today's code (TA, 2026-12-29)
+
+Read at main 8640b5d2, nothing run. Where this differs from sections 4 to 7, 11 or 11a, this counts. Line numbers move; the names count.
+
+### Step 4b: the question
+| The design says | The code | Correction |
+|---|---|---|
+| `resolve` continues as Game | `Decision::Ask(Vec<Choice>)` drops the game's folder and what is to be pruned, which `Found::Game` needs | `Decision::Ask { choices, root, prune }`. For a picked program they are used exactly as for a game that was clear. The whole `root` is moved, also when a second program or the installer lies in it: taking only the program's own folder could lose `Data/` beside `Bin/` |
+| `choices: [{rel, what, preselected}]` | `ArchiveChoice` is the same, but the screen shows a size in each row (T41) | add `size: u64` to `Choice` and `ArchiveChoice`; `decide` has it. Nothing sends `ask` yet, so no reader breaks |
+| the job waits in the job map | `Job.found` says what was found, and `install_job_files` in `wine_installer.rs` matches it | **a second map**, `asking`, in `native_installer.rs`, with its own type (staging, archive, name, choices, root, prune). An open question then cannot be installed, by its type, and **`wine_installer.rs` is not touched** |
+| the stale jobs are discarded at the next unpack | only `jobs` | both maps; `discard_pc_archive` looks in both |
+
+`resolve_pc_archive(job, choice)`: claims `pc-install` like the unpack (else `Busy`); compares `choice` with the stored rows and never uses it as a path; reads the installer or disc with `inspect_installer`; moves the job to `jobs`; answers with `installer`, `disc` or `game`. An unknown choice or a failed read removes the staging and gives `Io`, as at the unpack. An unknown job: `Io`, nothing is touched. "None of these" is `discard_pc_archive`, no new command.
+
+**4b may be merged before 5b:** today's page already turns `ask` into the failure notice and discards the job (`archiveReducer`, `orphan`).
+
+REQ-WIZA-32 is built in the backend; one figure on the page is wrong (5b). REQ-WIZA-52 to 54 need nothing more in this step. Not in it: WIZ-ARCHIVE-4A-ZIPPROT, `pc_archive_status` (no one needs it).
+
+Files: `archive/decide.rs`, `archive/job.rs`, `adapters/native_installer.rs`, `core` `pcprofile.rs`, `ports.rs`, `service.rs`, `src-tauri` `commands/pc.rs` and the list in `main.rs`.
+
+| ID | Test |
+|---|---|
+| A1 | `decide`: the ask rows carry the size, and `root` and `prune` equal those of the same tree without the second program |
+| A2 | Two programs: `ask`, staging kept; resolve the second; install: that program plays first |
+| A3 | Installer and game: resolve each; the right `Found`, the right `info` |
+| A4 | A `choice` that is not a row, also `../x` and an absolute path: `Io`, staging gone, nothing outside read |
+| A5 | Install while the question is open: refused, nothing changed. Discard while open: staging gone. A new unpack: the old question's staging gone |
+| A6 | `core`: resolve while an install runs gives `Busy`, and the question stays open |
+| A7 | The JSON of `ask` and of the three answers, as section 6 has it with `size` |
+
+### Step 2: the honest copy branch
+| The design says | The code | Correction |
+|---|---|---|
+| 4.3: the check is in `install_into`, before `copy_tree` | by then the engine was fetched, `<id>/` and the whole Windows were made. REQ-WIZA-70 wants no folder at all | the check goes into `install_game_logged`, for a chosen file in the "installed already" branch, **after the name checks and before `locate_or_fetch`** |
+| 4.3: `preinstalled` is forced to false for `.msi` | then the installer would run although the person said "installed already"; REQ-WIZA-72 wants the message of REQ-WIZA-70 | the spec counts: `.msi` with that choice gives the message, nothing is run. For the BA: the sentence "No game program (.exe) was found in this folder" is untrue when a game program lies beside the `.msi` |
+| REQ-WIZA-71: the text of `rank_installed` is replaced in the copy branch | `rank_installed` fails only when there is **no** program at all; with only helpers it succeeds and a helper becomes the game | after `Place::Copy`: when no new program is a real one, the text of REQ-WIZA-71. After `Place::Move`, where the files were not copied: the text of `NoGameProgram`. The installer branch keeps its behaviour and its text |
+| `has_game_program` new | `programs_under`, `is_helper` and `in_installer_engine` are there | the function is these three together, over a folder; it follows no links |
+| `copy_tree` needs a guard against link loops | still so (`is_dir()` follows links); `copy_root` uses it for disc folders too | links are followed as today, but a link to a folder that is being copied already (the list of real folders above it) is left out, with a log line. That also ends two links that point to each other |
+
+Two callers must not change: discs that are folders (`copy_root`) and the archive's move. `gptk.rs` has a `copy_tree` of its own: not touched.
+
+Files: `wine_installer.rs` only. Its texts reach the page as they are.
+
+| ID | Test |
+|---|---|
+| B1 | A folder with `readme.txt`, `data.bin`, `a.dll`, and one with only `unins000.exe`: the message; no engine is asked for, no `<id>/`, the list of `native/` as before |
+| B2 | `.msi` with "installed already": the message, Wine is not called |
+| B3 | The programs are gone after the copy, and only a helper is left after the copy: the text of 71, nothing is added |
+| B4 | An installer that leaves nothing: the old text; the three tests that hold it today stay as they are |
+| B5 | A link to its own parent folder, and two links in a circle: the copy ends, all real files are there. A plain link to a file and to another folder: copied as today |
+
+### Step 5b: the page and the guides
+Built already in 5a: the result cards, the tight-space block, all failure texts. Left:
+
+| Part | What the code needs |
+|---|---|
+| The question (S8, T40 to T43) | `archiveReducer`: phase `asking` with the rows and the choice; `TEMP_ASK` goes. `isBusy` stays false in it. A radio list in `PcWizard.svelte`; Next calls `resolvePcArchive`, then the existing hand-over |
+| **Leaving while the question is open** | `releaseArchive` knows the job only through `w.archive`, which is set after the hand-over. In `asking` it must take `arc.outcome.job`, else Cancel, another file and closing the wizard leave the files until the next unpack or start |
+| REQ-WIZA-32, one figure | the text "about N GB is assumed" uses `unpacked_bytes`; the spec wants N **with the margin**: `plan.space.needed` |
+| `mock.js`, `api.js` | `resolve_pc_archive`; a scenario `#archive=ask`. The backlog rows WIZ-ARCHIVE-MOCK and -SHOTS stay their own, but for this one picture |
+| Guides | `PC-INSTALL.md` has its archive part (REQ-WIZA-60). Take out "(hypothesis: ...)" there. **`USAGE.md` has no word about archives of Windows games** (REQ-WIZA-61): one sentence in its Windows part. REQ-WIZA-62 is done |
+
+**The question at quitting (S14): a choice for the PM and the Designer.**
+
+| Option | For | Against | Cost |
+|---|---|---|---|
+| **A. Keep the system's dialog of 3b (recommended)** | same words; also answers when the page hangs or is hidden; built | does not look like the app's own boxes (VW42) | 0 |
+| B. The app's own box, as the screen spec and 11e have it | one look | one more event and one more command for the answer; a page that does not answer would make vuretro impossible to quit, so it needs a second way out | 40 min and a test round |
+
+With A: VW42 is checked by the words only, 11e point 1 ("no system dialog left") falls, and the event `pc-archive-close-asked` goes out of INTERFACE-SPEC. The plan below assumes A.
+
+| ID | Test |
+|---|---|
+| C1 | Reducer: `ask`, choose, answer, failure, reset; a late answer of an older file is dropped |
+| C2 | Cancel, another file and closing in `asking` each discard the job, once |
+| C3 | "None of these": discarded, T43, the file button has the focus |
+| C4 | Words T40 to T43; at most 5 rows and the last one; arrow keys, Enter, the pad (VW20 to VW28) |
+| C5 | The assumed size is the figure with the margin |
+| C6 | `USAGE.md` and `PC-INSTALL.md`: the text search of REQ-WIZA-60 and 61, by reading |
+
+### Order and slices
+| # | Slice | Who | Min | Waits for |
+|---|---|---|---|---|
+| 1 | 3b-A, 3b-B, 3b-C (11f) | Engineer, Tester | 40, 40, 40 | nothing |
+| 2 | 4b-1: `decide`, `job`, the map, A1 to A5 | Engineer | 45 | 3b merged (same places in `job.rs`, `native_installer.rs`) |
+| 3 | 4b-2: `core`, command, A6, A7, handoff | Engineer | 25 | 4b-1 |
+| 4 | test of 4b | Tester | 35 | 4b-2 |
+| 5 | 2: B1 to B5, handoff | Engineer | 45 | **WIN-41 merged** (`wine_installer.rs`: one item at a time) |
+| 6 | test of 2 | Tester | 30 | slice 5 |
+| 7 | 5b-1: reducer, list, leaving, C1 to C5 | Engineer | 45 | 4b merged |
+| 8 | 5b-2: mock, one picture scenario, guides, changelog, handoff | Engineer | 30 | 5b-1 |
+| 9 | test of 5b | Tester | 40 | 5b-2 |
+| 10 | WIZ-ARCHIVE-CRASH | | | 3b and 2 merged, as before |
+
+- **Only step 2 must wait for WIN-41.** 3b and 4b meet it in `ports.rs` and `service.rs` only: WIN-41 adds a field to `NativeSpec` and `Running`, these add methods beside the archive ones. The later one merges `main` first.
+- Step 2 and 4b share no file, so step 2 may go first if WIN-41 is merged first. 5b needs 4b, not 2.
+- No new ADR: ADR-004 names the command and the outcome; `size` is a new field of a row that no build has sent. INTERFACE-SPEC 2.3 follows after the merge of 4b (TA).
+- **Real runs that no test replaces:** an archive with an installer and a game in it; a picked folder without a program; a kill during an unpack and the next start.
 
 ## 12. Risks, deviations to raise, and items for the PM
 

@@ -15,6 +15,7 @@ pub fn build(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::W
     };
 
     let settings = item("view-settings", "Settings…", Some("CmdOrCtrl+,"))?;
+    let quit = item("quit", "Quit Vuretro", Some("CmdOrCtrl+Q"))?;
     let app_menu = SubmenuBuilder::new(app, "Vuretro")
         .about(None)
         .separator()
@@ -26,7 +27,9 @@ pub fn build(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::W
         .hide_others()
         .show_all()
         .separator()
-        .quit()
+        // not the ready-made item: on macOS that one ends the app without `ExitRequested`, so
+        // nothing could be asked and Steam would stay open (tech-design 11f of WIZ-ARCHIVE)
+        .item(&quit)
         .build()?;
 
     let file = SubmenuBuilder::new(app, "File")
@@ -112,6 +115,7 @@ pub fn handle(app: &tauri::AppHandle, id: &str) {
     const REPO: &str = "https://github.com/vunguyenvu35/vuretro";
     let paths = app.state::<Shell>().app.paths().clone();
     match id {
+        "quit" => app.exit(0),
         "open-data" => {
             let _ = std::fs::create_dir_all(paths.data_dir());
             open_external(&paths.data_dir().to_string_lossy());
@@ -178,5 +182,19 @@ mod tests {
         assert!(!accelerators()
             .iter()
             .any(|(_, a)| a.eq_ignore_ascii_case("CmdOrCtrl+H")));
+    }
+
+    #[test]
+    fn q6_quit_is_our_own_item_so_that_the_app_can_ask_and_close_steam_first() {
+        // the ready-made item of macOS ends the app without `ExitRequested`
+        let code = SRC.split("#[cfg(test)]").next().unwrap();
+        assert!(!code.contains(".quit()"));
+        let got = accelerators();
+        assert!(
+            got.contains(&("quit".to_string(), "CmdOrCtrl+Q".to_string())),
+            "{got:?}"
+        );
+        assert!(code.contains("\"Quit Vuretro\""));
+        assert!(code.contains("\"quit\" => app.exit(0)"));
     }
 }
