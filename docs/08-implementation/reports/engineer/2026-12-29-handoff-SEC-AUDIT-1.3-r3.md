@@ -9,9 +9,9 @@ links: docs/04-wbs/context/SEC-AUDIT-1.3.md, docs/02-architecture/adr (ADR-014, 
 Role: engineer
 
 # Handoff — SEC-AUDIT-1.3 step 2 (E4 to E7), with SEC-AUDIT-1.2 and TEST-REAL-HOME-1, r3
-- Branch: `design/SEC-AUDIT-1.3-S2`. Code head: `3577af6a4a608b01b4abdb423f2815d8c9a93be4` (tree `99648870`); after it only this report. Run on: this Mac (macOS)
-- Clean handoff (PRO-34): `git status --porcelain` empty: yes. Rust set on a `git archive` extract of the code head: green. Page tests: in the worktree at the same head, because `node_modules` is not in an extract
-- Page build (PRO-41): key `c226310878a791bd`, sha256 `0ed30b46...4935`. `main` merged in at 307a46e3, not moved since
+- Branch: `design/SEC-AUDIT-1.3-S2`. Code head: `361fcde550113d3fd59bade4a50c35a5efe14ee9`; after it only this report and a picture. Run on: this Mac (macOS)
+- Clean handoff (PRO-34): `git status --porcelain` empty: yes. Rust set on a `git archive` extract of `3577af6a`: green; after it only `QuickExitCard.svelte` (style), `scripts/ui-shots.datanotices.mjs` and this report changed, no Rust, so it was not run again. Page tests: in the worktree at the code head, because `node_modules` is not in an extract
+- Page build (PRO-41): key `5fb2003dd4d5bb11`, sha256 `53fc3695...36e0`. `main` merged in at 307a46e3, not moved since
 - Child agents: none. Context note updated: yes. Time of E7: not measured (limit 45 min)
 
 ## 1. Done
@@ -21,7 +21,7 @@ Role: engineer
 | E5: what is damaged, what is not saved, `pending`, the last try (N4 to N9, N19, N21, N38 to N40, N43) | c5a628fc, then 6ae89742 |
 | E6: command `data_notices`, event `data-notice`, the last try at every way out (N41), the mock | 17d73deb, then 4c2d4efa |
 | TEST-REAL-HOME-1: the test that read real games runs only by name | b7251706 |
-| E7: the notices on the page (N42, N4 to N9, VDN-1 to VDN-20) | 4153a2cd, then 1c43e8b6 |
+| E7: the notices on the page (N42, N4 to N9, VDN-1 to VDN-20) | 4153a2cd, then 1c43e8b6, 361fcde5 |
 | Picture scripts start Chrome with `--use-mock-keychain`, with a test | bf3f68f8 |
 
 ## 2. How to build, run and check
@@ -61,7 +61,7 @@ All names: `DATA_SCENARIOS` in `scripts/ui-shots.datanotices.mjs`. Sizes: `libra
 | Red before the code | E5: 19 of 23 new tests; E6: 5 of 5 in src-tauri; E7: 20 of 22 (VDN-1 and VDN-19 held already) |
 | Deliberate breaks | E5: 6 caught, E6: 4 caught; E7: none made |
 
-At 1920x1080 three scenarios first failed because the browser did not answer (temporary HOME, keychain prompt); each passed once with the fixed script. Three pictures are in `docs/03-design/SEC-AUDIT-1.3/real/`; I compared only those with the spec by eye, the others by the measured checks.
+At 1920x1080 three scenarios first failed because the browser did not answer (temporary HOME, keychain prompt); each passed once with the fixed script. Three pictures are in `docs/03-design/SEC-AUDIT-1.3/real/`; Those and one at 720x640 I compared with the mockup by eye, the others by the measured checks. Found that way and corrected (361fcde5, check red first): the file names of cards 9 to 11 were too bright, and card 11 broke them over two lines.
 
 ## 4. Points for the TA and the Designer (expected values not changed)
 - TA (C2), deviations from design 14: (1) `JsonStore` keeps its own `paths`; (2) own new tries are logged only for a new cause; (3) one listener; (4) `id` is a number; (5) an invalid byte counts its library entry as damaged; (6) the last try has a third place, `RunEvent::Exit`, and is made once for each run. ADR-014 is still Proposed. N32 is red only for a game folder made after the change
