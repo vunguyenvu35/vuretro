@@ -108,6 +108,8 @@ The page is a strip of six tabs under the heading: **Display**, **Gameplay**, **
 
 The tab list, which settings belong to which tab, the stored-value parser and the arrow-key rule are in `ui/src/lib/settingsTabs.js` (tested in `settingsTabs.test.js`). The last tab is kept in `localStorage` under `vuretro.settingsTab` (`app.settingsTab`); `openSettings(tab)` in the store opens the page on a tab (used by "Data and backup…" in the sidebar's add-games menu). The strip is a WAI-ARIA tab list with manual activation: arrow keys, Home and End move the focus, Enter or Space (a press) chooses.
 
+**Backup and restore with memory cards (BACKUP-SYSTEM-1, draft 2026-12-29, not seen by the user, not built; [spec](BACKUP-SYSTEM-1/screen-spec.md)):** only words change on the Data tab. The Back up row says what is not in the file; the restore question warns, in its warning block, that a whole memory card is replaced; a card that was left out, not restored or put aside is told in the message card, which has no timer. Rule for later messages: what must be read after a reload uses the message card, because the app starts on Home and a toast there is one line.
+
 ## Notes for development
 
 - `npm run dev` in a plain browser (without Tauri) serves mock data, which is how the screenshots are produced. Deep links for screenshots: `#cores`, `#controls`, `#select`.
