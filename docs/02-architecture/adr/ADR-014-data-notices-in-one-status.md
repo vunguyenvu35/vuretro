@@ -41,5 +41,7 @@ Tests are named in the design, section 14.6. Nothing was run for this ADR.
 ## Honesty note (what was compiled from documentation or not run; manual checks still needed)
 Written from reading the code. That closing by the menu, by the window and by an update all reach the last try is to be checked in the real app (V2).
 
+The built contract was read against this ADR on 2026-12-29 (C2, 3d42bfeb): it agrees; `id` is a number and there is one listener (design 14.4). An update on Windows does not reach the last try yet (design 14.10).
+
 ## Conditions for revisiting
 A third data file needs notices; other parts of the app need notices that wait for the page (then one general channel); the saves of the port must return an error for another reason.

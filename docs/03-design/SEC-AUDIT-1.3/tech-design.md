@@ -349,14 +349,14 @@ Each rule leans to keeping. Taken on recommendation, for the final review.
 
 ## 14. Step 2: the notices, one more try at closing, and a link that was not saved
 
-Written 2026-12-29 on main at 8640b5d; code read, nothing run. Contract: [ADR-014](../../02-architecture/adr/ADR-014-data-notices-in-one-status.md), Proposed. All choices here are on recommendation, for the final review. Nothing in this section changes a permission or a security rule, so there is no question for the user on that.
+Written 2026-12-29 on main at 8640b5d; code read, nothing run. Contract: [ADR-014](../../02-architecture/adr/ADR-014-data-notices-in-one-status.md), Proposed. All choices here are on recommendation, for the final review. Nothing in this section changes a permission or a security rule, so there is no question for the user on that. **Revised 2026-12-29 after the build (C2, code at 3d42bfeb, read only): 14.10 has the rulings on what was built differently, and one change that is still to be made.**
 
 ### 14.1 Components
 
 | Part | What |
 |---|---|
 | `crates/library/src/adapters/data_health.rs` (new) | the types of 14.4; `DataHealth`, a handle that can be cloned: `notices()`, `on_change(f)`, `retry_within(Duration)` |
-| `store.rs` | paths and `Mutex<Files>` go into one `Arc` that `JsonStore` and `DataHealth` share; `JsonStore::health()`. `Files` gains `pending` and `unsaved_link` |
+| `store.rs` | paths and `Mutex<Files>` go into one `Arc` that `JsonStore` and `DataHealth` share; `JsonStore::health()`. `JsonStore` keeps a copy of the paths for its other files. `Files` gains what waits (`waiting_settings`, `waiting_library`) and `unsaved_link` |
 | `storage.rs` | the file `.link-unsaved`: make, look, remove |
 | `native_installer.rs` | `if_complete` is `None` while that file is there |
 | `safe_file.rs` | `keep_copy` also says whether the copy is new |
@@ -395,12 +395,24 @@ Rejected: writing the link to a second settings file (two sources for one fact);
 
 ### 14.3 What waits, and the last try (R8)
 
-- `pending` holds the `Settings` or the library that the last failed save should have written. A save of that file that works, or a **load** of it, clears it. The load matters: after a restore, an old value must never be written over the restored file.
+- `pending` (in the code `waiting_settings` and `waiting_library`) holds the `Settings` or the library that the last failed save should have written. A save of that file that works, or a **load** of it, clears it. The load matters: after a restore, an old value must never be written over the restored file.
 - **A save of one file that works tries the other one, if it waits.** Without this, "tries again at your next change" would be false for a setting followed by a favorite.
-- Every try goes through `save_with`, so R4 to R7, R14 and R16 hold.
+- Every try goes through the same steps as a save (`try_save`), so R4 to R7, R14 and R16 hold.
+- The log has a line for each refused save that the app asked for. Our own new tries come with every change, so they add a line only when the cause is a new one.
 - `retry_within(2 s)` works on its own thread and returns when done or when the time is up. It never panics and never waits longer: a network folder can hang. A write that is cut off leaves the old file whole (R7).
-- **Where it is called:** `on_run_event`, when the quit goes ahead (`QuitStep::Proceed`), so after Steam was closed; and in `commands/update.rs` just before `app.restart()`, because it is not certain that a restart sends `ExitRequested`. With nothing waiting it writes nothing. Its result never changes the quit.
-- Not covered: a forced quit and a crash, also while Steam is being closed.
+- **Where it is called.** Each way out passes at least one of these places:
+
+| Place | For | Why there |
+|---|---|---|
+| `on_run_event`, `ExitRequested`, when the quit goes ahead (`Exit::Allow`) | the red button, Cmd+Q and Quit in the menu, a restart | after Steam was closed |
+| `on_run_event`, `RunEvent::Exit` | **Quit in the Dock and logout send only `RunEvent::Exit`**, never `ExitRequested`; so does the end of a Windows session | the last moment that the app gets. The unpack question and closing Steam are skipped there (QUIT-DOCK-LOGOUT-1) |
+| `commands/update.rs`, before `app.restart()` | an update on macOS and Linux | when tauri cannot send its events, a restart passes neither of the other two |
+| `commands/update.rs`, `on_before_exit` of the updater (**not built yet, 14.10**) | an update on Windows | there the updater ends the process inside `download_and_install`; the three places above are never reached |
+
+- **Once for each run** (`LastTry`, in `Shell`), for the first three: after each of them the app always ends. A second call while one is running waits for its end, so the whole wait stays at 2 s. The fourth place does not use it up: when Windows cannot open the installer (the person refuses its question), the app goes on, and the real closing must still try.
+- With nothing waiting it writes nothing. Its result never changes the quit.
+- **No deadlock:** the closing thread takes no lock of the store. The thread of the try does, and when a save holds the lock, or the page cannot be told, the closing goes on after 2 s.
+- Not covered: a forced quit and a crash, also while Steam is being closed; a signal that ends the process, as a logout on Linux may send (not checked).
 
 ### 14.4 The contract
 
@@ -408,17 +420,20 @@ Command `data_notices` and event `data-notice` carry the same thing, always whol
 
 ```
 { seq: number,
-  start: [ { id, file: "library" | "settings",
+  start: [ { id: number, file: "library" | "settings",
              kind: "part" | "whole" | "unreadable" | "away",
-             games: number | null,      // library, part: entries with something lost
+             games: number | null,      // library, part: entries with something lost,
+                                       // one with an invalid byte in it included
              copied: boolean,           // a copy exists
              show: string | null } ],   // the copy, or the file that cannot be opened; null when not there
-  unsaved: [ { id, file: "library" | "settings",   // at most one per file; empty: all is saved
+  unsaved: [ { id: number, file: "library" | "settings",   // at most one per file; empty: all is saved
                tries: number,             // failed saves of this file in this run; never goes back
                why: "diskFull" | "cannotWrite" | "unreadable" | "away" | "appeared" | "notMarked" } ] }
 ```
 
 - The page subscribes first, then asks, and keeps the highest `seq`. Closing a notice is by `id`, in the page's memory only.
+- `id` is a number, given once in a run, for `start` and `unsaved` together. It means nothing after a restart.
+- There is one listener: a second `on_change` replaces the first. The page is the only one to be told; every window gets the event. The listener runs outside both locks. A load before `watch` tells nobody, which is right: the page asks when it is ready.
 - An event goes out only when the content changed. 100 failed saves give 100 events with the same `id` and a growing `tries`, so the page still shows one notice (18b). `f` is called after the lock of the store is released; it only emits and must not call `App`, whose settings lock may be held.
 - `start`: one entry per file, set by each load. `part` and `whole` only when this load made a **new** copy, or could make none (16f). `newer`: no entry (16e). `unreadable`: at every start while it lasts.
 - `unsaved`: one entry for each file that waits in `pending`, each with its own cause: one cause for both would hide a full disk for the library behind settings that cannot be opened. A new `id` when it begins again after a save that worked (18c), or when `why` changes.
@@ -461,7 +476,7 @@ Temporary folders and made-up data; all can run in CI except V2. "Red" means red
 |---|---|---|---|
 | N30 | `settings.json` read-only and healthy, no link: link a folder with a game that has a game folder; new store: not offered, Clean refused, the save is there. **Red** | `kept_games.rs` | 21a |
 | N31 | As N30, the game folder is made after the failed save. **Red** | same | 21a |
-| N32 | As N30 for a change from folder A to B. **Red** for B | same | 21a |
+| N32 | As N30 for a change from folder A to B, twice: (a) B's game folder was there before the change: a guard, green on 8640b5d too, because step 1 marks all folders before it tries to save a changed link (R14); (b) it is made after the change. **Red** for (b) only | same | 21a |
 | N33 | After N30 the file can be written, another setting is saved, a third start: still not offered | same | 21b |
 | N34 | The first save fails, the next one with the same link works: no `.link-unsaved`, no marks, a real leftover is offered and cleaned | same | 21c |
 | N35 | Link B fails, link C is saved, or the link is removed again (saved, and not saved): B's folder is never offered | same | R16 |
@@ -474,11 +489,12 @@ Temporary folders and made-up data; all can run in CI except V2. "Red" means red
 | N38 | The settings fail, the cause goes, a library save: both files are written | same | R8 |
 | N39 | A save fails, a restore loads new files, `retry_within`: the restored files are unchanged | same | R8 |
 | N43 | A save of the settings fails, a restore loads new files, then a save of the library works: `settings.json` is byte for byte the restored one | same | R8 (20e) |
+| N44 | Every way out has the last try: the arms of `Exit::Allow` and `RunEvent::Exit`, before `app.restart()`, and (**to be added**) in `on_before_exit`, there without `LastTry` and with `cleanup_before_exit` after it. Reads the source | `commands/data.rs` | 20a |
 | N40 | The callback may call `notices()` without blocking | same | 14.4 |
 | N41 | One JSON example, read by a Rust test and a page test | `commands/data.rs`, `ui/src/lib/dataNotices.contract.json` | ADR-014 |
 | N42 | Page: an older `seq` is dropped; closing by `id`; the one-notice rule: refused while the start notice is open, nothing; after it is closed, nothing until the next refused save, then once; the library is told meanwhile; `App.svelte` subscribes before it asks | `dataNotices.test.js` | 14.4, 14.5 |
 
-**By the Tester in the real app (V2), with a made-up data folder, never the user's:** closing by the menu, by the window, and with Steam running if the machine allows it; a small full disk image (check that it is attached first, r2 report section 7). Not covered by any test: a hanging network folder, Windows, an update's restart.
+**By the Tester in the real app (V2), with a made-up data folder, never the user's:** closing by the menu, by the window, by Quit in the Dock, and with Steam running if the machine allows it; a small full disk image (check that it is attached first, r2 report section 7). Not covered by any test: a hanging network folder, Windows, an update's restart, a logout.
 
 **Budget:** nothing new on a save that works, apart from one look for `.link-unsaved` when a link waits; `if_complete` gets one file look. The last try takes at most 2 s, and only when something waits. The copy in memory is about as large as the file (0.5 MB for 2,000 games).
 
@@ -510,3 +526,23 @@ One after the other: E4, E5, E6, E7. E5 to E7 build on ADR-014 while it is Propo
 - **Q-09, answered:** REQ-DATA-21 is kept by R16, also for a game folder made after the failed save, except in the four cases of 14.2, which belong in "Limits". It is no longer a hypothesis without limits.
 - Tests: 21a = N30 to N32, N36; 21b = N33, N35, N37; 21c = N16, N34.
 - 16f, "a copy was kept", means a new copy at that start. 20e = N39 (at closing) and N43 (at the next change). 18a holds without the exception; for `appeared`, `unreadable` and `away` its words are "are not kept", not "can lose".
+
+### 14.10 What was built differently (C2, 2026-12-29)
+
+Read at 3d42bfeb with the sources of tauri 2.12.6, tao 0.37.2 and tauri-plugin-updater 2.14.1; nothing was run.
+
+| # | Built | Ruling |
+|---|---|---|
+| 1 | `JsonStore` keeps its own `paths` | accepted: they never change, and the lock and the state are still shared |
+| 2 | Our own new tries are logged only for a new cause | accepted (14.3) |
+| 3 | One listener | accepted (14.4) |
+| 4 | `id` is a number | accepted (14.4) |
+| 5 | An invalid byte makes its library entry count as damaged | accepted: the text did lose something. An entry that already had the replacement sign is then counted too; only the number in the notice is affected |
+| 6 | The last try also at `RunEvent::Exit`, and once for each run | accepted for macOS and Linux. **To change for an update on Windows** |
+
+**The change.** On Windows `download_and_install` starts the installer and calls `std::process::exit(0)` itself, so the line before `app.restart()` is never reached and changes that wait are lost without a last try. In `install_update`, build the updater with `app.updater_builder().on_before_exit(...)`. The closure calls `retry_within` with the same 2 s directly, not through `LastTry`, and then `app.cleanup_before_exit()`, because it replaces the plugin's own closure, which does that. The call before `app.restart()` stays. N44 is extended. It cannot be tried on this Mac.
+
+**SEC-AUDIT-1.1 changes the same files later. It must keep:**
+- the one lock and one state (`DataFiles`) behind `JsonStore` and `DataHealth`; every load and save of the two files through `with_files`, and the listener called after the lock is released;
+- that a load clears what waits, and that marks and note (R14, R16) come before a write; a new way of writing goes inside `write_over`, not beside it;
+- the four places of the last try, its 2 s, and N41 and N44. A new way out of the app needs the last try too.

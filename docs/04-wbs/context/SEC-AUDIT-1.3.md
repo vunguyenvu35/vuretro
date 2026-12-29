@@ -77,3 +77,8 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - **A temporary HOME is for `cargo test` only, never for a browser:** Chrome then asks for the keychain at each start. Our scripts pass `--use-mock-keychain`; try one scenario first and look with `pgrep -lx SecurityAgent`; if a prompt is there, stop and report, never answer it
 - Page: `dataNotices.js` (rules and texts, pure), `dataNotices.svelte.js` (its one state), `messageNow` / `closeMessage` in `store.svelte.js` (who has the place), drawn by `QuickExitCard.svelte` (`data`, `floor`)
 - Pictures: `library:data:*`, `home:data:*`, `home:data-empty:*`, `*:data-playing`, `*:data-course`. `library:steam-opening:order` and `:lift` also fail on main 307a46e3 ("playing is 0"): not from this item, for the backlog
+
+## C2 (ta, 2026-12-29)
+- Deviations 1 to 5 accepted; 6 accepted for macOS and Linux. **To change:** an update on Windows ends the process inside `download_and_install`, before our last try: use `on_before_exit` (design 14.10, N44)
+- N32 is a guard for a game folder that was there before the change; red on 8640b5d only for one made after it
+- Still to do with the merge: DATA-DICTIONARY (`.link-unsaved`), INTERFACE-SPEC (`data_notices`, `data-notice`), SAD
