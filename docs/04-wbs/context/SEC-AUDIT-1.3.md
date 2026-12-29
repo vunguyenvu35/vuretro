@@ -29,13 +29,8 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - The same offer comes today when the person unlinks a folder: protected too, changes REQ-LO-01 (ta, choice 5)
 ## Commands and results
 - Python stand-in in the scratchpad, 60 saves: 4 ms median with full sync, 493 KiB (tech-design 5)
-- E1 (engineer, 2026-12-28), tests c702e63: 13 of 17 new tests red on the behaviour of before; code a23c98f. The other four guard what held already; mode, read-only and link were proved by breaking the code, 9 breaks, all caught
 - Really full small disk images (16 MB, HFS+ and ExFAT, removed again): old file whole, no temporary file, the next save works. **On HFS+ the line in `data.log` could not be written either: the same disk is full**
-- E2 (engineer, 2026-12-28), tests b0b55fa: 21 of 22 new tests red (N1 held already); code 2e32204; 9 breaks of the code, all caught after one test was made stronger
-- E3 (engineer, 2026-12-28), tests a3f4fcf: 10 of 11 new tests red (N16 held already). `kept_games.rs`; one line of N13 was corrected in the code commit: after a new start a healthy file names the link again, so a folder that no game uses may be offered
-- Handoff run: main 876b1c8 merged in; code head bddaab2; a mark that fails at a load is logged (`games not marked`). All 10 breaks of E3 caught; scoped checks green on a clean extract. Results: `docs/08-implementation/reports/engineer/2026-12-28-handoff-SEC-AUDIT-1.3-r1.md`
 - Time budget, release, load 1.6 before the build, p95: save 5.3 ms, good load 7.5 ms, damaged load 42.6 ms (2,000 games)
-- E3b (engineer): tests ee7a3b2, all 9 red; code 6b067fb with main 219bf81; 10 breaks caught; clean extract green. Handoff: `2026-12-28-handoff-SEC-AUDIT-1.3-r2.md`. `Clean` is now set only by a load that worked, a copy, or a save that worked; `store::protect_before_new_settings` serves the restore (SEC-AUDIT-1.1 E3 changes the bytes of its step 1 in `archive.rs`)
 ## How step 1 is built (for the Tester, the TA and E4)
 - `store.rs`: one lock `files` holds a `State` per file, the linked folder of the file, `marks_due` and the lines the log could not take. It is not re-entrant
 - Load: `look` = `read_and_copy`, then `looked` (settings: decides if marks are due and makes them at once). Save: `may_write_over`, `before_write` (marks), `safe_file::replace`, `written`
@@ -57,7 +52,6 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 ## Paused after E4 (engineer, 2026-12-29, at the user's word)
 - **N32 is red today only for a game folder made after the change.** One that is there already is marked by step 1 before the write fails: that test is a guard. The spec (21a) calls N32 red without this (ta, ba)
 - **These tests need a game in the app's own library:** an empty one with no link offers nothing (SCAN-UNREADABLE-1), and they would pass for that reason
-- When the note cannot be made, each later failed try marks the folders again; the log has one line
 - The shared build folder can hold another checkout's `vuretro-core`: `touch` the sources inside the lock, not before it
 ## E5 (engineer, 2026-12-29): what E6 needs
 - From `vuretro_library::adapters`: `JsonStore::health(&self) -> DataHealth` (take it in `main.rs` **before** the store is boxed for `App`); `DataHealth` is `Clone + Send + Sync`: `notices() -> DataNotices`, `on_change(impl Fn(&DataNotices) + Send + Sync + 'static)`, `retry_within(Duration)`
@@ -78,3 +72,8 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - The last try is made once for each run of the app (`closeguard::LastTry`, a second caller waits for the first): at `Exit::Allow`, before `app.restart()`, and at `RunEvent::Exit`
 - Read in tauri 2.12.6: `restart()` off the main thread, as here, sends `ExitRequested` and `Exit`; when that fails it restarts with no event. Quit in the Dock and a logout send only `Exit` (tao, `applicationWillTerminate`)
 - **For C2, deviations:** (1) `JsonStore` keeps its own `paths` beside the `Arc`; (2) own new tries are logged only for a new cause; (3) one listener; (4) `id` is a number; (5) an invalid byte counts its library entry as damaged; (6) the last try has a third place, `RunEvent::Exit`, and is made once
+
+## E7 (engineer, 2026-12-29)
+- **A temporary HOME is for `cargo test` only, never for a browser:** Chrome then asks for the keychain at each start. Our scripts pass `--use-mock-keychain`; try one scenario first and look with `pgrep -lx SecurityAgent`; if a prompt is there, stop and report, never answer it
+- Page: `dataNotices.js` (rules and texts, pure), `dataNotices.svelte.js` (its one state), `messageNow` / `closeMessage` in `store.svelte.js` (who has the place), drawn by `QuickExitCard.svelte` (`data`, `floor`)
+- Pictures: `library:data:*`, `home:data:*`, `home:data-empty:*`, `*:data-playing`, `*:data-course`. `library:steam-opening:order` and `:lift` also fail on main 307a46e3 ("playing is 0"): not from this item, for the backlog

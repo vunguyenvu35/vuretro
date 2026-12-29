@@ -12,14 +12,15 @@ const EMPTY = ['settings', 'whole', 'both', 'unreadablesettings', 'unreadablebot
 
 export const DATA_SCENARIOS = [
   ...LIBRARY.map((c) => `library:data:${c}`), ...HOME.map((c) => `home:data:${c}`), ...EMPTY.map((c) => `home:data-empty:${c}`),
-  'library:data-course', 'home:data-course',
+  'library:data-playing', 'home:data-playing', 'library:data-course', 'home:data-course',
 ];
 
-export const isDataScenario = (sc) => ['data', 'data-empty', 'data-course'].includes(sc?.tab) && ['library', 'home'].includes(sc.kind);
+export const isDataScenario = (sc) => ['data', 'data-empty', 'data-playing', 'data-course'].includes(sc?.tab) && ['library', 'home'].includes(sc.kind);
 
 export function dataHash(sc) {
   if (!isDataScenario(sc)) return null;
   if (sc.tab === 'data-course') return `${sc.kind},data=part`;
+  if (sc.tab === 'data-playing') return `${sc.kind},data=part,playing=demo`;
   const page = sc.tab === 'data-empty' ? 'home,empty' : sc.kind;
   return `${page},data=${sc.variant === 'relink' ? 'hold' : sc.variant}`;
 }
@@ -64,6 +65,7 @@ export async function runDataNotice(page, sc, size, waitFor) {
   const ready = sc.tab === 'data-empty' ? `!!document.querySelector('.empty button')` : home ? `!!document.querySelector('section.home [data-play]')` : `document.querySelectorAll('.card').length > 3`;
   await waitFor(page, ready, 'the page to load');
   if (sc.tab === 'data-course') return home ? homeCourse(page, waitFor) : libraryCourse(page, waitFor);
+  if (sc.tab === 'data-playing') return besideBanner(page, home, waitFor);
   if (sc.variant === 'relink') {
     // linkFolder of the page: the stand-in refuses the save of the link
     await page.evaluate(`(() => { dataMock.refuseLink('notMarked'); return true; })()`);
@@ -91,6 +93,21 @@ export async function runDataNotice(page, sc, size, waitFor) {
   if (m.buttons.join() !== names) bad.push(`the buttons are ${m.buttons} (wanted ${names}, VDN-19)`);
   if (bad.length) throw new Error(bad.join('; '));
   return ` (${size.w}x${size.h}: "${m.title}", card ${m.card.width.toFixed(1)} x ${m.card.height.toFixed(1)} at ${m.card.left.toFixed(1)}, ${m.card.top.toFixed(1)})`;
+}
+
+/** VDN-8: with a game open the card stands on the Playing banner, and its Stop takes the click. */
+async function besideBanner(page, home, waitFor) {
+  await waitFor(page, `!!document.querySelector('.qx') && !!document.querySelector('.banner .stop')`, 'the card and the Playing banner');
+  await sleep(400);
+  const m = await page.evaluate(`(() => {
+    const stop = document.querySelector('.banner .stop'), s = stop.getBoundingClientRect();
+    return { gap: stop.closest('.banner').getBoundingClientRect().top - document.querySelector('.qx').getBoundingClientRect().bottom,
+      hit: stop.contains(document.elementFromPoint(s.x + s.width / 2, s.y + s.height / 2)), u: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--home-u')) || 1 };
+  })()`);
+  const want = home ? 12 * m.u : 10;
+  if (Math.abs(m.gap - want) > 1) throw new Error(`the card is ${m.gap.toFixed(1)} px above the banner (wanted ${want.toFixed(1)}, VDN-8)`);
+  if (!m.hit) throw new Error('the middle of Stop does not take a click (VDN-8)');
+  return ` (${m.gap.toFixed(1)} px above the Playing banner, Stop is free)`;
 }
 
 async function linkAFolder(page, waitFor, home) {

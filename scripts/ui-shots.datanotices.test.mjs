@@ -10,7 +10,7 @@ test('every scenario boots on a case of the mock', () => {
   assert.equal(error, undefined);
   assert.equal(new Set(list.map((s) => s.id)).size, DATA_SCENARIOS.length);
   for (const s of list) {
-    const [, page, name] = /#(library|home|home,empty),data=(\w+)$/.exec(bootUrl('', s)) ?? [];
+    const [, page, name] = /#(library|home|home,empty),data=(\w+)(?:,playing=demo)?$/.exec(bootUrl('', s)) ?? [];
     assert.ok(page && name in DATA_CASES, s.name);
   }
 });
