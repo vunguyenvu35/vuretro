@@ -9,7 +9,7 @@ PROFILE="$(mktemp -d "${TMPDIR:-/tmp}/steam-mockup.XXXXXX")"
 trap 'rm -rf "${PROFILE:?}"' EXIT
 mkdir -p "$DIR/mockup"
 shot() { # sheet width height
-  "$CHROME" --headless=new --disable-gpu --hide-scrollbars --no-first-run --user-data-dir="$PROFILE" \
+  "$CHROME" --headless=new --use-mock-keychain --disable-gpu --hide-scrollbars --no-first-run --user-data-dir="$PROFILE" \
     --force-device-scale-factor=1 --window-size="$2,$3" --screenshot="$DIR/mockup/$1.png" \
     "file://$DIR/mockup.html#$1" >/dev/null 2>&1
   echo "mockup/$1.png ($2x$3)"

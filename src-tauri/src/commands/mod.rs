@@ -5,6 +5,7 @@ pub mod backup;
 pub mod config;
 pub mod cores;
 pub mod covers;
+pub mod data;
 pub mod launch;
 pub mod library;
 pub mod pc;

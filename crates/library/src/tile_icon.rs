@@ -311,24 +311,28 @@ mod tests {
         assert_eq!(judge(img.clone()), Some(img));
     }
 
-    /// The icons of games on this machine (read only: the program is only read as bytes).
-    fn real(name: &str) -> Option<Image> {
-        let home = std::env::var_os("HOME")?;
-        let base = std::path::Path::new(&home)
-            .join("Library/Application Support/dev.vuvn.vuretro/native/pc");
+    /// The icon of a real game under `games` (read only: the program is only read as bytes).
+    fn real(games: &std::path::Path, name: &str) -> Option<Image> {
         let file = match name {
             "bbcf" => "blazblue-centralfiction/prefix/drive_c/Program Files (x86)/BlazBlue Centralfiction/BBCF.exe",
             _ => "nfs13/prefix/drive_c/Program Files (x86)/NFS13/NFS13.exe",
         };
-        let bytes = std::fs::read(base.join(file)).ok()?;
+        let bytes = std::fs::read(games.join(file)).ok()?;
         crate::pe_icon::extract_icon(&bytes).ok()
     }
 
+    /// `VURETRO_TEST_PC_GAMES=<the folder native/pc with the games> cargo test -p vuretro-library
+    /// the_real_icons_of_bbcf -- --ignored --nocapture`
     #[test]
+    #[ignore = "reads real games: run it by name, with their folder in VURETRO_TEST_PC_GAMES"]
     fn the_real_icons_of_bbcf_and_nfs13_stay_usable_and_square() {
+        let Some(games) = std::env::var_os("VURETRO_TEST_PC_GAMES") else {
+            eprintln!("nothing was tested: VURETRO_TEST_PC_GAMES is not set");
+            return;
+        };
         for name in ["bbcf", "nfs13"] {
-            let Some(img) = real(name) else {
-                eprintln!("skipped: no {name} on this machine");
+            let Some(img) = real(games.as_ref(), name) else {
+                eprintln!("skipped: no {name} in that folder");
                 continue;
             };
             let out = judge(img.clone()).unwrap_or_else(|| panic!("{name} must be usable"));

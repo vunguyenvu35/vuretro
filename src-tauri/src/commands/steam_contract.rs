@@ -271,6 +271,8 @@ macro_rules! every {
     }};
 }
 
+pub(super) use every;
+
 #[test]
 fn the_names_the_page_knows_are_the_ones_the_app_sends() {
     let kinds = every!(IssueKind: NotMac, Busy, NotSetUp, NoSpace, EngineDownload,

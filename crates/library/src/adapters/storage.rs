@@ -235,6 +235,40 @@ pub(super) fn protect_all(paths: &Paths) -> io::Result<()> {
     result
 }
 
+/// The note that a linked folder could not be saved (R16): an empty file beside the game folders.
+/// While it is there, no folder is called left behind. Where a game folder can be made, this file
+/// normally can be too.
+fn unsaved_link_note(paths: &Paths) -> PathBuf {
+    paths.native_dir().join("pc").join(".link-unsaved")
+}
+
+/// Whether the note is there. When that cannot be seen, it counts as there.
+pub(super) fn link_is_unsaved(paths: &Paths) -> bool {
+    !std::fs::symlink_metadata(unsaved_link_note(paths))
+        .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+}
+
+pub(super) fn note_unsaved_link(paths: &Paths) -> io::Result<()> {
+    let note = unsaved_link_note(paths);
+    std::fs::create_dir_all(paths.native_dir().join("pc"))?;
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(note)
+    {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Whether the note is gone now.
+pub(super) fn remove_unsaved_link_note(paths: &Paths) -> bool {
+    match std::fs::remove_file(unsaved_link_note(paths)) {
+        Ok(()) => true,
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
+    }
+}
+
 /// The ids (folder names in `native/pc`) of the games, as the app makes them from their files.
 fn game_ids(library_pc: &[PathBuf]) -> HashSet<String> {
     library_pc

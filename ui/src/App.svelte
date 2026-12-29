@@ -1,8 +1,9 @@
 <script>
   import { onMount } from 'svelte';
-  import { app, refresh, covers, loadCovers, loadIcons, scheduleCovers, handleMenu, installLine, escapeBack, onPreparing, onPrepared, steamGamesChanged } from './lib/store.svelte.js';
+  import { app, messageNow, closeMessage, refresh, covers, loadCovers, loadIcons, scheduleCovers, handleMenu, installLine, escapeBack, onPreparing, onPrepared, steamGamesChanged } from './lib/store.svelte.js';
   import { api } from './lib/api.js';
   import { toast, toasts, dlg } from './lib/ui.svelte.js';
+  import { startDataNotices, dataCardDrawn } from './lib/dataNotices.svelte.js';
   import { showQuickExit, titleFor } from './lib/quickExit.js';
   import { checkAtStart } from './lib/update.svelte.js';
   import { startUpdateNotice } from './lib/updateNotice.svelte.js';
@@ -30,7 +31,7 @@
   import SupportDialog from './components/SupportDialog.svelte';
   import PcWizard from './components/PcWizard.svelte';
   import { startGamepadNav } from './lib/gamepadNav.js';
-  import { homeInput } from './lib/homeState.svelte.js';
+  import { homeInput, homeStatus } from './lib/homeState.svelte.js';
   import { SIDEBAR_RAIL } from './lib/layout.js';
 
   // Settings remembers where it was opened from only while it is open
@@ -51,11 +52,20 @@
   $effect(() => {
     openingContext({
       front, playWait: !!app.steamWait, play: playDrawn, home: app.view === 'home', setup: setupDrawn, steamSetup: steam.open || steam.running, signIn: steam.open && steam.phase === 'signin',
-      message: !!app.quickExit, components: !!app.baseNotice, playing: !!app.playing, toast: toasts.length > 0, covered: dlg.open || !!app.dialog || !!app.pcWizard,
+      message: !!messageNow({ behind: true }), components: !!app.baseNotice, playing: !!app.playing, toast: toasts.length > 0, covered: dlg.open || !!app.dialog || !!app.pcWizard,
     });
   });
   $effect(() => {
     if (steamView.now.failure || app.quickExit) syncOpeningMessage(app);
+  });
+
+  // SEC-AUDIT-1.3: a data notice stands in the place of the message card, one at a time
+  const message = $derived(messageNow());
+  const dataNotice = $derived(message && message !== 'message' ? message : null);
+  let dataWas = false; // read by the card's own effects, which run before this one
+  $effect(() => {
+    dataWas = !!dataNotice;
+    if (dataNotice) dataCardDrawn(dataNotice);
   });
 
   /** The opening card went with the focus on its X: to the button Steam was opened from, never to nothing. */
@@ -71,6 +81,7 @@
     initSteam();
     const stopNotice = startUpdateNotice();
     let off = [];
+    startDataNotices().then((f) => off.push(f));
     // closing a game no longer replaces its picture: it keeps the one it had; a Windows game that closed by itself right
     // after it started is explained (PC-QUICKEXIT-1)
     api.onGameExited((payload) => {
@@ -155,10 +166,10 @@
   <Toasts above={bannerStop ? (playingBox?.height ?? null) : null} />
   <DownloadBanner hideNotice={steamView.now.hideComponents} bind:drawn={setupDrawn} bind:size={setupBox} />
   <PlayingBanner bind:size={playingBox} bind:canStop={bannerStop} />
-  <QuickExitCard qx={steamView.now.hideMessage ? null : app.quickExit}
+  <QuickExitCard qx={steamView.now.hideMessage || message !== 'message' ? null : app.quickExit} data={dataNotice} floor={dataNotice && homeStatus.state === 'empty' ? homeStatus.emptyFloor : null}
     title={app.quickExit ? titleFor(app.quickExit, app.overview?.games) : null}
     home={app.view === 'home'} covered={app.view === 'home' && toasts.length > 0 && (!app.playing || bannerStop)} above={playingBox?.height ?? null} bind:size={messageBox}
-    ondismiss={() => (app.quickExit = null)} onreveal={() => api.reveal(app.quickExit.log)} onopensteam={openSteam}
+    ondismiss={closeMessage} onreveal={() => api.reveal(app.quickExit.log)} onshow={(path) => api.reveal(path).catch(() => {})} onfocuslost={() => dataWas && focusAfterCard()} onopensteam={openSteam}
   />
   <!-- STEAM-1 2.7: while Play waits for Steam; Stop waiting is the stop request the waits look at -->
   <SteamWaitCard wait={app.steamWait} line={app.preparing} home={app.view === 'home'} bind:drawn={playDrawn} onopensteam={openSteam} onstop={() => api.stopGame()} />

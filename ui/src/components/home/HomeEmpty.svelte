@@ -4,21 +4,33 @@
   import { app, pickRomFiles, pickRomFolder, openPcWizard, runDemo, refresh } from '../../lib/store.svelte.js';
   import { WELCOME } from '../../lib/welcome.js';
   import { playLook } from '../../lib/playLock.js';
+  import { homeStatus } from '../../lib/homeState.svelte.js';
   import LockLabel from '../LockLabel.svelte';
 
   const ov = $derived(app.overview);
   const look = $derived(playLook(app, null)); // the demo
   const noFolder = $derived(!ov?.rom_dir && !ov?.games?.length);
   let first = $state();
+  let buttons = $state();
+  const measure = () => (homeStatus.emptyFloor = buttons?.getBoundingClientRect().bottom ?? 0);
+  $effect(() => {
+    // the texts above it can change its place without changing its size, so the whole section is watched
+    const seen = new ResizeObserver(measure);
+    for (const el of [buttons, ...buttons.parentElement.children]) seen.observe(el);
+    measure();
+    return () => seen.disconnect();
+  });
   onMount(() => first?.focus({ preventScroll: true }));
 </script>
+
+<svelte:window onresize={measure} />
 
 <section class="empty" aria-label="First run">
   <h1>{noFolder ? WELCOME.titleFirst : WELCOME.titleNone}</h1>
   <p>
     {#if noFolder}{WELCOME.leadFirst}{:else}vuretro found no games it recognizes{#if ov?.rom_dir} in {ov.rom_dir}{/if}. Import some ROMs to get started.{/if}
   </p>
-  <div class="buttons">
+  <div class="buttons" bind:this={buttons}>
     <button bind:this={first} class="b main" data-zone="welcome" onclick={pickRomFiles}>{WELCOME.importRoms}</button>
     <button class="b" data-zone="welcome" onclick={pickRomFolder}>{WELCOME.importFolder}</button>
     <button class="b" data-zone="welcome" onclick={openPcWizard}>{WELCOME.addWindows}</button>

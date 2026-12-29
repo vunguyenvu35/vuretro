@@ -1,6 +1,7 @@
 // Tests of the pure helpers of scripts/ui-shots.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { parseArgs, parseSize, pickBrowser, SETTINGS_TABS, listScenarios, expandScenarios, outputPath, contentType, boxesOverlap, foldProblems, railAlignProblems, scrollbarProblems, expectedRailTip, parseRgb, contrastRatio, railCountProblems, expandedCountProblems, tipProblems, tipContrastProblems, tipShiftProblems, tipTimingProblems, railHoverItemProblems, railFillProblems, expandedNudgeProblems, railStuckProblems, railCueProblems, hoverInkProblems, activeHoverProblems, activeSystemHoverProblems, focusRingProblems, distinctStatesProblems, untouchedHoverProblems, countHoverProblems, RAIL_FILL_REF, menuPlacementProblems, homeShellProblems, homeOpenProblems, homeNavProblems, escapeLadder, homeBarProblems, homeMenuProblems, homeSlotProblems, homeTileMenuProblems, contrastBoxProblems, bootUrl, homeDragProblems, layoutsSettled, moveLayouts, homeSystemBarProblems, homeSystemMenuProblems } from './ui-shots.lib.mjs';
 
 test('parseSize reads WxH and rejects nonsense', () => {
@@ -1369,4 +1370,14 @@ test('REN-04: graphicsCardProblems names each rule that is broken (V2, V5, V6)',
   const bad = graphicsCardProblems({ title: 'T', body: 'c', cards: 2, after: 1200, buttons: ['Show in folder', 'Dismiss'], rows: 1, cut: [0, 4], sameFocus: false }, want);
   for (const p of [/2 cards/, /1200 ms/, /title/, /body/, /buttons/, /log row/, /cut/, /focus/]) assert.ok(bad.some((b) => p.test(b)), String(p));
   assert.equal(bad.length, 8);
+});
+
+test('no script of ours starts Chrome with the keychain of the person', () => {
+  const root = new URL('../', import.meta.url);
+  const designs = readdirSync(new URL('docs/03-design/', root)).map((d) => `docs/03-design/${d}/render-mockup.sh`);
+  for (const f of ['scripts/ui-shots.mjs', ...designs.filter((d) => existsSync(new URL(d, root)))]) {
+    const starts = readFileSync(new URL(f, root), 'utf8').split('--headless=new').slice(1);
+    assert.ok(starts.length > 0, f);
+    for (const s of starts) assert.ok(s.slice(0, 200).includes('--use-mock-keychain'), f);
+  }
 });

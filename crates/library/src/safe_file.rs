@@ -189,14 +189,14 @@ fn create_tmp(target: &Path, private: bool) -> io::Result<(PathBuf, File)> {
 const COPIES: usize = 5;
 
 /// Keeps `bytes`, a file that was not understood, as `<dir>/<stem>-<unix seconds>.json` and
-/// returns the name. Bytes equal to those of the newest copy are not copied again. Only this
-/// account can open the folder and the copy.
+/// returns the name, and whether the copy is new: bytes equal to those of the newest copy are not
+/// copied again. Only this account can open the folder and the copy.
 pub(crate) fn keep_copy(
     bytes: &[u8],
     dir: &Path,
     stem: &str,
     now: SystemTime,
-) -> io::Result<String> {
+) -> io::Result<(String, bool)> {
     make_private_dir(dir)?;
     let before = copies(dir, stem)?;
     let mut at = (
@@ -206,7 +206,7 @@ pub(crate) fn keep_copy(
     );
     if let Some((newest, name)) = before.last() {
         if fs::read(dir.join(name)).is_ok_and(|b| b == bytes) {
-            return Ok(name.clone());
+            return Ok((name.clone(), false));
         }
         // also with a clock that was set back, the new copy comes after the others: else the next
         // copy would push it out before older ones
@@ -238,7 +238,7 @@ pub(crate) fn keep_copy(
     for (_, old) in before.iter().skip(1).take(too_many) {
         let _ = fs::remove_file(dir.join(old));
     }
-    Ok(name)
+    Ok((name, true))
 }
 
 fn make_private_dir(dir: &Path) -> io::Result<()> {
