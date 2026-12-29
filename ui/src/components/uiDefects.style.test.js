@@ -79,6 +79,17 @@ test('DEF-DSPEC-04: the confirmation box wraps a name without spaces (T-STO-14)'
   assert.equal(style('ConfirmDialog', 'h2')['overflow-wrap'], 'anywhere');
 });
 
+// docs/03-design/BACKUP-SYSTEM-1/screen-spec.md 3c "Fit"; the places are measured by ui-shots settings:data:backup-question, -long and -fits
+test('VBK-21: only the message of a question gives way in a low window, and it fades while there is more', () => {
+  const dialog = style('ConfirmDialog', '.dialog');
+  assert.deepEqual([dialog.display, dialog['flex-direction'], dialog['max-height']], ['flex', 'column', 'calc(100vh - 48px)']);
+  assert.equal(style('ConfirmDialog', '.dialog > *').flex, 'none');
+  const msg = style('ConfirmDialog', '.dialog > .msg');
+  assert.deepEqual([msg.flex, msg['min-height'], msg['overflow-y']], ['0 1 auto', '0', 'auto']);
+  assert.equal(msg.width, '100%', 'as wide as before, also when it is short');
+  assert.match(style('ConfirmDialog', '.msg.more')['mask-image'], /#000 calc\(100% - 24px\), transparent/);
+});
+
 // Targets: docs/03-design/SET-13/screen-spec.md 7d
 test('DEF-RESHOOT-03: the preview glow fades on every side; its box and colour stay (T-SET-13..17)', () => {
   const glow = style('Settings', '.glow');

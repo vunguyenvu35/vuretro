@@ -187,7 +187,7 @@ export function bootUrl(base, sc) {
   if (sc.kind === 'library' && sc.tab === 'menu' && sc.variant === 'blocked') return `${base}/#library,nobios`;
   const pl = playLockHash(sc);
   if (pl) return `${base}/#${pl}`;
-  if (isBackupScenario(sc)) return `${base}/#library,backupmock`;
+  if (isBackupScenario(sc)) return `${base}/#library,backupmock${sc.variant === 'backup-fits' ? ',steam=stopped,steamgames' : ''}`;
   const dn = dataHash(sc);
   if (dn) return `${base}/#${dn}`;
   const so = steamOpeningHash(sc);

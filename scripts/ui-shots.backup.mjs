@@ -3,12 +3,14 @@
 // case are in ui/src/lib/backupText.test.js.
 //   settings:data:backup-made      the longest message after a backup (VBK-17, VBK-21)
 //   settings:data:backup-question  the longest question before a restore (VBK-19, VBK-21)
+//   settings:data:backup-long      its message scrolls by key and by pad, title and buttons stay (VBK-21b)
+//   settings:data:backup-fits      three questions that fit, with their places in the note, to compare two builds (VBK-21c)
 //   settings:data:backup-refused   each refusal, whole (VBK-20, VBK-21)
 //   settings:data:backup-times     20 s for Back up and Restore, 8 s for Export (VBK-17c); takes 21 s
 //   home:backup-line               line 1 is whole on Home (VBK-22)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export const BACKUP_SCENARIOS = ['settings:data:backup-made', 'settings:data:backup-question', 'settings:data:backup-refused', 'settings:data:backup-times', 'home:backup-line'];
+export const BACKUP_SCENARIOS = ['settings:data:backup-made', 'settings:data:backup-question', 'settings:data:backup-long', 'settings:data:backup-fits', 'settings:data:backup-refused', 'settings:data:backup-times', 'home:backup-line'];
 export const isBackupScenario = (sc) => (sc?.kind === 'settings' && sc.tab === 'data' && String(sc.variant).startsWith('backup-')) || (sc?.kind === 'home' && sc.tab === 'backup-line');
 
 /** Made up, as long as they can be: a path of 60 characters without a space, in the place with the longest name. */
@@ -44,6 +46,24 @@ export function fitProblems(m) {
   for (const [what, by] of Object.entries(m.over)) if (by > 0) bad.push(`${what} is ${by} px too big for its box`);
   return bad.map((p) => `${m.what}: ${p} (VBK-21)`);
 }
+
+/** Problems of the parts of a question: title and buttons whole inside it, and not over the message (VBK-21). */
+export function questionProblems(q) {
+  const bad = [];
+  const within = (a, b) => a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5;
+  for (const [what, r] of [['the title', q.title], ...q.buttons.map((r, i) => [`button ${i + 1}`, r])]) {
+    if (!within(r, q.dialog)) bad.push(`${what} is not whole in the question (VBK-21)`);
+    if (r.top < q.msg.bottom - 0.5 && r.bottom > q.msg.top + 0.5) bad.push(`${what} is over the message (VBK-21)`);
+  }
+  return bad;
+}
+/** The places of the parts of the open question, its scrolling, fade and focus. */
+const QUESTION = `(() => {
+  const d = document.querySelector('.dialog'), m = d.querySelector('.msg'), css = getComputedStyle(m);
+  const at = (e) => { const { left, top, right, bottom } = e.getBoundingClientRect(); return { left, top, right, bottom }; };
+  return { dialog: at(d), title: at(d.querySelector('h2')), msg: at(m), buttons: [...d.querySelectorAll('.buttons button')].map(at),
+    scrollTop: m.scrollTop, left: m.scrollHeight - m.clientHeight - m.scrollTop, longer: m.scrollHeight - m.clientHeight, mask: css.maskImage, focus: document.activeElement?.textContent.trim() };
+})()`;
 
 const MEASURE = (what, box, wide, high) => `(() => {
   const r = document.querySelector('${box}').getBoundingClientRect(), over = {};
@@ -100,11 +120,58 @@ export async function runBackup(page, sc, waitFor, openSettings) {
       await restore();
       await sleep(350);
       bad.push(...fitProblems(await page.evaluate(MEASURE(`the question with ${count}`, '.dialog', ['.dialog', '.dialog .msg'], ['.dialog']))));
+      bad.push(...questionProblems(await page.evaluate(QUESTION)));
       const q = await page.evaluate(`({ lines: document.querySelector('.dialog .msg').textContent.split('\\n'), focus: document.activeElement?.textContent.trim() })`);
       const at = q.lines.findIndex((l) => l.startsWith('• Replaces'));
       if (!q.lines[at + 1]?.startsWith('• Not in this backup: ')) bad.push(`after "Replaces" comes "${q.lines[at + 1]}" (VBK-19)`);
       if (q.focus !== 'Cancel') bad.push(`the focus is on "${q.focus}" (VBK-19)`);
     }
+  } else if (sc.variant === 'backup-long') {
+    // here, not above: ui-shots.lib.mjs, which they need first, imports this file
+    const [{ FAKE_PAD, hold }, { press: key }] = await Promise.all([import('./ui-shots.home.mjs'), import('./ui-shots.menu.mjs')]);
+    await page.evaluate(`(() => { ${FAKE_PAD} return true; })()`);
+    await says({ holds: { missing: lacks(3), missing_more: 0 } });
+    await restore();
+    await sleep(350);
+    const look = () => page.evaluate(QUESTION);
+    const faded = (q) => /calc\(100% - 24px\)/.test(q.mask);
+    let q = await look();
+    if (q.longer <= 63) bad.push(`the message is only ${q.longer} px longer than its area: use a lower window`);
+    if (q.scrollTop !== 0 || !faded(q)) bad.push(`at first: scrolled ${q.scrollTop}, fade "${q.mask}" (VBK-21b)`);
+    const presses = { key: (dir) => key(page, dir === 'down' ? 'ArrowDown' : 'ArrowUp'), pad: (dir) => hold(page, dir, 60) };
+    for (const [by, go] of Object.entries(presses)) {
+      for (const dir of ['down', 'up', 'down']) {
+        for (let n = 0; n < 40; n++) {
+          const end = dir === 'down' ? q.longer : 0;
+          const want = dir === 'down' ? Math.min(end, q.scrollTop + 63) : Math.max(0, q.scrollTop - 63);
+          await go(dir);
+          q = await look();
+          if (Math.abs(q.scrollTop - want) > 1) bad.push(`${by} ${dir}: at ${q.scrollTop}, wanted ${want} (VBK-21b)`);
+          if (faded(q) !== q.left > 1) bad.push(`${by} ${dir}: ${q.left} px below, fade "${q.mask}" (VBK-21b)`);
+          if (q.focus !== 'Cancel') bad.push(`${by} ${dir}: the focus is on "${q.focus}" (VBK-21b)`);
+          bad.push(...questionProblems(q));
+          if (bad.length || Math.abs(q.scrollTop - end) <= 1) break;
+        }
+      }
+    }
+  } else if (sc.variant === 'backup-fits') {
+    const places = {};
+    for (const [what, open] of [['short', 'Clean'], ['warn', 'Remove Steam…'], ['restore', 'Restore…']]) {
+      await page.evaluate(`(() => { [...document.querySelectorAll('[role=alertdialog] button')].find((b) => b.textContent.trim() === 'Cancel')?.click(); return true; })()`);
+      await sleep(250);
+      await waitFor(page, `[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === '${open}' && !b.disabled)`, `"${open}"`);
+      await press(open);
+      await waitFor(page, `!!document.querySelector('[role=alertdialog]')`, 'the question');
+      await sleep(350);
+      const q = await page.evaluate(QUESTION);
+      if (what === 'warn' && !(await page.evaluate(`!!document.querySelector('.dialog .warn')`))) bad.push('no warning in it');
+      if (q.longer !== 0 || q.mask !== 'none') bad.push(`${what}: ${q.longer} px longer, fade "${q.mask}" (VBK-21c)`);
+      if (q.focus !== 'Cancel') bad.push(`${what}: the focus is on "${q.focus}"`);
+      bad.push(...questionProblems(q), ...fitProblems(await page.evaluate(MEASURE(what, '.dialog', ['.dialog', '.dialog .msg'], ['.dialog', '.dialog .msg']))));
+      places[what] = [q.dialog, q.title, q.msg, ...q.buttons].map((r) => [r.left, r.top, r.right, r.bottom].map((n) => Math.round(n * 100) / 100));
+    }
+    if (bad.length) throw new Error(bad.join('; '));
+    return ` (dialog, title, message, buttons: ${JSON.stringify(places)})`;
   } else if (sc.variant === 'backup-refused') {
     for (const what of ['made', 'restored']) {
       for (const lines of REFUSALS[what]) {
