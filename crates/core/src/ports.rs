@@ -141,6 +141,8 @@ pub struct NativeSpec {
     /// title bar) once it is open: for a game that takes the size of the whole display for its
     /// window. The app does it, for it is the app that has the permission to.
     pub zoom: bool,
+    /// With `zoom`: a window that fits is put in the middle of its display (WIN-41).
+    pub centre: bool,
 }
 
 /// A request to make a preview image without opening a window.

@@ -118,6 +118,8 @@ pub struct Running {
     pending: Vec<Event>,
     /// The window of the game is to be made as big as the screen allows (see `NativeSpec::zoom`).
     zoom: bool,
+    /// A window that fits is put in the middle of its display (see `NativeSpec::centre`).
+    centre: bool,
     /// The folder a Windows game was started from (`None` for every other kind of game): where a
     /// quick exit's cause is looked for (PC-QUICKEXIT-1).
     program_dir: Option<PathBuf>,
@@ -140,6 +142,11 @@ impl Running {
     /// Whether the window of the game is to be made as big as the screen allows once it is open.
     pub fn zoom(&self) -> bool {
         self.zoom
+    }
+
+    /// Whether a window of the game that fits is to be put in the middle of its display.
+    pub fn centre(&self) -> bool {
+        self.centre
     }
 
     /// The Wine prefix of a Windows game started from the library; `None` for every other game.
@@ -2141,6 +2148,7 @@ impl App {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.to_string());
         let zoom = std::cell::Cell::new(false);
+        let centre = std::cell::Cell::new(false);
         let dir = std::cell::RefCell::new(None);
         let prefix = std::cell::RefCell::new(None);
         let said = std::cell::RefCell::new(Vec::new());
@@ -2149,6 +2157,7 @@ impl App {
                 said.borrow_mut().push(line.to_string())
             })?;
             zoom.set(spec.zoom);
+            centre.set(spec.centre);
             // the folder it is started in: the one asked for, else the program's own (as spawn_native)
             *dir.borrow_mut() = spec
                 .cwd
@@ -2160,6 +2169,7 @@ impl App {
         })?;
         if let Some(r) = running.as_mut() {
             r.zoom = zoom.get();
+            r.centre = centre.get();
             r.program_dir = dir.into_inner();
             r.wine_prefix = prefix.into_inner();
             r.setup_lines = said.into_inner();
@@ -2380,6 +2390,7 @@ impl App {
                 env: Vec::new(),
                 stop: None,
                 zoom: false,
+                centre: false,
             })
         })
     }
@@ -2512,6 +2523,7 @@ impl App {
             played_secs: None,
             pending: Vec::new(),
             zoom: false,
+            centre: false,
             program_dir: None,
             wine_prefix: None,
             setup_lines: Vec::new(),

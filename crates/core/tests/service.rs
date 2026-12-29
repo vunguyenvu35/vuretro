@@ -2917,6 +2917,7 @@ impl NativeInstaller for FakeNative {
             }
         }
         log("copying the game");
+        let centre = disc.to_string_lossy().contains("centred");
         if disc.to_string_lossy().contains("counted") {
             // which preparation of this game it is
             let name = format!("prepare {}", disc.display());
@@ -2934,7 +2935,8 @@ impl NativeInstaller for FakeNative {
             cwd: Some(self.root.join("pc/g/game")),
             env: vec![("WINEPREFIX".into(), "/p".into())],
             stop: None,
-            zoom: false,
+            zoom: centre,
+            centre,
         })
     }
 
@@ -3362,6 +3364,21 @@ fn a_running_windows_game_names_its_prefix_and_every_other_game_has_none() {
     a.add_native_game("Own", &some_program(), vec![]).unwrap();
     let native = a.launch_native("own").unwrap().unwrap();
     assert_eq!(native.wine_prefix(), None);
+}
+
+// WIN-41: the running game says whether its window is to be centred
+#[test]
+fn a_running_windows_game_says_whether_its_window_is_centred() {
+    let (pc, _, _) = pc_world(false);
+    pc.install_core("wine", |_| {}).unwrap();
+    for (rom, centre) in [
+        ("/roms/pc/centred.iso", true),
+        ("/roms/pc/roadrash.iso", false),
+    ] {
+        let running = pc.launch_game(rom.into(), None).unwrap().expect("it runs");
+        assert_eq!((running.zoom(), running.centre()), (centre, centre));
+        pc.wait_for_exit(running);
+    }
 }
 
 // STEAM-KEYFOCUS-1 (tech design 9 M1, T10): the shell yields the front to Wine only when

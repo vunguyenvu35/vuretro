@@ -11,7 +11,7 @@ Role: pm
 
 # Bản tổng duyệt cho bản hoàn chỉnh trên Mac
 
-Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Ngày 2026-12-29** công việc tạm dừng một lúc rồi chạy tiếp theo lời bạn ("Làm tiếp cho xong đi"): trong 43 mục (37 mục cũ và 6 mục bạn thêm cùng ngày) có 5 mục xong, 27 mục chờ bạn thử, 11 mục chưa xong. Theo lời bạn ("Chỉ làm nốt"), nhóm chỉ làm xong các phần dở gần xong; phần còn lại hoãn tới khi hạn mức tuần được đặt lại, 2027-01-03 19:00. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
+Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Ngày 2026-12-29** công việc tạm dừng một lúc rồi chạy tiếp theo lời bạn ("Làm tiếp cho xong đi"): trong 43 mục (37 mục cũ và 6 mục bạn thêm cùng ngày) có 5 mục xong, 28 mục chờ bạn thử, 10 mục chưa xong. Theo lời bạn ("Chỉ làm nốt"), nhóm chỉ làm xong các phần dở gần xong; phần còn lại hoãn tới khi hạn mức tuần được đặt lại, 2027-01-03 19:00. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
 
 Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 43 mục.
 
@@ -188,7 +188,7 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 | 2 | Thoát, Play lần nữa. Nếu macOS hỏi quyền Accessibility thì bạn tự quyết định; không cho thì bỏ qua câu này | Cửa sổ có ở giữa không? | POS-10 |
 | 3 | Play BlazBlue Centralfiction, chơi một trận ngắn, thoát rồi Play lại | Chơi được không? Lần hai có vào thẳng, không cài lại không? | BASE-RETRY, BASE-CABEXTRACT |
 | 4 | Play KC Ultimate Masters, xem hình. Mở lại và thoát bằng menu của game trong 15 giây | Hình có đúng không? Có thông báo game đóng sớm không? (Game này có thể tự tắt, lỗi đã biết WIN-45) | WIN-42, PC-QUICKEXIT-1 |
-| 5 | Mở GUILTY GEAR STRIVE, chọn Windowed trong game | Có ba nút, nằm giữa không? Tay cầm có dùng được không? | WIN-41 |
+| 5 | Cần bản build mới hơn `2026-12-29-6f9ce7a`. Mở GUILTY GEAR STRIVE **từ thư viện PC của vuretro, không qua Steam**, chọn Windowed trong game, thoát rồi mở lại. Sau đó chọn một lần cỡ lớn hơn màn hình | Có thanh tiêu đề với ba nút, nằm giữa và đứng yên một phút không? Tay cầm và bàn phím có dùng được ngay không? Nút xanh, thu nhỏ và nút đỏ có đúng không? Cỡ quá lớn có được thu vừa màn hình không? **Câu hỏi còn chờ bạn: bạn có bản trong thư viện PC hay bản Steam?** Bản mở qua Steam không được đưa vào giữa | WIN-41 |
 | 6 | Ở Home, dùng trackpad và tay cầm lướt qua vài game | Có mượt và chọn đúng không? | UI-39, UI-40, SET-13 |
 | 6a | Mở một game máy console, lưu trong game, bấm Stop trong vuretro ngay, rồi mở lại. Nếu bạn có game Saturn, Neo Geo Pocket hoặc Lynx, làm thêm một lần với game đó | Lần lưu vừa rồi có còn không? | DATA-SAFE-SAVES-1 |
 | 6b | Như 6a, nhưng tạm dừng game (phím P) sau khi lưu rồi mới bấm Stop | Game có tự đóng và lần lưu có còn không? | DATA-SAFE-SAVES-1 |
