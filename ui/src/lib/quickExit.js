@@ -13,7 +13,6 @@ export const QX_BUTTON = 'Show in folder'; // QX7
 export const QX_DISMISS = 'Dismiss'; // QX8
 
 const NEEDS_STEAM = 'This copy needs the Windows Steam client running.';
-const EMULATOR = 'A release with a built-in Steam emulator runs without it.';
 const NO_CAUSE = 'No known cause was found; the log below may say more.';
 
 /** The quick exit of a `game-exited` payload, or null: `null`, a missing payload and `{quickExit: null}` alike. */
@@ -50,7 +49,7 @@ function ranFor(n) {
 function bodyText(qx) {
   if (qx.cause === 'onlineFix') {
     const files = Array.isArray(qx.files) && qx.files.length ? ` (${qx.files.join(', ')})` : '';
-    return `OnlineFix files were found next to the game${files}. ${NEEDS_STEAM} ${EMULATOR}`; // QX3 / QX3b
+    return `OnlineFix files were found next to the game${files}. ${NEEDS_STEAM}`; // QX3 / QX3b
   }
   if (qx.cause === 'steamClient') return `It could not reach the Steam client. ${NEEDS_STEAM}`; // QX4
   return `${ranFor(qx.runSecs)}${NO_CAUSE}`; // QX2, also for a cause this page does not know

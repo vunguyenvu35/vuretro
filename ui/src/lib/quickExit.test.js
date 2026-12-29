@@ -29,15 +29,16 @@ test('QX1 / QX1b: the library title of the game, else the generic title', () => 
   assert.equal(cardText(qx(), null).title, 'The game closed right after it started');
 });
 
-test('QX3 / QX3b: the OnlineFix cause names the files found, and has the emulator sentence', () => {
+test('QX3 / QX3b: the OnlineFix cause names the files found, and advises no other release', () => {
   assert.equal(
     cardText(qx(), 'T').body,
-    'OnlineFix files were found next to the game (OnlineFix.dll, OnlineFix.ini). This copy needs the Windows Steam client running. A release with a built-in Steam emulator runs without it.',
+    'OnlineFix files were found next to the game (OnlineFix.dll, OnlineFix.ini). This copy needs the Windows Steam client running.',
   );
   assert.equal(
     cardText(qx({ files: [] }), 'T').body,
-    'OnlineFix files were found next to the game. This copy needs the Windows Steam client running. A release with a built-in Steam emulator runs without it.',
+    'OnlineFix files were found next to the game. This copy needs the Windows Steam client running.',
   );
+  assert.doesNotMatch(cardText(qx(), 'T').body, /emulator|release/i);
   assert.equal(cardText(qx({ files: ['onlinefix.DLL'] }), 'T').body.slice(0, 59), 'OnlineFix files were found next to the game (onlinefix.DLL)');
 });
 
