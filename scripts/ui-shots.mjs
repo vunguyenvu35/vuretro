@@ -300,6 +300,8 @@ async function main() {
       browser,
       [
         '--headless=new',
+        // never the person's keychain: without this macOS can ask for it at every start
+        '--use-mock-keychain',
         '--remote-debugging-port=0',
         `--user-data-dir=${profile}`,
         `--window-size=${args.size.w},${args.size.h}`,
