@@ -76,7 +76,7 @@ Layout, place, colours and keys are those of the message card (`QuickExitCard`, 
 - If the page cannot keep the codes over the reload, the same titles, texts and names stand in the app's small dialog with its one button `Close` (`Modal`), all in one, in the order of section 4. The reload comes when it is closed.
 
 ## 3b. A backup or a restore that failed
-The error toast of today (8 s; it waits under the pointer), one line of the toast for each line here.
+The error toast of today, but for 20 s (it waits under the pointer), one line of the toast for each line here.
 
 | What failed | Line 1 | Line 2, with an older backup of that name | Line 2, without |
 |---|---|---|---|
@@ -107,7 +107,7 @@ Two plain lines and the refusals, in the toast and the question the app has. No 
 - **How many:** n = the length of the list + the number beyond it (`left_out_more`, `missing_more`). n = 1: one. n = 2 or 3: all. n = 4 or more: the first two, then `and {n - 2} more`.
 
 ### a. The backup was made, but something is not in it
-One toast of kind `error`, **in place of** the usual one: no "Backup saved: 214 files, 3 MB", no path of the backup, no green mark. Made in the page from `left_out`.
+One toast of kind `error`, **in place of** the usual one: no "Backup saved: 214 files, 3 MB", no folder of the backup, no green mark. Made in the page from `left_out`.
 
 | Line | One | Several, many |
 |---|---|---|
@@ -123,6 +123,13 @@ One toast of kind `error`, **in place of** the usual one: no "Backup saved: 214 
 | `notFile` | `It is not a normal file or folder. Move it away, then back up again.` | as above |
 
 "All" is judged on the entries in the list. With an empty `left_out` the usual toast stays as it is.
+
+**A file already had the chosen name** (`older_kept`, 09g): two more lines at the end of the same toast, for one, several and many:
+`Saved as “{file}”` / `Your older backup is unchanged.`
+- `{file}` is the file name at the end of `path`, without the folder. More than 60 characters: its first 20, `…`, its last 39, so that "(not complete)" and `.zip` stay in sight.
+- Without `older_kept` neither line is there: the backup has the name the person chose.
+
+**The name of that file**, confirmed: `<name> (not complete).zip`, then `<name> (not complete 2).zip`, `(not complete 3)`. The same words as in line 1, readable in Finder a year later. If the chosen name already ends so, only the number goes up: never `(not complete) (not complete)`. A name that is too long is cut before the bracket.
 
 ### b. The question before a restore
 One more line in the message, directly after the line "• Replaces …". Made in the page from `missing`. With nothing missing it is not there.
@@ -156,10 +163,10 @@ Last line for one: `unreadable`: `Check that it can be opened, or move it to ano
 ### What B5 replaces
 Toast (a) goes; the message card of section 3 takes its place, for files and cards together, with all names, "Show in folder", and no timer. Its words are written before B5. Line (b) stays in the question, after line 2 of T4. The refusals (c) stay.
 
-**Until B5 the message goes after 8 s** (it waits under the pointer), so 10a's "until the person closes it" is met only with B5. What is missing also stands in the backup, and line (b) tells it again.
+**Until B5 the message goes after 20 s** (it waits under the pointer). The same time holds for toast (a) and for every error of Back up and Restore, also those of 3b; an error of Export keeps 8 s. So 10a's "until the person closes it" is met only with B5. What is missing also stands in the backup, and line (b) tells it again.
 
 ### Fit
-`.msg` of `ConfirmDialog` needs `overflow-wrap: anywhere` (toasts have it), or a long path runs out of the dialog. It is the only style change. The Engineer checks the longest texts in the page with the mock at 1000 x 640: three places and many, each path of 60 characters without a space, `folder` in front, all in `covers/` (the longest name).
+`.msg` of `ConfirmDialog` needs `overflow-wrap: anywhere` (toasts have it), or a long path runs out of the dialog. It is the only style change. The Engineer checks the longest texts in the page with the mock at 1000 x 640: three places and many, each path of 60 characters without a space, `folder` in front, all in `covers/` (the longest name); the toast also with `older_kept` and a file name of 60 characters.
 
 ## 4. Order
 One card at a time; closing one shows the next within 300 ms.
@@ -203,7 +210,9 @@ Run B1b (section 3c), in Settings, data made up:
 
 | ID | Check |
 |---|---|
-| VBK-17 | `left_out` with n = 1, 2, 3, 4 and 250 (200 listed): text (a) exact, with `and 2 more` at 4 and `and 248 more` at 250; exactly one toast, kind `error`; no "files", no size, no path of the backup in it. n = 0: the usual toast, unchanged |
+| VBK-17 | `left_out` with n = 1, 2, 3, 4 and 250 (200 listed): text (a) exact, with `and 2 more` at 4 and `and 248 more` at 250; exactly one toast, kind `error`; no "files", no size, no folder of the backup in it. n = 0: the usual toast, unchanged. With `older_kept`: `Saved as “{file}”` and `Your older backup is unchanged.` are the last two lines, with the name of the file that is really there; without it neither. A file name of 61 characters is shortened to 60 |
+| VBK-17b | Chosen name taken, something missing, three times: `x (not complete).zip`, `x (not complete 2).zip`, `x (not complete 3).zip`. Chosen `x (not complete).zip`, taken: the next free number, the words once |
+| VBK-17c | Toast (a) and an error of Back up and of Restore go after 20 s (+/- 0.5) without the pointer on them; an error of Export after 8 s (+/- 0.5) |
 | VBK-18 | Each `why` alone, two alike, and a mix: last line exact. Each of the six names; a whole place without brackets; `away` on `saves`; a path of 60 characters whole, one of 61 shortened to 60 |
 | VBK-19 | `missing` with n = 0, 1, 2, 4, and a list that cannot be read: line (b) exact, directly after "• Replaces", absent at 0; focus on Cancel |
 | VBK-20 | Each refusal of (c): lines exact. `Your older backup is unchanged.` is last where it stands. No "permission denied", no "cannot create the backup file" for a read-only file; the word "backups" is in none of the texts of (c) |
