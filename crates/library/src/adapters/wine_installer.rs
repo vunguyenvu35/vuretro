@@ -661,6 +661,7 @@ fn spec(wine: &Path, root: &Path, program: &str, size: &str, launch: &Launch) ->
             .map(|bin| bin.join("wineserver").to_string_lossy().into_owned())
             .map(|server| vec![server, "-k".into()]),
         zoom,
+        centre: false,
     }
 }
 
@@ -4967,6 +4968,43 @@ mod tests {
         let plain = spec(wine, root, "D:\\GAME.EXE", "800x600", &launch(false, true));
         assert_eq!(plain.args[0], "explorer");
         assert!(!plain.zoom);
+    }
+
+    // W3 (WIN-41, REQ-WIN-09)
+    #[test]
+    fn only_guilty_gear_strive_is_started_with_its_window_to_be_centred() {
+        let root = Path::new("/data/pc/g");
+        let wine = Path::new("/opt/wine/bin/wine");
+        let dxmt = Launch {
+            dxmt: true,
+            ..launch(false, false)
+        };
+        let zoomed = Launch {
+            zoom: true,
+            ..launch(false, false)
+        };
+        let start = |program: &str, launch: &Launch| {
+            let s = spec(wine, root, program, "1280x800", launch);
+            (s.args, s.zoom, s.centre)
+        };
+        let own = |args: &[&str], centre: bool| {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            (args, true, centre)
+        };
+        let ggst = "C:\\RED\\GGST-Win64-Shipping.exe";
+        assert_eq!(start(ggst, &dxmt), own(&[ggst], true));
+        assert_eq!(start(ggst, &zoomed), own(&[ggst], true));
+        // set up framed, it is not started through the list
+        assert!(!start(ggst, &launch(true, false)).2);
+        // the others of the list, and a game with a `zoom` recipe
+        let kc = "C:\\KC\\KC Utimate Masters.exe";
+        assert_eq!(start(kc, &launch(false, false)), own(&[kc, "-win"], false));
+        let zero = "C:\\SZ\\SparkingZERO.exe";
+        assert_eq!(start(zero, &dxmt), own(&[zero, "-dx11"], false));
+        assert_eq!(start("C:\\A.EXE", &zoomed), own(&["C:\\A.EXE"], false));
+        let (nfs, zoom, centre) = start("C:\\NFS\\NFS13.exe", &dxmt);
+        assert_eq!(nfs[..2], ["explorer", "/desktop=Game,1280x800"]);
+        assert!(!zoom && !centre);
     }
 
     #[test]

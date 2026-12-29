@@ -1,5 +1,5 @@
 use super::blocking;
-use crate::front::Round;
+use crate::front::{Area, Round};
 use crate::platform;
 use crate::state::Shell;
 use std::path::{Path, PathBuf};
@@ -201,8 +201,12 @@ pub async fn launch_game(
     let (running, windows_game, graphics) = running;
     let windows = running
         .as_ref()
-        .map(|r| windows_of(r.wine_prefix(), r.zoom()));
-    let Windows { raise, zoom } = windows.unwrap_or_default();
+        .map(|r| windows_of(r.wine_prefix(), r.zoom(), r.centre()));
+    let Windows {
+        raise,
+        zoom,
+        centre: _centre,
+    } = windows.unwrap_or_default();
     // what `watch` makes of the count; read before it, because the game may end at once
     let start = STARTS.load(Ordering::SeqCst) + 1;
     watch(&app, &shell, running, graphics);
@@ -242,14 +246,30 @@ static STARTS: AtomicU64 = AtomicU64::new(0);
 struct Windows {
     raise: Option<PathBuf>,
     zoom: Option<PathBuf>,
+    /// The zoom also puts a window that fits in the middle; the raise then leaves its place alone,
+    /// so that only one of the two moves it (WIN-41).
+    centre: bool,
 }
 
 /// Only a game with a prefix of its own has a window to look for: a console game has none.
-fn windows_of(prefix: Option<&Path>, zoom: bool) -> Windows {
+fn windows_of(prefix: Option<&Path>, zoom: bool, centre: bool) -> Windows {
+    let _ = centre;
     let prefix = prefix.map(Path::to_path_buf);
     Windows {
         zoom: prefix.clone().filter(|_| zoom),
         raise: prefix,
+        centre: false,
+    }
+}
+
+/// A rectangle of a display in points: Tauri tells it in the pixels of that display.
+fn in_points(at: (i32, i32), size: (u32, u32), scale: f64) -> Area {
+    let _ = scale;
+    Area {
+        x: at.0.into(),
+        y: at.1.into(),
+        width: size.0.into(),
+        height: size.1.into(),
     }
 }
 
@@ -1108,19 +1128,25 @@ mod tests {
     #[test]
     fn only_a_game_with_a_prefix_has_its_window_looked_for() {
         for zoom in [false, true] {
-            assert_eq!(windows_of(None, zoom), Windows::default(), "zoom {zoom}");
+            assert_eq!(
+                windows_of(None, zoom, zoom),
+                Windows::default(),
+                "zoom {zoom}"
+            );
         }
         let prefix = Some(PathBuf::from("/p"));
         let raise_only = Windows {
             raise: prefix.clone(),
             zoom: None,
+            centre: false,
         };
-        assert_eq!(windows_of(prefix.as_deref(), false), raise_only);
+        assert_eq!(windows_of(prefix.as_deref(), false, false), raise_only);
         let both = Windows {
             raise: prefix.clone(),
             zoom: prefix.clone(),
+            centre: false,
         };
-        assert_eq!(windows_of(prefix.as_deref(), true), both);
+        assert_eq!(windows_of(prefix.as_deref(), true, false), both);
     }
 
     // R8 (REQ-FRONT-05)
@@ -1144,5 +1170,54 @@ mod tests {
         assert_eq!(said(Round::Elsewhere, true), "", "the person was elsewhere");
         assert_eq!(said(Round::Wait, false), "", "the log is another game's");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // ---- WIN-41 ----
+
+    // W5 (REQ-WIN-03, -09)
+    #[test]
+    fn only_one_search_moves_a_window_that_is_to_be_centred() {
+        let prefix = Some(Path::new("/p"));
+        assert!(windows_of(prefix, true, true).centre);
+        // every other game: the raise centres it as before
+        assert!(!windows_of(prefix, true, false).centre);
+        // without the zoom nothing else would centre it
+        assert!(!windows_of(prefix, false, true).centre);
+        assert!(!windows_of(None, true, true).centre);
+    }
+
+    // W5, W7: the command needs a running app, so only its source shows what it hands on
+    #[test]
+    fn play_gives_both_searches_the_proof_and_only_one_the_place() {
+        let source = include_str!("launch.rs");
+        let source = source.split_once("#[cfg(test)]").unwrap().0;
+        let play = source.split_once("pub async fn launch_game(").unwrap().1;
+        let play = play.split_once("\n}\n").unwrap().0;
+        for step in [
+            "raise_wine_game(asked, renew, ours_of(&prefix), !centre)",
+            "zoom_wine_window(ours_of(&prefix), place)",
+            "displays: displays_of(&app),",
+            "still_runs: Box::new(move || STARTS.load(Ordering::SeqCst) == start),",
+        ] {
+            assert!(play.contains(step), "{step}");
+        }
+    }
+
+    // W6 (REQ-WIN-02 c)
+    #[test]
+    fn the_places_of_displays_are_told_in_points() {
+        let area = |x, y, width, height| Area {
+            x,
+            y,
+            width,
+            height,
+        };
+        let retina = in_points((0, 76), (3024, 1888), 2.0);
+        assert_eq!(retina, area(0.0, 38.0, 1512.0, 944.0));
+        let plain = in_points((1512, 25), (1920, 1055), 1.0);
+        assert_eq!(plain, area(1512.0, 25.0, 1920.0, 1055.0));
+        // to the left of the main display
+        let left = in_points((-3840, -200), (3840, 2160), 2.0);
+        assert_eq!(left, area(-1920.0, -100.0, 1920.0, 1080.0));
     }
 }

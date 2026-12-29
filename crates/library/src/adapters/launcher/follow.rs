@@ -118,6 +118,7 @@ impl Bed {
             cwd: None,
             env: vec![("WINEPREFIX".into(), self.prefix.display().to_string())],
             zoom: false,
+            centre: false,
             stop: Some(vec![
                 "/bin/bash".into(),
                 "-c".into(),

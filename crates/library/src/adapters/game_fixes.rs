@@ -68,6 +68,9 @@ pub struct OwnWindow {
     /// More arguments for the program, for a game that has a switch for its window mode.
     #[serde(default)]
     pub args: Vec<String>,
+    /// The app puts the window in the middle of its display (WIN-41).
+    #[serde(default)]
+    pub centre: bool,
     pub why: String,
 }
 
@@ -105,6 +108,12 @@ pub fn own_window_args(program: &str) -> Vec<String> {
         .find(|w| w.program.eq_ignore_ascii_case(name))
         .map(|w| w.args.clone())
         .unwrap_or_default()
+}
+
+/// Whether the window of a game that wants its own window is put in the middle of its display.
+pub fn centres_window(program: &str) -> bool {
+    let _ = program;
+    false
 }
 
 static DESKTOPS: OnceLock<Vec<OwnWindow>> = OnceLock::new();
@@ -268,6 +277,22 @@ mod tests {
         // `args` is optional in the data file
         let list = parse_windows(r#"[{"game":"g","program":"p.exe","why":"w"}]"#).unwrap();
         assert!(list[0].args.is_empty());
+    }
+
+    // W4 (WIN-41, REQ-WIN-12)
+    #[test]
+    fn only_guilty_gear_strive_is_put_in_the_middle_of_its_display() {
+        assert!(centres_window("GGST-Win64-Shipping.exe"));
+        assert!(centres_window("C:\\Games\\RED\\ggst-win64-shipping.EXE"));
+        assert!(!centres_window("KC Utimate Masters.exe") && !centres_window("GAME.EXE"));
+        let games: Vec<_> = windows().iter().filter(|w| w.centre).collect();
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].game, "Guilty Gear -Strive-");
+        // `centre` is optional in the data file
+        let list = r#"[{"game":"g","program":"p.exe","why":"w"},
+            {"game":"h","program":"q.exe","centre":true,"why":"w"}]"#;
+        let list = parse_windows(list).unwrap();
+        assert_eq!((list[0].centre, list[1].centre), (false, true));
     }
 
     #[test]

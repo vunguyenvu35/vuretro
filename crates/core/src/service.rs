@@ -118,6 +118,8 @@ pub struct Running {
     pending: Vec<Event>,
     /// The window of the game is to be made as big as the screen allows (see `NativeSpec::zoom`).
     zoom: bool,
+    /// A window that fits is put in the middle of its display (see `NativeSpec::centre`).
+    centre: bool,
     /// The folder a Windows game was started from (`None` for every other kind of game): where a
     /// quick exit's cause is looked for (PC-QUICKEXIT-1).
     program_dir: Option<PathBuf>,
@@ -140,6 +142,11 @@ impl Running {
     /// Whether the window of the game is to be made as big as the screen allows once it is open.
     pub fn zoom(&self) -> bool {
         self.zoom
+    }
+
+    /// Whether a window of the game that fits is to be put in the middle of its display.
+    pub fn centre(&self) -> bool {
+        self.centre
     }
 
     /// The Wine prefix of a Windows game started from the library; `None` for every other game.
@@ -2382,6 +2389,7 @@ impl App {
                 env: Vec::new(),
                 stop: None,
                 zoom: false,
+                centre: false,
             })
         })
     }
@@ -2514,6 +2522,7 @@ impl App {
             played_secs: None,
             pending: Vec::new(),
             zoom: false,
+            centre: false,
             program_dir: None,
             wine_prefix: None,
             setup_lines: Vec::new(),

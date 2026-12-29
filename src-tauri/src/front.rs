@@ -374,6 +374,93 @@ pub fn search(rounds: u32, mut wait: impl FnMut(), mut look: impl FnMut() -> Rou
     Round::Wait
 }
 
+/// A rectangle in points, from the top left of the main display (as macOS places windows).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A display: all of it, and what the menu bar and the Dock leave of it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Display {
+    pub whole: Area,
+    pub usable: Area,
+}
+
+/// What a game whose window is put in the middle needs (WIN-41).
+// read by the macOS zoom only
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub struct Centre {
+    pub displays: Vec<Display>,
+    /// Whether the game still runs and no other was started.
+    pub still_runs: Box<dyn Fn() -> bool + Send>,
+}
+
+/// Where a window goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Place {
+    /// It is well where it is, or on no display.
+    Stay,
+    /// Its top left goes here.
+    Move(f64, f64),
+    /// It is too big for the display.
+    Zoom,
+}
+
+/// The place of `window` on the display that holds its middle.
+// used by the macOS zoom and by the tests on every OS
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn place(displays: &[Display], window: Area) -> Place {
+    let _ = (displays, window);
+    Place::Stay
+}
+
+/// Put `window` at its place with `put`; when `look_later` then finds it exactly where it was, the
+/// game took it back: put it once more, and never again.
+// used by the macOS zoom and by the tests on every OS
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn put_in_the_middle(
+    displays: &[Display],
+    window: Area,
+    mut put: impl FnMut(f64, f64),
+    look_later: impl FnOnce() -> Option<Area>,
+) {
+    if let Place::Move(x, y) = place(displays, window) {
+        put(x, y);
+        let _ = look_later();
+    }
+}
+
+/// How long each look for the game's window waits: every half second for 90 s, and for a game whose
+/// window is centred then every 2 s, up to 10 minutes (it may come late).
+// used by the macOS zoom and by the tests on every OS
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn waits(centre: bool) -> impl Iterator<Item = std::time::Duration> {
+    let _ = centre;
+    std::iter::repeat_n(std::time::Duration::from_millis(500), 180)
+}
+
+/// Look after each of `waits` until `look` says that it is done, or `go_on` that nobody waits.
+// used by the macOS zoom and by the tests on every OS
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn look_until_done(
+    waits: impl Iterator<Item = std::time::Duration>,
+    mut sleep: impl FnMut(std::time::Duration),
+    go_on: impl Fn() -> bool,
+    mut look: impl FnMut() -> bool,
+) {
+    let _ = go_on;
+    for wait in waits {
+        sleep(wait);
+        if look() {
+            return;
+        }
+    }
+}
+
 /// Wait for an app that is proven to be the game's (`ours`) and hand it the front, renewing the
 /// yield to Wine first when `renew` is given (a Windows game). Gives how the search ended. Slow: run it on a thread.
 #[cfg(target_os = "macos")]
@@ -1031,5 +1118,158 @@ mod tests {
         assert!(!still_free(Some(99), ME, GAME));
         // the front is changing hands: macOS names no app for a moment
         assert!(still_free(None, ME, GAME));
+    }
+
+    // ---- WIN-41: the window in the middle of its display ----
+
+    use std::time::Duration;
+
+    fn area(x: f64, y: f64, width: f64, height: f64) -> Area {
+        Area {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    /// A display of 1440 x 900 with a menu bar of 25 points and a Dock of `dock` points below.
+    fn small(dock: f64) -> Display {
+        Display {
+            whole: area(0.0, 0.0, 1440.0, 900.0),
+            usable: area(0.0, 25.0, 1440.0, 875.0 - dock),
+        }
+    }
+
+    // W1 (REQ-WIN-02 a, b, REQ-WIN-07)
+    #[test]
+    fn a_window_that_fits_goes_to_the_middle_of_what_the_menu_bar_and_the_dock_leave() {
+        let window = area(0.0, 25.0, 1280.0, 828.0);
+        assert_eq!(place(&[small(0.0)], window), Place::Move(80.0, 48.0));
+        // not above the Dock: just under the menu bar, and never the zoom
+        assert_eq!(place(&[small(70.0)], window), Place::Move(80.0, 25.0));
+        let notch = |usable| Display {
+            whole: area(0.0, 0.0, 1512.0, 982.0),
+            usable,
+        };
+        let at = |usable| place(&[notch(usable)], window);
+        let hidden = area(0.0, 38.0, 1512.0, 944.0);
+        assert_eq!(at(hidden), Place::Move(116.0, 96.0));
+        let below = area(0.0, 38.0, 1512.0, 864.0);
+        assert_eq!(at(below), Place::Move(116.0, 56.0));
+        let side = area(80.0, 38.0, 1432.0, 944.0);
+        assert_eq!(at(side), Place::Move(156.0, 96.0));
+    }
+
+    // W1 (Q-04)
+    #[test]
+    fn a_window_that_does_not_fit_below_the_menu_bar_is_zoomed() {
+        let too_high = area(0.0, 0.0, 1440.0, 928.0);
+        assert_eq!(place(&[small(0.0)], too_high), Place::Zoom);
+        let too_wide = area(0.0, 25.0, 1441.0, 700.0);
+        assert_eq!(place(&[small(0.0)], too_wide), Place::Zoom);
+        // the last one that fits
+        let just = area(0.0, 0.0, 1440.0, 875.0);
+        assert_eq!(place(&[small(70.0)], just), Place::Move(0.0, 25.0));
+    }
+
+    // W1 (REQ-WIN-02 a)
+    #[test]
+    fn a_window_that_is_in_the_middle_already_is_not_moved() {
+        let at = |x, y| place(&[small(0.0)], area(x, y, 1280.0, 828.0));
+        for (x, y) in [(80.0, 48.0), (90.0, 58.0), (70.0, 38.0)] {
+            assert_eq!(at(x, y), Place::Stay, "{x} {y}");
+        }
+        assert_eq!(at(91.0, 48.0), Place::Move(80.0, 48.0));
+        assert_eq!(at(80.0, 37.0), Place::Move(80.0, 48.0));
+    }
+
+    // W2 (REQ-WIN-03)
+    #[test]
+    fn a_window_the_game_took_back_is_put_once_more_and_never_again() {
+        let first = area(0.0, 25.0, 1280.0, 720.0);
+        let moves = |window: Area, later: Option<Area>| {
+            let mut moves = Vec::new();
+            put_in_the_middle(&[small(0.0)], window, |x, y| moves.push((x, y)), || later);
+            moves
+        };
+        let middle = (80.0, 102.0);
+        assert_eq!(moves(first, Some(first)), [middle, middle]);
+        // where it was put, moved by the person, or gone
+        let stayed = area(80.0, 102.0, 1280.0, 720.0);
+        assert_eq!(moves(first, Some(stayed)), [middle]);
+        let by_hand = area(0.0, 26.0, 1280.0, 720.0);
+        assert_eq!(moves(first, Some(by_hand)), [middle]);
+        assert_eq!(moves(first, None), [middle]);
+        // back, and smaller now: the middle for that size
+        let smaller = area(0.0, 25.0, 1000.0, 700.0);
+        assert_eq!(moves(first, Some(smaller)), [middle, (220.0, 112.0)]);
+        // nothing to do: not moved at all
+        assert!(moves(stayed, Some(stayed)).is_empty());
+    }
+
+    // W6 (REQ-WIN-02 c)
+    #[test]
+    fn a_window_stays_on_the_display_that_holds_its_middle() {
+        let right = Display {
+            whole: area(1440.0, 0.0, 1920.0, 1080.0),
+            usable: area(1440.0, 25.0, 1920.0, 1055.0),
+        };
+        let left = Display {
+            whole: area(-1920.0, -100.0, 1920.0, 1080.0),
+            usable: area(-1920.0, -75.0, 1920.0, 1055.0),
+        };
+        let displays = [small(0.0), right, left];
+        let at = |x, y| place(&displays, area(x, y, 1280.0, 720.0));
+        assert_eq!(at(1440.0, 25.0), Place::Move(1760.0, 192.0));
+        assert_eq!(at(-1920.0, -75.0), Place::Move(-1600.0, 92.0));
+        // over two displays: the one with its middle
+        assert_eq!(at(700.0, 25.0), Place::Move(80.0, 102.0));
+        assert_eq!(at(900.0, 25.0), Place::Move(1760.0, 192.0));
+        // on none
+        assert_eq!(at(9000.0, 0.0), Place::Stay);
+        assert_eq!(place(&[], area(0.0, 0.0, 9.0, 9.0)), Place::Stay);
+    }
+
+    // W7 (REQ-WIN-02 d, REQ-WIN-09)
+    #[test]
+    fn the_window_is_waited_for_ten_minutes_only_when_it_is_to_be_centred() {
+        let looks = |centre: bool| {
+            let (mut slept, mut looks) = (Duration::ZERO, 0);
+            look_until_done(
+                waits(centre),
+                |d| slept += d,
+                || true,
+                || {
+                    looks += 1;
+                    false
+                },
+            );
+            (slept.as_secs(), looks)
+        };
+        assert_eq!(looks(false), (90, 180));
+        assert_eq!(looks(true), (600, 180 + 255));
+    }
+
+    // W7
+    #[test]
+    fn the_wait_ends_with_the_window_or_when_the_game_no_longer_runs() {
+        let mut looks = 0;
+        let third = || {
+            looks += 1;
+            looks == 3
+        };
+        look_until_done(waits(true), |_| {}, || true, third);
+        assert_eq!(looks, 3);
+        let slept = std::cell::Cell::new(0);
+        let mut looks = 0;
+        let look = || {
+            looks += 1;
+            false
+        };
+        // another game was started while it slept for the fifth time: no look any more
+        let sleep = |_| slept.set(slept.get() + 1);
+        look_until_done(waits(true), sleep, || slept.get() < 5, look);
+        assert_eq!((slept.get(), looks), (5, 4));
     }
 }
