@@ -29,6 +29,12 @@ Context note of BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (process.md, PRO-37). At mos
 - B1 (engineer, 2026-12-29): O1 to O10 done, tested head be2c2cdc; results in the handoff `2026-12-29-handoff-BACKUP-OVERWRITE-1.md`. B2 to B6 not begun, deferred at the user's word
 - A test can step into `ZipBackup::create` through `Step` (after each file, and with the finished zip)
 - `safe_file::replace` gives a file that can be read back; SEC-AUDIT-1.1 (P8) needs the same
+- B1b-1 (engineer, 2026-12-29), branch `design/BACKUP-SAVES-SKIPPED-1`: S1 to S8, S12 to S14; tests in `crates/library/src/adapters/archive/incomplete.rs`, `crates/core/tests/service.rs`, `core/src/backup.rs`. **Not into main without B1b-2**
+- For B1b-2: `Archive::restore_backup(src, safety)` gets the path that the safety copy really has; the adapter does not use it yet (`_safety`)
+- For B1b-2: `App::restore_backup` has a guard for the time between: a safety copy that lacks anything is removed and the restore refused with the text of `no_safety_copy`. Replace it by 10d; the test `a_safety_copy_that_lacks_something_stops_the_restore` and the first part of `library/tests/backup_safety.rs` go with it
+- For B1b-2: `no_safety_copy` does not know `NOTHING_READ` yet (3c, last refusal); the safety copy has no `covers` yet (10e); page, mock, guide and CHANGELOG are not begun. `inspect_backup` answers `BackupContents` (the fields of the manifest as before, and `missing`, `missing_more`)
+- `LeftOut::new` makes `place`; words are never read from a backup file. `safe_file::replace_or_beside` takes a free name; `Step` in `archive.rs` lets a test step in before a file is opened, and before each part is read or written
+- Tests need a temporary HOME (with CARGO_HOME and RUSTUP_HOME kept) until SEC-AUDIT-1.3 step 2 is merged
 ## Do not read again
 - CD-046 other sections: only section 12 concerns this item
 ## Left to do
