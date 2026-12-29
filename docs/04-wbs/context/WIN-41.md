@@ -23,6 +23,10 @@ Context note of WIN-41 (process.md, PRO-37). At most 80 lines. Facts with their 
 
 ## Small choices inside the design, for the TA
 1. The second try works out the middle again, for a window that came back with another size.
-2. A window wider than what a Dock at the side leaves is centred on the whole display; the design names only a Dock below.
+2. (Replaced by the TA's ruling, design section 8: such a window stands at the edge away from the Dock.)
 3. A window whose place or size cannot be read is looked at again; for the other games it is zoomed, as before.
 4. For the other games the wait does not end early: they are not changed (REQ-WIN-09).
+
+## Round 2 (engineer, 2026-12-29; design section 8)
+- Only `place` changed: the display that shows the largest part, the edge away from a side Dock, and nothing hidden before a window counts as well placed. W8 to W10.
+- `front.rs` tests read the source of the two macOS functions (`body_of`: no comments, one line), for the raise that must not centre this game, the proof in the zoom and the end of the wait. A change of these lines needs a change of the tests.

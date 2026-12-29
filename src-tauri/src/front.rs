@@ -410,33 +410,43 @@ pub enum Place {
     Zoom,
 }
 
-/// The place of `window` on the display that holds its middle.
+/// The place of `window` on the display that shows the largest part of it.
 // used by the macOS zoom and by the tests on every OS
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn place(displays: &[Display], window: Area) -> Place {
-    let middle = (
-        window.x + window.width / 2.0,
-        window.y + window.height / 2.0,
-    );
-    let holds = |a: &Area| {
-        (a.x..a.x + a.width).contains(&middle.0) && (a.y..a.y + a.height).contains(&middle.1)
+    let right = |a: &Area| a.x + a.width;
+    let below = |a: &Area| a.y + a.height;
+    let shown = |a: &Area| {
+        let width = right(a).min(right(&window)) - a.x.max(window.x);
+        let height = below(a).min(below(&window)) - a.y.max(window.y);
+        width.max(0.0) * height.max(0.0)
     };
-    let Some(Display { whole, usable }) = displays.iter().find(|d| holds(&d.whole)) else {
+    let mut best: Option<(f64, &Display)> = None;
+    for display in displays {
+        let part = shown(&display.whole);
+        // of two equal parts the first
+        if part > best.map_or(0.0, |(most, _)| most) {
+            best = Some((part, display));
+        }
+    }
+    let Some((_, Display { whole, usable })) = best else {
         return Place::Stay;
     };
-    let below_menu_bar = whole.y + whole.height - usable.y;
-    if window.width > whole.width || window.height > below_menu_bar {
+    if window.width > whole.width || window.height > below(whole) - usable.y {
         return Place::Zoom;
     }
-    let across = if window.width <= usable.width {
-        usable
-    } else {
-        whole
-    };
-    let x = (across.x + (across.width - window.width) / 2.0).floor();
+    // one too wide for what a Dock at the side leaves stands at the other edge of the display
+    let x = (usable.x + (usable.width - window.width) / 2.0)
+        .floor()
+        .clamp(whole.x, right(whole) - window.width);
     // one that does not fit above the Dock stands just below the menu bar
     let y = (usable.y + (usable.height - window.height).max(0.0) / 2.0).floor();
-    if (window.x - x).abs() <= 10.0 && (window.y - y).abs() <= 10.0 {
+    let near = (window.x - x).abs() <= 10.0 && (window.y - y).abs() <= 10.0;
+    let all_seen = window.x >= whole.x
+        && window.y >= usable.y.floor()
+        && right(&window) <= right(whole)
+        && below(&window) <= below(whole);
+    if near && all_seen {
         return Place::Stay;
     }
     Place::Move(x, y)
