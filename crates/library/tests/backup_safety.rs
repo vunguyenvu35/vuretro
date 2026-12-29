@@ -1,8 +1,9 @@
-//! A restore needs a copy of what it replaces (REQ-BACKUP-04d, 09e, 10d, 10e; O7 and S9 to S11 of
+//! A restore needs a copy of what it replaces (REQ-BACKUP-04d, 09e, 10d, 10e; O7, S9 to S11 and S15 to S17 of
 //! the tech design of BACKUP-SYSTEM-1). The real `App`, the real adapters, a temporary folder.
 #![cfg(unix)]
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use vuretro_core::backup::BackupOptions;
@@ -91,6 +92,15 @@ impl Bed {
         let copy = all.next().unwrap().unwrap().path();
         assert!(all.next().is_none());
         copy
+    }
+    /// Every file in the folder of the copies, by its name.
+    fn copies(&self) -> BTreeMap<String, Vec<u8>> {
+        let all = fs::read_dir(self.at("backups")).unwrap().map(|e| {
+            let e = e.unwrap();
+            let name = e.file_name().into_string().unwrap();
+            (name, fs::read(e.path()).unwrap())
+        });
+        all.collect()
     }
     fn log(&self) -> String {
         fs::read_to_string(self.paths.logs_dir().join("data.log")).unwrap_or_default()
@@ -280,4 +290,111 @@ fn the_safety_copy_holds_the_covers_that_are_replaced() {
     b.app.restore_backup(copy.to_str().unwrap()).unwrap();
     assert_eq!(b.read("covers/a.png"), "newer");
     assert_eq!(b.read("saves/a.srm"), "newer");
+}
+
+fn seconds() -> u64 {
+    let now = std::time::SystemTime::now();
+    let since = now.duration_since(std::time::UNIX_EPOCH).unwrap();
+    since.as_secs()
+}
+
+/// The start of a second, so that what follows falls into it.
+fn new_second() -> u64 {
+    let before = seconds();
+    while seconds() == before {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    before + 1
+}
+
+/// S15: 10d. A refused restore takes the copy of this try away again, and nothing else.
+#[test]
+fn a_refused_restore_leaves_no_copy_behind() {
+    if reads_all() {
+        return;
+    }
+    let b = Bed::new();
+    fs::create_dir_all(b.at("backups")).unwrap();
+    fs::write(b.at("backups/before-restore-1000.zip"), "an older copy").unwrap();
+    fs::write(b.at("backups/mine.txt"), "of the person").unwrap();
+    chmod(&b.at("saves/a.srm"), 0o000);
+    let (before, copies) = (files(&b.paths), b.copies());
+    for _ in 0..2 {
+        let e = b.app.restore_backup(&b.zip()).unwrap_err();
+        assert!(e.starts_with("Nothing was restored, and nothing"), "{e}");
+        assert!(b.copies() == copies, "{:?}", b.copies().keys());
+        assert_eq!(files(&b.paths), before);
+    }
+
+    // it stops while it writes: the copy is needed
+    chmod(&b.at("saves/a.srm"), 0o444);
+    let e = b.app.restore_backup(&b.zip()).unwrap_err();
+    assert!(e.starts_with("cannot write "), "{e}");
+    assert_eq!(b.copies().len(), copies.len() + 1);
+    // and after one that works
+    chmod(&b.at("saves/a.srm"), 0o644);
+    b.app.restore_backup(&b.zip()).unwrap();
+    assert_eq!(b.copies().len(), copies.len() + 2);
+    for (name, content) in copies {
+        assert!(b.copies()[&name] == content, "{name}");
+    }
+}
+
+/// S16: 09e. A safety copy never takes a name that something has.
+#[test]
+fn a_safety_copy_never_replaces_another_one() {
+    for refused in [false, true] {
+        if refused && reads_all() {
+            return;
+        }
+        let b = Bed::new();
+        b.app.restore_backup(&b.zip()).unwrap();
+        let newer = fs::read(b.copy()).unwrap();
+        fs::remove_file(b.copy()).unwrap();
+        if refused {
+            chmod(&b.at("saves/a.srm"), 0o000);
+        }
+        let now = new_second();
+        let copy = b.at(&format!("backups/before-restore-{now}.zip"));
+        fs::write(&copy, &newer).unwrap();
+        // the next name is taken too, by what is no file
+        symlink(
+            "nowhere",
+            b.at(&format!("backups/before-restore-{}.zip", now + 1)),
+        )
+        .unwrap();
+        let done = b.app.restore_backup(copy.to_str().unwrap());
+        assert_eq!(done.is_err(), refused, "{done:?}");
+        assert!(fs::read(&copy).unwrap() == newer, "the copy was replaced");
+        assert!(fs::symlink_metadata(b.at("backups/nowhere")).is_err());
+        let third = b.at(&format!("backups/before-restore-{}.zip", now + 2));
+        assert_eq!(third.exists(), !refused);
+        if !refused {
+            assert_eq!(b.read("saves/a.srm"), "newer");
+            assert_eq!(b.read("covers/a.png"), "newer");
+        }
+    }
+}
+
+/// S17: 10d, 10e. The manifest does not say that there are covers.
+#[test]
+fn covers_that_the_backup_does_not_name_are_not_replaced_uncopied() {
+    let b = Bed::new();
+    let odd = b.dir.path().join("odd.zip");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&odd).unwrap());
+    let manifest = r#"{"format":1,"app_version":"1","created":5,"includes":["saves"]}"#;
+    for (name, text) in [("manifest.json", manifest), ("data/covers/a.png", "odd")] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(text.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+    let before = files(&b.paths);
+    let e = b.app.restore_backup(odd.to_str().unwrap()).unwrap_err();
+    assert!(e.contains("Cover pictures (covers/a.png)"), "{e}");
+    assert_eq!(files(&b.paths), before);
+
+    fs::remove_file(b.at("covers/a.png")).unwrap();
+    b.app.restore_backup(odd.to_str().unwrap()).unwrap();
+    assert_eq!(b.read("covers/a.png"), "odd");
 }
