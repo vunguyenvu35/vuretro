@@ -81,4 +81,4 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 ## C2 (ta, 2026-12-29)
 - Deviations 1 to 5 accepted; 6 accepted for macOS and Linux. **To change:** an update on Windows ends the process inside `download_and_install`, before our last try: use `on_before_exit` (design 14.10, N44)
 - N32 is a guard for a game folder that was there before the change; red on 8640b5d only for one made after it
-- Still to do with the merge: DATA-DICTIONARY (`.link-unsaved`), INTERFACE-SPEC (`data_notices`, `data-notice`), SAD
+- DATA-DICTIONARY, INTERFACE-SPEC (117 commands, 22 events) and SAD are updated for step 2. Still old, from step 1: DATA-DICTIONARY sections 1 to 3 (`damaged/`, `logs/data.log`, "the next save overwrites it", "not atomic")

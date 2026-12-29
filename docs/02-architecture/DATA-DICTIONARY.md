@@ -52,6 +52,7 @@ Layout (builders in `Paths` unless noted):
   native/
     pc/<id>/               one Windows game (section 12); holds winetricks.out (12.2)
     pc/.arc-<job>/ .del-<job>/ .iso-<id>/   temporary (section 13)
+    pc/.link-unsaved       empty note: a linked folder was not saved (12.2)
     pc/.staging.lock       designed, not yet in the code (section 13)
     engines/ engine-copies/ wine/   Wine engines (section 12.4)
     wine/winetricks-cache/ what winetricks downloads (W_CACHE; ADR-005, section 12.4)
@@ -278,6 +279,8 @@ The id is `game_id(entry)`: the entry file stem lower-cased, runs of non-`[a-z0-
 | `calls.log` | not a production file: written only by the fake `wine` of the unit tests (`wine_installer.rs` test module) (Q-12, answered) |
 
 One folder per game; a game is never shared. Deleting the entry does not delete the folder: the storage cleaner removes leftovers (`storage.rs`, `clean_leftover`: only direct children whose name passes `is_game_id`, not used by any library game).
+
+**`native/pc/.link-unsaved`** (SEC-AUDIT-1.3 step 2, R16; `storage.rs`, `store.rs`). An empty file beside the game folders: no path, no name, no version, not in a backup. It is made when `settings.json` could not be saved and the folder linked in memory is not the one that the file names. While it is there, no game folder is called a leftover, and none is cleaned (`if_complete`). It goes when that same link is saved, or when all game folders have the empty mark `kept`, at the latest at the next start that can write. If it cannot be made, the folders are marked at once. Deleting it by hand takes this protection away.
 
 ### 12.3 `ready`
 
