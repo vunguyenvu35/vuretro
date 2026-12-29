@@ -82,7 +82,7 @@ Nhóm làm theo khuyến nghị để không phải dừng. Dòng có **[duyệt
 | 60 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3, thiết kế: thẻ đó ở lại tới khi bạn đóng, kể cả khi đang mở game. Riêng thẻ "chưa lưu" tự mất khi đã lưu được | Không bỏ lỡ, vì chuyện file hỏng chỉ được báo một lần | Tự mất sau vài giây | |
 | 61 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3, thiết kế: khi lưu lại được, app báo "Your changes are saved now." | Bạn biết chắc đã lưu | Thẻ chỉ mất đi, không nói gì | |
 | 62 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3, thiết kế: "chưa lưu" được báo **trước** "game tự tắt ngay sau khi mở" | Ổ đĩa đầy có thể chính là lý do game tắt | Đổi thứ tự | |
-| 63 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3, thiết kế: file không mở được thì báo lúc mở app, và báo thêm một lần ở thay đổi đầu tiên sau khi bạn đóng thẻ | Bạn được nhắc rằng thay đổi mới không được giữ | Chỉ báo lúc mở app | |
+| 63 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** SEC-AUDIT-1.3, thiết kế: file không mở được, hoặc nằm trên ổ chưa cắm, thì báo một lần lúc mở app. Có báo thêm một lần ở thay đổi đầu tiên sau khi bạn đóng thẻ hay không: **nhóm chưa chốt**, hai bản thiết kế đang khác nhau | Báo thêm thì bạn được nhắc rằng thay đổi mới không được giữ; không báo thêm thì ít bị làm phiền | Đổi sang cách kia | |
 | 64 | **[ngày 2026-12-29, chưa duyệt, chưa làm]** WIZ-ARCHIVE-CRASH và SEC-AUDIT-1.1, thiết kế: câu chữ cho lần cài bị dở trong Disk space, và cho việc app không lưu mật khẩu ScreenScraper nữa | Chỉ là câu chữ, không có màn hình mới. App không hỏi mật khẩu lúc mở; bạn nhập lại ở Cores & BIOS khi cần | Đổi câu chữ | |
 
 PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
