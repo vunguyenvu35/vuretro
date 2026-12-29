@@ -58,11 +58,11 @@ export const api = {
   exportLibrary: (dest) => call('export_library', { dest }),
   /** Ask where to save a file; `null` when the user cancels (or outside the app). */
   async pickSavePath(title, defaultPath, extension, label) {
-    if (!inTauri) return null;
+    if (!inTauri) return globalThis.mockBackup?.dest ?? null; // ui-shots
     return (await save({ title, defaultPath, filters: [{ name: label, extensions: [extension] }] })) || null;
   },
   async pickBackupFile() {
-    if (!inTauri) return null;
+    if (!inTauri) return globalThis.mockBackup?.src ?? null;
     return (await open({ multiple: false, title: 'Choose a Vuretro backup', filters: [{ name: 'Vuretro backup', extensions: ['zip'] }] })) || null;
   },
   installCore: (core) => call('install_core', { core }),

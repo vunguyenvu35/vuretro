@@ -23,11 +23,19 @@ Context note of BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (process.md, PRO-37). At mos
 - On a Mac a path answers to other upper and lower case: list the folder and compare names (ta)
 - A backup holds no saves of native games, only the list of added programs in `settings.json` (`service.rs` `launch_native`, `launcher.rs` `spawn_native`; ta, read). Rulings on the screen spec: tech-design 4 and 9
 - BACKUP-SAVES-SKIPPED-1 (user, 2026-12-29, "Sửa luôn"): tech-design 2a, run B1b after B1. `cards_left_out` is now `left_out`, for all places; `restore_backup` gets the path of the safety copy. `native/pc` is not in a backup (ta)
+- B1b, rulings (ta, 2026-12-29, tech-design 2a): an incomplete backup goes beside the older file (09g); `missing` empty with `missing_more` 1 = the list cannot be read; refusals are whole texts until B4; two runs, B1b-1 and B1b-2, merged only together
 ## Commands and results
 - none (no shell)
 - B1 (engineer, 2026-12-29): O1 to O10 done, tested head be2c2cdc; results in the handoff `2026-12-29-handoff-BACKUP-OVERWRITE-1.md`. B2 to B6 not begun, deferred at the user's word
 - A test can step into `ZipBackup::create` through `Step` (after each file, and with the finished zip)
 - `safe_file::replace` gives a file that can be read back; SEC-AUDIT-1.1 (P8) needs the same
+- B1b-1 (engineer, 2026-12-29), branch `design/BACKUP-SAVES-SKIPPED-1`: S1 to S8, S12 to S14; tests in `crates/library/src/adapters/archive/incomplete.rs`, `crates/core/tests/service.rs`, `core/src/backup.rs`. **Not into main without B1b-2**
+- B1b-2 (engineer, 2026-12-29): S9 to S11, the page, guide and CHANGELOG; handoff `2026-12-29-handoff-BACKUP-SAVES-SKIPPED-1.md`, first head 02c51668
+- B1b, corrections (engineer, 2026-12-29): S15 to S17, VBK-21, 21b, 21c; tested head 4364340e, page key 2211ba665fc12df3; same handoff
+- `ConfirmDialog` gives its message to `gamepadNav.js` (`holdMessage`); keyboard and pad scroll it through `scrollMessage`. ui-shots `backup-fits` prints the places of three ordinary questions, to compare two builds
+- A test that starts Vite leaves `node_modules/.vite` in the worktree and changes the page key: remove it before `build` or `get`
+- A test of the adapter alone restores with `restore_after_copy`; the page is fed by the mock's `#backupmock`
+- `LeftOut::new` makes `place`; words are never read from a backup file. `safe_file::replace_or_beside` takes a free name; `Step` in `archive.rs` lets a test step in before a file is opened, and before each part is read or written
 ## Do not read again
 - CD-046 other sections: only section 12 concerns this item
 ## Left to do

@@ -12,13 +12,33 @@ use std::time::{Duration, SystemTime};
 /// A temporary file of a save that is still running is never this old.
 const LEFTOVER_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// Replaces `path` by what `write` puts in the file, which it can also read back. The bytes go to a temporary file in the same
-/// folder, are forced to the disk, and take the name in one step. On any error the old file is as
+/// Replaces `path` by what `write` puts in the file, which it can also read back. The bytes go to
+/// a temporary file in the same folder, are forced to the disk, and take the name in one step. On any error the old file is as
 /// it was and the temporary file is gone.
 ///
 /// The new file keeps the mode of the old one. A file that may not be written is refused: a rename
 /// asks only for the permission of the folder. A link is followed and stays a link.
 pub fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    let name = |file: &mut File| write(file).map(|()| Name::This);
+    replace_or_beside(path, name, |_, _| None).map(|_| ())
+}
+
+/// The name that a finished file takes.
+pub enum Name {
+    /// The one that was asked for, also when a file has it.
+    This,
+    /// That one only when it is free, else the first free one beside it.
+    Free,
+}
+
+/// As [`replace`], but `write` says at its end which name the file takes. `beside` gives the
+/// names to try, from 1 on, for the name of the file that is there. Returns the path that was
+/// used; with [`Name::Free`] no file is ever replaced.
+pub fn replace_or_beside(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<Name>,
+    beside: impl Fn(&OsStr, u32) -> Option<OsString>,
+) -> io::Result<PathBuf> {
     let target = real_path(path)?;
     if let Some(dir) = target.parent() {
         fs::create_dir_all(dir)?;
@@ -37,17 +57,58 @@ pub fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> 
     }
     let (tmp, mut file) = create_tmp(&target, old.is_some())?;
     let written = write(&mut file)
-        .and_then(|()| match &old {
-            Some(old) if cfg!(unix) && old.is_file() => file.set_permissions(old.permissions()),
-            _ => Ok(()),
+        .and_then(|name| match &old {
+            Some(old) if cfg!(unix) && old.is_file() => {
+                file.set_permissions(old.permissions()).map(|()| name)
+            }
+            _ => Ok(name),
         })
-        .and_then(|()| sync(&file));
+        .and_then(|name| sync(&file).map(|()| name));
     drop(file); // Windows does not rename an open file
-    let done = written.and_then(|()| fs::rename(&tmp, &target));
+    let done = written.and_then(|name| match name {
+        Name::This => fs::rename(&tmp, &target).map(|()| target),
+        Name::Free => {
+            let free = take_free_name(&target, beside)?;
+            fs::rename(&tmp, &free)
+                .inspect_err(|_| {
+                    let _ = fs::remove_file(&free); // our own empty one
+                })
+                .map(|()| free)
+        }
+    });
     if done.is_err() {
         let _ = fs::remove_file(&tmp);
     }
     done
+}
+
+/// Makes an empty file of the first free name: `target`, or one of `beside`. What has a name, also
+/// a folder or a link that leads nowhere, keeps it. (A hard link would do it in one step, but not
+/// every disk has them.)
+fn take_free_name(
+    target: &Path,
+    beside: impl Fn(&OsStr, u32) -> Option<OsString>,
+) -> io::Result<PathBuf> {
+    let name = target.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let mut path = target.to_path_buf();
+    for n in 1.. {
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => return Ok(path),
+            // Windows has another error for a folder
+            Err(e) if fs::symlink_metadata(&path).is_err() => return Err(e),
+            Err(_) => {}
+        }
+        match beside(name, n) {
+            Some(other) => path.set_file_name(other),
+            None => break,
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
+/// The longest start of `text` that has at most `room` bytes and only whole letters.
+pub fn cut(text: &str, room: usize) -> &str {
+    &text[..text.floor_char_boundary(room)]
 }
 
 /// Forces the file to the disk. Some drives, mostly in a network, do not know the full sync: the
@@ -142,7 +203,7 @@ fn real_path(path: &Path) -> io::Result<PathBuf> {
 
 /// The longest name that a disk takes: 255 bytes on Linux, 255 UTF-16 units, which are never more
 /// than the bytes, on macOS and Windows.
-const LONGEST_NAME: usize = 255;
+pub const LONGEST_NAME: usize = 255;
 /// `.`, and `.<pid>-<n>.tmp` with the largest numbers.
 const AROUND_NAME: usize = 1 + 1 + 10 + 1 + 20 + 4;
 

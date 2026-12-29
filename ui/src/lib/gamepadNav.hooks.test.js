@@ -3,7 +3,7 @@
 // browser so the real startGamepadNav loop runs under node:test.
 import test, { beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readShoulders, readPad, startGamepadNav } from './gamepadNav.js';
+import { readShoulders, readPad, startGamepadNav, holdMessage, scrollMessage } from './gamepadNav.js';
 
 const pad = (pressed = [], axes = [0, 0]) => ({ buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: pressed.includes(i) })), axes });
 const LB = 4;
@@ -223,4 +223,53 @@ test('startGamepadNav still works with the paused argument alone and with no arg
   assert.equal(env.rafs.length, 1);
   startGamepadNav(() => false);
   assert.equal(env.rafs.length, 2);
+});
+
+// ---- the message of a question that is too long (BACKUP-SYSTEM-1 screen spec, 3c "Fit", VBK-21b) ----------------------
+const UP = 12;
+const DOWN = 13;
+const message = (scrollHeight, clientHeight = 200) => ({ scrollHeight, clientHeight, scrollTop: 0 });
+
+test('VBK-21b: Up and Down on the pad scroll a long message by 63 px a press; the focus and Home get nothing', () => {
+  const [a, b] = [el('a', 0), el('b', 20)];
+  env.elements = [a, b];
+  env.doc.activeElement = a;
+  const got = [];
+  const long = message(900);
+  holdMessage(long);
+  try {
+    startGamepadNav(() => false, { onCommand: (c) => (got.push(c), false) });
+    frame(0, [DOWN]);
+    assert.equal(long.scrollTop, 63);
+    frame(10, []);
+    frame(20, [DOWN]);
+    assert.equal(long.scrollTop, 126);
+    frame(30, []);
+    frame(40, [UP]);
+    assert.equal(long.scrollTop, 63);
+    assert.equal(env.doc.activeElement, a);
+    assert.deepEqual([got, env.queries], [[], 0]);
+    assert.equal(env.doc.documentElement.dataset.input, 'pad');
+    frame(50, []);
+    frame(60, [RIGHT]);
+    assert.equal(env.doc.activeElement, b, 'Right does what it did');
+    frame(70, []);
+    frame(80, [A]);
+    assert.equal(b.clicks, 1);
+    assert.deepEqual(got, ['right', 'a']);
+  } finally {
+    holdMessage(null);
+  }
+});
+
+test('VBK-21c: a message that fits, or none, takes no command', () => {
+  for (const m of [message(200), null]) {
+    holdMessage(m);
+    assert.equal(scrollMessage('down'), false);
+    assert.equal(scrollMessage('up'), false);
+    if (m) assert.equal(m.scrollTop, 0);
+  }
+  holdMessage(message(900));
+  for (const other of ['left', 'right', 'a', 'b', 'lb']) assert.equal(scrollMessage(other), false, other);
+  holdMessage(null);
 });

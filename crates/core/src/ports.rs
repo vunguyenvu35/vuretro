@@ -438,7 +438,8 @@ pub trait CoreInstaller: Send + Sync {
 
 /// Backup files and exports written to a place the user chose.
 pub trait Archive: Send + Sync {
-    /// Zip the given data-folder entries into `dest`.
+    /// Zip the given data-folder entries into `dest`; what cannot be read is left out and told. A
+    /// backup that lacks something never replaces a file: the summary has the name that was used.
     fn create_backup(
         &self,
         dest: &Path,
@@ -446,10 +447,16 @@ pub trait Archive: Send + Sync {
         app_version: &str,
         created: u64,
     ) -> Result<crate::backup::BackupSummary, String>;
-    /// Read a backup's manifest without restoring anything.
-    fn inspect_backup(&self, src: &Path) -> Result<crate::backup::BackupManifest, String>;
-    /// Write the backup's files into the data folder (only safe, allowed entries).
-    fn restore_backup(&self, src: &Path) -> Result<crate::backup::BackupSummary, String>;
+    /// Read a backup's manifest, and what it says is missing, without restoring anything.
+    fn inspect_backup(&self, src: &Path) -> Result<crate::backup::BackupContents, String>;
+    /// Write the backup's files into the data folder (only safe, allowed entries). `safety`: the
+    /// copy of what is there now, made for this restore alone; when the restore would replace
+    /// something that it does not hold, nothing is restored and the copy is removed.
+    fn restore_backup(
+        &self,
+        src: &Path,
+        safety: &Path,
+    ) -> Result<crate::backup::BackupSummary, String>;
     fn write_text(&self, dest: &Path, text: &str) -> Result<(), String>;
 }
 

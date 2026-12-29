@@ -61,6 +61,25 @@ export function readShoulders(pad) {
   return { lb: b(4), rb: b(5) };
 }
 
+/** Three lines of a question: how far one press of Up or Down scrolls its message. */
+const MESSAGE_STEP = 63;
+let message = null;
+
+/** ConfirmDialog gives its message here while it is open, and null when it closes. */
+export function holdMessage(el) {
+  message = el;
+}
+
+/**
+ * Up and Down scroll the message of the open question while it is longer than its area; true when
+ * they did, also at its end, so that the focus stays on the buttons. Keyboard and pad both use it.
+ */
+export function scrollMessage(cmd) {
+  if ((cmd !== 'up' && cmd !== 'down') || !message || message.scrollHeight - message.clientHeight <= 1) return false;
+  message.scrollTop += cmd === 'down' ? MESSAGE_STEP : -MESSAGE_STEP;
+  return true;
+}
+
 const FOCUSABLE = 'button:not([disabled]), [role="button"]:not([aria-disabled="true"]), a[href], input:not([disabled]), [role="switch"]';
 
 function focusables() {
@@ -75,7 +94,7 @@ function focusables() {
  * Start listening. Returns a function that stops it. `hooks.onCommand(cmd)` is optional: a screen
  * that moves its own focus (Home) gets every command first ('up' 'down' 'left' 'right' 'a' 'b', and
  * 'lb' 'rb', which nobody else reads) and returns true when it took it; commands it declines go on
- * as before. Without hooks nothing changes.
+ * as before. Without hooks nothing changes. A question that is too long takes Up and Down before them.
  */
 export function startGamepadNav(paused = () => false, hooks = {}) {
   if (typeof window === 'undefined' || !navigator.getGamepads) return () => {};
@@ -100,7 +119,7 @@ export function startGamepadNav(paused = () => false, hooks = {}) {
   };
 
   const press = (cmd, now) => {
-    if (hooks.onCommand?.(cmd)) {
+    if (scrollMessage(cmd) || hooks.onCommand?.(cmd)) {
       document.documentElement.dataset.input = 'pad';
       held[cmd] = now;
       return;

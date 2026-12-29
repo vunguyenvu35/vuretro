@@ -16,12 +16,50 @@ pub fn no_safety_copy(e: &str) -> String {
     if e.starts_with(NO_ROOM) {
         "Not enough room for a copy of what you have now\n\
          Nothing was restored. Free some space, then restore again."
+    } else if e.starts_with(NOTHING_READ) {
+        "Nothing was restored, and nothing was changed\n\
+         Vuretro could not read what you have now, so it could not copy it first.\n\
+         Check that the Vuretro data folder can be opened, then restore again."
     } else {
         "Vuretro could not make a copy of what you have now\n\
          Nothing was restored. Check that your account can change the “backups” folder, then \
          restore again."
     }
     .to_string()
+}
+
+/// The message of a restore that was refused, because it would replace `lost` (one or more) and the
+/// safety copy does not hold that.
+pub fn not_copied(lost: &[LeftOut]) -> String {
+    let (what, last) = match lost {
+        [one] => (
+            "this first, and the restore would replace it",
+            match one.why {
+                Why::Unreadable => {
+                    "Check that it can be opened, or move it to another folder, then restore again."
+                }
+                Why::Link | Why::NotFile => "Move it to another folder, then restore again.",
+                Why::Away => {
+                    "It leads to a place that is not there. If that is a drive, connect it, then \
+                     restore again."
+                }
+            },
+        ),
+        _ => (
+            "these first, and the restore would replace them",
+            "Check these places, or move them to another folder, then restore again.",
+        ),
+    };
+    let shown = if lost.len() > 3 { 2 } else { lost.len() };
+    let mut text =
+        format!("Nothing was restored, and nothing was changed\nVuretro could not copy {what}:\n");
+    for l in &lost[..shown] {
+        text += &format!("{}\n", l.place);
+    }
+    if lost.len() > shown {
+        text += &format!("and {} more\n", lost.len() - shown);
+    }
+    text + last
 }
 
 /// Top-level entries of the data folder a backup may hold. Anything else in a backup file
@@ -79,11 +117,192 @@ pub struct BackupManifest {
     pub includes: Vec<String>,
 }
 
+/// The covered places, as a backup names them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Area {
+    Settings,
+    Library,
+    Config,
+    Dats,
+    Saves,
+    Covers,
+}
+
+/// Why something is not in a backup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Why {
+    Unreadable,
+    /// A link inside a covered folder: it is not followed.
+    Link,
+    /// The place leads to a drive or folder that is not there.
+    Away,
+    /// No file, folder or link.
+    NotFile,
+}
+
+/// Something of a covered place that a backup does not hold.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LeftOut {
+    pub area: Area,
+    /// The path in the data folder, with `/`.
+    pub file: String,
+    pub folder: bool,
+    /// The full path, to show it in its folder; none for what a backup file lists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show: Option<String>,
+    /// For reading: `Game saves (saves/snes/Zelda.srm)`.
+    pub place: String,
+    pub why: Why,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct BackupSummary {
+    /// The name that was used.
     pub path: String,
     pub files: usize,
     pub bytes: u64,
+    /// The backup is not complete, so it was put beside the file of the chosen name.
+    pub older_kept: bool,
+    pub left_out: Vec<LeftOut>,
+    /// So many more than `left_out` lists.
+    pub left_out_more: usize,
+}
+
+/// What a backup file says about itself.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BackupContents {
+    #[serde(flatten)]
+    pub manifest: BackupManifest,
+    /// What was left out when it was made.
+    pub missing: Vec<LeftOut>,
+    /// So many more. With an empty `missing`: something is missing, and the list cannot be read.
+    pub missing_more: usize,
+}
+
+/// The entry of a backup that lists what it does not hold; only there when something is missing.
+pub const MISSING: &str = "missing.json";
+
+/// The first line of the message of a backup for which nothing could be read.
+pub const NOTHING_READ: &str = "No backup was made: nothing could be read";
+
+impl LeftOut {
+    /// `file`: the path in the data folder, with `/`. None when it is in no covered place.
+    pub fn new(file: &str, folder: bool, why: Why) -> Option<LeftOut> {
+        let top = file.split('/').next()?;
+        let (area, name) = match top {
+            "settings.json" => (Area::Settings, "Settings"),
+            "library.json" => (Area::Library, "Library"),
+            "config" => (Area::Config, "Controls"),
+            "dats" => (Area::Dats, "Game names"),
+            "saves" => (Area::Saves, "Game saves"),
+            "covers" => (Area::Covers, "Cover pictures"),
+            _ => return None,
+        };
+        // a single file is there or not; a folder can go away halfway
+        let single = matches!(area, Area::Settings | Area::Library);
+        let place = if why == Why::Away && !single {
+            format!("{name}, all or in part")
+        } else if file == top {
+            name.to_string()
+        } else {
+            let kind = if folder { "folder " } else { "" };
+            format!("{name} ({kind}{})", short(file))
+        };
+        Some(LeftOut {
+            area,
+            file: file.to_string(),
+            folder,
+            show: None,
+            place,
+            why,
+        })
+    }
+}
+
+/// A path for reading: one line, at most 60 characters, with its end, where the file name is.
+fn short(path: &str) -> String {
+    let line = |c: char| match c {
+        // these can also start a line, or turn the reading order
+        '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}' => '\u{FFFD}',
+        c if c.is_control() => '\u{FFFD}',
+        c => c,
+    };
+    let path: Vec<char> = path.chars().map(line).collect();
+    match path.len() {
+        0..=60 => path.iter().collect(),
+        n => path[..20]
+            .iter()
+            .chain(&['…'])
+            .chain(&path[n - 39..])
+            .collect(),
+    }
+}
+
+/// So many places are listed; the others are counted.
+pub const LISTED: usize = 200;
+/// The list in a backup is never longer, in bytes.
+pub const LONGEST_LIST: usize = 256 * 1024;
+
+#[derive(Serialize, Deserialize)]
+struct MissingEntry {
+    area: Area,
+    file: String,
+    folder: bool,
+    why: Why,
+}
+
+#[derive(Serialize, Deserialize)]
+struct MissingList {
+    left_out: Vec<MissingEntry>,
+    more: usize,
+}
+
+/// The content of [`MISSING`] for `left_out` and `more` others. What makes it too long is only
+/// counted.
+pub fn missing_list(left_out: &[LeftOut], more: usize) -> Result<String, serde_json::Error> {
+    let mut entries = Vec::new();
+    let mut room = LONGEST_LIST - 100; // for what is around the entries
+    for l in left_out {
+        let entry = MissingEntry {
+            area: l.area,
+            file: l.file.clone(),
+            folder: l.folder,
+            why: l.why,
+        };
+        let size = serde_json::to_string(&entry)?.len() + 1;
+        if size > room {
+            break;
+        }
+        room -= size;
+        entries.push(entry);
+    }
+    let more = more + (left_out.len() - entries.len());
+    serde_json::to_string(&MissingList {
+        left_out: entries,
+        more,
+    })
+}
+
+/// The places in the content of [`MISSING`], and how many more. `(empty, 1)` when it is not
+/// understood as a whole or names nothing: then something is missing, and nobody knows what.
+pub fn read_missing_list(text: &[u8]) -> (Vec<LeftOut>, usize) {
+    let read = || {
+        let list: MissingList = serde_json::from_slice(text).ok()?;
+        let of = |e: &MissingEntry| {
+            // the words are made here, never taken from the file
+            LeftOut::new(&e.file, e.folder, e.why).filter(|l| l.area == e.area)
+        };
+        let mut all: Vec<LeftOut> = list.left_out.iter().map(of).collect::<Option<_>>()?;
+        let over = all.len().saturating_sub(LISTED);
+        all.truncate(LISTED);
+        (!all.is_empty()).then(|| (all, list.more.saturating_add(over)))
+    };
+    match text.len() {
+        0..=LONGEST_LIST => read().unwrap_or((Vec::new(), 1)),
+        _ => (Vec::new(), 1),
+    }
 }
 
 /// The path of a backup entry inside the data folder, if it is safe to write there: it must
@@ -194,6 +413,7 @@ mod tests {
         );
         for bad in [
             "manifest.json",          // not under data/
+            "missing.json",           // the list of what is missing
             "data/",                  // nothing
             "data/../etc/passwd",     // escapes
             "data/config/../../x",    // escapes
@@ -207,6 +427,68 @@ mod tests {
             "data/settings.json\0.png",
         ] {
             assert_eq!(ok(bad), None, "{bad}");
+        }
+    }
+
+    /// S14; screen spec, 3c
+    #[test]
+    fn a_place_is_named_for_reading() {
+        let place = |f: &str, folder, why| LeftOut::new(f, folder, why).unwrap().place;
+        let file = |f: &str| place(f, false, Why::Unreadable);
+        let n40 = "n".repeat(40);
+        for (path, told) in [
+            ("settings.json", "Settings".to_string()),
+            ("library.json", "Library".into()),
+            ("saves", "Game saves".into()),
+            ("config/a.json", "Controls (config/a.json)".into()),
+            ("dats/a.dat", "Game names (dats/a.dat)".into()),
+            (
+                "saves/snes/Zelda.srm",
+                "Game saves (saves/snes/Zelda.srm)".into(),
+            ),
+            ("covers/z.png", "Cover pictures (covers/z.png)".into()),
+            (
+                &format!("saves/0123456789{n40}.srm"),
+                format!("Game saves (saves/0123456789{n40}.srm)"),
+            ),
+            (
+                &format!("saves/0123456789{n40}x.srm"),
+                format!("Game saves (saves/0123456789nnnn…{}x.srm)", "n".repeat(34)),
+            ),
+            (
+                &format!("saves/{}é.srm", "日".repeat(49)),
+                format!("Game saves (saves/{}é.srm)", "日".repeat(49)),
+            ),
+            (
+                &format!("saves/{}é.srm", "日".repeat(50)),
+                format!(
+                    "Game saves (saves/{}…{}é.srm)",
+                    "日".repeat(14),
+                    "日".repeat(34)
+                ),
+            ),
+            (
+                "saves/a\nb\r\u{2028}c\u{202e}.srm",
+                "Game saves (saves/a\u{FFFD}b\u{FFFD}\u{FFFD}c\u{FFFD}.srm)".into(),
+            ),
+        ] {
+            assert_eq!(file(path), told);
+        }
+        assert_eq!(
+            place("saves/snes", true, Why::Unreadable),
+            "Game saves (folder saves/snes)"
+        );
+        assert_eq!(place("saves", true, Why::Unreadable), "Game saves");
+        assert_eq!(
+            place("saves", true, Why::Away),
+            "Game saves, all or in part"
+        );
+        // a single file is there or not
+        for (file, name) in [("settings.json", "Settings"), ("library.json", "Library")] {
+            assert_eq!(place(file, false, Why::Away), name);
+        }
+        for other in ["system/a.bin", "", "savesx/a", "../saves/a"] {
+            assert_eq!(LeftOut::new(other, false, Why::Link), None, "{other}");
         }
     }
 

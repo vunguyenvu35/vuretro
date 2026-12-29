@@ -1,10 +1,10 @@
 ---
 id: SPEC-BACKUP
-status: review (revision 2: REQ-BACKUP-09 added, Q-01 and Q-03 to Q-08 answered; the user chose the scope but has not seen this text; the choices in "Choices for the final review" are taken on recommendation)
+status: review (revision 2: REQ-BACKUP-09 added, Q-01 and Q-03 to Q-08 answered; revision 3: REQ-BACKUP-10 and 09g added, 03f, 09a and 09d changed; the user chose the scope but has not seen this text; the choices in "Choices for the final review" are taken on recommendation)
 date: 2026-12-29
 author-role: ba
 sources: docs/04-wbs/backlog.md (BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-OVERWRITE-1); docs/03-design/BACKUP-SYSTEM-1/tech-design.md (with its section 9); docs/02-architecture/adr/ADR-018-backup-format-2-for-memory-cards.md (proposed); docs/06-governance/decisions/CD-046.md section 12 (P-34 = B); docs/01-business-analysis/reports/domain-expert/2026-12-29-research-memory-cards-in-backup.md; docs/01-business-analysis/spec/play-lock.md; docs/01-business-analysis/spec/game-saves.md; BA read of the code on branch design/BACKUP-SYSTEM-1, not run (crates/core/src/backup.rs, service.rs, model.rs; crates/library/src/adapters/archive.rs; src-tauri/src/commands/backup.rs; ui/src/components/Backup.svelte)
-links: BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-OVERWRITE-1; docs/03-design/BACKUP-SYSTEM-1/tech-design.md; docs/03-design/BACKUP-SYSTEM-1/screen-spec.md; docs/04-wbs/context/BACKUP-SYSTEM-1.md; docs/09-user-guide/USAGE.md ("Backup, restore and export")
+links: BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-OVERWRITE-1, BACKUP-SAVES-SKIPPED-1; docs/03-design/BACKUP-SYSTEM-1/tech-design.md; docs/03-design/BACKUP-SYSTEM-1/screen-spec.md; docs/04-wbs/context/BACKUP-SYSTEM-1.md; docs/09-user-guide/USAGE.md ("Backup, restore and export")
 ---
 # A backup holds the Dreamcast and PS2 memory cards, and says what it does not hold
 
@@ -21,6 +21,8 @@ links: BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-OVERWRITE-1; docs/03-design/BACKU
 - **Card name**: a path of REQ-BACKUP-01. **Good card**: a card name that also passes the checks of kind and size.
 - **Safety copy**: `backups/before-restore-<time>.zip`, made before a restore.
 - **Tick**: the box "Game saves and save states".
+- **Covered place**: what a backup takes: `settings.json`, `library.json`, `config`, `dats`; with the tick `saves` and the shared cards; with the second tick `covers`.
+- **Whole backup**: the new file was read back without an error (09c). **Incomplete backup**: a whole backup that lacks something of a covered place, as 10a and 10b say. A backup with a tick off is not incomplete: the person chose that.
 
 ## Today (observation)
 - A backup is a zip with a manifest (`format` 1) and files under `data/`. It takes `settings.json`, `library.json`, `config`, `dats`, with the tick `saves`, and with the second tick `covers`. Nothing from `system/` goes in.
@@ -84,7 +86,7 @@ A card name that is not a good card is left out and the person is told. Names th
 | 03c | Given a backup whose card entry has a wrong size, When it is restored, Then the card on the disk is unchanged, the rest is restored, and the result names the card that was not |
 | 03d | Given a zip entry that declares a good size but holds more or fewer bytes, Then the card on the disk is unchanged and it is told as in 03c |
 | 03e | The notice stays until the person closes it, or quits the app. It has no timer, and it is there again after every reload of the page until it is closed (revision 2, on the TA's ruling; C-11) |
-| 03f | Given a good card that cannot be read, Then the backup fails with a message, as for any other file today. What is then at the chosen name: 09a (before revision 2: "leaves no file", which was wrong when an older backup was there) |
+| 03f | Given a card of a good name and size that cannot be read, When a backup is made with the tick, Then the rest is saved, and the card is left out and told as in 03a |
 
 ### REQ-BACKUP-04: A restore replaces whole cards, safely (documentation; 04e and 04f: BA's proposal, confirmed as possible by the TA)
 | ID | Criterion |
@@ -138,16 +140,28 @@ What PLAY-LOCK-01 gives (observation): one place for the open or starting game, 
 | 08f | Every sentence is true for both consoles as long as they are locked: it does not suggest that they can be played (Q-01) |
 
 ### REQ-BACKUP-09: A new backup never harms the older one (decision: the user, 2026-12-29; the way: TA)
-In plain words: the new backup is written as a second file beside the older one, read back, and only then takes its name. So for a moment **the drive needs room for the old and the new file at once**. **Where no second file can be made in the folder, the backup is refused**; vuretro never writes over the older one instead.
+In plain words: the new backup is written as a second file beside the older one, read back, and only then takes its name. So for a moment **the drive needs room for the old and the new file at once**. **Where no second file can be made in the folder, the backup is refused**; vuretro never writes over the older one instead. **An incomplete backup never takes the name of an older one**: it goes beside it as "(not complete)", and the older file stays (09g). The older one may hold the very saves that the new one lacks.
 
 | ID | Criterion |
 |---|---|
-| 09a | Given an older backup of the chosen name, When the new backup fails at any point (full disk, a file that cannot be read, the drive is taken out), Then the older one is byte for byte the same. Without an older one there is no file of that name. No half file stays, except after a crash or a drive taken out |
+| 09a | Given an older backup of the chosen name, When the new backup fails at any point (full disk, the new file cannot be written, the drive it is written to is taken out, nothing at all can be read), Then the older one is byte for byte the same. Without an older one there is no file of that name. No half file stays, except after a crash or a drive taken out |
 | 09b | Given a folder where no second file can be made, Then the backup is refused, the message says so and asks for another folder, and the older one is unchanged. The same when the chosen file is read-only: refused, unchanged |
 | 09c | Given the new file cannot be read back whole, Then it does not take the name, the backup fails with a message, and the older one is unchanged |
-| 09d | Given the new backup is whole, Then it takes the name in one step, and "Backup saved" is said only then |
+| 09d | Given the new backup is whole and nothing is missing from it, Then it takes the chosen name in one step, also when an older one has it, and only then is the plain message "Backup saved" shown. An incomplete backup never gets that plain message (09g, 10a) |
 | 09e | The same holds for the safety copy before a restore; if it fails, nothing is restored |
 | 09f | When a backup fails and there was an older one of that name, Then the message says that the older one is unchanged. When there was none, it does not speak of one. When the room is not enough, it says that |
+| 09g | Given a file has the chosen name and the new backup is incomplete, When the backup is made, Then that file is byte for byte the same; the new backup is in the same folder as `<name> (not complete).zip`, or, if that name is taken, `<name> (not complete 2).zip` and so on (a name that already ends so gets only the next number; one that is too long is cut before the bracket), and no other file is replaced; the message names the new file and says that the older one is unchanged. Given no file has the chosen name, Then the incomplete backup takes the chosen name, and the message does not speak of an older one. The refusals of 09b come first |
+
+### REQ-BACKUP-10: Nothing is left out of a backup without a word (decision: the user, 2026-12-29, "Sửa luôn"; how: on recommendation)
+| ID | Criterion |
+|---|---|
+| 10a | Given a file or a folder of a covered place cannot be read, When a backup is made, Then the rest is saved, and the result names each missing place (a folder that cannot be opened is one place) and says that it is not in the backup, until the person closes it. If nothing at all can be read, no backup is made and the message says so. **Until B5** the limit below holds |
+| 10b | The same for a link inside a covered folder (it is not followed), for something there that is no file, folder or link, and for a covered place that is a link to a place that is not there, for example on a drive that is not connected. A covered place that is a link to a place that is there is followed: its files are in the backup. Not told: a file that was removed while the backup was made, a covered place that never existed, and vuretro's own `.icon` and `.tmp` files |
+| 10c | Given an incomplete backup, When it is chosen for a restore, also on another computer, Then the question says what it does not hold, and that this stays as it is on this computer. With four or more places it names two and the number of the others. If the list in the backup cannot be read, it says that something is missing and that the list cannot be read. The restore is still possible |
+| 10d | Given something is on this computer that the restore would replace and the safety copy does not hold, When the person agrees to the restore, Then nothing is restored, everything that was there is unchanged, and the message names the places (with four or more: two, and the number of the others). Given the safety copy lacks only things that the restore does not touch, Then the restore goes on. A memory card follows 04f instead |
+| 10e | Given the backup holds cover pictures, When it is restored, Then the safety copy holds the cover pictures that were there before; one that it cannot hold follows 10d |
+
+**Limit of 10a until B5.** The result is a message that goes by itself after 20 s (it waits while the pointer is on it). It names up to three places; with four or more it names two and the number of the others. For run B1b, 10a is met when this message is right. "Until the person closes it", with all names, is met only with B5. Until then the list also stands in the backup, and the question before a restore tells it again (10c).
 
 ## Texts the Designer writes
 | No. | Text | For |
@@ -164,6 +178,7 @@ In plain words: the new backup is written as a second file beside the older one,
 | T10 | Backup failed: not enough room; with and without an older backup | 09a, 09f |
 | T11 | Backup refused: no second file can be made in this folder (choose another), or the chosen file is read-only; with and without an older backup | 09b, 09f |
 | T12 | Backup failed: the new file could not be read back, or any other error; with and without an older backup | 09c, 09f |
+| T13 | Backup made but incomplete: what is not in it; with an older backup of that name also the new file's name and that the older one is unchanged. The line in the restore question; the refusals (screen spec, 3c) | 09g, 10a to 10d |
 
 T5 and T6 must be true for every reason, not only for a damaged card: a link or a folder in its place, and an old file that could not be kept (04f).
 
@@ -182,6 +197,7 @@ T5 and T6 must be true for every reason, not only for a damaged card: a link or 
 USAGE.md 321, 322 and 324 and PC-INSTALL.md 278 stay true.
 
 ## Limits
+- A backup made before this version says nothing about what it lacks.
 - One game's save cannot be restored without the others on the card.
 - A BIOS or flash dump that a person renamed to `vmu_save_A1.bin`, with exactly that size, passes. Name and size are all that is checked.
 - The Dreamcast's own settings (`dc_nvmem.bin`: clock, language, network account) are not in a backup; the person enters online settings again.
@@ -190,7 +206,9 @@ USAGE.md 321, 322 and 324 and PC-INSTALL.md 278 stay true.
 - **The cards were never tried with a real game** (Q-02): not the names, not the sizes, not that a restored card is read again.
 - **A notice about a card that was not closed before the person quits the app is not shown again.** The kept card stays in `backups/`, and by the design `logs/data.log` has one line for each card.
 - A size check does not prove that the saves on a card are sound.
-- A card file whose name differs only in upper and lower case is not in a backup and is not told, although a Mac may give it to the core as the card.
+- A card file whose name differs only in upper and lower case is not in a backup and is not told, although a Mac may give it to the core as the card. This is the one known exception to REQ-BACKUP-10.
+- Until B5, the message about an incomplete backup goes after 20 s and names up to three places (REQ-BACKUP-10).
+- As long as a place cannot be read, each backup under a name that is taken adds one more "(not complete)" file. Nothing deletes them; the person does.
 - A backup over an older one needs room for both files for a moment. A drive with room for only one takes no backup under that name until the person makes room or moves the older one.
 - After a crash or a drive taken out, a hidden file `.<name>….tmp` can stay beside the backup. By the design it goes at the next backup of the same name, a day later or more.
 - Reading the new backup back takes longer, and does not prove that the drive keeps it.
@@ -206,13 +224,14 @@ Checked against the tech design, sections 1 to 9; read, not run. Everything not 
 | D-2 | 02a, 04c | Good cards behind a folder that is a link are left out and told, also from the safety copy. Nothing is lost: a restore does not touch them | accept |
 | D-3 | 03a, 03b | A folder that cannot be opened is told with the console, without file names | accept: the names cannot be known |
 | D-4 | 05a | The question goes by the names and declared sizes in the zip. A card damaged inside is named in the question, and then told as not restored | accept: the error is on the careful side |
-| D-5 | 02b, 09b, 09f | No test is named for cards of single games in `saves/`, for a chosen file that is read-only, and for the words of 09f | TA or Engineer adds them |
+| D-5 | 02b | No test is named for cards of single games in `saves/` (09b and 09f now have O9 and O10) | TA or Engineer adds it |
+| D-6 | 10a | Until B5 the message goes after 20 s and names up to three places | accept until B5; written down as a limit |
 
 ## Architecture note
 No new component, process or port is needed: the rule belongs to `crates/core/src/backup.rs`, the zip work to `archive.rs`, the check for a running game to `service.rs`. The content of a backup and its format do change. That is a data contract: ADR-018 (proposed), and the TA updates DATA-DICTIONARY and INTERFACE-SPEC (design, section 6). The comments in `backup.rs` (above `ALLOWED`) and `service.rs` (above `create_backup`) stay true for BIOS files; they must name the cards.
 
 ## Tests
-The tests are O1 to O8 (09), C1 to C15, G1 to G7 and P1 to P6 of the tech design, section 7; gaps: D-5. What they must cover at least: the list and the refused list as one table test on both ways (01); a round trip with cards, with a missing card and with a wrong size (02, 03, 04); an old backup kept as a fixed file (06a); a game open or starting, and Play during a restore, with fakes (07); the texts on the page with and without cards (05, 08). 06b is tested with the check of today: the manifest of a backup with a card is refused by the rule `format > 1`.
+The tests are the O tests (09), the S tests and P8 (09g, 10), C1 to C15, G1 to G7 and P1 to P6 of the tech design, section 7; gaps: D-5. What they must cover at least: the list and the refused list as one table test on both ways (01); a round trip with cards, with a missing card and with a wrong size (02, 03, 04); an old backup kept as a fixed file (06a); a game open or starting, and Play during a restore, with fakes (07); the texts on the page with and without cards (05, 08). 06b is tested with the check of today: the manifest of a backup with a card is refused by the rule `format > 1`.
 
 ## Choices for the final review (on recommendation, not approved by the user)
 | ID | Choice | Recommended | Other way |
@@ -228,8 +247,12 @@ The tests are O1 to O8 (09), C1 to C15, G1 to G7 and P1 to P6 of the tech design
 | C-9 | An unusable old card at a restore | kept in `backups/`, and told | not kept |
 | C-10 | Previews of Dreamcast and PS2 games | none, also when the systems are unlocked, so that a preview never touches the card | previews on a copy of the cards: more work |
 | C-11 | A card notice that is still open when the person quits | not shown again; it could be untrue by then | kept over a new start of the app |
+| C-12 | Something cannot be read during a backup (design, 5) | the backup is made, and what is missing is told, also inside the backup | refuse until all can be read; one broken folder then stops every backup |
+| C-13 | An incomplete backup when a file has the chosen name (design, 5a; 09g) | the older file stays, and the new one goes beside it as "(not complete)". **Cost:** more files in the folder | refuse, and keep only the older one; or replace it, and lose saves that only it has |
+| C-14 | The safety copy lacks what a restore would replace (design, 6) | refuse the restore, nothing changed | go on without those files; or go on and lose them |
+| C-15 | Cover pictures in the safety copy when the backup has some (design, 7) | yes. **Cost:** more room for a moment | as today: chosen pictures can be lost |
 
-Decided by the user, so not in this table: the cards, the words, and that a new backup must not harm the older one. C-3 is ADR-018.
+Decided by the user, so not in this table: the cards, the words, that a new backup must not harm the older one, and that the silent gaps are repaired now ("Sửa luôn"). C-3 is ADR-018.
 
 ## Open questions
 | ID | Question | For | Blocks |

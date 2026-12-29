@@ -748,10 +748,18 @@ mock.get_controls_for = async ({ system }) => (system ? controlsView(system) : {
 mock.set_controls_for = async ({ system, config }) => ((mockSystemControls[system] = config), controlsView(system));
 mock.reset_controls_for = async ({ system }) => (delete mockSystemControls[system], controlsView(system));
 
-mock.create_backup = async ({ dest }) => ({ path: dest, files: 12, bytes: 480000 });
-mock.inspect_backup = async () => ({ format: 1, app_version: '0.1.3', created: Math.floor(Date.now() / 1000) - 86400, includes: ['settings.json', 'library.json', 'config', 'dats', 'saves'] });
-mock.restore_backup = async ({ src }) => ({ path: src, files: 12, bytes: 480000 });
-mock.export_library = async () => 5;
+// "#backupmock" (ui-shots settings:data:backup-*, BACKUP-SAVES-SKIPPED-1): the page's `mockBackup` has the files a person would choose and what the
+// backend says; a text is an error.
+const backupMock = typeof location !== "undefined" && location.hash.includes("backupmock") ? (globalThis.mockBackup = { dest: null, src: null }) : null;
+const backupSays = (what, answer) => {
+  const says = backupMock?.[what];
+  if (typeof says === 'string') throw says;
+  return { ...answer, ...says };
+};
+mock.create_backup = async ({ dest }) => backupSays('made', { path: dest, files: 12, bytes: 480000, older_kept: false, left_out: [], left_out_more: 0 });
+mock.inspect_backup = async () => backupSays('holds', { format: 1, app_version: '0.1.3', created: Math.floor(Date.now() / 1000) - 86400, includes: ['settings.json', 'library.json', 'config', 'dats', 'saves'], missing: [], missing_more: 0 });
+mock.restore_backup = async ({ src }) => backupSays('restored', { path: src, files: 12, bytes: 480000, older_kept: false, left_out: [], left_out_more: 0 });
+mock.export_library = async () => (backupSays('exported', {}), 5);
 
 // "#gonegames" (ui-shots library:gone-*, DEF-021): the page's `mockGone` takes a game out of the list and puts it back while a page is open.
 // `refresh()` reloads the list as after a game was closed (`fail`: the reload fails), `slow` delays the answers about key bindings and one game (ms), and

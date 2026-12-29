@@ -86,6 +86,9 @@ struct World {
     backup_format: u32,
     /// What a backup fails with.
     backup_fails: Option<String>,
+    backup_name: Option<String>,
+    backup_includes: Vec<String>,
+    safety_used: Option<String>,
     art_calls: Vec<(String, String)>,
     dat_entries: usize,
 }
@@ -1996,29 +1999,42 @@ impl Archive for FakeArchive {
         if let Some(e) = self.0 .0.lock().unwrap().backup_fails.clone() {
             return Err(e);
         }
+        let w = self.0 .0.lock().unwrap();
+        let asked = dest.to_string_lossy().into();
         Ok(vuretro_core::backup::BackupSummary {
-            path: dest.to_string_lossy().into(),
+            path: w.backup_name.clone().unwrap_or(asked),
             files: 3,
             bytes: 30,
+            ..Default::default()
         })
     }
-    fn inspect_backup(&self, _src: &Path) -> Result<vuretro_core::backup::BackupManifest, String> {
+    fn inspect_backup(&self, _src: &Path) -> Result<vuretro_core::backup::BackupContents, String> {
         let format = self.0 .0.lock().unwrap().backup_format;
-        Ok(vuretro_core::backup::BackupManifest {
-            format,
-            app_version: "1".into(),
-            created: 5,
-            includes: vec![],
+        Ok(vuretro_core::backup::BackupContents {
+            manifest: vuretro_core::backup::BackupManifest {
+                format,
+                app_version: "1".into(),
+                created: 5,
+                includes: self.0 .0.lock().unwrap().backup_includes.clone(),
+            },
+            missing: vec![],
+            missing_more: 0,
         })
     }
-    fn restore_backup(&self, src: &Path) -> Result<vuretro_core::backup::BackupSummary, String> {
+    fn restore_backup(
+        &self,
+        src: &Path,
+        safety: &Path,
+    ) -> Result<vuretro_core::backup::BackupSummary, String> {
         let mut w = self.0 .0.lock().unwrap();
+        w.safety_used = Some(safety.to_string_lossy().into());
         w.archive_calls.push(format!("restore {}", src.display()));
         w.meta.clear(); // the restored library file has no favorites
         Ok(vuretro_core::backup::BackupSummary {
             path: src.to_string_lossy().into(),
             files: 2,
             bytes: 20,
+            ..Default::default()
         })
     }
     fn write_text(&self, dest: &Path, text: &str) -> Result<(), String> {
@@ -2092,6 +2108,10 @@ fn a_restore_without_a_safety_copy_says_that_nothing_was_restored_and_why() {
             "cannot read a file: Permission denied\nYour older backup is unchanged.",
             "Vuretro could not make a copy of what you have now\nNothing was restored. Check that your account can change the “backups” folder, then restore again.",
         ),
+        (
+            "No backup was made: nothing could be read\nCheck that the Vuretro data folder can be opened, then back up again.",
+            "Nothing was restored, and nothing was changed\nVuretro could not read what you have now, so it could not copy it first.\nCheck that the Vuretro data folder can be opened, then restore again.",
+        ),
     ];
     for (cause, told) in cases {
         let f = ready_world();
@@ -2106,6 +2126,36 @@ fn a_restore_without_a_safety_copy_says_that_nothing_was_restored_and_why() {
         // a backup that the person asked for is told as the archive says it
         let e = a.create_backup("/out/b.zip", BackupOptions::default());
         assert_eq!(e.unwrap_err(), cause);
+    }
+}
+
+/// S13 of BACKUP-SYSTEM-1
+#[test]
+fn a_restore_uses_the_safety_copy_under_the_name_it_got() {
+    let f = ready_world();
+    let a = backup_app(&f);
+    a.restore_backup("/in/b.zip").unwrap();
+    let asked = f.0.lock().unwrap().safety_used.clone().unwrap();
+    assert!(asked.contains("before-restore-"), "{asked}");
+    f.0.lock().unwrap().backup_name = Some("/data/backups/another.zip".into());
+    a.restore_backup("/in/b.zip").unwrap();
+    let used = f.0.lock().unwrap().safety_used.clone();
+    assert_eq!(used.as_deref(), Some("/data/backups/another.zip"));
+}
+
+/// S11: 10e
+#[test]
+fn the_safety_copy_has_the_covers_when_the_backup_has_them() {
+    for covers in [false, true] {
+        let f = ready_world();
+        let a = backup_app(&f);
+        if covers {
+            f.0.lock().unwrap().backup_includes = vec!["settings.json".into(), "covers".into()];
+        }
+        a.restore_backup("/in/b.zip").unwrap();
+        let calls = f.0.lock().unwrap().archive_calls.clone();
+        assert_eq!(calls[0].contains("covers"), covers, "{calls:?}");
+        assert!(calls[0].contains("saves"), "{calls:?}");
     }
 }
 

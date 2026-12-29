@@ -1,7 +1,7 @@
 use super::blocking;
 use crate::state::Shell;
 use tauri::State;
-use vuretro_core::backup::{BackupManifest, BackupOptions, BackupSummary};
+use vuretro_core::backup::{BackupContents, BackupOptions, BackupSummary};
 
 /// Write a backup zip to `dest` (slow with saves and pictures: off the UI thread).
 #[tauri::command]
@@ -20,7 +20,7 @@ pub async fn create_backup(
 pub async fn inspect_backup(
     shell: State<'_, Shell>,
     src: String,
-) -> Result<BackupManifest, String> {
+) -> Result<BackupContents, String> {
     let app = shell.app.clone();
     blocking(move || app.inspect_backup(&src)).await?
 }

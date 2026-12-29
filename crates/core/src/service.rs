@@ -1,7 +1,7 @@
 //! Use cases of the app. `App` owns the in-memory state and talks to the outside world
 //! only through the ports in `ports`, so everything here runs in tests with fakes.
 
-use crate::backup::{self, BackupManifest, BackupOptions, BackupSummary};
+use crate::backup::{self, BackupContents, BackupOptions, BackupSummary};
 use crate::detect;
 use crate::model::{
     assess, CoreChoice, CoreOptionView, MachineInfo, NativeGame, NativeGameView, ScopedControls,
@@ -469,35 +469,38 @@ impl App {
     }
 
     /// What a backup file holds, before restoring it.
-    pub fn inspect_backup(&self, src: &str) -> Result<BackupManifest, String> {
-        let m = self.archive()?.inspect_backup(Path::new(src))?;
-        backup::check_manifest(&m)?;
-        Ok(m)
+    pub fn inspect_backup(&self, src: &str) -> Result<BackupContents, String> {
+        let contents = self.archive()?.inspect_backup(Path::new(src))?;
+        backup::check_manifest(&contents.manifest)?;
+        Ok(contents)
     }
 
     /// Restore a backup. A safety copy of the current state is made first, next to the data
     /// (`backups/before-restore-<time>.zip`), and what the app holds in memory is reloaded.
+    /// A refused restore removes that copy again, so it must never have the name of another one.
     pub fn restore_backup(&self, src: &str) -> Result<BackupSummary, String> {
         let archive = self.archive()?;
-        self.inspect_backup(src)?;
-        let safety = self
-            .paths
-            .data_dir()
-            .join("backups")
-            .join(format!("before-restore-{}.zip", now()));
-        archive
+        let contents = self.inspect_backup(src)?;
+        let copies = self.paths.data_dir().join("backups");
+        let safety = (now()..)
+            .map(|time| copies.join(format!("before-restore-{time}.zip")))
+            // a link that leads nowhere has its name too
+            .find(|path| std::fs::symlink_metadata(path).is_err())
+            .ok_or("no free name for the copy")?;
+        let safety = archive
             .create_backup(
                 &safety,
                 &BackupOptions {
                     saves: true,
-                    covers: false,
+                    // large, so only when the restore replaces them
+                    covers: contents.manifest.includes.iter().any(|i| i == "covers"),
                 }
                 .includes(),
                 env!("CARGO_PKG_VERSION"),
                 now(),
             )
             .map_err(|e| backup::no_safety_copy(&e))?;
-        let summary = archive.restore_backup(Path::new(src))?;
+        let summary = archive.restore_backup(Path::new(src), Path::new(&safety.path))?;
         *self.settings.lock().unwrap() = self.store.load_settings();
         *self.meta.lock().unwrap() = self.store.load_meta();
         Ok(summary)
