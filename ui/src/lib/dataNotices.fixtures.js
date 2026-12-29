@@ -43,6 +43,7 @@ const both = (f) => (d) => ['library', 'settings'].forEach((file) => f(d, file))
 
 /** `start`: what the loads found; `later`: 0.6 s after the page listens. The states are those of the screen spec, section 3. */
 export const DATA_CASES = {
+  hold: {}, // all is well: go on with dataMock
   part: { start: (d) => d.found('library', 'part', { games: 3 }) },
   part1: { start: (d) => d.found('library', 'part', { games: 1 }) },
   partnull: { start: (d) => d.found('library', 'part') },

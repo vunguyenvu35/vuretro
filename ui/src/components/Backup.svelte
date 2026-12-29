@@ -1,5 +1,6 @@
 <script>
   import { api } from '../lib/api.js';
+  import { restoringData } from '../lib/dataNotices.svelte.js';
   import { app } from '../lib/store.svelte.js';
   import { toast, confirmDialog } from '../lib/ui.svelte.js';
   import { backupFileName, formatBytes } from '../lib/layout.js';
@@ -44,7 +45,12 @@
         danger: true,
       });
       if (!ok) return;
-      const s = await api.restoreBackup(src);
+      // what waits to be saved is dropped by the restore: the page must not call that saved
+      restoringData(true);
+      const s = await api.restoreBackup(src).catch((e) => {
+        restoringData(false);
+        throw e;
+      });
       toast(`Restored ${s.files} files. Reloading…`);
       setTimeout(() => location.reload(), 900);
     });

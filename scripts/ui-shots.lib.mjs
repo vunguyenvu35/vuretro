@@ -2,6 +2,7 @@
 // Nothing here starts a process or opens a socket, so node:test can run it.
 import { extname } from 'node:path';
 import { homeScale, TILE, PITCH, CAPTION_TOP, FOCUS_SCALE } from '../ui/src/lib/homeLayout.js';
+import { DATA_SCENARIOS, dataHash } from './ui-shots.datanotices.mjs';
 import { STEAM_OPENING_SCENARIOS, steamOpeningHash } from './ui-shots.steamopen.mjs';
 import { PLAY_LOCK_SCENARIOS, playLockHash } from './ui-shots.playlock.mjs';
 import { STEAM_PLAY_SCENARIOS, STEAM_OPEN_SCENARIOS, steamPlayHash } from './ui-shots.steamplay.mjs';
@@ -168,6 +169,7 @@ export function listScenarios() {
     // DOCREF-RESHOOT-1: the pictures of docs/03-design/UI.md
     'home:empty',
     ...PAGE_SCENARIOS,
+    ...DATA_SCENARIOS,
   ];
 }
 
@@ -183,6 +185,8 @@ export function bootUrl(base, sc) {
   if (sc.kind === 'library' && sc.tab === 'menu' && sc.variant === 'blocked') return `${base}/#library,nobios`;
   const pl = playLockHash(sc);
   if (pl) return `${base}/#${pl}`;
+  const dn = dataHash(sc);
+  if (dn) return `${base}/#${dn}`;
   const so = steamOpeningHash(sc);
   if (so) return `${base}/#${so}`;
   const st = steamHash(sc);

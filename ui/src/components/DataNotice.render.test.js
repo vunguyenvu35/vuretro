@@ -18,7 +18,7 @@ async function draw(cases) {
   }
 }
 const text = (html) => html.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-const buttons = (html) => [...html.matchAll(/<button[^>]*?(?:aria-label="([^"]*)")?[^>]*>([^<]*)/g)].map((m) => m[1] ?? m[2]);
+const buttons = (html) => [...html.matchAll(/<button([^>]*)>([^<]*)/g)].map((m) => /aria-label="([^"]*)"/.exec(m[1])?.[1] ?? m[2]);
 
 test('a data notice: title, body, label and "Show in folder", then X; a polite status that takes no focus', async () => {
   const [row, bare, empty] = await draw([

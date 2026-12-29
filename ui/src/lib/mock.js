@@ -784,7 +784,19 @@ if (playingRoute) {
 const dataCase = typeof location !== 'undefined' ? DATA_CASES[/[#,]data=([\w-]+)/.exec(location.hash)?.[1]] : null;
 const dataNow = dataPlayer();
 dataCase?.start?.(dataNow);
-if (dataCase) globalThis.dataMock = dataNow;
+if (dataCase) {
+  const reveal = mock.reveal_path;
+  const link = mock.set_rom_dir;
+  let refused = null;
+  globalThis.dataMock = {
+    ...dataNow,
+    revealed: [],
+    refuseLink: (why) => (refused = why), // the next linked folder cannot be saved
+    quickExit: () => gameExitedFn(gameExited(MOCK_QUICK_EXITS.onlinefix)),
+  };
+  mock.reveal_path = async (a) => (globalThis.dataMock.revealed.push(a.path), reveal(a));
+  mock.set_rom_dir = async (a) => (await link(a), void (refused && dataNow.fail('settings', refused)));
+}
 mock.data_notices = async () => dataNow.now();
 /** The `data-notice` listener of the page. */
 export function mockDataNoticeListen(fn) {

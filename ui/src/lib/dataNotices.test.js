@@ -113,15 +113,15 @@ test('N8, VDN-2: a file that cannot be opened, or is away', () => {
 test('N9, VDN-2: changes that are not saved, each cause', () => {
   const F = T('N8 F title');
   const RETRY = T('RETRY');
-  assert.deepEqual(said(open(DATA_CASES.full).top()), card(F, T('N8 `diskFull`', 1) + RETRY));
-  assert.deepEqual(said(open(DATA_CASES.fullboth).top()), card(F, T('N8 `diskFull`', 1) + RETRY));
+  assert.deepEqual(said(open(DATA_CASES.full).top()), card(F, T('N8 `diskFull`') + RETRY));
+  assert.deepEqual(said(open(DATA_CASES.fullboth).top()), card(F, T('N8 `diskFull`') + RETRY));
   assert.equal(open(DATA_CASES.fullboth).all().length, 1);
-  assert.deepEqual(said(open(DATA_CASES.cannotwrite).top()), card(F, T('N8 `cannotWrite`', 1) + RETRY, 'Data folder', DATA));
-  assert.deepEqual(said(open(DATA_CASES.notmarked).top()), card(F, T('N8 `notMarked`', 1) + RETRY, 'Folder native/pc in the data folder', DATA));
+  assert.deepEqual(said(open(DATA_CASES.cannotwrite).top()), card(F, T('N8 `cannotWrite`') + RETRY, 'Data folder', DATA));
+  assert.deepEqual(said(open(DATA_CASES.notmarked).top()), card(F, T('N8 `notMarked`') + RETRY, 'Folder native/pc in the data folder', DATA));
   assert.equal(open(DATA_CASES.cannotwrite, { dataDir: '' }).top().label, '', 'no folder known: no row');
   const G = T('N12 G title');
-  assert.deepEqual(said(open(DATA_CASES.appearedsettings).top()), card(G, T('N12 `appeared`', 1)));
-  assert.deepEqual(said(open(DATA_CASES.appeared).top()), card(G, T('N12 `appeared`', 1).replace('A settings file', T('N12 `appeared`', 2))));
+  assert.deepEqual(said(open(DATA_CASES.appearedsettings).top()), card(G, T('N12 `appeared`')));
+  assert.deepEqual(said(open(DATA_CASES.appeared).top()), card(G, T('N12 `appeared`').replace('A settings file', T('N12 `appeared`', 1))));
 });
 
 test('VDN-11: many failures are one card; after X only another cause shows it again', () => {
@@ -131,7 +131,7 @@ test('VDN-11: many failures are one card; after X only another cause shows it ag
   assert.deepEqual(p.all().map((c) => c.key), [key]);
   p.d.fail('library', 'cannotWrite');
   assert.equal(p.top().key, key, 'the text changes in place');
-  assert.equal(p.top().body, T('N8 `cannotWrite`', 1) + T('RETRY'));
+  assert.equal(p.top().body, T('N8 `cannotWrite`') + T('RETRY'));
   p.close();
   p.d.fail('library', 'cannotWrite');
   assert.equal(p.top(), null);
@@ -182,7 +182,7 @@ for (const [name, why] of [['unreadable', 'unreadable'], ['away', 'away']]) {
       const { title, body } = p.top();
       assert.equal(title, T('N12 G title'));
       const end = why === 'away' ? T('DRIVE') : T('AGAIN');
-      const words = T(`N12 \`${why}\``, 1) + end;
+      const words = T(`N12 \`${why}\``) + end;
       assert.equal(body, file === 'settings' ? words : words.replace('its settings file', 'its library file'));
       assert.doesNotMatch(body, /tries again/);
       p.close();
