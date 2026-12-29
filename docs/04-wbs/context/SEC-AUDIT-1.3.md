@@ -57,30 +57,33 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 ## Left to do
 - S0b BA done: spec takes in tech-design 12 (REQ-DATA-19 in step 1, REQ-DATA-20 new); exception in REQ-LO-01 of `pc-game-removal.md`
 - E1, E2, E3 and their handoff done; V1 r1 FAIL. E3b done. V1b Tester 25, then one merge; C1 TA 15 (conformance done)
-- Step 2 (ta, 2026-12-29): tech-design 14, ADR-014 Proposed. E4 and E5 done (below), E6 30, E7 40, V2 45, C2 20
+- Step 2 (ta, 2026-12-29): tech-design 14, ADR-014 Proposed. E4 to E6 done (below), E7 40, V2 45, C2 20
 ## Step 2, what to know
 - Q-09 settled: an empty `native/pc/.link-unsaved` while a link is not saved; next start marks, then removes it. Four limits in 14.2
 - `pending` must be cleared by a load, or closing after a restore writes old values over the restored files (N39)
-- `app.restart()` may not send `ExitRequested`: `update.rs` calls the last try itself (not verified)
-- Texts still needed: table 14.5. No delete button for kept folders: idea only (14.8)
 - Spec wording for the BA: 14.9
 ## Paused after E4 (engineer, 2026-12-29, at the user's word)
 - **Done:** E4, rule R16 (`store.rs` `not_written`, `forget_unsaved_link`, `note_unsaved_link`; `storage.rs`; `if_complete`). Tests N30 to N37 and two more in `kept_games.rs`, red first
-- **Last tested:** 9b8d821f, tree f07fc04d: fmt, clippy, all tests of `vuretro-library` green (lib 928); 10 breaks of R16 caught. Not run: dependents, `src-tauri`, clean extract, the app, Windows, Linux
 - **N32 is red today only for a game folder made after the change.** One that is there already is marked by step 1 before the write fails: that test is a guard. The spec (21a) calls N32 red without this (ta, ba)
 - **These tests need a game in the app's own library:** an empty one with no link offers nothing (SCAN-UNREADABLE-1), and they would pass for that reason
 - When the note cannot be made, each later failed try marks the folders again; the log has one line
-- **Left:** E6, D1, E7, V2, C2. **Next:** E6
 - The shared build folder can hold another checkout's `vuretro-core`: `touch` the sources inside the lock, not before it
 ## E5 (engineer, 2026-12-29): what E6 needs
 - From `vuretro_library::adapters`: `JsonStore::health(&self) -> DataHealth` (take it in `main.rs` **before** the store is boxed for `App`); `DataHealth` is `Clone + Send + Sync`: `notices() -> DataNotices`, `on_change(impl Fn(&DataNotices) + Send + Sync + 'static)`, `retry_within(Duration)`
 - `DataNotices { seq, start, unsaved }` is `Serialize` with the names of 14.4 (`diskFull`, `notMarked`...); `id` is a number, unique over both lists
 - One listener: a second `on_change` replaces the first. It runs on the thread of the save, no store lock held; it only emits, never calls `App`. Events can come out of order: `seq`. Loads are done before a listener can be set: the page asks once
-- The last try, `retry_within(Duration::from_secs(2))`, in two places: `main.rs` `on_run_event` at `Exit::Allow` (main renamed the design's `QuitStep::Proceed`, `closeguard.rs`), and `commands/update.rs` just before `app.restart()`. It returns nothing and never changes the quit. A comment in `main.rs` says a restart also passes `on_run_event`: then a hanging drive could cost 2 x 2 s (not tried; ta)
+- The last try: `retry_within`, called only through `Shell::save_before_closing` (E6)
 - Inside: `Files.waiting_settings`, `waiting_library` are the design's `pending`; `look` (every load) clears them; `try_save(.., asked)`: `asked = false` is our own new try, not counted, and logged only when its cause is new. Tests: `data_health/tests.rs`
-- Step 2 after STEAM-STARTING-1: A1 15, D1 35, E4 45, E5 40, V2 40
 
 ## Step 2, the notices (designer, 2026-12-29, branch design/NOTICES-RESUME)
 - Screen spec: `docs/03-design/SEC-AUDIT-1.3/screen-spec.md`, criteria VDN-1 to 20; final revision (4), in line with tech-design 14.4 and 14.5 at f83f932 (branch design/SEC-AUDIT-1.3-S2) and the BA's final 16a to 18f; no request is open
 - The card counts as the message card (`QuickExitCard`) for `cardLift`, `--qx-lift` and the order of cards; new places only on Home without games (`HomeEmpty.svelte`)
 - `Backup.svelte` reloads the page after a restore: that load drops what waited, so no "saved now" toast during a restore
+
+## E6 (engineer, 2026-12-29): what E7, V2 and C2 need
+- **Every `cargo test` gets a temporary HOME** (keep `CARGO_HOME`, `RUSTUP_HOME`): up to E6 a test in `tile_icon.rs` read two real games of this Mac (TEST-REAL-HOME-1)
+- Page: `api.dataNotices()`, `api.onDataNotice(fn)` (subscribe, ask, keep the highest `seq`). Contract: `ui/src/lib/dataNotices.contract.json`, made by `src-tauri/src/commands/data.rs`. Show in folder: `api.reveal(show)`
+- Mock: `#data=<case>` (`dataNotices.fixtures.js`), then `globalThis.dataMock`: `fail(file, why)`, `save(file)`, `copied(file)`, `found(file, kind, ..)`
+- The last try is made once for each run of the app (`closeguard::LastTry`, a second caller waits for the first): at `Exit::Allow`, before `app.restart()`, and at `RunEvent::Exit`
+- Read in tauri 2.12.6: `restart()` off the main thread, as here, sends `ExitRequested` and `Exit`; when that fails it restarts with no event. Quit in the Dock and a logout send only `Exit` (tao, `applicationWillTerminate`)
+- **For C2, deviations:** (1) `JsonStore` keeps its own `paths` beside the `Arc`; (2) own new tries are logged only for a new cause; (3) one listener; (4) `id` is a number; (5) an invalid byte counts its library entry as damaged; (6) the last try has a third place, `RunEvent::Exit`, and is made once

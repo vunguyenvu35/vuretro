@@ -128,8 +128,7 @@ impl Default for LastTry {
 impl LastTry {
     /// `save` gets the time it may take. While one is running, a second call waits for its end.
     pub fn run(&self, save: impl FnOnce(Duration)) {
-        let _ = (&self.0, LAST_TRY);
-        save(Duration::MAX);
+        self.0.call_once_force(|_| save(LAST_TRY));
     }
 }
 

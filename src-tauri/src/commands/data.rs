@@ -3,7 +3,7 @@
 
 use super::blocking;
 use crate::state::Shell;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 use vuretro_library::adapters::{DataHealth, DataNotices};
 
 const EVENT: &str = "data-notice";
@@ -11,13 +11,15 @@ const EVENT: &str = "data-notice";
 /// Off the UI thread: a save that is running holds the notices until it is done.
 #[tauri::command]
 pub async fn data_notices(shell: State<'_, Shell>) -> Result<DataNotices, String> {
-    let _ = &shell.data;
-    blocking(DataNotices::default).await
+    let data = shell.data.clone();
+    blocking(move || data.notices()).await
 }
 
 /// Tells the page after each change. It only emits: a save may come from inside `App`.
-pub fn watch(_app: AppHandle, _data: &DataHealth) {
-    let _ = EVENT;
+pub fn watch(app: AppHandle, data: &DataHealth) {
+    data.on_change(move |notices| {
+        let _ = app.emit(EVENT, notices);
+    });
 }
 
 /// N41: the page and the app speak the same contract. A real store goes through one course; what it
@@ -167,6 +169,7 @@ mod tests {
                 .nth(1)
                 .unwrap_or_else(|| panic!("{start}"));
             arm.trim_start()
+                .trim_start_matches("return ")
                 .starts_with("app.state::<Shell>().save_before_closing()")
         };
         assert!(arm("Exit::Allow =>"), "a quit that goes ahead");

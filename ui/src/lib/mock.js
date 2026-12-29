@@ -4,6 +4,7 @@
 import * as F from './pcarchive.fixtures.js';
 import { OVERRIDABLE_FIELDS } from './settingsTabs.js';
 import { steamOpenPlayer } from './steamOpening.fixtures.js';
+import { DATA_CASES, dataPlayer } from './dataNotices.fixtures.js';
 
 const mockBios = (system, file, required, note, state = 'missing') => ({ system, file, required, note, state });
 const emptyMock = typeof location !== "undefined" && location.hash.includes("empty");
@@ -776,6 +777,20 @@ if (playingRoute) {
     const real = mock[cmd];
     mock[cmd] = (a) => (lockMock.calls.push(cmd), real(a));
   }
+}
+
+// SEC-AUDIT-1.3: "#data=<case>" (the cases are in dataNotices.fixtures.js) starts with a damaged file, or a save fails soon after
+// the page listens. ui-shots and the tests go on from there with `globalThis.dataMock`: fail(file, why), save(file), found(...).
+const dataCase = typeof location !== 'undefined' ? DATA_CASES[/[#,]data=([\w-]+)/.exec(location.hash)?.[1]] : null;
+const dataNow = dataPlayer();
+dataCase?.start?.(dataNow);
+if (dataCase) globalThis.dataMock = dataNow;
+mock.data_notices = async () => dataNow.now();
+/** The `data-notice` listener of the page. */
+export function mockDataNoticeListen(fn) {
+  const stop = dataNow.listen(fn);
+  const t = dataCase?.later ? setTimeout(() => dataCase.later(dataNow), 600) : null;
+  return () => (clearTimeout(t), stop());
 }
 
 export { mock, DEFAULT_GAME };
