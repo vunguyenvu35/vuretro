@@ -165,7 +165,7 @@ Temporary folders and made-up files. All can run in CI. "Red": red on 0ed8edfa.
 | O6 | No older file and a failure: nothing at the chosen name, no temporary file | 09a |
 | O7 | A safety copy that fails: nothing restored, every file unchanged | 04d |
 | O8 | A sync that is "not supported" passes; one that says "input/output error" fails | section 2 |
-| O9 | The chosen file is read-only: refused, unchanged, no temporary file. Today it is refused too, but the file is then deleted: **red** | 09b |
+| O9 | The chosen file is read-only: refused, unchanged, no temporary file. Holds already today; it guards the new way, where a rename could replace such a file | 09b |
 | O10 | The words of a failure: with an older backup it says that it is unchanged; without one it does not speak of an older one; no room is named in both | 09f |
 | C1 | `card()` and `restore_target` on the 16 names and on **every name of the refused list**, one table | 01 |
 | C2 | Sizes of 01d and 01e, and 69,206,016 good, 70,287,360 not | 01d, 01e |
