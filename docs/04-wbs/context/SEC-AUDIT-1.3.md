@@ -59,3 +59,8 @@ Context note of SEC-AUDIT-1.3 with 1.2 (process.md, PRO-37). Branch `design/SEC-
 - S0b BA done: spec takes in tech-design 12 (REQ-DATA-19 in step 1, REQ-DATA-20 new); exception in REQ-LO-01 of `pc-game-removal.md`
 - E1, E2, E3 and their handoff done; V1 r1 FAIL. E3b done. V1b Tester 25, then one merge; C1 TA 15 (conformance done)
 - Step 2 after STEAM-STARTING-1: A1 15, D1 35, E4 45, E5 40, V2 40
+
+## Step 2, the notices (designer, 2026-12-29, branch design/NOTICES-RESUME)
+- Screen spec: `docs/03-design/SEC-AUDIT-1.3/screen-spec.md`, criteria VDN-1 to 20; its section 8 lists nine assumptions for ADR-014 (A1 to A9), section 11 three points for the BA (16c, 18a, D4 not designed)
+- The card counts as the message card (`QuickExitCard`) for `cardLift`, `--qx-lift` and the order of cards; new places only on Home without games (`HomeEmpty.svelte`)
+- `Backup.svelte` reloads the page after a restore: a closed card must stay closed over a reload, a new load can bring a new one
