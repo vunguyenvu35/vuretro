@@ -24,10 +24,10 @@ The hold of 2026-12-29 is lifted: told that 7 of the 37 items are open and that 
 
 The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, làm luôn"**, CD-046 section 12). Four rows join the list, to be done now: GENESIS-CRASH-1 (level 1, merged the same day), BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (one item, level 2) and DOC-ONLINEFIX-1 (done).
 
-**The 41 items: 5 done, 27 waiting for the user's try, 9 open.**
+**The 42 items: 5 done, 27 waiting for the user's try, 10 open.** (BACKUP-OVERWRITE-1 joined on 2026-12-29, CD-046 section 13.)
 - Done (5): WIZ-PICKER-TEXT, DEF-033, DEF-035, PANIC-CARD-1, DOC-ONLINEFIX-1.
 - Merged, waiting for the user's try (27): the other 17 of the 18 tries (CD-046 section 3, part 2); DEF-034, STEAM-STARTING-1, STEAM-1, PLAY-LOCK-01, PC-HANDOFF-1, RAISE-WRONG-WINE-1, REN-04, DATA-SAFE-SAVES-1, SCAN-UNREADABLE-1, GENESIS-CRASH-1.
-- Open (9): BACKUP-SYSTEM-1, BACKUP-WORDS-1, WIN-41, SEC-AUDIT-1.3, SEC-AUDIT-1.2, WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B, WIZ-ARCHIVE-CRASH, SEC-AUDIT-1.1.
+- Open (10): BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-OVERWRITE-1, WIN-41, SEC-AUDIT-1.3, SEC-AUDIT-1.2, WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B, WIZ-ARCHIVE-CRASH, SEC-AUDIT-1.1.
 
 **On `main`, but not in the newest build `vuretro-builds/2026-12-29-6f9ce7a/`:** PLAY-LOCK-01 (5669f95), RAISE-WRONG-WINE-1 (14be1c6), QUICKEXIT-EMULATOR-1 (0bea974b) and GENESIS-CRASH-1 (8f4466a5). Their tries need the next build.
 
@@ -37,7 +37,7 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 
 | # | Item | Where it stands | First step |
 |---|---|---|---|
-| now | BACKUP-SYSTEM-1 with BACKUP-WORDS-1 | **waits for the user (P-37)**; rules written on the local branch `design/BACKUP-SYSTEM-1`, no design. Before SEC-AUDIT-1.1 (same files: `backup.rs`, `archive.rs`, `Backup.svelte`) | the user's answer; then TA and Designer |
+| now | BACKUP-SYSTEM-1 with BACKUP-WORDS-1 and BACKUP-OVERWRITE-1 | **in work**, one piece on `design/BACKUP-SYSTEM-1` (P-37 = B); rules and the TA's design written there. Before SEC-AUDIT-1.1 (same files: `backup.rs`, `archive.rs`, `Backup.svelte`) | Designer; then Engineer |
 | 1 | WIN-41 | **in work**; design and rules on `main` (`docs/03-design/WIN-41/`); guide text in 52e1dc1, see `docs/04-wbs/context/WIN-41.md` | Engineer |
 | 2 | SEC-AUDIT-1.3 step 2, with 1.2 | step 1 on `main`; design on `main`; ADR-014 not written; REQ-DATA-21 open (Q-09) | TA: ADR-014 and Q-09; then Designer |
 | 3 | WIZ-ARCHIVE 3b | branch `wiz-archive-step3b` (48137f1), **only on this Mac**; failed its test three times; conflicts with `main` in `main.rs` (the order of the steps at quitting) and `native_installer.rs` | repeat the flaky test on a quiet Mac (P-11), then rebase |
@@ -49,8 +49,8 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 
 **Waits for the user:**
 - the tries with the build (`THU-NGHIEM.md` beside it); the next build adds steps 6e, 6k to 6p and 10a to 10d of the [final review](final-review-option-a.md);
-- P-37: the scope of the backup work, and whether BACKUP-OVERWRITE-1 joins;
-- the final review, rows 1 to 64;
+- BACKUP-SAVES-SKIPPED-1: may it join the list? (final review, first question);
+- the final review, rows 1 to 69;
 - TOOLCHAIN-ARM64-1: may the Apple Silicon Rust toolchain be installed for a try?
 
 ## 0b. The evening of 2026-12-28: the order then (history)
