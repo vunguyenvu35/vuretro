@@ -10,7 +10,7 @@ Role: ta
 
 # Tech design: a backup with the memory cards, honest words, and no older backup lost
 
-BACKUP-SYSTEM-1, BACKUP-WORDS-1 and BACKUP-OVERWRITE-1, one piece of work, level 2. The user chose the scope on 2026-12-29 ("Làm cả thẻ nhớ"). The choices below are on recommendation, for the final review. Read from the code; nothing was built or run.
+BACKUP-SYSTEM-1, BACKUP-WORDS-1, BACKUP-OVERWRITE-1 and BACKUP-SAVES-SKIPPED-1 (section 2a; the user, 2026-12-29, "Sửa luôn"), one piece of work, level 2. The user chose the scope on 2026-12-29 ("Làm cả thẻ nhớ"). The choices below are on recommendation, for the final review. Read from the code; nothing was built or run.
 
 ## 1. Answers to the spec's questions
 
@@ -49,6 +49,40 @@ BACKUP-SYSTEM-1, BACKUP-WORDS-1 and BACKUP-OVERWRITE-1, one piece of work, level
 
 **Messages** (English, by the Designer): no room; no file can be made there; everything else as today. Each says that the older backup is unchanged, but only when there was one.
 
+## 2a. Nothing is left out without a word (BACKUP-SAVES-SKIPPED-1)
+
+**What a backup covers:** `settings.json`, `library.json`, `config/`, `dats/`; with the tick `saves/` and the cards; with the second tick `covers/`. **`native/pc` is not in a backup**, so nothing of it can be missing from one; the words of the row say that.
+
+**Rule for a backup the person makes: make it, and say what is missing.** One broken folder must not end all backups for good, and the rest of the saves is worth keeping. The danger of the other side, a person who believes that all is in it, is met three times: a notice that stays until it is closed, the list inside the backup, and the question before a restore. A backup is refused only when **nothing** could be read, or when writing or checking the new file fails (section 2).
+
+| Found | Meaning |
+|---|---|
+| A folder that cannot be listed | left out, one line for the folder, `unreadable` |
+| A file that cannot be opened, or fails while it is read | left out, `unreadable`. The half entry is taken out of the zip again (`abort_file`). Reading and writing are told apart: an error of the **new** file fails the backup |
+| A covered place itself is a link (`saves` moved to another drive, `settings.json` as a link) | followed, as the app does. **Today a linked `settings.json` or `library.json` is dropped in silence** |
+| A link deeper inside | not followed (it can lead out, or in a circle); left out, `link` |
+| A link that leads nowhere; or a covered place that was there at the start of the walk and is gone at its end: the drive is away | left out, `away`, one line for the place |
+| A covered place that does not exist | nothing: normal for a new user |
+| A file that is gone between the listing and the opening, while its place is still there | nothing: it was removed, for example a temporary file |
+| Something that is no file, folder or link | left out, `notFile` |
+| `.icon`, our own `.tmp`, the older backup itself | left out on purpose, nothing said, as today |
+
+**The backup carries what is missing.** When something is missing, the zip gets one more entry, last: `missing.json`, `{ "left_out": [..], "more": n }`, the cards included, paths inside the data folder only. It is last because it is known only at the end. An older vuretro ignores it (it is not under `data/`), so the format number does not change (ADR-018). The check of section 2 counts it. It is read up to 256 KiB; damaged or too large: the question says only that something is missing. Its paths are shown, never used.
+
+**Before a restore**, `inspect_backup` gives it as `missing`, and the question says it. What a backup does not hold stays as it is on this computer, as today.
+
+**The safety copy is stricter.** The restore goes on only if every file that it would replace is in the safety copy.
+- `restore_backup` gets the path of the safety copy. **Before anything is written**, each target is looked up: something is there (a file, a folder, a link, or it cannot be told), and it is not in the safety copy: the whole restore is refused, nothing has changed, and `BackupError.left_out` names the places.
+- "The same file" is told by device and number on a Mac and Linux, not by the spelling of the name, which can differ in case. `.icon` files do not count.
+- What the copy lacks but the restore does not touch does not stop it: one line in `logs/data.log`, no notice, because nothing of it can be lost.
+- The cards keep their own rule (section 3): put aside, or that card alone is not restored.
+- On a new computer nothing is there, so nothing stops the restore.
+- **`covers/`: the safety copy takes them too when the backup holds any.** Today it never does, though a restore replaces pictures that the person chose. It needs more room for a moment.
+
+Why refuse here and not above: a restore destroys, is rare, and can be made later; the person can repair the folder first or move it away.
+
+**One way of telling.** `left_out` is the list for cards and for all other places; `show` opens the first one. No second notice, no second list.
+
 ## 3. The cards
 
 **One rule, in `core/src/backup.rs`, pure:** `card(rel: &str) -> Option<Card>` (16 names, exact) and `Card::good_size(u64) -> bool`. `Card { console: "dreamcast" | "ps2", rel, file }`. Not a pattern: a table of the 16 names.
@@ -63,7 +97,7 @@ BACKUP-SYSTEM-1, BACKUP-WORDS-1 and BACKUP-OVERWRITE-1, one piece of work, level
 | Folder there, cannot be listed | left out, told: console, no file name |
 | `system`, `dc`, `pcsx2` or `memcards` is a link | each card name behind it: left out, told as `link` |
 | Card name, but a link, a folder, or a wrong size | left out, told |
-| Good card | read whole, size checked again, written. A read error fails the backup (03f) |
+| Good card | read whole, size checked again, written. A read error: left out, told as `unreadable` (section 2a; changes 03f) |
 
 The good cards are known before the manifest is written, so it can say format 2.
 
@@ -80,21 +114,26 @@ For each card entry:
 - **A name that differs only in case** (Q-09): a replace on a Mac keeps the old name (tried on this Mac's disk, 2026-12-29: after the replace the file was still `VMU_SAVE_A1.BIN`, with the new content). So, after the old file is put aside and **before** the replace, it is renamed to the exact name. If that fails: not restored, told as `notKept`. On a disk where upper and lower case are two files, the other file is not in the way and stays.
 - Then `safe_file::replace`. A write error stops the restore, as for any other file: the card is the whole old one or the whole new one. **The error carries `cards_kept`** (D-1): whatever stops the restore after an old card was put aside, the person is told where it is.
 
-`service.rs` makes one time for the safety copy and for the kept files and passes it on.
+The kept files take their time from the name of the safety copy, which `service.rs` passes on.
 
 ### Contract
 
 ```
 Archive::create_backup(dest, includes, cards: bool, app_version, created) -> BackupSummary
-Archive::inspect_backup(src) -> BackupContents   // the manifest's fields, flattened, and `cards`
-Archive::restore_backup(src, stamp: u64) -> BackupSummary, or RestoreFailed { text, cards_kept }
+Archive::inspect_backup(src) -> BackupContents   // the manifest's fields, flattened, and `cards`, `missing`
+Archive::restore_backup(src, safety: &Path) -> BackupSummary, or RestoreFailed { text, cards_kept }
 
-BackupContents: format, app_version, created, includes, cards: ["dreamcast" | "ps2"]
+BackupContents: format, app_version, created, includes, cards: ["dreamcast" | "ps2"],
+                missing: [ as left_out, without show ], missing_more: number   // what that backup did not hold
 BackupSummary:  path, files, bytes,
-                cards_left_out: [ { console, file: string | null, show: string | null,
-                                    why: "size" | "link" | "notFile" | "unreadable" | "damaged" | "notKept" } ],
+                left_out: [ { area: "settings" | "library" | "config" | "dats" | "saves" | "covers" | "card",
+                              console: "dreamcast" | "ps2" | null,      // cards only
+                              file: string | null,    // cards: the file name; others: the path in the data folder
+                              folder: boolean, show: string | null,
+                              why: "unreadable" | "link" | "away" | "notFile" | "size" | "damaged" | "notKept" } ],
+                left_out_more: number,                // beyond the first 200
                 cards_kept:     [ { console, file, kept, show } ]
-BackupError:    { code: "gameOpen" | "working" | "failed", game: string | null, text, cards_kept }   // cards_kept: [] but after a restore that stopped
+BackupError:    { code: "gameOpen" | "working" | "failed", game: string | null, text, cards_kept, left_out }   // cards_kept: [] but after a restore that stopped
 ```
 
 - `show` is a full path for `reveal_path`: the file, or the folder when `file` is null (`system/dc` or `system/pcsx2/memcards`). It is null when a **restore** left the card out as `damaged`. `kept` is the new file name.
@@ -138,7 +177,8 @@ SEC-AUDIT-1.1, E4: adds its code, its title and its text, nothing else. Its sect
 | Run | Work | Files | Min | Waits for |
 |---|---|---|---|---|
 | **B1** | Section 2: O1 to O10 | `safe_file.rs`, `archive.rs` | 45 | nothing. **Can start now and be merged alone** |
-| B2 | The rule, the cards into a backup, format, `inspect`: C1 to C7, C16 | `backup.rs`, `archive.rs`, `ports.rs`, `service.rs` (its two backup functions), the fake in `core/tests/service.rs` | 45 | B1 |
+| **B1b** | Section 2a: S1 to S11. In `Backup.svelte` two plain lines until B5: `left_out` under "Backup saved" (as an error, so 8 s), and `missing` in the question. Both sentences by the Designer | `archive.rs`, `backup.rs`, `ports.rs`, `service.rs` (its two backup functions), `Backup.svelte`, the fake | 45 | B1. **Can be merged with B1** |
+| B2 | The rule, the cards into a backup, format, `inspect`: C1 to C7, C16 | `backup.rs`, `archive.rs`, `ports.rs`, `service.rs` (its two backup functions), the fake in `core/tests/service.rs` | 45 | B1b |
 | B3 | The restore: C8 to C15, C17 | the same | 45 | B2 |
 | B4 | Section 5: G1 to G7 | `service.rs`, `commands/backup.rs`, one line of `Backup.svelte`, `core/tests/service.rs` | 45 | B3, and **WIZ-ARCHIVE 3b merged** (it changes `Busy` and `service.rs`) |
 | B5 | The page: P1 to P7 | `Backup.svelte`, `afterReload.js`, `App.svelte`, `mock.js` | 45 | B4, the Designer's spec, and **step 2 of SEC-AUDIT-1.3 merged** (`App.svelte`, `mock.js`) |
@@ -157,7 +197,7 @@ Temporary folders and made-up files. All can run in CI. "Red": red on 0ed8edfa.
 
 | # | Test | Rule |
 |---|---|---|
-| O1 | An older backup, then a new one that fails at an unreadable file (unix): the older one is byte for byte the same, no temporary file. **Red** | 09a |
+| O1 | An older backup, then a new one that fails at an unreadable file (unix): the older one is byte for byte the same, no temporary file. **Red**. *From B1b on such a file no longer fails a backup: the same test then ends the work with an error of the new file* | 09a |
 | O2 | The same with a writer that says "disk full" halfway. **Red** | 09a |
 | O3 | A folder of mode 0555 that holds the older one (unix): refused, unchanged. **Red** | 09b |
 | O4 | The written file is changed before the check (a hook of the test): refused, older one unchanged. **Red** | 09c |
@@ -167,11 +207,22 @@ Temporary folders and made-up files. All can run in CI. "Red": red on 0ed8edfa.
 | O8 | A sync that is "not supported" passes; one that says "input/output error" fails | section 2 |
 | O9 | The chosen file is read-only: refused, unchanged, no temporary file. Holds already today; it guards the new way, where a rename could replace such a file | 09b |
 | O10 | The words of a failure: with an older backup it says that it is unchanged; without one it does not speak of an older one; no room is named in both | 09f |
+| S1 | A folder in `saves/` of mode 0000 (unix): the rest is in the backup; `left_out` has one line; `missing.json` the same without `show`. **Red** | 10a, 10c |
+| S2 | A file of mode 0000 in each covered place, `settings.json` and `library.json` included: the backup is made, each is told. **Red** (today it fails) | 10a |
+| S3 | A source that fails in the middle of a file (hook): no half entry, the backup passes its check, told. A write error in the same place: fails, the older one whole | 10a, 09a |
+| S4 | `saves` and `settings.json` are links that lead somewhere: in the backup. **Red** for `settings.json`. A link deeper: `link`; the outside is not in the zip | 10a, 10b |
+| S5 | `saves` is a link that leads nowhere, and `saves` renamed away during the walk (hook): `away`, one line | 10b |
+| S6 | A file removed between listing and opening (hook); no `dats` folder; `.icon` and `.tmp`: nothing told, no `missing.json` | 10b |
+| S7 | Nothing at all can be read: refused, no file | 10a |
+| S8 | `inspect` gives `missing`; a damaged `missing.json`, one over the limit; an old backup: empty. The rule and the list of today (`restore_target`) skip `missing.json` | 10c, 06a |
+| S9 | A file on the disk that the safety copy lacks and the backup holds: refused, every file byte for byte the same, the place is named. **Red.** The same for a link and for a folder at the target | 10d |
+| S10 | The safety copy lacks something the backup does not hold: restored, one log line. A target that differs only in case from a held file (disk that ignores case): restored | 10d |
+| S11 | A backup with covers: the safety copy holds the old ones. **Red** | 10e |
 | C1 | `card()` and `restore_target` on the 16 names and on **every name of the refused list**, one table | 01 |
 | C2 | Sizes of 01d and 01e, and 69,206,016 good, 70,287,360 not | 01d, 01e |
 | C3 | **Into a backup:** all 16 cards and every refused file on the disk, the refused ones with 131,072 bytes: the zip has exactly the 16 of `system/`, byte for byte. Names that differ only in case are put in a run of their own | 01a, 01b |
 | C4 | Tick off: none. No `system/` folder: as today, no folder made, no message. Any value of the two core options: the cards are in | 02 |
-| C5 | Wrong size, link, folder, linked `system`, a folder that cannot be listed: rest saved, each told with its `why`. A good card that cannot be read: fails | 03a, 03b, 03f |
+| C5 | Wrong size, link, folder, linked `system`, a folder that cannot be listed, a good card that cannot be read: rest saved, each told with its `why` | 03a, 03b, 03f |
 | C6 | With a card: format 2, which the rule `format > 1` of today refuses. Without: format 1 | 06b, 06c |
 | C7 | `inspect` names the consoles of good cards only, also when the manifest says something else | 05a, 05b |
 | C8 | **Out of a backup:** a zip with every refused name: none written; files of those names on the disk are unchanged | 01c |
@@ -221,6 +272,19 @@ Limits: it needs room for both files for a moment. After a crash or a drive take
 
 Other lines of the spec: Q-03 to Q-08 are answered in section 1; 04f: a file whose name differs only in case counts as "not good"; 07f: no preview is made for the two consoles, and the page of options does not start their games.
 
+### REQ-BACKUP-10, for the BA (BACKUP-SAVES-SKIPPED-1)
+
+> ### REQ-BACKUP-10: Nothing is left out of a backup without a word (decision: the user, 2026-12-29, "Sửa luôn"; how: on recommendation)
+> | ID | Criterion |
+> |---|---|
+> | 10a | Given a file or a folder that a backup covers cannot be read, When a backup is made, Then the rest is saved, and the result names each missing place and says that it is not in the backup, until the person closes it. If nothing can be read, no backup is made |
+> | 10b | The same for a link inside a covered folder, and for a covered place whose drive is not connected. A file that was removed meanwhile, and a place that never existed, are not told |
+> | 10c | Given a backup with something missing, When it is chosen for a restore, also on another computer, Then the question says what it does not hold, and that this stays as it is on this computer |
+> | 10d | Given the safety copy lacks a file that the restore would replace, Then nothing is restored, no file is changed, and the message names the place. Lacks it something that the restore does not touch, Then the restore goes on. A memory card follows 04f |
+> | 10e | Given the backup holds cover pictures, Then the safety copy holds the present ones |
+
+Changes with it: **03f** (a good card that cannot be read is left out and told; it no longer fails the backup); the words "as for any other file today" there. Limit: a backup made before this version says nothing about what it lacks.
+
 ## 9. After the Designer's spec (b4353b1d)
 
 **Native games: a backup does not hold their saves.** Read in the code: a native game is a program, started in its own folder with no save folder given (`launch_native`, `spawn_native`), so it decides itself where it saves. That is its folder (`native/<name>/` or where the person keeps it) or a place of its own in the account. A backup takes none of these. It holds only the **list** of added programs, which is in `settings.json`. A game that is offered from `native/<name>/game.json` is not in that list until it is added.
@@ -236,6 +300,13 @@ Other lines of the spec: Q-03 to Q-08 are answered in section 1; 04f: a file who
 2. A limit: a card notice that was not closed before the app quits is not shown again; the log and `backups/` have it.
 3. 03e: "until the person closes it, or quits the app".
 
+**States of BACKUP-SAVES-SKIPPED-1 that need words** (one card for files and memory cards together, "Show in folder" for the first)
+1. Something is not in the backup: one place, several, "and {n} more". By `why`: `unreadable` file, `unreadable` folder, `link`, `away` (connect the drive, then back up again), `notFile`. By place: names the person knows, such as "Game saves", "Settings", "Library", "Cover pictures", with the path in the mono line.
+2. The question before a restore: "This backup does not hold …; what you have of it stays as it is". One, several, and "something" when the list cannot be read.
+3. A refused restore: "Nothing was restored", because {place} could not be copied first; make it readable or move it away, then restore again.
+4. A refused backup because nothing could be read.
+5. For B1b, one line each for 1 and 2 as plain text.
+
 ## 10. Choices for the final review
 
 | # | Choice | Taken | The other way |
@@ -244,9 +315,11 @@ Other lines of the spec: Q-03 to Q-08 are answered in section 1; 04f: a file who
 | 2 | No second file possible in the folder | refuse | write in place, and risk the older one |
 | 3 | A new backup is read back before it counts | yes; it takes longer | trust the write |
 | 4 | No previews of Dreamcast and PS2 games, also later | yes | previews on a copy of the cards: more work |
+| 5 | A backup when something cannot be read | made, and what is missing is told, also inside the backup | refuse until all can be read; one broken folder then stops every backup |
+| 6 | A restore when the safety copy lacks what would be replaced | refuse, nothing changed | go on without those files, or go on and lose them |
+| 7 | Cover pictures in the safety copy when the backup has some | yes; more room for a moment | as today: chosen pictures can be lost |
 
 ## 11. Seen beside the way, for the backlog (not in this item)
-- A folder inside `saves/` that cannot be opened is left out of a backup without a word (`archive.rs`, `filter_map(Result::ok)`), also of the safety copy.
 - A restore writes all other files in place (known from the test of SEC-AUDIT-1.3).
 - **Export…** also empties an existing file of the chosen name first (`write_text`). It can be made again, so it is minor.
 - Quitting vuretro during a restore stops it halfway. The question of WIZ-ARCHIVE 3b at quitting could cover it.

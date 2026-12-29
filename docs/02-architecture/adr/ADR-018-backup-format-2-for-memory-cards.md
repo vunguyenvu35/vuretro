@@ -29,7 +29,8 @@ Proposed: option A; the consoles of the question are read from the names and siz
 ## Consequences (good, bad, follow-up work, remaining risks)
 - Good: no migration. This version reads formats 1 and 2 with the same rules.
 - Bad: a safety copy that holds cards cannot be opened by an older app either.
-- Contract: `inspect_backup` also returns `cards`; `BackupSummary` also returns `cards_left_out` and `cards_kept`. Additive for the page.
+- Contract: `inspect_backup` also returns `cards` and `missing`; `BackupSummary` also returns `left_out` and `cards_kept`. Additive for the page.
+- **What a backup lacks** (BACKUP-SAVES-SKIPPED-1) is in one more entry, `missing.json`, only when something is missing. Older apps ignore it, so it does not raise the format; the files that are there are sound.
 - Follow-up with the merge: DATA-DICTIONARY 14, INTERFACE-SPEC (Backup).
 
 ## Validation (spike, test, measurement) and results if run
