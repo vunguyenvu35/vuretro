@@ -142,7 +142,7 @@ In plain words: the new backup is written as a second file beside the older one,
 
 | ID | Criterion |
 |---|---|
-| 09a | Given an older backup of the chosen name, When the new backup fails at any point (full disk, a file that cannot be read, the drive is taken out), Then the older one is byte for byte the same. Without an older one there is no file of that name. No half file stays, except after a crash or a drive taken out |
+| 09a | Given an older backup of the chosen name, When the new backup fails at any point (full disk, the new file cannot be written, the drive it is written to is taken out, nothing at all can be read), Then the older one is byte for byte the same. Without an older one there is no file of that name. No half file stays, except after a crash or a drive taken out |
 | 09b | Given a folder where no second file can be made, Then the backup is refused, the message says so and asks for another folder, and the older one is unchanged. The same when the chosen file is read-only: refused, unchanged |
 | 09c | Given the new file cannot be read back whole, Then it does not take the name, the backup fails with a message, and the older one is unchanged |
 | 09d | Given the new backup is whole, Then it takes the name in one step, and "Backup saved" is said only then |
