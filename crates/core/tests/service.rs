@@ -86,6 +86,9 @@ struct World {
     backup_format: u32,
     /// What a backup fails with.
     backup_fails: Option<String>,
+    backup_name: Option<String>,
+    backup_lacks: Vec<vuretro_core::backup::LeftOut>,
+    safety_used: Option<String>,
     art_calls: Vec<(String, String)>,
     dat_entries: usize,
 }
@@ -1996,29 +1999,43 @@ impl Archive for FakeArchive {
         if let Some(e) = self.0 .0.lock().unwrap().backup_fails.clone() {
             return Err(e);
         }
+        let w = self.0 .0.lock().unwrap();
+        let asked = dest.to_string_lossy().into();
         Ok(vuretro_core::backup::BackupSummary {
-            path: dest.to_string_lossy().into(),
+            path: w.backup_name.clone().unwrap_or(asked),
             files: 3,
             bytes: 30,
+            left_out: w.backup_lacks.clone(),
+            ..Default::default()
         })
     }
-    fn inspect_backup(&self, _src: &Path) -> Result<vuretro_core::backup::BackupManifest, String> {
+    fn inspect_backup(&self, _src: &Path) -> Result<vuretro_core::backup::BackupContents, String> {
         let format = self.0 .0.lock().unwrap().backup_format;
-        Ok(vuretro_core::backup::BackupManifest {
-            format,
-            app_version: "1".into(),
-            created: 5,
-            includes: vec![],
+        Ok(vuretro_core::backup::BackupContents {
+            manifest: vuretro_core::backup::BackupManifest {
+                format,
+                app_version: "1".into(),
+                created: 5,
+                includes: vec![],
+            },
+            missing: vec![],
+            missing_more: 0,
         })
     }
-    fn restore_backup(&self, src: &Path) -> Result<vuretro_core::backup::BackupSummary, String> {
+    fn restore_backup(
+        &self,
+        src: &Path,
+        safety: &Path,
+    ) -> Result<vuretro_core::backup::BackupSummary, String> {
         let mut w = self.0 .0.lock().unwrap();
+        w.safety_used = Some(safety.to_string_lossy().into());
         w.archive_calls.push(format!("restore {}", src.display()));
         w.meta.clear(); // the restored library file has no favorites
         Ok(vuretro_core::backup::BackupSummary {
             path: src.to_string_lossy().into(),
             files: 2,
             bytes: 20,
+            ..Default::default()
         })
     }
     fn write_text(&self, dest: &Path, text: &str) -> Result<(), String> {
@@ -2107,6 +2124,39 @@ fn a_restore_without_a_safety_copy_says_that_nothing_was_restored_and_why() {
         let e = a.create_backup("/out/b.zip", BackupOptions::default());
         assert_eq!(e.unwrap_err(), cause);
     }
+}
+
+/// S13 of BACKUP-SYSTEM-1
+#[test]
+fn a_restore_uses_the_safety_copy_under_the_name_it_got() {
+    let f = ready_world();
+    let a = backup_app(&f);
+    a.restore_backup("/in/b.zip").unwrap();
+    let asked = f.0.lock().unwrap().safety_used.clone().unwrap();
+    assert!(asked.contains("before-restore-"), "{asked}");
+    f.0.lock().unwrap().backup_name = Some("/data/backups/another.zip".into());
+    a.restore_backup("/in/b.zip").unwrap();
+    let used = f.0.lock().unwrap().safety_used.clone();
+    assert_eq!(used.as_deref(), Some("/data/backups/another.zip"));
+}
+
+/// Until a restore looks at what exactly the copy lacks (10d, run B1b-2), any gap stops it.
+#[test]
+fn a_safety_copy_that_lacks_something_stops_the_restore() {
+    use vuretro_core::backup::{Area, LeftOut, Why};
+    let f = ready_world();
+    let a = backup_app(&f);
+    f.0.lock().unwrap().backup_lacks = vec![LeftOut {
+        area: Area::Saves,
+        file: "saves/a.srm".into(),
+        folder: false,
+        show: None,
+        place: "Game saves (saves/a.srm)".into(),
+        why: Why::Unreadable,
+    }];
+    let e = a.restore_backup("/in/b.zip").unwrap_err();
+    assert!(e.contains("Nothing was restored."), "{e}");
+    assert_eq!(f.0.lock().unwrap().safety_used, None);
 }
 
 #[test]

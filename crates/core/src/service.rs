@@ -1,7 +1,7 @@
 //! Use cases of the app. `App` owns the in-memory state and talks to the outside world
 //! only through the ports in `ports`, so everything here runs in tests with fakes.
 
-use crate::backup::{self, BackupManifest, BackupOptions, BackupSummary};
+use crate::backup::{self, BackupContents, BackupOptions, BackupSummary};
 use crate::detect;
 use crate::model::{
     assess, CoreChoice, CoreOptionView, MachineInfo, NativeGame, NativeGameView, ScopedControls,
@@ -469,10 +469,10 @@ impl App {
     }
 
     /// What a backup file holds, before restoring it.
-    pub fn inspect_backup(&self, src: &str) -> Result<BackupManifest, String> {
-        let m = self.archive()?.inspect_backup(Path::new(src))?;
-        backup::check_manifest(&m)?;
-        Ok(m)
+    pub fn inspect_backup(&self, src: &str) -> Result<BackupContents, String> {
+        let contents = self.archive()?.inspect_backup(Path::new(src))?;
+        backup::check_manifest(&contents.manifest)?;
+        Ok(contents)
     }
 
     /// Restore a backup. A safety copy of the current state is made first, next to the data
@@ -497,7 +497,7 @@ impl App {
                 now(),
             )
             .map_err(|e| backup::no_safety_copy(&e))?;
-        let summary = archive.restore_backup(Path::new(src))?;
+        let summary = archive.restore_backup(Path::new(src), &safety)?;
         *self.settings.lock().unwrap() = self.store.load_settings();
         *self.meta.lock().unwrap() = self.store.load_meta();
         Ok(summary)

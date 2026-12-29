@@ -79,11 +79,88 @@ pub struct BackupManifest {
     pub includes: Vec<String>,
 }
 
+/// The covered places, as a backup names them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Area {
+    Settings,
+    Library,
+    Config,
+    Dats,
+    Saves,
+    Covers,
+}
+
+/// Why something is not in a backup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Why {
+    Unreadable,
+    /// A link inside a covered folder: it is not followed.
+    Link,
+    /// The place leads to a drive or folder that is not there.
+    Away,
+    /// No file, folder or link.
+    NotFile,
+}
+
+/// Something of a covered place that a backup does not hold.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LeftOut {
+    pub area: Area,
+    /// The path in the data folder, with `/`.
+    pub file: String,
+    pub folder: bool,
+    /// The full path, to show it in its folder; none for what a backup file lists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show: Option<String>,
+    /// For reading: `Game saves (saves/snes/Zelda.srm)`.
+    pub place: String,
+    pub why: Why,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct BackupSummary {
+    /// The name that was used.
     pub path: String,
     pub files: usize,
     pub bytes: u64,
+    /// The backup is not complete, so it was put beside the file of the chosen name.
+    pub older_kept: bool,
+    pub left_out: Vec<LeftOut>,
+    /// So many more than `left_out` lists.
+    pub left_out_more: usize,
+}
+
+/// What a backup file says about itself.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BackupContents {
+    #[serde(flatten)]
+    pub manifest: BackupManifest,
+    /// What was left out when it was made.
+    pub missing: Vec<LeftOut>,
+    /// So many more. With an empty `missing`: something is missing, and the list cannot be read.
+    pub missing_more: usize,
+}
+
+/// The entry of a backup that lists what it does not hold; only there when something is missing.
+pub const MISSING: &str = "missing.json";
+
+/// The first line of the message of a backup for which nothing could be read.
+pub const NOTHING_READ: &str = "No backup was made: nothing could be read";
+
+impl LeftOut {
+    /// `file`: the path in the data folder, with `/`. None when it is in no covered place.
+    pub fn new(file: &str, folder: bool, why: Why) -> Option<LeftOut> {
+        let _ = (file, folder, why);
+        None
+    }
+}
+
+/// The content of [`MISSING`] for `left_out` and `more` others.
+pub fn missing_list(left_out: &[LeftOut], more: usize) -> String {
+    let _ = (left_out, more);
+    String::new()
 }
 
 /// The path of a backup entry inside the data folder, if it is safe to write there: it must
@@ -194,6 +271,7 @@ mod tests {
         );
         for bad in [
             "manifest.json",          // not under data/
+            "missing.json",           // the list of what is missing
             "data/",                  // nothing
             "data/../etc/passwd",     // escapes
             "data/config/../../x",    // escapes
@@ -207,6 +285,64 @@ mod tests {
             "data/settings.json\0.png",
         ] {
             assert_eq!(ok(bad), None, "{bad}");
+        }
+    }
+
+    /// S14; screen spec, 3c
+    #[test]
+    fn a_place_is_named_for_reading() {
+        let place = |f: &str, folder, why| LeftOut::new(f, folder, why).unwrap().place;
+        let file = |f: &str| place(f, false, Why::Unreadable);
+        let n40 = "n".repeat(40);
+        for (path, told) in [
+            ("settings.json", "Settings".to_string()),
+            ("library.json", "Library".into()),
+            ("saves", "Game saves".into()),
+            ("config/a.json", "Controls (config/a.json)".into()),
+            ("dats/a.dat", "Game names (dats/a.dat)".into()),
+            (
+                "saves/snes/Zelda.srm",
+                "Game saves (saves/snes/Zelda.srm)".into(),
+            ),
+            ("covers/z.png", "Cover pictures (covers/z.png)".into()),
+            (
+                &format!("saves/0123456789{n40}.srm"),
+                format!("Game saves (saves/0123456789{n40}.srm)"),
+            ),
+            (
+                &format!("saves/0123456789{n40}x.srm"),
+                format!("Game saves (saves/0123456789nnnn…{}x.srm)", "n".repeat(34)),
+            ),
+            (
+                &format!("saves/{}é.srm", "日".repeat(49)),
+                format!("Game saves (saves/{}é.srm)", "日".repeat(49)),
+            ),
+            (
+                &format!("saves/{}é.srm", "日".repeat(50)),
+                format!(
+                    "Game saves (saves/{}…{}é.srm)",
+                    "日".repeat(14),
+                    "日".repeat(34)
+                ),
+            ),
+            (
+                "saves/a\nb\r\u{2028}c\u{202e}.srm",
+                "Game saves (saves/a\u{FFFD}b\u{FFFD}\u{FFFD}c\u{FFFD}.srm)".into(),
+            ),
+        ] {
+            assert_eq!(file(path), told);
+        }
+        assert_eq!(
+            place("saves/snes", true, Why::Unreadable),
+            "Game saves (folder saves/snes)"
+        );
+        assert_eq!(place("saves", true, Why::Unreadable), "Game saves");
+        assert_eq!(
+            place("saves", true, Why::Away),
+            "Game saves, all or in part"
+        );
+        for other in ["system/a.bin", "", "savesx/a", "../saves/a"] {
+            assert_eq!(LeftOut::new(other, false, Why::Link), None, "{other}");
         }
     }
 

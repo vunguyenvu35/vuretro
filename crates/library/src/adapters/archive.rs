@@ -3,7 +3,9 @@ use std::cell::Cell;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
 use std::path::Path;
-use vuretro_core::backup::{restore_target, BackupManifest, BackupSummary, FORMAT, NO_ROOM};
+use vuretro_core::backup::{
+    restore_target, BackupContents, BackupManifest, BackupSummary, FORMAT, NO_ROOM,
+};
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::Archive;
 
@@ -29,11 +31,17 @@ fn err(what: &str, e: impl std::fmt::Display) -> String {
 }
 
 /// Where [`ZipBackup::create`] is, for a test that spoils the file or ends the work there.
+#[cfg_attr(not(test), allow(dead_code))] // only a test looks into it
 enum Step<'a> {
+    /// A file was listed and is opened next.
+    Opening(&'a Path),
+    /// So many bytes of a file are done; an error is one of the file that is read.
+    Reading(u64),
+    /// The same; an error is one of the new backup.
+    Writing(u64),
     /// Another file is in the zip.
     Added,
     /// The zip is finished.
-    #[cfg_attr(not(test), allow(dead_code))] // only a test looks into it
     Written(&'a mut File),
 }
 
@@ -90,6 +98,7 @@ impl ZipBackup {
             path: dest.to_string_lossy().into_owned(),
             files: written.len(),
             bytes: written.iter().map(|(_, size)| size).sum(),
+            ..Default::default()
         })
     }
 
@@ -142,6 +151,7 @@ impl ZipBackup {
                         .join("/")
                 );
                 zip.start_file(name.as_str(), opts)?;
+                at(Step::Opening(path))?;
                 let mut src = File::open(path)
                     .map_err(|e| io::Error::new(e.kind(), err("cannot read a file", e)))?;
                 let size = io::copy(&mut src, &mut zip)?;
@@ -227,7 +237,7 @@ impl Archive for ZipBackup {
         self.create(dest, includes, app_version, created, &|_| Ok(()))
     }
 
-    fn inspect_backup(&self, src: &Path) -> Result<BackupManifest, String> {
+    fn inspect_backup(&self, src: &Path) -> Result<BackupContents, String> {
         let file = File::open(src).map_err(|e| err("cannot open the file", e))?;
         let mut zip = zip::ZipArchive::new(file)
             .map_err(|_| "this is not a Vuretro backup (not a zip file)".to_string())?;
@@ -240,10 +250,16 @@ impl Archive for ZipBackup {
             .take(64 * 1024)
             .read_to_string(&mut text)
             .map_err(|e| err("cannot read the manifest", e))?;
-        serde_json::from_str(&text).map_err(|_| "the backup manifest is damaged".to_string())
+        let manifest = serde_json::from_str(&text)
+            .map_err(|_| "the backup manifest is damaged".to_string())?;
+        Ok(BackupContents {
+            manifest,
+            missing: Vec::new(),
+            missing_more: 0,
+        })
     }
 
-    fn restore_backup(&self, src: &Path) -> Result<BackupSummary, String> {
+    fn restore_backup(&self, src: &Path, _safety: &Path) -> Result<BackupSummary, String> {
         let file = File::open(src).map_err(|e| err("cannot open the file", e))?;
         let mut zip = zip::ZipArchive::new(file).map_err(|e| err("cannot read the backup", e))?;
         if zip.len() > MAX_ENTRIES {
@@ -327,6 +343,7 @@ impl Archive for ZipBackup {
             path: src.to_string_lossy().into_owned(),
             files,
             bytes,
+            ..Default::default()
         })
     }
 
@@ -337,6 +354,9 @@ impl Archive for ZipBackup {
         std::fs::write(dest, text).map_err(|e| err("cannot write the file", e))
     }
 }
+
+#[cfg(test)]
+mod incomplete;
 
 #[cfg(test)]
 mod tests {
@@ -396,7 +416,7 @@ mod tests {
                 "manifest.json",
             ]
         );
-        let m = b.inspect_backup(&dest).unwrap();
+        let m = b.inspect_backup(&dest).unwrap().manifest;
         assert_eq!(
             (m.format, m.app_version.as_str(), m.created),
             (FORMAT, "9.9", 123)
@@ -443,7 +463,7 @@ mod tests {
             .unwrap();
         let fresh = dir.path().join("fresh");
         let s = ZipBackup::new(Paths::new(&fresh))
-            .restore_backup(&dest)
+            .restore_backup(&dest, Path::new(""))
             .unwrap();
         assert_eq!(s.files, 5, "{:?}", names(&dest));
         for (name, body) in saves.into_iter().chain([("saves/zelda.srm", "sram")]) {
@@ -468,7 +488,7 @@ mod tests {
 
         let fresh = dir.path().join("fresh");
         let s = ZipBackup::new(Paths::new(&fresh))
-            .restore_backup(&dest)
+            .restore_backup(&dest, Path::new(""))
             .unwrap();
         assert_eq!(s.files, 5);
         assert_eq!(
@@ -505,7 +525,7 @@ mod tests {
         }
         let fresh = dir.path().join("fresh");
         let s = ZipBackup::new(Paths::new(&fresh))
-            .restore_backup(&evil)
+            .restore_backup(&evil, Path::new(""))
             .unwrap();
         assert_eq!(s.files, 1, "only data/settings.json is safe");
         assert!(fresh.join("settings.json").exists());
@@ -642,7 +662,7 @@ mod tests {
         /// O1, O6, O10: 09a, 09f
         #[cfg(unix)]
         #[test]
-        fn a_file_that_cannot_be_read_fails_the_new_backup_only() {
+        fn an_error_after_a_file_that_cannot_be_read_fails_the_new_backup_only() {
             for older in [true, false] {
                 let b = if older { Bed::with_older() } else { Bed::new() };
                 let save = b.at("data/saves/zelda.srm");
@@ -650,8 +670,14 @@ mod tests {
                 if File::open(&save).is_ok() {
                     return; // root reads everything
                 }
-                let e = b.make().unwrap_err();
-                assert!(e.starts_with("cannot read a file: "), "{e}");
+                // such a file is left out (09a, 10a); the new file fails later
+                let fails = |now: Step| match now {
+                    Step::Written(_) => Err(io::Error::other("made up")),
+                    _ => Ok(()),
+                };
+                let made = b.backup.create(&b.dest(), &ALL, "1", 1, &fails);
+                let e = made.unwrap_err();
+                assert!(e.starts_with("made up"), "{e}");
                 assert_eq!(e.ends_with(&format!("\n{UNCHANGED}")), older, "{e}");
                 assert_eq!(e.contains("older"), older, "{e}");
                 if older {
@@ -775,7 +801,7 @@ mod tests {
                 let b = Bed::with_older();
                 let swap = |now: Step| match now {
                     Step::Written(file) => rewrite(file, zip),
-                    Step::Added => Ok(()),
+                    _ => Ok(()),
                 };
                 let made = b.backup.create(&b.dest(), &ALL, "1", 1, &swap);
                 assert_eq!(made.unwrap_err(), NOT_READ[0], "zip {n}");
@@ -818,7 +844,10 @@ mod tests {
                     assert_eq!(bytes, std::fs::read(b.at(&name)).unwrap(), "{name}");
                 }
             }
-            assert_eq!(b.backup.inspect_backup(&b.dest()).unwrap().created, 1);
+            assert_eq!(
+                b.backup.inspect_backup(&b.dest()).unwrap().manifest.created,
+                1
+            );
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -827,8 +856,8 @@ mod tests {
             }
         }
 
-        /// O9, section 2 and 09b: a read-only file, a folder, a link. A file is told by the message of
-        /// today, because another one could be made in that folder.
+        /// O9, section 2 and 09b: a read-only file, a folder, a link. A file is told by its own
+        /// words (screen spec, 3c), because another one could be made in that folder.
         #[cfg(unix)]
         #[test]
         fn what_has_the_chosen_name_is_replaced_only_when_it_may_be() {
@@ -836,8 +865,7 @@ mod tests {
             chmod(&b.dest(), 0o444);
             if File::options().write(true).open(b.dest()).is_err() {
                 let e = b.make().unwrap_err();
-                assert!(e.starts_with("cannot create the backup file: "), "{e}");
-                assert!(e.ends_with(&format!("\n{UNCHANGED}")), "{e}");
+                assert_eq!(e, format!("The file you chose is read-only\nVuretro did not replace it. Save under another name, or in another folder.\n{UNCHANGED}"));
                 b.older_is_whole();
             }
 
