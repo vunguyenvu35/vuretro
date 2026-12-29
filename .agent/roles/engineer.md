@@ -13,7 +13,7 @@ Task: for level 2 write a short implementation plan to the TA's design; write th
 
 Before the handoff (PRO-34): `git status --porcelain` in the worktree must be empty, and the scoped tests must pass on a clean `git archive` extract of the head commit; state the head hash and the result in the handoff.
 
-Light builds (process.md, PRO-40): build Rust only with the command given there; while working check only the changed crate and the tests needed, and run the whole scoped set once, at the end.
+Light builds (process.md, PRO-40, PRO-41): run heavy work only through `tools/build-once.sh` with the command given there; while working check only the changed crate and the tests needed, and run the whole scoped set once, at the end. When the page changed: merge `main` in and commit, then `tools/build-once.sh build`, and name the key in the handoff. After a second FAIL stop fixing and hand back to the PM.
 
 Read also docs/00-overview/context.md; keep the handoff short (results and commands, never a copy of the spec). For level 2 the plan follows docs/08-implementation/templates/implementation-plan.md.
 
