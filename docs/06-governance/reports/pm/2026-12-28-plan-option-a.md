@@ -19,32 +19,38 @@ The user chose it on 2026-12-28: "A: bản hoàn chỉnh Mac". The list is fixed
 - One writer per set of files (section 2). One merge at a time; `CHANGELOG.md` is joined at the merge.
 - Each code item: Engineer, Tester PASS, PM merge and clean-up.
 
-## 0. ON HOLD since 2026-12-29: where to go on
-The user: "Làm xong phần hiện tại thif merge vào main và hold lại" ([CD-046](../../decisions/CD-046.md) section 10). Nothing is in work. **No item below starts without the user's word**, whatever the older sections say.
+## 0. Resumed 2026-12-29: the open items
+The hold of 2026-12-29 is lifted: told that 7 of the 37 items are open and that going on starts with WIN-41, the user answered **"Làm tiếp cho xong đi"** ([CD-046](../../decisions/CD-046.md) section 11). It covers these seven items only. **WIN-41 is in work** (branch `design/WIN-41`); the others follow in the order below.
 
-**The 37 items: 4 done, 26 waiting for the user's try, 7 open.**
-- Done (4): WIZ-PICKER-TEXT, DEF-033, DEF-035, PANIC-CARD-1.
+The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, làm luôn"**, CD-046 section 12). Four rows join the list, to be done now: GENESIS-CRASH-1 (level 1, Engineer on `design/GENESIS-CRASH-1`), BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (one item, level 2) and DOC-ONLINEFIX-1 (done).
+
+**The 41 items: 5 done, 26 waiting for the user's try, 10 open.**
+- Done (5): WIZ-PICKER-TEXT, DEF-033, DEF-035, PANIC-CARD-1, DOC-ONLINEFIX-1.
 - Merged, waiting for the user's try (26): the other 17 of the 18 tries (CD-046 section 3, part 2); DEF-034, STEAM-STARTING-1, STEAM-1, PLAY-LOCK-01, PC-HANDOFF-1, RAISE-WRONG-WINE-1, REN-04, DATA-SAFE-SAVES-1, SCAN-UNREADABLE-1.
-- Open (7): WIN-41, SEC-AUDIT-1.3, SEC-AUDIT-1.2, WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B, WIZ-ARCHIVE-CRASH, SEC-AUDIT-1.1.
+- Open (10): GENESIS-CRASH-1, BACKUP-SYSTEM-1, BACKUP-WORDS-1, WIN-41, SEC-AUDIT-1.3, SEC-AUDIT-1.2, WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B, WIZ-ARCHIVE-CRASH, SEC-AUDIT-1.1.
 
 **On `main`, but not in the newest build `vuretro-builds/2026-12-29-6f9ce7a/`:** PLAY-LOCK-01 (5669f95) and RAISE-WRONG-WINE-1 (14be1c6). Their tries need the next build.
 
-**The order to go on in:**
+**Two branches exist only on this Mac:** `wiz-archive-step3b` and `design/SEC-AUDIT-1.1`. They were on GitHub, which is public, for about two minutes on 2026-12-29 and were removed at the user's word ("Gỡ khỏi GitHub"). **Do not push them as branches again without asking the user.** There is no other copy.
+
+**The order:**
 
 | # | Item | Where it stands | First step |
 |---|---|---|---|
-| 1 | WIN-41 | design and rules on `main` (`docs/03-design/WIN-41/`), no code; guide text in 52e1dc1, see `docs/04-wbs/context/WIN-41.md` | Engineer |
-| 2 | SEC-AUDIT-1.3 step 2, with 1.2 | step 1 on `main`; design on `main`; ADR-014 not written | TA: ADR-014 |
-| 3 | WIZ-ARCHIVE 3b | branch `wiz-archive-step3b` (48137f1), **only on this Mac, not pushed**; failed its test three times; behind `main`, conflicts in `main.rs` | repeat the flaky test on a quiet Mac (P-11), then rebase |
+| now | GENESIS-CRASH-1 | **in work**, `crates/runner` only | Engineer |
+| now | BACKUP-SYSTEM-1 with BACKUP-WORDS-1 | no spec and no design; where the cards lie is known from documents only. Before SEC-AUDIT-1.1 (same files: `backup.rs`, `archive.rs`, `Backup.svelte`) | Domain expert: the card files; then BA |
+| 1 | WIN-41 | **in work**; design and rules on `main` (`docs/03-design/WIN-41/`); guide text in 52e1dc1, see `docs/04-wbs/context/WIN-41.md` | Engineer |
+| 2 | SEC-AUDIT-1.3 step 2, with 1.2 | step 1 on `main`; design on `main`; ADR-014 not written; REQ-DATA-21 open (Q-09) | TA: ADR-014 and Q-09; then Designer |
+| 3 | WIZ-ARCHIVE 3b | branch `wiz-archive-step3b` (48137f1), **only on this Mac**; failed its test three times; conflicts with `main` in `main.rs` (the order of the steps at quitting) and `native_installer.rs` | repeat the flaky test on a quiet Mac (P-11), then rebase |
 | 4 | WIZ-ARCHIVE 4b, then 2, then 5b | designed, not built | after 3b |
 | 5 | WIZ-ARCHIVE-CRASH | design and rules on `main`; no code | after 3b and step 2; nothing is deleted without a click |
-| 6 | SEC-AUDIT-1.1 | design, rules and ADR-015 on branch `design/SEC-AUDIT-1.1` (7cda1d1), **only on this Mac, not pushed** | Engineer, after 4b |
+| 6 | SEC-AUDIT-1.1 | design, rules and ADR-015 on branch `design/SEC-AUDIT-1.1` (7cda1d1), **only on this Mac** | Engineer, after 4b |
 | 7 | Tester round on the 18 tries | what the team can cover: section 4 | Tester |
 | 8 | "test all" and the last build | needs the user's word "test all" | PM, Tester |
 
-**Waits for the user, also during the hold:**
+**Waits for the user:**
 - the tries with the build (`THU-NGHIEM.md` beside it); the next build adds steps 6k to 6o and 10a to 10d of the [final review](final-review-option-a.md);
-- P-34 (what a backup holds), P-35 (the OnlineFix advice), P-36 (does GENESIS-CRASH-1 join the list): [PENDING-DECISIONS](../../PENDING-DECISIONS.md);
+- QUICKEXIT-EMULATOR-1: may the app's card lose the same advice as the guide?
 - the final review, rows 1 to 55;
 - TOOLCHAIN-ARM64-1: may the Apple Silicon Rust toolchain be installed for a try?
 
@@ -54,7 +60,7 @@ The user approved tonight's recommendations in advance and expects a report on 2
 2. **DEF-033 with PANIC-CARD-1: merged 2026-12-28 (8862822).** **RAISE-WRONG-WINE-1 (same file): merged 2026-12-29 (14be1c6).**
 3. **SEC-AUDIT-1.3 step 1: merged 2026-12-29 (ef01b77)**, in the same build. DATA-SAFE-SAVES-1 E1 to E3 and SCAN-UNREADABLE-1 may start.
 4. **DATA-SAFE-SAVES-1 R1: merged 2026-12-28 (62ea62f).** **E1 to E3: merged 2026-12-29 (868a941).** **SCAN-UNREADABLE-1: merged 2026-12-29 (9147dce).**
-5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **REN-04: merged 2026-12-29 (2707cff).** **PC-HANDOFF-1: merged 2026-12-29 (6283a17).** **PLAY-LOCK-01: merged 2026-12-29 (5669f95).** The rest is on hold (section 0).
+5. Then the rest, by the table below. **DEF-035: merged 2026-12-29 (5d47cbf).** **STEAM-1 slice 4: merged 2026-12-29 (367cc1a).** **REN-04: merged 2026-12-29 (2707cff).** **PC-HANDOFF-1: merged 2026-12-29 (6283a17).** **PLAY-LOCK-01: merged 2026-12-29 (5669f95).** The rest: section 0.
 
 ## 0a. Where the Steam feature stops
 The user, 2026-12-29: "còn gì nữa không, đảm bảo công việc hoặc tính năng steam feature phải co điểm dừng". **Decided by the user** the same day, after the coordinator told them the stopping point: "Đồng ý, cứ làm tiếp tới khi xong" ([CD-046](../../decisions/CD-046.md) section 9). The fixed list of 37 does not change, and option A goes on in the order of this plan.
@@ -91,13 +97,13 @@ E Engineer, T Tester, D Designer. Run counts are the PM's estimate (opinion), wi
 | | WIZ-ARCHIVE 3b, repeat of the flaky test | T1 | a quiet Mac: **no other build for 30 min**; P-11 | P-11 |
 | **Tester round** | what the team can cover of the 18 tries (section 4) | T4 | STEAM-STARTING-1 and slice B merged for the Steam part; the rest can start when a build slot is free | none |
 | **3** | PLAY-LOCK-01 | done | **merged 2026-12-29 (5669f95)** | none; four additions in the final review |
-| | SEC-AUDIT-1.3 with 1.2, step 2 (the notices, ADR-014) | TA1 D1 E2 T1 | **on hold**; STEAM-STARTING-1 and PLAY-LOCK-01 merged | none (on recommendation) |
+| | SEC-AUDIT-1.3 with 1.2, step 2 (the notices, ADR-014) | TA1 D1 E2 T1 | STEAM-STARTING-1 and PLAY-LOCK-01 merged; next after WIN-41 | none (on recommendation) |
 | | PC-HANDOFF-1, code | done | **merged 2026-12-29 (6283a17)** | none |
 | | DEF-035 | done | **merged 2026-12-29 (5d47cbf)** | none |
 | | SEC-AUDIT-1.1, design, spec and words | TA1 BA1 D1 | design revision 3 and spec **ready** (bfa1c77) | ADR-015 accepted by the user (CD-048) |
 | **4** | WIZ-ARCHIVE 3b (rebase, new test round), then 4b | E4 T3 | wave 2 repeat; PLAY-LOCK-01 merged | none (spec and screens approved) |
 | | REN-04, code | done | **merged 2026-12-29 (2707cff)** | none; ADR-017 applied on recommendation, Proposed, final review |
-| | WIN-41, the open part (centring, guide note) | TA1 E2 T1 | **on hold**; RAISE-WRONG-WINE-1 merged (P-25 = A on recommendation) | none |
+| | WIN-41, the open part (centring, guide note) | TA1 E2 T1 | **in work**; RAISE-WRONG-WINE-1 merged (P-25 = A on recommendation) | none |
 | **5** | WIZ-ARCHIVE step 2, then 5b | E3 D1 T2 | 4b merged (REN-04 is, 2707cff) | none |
 | | WIZ-ARCHIVE-CRASH, code | E1 T1 | 3b and step 2 merged (`wine_procs/` is on `main`) | as wave 2 |
 | | SEC-AUDIT-1.1, code | E3 T1 | SEC-AUDIT-1.3 step 1 and 4b merged | none (CD-048) |
