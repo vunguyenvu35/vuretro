@@ -22,13 +22,13 @@ The PM classifies every new request before it enters the backlog:
 | Question, clarification | answered directly; if it leads to a change, it becomes a backlog item |
 | Needs the user's decision | decision request `docs/06-governance/decisions/CD-NNN.md`, with a deadline; the blocked item says which CD |
 
-States: New → Triaged (type, level, requester recorded) → Ready (Definition of Ready met) → Selected (the user's choice) → In progress → Awaiting test → Done; side states Blocked (with the reason, often a CD) and Cancelled (with the reason, never deleted). An agent never starts an item that is not Selected, however small or urgent it looks.
+States: New → Triaged (type, level, requester recorded) → Ready (Definition of Ready met) → Selected (the user's choice) → In progress → Awaiting test → Done; side states Blocked (with the reason, often a CD), Deferred (weekly ceiling, PRO-44: the reset time and what is left) and Cancelled (with the reason, never deleted). An agent never starts an item that is not Selected, however small or urgent it looks.
 
 **Definition of Ready:** requirements or criteria with IDs; acceptance criteria written; the tests planned; no unfinished dependency; no open CD. **Definition of Done:** spec updated; tests green; checked by another role (the Tester); no licence or non-negotiable rule broken; documents (guide, UI.md, ARCHITECTURE, CHANGELOG when the user sees it) updated; and the affected document of the standard set (SRS, SAD, data dictionary, interface spec, test plan, RTM, glossary; PRO-33) is updated and the Tester checks it, or the item says why none is affected.
 
 **One flow, one item.** A flow carries one backlog ID everywhere (at level 2, or where a branch is already used, branch `<type>/<ID>-<short-name>`; reports `<date>-<type>-<ID>-r<N>.md`, in `docs/<NN>/reports/<role>/` of the role that writes them). Anything else found goes to a new item, not into the running flow. An item bigger than about five days is split by the BA/PM into items that can be delivered and tested alone. A flow closes when the user has accepted it, the documents are updated and every follow-up has its own backlog item.
 
-## Seven steps (level 2: a feature)
+## Seven steps (level 2 with the full team; when: PRO-43)
 
 | # | Role | Receives | Produces | Gate to the next step |
 |---|---|---|---|---|
@@ -48,11 +48,27 @@ There are no shortcuts except: no architecture change skips step 2 (the TA recor
 |---|---|---|---|---|
 | 0 Quick fix | typo, wording, a data entry in a JSON file, a library patch bump | under ~30 min; no behaviour change the user sees; no security/data/API impact | Engineer fixes, existing tests green → Tester confirms (runs tests, reads the diff) → PM merges | small-work ticket in the commit/PR text + one backlog line |
 | 1 Small task | minor bug, small tweak | half a day at most; behaviour fits in 1–3 sentences; no escalation condition | PM writes criteria → Engineer writes a failing test, then fixes → Tester tests → PM merges | small-work ticket `docs/06-governance/templates/small-work-ticket.md` |
-| 2 Feature | everything else | size M/L or any escalation condition | the seven steps | the full set |
+| 2 Feature | everything else | size M/L or any escalation condition | the default path (PRO-43, below); the seven steps when a condition of "When the full team is needed" holds | default path: decision request, short spec, handoff and test reports; full team: the full set |
 
-**TA involvement.** The TA enters at level 2 and at any item that changes a data format, an API, a dependency, a performance-sensitive path or cross-platform behaviour: design and ADR proposal after the BA spec and the Designer's design, before the Engineer's plan. At level 0/1 the TA is involved only on escalation.
+**TA involvement.** The TA enters at level 2 with the full team and at any item that changes a data format, an API, a dependency, a performance-sensitive path or cross-platform behaviour: design and ADR proposal after the BA spec and the Designer's design, before the Engineer's plan. At level 0/1 the TA is involved only on escalation.
 
 **Escalation conditions (straight to level 2):** touches authentication, secrets, personal data; changes a stored data format, an API or a profile/recipe format; changes what the user sees by default or needs the stakeholder to decide; criteria cannot be written in 1–3 sentences; the estimate exceeds the level; or it FAILs twice (then see "Limit of FAIL rounds"). If a role finds one midway, it stops and asks the PM.
+
+**Default path for level 2 (PRO-43; handbook 4.8, 4.9).** One agent writes, another checks with a clean context, and every decision is in a file.
+1. The item has its ID and is Selected.
+2. The Engineer writes a short spec with IDs and verifiable criteria in `docs/01-business-analysis/spec/`; the PM checks that the criteria can be verified before code starts, and the user's answers in the decision request are the approval. Business questions go through the PM into a decision request before any code, and the work waits for the answers. What could not be asked is marked as an assumption and listed for confirmation.
+3. An item with a screen keeps the Design gate: the Designer's spec and mockup come first.
+4. The Engineer writes the failing tests, then the code, on a branch, and the handoff report.
+5. The Tester checks with a clean context, then the PM merges. All gates, the scoped checks and the limit of FAIL rounds stay as they are.
+
+**When the full team is needed (PRO-43).** The seven steps apply when any of these holds; the PM writes which one in the backlog line:
+- it touches authentication, permissions, payment, secrets or personal data;
+- it changes a stored data format (also a profile or recipe format), a migration, an API or an ABI;
+- it needs evidence for an audit: a trace from requirement to test and approver;
+- its domain rules are too many for one agent to hold (for example Wine and game compatibility rules that need the domain expert);
+- the score of handbook 4.12 is 9 or more, or it had its second FAIL on the default path.
+
+Items already in progress finish on the path they started on.
 
 **Never skipped, even at level 0:** a backlog item with an ID; work on a branch or in a separate change that the author does not merge alone; all existing tests green; a different agent (the Tester) confirms; a trail (ticket, or a commit that names the item).
 
@@ -125,8 +141,22 @@ Role · Task and ID · Read first (point to files, do not paste) · Outputs (fil
 - **No gate is skipped.** One parent Tester gives the single verdict and rechecks the evidence of the parts. Only the PM merges, and only one PM writes to `main` at a time.
 - **Shared context.** Each item has one context note, `context/<ID>.md` beside the backlog in `docs/04-wbs/`, on the item's branch (template `templates/context-note.md`, at most 80 lines): what was read and what it says (`file:line`), findings, decisions, commands with results, what not to read again. Every agent of the cycle reads it first. One writer at a time: a child, or a role without write access, puts its lines in its hand-back and the parent or the next writer adds them. At level 0 the ticket or the backlog row serves. The PM deletes the note at the clean-up of PRO-36, once what must last is in the spec, the ADR or the reports.
 - **Continue or start fresh.** An agent that already knows the item is continued by message while its context is not too full; otherwise a fresh one starts with the note.
-- **Independence.** A Tester may take facts from the note (where things are, how to run them), never the Engineer's conclusions as proof.
+- **Independence, clean context (PRO-43; handbook 4.4).** The Tester reads the spec, the diff, the handoff report and the check results, not the Engineer's conversation, drafts or reasoning. From the context note the Tester takes only facts (where things are, how to run them), never a conclusion as proof. The first test round of an item is a new Tester agent. For an item that needs the full team, use another model for the Tester when the tool allows it, and name the model in the test report.
 - What enforces it: the `Agent` tool in the role files only makes it possible. "Same role only" and "one level" are written rules, because Claude Code ignores a type limit such as `Agent(engineer)` inside a subagent and has no time limit setting (its documentation, read 2026-12-24, not tried here). A hook could enforce the role; none is added.
+
+**Weekly ceiling of the account (PRO-44; handbook 4.14).** All projects share one weekly limit; the ceiling is 80 %. A hook on this Mac (`~/.claude/usage-guard/`, outside this repository) measures it and acts:
+
+| Weekly use | Handing out work | What the team does |
+|---|---|---|
+| up to 75 % | allowed; a warning when use is ahead of an even pace | ahead of the pace: priority items only |
+| from 75 % | blocked, except to finish an item in progress: put `[finish <ID>]` in the instruction or message | bring running work to a safe stop |
+| from 80 % | all blocked; a running agent has 15 more tool calls to commit and hand off, then stops | only the user can reopen |
+
+- A blocked hand-out is not tried again in another way. The PM records the item as **Deferred** with the reset time and what is left to do.
+- After the reset the PM proposes one order for the Deferred items; they go on when the user has approved it, not all at once.
+- `~/.claude/usage-guard/usage-guard.py status` shows the figure. Only the user runs `allow-until`.
+
+**Heavy work off this Mac (PRO-45; handbook 4.15).** Work that needs neither interaction nor this Mac may move to CI or a cloud session. Scoped checks while working, macOS app builds, signing, real games and Wine, and any private data (saves, ROMs, BIOS files) stay here. CI is off: before it is switched on again, the user sets a monthly spending limit. Green CI replaces a run by hand, never the Tester's PASS or the PM's merge.
 
 **Light builds: one heavy job on the whole Mac, shared builds (PRO-40, PRO-41, with PRO-32).** The Mac must not overheat. Every role runs heavy work only through `tools/build-once.sh` (macOS; elsewhere plain `cargo` and `npm`). Rust, from the root of the worktree or extract:
 
@@ -270,3 +300,4 @@ Who decides: the Engineer runs the scoped checks for the handoff and names them.
 | 2026-12-29 | PRO-41, two corrections: the sources are touched inside the lock, as the first line of the script, not before it; no private files in `ui/dist` of a worktree until the newer script is taken over (BUILD-ONCE-UPDATE-1) | the coordinator, from use the same day: another checkout's build came between the touch and the lock |
 | 2026-12-29 | PRO-41, the changeover is over: the old lock `.one-build` is out of the command, the script's own lock stays | the coordinator: all agents that knew only the old lock have handed back |
 | 2026-12-29 | PRO-42: two helpers on a small model, `scribe` (for the PM) and `test-runner` (for the Tester), as an exception to "child agents of its own role only"; with a tally. From the user's handbook (`templates/en/agents/`), made narrower: scribe has no Bash and does not commit, test-runner does not run the full suite by itself. `AGENT.md`, the role files of pm and tester and the `.agent` copy follow | the user (vuvn), 2026-12-29, relayed by the coordinator: "Thêm ngay", and, told what the two may do and that neither has run yet, "Merge và đẩy". The first real use comes in a session started after this merge |
+| 2026-12-29 | PRO-43: level 2 takes the default path (one agent writes, one checks with a clean context); the seven steps only on the listed conditions. PRO-44: the weekly ceiling and the state Deferred. PRO-45: heavy work that does not need this Mac may leave it. From the user's handbook, commit 675d41a, sections 4.4, 4.8, 4.9, 4.14, 4.15. Kept as decided here: Design gate, scoped checks (CD-006), two agents at level 0 (CD-003 Q2 A), no tokens column (CD-003 Q3 B), so the handbook's "review minutes" column is not taken over either. Not in this change: the newer build script (BUILD-ONCE-UPDATE-1, deferred) | the user (vuvn), 2026-12-29, in chat: "pull source mới nhất về và apply cho alphodos và vuretro" |

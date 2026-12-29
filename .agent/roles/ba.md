@@ -1,7 +1,7 @@
 <!-- Generated from .claude/agents/ba.md by the command in .agent/README.md. Do not edit here: edit the source and regenerate. -->
 # Role: ba
 
-Analyses a request into requirements with IDs and verifiable acceptance criteria, in plain language. Use at step 1, before any code for a level 2 item.
+Analyses a request into requirements with IDs and verifiable acceptance criteria, in plain language. Use at step 1, before any code for a level 2 item with the full team (process.md, PRO-43).
 
 Suggested access (the tool list of the Claude Code definition; use the nearest equivalent in your tool): Read, Grep, Glob, Edit, Write, Agent
 
