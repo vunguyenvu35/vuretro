@@ -10029,7 +10029,7 @@ exit 0
     #[cfg(unix)]
     #[test]
     fn a_folder_with_a_game_program_at_any_depth_is_copied_and_the_original_stays() {
-        let cases: [(&str, &str, &[&str], &str, &str); 4] = [
+        let cases: [(&str, &str, &[&str], &str, &str); 5] = [
             (
                 "beside",
                 "dl",
@@ -10038,6 +10038,14 @@ exit 0
                 "Game.exe",
             ),
             ("alone", "dl", &["Game.exe"], "Game.exe", "Game.exe"),
+            // "patch" is in the name, and it is a game all the same
+            (
+                "dispatch",
+                "dl",
+                &["Dispatch.exe"],
+                "Dispatch.exe",
+                "Dispatch.exe",
+            ),
             // the folder `Windows` of a game is not Windows' own
             (
                 "deep",
@@ -10080,6 +10088,61 @@ exit 0
             assert_eq!(listing(&src), before, "{case}");
             std::fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    // the check sees what the copy takes: links to folders are followed
+    #[cfg(unix)]
+    #[test]
+    fn a_game_program_behind_a_link_to_a_folder_is_found_and_copied() {
+        use std::os::unix::fs::symlink;
+        let dir = temp("copy-linked-program");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        installing_wine(&paths, 0);
+        fake_winetricks(&dir, None);
+        let src = dir.join("dl");
+        write_files(&src, &["readme.txt"]);
+        write_files(&dir.join("other"), &["x64/Game.exe"]);
+        symlink("../other", src.join("bin")).unwrap();
+        let done = install_game(
+            &paths,
+            &src.join("readme.txt"),
+            &installed_already("G"),
+            &dir.join("roms/pc"),
+            &|_| {},
+        )
+        .unwrap();
+        assert_eq!(done.program, r"C:\Program Files (x86)\G\bin\x64\Game.exe");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_with_links_in_a_circle_and_no_program_is_refused() {
+        use std::os::unix::fs::symlink;
+        let dir = temp("copy-refused-circle");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        installing_wine(&paths, 0);
+        let src = dir.join("dl");
+        write_files(&src, &["readme.txt", "a/a.bin", "b/b.bin"]);
+        symlink("../b", src.join("a/x")).unwrap();
+        symlink("../a", src.join("b/y")).unwrap();
+        symlink("..", src.join("a/up")).unwrap();
+        // programs by their names only: the copy leaves these out
+        symlink("Two.exe", src.join("One.exe")).unwrap();
+        symlink("One.exe", src.join("Two.exe")).unwrap();
+        let before = listing(&dir);
+        let err = install_game(
+            &paths,
+            &src.join("readme.txt"),
+            &installed_already("G"),
+            &dir.join("roms/pc"),
+            &|_| {},
+        )
+        .map(|d| d.program)
+        .unwrap_err();
+        assert_eq!(err, SAYS_NO_PROGRAM);
+        assert_eq!(listing(&dir), before);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     // B3 (REQ-WIZA-71)
@@ -10237,6 +10300,45 @@ exit 0
             assert_eq!(count, want.len(), "{case}");
             // what is left out is told
             assert!(!said.borrow().is_empty(), "{case}");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    // the app's data below the chosen folder, or below a link in it
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_does_not_go_into_itself() {
+        use std::os::unix::fs::symlink;
+        for linked in [false, true] {
+            let dir = temp(&format!("copy-into-itself-{linked}"));
+            let home = dir.join("home");
+            write_files(&home, &["Game.exe", "data/kept.txt"]);
+            let dest = home.join("data/out");
+            let (src, under) = if linked {
+                write_files(&dir.join("game"), &["Game.exe"]);
+                symlink(&home, dir.join("game/link")).unwrap();
+                (dir.join("game"), "link/")
+            } else {
+                (home.clone(), "")
+            };
+            let said = std::cell::RefCell::new(Vec::<String>::new());
+            let mut count = 0;
+            copy_tree(&src, &dest, &mut count, &|m| {
+                said.borrow_mut().push(m.to_string())
+            })
+            .unwrap_or_else(|e| panic!("linked {linked}: {} letters", e.len()));
+            let mut want = vec![format!("{under}Game.exe"), format!("{under}data/kept.txt")];
+            if linked {
+                want.push("Game.exe".into());
+            }
+            want.sort();
+            let got: Vec<String> = listing(&dest)
+                .into_iter()
+                .filter(|f| dest.join(f).is_file())
+                .collect();
+            assert_eq!(got, want, "linked {linked}");
+            assert_eq!(count, want.len(), "linked {linked}");
+            assert_eq!(said.borrow().len(), 1, "{:?}", said.borrow());
             std::fs::remove_dir_all(dir).unwrap();
         }
     }
