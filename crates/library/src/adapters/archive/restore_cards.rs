@@ -190,25 +190,17 @@ fn a_backup_from_before_the_cards_is_restored_as_before() {
 /// C11: 03c, 03d
 #[test]
 fn a_damaged_card_in_the_backup_is_told_and_the_card_on_the_disk_stays() {
-    let small = SMALL as u32;
+    const N: u32 = SMALL as u32;
     type Spoil = fn(&Path);
-    let cases: [(&str, usize, Option<(u32, u32)>, Option<Spoil>); 5] = [
-        ("wrong size", SMALL - 1, None, None),
-        ("one byte more", SMALL + 1, Some((small + 1, small)), None),
-        ("one byte less", SMALL - 1, Some((small - 1, small)), None),
-        ("huge", SMALL, Some((small, u32::MAX - 1)), None),
-        (
-            "check sum",
-            SMALL,
-            None,
-            Some(|zip| {
-                let mut z = zip::ZipArchive::new(File::open(zip).unwrap()).unwrap();
-                let sum = z.by_name(&format!("data/{A1}")).unwrap().crc32();
-                forge(zip, sum, sum ^ 1);
-            }),
-        ),
+    let cases: [(&str, usize, Spoil); 5] = [
+        ("wrong size", SMALL - 1, |_| {}),
+        ("one byte more", SMALL + 1, |zip| forge(zip, N + 1, N)),
+        ("one byte less", SMALL - 1, |zip| forge(zip, N - 1, N)),
+        // the good card has the same size
+        ("huge", SMALL, |zip| forge_first(zip, N, u32::MAX - 1)),
+        ("check sum", SMALL, |zip| forge_sum(zip, A1)),
     ];
-    for (what, size, sizes, spoil) in cases {
+    for (what, size, spoil) in cases {
         // with a good card on the disk, with a bad one, with none
         for there in [Some(card_of(SMALL, 1)), Some(b"half".to_vec()), None] {
             let b = Bed::new();
@@ -217,16 +209,7 @@ fn a_damaged_card_in_the_backup_is_told_and_the_card_on_the_disk_stays() {
             }
             let good = card_of(SMALL, 3);
             let zip = zip_of(&b, &[(A1, &card_of(size, 2)), (B2, &good)]);
-            if let Some((old, new)) = sizes {
-                // the good card has the same size: only the headers of the bad one are changed
-                match old == small {
-                    true => forge_first(&zip, old, new),
-                    false => forge(&zip, old, new),
-                }
-            }
-            if let Some(spoil) = spoil {
-                spoil(&zip);
-            }
+            spoil(&zip);
             let s = restore(&b, &zip);
             assert_eq!(s.left_out, [told(&b, A1, false, Why::Damaged)], "{what}");
             assert_eq!((s.files, &s.cards_kept[..]), (3, &[][..]), "{what}");
@@ -244,6 +227,13 @@ fn a_damaged_card_in_the_backup_is_told_and_the_card_on_the_disk_stays() {
             assert_eq!(about.count(), 1, "{what}: {lines:?}");
         }
     }
+}
+
+/// Another check sum for the content of a file.
+fn forge_sum(zip: &Path, name: &str) {
+    let mut z = zip::ZipArchive::new(File::open(zip).unwrap()).unwrap();
+    let sum = z.by_name(&format!("data/{name}")).unwrap().crc32();
+    forge(zip, sum, sum ^ 1);
 }
 
 /// As [`forge`], for the first of two entries with the same number: the first place of each pair.
@@ -531,8 +521,9 @@ fn a_restore_that_stops_says_which_cards_it_put_aside() {
     // another file, later
     let b = Bed::new();
     b.put(A1, b"half a card");
-    let zip = zip_of(&b, &[(A1, &new), ("config/a/b.json", b"x")]);
-    b.put("config/a", b"a file in the place of the folder");
+    let zip = zip_of(&b, &[(A1, &new)]);
+    forge_sum(&zip, "saves/zelda.srm");
     check(&b, restore_with(&b, &zip, &|_| Ok(())).unwrap_err());
+    is(&b, A1, &new);
     is(&b, "settings.json", b"{}");
 }
