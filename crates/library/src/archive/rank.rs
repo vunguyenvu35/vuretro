@@ -383,6 +383,48 @@ mod tests {
     }
 
     #[test]
+    fn a_game_named_like_a_helper_is_first_when_the_game_has_its_name() {
+        for (program, game) in [
+            ("G/Dispatch.exe", "Dispatch"),
+            ("G/Dispatch-Win64-Shipping.exe", "Dispatch"),
+            ("G/Patchwork.exe", "Patchwork Deluxe"),
+            ("G/LunarCommander.exe", "Lunar Commander"),
+            ("G/Configurator.exe", "The Configurator"),
+            ("G/Potion Patch.exe", "Potion Patch"),
+        ] {
+            let o = order(&[("G/Editor.exe", 900), (program, 10)], game);
+            assert_eq!(o[0], program, "{game}");
+        }
+        // what helps the game stays behind, also when it has the game's name in it
+        for (helper, game) in [
+            ("G/DispatchPatch.exe", "Dispatch"),
+            ("G/FooConfig.exe", "Foo"),
+            ("G/unarc.exe", "Lunar Commander"),
+            ("G/DispatchSetup.exe", "Dispatch"),
+        ] {
+            let o = order(&[("G/Editor.exe", 1), (helper, 900)], game);
+            assert_eq!(o[0], "G/Editor.exe", "{helper}");
+        }
+    }
+
+    #[test]
+    fn a_name_that_only_looks_like_a_helper_is_after_the_others_and_before_the_helpers() {
+        for n in ["Dispatch.exe", "Patchwork.exe", "LunarCommander.exe"] {
+            let o = order(
+                &[
+                    ("unins000.exe", 900),
+                    ("GameConfig.exe", 800),
+                    ("Launcher.exe", 700),
+                    (n, 10),
+                    ("Editor.exe", 5),
+                ],
+                "Zed",
+            );
+            assert_eq!(o[..3], ["Editor.exe", n, "Launcher.exe"], "{n}");
+        }
+    }
+
+    #[test]
     fn launchers_and_tools_are_demoted_by_their_names() {
         for n in [
             "FooLauncher",

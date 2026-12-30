@@ -10681,6 +10681,45 @@ exit 0
     }
 
     #[test]
+    fn a_game_named_like_a_helper_is_preselected_as_installed_when_its_folder_shows_it() {
+        let guess = |case: &str, files: &[&str], chosen: &str| {
+            let dir = temp(&format!("guess-{case}"));
+            write_files(&dir, files);
+            let info = inspect_installer(&dir.join(chosen)).unwrap();
+            std::fs::remove_dir_all(dir).unwrap();
+            info.preinstalled
+        };
+        for n in ["Dispatch", "Patchwork", "LunarCommander", "Configurator"] {
+            let exe = format!("{n}.exe");
+            assert!(guess("dll", &[&exe, "a.dll", "b.pak"], &exe), "{n}");
+            assert!(guess("folder", &[&exe, "data/a.pak", "b.pak"], &exe), "{n}");
+            // alone, as for any other name
+            assert!(!guess("alone", &[&exe], &exe), "{n}");
+        }
+        // nothing says that this is more than a patch with its notes
+        for files in [
+            &["Dispatch.exe", "notes.txt", "b.nfo"][..],
+            &["Dispatch.exe", "notes.txt", "Crack/b.dll"],
+        ] {
+            assert!(!guess("notes", files, "Dispatch.exe"));
+        }
+        // the names of today: an installer, whatever is beside it
+        for n in [
+            "setup.exe",
+            "gamesetup.exe",
+            "GameUpdate.exe",
+            "autoupdate.exe",
+            "GamePatch.exe",
+            "patch_1.02.exe",
+            "unins000.exe",
+            "directx_redist.exe",
+        ] {
+            assert!(!guess("helper", &[n, "a.dll", "data/b.pak"], n), "{n}");
+        }
+        assert!(guess("plain", &["Game.exe", "a.txt", "b.txt"], "Game.exe"));
+    }
+
+    #[test]
     fn each_name_added_to_the_helpers_is_a_helper_on_the_installer_path_too() {
         for n in [
             "crashpad_handler.exe",

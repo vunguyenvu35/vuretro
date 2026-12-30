@@ -1334,6 +1334,123 @@ mod tests {
         assert!(rows.iter().all(|r| r.what == Pick::Installer));
     }
 
+    /// The programs of the question, the likeliest first.
+    fn rows_of(d: Decision) -> Vec<String> {
+        let Decision::Ask { choices, .. } = d else {
+            panic!("not a question: {d:?}")
+        };
+        assert!(choices[0].preselected);
+        choices.into_iter().map(|c| c.rel).collect()
+    }
+
+    /// Four real games whose names have a word of the helpers in them.
+    const NAMED_LIKE_HELPERS: [&str; 4] =
+        ["Dispatch", "Patchwork", "LunarCommander", "Configurator"];
+
+    #[test]
+    fn a_game_named_like_a_helper_is_the_game_when_it_is_alone() {
+        for n in NAMED_LIKE_HELPERS.into_iter().chain(["Potion Patch"]) {
+            let exe = format!("G/{n}.exe");
+            let items = [exe.as_str(), "G/a.dll", "G/data/b.pak", "G/unins000.exe"];
+            // whatever the archive is called
+            for name in [n, "Pack"] {
+                assert_eq!(decided(&items[..3], name, &[]), game("G", &exe), "{n}");
+                assert_eq!(decided(&items, name, &[]), game("G", &exe), "{n}, marked");
+            }
+        }
+    }
+
+    #[test]
+    fn a_game_named_like_a_helper_beside_an_installer_is_a_question() {
+        for n in NAMED_LIKE_HELPERS {
+            let exe = format!("G/{n}.exe");
+            let items = ["setup.exe", exe.as_str(), "G/a.dll", "G/b.pak"];
+            let rows = rows_of(decided(&items, "Pack", &["setup.exe"]));
+            assert_eq!(rows, ["setup.exe", exe.as_str()], "{n}");
+        }
+    }
+
+    #[test]
+    fn a_game_named_like_a_helper_beside_another_game_is_a_question() {
+        for n in ["Dispatch", "Patchwork", "LunarCommander"] {
+            let exe = format!("G/{n}.exe");
+            let items = [exe.as_str(), "G/Other.exe", "G/a.dll", "G/b.pak"];
+            let rows = rows_of(decided(&items, "Pack", &[]));
+            assert_eq!(rows, ["G/Other.exe", exe.as_str()], "{n}");
+            // the name of the archive tells them apart, as for any two programs
+            assert_eq!(decided(&items, n, &[]), game("G", &exe), "{n}");
+            assert_eq!(decided(&items, "Other", &[]), game("G", "G/Other.exe"));
+        }
+    }
+
+    #[test]
+    fn helpers_beside_a_game_or_an_installer_are_no_question() {
+        let helpers = [
+            "G/GameConfig.exe",
+            "G/GameUpdater.exe",
+            "G/gameconfig.exe",
+            "G/autoupdate.exe",
+            "G/UE4PrereqSetup_x64.exe",
+            "G/notification_helper.exe",
+            "G/UnityCrashHandler64.exe",
+            "G/BsSndRpt.exe",
+            "G/7z.exe",
+            "G/unarc.exe",
+            "G/PhysX_9.21.exe",
+            "G/NDP472-KB4054530.exe",
+            "G/directx_Jun2010_redist.exe",
+            "G/vcredist_x86.exe",
+        ];
+        for h in helpers {
+            let items = ["G/Game.exe", h, "G/a.dll", "G/b.pak"];
+            assert_eq!(decided(&items, "Pack", &[]), game("G", "G/Game.exe"), "{h}");
+            if h == "G/gameconfig.exe" {
+                // one word, and no game to compare it with: it is asked, like a launcher
+                continue;
+            }
+            let items = ["G/setup.exe", h, "G/a.bin", "G/b.bin"];
+            assert_eq!(
+                decided(&items, "Pack", &["G/setup.exe"]),
+                Decision::Installer {
+                    rel: "G/setup.exe".into()
+                },
+                "{h}"
+            );
+        }
+    }
+
+    #[test]
+    fn redistributables_alone_are_still_only_helpers() {
+        for h in [
+            "PhysX_9.21.exe",
+            "NDP472-KB4054530.exe",
+            "directx_Jun2010_redist.exe",
+            "xnafx40.exe",
+        ] {
+            assert_eq!(
+                decided(&[h, "a.dll", "b.dll"], "Pack", &[]),
+                Decision::Nothing(Nothing::OnlyHelpers),
+                "{h}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_disc_image_beside_a_name_that_only_looks_like_a_helper_is_the_disc_as_before() {
+        let items = ["G/Patchwork.exe", "G/a.dll", "G/b.pak", "G/disc.iso"];
+        assert_eq!(
+            decided(&items, "Pack", &[]),
+            Decision::Disc {
+                rel: "G/disc.iso".into()
+            }
+        );
+        // the archive has the name of the program: that is the game, as for any other name
+        assert_eq!(
+            decided(&items, "Patchwork", &[]),
+            game("G", "G/Patchwork.exe")
+        );
+    }
+
     /// A file and its size.
     type Sized<'a> = (&'a str, u64);
 
