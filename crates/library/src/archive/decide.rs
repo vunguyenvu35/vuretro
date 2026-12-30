@@ -340,10 +340,17 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
         .iter()
         .filter(|f| matches!(ext(&f.rel).as_str(), "exe" | "msi") && !never(&f.rel))
         .collect();
+    let how = |f: &File| rank::how_helper(&f.rel, game_name);
     let real: Vec<&File> = outside
         .iter()
         .copied()
-        .filter(|f| !rank::is_helper(&f.rel))
+        .filter(|f| how(f) == rank::Helper::No)
+        .collect();
+    // with those whose names only look like a helper's: they may be the game
+    let maybe: Vec<&File> = outside
+        .iter()
+        .copied()
+        .filter(|f| matches!(how(f), rank::Helper::No | rank::Helper::LooksLike))
         .collect();
 
     // 1. a disc image, when no real program is there
@@ -429,7 +436,7 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
         Vec::new()
     };
     let mut valid: Vec<rank::Program> = Vec::new();
-    for f in real.iter().filter(|f| is_exe(f)) {
+    for f in maybe.iter().filter(|f| is_exe(f)) {
         let Some(inside) = below(&f.rel, &root) else {
             continue;
         };
@@ -463,10 +470,14 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
             format!("{root}/{}", r.rel)
         }
     };
-    // candidates: near the top, and not demoted unless nothing else is
+    // candidates: near the top (a doubtful name does not say where that is, unless it is alone),
+    // and not demoted unless nothing else is
+    let sure = |r: &rank::Ranked| r.group < rank::Group::Doubtful;
+    let any_sure = ranked.iter().any(sure);
     let top = rank::shallowest(
         &ranked
             .iter()
+            .filter(|r| sure(r) || !any_sure)
             .map(|r| rank::Program {
                 rel: r.rel.clone(),
                 size: r.size,
@@ -482,12 +493,22 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
     } else {
         near
     };
-    let plain: Vec<&rank::Ranked> = pool
+    // a doubtful name is one of them beside a program that is not demoted (when it is not itself
+    // the name of a launcher or a tool, REQ-WIZA-14) or beside an installer; with a launcher only,
+    // the launcher is the game
+    let has = |test: fn(rank::Group) -> bool| pool.iter().any(|r| test(r.group));
+    let plain = has(|g| g <= rank::Group::Other);
+    let demoted = has(|g| g == rank::Group::Demoted);
+    let candidates: Vec<&rank::Ranked> = pool
         .iter()
         .copied()
-        .filter(|r| r.group <= rank::Group::Other)
+        .filter(|r| match r.group {
+            rank::Group::Demoted => !plain,
+            rank::Group::Doubtful if plain => !rank::is_demoted(&rank::stem_of(&r.rel)),
+            rank::Group::Doubtful => !demoted || !installers.is_empty(),
+            _ => true,
+        })
         .collect();
-    let candidates = if plain.is_empty() { pool } else { plain };
     let name_like = candidates
         .iter()
         .filter(|r| r.group == rank::Group::NameLike)
@@ -546,7 +567,7 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
         .iter()
         .filter(|f| matches!(ext(&f.rel).as_str(), "exe" | "msi"))
         .count();
-    let helpers_only = outside.len() < all_programs || real.len() < outside.len();
+    let helpers_only = outside.len() < all_programs || maybe.len() < outside.len();
     Decision::Nothing(if helpers_only {
         Nothing::OnlyHelpers
     } else {
@@ -1332,6 +1353,224 @@ mod tests {
         };
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|r| r.what == Pick::Installer));
+    }
+
+    /// The programs of the question, the likeliest first.
+    fn rows_of(d: Decision) -> Vec<String> {
+        let Decision::Ask { choices, .. } = d else {
+            panic!("not a question: {d:?}")
+        };
+        assert!(choices[0].preselected);
+        choices.into_iter().map(|c| c.rel).collect()
+    }
+
+    /// Four real games whose names have a word of the helpers in them.
+    const NAMED_LIKE_HELPERS: [&str; 4] =
+        ["Dispatch", "Patchwork", "LunarCommander", "Configurator"];
+
+    #[test]
+    fn a_game_named_like_a_helper_is_the_game_when_it_is_alone() {
+        for n in NAMED_LIKE_HELPERS {
+            let exe = format!("G/{n}.exe");
+            let items = [exe.as_str(), "G/a.dll", "G/data/b.pak", "G/unins000.exe"];
+            // whatever the archive is called
+            for name in [n, "Pack"] {
+                assert_eq!(decided(&items[..3], name, &[]), game("G", &exe), "{n}");
+                assert_eq!(decided(&items, name, &[]), game("G", &exe), "{n}, marked");
+            }
+        }
+    }
+
+    #[test]
+    fn a_game_named_like_a_helper_beside_an_installer_is_a_question() {
+        for n in NAMED_LIKE_HELPERS {
+            let exe = format!("G/{n}.exe");
+            let items = ["setup.exe", exe.as_str(), "G/a.dll", "G/b.pak"];
+            let rows = rows_of(decided(&items, "Pack", &["setup.exe"]));
+            assert_eq!(rows, ["setup.exe", exe.as_str()], "{n}");
+        }
+    }
+
+    #[test]
+    fn a_game_named_like_a_helper_beside_another_game_is_a_question() {
+        for n in ["Dispatch", "Patchwork", "LunarCommander"] {
+            let exe = format!("G/{n}.exe");
+            let items = [exe.as_str(), "G/Other.exe", "G/a.dll", "G/b.pak"];
+            let rows = rows_of(decided(&items, "Pack", &[]));
+            assert_eq!(rows, ["G/Other.exe", exe.as_str()], "{n}");
+            // the name of the archive tells them apart, as for any two programs
+            assert_eq!(decided(&items, n, &[]), game("G", &exe), "{n}");
+            assert_eq!(decided(&items, "Other", &[]), game("G", "G/Other.exe"));
+        }
+    }
+
+    #[test]
+    fn helpers_beside_a_game_or_an_installer_are_no_question() {
+        let helpers = [
+            "G/GameConfig.exe",
+            "G/GameUpdater.exe",
+            "G/gameconfig.exe",
+            "G/autoupdate.exe",
+            "G/UE4PrereqSetup_x64.exe",
+            "G/notification_helper.exe",
+            "G/UnityCrashHandler64.exe",
+            "G/BsSndRpt.exe",
+            "G/7z.exe",
+            "G/unarc.exe",
+            "G/PhysX_9.21.exe",
+            "G/NDP472-KB4054530.exe",
+            "G/directx_Jun2010_redist.exe",
+            "G/vcredist_x86.exe",
+        ];
+        for h in helpers {
+            let items = ["G/Game.exe", h, "G/a.dll", "G/b.pak"];
+            assert_eq!(decided(&items, "Pack", &[]), game("G", "G/Game.exe"), "{h}");
+            let items = ["G/setup.exe", h, "G/a.bin", "G/b.bin"];
+            assert_eq!(
+                decided(&items, "Pack", &["G/setup.exe"]),
+                Decision::Installer {
+                    rel: "G/setup.exe".into()
+                },
+                "{h}"
+            );
+        }
+    }
+
+    /// Helpers in one word, which a dictionary would not tell from `Dispatch`.
+    const ONE_WORD: [&str; 10] = [
+        "autopatch",
+        "gamepatch",
+        "hotpatch",
+        "vpatch",
+        "xpatch",
+        "patchw32",
+        "gameconfig",
+        "winconfig",
+        "d3dconfig",
+        "autoconfig",
+    ];
+
+    // DEF-1 (REQ-WIZA-14)
+    #[test]
+    fn a_launcher_beside_a_name_with_a_helpers_word_is_the_game() {
+        // also a name that no list knows, and the real ones: with a launcher nothing is asked
+        for n in ONE_WORD
+            .into_iter()
+            .chain(["mygamepatch", "Dispatch", "Configurator"])
+        {
+            let exe = format!("G/{n}.exe");
+            for (launcher, name) in [("G/GameLauncher.exe", "Pack"), ("G/FooLauncher.exe", "Foo")] {
+                let items = [launcher, exe.as_str(), "G/a.dll", "G/b.pak"];
+                assert_eq!(decided(&items, name, &[]), game("G", launcher), "{n}");
+            }
+        }
+        // the archive has the name of the game: that is the game
+        let items = ["G/Launcher.exe", "G/Dispatch.exe", "G/a.dll", "G/b.pak"];
+        assert_eq!(
+            decided(&items, "Dispatch", &[]),
+            game("G", "G/Dispatch.exe")
+        );
+        // a doubtful name higher up does not put the launcher out of reach
+        let items = ["Dispatch.exe", "a.dll", "b/c/d/Launcher.exe", "b/c/d/x.pak"];
+        assert_eq!(decided(&items, "Pack", &[]), game("", "b/c/d/Launcher.exe"));
+    }
+
+    #[test]
+    fn helpers_in_one_word_beside_a_game_or_an_installer_are_no_question() {
+        for n in ONE_WORD {
+            let exe = format!("G/{n}.exe");
+            let items = ["G/Game.exe", exe.as_str(), "G/a.dll", "G/b.pak"];
+            assert_eq!(decided(&items, "Pack", &[]), game("G", "G/Game.exe"), "{n}");
+            let items = ["G/setup.exe", exe.as_str(), "G/a.bin", "G/b.bin"];
+            let d = decided(&items, "Pack", &["G/setup.exe"]);
+            assert!(matches!(d, Decision::Installer { .. }), "{n}: {d:?}");
+        }
+    }
+
+    // DEF-2 (REQ-WIZA-16)
+    #[test]
+    fn an_archive_with_only_a_tool_or_a_patch_says_only_helpers() {
+        let tools = [
+            "unarc",
+            "7z",
+            "7za",
+            "BsSndRpt",
+            "notification_helper",
+            "AutoUpdate",
+            "GameUpdater",
+            "GameSetup",
+            "GameConfig",
+            "InstallerTool",
+            "MyGame-Patch",
+            "MyGamePatch",
+            "MyGame_v1.2_update",
+        ];
+        for n in tools.into_iter().chain(ONE_WORD) {
+            let exe = format!("G/{n}.exe");
+            let items = [exe.as_str(), "G/a.dll", "G/b.pak"];
+            // also when the archive is called like the tool, or like the game it is for
+            for name in ["Pack", n, "MyGame"] {
+                assert_eq!(
+                    decided(&items, name, &[]),
+                    Decision::Nothing(Nothing::OnlyHelpers),
+                    "{n} in {name}"
+                );
+            }
+        }
+        // in one word, told by the name of the game
+        let items = ["G/mygamepatch.exe", "G/a.dll", "G/b.pak"];
+        assert_eq!(
+            decided(&items, "My Game", &[]),
+            Decision::Nothing(Nothing::OnlyHelpers)
+        );
+    }
+
+    #[test]
+    fn a_game_named_like_a_helper_with_too_little_beside_it_is_not_blamed_on_helpers() {
+        for n in NAMED_LIKE_HELPERS {
+            let exe = format!("G/{n}.exe");
+            for name in [n, "Pack"] {
+                for items in [&[exe.as_str()][..], &[&exe, "G/readme.txt", "G/a.pak"]] {
+                    assert_eq!(
+                        decided(items, name, &[]),
+                        Decision::Nothing(Nothing::NoProgram),
+                        "{n} in {name}, as any other name"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn redistributables_alone_are_still_only_helpers() {
+        for h in [
+            "PhysX_9.21.exe",
+            "NDP472-KB4054530.exe",
+            "directx_Jun2010_redist.exe",
+            "xnafx40.exe",
+        ] {
+            assert_eq!(
+                decided(&[h, "a.dll", "b.dll"], "Pack", &[]),
+                Decision::Nothing(Nothing::OnlyHelpers),
+                "{h}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_disc_image_beside_a_name_that_only_looks_like_a_helper_is_the_disc_as_before() {
+        let items = ["G/Patchwork.exe", "G/a.dll", "G/b.pak", "G/disc.iso"];
+        assert_eq!(
+            decided(&items, "Pack", &[]),
+            Decision::Disc {
+                rel: "G/disc.iso".into()
+            }
+        );
+        // the archive has the name of the program: that is the game, as for any other name
+        assert_eq!(
+            decided(&items, "Patchwork", &[]),
+            game("G", "G/Patchwork.exe")
+        );
     }
 
     /// A file and its size.

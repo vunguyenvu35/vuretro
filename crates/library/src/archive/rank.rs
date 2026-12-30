@@ -11,6 +11,8 @@ pub enum Group {
     Other,
     /// A launcher, updater, config tool...: above the helpers, not excluded.
     Demoted,
+    /// Its name only looks like a helper's (`Dispatch`, `Patchwork`).
+    Doubtful,
     Helper,
 }
 
@@ -112,21 +114,173 @@ const HELPER_WORDS: [&str; 28] = [
 /// real name does not).
 const HELPER_STARTS: [&str; 5] = ["dotnetfx", "ndp", "physx", "xnafx", "7z"];
 
-/// A helper, not the game: an uninstaller, a setup, a redistributable, a crash reporter, or the
-/// engine of an installer (`Common Files`...). By the file name and the folders of `rel`.
-pub fn is_helper(rel: &str) -> bool {
+/// Is `rel` in a folder of an installer's own engine?
+fn in_engine_folder(rel: &str) -> bool {
     let all: Vec<&str> = parts(rel).collect();
-    let in_engine = all.split_last().is_some_and(|(_, dirs)| {
+    all.split_last().is_some_and(|(_, dirs)| {
         dirs.iter().any(|d| {
             let d = d.to_ascii_lowercase();
             d == "common files" || d == "installer" || d.starts_with("installshield")
         })
-    });
+    })
+}
+
+/// A helper, not the game: an uninstaller, a setup, a redistributable, a crash reporter, or the
+/// engine of an installer (`Common Files`...). By the file name and the folders of `rel`.
+pub fn is_helper(rel: &str) -> bool {
     let name = stem_of(rel);
-    in_engine
+    in_engine_folder(rel)
         || name.starts_with("newshortcut")
         || HELPER_WORDS.iter().any(|h| name.contains(h))
         || HELPER_STARTS.iter().any(|h| name.starts_with(h))
+}
+
+/// Whether a program can be ruled out as the game by its path below the game's folder: only such
+/// a one is dropped or refused. Stricter than `is_helper`, which finds "patch" in `Dispatch.exe`
+/// and only lowers the rank.
+pub fn surely_no_game(rel: &str) -> bool {
+    const STARTS: [&str; 21] = [
+        "unins",
+        "vcredist",
+        "vc_redist",
+        "dxsetup",
+        "dxwebsetup",
+        "dotnetfx",
+        "oalinst",
+        "unitycrashhandler",
+        "crashpad",
+        "crashhandler",
+        "crashreport",
+        "crashsender",
+        "easyanticheat",
+        "beservice",
+        "beclient",
+        "msiexec",
+        "idriver",
+        "isbew",
+        "ikernel",
+        "physx",
+        "xnafx",
+    ];
+    const INSTALLERS: [&str; 5] = ["setup", "install", "installer", "uninstall", "uninstaller"];
+    // these say it only when the name holds nothing else but what stands beside a version
+    const UPKEEP: [&str; 6] = ["patch", "patcher", "update", "updater", "config", "readme"];
+    const VERSION: [&str; 4] = ["x", "v", "win", "bit"];
+
+    if in_engine_folder(rel) {
+        return true;
+    }
+    let stem = stem_of(rel);
+    let words: Vec<&str> = stem
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| !w.is_empty())
+        .collect();
+    // `NDP472...`: .NET, by its number
+    let net = stem
+        .strip_prefix("ndp")
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+    STARTS.iter().any(|s| stem.starts_with(s))
+        || net
+        || stem.contains("prereqsetup")
+        || words.iter().any(|w| INSTALLERS.contains(w))
+        || (words.iter().any(|w| UPKEEP.contains(w))
+            && words
+                .iter()
+                .all(|w| UPKEEP.contains(w) || VERSION.contains(w)))
+}
+
+/// How sure it is that a program is a helper and not the game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Helper {
+    /// Never the game.
+    Surely,
+    /// The word stands by itself in the name (`GameConfig`), beside nothing but the game's name or
+    /// a common word (`autopatch`), or it is a known tool: no game in an archive.
+    Likely,
+    /// The word is a part of a longer one (`Patchwork`): it may be the game.
+    LooksLike,
+    No,
+}
+
+/// How sure it is that the program `rel` is a helper of the game `game` (empty: not known). One
+/// whose name only looks like a helper's is none when the game has that name.
+pub fn how_helper(rel: &str, game: &str) -> Helper {
+    // words that real names have in them: disPATCH, PATCHwork, lUNARCommander, CONFIGurator
+    const IN_NAMES: [&str; 3] = ["patch", "config", "unarc"];
+    if surely_no_game(rel) {
+        return Helper::Surely;
+    }
+    if !is_helper(rel) {
+        return Helper::No;
+    }
+    let stem = stem_of(rel);
+    let known = stem.starts_with("newshortcut")
+        || HELPER_STARTS.iter().any(|h| stem.starts_with(h))
+        || HELPER_WORDS
+            .iter()
+            .any(|h| stem.contains(h) && !IN_NAMES.contains(h));
+    let by_itself = words_of(rel)
+        .iter()
+        .any(|w| w == "patcher" || IN_NAMES.contains(&w.as_str()));
+    // what is beside the word, in names that are one word of small letters
+    const COMMON: [&str; 14] = [
+        "v", "x", "w", "game", "auto", "hot", "win", "d3d", "dx", "video", "sound", "input", "key",
+        "my",
+    ];
+    let (name, game_flat) = (flat(&stem), flat(game));
+    let of_the_game = IN_NAMES.iter().any(|w| {
+        let beside = name.replacen(w, "", 1);
+        let beside = beside.trim_end_matches(|c: char| c.is_ascii_digit());
+        beside != name && (COMMON.contains(&beside) || (beside.len() >= 3 && beside == game_flat))
+    });
+    if known || by_itself || of_the_game {
+        Helper::Likely
+    } else if has_name_of(rel, game) {
+        Helper::No
+    } else {
+        Helper::LooksLike
+    }
+}
+
+/// Whether a program has the name of the game: the game's name starts with it (from any of its
+/// words on), or it is the game's name with something that is no helper's word
+/// (`Dispatch-Win64-Shipping`).
+fn has_name_of(rel: &str, game: &str) -> bool {
+    let (name, game_flat) = (flat(&stem_of(rel)), flat(game));
+    if name.len() < 3 || game_flat.len() < 3 {
+        return false;
+    }
+    let words: Vec<String> = game
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(flat)
+        .collect();
+    let rest = name.replace(&game_flat, " ");
+    (0..words.len()).any(|i| words[i..].concat().starts_with(&name))
+        || (rest != name && !HELPER_WORDS.iter().any(|h| rest.contains(h)))
+}
+
+/// The words of a program's name, lower case: split where it is no letter and where a capital
+/// begins a word (`BBCFConfig`: bbcf, config).
+fn words_of(rel: &str) -> Vec<String> {
+    let file = parts(rel).last().unwrap_or("");
+    let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+    let chars: Vec<char> = stem.chars().collect();
+    let mut words = vec![String::new()];
+    for (i, c) in chars.iter().enumerate() {
+        let after_small = i > 0 && chars[i - 1].is_lowercase();
+        let before_small = chars.get(i + 1).is_some_and(|n| n.is_lowercase());
+        if !c.is_alphabetic() || (c.is_uppercase() && (after_small || before_small)) {
+            words.push(String::new());
+        }
+        if c.is_alphabetic() {
+            if let Some(w) = words.last_mut() {
+                w.extend(c.to_lowercase());
+            }
+        }
+    }
+    words.retain(|w| !w.is_empty());
+    words
 }
 
 /// A redistributable, an uninstaller or the like: never an installer of the game, though its
@@ -206,7 +360,7 @@ pub fn shallowest(programs: &[Program]) -> usize {
 }
 
 /// Every program, the likeliest game first: group (name like the game's, other, demoted,
-/// helper), then near the top before deep ones (depth counted from the shallowest program), then
+/// doubtful, helper), then near the top before deep ones (depth counted from the shallowest program), then
 /// the biggest, then the name (the last one first, as the installer path always did).
 pub fn rank_programs(programs: &[Program], game: &str) -> Vec<Ranked> {
     let game_flat = flat(game);
@@ -215,8 +369,11 @@ pub fn rank_programs(programs: &[Program], game: &str) -> Vec<Ranked> {
         .iter()
         .map(|p| {
             let stem = stem_of(&p.rel);
-            let group = if is_helper(&p.rel) {
+            let how = how_helper(&p.rel, game);
+            let group = if matches!(how, Helper::Surely | Helper::Likely) {
                 Group::Helper
+            } else if how == Helper::LooksLike {
+                Group::Doubtful
             } else if demoted_for(&stem, &game_flat) {
                 Group::Demoted
             } else {
@@ -379,6 +536,73 @@ mod tests {
         // a game whose name only contains a short helper word in the middle is not one
         for n in ["mind.exe", "Andpoint.exe", "Game7zip.exe"] {
             assert!(!is_helper(n), "{n}");
+        }
+    }
+
+    #[test]
+    fn a_game_named_like_a_helper_is_first_when_the_game_has_its_name() {
+        for (program, game) in [
+            ("G/Dispatch.exe", "Dispatch"),
+            ("G/Dispatch-Win64-Shipping.exe", "Dispatch"),
+            ("G/Patchwork.exe", "Patchwork Deluxe"),
+            ("G/LunarCommander.exe", "Lunar Commander"),
+            ("G/Configurator.exe", "The Configurator"),
+        ] {
+            let o = order(&[("G/Editor.exe", 900), (program, 10)], game);
+            assert_eq!(o[0], program, "{game}");
+        }
+        // what helps the game stays behind, also when it has the game's name in it
+        for (helper, game) in [
+            ("G/DispatchPatch.exe", "Dispatch"),
+            ("G/FooConfig.exe", "Foo"),
+            ("G/unarc.exe", "Lunar Commander"),
+            ("G/DispatchSetup.exe", "Dispatch"),
+        ] {
+            let o = order(&[("G/Editor.exe", 1), (helper, 900)], game);
+            assert_eq!(o[0], "G/Editor.exe", "{helper}");
+        }
+    }
+
+    #[test]
+    fn a_name_that_only_looks_like_a_helper_is_after_a_launcher_and_before_the_helpers() {
+        for n in ["Dispatch.exe", "Patchwork.exe", "LunarCommander.exe"] {
+            let o = order(
+                &[
+                    ("unins000.exe", 900),
+                    ("GameConfig.exe", 800),
+                    ("Launcher.exe", 700),
+                    (n, 10),
+                    ("Editor.exe", 5),
+                ],
+                "Zed",
+            );
+            assert_eq!(o[..3], ["Editor.exe", "Launcher.exe", n], "{n}");
+        }
+    }
+
+    // DEF-1: what an installer left is ranked with this too
+    #[test]
+    fn a_launcher_is_before_every_name_with_a_helpers_word() {
+        for n in [
+            "autopatch",
+            "gamepatch",
+            "hotpatch",
+            "vpatch",
+            "xpatch",
+            "patchw32",
+            "gameconfig",
+            "winconfig",
+            "d3dconfig",
+            "autoconfig",
+            "mygamepatch",
+            "Dispatch",
+            "Configurator",
+        ] {
+            let exe = format!("{n}.exe");
+            let o = order(&[("Launcher.exe", 1), (&exe, 900)], "Zed");
+            assert_eq!(o, ["Launcher.exe", exe.as_str()], "{n}");
+            let o = order(&[("FooLauncher.exe", 1), (&exe, 900)], "Foo");
+            assert_eq!(o[0], "FooLauncher.exe", "{n}");
         }
     }
 
