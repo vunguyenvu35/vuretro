@@ -340,10 +340,17 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
         .iter()
         .filter(|f| matches!(ext(&f.rel).as_str(), "exe" | "msi") && !never(&f.rel))
         .collect();
+    let how = |f: &File| rank::how_helper(&f.rel, game_name);
     let real: Vec<&File> = outside
         .iter()
         .copied()
-        .filter(|f| !rank::is_helper(&f.rel))
+        .filter(|f| how(f) == rank::Helper::No)
+        .collect();
+    // with those whose names only look like a helper's: they may be the game
+    let maybe: Vec<&File> = outside
+        .iter()
+        .copied()
+        .filter(|f| matches!(how(f), rank::Helper::No | rank::Helper::LooksLike))
         .collect();
 
     // 1. a disc image, when no real program is there
@@ -429,7 +436,15 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
         Vec::new()
     };
     let mut valid: Vec<rank::Program> = Vec::new();
-    for f in real.iter().filter(|f| is_exe(f)) {
+    // a likely helper is the game only when there is nothing else; what is surely none, or a
+    // redistributable (REQ-WIZA-55), never is
+    let last_resort: Vec<&File> = outside
+        .iter()
+        .copied()
+        .filter(|f| maybe.is_empty() && installers.is_empty() && how(f) == rank::Helper::Likely)
+        .filter(|f| !rank::is_redistributable(&rank::stem_of(&f.rel)))
+        .collect();
+    for f in maybe.iter().chain(&last_resort).filter(|f| is_exe(f)) {
         let Some(inside) = below(&f.rel, &root) else {
             continue;
         };
@@ -485,7 +500,7 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
     let plain: Vec<&rank::Ranked> = pool
         .iter()
         .copied()
-        .filter(|r| r.group <= rank::Group::Other)
+        .filter(|r| r.group <= rank::Group::Doubtful)
         .collect();
     let candidates = if plain.is_empty() { pool } else { plain };
     let name_like = candidates
@@ -546,7 +561,7 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
         .iter()
         .filter(|f| matches!(ext(&f.rel).as_str(), "exe" | "msi"))
         .count();
-    let helpers_only = outside.len() < all_programs || real.len() < outside.len();
+    let helpers_only = outside.len() < all_programs || maybe.len() < outside.len();
     Decision::Nothing(if helpers_only {
         Nothing::OnlyHelpers
     } else {

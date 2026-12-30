@@ -146,22 +146,36 @@ pub fn aweman32_stub() -> Vec<u8> {
 }
 
 /// Whether a program that no installer kind claims is a game that is there already (no
-/// installer): its name does not say setup, and its folder holds data beside it.
+/// installer): its name does not say setup, and its folder holds data beside it. A name that only
+/// looks like it (`Dispatch.exe`, "patch") needs a library or a folder of data there too.
 fn is_preinstalled(file: &Path) -> bool {
-    let stem = file
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_ascii_lowercase())
+    use crate::archive::rank::{how_helper, is_never_program_folder, Helper};
+    let name = file
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
+    let stem = crate::archive::rank::stem_of(&name);
     const INSTALLERS: [&str; 6] = ["setup", "install", "unins", "update", "patch", "redist"];
-    if INSTALLERS.iter().any(|w| stem.contains(w)) {
+    let in_doubt = INSTALLERS.iter().any(|w| stem.contains(w));
+    if in_doubt && how_helper(&name, "") != Helper::LooksLike {
         return false;
     }
-    let beside = file
+    let beside: Vec<PathBuf> = file
         .parent()
         .and_then(|d| std::fs::read_dir(d).ok())
-        .map(|d| d.flatten().filter(|e| e.path() != file).count())
-        .unwrap_or(0);
-    beside >= 2
+        .map(|d| d.flatten().map(|e| e.path()).filter(|p| p != file))
+        .into_iter()
+        .flatten()
+        .collect();
+    let of_a_game = |p: &PathBuf| {
+        if p.is_dir() {
+            return p
+                .file_name()
+                .is_some_and(|n| !is_never_program_folder(&n.to_string_lossy()));
+        }
+        p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dll"))
+    };
+    beside.len() >= 2 && (!in_doubt || beside.iter().any(of_a_game))
 }
 
 /// A program that does nothing and ends with success: a minimal PE32 executable whose entry
@@ -3630,52 +3644,9 @@ const NO_PROGRAM_AFTER_COPY: &str =
     "The folder was copied, but no game program was found in it. Nothing was added.";
 
 /// Whether a program can be ruled out as the game by its path below the folder: a folder with
-/// nothing else is refused. Stricter than `is_helper`, which only ranks and finds "patch" in
-/// `Dispatch.exe`: in doubt the folder is copied.
+/// nothing else is refused (`archive::rank`, the one place of the rule).
 fn surely_no_game(rel: &Path) -> bool {
-    const STARTS: [&str; 19] = [
-        "unins",
-        "vcredist",
-        "vc_redist",
-        "dxsetup",
-        "dxwebsetup",
-        "dotnetfx",
-        "oalinst",
-        "unitycrashhandler",
-        "crashpad",
-        "crashhandler",
-        "crashreport",
-        "crashsender",
-        "easyanticheat",
-        "beservice",
-        "beclient",
-        "msiexec",
-        "idriver",
-        "isbew",
-        "ikernel",
-    ];
-    const INSTALLERS: [&str; 5] = ["setup", "install", "installer", "uninstall", "uninstaller"];
-    // these say it only when the name holds nothing else but what stands beside a version
-    const UPKEEP: [&str; 6] = ["patch", "patcher", "update", "updater", "config", "readme"];
-    const VERSION: [&str; 4] = ["x", "v", "win", "bit"];
-
-    if rel.parent().is_some_and(in_installer_engine) {
-        return true;
-    }
-    let stem = rel
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    let words: Vec<&str> = stem
-        .split(|c: char| !c.is_alphabetic())
-        .filter(|w| !w.is_empty())
-        .collect();
-    STARTS.iter().any(|s| stem.starts_with(s))
-        || words.iter().any(|w| INSTALLERS.contains(w))
-        || (words.iter().any(|w| UPKEEP.contains(w))
-            && words
-                .iter()
-                .all(|w| UPKEEP.contains(w) || VERSION.contains(w)))
+    crate::archive::rank::surely_no_game(&rel.to_string_lossy())
 }
 
 /// Whether a folder holds, at any depth, a program that can be the game. Only the names below
