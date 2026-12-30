@@ -1164,7 +1164,7 @@ mod tests {
         let game = data.join("native/pc/cut-off");
         std::fs::create_dir_all(game.join("prefix/drive_c")).unwrap();
         std::fs::write(game.join("prefix/drive_c/half.bin"), vec![1u8; 50_000]).unwrap();
-        std::fs::write(game.join("installing"), "/x/wine").unwrap();
+        drop(super::super::install_mark::hold(&game, Path::new("/x/wine")).unwrap());
         // the library is known to be whole: no folder is linked, and there is a game
         std::fs::write(data.join("settings.json"), "{}").unwrap();
         std::fs::create_dir_all(data.join("roms/nes")).unwrap();
@@ -1188,7 +1188,7 @@ mod tests {
         let data = dir.path().join("data");
         let game = data.join("native/pc/cut-off");
         std::fs::create_dir_all(&game).unwrap();
-        std::fs::write(game.join("installing"), "/x/wine").unwrap();
+        drop(super::super::install_mark::hold(&game, Path::new("/x/wine")).unwrap());
         std::fs::write(game.join("half.bin"), vec![1u8; 50_000]).unwrap();
         let setup = dir.path().join("setup.exe");
         std::fs::write(&setup, "MZ").unwrap();
