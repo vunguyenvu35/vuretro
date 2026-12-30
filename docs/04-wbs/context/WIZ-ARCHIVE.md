@@ -31,10 +31,10 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 
 ## Step 2, built 2026-12-30 (Engineer), branch `design/WIZ-ARCHIVE-2`
 - `check_installed_game` and `has_game_program` (`wine_installer.rs`) run in `install_game_logged` before `locate_or_fetch`; the check after the copy or the move is in `install_into`.
-- `surely_no_game` alone refuses (TA's ruling); `is_helper` ranks, `has_game` serves `wait_for_wine`. `is_preinstalled` and `decide` still take `Dispatch.exe` for a helper.
+- `surely_no_game` alone refuses (TA's ruling); `is_helper` ranks, `has_game` serves `wait_for_wine`. Since `design/WIZ-ARCHIVE-NAMES` the rule is in `archive/rank.rs`; `how_helper` serves `decide`, ranking and `is_preinstalled`.
 - `programs_under` skips a top folder `Windows` and follows no links (right for a `C:` drive); `has_game_program` does neither.
-- `copy_below` keeps the list of real folders being copied, the destination first; discs that are folders use it too.
-- Handoff: `docs/08-implementation/reports/engineer/2026-12-30-handoff-WIZ-ARCHIVE-2-r1.md`.
+- `copy_below` never enters the folders of `keep_out` (around the game and around the copy) nor one being copied; discs that are folders use it too. Never break it against the real `/` or home.
+- Handoff: `docs/08-implementation/reports/engineer/2026-12-30-handoff-WIZ-ARCHIVE-2-r1.md`, then `...-WIZ-ARCHIVE-NAMES-r1.md`.
 
 ## Facts for 2 and 5b
 - The page turns `ask` into a failure and discards the job (`ui/src/lib/pcarchive.js`, `archiveReducer`).
