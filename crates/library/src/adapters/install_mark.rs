@@ -1,9 +1,10 @@
 //! The mark of an install at work: the file `installing` in the folder of the game. The app that
 //! installs holds a lock on it to the end; the system gives the lock back however the app ends. A
 //! mark that nobody holds is an install that did not finish (WIZ-ARCHIVE-CRASH). It also holds the
-//! program of Wine that runs the installer, in its first line, so that Cancel can end it. An install
-//! that got no lock says so in the second line: nobody can tell later whether it still runs, so it
-//! counts as at work for ever.
+//! program of Wine that runs the installer, in its first line, so that Cancel can end it. The second
+//! line says whether the install got its lock. Without one nobody can tell later whether it still
+//! runs, so it counts as at work for ever. A mark with one line is from an older vuretro, which took
+//! no lock: it counts as at work for a day.
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
@@ -14,6 +15,15 @@ const NAME: &str = "installing";
 
 /// The second line of the mark of an install that goes on without a lock.
 const NO_LOCK: &str = "no lock";
+
+/// The second line of the mark of an install that got its lock.
+const LOCKED: &str = "locked";
+
+/// How long a mark of an older vuretro counts as at work.
+const OLD_MARK: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// How often the folder is looked at again for what came into it while it was deleted.
+const ROUNDS: u32 = 3;
 
 /// A look at a mark takes its lock for a moment, and so does a program that is just being started
 /// (its copy of the open file goes a moment later): asked again before the lock counts as taken.
@@ -39,31 +49,72 @@ impl Held {
         drop(self.file);
     }
 
-    /// Delete the folder of the game.
+    /// Delete the folder of the game, the mark last. The first error stops it, and the mark stays: what
+    /// is left is still an install that did not finish.
+    pub(super) fn remove_folder(self) -> io::Result<()> {
+        self.remove_folder_with(&delete_entry)
+    }
+
     pub(super) fn remove_folder_with(
         self,
         delete: &dyn Fn(&Path) -> io::Result<()>,
     ) -> io::Result<()> {
+        still_there(&self)?;
         let root = self.path.parent().ok_or(io::ErrorKind::NotFound)?;
-        for entry in std::fs::read_dir(root)? {
-            delete(&entry?.path())?;
+        let mut round = 0;
+        loop {
+            let others = std::fs::read_dir(root)?
+                .map(|entry| entry.map(|e| e.path()))
+                .filter(|entry| !entry.as_ref().is_ok_and(|path| *path == self.path))
+                .collect::<io::Result<Vec<PathBuf>>>()?;
+            if others.is_empty() {
+                break;
+            }
+            if round == ROUNDS {
+                return Err(io::ErrorKind::DirectoryNotEmpty.into());
+            }
+            round += 1;
+            for entry in &others {
+                delete(entry)?;
+            }
         }
-        std::fs::remove_dir(root)
+        gone(std::fs::remove_file(&self.path))?;
+        drop(self.file);
+        gone(std::fs::remove_dir(root))
+    }
+}
+
+/// What is not there any more is no error for a deletion.
+fn gone(deleted: io::Result<()>) -> io::Result<()> {
+    match deleted {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
     }
 }
 
 /// Delete one entry of a folder: a link itself, never what it points to.
 pub(super) fn delete_entry(path: &Path) -> io::Result<()> {
-    if std::fs::symlink_metadata(path)?.is_dir() {
-        std::fs::remove_dir_all(path)
-    } else {
-        std::fs::remove_file(path)
-    }
+    gone(std::fs::symlink_metadata(path).and_then(|meta| {
+        if meta.is_dir() {
+            std::fs::remove_dir_all(path)
+        } else {
+            std::fs::remove_file(path)
+        }
+    }))
 }
 
-/// Whether a program may hold the lock of `file`.
-pub(super) fn may_be_held(_file: &Path) -> bool {
-    false
+/// Whether a program holds the lock of `file`, or that cannot be found out.
+pub(super) fn may_be_held(file: &Path) -> bool {
+    match std::fs::symlink_metadata(file) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return false,
+        Ok(meta) if meta.is_file() => {}
+        _ => return true,
+    }
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(file)
+        .map_or(true, |file| ask_again(&file, &File::try_lock).is_err())
 }
 
 /// What the mark in the folder of a game tells.
@@ -90,14 +141,16 @@ pub(super) fn hold_with(root: &Path, wine: &Path, ask: Ask) -> io::Result<Held> 
         .create_new(true)
         .open(&path)?;
     let mut held = Held { file, path };
-    let wine = wine.to_string_lossy();
     let made = match ask_again(&held.file, ask) {
-        Ok(()) => Ok(wine.into_owned()),
-        Err(TryLockError::Error(e)) if has_no_locks(&e) => Ok(format!("{wine}\n{NO_LOCK}\n")),
+        Ok(()) => Ok(LOCKED),
+        Err(TryLockError::Error(e)) if has_no_locks(&e) => Ok(NO_LOCK),
         Err(TryLockError::Error(e)) => Err(e),
         Err(TryLockError::WouldBlock) => Err(io::ErrorKind::WouldBlock.into()),
     }
-    .and_then(|text| held.file.write_all(text.as_bytes()))
+    .and_then(|how| {
+        let text = format!("{}\n{how}\n", wine.to_string_lossy());
+        held.file.write_all(text.as_bytes())
+    })
     .and_then(|()| still_there(&held));
     match made {
         Ok(()) => Ok(held),
@@ -121,21 +174,42 @@ fn state_with(root: &Path, ask: Ask) -> State {
         // not a file the app made, or it cannot be seen
         _ => return State::AtWork,
     }
-    let Ok(mut file) = OpenOptions::new().read(true).write(true).open(&path) else {
+    let Ok(file) = OpenOptions::new().read(true).write(true).open(&path) else {
         return State::AtWork;
     };
     if ask_again(&file, ask).is_err() {
         return State::AtWork;
     }
+    let mut held = Held { file, path };
+    // the lock counts only on the file that is in the folder: the install may have ended meanwhile,
+    // or another one may have come
+    match is_there(&held) {
+        Ok(true) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return State::None,
+        Ok(false) | Err(_) => return State::AtWork,
+    }
     let mut text = String::new();
     // an empty mark is one that is being made: it does not say yet whether it got its lock
-    if file.read_to_string(&mut text).is_err()
-        || text.trim().is_empty()
-        || text.lines().nth(1).is_some()
-    {
+    if held.file.read_to_string(&mut text).is_err() || text.trim().is_empty() {
         return State::AtWork;
     }
-    State::Unfinished(Held { file, path })
+    let unfinished = match text.lines().nth(1) {
+        Some(how) => how == LOCKED,
+        None => is_old(&held.file),
+    };
+    if unfinished {
+        State::Unfinished(held)
+    } else {
+        State::AtWork
+    }
+}
+
+/// Whether a mark of an older vuretro was written more than a day ago. A time in the future, or
+/// none, says nothing.
+fn is_old(mark: &File) -> bool {
+    mark.metadata()
+        .and_then(|meta| meta.modified())
+        .is_ok_and(|written| written.elapsed().is_ok_and(|age| age > OLD_MARK))
 }
 
 /// The program of Wine that the install in `root` works with.
@@ -168,25 +242,28 @@ fn has_no_locks(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::Unsupported || e.raw_os_error().is_some_and(|c| codes.contains(&c))
 }
 
-/// Whether the file that is held is still the one in the folder: a Clean may have taken the folder
-/// away between the making of the file and its lock.
-#[cfg(unix)]
+/// An error when the file that is held is not the one in the folder: a Clean may have taken the
+/// folder away between the making of the file and its lock.
 fn still_there(held: &Held) -> io::Result<()> {
-    use std::os::unix::fs::MetadataExt;
-    let (ours, there) = (
-        held.file.metadata()?,
-        std::fs::symlink_metadata(&held.path)?,
-    );
-    if (ours.dev(), ours.ino()) == (there.dev(), there.ino()) {
+    if is_there(held)? {
         Ok(())
     } else {
         Err(io::ErrorKind::NotFound.into())
     }
 }
 
-#[cfg(not(unix))]
-fn still_there(_held: &Held) -> io::Result<()> {
-    Ok(())
+/// Whether the file in the folder is the one that is held; an error when there is none, or it cannot
+/// be seen.
+fn is_there(held: &Held) -> io::Result<bool> {
+    let there = std::fs::symlink_metadata(&held.path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let ours = held.file.metadata()?;
+        Ok((ours.dev(), ours.ino()) == (there.dev(), there.ino()))
+    }
+    #[cfg(not(unix))]
+    Ok(there.is_file())
 }
 
 #[cfg(test)]

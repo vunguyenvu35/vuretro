@@ -57,3 +57,8 @@ For the TA (differences from the design, none changes what is deleted):
 - DEF-036 to DEF-039 and the two test gaps: tech-design section 8 (rules R1 to R7, order of Clean, test names). One Engineer run, 40 min. No new text, no ADR.
 - An install writes its library entry before its mark goes (`install_into`, then `mark.finish()`), so "mark first, library second" is enough.
 - `flock` through an inherited output file: tried with a script on this Mac, held until the last child ended.
+
+## Run 3, the fixes of round 1 (engineer, 2026-12-30)
+- As section 8 of the design, R1 to R7. `storage.rs`: `report_with` and `clean_with` ask for the library themselves (`Library`); `report` and `clean` with a fixed library are for the tests only. `native_installer.rs` `windows_games` replaces `if_complete`.
+- `Looks` in `storage.rs` also carries the deletion of one entry, so that a test sees that Clean still holds the mark then (`clean_holds_the_mark_while_it_deletes`, not in the design's list).
+- Results, breaks, not verified: `docs/08-implementation/reports/engineer/2026-12-30-handoff-WIZ-ARCHIVE-CRASH-r2.md`.

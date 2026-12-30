@@ -254,32 +254,36 @@ impl RoadRashInstaller {
         }
     }
 
-    /// The files of the Windows games of the library, or `None` ("not known completely") when a game
-    /// that is there could look removed: the settings file on the disk does not say for certain which
-    /// folder is linked (SEC-AUDIT-1.3, R14), the app's own library or that folder cannot be read
-    /// whole (SCAN-UNREADABLE-1), or one of them has a Windows game that is not among `library_pc`.
-    /// Nor is it known while a linked folder waits to be saved (R16).
-    fn if_complete<'a>(&self, library_pc: Option<&'a [PathBuf]>) -> Option<&'a [PathBuf]> {
-        let games = match known_games(&self.paths) {
+    /// The files of the Windows games of the library as it is now, on the disk and in `library_pc`, and
+    /// whether they are all known. They are not when a game that is there could look removed: the
+    /// settings file on the disk does not say for certain which folder is linked (SEC-AUDIT-1.3, R14),
+    /// the app's own library or that folder cannot be read whole (SCAN-UNREADABLE-1), or one of them
+    /// has a Windows game that is not among `library_pc`. Nor are they while a linked folder waits to
+    /// be saved (R16).
+    fn windows_games(&self, library_pc: Option<&[PathBuf]>) -> (Vec<PathBuf>, bool) {
+        let known = match known_games(&self.paths) {
             Ok(games) => games,
-            Err(None) => return None,
             Err(reason) => {
-                self.tell_unread(reason);
-                return None;
+                if reason.is_some() {
+                    self.tell_unread(reason);
+                }
+                return (Vec::new(), false);
             }
         };
         self.tell_unread(None);
-        let library = library_pc?;
+        let Some(library) = library_pc else {
+            return (Vec::new(), false);
+        };
         let listed: std::collections::HashSet<&PathBuf> = library.iter().collect();
-        games
-            .iter()
-            .all(|g| g.system != "windows" || listed.contains(&g.path))
-            .then_some(library)
-    }
-
-    fn look(&self, library_pc: Option<&[PathBuf]>) -> (Vec<PathBuf>, bool) {
-        let library = self.if_complete(library_pc);
-        (library.unwrap_or_default().to_vec(), library.is_some())
+        let mut games = library.to_vec();
+        games.extend(
+            known
+                .into_iter()
+                .filter(|g| g.system == "windows" && !listed.contains(&g.path))
+                .map(|g| g.path),
+        );
+        let whole = games.len() == library.len();
+        (games, whole)
     }
 
     /// One line in `logs/data.log` when the reason is another one than the last time.
@@ -646,7 +650,7 @@ impl NativeInstaller for RoadRashInstaller {
         &self,
         library_pc: Option<&[std::path::PathBuf]>,
     ) -> vuretro_core::storage::StorageReport {
-        super::storage::report_with(&self.paths, &|| self.look(library_pc))
+        super::storage::report_with(&self.paths, &|| self.windows_games(library_pc))
     }
 
     fn clean_storage(
@@ -654,7 +658,8 @@ impl NativeInstaller for RoadRashInstaller {
         name: &str,
         library_pc: Option<&[std::path::PathBuf]>,
     ) -> Result<u64, String> {
-        let freed = super::storage::clean_with(&self.paths, name, &|| self.look(library_pc))?;
+        let freed =
+            super::storage::clean_with(&self.paths, name, &|| self.windows_games(library_pc))?;
         if name == "logs" {
             // the reason went with the log: the next look tells it again
             *self.unread.lock().unwrap_or_else(|e| e.into_inner()) = None;

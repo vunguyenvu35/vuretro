@@ -98,28 +98,36 @@ pub(super) fn clean(
 
 /// Everything the app keeps, with the biggest first.
 ///
-/// `library_pc` is the files of the Windows games of the library: a folder of `native/pc` that none
-/// of them uses is "left behind" by a game that was removed, or "unfinished" when its install was
-/// cut off (both can be cleaned). `None` when the library is not known completely: then no folder is
-/// called either.
+/// A folder of `native/pc` that no Windows game of the library uses is "left behind" by a game that
+/// was removed, or "unfinished" when its install was cut off (both can be cleaned). When the library is
+/// not known completely, no folder is called either. `library` is asked once, after the folders.
 pub(super) fn report_with(paths: &Paths, library: Library) -> StorageReport {
-    let (games, whole) = library();
-    let library_pc = whole.then_some(games.as_slice());
     let mut items: Vec<StorageItem> = Vec::new();
     let native = paths.native_dir();
-    let used = library_pc.map(game_ids);
     let mut found: Vec<(&str, String, u64, Option<String>)> = Vec::new();
-    for (name, bytes) in children(&native.join("pc")) {
-        let folder = native.join("pc").join(&name);
-        let unused = used
-            .as_ref()
-            .is_some_and(|ids| is_game_id(&name) && !ids.contains(&name) && !is_kept(&folder));
-        let group = match unused.then(|| install_mark::state(&folder)) {
-            Some(State::None) => "leftover",
-            Some(State::Unfinished(_)) => "unfinished",
-            Some(State::AtWork) | None => "games",
+    // the sizes, then the marks, and the library last: an install that ends meanwhile has written its
+    // entry before its mark went
+    let folders: Vec<_> = children(&native.join("pc"))
+        .into_iter()
+        .map(|(name, bytes)| {
+            let folder = native.join("pc").join(&name);
+            let shown = match install_mark::state(&folder) {
+                State::None => Some(Shown::LeftBehind),
+                State::Unfinished(_) => Some(Shown::Unfinished),
+                State::AtWork => None,
+            };
+            let shown = shown.filter(|_| is_game_id(&name) && !is_kept(&folder));
+            (name, bytes, shown)
+        })
+        .collect();
+    let (games, whole) = library();
+    let used = game_ids(&games);
+    for (name, bytes, shown) in folders {
+        let (group, clean) = match shown.filter(|_| whole && !used.contains(&name)) {
+            Some(Shown::LeftBehind) => ("leftover", Some(format!("{LEFTOVER}{name}"))),
+            Some(Shown::Unfinished) => ("unfinished", Some(format!("{UNFINISHED}{name}"))),
+            None => ("games", None),
         };
-        let clean = (group != "games").then(|| format!("{LEFTOVER}{name}"));
         found.push((group, name, bytes, clean));
     }
     for (name, bytes) in children(&super::engines::engines_dir(paths)) {
@@ -202,7 +210,7 @@ fn copies_in_use(copies: &Path) -> bool {
 }
 
 /// Take away one of the things that can be cleaned (by the name `report` gave); the room it gave
-/// back. Any other name is refused. `library_pc` is as for `report`.
+/// back. Any other name is refused. `library` is asked when the folder of a game is held, not before.
 pub(super) fn clean_with(paths: &Paths, name: &str, library: Library) -> Result<u64, String> {
     let looks = Looks {
         library,
@@ -250,8 +258,8 @@ fn programs_may_run(folder: &Path) -> bool {
 /// Said for an unfinished install that may still be at work (REQ-LO-14).
 const INSTALLER_RUNS: &str = "The installer of this game may still be running. Close it, then try again. If you see no installer, restart your computer first.";
 
-/// The start of the name of a folder a removed game, or an install that was cut off, left behind
-/// (`leftover:<id>`).
+/// The start of the clean name of a folder that a removed game left behind (`leftover:<id>`), and of
+/// one of an install that was cut off (`unfinished:<id>`). It says what the person was shown.
 const LEFTOVER: &str = "leftover:";
 const UNFINISHED: &str = "unfinished:";
 
@@ -357,57 +365,78 @@ fn is_game_id(s: &str) -> bool {
 
 /// Delete the folder `native/pc/<id>` of a game that is not in the library any more, with its
 /// Windows, its files and its saves, or of an install that did not finish. Only a real folder that is
-/// a direct child of `native/pc`, that no library game uses, that is not marked as kept, that no
-/// installer works in and that nothing runs from. For an unfinished install `programs` tells whether
-/// a program of its Windows may run: an installer can outlive the app. The room it gave back; a
-/// folder that is gone already gives 0.
-fn clean_leftover(paths: &Paths, id: &str, _shown: Shown, looks: &Looks) -> Result<u64, String> {
-    let (programs, _) = (looks.programs, looks.delete);
-    let (games, whole) = (looks.library)();
-    let library_pc = whole.then_some(games.as_slice());
+/// a direct child of `native/pc`, that no library game uses, that is not marked as kept, that is still
+/// what the person was `shown`, that no installer works in and that nothing runs from: an installer,
+/// or `winetricks`, can outlive the app. The room it gave back; a folder that is gone already gives 0.
+///
+/// The mark is taken first and the library is looked at second. An install writes its library entry
+/// before its mark goes, so a game that was finished meanwhile is seen.
+fn clean_leftover(paths: &Paths, id: &str, shown: Shown, looks: &Looks) -> Result<u64, String> {
     if !is_game_id(id) {
         return Err(format!("\"{id}\" is not the folder of a game"));
     }
-    let used = library_pc.map(game_ids).ok_or(
-        "The library cannot be read completely (is a linked folder missing?): nothing is deleted until it can",
-    )?;
-    if used.contains(id) {
-        return Err("A game of the library uses this folder".into());
-    }
     let path = paths.native_dir().join("pc").join(id);
-    let meta = match std::fs::symlink_metadata(&path) {
-        Ok(m) => m,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+    let there = match std::fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_symlink() || !meta.is_dir() => {
+            return Err(format!("\"{id}\" is not a folder of a game"))
+        }
+        Ok(_) => true,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
         Err(e) => return Err(e.to_string()),
     };
-    if meta.is_symlink() || !meta.is_dir() {
-        return Err(format!("\"{id}\" is not a folder of a game"));
+    // kept to the end: the mark of an unfinished install is held while its folder is deleted
+    let mark = match install_mark::state(&path) {
+        State::AtWork => return Err(INSTALLER_RUNS.into()),
+        State::Unfinished(held) => Some(held),
+        State::None => None,
+    };
+    let (games, whole) = (looks.library)();
+    if game_ids(&games).contains(id) {
+        return Err("A game of the library uses this folder".into());
+    }
+    if !whole {
+        return Err("The library cannot be read completely (is a linked folder missing?): nothing is deleted until it can".into());
+    }
+    if !there {
+        return Ok(0);
     }
     if is_kept(&path) {
         return Err(
             "This folder may belong to a game of a folder that was linked: it stays".into(),
         );
     }
-    // kept to the end: the mark of an unfinished install is held while its folder is deleted
-    let state = install_mark::state(&path);
-    match &state {
-        State::AtWork => return Err(INSTALLER_RUNS.into()),
-        State::Unfinished(_) if programs(&path) => return Err(INSTALLER_RUNS.into()),
-        State::None if copies_in_use(&path) => {
-            return Err("A game is running from this folder: close it first".into())
-        }
-        State::Unfinished(_) | State::None => {}
+    let is = match mark {
+        Some(_) => Shown::Unfinished,
+        None => Shown::LeftBehind,
+    };
+    if is != shown {
+        return Err(INSTALLER_RUNS.into());
+    }
+    let (in_use, refusal) = match shown {
+        Shown::Unfinished => ((looks.programs)(&path), INSTALLER_RUNS),
+        Shown::LeftBehind => (
+            copies_in_use(&path),
+            "A game is running from this folder: close it first",
+        ),
+    };
+    if in_use || install_mark::may_be_held(&path.join(super::wine_installer::WINETRICKS_RUN)) {
+        return Err(refusal.into());
     }
     check_deletable(&path)?;
     let before = size_of(&path);
-    match std::fs::remove_dir_all(&path) {
-        Ok(()) => Ok(before),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(before),
-        Err(e) => Err(format!(
+    let deleted = match mark {
+        Some(held) => held.remove_folder_with(looks.delete),
+        None if !matches!(install_mark::state(&path), State::None) => {
+            return Err(INSTALLER_RUNS.into())
+        }
+        None => install_mark::delete_entry(&path),
+    };
+    deleted.map(|()| before).map_err(|e| {
+        format!(
             "cannot delete all of {}, a part of it may be gone: {e}",
             path.display()
-        )),
-    }
+        )
+    })
 }
 
 /// Whether all of `folder` can be deleted, seen before anything of it is (R15): every folder in it

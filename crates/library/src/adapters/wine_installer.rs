@@ -3249,9 +3249,14 @@ fn run_winetricks(
     let file = winetricks_log(env);
     let tmp = env.prefix.with_file_name(WINETRICKS_RUN);
     let _ = std::fs::create_dir_all(winetricks_cache(paths));
+    // an old one may still be held by what an earlier run started
+    let _ = std::fs::remove_file(&tmp);
     let spawned = std::fs::File::create(&tmp)
         .map_err(|e| e.to_string())
         .and_then(|out| {
+            // the script and all it starts have this file open, and hold its lock until the last of
+            // them ends, also without the app: Clean asks for it. A disk without locks: no matter
+            let _ = out.try_lock();
             let err = out.try_clone().map_err(|e| e.to_string())?;
             winetricks_run_command(paths, tool, env, verbs)
                 .stdin(Stdio::null())
@@ -4526,15 +4531,14 @@ fn install_game_logged(
     if let Err(e) = &result {
         // what the installer and Wine said is kept before the folder that holds it goes
         let kept = save_failure_log(paths, &id, &name, &root, &lines.borrow(), e);
-        // nothing is left of a game that did not install
-        let _ = std::fs::remove_dir_all(&root);
+        // nothing is left of a game that did not install; what cannot be deleted keeps its mark, and
+        // can be cleaned in Disk space
+        let _ = mark.remove_folder();
         let _ = std::fs::remove_file(&entry);
         // the error is returned as it is (other code knows its words): the log is told apart
         if let Some(kept) = kept {
             log(&format!("The log of this failure is in {}", kept.display()));
         }
-        // what could not be deleted keeps its mark: it can be cleaned in Disk space
-        drop(mark);
     } else {
         mark.finish();
     }
