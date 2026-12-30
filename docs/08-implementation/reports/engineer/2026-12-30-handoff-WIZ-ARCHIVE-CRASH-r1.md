@@ -9,9 +9,9 @@ links: docs/04-wbs/context/WIZ-ARCHIVE-CRASH.md
 Role: engineer
 
 # Handoff — WIZ-ARCHIVE-CRASH r1 (runs 1 and 2)
-- Branch: `design/WIZ-ARCHIVE-CRASH`, from `design/WIZ-ARCHIVE-NAMES` at 31a75452. **Tested head: 106ef492**; after it only this report, the context note and two pictures. Run on: this Mac only.
-- Clean handoff (PRO-34): worktree clean; the Rust set ran on a `git archive` extract of 106ef492, all green. The page tests ran in the clean worktree at the same commit.
-- Page build: none stored. It comes after the merge of `main`, with `design/WIZ-ARCHIVE-NAMES` (a fix is in work) and `design/WIZ-ARCHIVE-5B-FIX`, on the coordinator's word.
+- Branch: `design/WIZ-ARCHIVE-CRASH`, from `design/WIZ-ARCHIVE-NAMES` at 31a75452. `main` b4dc78e8 merged in, without conflicts. **Tested head: 5b97b420** (the merge); after it only this report. Run on: this Mac only.
+- Clean handoff (PRO-34): worktree clean; the Rust set ran on a `git archive` extract of 5b97b420, all green. The page tests ran in the clean worktree at the same commit.
+- Page build: key `2f4050d52081537e` (`tools/build-once.sh get`), with `main` b4dc78e8 in.
 - No child agents. Context note updated: yes.
 
 ## 1. Done
@@ -40,8 +40,8 @@ node scripts/ui-shots.mjs --item WIZ-ARCHIVE-CRASH --out <folder> --size 1000x64
 **Safety when breaking on purpose:** only in an extract. The tests delete only in temporary folders; their made-up `i:` and `z:` never lead to the real `/` or home. Keep it so.
 
 ## 3. Self-check results, not a PASS confirmation
-- fmt, clippy `-D warnings`: clean. Library and runner 1330 passed, 36 ignored; src-tauri 99 passed. Page: 343 passed, the touched files and their neighbours.
-- Pictures at 1000 x 640: all three scenarios ok, looked at against the screen spec; two are in `docs/03-design/WIZ-ARCHIVE-CRASH/real/`. No password window came.
+- fmt, clippy `-D warnings`: clean. Library and runner 1338 passed, 36 ignored; src-tauri 99 passed. Page: 387 passed, the touched files and their neighbours.
+- Pictures at 1000 x 640, taken at 106ef492, before the merge: all three scenarios ok, looked at against the screen spec; two are in `docs/03-design/WIZ-ARCHIVE-CRASH/real/`. No password window came.
 - **Red first:** C1, C12, the taken name, and the install without a lock each failed on their assertion. The case of a replaced mark failed after a break had shown the gap. C11 and E2 failed only because the functions did not exist. **Not seen red:** the other tests of run 1 (C2 to C10, C13, E1, E3), `a_mark_that_says_nothing_yet_is_at_work` and the picture script; they came with the code.
 - **Five breaks in Rust** (run 1, on 0880abfa): the lock's answer ignored; the folder left after a failed mark; no look for Wine programs; `kept` ignored in the message: caught. The fifth, no check that the held file is still the one in the folder, was **not** caught. The test did not cover a folder that was replaced, and that case held a real fault: `finish` deleted the mark of the other install, which could then be offered while it ran. Test and code fixed in c3cedc73, the break repeated there and caught.
 - Two breaks on the page: the call without waiting for the yes; the words of the other group. Caught. No break was made of the code of ebe9d7ed and `surely_unused`; their tests were red before it.
