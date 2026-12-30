@@ -26,9 +26,11 @@ pub(super) struct Held {
 }
 
 impl Held {
-    /// The install came to its end: the mark goes.
+    /// The install came to its end: the mark goes, unless the file there is another install's.
     pub(super) fn finish(self) {
-        let _ = std::fs::remove_file(&self.path);
+        if still_there(&self).is_ok() {
+            let _ = std::fs::remove_file(&self.path);
+        }
         drop(self.file);
     }
 }
@@ -226,6 +228,16 @@ mod tests {
         };
         assert!(hold_with(&root, Path::new("/x/wine"), &cleaned).is_err());
         assert!(!root.exists());
+        // another install made its folder there: its mark is not ours to take away
+        std::fs::create_dir(&root).unwrap();
+        let replaced = |_: &File| {
+            std::fs::rename(&root, dir.path().join("old")).unwrap();
+            std::fs::create_dir(&root).unwrap();
+            std::fs::write(root.join(NAME), "/y/wine").unwrap();
+            Ok(())
+        };
+        assert!(hold_with(&root, Path::new("/x/wine"), &replaced).is_err());
+        assert_eq!(wine_of(&root).as_deref(), Some(Path::new("/y/wine")));
     }
 
     const HOLD_IN: &str = "VURETRO_TEST_HOLD_MARK";
