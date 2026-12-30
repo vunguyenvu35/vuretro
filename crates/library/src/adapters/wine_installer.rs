@@ -284,21 +284,42 @@ impl Drop for QuietRegsvr {
 }
 
 /// Copy a folder with everything in it. Links are followed; one that leads back to a folder that
-/// is being copied already, or only to itself, is left out and told, and so is the copy itself
-/// when it lies in what is copied: the copy would never end.
+/// is being copied already, to one of `keep_out`, or only to itself, is left out and told: the
+/// copy would never end, or take a whole disk with it.
 fn copy_tree(from: &Path, to: &Path, count: &mut usize, log: &dyn Fn(&str)) -> Result<(), String> {
     // made first: only a folder that is there has a real path
     std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
-    copy_below(from, to, &mut vec![real_path(to)], count, log)
+    copy_below(from, to, &mut keep_out(from, to), count, log)
 }
 
-/// The path of a folder without links in it, to know the folder again.
+/// The path of a folder without links in it, to know the folder again. Of one that is not there
+/// yet: that of the nearest folder above it that is, with the rest.
 fn real_path(folder: &Path) -> PathBuf {
-    std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf())
+    if let Ok(real) = std::fs::canonicalize(folder) {
+        return real;
+    }
+    match (folder.parent(), folder.file_name()) {
+        (Some(above), Some(name)) if !above.as_os_str().is_empty() => real_path(above).join(name),
+        _ => folder.to_path_buf(),
+    }
 }
 
-/// `above`: the real folder that the copy goes to, then those that are being copied, from the
-/// first one down to the one that holds `from`.
+/// The real folders that a copy of `from` to `to` never enters: `to`, and all that hold `to` or
+/// `from`, up to `/`. A link to one of them would bring in the person's own files, or the copy
+/// itself. `from` is not among them.
+fn keep_out(from: &Path, to: &Path) -> Vec<PathBuf> {
+    let (from, to) = (real_path(from), real_path(to));
+    let mut out: Vec<PathBuf> = Vec::new();
+    for folder in to.ancestors().chain(from.ancestors()) {
+        if folder != from && !out.iter().any(|o| o == folder) {
+            out.push(folder.to_path_buf());
+        }
+    }
+    out
+}
+
+/// `above`: the real folders of `keep_out`, then those that are being copied, from the first one
+/// down to the one that holds `from`.
 fn copy_below(
     from: &Path,
     to: &Path,
@@ -308,7 +329,7 @@ fn copy_below(
 ) -> Result<(), String> {
     let left_out = |path: &Path| {
         log(&format!(
-            "  {} is left out: copying it would never end",
+            "  {} is left out: it leads to a folder around the game, or to the copy itself",
             path.display()
         ))
     };
@@ -3651,9 +3672,9 @@ fn surely_no_game(rel: &Path) -> bool {
 
 /// Whether a folder holds, at any depth, a program that can be the game. Only the names below
 /// `folder` count, not where it is. It sees what `copy_tree` takes: links to folders are
-/// followed, but for one that leads back. When none is found and a folder could not be read, the
+/// followed, but for those that a copy to `to` leaves out. When none is found and a folder could not be read, the
 /// error is the answer: the program may be there.
-fn has_game_program(folder: &Path) -> Result<bool, String> {
+fn has_game_program(folder: &Path, to: &Path) -> Result<bool, String> {
     struct Look<'a> {
         top: &'a Path,
         above: Vec<PathBuf>,
@@ -3699,7 +3720,7 @@ fn has_game_program(folder: &Path) -> Result<bool, String> {
     }
     let mut look = Look {
         top: folder,
-        above: Vec::new(),
+        above: keep_out(folder, to),
         failed: None,
     };
     let found = look.at(folder);
@@ -3709,14 +3730,29 @@ fn has_game_program(folder: &Path) -> Result<bool, String> {
     }
 }
 
+/// The chosen folder holds the app's data: the whole of it would be copied into itself.
+const HOLDS_OWN_FILES: &str = "This folder also holds vuretro’s own files, so it cannot be added as a game. Put the game in a folder of its own, then choose its program there.";
+
 /// REQ-WIZA-70 and 72: what the person calls an installed game must hold a game program, and a
 /// Windows Installer package is never one.
-fn check_installed_game(file: &Path) -> Result<(), String> {
+fn check_installed_game(paths: &Paths, file: &Path) -> Result<(), String> {
     let folder = file.parent().ok_or("the file has no folder")?;
     let msi = file
         .extension()
         .is_some_and(|x| x.eq_ignore_ascii_case("msi"));
-    if msi || !has_game_program(folder)? {
+    if msi {
+        return Err(NO_PROGRAM_IN_FOLDER.into());
+    }
+    // before the folder is looked through: it may be the whole home folder
+    let games = paths.native_dir().join("pc");
+    let chosen = real_path(folder);
+    if [paths.data_dir(), games.as_path()]
+        .iter()
+        .any(|own| real_path(own).starts_with(&chosen))
+    {
+        return Err(HOLDS_OWN_FILES.into());
+    }
+    if !has_game_program(folder, &games)? {
         return Err(NO_PROGRAM_IN_FOLDER.into());
     }
     Ok(())
@@ -4314,7 +4350,7 @@ fn install_game_logged(
     };
     if let (true, Start::File(file)) = (copied, &start) {
         // before an engine is fetched and before anything is made
-        check_installed_game(file)?;
+        check_installed_game(paths, file)?;
     }
     // said first, so that the person and the log of a failure know which engine was asked for
     log(&engines::describe(profile.engine.as_deref()));
@@ -10634,6 +10670,34 @@ exit 0
         .unwrap();
         assert_eq!(done.program, r"C:\Program Files (x86)\New\Old.exe");
         assert!(other.join("data/a.pak").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // `/` is tried here only, where nothing is copied
+    #[cfg(unix)]
+    #[test]
+    fn what_a_copy_never_enters_is_all_that_is_around_it_up_to_the_root() {
+        let dir = temp("keep-out");
+        let game = dir.join("a/game");
+        write_files(&game, &["Game.exe"]);
+        std::fs::create_dir_all(dir.join("home")).unwrap();
+        std::os::unix::fs::symlink(dir.join("home"), dir.join("link")).unwrap();
+        let real = dir.canonicalize().unwrap();
+        // the place of the copy is behind a link and not there yet
+        let out = keep_out(&game, &dir.join("link/data/out"));
+        for around in ["home/data/out", "home/data", "home", "a", ""] {
+            assert!(
+                out.contains(&real.join(around).components().collect()),
+                "{around}"
+            );
+        }
+        assert!(out.contains(&PathBuf::from("/")));
+        assert!(!out.contains(&real.join("a/game")));
+        assert!(!out.contains(&real.join("link")));
+        // the copy goes below the folder itself: still not kept out, what is between is
+        let out = keep_out(&dir.join("home"), &dir.join("home/data/out"));
+        assert!(!out.contains(&real.join("home")));
+        assert!(out.contains(&real.join("home/data")));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

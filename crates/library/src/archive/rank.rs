@@ -139,7 +139,7 @@ pub fn is_helper(rel: &str) -> bool {
 /// a one is dropped or refused. Stricter than `is_helper`, which finds "patch" in `Dispatch.exe`
 /// and only lowers the rank.
 pub fn surely_no_game(rel: &str) -> bool {
-    const STARTS: [&str; 19] = [
+    const STARTS: [&str; 21] = [
         "unins",
         "vcredist",
         "vc_redist",
@@ -159,6 +159,8 @@ pub fn surely_no_game(rel: &str) -> bool {
         "idriver",
         "isbew",
         "ikernel",
+        "physx",
+        "xnafx",
     ];
     const INSTALLERS: [&str; 5] = ["setup", "install", "installer", "uninstall", "uninstaller"];
     // these say it only when the name holds nothing else but what stands beside a version
@@ -173,7 +175,13 @@ pub fn surely_no_game(rel: &str) -> bool {
         .split(|c: char| !c.is_alphabetic())
         .filter(|w| !w.is_empty())
         .collect();
+    // `NDP472...`: .NET, by its number
+    let net = stem
+        .strip_prefix("ndp")
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
     STARTS.iter().any(|s| stem.starts_with(s))
+        || net
+        || stem.contains("prereqsetup")
         || words.iter().any(|w| INSTALLERS.contains(w))
         || (words.iter().any(|w| UPKEEP.contains(w))
             && words
