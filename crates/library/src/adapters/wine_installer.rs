@@ -3629,51 +3629,123 @@ const NO_PROGRAM_IN_FOLDER: &str = "No game program (.exe) was found in this fol
 const NO_PROGRAM_AFTER_COPY: &str =
     "The folder was copied, but no game program was found in it. Nothing was added.";
 
-/// Whether a program can be ruled out as the game, so that a folder with nothing else is refused.
-/// The one place that decides it, before the copy and after it; ranking has `is_helper`.
-fn surely_no_game(path: &Path) -> bool {
-    is_helper(path)
+/// Whether a program can be ruled out as the game by its path below the folder: a folder with
+/// nothing else is refused. Stricter than `is_helper`, which only ranks and finds "patch" in
+/// `Dispatch.exe`: in doubt the folder is copied.
+fn surely_no_game(rel: &Path) -> bool {
+    const STARTS: [&str; 19] = [
+        "unins",
+        "vcredist",
+        "vc_redist",
+        "dxsetup",
+        "dxwebsetup",
+        "dotnetfx",
+        "oalinst",
+        "unitycrashhandler",
+        "crashpad",
+        "crashhandler",
+        "crashreport",
+        "crashsender",
+        "easyanticheat",
+        "beservice",
+        "beclient",
+        "msiexec",
+        "idriver",
+        "isbew",
+        "ikernel",
+    ];
+    const INSTALLERS: [&str; 5] = ["setup", "install", "installer", "uninstall", "uninstaller"];
+    // these say it only when the name holds nothing else but what stands beside a version
+    const UPKEEP: [&str; 6] = ["patch", "patcher", "update", "updater", "config", "readme"];
+    const VERSION: [&str; 4] = ["x", "v", "win", "bit"];
+
+    if rel.parent().is_some_and(in_installer_engine) {
+        return true;
+    }
+    let stem = rel
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let words: Vec<&str> = stem
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| !w.is_empty())
+        .collect();
+    STARTS.iter().any(|s| stem.starts_with(s))
+        || words.iter().any(|w| INSTALLERS.contains(w))
+        || (words.iter().any(|w| UPKEEP.contains(w))
+            && words
+                .iter()
+                .all(|w| UPKEEP.contains(w) || VERSION.contains(w)))
 }
 
-/// Whether a folder holds, at any depth, a program that can be the game: not a helper, and not
-/// in a folder of an installer's engine. Only the names below `folder` count, not where it is.
-/// It sees what `copy_tree` takes: links to folders are followed, but for one that leads back.
-fn has_game_program(folder: &Path) -> bool {
-    fn look(dir: &Path, top: &Path, above: &mut Vec<PathBuf>) -> bool {
-        let real = real_path(dir);
-        if above.contains(&real) {
-            return false;
-        }
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return false;
-        };
-        above.push(real);
-        let found = entries.flatten().any(|e| {
-            let path = e.path();
-            if path.is_dir() {
-                return look(&path, top, above);
-            }
-            path.extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("exe"))
-                && path.is_file()
-                && path.strip_prefix(top).is_ok_and(|p| !surely_no_game(p))
-        });
-        above.pop();
-        found
+/// Whether a folder holds, at any depth, a program that can be the game. Only the names below
+/// `folder` count, not where it is. It sees what `copy_tree` takes: links to folders are
+/// followed, but for one that leads back. When none is found and a folder could not be read, the
+/// error is the answer: the program may be there.
+fn has_game_program(folder: &Path) -> Result<bool, String> {
+    struct Look<'a> {
+        top: &'a Path,
+        above: Vec<PathBuf>,
+        failed: Option<String>,
     }
-    look(folder, folder, &mut Vec::new())
+    impl Look<'_> {
+        fn failed(&mut self, path: &Path, e: std::io::Error) -> bool {
+            self.failed
+                .get_or_insert_with(|| format!("cannot open {}: {e}", path.display()));
+            false
+        }
+        fn at(&mut self, dir: &Path) -> bool {
+            let real = real_path(dir);
+            if self.above.contains(&real) {
+                return false;
+            }
+            let entries = match std::fs::read_dir(dir) {
+                Ok(entries) => entries,
+                Err(e) => return self.failed(dir, e),
+            };
+            self.above.push(real);
+            let found = entries.flatten().any(|e| {
+                let path = e.path();
+                match std::fs::metadata(&path) {
+                    Ok(m) if m.is_dir() => self.at(&path),
+                    Ok(_) => {
+                        path.extension()
+                            .is_some_and(|x| x.eq_ignore_ascii_case("exe"))
+                            && path
+                                .strip_prefix(self.top)
+                                .is_ok_and(|rel| !surely_no_game(rel))
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                        self.failed(&path, e)
+                    }
+                    // a link to nothing holds no program
+                    Err(_) => false,
+                }
+            });
+            self.above.pop();
+            found
+        }
+    }
+    let mut look = Look {
+        top: folder,
+        above: Vec::new(),
+        failed: None,
+    };
+    let found = look.at(folder);
+    match look.failed {
+        Some(e) if !found => Err(e),
+        _ => Ok(found),
+    }
 }
 
 /// REQ-WIZA-70 and 72: what the person calls an installed game must hold a game program, and a
 /// Windows Installer package is never one.
 fn check_installed_game(file: &Path) -> Result<(), String> {
     let folder = file.parent().ok_or("the file has no folder")?;
-    // a folder that may not be read is not an empty one
-    std::fs::read_dir(folder).map_err(|e| format!("cannot open {}: {e}", folder.display()))?;
     let msi = file
         .extension()
         .is_some_and(|x| x.eq_ignore_ascii_case("msi"));
-    if msi || !has_game_program(folder) {
+    if msi || !has_game_program(folder)? {
         return Err(NO_PROGRAM_IN_FOLDER.into());
     }
     Ok(())
@@ -4635,8 +4707,15 @@ fn install_into(
         }
         after = programs_under(&drive_c);
         // no installer was run: what is missing is said of the folder, or of the archive
-        let mut new = after.keys().filter(|p| !before.contains_key(*p));
-        if new.clone().all(|p| surely_no_game(p)) {
+        // (what `rank_installed` never takes counts as missing, or its words would be of an installer)
+        let mut new = after
+            .keys()
+            .filter(|p| !before.contains_key(*p))
+            .filter_map(|p| p.strip_prefix(&drive_c).ok());
+        if new
+            .clone()
+            .all(|p| surely_no_game(p) || in_installer_engine(p))
+        {
             return Err(match mode {
                 Place::Copy => NO_PROGRAM_AFTER_COPY.into(),
                 Place::Move(_) => vuretro_core::pcprofile::ArchiveIssue::NoGameProgram {
