@@ -29,6 +29,12 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 - About names the action that failed: "Could not check" or "Could not install" (`update.failed`, 3b-D).
 - DEF-WIZA3B-04 was not looked at: slice 3b-B.
 
+## Step 2, built 2026-12-30 (Engineer), branch `design/WIZ-ARCHIVE-2`
+- `check_installed_game` and `has_game_program` (`wine_installer.rs`) run in `install_game_logged` before `locate_or_fetch`; the check after the copy or the move is in `install_into`.
+- `programs_under` skips a top folder `Windows` (right for a `C:` drive); `programs_but(dir, None)` does not.
+- `copy_below` keeps the list of real folders being copied; discs that are folders use it too.
+- Handoff: `docs/08-implementation/reports/engineer/2026-12-30-handoff-WIZ-ARCHIVE-2-r1.md`.
+
 ## Facts for 4b, 2 and 5b
 - `Decision::Ask` in `archive/decide.rs` is built and tested, without the game's folder and without sizes; `job.rs` turns it into "not available in this build yet".
 - The page turns `ask` into a failure and discards the job (`ui/src/lib/pcarchive.js`, `archiveReducer`).
