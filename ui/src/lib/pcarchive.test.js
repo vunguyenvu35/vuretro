@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   archiveExt, routeFor, pickerOptions, newArchive, archiveReducer, isBusy, cancelAction,
   workingView, progressText, barFraction, resultView, tightView, nextLabel, issueText, archiveInstall,
-  summaryLine, sizeText, gbText,
+  summaryLine, sizeText, gbText, askView, infoNote, NONE_OF_THESE, heldJob,
 } from './pcarchive.js';
 import {
   PLAN_BIG, PLAN_SMALL, PLAN_RAR, PLAN_TIGHT, PLAN_ASSUMED, PLAN_MOVED, OUT_GAME, OUT_INSTALLER, OUT_DISC, OUT_ASK,
@@ -106,14 +106,10 @@ test('a stale reply (another file was chosen since) is ignored', () => {
   assert.equal(late.file, '/a/two.zip');
 });
 
-test('a result is shown for each outcome; the ask outcome of the 4a build is the temporary io issue', () => {
+test('a result is shown for each outcome', () => {
   assert.equal(placed(OUT_GAME).phase, 'placed');
   assert.equal(placed(OUT_INSTALLER).phase, 'placed');
   assert.equal(placed(OUT_DISC).phase, 'placed');
-  const ask = placed(OUT_ASK);
-  assert.equal(ask.phase, 'failed');
-  assert.equal(ask.issue.kind, 'io');
-  assert.match(ask.issue.detail, /not available in this build yet/);
 });
 
 test('every failure ends in failed with the issue; cancelled is not an error', () => {
@@ -287,9 +283,6 @@ test('io shows no system text at all (T89, R3): no reason line, the detail is fo
   const t = issueText({ kind: 'io', detail: 'No space left on device (os error 28) /Users/x/secret' });
   assert.deepEqual(Object.keys(t).sort(), ['body', 'title']);
   assert.doesNotMatch(JSON.stringify(t), /os error|secret|No space left/);
-  const temp = issueText({ kind: 'io', detail: 'not available in this build yet' });
-  assert.equal(temp.title, 'A disk problem stopped the work');
-  assert.doesNotMatch(JSON.stringify(temp), /not available/);
 });
 
 test('corrupt uses the format of the file that was chosen (T50)', () => {
@@ -404,4 +397,158 @@ test('a stale outcome or a stale failure (the reply of an older pick) leaves the
   assert.equal(archiveReducer(newArchive(), { type: 'failed', issue: { kind: 'disk_full' }, seq: 0 }).phase, 'idle');
   const placedNow = placed(OUT_GAME);
   assert.equal(archiveReducer(placedNow, { type: 'failed', issue: { kind: 'disk_full' }, seq: 1 }).phase, 'placed');
+});
+
+// ---- step 5b: which of these is the game (S8, T40..T43; tech-design 11g and 11h, C1, C5, C7) -----------------
+
+const then = (s, ...events) => events.reduce(archiveReducer, s);
+const EDITOR = 'Game/Editor.exe';
+const asking = () => placed(OUT_ASK);
+const answering = (choice = EDITOR) => then(asking(), { type: 'choose', choice }, { type: 'answer' });
+
+test('C1: the outcome ask opens the question with its first row chosen; nothing runs and nothing is found yet', () => {
+  const s = asking();
+  assert.equal(s.phase, 'asking');
+  assert.equal(s.choice, 'Installer Pack/Setup.exe');
+  assert.equal(s.resolving, false);
+  assert.equal(s.outcome.job, OUT_ASK.job, 'the job is known, so that leaving can discard it');
+  assert.equal(s.orphan, null);
+  assert.equal(isBusy(s), false);
+  assert.equal(cancelAction(s), 'none', 'no unpack runs: Cancel leaves the wizard, it does not stop an unpack');
+  assert.equal(workingView(s), null);
+  assert.equal(resultView(s), null);
+  assert.equal(archiveInstall(s), null);
+  assert.equal(nextLabel(s), 'Next');
+});
+
+test('C1: the row the app marked is chosen, wherever it stands', () => {
+  const choices = OUT_ASK.choices.map((c, i) => ({ ...c, preselected: i === 1 }));
+  assert.equal(placed({ ...OUT_ASK, choices }).choice, 'Game/SampleArena.exe');
+  assert.equal(placed({ ...OUT_ASK, choices: choices.map((c) => ({ ...c, preselected: false })) }).choice, 'Installer Pack/Setup.exe');
+});
+
+test('C1: a row or "None of these" can be chosen; a path that is no row, or a choice with no question, changes nothing', () => {
+  const s = then(asking(), { type: 'choose', choice: EDITOR });
+  assert.equal(s.choice, EDITOR);
+  assert.equal(then(s, { type: 'choose', choice: NONE_OF_THESE }).choice, NONE_OF_THESE);
+  assert.equal(then(s, { type: 'choose', choice: '../evil.exe' }), s);
+  assert.equal(then(working(), { type: 'choose', choice: EDITOR }).choice, null);
+});
+
+test('C1: an answer waits for its reply, and the reply is the usual result', () => {
+  const s = answering();
+  assert.equal(s.phase, 'asking');
+  assert.equal(s.resolving, true);
+  assert.equal(s.choice, EDITOR);
+  const done = then(s, { type: 'outcome', outcome: { ...OUT_GAME, program_rel: EDITOR }, seq: 1 });
+  assert.equal(done.phase, 'placed');
+  assert.equal(done.resolving, false);
+  assert.equal(resultView(done).path, EDITOR);
+  assert.equal(archiveInstall(done).pick, EDITOR);
+  // the block for little space is seen after an answer too (T22)
+  const tight = then(placed(OUT_ASK, PLAN_TIGHT), { type: 'answer' }, { type: 'outcome', outcome: OUT_INSTALLER, seq: 1 });
+  assert.ok(tightView(tight));
+  assert.equal(nextLabel(tight), 'Continue');
+});
+
+test('C1: while the answer is on its way the question is shut: no other row, no second answer', () => {
+  const s = answering();
+  assert.equal(then(s, { type: 'choose', choice: NONE_OF_THESE }), s);
+  assert.equal(then(s, { type: 'answer' }), s);
+});
+
+test('C1: "None of these" ends in declined, with the job to discard, and is not a cancel', () => {
+  const s = then(asking(), { type: 'choose', choice: NONE_OF_THESE }, { type: 'answer' });
+  assert.equal(s.phase, 'declined');
+  assert.equal(s.orphan, OUT_ASK.job);
+  assert.equal(s.outcome, null);
+  assert.equal(isBusy(s), false);
+  assert.equal(archiveInstall(s), null);
+  assert.equal(then(s, { type: 'pick', file: '/a/two.zip' }).orphan, null);
+});
+
+test('C1: reset closes the question, and a late reply to it is dropped, also after a new pick', () => {
+  const left = then(answering(), { type: 'reset' });
+  assert.equal(left.phase, 'idle');
+  assert.equal(left.choice, null);
+  assert.equal(left.resolving, false);
+  for (const s of [left, then(left, { type: 'pick', file: '/a/two.zip' }, { type: 'planned', plan: PLAN_SMALL, seq: 2 })]) {
+    assert.equal(then(s, { type: 'outcome', outcome: OUT_GAME, seq: 1 }), s);
+    assert.equal(then(s, { type: 'failed', issue: { kind: 'disk_full' }, seq: 1 }), s);
+  }
+  // the question of a second file is not answered by the reply to the first
+  const second = then(left, { type: 'pick', file: '/a/two.zip' }, { type: 'planned', plan: PLAN_SMALL, seq: 2 }, { type: 'outcome', outcome: OUT_ASK, seq: 2 }, { type: 'answer' });
+  assert.equal(second.phase, 'asking');
+  assert.equal(then(second, { type: 'outcome', outcome: OUT_GAME, seq: 1 }), second);
+  assert.equal(then(second, { type: 'failed', issue: { kind: 'busy' }, seq: 1 }), second);
+});
+
+test('C1: an ask that comes after a cancel is cancelled, with the job to discard', () => {
+  const s = then(working(), { type: 'cancel' }, { type: 'outcome', outcome: OUT_ASK, seq: 1 });
+  assert.equal(s.phase, 'cancelled');
+  assert.equal(s.orphan, OUT_ASK.job);
+});
+
+test('C7: busy keeps the question and its choice and can be answered again; every other failure ends it', () => {
+  const busy = then(answering(), { type: 'failed', issue: { kind: 'busy' }, seq: 1 });
+  assert.equal(busy.phase, 'asking');
+  assert.equal(busy.choice, EDITOR);
+  assert.equal(busy.resolving, false);
+  assert.equal(busy.outcome.job, OUT_ASK.job);
+  assert.equal(askView(busy).notice, 'Another install is still running');
+  assert.doesNotMatch(JSON.stringify(askView(busy)), /choose the file again/i, 'untrue here: the question is still open');
+  const again = then(busy, { type: 'answer' });
+  assert.equal(again.resolving, true);
+  assert.equal(askView(again).notice, null, 'the new answer takes the old notice away');
+  assert.equal(then(again, { type: 'outcome', outcome: OUT_GAME, seq: 1 }).phase, 'placed');
+  for (const [issue] of ISSUES.filter(([i]) => i.kind !== 'busy')) {
+    const s = then(answering(), { type: 'failed', issue, seq: 1 });
+    assert.equal(s.phase, 'failed', issue.kind);
+    assert.deepEqual(s.issue, issue);
+    assert.equal(s.resolving, false);
+  }
+});
+
+test('the words of the question: the legend, a line for each kind with its size, and the last row (T40..T42, VW20, VW23)', () => {
+  const v = askView(asking());
+  assert.equal(v.legend, 'vuretro found more than one thing it could use. Which one is the game?');
+  assert.deepEqual(v.rows, [
+    { value: 'Installer Pack/Setup.exe', path: 'Installer Pack/Setup.exe', line2: 'Installer \u00b7 1.2 GB' },
+    { value: 'Game/SampleArena.exe', path: 'Game/SampleArena.exe', line2: 'Game program \u00b7 48 MB' },
+    { value: EDITOR, path: EDITOR, line2: 'Game program \u00b7 12 MB' },
+  ]);
+  assert.deepEqual(v.none, { value: NONE_OF_THESE, label: 'None of these' });
+  assert.equal(v.choice, 'Installer Pack/Setup.exe');
+  assert.equal(v.locked, false);
+  assert.equal(v.notice, null);
+  assert.equal(askView(answering()).locked, true);
+  const disc = placed({ ...OUT_ASK, choices: [{ rel: 'game.iso', size: 4.7e9, what: 'disc', preselected: true }] });
+  assert.equal(askView(disc).rows[0].line2, 'Disc image \u00b7 4.7 GB');
+  for (const s of [newArchive(), working(), placed(OUT_GAME)]) assert.equal(askView(s), null);
+});
+
+test('the note after a cancel and after "None of these" (T18, T43)', () => {
+  const declined = then(asking(), { type: 'choose', choice: NONE_OF_THESE }, { type: 'answer' });
+  assert.equal(infoNote(declined), 'Nothing was added. The unpacked files were deleted.');
+  const cancelled = then(working(), { type: 'cancel' }, { type: 'failed', issue: { kind: 'cancelled' }, seq: 1 });
+  assert.equal(infoNote(cancelled), 'Unpacking was cancelled. The partial files were deleted.');
+  for (const s of [newArchive(), working(), asking(), placed(OUT_GAME)]) assert.equal(infoNote(s), null);
+});
+
+test('C5: the assumed size is the figure with the margin, space.needed (REQ-WIZA-32)', () => {
+  const plan = { ...PLAN_ASSUMED, unpacked_bytes: 5e9, space: { ...PLAN_ASSUMED.space, needed: 6.5e9 } };
+  assert.equal(workingView(working(plan)).assumed, 'The size could not be read; about 6.5 GB is assumed');
+});
+
+test('a file under 1 MB is said in KB, never as "0 MB" (T41), by the size rule of the app', () => {
+  assert.equal(sizeText(340e3), '340 KB');
+  assert.equal(sizeText(12), '1 KB');
+  assert.equal(sizeText(1e6), '1 MB');
+});
+
+test('a job is held in the question and by a result, and nowhere else (C2)', () => {
+  assert.equal(heldJob(asking()), OUT_ASK.job);
+  assert.equal(heldJob(answering()), OUT_ASK.job);
+  assert.equal(heldJob(placed(OUT_GAME)), OUT_GAME.job);
+  for (const s of [newArchive(), working(), then(asking(), { type: 'reset' }), then(asking(), { type: 'choose', choice: NONE_OF_THESE }, { type: 'answer' })]) assert.equal(heldJob(s), null);
 });

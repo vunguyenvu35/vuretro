@@ -88,15 +88,16 @@ export function nameValid(name) {
   return n.length > 0 && n.length <= 120 && !/[\u0000-\u001f]/.test(n);
 }
 
-/** Whether the person can go on from the current step; `why` says what is missing when not. */
-export function canGoNext(w) {
+/** Whether the person can go on from the current step; `why` says what is missing when not.
+ * `asking`: the question about an archive is open (lib/pcarchive.js); a row is always chosen, so Next answers. */
+export function canGoNext(w, { asking = false } = {}) {
   switch (w.step) {
     case 'agreement':
       return w.accepted ? { ok: true } : { ok: false, why: 'Tick the box to go on' };
     case 'advanced':
       return sizeValid(w) ? { ok: true } : { ok: false, why: `The size is a number from ${SIZE_MIN} to ${SIZE_MAX} for each side` };
     case 'requirements':
-      return w.installer ? { ok: true } : { ok: false, why: 'Choose the installer of the game' };
+      return w.installer || asking ? { ok: true } : { ok: false, why: 'Choose the installer of the game' };
     case 'destination':
       return nameValid(w.name) ? { ok: true } : { ok: false, why: 'Give the game a name' };
     case 'install':

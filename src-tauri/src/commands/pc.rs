@@ -203,10 +203,12 @@ pub async fn resolve_pc_archive(
         .map_err(join_issue)?
 }
 
-/// WIZ-ARCHIVE: remove the unpacked files of a job that will not be installed (idempotent).
+/// WIZ-ARCHIVE: remove the unpacked files of a job that will not be installed (idempotent). Off the
+/// main thread: it deletes many files, and it waits for an answer that is being read.
 #[tauri::command]
-pub fn discard_pc_archive(shell: State<'_, Shell>, job: String) {
-    shell.app.discard_pc_archive(&job);
+pub async fn discard_pc_archive(shell: State<'_, Shell>, job: String) -> Result<(), String> {
+    let core = shell.app.clone();
+    blocking(move || core.discard_pc_archive(&job)).await
 }
 
 /// WIZ-ARCHIVE: install what the unpacked archive holds; the lines of progress go to the page
@@ -243,4 +245,21 @@ pub async fn storage_report(
 pub async fn clean_storage(shell: State<'_, Shell>, name: String) -> Result<u64, String> {
     let app = shell.app.clone();
     blocking(move || app.clean_storage(&name)).await?
+}
+
+#[cfg(test)]
+mod tests {
+    /// WIZ-ARCHIVE, C9: a discard deletes many files and may wait for an answer that is being read,
+    /// so it never runs on the main thread, where the window would stand still.
+    #[test]
+    fn a_discard_does_not_run_on_the_main_thread() {
+        let src = include_str!("pc.rs");
+        let from = src
+            .find("pub async fn discard_pc_archive(")
+            .expect("the command is async");
+        let body = &src[from..];
+        let body = &body[..body.find("\n}").unwrap()];
+        assert!(body.contains("blocking(move || "), "{body}");
+        assert!(body.contains("Result<(), String>"), "{body}");
+    }
 }

@@ -367,8 +367,8 @@ let mockNative = playingRoute ? [{ id: 'sample-native', name: 'Sample Native Gam
 // "#archive=<name>" in the address gives the wizard an archive to take (WIZ-ARCHIVE step 5a); "#archive" alone is
 // "arena". Names: arena (a 17.6 GB installed game), small (100 MB, 7z), rar (17.6 GB rar), installer,
 // disc, tight (an installer with little room left), assumed (size unknown), moved (staging beside the library),
-// nobytes (no byte counts), fail-<kind> (an issue of the table of screen-spec 6, e.g. fail-disk_full), and the
-// extra word "hold" (stays at a third until Cancel) or "rtfail" (the runtimes could not be added).
+// nobytes (no byte counts), ask (the question, with five rows), fail-<kind> (an issue of the table of screen-spec 6, e.g. fail-disk_full), and the
+// extra word "hold" (stays at a third until Cancel), "busy" (the first answer to the question meets another install) or "rtfail" (the runtimes could not be added).
 const MOCK_INSPECT_KINDS = ['not_readable', 'protected', 'split', 'nested', 'no_windows_program', 'name_in_use', 'not_enough_space', 'too_many_entries', 'unsupported_format', 'unsupported_disc', 'busy'];
 function pickArchiveScenario(hash) {
   const m = /archive(?:=([\w-]+))?/.exec(hash);
@@ -386,6 +386,7 @@ function pickArchiveScenario(hash) {
     assumed: { plan: F.PLAN_ASSUMED, outcome: F.OUT_GAME },
     moved: { plan: F.PLAN_MOVED, outcome: F.OUT_GAME },
     nobytes: { plan: F.PLAN_BIG, outcome: F.OUT_GAME, noBytes: true },
+    ask: { plan: F.PLAN_SMALL, outcome: F.OUT_ASK_MANY },
   }[name];
   if (sc) return { ...base, ...sc, file: sc.plan.file };
   const kind = name.startsWith('fail-') ? name.slice(5) : null;
@@ -394,6 +395,7 @@ function pickArchiveScenario(hash) {
 }
 const archiveScenario = typeof location !== 'undefined' ? pickArchiveScenario(location.hash) : null;
 let mockArchiveCancel = false;
+let mockAnswerBusy = typeof location !== 'undefined' && /archive=ask.*busy/.test(location.hash);
 const archiveListeners = new Set();
 /** The progress events of the mock unpack: returns the function that unsubscribes. */
 export function mockArchiveListen(fn) {
@@ -548,6 +550,17 @@ const mock = {
       }
     }
     return sc.outcome;
+  },
+  // the answer to the question, by the kind of the row
+  resolve_pc_archive: async ({ job, choice }) => {
+    await new Promise((r) => setTimeout(r, 400));
+    if (mockAnswerBusy) {
+      mockAnswerBusy = false;
+      throw { kind: 'busy' };
+    }
+    if (/setup[^/]*$/i.test(choice)) return { ...F.OUT_INSTALLER, job, rel: choice };
+    if (/\.iso$/i.test(choice)) return { ...F.OUT_DISC, job, rel: choice };
+    return { ...F.OUT_GAME, job, program_rel: choice };
   },
   cancel_pc_archive: async () => { mockArchiveCancel = true; },
   discard_pc_archive: async () => {},
