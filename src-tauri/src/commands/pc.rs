@@ -253,7 +253,9 @@ mod tests {
     /// so it never runs on the main thread, where the window would stand still.
     #[test]
     fn a_discard_does_not_run_on_the_main_thread() {
+        // only the code: the strings of this test are in the file too
         let src = include_str!("pc.rs");
+        let src = &src[..src.find("#[cfg(test)]").unwrap()];
         let from = src
             .find("pub async fn discard_pc_archive(")
             .expect("the command is async");
