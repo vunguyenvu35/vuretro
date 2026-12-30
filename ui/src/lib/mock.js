@@ -34,6 +34,8 @@ const noiseCovers = typeof location !== "undefined" && location.hash.includes("n
 // "#home,onesys" leaves the library with Neo Geo games only (UI-40)
 const oneSystem = typeof location !== "undefined" && location.hash.includes("onesys");
 const noSystems = typeof location !== "undefined" && location.hash.includes("nosys");
+// "#unfinished": Disk space has an install that did not finish; what is cleaned is noted, and refusals can be set (WIZ-ARCHIVE-CRASH)
+const unfinishedMock = typeof location !== "undefined" && /[#,]unfinished/.test(location.hash) ? (globalThis.mockUnfinished = { cleaned: [], gone: false, refusal: null, installFails: null }) : null;
 // PC-QUICKEXIT-1: "#quickexit=onlinefix" (or steam, unknown, long) sends one game-exited with a quick exit (ADR-007) once the
 // page listens, as the backend does after a Windows game closed by itself right after it started; "long" also gives the
 // Windows game a 95-character title. Without it the mock sends no game-exited at all.
@@ -497,7 +499,7 @@ const mock = {
   import_gptk: async () => 'The Game Porting Toolkit is imported.',
   remove_pc_engine: async () => {},
   storage_report: async () => ({
-    total: 9_200_000_000,
+    total: unfinishedMock ? 11_600_000_000 : 9_200_000_000,
     items: [
       ...(['stopped', 'starting', 'signedOut', 'ready'].includes(steamNow.state) ? [{ group: 'steam', label: 'Steam (with its games)', bytes: 2_300_000_000, clean: null }] : []),
       { group: 'games', label: 'sample-tycoon', bytes: 6_600_000_000, clean: null },
@@ -505,13 +507,22 @@ const mock = {
       { group: 'leftover', label: 'sample-runner', bytes: 1_100_000_000, clean: 'leftover:sample-runner' },
       { group: 'cleanable', label: 'Engine copies (made again when a game needs them)', bytes: 1_000_000_000, clean: 'engine-copies' },
       { group: 'leftover', label: 'sample-rally', bytes: 312_000_000, clean: 'leftover:sample-rally' },
+      // an install that vuretro did not finish (WIZ-ARCHIVE-CRASH)
+      ...(unfinishedMock && !unfinishedMock.gone ? [{ group: 'unfinished', label: 'sample-odyssey', bytes: 2_400_000_000, clean: 'leftover:sample-odyssey' }] : []),
     ],
   }),
-  clean_storage: async () => 1_000_000_000,
+  clean_storage: async ({ name }) => {
+    unfinishedMock?.cleaned.push(name);
+    if (unfinishedMock?.refusal) throw unfinishedMock.refusal;
+    if (name !== 'leftover:sample-odyssey') return 1_000_000_000;
+    if (unfinishedMock) unfinishedMock.gone = true;
+    return 2_400_000_000;
+  },
   set_pc_install_agreed: async () => {},
   inspect_pc_installer: async ({ file }) => ({ file, name: 'Sample Game', kind: 'inno', silent: true, size: 123456789, preinstalled: false }),
   install_pc_game: async ({ file, profile }) => {
     await new Promise((r) => setTimeout(r, 1200));
+    if (unfinishedMock?.installFails) throw unfinishedMock.installFails;
     return {
       entry: '/roms/pc/' + (profile.name || 'Sample Game') + '.pcgame',
       program: 'C:\\Program Files\\Sample\\game.exe',

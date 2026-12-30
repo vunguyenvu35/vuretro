@@ -16,7 +16,7 @@ use super::gptk;
 use super::install_mark;
 use super::installer::offline_dirs;
 use super::installer_kind::{self, Kind};
-use super::native_installer::{find_tool, run, search_path};
+use super::native_installer::{find_tool, run, search_path, surely_unused};
 use super::pc_profile;
 use super::pc_recipes::{self, Recipe};
 use super::pe_info;
@@ -4296,12 +4296,13 @@ fn install_game_with(
 }
 
 /// Why an install does not start when its folder is there already (REQ-LO-16).
-fn folder_taken(root: &Path, name: &str, id: &str) -> String {
+fn folder_taken(paths: &Paths, root: &Path, name: &str, id: &str) -> String {
     let unfinished = matches!(
         install_mark::state(root),
         install_mark::State::Unfinished(_)
     );
-    if unfinished && !super::storage::is_kept(root) {
+    // Disk space is named only when it lists the folder
+    if unfinished && !super::storage::is_kept(root) && surely_unused(paths, id) {
         return format!(
             "An earlier install of \"{name}\" did not finish. Choose another name, or clean it in Settings > Data > Disk space if it is listed there."
         );
@@ -4314,6 +4315,7 @@ fn folder_taken(root: &Path, name: &str, id: &str) -> String {
 /// Make the folder of a game that is installed now, with the mark that is held until the install
 /// ends. Without the mark there is no install (REQ-LO-19): only the empty folder is taken back.
 fn begin_install(
+    paths: &Paths,
     root: &Path,
     name: &str,
     id: &str,
@@ -4334,7 +4336,9 @@ fn begin_install(
     match std::fs::create_dir(root) {
         Ok(()) => {}
         // made since the first look, while an engine was fetched
-        Err(e) if e.kind() == ErrorKind::AlreadyExists => return Err(folder_taken(root, name, id)),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+            return Err(folder_taken(paths, root, name, id))
+        }
         Err(e) => return Err(refuse(e)),
     }
     install_mark::hold(root, wine).map_err(|e| {
@@ -4383,7 +4387,7 @@ fn install_game_logged(
         ));
     }
     if root.exists() {
-        return Err(folder_taken(&root, &name, &id));
+        return Err(folder_taken(paths, &root, &name, &id));
     }
     // the person's word, else the guess of the app (a disc image holds an installer)
     let copied = match &start {
@@ -4397,7 +4401,7 @@ fn install_game_logged(
     // said first, so that the person and the log of a failure know which engine was asked for
     log(&engines::describe(profile.engine.as_deref()));
     let wine = engines::locate_or_fetch(paths, profile.engine.as_deref(), log)?;
-    let mark = begin_install(&root, &name, &id, &wine)?;
+    let mark = begin_install(paths, &root, &name, &id, &wine)?;
     // a disc image is unpacked beside the game's folder for the installer to read; the image
     // stays what the profile remembers
     let staging = root.with_file_name(format!(".iso-{id}"));
@@ -5812,6 +5816,10 @@ exit 0
         ));
 
         std::fs::write(root.join("half"), "installed").unwrap();
+        // the library is known to be whole, so Disk space lists the folder
+        std::fs::write(paths.settings_file(), "{}").unwrap();
+        std::fs::create_dir_all(paths.roms_dir().join("nes")).unwrap();
+        std::fs::write(paths.roms_dir().join("nes/a.nes"), "x").unwrap();
         let before = crate::archive::fixtures::listing(&root);
         let e = install_game(&paths, &setup, &profile, &entries, &|_| {}).unwrap_err();
         assert_eq!(
@@ -5830,6 +5838,10 @@ exit 0
         let (dir, paths, setup, profile) = mark_world("taken");
         let root = paths.native_dir().join("pc/road-rash");
         std::fs::create_dir_all(&root).unwrap();
+        // the library is known to be whole: that is not the reason
+        std::fs::write(paths.settings_file(), "{}").unwrap();
+        std::fs::create_dir_all(paths.roms_dir().join("nes")).unwrap();
+        std::fs::write(paths.roms_dir().join("nes/a.nes"), "x").unwrap();
         let refused = || {
             let before = crate::archive::fixtures::listing(&root);
             let e = install_game(&paths, &setup, &profile, &dir.join("roms/pc"), &|_| {});
@@ -5872,7 +5884,9 @@ exit 0
         let root = dir.join("pc/road-rash");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("save"), "mine").unwrap();
-        let e = begin_install(&root, "Road Rash", "road-rash", Path::new("/x/wine")).unwrap_err();
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let wine = Path::new("/x/wine");
+        let e = begin_install(&paths, &root, "Road Rash", "road-rash", wine).unwrap_err();
         assert!(e.contains("is still there and may hold its saves"), "{e}");
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
         std::fs::remove_dir_all(dir).unwrap();

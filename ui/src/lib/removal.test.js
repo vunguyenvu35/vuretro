@@ -121,6 +121,6 @@ test('Disk space names the group, and has no other way to the call than through 
   const page = readFileSync(new URL('../components/Storage.svelte', import.meta.url), 'utf8');
   assert.match(page, /unfinished: 'Installs that did not finish',/);
   assert.match(page, /unfinished: 'Vuretro closed before these installs were finished\. The games are not in the library\.',/);
-  assert.match(page, /askThenClean\(item, formatBytes, confirmDialog, \(name\) => api\.cleanStorage\(name\)\)/);
+  assert.match(page, /askThenClean\(item, formatBytes, confirmDialog, \(name\) => \{\s+busy = true;\s+return api\.cleanStorage\(name\);\s+\}\)/);
   assert.equal(page.split('cleanStorage').length, 2, 'one place calls it');
 });

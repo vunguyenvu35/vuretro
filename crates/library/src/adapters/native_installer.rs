@@ -1,4 +1,4 @@
-use crate::scan::{scan_listed, Listing};
+use crate::scan::{scan_listed, GameEntry, Listing};
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -206,6 +206,40 @@ fn unread(folder: &Path, listing: Listing, may_be_empty: bool) -> Option<String>
     Some(format!("{shown}, {why}"))
 }
 
+/// The games in the app's own library and in the linked folder. An error: they are not all known, with
+/// the reason for the log when a folder is it.
+fn known_games(paths: &Paths) -> Result<Vec<GameEntry>, Option<String>> {
+    if super::storage::link_is_unsaved(paths) {
+        return Err(None);
+    }
+    let linked = super::store::linked_folder_on_disk(paths)
+        .ok_or(None)?
+        .map(PathBuf::from);
+    let roms = paths.roms_dir();
+    let (mut games, listing) = scan_listed(&roms);
+    // an empty library of its own is normal for someone who links a folder
+    let mut reason = unread(&roms, listing, linked.is_some());
+    if let Some(linked) = &linked {
+        let (more, listing) = scan_listed(linked);
+        games.extend(more);
+        reason = reason.or_else(|| unread(linked, listing, false));
+    }
+    match reason {
+        None => Ok(games),
+        reason => Err(reason),
+    }
+}
+
+/// Whether the games are all known and none uses the folder `native/pc/<id>`: only then Disk space
+/// offers that folder for cleaning.
+pub(super) fn surely_unused(paths: &Paths, id: &str) -> bool {
+    known_games(paths).is_ok_and(|games| {
+        !games
+            .iter()
+            .any(|g| g.system == "windows" && super::wine_installer::game_id(&g.path) == id)
+    })
+}
+
 impl RoadRashInstaller {
     pub fn new(paths: Paths) -> Self {
         RoadRashInstaller {
@@ -226,22 +260,16 @@ impl RoadRashInstaller {
     /// whole (SCAN-UNREADABLE-1), or one of them has a Windows game that is not among `library_pc`.
     /// Nor is it known while a linked folder waits to be saved (R16).
     fn if_complete<'a>(&self, library_pc: Option<&'a [PathBuf]>) -> Option<&'a [PathBuf]> {
-        if super::storage::link_is_unsaved(&self.paths) {
-            return None;
-        }
-        let linked = super::store::linked_folder_on_disk(&self.paths)?.map(PathBuf::from);
-        let roms = self.paths.roms_dir();
-        let (mut games, listing) = scan_listed(&roms);
-        // an empty library of its own is normal for someone who links a folder
-        let mut reason = unread(&roms, listing, linked.is_some());
-        if let Some(linked) = &linked {
-            let (more, listing) = scan_listed(linked);
-            games.extend(more);
-            reason = reason.or_else(|| unread(linked, listing, false));
-        }
-        let whole = reason.is_none();
-        self.tell_unread(reason);
-        let library = library_pc.filter(|_| whole)?;
+        let games = match known_games(&self.paths) {
+            Ok(games) => games,
+            Err(None) => return None,
+            Err(reason) => {
+                self.tell_unread(reason);
+                return None;
+            }
+        };
+        self.tell_unread(None);
+        let library = library_pc?;
         let listed: std::collections::HashSet<&PathBuf> = library.iter().collect();
         games
             .iter()

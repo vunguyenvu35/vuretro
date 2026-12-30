@@ -1,6 +1,6 @@
-// What the confirmation boxes say when a Windows game is removed from the library and when the
-// folder that a removed game left behind is cleaned (docs/01-business-analysis/spec/pc-game-removal.md). Wording only: the
-// components show it, the backend does the deleting.
+// What the confirmation boxes say when a Windows game is removed from the library and when something is cleaned in Disk
+// space (docs/01-business-analysis/spec/pc-game-removal.md), and that nothing is cleaned without a yes to them. The
+// components show the words, the backend does the deleting.
 
 /** A game of the system "PC (Windows)": it has a Windows of its own, with its saves inside. */
 export const isWindowsGame = (g) => g.system === 'windows';
@@ -61,4 +61,48 @@ export function leftoverCopy(item, formatBytes) {
     confirmLabel: 'Clean',
     danger: true,
   };
+}
+
+/** The box asked before an install that did not finish is cleaned (docs/03-design/WIZ-ARCHIVE-CRASH/screen-spec.md). */
+function unfinishedCopy(item, formatBytes) {
+  return {
+    title: `Clean “${item.label}”?`,
+    message: [
+      'This install did not finish, so the game is not in the library.',
+      `• Gives back about ${formatBytes(item.bytes)}.`,
+      '• Deletes what was installed so far.',
+    ].join('\n'),
+    warn: `If you already played it from its installer, those saves are deleted too. ${SAVES_GONE}`,
+    note: 'The file or folder you installed from is not touched.',
+    confirmLabel: 'Clean',
+    danger: true,
+  };
+}
+
+/** The box asked before something that the app makes again is cleaned. */
+function madeAgainCopy(item, formatBytes) {
+  return {
+    title: `Clean “${item.label}”?`,
+    message: [
+      `• Gives back about ${formatBytes(item.bytes)}.`,
+      '• Nothing of yours is lost: the app makes it again when a game needs it, which takes a moment.',
+      '• Close any game that is running first.',
+    ].join('\n'),
+    confirmLabel: 'Clean',
+  };
+}
+
+const CLEAN_COPY = { leftover: leftoverCopy, unfinished: unfinishedCopy, cleanable: madeAgainCopy };
+
+/** The box for a row of the disk report, by its group (the clean names of two groups are alike); null: no such box. */
+export const cleanCopy = (item, formatBytes) => CLEAN_COPY[item.group]?.(item, formatBytes) ?? null;
+
+/**
+ * Ask, and clean only after a yes: `ask(copy)` resolves to true for it, `clean(name)` to the room given back.
+ * Resolves to that room, or to null when nothing was cleaned.
+ */
+export async function askThenClean(item, formatBytes, ask, clean) {
+  const copy = cleanCopy(item, formatBytes);
+  if (!copy || (await ask(copy)) !== true) return null;
+  return clean(item.clean);
 }

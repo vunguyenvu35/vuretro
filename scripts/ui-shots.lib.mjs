@@ -4,6 +4,7 @@ import { extname } from 'node:path';
 import { homeScale, TILE, PITCH, CAPTION_TOP, FOCUS_SCALE } from '../ui/src/lib/homeLayout.js';
 import { DATA_SCENARIOS, dataHash } from './ui-shots.datanotices.mjs';
 import { BACKUP_SCENARIOS, isBackupScenario } from './ui-shots.backup.mjs';
+import { UNFINISHED_SCENARIOS, isUnfinishedScenario } from './ui-shots.unfinished.mjs';
 import { STEAM_OPENING_SCENARIOS, steamOpeningHash } from './ui-shots.steamopen.mjs';
 import { PLAY_LOCK_SCENARIOS, playLockHash } from './ui-shots.playlock.mjs';
 import { STEAM_PLAY_SCENARIOS, STEAM_OPEN_SCENARIOS, steamPlayHash } from './ui-shots.steamplay.mjs';
@@ -116,6 +117,7 @@ export function listScenarios() {
     'library:details:steam-updating',
     'library:windows-macros',
     'library:archive-ask',
+    ...UNFINISHED_SCENARIOS,
     'library:gone-settings',
     'library:gone-controls',
     'library:gone-macros',
@@ -189,6 +191,7 @@ export function bootUrl(base, sc) {
   if (sc.kind === 'library' && sc.tab === 'menu' && sc.variant === 'blocked') return `${base}/#library,nobios`;
   const pl = playLockHash(sc);
   if (pl) return `${base}/#${pl}`;
+  if (isUnfinishedScenario(sc)) return `${base}/#library,unfinished`;
   if (isBackupScenario(sc)) return `${base}/#library,backupmock${sc.variant === 'backup-fits' ? ',steam=stopped,steamgames' : ''}`;
   const dn = dataHash(sc);
   if (dn) return `${base}/#${dn}`;
