@@ -68,3 +68,13 @@ test('the page uses them: after "Replaces", 20 s for Back up and Restore, 8 s fo
   const dialog = readFileSync(new URL('../components/ConfirmDialog.svelte', import.meta.url), 'utf8');
   assert.match(dialog, /\.msg \{[^}]*overflow-wrap: anywhere/);
 });
+
+// BACKUP-SYSTEM-1, B4: the backend answers with an object, and an error of the file window is still a text
+test('the page shows the text of a refused or failed backup', () => {
+  const page = readFileSync(new URL('../components/Backup.svelte', import.meta.url), 'utf8');
+  const shown = page.match(/toast\((.+), 'error', errorMs\)/)[1];
+  const say = new Function('e', `return ${shown}`);
+  assert.equal(say({ code: 'failed', game: null, text: 'one\ntwo', cards_kept: [], left_out: [] }), 'one\ntwo');
+  assert.equal(say('plain'), 'plain');
+  assert.equal(say(new Error('broken')), 'Error: broken');
+});

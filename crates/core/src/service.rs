@@ -1,7 +1,7 @@
 //! Use cases of the app. `App` owns the in-memory state and talks to the outside world
 //! only through the ports in `ports`, so everything here runs in tests with fakes.
 
-use crate::backup::{self, BackupContents, BackupOptions, BackupSummary};
+use crate::backup::{self, BackupContents, BackupError, BackupOptions, BackupSummary};
 use crate::detect;
 use crate::model::{
     assess, CoreChoice, CoreOptionView, MachineInfo, NativeGame, NativeGameView, ScopedControls,
@@ -459,14 +459,15 @@ impl App {
         &self,
         dest: &str,
         options: BackupOptions,
-    ) -> Result<BackupSummary, String> {
-        self.archive()?.create_backup(
+    ) -> Result<BackupSummary, BackupError> {
+        let made = self.archive()?.create_backup(
             Path::new(dest),
             &options.includes(),
             options.saves,
             env!("CARGO_PKG_VERSION"),
             now(),
-        )
+        );
+        Ok(made?)
     }
 
     /// What a backup file holds, before restoring it.
@@ -479,7 +480,7 @@ impl App {
     /// Restore a backup. A safety copy of the current state is made first, next to the data
     /// (`backups/before-restore-<time>.zip`), and what the app holds in memory is reloaded.
     /// A refused restore removes that copy again, so it must never have the name of another one.
-    pub fn restore_backup(&self, src: &str) -> Result<BackupSummary, String> {
+    pub fn restore_backup(&self, src: &str) -> Result<BackupSummary, BackupError> {
         let archive = self.archive()?;
         let contents = self.inspect_backup(src)?;
         let copies = self.paths.data_dir().join("backups");
@@ -487,7 +488,7 @@ impl App {
             .map(|time| copies.join(format!("before-restore-{time}.zip")))
             // a link that leads nowhere has its name too
             .find(|path| std::fs::symlink_metadata(path).is_err())
-            .ok_or("no free name for the copy")?;
+            .ok_or_else(|| "no free name for the copy".to_string())?;
         let safety = archive
             .create_backup(
                 &safety,
@@ -504,7 +505,7 @@ impl App {
             .map_err(|e| backup::no_safety_copy(&e))?;
         let summary = archive
             .restore_backup(Path::new(src), Path::new(&safety.path))
-            .map_err(|e| e.text)?;
+            .map_err(|e| e.text)?; // B4: the rest of it
         *self.settings.lock().unwrap() = self.store.load_settings();
         *self.meta.lock().unwrap() = self.store.load_meta();
         Ok(summary)

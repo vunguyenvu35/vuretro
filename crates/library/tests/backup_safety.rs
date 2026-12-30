@@ -133,7 +133,7 @@ fn without_a_whole_safety_copy_nothing_is_restored() {
     fs::create_dir_all(b.at("backups")).unwrap();
     chmod(&b.at("backups"), 0o555);
     let before = files(&b.paths);
-    assert_eq!(b.app.restore_backup(&b.zip()).unwrap_err(), NO_COPY);
+    assert_eq!(b.app.restore_backup(&b.zip()).unwrap_err().text, NO_COPY);
     assert_eq!(files(&b.paths), before);
     chmod(&b.at("backups"), 0o755);
 
@@ -231,7 +231,14 @@ fn a_restore_that_would_replace_what_was_not_copied_changes_nothing() {
             .restore_backup(&b.zip())
             .expect_err(&format!("case {n}"));
         let first = "Nothing was restored, and nothing was changed";
-        assert_eq!(e, format!("{first}\n{told}"), "case {n}");
+        assert_eq!(e.text, format!("{first}\n{told}"), "case {n}");
+        // the same places as data, to show the first one in its folder
+        assert!(!e.left_out.is_empty(), "case {n}");
+        for lost in &e.left_out {
+            assert!(e.text.contains(&lost.place), "case {n}: {lost:?}");
+            assert_eq!(lost.show, Some(b.at(&lost.path).display().to_string()));
+        }
+        assert!(e.cards_kept.is_empty());
         assert_eq!(files(&b.paths), before, "case {n}");
         assert_eq!(outside(&b), outside_before, "case {n}");
     }
@@ -339,7 +346,7 @@ fn a_refused_restore_leaves_no_copy_behind() {
     chmod(&b.at("saves/a.srm"), 0o000);
     let (before, copies) = (files(&b.paths), b.copies());
     for _ in 0..2 {
-        let e = b.app.restore_backup(&b.zip()).unwrap_err();
+        let e = b.app.restore_backup(&b.zip()).unwrap_err().text;
         assert!(e.starts_with("Nothing was restored, and nothing"), "{e}");
         assert!(b.copies() == copies, "{:?}", b.copies().keys());
         assert_eq!(files(&b.paths), before);
@@ -347,7 +354,7 @@ fn a_refused_restore_leaves_no_copy_behind() {
 
     // it stops while it writes: the copy is needed
     chmod(&b.at("saves/a.srm"), 0o444);
-    let e = b.app.restore_backup(&b.zip()).unwrap_err();
+    let e = b.app.restore_backup(&b.zip()).unwrap_err().text;
     assert!(e.starts_with("cannot write "), "{e}");
     assert_eq!(b.copies().len(), copies.len() + 1);
     // and after one that works
@@ -409,7 +416,11 @@ fn covers_that_the_backup_does_not_name_are_not_replaced_uncopied() {
     }
     zip.finish().unwrap();
     let before = files(&b.paths);
-    let e = b.app.restore_backup(odd.to_str().unwrap()).unwrap_err();
+    let e = b
+        .app
+        .restore_backup(odd.to_str().unwrap())
+        .unwrap_err()
+        .text;
     assert!(e.contains("Cover pictures (covers/a.png)"), "{e}");
     assert_eq!(files(&b.paths), before);
 

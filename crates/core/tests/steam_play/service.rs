@@ -195,6 +195,22 @@ fn play(a: &App) -> Result<Option<vuretro_core::service::Running>, SteamIssue> {
     a.play_steam_game(KEY, &|l| lines.lock().unwrap().push(l.to_string()))
 }
 
+/// `a` with a Steam that has one game; its launch waits for `hold` (for `data_work`).
+pub fn with_a_steam_game(a: App, hold: Option<Arc<AtomicBool>>) -> App {
+    let (_, s) = steam_world();
+    s.0.lock().unwrap().hold = hold;
+    a.with_steam(Box::new(s))
+}
+
+/// Play that game to its end.
+pub fn play_the_steam_game(a: &App) -> Result<(), IssueKind> {
+    let running = play(a).map_err(|e| e.kind)?;
+    if let Some(running) = running {
+        a.wait_for_exit(running);
+    }
+    Ok(())
+}
+
 fn play_secs(f: &Fake, key: &str) -> u64 {
     f.0.lock().unwrap().meta.get(key).map_or(0, |m| m.play_secs)
 }

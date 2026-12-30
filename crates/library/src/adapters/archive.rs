@@ -291,7 +291,11 @@ impl ZipBackup {
             Ok(()) => Ok(done),
             Err(text) => {
                 let cards_kept = done.cards_kept;
-                Err(RestoreFailed { text, cards_kept })
+                Err(RestoreFailed {
+                    text,
+                    cards_kept,
+                    ..Default::default()
+                })
             }
         }
     }

@@ -23,6 +23,9 @@ use vuretro_settings::GameSettings;
 #[path = "play_lock/service.rs"]
 mod play_lock;
 // STEAM-1 slice 3: Play through Steam (the fakes of this file are shared with it).
+// BACKUP-SYSTEM-1, B4: a game, a backup and a restore exclude one another.
+#[path = "data_work/service.rs"]
+mod data_work;
 #[path = "steam_opening/answers.rs"]
 mod steam_answers;
 #[path = "steam_opening/service.rs"]
@@ -91,8 +94,24 @@ struct World {
     backup_name: Option<String>,
     backup_includes: Vec<String>,
     safety_used: Option<String>,
+    /// What a restore stops with, after the safety copy.
+    restore_fails: Option<vuretro_core::backup::RestoreFailed>,
+    /// Runs while the archive makes a backup or restores one.
+    while_archive_works: Option<Hook>,
+    /// Runs before the play times are saved.
+    before_meta_is_saved: Option<Hook>,
     art_calls: Vec<(String, String)>,
     dat_entries: usize,
+}
+
+type Hook = Arc<dyn Fn() + Send + Sync>;
+
+/// Run a hook with the world unlocked, so that it can use the app and may panic.
+fn run_hook(f: &Fake, which: impl Fn(&World) -> Option<Hook>) {
+    let hook = which(&f.0.lock().unwrap());
+    if let Some(hook) = hook {
+        hook();
+    }
 }
 
 #[derive(Clone, Default)]
@@ -186,6 +205,7 @@ impl Store for Fake {
         self.0.lock().unwrap().meta.clone()
     }
     fn save_meta(&self, m: &HashMap<String, GameMeta>) {
+        run_hook(self, |w| w.before_meta_is_saved.clone());
         self.0.lock().unwrap().meta = m.clone();
     }
     fn load_controls(&self) -> ControlsConfig {
@@ -2000,6 +2020,7 @@ impl Archive for FakeArchive {
             includes.join(",")
         ));
         self.0 .0.lock().unwrap().cards_asked.push(cards);
+        run_hook(&self.0, |w| w.while_archive_works.clone());
         if let Some(e) = self.0 .0.lock().unwrap().backup_fails.clone() {
             return Err(e);
         }
@@ -2031,7 +2052,11 @@ impl Archive for FakeArchive {
         src: &Path,
         safety: &Path,
     ) -> Result<vuretro_core::backup::BackupSummary, vuretro_core::backup::RestoreFailed> {
+        run_hook(&self.0, |w| w.while_archive_works.clone());
         let mut w = self.0 .0.lock().unwrap();
+        if let Some(e) = w.restore_fails.clone() {
+            return Err(e);
+        }
         w.safety_used = Some(safety.to_string_lossy().into());
         w.archive_calls.push(format!("restore {}", src.display()));
         w.meta.clear(); // the restored library file has no favorites
@@ -2077,6 +2102,7 @@ fn a_backup_includes_what_was_chosen() {
     assert!(app(&ready_world())
         .create_backup("/x", BackupOptions::default())
         .unwrap_err()
+        .text
         .contains("cannot write backups"));
 }
 
@@ -2138,7 +2164,7 @@ fn a_restore_without_a_safety_copy_says_that_nothing_was_restored_and_why() {
         let f = ready_world();
         let a = backup_app(&f);
         f.0.lock().unwrap().backup_fails = Some(cause.into());
-        assert_eq!(a.restore_backup("/in/b.zip").unwrap_err(), told);
+        assert_eq!(a.restore_backup("/in/b.zip").unwrap_err().text, told);
         let calls = f.0.lock().unwrap().archive_calls.clone();
         assert!(
             calls.len() == 1 && calls[0].starts_with("create "),
@@ -2146,7 +2172,7 @@ fn a_restore_without_a_safety_copy_says_that_nothing_was_restored_and_why() {
         );
         // a backup that the person asked for is told as the archive says it
         let e = a.create_backup("/out/b.zip", BackupOptions::default());
-        assert_eq!(e.unwrap_err(), cause);
+        assert_eq!(e.unwrap_err().text, cause);
     }
 }
 
@@ -2185,7 +2211,7 @@ fn a_backup_from_a_newer_app_is_refused_before_anything_is_touched() {
     let f = ready_world();
     let a = backup_app(&f);
     f.0.lock().unwrap().backup_format = vuretro_core::backup::FORMAT + 1;
-    let err = a.restore_backup("/in/b.zip").unwrap_err();
+    let err = a.restore_backup("/in/b.zip").unwrap_err().text;
     assert!(err.contains("newer Vuretro"), "{err}");
     assert!(
         f.0.lock().unwrap().archive_calls.is_empty(),

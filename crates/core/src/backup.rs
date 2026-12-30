@@ -293,12 +293,59 @@ pub struct RestoreFailed {
     pub text: String,
     /// What had been put aside by then: the person must be told where it is.
     pub cards_kept: Vec<CardKept>,
+    /// Of a refusal: what would have been replaced and is not in the safety copy.
+    pub left_out: Vec<LeftOut>,
 }
 
 impl From<String> for RestoreFailed {
     fn from(text: String) -> Self {
-        let cards_kept = Vec::new();
-        RestoreFailed { text, cards_kept }
+        RestoreFailed {
+            text,
+            ..Default::default()
+        }
+    }
+}
+
+/// Why a backup or a restore did not happen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BackupErrorCode {
+    /// A game is open, starting or being set up.
+    GameOpen,
+    /// Another backup or restore works.
+    Working,
+    Failed,
+}
+
+/// The answer to the page when a backup or a restore did not happen.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BackupError {
+    pub code: BackupErrorCode,
+    /// The title of the game that is in the way, if it has one.
+    pub game: Option<String>,
+    /// The whole message.
+    pub text: String,
+    /// Old memory cards that a restore had put aside before it stopped.
+    pub cards_kept: Vec<CardKept>,
+    /// What a refused restore would have replaced without a copy of it.
+    pub left_out: Vec<LeftOut>,
+}
+
+impl From<RestoreFailed> for BackupError {
+    fn from(failed: RestoreFailed) -> Self {
+        BackupError {
+            code: BackupErrorCode::Failed,
+            game: None,
+            text: failed.text,
+            cards_kept: failed.cards_kept,
+            left_out: failed.left_out,
+        }
+    }
+}
+
+impl From<String> for BackupError {
+    fn from(text: String) -> Self {
+        RestoreFailed::from(text).into()
     }
 }
 
