@@ -264,7 +264,7 @@ fn a_card_that_is_not_whole_or_a_folder_is_left_out_and_told() {
     // as the page gets it
     let page = serde_json::to_value(&s.left_out[0]).unwrap();
     let want = json!({"area": "card", "console": "dreamcast", "file": "vmu_save_A1.bin", "folder": false,
-        "show": b.data(A1).to_string_lossy(), "place": A1, "why": "size"});
+        "show": b.data(A1).to_string_lossy(), "place": "Dreamcast memory card (vmu_save_A1.bin)", "why": "size"});
     assert_eq!(page, want);
     assert_eq!(s.left_out[1].console, Some(Console::Ps2));
     // the backup says so itself, with the paths in the data folder

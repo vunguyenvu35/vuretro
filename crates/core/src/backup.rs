@@ -260,7 +260,7 @@ pub struct LeftOut {
     /// The full path, to show it in its folder; none for what a backup file lists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show: Option<String>,
-    /// For reading: `Game saves (saves/snes/Zelda.srm)`; of a card only the path.
+    /// For reading: `Game saves (saves/snes/Zelda.srm)`, `PS2 memory card (Mcd001.ps2)`.
     pub place: String,
     pub why: Why,
 }
@@ -387,6 +387,17 @@ impl LeftOut {
             (None, None) => None,
         };
         if let Some((console, name)) = of_card {
+            let on = match console {
+                Console::Dreamcast => "Dreamcast",
+                Console::Ps2 => "PS2",
+            };
+            let place = match &name {
+                Some(card) => format!("{on} memory card ({card})"),
+                None => {
+                    let folder = file.rsplit('/').next().unwrap_or(file);
+                    format!("{on} memory cards (folder {folder})")
+                }
+            };
             return Some(LeftOut {
                 area: Area::Card,
                 path: file.to_string(),
@@ -394,7 +405,7 @@ impl LeftOut {
                 file: name,
                 folder,
                 show: None,
-                place: file.to_string(),
+                place,
                 why,
             });
         }

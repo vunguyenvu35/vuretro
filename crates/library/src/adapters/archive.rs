@@ -618,10 +618,11 @@ impl ZipBackup {
         let mut good = Vec::new();
         for (console, folder) in CARD_FOLDERS {
             let path = self.paths.data_dir().join(folder);
-            let linked = path
+            let on_the_way = path
                 .ancestors()
-                .take_while(|dir| *dir != self.paths.data_dir())
-                .any(Path::is_symlink);
+                .take_while(|dir| *dir != self.paths.data_dir());
+            let links: Vec<&Path> = on_the_way.filter(|dir| dir.is_symlink()).collect();
+            let linked = !links.is_empty();
             let mut found = HashMap::new();
             let listed = std::fs::read_dir(&path).and_then(|all| {
                 for entry in all {
@@ -631,9 +632,12 @@ impl ZipBackup {
                 Ok(())
             });
             let not_listed = match listed.map_err(|e| e.kind()) {
-                // a link that leads nowhere: its drive is away
-                Err(io::ErrorKind::NotFound) => linked.then_some(Why::Away),
-                Err(io::ErrorKind::NotADirectory) | Ok(()) => None,
+                Ok(()) => None,
+                // behind a link that leads somewhere there may just be no cards
+                Err(io::ErrorKind::NotFound) if links.iter().all(|link| link.exists()) => None,
+                // not "away": to connect a drive would not help, a link to cards is not followed
+                Err(_) if linked => Some(Why::Link),
+                Err(io::ErrorKind::NotADirectory) => None,
                 Err(_) => Some(Why::Unreadable),
             };
             if let Some(why) = not_listed {
@@ -684,7 +688,7 @@ impl ZipBackup {
                     if path.parent().is_some_and(Path::exists) {
                         continue; // removed since it was listed: nobody misses it
                     }
-                    Why::Away
+                    Why::Unreadable // its folder went meanwhile
                 }
                 Err(e) => {
                     log::warn!("not in the backup: {}: {e}", card.rel);
