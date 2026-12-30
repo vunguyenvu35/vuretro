@@ -134,6 +134,8 @@ export const api = {
   // WIZ-ARCHIVE: an archive is looked into, unpacked into a staging folder, and installed from there
   inspectPcArchive: (file) => call('inspect_pc_archive', { file }),
   unpackPcArchive: (file, name) => call('unpack_pc_archive', { file, name }),
+  /** the answer to the outcome `ask`: the `rel` of one of its rows */
+  resolvePcArchive: (job, choice) => call('resolve_pc_archive', { job, choice }),
   cancelPcArchive: () => call('cancel_pc_archive'),
   discardPcArchive: (job) => call('discard_pc_archive', { job }),
   installPcArchive: (job, pick, profile) => call('install_pc_archive', { job, pick, profile }),

@@ -37,6 +37,17 @@ test('the person cannot go on without agreeing, an installer and a name', () => 
   assert.equal(canGoNext(w).ok, true);
 });
 
+test('an open question about an archive opens the gate of Requirements, and only that one (WIZ-ARCHIVE 5b)', () => {
+  const w = newWizard();
+  w.step = 'requirements';
+  assert.equal(canGoNext(w, { asking: true }).ok, true, 'a row is always chosen, so Next can answer');
+  assert.equal(canGoNext(w, { asking: false }).ok, false);
+  for (const step of ['agreement', 'destination', 'install']) {
+    w.step = step;
+    assert.equal(canGoNext(w, { asking: true }).ok, false, step);
+  }
+});
+
 test('the install step is done only when the game is installed, and Back is shut while it runs', () => {
   const w = newWizard();
   w.step = 'install';

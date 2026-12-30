@@ -283,6 +283,29 @@ impl RoadRashInstaller {
         self.asking.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Answer a question; `info` reads the staged installer or disc.
+    fn answer_with(
+        &self,
+        job: &str,
+        choice: &str,
+        info: &dyn Fn(&Path) -> Result<vuretro_core::pcprofile::PcInstallerInfo, String>,
+    ) -> Result<vuretro_core::pcprofile::ArchiveOutcome, vuretro_core::pcprofile::ArchiveIssue>
+    {
+        // held until the job is in its new place: a discard that comes meanwhile finds it there
+        let mut asking = self.questions();
+        let Some(question) = asking.remove(job) else {
+            return Err(vuretro_core::pcprofile::ArchiveIssue::Io {
+                detail: "this unpacked archive is not there any more: choose the file again".into(),
+            });
+        };
+        let (outcome, job) = crate::archive::job::resolve(question, choice, info)?;
+        self.jobs
+            .lock()
+            .unwrap()
+            .insert(job.staging.job().to_string(), job);
+        Ok(outcome)
+    }
+
     /// The icon that Windows games get in the Dock (256x256 pixels of red, green, blue and alpha
     /// bytes), instead of one drawn from the icon inside the game's program.
     pub fn with_pc_icon(mut self, rgba: Vec<u8>) -> Self {
@@ -511,23 +534,7 @@ impl NativeInstaller for RoadRashInstaller {
         choice: &str,
     ) -> Result<vuretro_core::pcprofile::ArchiveOutcome, vuretro_core::pcprofile::ArchiveIssue>
     {
-        // held until the job is in its new place: a discard that comes meanwhile finds it there
-        let mut asking = self.questions();
-        let Some(question) = asking.remove(job) else {
-            return Err(vuretro_core::pcprofile::ArchiveIssue::Io {
-                detail: "this unpacked archive is not there any more: choose the file again".into(),
-            });
-        };
-        let (outcome, job) = crate::archive::job::resolve(
-            question,
-            choice,
-            &super::wine_installer::inspect_installer,
-        )?;
-        self.jobs
-            .lock()
-            .unwrap()
-            .insert(job.staging.job().to_string(), job);
-        Ok(outcome)
+        self.answer_with(job, choice, &super::wine_installer::inspect_installer)
     }
 
     fn discard_pc_archive(&self, job: &str) {
@@ -980,6 +987,29 @@ mod tests {
         assert!(staging.is_dir());
         r.discard_pc_archive(&job);
         assert!(!staging.exists());
+    }
+
+    /// A discard that comes while the answer is being read waits, and then finds the job.
+    #[test]
+    fn a_discard_during_an_answer_waits_and_removes_the_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let file = question_zip(dir.path());
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        let (job, staging) = ask(&r, &data, &file);
+        std::thread::scope(|s| {
+            let read = |p: &Path| {
+                assert!(
+                    r.asking.try_lock().is_err(),
+                    "the questions are held while the answer is read"
+                );
+                s.spawn(|| r.discard_pc_archive(&job));
+                super::super::wine_installer::inspect_installer(p)
+            };
+            r.answer_with(&job, "setup.exe", &read).unwrap();
+        });
+        assert!(!staging.exists());
+        is_io(r.resolve_pc_archive(&job, "setup.exe"));
     }
 
     // A4

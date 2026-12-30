@@ -53,6 +53,23 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 - `App::resolve_pc_archive` claims `pc-install` before it calls the adapter: a `Busy` answer leaves the question open. Command `resolve_pc_archive` (`job`, `choice`), off the main thread. No page file changed: `api.js` has no wrapper yet (5b).
 - `discard_pc_archive` is a synchronous command: it waits for a resolve that is reading, and it deletes the files on the main thread. Times and a proposal: handoff `2026-12-30-handoff-WIZ-ARCHIVE-4b-r1.md`.
 
+## 5b-1a, built 2026-12-30 (Engineer), branch `design/WIZ-ARCHIVE-5B` (from 588ca11d)
+- `pcarchive.js`: phases `asking` and `declined`, events `choose {choice}` and `answer`, fields `choice` and `resolving`; `askView` (legend, rows, last row, `locked`, `notice`), `infoNote` (T18, T43), `NONE_OF_THESE` (the empty string).
+- `canGoNext(w, { asking })` opens the gate.
+- Fixtures brought forward from 5b-2: `OUT_ASK` (three rows with sizes), `PLAN_ASSUMED` (own `space.needed`).
+
+## 5b-1b, built 2026-12-30 (Engineer), same branch
+- `ui/src/lib/archiveFlow.js` (no UI, tested with a fake backend): `take`, `answer`, `release`, and the promise of the running discards, which outlives the wizard. `heldJob` (`pcarchive.js`) says whose files wait. Every way out of the wizard ends in `releaseArchive`, also its unmount; quitting is left to the sweep at the next start (11h).
+- `discard_pc_archive` is async with `blocking`: this is finding D-1 of the test of 4b. D-2 and the lock during a read have a test each; for the second, `answer_with` was split off `resolve_pc_archive` (`native_installer.rs`).
+- **The library behind the wizard listens on the window** and takes Down out of every field: the list keeps its keys (`onaskkey`). The same listener gets Delete and Backspace while a button of the wizard has the focus: not touched, for the PM.
+- Sizes under 1 MB are in KB (`formatBytes` of `layout.js`).
+- Brought forward from 5b-2: the mock (`#archive=ask`, extra word `busy`) and the scenario `library:archive-ask` (`scripts/ui-shots.archive.mjs`): it measures VW20 to VW26 and drives keys, pad, "None of these", `busy`, an answer and B.
+
+## 5b-2, built 2026-12-30 (Engineer), same branch, `main` c63eb9e7 merged in
+- The Designer's rulings on the picture (screen-spec 8b, VW28b to d) are built: the other button under the list; a long path is cut at its start (`direction: rtl` with a `<bdi dir="ltr">` inside).
+- Guides (PC-INSTALL, USAGE, TROUBLESHOOTING), changelog, `real/library-archive-ask.png`, the unit test of `askProblems`. Handoff: `2026-12-30-handoff-WIZ-ARCHIVE-5b-r1.md`.
+- For the TA: ARCHITECTURE 5.3 (line 145) still says that the sweep and `resolve_pc_archive` are not in `main`.
+
 ## Open, for the PM
 - The question at quitting: keep the system's dialog (recommended) or the app's own box (11g).
 - Dock > Quit and logging out neither ask nor close Steam (11f): a row.

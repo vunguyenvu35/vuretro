@@ -3,6 +3,7 @@
 // words are the Designer's (docs/03-design/WIZ-ARCHIVE/screen-spec.md, T01..T90, quoted by number);
 // the commands and the payloads are the 4a contract (docs/03-design/WIZ-ARCHIVE/tech-design.md, 6).
 import { installerText } from './pcwizard.js';
+import { formatBytes } from './layout.js';
 
 const ELLIPSIS = '…';
 
@@ -11,8 +12,11 @@ const ELLIPSIS = '…';
 /** Bytes as GB with one decimal ("17.6"), the figure of every space message. */
 export const gbText = (bytes) => (Number(bytes) / 1e9).toFixed(1);
 
-/** A size for a card: GB with one decimal from 1 GB, else whole MB. */
-export const sizeText = (bytes) => (bytes >= 1e9 ? `${gbText(bytes)} GB` : `${(bytes / 1e6).toFixed(0)} MB`);
+/** A size for a card: GB with one decimal from 1 GB, else whole MB, and KB for a small file. */
+export function sizeText(bytes) {
+  if (bytes < 1e6) return formatBytes(bytes);
+  return bytes >= 1e9 ? `${gbText(bytes)} GB` : `${(bytes / 1e6).toFixed(0)} MB`;
+}
 
 const count = (n) => Number(n).toLocaleString('en-US');
 const baseName = (p) => String(p ?? '').split(/[\\/]/).pop();
@@ -42,14 +46,23 @@ export function pickerOptions(formats = []) {
 }
 
 // ---- the states of the unpack ----------------------------------------------------------------------
-// idle > listing > unpacking > (stopping >) placed | failed | cancelled. The ask phase is step 5b.
+// idle > listing > unpacking > (stopping >) placed | failed | cancelled, and when the archive holds more than
+// one thing: unpacking > asking > placed | failed | declined. In `asking` no job runs: the unpacked files wait
+// (`outcome.job`), `choice` is the chosen row, and `resolving` says that an answer is on its way.
+
+/** The value of the last row of the question (a path inside an archive is never empty). */
+export const NONE_OF_THESE = '';
 
 export function newArchive() {
-  return { phase: 'idle', seq: 0, file: '', format: '', plan: null, progress: null, outcome: null, issue: null, orphan: null };
+  return { phase: 'idle', seq: 0, file: '', format: '', plan: null, progress: null, outcome: null, issue: null, orphan: null, choice: null, resolving: false };
 }
 
 /** The job is working (the footer says Cancel unpacking, Back and Next are off, the file button is off). */
 export const isBusy = (s) => s.phase === 'listing' || s.phase === 'unpacking' || s.phase === 'stopping';
+
+/** The job whose unpacked files wait for the person (the question is open, or a result is shown), else null:
+ *  who leaves then discards it. */
+export const heldJob = (s) => (s.phase === 'asking' || s.phase === 'placed' ? s.outcome.job : null);
 
 /** What the footer's Cancel does now: `none`, `ignore` (drop the reply of the short list call),
  *  `cancel` (stop at once), `confirm` (ask first: from 2 GB, Q-D1). */
@@ -59,10 +72,8 @@ export function cancelAction(s) {
   return 'none';
 }
 
-const TEMP_ASK = { kind: 'io', detail: 'not available in this build yet' };
-
 /** The reducer. Events: `pick {file}`, `planned {plan, seq}`, `progress {p}`, `outcome {outcome, seq}`,
- *  `failed {issue, seq}`, `cancel`, `reset`. A reply carries the `seq` of the pick it answers; an
+ *  `failed {issue, seq}`, `choose {choice}`, `answer`, `cancel`, `reset`. A reply carries the `seq` of the pick it answers; an
  *  older one is dropped. */
 export function archiveReducer(s, ev) {
   switch (ev.type) {
@@ -85,15 +96,30 @@ export function archiveReducer(s, ev) {
     case 'outcome': {
       if (ev.seq !== s.seq) return s;
       if (s.phase === 'stopping') return { ...s, phase: 'cancelled', orphan: ev.outcome.job ?? null };
-      if (s.phase !== 'unpacking') return s;
-      if (ev.outcome.kind === 'ask') return { ...s, phase: 'failed', issue: TEMP_ASK, orphan: ev.outcome.job ?? null };
-      return { ...s, phase: 'placed', outcome: ev.outcome };
+      if (s.phase !== 'unpacking' && !s.resolving) return s;
+      if (ev.outcome.kind === 'ask') {
+        const { choices } = ev.outcome;
+        const first = choices.find((c) => c.preselected) ?? choices[0];
+        return { ...s, phase: 'asking', outcome: ev.outcome, issue: null, choice: first?.rel ?? NONE_OF_THESE, resolving: false };
+      }
+      return { ...s, phase: 'placed', outcome: ev.outcome, resolving: false };
     }
     case 'failed': {
-      if (ev.seq !== s.seq || !isBusy(s)) return s;
-      if (ev.issue && ev.issue.kind === 'cancelled') return { ...s, phase: 'cancelled', issue: null };
-      return { ...s, phase: 'failed', issue: ev.issue };
+      if (ev.seq !== s.seq || !(isBusy(s) || s.resolving)) return s;
+      // another install runs: the question stays open and can be answered again
+      if (s.resolving && ev.issue?.kind === 'busy') return { ...s, issue: ev.issue, resolving: false };
+      if (ev.issue && ev.issue.kind === 'cancelled') return { ...s, phase: 'cancelled', issue: null, resolving: false };
+      return { ...s, phase: 'failed', issue: ev.issue, resolving: false };
     }
+    case 'choose': {
+      if (s.phase !== 'asking' || s.resolving) return s;
+      const known = ev.choice === NONE_OF_THESE || s.outcome.choices.some((c) => c.rel === ev.choice);
+      return known ? { ...s, choice: ev.choice } : s;
+    }
+    case 'answer':
+      if (s.phase !== 'asking' || s.resolving) return s;
+      if (s.choice === NONE_OF_THESE) return { ...s, phase: 'declined', outcome: null, issue: null, orphan: s.outcome.job };
+      return { ...s, issue: null, resolving: true };
     case 'reset':
       return { ...newArchive(), seq: s.seq };
     default:
@@ -134,10 +160,35 @@ export function workingView(s) {
     bytes: listing || !s.progress ? null : progressText(s.progress),
     fraction: listing ? null : barFraction(s.progress),
     longWait: s.plan?.long_wait ? 'This can take a long time for a big game. Do not close the app. You can cancel.' : null,
-    assumed: s.plan?.size_assumed ? `The size could not be read; about ${gbText(s.plan.unpacked_bytes)} GB is assumed` : null,
+    assumed: s.plan?.size_assumed ? `The size could not be read; about ${gbText(s.plan.space.needed)} GB is assumed` : null,
     moved: s.plan?.moved_staging ? "The game\u2019s folder cannot be moved to the library from here, so vuretro unpacks beside the library instead." : null,
     cancelLabel: 'Cancel unpacking',
   };
+}
+
+// ---- the question (S8: T40..T43) ---------------------------------------------------------------------
+
+const KIND_TEXT = { installer: 'Installer', program: 'Game program', disc: 'Disc image' };
+
+/** Everything the question shows (null when none is open). `locked`: an answer is on its way. `notice`: the
+ *  answer met another install; only the title of `busy`, because the file need not be chosen again. */
+export function askView(s) {
+  if (s.phase !== 'asking') return null;
+  return {
+    legend: 'vuretro found more than one thing it could use. Which one is the game?',
+    rows: s.outcome.choices.map((c) => ({ value: c.rel, path: c.rel, line2: `${KIND_TEXT[c.what]} · ${sizeText(c.size)}` })),
+    none: { value: NONE_OF_THESE, label: 'None of these' },
+    choice: s.choice,
+    locked: s.resolving,
+    notice: s.issue ? issueText(s.issue).title : null,
+  };
+}
+
+/** The note after a cancel (T18) or after "None of these" (T43), else null. */
+export function infoNote(s) {
+  if (s.phase === 'cancelled') return 'Unpacking was cancelled. The partial files were deleted.';
+  if (s.phase === 'declined') return 'Nothing was added. The unpacked files were deleted.';
+  return null;
 }
 
 // ---- the result card (S5..S7: T30..T35) and the tight-space block (T22) -------------------------------------

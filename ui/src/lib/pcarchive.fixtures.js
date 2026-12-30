@@ -18,14 +18,36 @@ export const PLAN_BIG = {
 export const PLAN_SMALL = { ...PLAN_BIG, file: '/Downloads/Small Game.7z', format: '7z', name: 'Small Game', entries: 120, unpacked_bytes: 100 * MB, long_wait: false, space: { needed: 150 * MB, free: 80 * GB, volume: 'Macintosh HD', warn_after_unpack: null } };
 export const PLAN_RAR = { ...PLAN_BIG, file: '/Downloads/Big.rar', format: 'rar' };
 export const PLAN_TIGHT = { ...PLAN_BIG, file: '/Downloads/Installer Pack.zip', name: 'Installer Pack', space: { needed: 18 * GB, free: 28 * GB, volume: 'Macintosh HD', warn_after_unpack: { unpacked: 17.6 * GB, free_after: 10.4 * GB } } };
-export const PLAN_ASSUMED = { ...PLAN_BIG, size_assumed: true, unpacked_bytes: 9 * GB };
+// REQ-WIZA-32: the page names the figure with the margin (`space.needed`), so the two differ here
+export const PLAN_ASSUMED = { ...PLAN_BIG, size_assumed: true, unpacked_bytes: 8.6 * GB, space: { ...PLAN_BIG.space, needed: 9 * GB } };
 export const PLAN_MOVED = { ...PLAN_BIG, moved_staging: true };
 
 const info = { file: 'Setup.exe', name: 'Installer Pack', kind: 'inno', silent: true, size: 12 * MB, preinstalled: false };
 export const OUT_GAME = { kind: 'game', job: 'a1b2c3d4e5f60718', root_rel: '', program_rel: 'SampleArena.exe', name: 'Sample Arena Tournament' };
 export const OUT_INSTALLER = { kind: 'installer', job: 'a1b2c3d4e5f60718', rel: 'Installer Pack/Setup.exe', info };
 export const OUT_DISC = { kind: 'disc', job: 'a1b2c3d4e5f60718', rel: 'game.iso', info: { ...info, file: 'game.iso', kind: 'unknown', silent: false } };
-export const OUT_ASK = { kind: 'ask', job: 'a1b2c3d4e5f60718', choices: [{ rel: 'a/Setup.exe', what: 'installer', preselected: true }] };
+export const OUT_ASK = {
+  kind: 'ask',
+  job: 'a1b2c3d4e5f60718',
+  choices: [
+    { rel: 'Installer Pack/Setup.exe', size: 1.2 * GB, what: 'installer', preselected: true },
+    { rel: 'Game/SampleArena.exe', size: 48 * MB, what: 'program', preselected: false },
+    { rel: 'Game/Editor.exe', size: 12 * MB, what: 'program', preselected: false },
+  ],
+};
+
+// five rows, the most there are, with long names; two differ only in the last folder
+const DEEP = 'Sample Arena Tournament Complete Edition/Program Files/Sample Arena Tournament';
+export const OUT_ASK_MANY = {
+  ...OUT_ASK,
+  choices: [
+    { rel: 'Sample Arena Tournament Complete Edition/Setup Sample Arena Tournament.exe', size: 1.2 * GB, what: 'installer', preselected: true },
+    { rel: `${DEEP}/Binaries/x64/SampleArena.exe`, size: 48 * MB, what: 'program', preselected: false },
+    { rel: `${DEEP}/Binaries/x86/SampleArena.exe`, size: 41 * MB, what: 'program', preselected: false },
+    { rel: `${DEEP}/Launcher.exe`, size: 340_000, what: 'program', preselected: false },
+    { rel: 'Sample Arena Tournament Complete Edition/Bonus Disc.iso', size: 4.7 * GB, what: 'disc', preselected: false },
+  ],
+};
 
 export const PROGRESS_HALF = { job: null, phase: 'unpacking', files_done: 7204, files_total: 18773, bytes_done: 6.1 * GB, bytes_total: 17.6 * GB };
 export const PROGRESS_NO_BYTES = { job: null, phase: 'unpacking', files_done: 12, files_total: 0, bytes_done: 0, bytes_total: null };

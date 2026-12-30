@@ -133,10 +133,9 @@ From [PC-INSTALL](PC-INSTALL.md), "Archives in the wizard". Nothing is changed w
 | Holds only setup helpers | Nothing is added; the unpacked files are deleted |
 | Holds no Windows program | A console game: use Add games in the library instead |
 | "Stopping… a rar archive can take a moment to stop." | A `.rar` can be cancelled only between files; wait |
-| A hidden folder `native/pc/.arc-<job>` remains after a crash or force-quit | Known limit, accepted 2026-12-14; the clean-up step is not built. Close the app, then **move the folder out of `native/pc/`** (it can be up to about 17.6 GB); delete it only when you are sure you do not need it |
-| Ends with "not available in this build yet" when asked which program is the game | Known limit of this build |
-
-Do not run two unpackings at once (PC-INSTALL, known limits).
+| A hidden folder `native/pc/.arc-<job>` remains after a crash or force-quit | Start vuretro again: it removes the folder by itself |
+| "Which one is the game?" | The archive holds more than one thing that could be the game. The likeliest one is chosen already; take another one if you know better, or "None of these" to add nothing |
+| "Another install is still running" | Wait until it is done, then go on; only one unpack or install runs at a time |
 
 ### Saves of console games
 
