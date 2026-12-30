@@ -76,3 +76,11 @@ node scripts/ui-shots.mjs --out <dir> --size 1280x800 settings:data:backup-reloa
 - Not measured in the page: pad B on the card; the order together with F and a quick exit (unit test only); T8 from the Library and Native games (the same function; only Home was tried); `backup-busy` at 1280 x 800 after its repair; the password line, which SEC-AUDIT-1.1 brings.
 - Not checked: whether flycast and pcsx2 tell their options without a game (Q-07).
 - For the BA after the merge: `game-saves.md`, Limits, "Shared memory cards".
+
+## 6. Page fix after the TA's review (tech-design 12a), branch `design/BACKUP-SYSTEM-1-C`
+- **Changed:** T9 that is still open after a stopped restore outlives the next restore that works; its cards are joined with the new ones (`restored()` in `backupNotices.js`, the same way as `stopped()`). An open T6 still goes. No look, text or Rust changed.
+- **Commits:** tests ce51e64e, code `bf8c9ff8` (the code head; after it only documents). Red first: 2 new tests failed on behaviour, 19 passed.
+- **Self-check, not a PASS confirmation:** 85 page tests passed in the worktree (with `ui-shots.backup.test.mjs`); 79 on a clean `git archive` extract of `bf8c9ff8` (without it): `node --test ui/src/lib/{backupNotices,backupText,dataNotices,playLock,quickExit}.test.js`.
+- **Page key:** `62395f220d74585e`; it replaces the key at the top for this branch.
+- Two entries with the same new name would both be listed: the backend gives each kept card a free name, so the page does not look for doubles.
+- Skipped: Rust (no change), pictures (no new look), the whole `npm test` (scope). Not tried: the real app.
