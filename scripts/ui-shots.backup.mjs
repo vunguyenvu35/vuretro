@@ -1,7 +1,12 @@
 // BACKUP-SAVES-SKIPPED-1: Settings, Data, with a backup that lacks something (docs/03-design/BACKUP-SYSTEM-1/screen-spec.md 3c).
 // Fed by the mock's "#backupmock" (ui/src/lib/mock.js). Run with --size 1000x640. Measured checks throw; the exact words of every
 // case are in ui/src/lib/backupText.test.js.
-//   settings:data:backup-made      the longest message after a backup (VBK-17, VBK-21)
+//   settings:data:backup-made      the card after a backup that lacks something, at its longest (VBK-12, VBK-23, VBK-25, VBK-29)
+//   settings:data:backup-cards     all sixteen memory cards in the card (VBK-9, VBK-12)
+//   settings:data:backup-reload    after a restore: T6, T9, T13 one after another, also after a second reload; 60 s (VBK-10, 11, 26)
+//   settings:data:backup-unkept    the storage of the page refuses: one dialog, and the reload when it is closed (VBK-16)
+//   settings:data:backup-busy      a game open: no file window; no game during a backup or a restore (VBK-6 to VBK-8, VBK-28)
+//   home:backup-card               the longest card on Home (VBK-12, VBK-29)
 //   settings:data:backup-question  the longest question before a restore (VBK-19, VBK-21)
 //   settings:data:backup-long      its message scrolls by key and by pad, title and buttons stay (VBK-21b)
 //   settings:data:backup-fits      three questions that fit, with their places in the note, to compare two builds (VBK-21c)
@@ -11,14 +16,20 @@
 //   home:backup-line               line 1 is whole on Home (VBK-22)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export const BACKUP_SCENARIOS = ['settings:data:backup-made', 'settings:data:backup-question', 'settings:data:backup-long', 'settings:data:backup-fits', 'settings:data:backup-pad', 'settings:data:backup-refused', 'settings:data:backup-times', 'home:backup-line'];
-export const isBackupScenario = (sc) => (sc?.kind === 'settings' && sc.tab === 'data' && String(sc.variant).startsWith('backup-')) || (sc?.kind === 'home' && sc.tab === 'backup-line');
+export const BACKUP_SCENARIOS = ['settings:data:backup-made', 'settings:data:backup-cards', 'settings:data:backup-reload', 'settings:data:backup-unkept', 'settings:data:backup-busy', 'settings:data:backup-question', 'settings:data:backup-long', 'settings:data:backup-fits', 'settings:data:backup-pad', 'settings:data:backup-refused', 'settings:data:backup-times', 'home:backup-line', 'home:backup-card'];
+export const isBackupScenario = (sc) => (sc?.kind === 'settings' && sc.tab === 'data' && String(sc.variant).startsWith('backup-')) || (sc?.kind === 'home' && String(sc.tab).startsWith('backup-'));
 
 /** Made up, as long as they can be: a path of 60 characters without a space, in the place with the longest name. */
 const place = (n) => `Cover pictures (folder covers/${String(n).padEnd(53, 'W')})`;
-const lacks = (count) => Array.from({ length: Math.min(count, 200) }, (_, n) => ({ area: 'covers', file: 'covers/x', folder: true, place: place(n), why: 'away' }));
+const lacks = (count) => Array.from({ length: Math.min(count, 200) }, (_, n) => ({ area: 'covers', file: 'covers/x', folder: true, place: place(n), why: 'away', show: '/data/covers/x' }));
 const DEST = `/Volumes/Backups/${'b'.repeat(41)} (not complete).zip`;
 const made = (count) => ({ path: DEST, older_kept: true, left_out: lacks(count), left_out_more: Math.max(0, count - 200) });
+
+const memoryCard = (console, file, why) => ({ area: 'card', console, file, folder: false, show: `/data/system/${file}`, place: file, why });
+const DC = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'D1', 'D2'].map((n) => ['dreamcast', `vmu_save_${n}.bin`]);
+const PS2 = ['Mcd001', 'Mcd002', ...[1, 2].flatMap((t) => [2, 3, 4].map((n) => `Mcd-Multitap${t}-Slot0${n}`))].map((n) => ['ps2', `${n}.ps2`]);
+const SIXTEEN = [...DC, ...PS2].map(([console, file]) => memoryCard(console, file, 'size'));
+const KEPT = [{ console: 'ps2', file: 'Mcd001.ps2', kept: 'before-restore-1767000000-Mcd001.ps2', show: '/data/backups/before-restore-1767000000-Mcd001.ps2' }];
 
 const UNCHANGED = 'Your older backup is unchanged.';
 const NOTHING = 'Nothing was restored, and nothing was changed';
@@ -77,7 +88,38 @@ const TOASTS = `[...document.querySelectorAll('.toast')].map((t) => ({ error: t.
 /** One press in ms: seen also when the headless page draws slowly, and shorter than the first repeat (380). */
 const PRESS = 180;
 
+/** The message card and what is around it. `in`: title, text and X are in view as it opens; `end`: the wheel reached the last line. */
+const CARD = `(() => {
+  const b = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+  const q = (s) => document.querySelector(s), card = q('.qx'), root = getComputedStyle(document.documentElement);
+  return { win: { width: innerWidth, height: innerHeight }, card: b(card), title: q('.qx .title').textContent, body: q('.qx .body').textContent, label: q('.qx .loglabel').textContent, names: q('.qx .path').textContent.split('\\n'),
+    parts: Object.fromEntries(['.title', '.body', '.x'].map((s) => [s, b(q('.qx ' + s))])), lineTops: q('.qx .path').getBoundingClientRect().height / parseFloat(getComputedStyle(q('.qx .path')).lineHeight),
+    role: card.getAttribute('role'), ariaLive: card.getAttribute('aria-live'), dismiss: q('.qx .x').getAttribute('aria-label'), focusKept: !card.contains(document.activeElement),
+    overflowX: ['', ' .title', ' .body', ' .path'].map((s) => { const e = q('.qx' + s); return e.scrollWidth - e.clientWidth; }), cards: document.querySelectorAll('.qx').length, toasts: document.querySelectorAll('.toast').length,
+    u: parseFloat(root.getPropertyValue('--home-u')) || 1, slot: parseFloat(root.getPropertyValue('--home-slot')) || 0,
+    play: b(q('[data-play]')), more: b(q('[data-more]')), panel: b(q('.panel')), frame: b(q('[data-frame]')), bar: b(q('[data-bar]')) };
+})()`;
+
+/** Problems of the card with title, text and X out of view, or outside the window (VBK-12, VBK-29). */
+export function cardProblems(m) {
+  const bad = [];
+  if (m.card.top < 0 || m.card.bottom > m.win.height) bad.push('the card is not whole in the window');
+  for (const [what, r] of Object.entries(m.parts)) if (r.top < m.card.top - 0.5 || r.bottom > m.card.bottom + 0.5) bad.push(`${what} is not in view when the card opens`);
+  if (m.cards !== 1 || m.toasts) bad.push(`${m.cards} cards and ${m.toasts} toasts (wanted one card alone)`);
+  if (m.lineTops < m.names.length - 0.1) bad.push(`${m.names.length} names on ${m.lineTops.toFixed(1)} lines`);
+  return bad.map((b) => `${b} (VBK-29)`);
+}
+
+/** All scenarios share one tab: what a card left for a reload must not reach the next one. */
 export async function runBackup(page, sc, waitFor, openSettings) {
+  try {
+    return await run(page, sc, waitFor, openSettings);
+  } finally {
+    await page.evaluate(`(() => { sessionStorage.clear(); return true; })()`);
+  }
+}
+
+async function run(page, sc, waitFor, openSettings) {
   const bad = [];
   const says = (mock) => page.evaluate(`(() => { Object.assign(globalThis.mockBackup, { dest: ${JSON.stringify(DEST)}, src: '/x/b.zip', made: undefined, holds: undefined, restored: undefined, exported: undefined }, ${JSON.stringify(mock)}); return true; })()`);
   const press = (label) =>
@@ -106,21 +148,167 @@ export async function runBackup(page, sc, waitFor, openSettings) {
   if (sc.kind === 'home') await waitFor(page, `!!document.querySelector('.tile[title^="Settings"]')`, 'the Settings tile');
   await settings();
   await waitFor(page, `[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Back up…')`, 'the Back up button');
-  if (sc.variant === 'backup-made') {
-    for (const count of [250, 3]) {
-      await clear();
+  /** Go to Home from Settings with its button in the sidebar. */
+  const goHome = async () => {
+    await page.evaluate(`(() => { [...document.querySelectorAll('aside button')].find((b) => /home/i.test((b.getAttribute('aria-label') ?? '') + b.textContent)).click(); return true; })()`);
+    await waitFor(page, `!!document.querySelector('section.home [data-play]')`, 'Home');
+    await sleep(500);
+  };
+  const shown = (title) => waitFor(page, `document.querySelector('.qx .title')?.textContent === ${JSON.stringify(title)}`, `the card "${title}"`);
+  const checkCard = async (what) => {
+    const { quickExitProblems } = await import('./ui-shots.lib.mjs');
+    const home = sc.kind === 'home';
+    const m = await page.evaluate(CARD);
+    bad.push(...[...cardProblems(m), ...quickExitProblems({ ...m, home })].map((p) => `${what}: ${p}`));
+    // the wheel, over the card
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: m.card.left + 60, y: m.card.top + m.card.height / 2, deltaX: 0, deltaY: 30000 });
+    await sleep(300);
+    const left = await page.evaluate(`(() => { const c = document.querySelector('.qx'), left = c.scrollHeight - c.clientHeight - c.scrollTop; c.scrollTop = 0; return left; })()`);
+    if (left > 1) bad.push(`${what}: ${left} px are left under the wheel (VBK-29)`);
+    return m;
+  };
+  /** Restore and let the page reload itself. */
+  const restoreAndReload = async () => {
+    await restore();
+    await page.evaluate(`(() => { globalThis.beforeReload = true; return true; })()`);
+    await press('Restore');
+    await waitFor(page, `!!document.querySelector('.toast') && globalThis.beforeReload`, 'the toast of the restore');
+    if (await page.evaluate(`[...document.querySelectorAll('.qx .title')].some((t) => /restored|kept/.test(t.textContent))`)) bad.push('T6 or T9 before the reload');
+    await reloaded();
+  };
+  const reloaded = () => waitFor(page, `!globalThis.beforeReload && document.readyState === 'complete' && !!document.querySelector('main')`, 'the reload', 9000).then(() => sleep(700));
+  const reload = async () => {
+    await page.evaluate(`(() => { globalThis.beforeReload = true; setTimeout(() => location.reload()); return true; })()`);
+    await reloaded();
+  };
+  if (sc.variant === 'backup-made' || sc.tab === 'backup-card') {
+    for (const count of [1, 3, 250]) {
       await says({ made: made(count) });
+      if (!(await page.evaluate(`!!document.querySelector('#spanel-data')`))) await settings();
       await press('Back up…');
+      await waitFor(page, `document.querySelector('.qx .path')?.textContent.split('\\n').length === ${count === 250 ? 201 : count}`, `the card with ${count}`);
+      if (sc.kind === 'home') await goHome();
+      await sleep(400);
+      const m = await checkCard(`${count} places`);
+      if (m.title !== 'Backup saved, but not everything is in it' || m.label !== 'Left out') bad.push(`${count}: "${m.title}", "${m.label}" (VBK-23)`);
+      if (!m.body.endsWith(`Your older backup is unchanged.`)) bad.push(`${count}: the text ends with "${m.body.slice(-60)}" (VBK-25)`);
+      if (sc.kind === 'home' && count !== 250) {
+        await page.evaluate(`(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()`);
+        await waitFor(page, `!document.querySelector('.qx')`, 'the card to go with Esc');
+        await page.evaluate(`(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()`);
+        await waitFor(page, `!document.querySelector('section.home')`, 'the Library');
+      }
+    }
+  } else if (sc.variant === 'backup-cards') {
+    await says({ made: { ...made(0), left_out: SIXTEEN } });
+    await press('Back up…');
+    await shown('Some memory cards are not in the backup');
+    await sleep(400);
+    const m = await checkCard('sixteen cards');
+    if (m.names.length !== 2 || !m.names[0].startsWith('Dreamcast: ') || !m.names[1].startsWith('PS2: ')) bad.push(`the names are ${JSON.stringify(m.names)} (VBK-9)`);
+  } else if (sc.variant === 'backup-reload') {
+    await says({ made: { ...made(3), older_kept: false }, restored: { left_out: [memoryCard('dreamcast', 'vmu_save_A1.bin', 'damaged')], cards_kept: KEPT } });
+    await press('Back up…');
+    await shown('Backup saved, but not everything is in it');
+    await restoreAndReload();
+    await reload();
+    const order = ['A memory card was not restored', 'Your old memory card was kept', 'Backup saved, but not everything is in it'];
+    await shown(order[0]);
+    await sleep(60500);
+    for (const [n, title] of order.entries()) {
+      const seen = await page.evaluate(`[...document.querySelectorAll('.qx .title')].map((t) => t.textContent)`);
+      if (JSON.stringify(seen) !== JSON.stringify([title])) bad.push(`card ${n + 1} is ${JSON.stringify(seen)}, wanted "${title}" (VBK-10, VBK-11)`);
+      if (n === 0) {
+        const button = await page.evaluate(`document.querySelectorAll('.qx .reveal').length`);
+        if (button) bad.push('a damaged card has "Show in folder" (T6)');
+      }
+      await page.evaluate(`(() => { document.querySelector('.qx .x')?.click(); return true; })()`);
+      await sleep(300);
+    }
+    await reload();
+    if (await page.evaluate(`!!document.querySelector('.qx')`)) bad.push('a closed card came back (VBK-10)');
+    await settings();
+    await says({ restored: { left_out: [memoryCard('ps2', 'Mcd001.ps2', 'notKept')], cards_kept: KEPT } });
+    await restoreAndReload();
+    await shown('A memory card was not restored');
+    await settings();
+  } else if (sc.variant === 'backup-unkept') {
+    await says({ restored: { left_out: SIXTEEN.map((c) => ({ ...c, why: 'damaged' })), cards_kept: KEPT } });
+    await page.evaluate(`(() => { Storage.prototype.setItem = () => { throw new Error('full'); }; globalThis.beforeReload = true; return true; })()`);
+    await restore();
+    await press('Restore');
+    await waitFor(page, `document.querySelector('.dialog h2')?.textContent === 'Some memory cards were not restored'`, 'the dialog');
+    await sleep(1500);
+    const m = await page.evaluate(`({ still: !!globalThis.beforeReload, text: document.querySelector('.dialog').textContent, ...(() => { const r = document.querySelector('.dialog').getBoundingClientRect(); return { top: r.top, bottom: innerHeight - r.bottom }; })() })`);
+    if (!m.still) bad.push('the page reloaded before Close (VBK-16)');
+    if (!/Your old memory card was kept/.test(m.text) || m.top < 0 || m.bottom < 0) bad.push(`the dialog: ${JSON.stringify(m)} (VBK-16)`);
+    await page.evaluate(`(() => { document.querySelector('.dialog').scrollTop = 0; return true; })()`);
+    if (!bad.length) {
+      await press('Close');
+      await reloaded();
+      // once more, for the picture
+      await settings();
+      await says({ restored: { left_out: SIXTEEN.slice(0, 2), cards_kept: KEPT } });
+      await page.evaluate(`(() => { Storage.prototype.setItem = () => { throw new Error('full'); }; return true; })()`);
+      await restore();
+      await press('Restore');
+      await waitFor(page, `document.querySelector('.dialog h2')?.textContent === 'Some memory cards were not restored'`, 'the dialog again');
+    }
+  } else if (sc.variant === 'backup-busy') {
+    const lines = async (want, what) => {
       const [t] = await toast();
-      if (!t.error || t.text[0] !== 'Backup saved, but not everything is in it' || t.text.at(-1) !== UNCHANGED) bad.push(`${count}: ${JSON.stringify(t)} (VBK-17)`);
-      if (/files|MB|KB|\/Volumes/.test(t.text.join(' '))) bad.push(`${count}: a size, a count of files or a folder in it (VBK-17)`);
-      await fits(`the message with ${count}`);
+      if (t.error || JSON.stringify(t.text) !== JSON.stringify([want])) bad.push(`${what}: ${JSON.stringify(t)}, wanted "${want}"`);
+    };
+    for (const [work, button] of [['backup', 'Back up…'], ['restore', 'Restore…']]) {
+      await says({ hold: 6000, restored: 'R failed', made: 'B failed' });
+      if (work === 'restore') await restore().then(() => press('Restore'));
+      else await press(button);
+      await goHome();
+      await page.evaluate(`(() => { document.querySelector('section.home [data-play]').click(); return true; })()`);
+      await lines(`Wait until the ${work} is done, then play.`, 'Play on Home (VBK-8)');
+      const cut = await page.evaluate(`(() => { const l = document.querySelector('.toast .line'); return l.scrollWidth - l.clientWidth; })()`);
+      if (cut > 0) bad.push(`T8 is ${cut} px too wide on Home (VBK-8)`);
+      await waitFor(page, `[...document.querySelectorAll('.toast.error')].length === 1`, 'the error of the work', 9000);
+      await clear();
+      await page.evaluate(`(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()`);
+      await waitFor(page, `!document.querySelector('section.home')`, 'the Library');
+      await settings();
+    }
+    for (const [code, text] of [['gameOpen', 'Close a game first, then back up.'], ['working', 'A backup or a restore is still running. Wait until it is done, then try again.']]) {
+      await says({ hold: 0, made: { code, game: null, text, cards_kept: [], left_out: [] } });
+      await press('Back up…');
+      await lines(text, `${code} (VBK-7, VBK-28)`);
+      await clear();
+    }
+    await says({ restored: { code: 'failed', game: null, text: 'cannot write x', cards_kept: KEPT, left_out: [] } });
+    await restore();
+    await press('Restore');
+    const [t] = await toast();
+    if (!t.error || JSON.stringify(t.text) !== JSON.stringify(['The restore stopped before it was done', 'cannot write x'])) bad.push(`a stopped restore: ${JSON.stringify(t)} (VBK-28)`);
+    await shown('Your old memory card was kept');
+    await clear();
+    // a game is open now
+    await goHome();
+    await page.evaluate(`(() => { document.querySelector('section.home [data-play]').click(); return true; })()`);
+    await waitFor(page, `!!document.querySelector('.banner .t')`, 'the open game');
+    await waitFor(page, `!document.querySelector('.toast')`, 'the toast to go', 9000);
+    const title = await page.evaluate(`document.querySelector('.banner .t').textContent.replace(/^Playing /, '')`);
+    await page.evaluate(`(() => { globalThis.mockBackup.made = 'a file window opened'; return true; })()`);
+    for (const layer of ['.qx', 'section.home']) {
+      await page.evaluate(`(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()`);
+      await waitFor(page, `!document.querySelector('${layer}')`, `Esc to close ${layer}`);
+    }
+    await settings();
+    for (const [button, then] of [['Restore…', 'restore'], ['Back up…', 'back up']]) {
+      await clear();
+      await press(button);
+      await lines(`Close ${title} first, then ${then}.`, `${button} (VBK-6)`);
     }
   } else if (sc.variant === 'backup-question') {
     for (const count of [250, 3]) {
       await page.evaluate(`(() => { [...document.querySelectorAll('[role=alertdialog] button')].find((b) => b.textContent.trim() === 'Cancel')?.click(); return true; })()`);
       await sleep(250);
-      await says({ holds: { missing: lacks(count), missing_more: Math.max(0, count - 200) } });
+      await says({ holds: { missing: lacks(count), missing_more: Math.max(0, count - 200), cards: ['dreamcast', 'ps2'] } });
       await restore();
       await sleep(350);
       bad.push(...fitProblems(await page.evaluate(MEASURE(`the question with ${count}`, '.dialog', ['.dialog', '.dialog .msg'], ['.dialog']))));
@@ -129,6 +317,8 @@ export async function runBackup(page, sc, waitFor, openSettings) {
       const at = q.lines.findIndex((l) => l.startsWith('• Replaces'));
       if (!q.lines[at + 1]?.startsWith('• Not in this backup: ')) bad.push(`after "Replaces" comes "${q.lines[at + 1]}" (VBK-19)`);
       if (q.focus !== 'Cancel') bad.push(`the focus is on "${q.focus}" (VBK-19)`);
+      const warn = await page.evaluate(`document.getElementById(document.querySelector('.dialog').getAttribute('aria-describedby').split(' ')[1])?.textContent ?? ''`);
+      if (!warn.includes('Each Dreamcast and PS2 memory card')) bad.push(`the warning is "${warn}" (VBK-3, VBK-5)`);
     }
   } else if (sc.variant === 'backup-long') {
     // here, not above: ui-shots.lib.mjs, which they need first, imports this file
@@ -233,28 +423,25 @@ export async function runBackup(page, sc, waitFor, openSettings) {
       }
     }
   } else if (sc.variant === 'backup-times') {
-    await says({ made: made(1), restored: 'R failed', exported: 'E failed' });
+    await says({ made: 'B failed', restored: 'R failed', exported: 'E failed' });
     await page.evaluate(`(() => {
       const first = (t) => t.querySelector('.line').textContent, seen = (globalThis.toastTimes = {});
       const look = () => { const now = [...document.querySelectorAll('.toast')].map(first); for (const n of now) seen[n] ??= { from: performance.now() }; for (const [n, s] of Object.entries(seen)) if (!now.includes(n)) s.to ??= performance.now(); };
       new MutationObserver(look).observe(document.body, { subtree: true, childList: true });
       return true; })()`);
     await press('Back up…');
-    await waitFor(page, `document.querySelectorAll('.toast').length === 1`, 'the message');
-    await says({ made: 'B failed', restored: 'R failed', exported: 'E failed' });
-    await press('Back up…');
-    await waitFor(page, `document.querySelectorAll('.toast').length === 2`, 'the error of Back up');
+    await waitFor(page, `document.querySelectorAll('.toast').length === 1`, 'the error of Back up');
     await restore();
     await press('Restore');
-    await waitFor(page, `document.querySelectorAll('.toast').length === 3`, 'the error of Restore');
+    await waitFor(page, `document.querySelectorAll('.toast').length === 2`, 'the error of Restore');
     await press('Export…');
-    await waitFor(page, `document.querySelectorAll('.toast').length === 4`, 'the error of Export');
+    await waitFor(page, `document.querySelectorAll('.toast').length === 3`, 'the error of Export');
     await sleep(21500);
     const times = await page.evaluate(`Object.fromEntries(Object.entries(globalThis.toastTimes).map(([n, s]) => [n, s.to === undefined ? null : (s.to - s.from) / 1000]))`);
-    const want = { 'Backup saved, but not everything is in it': 20, 'B failed': 20, 'R failed': 20, 'E failed': 8 };
+    const want = { 'B failed': 20, 'R failed': 20, 'E failed': 8 };
     for (const [n, s] of Object.entries(want)) if (!(Math.abs((times[n] ?? 99) - s) <= 0.5)) bad.push(`"${n}" stood for ${times[n]} s (wanted ${s}, VBK-17c)`);
   } else {
-    for (const [what, text] of [['made', made(3)], ['made', REFUSALS.made[0].join('\n')], ['made', REFUSALS.made[1].join('\n')], ['restored', REFUSALS.restored[2].join('\n')]]) {
+    for (const [what, text] of [['made', REFUSALS.made[0].join('\n')], ['made', REFUSALS.made[1].join('\n')], ['restored', REFUSALS.restored[2].join('\n')]]) {
       await clear();
       if (!(await page.evaluate(`!!document.querySelector('#spanel-data')`))) await settings();
       await says({ [what]: text });

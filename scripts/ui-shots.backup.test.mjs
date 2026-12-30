@@ -1,7 +1,7 @@
 // BACKUP-SAVES-SKIPPED-1: the pure part of scripts/ui-shots.backup.mjs (the browser part is not run here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BACKUP_SCENARIOS, fitProblems, questionProblems, REFUSALS } from './ui-shots.backup.mjs';
+import { BACKUP_SCENARIOS, cardProblems, fitProblems, questionProblems, REFUSALS } from './ui-shots.backup.mjs';
 import { expandScenarios, bootUrl, listScenarios } from './ui-shots.lib.mjs';
 
 test('the scenarios boot on the mock that a backup can be told to', () => {
@@ -45,4 +45,11 @@ test('what the backend can answer reaches the page of the mock', async () => {
     delete globalThis.location;
     delete globalThis.mockBackup;
   }
+});
+
+test('VBK-29: a card out of the window, with its X out of view, or with two names on one line, is a problem', () => {
+  const r = (top, bottom) => ({ top, bottom });
+  const good = { win: { height: 640 }, card: r(20, 620), parts: { '.x': r(30, 50) }, cards: 1, toasts: 0, names: ['a', 'b'], lineTops: 2 };
+  assert.deepEqual(cardProblems(good), []);
+  for (const change of [{ card: r(-1, 620) }, { parts: { '.x': r(5, 25) } }, { toasts: 1 }, { lineTops: 1 }]) assert.equal(cardProblems({ ...good, ...change }).length, 1);
 });
