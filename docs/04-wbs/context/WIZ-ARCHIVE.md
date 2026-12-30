@@ -34,7 +34,8 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 - `surely_no_game` alone refuses (TA's ruling); `is_helper` ranks, `has_game` serves `wait_for_wine`. Since `design/WIZ-ARCHIVE-NAMES` the rule is in `archive/rank.rs`; `how_helper` serves `decide`, ranking and `is_preinstalled`.
 - `programs_under` skips a top folder `Windows` and follows no links (right for a `C:` drive); `has_game_program` does neither.
 - `copy_below` never enters the folders of `keep_out` (around the game and around the copy) nor one being copied; discs that are folders use it too. Never break it against the real `/` or home.
-- Handoff: `docs/08-implementation/reports/engineer/2026-12-30-handoff-WIZ-ARCHIVE-2-r1.md`, then `...-WIZ-ARCHIVE-NAMES-r1.md`.
+- Handoff: `docs/08-implementation/reports/engineer/2026-12-30-handoff-WIZ-ARCHIVE-2-r1.md`, then `...-WIZ-ARCHIVE-NAMES-r1.md` and `-r2.md`.
+- `Doubtful` ranks below `Demoted`. macOS shows one folder at two paths (`/Users`, `/System/Volumes/Data/Users`: same volume and number, no link): compare with `RealFolder::same`.
 
 ## Facts for 2 and 5b
 - The page turns `ask` into a failure and discards the job (`ui/src/lib/pcarchive.js`, `archiveReducer`).
