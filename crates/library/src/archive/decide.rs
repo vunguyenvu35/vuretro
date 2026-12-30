@@ -1334,8 +1334,11 @@ mod tests {
         assert!(rows.iter().all(|r| r.what == Pick::Installer));
     }
 
+    /// A file and its size.
+    type Sized<'a> = (&'a str, u64);
+
     /// A tree with a size per file, decided with `setup.exe` files as installers.
-    fn sized(items: &[(&str, u64)], name: &str) -> Decision {
+    fn sized(items: &[Sized], name: &str) -> Decision {
         let files: Vec<File> = items
             .iter()
             .map(|(rel, size)| File {
@@ -1369,7 +1372,7 @@ mod tests {
     #[test]
     fn the_question_keeps_the_folder_and_the_names_to_remove_of_the_same_tree_without_it() {
         // (the tree with one program, what makes it a question)
-        let trees: [(&[(&str, u64)], &[(&str, u64)]); 3] = [
+        let trees: [(&[Sized], &[Sized]); 3] = [
             // the game in a folder, notes beside it
             (
                 &[
@@ -1392,9 +1395,14 @@ mod tests {
                 ],
                 &[("two.exe", 6)],
             ),
-            // a marker names the folder
+            // a marker names the folder, which is not the one the tree alone gives (the top)
             (
-                &[("x.pak", 1), ("Deep/one.exe", 5), ("Deep/steam_emu.ini", 1)],
+                &[
+                    ("Movies/a.bik", 1),
+                    ("Read Me.txt", 1),
+                    ("Deep/one.exe", 5),
+                    ("Deep/steam_emu.ini", 1),
+                ],
                 &[("Deep/two.exe", 6)],
             ),
         ];
