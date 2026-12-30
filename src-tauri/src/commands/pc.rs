@@ -189,6 +189,20 @@ pub fn cancel_pc_archive(shell: State<'_, Shell>) {
     shell.app.cancel_pc_archive();
 }
 
+/// WIZ-ARCHIVE: answer the question of the outcome `ask` with the `rel` of one of its rows. `busy`
+/// leaves the question open; every other error ends the job.
+#[tauri::command]
+pub async fn resolve_pc_archive(
+    shell: State<'_, Shell>,
+    job: String,
+    choice: String,
+) -> Result<ArchiveOutcome, ArchiveIssue> {
+    let core = shell.app.clone();
+    blocking(move || core.resolve_pc_archive(&job, &choice))
+        .await
+        .map_err(join_issue)?
+}
+
 /// WIZ-ARCHIVE: remove the unpacked files of a job that will not be installed (idempotent).
 #[tauri::command]
 pub fn discard_pc_archive(shell: State<'_, Shell>, job: String) {
