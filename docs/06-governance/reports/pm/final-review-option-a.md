@@ -11,7 +11,7 @@ Role: pm
 
 # Bản tổng duyệt cho bản hoàn chỉnh trên Mac
 
-Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Ngày 2026-12-29** công việc tạm dừng một lúc rồi chạy tiếp theo lời bạn ("Làm tiếp cho xong đi"): trong 43 mục (37 mục cũ và 6 mục bạn thêm cùng ngày) có 5 mục xong, 34 mục chờ bạn thử, 4 mục chưa xong (đếm lại ngày 2026-12-30). Bạn đã duyệt thứ tự và cho làm tiếp ("Duyệt thứ tự", "Tiếp tục"); khi chạm hạn mức tuần thì phần còn lại chờ tới 2027-01-03 19:10. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
+Bạn viết ngày 2026-12-28: "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt". File này gom mọi thứ cần bạn xem một lần ở cuối. **Ngày 2026-12-29** công việc tạm dừng một lúc rồi chạy tiếp theo lời bạn ("Làm tiếp cho xong đi"): trong 43 mục (37 mục cũ và 6 mục bạn thêm cùng ngày) có 5 mục xong, 34 mục chờ bạn thử, 4 mục chưa xong (đếm lại ngày 2026-12-30). Bạn đã duyệt thứ tự và cho làm tiếp ("Duyệt thứ tự", "Tiếp tục"); ngày 2026-12-30 bạn nâng hạn mức tuần lên 90 %, nên nhóm làm tiếp ngay, không chờ tới 2027-01-03. Bạn có thể thử bản mới nhất (phần B) bất cứ lúc nào.
 
 Nhóm vẫn hỏi bạn ngay, không chờ tới cuối, về: phát hành, xóa dữ liệu của bạn, thay đổi bảo mật hoặc quyền, tiến trình, tài khoản và thư mục dữ liệu của bạn, điều khiển app khác, và thêm việc ngoài danh sách 43 mục.
 
@@ -104,7 +104,8 @@ PM thêm dòng mới vào đây mỗi khi có quyết định như vậy.
 **Từ ngày 2026-12-29** lời duyệt trước đó không còn áp dụng. Dòng ghi **[ngày 2026-12-29, chưa duyệt]** là nhóm làm theo khuyến nghị dựa trên lời bạn "Tự kiểm tra hoặc chạy cho tới khi hoàn thành đi. Xong tôi sẽ tổng duyệt", và **còn chờ bạn xác nhận**.
 
 ### Bạn đã tự quyết định, không cần duyệt lại
-- 2026-12-30, "Cứ làm tiếp cho tới khi xong mục 3" và "Làm xong hết rồi build app": phần sao lưu đã xong; tiếp theo là một bản build để bạn thử, rồi phần còn lại chờ tới 2027-01-03 19:00 ([CD-046](../../decisions/CD-046.md), phần 17).
+- 2026-12-30, "Cứ làm tiếp cho tới khi xong mục 3" và "Làm xong hết rồi build app": phần sao lưu đã xong; bản build để bạn thử đã có ([CD-046](../../decisions/CD-046.md), phần 17).
+- 2026-12-30, "tôi nâng mức trần lên 90" và "đặt lịch để nhớ tự chạy tiếp mà tôi không cần nhắc. Mục tiêu làm hoàn thành task bằng mọi cách": nhóm làm tiếp ngay bốn mục còn lại, lịch tự chạy mỗi 6 giờ từ hôm nay. Những việc phải hỏi bạn thì vẫn hỏi ([CD-046](../../decisions/CD-046.md), phần 18).
 - 2026-12-29, "Cho phép": nút Clean được xóa bản cài game dở, luôn hỏi trước; save tạo từ trình cài đặt cũng mất, file nguồn của trình cài đặt không bị đụng tới (WIZ-ARCHIVE-CRASH, [CD-046](../../decisions/CD-046.md), phần 16).
 - 2026-12-29, "Sửa luôn": khi một câu hỏi đang mở, tay cầm không bấm được thứ nằm phía sau nữa (PAD-CONFIRM-BEHIND-1, đã vào `main`, chờ bạn thử, ngoài 43 mục).
 - 2026-12-29, "Chỉ làm nốt": làm xong WIN-41, WIZ-ARCHIVE bước 3b và BACKUP-OVERWRITE-1, rồi tạm dừng tới 2027-01-03 19:00. Làm tiếp khi bạn duyệt thứ tự ([kế hoạch](2026-12-28-plan-option-a.md), phần 0).
@@ -184,7 +185,7 @@ Bạn viết ngày 2026-12-29: "còn gì nữa không, đảm bảo công việc
 **Không nằm trong phần này:** 13 mục nhỏ về Steam đã ghi lại (có trong [kế hoạch](2026-12-28-plan-option-a.md), phần 0a). STEAM-LGPL-REL-1 chỉ cần làm trước khi đưa bản build cho người khác. PC-HANDOFF-1 và RAISE-WRONG-WINE-1 vẫn làm trong danh sách 37, nhưng không giữ tính năng Steam mở.
 
 ## B. Buổi thử cuối, chỉ bạn làm được (khoảng 35 phút, nghỉ giữa chừng được)
-**Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau. **Bản thử mới nhất:** `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-6f9ce7a/`, có `THU-NGHIEM.md` bên cạnh (chưa ai mở app này). **Bản thử trước đó, ngày 2026-12-29** (chưa phải bản cuối; có thẻ "Opening Steam…" và SEC-AUDIT-1.3 bước 1, chưa có bước 2): `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-ef01b77/Vuretro.app`. Các bước thử của bản này nằm trong `THU-NGHIEM.md` cạnh app; bước nào đã đạt ở đó và không có thay đổi sau đó thì không phải làm lại. **Bước 0b, 5, 6e, 6k đến 6u, 10a đến 10d, 11, 11e và 11f cần một bản build mới hơn** `2026-12-29-6f9ce7a`; PM chép chúng vào `THU-NGHIEM.md` của bản build kế tiếp.
+**Chưa bước nào được thử trên bản cuối.** Trả lời "được", "lỗi" hoặc "bỏ qua". Bước bỏ qua được ghi là chưa kiểm tra, không ghi là đạt. Đường dẫn của bản cuối: PM điền sau. **Bản thử mới nhất, ngày 2026-12-30:** `vuretro-builds/2026-12-30-1da2d71/`, có `THU-NGHIEM.md` bên cạnh, với mọi bước dưới đây trừ 11f; bước 5 (Guilty Gear) chỉ còn một dòng nhắc (chưa ai mở app này). Mọi dòng ghi "cần bản build mới" đều thử được với bản này. **Bản ngay trước:** `vuretro-builds/2026-12-29-6f9ce7a/`. **Bản thử trước đó, ngày 2026-12-29** (chưa phải bản cuối; có thẻ "Opening Steam…" và SEC-AUDIT-1.3 bước 1, chưa có bước 2): `/Users/vunguyenvu/Projects/myapp/vuretro-builds/2026-12-29-ef01b77/Vuretro.app`. Các bước thử của bản này nằm trong `THU-NGHIEM.md` cạnh app; bước nào đã đạt ở đó và không có thay đổi sau đó thì không phải làm lại. **Bước 0b, 5, 6e, 6k đến 6u, 10a đến 10d, 11, 11e và 11f cần một bản build mới hơn** `2026-12-29-6f9ce7a`, tức là bản ngày 2026-12-30.
 
 **Bắt đầu (2 phút)**
 

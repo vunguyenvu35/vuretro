@@ -144,13 +144,13 @@ Role · Task and ID · Read first (point to files, do not paste) · Outputs (fil
 - **Independence, clean context (PRO-43; handbook 4.4).** The Tester reads the spec, the diff, the handoff report and the check results, not the Engineer's conversation, drafts or reasoning. From the context note the Tester takes only facts (where things are, how to run them), never a conclusion as proof. The first test round of an item is a new Tester agent. For an item that needs the full team, use another model for the Tester when the tool allows it, and name the model in the test report.
 - What enforces it: the `Agent` tool in the role files only makes it possible. "Same role only" and "one level" are written rules, because Claude Code ignores a type limit such as `Agent(engineer)` inside a subagent and has no time limit setting (its documentation, read 2026-12-24, not tried here). A hook could enforce the role; none is added.
 
-**Weekly ceiling of the account (PRO-44; handbook 4.14).** All projects share one weekly limit; the ceiling is 80 %. A hook on this Mac (`~/.claude/usage-guard/`, outside this repository) measures it and acts:
+**Weekly ceiling of the account (PRO-44; handbook 4.14).** All projects share one weekly limit; the ceiling is 90 % (the user, 2026-12-30; before: 80 %). A hook on this Mac (`~/.claude/usage-guard/`, outside this repository) measures it and acts:
 
 | Weekly use | Handing out work | What the team does |
 |---|---|---|
-| up to 75 % | allowed; a warning when use is ahead of an even pace | ahead of the pace: priority items only |
-| from 75 % | blocked, except to finish an item in progress: put `[finish <ID>]` in the instruction or message | bring running work to a safe stop |
-| from 80 % | all blocked; a running agent has 15 more tool calls to commit and hand off, then stops | only the user can reopen |
+| up to 85 % | allowed; a warning when use is ahead of an even pace | ahead of the pace: priority items only |
+| from 85 % | blocked, except to finish an item in progress: put `[finish <ID>]` in the instruction or message | bring running work to a safe stop |
+| from 90 % | all blocked; a running agent has 15 more tool calls to commit and hand off, then stops | only the user can reopen |
 
 - A blocked hand-out is not tried again in another way. The PM records the item as **Deferred** with the reset time and what is left to do.
 - After the reset the PM proposes one order for the Deferred items; they go on when the user has approved it, not all at once.
@@ -301,3 +301,4 @@ Who decides: the Engineer runs the scoped checks for the handoff and names them.
 | 2026-12-29 | PRO-41, the changeover is over: the old lock `.one-build` is out of the command, the script's own lock stays | the coordinator: all agents that knew only the old lock have handed back |
 | 2026-12-29 | PRO-42: two helpers on a small model, `scribe` (for the PM) and `test-runner` (for the Tester), as an exception to "child agents of its own role only"; with a tally. From the user's handbook (`templates/en/agents/`), made narrower: scribe has no Bash and does not commit, test-runner does not run the full suite by itself. `AGENT.md`, the role files of pm and tester and the `.agent` copy follow | the user (vuvn), 2026-12-29, relayed by the coordinator: "Thêm ngay", and, told what the two may do and that neither has run yet, "Merge và đẩy". The first real use comes in a session started after this merge |
 | 2026-12-29 | PRO-43: level 2 takes the default path (one agent writes, one checks with a clean context); the seven steps only on the listed conditions. PRO-44: the weekly ceiling and the state Deferred. PRO-45: heavy work that does not need this Mac may leave it. From the user's handbook, commit 675d41a, sections 4.4, 4.8, 4.9, 4.14, 4.15. Kept as decided here: Design gate, scoped checks (CD-006), two agents at level 0 (CD-003 Q2 A), no tokens column (CD-003 Q3 B), so the handbook's "review minutes" column is not taken over either. Not in this change: the newer build script (BUILD-ONCE-UPDATE-1, deferred) | the user (vuvn), 2026-12-29, in chat: "pull source mới nhất về và apply cho alphodos và vuretro" |
+| 2026-12-30 | PRO-44: the weekly ceiling is 90 % instead of 80 %; from 85 % instead of 75 % only an item in progress is finished. The hook on this Mac has both figures already. Nothing else in PRO-44 changes | the user (vuvn), 2026-12-30, in chat, relayed by the coordinator: "tôi nâng mức trần lên 90"; docs-only, no Tester run |
