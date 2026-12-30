@@ -9781,6 +9781,357 @@ exit 0
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// The words of REQ-WIZA-70 and REQ-WIZA-71, as the spec gives them.
+    const SAYS_NO_PROGRAM: &str = "No game program (.exe) was found in this folder, so there is nothing to add. Choose the folder that holds the game's own .exe, or the game's installer.";
+    const SAYS_COPIED_WITHOUT_PROGRAM: &str =
+        "The folder was copied, but no game program was found in it. Nothing was added.";
+
+    /// Everything under a folder, by its path in it (links are named, not followed).
+    fn listing(dir: &Path) -> Vec<String> {
+        let mut all: Vec<String> = walkdir::WalkDir::new(dir)
+            .into_iter()
+            .flatten()
+            .map(|e| {
+                let rel = e.path().strip_prefix(dir).unwrap();
+                rel.to_string_lossy().into_owned()
+            })
+            .collect();
+        all.sort();
+        all
+    }
+
+    fn write_files(dir: &Path, files: &[&str]) {
+        for f in files {
+            let file = dir.join(f);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "MZ").unwrap();
+        }
+    }
+
+    /// What the wizard sends when the person says "a game that is installed already".
+    fn installed_already(name: &str) -> PcProfile {
+        PcProfile {
+            preinstalled: Some(true),
+            ..fake_profile(name)
+        }
+    }
+
+    // B1 and B2 (REQ-WIZA-70, 72)
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_without_a_game_program_is_refused_before_anything_is_made() {
+        let cases: [(&str, &[&str], &str); 7] = [
+            ("nothing", &["readme.txt", "data.bin", "a.dll"], "data.bin"),
+            ("only-unins", &["unins000.exe"], "unins000.exe"),
+            ("lone-setup", &["Setup.exe", "data.bin"], "Setup.exe"),
+            (
+                "engine",
+                &["a.txt", "Common Files/x/tool.exe", "Installer/icon.exe"],
+                "a.txt",
+            ),
+            ("msi", &["Game.msi", "data.cab"], "Game.msi"),
+            // even beside a program, a package is never what is copied (REQ-WIZA-72)
+            ("msi-beside", &["Game.MSI", "Game.exe", "a.dll"], "Game.MSI"),
+            ("no-ext", &["exe", "game.exe.txt"], "exe"),
+        ];
+        for (case, files, chosen) in cases {
+            let dir = temp(&format!("copy-refused-{case}"));
+            let paths = Paths::new(dir.join("data").to_str().unwrap());
+            installing_wine(&paths, 0);
+            let src = dir.join("dl");
+            write_files(&src, files);
+            let entries = dir.join("roms/pc");
+            let before = listing(&dir);
+            let said = std::cell::RefCell::new(Vec::<String>::new());
+            let err = install_game(
+                &paths,
+                &src.join(chosen),
+                &installed_already("G"),
+                &entries,
+                &|m| said.borrow_mut().push(m.to_string()),
+            )
+            .unwrap_err();
+            assert_eq!(err, SAYS_NO_PROGRAM, "{case}");
+            // no engine was asked for, Wine did not run, nothing was made
+            assert!(said.borrow().is_empty(), "{case}: {:?}", said.borrow());
+            assert_eq!(listing(&dir), before, "{case}");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_name_is_checked_before_the_folder_of_the_game() {
+        let dir = temp("copy-name-first");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let src = dir.join("dl");
+        write_files(&src, &["readme.txt"]);
+        let entries = dir.join("roms/pc");
+        write_files(&entries, &["G.pcgame"]);
+        let err = install_game(
+            &paths,
+            &src.join("readme.txt"),
+            &installed_already("G"),
+            &entries,
+            &|_| {},
+        )
+        .unwrap_err();
+        assert!(err.contains("is there already"), "{err}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_with_a_game_program_at_any_depth_is_copied_and_the_original_stays() {
+        let cases: [(&str, &str, &[&str], &str, &str); 4] = [
+            (
+                "beside",
+                "dl",
+                &["Game.exe", "a.dll"],
+                "Game.exe",
+                "Game.exe",
+            ),
+            ("alone", "dl", &["Game.exe"], "Game.exe", "Game.exe"),
+            // the folder `Windows` of a game is not Windows' own
+            (
+                "deep",
+                "dl",
+                &["Setup.exe", "Windows/x64/Game.exe"],
+                "Setup.exe",
+                r"Windows\x64\Game.exe",
+            ),
+            // the folders above the chosen one say nothing about the game
+            (
+                "above",
+                "Installer/Common Files/dl",
+                &["Game.exe"],
+                "Game.exe",
+                "Game.exe",
+            ),
+        ];
+        for (case, folder, files, chosen, program) in cases {
+            let dir = temp(&format!("copy-taken-{case}"));
+            let paths = Paths::new(dir.join("data").to_str().unwrap());
+            installing_wine(&paths, 0);
+            fake_winetricks(&dir, None);
+            let src = dir.join(folder);
+            write_files(&src, files);
+            let before = listing(&src);
+            let entries = dir.join("roms/pc");
+            let done = install_game(
+                &paths,
+                &src.join(chosen),
+                &installed_already("My Game"),
+                &entries,
+                &|_| {},
+            )
+            .unwrap_or_else(|e| panic!("{case}: {e}"));
+            assert_eq!(
+                done.program,
+                format!(r"C:\Program Files (x86)\My Game\{program}"),
+                "{case}"
+            );
+            assert_eq!(listing(&src), before, "{case}");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    // B3 (REQ-WIZA-71)
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_that_lost_the_game_program_says_so_and_adds_nothing() {
+        for (case, files) in [
+            ("none", &["Game.exe", "a.dll"][..]),
+            ("helper", &["Game.exe", "unins000.exe"][..]),
+        ] {
+            let dir = temp(&format!("copy-lost-{case}"));
+            let paths = Paths::new(dir.join("data").to_str().unwrap());
+            installing_wine(&paths, 0);
+            fake_winetricks(&dir, None);
+            let src = dir.join("dl");
+            write_files(&src, files);
+            let entries = dir.join("roms/pc");
+            let game = src.join("Game.exe");
+            // the program goes between the check and the copy
+            let log = |m: &str| {
+                if m.contains("copying its folder") {
+                    std::fs::remove_file(&game).unwrap();
+                }
+            };
+            let err = install_game(&paths, &game, &installed_already("G"), &entries, &log)
+                .map(|d| d.program)
+                .unwrap_err();
+            assert_eq!(err, SAYS_COPIED_WITHOUT_PROGRAM, "{case}");
+            assert_eq!(listing(&paths.native_dir().join("pc")), [""], "{case}");
+            assert!(!entries.join("G.pcgame").exists(), "{case}");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    // B3, the archive: its files were moved, not copied
+    #[cfg(unix)]
+    #[test]
+    fn a_moved_game_that_lost_its_program_says_what_the_archive_holds() {
+        for (case, beside, only_helpers) in
+            [("none", "a.dll", false), ("helper", "unins000.exe", true)]
+        {
+            let dir = temp(&format!("arc-lost-{case}"));
+            let paths = Paths::new(dir.join("data").to_str().unwrap());
+            installing_wine(&paths, 0);
+            fake_winetricks(&dir, None);
+            let job = staged(
+                &dir,
+                &[("G/Game.exe", "MZ"), (&format!("G/{beside}"), "MZ")],
+                Found::Game {
+                    root_rel: "G".into(),
+                    program_rel: "G/Game.exe".into(),
+                    prune: vec![],
+                },
+                "G",
+            );
+            let entries = dir.join("roms/pc");
+            let game = job.content().join("G/Game.exe");
+            let log = |m: &str| {
+                if m.contains("Moving the game's files") {
+                    std::fs::remove_file(&game).unwrap();
+                }
+            };
+            let err = install_from_job(
+                &paths,
+                &job,
+                "G/Game.exe",
+                &fake_profile("G"),
+                &entries,
+                &Devices(vec![]),
+                &log,
+            )
+            .map(|d| d.program)
+            .unwrap_err()
+            .to_string();
+            let says = vuretro_core::pcprofile::ArchiveIssue::NoGameProgram { only_helpers };
+            assert_eq!(err, says.to_string(), "{case}");
+            assert!(!entries.join("G.pcgame").exists(), "{case}");
+            assert!(!game_root(&paths, &entries.join("G.pcgame")).exists());
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    // B4: what an installer leaves is judged as before, also when it is a helper only
+    #[cfg(unix)]
+    #[test]
+    fn an_installer_that_leaves_only_a_helper_is_still_taken() {
+        let dir = temp("installer-helper-only");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        let wine = installing_wine(&paths, 0);
+        let script = std::fs::read_to_string(&wine)
+            .unwrap()
+            .replace("My Game/mygame.exe", "My Game/config.exe");
+        std::fs::write(&wine, script).unwrap();
+        let src = dir.join("dl");
+        write_files(&src, &["setup.exe"]);
+        // a kind that is run without questions: the stand-in answers to `I:\setup.exe`
+        std::fs::write(src.join("setup.exe"), "MZ Inno Setup").unwrap();
+        let entries = dir.join("roms/pc");
+        let profile = PcProfile {
+            preinstalled: Some(false),
+            ..fake_profile("G")
+        };
+        let done =
+            install_game(&paths, &src.join("setup.exe"), &profile, &entries, &|_| {}).unwrap();
+        assert!(
+            done.program.starts_with(r"C:\Program Files\My Game\"),
+            "{}",
+            done.program
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // B5: links in the folder that is copied
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_ends_when_links_lead_back_to_a_folder_that_is_being_copied() {
+        use std::os::unix::fs::symlink;
+        // (links as (where, to), files that must be there after the copy)
+        type Links<'a> = &'a [(&'a str, &'a str)];
+        let cases: [(&str, Links, &[&str]); 5] = [
+            ("own-parent", &[("a/up", "..")], &[]),
+            // the folder above the copied one: what is beside it comes, the folder itself does not again
+            ("above", &[("up", "..")], &["up/beside.txt"]),
+            (
+                "circle",
+                &[("a/x", "../b"), ("b/y", "../a")],
+                &["a/x/b.bin", "b/y/a.bin"],
+            ),
+            ("pure-circle", &[("p", "q"), ("q", "p")], &[]),
+            ("itself", &[("a/me", "me")], &[]),
+        ];
+        for (case, links, also) in cases {
+            let dir = temp(&format!("copy-loop-{case}"));
+            let src = dir.join("in/game");
+            write_files(&src, &["Game.exe", "a/a.bin", "b/b.bin"]);
+            write_files(&dir.join("in"), &["beside.txt"]);
+            for (at, to) in links {
+                symlink(to, src.join(at)).unwrap();
+            }
+            let dest = dir.join("out");
+            let said = std::cell::RefCell::new(Vec::<String>::new());
+            let mut count = 0;
+            copy_tree(&src, &dest, &mut count, &|m| {
+                said.borrow_mut().push(m.to_string())
+            })
+            .unwrap_or_else(|e| panic!("{case}: {}", e.len()));
+            let mut want: Vec<&str> = vec!["Game.exe", "a/a.bin", "b/b.bin"];
+            want.extend(also);
+            want.sort();
+            let got: Vec<String> = listing(&dest)
+                .into_iter()
+                .filter(|f| dest.join(f).is_file())
+                .collect();
+            assert_eq!(got, want, "{case}");
+            assert_eq!(count, want.len(), "{case}");
+            // what is left out is told
+            assert!(!said.borrow().is_empty(), "{case}");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_plain_link_in_a_copied_folder_is_followed_as_before() {
+        use std::os::unix::fs::symlink;
+        let dir = temp("copy-links");
+        let src = dir.join("game");
+        write_files(&src, &["Game.exe", "data/a.bin"]);
+        write_files(&dir.join("other"), &["deep/b.bin"]);
+        symlink(dir.join("other/deep/b.bin"), src.join("file.bin")).unwrap();
+        symlink(dir.join("other"), src.join("folder")).unwrap();
+        // a folder of the game a second time is no loop: it is there twice
+        symlink("data", src.join("data2")).unwrap();
+        let dest = dir.join("out");
+        let said = std::cell::RefCell::new(Vec::<String>::new());
+        let mut count = 0;
+        copy_tree(&src, &dest, &mut count, &|m| {
+            said.borrow_mut().push(m.to_string())
+        })
+        .unwrap();
+        for f in [
+            "Game.exe",
+            "data/a.bin",
+            "data2/a.bin",
+            "file.bin",
+            "folder/deep/b.bin",
+        ] {
+            let kind = std::fs::symlink_metadata(dest.join(f)).unwrap();
+            assert!(kind.is_file(), "{f} is a file of its own");
+        }
+        assert_eq!(count, 5);
+        assert!(said.borrow().is_empty());
+        // a link to nothing is still an error
+        symlink("gone.bin", src.join("dangling")).unwrap();
+        assert!(copy_tree(&src, &dir.join("out2"), &mut 0, &|_| {}).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_disc_image_goes_to_the_disc_flow_with_the_staged_file_and_the_staging_goes() {
