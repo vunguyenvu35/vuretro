@@ -137,6 +137,9 @@ pub struct RoadRashInstaller {
     raw_gamepads: std::sync::atomic::AtomicBool,
     /// Archives that were unpacked and wait to be installed or discarded (WIZ-ARCHIVE), by job.
     jobs: std::sync::Mutex<std::collections::HashMap<String, crate::archive::job::Job>>,
+    /// Archives that were unpacked and wait for an answer (4b), by job. Apart from `jobs`, so that
+    /// nothing can install one. Locked before `jobs` when both are.
+    asking: std::sync::Mutex<std::collections::HashMap<String, crate::archive::job::Question>>,
     /// Why the library was not known completely at the last look, as the log has it.
     unread: std::sync::Mutex<Option<String>>,
     /// The staging lock of this app instance (WIZ-ARCHIVE 3b), taken by `start_up`.
@@ -210,6 +213,7 @@ impl RoadRashInstaller {
             pc_icon: None,
             raw_gamepads: std::sync::atomic::AtomicBool::new(false),
             jobs: std::sync::Mutex::new(std::collections::HashMap::new()),
+            asking: std::sync::Mutex::new(std::collections::HashMap::new()),
             unread: std::sync::Mutex::new(None),
             staging_lock: std::sync::Mutex::new(StagingLockState::NotTaken),
             sweep_gate: crate::archive::sweep::Gate::new(),
@@ -442,6 +446,7 @@ impl NativeInstaller for RoadRashInstaller {
         progress: &(dyn Fn(&vuretro_core::pcprofile::ArchiveProgress) + Sync),
     ) -> Result<vuretro_core::pcprofile::ArchiveOutcome, vuretro_core::pcprofile::ArchiveIssue>
     {
+        use crate::archive::job::Waiting;
         if matches!(
             *self.staging_lock.lock().unwrap_or_else(|e| e.into_inner()),
             StagingLockState::Contended
@@ -466,7 +471,7 @@ impl NativeInstaller for RoadRashInstaller {
             names: &names,
             app: env!("CARGO_PKG_VERSION"),
         };
-        let (outcome, job) = crate::archive::job::unpack(
+        let (outcome, waiting) = crate::archive::job::unpack(
             &env,
             file,
             name,
@@ -475,10 +480,16 @@ impl NativeInstaller for RoadRashInstaller {
             &super::wine_installer::looks_like_installer,
             &super::wine_installer::inspect_installer,
         )?;
-        self.jobs
-            .lock()
-            .unwrap()
-            .insert(job.staging.job().to_string(), job);
+        match waiting {
+            Waiting::Job(job) => {
+                let id = job.staging.job().to_string();
+                self.jobs.lock().unwrap().insert(id, job);
+            }
+            Waiting::Question(question) => {
+                let id = question.staging.job().to_string();
+                self.asking.lock().unwrap().insert(id, question);
+            }
+        }
         Ok(outcome)
     }
 
@@ -849,6 +860,141 @@ mod tests {
             .join("native/pc")
             .join(format!(".arc-{second}"))
             .exists());
+    }
+
+    // --- step 4b: the question -------------------------------------------------------------------
+
+    /// An installer with a signature and a game beside it: a question.
+    fn question_zip(dir: &Path) -> PathBuf {
+        let file = dir.join("Both.zip");
+        crate::archive::fixtures::zip_with(
+            &file,
+            &[
+                (
+                    "setup.exe",
+                    "MZ... This installation was built with Inno Setup.",
+                ),
+                ("Game/game.exe", "MZ"),
+                ("Game/a.dat", "a"),
+                ("Game/b.dat", "b"),
+            ],
+        );
+        file
+    }
+
+    /// Unpack `file` up to the question: the job and its staging folder.
+    fn ask(r: &RoadRashInstaller, data: &Path, file: &Path) -> (String, PathBuf) {
+        let outcome = r
+            .unpack_pc_archive(file, "My Game", &quiet_cancel(), &|_| {})
+            .unwrap();
+        let vuretro_core::pcprofile::ArchiveOutcome::Ask { job, choices } = outcome else {
+            panic!("{outcome:?}")
+        };
+        assert_eq!(choices.len(), 2, "{choices:?}");
+        let staging = data.join("native/pc").join(format!(".arc-{job}"));
+        assert!(staging.join("content/setup.exe").is_file());
+        (job, staging)
+    }
+
+    fn install(r: &RoadRashInstaller, data: &Path, job: &str, pick: &str) -> Result<(), String> {
+        r.install_pc_archive(
+            job,
+            pick,
+            &vuretro_core::pcprofile::PcProfile::default(),
+            &data.join("roms/pc"),
+            &|_| {},
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    }
+
+    fn is_io<T: std::fmt::Debug>(got: Result<T, vuretro_core::pcprofile::ArchiveIssue>) {
+        assert!(
+            matches!(got, Err(vuretro_core::pcprofile::ArchiveIssue::Io { .. })),
+            "{got:?}"
+        );
+    }
+
+    // A3
+    #[test]
+    fn a_picked_installer_is_read_and_waits_for_the_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let file = question_zip(dir.path());
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        let (job, staging) = ask(&r, &data, &file);
+        let outcome = r.resolve_pc_archive(&job, "setup.exe").unwrap();
+        let vuretro_core::pcprofile::ArchiveOutcome::Installer { job: id, rel, info } = outcome
+        else {
+            panic!("{outcome:?}")
+        };
+        assert_eq!((&id, rel.as_str()), (&job, "setup.exe"));
+        assert_eq!(
+            (info.kind.as_str(), info.name.as_str()),
+            ("inno", "My Game")
+        );
+        assert!(staging.is_dir());
+        // answered once: the question is over, and what was picked is left alone
+        is_io(r.resolve_pc_archive(&job, "Game/game.exe"));
+        assert!(staging.is_dir());
+        r.discard_pc_archive(&job);
+        assert!(!staging.exists());
+    }
+
+    // A4
+    #[test]
+    fn a_wrong_answer_removes_the_staging_and_an_unknown_job_touches_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let file = question_zip(dir.path());
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        for bad in ["../x", "/etc/hosts", "Game/a.dat"] {
+            let (job, staging) = ask(&r, &data, &file);
+            is_io(r.resolve_pc_archive("no-such-job", "setup.exe"));
+            assert!(staging.is_dir(), "another job is not touched");
+            is_io(r.resolve_pc_archive(&job, bad));
+            assert!(!staging.exists(), "{bad}");
+            is_io(r.resolve_pc_archive(&job, "setup.exe"));
+        }
+    }
+
+    // A5
+    #[test]
+    fn an_open_question_cannot_be_installed_and_stays_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let file = question_zip(dir.path());
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        let (job, staging) = ask(&r, &data, &file);
+        let before = crate::archive::fixtures::listing(&data);
+        for pick in ["setup.exe", "Game/game.exe", ""] {
+            let err = install(&r, &data, &job, pick).unwrap_err();
+            assert!(err.contains("not there any more"), "{err}");
+        }
+        assert_eq!(crate::archive::fixtures::listing(&data), before);
+        assert!(r.resolve_pc_archive(&job, "Game/game.exe").is_ok());
+        assert!(staging.is_dir());
+    }
+
+    // A5
+    #[test]
+    fn an_open_question_goes_with_a_discard_and_with_the_next_unpack() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let file = question_zip(dir.path());
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        let (job, staging) = ask(&r, &data, &file);
+        r.discard_pc_archive(&job);
+        assert!(!staging.exists());
+        r.discard_pc_archive(&job);
+        is_io(r.resolve_pc_archive(&job, "setup.exe"));
+
+        let (old, first) = ask(&r, &data, &file);
+        let (_, second) = ask(&r, &data, &file);
+        assert!(!first.exists(), "the old question went with its files");
+        assert!(second.is_dir());
+        is_io(r.resolve_pc_archive(&old, "setup.exe"));
+        assert!(second.is_dir());
     }
 
     // --- step 3b: lock and sweep ----------------------------------------------------------------

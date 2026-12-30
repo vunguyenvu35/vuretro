@@ -171,6 +171,8 @@ pub enum Pick {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
     pub rel: String,
+    /// The size of the file, for the row (T41).
+    pub size: u64,
     pub what: Pick,
     pub preselected: bool,
 }
@@ -201,8 +203,14 @@ pub enum Decision {
     Disc {
         rel: String,
     },
-    /// At most 5, the likeliest first, one preselected.
-    Ask(Vec<Choice>),
+    /// The person picks. `root` and `prune` are what `Game` would have had: a picked program is
+    /// placed with them exactly like a game that was clear (11g).
+    Ask {
+        /// At most 5, the likeliest first, one preselected.
+        choices: Vec<Choice>,
+        root: String,
+        prune: Vec<String>,
+    },
     Nothing(Nothing),
 }
 
@@ -272,6 +280,7 @@ fn items_in(files: &[File], dir: &str) -> usize {
 fn row(rel: &str, what: Pick, preselected: bool) -> Choice {
     Choice {
         rel: rel.to_string(),
+        size: 0,
         what,
         preselected,
     }
@@ -512,7 +521,11 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
         if let Some(first) = rows.first_mut() {
             first.preselected = true;
         }
-        return Decision::Ask(rows);
+        return Decision::Ask {
+            choices: rows,
+            root: String::new(),
+            prune: Vec::new(),
+        };
     }
     if let Some(i) = installers.first() {
         return Decision::Installer { rel: i.to_string() };
@@ -1217,7 +1230,7 @@ mod tests {
             "Pack",
             &[],
         );
-        let Decision::Ask(rows) = d else {
+        let Decision::Ask { choices: rows, .. } = d else {
             panic!("{d:?}")
         };
         assert!(rows.iter().all(|r| !r.rel.starts_with("Crack")), "{rows:?}");
@@ -1278,7 +1291,7 @@ mod tests {
             "B/x.dat",
             "B/y.dat",
         ];
-        let Decision::Ask(rows) = decided(&items, "Pack", &[]) else {
+        let Decision::Ask { choices: rows, .. } = decided(&items, "Pack", &[]) else {
             panic!()
         };
         assert_eq!(rows.len(), 2);
@@ -1292,7 +1305,7 @@ mod tests {
 
     #[test]
     fn an_installer_and_a_game_together_are_a_question_installer_first() {
-        let Decision::Ask(rows) = decided(
+        let Decision::Ask { choices: rows, .. } = decided(
             &["setup.exe", "Game/game.exe", "Game/a.dat", "Game/b.dat"],
             "Game",
             &["setup.exe"],
@@ -1309,7 +1322,7 @@ mod tests {
 
     #[test]
     fn two_installers_are_a_question() {
-        let Decision::Ask(rows) = decided(
+        let Decision::Ask { choices: rows, .. } = decided(
             &["a/setup.exe", "b/setup.exe"],
             "G",
             &["a/setup.exe", "b/setup.exe"],
@@ -1318,6 +1331,89 @@ mod tests {
         };
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|r| r.what == Pick::Installer));
+    }
+
+    /// A tree with a size per file, decided with `setup.exe` files as installers.
+    fn sized(items: &[(&str, u64)], name: &str) -> Decision {
+        let files: Vec<File> = items
+            .iter()
+            .map(|(rel, size)| File {
+                rel: rel.to_string(),
+                size: *size,
+            })
+            .collect();
+        decide(&files, name, &|rel| rel.ends_with("setup.exe"))
+    }
+
+    // A1
+    #[test]
+    fn the_rows_of_the_question_carry_the_size_of_their_file() {
+        let d = sized(
+            &[
+                ("setup.exe", 700),
+                ("Game/game.exe", 42),
+                ("Game/a.dat", 1),
+                ("Game/b.dat", 2),
+            ],
+            "Game",
+        );
+        let Decision::Ask { choices, .. } = d else {
+            panic!("{d:?}")
+        };
+        let rows: Vec<_> = choices.iter().map(|c| (c.rel.as_str(), c.size)).collect();
+        assert_eq!(rows, [("setup.exe", 700), ("Game/game.exe", 42)]);
+    }
+
+    // A1
+    #[test]
+    fn the_question_keeps_the_folder_and_the_names_to_remove_of_the_same_tree_without_it() {
+        // (the tree with one program, what makes it a question)
+        let trees: [(&[(&str, u64)], &[(&str, u64)]); 3] = [
+            // the game in a folder, notes beside it
+            (
+                &[
+                    ("Pack/Bin/one.exe", 5),
+                    ("Pack/Bin/a.dll", 1),
+                    ("Pack/Bin/b.dll", 1),
+                    ("Pack/Data/a.pak", 9),
+                    ("Read Me.txt", 1),
+                ],
+                &[("Pack/Bin/two.exe", 6)],
+            ),
+            // the game at the top, with names to remove
+            (
+                &[
+                    ("one.exe", 5),
+                    ("data/a.pak", 9),
+                    ("data/b.pak", 9),
+                    ("Read Me.txt", 1),
+                    ("Crack/one.exe", 5),
+                ],
+                &[("two.exe", 6)],
+            ),
+            // a marker names the folder
+            (
+                &[("x.pak", 1), ("Deep/one.exe", 5), ("Deep/steam_emu.ini", 1)],
+                &[("Deep/two.exe", 6)],
+            ),
+        ];
+        for (tree, second) in trees {
+            let clear = sized(tree, "Zed");
+            let Decision::Game { root, prune, .. } = clear else {
+                panic!("{clear:?}")
+            };
+            let both = sized(&[tree, second].concat(), "Zed");
+            let Decision::Ask {
+                choices,
+                root: asked_root,
+                prune: asked_prune,
+            } = both
+            else {
+                panic!("{both:?}")
+            };
+            assert_eq!(choices.len(), 2, "{choices:?}");
+            assert_eq!((asked_root, asked_prune), (root, prune));
+        }
     }
 
     #[test]
@@ -1329,7 +1425,7 @@ mod tests {
             items.push(format!("g{i}/y.dat"));
         }
         let refs: Vec<&str> = items.iter().map(String::as_str).collect();
-        let Decision::Ask(rows) = decided(&refs, "Pack", &[]) else {
+        let Decision::Ask { choices: rows, .. } = decided(&refs, "Pack", &[]) else {
             panic!()
         };
         assert_eq!(rows.len(), 5);

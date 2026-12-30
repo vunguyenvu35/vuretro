@@ -9409,6 +9409,56 @@ exit 0
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    // WIZ-ARCHIVE 4b, A2: through the adapter, as the app does it
+    #[cfg(unix)]
+    #[test]
+    fn the_program_picked_in_the_question_of_an_archive_plays_first() {
+        use vuretro_core::pcprofile::ArchiveOutcome;
+        use vuretro_core::ports::NativeInstaller;
+        let dir = temp("arc-question");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        installing_wine(&paths, 0);
+        fake_winetricks(&dir, None);
+        let file = dir.join("Pack.zip");
+        crate::archive::fixtures::zip_with(
+            &file,
+            &[
+                ("Read Me.txt", "note"),
+                ("A/alpha.exe", "MZ the bigger one"),
+                ("A/x.dat", "x"),
+                ("A/y.dat", "y"),
+                ("B/beta.exe", "MZ"),
+                ("B/x.dat", "x"),
+                ("B/y.dat", "y"),
+            ],
+        );
+        let app = super::super::native_installer::RoadRashInstaller::new(paths.clone());
+        let never = std::sync::atomic::AtomicBool::new(false);
+        let outcome = app
+            .unpack_pc_archive(&file, "Pack", &never, &|_| {})
+            .unwrap();
+        let ArchiveOutcome::Ask { job, choices } = outcome else {
+            panic!("{outcome:?}")
+        };
+        assert_eq!(choices[1].rel, "B/beta.exe");
+        assert!(!choices[1].preselected);
+        let staging = paths.native_dir().join("pc").join(format!(".arc-{job}"));
+        assert!(staging.is_dir());
+        app.resolve_pc_archive(&job, "B/beta.exe").unwrap();
+        let entries = dir.join("roms/pc");
+        let done = app
+            .install_pc_archive(&job, "B/beta.exe", &fake_profile("Pack"), &entries, &|_| {})
+            .unwrap();
+        assert_eq!(done.program, r"C:\Program Files (x86)\Pack\B\beta.exe");
+        // the whole game came along, without the note
+        let root = game_root(&paths, &entries.join("Pack.pcgame"));
+        let placed = root.join("prefix/drive_c/Program Files (x86)/Pack");
+        assert!(placed.join("A/alpha.exe").is_file());
+        assert!(!placed.join("Read Me.txt").exists());
+        assert!(!staging.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn an_installer_from_an_archive_is_run_from_the_staged_file_and_the_staging_goes() {

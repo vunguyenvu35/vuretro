@@ -570,6 +570,8 @@ pub struct ArchivePlan {
 pub struct ArchiveChoice {
     /// A path inside the unpacked archive, with `/`.
     pub rel: String,
+    /// The size of the file.
+    pub size: u64,
     /// `installer`, `program` or `disc`.
     pub what: String,
     pub preselected: bool,
@@ -600,7 +602,7 @@ pub enum ArchiveOutcome {
         rel: String,
         info: PcInstallerInfo,
     },
-    /// 4b: the choice the app cannot make (not returned by 4a).
+    /// The choice the app cannot make: the page answers with `resolve_pc_archive`.
     Ask {
         job: String,
         choices: Vec<ArchiveChoice>,

@@ -5,7 +5,7 @@
 //! an installer, the free space, the volumes and the names of the library are all injected, so
 //! this is tested with synthetic archives and fakes.
 
-use crate::archive::decide::{self, Decision, File, Nothing};
+use crate::archive::decide::{self, Choice, Decision, File, Nothing};
 use crate::archive::extract::{check_entry_count, Control, Progress};
 use crate::archive::plan;
 use crate::archive::staging::{run_unpack_with, staging_parent, FreeSpace, Staging, Volumes};
@@ -70,6 +70,34 @@ impl Job {
     pub fn discard(&self) {
         remove_logged(&self.staging);
     }
+}
+
+/// A staging folder that waits for the person's answer. Not a `Job`: nothing can install it.
+#[derive(Debug)]
+pub struct Question {
+    pub staging: Staging,
+    pub archive: PathBuf,
+    pub name: String,
+    pub choices: Vec<Choice>,
+    /// The folder of the game and the names to remove, when a program is picked.
+    pub root: String,
+    pub prune: Vec<String>,
+}
+
+impl Question {
+    /// Remove the staging now: no answer is coming.
+    pub fn discard(&self) {
+        remove_logged(&self.staging);
+    }
+}
+
+/// What an unpack leaves behind.
+#[derive(Debug)]
+pub enum Waiting {
+    /// For the install.
+    Job(Job),
+    /// For the answer of the person.
+    Question(Question),
 }
 
 fn remove_logged(staging: &Staging) {
@@ -217,7 +245,7 @@ pub fn unpack(
     progress: &(dyn Fn(&ArchiveProgress) + Sync),
     probe: &dyn Fn(&Path) -> bool,
     info: &dyn Fn(&Path) -> Result<PcInstallerInfo, String>,
-) -> Result<(ArchiveOutcome, Job), ArchiveIssue> {
+) -> Result<(ArchiveOutcome, Waiting), ArchiveIssue> {
     let look = look(file)?;
     if env.names.taken(name) {
         return Err(ArchiveIssue::NameInUse {
@@ -337,7 +365,7 @@ pub fn unpack(
             Err(e) => return Err(fail(&staging, e)),
         },
         // 4b: the question and `resolve_pc_archive` are not built yet
-        Decision::Ask(_) => {
+        Decision::Ask { .. } => {
             return Err(fail(
                 &staging,
                 ArchiveIssue::Io {
@@ -358,13 +386,27 @@ pub fn unpack(
     };
     Ok((
         outcome,
-        Job {
+        Waiting::Job(Job {
             staging,
             archive: file.to_path_buf(),
             name: name.to_string(),
             found,
-        },
+        }),
     ))
+}
+
+/// The answer to a question: `choice` is compared with its rows and never used as a path. `info`
+/// reads a staged installer or disc. A choice that is not a row and a failed read remove the
+/// staging, as a failure of the unpack does.
+pub fn resolve(
+    question: Question,
+    _choice: &str,
+    _info: &dyn Fn(&Path) -> Result<PcInstallerInfo, String>,
+) -> Result<(ArchiveOutcome, Job), ArchiveIssue> {
+    question.discard();
+    Err(ArchiveIssue::Io {
+        detail: "not available in this build yet".into(),
+    })
 }
 
 /// REQ-WIZA-18: take the names a game root left aside out of the staging (never opened). A link
@@ -396,7 +438,7 @@ mod tests {
     use crate::archive::fixtures::{listing, lying_zip, raw_zip_flags, size_and_mtime, zip_with};
     use std::collections::HashMap;
     use std::sync::Mutex;
-    use vuretro_core::pcprofile::ArchiveIssue as I;
+    use vuretro_core::pcprofile::{ArchiveChoice, ArchiveIssue as I};
 
     const GB: u64 = 1_000_000_000;
 
@@ -542,6 +584,37 @@ mod tests {
             probe,
             &info_of,
         )
+        .map(ready)
+    }
+
+    /// An unpack that ended without a question.
+    fn ready((outcome, waiting): (ArchiveOutcome, Waiting)) -> (ArchiveOutcome, Job) {
+        match waiting {
+            Waiting::Job(job) => (outcome, job),
+            Waiting::Question(q) => panic!("a question: {q:?}"),
+        }
+    }
+
+    /// An unpack that ends with the question: its rows as the page gets them, and what waits.
+    fn asked(rig: &Rig, file: &Path, name: &str) -> (Vec<ArchiveChoice>, Question) {
+        let (outcome, waiting) = unpack(
+            &rig.env(),
+            file,
+            name,
+            &AtomicBool::new(false),
+            &quiet,
+            &|p| p.ends_with("setup.exe"),
+            &|p| panic!("read before the answer: {}", p.display()),
+        )
+        .unwrap();
+        let ArchiveOutcome::Ask { job, choices } = outcome else {
+            panic!("{outcome:?}")
+        };
+        let Waiting::Question(q) = waiting else {
+            panic!("{waiting:?}")
+        };
+        assert_eq!(job, q.staging.job());
+        (choices, q)
     }
 
     // --- inspect -------------------------------------------------------------------------------
@@ -799,6 +872,7 @@ mod tests {
             &never_probe,
             &info,
         )
+        .map(ready)
         .unwrap();
         let ArchiveOutcome::Disc { rel, info, .. } = outcome else {
             panic!("{outcome:?}")
@@ -876,29 +950,190 @@ mod tests {
         assert!(left.is_empty(), "{left:?}");
     }
 
+    // --- the question (4b) ---------------------------------------------------------------------
+
+    /// Two programs that no name tells apart, their data beside them, and a note at the top.
+    const TWO: &[(&str, &str)] = &[
+        ("Read Me.txt", "note"),
+        ("A/alpha.exe", "aaaa"),
+        ("A/x.dat", "x"),
+        ("A/y.dat", "y"),
+        ("B/beta.exe", "bb"),
+        ("B/x.dat", "x"),
+        ("B/y.dat", "y"),
+    ];
+
+    const BOTH: &[(&str, &str)] = &[
+        ("setup.exe", "MZ setup"),
+        ("Game/game.exe", "MZ"),
+        ("Game/a.dat", "a"),
+        ("Game/b.dat", "b"),
+    ];
+
+    fn choice(rel: &str, size: u64, what: &str, preselected: bool) -> ArchiveChoice {
+        ArchiveChoice {
+            rel: rel.into(),
+            size,
+            what: what.into(),
+            preselected,
+        }
+    }
+
+    // A2
     #[test]
-    fn two_games_end_with_the_temporary_message_and_no_staging_until_the_question_exists() {
+    fn two_games_are_a_question_that_keeps_the_unpacked_files_and_the_second_can_be_picked() {
         let rig = Rig::new(Some(100 * GB));
-        let file = rig.archive(
-            "two.zip",
-            &[
-                ("A/alpha.exe", "a"),
-                ("A/x.dat", "x"),
-                ("A/y.dat", "y"),
-                ("B/beta.exe", "b"),
-                ("B/x.dat", "x"),
-                ("B/y.dat", "y"),
-            ],
-        );
-        let err = run(&rig, &file, "Pack", &never_probe).unwrap_err();
+        let file = rig.archive("two.zip", TWO);
+        let (choices, q) = asked(&rig, &file, "Pack");
         assert_eq!(
-            err,
-            I::Io {
-                detail: "not available in this build yet".into()
+            choices,
+            [
+                choice("A/alpha.exe", 4, "program", true),
+                choice("B/beta.exe", 2, "program", false),
+            ]
+        );
+        assert!(q.staging.content().join("B/beta.exe").is_file());
+        let id = q.staging.job().to_string();
+        let (outcome, job) = resolve(q, "B/beta.exe", &|p| {
+            panic!("a program is not read: {}", p.display())
+        })
+        .unwrap();
+        assert_eq!(
+            outcome,
+            ArchiveOutcome::Game {
+                job: id.clone(),
+                root_rel: String::new(),
+                program_rel: "B/beta.exe".into(),
+                name: "Pack".into(),
             }
         );
-        let kids = std::fs::read_dir(&rig.pc_dir).unwrap().count();
-        assert_eq!(kids, 0, "the staging was removed");
+        assert_eq!(
+            job.found,
+            Found::Game {
+                root_rel: String::new(),
+                program_rel: "B/beta.exe".into(),
+                prune: vec!["Read Me.txt".into()],
+            }
+        );
+        assert_eq!(
+            (job.staging.job(), job.name.as_str()),
+            (id.as_str(), "Pack")
+        );
+        assert_eq!(job.archive, file);
+        assert!(job.content().join("A/alpha.exe").is_file(), "all is kept");
+        job.discard();
+    }
+
+    // A3
+    #[test]
+    fn an_installer_and_a_game_give_what_was_picked() {
+        let rig = Rig::new(Some(100 * GB));
+        let file = rig.archive("both.zip", BOTH);
+        let (choices, q) = asked(&rig, &file, "My Game");
+        assert_eq!(
+            choices,
+            [
+                choice("setup.exe", 8, "installer", true),
+                choice("Game/game.exe", 2, "program", false),
+            ]
+        );
+        let staged = q.staging.content().join("setup.exe");
+        let (outcome, job) = resolve(q, "setup.exe", &info_of).unwrap();
+        let ArchiveOutcome::Installer { job: id, rel, info } = outcome else {
+            panic!("{outcome:?}")
+        };
+        assert_eq!(
+            (id.as_str(), rel.as_str()),
+            (job.staging.job(), "setup.exe")
+        );
+        assert_eq!(info.file, staged.to_string_lossy());
+        assert_eq!(
+            info.name, "My Game",
+            "the name of the job, not the folder's"
+        );
+        assert_eq!(
+            job.found,
+            Found::Installer {
+                rel: "setup.exe".into()
+            }
+        );
+        job.discard();
+
+        let (_, q) = asked(&rig, &file, "My Game");
+        let (outcome, job) = resolve(q, "Game/game.exe", &info_of).unwrap();
+        assert!(
+            matches!(&outcome, ArchiveOutcome::Game { program_rel, .. } if program_rel == "Game/game.exe"),
+            "{outcome:?}"
+        );
+        assert!(matches!(job.found, Found::Game { .. }), "{:?}", job.found);
+        job.discard();
+    }
+
+    #[test]
+    fn a_disc_that_is_picked_is_read_and_goes_to_the_disc_flow() {
+        // `decide` offers no disc today; the row's kind exists, so the answer does
+        let rig = Rig::new(Some(100 * GB));
+        let file = rig.archive("both.zip", BOTH);
+        let (_, mut q) = asked(&rig, &file, "My Game");
+        q.choices[0].what = decide::Pick::Disc;
+        let (outcome, job) = resolve(q, "setup.exe", &info_of).unwrap();
+        assert!(
+            matches!(outcome, ArchiveOutcome::Disc { .. }),
+            "{outcome:?}"
+        );
+        assert_eq!(
+            job.found,
+            Found::Disc {
+                rel: "setup.exe".into()
+            }
+        );
+        job.discard();
+    }
+
+    // A4
+    #[test]
+    fn an_answer_that_is_not_a_row_ends_the_job_and_reads_nothing() {
+        let rig = Rig::new(Some(100 * GB));
+        let file = rig.archive("both.zip", BOTH);
+        let outside = rig.pc_dir.join("x");
+        std::fs::create_dir_all(&rig.pc_dir).unwrap();
+        std::fs::write(&outside, "mine").unwrap();
+        let absolute = outside.to_string_lossy().into_owned();
+        for bad in [
+            "",
+            "Game/a.dat",
+            "setup.EXE",
+            "./setup.exe",
+            "../x",
+            "../../x",
+            absolute.as_str(),
+        ] {
+            let (_, q) = asked(&rig, &file, "My Game");
+            let root = q.staging.root().to_path_buf();
+            assert!(root.is_dir());
+            let got = resolve(q, bad, &|p| panic!("{bad}: read {}", p.display()));
+            assert!(matches!(got, Err(I::Io { .. })), "{bad}: {got:?}");
+            assert!(!root.exists(), "{bad}: the staging is gone");
+            assert_eq!(std::fs::read_to_string(&outside).unwrap(), "mine");
+        }
+    }
+
+    // A4: a failed read, as at the unpack
+    #[test]
+    fn a_picked_installer_that_cannot_be_read_ends_the_job() {
+        let rig = Rig::new(Some(100 * GB));
+        let file = rig.archive("both.zip", BOTH);
+        let (_, q) = asked(&rig, &file, "My Game");
+        let root = q.staging.root().to_path_buf();
+        assert!(root.is_dir());
+        let got = resolve(q, "setup.exe", &|_| Err("unreadable".into()));
+        assert_eq!(
+            got.unwrap_err(),
+            I::Io {
+                detail: "unreadable".into()
+            }
+        );
+        assert!(!root.exists());
     }
 
     #[test]
@@ -1011,6 +1246,7 @@ mod tests {
             &never_probe,
             &info_of,
         )
+        .map(ready)
         .unwrap();
         let got = got.lock().unwrap();
         let unpacking: Vec<_> = got.iter().filter(|p| p.phase == "unpacking").collect();
