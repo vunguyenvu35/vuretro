@@ -505,7 +505,6 @@
           {:else}
             {#if ask}
               {#if ask.notice}<div class="notice error" role="alert"><strong>⚠ {ask.notice}</strong></div>{/if}
-              <div class="row"><button class="btn ring" type="button" bind:this={fileBtn} disabled={shut} onclick={chooseInstaller}>Choose another file…</button></div>
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
               <fieldset class="ask" tabindex="-1" bind:this={askEl} onkeydown={onaskkey}>
                 <legend>{ask.legend}</legend>
@@ -514,11 +513,12 @@
                     <input type="radio" name="archive-choice" value={r.value} checked={r.value === ask.choice} disabled={ask.locked} onchange={() => dispatch({ type: 'choose', choice: r.value })} />
                     <span class="rdot" aria-hidden="true"></span>
                     <span class="ctext">
-                      {#if r.path}<span class="file" title={r.path}><span class="dir">{r.path.slice(0, r.path.lastIndexOf('/') + 1)}</span><span class="base">{r.path.split('/').pop()}</span></span><span class="muted small">{r.line2}</span>{:else}{r.label}{/if}
+                      {#if r.path}<span class="file" title={r.path}><span class="dir"><bdi dir="ltr">{r.path.slice(0, r.path.lastIndexOf('/') + 1)}</bdi></span><span class="base">{r.path.split('/').pop()}</span></span><span class="muted small">{r.line2}</span>{:else}{r.label}{/if}
                     </span>
                   </label>
                 {/each}
               </fieldset>
+              <div class="row"><button class="btn ring" type="button" bind:this={fileBtn} disabled={shut} onclick={chooseInstaller}>Choose another file…</button></div>
             {:else if !found}
               <div class="row"><button class="btn primary" type="button" class:ring={archives} bind:this={fileBtn} disabled={busy} onclick={chooseInstaller}>{archives ? 'Choose a file…' : 'Choose the installer…'}</button></div>
             {/if}
@@ -693,10 +693,11 @@
   .rdot { flex: none; box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--muted); border-radius: 50%; }
   .on .rdot { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 3.5px, transparent 4px); }
   .ctext { min-width: 0; display: grid; }
-  /* one line; a long path loses the end of its folders, never the name of the file, which tells the rows apart */
+  /* one line; a long path loses the start of its folders, which is the same in every row, and keeps the last folder
+     and the name of the file. `rtl` puts the cut on the left; the text itself is in a <bdi> of its own, so "/" stays put */
   .ctext .file { display: flex; min-width: 0; white-space: pre; }
   .ctext .dir, .ctext .base { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .ctext .dir { flex: 0 1000 auto; }
+  .ctext .dir { flex: 0 1000 auto; direction: rtl; }
   .ctext .base { flex: none; max-width: 100%; }
   .result .lead { font-weight: 700; }
   .result .file { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
