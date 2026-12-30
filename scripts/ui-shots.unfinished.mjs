@@ -154,6 +154,7 @@ async function nameTaken(page, waitFor, see) {
     await waitFor(page, `document.querySelector('.wizard .bad')?.textContent === ${JSON.stringify(words)}`, 'the message');
     await see(`(() => { const p = document.querySelector('.wizard .bad'), c = document.querySelector('.wizard .content'); p.scrollIntoView({ block: 'nearest' }); const r = p.getBoundingClientRect(), b = c.getBoundingClientRect(); return [p.scrollWidth <= p.clientWidth, r.top >= b.top && r.bottom <= b.bottom && r.right <= b.right]; })()`, [true, true], `"${words.slice(0, 30)}…" is whole (VWC-6)`);
   };
+  await waitFor(page, `!!globalThis.mockUnfinished && !!${button('+ Windows game')}`, 'the library');
   await fails(NO_MARK);
   await press('+ Windows game');
   await press('Next');
@@ -162,7 +163,7 @@ async function nameTaken(page, waitFor, see) {
   await press('Next');
   await waitFor(page, `${step} === 'Advanced settings'`, 'the Advanced step');
   await press('Next');
-  await press('Choose a file…');
+  await press('Choose the installer…');
   await waitFor(page, `!!${button('Next')} && !${button('Next')}.disabled`, 'the file to be read');
   await press('Next');
   const name = `document.querySelector('.wizard input[type=text], .wizard input:not([type])')?.value`;
