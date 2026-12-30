@@ -3,6 +3,7 @@
 // words are the Designer's (docs/03-design/WIZ-ARCHIVE/screen-spec.md, T01..T90, quoted by number);
 // the commands and the payloads are the 4a contract (docs/03-design/WIZ-ARCHIVE/tech-design.md, 6).
 import { installerText } from './pcwizard.js';
+import { formatBytes } from './layout.js';
 
 const ELLIPSIS = '…';
 
@@ -11,8 +12,11 @@ const ELLIPSIS = '…';
 /** Bytes as GB with one decimal ("17.6"), the figure of every space message. */
 export const gbText = (bytes) => (Number(bytes) / 1e9).toFixed(1);
 
-/** A size for a card: GB with one decimal from 1 GB, else whole MB. */
-export const sizeText = (bytes) => (bytes >= 1e9 ? `${gbText(bytes)} GB` : `${(bytes / 1e6).toFixed(0)} MB`);
+/** A size for a card: GB with one decimal from 1 GB, else whole MB, and KB for a small file. */
+export function sizeText(bytes) {
+  if (bytes < 1e6) return formatBytes(bytes);
+  return bytes >= 1e9 ? `${gbText(bytes)} GB` : `${(bytes / 1e6).toFixed(0)} MB`;
+}
 
 const count = (n) => Number(n).toLocaleString('en-US');
 const baseName = (p) => String(p ?? '').split(/[\\/]/).pop();
@@ -55,6 +59,10 @@ export function newArchive() {
 
 /** The job is working (the footer says Cancel unpacking, Back and Next are off, the file button is off). */
 export const isBusy = (s) => s.phase === 'listing' || s.phase === 'unpacking' || s.phase === 'stopping';
+
+/** The job whose unpacked files wait for the person (the question is open, or a result is shown), else null:
+ *  who leaves then discards it. */
+export const heldJob = (s) => (s.phase === 'asking' || s.phase === 'placed' ? s.outcome.job : null);
 
 /** What the footer's Cancel does now: `none`, `ignore` (drop the reply of the short list call),
  *  `cancel` (stop at once), `confirm` (ask first: from 2 GB, Q-D1). */

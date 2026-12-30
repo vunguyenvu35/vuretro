@@ -123,7 +123,8 @@ test('C2: leaving discards the job once, from the question, during the answer an
 
 test('C2: a new file while an answer is on its way: the late answer does not touch the new file', async () => {
   const reply = later();
-  const w = await asked({ resolve: () => reply.promise, unpack: () => (w0.n++ ? OUT_INSTALLER : OUT_ASK) });
+  let unpacks = 0;
+  const w = await asked({ resolve: () => reply.promise, unpack: () => (unpacks++ ? OUT_INSTALLER : OUT_ASK) });
   const answer = w.flow.answer();
   w.flow.release();
   await w.flow.take('/a/two.zip');
@@ -132,7 +133,6 @@ test('C2: a new file while an answer is on its way: the late answer does not tou
   assert.equal(w.arc.outcome.kind, 'installer');
   assert.equal(w.placed.length, 1);
 });
-const w0 = { n: 0 };
 
 test('files that arrive after the person has left are discarded, once', async () => {
   const unpacked = later();

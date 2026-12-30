@@ -30,6 +30,7 @@ import { runSteamOpening } from './ui-shots.steamopen.mjs';
 import { runPlayLock } from './ui-shots.playlock.mjs';
 import { isDataScenario, runDataNotice } from './ui-shots.datanotices.mjs';
 import { isBackupScenario, runBackup } from './ui-shots.backup.mjs';
+import { isArchiveScenario, runArchiveAsk } from './ui-shots.archive.mjs';
 import { runGone } from './ui-shots.gone.mjs';
 import { runWindowsMacros } from './ui-shots.windows.mjs';
 import { runSteam } from './ui-shots.steam.mjs';
@@ -211,6 +212,7 @@ async function runScenario(page, sc, base, size) {
     await waitFor(page, `location.href === 'about:blank'`, 'a blank page');
     await page.send('Page.navigate', { url: bootUrl(base, sc) });
     if (sc.kind === 'page') note = await runPage(page, sc, size, waitFor);
+    else if (isArchiveScenario(sc)) note = await runArchiveAsk(page, size, waitFor, bootUrl(base, sc));
     else if (isBackupScenario(sc)) note = await runBackup(page, sc, waitFor, openSettings);
     else if (isDataScenario(sc)) note = await runDataNotice(page, sc, size, waitFor);
     else if (sc.kind === 'home' && sc.tab === 'empty') note = await runHomeEmpty(page, size, waitFor);

@@ -14,8 +14,9 @@
   } from '../lib/pcwizard.js';
   import {
     newArchive, archiveReducer, isBusy, cancelAction, workingView, resultView, tightView, nextLabel, issueText,
-    archiveInstall, summaryLine, routeFor, infoNote,
+    summaryLine, routeFor, infoNote, askView,
   } from '../lib/pcarchive.js';
+  import { archiveFlow } from '../lib/archiveFlow.js';
 
   const cfg = app.pcWizard;
   const first = newWizard({ agreed: !!app.overview?.pc_install_agreed });
@@ -39,6 +40,11 @@
   const tight = $derived(tightView(arc));
   const failure = $derived(arc.phase === 'failed' ? issueText(arc.issue, { format: arc.format }) : null);
   const note = $derived(infoNote(arc));
+  const ask = $derived(askView(arc)); // the question: which of these is the game?
+  const shut = $derived(busy || arc.resolving); // Next, Back and the file button; Cancel stays on during an answer
+  // what the focus follows; a value of its own, so that a report of progress or a chosen row does not move it
+  const stage = $derived(arc.resolving ? 'resolving' : arc.phase);
+  let askEl = $state();
   let cardEl = $state();
   let cancelBtn = $state();
   let nextBtn = $state();
@@ -65,18 +71,20 @@
 
   // where the focus goes when the archive stage changes (screen-spec 5)
   $effect(() => {
-    const phase = arc.phase;
+    const phase = stage;
     if (w.step !== 'requirements') return;
     tick().then(() => {
       if (phase === 'listing' || phase === 'unpacking') cancelBtn?.focus();
       else if (phase === 'stopping') cardEl?.focus(); // the footer is off while the stop runs (R9)
+      else if (phase === 'asking') askEl?.querySelector('input:checked')?.focus(); // also after `busy`, to answer again
+      else if (phase === 'resolving') askEl?.focus(); // not Cancel: a second Enter would leave
       else if (phase === 'placed') nextBtn?.focus();
       else if (phase === 'failed' || phase === 'cancelled' || phase === 'declined') fileBtn?.focus();
     });
   });
 
   const steps = $derived(stepsOf(w));
-  const gate = $derived(canGoNext(w));
+  const gate = $derived(canGoNext(w, { asking: arc.phase === 'asking' }));
 
   onMount(() => {
     (async () => {
@@ -93,6 +101,7 @@
     return () => {
       unlisten?.();
       unlistenArchive?.();
+      releaseArchive(); // whatever closed the wizard
     };
   });
 
@@ -143,8 +152,11 @@
     try {
       const file = await api.pickInstaller(options.archive_formats);
       if (!file) return;
-      await releaseArchive();
-      if (routeFor(file, options.archive_formats) === 'archive') return takeArchive(file);
+      releaseArchive();
+      if (routeFor(file, options.archive_formats) === 'archive') {
+        w.installer = null;
+        return flow.take(file);
+      }
       w.installer = await api.inspectPcInstaller(file);
       w.preinstalled = !!w.installer.preinstalled; // the guess of the app; the person can change it
       if (!w.name.trim()) w.name = w.installer.name;
@@ -153,40 +165,27 @@
     }
   }
 
-  /** Look inside the archive, unpack it, and keep what it holds (REQ-WIZA-10..13). Every reply is
-   *  checked against the pick it answers: a file chosen since, or a cancel, makes it stale. */
-  async function takeArchive(file) {
-    w.installer = null;
-    w.archive = null;
-    dispatch({ type: 'pick', file });
-    const seq = arc.seq;
-    try {
-      const plan = await api.inspectPcArchive(file);
-      dispatch({ type: 'planned', plan, seq });
-      if (arc.seq !== seq || arc.phase !== 'unpacking') return;
-      const outcome = await api.unpackPcArchive(file, plan.name);
-      dispatch({ type: 'outcome', outcome, seq });
-      if (arc.orphan) api.discardPcArchive(arc.orphan).catch(() => {});
-      const a = archiveInstall(arc);
-      if (a) {
-        w.installer = a.installer;
-        w.archive = { job: a.job, pick: a.pick, plan: arc.plan };
-        w.preinstalled = !!a.installer.preinstalled;
-        w.longWait = a.longWait;
-        if (!w.name.trim()) w.name = a.name;
-      }
-    } catch (e) {
-      dispatch({ type: 'failed', issue: e, seq });
-    }
-  }
+  // the calls of the archive path, in their order (lib/archiveFlow.js)
+  const flow = archiveFlow({
+    api,
+    state: () => arc,
+    dispatch,
+    placed(a, plan) {
+      w.installer = a.installer;
+      w.archive = { job: a.job, pick: a.pick, plan };
+      w.preinstalled = !!a.installer.preinstalled;
+      w.longWait = a.longWait;
+      if (!w.name.trim()) w.name = a.name;
+    },
+  });
 
-  /** Remove the staging of an unpacked archive that will not be installed (idempotent). */
-  async function releaseArchive() {
-    const job = w.archive?.job;
+  /** An archive that will not be installed: its unpacked files go, once. Not while an install works on them or
+   *  after one, which removes them itself. */
+  function releaseArchive() {
+    if (w.running || w.result) return;
+    if (w.archive) w.installer = null;
     w.archive = null;
-    w.installer = job ? null : w.installer;
-    dispatch({ type: 'reset' });
-    if (job) await api.discardPcArchive(job).catch(() => {});
+    flow.release();
   }
 
   async function cancelUnpack() {
@@ -287,7 +286,8 @@
   }
 
   async function go() {
-    if (!gate.ok) return;
+    if (!gate.ok || shut) return;
+    if (w.step === 'requirements' && ask) return flow.answer(); // the result card is shown first
     if (w.step === 'agreement') await api.setPcInstallAgreed(true);
     const to = nextStep(w);
     if (to === null) return;
@@ -307,8 +307,17 @@
   async function cancel() {
     if (busy) return cancelUnpack();
     if (w.running) await api.cancelPcInstall(w.name);
-    else await releaseArchive();
+    else releaseArchive();
     closePcWizard();
+  }
+
+  /** The keys of the question. They stay in it: the library behind the wizard listens on the window, takes Down
+   *  out of every field and would move its own selection. Only Escape goes on, to the wizard. */
+  function onaskkey(e) {
+    if (e.key !== 'Escape') e.stopPropagation();
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (!e.repeat) go();
   }
 
   async function saveSettings() {
@@ -458,7 +467,9 @@
             {/if}
           </div>
         {:else if w.step === 'requirements'}
-          {#if archives}
+          {#if ask}
+            <!-- the question says what to do -->
+          {:else if archives}
             <p>Choose the game’s installer (a <code>setup.exe</code> or a <code>.msi</code>, with the files that come beside it), its disc image (an <code>.iso</code>), or an archive (a <code>.zip</code>, <code>.7z</code> or <code>.rar</code>). vuretro unpacks an archive first and sets up what is inside. A big game needs free disk space of about its unpacked size.</p>
           {:else}
             <p>You need the installer of the game (a <code>setup.exe</code> or a <code>.msi</code>, with the files that come beside it) or its disc image (an <code>.iso</code>). A game that comes as a <code>.zip</code>, <code>.7z</code> or <code>.rar</code> is added with Add games in the library instead.</p>
@@ -492,7 +503,23 @@
               {#if card.longWait}<div class="muted small">{card.longWait}</div>{/if}
             </div>
           {:else}
-            {#if !found}
+            {#if ask}
+              {#if ask.notice}<div class="notice error" role="alert"><strong>⚠ {ask.notice}</strong></div>{/if}
+              <div class="row"><button class="btn ring" type="button" bind:this={fileBtn} disabled={shut} onclick={chooseInstaller}>Choose another file…</button></div>
+              <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+              <fieldset class="ask" tabindex="-1" bind:this={askEl} onkeydown={onaskkey}>
+                <legend>{ask.legend}</legend>
+                {#each [...ask.rows, ask.none] as r (r.value)}
+                  <label class="choice" class:on={r.value === ask.choice} class:locked={ask.locked}>
+                    <input type="radio" name="archive-choice" value={r.value} checked={r.value === ask.choice} disabled={ask.locked} onchange={() => dispatch({ type: 'choose', choice: r.value })} />
+                    <span class="rdot" aria-hidden="true"></span>
+                    <span class="ctext">
+                      {#if r.path}<span class="file" title={r.path}><span class="dir">{r.path.slice(0, r.path.lastIndexOf('/') + 1)}</span><span class="base">{r.path.split('/').pop()}</span></span><span class="muted small">{r.line2}</span>{:else}{r.label}{/if}
+                    </span>
+                  </label>
+                {/each}
+              </fieldset>
+            {:else if !found}
               <div class="row"><button class="btn primary" type="button" class:ring={archives} bind:this={fileBtn} disabled={busy} onclick={chooseInstaller}>{archives ? 'Choose a file…' : 'Choose the installer…'}</button></div>
             {/if}
             {#if found}
@@ -504,7 +531,7 @@
               {#if tight}
                 <div class="warn" role="note"><strong>{tight.lead}</strong> {tight.body}</div>
               {/if}
-              <div class="row"><button class="btn" type="button" class:ring={archives} bind:this={fileBtn} onclick={chooseInstaller}>Choose another file…</button></div>
+              <div class="row"><button class="btn" type="button" class:ring={archives} bind:this={fileBtn} disabled={shut} onclick={chooseInstaller}>Choose another file…</button></div>
             {:else if w.installer}
               <div class="card">
                 <div class="file">{w.installer.file}</div>
@@ -573,11 +600,11 @@
           <button class="btn" type="button" onclick={closePcWizard}>Done</button>
           <button class="btn primary playnow" type="button" disabled={!!locked} onclick={playNow}>Play</button>
         {:else}
-          <button class="btn" class:primary={!!w.archiveError} type="button" disabled={busy || !canGoBack(w)} onclick={back}>Back</button>
+          <button class="btn" class:primary={!!w.archiveError} type="button" disabled={shut || !canGoBack(w)} onclick={back}>Back</button>
           {#if w.step === 'install' && w.error && w.installer}
             <button class="btn primary" type="button" onclick={install}>Try again</button>
           {:else}
-            <button class="btn" class:primary={!w.archiveError} type="button" class:ring={archives} bind:this={nextBtn} disabled={busy || !gate.ok} onclick={go}>{w.step === 'install' ? 'Summary' : w.step === 'requirements' ? nextLabel(arc) : 'Next'}</button>
+            <button class="btn" class:primary={!w.archiveError} type="button" class:ring={archives} bind:this={nextBtn} disabled={shut || !gate.ok} onclick={go}>{w.step === 'install' ? 'Summary' : w.step === 'requirements' ? nextLabel(arc) : 'Next'}</button>
           {/if}
         {/if}
       </footer>
@@ -653,6 +680,24 @@
   .bar { height: 8px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; box-sizing: border-box; }
   .fill { height: 100%; background: var(--accent); }
   .result { gap: 4px; }
+  /* the question (screen-spec S8). The radio covers its whole row, so that pointer, pad and focus ring all take
+     the row; the dot that is seen is drawn beside it */
+  .ask { display: grid; gap: 6px; }
+  .ask:focus { outline: none; }
+  .choice { position: relative; box-sizing: border-box; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 1px solid transparent; border-radius: 8px; line-height: 1.35; cursor: pointer; }
+  .choice:hover { background: var(--surface-2); }
+  .choice.on { border-color: var(--accent); background: var(--surface-2); }
+  .choice.locked { opacity: .6; cursor: default; }
+  .choice input { position: absolute; inset: -1px; width: auto; height: auto; margin: 0; border: 0; border-radius: 8px; background: none; }
+  .choice input::after { display: none; }
+  .rdot { flex: none; box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--muted); border-radius: 50%; }
+  .on .rdot { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 3.5px, transparent 4px); }
+  .ctext { min-width: 0; display: grid; }
+  /* one line; a long path loses the end of its folders, never the name of the file, which tells the rows apart */
+  .ctext .file { display: flex; min-width: 0; white-space: pre; }
+  .ctext .dir, .ctext .base { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .ctext .dir { flex: 0 1000 auto; }
+  .ctext .base { flex: none; max-width: 100%; }
   .result .lead { font-weight: 700; }
   .result .file { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   /* only the buttons of the archive path (screen-spec 5); the old wizard keeps the look it had */

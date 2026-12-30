@@ -96,6 +96,7 @@ test('5b: the question is a radio list that Next and Enter answer; it is shut wh
   assert.match(list, /<legend>\{ask\.legend\}/);
   assert.match(list, /type="radio"/);
   assert.match(list, /disabled=\{ask\.locked\}/);
+  assert.match(wizard, /if \(e\.key !== 'Escape'\) e\.stopPropagation\(\)/, 'the library behind takes Down out of every field (found by library:archive-ask)');
   assert.match(wizard, /canGoNext\(w, \{ asking: arc\.phase === 'asking' \}\)/);
   const button = (label) => wizard.match(new RegExp(`<button[^\\n]*>${label}`))[0];
   assert.match(button('Back'), /disabled=\{shut/);

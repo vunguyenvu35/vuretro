@@ -115,6 +115,7 @@ export function listScenarios() {
     'library:details:steam-game',
     'library:details:steam-updating',
     'library:windows-macros',
+    'library:archive-ask',
     'library:gone-settings',
     'library:gone-controls',
     'library:gone-macros',
@@ -184,6 +185,7 @@ export function bootUrl(base, sc) {
   if (sc.kind === 'page') return `${base}/#${sc.tab}`;
   if (sc.kind === 'home' && sc.tab === 'empty') return `${base}/#home,empty`;
   // DEF-RESHOOT-01: the blocked game is one whose required BIOS is missing; every other scenario has all it needs
+  if (sc.kind === 'library' && sc.tab === 'archive-ask') return `${base}/#library,archive=ask,busy`;
   if (sc.kind === 'library' && sc.tab === 'menu' && sc.variant === 'blocked') return `${base}/#library,nobios`;
   const pl = playLockHash(sc);
   if (pl) return `${base}/#${pl}`;

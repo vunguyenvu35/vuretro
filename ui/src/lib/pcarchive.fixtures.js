@@ -36,6 +36,19 @@ export const OUT_ASK = {
   ],
 };
 
+// five rows, the most there are, with long names
+const DEEP = 'Sample Arena Tournament Complete Edition/Program Files/Sample Arena Tournament';
+export const OUT_ASK_MANY = {
+  ...OUT_ASK,
+  choices: [
+    { rel: 'Sample Arena Tournament Complete Edition/Setup Sample Arena Tournament.exe', size: 1.2 * GB, what: 'installer', preselected: true },
+    { rel: `${DEEP}/Binaries/Win64/SampleArenaTournament-Win64-Shipping.exe`, size: 48 * MB, what: 'program', preselected: false },
+    { rel: `${DEEP}/Launcher.exe`, size: 340_000, what: 'program', preselected: false },
+    { rel: `${DEEP}/Tools/Level Editor/SampleArenaLevelEditor.exe`, size: 12 * MB, what: 'program', preselected: false },
+    { rel: 'Sample Arena Tournament Complete Edition/Bonus Disc.iso', size: 4.7 * GB, what: 'disc', preselected: false },
+  ],
+};
+
 export const PROGRESS_HALF = { job: null, phase: 'unpacking', files_done: 7204, files_total: 18773, bytes_done: 6.1 * GB, bytes_total: 17.6 * GB };
 export const PROGRESS_NO_BYTES = { job: null, phase: 'unpacking', files_done: 12, files_total: 0, bytes_done: 0, bytes_total: null };
 

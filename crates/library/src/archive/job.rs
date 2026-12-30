@@ -1083,6 +1083,29 @@ mod tests {
         job.discard();
     }
 
+    // A2: a game in a folder of the archive would else be placed one level too deep
+    #[test]
+    fn a_picked_game_keeps_the_root_of_the_question() {
+        let rig = Rig::new(Some(100 * GB));
+        let inner: Vec<(String, &str)> =
+            TWO.iter().map(|(p, t)| (format!("Pack/{p}"), *t)).collect();
+        let files: Vec<(&str, &str)> = inner.iter().map(|(p, t)| (p.as_str(), *t)).collect();
+        let file = rig.archive("deep.zip", &files);
+        let (_, q) = asked(&rig, &file, "Pack");
+        assert_eq!(q.root, "Pack");
+        let (outcome, job) = resolve(q, "Pack/B/beta.exe", &info_of).unwrap();
+        assert!(
+            matches!(&outcome, ArchiveOutcome::Game { root_rel, .. } if root_rel == "Pack"),
+            "{outcome:?}"
+        );
+        assert!(
+            matches!(&job.found, Found::Game { root_rel, .. } if root_rel == "Pack"),
+            "{:?}",
+            job.found
+        );
+        job.discard();
+    }
+
     // A3
     #[test]
     fn an_installer_and_a_game_give_what_was_picked() {
