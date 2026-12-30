@@ -1,6 +1,7 @@
 //! How much room the app's data takes, and the things that are cleaned away when the person asks
 //! (they are made again when needed). Nothing is cleaned that holds a game, a save or a setting.
 
+use super::install_mark::{self, State};
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -69,26 +70,26 @@ fn cleanable(paths: &Paths) -> [(&'static str, std::path::PathBuf); 3] {
 /// Everything the app keeps, with the biggest first.
 ///
 /// `library_pc` is the files of the Windows games of the library: a folder of `native/pc` that none
-/// of them uses is "left behind" by a game that was removed (and can be cleaned). `None` when the
-/// library is not known completely: then no folder is called left behind.
+/// of them uses is "left behind" by a game that was removed, or "unfinished" when its install was
+/// cut off (both can be cleaned). `None` when the library is not known completely: then no folder is
+/// called either.
 pub fn report(paths: &Paths, library_pc: Option<&[PathBuf]>) -> StorageReport {
     let mut items: Vec<StorageItem> = Vec::new();
     let native = paths.native_dir();
     let used = library_pc.map(game_ids);
     let mut found: Vec<(&str, String, u64, Option<String>)> = Vec::new();
     for (name, bytes) in children(&native.join("pc")) {
-        let left = used.as_ref().is_some_and(|ids| {
-            is_game_id(&name)
-                && !ids.contains(&name)
-                && !native.join("pc").join(&name).join(INSTALLING).exists()
-                && !is_kept(&native.join("pc").join(&name))
-        });
-        if left {
-            let clean = format!("{LEFTOVER}{name}");
-            found.push(("leftover", name, bytes, Some(clean)));
-        } else {
-            found.push(("games", name, bytes, None));
-        }
+        let folder = native.join("pc").join(&name);
+        let unused = used
+            .as_ref()
+            .is_some_and(|ids| is_game_id(&name) && !ids.contains(&name) && !is_kept(&folder));
+        let group = match unused.then(|| install_mark::state(&folder)) {
+            Some(State::None) => "leftover",
+            Some(State::Unfinished(_)) => "unfinished",
+            Some(State::AtWork) | None => "games",
+        };
+        let clean = (group != "games").then(|| format!("{LEFTOVER}{name}"));
+        found.push((group, name, bytes, clean));
     }
     for (name, bytes) in children(&super::engines::engines_dir(paths)) {
         found.push(("engines", name, bytes, None));
@@ -173,7 +174,7 @@ fn copies_in_use(copies: &Path) -> bool {
 /// back. Any other name is refused. `library_pc` is as for `report`.
 pub fn clean(paths: &Paths, name: &str, library_pc: Option<&[PathBuf]>) -> Result<u64, String> {
     if let Some(id) = name.strip_prefix(LEFTOVER) {
-        return clean_leftover(paths, id, library_pc);
+        return clean_leftover(paths, id, library_pc, &programs_may_run);
     }
     let (_, path) = cleanable(paths)
         .into_iter()
@@ -194,18 +195,32 @@ pub fn clean(paths: &Paths, name: &str, library_pc: Option<&[PathBuf]>) -> Resul
     Ok(before)
 }
 
-/// The start of the name of a folder a removed game left behind (`leftover:<id>`).
-const LEFTOVER: &str = "leftover:";
+/// Whether a program of the Windows in the game folder `folder` runs, or that cannot be found out.
+fn programs_may_run(folder: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use super::wine_procs::{matching::Rule, prefix::may_run_programs, real::RealProcs};
+        if may_run_programs(&RealProcs::new(Rule::Games), &folder.join("prefix")) {
+            return true;
+        }
+    }
+    // also a program of the Mac that still unpacks into the folder
+    copies_in_use(folder)
+}
 
-/// The file an installer leaves in a game's folder while it works.
-const INSTALLING: &str = "installing";
+/// Said for an unfinished install that may still be at work (REQ-LO-14).
+const INSTALLER_RUNS: &str = "The installer of this game may still be running. Close it, then try again. If you see no installer, restart your computer first.";
+
+/// The start of the name of a folder a removed game, or an install that was cut off, left behind
+/// (`leftover:<id>`).
+const LEFTOVER: &str = "leftover:";
 
 /// The mark of a game's folder that must stay (an empty file): it was there when the linked folder
 /// was no longer known, so its game may only look removed (SEC-AUDIT-1.3, R14). The app never takes
 /// a mark away; it goes with the folder when the person removes the game.
 const KEPT: &str = "kept";
 
-fn is_kept(folder: &Path) -> bool {
+pub(super) fn is_kept(folder: &Path) -> bool {
     std::fs::symlink_metadata(folder.join(KEPT)).is_ok()
 }
 
@@ -285,11 +300,17 @@ fn is_game_id(s: &str) -> bool {
 }
 
 /// Delete the folder `native/pc/<id>` of a game that is not in the library any more, with its
-/// Windows, its files and its saves. Only a real folder that is a direct child of `native/pc`, that
-/// no library game uses, that is not marked as kept, that no installer works in and that nothing runs
-/// from. The room it gave
-/// back; a folder that is gone already gives 0.
-fn clean_leftover(paths: &Paths, id: &str, library_pc: Option<&[PathBuf]>) -> Result<u64, String> {
+/// Windows, its files and its saves, or of an install that did not finish. Only a real folder that is
+/// a direct child of `native/pc`, that no library game uses, that is not marked as kept, that no
+/// installer works in and that nothing runs from. For an unfinished install `programs` tells whether
+/// a program of its Windows may run: an installer can outlive the app. The room it gave back; a
+/// folder that is gone already gives 0.
+fn clean_leftover(
+    paths: &Paths,
+    id: &str,
+    library_pc: Option<&[PathBuf]>,
+    programs: &dyn Fn(&Path) -> bool,
+) -> Result<u64, String> {
     if !is_game_id(id) {
         return Err(format!("\"{id}\" is not the folder of a game"));
     }
@@ -308,16 +329,20 @@ fn clean_leftover(paths: &Paths, id: &str, library_pc: Option<&[PathBuf]>) -> Re
     if meta.is_symlink() || !meta.is_dir() {
         return Err(format!("\"{id}\" is not a folder of a game"));
     }
-    if path.join(INSTALLING).exists() {
-        return Err("An installer is working in this folder".into());
-    }
     if is_kept(&path) {
         return Err(
             "This folder may belong to a game of a folder that was linked: it stays".into(),
         );
     }
-    if copies_in_use(&path) {
-        return Err("A game is running from this folder: close it first".into());
+    // kept to the end: the mark of an unfinished install is held while its folder is deleted
+    let state = install_mark::state(&path);
+    match &state {
+        State::AtWork => return Err(INSTALLER_RUNS.into()),
+        State::Unfinished(_) if programs(&path) => return Err(INSTALLER_RUNS.into()),
+        State::None if copies_in_use(&path) => {
+            return Err("A game is running from this folder: close it first".into())
+        }
+        State::Unfinished(_) | State::None => {}
     }
     check_deletable(&path)?;
     let before = size_of(&path);
@@ -588,7 +613,7 @@ mod tests {
     #[test]
     fn a_folder_no_library_game_uses_is_listed_as_left_behind_with_its_size() {
         let (dir, paths, pc) = pc_world("left", &["megaman-x8", "roadrash", "new-install"]);
-        std::fs::write(pc.join("new-install/installing"), "/wine").unwrap();
+        let _at_work = install_mark::hold(&pc.join("new-install"), Path::new("/wine")).unwrap();
         let lib = library(&["RoadRash.iso"]);
         let r = report(&paths, Some(&lib));
         let label = |group: &str| -> Vec<String> {
@@ -655,7 +680,7 @@ mod tests {
     #[test]
     fn clean_refuses_anything_but_a_real_unused_direct_child_of_native_pc() {
         let (dir, paths, pc) = pc_world("refuse", &["megaman-x8", "roadrash", "busy"]);
-        std::fs::write(pc.join("busy/installing"), "/wine").unwrap();
+        let _at_work = install_mark::hold(&pc.join("busy"), Path::new("/wine")).unwrap();
         std::fs::write(pc.join("afile"), "x").unwrap();
         std::fs::create_dir_all(dir.join("outside")).unwrap();
         std::fs::write(dir.join("outside/keep"), "mine").unwrap();
@@ -845,6 +870,192 @@ mod tests {
         assert_eq!(row("at-work").clean, None);
         assert_eq!(row("removed").group, "leftover");
         drop(held);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// All files under `dir`, with their contents.
+    fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut all: Vec<_> = walkdir::WalkDir::new(dir)
+            .into_iter()
+            .map(|e| e.unwrap())
+            .map(|e| {
+                let bytes = if e.file_type().is_file() {
+                    std::fs::read(e.path()).unwrap()
+                } else {
+                    Vec::new()
+                };
+                (e.path().to_path_buf(), bytes)
+            })
+            .collect();
+        all.sort();
+        all
+    }
+
+    /// C2, E3 (REQ-LO-15): the folder goes, and only it; what its links point to stays.
+    #[cfg(unix)]
+    #[test]
+    fn cleaning_an_unfinished_install_leaves_what_its_links_point_to() {
+        use std::os::unix::fs::symlink;
+        let (dir, paths, pc) = pc_world("cut-clean", &["cut-off", "roadrash", "cut-too"]);
+        for id in ["cut-off", "cut-too"] {
+            std::fs::write(pc.join(id).join("installing"), "/wine").unwrap();
+        }
+        let download = dir.join("download");
+        let person = dir.join("person/Documents");
+        for d in [&download, &person] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("mine"), "mine").unwrap();
+        }
+        let prefix = pc.join("cut-off/prefix");
+        std::fs::create_dir_all(prefix.join("dosdevices")).unwrap();
+        std::fs::create_dir_all(prefix.join("drive_c/users/me")).unwrap();
+        symlink(&download, prefix.join("dosdevices/i:")).unwrap();
+        // a made-up root of the disk, never the real one
+        symlink(dir.join("person"), prefix.join("dosdevices/z:")).unwrap();
+        symlink(&person, prefix.join("drive_c/users/me/Documents")).unwrap();
+        let others = [files(&download), files(&dir.join("person"))];
+        let games = [files(&pc.join("roadrash")), files(&pc.join("cut-too"))];
+
+        let lib = library(&["RoadRash.iso"]);
+        let freed = clean(&paths, "leftover:cut-off", Some(&lib)).unwrap();
+        assert!(freed >= 50_000, "{freed}");
+        assert!(!pc.join("cut-off").exists());
+        assert_eq!([files(&download), files(&dir.join("person"))], others);
+        assert_eq!(
+            [files(&pc.join("roadrash")), files(&pc.join("cut-too"))],
+            games
+        );
+        assert_eq!(clean(&paths, "leftover:cut-off", Some(&lib)).unwrap(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// C3, and C4 with a look that finds a program or cannot tell (REQ-LO-14).
+    #[test]
+    fn an_unfinished_install_is_not_cleaned_while_it_may_be_at_work() {
+        let (dir, paths, pc) = pc_world("cut-busy", &["cut-off"]);
+        let folder = pc.join("cut-off");
+        let held = install_mark::hold(&folder, Path::new("/wine")).unwrap();
+        let before = files(&folder);
+        let never = |_: &Path| -> bool { panic!("the lock is enough") };
+        let refused = clean_leftover(&paths, "cut-off", Some(&[]), &never);
+        assert_eq!(refused.unwrap_err(), INSTALLER_RUNS);
+        drop(held);
+        let refused = clean_leftover(&paths, "cut-off", Some(&[]), &|f| f == folder);
+        assert_eq!(refused.unwrap_err(), INSTALLER_RUNS);
+        assert_eq!(files(&folder), before);
+        // while it looks and deletes, no other can take the folder for an unfinished install
+        let at_work = |f: &Path| !matches!(install_mark::state(f), State::AtWork);
+        assert!(clean_leftover(&paths, "cut-off", Some(&[]), &at_work).is_ok());
+        assert!(!folder.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// C5 (REQ-LO-11, REQ-LO-17).
+    #[test]
+    fn an_unfinished_install_is_offered_only_when_no_game_can_be_in_it() {
+        let (dir, paths, pc) = pc_world("cut-not", &["cut-off", "kept", "roadrash"]);
+        for id in ["cut-off", "kept", "roadrash"] {
+            std::fs::write(pc.join(id).join("installing"), "/wine").unwrap();
+        }
+        std::fs::write(pc.join("kept").join(KEPT), "").unwrap();
+        let before = files(&pc);
+        let lib = library(&["RoadRash.iso"]);
+        let groups = |library: Option<&[PathBuf]>| -> Vec<(String, String, bool)> {
+            let mut rows: Vec<_> = report(&paths, library)
+                .items
+                .into_iter()
+                .filter(|i| ["cut-off", "kept", "roadrash"].contains(&i.label.as_str()))
+                .map(|i| (i.label, i.group, i.clean.is_some()))
+                .collect();
+            rows.sort();
+            rows
+        };
+        let row = |id: &str, group: &str| (id.to_string(), group.to_string(), group != "games");
+        assert_eq!(
+            groups(Some(&lib)),
+            [
+                row("cut-off", "unfinished"),
+                row("kept", "games"),
+                row("roadrash", "games")
+            ]
+        );
+        assert_eq!(
+            groups(None),
+            [
+                row("cut-off", "games"),
+                row("kept", "games"),
+                row("roadrash", "games")
+            ]
+        );
+        assert!(clean(&paths, "leftover:cut-off", None).is_err());
+        assert!(clean(&paths, "leftover:kept", Some(&lib)).is_err());
+        assert!(clean(&paths, "leftover:roadrash", Some(&lib)).is_err());
+        assert_eq!(files(&pc), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    const HOLD_FILE: &str = "VURETRO_TEST_INSTALLER_HOLDS";
+
+    /// Not a test by itself: the installer of the next test, in a process of its own.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn stand_in_for_an_installer() {
+        let Some(file) = std::env::var_os(HOLD_FILE) else {
+            return;
+        };
+        let _open = std::fs::File::create(&file).unwrap();
+        std::fs::write(Path::new(&file).with_extension("ready"), "").unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    }
+
+    /// C4 on the real process table: a program that holds the Wine server's folder of this prefix.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_unfinished_install_is_not_cleaned_while_its_installer_outlives_the_app() {
+        use std::os::unix::process::CommandExt;
+        let _lock = crate::adapters::wine_procs::tests::stand_ins(false);
+        let (dir, paths, pc) = pc_world("cut-outlived", &["cut-off", "cut-too"]);
+        for id in ["cut-off", "cut-too"] {
+            std::fs::write(pc.join(id).join("installing"), "/wine").unwrap();
+        }
+        let server =
+            crate::adapters::wine_procs::tie_macos::server_dir(&pc.join("cut-off/prefix")).unwrap();
+        let held = dir.join("tmp").join(server.uid_dir()).join(server.server());
+        std::fs::create_dir_all(&held).unwrap();
+        let file = held.join("tmpmap-1");
+        let mut installer = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg0(r"I:\setup.exe")
+            .args([
+                "--exact",
+                "adapters::storage::tests::stand_in_for_an_installer",
+            ])
+            .env(HOLD_FILE, &file)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !file.with_extension("ready").exists() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let before = files(&pc.join("cut-off"));
+        let refused = clean(&paths, "leftover:cut-off", Some(&[]));
+        let still = installer.try_wait().unwrap().is_none();
+        let after = pc
+            .join("cut-off")
+            .is_dir()
+            .then(|| files(&pc.join("cut-off")));
+        // the installer of one game is not the other's
+        let other = clean(&paths, "leftover:cut-too", Some(&[]));
+        let _ = installer.kill();
+        let _ = installer.wait();
+        assert_eq!(refused.unwrap_err(), INSTALLER_RUNS);
+        assert!(still, "it is not ended");
+        assert_eq!(after, Some(before));
+        assert!(other.is_ok(), "{other:?}");
+        assert!(clean(&paths, "leftover:cut-off", Some(&[])).is_ok());
+        assert!(!pc.join("cut-off").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

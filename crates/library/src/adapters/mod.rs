@@ -12,6 +12,7 @@ mod game_fixes;
 mod gptk;
 #[cfg(target_os = "macos")]
 mod handoff;
+mod install_mark;
 mod installer;
 mod installer_kind;
 mod launcher;

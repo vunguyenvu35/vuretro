@@ -1,0 +1,268 @@
+//! The mark of an install at work: the file `installing` in the folder of the game. The app that
+//! installs holds a lock on it to the end; the system gives the lock back however the app ends. A
+//! mark that nobody holds is an install that did not finish (WIZ-ARCHIVE-CRASH). It also holds the
+//! program of Wine that runs the installer, so that Cancel can end it.
+
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const NAME: &str = "installing";
+
+/// A look at a mark takes its lock for a moment, and so does a program that is just being started
+/// (its copy of the open file goes a moment later): asked again before the lock counts as taken.
+const TRIES: u32 = 20;
+const WAIT: Duration = Duration::from_millis(10);
+
+/// How a lock is asked for (the tests give other answers).
+type Ask<'a> = &'a dyn Fn(&File) -> Result<(), TryLockError>;
+
+/// The mark, held until this is dropped. Only `finish` takes the file away.
+#[derive(Debug)]
+pub(super) struct Held {
+    file: File,
+    path: PathBuf,
+}
+
+impl Held {
+    /// The install came to its end: the mark goes.
+    pub(super) fn finish(self) {
+        let _ = std::fs::remove_file(&self.path);
+        drop(self.file);
+    }
+}
+
+/// What the mark in the folder of a game tells.
+#[derive(Debug)]
+pub(super) enum State {
+    /// There is no mark.
+    None,
+    /// An install holds it, or that cannot be found out.
+    AtWork,
+    /// Nobody held it. It is held now, so that nothing else takes the folder while this is kept.
+    Unfinished(#[allow(dead_code)] Held),
+}
+
+/// Mark the folder `root`, which was just made, for an install with `wine`. A failure leaves no mark.
+pub(super) fn hold(root: &Path, wine: &Path) -> io::Result<Held> {
+    hold_with(root, wine, &File::try_lock)
+}
+
+fn hold_with(root: &Path, wine: &Path, ask: Ask) -> io::Result<Held> {
+    let path = root.join(NAME);
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)?;
+    let mut held = Held { file, path };
+    let made = match ask_again(&held.file, ask) {
+        Err(TryLockError::Error(e)) if !has_no_locks(&e) => Err(e),
+        Err(TryLockError::WouldBlock) => Err(io::ErrorKind::WouldBlock.into()),
+        _ => Ok(()),
+    }
+    .and_then(|()| held.file.write_all(wine.to_string_lossy().as_bytes()))
+    .and_then(|()| still_there(&held));
+    match made {
+        Ok(()) => Ok(held),
+        Err(e) => {
+            held.finish();
+            Err(e)
+        }
+    }
+}
+
+/// Whether the folder `root` has a mark, and whether an install holds it.
+pub(super) fn state(root: &Path) -> State {
+    state_with(root, &File::try_lock)
+}
+
+fn state_with(root: &Path, ask: Ask) -> State {
+    let path = root.join(NAME);
+    match std::fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return State::None,
+        Ok(meta) if meta.is_file() => {}
+        // not a file the app made, or it cannot be seen
+        _ => return State::AtWork,
+    }
+    let Ok(file) = OpenOptions::new().read(true).write(true).open(&path) else {
+        return State::AtWork;
+    };
+    match ask_again(&file, ask) {
+        Ok(()) => State::Unfinished(Held { file, path }),
+        Err(_) => State::AtWork,
+    }
+}
+
+/// The program of Wine that the install in `root` works with.
+pub(super) fn wine_of(root: &Path) -> Option<PathBuf> {
+    let wine = std::fs::read_to_string(root.join(NAME)).ok()?;
+    let wine = wine.trim();
+    (!wine.is_empty()).then(|| PathBuf::from(wine))
+}
+
+fn ask_again(file: &File, ask: Ask) -> Result<(), TryLockError> {
+    for _ in 1..TRIES {
+        match ask(file) {
+            Err(TryLockError::WouldBlock) => std::thread::sleep(WAIT),
+            answer => return answer,
+        }
+    }
+    ask(file)
+}
+
+/// Whether a disk said that it has no locks (some network disks). `File` tells only a part of these
+/// errors by their kind: ENOTSUP, EOPNOTSUPP, ENOSYS, ENOLCK.
+fn has_no_locks(e: &io::Error) -> bool {
+    let codes: &[i32] = if cfg!(target_os = "macos") {
+        &[45, 102, 78, 77]
+    } else if cfg!(target_os = "linux") {
+        &[95, 38, 37]
+    } else {
+        &[]
+    };
+    e.kind() == io::ErrorKind::Unsupported || e.raw_os_error().is_some_and(|c| codes.contains(&c))
+}
+
+/// Whether the file that is held is still the one in the folder: a Clean may have taken the folder
+/// away between the making of the file and its lock.
+#[cfg(unix)]
+fn still_there(held: &Held) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let (ours, there) = (
+        held.file.metadata()?,
+        std::fs::symlink_metadata(&held.path)?,
+    );
+    if (ours.dev(), ours.ino()) == (there.dev(), there.ino()) {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::NotFound.into())
+    }
+}
+
+#[cfg(not(unix))]
+fn still_there(_held: &Held) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn none(_: &File) -> Result<(), TryLockError> {
+        Err(TryLockError::Error(io::ErrorKind::Unsupported.into()))
+    }
+
+    #[test]
+    fn a_mark_is_at_work_while_it_is_held_and_unfinished_after() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert!(matches!(state(root), State::None));
+        let held = hold(root, Path::new("/x/wine")).unwrap();
+        assert!(matches!(state(root), State::AtWork));
+        assert_eq!(wine_of(root).as_deref(), Some(Path::new("/x/wine")));
+        drop(held);
+        assert!(matches!(state(root), State::Unfinished(_)));
+        // the look gave the lock back, and left the mark
+        let State::Unfinished(held) = state(root) else {
+            panic!("still unfinished");
+        };
+        assert!(matches!(state(root), State::AtWork));
+        held.finish();
+        assert!(matches!(state(root), State::None));
+        assert_eq!(wine_of(root), None);
+    }
+
+    /// E1 (REQ-LO-10 c, REQ-LO-19): a disk without locks. The install goes on, and counts as at work.
+    #[test]
+    fn on_a_disk_without_locks_an_install_goes_on_and_counts_as_at_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let held = hold_with(dir.path(), Path::new("/x/wine"), &none).unwrap();
+        assert!(matches!(state_with(dir.path(), &none), State::AtWork));
+        drop(held);
+        assert!(matches!(state_with(dir.path(), &none), State::AtWork));
+    }
+
+    /// Any other answer is no reason to go on, nor to call an install unfinished.
+    #[test]
+    fn a_lock_that_fails_stops_the_install_and_leaves_no_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        let broken = |_: &File| Err(TryLockError::Error(io::Error::other("a broken disk")));
+        let e = hold_with(dir.path(), Path::new("/x/wine"), &broken).unwrap_err();
+        assert_eq!(e.to_string(), "a broken disk");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        std::fs::write(dir.path().join(NAME), "/x/wine").unwrap();
+        assert!(matches!(state_with(dir.path(), &broken), State::AtWork));
+        // a mark that is there already is another install's
+        assert!(hold(dir.path(), Path::new("/y/wine")).is_err());
+        assert_eq!(wine_of(dir.path()).as_deref(), Some(Path::new("/x/wine")));
+    }
+
+    #[test]
+    fn what_is_not_a_plain_file_is_never_an_unfinished_install() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(NAME)).unwrap();
+        assert!(matches!(state(dir.path()), State::AtWork));
+        #[cfg(unix)]
+        {
+            let other = tempfile::tempdir().unwrap();
+            std::fs::write(other.path().join("file"), "").unwrap();
+            std::os::unix::fs::symlink(other.path().join("file"), other.path().join(NAME)).unwrap();
+            assert!(matches!(state(other.path()), State::AtWork));
+        }
+    }
+
+    /// The folder went away, and another came, before the lock was there.
+    #[cfg(unix)]
+    #[test]
+    fn a_mark_whose_folder_was_cleaned_meanwhile_does_not_hold() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("game");
+        std::fs::create_dir(&root).unwrap();
+        let cleaned = |_: &File| {
+            std::fs::remove_dir_all(&root).unwrap();
+            Ok(())
+        };
+        assert!(hold_with(&root, Path::new("/x/wine"), &cleaned).is_err());
+        assert!(!root.exists());
+    }
+
+    const HOLD_IN: &str = "VURETRO_TEST_HOLD_MARK";
+
+    /// Not a test by itself: the app of C7, in a process of its own.
+    #[test]
+    fn stand_in_for_an_app_that_installs() {
+        let Some(root) = std::env::var_os(HOLD_IN) else {
+            return;
+        };
+        let _held = hold(Path::new(&root), Path::new("/x/wine")).unwrap();
+        std::fs::write(Path::new(&root).join("ready"), "").unwrap();
+        std::thread::sleep(Duration::from_secs(60));
+    }
+
+    /// C7 (REQ-LO-10 b): the app is killed.
+    #[test]
+    fn an_app_that_is_killed_leaves_an_unfinished_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "adapters::install_mark::tests::stand_in_for_an_app_that_installs",
+            ])
+            .env(HOLD_IN, dir.path())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let until = std::time::Instant::now() + Duration::from_secs(30);
+        while !dir.path().join("ready").exists() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let at_work = matches!(state(dir.path()), State::AtWork);
+        app.kill().unwrap();
+        app.wait().unwrap();
+        assert!(at_work, "held by the other process");
+        assert!(matches!(state(dir.path()), State::Unfinished(_)));
+    }
+}

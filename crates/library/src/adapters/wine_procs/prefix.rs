@@ -98,6 +98,31 @@ pub fn tied_with<'a>(
     (tied, !cut.get() && !walk.get().is_zero())
 }
 
+/// How long the region walks of one look for programs may take, all together.
+const PROGRAMS_WALK: Duration = Duration::from_secs(2);
+
+/// Whether a program of `prefix` that is not one of Windows' own services runs, or may run: what
+/// cannot be found out counts as a yes. For who is about to delete the prefix (WIZ-ARCHIVE-CRASH).
+pub fn may_run_programs(sys: &dyn ProcSys, prefix: &Path) -> bool {
+    let procs = sys.processes();
+    // this app is always in the list
+    if procs.is_empty() || server_state(sys, prefix, &procs) == Server::Unknown {
+        return true;
+    }
+    let Some(server) = sys.server_dir(prefix) else {
+        return false; // there is no prefix: `server_state` tells that from one that cannot be read
+    };
+    let walk = Cell::new(PROGRAMS_WALK);
+    let (tied, complete) = tied_now(sys, Rule::Games, &server, &procs, &walk);
+    let unread = |p: &&ProcInfo| {
+        Rule::Games.takes(p)
+            && !tied.iter().any(|t| t.pid == p.pid)
+            && sys.descriptor_paths(p.pid).is_none()
+            && sys.alive(p.pid, p.start_time)
+    };
+    !complete || tied.iter().any(|p| !is_service(p)) || procs.iter().any(|p| unread(&p))
+}
+
 /// Whether the Wine server of `prefix` is among `procs`. One whose files cannot be read, or a
 /// prefix that cannot be read, may be it; a prefix that is not there has none.
 pub fn server_state(sys: &dyn ProcSys, prefix: &Path, procs: &[ProcInfo]) -> Server {

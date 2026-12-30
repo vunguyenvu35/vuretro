@@ -1117,6 +1117,30 @@ mod tests {
         assert!(pc.join("mygame/g.exe").is_file());
     }
 
+    /// C8 (REQ-LO-12 a): neither a new start nor the opening of Disk space deletes an install that
+    /// did not finish.
+    #[test]
+    fn start_up_and_the_report_delete_nothing_of_an_unfinished_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let game = data.join("native/pc/cut-off");
+        std::fs::create_dir_all(game.join("prefix/drive_c")).unwrap();
+        std::fs::write(game.join("prefix/drive_c/half.bin"), vec![1u8; 50_000]).unwrap();
+        std::fs::write(game.join("installing"), "/x/wine").unwrap();
+        // the library is known to be whole: no folder is linked, and there is a game
+        std::fs::write(data.join("settings.json"), "{}").unwrap();
+        std::fs::create_dir_all(data.join("roms/nes")).unwrap();
+        std::fs::write(data.join("roms/nes/a.nes"), "x").unwrap();
+        let before = crate::archive::fixtures::listing(&game);
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        r.start_up();
+        r.wait_for_sweep();
+        let report = r.storage_report(Some(&[]));
+        let row = report.items.iter().find(|i| i.label == "cut-off").unwrap();
+        assert_eq!(row.group, "unfinished");
+        assert_eq!(crate::archive::fixtures::listing(&game), before);
+    }
+
     #[test]
     fn a_second_app_instance_does_not_sweep_and_does_not_stage() {
         let dir = tempfile::tempdir().unwrap();

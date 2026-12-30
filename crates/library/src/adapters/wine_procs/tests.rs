@@ -452,3 +452,89 @@ fn the_windows_of_this_mac_by_process_and_size() {
         println!("  PID {}: {} x {}", w.pid, w.width, w.height);
     }
 }
+
+// ---- WIZ-ARCHIVE-CRASH, C4: whether a program of a prefix may run ----
+
+/// A machine with one Wine server folder; every process has the same files and the same walk.
+struct Look {
+    procs: Vec<ProcInfo>,
+    server: Option<ServerDir>,
+    held: Option<Vec<PathBuf>>,
+    walk: super::WalkEnd,
+}
+
+impl ProcSys for Look {
+    fn processes(&self) -> Vec<ProcInfo> {
+        self.procs.clone()
+    }
+    fn server_dir(&self, _: &Path) -> Option<ServerDir> {
+        self.server.clone()
+    }
+    fn descriptor_paths(&self, _: u32) -> Option<Vec<PathBuf>> {
+        self.held.clone()
+    }
+    fn region_walk(
+        &self,
+        _: u32,
+        from: u64,
+        _: u32,
+        _: Duration,
+        _: &dyn Fn(&Path) -> bool,
+    ) -> super::WalkStep {
+        super::WalkStep {
+            end: self.walk,
+            ..super::WalkStep::failed(from)
+        }
+    }
+}
+
+fn look_at(cmd: &str) -> Look {
+    Look {
+        procs: vec![proc(&[cmd], !cmd.starts_with('/'))],
+        server: Some(ServerDir::new(501, 1, 2)),
+        held: Some(vec!["/private/tmp/.wine-501/server-1-2/tmpmap-1".into()]),
+        walk: super::WalkEnd::Ended,
+    }
+}
+
+#[test]
+fn a_prefix_may_run_programs_unless_a_whole_look_finds_only_services() {
+    use super::prefix::may_run_programs;
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = dir.path();
+    let may = |look: &Look| may_run_programs(look, prefix);
+    const SETUP: &str = r"I:\setup.exe";
+    const SERVICE: &str = r"C:\windows\system32\services.exe";
+    let elsewhere = || Some(vec![PathBuf::from("/private/tmp/.wine-501/server-1-3/x")]);
+
+    assert!(may(&look_at(SETUP)));
+    assert!(may(&look_at("setup.exe")));
+    assert!(may(&look_at(r"C:\windows\system32\msiexec.exe")));
+    assert!(!may(&look_at(SERVICE)));
+    assert!(!may(&look_at("/x/bin/wineserver")));
+    assert!(!may(&look_at(
+        "/Applications/Notes.app/Contents/MacOS/Notes"
+    )));
+    // of another prefix
+    let mut other = look_at(SETUP);
+    other.held = elsewhere();
+    assert!(!may(&other));
+    // the walk was cut short: it may still be of this one
+    other.walk = super::WalkEnd::TimeBound;
+    assert!(may(&other));
+    // a program, or a Wine server, whose files cannot be read
+    for cmd in [SETUP, "/x/bin/wineserver"] {
+        let mut unread = look_at(cmd);
+        unread.held = None;
+        assert!(may(&unread), "{cmd}");
+    }
+    // no list of processes, or a prefix that cannot be read
+    let mut blind = look_at(SERVICE);
+    blind.procs.clear();
+    assert!(may(&blind));
+    let mut blind = look_at(SERVICE);
+    blind.server = None;
+    assert!(may(&blind));
+    // no prefix was made yet
+    assert!(!may_run_programs(&blind, &prefix.join("none")));
+}

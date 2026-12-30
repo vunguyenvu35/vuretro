@@ -13,6 +13,7 @@
 use super::engines;
 use super::game_fixes;
 use super::gptk;
+use super::install_mark;
 use super::installer::offline_dirs;
 use super::installer_kind::{self, Kind};
 use super::native_installer::{find_tool, run, search_path};
@@ -4226,21 +4227,16 @@ pub(super) fn sandbox_prefix(prefix: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The file that tells that an installer is running for a game, and holds the program of Wine
-/// that runs it (so that Cancel can end it).
-const INSTALLING: &str = "installing";
-
 /// End the installer that runs for the game named `name`: the processes of its Windows are
 /// ended, and the install then fails and takes back what it made.
 pub fn cancel_install(paths: &Paths, name: &str) {
     let id = game_id(Path::new(&format!("{}.pcgame", entry_name(name))));
     let root = paths.native_dir().join("pc").join(id);
-    let Ok(wine) = std::fs::read_to_string(root.join(INSTALLING)) else {
+    let Some(wine) = install_mark::wine_of(&root) else {
         return;
     };
-    let wine = Path::new(wine.trim());
-    let extra = engines::env_for(paths, wine);
-    if let Some(mut server) = wineserver_command(wine, &root.join("prefix"), &extra) {
+    let extra = engines::env_for(paths, &wine);
+    if let Some(mut server) = wineserver_command(&wine, &root.join("prefix"), &extra) {
         let _ = server.arg("-k").status();
     }
 }
@@ -4299,6 +4295,54 @@ fn install_game_with(
     install_game_logged(paths, start, profile, entry_dir, &tee, &lines)
 }
 
+/// Why an install does not start when its folder is there already (REQ-LO-16).
+fn folder_taken(root: &Path, name: &str, id: &str) -> String {
+    let unfinished = matches!(
+        install_mark::state(root),
+        install_mark::State::Unfinished(_)
+    );
+    if unfinished && !super::storage::is_kept(root) {
+        return format!(
+            "An earlier install of \"{name}\" did not finish. Choose another name, or clean it in Settings > Data > Disk space if it is listed there."
+        );
+    }
+    format!(
+        "The folder of an earlier game named \"{name}\" is still there and may hold its saves: native/pc/{id} in the data folder. Choose another name"
+    )
+}
+
+/// Make the folder of a game that is installed now, with the mark that is held until the install
+/// ends. Without the mark there is no install (REQ-LO-19): only the empty folder is taken back.
+fn begin_install(
+    root: &Path,
+    name: &str,
+    id: &str,
+    wine: &Path,
+) -> Result<install_mark::Held, String> {
+    use std::io::ErrorKind;
+    let refuse = |e: std::io::Error| {
+        let reason = match e.kind() {
+            ErrorKind::StorageFull => "the disk is full".to_string(),
+            ErrorKind::PermissionDenied => "access was refused".to_string(),
+            _ => e.to_string(),
+        };
+        format!("The install did not start: Vuretro cannot write to its data folder ({reason}).")
+    };
+    if let Some(pc) = root.parent() {
+        std::fs::create_dir_all(pc).map_err(refuse)?;
+    }
+    match std::fs::create_dir(root) {
+        Ok(()) => {}
+        // made since the first look, while an engine was fetched
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => return Err(folder_taken(root, name, id)),
+        Err(e) => return Err(refuse(e)),
+    }
+    install_mark::hold(root, wine).map_err(|e| {
+        let _ = std::fs::remove_dir(root);
+        refuse(e)
+    })
+}
+
 fn install_game_logged(
     paths: &Paths,
     start: Start,
@@ -4339,9 +4383,7 @@ fn install_game_logged(
         ));
     }
     if root.exists() {
-        return Err(format!(
-            "The folder of an earlier game named \"{name}\" is still there and may hold its saves: native/pc/{id} in the data folder. Choose another name"
-        ));
+        return Err(folder_taken(&root, &name, &id));
     }
     // the person's word, else the guess of the app (a disc image holds an installer)
     let copied = match &start {
@@ -4355,8 +4397,7 @@ fn install_game_logged(
     // said first, so that the person and the log of a failure know which engine was asked for
     log(&engines::describe(profile.engine.as_deref()));
     let wine = engines::locate_or_fetch(paths, profile.engine.as_deref(), log)?;
-    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-    let _ = std::fs::write(root.join(INSTALLING), wine.to_string_lossy().as_bytes());
+    let mark = begin_install(&root, &name, &id, &wine)?;
     // a disc image is unpacked beside the game's folder for the installer to read; the image
     // stays what the profile remembers
     let staging = root.with_file_name(format!(".iso-{id}"));
@@ -4408,7 +4449,6 @@ fn install_game_logged(
         )
     })();
     let _ = std::fs::remove_dir_all(&staging);
-    let _ = std::fs::remove_file(root.join(INSTALLING));
     if let Err(e) = &result {
         // what the installer and Wine said is kept before the folder that holds it goes
         let kept = save_failure_log(paths, &id, &name, &root, &lines.borrow(), e);
@@ -4419,6 +4459,10 @@ fn install_game_logged(
         if let Some(kept) = kept {
             log(&format!("The log of this failure is in {}", kept.display()));
         }
+        // what could not be deleted keeps its mark: it can be cleaned in Disk space
+        drop(mark);
+    } else {
+        mark.finish();
     }
     result
 }
@@ -5656,7 +5700,7 @@ exit 0
         assert_eq!(ready.program, done.program);
         assert!(ready.marks.contains(&"installed".to_string()));
         assert!(ready.marks.contains(&"windows:winxp".to_string()));
-        assert!(!root.join(INSTALLING).exists(), "no longer installing");
+        assert!(!root.join("installing").exists(), "no longer installing");
         // a program that is not a program is told, not guessed
         assert!(done.notes.iter().any(|n| n.contains("could not be read")));
 
@@ -5737,6 +5781,101 @@ exit 0
             ..Default::default()
         };
         (dir, paths, setup, profile)
+    }
+
+    /// C6, C9 (REQ-LO-10, REQ-LO-16 a): the install holds its mark; when it panics, it is unfinished
+    /// at once, and its name is refused with the words for that.
+    #[cfg(unix)]
+    #[test]
+    fn an_install_that_panics_is_unfinished_and_its_name_is_refused() {
+        let (dir, paths, setup, profile) = mark_world("panics");
+        let root = paths.native_dir().join("pc/road-rash");
+        let entries = dir.join("roms/pc");
+        let at_work = std::cell::Cell::new(false);
+        let log = |_: &str| {
+            if root.is_dir() {
+                at_work.set(matches!(
+                    install_mark::state(&root),
+                    install_mark::State::AtWork
+                ));
+                panic!("on purpose, in a test");
+            }
+        };
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            install_game(&paths, &setup, &profile, &entries, &log)
+        }));
+        assert!(ended.is_err(), "it did panic");
+        assert!(at_work.get(), "held while it was at work");
+        assert!(matches!(
+            install_mark::state(&root),
+            install_mark::State::Unfinished(_)
+        ));
+
+        std::fs::write(root.join("half"), "installed").unwrap();
+        let before = crate::archive::fixtures::listing(&root);
+        let e = install_game(&paths, &setup, &profile, &entries, &|_| {}).unwrap_err();
+        assert_eq!(
+            e,
+            "An earlier install of \"Road Rash\" did not finish. Choose another name, or clean it \
+             in Settings > Data > Disk space if it is listed there."
+        );
+        assert_eq!(crate::archive::fixtures::listing(&root), before);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// C13 (REQ-LO-16 b): at work, or kept: Disk space does not list it, so it is not named.
+    #[cfg(unix)]
+    #[test]
+    fn a_name_whose_folder_is_at_work_or_kept_is_refused_without_naming_disk_space() {
+        let (dir, paths, setup, profile) = mark_world("taken");
+        let root = paths.native_dir().join("pc/road-rash");
+        std::fs::create_dir_all(&root).unwrap();
+        let refused = || {
+            let before = crate::archive::fixtures::listing(&root);
+            let e = install_game(&paths, &setup, &profile, &dir.join("roms/pc"), &|_| {});
+            assert_eq!(
+                e.unwrap_err(),
+                "The folder of an earlier game named \"Road Rash\" is still there and may hold its \
+                 saves: native/pc/road-rash in the data folder. Choose another name"
+            );
+            assert_eq!(crate::archive::fixtures::listing(&root), before);
+        };
+        let held = install_mark::hold(&root, Path::new("/x/wine")).unwrap();
+        refused();
+        drop(held);
+        std::fs::write(root.join("kept"), "").unwrap();
+        refused();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// C10 (REQ-LO-18): the mark is held, and Cancel still reads which Wine to stop.
+    #[cfg(unix)]
+    #[test]
+    fn cancel_finds_the_wine_of_an_install_that_holds_its_mark() {
+        let (dir, paths, _, _) = mark_world("cancel-held");
+        let root = paths.native_dir().join("pc/road-rash");
+        std::fs::create_dir_all(root.join("prefix")).unwrap();
+        let bin = paths.native_dir().join("engines/fake/bin");
+        let _held = install_mark::hold(&root, &bin.join("wine")).unwrap();
+        cancel_install(&paths, "Road Rash");
+        assert_eq!(
+            std::fs::read_to_string(bin.join("wineserver.calls")).unwrap(),
+            format!("wineserver -k in {}\n", root.join("prefix").display())
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The folder came after the first look, while an engine was fetched: it is another's.
+    #[test]
+    fn a_folder_that_was_made_meanwhile_is_not_taken_over() {
+        let dir = temp("made-meanwhile");
+        let root = dir.join("pc/road-rash");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("save"), "mine").unwrap();
+        let e = begin_install(&root, "Road Rash", "road-rash", Path::new("/x/wine")).unwrap_err();
+        assert!(e.contains("is still there and may hold its saves"), "{e}");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// C12 (REQ-LO-19): no mark, no install. The access list lets a folder be made in `native/pc`,
