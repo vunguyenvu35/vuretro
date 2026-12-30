@@ -49,6 +49,14 @@ Context note of BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (process.md, PRO-37). At mos
   - `Why` is complete: `damaged` (`show` null) is every fault of the entry in the zip, also its size
   - where the design is silent (for the TA): the second name is `before-restore-<time>-2-<file name>`, with the name as it was on the disk; an unreadable card on the disk is `notKept`; when the wrong upper and lower case cannot be put right, our copy in `backups` is removed again, as the old card stays in its place; a folder on the way that cannot be looked into is `unreadable`, and a file in its place `notFile`
   - whether an old card is safe is asked of the safety copy itself (what is in the zip), not judged again on the disk
+- B4 (engineer, 2026-12-30), same branch: G1 to G7, tests in `crates/core/tests/data_work/service.rs`, tested head e89ce54b. For B5:
+  - `create_backup` and `restore_backup` reject with `{ code, game, text, cards_kept, left_out }`, codes `gameOpen`, `working`, `failed`. An error of the shell or the file window is still a plain text: `e?.text ?? String(e)`. `inspect_backup` rejects with a text. `text` of `gameOpen` is T7 and of `working` T14 already; T15 is the page's
+  - `game` is null only for a set-up whose file has no name; `cards_kept` can be filled only with `failed`. `left_out` is filled only when a restore was refused before it wrote, each with `show`
+  - Play rejects with T8 as a text, `prepare_pc` too. **A Steam game rejects with the kind `busy`, without words:** without `app.dataWork`, `busyToast` would say that Steam is updating the game, which is untrue
+  - `core_options` rejects with the two sentences of the screen spec, section 5; `CoreOptions.svelte` shows them as they are
+  - the mock still throws plain texts for both; B5 gives it the object
+  - `finish` gives the place back only after the play time is saved (a restore in between would lose its library)
+  - not done, found in the rulings of 54c0c08a and ce88f372, which came during B4: `place` of a card in words (S14), and a linked card folder that leads nowhere is `link`, not `away` (C5). Code of B2, before B5
 ## Do not read again
 - CD-046 other sections: only section 12 concerns this item
 ## Left to do
