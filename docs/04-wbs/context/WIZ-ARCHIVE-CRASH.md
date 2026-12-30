@@ -52,3 +52,8 @@ For the TA (differences from the design, none changes what is deleted):
 - `hold` checks after the lock that the file is still the one in the folder: a Clean could come between making and locking it.
 - An own library folder that is empty is "not known whole" (SCAN-UNREADABLE-1). So a first install ever that was cut off is not offered until the library has a game. The message for a taken name is then the one of N29.
 - A disk that says "no locks" for a moment only: closed in run 2, see there.
+
+## Ruling after test round 1 (ta, 2026-12-30)
+- DEF-036 to DEF-039 and the two test gaps: tech-design section 8 (rules R1 to R7, order of Clean, test names). One Engineer run, 40 min. No new text, no ADR.
+- An install writes its library entry before its mark goes (`install_into`, then `mark.finish()`), so "mark first, library second" is enough.
+- `flock` through an inherited output file: tried with a script on this Mac, held until the last child ended.
