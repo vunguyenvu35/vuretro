@@ -2246,6 +2246,16 @@ impl App {
             .is_some()
     }
 
+    /// Answer the question of `job` (the outcome `ask`) with `choice`, the `rel` of one of its
+    /// rows. Short, but it reads a file: run it on a thread.
+    pub fn resolve_pc_archive(
+        &self,
+        _job: &str,
+        _choice: &str,
+    ) -> Result<ArchiveOutcome, ArchiveIssue> {
+        Err(archive_unavailable())
+    }
+
     /// Remove the staging of a job that will not be installed.
     pub fn discard_pc_archive(&self, job: &str) {
         if let Some(installer) = &self.native_installer {

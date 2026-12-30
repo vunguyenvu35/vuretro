@@ -730,6 +730,76 @@ mod archive_issue_tests {
         }
     }
 
+    // WIZ-ARCHIVE 4b, A7: the question and its three answers, as section 6 has them, with `size`
+    #[test]
+    fn the_question_and_its_answers_have_the_wire_shape_of_the_design() {
+        let j = |o: &ArchiveOutcome| serde_json::to_value(o).unwrap();
+        let s = |t: &str| t.to_string();
+        let info = || PcInstallerInfo {
+            file: s("/data/x/setup.exe"),
+            name: s("Pack"),
+            kind: s("inno"),
+            silent: true,
+            size: 700,
+            preinstalled: false,
+        };
+        let info_json = serde_json::json!({
+            "file": "/data/x/setup.exe", "name": "Pack", "kind": "inno",
+            "silent": true, "size": 700, "preinstalled": false
+        });
+        let row = |rel: &str, size, what: &str, preselected| ArchiveChoice {
+            rel: s(rel),
+            size,
+            what: s(what),
+            preselected,
+        };
+        assert_eq!(
+            j(&ArchiveOutcome::Ask {
+                job: s("j1"),
+                choices: vec![
+                    row("setup.exe", 700, "installer", true),
+                    row("Game/game.exe", 42, "program", false),
+                ],
+            }),
+            serde_json::json!({"kind": "ask", "job": "j1", "choices": [
+                {"rel": "setup.exe", "size": 700, "what": "installer", "preselected": true},
+                {"rel": "Game/game.exe", "size": 42, "what": "program", "preselected": false}
+            ]})
+        );
+        assert_eq!(
+            j(&ArchiveOutcome::Installer {
+                job: s("j1"),
+                rel: s("setup.exe"),
+                info: info(),
+            }),
+            serde_json::json!({
+                "kind": "installer", "job": "j1", "rel": "setup.exe", "info": info_json
+            })
+        );
+        assert_eq!(
+            j(&ArchiveOutcome::Disc {
+                job: s("j1"),
+                rel: s("game.iso"),
+                info: info(),
+            }),
+            serde_json::json!({
+                "kind": "disc", "job": "j1", "rel": "game.iso", "info": info_json
+            })
+        );
+        assert_eq!(
+            j(&ArchiveOutcome::Game {
+                job: s("j1"),
+                root_rel: s(""),
+                program_rel: s("Game/game.exe"),
+                name: s("Pack"),
+            }),
+            serde_json::json!({
+                "kind": "game", "job": "j1", "root_rel": "",
+                "program_rel": "Game/game.exe", "name": "Pack"
+            })
+        );
+    }
+
     #[test]
     fn the_sentences_are_the_ones_of_the_spec() {
         use ArchiveIssue::*;

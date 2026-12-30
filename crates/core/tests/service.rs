@@ -3101,6 +3101,24 @@ impl NativeInstaller for FakeNative {
             name: "G".into(),
         })
     }
+    fn resolve_pc_archive(&self, job: &str, choice: &str) -> Result<ArchiveOutcome, ArchiveIssue> {
+        self.runs
+            .lock()
+            .unwrap()
+            .push(format!("resolve {job} {choice}"));
+        // like the real one: the question is over, whatever the answer was
+        if choice.contains("..") {
+            return Err(ArchiveIssue::Io {
+                detail: "not a row".into(),
+            });
+        }
+        Ok(ArchiveOutcome::Game {
+            job: job.into(),
+            root_rel: "G".into(),
+            program_rel: choice.into(),
+            name: "G".into(),
+        })
+    }
     fn discard_pc_archive(&self, job: &str) {
         self.runs.lock().unwrap().push(format!("discard {job}"));
     }
@@ -3918,6 +3936,56 @@ fn an_archive_unpack_hands_its_reports_on_and_one_runs_at_a_time() {
         3,
         "the Busy one never reached the installer"
     );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+// WIZ-ARCHIVE 4b, A6
+#[cfg(unix)]
+#[test]
+fn an_answer_during_an_install_is_busy_and_the_question_stays_open() {
+    let (app, root, runs) = native_world("archive-resolve", vec![], false);
+    app.set_pc_install_agreed(true);
+    let during = Mutex::new(Vec::new());
+    // the install speaks while it holds its claim: the answer comes in the middle of it
+    app.install_pc_archive("j1", "G/g.exe", PcProfile::default(), |_| {
+        during
+            .lock()
+            .unwrap()
+            .push(app.resolve_pc_archive("j2", "B/b.exe"))
+    })
+    .unwrap();
+    let during = during.into_inner().unwrap();
+    assert!(!during.is_empty(), "the install said nothing");
+    for got in during {
+        assert_eq!(got.unwrap_err(), ArchiveIssue::Busy);
+    }
+    let resolved = |runs: &Mutex<Vec<String>>| -> Vec<String> {
+        let runs = runs.lock().unwrap();
+        let of = runs.iter().filter(|r| r.starts_with("resolve"));
+        of.cloned().collect()
+    };
+    assert!(
+        resolved(&runs).is_empty(),
+        "the installer, which ends a question it is asked about, was not called"
+    );
+    assert!(
+        !runs.lock().unwrap().iter().any(|r| r == "discard j2"),
+        "nothing was thrown away"
+    );
+    // the install is over: the same answer goes through, and gives its claim back
+    let outcome = app.resolve_pc_archive("j2", "B/b.exe").unwrap();
+    assert!(
+        matches!(&outcome, ArchiveOutcome::Game { job, program_rel, .. } if job == "j2" && program_rel == "B/b.exe"),
+        "{outcome:?}"
+    );
+    assert_eq!(resolved(&runs), ["resolve j2 B/b.exe"]);
+    assert_eq!(
+        app.resolve_pc_archive("j3", "../x").unwrap_err(),
+        ArchiveIssue::Io {
+            detail: "not a row".into()
+        }
+    );
+    assert!(app.unpack_pc_archive("/dl/g.zip", "G", &|_| {}).is_ok());
     std::fs::remove_dir_all(root).unwrap();
 }
 
