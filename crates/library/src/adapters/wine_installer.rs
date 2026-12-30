@@ -318,6 +318,11 @@ fn keep_out(from: &Path, to: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// Whether `folder` is `inside` or a folder above it.
+fn holds(folder: &Path, inside: &Path) -> bool {
+    real_path(inside).starts_with(real_path(folder))
+}
+
 /// `above`: the real folders of `keep_out`, then those that are being copied, from the first one
 /// down to the one that holds `from`.
 fn copy_below(
@@ -3745,10 +3750,9 @@ fn check_installed_game(paths: &Paths, file: &Path) -> Result<(), String> {
     }
     // before the folder is looked through: it may be the whole home folder
     let games = paths.native_dir().join("pc");
-    let chosen = real_path(folder);
     if [paths.data_dir(), games.as_path()]
         .iter()
-        .any(|own| real_path(own).starts_with(&chosen))
+        .any(|own| holds(folder, own))
     {
         return Err(HOLDS_OWN_FILES.into());
     }
@@ -10701,6 +10705,34 @@ exit 0
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    // DEF-3: macOS shows the same folder at two paths, and neither is a link. Only compared here,
+    // never copied.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_folder_that_holds_the_data_is_known_by_its_other_path() {
+        let dir = temp("own-files-spelling");
+        let data = dir.join("home/data");
+        std::fs::create_dir_all(&data).unwrap();
+        let real = dir.canonicalize().unwrap();
+        let other = Path::new("/System/Volumes/Data").join(real.strip_prefix("/").unwrap());
+        if other.is_dir() {
+            for (folder, inside) in [
+                (other.join("home"), data.clone()),
+                (other.join("home/data"), data.clone()),
+                (dir.join("home"), other.join("home/data")),
+                (other.join("home"), data.join("not/there/yet")),
+                // the volume that holds everything
+                (PathBuf::from("/System/Volumes/Data"), data.clone()),
+                (PathBuf::from("/System/Volumes"), data.clone()),
+                (PathBuf::from("/"), other.join("home/data")),
+            ] {
+                assert!(holds(&folder, &inside), "{folder:?} {inside:?}");
+            }
+            assert!(!holds(&other.join("home/data"), &dir.join("home")));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// A made-up game with links around it: to the folder it is in, to one beside it that holds
     /// the app's data, and to a plain neighbour. Gives the game and the place of the copy.
     #[cfg(unix)]
@@ -10900,6 +10932,8 @@ exit 0
             "GameUpdate.exe",
             "autoupdate.exe",
             "GamePatch.exe",
+            "gamepatch.exe",
+            "autopatch.exe",
             "patch_1.02.exe",
             "unins000.exe",
             "directx_redist.exe",

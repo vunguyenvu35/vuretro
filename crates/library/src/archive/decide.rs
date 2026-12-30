@@ -1364,7 +1364,7 @@ mod tests {
 
     #[test]
     fn a_game_named_like_a_helper_is_the_game_when_it_is_alone() {
-        for n in NAMED_LIKE_HELPERS.into_iter().chain(["Potion Patch"]) {
+        for n in NAMED_LIKE_HELPERS {
             let exe = format!("G/{n}.exe");
             let items = [exe.as_str(), "G/a.dll", "G/data/b.pak", "G/unins000.exe"];
             // whatever the archive is called
@@ -1419,10 +1419,6 @@ mod tests {
         for h in helpers {
             let items = ["G/Game.exe", h, "G/a.dll", "G/b.pak"];
             assert_eq!(decided(&items, "Pack", &[]), game("G", "G/Game.exe"), "{h}");
-            if h == "G/gameconfig.exe" {
-                // one word, and no game to compare it with: it is asked, like a launcher
-                continue;
-            }
             let items = ["G/setup.exe", h, "G/a.bin", "G/b.bin"];
             assert_eq!(
                 decided(&items, "Pack", &["G/setup.exe"]),
@@ -1431,6 +1427,111 @@ mod tests {
                 },
                 "{h}"
             );
+        }
+    }
+
+    /// Helpers in one word, which a dictionary would not tell from `Dispatch`.
+    const ONE_WORD: [&str; 10] = [
+        "autopatch",
+        "gamepatch",
+        "hotpatch",
+        "vpatch",
+        "xpatch",
+        "patchw32",
+        "gameconfig",
+        "winconfig",
+        "d3dconfig",
+        "autoconfig",
+    ];
+
+    // DEF-1 (REQ-WIZA-14)
+    #[test]
+    fn a_launcher_beside_a_name_with_a_helpers_word_is_the_game() {
+        // also a name that no list knows, and the real ones: with a launcher nothing is asked
+        for n in ONE_WORD
+            .into_iter()
+            .chain(["mygamepatch", "Dispatch", "Configurator"])
+        {
+            let exe = format!("G/{n}.exe");
+            for (launcher, name) in [("G/GameLauncher.exe", "Pack"), ("G/FooLauncher.exe", "Foo")] {
+                let items = [launcher, exe.as_str(), "G/a.dll", "G/b.pak"];
+                assert_eq!(decided(&items, name, &[]), game("G", launcher), "{n}");
+            }
+        }
+        // the archive has the name of the game: that is the game
+        let items = ["G/Launcher.exe", "G/Dispatch.exe", "G/a.dll", "G/b.pak"];
+        assert_eq!(
+            decided(&items, "Dispatch", &[]),
+            game("G", "G/Dispatch.exe")
+        );
+        // a doubtful name higher up does not put the launcher out of reach
+        let items = ["Dispatch.exe", "a.dll", "b/c/d/Launcher.exe", "b/c/d/x.pak"];
+        assert_eq!(decided(&items, "Pack", &[]), game("", "b/c/d/Launcher.exe"));
+    }
+
+    #[test]
+    fn helpers_in_one_word_beside_a_game_or_an_installer_are_no_question() {
+        for n in ONE_WORD {
+            let exe = format!("G/{n}.exe");
+            let items = ["G/Game.exe", exe.as_str(), "G/a.dll", "G/b.pak"];
+            assert_eq!(decided(&items, "Pack", &[]), game("G", "G/Game.exe"), "{n}");
+            let items = ["G/setup.exe", exe.as_str(), "G/a.bin", "G/b.bin"];
+            let d = decided(&items, "Pack", &["G/setup.exe"]);
+            assert!(matches!(d, Decision::Installer { .. }), "{n}: {d:?}");
+        }
+    }
+
+    // DEF-2 (REQ-WIZA-16)
+    #[test]
+    fn an_archive_with_only_a_tool_or_a_patch_says_only_helpers() {
+        let tools = [
+            "unarc",
+            "7z",
+            "7za",
+            "BsSndRpt",
+            "notification_helper",
+            "AutoUpdate",
+            "GameUpdater",
+            "GameSetup",
+            "GameConfig",
+            "InstallerTool",
+            "MyGame-Patch",
+            "MyGamePatch",
+            "MyGame_v1.2_update",
+        ];
+        for n in tools.into_iter().chain(ONE_WORD) {
+            let exe = format!("G/{n}.exe");
+            let items = [exe.as_str(), "G/a.dll", "G/b.pak"];
+            // also when the archive is called like the tool, or like the game it is for
+            for name in ["Pack", n, "MyGame"] {
+                assert_eq!(
+                    decided(&items, name, &[]),
+                    Decision::Nothing(Nothing::OnlyHelpers),
+                    "{n} in {name}"
+                );
+            }
+        }
+        // in one word, told by the name of the game
+        let items = ["G/mygamepatch.exe", "G/a.dll", "G/b.pak"];
+        assert_eq!(
+            decided(&items, "My Game", &[]),
+            Decision::Nothing(Nothing::OnlyHelpers)
+        );
+    }
+
+    #[test]
+    fn a_game_named_like_a_helper_with_too_little_beside_it_is_not_blamed_on_helpers() {
+        for n in NAMED_LIKE_HELPERS {
+            let exe = format!("G/{n}.exe");
+            for name in [n, "Pack"] {
+                for items in [&[exe.as_str()][..], &[&exe, "G/readme.txt", "G/a.pak"]] {
+                    assert_eq!(
+                        decided(items, name, &[]),
+                        Decision::Nothing(Nothing::NoProgram),
+                        "{n} in {name}, as any other name"
+                    );
+                }
+            }
         }
     }
 

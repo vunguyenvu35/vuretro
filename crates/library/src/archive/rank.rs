@@ -534,7 +534,6 @@ mod tests {
             ("G/Patchwork.exe", "Patchwork Deluxe"),
             ("G/LunarCommander.exe", "Lunar Commander"),
             ("G/Configurator.exe", "The Configurator"),
-            ("G/Potion Patch.exe", "Potion Patch"),
         ] {
             let o = order(&[("G/Editor.exe", 900), (program, 10)], game);
             assert_eq!(o[0], program, "{game}");
@@ -552,7 +551,7 @@ mod tests {
     }
 
     #[test]
-    fn a_name_that_only_looks_like_a_helper_is_after_the_others_and_before_the_helpers() {
+    fn a_name_that_only_looks_like_a_helper_is_after_a_launcher_and_before_the_helpers() {
         for n in ["Dispatch.exe", "Patchwork.exe", "LunarCommander.exe"] {
             let o = order(
                 &[
@@ -564,7 +563,33 @@ mod tests {
                 ],
                 "Zed",
             );
-            assert_eq!(o[..3], ["Editor.exe", n, "Launcher.exe"], "{n}");
+            assert_eq!(o[..3], ["Editor.exe", "Launcher.exe", n], "{n}");
+        }
+    }
+
+    // DEF-1: what an installer left is ranked with this too
+    #[test]
+    fn a_launcher_is_before_every_name_with_a_helpers_word() {
+        for n in [
+            "autopatch",
+            "gamepatch",
+            "hotpatch",
+            "vpatch",
+            "xpatch",
+            "patchw32",
+            "gameconfig",
+            "winconfig",
+            "d3dconfig",
+            "autoconfig",
+            "mygamepatch",
+            "Dispatch",
+            "Configurator",
+        ] {
+            let exe = format!("{n}.exe");
+            let o = order(&[("Launcher.exe", 1), (&exe, 900)], "Zed");
+            assert_eq!(o, ["Launcher.exe", exe.as_str()], "{n}");
+            let o = order(&[("FooLauncher.exe", 1), (&exe, 900)], "Foo");
+            assert_eq!(o[0], "FooLauncher.exe", "{n}");
         }
     }
 
