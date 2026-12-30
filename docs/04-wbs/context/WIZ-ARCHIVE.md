@@ -46,6 +46,19 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 - `App::resolve_pc_archive` claims `pc-install` before it calls the adapter: a `Busy` answer leaves the question open. Command `resolve_pc_archive` (`job`, `choice`), off the main thread. No page file changed: `api.js` has no wrapper yet (5b).
 - `discard_pc_archive` is a synchronous command: it waits for a resolve that is reading, and it deletes the files on the main thread. Times and a proposal: handoff `2026-12-30-handoff-WIZ-ARCHIVE-4b-r1.md`.
 
+## 5b-1a, built 2026-12-30 (Engineer), branch `design/WIZ-ARCHIVE-5B` (from 588ca11d)
+- `pcarchive.js`: phases `asking` and `declined`, events `choose {choice}` and `answer`, fields `choice` and `resolving`; `askView` (legend, rows, last row, `locked`, `notice`), `infoNote` (T18, T43), `NONE_OF_THESE` (the empty string).
+- `canGoNext(w, { asking })` opens the gate. **The wizard does not pass it yet:** until Next answers, it would go to Destination without an installer. Today an `ask` shows only the file button, and its job is not discarded.
+- **5b-1b, in `PcWizard.svelte`:**
+  - Next in `asking`: `dispatch answer`, then `declined` discards `arc.orphan`, else `resolvePcArchive(job, choice)` (new in `api.js`) with `outcome` or `failed` and the `seq`; the hand-over becomes a function of its own. Pass `asking` to the gate in the same change.
+  - `resolving`: Next, Back, the rows and the file button off, Cancel on. `isBusy` is false then, so each needs `arc.resolving` too.
+  - `releaseArchive` takes `arc.outcome.job` in `asking`, before `reset`. An `orphan` stays in the state until the next pick or reset: discard it once.
+  - Focus: `asking` to the chosen row; `declined` goes to the file button already. After `busy` the phase does not change, so the focus effect does not run.
+  - The list draws `askView`; the backend sends at most 5 rows (`MAX_CHOICES`), the page does not cut.
+  - Then the wait for the last discard, and `discard_pc_archive` async (11h).
+- Fixtures brought forward from 5b-2: `OUT_ASK` (three rows with sizes), `PLAN_ASSUMED` (own `space.needed`). Left for 5b-2: the test of `io` that still names the "not available in this build yet" text.
+- For the Designer: `busy` shows its title only; a file under 0.5 MB reads "0 MB" in T41 (`sizeText`).
+
 ## Open, for the PM
 - The question at quitting: keep the system's dialog (recommended) or the app's own box (11g).
 - Dock > Quit and logging out neither ask nor close Steam (11f): a row.
