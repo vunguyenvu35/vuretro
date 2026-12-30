@@ -220,6 +220,33 @@ test('P7, VBK-28: a restore that stopped shows the kept cards at once; an earlie
   assert.deepEqual(p.cards(), []);
 });
 
+test('P4, 03e: a restore that works after one that stopped: T9 still names every kept card, each once', () => {
+  const [a, b, c] = [kept('dreamcast', 'vmu_save_A1.bin'), kept('ps2', 'Mcd001.ps2'), kept('ps2', 'Mcd002.ps2')];
+  const both = `Dreamcast: ${a.kept}\nPS2: ${b.kept}`;
+  for (const [second, title, names] of [
+    [[], 'Your old memory card was kept', `Dreamcast: ${a.kept}`],
+    [[b], 'Your old memory cards were kept', both],
+  ]) {
+    const s = memory();
+    const p = page(s);
+    p.stopped([a]);
+    assert.deepEqual(p.restored({ ...made([]), cards_kept: second }), []);
+    assert.deepEqual(page(s).cards().map((n) => [n.title, n.path, n.show]), [[title, names, a.show]], 'after the reload');
+    page(s).restored({ ...made([]), cards_kept: [c] });
+    const again = page(s);
+    assert.deepEqual(again.cards().map((n) => n.path), [second.length ? `${both}, ${c.kept}` : `${names}\nPS2: ${c.kept}`], 'also over the next restore');
+    again.close(again.cards()[0]);
+    again.restored(made([]));
+    assert.deepEqual([page(s).cards(), s.data], [[], {}], 'closed: never again');
+  }
+});
+
+test('P4, 03e: the storage refuses after a restore that stopped: the dialog names the open kept cards too', () => {
+  const p = page(refuses());
+  p.stopped([kept('dreamcast', 'vmu_save_A1.bin')]);
+  assert.deepEqual(p.restored(made([])).map((n) => n.path), ['Dreamcast: before-restore-7-vmu_save_A1.bin']);
+});
+
 test('a new notice is a new card, also with the same words; the same one stays the same', () => {
   const p = page(memory());
   p.made(made([save(0)]));
