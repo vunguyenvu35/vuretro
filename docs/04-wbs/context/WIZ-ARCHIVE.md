@@ -48,16 +48,17 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 
 ## 5b-1a, built 2026-12-30 (Engineer), branch `design/WIZ-ARCHIVE-5B` (from 588ca11d)
 - `pcarchive.js`: phases `asking` and `declined`, events `choose {choice}` and `answer`, fields `choice` and `resolving`; `askView` (legend, rows, last row, `locked`, `notice`), `infoNote` (T18, T43), `NONE_OF_THESE` (the empty string).
-- `canGoNext(w, { asking })` opens the gate. **The wizard does not pass it yet:** until Next answers, it would go to Destination without an installer. Today an `ask` shows only the file button, and its job is not discarded.
-- **5b-1b, in `PcWizard.svelte`:**
-  - Next in `asking`: `dispatch answer`, then `declined` discards `arc.orphan`, else `resolvePcArchive(job, choice)` (new in `api.js`) with `outcome` or `failed` and the `seq`; the hand-over becomes a function of its own. Pass `asking` to the gate in the same change.
-  - `resolving`: Next, Back, the rows and the file button off, Cancel on. `isBusy` is false then, so each needs `arc.resolving` too.
-  - `releaseArchive` takes `arc.outcome.job` in `asking`, before `reset`. An `orphan` stays in the state until the next pick or reset: discard it once.
-  - Focus: `asking` to the chosen row; `declined` goes to the file button already. After `busy` the phase does not change, so the focus effect does not run.
-  - The list draws `askView`; the backend sends at most 5 rows (`MAX_CHOICES`), the page does not cut.
-  - Then the wait for the last discard, and `discard_pc_archive` async (11h).
-- Fixtures brought forward from 5b-2: `OUT_ASK` (three rows with sizes), `PLAN_ASSUMED` (own `space.needed`). Left for 5b-2: the test of `io` that still names the "not available in this build yet" text.
-- For the Designer: `busy` shows its title only; a file under 0.5 MB reads "0 MB" in T41 (`sizeText`).
+- `canGoNext(w, { asking })` opens the gate.
+- Fixtures brought forward from 5b-2: `OUT_ASK` (three rows with sizes), `PLAN_ASSUMED` (own `space.needed`).
+
+## 5b-1b, built 2026-12-30 (Engineer), same branch
+- `ui/src/lib/archiveFlow.js` (no UI, tested with a fake backend): `take`, `answer`, `release`, and the promise of the running discards, which outlives the wizard. `heldJob` (`pcarchive.js`) says whose files wait. Every way out of the wizard ends in `releaseArchive`, also its unmount; quitting is left to the sweep at the next start (11h).
+- `discard_pc_archive` is async with `blocking`: this is finding D-1 of the test of 4b. D-2 and the lock during a read have a test each; for the second, `answer_with` was split off `resolve_pc_archive` (`native_installer.rs`).
+- **The library behind the wizard listens on the window** and takes Down out of every field: the list keeps its keys (`onaskkey`). The same listener gets Delete and Backspace while a button of the wizard has the focus: not touched, for the PM.
+- Sizes under 1 MB are in KB (`formatBytes` of `layout.js`).
+- Brought forward from 5b-2: the mock (`#archive=ask`, extra word `busy`) and the scenario `library:archive-ask` (`scripts/ui-shots.archive.mjs`): it measures VW20 to VW26 and drives keys, pad, "None of these", `busy`, an answer and B.
+- **Left for 5b-2:** merge `main` first (4b is going in); the test of `io` that names "not available in this build yet"; a unit test of `askProblems`; the picture in `docs/03-design/WIZ-ARCHIVE/real/`; the guides; the changelog; the clean extract, `build` and the handoff (it names D-1 and D-2).
+- For the Designer: `busy` shows its title only; "Choose another file…" stands over the list and the explanation is hidden (the mockup A4 has no button, section 5 has one); a long path loses the end of its folders, not the name of the file.
 
 ## Open, for the PM
 - The question at quitting: keep the system's dialog (recommended) or the app's own box (11g).
