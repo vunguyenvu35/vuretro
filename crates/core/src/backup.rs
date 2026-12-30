@@ -848,6 +848,30 @@ mod tests {
         for (file, name) in [("settings.json", "Settings"), ("library.json", "Library")] {
             assert_eq!(place(file, false, Why::Away), name);
         }
+        // a card, never by its bare path
+        for (path, folder, told) in [
+            (
+                "system/dc/vmu_save_A1.bin",
+                false,
+                "Dreamcast memory card (vmu_save_A1.bin)",
+            ),
+            (
+                "system/pcsx2/memcards/Mcd001.ps2",
+                false,
+                "PS2 memory card (Mcd001.ps2)",
+            ),
+            ("system/dc", true, "Dreamcast memory cards (folder dc)"),
+            (
+                "system/pcsx2/memcards",
+                true,
+                "PS2 memory cards (folder memcards)",
+            ),
+        ] {
+            assert_eq!(place(path, folder, Why::Link), told);
+        }
+        // a folder in the place of a card
+        let in_place = place("system/dc/vmu_save_A1.bin", true, Why::NotFile);
+        assert_eq!(in_place, "Dreamcast memory card (vmu_save_A1.bin)");
         for other in ["system/a.bin", "", "savesx/a", "../saves/a"] {
             assert_eq!(LeftOut::new(other, false, Why::Link), None, "{other}");
         }

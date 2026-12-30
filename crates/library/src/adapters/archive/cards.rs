@@ -321,13 +321,19 @@ fn a_linked_card_and_every_card_behind_a_linked_folder_is_told() {
         b.has_the_rest();
     }
 
-    // the drive with the cards is away
+    // the drive with the cards is away: to connect it would not help, a link is not followed
     let b = Bed::new();
     fs::create_dir(b.data("system")).unwrap();
     symlink(b.at("drive/dc"), b.data("system/dc")).unwrap();
     let s = b.make();
-    assert_eq!(s.left_out, [b.told("system/dc", true, Why::Away)]);
+    assert_eq!(s.left_out, [b.told("system/dc", true, Why::Link)]);
     assert_eq!((s.left_out[0].file.as_deref(), b.format()), (None, 1));
+
+    // behind a link that works there are no cards of the other console: nothing is missing
+    let b = Bed::new();
+    fs::create_dir_all(b.at("moved/dc")).unwrap();
+    symlink(b.at("moved"), b.data("system")).unwrap();
+    assert_eq!(b.make().left_out, []);
 }
 
 /// C5: 03b, 03f
@@ -412,6 +418,18 @@ fn a_card_that_fails_while_it_is_read_is_left_out_whole() {
         b.has_the_rest();
         assert_eq!(b.format(), format, "{bad:?}");
     }
+    // the folder of a card goes between the listing and the opening
+    let b = Bed::new();
+    b.put(A1, &card_of(SMALL, 1));
+    let goes = |now: Step| match now {
+        Step::Opening(path) if path.ends_with(A1) => fs::rename(b.data("system"), b.at("gone")),
+        _ => Ok(()),
+    };
+    let s = b.make_with(true, &goes).unwrap();
+    let told = (s.left_out[0].path.as_str(), s.left_out[0].why);
+    assert_eq!((s.left_out.len(), told), (1, (A1, Why::Unreadable)));
+    b.has_the_rest();
+
     // an error of the new file still ends the backup
     let full = |now: Step| match now {
         Step::Writing(_) => Err(io::Error::other("no write")),
