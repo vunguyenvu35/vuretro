@@ -24,10 +24,10 @@ The hold of 2026-12-29 is lifted: told that 7 of the 37 items are open and that 
 
 The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, làm luôn"**, CD-046 section 12). Four rows join the list, to be done now: GENESIS-CRASH-1 (level 1, merged the same day), BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (one item, level 2) and DOC-ONLINEFIX-1 (done).
 
-**The 43 items, counted again on 2026-12-30: 5 done, 36 waiting for the user's try, 2 open.** (BACKUP-OVERWRITE-1 and BACKUP-SAVES-SKIPPED-1 joined on 2026-12-29, CD-046 sections 13 and 14.)
+**The 43 items, counted again on 2026-12-30: 5 done, 37 waiting for the user's try, 1 open.** (BACKUP-OVERWRITE-1 and BACKUP-SAVES-SKIPPED-1 joined on 2026-12-29, CD-046 sections 13 and 14.)
 - Done (5): WIZ-PICKER-TEXT, DEF-033, DEF-035, PANIC-CARD-1, DOC-ONLINEFIX-1.
-- Merged, waiting for the user's try (36): the 18 tries (CD-046 section 3, part 2), WIN-41 among them; DEF-034, STEAM-STARTING-1, STEAM-1, PLAY-LOCK-01, PC-HANDOFF-1, RAISE-WRONG-WINE-1, REN-04, DATA-SAFE-SAVES-1, SCAN-UNREADABLE-1, GENESIS-CRASH-1, BACKUP-OVERWRITE-1, SEC-AUDIT-1.3, SEC-AUDIT-1.2, BACKUP-SAVES-SKIPPED-1, BACKUP-SYSTEM-1, BACKUP-WORDS-1, WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B.
-- Open (2): WIZ-ARCHIVE-CRASH, in progress; SEC-AUDIT-1.1.
+- Merged, waiting for the user's try (37): the 18 tries (CD-046 section 3, part 2), WIN-41 among them; DEF-034, STEAM-STARTING-1, STEAM-1, PLAY-LOCK-01, PC-HANDOFF-1, RAISE-WRONG-WINE-1, REN-04, DATA-SAFE-SAVES-1, SCAN-UNREADABLE-1, GENESIS-CRASH-1, BACKUP-OVERWRITE-1, SEC-AUDIT-1.3, SEC-AUDIT-1.2, BACKUP-SAVES-SKIPPED-1, BACKUP-SYSTEM-1, BACKUP-WORDS-1, WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B, WIZ-ARCHIVE-CRASH.
+- Open (1): SEC-AUDIT-1.1, Deferred until 2027-01-03 19:00.
 
 **New in the newest build, `vuretro-builds/2026-12-30-1da2d71/`, against `2026-12-29-6f9ce7a/`:** PLAY-LOCK-01 (5669f95), RAISE-WRONG-WINE-1 (14be1c6), QUICKEXIT-EMULATOR-1 (0bea974b), GENESIS-CRASH-1 (8f4466a5), WIN-41 (7fc79845), WIZ-ARCHIVE 3b (01096f74, with QUIT-CMDQ-STEAM-1), BACKUP-OVERWRITE-1 (6d397490), SEC-AUDIT-1.3 step 2 with 1.2 (f2540865), BACKUP-SAVES-SKIPPED-1 (a47bdff6), BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (233f4b30) and PAD-CONFIRM-BEHIND-1 (5b5e6833, outside the 43). Their tries need this build.
 
@@ -46,7 +46,12 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 
 **The order, approved by the user on 2026-12-29 ("Duyệt thứ tự"), and reopened the same day ("Tiếp tục") within the weekly ceiling (PRO-44; CD-046 section 15).** What the ceiling stops goes on by itself: the scheduled task `vuretro-lam-tiep` runs every 6 hours (from 2026-12-30; before: from 2027-01-03 19:10).
 
-**2026-12-30: places 1 to 4 are done, place 5 is in progress.** The user raised the weekly ceiling to 90 % (CD-046 section 18), and about 83 % is used. **From 85 % only work in progress is finished (PRO-44)**, so SEC-AUDIT-1.1 (place 6) and the last build (place 7) may wait for 2027-01-03 19:00; then the scheduled task goes on with them. New since the build of 2026-12-30: WIZ-ARCHIVE 5b, 2 and the names; their tries (11g to 11i) need the next build. The scheduled task runs every 6 hours from today.
+**2026-12-30: places 1 to 5 are done; places 6 and 7 are Deferred until the weekly limit resets, 2027-01-03 19:00.** The ceiling is 90 % (CD-046 section 18), but from 85 % only work in progress is finished (PRO-44), the week is at about 85 % (the coordinator's figure), and nothing is in progress. New since the build of 2026-12-30: WIZ-ARCHIVE 5b, 2 and the names, WIZ-ARCHIVE-CRASH; their tries (11g to 11j) need the next build.
+
+**What the next session does first, after the reset** (the scheduled task runs every 6 hours; before the reset it starts nothing new):
+1. SEC-AUDIT-1.1: merge `main` into `design/SEC-AUDIT-1.1` in its worktree `sec-audit-11`, then the Engineer. **The user is asked before it is merged or pushed.**
+2. Every instruction that probes the installer carries the rule of R-03 ([risks](../../risks.md)); PROBE-RULE-1 puts it into the skills.
+3. Then place 7. WIZ-KEYS-BEHIND-1 waits for the user's answer; after a yes it waits for the reset too, unless the user says otherwise.
 
 **The local build that the user asked for is made** ("Làm xong hết rồi build app", CD-046 section 17): `vuretro-builds/2026-12-30-1da2d71/`, from 1da2d71b, with all merges up to BACKUP-SYSTEM-1 and a new `THU-NGHIEM.md`. Unsigned, not started by the team, no release.
 
@@ -56,16 +61,16 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 | 2 | BACKUP-SAVES-SKIPPED-1 | merged (a47bdff6) | the user's try, with the next build | 0 |
 | 3 | BACKUP-SYSTEM-1 with BACKUP-WORDS-1 | merged (233f4b30); ADR-018 still Proposed | the user's try, with the next build | 0 |
 | 4 | WIZ-ARCHIVE 4b, 2, 5b | **done:** 4b (6e5df447), 5b (6a560a4a) with its fixes (f89195b3), 2 with the names (5df27d4b) | the user's try, with the next build | 0 |
-| 5 | WIZ-ARCHIVE-CRASH | **in progress** on `design/WIZ-ARCHIVE-CRASH`; design and words on `main` (f2540865) | Engineer, run 2, then its Tester | 45 + 25, Tester 35 |
-| 6 | SEC-AUDIT-1.1 | `design/SEC-AUDIT-1.1`, f87f9977 | Engineer; 4b and the backup item (same files) are merged. What it must keep: tech-design of BACKUP-SYSTEM-1, section 12 | 45 + 45 + 45, Tester 45, TA 20 |
-| 7 | Tester round on the tries (section 4), then a new app build | none | Tester, then PM | not estimated |
+| 5 | WIZ-ARCHIVE-CRASH | **done:** merged (684449d3) | the user's try, step 11j, with the next build | 0 |
+| 6 | SEC-AUDIT-1.1 | `design/SEC-AUDIT-1.1`, f87f9977, only on this Mac | **Deferred until 2027-01-03 19:00.** `main` merged in, then the Engineer; 4b and the backup item (same files) are merged. What it must keep: tech-design of BACKUP-SYSTEM-1, section 12 | 45 + 45 + 45, Tester 45, TA 20 |
+| 7 | Tester round on the tries (section 4), then a new app build | none | **Deferred until 2027-01-03 19:00**, after place 6. Tester, then PM | not estimated |
 
 Not in the list: the code map (CODEMAP-1) and the other New rows. Tokens are not known. "test all" still needs the user's word.
 
 **Waits for the user:**
 - the tries with the build (`THU-NGHIEM.md` beside it); the build of 2026-12-30 adds steps 0b, 5, 11, 11e and 11f and steps 6e, 6k to 6u and 10a to 10d of the [final review](final-review-option-a.md);
 - Guilty Gear -Strive- (WIN-41): the user will play it and give feedback; do not ask again;
-- the final review, rows 1 to 74;
+- the final review, rows 1 to 75;
 - TOOLCHAIN-ARM64-1: may the Apple Silicon Rust toolchain be installed for a try?
 
 ## 0b. The evening of 2026-12-28: the order then (history)
