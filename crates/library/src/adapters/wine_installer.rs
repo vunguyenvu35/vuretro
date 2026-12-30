@@ -270,13 +270,21 @@ impl Drop for QuietRegsvr {
 }
 
 /// Copy a folder with everything in it. Links are followed; one that leads back to a folder that
-/// is being copied already, or only to itself, is left out and told: the copy would never end.
+/// is being copied already, or only to itself, is left out and told, and so is the copy itself
+/// when it lies in what is copied: the copy would never end.
 fn copy_tree(from: &Path, to: &Path, count: &mut usize, log: &dyn Fn(&str)) -> Result<(), String> {
-    copy_below(from, to, &mut Vec::new(), count, log)
+    // made first: only a folder that is there has a real path
+    std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    copy_below(from, to, &mut vec![real_path(to)], count, log)
 }
 
-/// `above`: the real folders that are being copied, from the first one down to the one that
-/// holds `from`.
+/// The path of a folder without links in it, to know the folder again.
+fn real_path(folder: &Path) -> PathBuf {
+    std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf())
+}
+
+/// `above`: the real folder that the copy goes to, then those that are being copied, from the
+/// first one down to the one that holds `from`.
 fn copy_below(
     from: &Path,
     to: &Path,
@@ -286,11 +294,11 @@ fn copy_below(
 ) -> Result<(), String> {
     let left_out = |path: &Path| {
         log(&format!(
-            "  {} is left out: it leads back to a folder that is being copied",
+            "  {} is left out: copying it would never end",
             path.display()
         ))
     };
-    let real = std::fs::canonicalize(from).unwrap_or_else(|_| from.to_path_buf());
+    let real = real_path(from);
     if above.contains(&real) {
         left_out(from);
         return Ok(());
@@ -3555,16 +3563,9 @@ fn find_installer(game: &Path, recipe: &Recipe) -> Option<String> {
         .map(on_drive)
 }
 
-/// The programs in the `C:` drive of a game with their sizes (to see which ones an installer
-/// added), without those of Windows.
+/// The programs under a folder with their sizes (to see which ones an installer added). Links to
+/// folders are not followed: a `C:` drive can hold links to the person's own folders.
 fn programs_under(dir: &Path) -> std::collections::BTreeMap<PathBuf, u64> {
-    // Windows' own folder holds the programs of Windows
-    programs_but(dir, Some("windows"))
-}
-
-/// The programs under a folder with their sizes, without the folder `skip` at its top. Links to
-/// folders are not followed.
-fn programs_but(dir: &Path, skip: Option<&str>) -> std::collections::BTreeMap<PathBuf, u64> {
     let mut found = std::collections::BTreeMap::new();
     let mut todo = vec![dir.to_path_buf()];
     while let Some(d) = todo.pop() {
@@ -3577,7 +3578,8 @@ fn programs_but(dir: &Path, skip: Option<&str>) -> std::collections::BTreeMap<Pa
                 continue;
             };
             if kind.is_dir() {
-                if !(d == dir && skip.is_some_and(|s| e.file_name().eq_ignore_ascii_case(s))) {
+                // Windows' own folder holds the programs of Windows
+                if !(d == dir && e.file_name().eq_ignore_ascii_case("windows")) {
                     todo.push(path);
                 }
             } else if path
@@ -3627,14 +3629,39 @@ const NO_PROGRAM_IN_FOLDER: &str = "No game program (.exe) was found in this fol
 const NO_PROGRAM_AFTER_COPY: &str =
     "The folder was copied, but no game program was found in it. Nothing was added.";
 
+/// Whether a program can be ruled out as the game, so that a folder with nothing else is refused.
+/// The one place that decides it, before the copy and after it; ranking has `is_helper`.
+fn surely_no_game(path: &Path) -> bool {
+    is_helper(path)
+}
+
 /// Whether a folder holds, at any depth, a program that can be the game: not a helper, and not
 /// in a folder of an installer's engine. Only the names below `folder` count, not where it is.
+/// It sees what `copy_tree` takes: links to folders are followed, but for one that leads back.
 fn has_game_program(folder: &Path) -> bool {
-    // a game may keep its program in a folder `Windows`
-    programs_but(folder, None)
-        .keys()
-        .filter_map(|p| p.strip_prefix(folder).ok())
-        .any(|p| !is_helper(p))
+    fn look(dir: &Path, top: &Path, above: &mut Vec<PathBuf>) -> bool {
+        let real = real_path(dir);
+        if above.contains(&real) {
+            return false;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        above.push(real);
+        let found = entries.flatten().any(|e| {
+            let path = e.path();
+            if path.is_dir() {
+                return look(&path, top, above);
+            }
+            path.extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("exe"))
+                && path.is_file()
+                && path.strip_prefix(top).is_ok_and(|p| !surely_no_game(p))
+        });
+        above.pop();
+        found
+    }
+    look(folder, folder, &mut Vec::new())
 }
 
 /// REQ-WIZA-70 and 72: what the person calls an installed game must hold a game program, and a
@@ -4608,11 +4635,12 @@ fn install_into(
         }
         after = programs_under(&drive_c);
         // no installer was run: what is missing is said of the folder, or of the archive
-        if !has_game(&before, &after) {
+        let mut new = after.keys().filter(|p| !before.contains_key(*p));
+        if new.clone().all(|p| surely_no_game(p)) {
             return Err(match mode {
                 Place::Copy => NO_PROGRAM_AFTER_COPY.into(),
                 Place::Move(_) => vuretro_core::pcprofile::ArchiveIssue::NoGameProgram {
-                    only_helpers: after.keys().any(|p| !before.contains_key(p)),
+                    only_helpers: new.next().is_some(),
                 }
                 .to_string(),
             });

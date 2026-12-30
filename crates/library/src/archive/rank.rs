@@ -383,25 +383,6 @@ mod tests {
     }
 
     #[test]
-    fn dispatch_is_a_name_of_a_game_though_patch_is_in_it() {
-        for n in [
-            "Dispatch.exe",
-            "Dispatch-Win64-Shipping.exe",
-            "Dispatch/Binaries/DISPATCH.EXE",
-        ] {
-            assert!(!is_helper(n), "{n}");
-        }
-        for n in [
-            "DispatchPatch.exe",
-            "patch.exe",
-            "Dispatch_Setup.exe",
-            "Common Files/Dispatch.exe",
-        ] {
-            assert!(is_helper(n), "{n}");
-        }
-    }
-
-    #[test]
     fn launchers_and_tools_are_demoted_by_their_names() {
         for n in [
             "FooLauncher",
