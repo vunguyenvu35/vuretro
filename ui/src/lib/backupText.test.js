@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { missingLine, question, refused, beforeGame, waitLine } from './backupText.js';
-import { refusal } from './playLock.js';
+import { missingLine, question, refused, beforeGame } from './backupText.js';
+import { refusal, waitLine } from './playLock.js';
 
 const all = (count) => Array.from({ length: Math.min(count, 200) }, (_, i) => ({ place: `Game saves (saves/${i}.srm)` }));
 
@@ -78,7 +78,10 @@ test('VBK-7, 15, 28: each answer of the backend, with its kind', () => {
   assert.deepEqual(refused('plain'), { text: 'plain', kind: 'error' });
   assert.deepEqual(refused(new Error('broken')), { text: 'Error: broken', kind: 'error' });
   const page = read('../components/Backup.svelte');
-  assert.equal(page.match(/LONG_ERROR\)/g)?.length, 2, 'VBK-17c: 20 s for the errors of Back up and Restore, 8 s for Export');
+  // VBK-17c: 20 s for the errors of Back up and Restore, which begin in `start`, 8 s for Export
+  assert.match(page, /const LONG_ERROR = 20000;/);
+  assert.match(page.split('function start(')[1].split('\n  }')[0], /run\(job, LONG_ERROR\)/);
+  assert.deepEqual([page.match(/start\('/g).length, page.match(/LONG_ERROR\)/g).length], [2, 1]);
 });
 
 test('VBK-8, T8: no game is played during a backup or a restore, a Steam game neither', () => {
