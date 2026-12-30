@@ -5702,6 +5702,82 @@ exit 0
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    // ---------- WIZ-ARCHIVE-CRASH: the mark of an install at work ----------
+
+    /// A stand-in for Wine, with its Wine server, that only notes its calls beside itself.
+    #[cfg(unix)]
+    fn noting_wine(paths: &Paths) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = paths.native_dir().join("engines/fake/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for name in ["wine", "wineserver"] {
+            let program = bin.join(name);
+            std::fs::write(
+                &program,
+                "#!/bin/sh\necho \"$(basename \"$0\") $* in $WINEPREFIX\" >> \"$0.calls\"\n",
+            )
+            .unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        bin.join("wine")
+    }
+
+    /// A data folder with `noting_wine`, an installer, and a profile for "Road Rash".
+    #[cfg(unix)]
+    fn mark_world(name: &str) -> (PathBuf, Paths, PathBuf, PcProfile) {
+        let dir = temp(name);
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        noting_wine(&paths);
+        let setup = dir.join("download/setup.exe");
+        std::fs::create_dir_all(setup.parent().unwrap()).unwrap();
+        std::fs::write(&setup, b"MZ").unwrap();
+        let profile = PcProfile {
+            name: "Road Rash".into(),
+            engine: Some("fake".into()),
+            ..Default::default()
+        };
+        (dir, paths, setup, profile)
+    }
+
+    /// C12 (REQ-LO-19): no mark, no install. The access list lets a folder be made in `native/pc`,
+    /// but no file directly in that folder.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_install_that_cannot_write_its_mark_does_not_start() {
+        let (dir, paths, setup, profile) = mark_world("no-mark");
+        let pc = paths.native_dir().join("pc");
+        std::fs::create_dir_all(&pc).unwrap();
+        let done = std::process::Command::new("/bin/chmod")
+            .args([
+                "+a",
+                "everyone deny add_file,directory_inherit,only_inherit,limit_inherit",
+            ])
+            .arg(&pc)
+            .status()
+            .unwrap();
+        assert!(done.success());
+        std::fs::create_dir(pc.join("probe")).unwrap();
+        assert!(std::fs::write(pc.join("probe/file"), "").is_err());
+        std::fs::remove_dir(pc.join("probe")).unwrap();
+
+        let entries = dir.join("roms/pc");
+        let e = install_game(&paths, &setup, &profile, &entries, &|_| {}).unwrap_err();
+        assert!(
+            !paths
+                .native_dir()
+                .join("engines/fake/bin/wine.calls")
+                .exists(),
+            "Wine is not called"
+        );
+        assert_eq!(
+            e,
+            "The install did not start: Vuretro cannot write to its data folder (access was refused)."
+        );
+        assert_eq!(std::fs::read_dir(&pc).unwrap().count(), 0, "no folder left");
+        assert!(!entries.join("Road Rash.pcgame").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// DEF-012: a game that came as an archive or a disc image has no "installed" mark, and its
     /// folder (Windows, unpacked files, marks) must go as well; nothing else may.
     #[test]

@@ -824,4 +824,27 @@ mod tests {
         assert!(pc.join(".arc-0123456789abcdef").is_dir());
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    // ---------- WIZ-ARCHIVE-CRASH: installs that did not finish ----------
+
+    /// C1 (REQ-LO-10 a, REQ-LO-11): `installing` that nobody holds is an install that a crash cut
+    /// off; one that is held is an install at work.
+    #[test]
+    fn an_install_cut_by_a_crash_is_offered_and_one_at_work_is_not() {
+        let (dir, paths, pc) = pc_world("cut", &["cut-off", "at-work", "removed"]);
+        std::fs::write(pc.join("cut-off/installing"), "/wine").unwrap();
+        std::fs::write(pc.join("at-work/installing"), "/wine").unwrap();
+        let held = std::fs::File::open(pc.join("at-work/installing")).unwrap();
+        held.lock().unwrap();
+        let r = report(&paths, Some(&[]));
+        let row = |label: &str| r.items.iter().find(|i| i.label == label).unwrap();
+        assert_eq!(row("cut-off").group, "unfinished");
+        assert_eq!(row("cut-off").clean.as_deref(), Some("leftover:cut-off"));
+        assert!(row("cut-off").bytes >= 50_000);
+        assert_eq!(row("at-work").group, "games");
+        assert_eq!(row("at-work").clean, None);
+        assert_eq!(row("removed").group, "leftover");
+        drop(held);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
