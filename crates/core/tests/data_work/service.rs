@@ -306,7 +306,8 @@ fn a_backup_and_a_restore_exclude_one_another() {
     assert_eq!(answers.len(), 3);
     for e in answers.iter().flatten() {
         assert_eq!((e.code, e.game.as_ref()), (Code::Working, None));
-        assert!(e.text.starts_with("Wait until the backup is done"));
+        let t14 = "A backup or a restore is still running. Wait until it is done, then try again.";
+        assert_eq!(e.text, t14);
     }
     assert_eq!(answers.iter().flatten().count(), 2);
 }

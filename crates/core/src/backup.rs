@@ -93,6 +93,11 @@ pub enum Console {
     Ps2,
 }
 
+/// Whether the games of this system save on memory cards that all of them share.
+pub fn has_shared_card(system: &str) -> bool {
+    matches!(system, "dreamcast" | "ps2")
+}
+
 /// A shared memory card. Of the `system` folder only these go into a backup or out of one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Card {

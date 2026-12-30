@@ -232,9 +232,10 @@ fn a_restore_that_would_replace_what_was_not_copied_changes_nothing() {
             .expect_err(&format!("case {n}"));
         let first = "Nothing was restored, and nothing was changed";
         assert_eq!(e.text, format!("{first}\n{told}"), "case {n}");
-        // the same places as data, to show the first one in its folder
+        // the same places as data, to show the first one in its folder; the text names two or
+        // three and counts the rest
         assert!(!e.left_out.is_empty(), "case {n}");
-        for lost in &e.left_out {
+        for lost in e.left_out.iter().take(2) {
             assert!(e.text.contains(&lost.place), "case {n}: {lost:?}");
             assert_eq!(lost.show, Some(b.at(&lost.path).display().to_string()));
         }

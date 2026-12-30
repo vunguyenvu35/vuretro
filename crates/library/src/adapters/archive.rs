@@ -226,9 +226,9 @@ impl ZipBackup {
         targets: &[&Path],
         cards: &[&str],
         (held, lacks, more): &(HashSet<String>, Vec<LeftOut>, usize),
+        lost: &mut Vec<LeftOut>,
     ) -> Result<(), String> {
         let mut same = None; // looked up only when a name is not enough
-        let mut lost: Vec<LeftOut> = Vec::new();
         for target in targets {
             let Some(rel) = self.rel(target) else {
                 continue;
@@ -258,11 +258,12 @@ impl ZipBackup {
                 continue;
             };
             if !lost.iter().any(|l| l.path == told.path) {
-                lost.push(told);
+                // with the full path, to show it in its folder
+                lost.extend(self.left_out(&told.path, told.folder, told.why));
             }
         }
         if !lost.is_empty() {
-            return Err(not_copied(&lost));
+            return Err(not_copied(lost));
         }
         let untouched = lacks.iter().filter(|l| !cards.contains(&l.path.as_str()));
         let places: Vec<&str> = untouched.map(|l| l.place.as_str()).collect();
@@ -287,14 +288,15 @@ impl ZipBackup {
             path: src.to_string_lossy().into_owned(),
             ..Default::default()
         };
-        match self.restore_into(&mut done, src, safety, at) {
+        let mut left_out = Vec::new();
+        match self.restore_into(&mut done, &mut left_out, src, safety, at) {
             Ok(()) => Ok(done),
             Err(text) => {
                 let cards_kept = done.cards_kept;
                 Err(RestoreFailed {
                     text,
                     cards_kept,
-                    ..Default::default()
+                    left_out,
                 })
             }
         }
@@ -303,6 +305,7 @@ impl ZipBackup {
     fn restore_into(
         &self,
         done: &mut BackupSummary,
+        lost: &mut Vec<LeftOut>,
         src: &Path,
         safety: &Path,
         at: &dyn Fn(Step) -> io::Result<()>,
@@ -344,7 +347,8 @@ impl ZipBackup {
         });
         let checked = held.and_then(|held| {
             let cards: Vec<&str> = cards.iter().map(|(_, card)| card.rel).collect();
-            self.check_copied(&targets, &cards, &held).map(|()| held.0)
+            self.check_copied(&targets, &cards, &held, lost)
+                .map(|()| held.0)
         });
         let held = checked.inspect_err(|_| {
             // nothing was changed, so this copy holds only what is there; its name was a free one

@@ -18,7 +18,7 @@
     try {
       await job();
     } catch (e) {
-      toast(String(e), 'error', errorMs);
+      toast(e?.text ?? String(e), 'error', errorMs);
     }
     busy = false;
   }
