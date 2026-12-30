@@ -1,14 +1,19 @@
 //! The mark of an install at work: the file `installing` in the folder of the game. The app that
 //! installs holds a lock on it to the end; the system gives the lock back however the app ends. A
 //! mark that nobody holds is an install that did not finish (WIZ-ARCHIVE-CRASH). It also holds the
-//! program of Wine that runs the installer, so that Cancel can end it.
+//! program of Wine that runs the installer, in its first line, so that Cancel can end it. An install
+//! that got no lock says so in the second line: nobody can tell later whether it still runs, so it
+//! counts as at work for ever.
 
 use std::fs::{File, OpenOptions, TryLockError};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const NAME: &str = "installing";
+
+/// The second line of the mark of an install that goes on without a lock.
+const NO_LOCK: &str = "no lock";
 
 /// A look at a mark takes its lock for a moment, and so does a program that is just being started
 /// (its copy of the open file goes a moment later): asked again before the lock counts as taken.
@@ -59,12 +64,14 @@ pub(super) fn hold_with(root: &Path, wine: &Path, ask: Ask) -> io::Result<Held> 
         .create_new(true)
         .open(&path)?;
     let mut held = Held { file, path };
+    let wine = wine.to_string_lossy();
     let made = match ask_again(&held.file, ask) {
-        Err(TryLockError::Error(e)) if !has_no_locks(&e) => Err(e),
+        Ok(()) => Ok(wine.into_owned()),
+        Err(TryLockError::Error(e)) if has_no_locks(&e) => Ok(format!("{wine}\n{NO_LOCK}\n")),
+        Err(TryLockError::Error(e)) => Err(e),
         Err(TryLockError::WouldBlock) => Err(io::ErrorKind::WouldBlock.into()),
-        _ => Ok(()),
     }
-    .and_then(|()| held.file.write_all(wine.to_string_lossy().as_bytes()))
+    .and_then(|text| held.file.write_all(text.as_bytes()))
     .and_then(|()| still_there(&held));
     match made {
         Ok(()) => Ok(held),
@@ -88,19 +95,27 @@ fn state_with(root: &Path, ask: Ask) -> State {
         // not a file the app made, or it cannot be seen
         _ => return State::AtWork,
     }
-    let Ok(file) = OpenOptions::new().read(true).write(true).open(&path) else {
+    let Ok(mut file) = OpenOptions::new().read(true).write(true).open(&path) else {
         return State::AtWork;
     };
-    match ask_again(&file, ask) {
-        Ok(()) => State::Unfinished(Held { file, path }),
-        Err(_) => State::AtWork,
+    if ask_again(&file, ask).is_err() {
+        return State::AtWork;
     }
+    let mut text = String::new();
+    // an empty mark is one that is being made: it does not say yet whether it got its lock
+    if file.read_to_string(&mut text).is_err()
+        || text.trim().is_empty()
+        || text.lines().nth(1).is_some()
+    {
+        return State::AtWork;
+    }
+    State::Unfinished(Held { file, path })
 }
 
 /// The program of Wine that the install in `root` works with.
 pub(super) fn wine_of(root: &Path) -> Option<PathBuf> {
     let wine = std::fs::read_to_string(root.join(NAME)).ok()?;
-    let wine = wine.trim();
+    let wine = wine.lines().next().unwrap_or_default().trim();
     (!wine.is_empty()).then(|| PathBuf::from(wine))
 }
 
@@ -199,6 +214,17 @@ mod tests {
         // a mark that is there already is another install's
         assert!(hold(dir.path(), Path::new("/y/wine")).is_err());
         assert_eq!(wine_of(dir.path()).as_deref(), Some(Path::new("/x/wine")));
+    }
+
+    /// The mark is there before the lock and the text are.
+    #[test]
+    fn a_mark_that_says_nothing_yet_is_at_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let early = |_: &File| {
+            assert!(matches!(state(dir.path()), State::AtWork));
+            Ok(())
+        };
+        hold_with(dir.path(), Path::new("/x/wine"), &early).unwrap();
     }
 
     #[test]
