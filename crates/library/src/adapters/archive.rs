@@ -7,8 +7,8 @@ use std::io::{self, BufReader, Read, Write};
 use std::path::Path;
 use vuretro_core::backup::{
     format_for, missing_list, no_safety_copy, not_copied, read_missing_list, restore_target,
-    BackupContents, BackupManifest, BackupSummary, Card, Console, LeftOut, Why, CARDS,
-    CARD_FOLDERS, LARGEST_CARD, LISTED, LONGEST_LIST, MISSING, NOTHING_READ, NO_ROOM,
+    BackupContents, BackupManifest, BackupSummary, Card, Console, LeftOut, RestoreFailed, Why,
+    CARDS, CARD_FOLDERS, LARGEST_CARD, LISTED, LONGEST_LIST, MISSING, NOTHING_READ, NO_ROOM,
 };
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::Archive;
@@ -43,6 +43,8 @@ enum Step<'a> {
     Reading(u64),
     /// The same; an error is one of the new backup.
     Writing(u64),
+    /// An old card is being put aside.
+    Keeping,
     /// Another file is in the zip.
     Added,
     /// The zip is finished.
@@ -123,6 +125,7 @@ impl ZipBackup {
             older_kept: !asked,
             left_out: made.left_out,
             left_out_more: made.left_out_more,
+            cards_kept: Vec::new(),
         })
     }
 
@@ -271,6 +274,106 @@ impl ZipBackup {
             let _ = super::store::append_log(&self.paths, &line);
         }
         Ok(())
+    }
+
+    fn restore(
+        &self,
+        src: &Path,
+        safety: &Path,
+        at: &dyn Fn(Step) -> io::Result<()>,
+    ) -> Result<BackupSummary, RestoreFailed> {
+        let _ = at;
+        let file = File::open(src).map_err(|e| err("cannot open the file", e))?;
+        let mut zip = zip::ZipArchive::new(file).map_err(|e| err("cannot read the backup", e))?;
+        if zip.len() > MAX_ENTRIES {
+            return Err("this backup has too many files".to_string().into());
+        }
+        // anything that is not a safe, allowed path inside the data folder is skipped
+        let mut entries = Vec::new();
+        for i in 0..zip.len() {
+            let entry = zip.by_index(i).map_err(|e| e.to_string())?;
+            if !entry.is_file() {
+                continue;
+            }
+            // a name that cannot be read is no safe path either: skipped like any other
+            let name = entry.name().map(|n| n.into_owned()).ok();
+            let Some(rel) = name.as_deref().and_then(restore_target) else {
+                continue;
+            };
+            if entry.size() > MAX_ENTRY {
+                let name = name.unwrap_or_default();
+                return Err(format!("{name} is too large for a backup").into());
+            }
+            entries.push((i, self.paths.data_dir().join(rel)));
+        }
+        // before anything is written, also a mark in a folder
+        let targets: Vec<&Path> = entries.iter().map(|(_, target)| target.as_path()).collect();
+        self.check_copied(&targets, safety).inspect_err(|_| {
+            // nothing was changed, so this copy holds only what is there; its name was a free one
+            if let Err(e) = std::fs::remove_file(safety) {
+                log::warn!("the copy before a refused restore stays: {e}");
+            }
+        })?;
+        // the settings name the linked folder: they are read first and written last, so a restore
+        // that stops halfway leaves the old ones, and the games of a folder that the new ones do
+        // not name are protected before anything changes (SEC-AUDIT-1.3, R14)
+        let (library, settings) = (self.paths.library_file(), self.paths.settings_file());
+        let mut new_settings = Vec::new();
+        for (i, _) in entries.iter().filter(|(_, target)| *target == settings) {
+            new_settings.clear(); // of two entries the last one counts
+            let entry = zip.by_index(*i).map_err(|e| e.to_string())?;
+            entry
+                .take(MAX_ENTRY)
+                .read_to_end(&mut new_settings)
+                .map_err(|e| {
+                    err(
+                        "the settings in the backup cannot be read, nothing was restored",
+                        e,
+                    )
+                })?;
+        }
+        if entries.iter().any(|(_, target)| *target == settings) {
+            super::store::protect_before_new_settings(&self.paths, &new_settings).map_err(|e| {
+                err("the folders of the Windows games of the linked folder could not be protected, nothing was restored", e)
+            })?;
+        }
+        let last = |target: &Path| match target {
+            t if t == settings => 2,
+            t if t == library => 1,
+            _ => 0,
+        };
+        entries.sort_by_key(|(_, target)| last(target)); // keeps the order of the others
+
+        let (mut files, mut bytes) = (0usize, 0u64);
+        for (i, target) in entries {
+            let mut entry = zip.by_index(i).map_err(|e| e.to_string())?.take(MAX_ENTRY);
+            let cannot_write = |e| err(&format!("cannot write {}", target.display()), e);
+            if target == settings {
+                safe_file::replace(&settings, |f| f.write_all(&new_settings))
+                    .map_err(cannot_write)?;
+                bytes += new_settings.len() as u64;
+            } else if target == library {
+                safe_file::replace(&library, |f| {
+                    bytes += std::io::copy(&mut entry, f)?;
+                    Ok(())
+                })
+                .map_err(cannot_write)?;
+            } else {
+                if let Some(dir) = target.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| err("cannot create a folder", e))?;
+                }
+                let mut out = File::create(&target).map_err(cannot_write)?;
+                bytes += std::io::copy(&mut entry, &mut out)
+                    .map_err(|e| err("cannot restore a file", e))?;
+            }
+            files += 1;
+        }
+        Ok(BackupSummary {
+            path: src.to_string_lossy().into_owned(),
+            files,
+            bytes,
+            ..Default::default()
+        })
     }
 
     /// The files a backup holds, by their path in the data folder, and what it says it lacks.
@@ -745,100 +848,8 @@ impl Archive for ZipBackup {
         })
     }
 
-    fn restore_backup(&self, src: &Path, safety: &Path) -> Result<BackupSummary, String> {
-        let file = File::open(src).map_err(|e| err("cannot open the file", e))?;
-        let mut zip = zip::ZipArchive::new(file).map_err(|e| err("cannot read the backup", e))?;
-        if zip.len() > MAX_ENTRIES {
-            return Err("this backup has too many files".into());
-        }
-        // anything that is not a safe, allowed path inside the data folder is skipped
-        let mut entries = Vec::new();
-        for i in 0..zip.len() {
-            let entry = zip.by_index(i).map_err(|e| e.to_string())?;
-            if !entry.is_file() {
-                continue;
-            }
-            // a name that cannot be read is no safe path either: skipped like any other
-            let name = entry.name().map(|n| n.into_owned()).ok();
-            let Some(rel) = name.as_deref().and_then(restore_target) else {
-                continue;
-            };
-            if entry.size() > MAX_ENTRY {
-                return Err(format!(
-                    "{} is too large for a backup",
-                    name.unwrap_or_default()
-                ));
-            }
-            entries.push((i, self.paths.data_dir().join(rel)));
-        }
-        // before anything is written, also a mark in a folder
-        let targets: Vec<&Path> = entries.iter().map(|(_, target)| target.as_path()).collect();
-        self.check_copied(&targets, safety).inspect_err(|_| {
-            // nothing was changed, so this copy holds only what is there; its name was a free one
-            if let Err(e) = std::fs::remove_file(safety) {
-                log::warn!("the copy before a refused restore stays: {e}");
-            }
-        })?;
-        // the settings name the linked folder: they are read first and written last, so a restore
-        // that stops halfway leaves the old ones, and the games of a folder that the new ones do
-        // not name are protected before anything changes (SEC-AUDIT-1.3, R14)
-        let (library, settings) = (self.paths.library_file(), self.paths.settings_file());
-        let mut new_settings = Vec::new();
-        for (i, _) in entries.iter().filter(|(_, target)| *target == settings) {
-            new_settings.clear(); // of two entries the last one counts
-            let entry = zip.by_index(*i).map_err(|e| e.to_string())?;
-            entry
-                .take(MAX_ENTRY)
-                .read_to_end(&mut new_settings)
-                .map_err(|e| {
-                    err(
-                        "the settings in the backup cannot be read, nothing was restored",
-                        e,
-                    )
-                })?;
-        }
-        if entries.iter().any(|(_, target)| *target == settings) {
-            super::store::protect_before_new_settings(&self.paths, &new_settings).map_err(|e| {
-                err("the folders of the Windows games of the linked folder could not be protected, nothing was restored", e)
-            })?;
-        }
-        let last = |target: &Path| match target {
-            t if t == settings => 2,
-            t if t == library => 1,
-            _ => 0,
-        };
-        entries.sort_by_key(|(_, target)| last(target)); // keeps the order of the others
-
-        let (mut files, mut bytes) = (0usize, 0u64);
-        for (i, target) in entries {
-            let mut entry = zip.by_index(i).map_err(|e| e.to_string())?.take(MAX_ENTRY);
-            let cannot_write = |e| err(&format!("cannot write {}", target.display()), e);
-            if target == settings {
-                safe_file::replace(&settings, |f| f.write_all(&new_settings))
-                    .map_err(cannot_write)?;
-                bytes += new_settings.len() as u64;
-            } else if target == library {
-                safe_file::replace(&library, |f| {
-                    bytes += std::io::copy(&mut entry, f)?;
-                    Ok(())
-                })
-                .map_err(cannot_write)?;
-            } else {
-                if let Some(dir) = target.parent() {
-                    std::fs::create_dir_all(dir).map_err(|e| err("cannot create a folder", e))?;
-                }
-                let mut out = File::create(&target).map_err(cannot_write)?;
-                bytes += std::io::copy(&mut entry, &mut out)
-                    .map_err(|e| err("cannot restore a file", e))?;
-            }
-            files += 1;
-        }
-        Ok(BackupSummary {
-            path: src.to_string_lossy().into_owned(),
-            files,
-            bytes,
-            ..Default::default()
-        })
+    fn restore_backup(&self, src: &Path, safety: &Path) -> Result<BackupSummary, RestoreFailed> {
+        self.restore(src, safety, &|_| Ok(()))
     }
 
     fn write_text(&self, dest: &Path, text: &str) -> Result<(), String> {
@@ -853,6 +864,8 @@ impl Archive for ZipBackup {
 mod cards;
 #[cfg(test)]
 mod incomplete;
+#[cfg(test)]
+mod restore_cards;
 
 #[cfg(test)]
 impl ZipBackup {
@@ -861,7 +874,7 @@ impl ZipBackup {
         let dir = tempfile::tempdir().unwrap();
         let copy = dir.path().join("copy.zip");
         self.create_backup(&copy, vuretro_core::backup::ALLOWED, true, "1", 1)?;
-        self.restore_backup(src, &copy)
+        self.restore_backup(src, &copy).map_err(|e| e.text)
     }
 }
 

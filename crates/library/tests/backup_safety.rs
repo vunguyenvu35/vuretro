@@ -292,6 +292,25 @@ fn the_safety_copy_holds_the_covers_that_are_replaced() {
     assert_eq!(b.read("saves/a.srm"), "newer");
 }
 
+/// C9, C12 through the app: a bad card on this computer does not stop the restore of a good one, and
+/// is not lost.
+#[test]
+fn a_bad_card_does_not_stop_a_restore_and_is_not_lost() {
+    let b = Bed::new();
+    let card = b.at("system/dc/vmu_save_A1.bin");
+    fs::create_dir_all(card.parent().unwrap()).unwrap();
+    fs::write(&card, vec![1; 131_072]).unwrap();
+    b.app.create_backup(&b.zip(), Default::default()).unwrap();
+    fs::write(&card, "half a card").unwrap();
+    let s = b.app.restore_backup(&b.zip()).unwrap();
+    assert_eq!(fs::read(&card).unwrap(), vec![1; 131_072]);
+    assert_eq!(s.cards_kept.len(), 1);
+    assert_eq!(fs::read(&s.cards_kept[0].show).unwrap(), b"half a card");
+    let copies = b.copies();
+    assert_eq!(copies.len(), 2, "the safety copy and the old card");
+    assert_eq!(copies[&s.cards_kept[0].kept], b"half a card");
+}
+
 fn seconds() -> u64 {
     let now = std::time::SystemTime::now();
     let since = now.duration_since(std::time::UNIX_EPOCH).unwrap();

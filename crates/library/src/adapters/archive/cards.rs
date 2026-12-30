@@ -7,14 +7,14 @@ use std::path::PathBuf;
 use vuretro_core::backup::{Area, BackupOptions, Console, LeftOut, Why, CARD_FOLDERS, MISSING};
 
 /// The size of a Dreamcast card, and of a PS1 card.
-const SMALL: usize = 131_072;
-const PS2: usize = 8_650_752;
-const A1: &str = "system/dc/vmu_save_A1.bin";
-const B2: &str = "system/dc/vmu_save_B2.bin";
-const MCD1: &str = "system/pcsx2/memcards/Mcd001.ps2";
-const MCD2: &str = "system/pcsx2/memcards/Mcd002.ps2";
+pub(super) const SMALL: usize = 131_072;
+pub(super) const PS2: usize = 8_650_752;
+pub(super) const A1: &str = "system/dc/vmu_save_A1.bin";
+pub(super) const B2: &str = "system/dc/vmu_save_B2.bin";
+pub(super) const MCD1: &str = "system/pcsx2/memcards/Mcd001.ps2";
+pub(super) const MCD2: &str = "system/pcsx2/memcards/Mcd002.ps2";
 
-const ALL_16: [&str; 16] = [
+pub(super) const ALL_16: [&str; 16] = [
     A1,
     "system/dc/vmu_save_A2.bin",
     "system/dc/vmu_save_B1.bin",
@@ -34,7 +34,7 @@ const ALL_16: [&str; 16] = [
 ];
 
 /// The refused list of the spec, but for the name that differs from a card only in case.
-const REFUSED: [&str; 17] = [
+pub(super) const REFUSED: [&str; 17] = [
     "system/dc/dc_boot.bin",
     "system/dc/dc_flash.bin",
     "system/dc/dc_bios.bin",
@@ -55,18 +55,18 @@ const REFUSED: [&str; 17] = [
 ];
 
 /// Content that no other card has.
-fn card_of(size: usize, seed: usize) -> Vec<u8> {
+pub(super) fn card_of(size: usize, seed: usize) -> Vec<u8> {
     (0..size).map(|i| ((i >> 3) ^ (seed * 37)) as u8).collect()
 }
 
-struct Bed {
-    dir: tempfile::TempDir,
-    backup: ZipBackup,
+pub(super) struct Bed {
+    pub(super) dir: tempfile::TempDir,
+    pub(super) backup: ZipBackup,
 }
 
 impl Bed {
     /// With settings and one save, and no `system` folder.
-    fn new() -> Bed {
+    pub(super) fn new() -> Bed {
         let dir = tempfile::tempdir().unwrap();
         let backup = ZipBackup::new(Paths::new(dir.path().join("data")));
         let b = Bed { dir, backup };
@@ -75,18 +75,18 @@ impl Bed {
         fs::create_dir(b.at("out")).unwrap();
         b
     }
-    fn at(&self, name: &str) -> PathBuf {
+    pub(super) fn at(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
     }
-    fn data(&self, name: &str) -> PathBuf {
+    pub(super) fn data(&self, name: &str) -> PathBuf {
         self.at("data").join(name)
     }
-    fn put(&self, name: &str, body: &[u8]) {
+    pub(super) fn put(&self, name: &str, body: &[u8]) {
         let file = self.data(name);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, body).unwrap();
     }
-    fn dest(&self) -> PathBuf {
+    pub(super) fn dest(&self) -> PathBuf {
         self.at("out/b.zip")
     }
     fn make_with(
@@ -102,7 +102,7 @@ impl Bed {
         self.backup
             .create(&self.dest(), &options.includes(), cards, "1", 1, at)
     }
-    fn make(&self) -> BackupSummary {
+    pub(super) fn make(&self) -> BackupSummary {
         self.make_with(true, &|_| Ok(())).unwrap()
     }
     fn told(&self, path: &str, folder: bool, why: Why) -> LeftOut {
@@ -142,7 +142,7 @@ impl Bed {
     }
 }
 
-fn files(zip: &Path) -> Vec<(String, Vec<u8>)> {
+pub(super) fn files(zip: &Path) -> Vec<(String, Vec<u8>)> {
     let mut zip = zip::ZipArchive::new(File::open(zip).unwrap()).unwrap();
     (0..zip.len())
         .map(|i| {

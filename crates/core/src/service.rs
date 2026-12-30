@@ -502,7 +502,9 @@ impl App {
                 now(),
             )
             .map_err(|e| backup::no_safety_copy(&e))?;
-        let summary = archive.restore_backup(Path::new(src), Path::new(&safety.path))?;
+        let summary = archive
+            .restore_backup(Path::new(src), Path::new(&safety.path))
+            .map_err(|e| e.text)?;
         *self.settings.lock().unwrap() = self.store.load_settings();
         *self.meta.lock().unwrap() = self.store.load_meta();
         Ok(summary)

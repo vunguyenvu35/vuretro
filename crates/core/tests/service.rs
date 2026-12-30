@@ -2030,7 +2030,7 @@ impl Archive for FakeArchive {
         &self,
         src: &Path,
         safety: &Path,
-    ) -> Result<vuretro_core::backup::BackupSummary, String> {
+    ) -> Result<vuretro_core::backup::BackupSummary, vuretro_core::backup::RestoreFailed> {
         let mut w = self.0 .0.lock().unwrap();
         w.safety_used = Some(safety.to_string_lossy().into());
         w.archive_calls.push(format!("restore {}", src.display()));

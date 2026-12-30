@@ -453,12 +453,13 @@ pub trait Archive: Send + Sync {
     fn inspect_backup(&self, src: &Path) -> Result<crate::backup::BackupContents, String>;
     /// Write the backup's files into the data folder (only safe, allowed entries). `safety`: the
     /// copy of what is there now, made for this restore alone; when the restore would replace
-    /// something that it does not hold, nothing is restored and the copy is removed.
+    /// something that it does not hold, nothing is restored and the copy is removed. A memory card
+    /// that it does not hold is put aside first, or that card alone is not restored.
     fn restore_backup(
         &self,
         src: &Path,
         safety: &Path,
-    ) -> Result<crate::backup::BackupSummary, String>;
+    ) -> Result<crate::backup::BackupSummary, crate::backup::RestoreFailed>;
     fn write_text(&self, dest: &Path, text: &str) -> Result<(), String>;
 }
 

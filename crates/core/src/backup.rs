@@ -47,7 +47,7 @@ pub fn not_copied(lost: &[LeftOut]) -> String {
                 Why::Unreadable => {
                     "Check that it can be opened, or move it to another folder, then restore again."
                 }
-                Why::Link | Why::NotFile | Why::Size => {
+                Why::Link | Why::NotFile | Why::Size | Why::Damaged | Why::NotKept => {
                     "Move it to another folder, then restore again."
                 }
                 Why::Away => {
@@ -234,6 +234,10 @@ pub enum Why {
     NotFile,
     /// A memory card that is not whole.
     Size,
+    /// The memory card in the backup is not whole or not readable.
+    Damaged,
+    /// The old memory card could not be put aside, so it was not replaced.
+    NotKept,
 }
 
 /// Something of a covered place that a backup does not hold.
@@ -267,6 +271,35 @@ pub struct BackupSummary {
     pub left_out: Vec<LeftOut>,
     /// So many more than `left_out` lists.
     pub left_out_more: usize,
+    /// Old memory cards that a restore put aside, because the safety copy could not hold them.
+    pub cards_kept: Vec<CardKept>,
+}
+
+/// A memory card that was put aside before another one took its place.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CardKept {
+    pub console: Console,
+    /// The name of the card.
+    pub file: String,
+    /// The name it has now, in the `backups` folder.
+    pub kept: String,
+    /// The full path of it.
+    pub show: String,
+}
+
+/// A restore that stopped.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct RestoreFailed {
+    pub text: String,
+    /// What had been put aside by then: the person must be told where it is.
+    pub cards_kept: Vec<CardKept>,
+}
+
+impl From<String> for RestoreFailed {
+    fn from(text: String) -> Self {
+        let cards_kept = Vec::new();
+        RestoreFailed { text, cards_kept }
+    }
 }
 
 /// What a backup file says about itself.
