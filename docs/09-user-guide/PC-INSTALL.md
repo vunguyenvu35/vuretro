@@ -285,7 +285,7 @@ On a Mac, vuretro can set up the Windows version of Steam and play the Windows g
 
 **Settings ▸ Data ▸ Disk space** shows how much room Steam takes together with its games. **Remove Steam…** is in the same row. It asks first, closes Steam, then deletes Steam, every game it installed here **and the saves those games keep on this Mac**. A save that is only on this Mac is lost, and this cannot be undone. Your Steam account, the games you own and the play time in vuretro stay. You can set up Steam again at any time.
 
-**A backup does not keep these saves.** **Back up…** in vuretro leaves out the saves of Steam games, also with **Game saves and save states** ticked. Before you remove Steam:
+**A backup does not keep these saves.** **Back up…** in vuretro leaves out the saves of Steam games, also with **Saves and save states of console games** ticked. Before you remove Steam:
 
 - Check in Steam that the game uses Steam Cloud and that its saves are there. Those stay online.
 - If the game has no Steam Cloud, copy its save folder to a safe place first. Each game chooses where it saves, so vuretro cannot name the folder; it is somewhere in Steam's Windows, `native/steam/prefix/drive_c/` in the data folder (**File ▸ Show Data Folder**).

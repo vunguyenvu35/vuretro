@@ -62,7 +62,7 @@ Context note of BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (process.md, PRO-37). At mos
   - points for conformance (coordinator): the open card about a backup stays over a restore; Play of a Steam game is answered by `app.dataWork`; the names keep their line breaks. Also: a restore that stopped adds its kept cards to a T9 that is still open; `dataWork` stays after a restore until the reload
   - after a reload of the page during a backup `dataWork` is lost: a Steam game is then refused as `busy` with the words for an update, until the interface carries more
   - pictures: `settings:data:backup-made`, `-cards`, `-reload` (over 60 s), `-unkept`, `-busy`, `-question`, `home:backup-card`, `home:backup-line`. All scenarios share one tab, so `runBackup` clears the page's storage at its end
-  - for B6: the guide (USAGE 320, PC-INSTALL 288 still name the tick "Game saves and save states"), CHANGELOG, the build of the page, the handoff
+- B6 (engineer, 2026-12-30): guide and CHANGELOG; page key 0f973fa05e69100a; handoff `2026-12-30-handoff-BACKUP-SYSTEM-1.md`
 ## Do not read again
 - CD-046 other sections: only section 12 concerns this item
 ## Left to do

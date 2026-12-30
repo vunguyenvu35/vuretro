@@ -257,7 +257,7 @@ Everything lives in one data folder:
 | Inside it | What |
 |---|---|
 | `roms/` | Your imported games |
-| `system/` | BIOS files |
+| `system/` | BIOS files, and the shared memory cards of Dreamcast and PS2 ([Backup](#backup-restore-and-export)) |
 | `saves/` | Saves made in the game (`<game>.srm`, the two earlier ones `.srm.bak` and `.srm.bak2`) and save states (`<game>.state1` … `.state10`) |
 | `screenshots/` | Screenshots from `F12` |
 | `covers/` | Preview images |
@@ -265,7 +265,7 @@ Everything lives in one data folder:
 | `native/steam/` | Steam for Windows, its games and the saves they keep on this Mac (Mac only; [PC-INSTALL, "Steam"](PC-INSTALL.md#steam)) |
 | `logs/runner.log` | Output of the last game (shown when a game fails to start) |
 
-**File ▸ Show Data Folder** and **Show BIOS Folder** open these in your file manager. Back up `saves/` to keep your progress in console games; for Windows and Steam games see [Backup](#backup-restore-and-export).
+**File ▸ Show Data Folder** and **Show BIOS Folder** open these in your file manager. Back up `saves/` to keep your progress in console games. The shared memory cards of Dreamcast and PS2 are not in it but in `system/`; for them, and for Windows and Steam games see [Backup](#backup-restore-and-export).
 
 ## 10. Troubleshooting
 
@@ -317,16 +317,29 @@ On **Settings**, the **Data** tab (also **Data and backup…** in the Add games 
 
 On a Mac with Steam set up, Disk space also has a row for Steam and its games. **Remove Steam…** in that row deletes Steam, its games and the saves they keep on this Mac; saves that are only on this Mac are lost ([PC-INSTALL, "Steam"](PC-INSTALL.md#steam)).
 
-- **Back up…** saves one `.zip` file with your settings, favorites, collections, play time, controls, macros, cheats, core options, per-system and per-game choices and DAT files. Tick **Game saves and save states** to include saves (on by default) and **Cover pictures** to include previews and downloaded or chosen art (off by default: large, and previews can be made again). **Your games, BIOS files and cores are never included.** **The saves of Windows games, Steam games and native games are not included either:** only the saves of console games are.
+- **Back up…** saves one `.zip` file with your settings, favorites, collections, play time, controls, macros, cheats, core options, per-system and per-game choices and DAT files. Tick **Saves and save states of console games** to include those saves, with the memory cards of Dreamcast and PS2 if you have any (on by default), and **Cover pictures** to include previews and downloaded or chosen art (off by default: large, and previews can be made again). **Your games, BIOS files and cores are never included.** **The saves of Windows games, Steam games and native games are not included either:** only the saves of console games are, with two exceptions, by the documentation of the cores: Amiga games that write to their own disk image, and MSX games with the fMSX core, whose save lies beside the game file. Copy those files yourself.
+  - *Close the game first:* while a game is open or starting, **Back up…** and **Restore…** only say which one to close. No game starts until a backup or a restore is done.
+  - *An older backup of the same name* is replaced only when the new one is whole, so the disk needs room for both for a moment. When the new one fails, the older one stays.
   - *Windows game:* close it, then right-click it, choose **Open folder ▸ Game data** and copy that folder to a safe place. It holds the whole game with its Windows and its saves, so it can be large.
   - *Steam game:* use Steam Cloud if the game has it. If not, copy the game's own save folder before you remove Steam ([PC-INSTALL, "Steam"](PC-INSTALL.md#see-the-space-steam-takes-or-remove-it)).
-  - *Something cannot be read:* the backup is made without it, and a message names what is not in it and what to do. A link inside a folder, for example in `saves/`, is not followed and is named too; the `saves` folder itself may be a link, for example to another drive. If a file already has the name you chose, it stays as it is, and the new backup is saved beside it as `<name> (not complete).zip`. Vuretro does not delete such files.
-- **Restore…** brings a backup back, for example on a new computer. It shows what the file holds, says what it lacks when it is not complete, and asks first. What a backup lacks stays as it is on your computer. Before anything is replaced, a copy of your current state is saved in the `backups` folder of the data folder (`before-restore-<time>.zip`), with your cover pictures when the backup has some. If something that would be replaced cannot be copied first, nothing is restored, and the message names it. Games, BIOS and cores are not touched. The app reloads afterwards.
+  - *Something cannot be read:* the backup is made without it, and a message that stays until you close it names what is not in it and what to do. A link inside a folder, for example in `saves/`, is not followed and is named too; the `saves` folder itself may be a link, for example to another drive. If a file already has the name you chose, it stays as it is, and the new backup is saved beside it as `<name> (not complete).zip`. Vuretro does not delete such files.
+- **Restore…** brings a backup back, for example on a new computer. It shows what the file holds, says what it lacks when it is not complete, and asks first. What a backup lacks stays as it is on your computer. Before anything is replaced, a copy of your current state is saved in the `backups` folder of the data folder (`before-restore-<time>.zip`), with your cover pictures when the backup has some. If something that would be replaced cannot be copied first, nothing is restored, and the message names it. Games, BIOS files, cores and the saves of Windows, Steam and native games are not touched. The app reloads afterwards.
 - **Export…** writes the game list as a CSV spreadsheet: title, system, file, size, minutes played, last played, favorite, duplicate and collections.
 
-Restoring only writes files of the kinds a backup holds, inside the data folder; anything else in the zip is ignored.
+Restoring only writes files of the kinds a backup holds, inside the data folder; anything else in the zip is ignored. In `system/` it writes only the memory cards below, never BIOS files.
 
-**The memory cards of Dreamcast and PS2 are not in a backup:** all games of such a system share them, and by the documentation of the cores they lie in the `system` folder, with the BIOS files. To keep a copy, close the game, choose **File ▸ Show BIOS Folder** and copy the whole folder to a safe place. The cards are the files whose names begin with `vmu_save` (Dreamcast) and the folder `pcsx2/memcards` (PS2). To put them back, close the game and copy them to the same place.
+**The memory cards of Dreamcast and PS2** are in a backup when **Saves and save states of console games** is ticked. This version cannot start Dreamcast and PS2 games ([3D systems](#3d-systems-n64-psp-gamecube-ps2-3ds)), so the cards are ones that you put there yourself, for example from another emulator:
+
+| System | Where, in the data folder | Files |
+|---|---|---|
+| Dreamcast | `system/dc/` | `vmu_save_A1.bin`, `vmu_save_A2.bin` and so on to `vmu_save_D2.bin` |
+| PS2 | `system/pcsx2/memcards/` | `Mcd001.ps2`, `Mcd002.ps2`, and `Mcd-Multitap1-Slot02.ps2` and so on for a multitap |
+
+- **A card is one file for all games of its system.** Restoring replaces the whole card, so saves that any game made on it after the backup are replaced too. The question before a restore says so. The copy that is made first, in the `backups` folder, has your cards as they were.
+- **A card that is not whole, has another name or is a link** is not in a backup. When a file with the right name is left out, a message names it.
+- **A card that is damaged in the backup** is not restored: the one you have stays, everything else is restored, and a message names it. When the copy could not hold your old card, because its size or its name is not that of a card, it is put in the `backups` folder first, as `before-restore-<time>-<file name>`, and a message says so.
+- **Backups made with an earlier version have no cards.** A backup that holds a card can only be restored with this version or a newer one.
+- An older save state of a Dreamcast game brings back the card of that moment, for all games.
 
 ## Neo Geo: BIOS mode and coins
 
