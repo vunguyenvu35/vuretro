@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   archiveExt, routeFor, pickerOptions, newArchive, archiveReducer, isBusy, cancelAction,
   workingView, progressText, barFraction, resultView, tightView, nextLabel, issueText, archiveInstall,
-  summaryLine, sizeText, gbText, askView, infoNote, NONE_OF_THESE,
+  summaryLine, sizeText, gbText, askView, infoNote, NONE_OF_THESE, heldJob,
 } from './pcarchive.js';
 import {
   PLAN_BIG, PLAN_SMALL, PLAN_RAR, PLAN_TIGHT, PLAN_ASSUMED, PLAN_MOVED, OUT_GAME, OUT_INSTALLER, OUT_DISC, OUT_ASK,
@@ -541,4 +541,17 @@ test('the note after a cancel and after "None of these" (T18, T43)', () => {
 test('C5: the assumed size is the figure with the margin, space.needed (REQ-WIZA-32)', () => {
   const plan = { ...PLAN_ASSUMED, unpacked_bytes: 5e9, space: { ...PLAN_ASSUMED.space, needed: 6.5e9 } };
   assert.equal(workingView(working(plan)).assumed, 'The size could not be read; about 6.5 GB is assumed');
+});
+
+test('a file under 1 MB is said in KB, never as "0 MB" (T41), by the size rule of the app', () => {
+  assert.equal(sizeText(340e3), '340 KB');
+  assert.equal(sizeText(12), '1 KB');
+  assert.equal(sizeText(1e6), '1 MB');
+});
+
+test('a job is held in the question and by a result, and nowhere else (C2)', () => {
+  assert.equal(heldJob(asking()), OUT_ASK.job);
+  assert.equal(heldJob(answering()), OUT_ASK.job);
+  assert.equal(heldJob(placed(OUT_GAME)), OUT_GAME.job);
+  for (const s of [newArchive(), working(), then(asking(), { type: 'reset' }), then(asking(), { type: 'choose', choice: NONE_OF_THESE }, { type: 'answer' })]) assert.equal(heldJob(s), null);
 });

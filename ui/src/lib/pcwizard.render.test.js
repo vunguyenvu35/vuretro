@@ -86,3 +86,29 @@ test('5b: one info note for a cancel and for "None of these", and the file butto
   const focus = wizard.match(/\n[^\n]*fileBtn\?\.focus\(\)/)[0];
   for (const phase of ['failed', 'cancelled', 'declined']) assert.ok(focus.includes(`'${phase}'`), phase);
 });
+
+// WIZ-ARCHIVE 5b-1b: the wiring of the question, read from the source; what it does on a page is checked by the
+// scenario library:archive-ask of scripts/ui-shots.mjs.
+test('5b: the question is a radio list that Next and Enter answer; it is shut while an answer is on its way, and Cancel is not', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const wizard = await readFile(new URL('../components/PcWizard.svelte', import.meta.url), 'utf8');
+  const list = wizard.match(/<fieldset class="ask"[\s\S]*?<\/fieldset>/)[0];
+  assert.match(list, /<legend>\{ask\.legend\}/);
+  assert.match(list, /type="radio"/);
+  assert.match(list, /disabled=\{ask\.locked\}/);
+  assert.match(wizard, /canGoNext\(w, \{ asking: arc\.phase === 'asking' \}\)/);
+  const button = (label) => wizard.match(new RegExp(`<button[^\\n]*>${label}`))[0];
+  assert.match(button('Back'), /disabled=\{shut/);
+  assert.match(button("\\{w\\.step === 'install' \\? 'Summary'"), /disabled=\{shut/);
+  assert.match(button('Choose another file'), /disabled=\{shut/);
+  assert.doesNotMatch(button('\\{busy \\? card'), /shut|resolving/, 'Cancel stays on');
+  assert.doesNotMatch(wizard, /await releaseArchive|discardPcArchive/, 'leaving waits for nothing, and only lib/archiveFlow.js discards');
+});
+
+test('5b: the page can answer, and the preview answers too', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const api = await readFile(new URL('./api.js', import.meta.url), 'utf8');
+  assert.match(api, /resolvePcArchive: \(job, choice\) => call\('resolve_pc_archive', \{ job, choice \}\)/);
+  const { mock } = await import('./mock.js');
+  assert.equal((await mock.resolve_pc_archive({ job: 'j', choice: 'a/Setup.exe' })).kind, 'installer');
+});
