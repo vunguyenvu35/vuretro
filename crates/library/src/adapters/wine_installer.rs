@@ -10164,6 +10164,10 @@ exit 0
     fn only_a_name_that_is_surely_a_helper_is_refused() {
         for n in [
             "unins000",
+            "PhysX_9.21.0713_SystemSoftware",
+            "xnafx40_redist",
+            "NDP472-KB4054530-x86-x64-AllOS-ENU",
+            "UE4PrereqSetup_x64",
             "Setup",
             "setup_x64",
             "Game-Setup",
@@ -10185,6 +10189,9 @@ exit 0
             "LunarCommander",
             "Configurator",
             "Potion Patch",
+            "Ndpgame",
+            "7z",
+            "GameSetup",
             "Game",
             "x64",
             "Setup/Game",
@@ -10466,8 +10473,8 @@ exit 0
         type Links<'a> = &'a [(&'a str, &'a str)];
         let cases: [(&str, Links, &[&str]); 5] = [
             ("own-parent", &[("a/up", "..")], &[]),
-            // the folder above the copied one: what is beside it comes, the folder itself does not again
-            ("above", &[("up", "..")], &["up/beside.txt"]),
+            // the folder above the copied one, with what is beside it (the TA's ruling, 11g)
+            ("above", &[("up", "..")], &[]),
             (
                 "circle",
                 &[("a/x", "../b"), ("b/y", "../a")],
@@ -10506,7 +10513,7 @@ exit 0
         }
     }
 
-    // the app's data below the chosen folder, or below a link in it
+    // the app's data below the copied folder, or below a link in it: the way there is left out
     #[cfg(unix)]
     #[test]
     fn a_copy_does_not_go_into_itself() {
@@ -10516,12 +10523,12 @@ exit 0
             let home = dir.join("home");
             write_files(&home, &["Game.exe", "data/kept.txt"]);
             let dest = home.join("data/out");
-            let (src, under) = if linked {
+            let src = if linked {
                 write_files(&dir.join("game"), &["Game.exe"]);
                 symlink(&home, dir.join("game/link")).unwrap();
-                (dir.join("game"), "link/")
+                dir.join("game")
             } else {
-                (home.clone(), "")
+                home.clone()
             };
             let said = std::cell::RefCell::new(Vec::<String>::new());
             let mut count = 0;
@@ -10529,11 +10536,7 @@ exit 0
                 said.borrow_mut().push(m.to_string())
             })
             .unwrap_or_else(|e| panic!("linked {linked}: {} letters", e.len()));
-            let mut want = vec![format!("{under}Game.exe"), format!("{under}data/kept.txt")];
-            if linked {
-                want.push("Game.exe".into());
-            }
-            want.sort();
+            let want = ["Game.exe"];
             let got: Vec<String> = listing(&dest)
                 .into_iter()
                 .filter(|f| dest.join(f).is_file())
@@ -10543,6 +10546,158 @@ exit 0
             assert_eq!(said.borrow().len(), 1, "{:?}", said.borrow());
             std::fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    /// The words of the Designer for a folder that holds the app's own files.
+    const SAYS_OWN_FILES: &str = "This folder also holds vuretro’s own files, so it cannot be added as a game. Put the game in a folder of its own, then choose its program there.";
+
+    // The log stops the test when an engine is asked for: that is said before anything is made, so
+    // a broken rule never gets as far as a copy (the Windows of a game can have a link to `/`).
+    #[cfg(unix)]
+    fn refused_before_anything(paths: &Paths, file: &Path, entries: &Path) -> String {
+        install_game(paths, file, &installed_already("G"), entries, &|m| {
+            panic!("{}: went on: {m}", file.display())
+        })
+        .map(|d| d.program)
+        .unwrap_err()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_holds_the_data_of_the_app_is_refused_before_anything_is_made() {
+        use std::os::unix::fs::symlink;
+        let dir = temp("own-files");
+        let home = dir.join("home");
+        let paths = Paths::new(home.join("lib/data").to_str().unwrap());
+        write_files(&home, &["Game.exe", "a.dll", "b.dll", "lib/Game.exe"]);
+        write_files(&home.join("lib/data"), &["Game.exe", "native/Game.exe"]);
+        write_files(&home.join("lib/data/native/pc"), &["Game.exe"]);
+        symlink(&home, dir.join("link")).unwrap();
+        // the games on another disk
+        let far = Paths::new(dir.join("other/data").to_str().unwrap());
+        write_files(&dir.join("disk"), &["Game.exe", "pc/x/keep"]);
+        std::fs::create_dir_all(far.native_dir()).unwrap();
+        symlink(dir.join("disk/pc"), far.native_dir().join("pc")).unwrap();
+        let before = listing(&dir);
+        for (paths, folder) in [
+            (&paths, "home"),
+            (&paths, "home/lib"),
+            (&paths, "home/lib/data"),
+            (&paths, "home/lib/data/native"),
+            (&paths, "home/lib/data/native/pc"),
+            (&paths, "link"),
+            (&far, "disk"),
+        ] {
+            let file = dir.join(folder).join("Game.exe");
+            let err = refused_before_anything(paths, &file, &dir.join("roms"));
+            assert_eq!(err, SAYS_OWN_FILES, "{folder}");
+        }
+        // a package is told as such first
+        write_files(&home, &["Game.msi"]);
+        let err = refused_before_anything(&paths, &home.join("Game.msi"), &dir.join("roms"));
+        assert_eq!(err, SAYS_NO_PROGRAM);
+        std::fs::remove_file(home.join("Game.msi")).unwrap();
+        assert_eq!(listing(&dir), before);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // the data folder is not there yet at the first start: its place counts all the same
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_above_the_data_is_refused_also_before_the_data_is_there() {
+        let dir = temp("own-files-first");
+        let paths = Paths::new(dir.join("home/new/data").to_str().unwrap());
+        write_files(&dir.join("home"), &["Game.exe"]);
+        let err = refused_before_anything(&paths, &dir.join("home/Game.exe"), &dir.join("roms"));
+        assert_eq!(err, SAYS_OWN_FILES);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_of_another_game_in_the_data_folder_can_still_be_chosen() {
+        let dir = temp("own-files-other-game");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        installing_wine(&paths, 0);
+        fake_winetricks(&dir, None);
+        let other = paths
+            .native_dir()
+            .join("pc/abc/prefix/drive_c/Program Files (x86)/Old");
+        write_files(&other, &["Old.exe", "data/a.pak"]);
+        let done = install_game(
+            &paths,
+            &other.join("Old.exe"),
+            &installed_already("New"),
+            &dir.join("roms/pc"),
+            &|_| {},
+        )
+        .unwrap();
+        assert_eq!(done.program, r"C:\Program Files (x86)\New\Old.exe");
+        assert!(other.join("data/a.pak").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A made-up game with links around it: to the folder it is in, to one beside it that holds
+    /// the app's data, and to a plain neighbour. Gives the game and the place of the copy.
+    #[cfg(unix)]
+    fn game_with_links_around(dir: &Path) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::symlink;
+        let game = dir.join("in/game");
+        write_files(&game, &["readme.txt", "sub/a.bin"]);
+        write_files(&dir.join("in"), &["Beside.exe"]);
+        write_files(&dir.join("home"), &["Tool.exe", "lib/data/kept.txt"]);
+        write_files(&dir.join("near"), &["b.bin"]);
+        symlink("..", game.join("up")).unwrap();
+        symlink(dir.join("home"), game.join("sub/home")).unwrap();
+        symlink(dir.join("home/lib"), game.join("sub/lib")).unwrap();
+        symlink(dir.join("near"), game.join("near")).unwrap();
+        (game, dir.join("home/lib/data/out"))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_to_folders_around_the_game_or_the_data_are_left_out() {
+        let dir = temp("links-around");
+        let (game, dest) = game_with_links_around(&dir);
+        let said = std::cell::RefCell::new(Vec::<String>::new());
+        let mut count = 0;
+        copy_tree(&game, &dest, &mut count, &|m| {
+            said.borrow_mut().push(m.to_string())
+        })
+        .unwrap();
+        let want = ["", "near", "near/b.bin", "readme.txt", "sub", "sub/a.bin"];
+        assert_eq!(listing(&dest), want);
+        assert_eq!(count, 3);
+        let said = said.into_inner();
+        assert_eq!(said.len(), 3, "{said:?}");
+        let words = "is left out: it leads to a folder around the game, or to the copy itself";
+        assert!(said.iter().all(|m| m.contains(words)), "{said:?}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_disc_folder_leaves_out_the_same_links() {
+        let dir = temp("links-around-disc");
+        let (disc, dest) = game_with_links_around(&dir);
+        assert_eq!(copy_root(&disc, "", &dest, &|_| {}).unwrap(), 3);
+        let want = ["", "near", "near/b.bin", "readme.txt", "sub", "sub/a.bin"];
+        assert_eq!(listing(&dest), want);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_check_does_not_look_behind_links_to_folders_around_the_game() {
+        let dir = temp("links-around-check");
+        let (game, _) = game_with_links_around(&dir);
+        let paths = Paths::new(dir.join("home/lib/data").to_str().unwrap());
+        let before = listing(&dir);
+        // the only programs are beside the game and in the folder that holds the data
+        let err = refused_before_anything(&paths, &game.join("readme.txt"), &dir.join("roms"));
+        assert_eq!(err, SAYS_NO_PROGRAM);
+        assert_eq!(listing(&dir), before);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(unix)]
