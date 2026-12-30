@@ -1,7 +1,6 @@
 // WIZ-ARCHIVE S8, the question "Which one is the game?" (docs/03-design/WIZ-ARCHIVE/screen-spec.md, VW20 to VW28):
 //   library:archive-ask   the wizard with an archive of five rows with long names (mock `#archive=ask,busy`)
 // The list is measured, then driven with real keys and a fake pad; a problem throws. The picture is the open question.
-import { FAKE_PAD, hold } from './ui-shots.home.mjs';
 
 export const isArchiveScenario = (sc) => sc.kind === 'library' && sc.tab === 'archive-ask';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,6 +34,8 @@ const MEASURE = `(() => {
 })()`;
 
 export async function runArchiveAsk(page, size, waitFor, url) {
+  // here, not above: ui-shots.home.mjs and ui-shots.lib.mjs import each other, so a unit test could not load this file
+  const { FAKE_PAD, hold } = await import('./ui-shots.home.mjs');
   const bad = [];
   const see = async (js, wanted, what) => {
     const got = await page.evaluate(js);

@@ -150,9 +150,9 @@ Spec: `docs/01-business-analysis/spec/wiz-archive.md` (SPEC-WIZA); screen texts:
 
 **The wait.** The wizard first reads the list of files, then unpacks, with a clock and a bar (bytes and files when known). From 2 GB up it shows: "This can take a long time for a big game. Do not close the app. You can cancel." The installer step can also look still while it works.
 
-**Cancel.** The footer button reads "Cancel unpacking". It stops and deletes the partial files. For a `.zip` or `.7z` this takes a few seconds; for a `.rar` it can only stop between files, so a very large single file can take a moment ("Stopping… a rar archive can take a moment to stop."). From 2 GB up, Cancel asks first (hypothesis: the exact dialog is the Designer's S4 box; not checked in a build).
+**Cancel.** The footer button reads "Cancel unpacking". It stops and deletes the partial files. For a `.zip` or `.7z` this takes a few seconds; for a `.rar` it can only stop between files, so a very large single file can take a moment ("Stopping… a rar archive can take a moment to stop."). From 2 GB up, Cancel asks first ("Stop unpacking?").
 
-**What it finds.** After unpacking, the wizard shows one of these: an installer (it is run as for any installer), an installed game folder (added as a game, no installer is run), a disc image (added like an `.iso` you choose yourself), or, when it is not clear which, a short list to pick from ("None of these" removes the unpacked files). The archive itself is kept; the Summary tells you where it is and that you can delete it. vuretro never deletes it.
+**What it finds.** After unpacking, the wizard shows one of these: an installer (it is run as for any installer), an installed game folder (added as a game, no installer is run), a disc image (added like an `.iso` you choose yourself), or, when it holds more than one thing that could be the game (an installer and an installed game, or several games), a question with a short list. The list has at most five rows, each with its path, what it is and its size, and the likeliest one is chosen already; choose with the mouse, the arrow keys or a gamepad, then press Next. "None of these" adds nothing and removes the unpacked files, and so does leaving the wizard or choosing another file. If you quit vuretro while the question is open, they are removed at the next start. The archive itself is kept; the Summary tells you where it is and that you can delete it. vuretro never deletes it.
 
 **When something is wrong.** Nothing is changed and a message says why:
 - the file cannot be read, "may be damaged or not finished downloading";
@@ -164,13 +164,12 @@ Spec: `docs/01-business-analysis/spec/wiz-archive.md` (SPEC-WIZA); screen texts:
 - it unpacked but holds only setup helpers: nothing is added and the files are deleted.
 
 **Known limits for now** (accepted by the stakeholder, 2026-12-14; spec section 9b):
-- A crash or force-quit during unpacking can leave a hidden folder `native/pc/.arc-<job>` (up to about 17.6 GB for a big game). Delete it by hand until the clean-up step ships. Closing the app normally is not guarded yet either.
-- Do not run two unpacks at once.
+- Closing the window or quitting with `⌘Q` during unpacking asks first. After a crash or a forced quit the partial files stay in a hidden folder `native/pc/.arc-<job>` (as big as what was unpacked) until vuretro starts again and removes them.
+- One unpack or install at a time: a second one is refused with "Another install is still running".
 - The first game added also downloads the Windows runtimes with winetricks, so it needs the network.
-- When the wizard would have to ask you which program is the game ("ask"), this build ends with a "not available in this build yet" message.
 - A `.rar` can be cancelled only between files.
 - Only tried on macOS; the Windows and Ubuntu builds were not tried.
-- The "not much free space" warning for installers (the installer needs room for the installed copy too) is not built yet.
+- An installer or a disc image needs room for the installed copy too. The wizard warns ("Not much free space.") when what is left after unpacking is less than the unpacked size; you can go on or stop.
 
 `run_installer` is split so it can start from a file that is **not** on a disc:
 

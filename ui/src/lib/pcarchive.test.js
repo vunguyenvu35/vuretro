@@ -283,9 +283,6 @@ test('io shows no system text at all (T89, R3): no reason line, the detail is fo
   const t = issueText({ kind: 'io', detail: 'No space left on device (os error 28) /Users/x/secret' });
   assert.deepEqual(Object.keys(t).sort(), ['body', 'title']);
   assert.doesNotMatch(JSON.stringify(t), /os error|secret|No space left/);
-  const temp = issueText({ kind: 'io', detail: 'not available in this build yet' });
-  assert.equal(temp.title, 'A disk problem stopped the work');
-  assert.doesNotMatch(JSON.stringify(temp), /not available/);
 });
 
 test('corrupt uses the format of the file that was chosen (T50)', () => {
