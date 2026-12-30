@@ -56,7 +56,13 @@ Context note of BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (process.md, PRO-37). At mos
   - `core_options` rejects with the two sentences of the screen spec, section 5; `CoreOptions.svelte` shows them as they are
   - the mock still throws plain texts for both; B5 gives it the object
   - `finish` gives the place back only after the play time is saved (a restore in between would lose its library)
-  - not done, found in the rulings of 54c0c08a and ce88f372, which came during B4: `place` of a card in words (S14), and a linked card folder that leads nowhere is `link`, not `away` (C5). Code of B2, before B5
+- S14, C5 (engineer, 2026-12-30): `place` of a card in words; a linked card folder that leads nowhere or cannot be listed is `link`. Behind a link that works, a console without cards is not told (it was told as `away` before)
+- B5 (engineer, 2026-12-30), same branch, tested head 66d23777: P1 to P7. Not measured in the page: pad B on the card, the order with F and a quick exit (unit test only), the password line. Words of the cards and their rules `ui/src/lib/backupNotices.js`, the storage `afterReload.js`, of the row and the question `backupText.js`; tests beside them
+  - codes in the storage: `notRestored`, `kept`, `backup`, two in place of the design's `cards`, because T6 and T9 are closed one by one. SEC-AUDIT-1.1 adds `password` to `CODES` between `kept` and `backup`, and its words to `WORDS`
+  - points for conformance (coordinator): the open card about a backup stays over a restore; Play of a Steam game is answered by `app.dataWork`; the names keep their line breaks. Also: a restore that stopped adds its kept cards to a T9 that is still open; `dataWork` stays after a restore until the reload
+  - after a reload of the page during a backup `dataWork` is lost: a Steam game is then refused as `busy` with the words for an update, until the interface carries more
+  - pictures: `settings:data:backup-made`, `-cards`, `-reload` (over 60 s), `-unkept`, `-busy`, `-question`, `home:backup-card`, `home:backup-line`. All scenarios share one tab, so `runBackup` clears the page's storage at its end
+  - for B6: the guide (USAGE 320, PC-INSTALL 288 still name the tick "Game saves and save states"), CHANGELOG, the build of the page, the handoff
 ## Do not read again
 - CD-046 other sections: only section 12 concerns this item
 ## Left to do
