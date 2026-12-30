@@ -3,7 +3,7 @@ id: CONTEXT-WIZ-ARCHIVE
 status: draft
 date: 2026-12-29
 author-role: ta
-sources: docs/03-design/WIZ-ARCHIVE/tech-design.md (sections 11a to 11g); branch wiz-archive-step3b (48137f1e)
+sources: docs/03-design/WIZ-ARCHIVE/tech-design.md (sections 11a to 11h); branch wiz-archive-step3b (48137f1e)
 links: docs/04-wbs/backlog.md (WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B)
 ---
 Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with their place, no conclusions about PASS.
@@ -35,14 +35,25 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 - `copy_below` keeps the list of real folders being copied; discs that are folders use it too.
 - Handoff: `docs/08-implementation/reports/engineer/2026-12-30-handoff-WIZ-ARCHIVE-2-r1.md`.
 
-## Facts for 4b, 2 and 5b
-- `Decision::Ask` in `archive/decide.rs` is built and tested, without the game's folder and without sizes; `job.rs` turns it into "not available in this build yet".
+## Facts for 2 and 5b
 - The page turns `ask` into a failure and discards the job (`ui/src/lib/pcarchive.js`, `archiveReducer`).
 - `install_game_logged` (`wine_installer.rs`) fetches the engine and makes `<id>/` before `install_into` runs.
 - `rank_installed` fails only when no program at all is new; helpers alone pass.
 - `releaseArchive` (`PcWizard.svelte`) knows a job only after the hand-over (`w.archive`).
 
+## 4b-1, built 2026-12-30 (Engineer), branch `design/WIZ-ARCHIVE-4B`
+- `Decision::Ask { choices, root, prune }`, rows with `size`; `job::unpack` returns `Waiting::Job` or `Waiting::Question`; `job::resolve` answers; both ways end in `settle`.
+- `RoadRashInstaller.asking` holds the questions. `resolve_pc_archive` keeps its lock until the job is in `jobs` (order: `asking`, then `jobs`), so a discard meanwhile waits and then finds it.
+- Already in `core`, because the adapter's tests need them: `ArchiveChoice.size` and `NativeInstaller::resolve_pc_archive` (`ports.rs`, with a default).
+- The test of A2 with an install is in `wine_installer.rs` (tests only): the fake Wine and winetricks are private there.
+- `decide` never offers a disc in the question; the answer handles one all the same.
+
+## 4b-2, built 2026-12-30 (Engineer), same branch
+- `App::resolve_pc_archive` claims `pc-install` before it calls the adapter: a `Busy` answer leaves the question open. Command `resolve_pc_archive` (`job`, `choice`), off the main thread. No page file changed: `api.js` has no wrapper yet (5b).
+- `discard_pc_archive` is a synchronous command: it waits for a resolve that is reading, and it deletes the files on the main thread. Times and a proposal: handoff `2026-12-30-handoff-WIZ-ARCHIVE-4b-r1.md`.
+
 ## Open, for the PM
 - The question at quitting: keep the system's dialog (recommended) or the app's own box (11g).
 - Dock > Quit and logging out neither ask nor close Steam (11f): a row.
 - Ruling after 3b-A (11f, 2): a restart by an update leaves Steam running and the next start takes it over. Built in 3b-D.
+- 4b conforms (TA, 2026-12-30). For 5b read 11h with 11g: discard becomes async, a new unpack waits for the last discard, 5b-1 is two runs. Option A at quitting is confirmed.

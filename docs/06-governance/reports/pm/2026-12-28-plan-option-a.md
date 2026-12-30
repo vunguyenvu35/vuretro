@@ -46,7 +46,7 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 
 **The order, approved by the user on 2026-12-29 ("Duyệt thứ tự"), and reopened the same day ("Tiếp tục") within the weekly ceiling (PRO-44; CD-046 section 15).** What the ceiling stops goes on by itself: the scheduled task `vuretro-lam-tiep` runs every 6 hours (from 2026-12-30; before: from 2027-01-03 19:10).
 
-**2026-12-30: places 1 to 3 are done, and places 4 to 6 are open again.** The user raised the weekly ceiling to 90 % (CD-046 section 18), so nothing waits for 2027-01-03. WIZ-ARCHIVE 4b-1 is in progress on `design/WIZ-ARCHIVE-4B`. The scheduled task runs every 6 hours from today.
+**2026-12-30: places 1 to 3 are done, and places 4 to 6 are open again.** The user raised the weekly ceiling to 90 % (CD-046 section 18), so nothing waits for 2027-01-03. WIZ-ARCHIVE 4b is merged (6e5df447); step 2 and 5b are in progress. The scheduled task runs every 6 hours from today.
 
 **The local build that the user asked for is made** ("Làm xong hết rồi build app", CD-046 section 17): `vuretro-builds/2026-12-30-1da2d71/`, from 1da2d71b, with all merges up to BACKUP-SYSTEM-1 and a new `THU-NGHIEM.md`. Unsigned, not started by the team, no release.
 
@@ -55,9 +55,9 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 | 1 | SEC-AUDIT-1.3 step 2, with 1.2 | merged (f2540865) | the user's try, with the next build | 0 |
 | 2 | BACKUP-SAVES-SKIPPED-1 | merged (a47bdff6) | the user's try, with the next build | 0 |
 | 3 | BACKUP-SYSTEM-1 with BACKUP-WORDS-1 | merged (233f4b30); ADR-018 still Proposed | the user's try, with the next build | 0 |
-| 4 | WIZ-ARCHIVE 4b, 2, 5b | designs on `main` (tech-design, section 11g) | **4b-1 in progress** (`design/WIZ-ARCHIVE-4B`), then 4b-2 and step 2 (3b and WIN-41 are merged) | 4b 45 + 25 + test 35; 2 45 + 30; 5b 45 + 30 + 40 |
+| 4 | WIZ-ARCHIVE 4b, 2, 5b | 4b merged (6e5df447); `design/WIZ-ARCHIVE-2` and `design/WIZ-ARCHIVE-5B` in progress (tech-design, 11g and 11h) | **Step 2 and 5b** (5b-1a, 5b-1b with D-1 and D-2 of the test of 4b, 5b-2), then their tests | 2 45 + 30; 5b 35 + 40 + 30 + test 40 |
 | 5 | WIZ-ARCHIVE-CRASH | design on `main`; words on `main` too (f2540865) | Engineer, after step 2 (3b is merged) | 45 + 25, Tester 35 |
-| 6 | SEC-AUDIT-1.1 | `design/SEC-AUDIT-1.1`, f87f9977 | Engineer, after 4b (same files; the backup item is merged). What it must keep: tech-design of BACKUP-SYSTEM-1, section 12 | 45 + 45 + 45, Tester 45, TA 20 |
+| 6 | SEC-AUDIT-1.1 | `design/SEC-AUDIT-1.1`, f87f9977 | Engineer; 4b and the backup item (same files) are merged. What it must keep: tech-design of BACKUP-SYSTEM-1, section 12 | 45 + 45 + 45, Tester 45, TA 20 |
 | 7 | Tester round on the tries (section 4), then a new app build | none | Tester, then PM | not estimated |
 
 Not in the list: the code map (CODEMAP-1) and the other New rows. Tokens are not known. "test all" still needs the user's word.

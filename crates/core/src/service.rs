@@ -2246,6 +2246,25 @@ impl App {
             .is_some()
     }
 
+    /// Answer the question of `job` (the outcome `ask`) with `choice`, the `rel` of one of its
+    /// rows. Short, but it reads a file: run it on a thread. `Busy` while an unpack or an install
+    /// goes on; the question is then still open.
+    pub fn resolve_pc_archive(
+        &self,
+        job: &str,
+        choice: &str,
+    ) -> Result<ArchiveOutcome, ArchiveIssue> {
+        let installer = self
+            .native_installer
+            .as_ref()
+            .ok_or_else(archive_unavailable)?;
+        // before the installer is asked: it ends the question, whatever the answer
+        let Some(_busy) = Busy::claim(&self.installing, "pc-install") else {
+            return Err(ArchiveIssue::Busy);
+        };
+        installer.resolve_pc_archive(job, choice)
+    }
+
     /// Remove the staging of a job that will not be installed.
     pub fn discard_pc_archive(&self, job: &str) {
         if let Some(installer) = &self.native_installer {

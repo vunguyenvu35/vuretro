@@ -321,13 +321,22 @@ pub trait NativeInstaller: Send + Sync {
     /// WIZ-ARCHIVE: unpack an archive into a staging folder and decide what it holds. Long.
     /// `cancel` is looked at while it works; `progress` gets the reports (the caller limits
     /// how often they go on). The staging stays until `install_pc_archive` or
-    /// `discard_pc_archive`.
+    /// `discard_pc_archive`; after the outcome `ask` it waits for `resolve_pc_archive`.
     fn unpack_pc_archive(
         &self,
         _file: &Path,
         _name: &str,
         _cancel: &std::sync::atomic::AtomicBool,
         _progress: &(dyn Fn(&crate::pcprofile::ArchiveProgress) + Sync),
+    ) -> Result<crate::pcprofile::ArchiveOutcome, crate::pcprofile::ArchiveIssue> {
+        Err(archive_unavailable())
+    }
+    /// WIZ-ARCHIVE: answer the question of `job` with `choice`, the `rel` of one of its rows
+    /// (compared with them, never used as a path). The answer is never `ask`. Short.
+    fn resolve_pc_archive(
+        &self,
+        _job: &str,
+        _choice: &str,
     ) -> Result<crate::pcprofile::ArchiveOutcome, crate::pcprofile::ArchiveIssue> {
         Err(archive_unavailable())
     }
