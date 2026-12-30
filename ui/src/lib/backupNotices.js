@@ -90,6 +90,8 @@ export function createBackupNotices(after) {
   let turn = 0; // a new notice is a new card, also with the same words
   const isNew = (n) => ({ ...n, key: `${n.code}:${(turn += 1)}` });
   const others = (list, code) => list.filter((n) => n.code !== code);
+  /** The kept cards of a notice that is still open, then the new ones: what it says stays true. */
+  const allKept = (cards) => [...(now.find((n) => n.code === 'kept')?.kept ?? []), ...cards];
 
   return {
     /** The page starts: what was left for it. */
@@ -105,20 +107,20 @@ export function createBackupNotices(after) {
     },
     /**
      * A restore is done and the page will reload: nothing is shown before. Gives the cards that the reload would lose, because
-     * the storage refused; the open notice about a backup is one of them.
+     * the storage refused; the open notice about a backup is one of them. An open notice about kept cards goes on with the new ones.
      */
     restored({ left_out, cards_kept }) {
       const said = [];
       if (left_out.length) said.push({ code: 'notRestored', leftOut: left_out });
-      if (cards_kept.length) said.push({ code: 'kept', kept: cards_kept });
+      const keptNow = allKept(cards_kept);
+      if (keptNow.length) said.push({ code: 'kept', kept: keptNow });
       const all = [...said, ...now.filter((n) => n.code === 'backup').map(({ key, ...n }) => n)];
       return after.leave(all) ? [] : all.map(isNew).map(toCard);
     },
     /** A restore stopped after it had put old cards aside: told at once, no reload follows. */
     stopped(cards_kept) {
       if (!cards_kept?.length) return;
-      const open = now.find((n) => n.code === 'kept')?.kept ?? [];
-      now = inOrder([...others(now, 'kept'), isNew({ code: 'kept', kept: [...open, ...cards_kept] })]);
+      now = inOrder([...others(now, 'kept'), isNew({ code: 'kept', kept: allKept(cards_kept) })]);
     },
     close({ code }) {
       now = others(now, code);
