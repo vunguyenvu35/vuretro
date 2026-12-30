@@ -39,14 +39,16 @@ Context note of WIZ-ARCHIVE-CRASH (process.md, PRO-37). At most 80 lines. Facts 
 - `storage.rs`: `report` gives the group `unfinished` with the clean name `leftover:<id>`; `clean_leftover` holds the mark while it looks and deletes; the refusal is `INSTALLER_RUNS` (screen-spec 1). `wine_procs/prefix.rs` `may_run_programs`: the look for programs, macOS.
 - `wine_installer.rs`: `begin_install` (no mark, no install) and `folder_taken` (the two messages). After a failed install the mark stays until the folder is gone, so what could not be deleted is offered as unfinished.
 
-For run 2 (page only; no command or type changed):
-- `report().items[]`: `{group: "unfinished", label: <folder name>, bytes, clean: "leftover:<folder name>"}`. The same clean name as a left-behind folder: the question must be chosen by the group, not by the name.
-- `clean_storage` refuses with a text that the toast shows as it is.
-- To do: `GROUPS` in `Storage.svelte`, words and ask-then-clean in `removal.js` (C11, E2), a row in `mock.js`, guide, handoff, page build.
+## Run 2, the page (engineer, 2026-12-30)
+- `ui/src/lib/removal.js`: `cleanCopy` chooses the question by the group (two groups have the same clean name), `askThenClean` is the only way to the call. `Storage.svelte`: the group.
+- Mock `#unfinished` (`globalThis.mockUnfinished`: what was cleaned, a refusal, a failing install). Pictures and VWC-1 to 6: `scripts/ui-shots.unfinished.mjs`.
+- `native_installer.rs` `surely_unused`: a taken name points to Disk space only when the folder is listed there.
+- A mark without a lock has the second line `no lock` and counts as at work for ever (the TA's ruling); so does an empty mark.
+- How to run, results, not verified: the handoff, `docs/08-implementation/reports/engineer/2026-12-30-handoff-WIZ-ARCHIVE-CRASH-r1.md`.
 
 For the TA (differences from the design, none changes what is deleted):
 - Clean of an unfinished install also asks `copies_in_use` on macOS: a program of the Mac that still unpacks into the folder is not a Wine program.
 - "Look not complete" also means: the list of processes is empty, or the files of a Wine program or Wine server cannot be read.
 - `hold` checks after the lock that the file is still the one in the folder: a Clean could come between making and locking it.
-- An own library folder that is empty is "not known whole" (SCAN-UNREADABLE-1). So a first install ever that was cut off is not offered until the library has a game. The message says "if it is listed there".
-- A disk that says "no locks" for a moment only (ENOLCK): that install goes on unheld and could be shown as unfinished meanwhile; Clean still looks for programs.
+- An own library folder that is empty is "not known whole" (SCAN-UNREADABLE-1). So a first install ever that was cut off is not offered until the library has a game. The message for a taken name is then the one of N29.
+- A disk that says "no locks" for a moment only: closed in run 2, see there.
