@@ -5,14 +5,15 @@
 //! an installer, the free space, the volumes and the names of the library are all injected, so
 //! this is tested with synthetic archives and fakes.
 
-use crate::archive::decide::{self, Choice, Decision, File, Nothing};
+use crate::archive::decide::{self, Choice, Decision, File, Nothing, Pick};
 use crate::archive::extract::{check_entry_count, Control, Progress};
 use crate::archive::plan;
 use crate::archive::staging::{run_unpack_with, staging_parent, FreeSpace, Staging, Volumes};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use vuretro_core::pcprofile::{
-    ArchiveIssue, ArchiveOutcome, ArchivePlan, ArchiveProgress, ArchiveSpace, PcInstallerInfo,
+    ArchiveChoice, ArchiveIssue, ArchiveOutcome, ArchivePlan, ArchiveProgress, ArchiveSpace,
+    PcInstallerInfo,
 };
 
 /// What the library says about the names of games.
@@ -318,60 +319,38 @@ pub fn unpack(
         }
     };
     let decision = decide::decide(&files, name, &|rel| probe(&content.join(rel)));
-    let job = staging.job().to_string();
-    let read = |rel: &str| -> Result<PcInstallerInfo, ArchiveIssue> {
-        let mut i = info(&content.join(rel)).map_err(|detail| ArchiveIssue::Io { detail })?;
-        i.name = name.to_string();
-        Ok(i)
-    };
-    let (outcome, found) = match decision {
+    let archive = file.to_path_buf();
+    let name = name.to_string();
+    let picked = match decision {
         Decision::Game {
             root,
             program,
             prune,
-        } => (
-            ArchiveOutcome::Game {
-                job,
-                root_rel: root.clone(),
-                program_rel: program.clone(),
-                name: name.to_string(),
-            },
-            Found::Game {
-                root_rel: root,
-                program_rel: program,
+        } => Found::Game {
+            root_rel: root,
+            program_rel: program,
+            prune,
+        },
+        Decision::Installer { rel } => Found::Installer { rel },
+        Decision::Disc { rel } => Found::Disc { rel },
+        Decision::Ask {
+            choices,
+            root,
+            prune,
+        } => {
+            let outcome = ArchiveOutcome::Ask {
+                job: staging.job().to_string(),
+                choices: choices.iter().map(shown).collect(),
+            };
+            let question = Question {
+                staging,
+                archive,
+                name,
+                choices,
+                root,
                 prune,
-            },
-        ),
-        Decision::Installer { rel } => match read(&rel) {
-            Ok(i) => (
-                ArchiveOutcome::Installer {
-                    job,
-                    rel: rel.clone(),
-                    info: i,
-                },
-                Found::Installer { rel },
-            ),
-            Err(e) => return Err(fail(&staging, e)),
-        },
-        Decision::Disc { rel } => match read(&rel) {
-            Ok(i) => (
-                ArchiveOutcome::Disc {
-                    job,
-                    rel: rel.clone(),
-                    info: i,
-                },
-                Found::Disc { rel },
-            ),
-            Err(e) => return Err(fail(&staging, e)),
-        },
-        // 4b: the question and `resolve_pc_archive` are not built yet
-        Decision::Ask { .. } => {
-            return Err(fail(
-                &staging,
-                ArchiveIssue::Io {
-                    detail: "not available in this build yet".into(),
-                },
-            ))
+            };
+            return Ok((outcome, Waiting::Question(question)));
         }
         Decision::Nothing(n) => {
             let issue = match n {
@@ -384,14 +363,75 @@ pub fn unpack(
             return Err(fail(&staging, issue));
         }
     };
+    let (outcome, job) = settle(staging, archive, name, picked, info)?;
+    Ok((outcome, Waiting::Job(job)))
+}
+
+/// A row of the question as the page gets it.
+fn shown(choice: &Choice) -> ArchiveChoice {
+    ArchiveChoice {
+        rel: choice.rel.clone(),
+        size: choice.size,
+        what: match choice.what {
+            Pick::Installer => "installer",
+            Pick::Program => "program",
+            Pick::Disc => "disc",
+        }
+        .into(),
+        preselected: choice.preselected,
+    }
+}
+
+/// What is in the staging is known: read a picked installer or disc, and make the job that waits
+/// for the install. A failed read removes the staging.
+fn settle(
+    staging: Staging,
+    archive: PathBuf,
+    name: String,
+    found: Found,
+    info: &dyn Fn(&Path) -> Result<PcInstallerInfo, String>,
+) -> Result<(ArchiveOutcome, Job), ArchiveIssue> {
+    let job = staging.job().to_string();
+    let read = |rel: &str| match info(&staging.content().join(rel)) {
+        Ok(mut i) => {
+            i.name = name.clone();
+            Ok(i)
+        }
+        Err(detail) => {
+            remove_logged(&staging);
+            Err(ArchiveIssue::Io { detail })
+        }
+    };
+    let outcome = match &found {
+        Found::Game {
+            root_rel,
+            program_rel,
+            ..
+        } => ArchiveOutcome::Game {
+            job,
+            root_rel: root_rel.clone(),
+            program_rel: program_rel.clone(),
+            name: name.clone(),
+        },
+        Found::Installer { rel } => ArchiveOutcome::Installer {
+            job,
+            rel: rel.clone(),
+            info: read(rel)?,
+        },
+        Found::Disc { rel } => ArchiveOutcome::Disc {
+            job,
+            rel: rel.clone(),
+            info: read(rel)?,
+        },
+    };
     Ok((
         outcome,
-        Waiting::Job(Job {
+        Job {
             staging,
-            archive: file.to_path_buf(),
-            name: name.to_string(),
+            archive,
+            name,
             found,
-        }),
+        },
     ))
 }
 
@@ -400,13 +440,32 @@ pub fn unpack(
 /// staging, as a failure of the unpack does.
 pub fn resolve(
     question: Question,
-    _choice: &str,
-    _info: &dyn Fn(&Path) -> Result<PcInstallerInfo, String>,
+    choice: &str,
+    info: &dyn Fn(&Path) -> Result<PcInstallerInfo, String>,
 ) -> Result<(ArchiveOutcome, Job), ArchiveIssue> {
-    question.discard();
-    Err(ArchiveIssue::Io {
-        detail: "not available in this build yet".into(),
-    })
+    let Some(row) = question.choices.iter().find(|c| c.rel == choice) else {
+        question.discard();
+        return Err(ArchiveIssue::Io {
+            detail: "this is not what was found in the archive: choose the file again".into(),
+        });
+    };
+    let rel = row.rel.clone();
+    let found = match row.what {
+        Pick::Installer => Found::Installer { rel },
+        Pick::Disc => Found::Disc { rel },
+        Pick::Program => Found::Game {
+            root_rel: question.root,
+            program_rel: rel,
+            prune: question.prune,
+        },
+    };
+    settle(
+        question.staging,
+        question.archive,
+        question.name,
+        found,
+        info,
+    )
 }
 
 /// REQ-WIZA-18: take the names a game root left aside out of the staging (never opened). A link
@@ -438,7 +497,7 @@ mod tests {
     use crate::archive::fixtures::{listing, lying_zip, raw_zip_flags, size_and_mtime, zip_with};
     use std::collections::HashMap;
     use std::sync::Mutex;
-    use vuretro_core::pcprofile::{ArchiveChoice, ArchiveIssue as I};
+    use vuretro_core::pcprofile::ArchiveIssue as I;
 
     const GB: u64 = 1_000_000_000;
 
@@ -1075,7 +1134,7 @@ mod tests {
         let rig = Rig::new(Some(100 * GB));
         let file = rig.archive("both.zip", BOTH);
         let (_, mut q) = asked(&rig, &file, "My Game");
-        q.choices[0].what = decide::Pick::Disc;
+        q.choices[0].what = Pick::Disc;
         let (outcome, job) = resolve(q, "setup.exe", &info_of).unwrap();
         assert!(
             matches!(outcome, ArchiveOutcome::Disc { .. }),

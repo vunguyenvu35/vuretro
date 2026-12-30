@@ -275,6 +275,14 @@ impl RoadRashInstaller {
         self.jobs.lock().unwrap().remove(job)
     }
 
+    /// The archives that wait for an answer. A panic while a file was read does not close them.
+    fn questions(
+        &self,
+    ) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, crate::archive::job::Question>>
+    {
+        self.asking.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// The icon that Windows games get in the Dock (256x256 pixels of red, green, blue and alpha
     /// bytes), instead of one drawn from the icon inside the game's program.
     pub fn with_pc_icon(mut self, rgba: Vec<u8>) -> Self {
@@ -459,6 +467,10 @@ impl NativeInstaller for RoadRashInstaller {
         for job in stale {
             job.discard();
         }
+        let unanswered: Vec<_> = self.questions().drain().map(|(_, q)| q).collect();
+        for question in unanswered {
+            question.discard();
+        }
         let names = LibraryNames {
             paths: &self.paths,
             entry_dir: self.paths.roms_dir().join("pc"),
@@ -487,13 +499,42 @@ impl NativeInstaller for RoadRashInstaller {
             }
             Waiting::Question(question) => {
                 let id = question.staging.job().to_string();
-                self.asking.lock().unwrap().insert(id, question);
+                self.questions().insert(id, question);
             }
         }
         Ok(outcome)
     }
 
+    fn resolve_pc_archive(
+        &self,
+        job: &str,
+        choice: &str,
+    ) -> Result<vuretro_core::pcprofile::ArchiveOutcome, vuretro_core::pcprofile::ArchiveIssue>
+    {
+        // held until the job is in its new place: a discard that comes meanwhile finds it there
+        let mut asking = self.questions();
+        let Some(question) = asking.remove(job) else {
+            return Err(vuretro_core::pcprofile::ArchiveIssue::Io {
+                detail: "this unpacked archive is not there any more: choose the file again".into(),
+            });
+        };
+        let (outcome, job) = crate::archive::job::resolve(
+            question,
+            choice,
+            &super::wine_installer::inspect_installer,
+        )?;
+        self.jobs
+            .lock()
+            .unwrap()
+            .insert(job.staging.job().to_string(), job);
+        Ok(outcome)
+    }
+
     fn discard_pc_archive(&self, job: &str) {
+        let question = self.questions().remove(job);
+        if let Some(question) = question {
+            question.discard();
+        }
         if let Some(job) = self.take_job(job) {
             job.discard();
         }

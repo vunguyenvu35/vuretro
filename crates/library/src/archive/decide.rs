@@ -277,12 +277,12 @@ fn items_in(files: &[File], dir: &str) -> usize {
     seen.len()
 }
 
-fn row(rel: &str, what: Pick, preselected: bool) -> Choice {
+fn row(rel: &str, size: u64, what: Pick) -> Choice {
     Choice {
         rel: rel.to_string(),
-        size: 0,
+        size,
         what,
-        preselected,
+        preselected: false,
     }
 }
 
@@ -512,10 +512,11 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
     };
     if ambiguous {
         for i in &installers {
-            rows.push(row(i, Pick::Installer, false));
+            let size = files.iter().find(|f| f.rel == *i).map_or(0, |f| f.size);
+            rows.push(row(i, size, Pick::Installer));
         }
         for r in &candidates {
-            rows.push(row(&full(r), Pick::Program, false));
+            rows.push(row(&full(r), r.size, Pick::Program));
         }
         rows.truncate(MAX_CHOICES);
         if let Some(first) = rows.first_mut() {
@@ -523,8 +524,8 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
         }
         return Decision::Ask {
             choices: rows,
-            root: String::new(),
-            prune: Vec::new(),
+            root,
+            prune,
         };
     }
     if let Some(i) = installers.first() {
