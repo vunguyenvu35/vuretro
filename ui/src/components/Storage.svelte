@@ -2,13 +2,14 @@
   import { api } from '../lib/api.js';
   import { toast, confirmDialog } from '../lib/ui.svelte.js';
   import { formatBytes } from '../lib/layout.js';
-  import { leftoverCopy } from '../lib/removal.js';
+  import { askThenClean } from '../lib/removal.js';
   import { steam, removeSteam } from '../lib/steam.svelte.js';
   import { storageLabel } from '../lib/steam.js';
 
   const GROUPS = {
     games: 'Windows games',
     leftover: 'Left behind by a removed game',
+    unfinished: 'Installs that did not finish',
     engines: 'Engines (Wine)',
     cleanable: 'Can be cleaned',
     steam: 'Steam',
@@ -21,6 +22,7 @@
   /** A line under the title of a group, where the title alone does not say enough. */
   const HINTS = {
     leftover: 'These games are no longer in the library. Their files, their Windows and their saves are still here.',
+    unfinished: 'Vuretro closed before these installs were finished. The games are not in the library.',
     steam: 'Steam for Windows and the games it installed. To remove one game, use “Uninstall in Steam…” in the game’s menu.',
   };
 
@@ -49,23 +51,12 @@
   );
 
   async function clean(item) {
-    const ok = await confirmDialog(
-      item.group === 'leftover'
-        ? leftoverCopy(item, formatBytes)
-        : {
-            title: `Clean “${item.label}”?`,
-            message: [
-              `• Gives back about ${formatBytes(item.bytes)}.`,
-              '• Nothing of yours is lost: the app makes it again when a game needs it, which takes a moment.',
-              '• Close any game that is running first.',
-            ].join('\n'),
-            confirmLabel: 'Clean',
-          },
-    );
-    if (!ok) return;
-    busy = true;
     try {
-      const freed = await api.cleanStorage(item.clean);
+      const freed = await askThenClean(item, formatBytes, confirmDialog, (name) => {
+        busy = true;
+        return api.cleanStorage(name);
+      });
+      if (freed === null) return;
       toast(`Gave back ${formatBytes(freed)}.`);
     } catch (e) {
       toast(String(e), 'error');

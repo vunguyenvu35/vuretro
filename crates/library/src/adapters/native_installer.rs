@@ -1,4 +1,4 @@
-use crate::scan::{scan_listed, Listing};
+use crate::scan::{scan_listed, GameEntry, Listing};
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -206,6 +206,40 @@ fn unread(folder: &Path, listing: Listing, may_be_empty: bool) -> Option<String>
     Some(format!("{shown}, {why}"))
 }
 
+/// The games in the app's own library and in the linked folder. An error: they are not all known, with
+/// the reason for the log when a folder is it.
+fn known_games(paths: &Paths) -> Result<Vec<GameEntry>, Option<String>> {
+    if super::storage::link_is_unsaved(paths) {
+        return Err(None);
+    }
+    let linked = super::store::linked_folder_on_disk(paths)
+        .ok_or(None)?
+        .map(PathBuf::from);
+    let roms = paths.roms_dir();
+    let (mut games, listing) = scan_listed(&roms);
+    // an empty library of its own is normal for someone who links a folder
+    let mut reason = unread(&roms, listing, linked.is_some());
+    if let Some(linked) = &linked {
+        let (more, listing) = scan_listed(linked);
+        games.extend(more);
+        reason = reason.or_else(|| unread(linked, listing, false));
+    }
+    match reason {
+        None => Ok(games),
+        reason => Err(reason),
+    }
+}
+
+/// Whether the games are all known and none uses the folder `native/pc/<id>`: only then Disk space
+/// offers that folder for cleaning.
+pub(super) fn surely_unused(paths: &Paths, id: &str) -> bool {
+    known_games(paths).is_ok_and(|games| {
+        !games
+            .iter()
+            .any(|g| g.system == "windows" && super::wine_installer::game_id(&g.path) == id)
+    })
+}
+
 impl RoadRashInstaller {
     pub fn new(paths: Paths) -> Self {
         RoadRashInstaller {
@@ -220,33 +254,36 @@ impl RoadRashInstaller {
         }
     }
 
-    /// The files of the Windows games of the library, or `None` ("not known completely") when a game
-    /// that is there could look removed: the settings file on the disk does not say for certain which
-    /// folder is linked (SEC-AUDIT-1.3, R14), the app's own library or that folder cannot be read
-    /// whole (SCAN-UNREADABLE-1), or one of them has a Windows game that is not among `library_pc`.
-    /// Nor is it known while a linked folder waits to be saved (R16).
-    fn if_complete<'a>(&self, library_pc: Option<&'a [PathBuf]>) -> Option<&'a [PathBuf]> {
-        if super::storage::link_is_unsaved(&self.paths) {
-            return None;
-        }
-        let linked = super::store::linked_folder_on_disk(&self.paths)?.map(PathBuf::from);
-        let roms = self.paths.roms_dir();
-        let (mut games, listing) = scan_listed(&roms);
-        // an empty library of its own is normal for someone who links a folder
-        let mut reason = unread(&roms, listing, linked.is_some());
-        if let Some(linked) = &linked {
-            let (more, listing) = scan_listed(linked);
-            games.extend(more);
-            reason = reason.or_else(|| unread(linked, listing, false));
-        }
-        let whole = reason.is_none();
-        self.tell_unread(reason);
-        let library = library_pc.filter(|_| whole)?;
+    /// The files of the Windows games of the library as it is now, on the disk and in `library_pc`, and
+    /// whether they are all known. They are not when a game that is there could look removed: the
+    /// settings file on the disk does not say for certain which folder is linked (SEC-AUDIT-1.3, R14),
+    /// the app's own library or that folder cannot be read whole (SCAN-UNREADABLE-1), or one of them
+    /// has a Windows game that is not among `library_pc`. Nor are they while a linked folder waits to
+    /// be saved (R16).
+    fn windows_games(&self, library_pc: Option<&[PathBuf]>) -> (Vec<PathBuf>, bool) {
+        let known = match known_games(&self.paths) {
+            Ok(games) => games,
+            Err(reason) => {
+                if reason.is_some() {
+                    self.tell_unread(reason);
+                }
+                return (Vec::new(), false);
+            }
+        };
+        self.tell_unread(None);
+        let Some(library) = library_pc else {
+            return (Vec::new(), false);
+        };
         let listed: std::collections::HashSet<&PathBuf> = library.iter().collect();
-        games
-            .iter()
-            .all(|g| g.system != "windows" || listed.contains(&g.path))
-            .then_some(library)
+        let mut games = library.to_vec();
+        games.extend(
+            known
+                .into_iter()
+                .filter(|g| g.system == "windows" && !listed.contains(&g.path))
+                .map(|g| g.path),
+        );
+        let whole = games.len() == library.len();
+        (games, whole)
     }
 
     /// One line in `logs/data.log` when the reason is another one than the last time.
@@ -613,7 +650,7 @@ impl NativeInstaller for RoadRashInstaller {
         &self,
         library_pc: Option<&[std::path::PathBuf]>,
     ) -> vuretro_core::storage::StorageReport {
-        super::storage::report(&self.paths, self.if_complete(library_pc))
+        super::storage::report_with(&self.paths, &|| self.windows_games(library_pc))
     }
 
     fn clean_storage(
@@ -621,7 +658,8 @@ impl NativeInstaller for RoadRashInstaller {
         name: &str,
         library_pc: Option<&[std::path::PathBuf]>,
     ) -> Result<u64, String> {
-        let freed = super::storage::clean(&self.paths, name, self.if_complete(library_pc))?;
+        let freed =
+            super::storage::clean_with(&self.paths, name, &|| self.windows_games(library_pc))?;
         if name == "logs" {
             // the reason went with the log: the next look tells it again
             *self.unread.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -1117,6 +1155,76 @@ mod tests {
         assert!(pc.join("mygame/g.exe").is_file());
     }
 
+    /// C8 (REQ-LO-12 a): neither a new start nor the opening of Disk space deletes an install that
+    /// did not finish.
+    #[test]
+    fn start_up_and_the_report_delete_nothing_of_an_unfinished_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let game = data.join("native/pc/cut-off");
+        std::fs::create_dir_all(game.join("prefix/drive_c")).unwrap();
+        std::fs::write(game.join("prefix/drive_c/half.bin"), vec![1u8; 50_000]).unwrap();
+        drop(super::super::install_mark::hold(&game, Path::new("/x/wine")).unwrap());
+        // the library is known to be whole: no folder is linked, and there is a game
+        std::fs::write(data.join("settings.json"), "{}").unwrap();
+        std::fs::create_dir_all(data.join("roms/nes")).unwrap();
+        std::fs::write(data.join("roms/nes/a.nes"), "x").unwrap();
+        let before = crate::archive::fixtures::listing(&game);
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        r.start_up();
+        r.wait_for_sweep();
+        let report = r.storage_report(Some(&[]));
+        let row = report.items.iter().find(|i| i.label == "cut-off").unwrap();
+        assert_eq!(row.group, "unfinished");
+        assert_eq!(crate::archive::fixtures::listing(&game), before);
+    }
+
+    /// REQ-LO-16: the message for a taken name sends the person to Disk space only when the folder
+    /// is listed there.
+    #[cfg(unix)]
+    #[test]
+    fn a_taken_name_names_disk_space_only_when_the_folder_is_listed_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let game = data.join("native/pc/cut-off");
+        std::fs::create_dir_all(&game).unwrap();
+        drop(super::super::install_mark::hold(&game, Path::new("/x/wine")).unwrap());
+        std::fs::write(game.join("half.bin"), vec![1u8; 50_000]).unwrap();
+        let setup = dir.path().join("setup.exe");
+        std::fs::write(&setup, "MZ").unwrap();
+        let profile = vuretro_core::pcprofile::PcProfile {
+            name: "Cut Off".into(),
+            ..Default::default()
+        };
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        let look = |case: &str, library: &[PathBuf], listed: bool| {
+            let report = r.storage_report(Some(library));
+            let row = report.items.iter().find(|i| i.label == "cut-off").unwrap();
+            assert_eq!(row.group == "unfinished", listed, "{case}: the row");
+            let entries = dir.path().join("elsewhere");
+            let e = r
+                .install_pc_game(&setup, &profile, &entries, &|_| {})
+                .unwrap_err();
+            assert_eq!(e.contains("Disk space"), listed, "{case}: {e}");
+            assert_eq!(e.contains("may hold its saves"), !listed, "{case}: {e}");
+        };
+        look("no settings file", &[], false);
+        std::fs::write(data.join("settings.json"), "{}").unwrap();
+        look("an empty library", &[], false);
+        std::fs::create_dir_all(data.join("roms/nes")).unwrap();
+        std::fs::write(data.join("roms/nes/a.nes"), "x").unwrap();
+        look("a library with a game", &[], true);
+        // a game of the library whose folder it is, by another name
+        let owner = data.join("roms/pc/Cut-Off!.pcgame");
+        std::fs::create_dir_all(owner.parent().unwrap()).unwrap();
+        std::fs::write(&owner, "").unwrap();
+        look("the folder of a game", std::slice::from_ref(&owner), false);
+        std::fs::remove_file(&owner).unwrap();
+        look("that game is gone", &[], true);
+        std::fs::write(game.join("kept"), "").unwrap();
+        look("kept", &[], false);
+    }
+
     #[test]
     fn a_second_app_instance_does_not_sweep_and_does_not_stage() {
         let dir = tempfile::tempdir().unwrap();
@@ -1257,5 +1365,34 @@ mod tests {
             &|_| {},
         );
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    /// DEF-036: the app's list of games is older than the game that was just installed.
+    #[test]
+    fn clean_reads_the_library_after_it_took_the_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().join("data").to_str().unwrap());
+        let entries = paths.roms_dir().join("pc");
+        std::fs::create_dir_all(&entries).unwrap();
+        std::fs::write(paths.settings_file(), "{}").unwrap();
+        std::fs::write(entries.join("Own Tale.pcgame"), "x").unwrap();
+        let folder = paths.native_dir().join("pc/own-tale");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("save"), "mine").unwrap();
+        let r = RoadRashInstaller::new(paths);
+        let refused = |name: &str| {
+            assert_eq!(
+                r.clean_storage(name, Some(&[])).unwrap_err(),
+                "A game of the library uses this folder"
+            );
+            assert_eq!(
+                std::fs::read_to_string(folder.join("save")).unwrap(),
+                "mine"
+            );
+        };
+        refused("leftover:own-tale");
+        drop(super::super::install_mark::hold(&folder, Path::new("/x/wine")).unwrap());
+        refused("unfinished:own-tale");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
     }
 }
