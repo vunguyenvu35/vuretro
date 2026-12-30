@@ -53,7 +53,7 @@ Layout (builders in `Paths` unless noted):
     pc/<id>/               one Windows game (section 12); holds winetricks.out (12.2)
     pc/.arc-<job>/ .del-<job>/ .iso-<id>/   temporary (section 13)
     pc/.link-unsaved       empty note: a linked folder was not saved (12.2)
-    pc/.staging.lock       designed, not yet in the code (section 13)
+    pc/.staging.lock       the lock of the running app (section 13)
     engines/ engine-copies/ wine/   Wine engines (section 12.4)
     wine/winetricks-cache/ what winetricks downloads (W_CACHE; ADR-005, section 12.4)
     wine/tools/bin/        pinned helper tools, today cabextract (macOS; ADR-006, section 12.4)
@@ -440,7 +440,7 @@ Folder `.arc-<job>/` holds `marker.json` and `content/` (the unpacked files). `<
 
 | Field | Type | Req. | Meaning |
 |---|---|---|---|
-| `v` | u32 | yes | format version, currently 1; a reader meeting an unknown `v` leaves the folder alone and logs (rule in the WIZ-ARCHIVE design; the sweep that applies it is step 3b, not in the committed code, see Q-14) |
+| `v` | u32 | yes | format version, currently 1; a reader meeting an unknown `v` leaves the folder alone and logs (`archive/sweep.rs`) |
 | `job` | string | yes | the job id, equal to the folder suffix |
 | `started` | u64 | yes | unix seconds |
 | `archive` | string | yes | path of the archive being unpacked |
@@ -450,18 +450,18 @@ Folder `.arc-<job>/` holds `marker.json` and `content/` (the unpacked files). `<
 {"v":1,"job":"0123456789abcdef","started":1765000000,"archive":"/home/alex/Downloads/game.zip","app":"0.9.0"}
 ```
 
-Life: removed with the folder on failure (`remove_now`), on cancel renamed `.del-<job>` and deleted on a thread (`retire`), on success the game folder is moved out by rename (`move_dir`, never a copy). Leftovers after a crash are not yet swept in committed code.
+Life: removed with the folder on failure (`remove_now`), on cancel renamed `.del-<job>` and deleted on a thread (`retire`), on success the game folder is moved out by rename (`move_dir`, never a copy). Leftovers after a crash are swept at the next start (13.2).
 
-### 13.2 `.ptr`, `.staging.lock` (designed, not in the code)
+### 13.2 `.ptr`, `.staging.lock` and the sweep
 
-Both are specified in `docs/03-design/WIZ-ARCHIVE/tech-design.md` and ARCHITECTURE.md but a search of `crates/` and `src-tauri/` on the date above finds neither (step 3b is not committed). Recorded here as the design says, to be re-verified when 3b lands (Q-14):
+On `main` since 2026-12-29 (WIZ-ARCHIVE step 3b), read at `3c44373c`: `crates/library/src/archive/sweep.rs` and `staging.rs`.
 
 | File | Location | Content | Purpose |
 |---|---|---|---|
 | `.staging.lock` | `<data>/native/pc/.staging.lock` | empty; the lock is the OS advisory lock (`File::try_lock`), held for the life of the process | tells the start-up sweep whether another app instance is alive |
 | `.arc-<job>.ptr` | `<data>/native/pc/` | one line: absolute path of a staging folder that is on another volume | lets the sweep find and remove a staging that sits outside `native/pc` |
 
-`.del-<job>/` (retired staging) and `.iso-<id>/` (disc staging; format not derived, Q-14) are plain folders, deleted after use.
+`.del-<job>/` (retired staging) and `.iso-<id>/` (the app's copy of a disc image during an install) are plain folders, deleted after use. The sweep at the start removes what is left of `.arc-<job>/` (with a valid marker, or empty), `.del-<job>/`, `.iso-<id>/` and the folder that a `.ptr` names; what does not validate stays and is logged.
 
 ## 14. Backup file
 
@@ -566,7 +566,7 @@ Read each relation from the first entity to the second (the arrowhead points to 
 
 ![A PCGAME_ENTRY is a library entry and has one game folder named by its id. The game folder has an optional profile.json, a ready file and a Wine prefix. The ready file names a recipe; the profile names an engine; a recipe is marked by fixes by program. An archive staging folder has one marker.json and is moved by rename into a game folder on success.](../assets/diagrams/er-data-dictionary-windows.svg)
 
-*Figure 18.3, Windows games and archive staging (the sweep and lock of staging are designed, not merged: section 13.2). Full size: [er-data-dictionary-windows.svg](../assets/diagrams/er-data-dictionary-windows.svg). Source: `docs/assets/diagrams/er-data-dictionary-windows.mjs`.*
+*Figure 18.3, Windows games and archive staging (the sweep and the lock of staging: section 13.2). Full size: [er-data-dictionary-windows.svg](../assets/diagrams/er-data-dictionary-windows.svg). Source: `docs/assets/diagrams/er-data-dictionary-windows.mjs`.*
 
 Embedded read-only entities (`SYSTEM`, `BIOS_SPEC`, `RECIPE`, `FIX`) live in the binary; `LIBRARY_ENTRY` is found by scanning the ROM folders; `ENGINE` is a downloaded Wine build; the rest is stored on disk under `<data>`.
 
@@ -586,7 +586,7 @@ Embedded read-only entities (`SYSTEM`, `BIOS_SPEC`, `RECIPE`, `FIX`) live in the
 | Q-11 | Two ROMs with the same stem in different folders share one save, state and override. Intended? |
 | Q-12 | **Answered 2026-12-23** (code): `calls.log` is written only by the fake `wine` script of the unit tests (`crates/library/src/adapters/wine_installer.rs`, inside `mod tests`); no production code writes it (section 12.2). |
 | Q-13 | **Answered 2026-12-23** (code, with a limit): the marks written at `82836a3` are listed in section 12.3, from the writers in `wine_installer.rs`, `game_fixes.rs` and `gptk.rs`, including the BASE-RETRY `winetricks-failed:` mark (ADR-005). A mark written elsewhere that the grep missed is possible; a new mark kind should be added to that table. |
-| Q-14 | Still open, re-checked 2026-12-23 at `82836a3`: `.arc-<job>.ptr`, `.staging.lock`, the sweep and the `.iso-<id>` staging are designed (WIZ-ARCHIVE, ADR-004) but not found in the committed code (step 3b; `archive/job.rs:329` says `resolve_pc_archive` is not built). Re-verify after 3b. |
+| Q-14 | Closed 2026-12-30: the lock, the pointer and the sweep are in the code and read again (section 13.2). |
 | Q-15 | Half answered 2026-12-23 (code): the manifest is `manifest.json` at the root of the zip, not under `data/` (`crates/library/src/adapters/archive.rs:8`, `MANIFEST`). Still open: whether `native/` should ever be backed up (a stakeholder question). |
 | Q-16 | Partly answered 2026-12-23 (code): the `winetricks` cache is `native/wine/winetricks-cache/` and the pinned tools folder is `native/wine/tools/bin/` (section 12.4). Still not listed under `native/`: `.sikarugir-work`, `native/templates/` (the Windows made once per engine and its logs, `wine_installer.rs`), downloaded Wine tarballs, `gptk` import folders, `installer.rs` offline dirs. |
 | Q-17 | Tauri/UI-side stored data (window state, UI preferences in browser storage, updater state in `src-tauri/src/commands/update.rs`, `gamepad.rs` mappings): not derived; the `Serialize` types there are IPC shapes as far as read. |

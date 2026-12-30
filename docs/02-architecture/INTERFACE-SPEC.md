@@ -14,17 +14,17 @@ Every interface of vuretro that a second component depends on: the Tauri command
 
 How this was made: derived from the code of `main` by reading it (no program was run for this document). First written from commit `61526d7` (2026-12-15); brought up to date on 2026-12-23 at commit `82836a3` (DOCREF-IFDD-1) for the work merged since: BASE-RETRY (ADR-005, `fb41290`), STEAM-1 slices 1 to 3 (ADR-008 to ADR-011) and STEAM-KEYFOCUS-1. Counts were taken again by grep at `82836a3` and cross-checked: 115 `#[tauri::command]` functions, 115 names in `generate_handler!` (`src-tauri/src/main.rs:135`); 21 distinct event names emitted; 12 core port traits with 114 methods. Rows not touched by those merges were not re-read line by line in 2026-12-23. Where a statement cannot be derived from the code it is listed in section 10, "Not verified".
 
-Status words. "As built" is on `main`. **Designed, in test, not merged** is code that exists only in an unmerged branch (WIZ-ARCHIVE step 3b), as in the SAD; nothing in this document describes it as available. **Accepted, not built** is a contract the stakeholder accepted in an ADR that has no code yet; since the Steam merges (slice 3 merged at `35150c3`) no contract in this document is in that state. Steam (section 2.8) is as built and counted in sections 1 and 2.
+Status words. "As built" is on `main`. **Designed, in test, not merged** is code that exists only in an unmerged branch; since 2026-12-30 nothing in this document is in that state. **Accepted, not built** is a contract the stakeholder accepted in an ADR that has no code yet; since the Steam merges (slice 3 merged at `35150c3`) no contract in this document is in that state. Steam (section 2.8) is as built and counted in sections 1 and 2.
 
 ## 1. Interfaces at a glance
 
-![The Svelte UI invokes 117 Tauri commands and listens to 21 of the 22 events. The command layer calls core::App, which uses 12 ports implemented by the vuretro-library adapters. The adapters read and write local files, call external servers over HTTPS and spawn vuretro-runner with the events flag. The runner answers with JSON lines on its standard output, takes one close line on its standard input, and calls the libretro core. A gamepad thread and the menu send events to the UI directly.](../assets/diagrams/interface-command-event-map.svg)
+![The Svelte UI invokes 118 Tauri commands and listens to 21 of the 22 events. The command layer calls core::App, which uses 12 ports implemented by the vuretro-library adapters. The adapters read and write local files, call external servers over HTTPS and spawn vuretro-runner with the events flag. The runner answers with JSON lines on its standard output, takes one close line on its standard input, and calls the libretro core. A gamepad thread and the menu send events to the UI directly.](../assets/diagrams/interface-command-event-map.svg)
 
 *Figure 1, the interfaces between the page, the shell, the core and the runner. Full size: [interface-command-event-map.svg](../assets/diagrams/interface-command-event-map.svg). Source: `docs/assets/diagrams/interface-command-event-map.mjs`.*
 
 | Id | Interface | Between | Style | Contract in |
 |---|---|---|---|---|
-| I-1 | Tauri commands | Svelte UI to `src-tauri` | request and reply, JSON over the Tauri IPC, 117 commands | section 2 |
+| I-1 | Tauri commands | Svelte UI to `src-tauri` | request and reply, JSON over the Tauri IPC, 118 commands | section 2 |
 | I-2 | Tauri events | `src-tauri` to the UI | one-way push, 22 event names | section 2.4 |
 | I-3 | Runner command line | `ProcessLauncher` to `vuretro-runner` | process arguments | section 3.1 |
 | I-4 | Runner event lines, and the close line | `vuretro-runner` to `ProcessLauncher`; the close line the other way | JSON lines on stdout, `vuretro` version 1, 6 event kinds; one command line on stdin | section 3.2 |
@@ -43,15 +43,15 @@ Status words. "As built" is on `main`. **Designed, in test, not merged** is code
 - **Transport.** `invoke(name, args)` of `@tauri-apps/api`, wrapped once by `call()` in `ui/src/lib/api.js`; outside Tauri (browser dev, tests) `call()` uses `ui/src/lib/mock.js` instead. Events are subscribed with `listen` through `on()` in the same file. Every command is registered in one list, `generate_handler!` in `src-tauri/src/main.rs`.
 - **Argument names.** The Rust parameter `include_off` is `includeOff` in JavaScript (Tauri's default camelCase conversion; confirmed by `api.js`). The tables give the Rust names.
 - **Serialisation.** Arguments are `serde::Deserialize`, replies `serde::Serialize`; reply structs are `snake_case` fields unless noted. `Option<T>` is `null`. Images are passed as `data:` URLs (base64 text), never as file paths the page opens.
-- **Success and error.** A command returns `T` (cannot fail) or `Result<T, E>`. On `Err` the page's promise rejects with the serialised `E`. Of the 117 commands, 60 return `Result<_, String>` (an English sentence meant to be shown; for `steam_status`, `steam_space`, `steam_sign_shown` and `data_notices` only a failed thread join), 47 cannot fail (they return a value or nothing), 3 use structured errors for the archive wizard (section 7): `inspect_pc_archive` and `unpack_pc_archive` (`ArchiveIssue`), `install_pc_archive` (`PcInstallError`), 2 reject with a `BackupError` (section 7): `create_backup` and `restore_backup`, and 5 reject with a `SteamIssue` (section 2.8): `setup_steam`, `open_steam`, `remove_steam`, `play_steam_game`, `steam_uninstall_game`.
-- **Threads.** 37 commands are `async fn`; most run their work through `commands::blocking()` (`spawn_blocking`) so the UI thread is not held. 80 are plain `fn`. `generate_covers`, `fetch_art` and `generate_pc_icons` are plain `fn` that start a detached `std::thread` and return at once; their progress is events. Tauri documents plain commands as running on the main thread; I did not re-verify that in the Tauri source (section 10).
+- **Success and error.** A command returns `T` (cannot fail) or `Result<T, E>`. On `Err` the page's promise rejects with the serialised `E`. Of the 118 commands, 61 return `Result<_, String>` (an English sentence meant to be shown; for `steam_status`, `steam_space`, `steam_sign_shown`, `data_notices` and `discard_pc_archive` only a failed thread join), 46 cannot fail (they return a value or nothing), 4 use structured errors for the archive wizard (section 7): `inspect_pc_archive`, `unpack_pc_archive` and `resolve_pc_archive` (`ArchiveIssue`), `install_pc_archive` (`PcInstallError`), 2 reject with a `BackupError` (section 7): `create_backup` and `restore_backup`, and 5 reject with a `SteamIssue` (section 2.8): `setup_steam`, `open_steam`, `remove_steam`, `play_steam_game`, `steam_uninstall_game`.
+- **Threads.** 39 commands are `async fn`; most run their work through `commands::blocking()` (`spawn_blocking`) so the UI thread is not held. 79 are plain `fn`. `generate_covers`, `fetch_art` and `generate_pc_icons` are plain `fn` that start a detached `std::thread` and return at once; their progress is events. Tauri documents plain commands as running on the main thread; I did not re-verify that in the Tauri source (section 10).
 - **Where the logic lives.** Command bodies unwrap arguments, call `App` (`vuretro_core::service::App`, in `crates/core/src/service.rs`) and shape the reply. The exceptions are listed in section 9 (observations).
-- **Permissions.** `src-tauri/capabilities/default.json` grants the `main` window only `core:default` and `dialog:default`. The app's own commands carry no per-command permission in the repository (no `build.rs` app manifest: `build.rs` only calls `tauri_build::build()`), so any code running in the webview can call all 117. See SECURITY-PRIVACY section 4.
+- **Permissions.** `src-tauri/capabilities/default.json` grants the `main` window only `core:default` and `dialog:default`. The app's own commands carry no per-command permission in the repository (no `build.rs` app manifest: `build.rs` only calls `tauri_build::build()`), so any code running in the webview can call all 118. See SECURITY-PRIVACY section 4.
 - **One game at a time, one job at a time.** `App` holds the playing slot (`playing`) and a busy set (`installing`). A second `launch_*` fails with a String; a second PC prepare, installer or archive job fails with `PC_BUSY` (String) or `ArchiveIssue::Busy`.
 
 In the tables: "App::x" is a method of `vuretro_core::service::App`; "(Port)" names the port that does the I/O (section 4); "shell" means the logic is in the command file itself; "async" means `async fn`. DD = DATA-DICTIONARY.
 
-### 2.2 Commands as built (117)
+### 2.2 Commands as built (118)
 
 The 9 Steam commands (`commands/steam.rs` 7, `commands/steam_play.rs` 1, `commands/steam_library.rs` 1) are as built and counted here; their contract is in section 2.8.
 
@@ -107,7 +107,7 @@ The 9 Steam commands (`commands/steam.rs` 7, `commands/steam_play.rs` 1, `comman
 | `install_road_rash` | `disc: String` | `NativeGame` (`String`) | App::install_road_rash | async, long; git, cmake and brew run. Emits `native-install-log` |
 | `native_covers` | none | `HashMap<String, String>` (id to data URL) | App::native_games, native_cover | reads every native cover on each call |
 
-#### Windows-game wizard and settings of a game (`commands/pc.rs`, 22)
+#### Windows-game wizard and settings of a game (`commands/pc.rs`, 23)
 
 | Command | Arguments | Returns (error) | Implemented by | Notes and side effects |
 |---|---|---|---|---|
@@ -127,9 +127,10 @@ The 9 Steam commands (`commands/steam.rs` 7, `commands/steam_play.rs` 1, `comman
 | `install_pc_game` | `file: String`, `profile: PcProfile` | `PcInstalled` (`String`) | App::install_pc_game (NativeInstaller) | async, long. Emits `pc-install-log`. Needs the agreement flag, else `"Agree to the risk of running an installer first"`; one at a time (`PC_BUSY`); fetches Wine first when missing |
 | `cancel_pc_install` | `name: String` | `()` | App::cancel_pc_install | ends the installer of the game named `name` |
 | `inspect_pc_archive` | `file: String` | `ArchivePlan` (`ArchiveIssue`) | App::inspect_pc_archive (NativeInstaller, library::archive) | async, short; reads only the file list, no events |
-| `unpack_pc_archive` | `file`, `name: String` | `ArchiveOutcome` (`ArchiveIssue`) | App::unpack_pc_archive (library::archive::staging, unpack) | async, long (minutes). Claims the one job slot (`ArchiveIssue::Busy` if taken). Emits `pc-archive-progress`, at most 4 per second. The question of 4b would be the returned outcome `ask`, never a wait |
+| `unpack_pc_archive` | `file`, `name: String` | `ArchiveOutcome` (`ArchiveIssue`) | App::unpack_pc_archive (library::archive::staging, unpack) | async, long (minutes). Claims the one job slot (`ArchiveIssue::Busy` if taken). Emits `pc-archive-progress`, at most 4 per second. When it is not clear what the game is, the outcome is `ask {job, choices: [{rel, size, what, preselected}]}`, at most 5 rows; never a wait |
+| `resolve_pc_archive` | `job: String`, `choice: String` (the `rel` of a row of `ask`) | `ArchiveOutcome`, never `ask` (`ArchiveIssue`) | App::resolve_pc_archive (library::archive::job) | async, short (reads one file). `choice` is compared with the rows, never used as a path. `Busy` while an unpack or an install runs: the question stays open. Every other error ends the job and removes its staging |
 | `cancel_pc_archive` | none | `()` | App::cancel_pc_archive | sets the cancel flag of the running job (no argument: one job) |
-| `discard_pc_archive` | `job: String` | `()` | App::discard_pc_archive | deletes the job's staging; idempotent |
+| `discard_pc_archive` | `job: String` | `()` (`String`, only a failed thread join) | App::discard_pc_archive | async: may delete many GB. Deletes the staging of a job or of an open question; idempotent. The page waits for the last one before the next `inspect_pc_archive` |
 | `install_pc_archive` | `job`, `pick: String`, `profile: PcProfile` | `PcInstalled` (`PcInstallError`) | App::install_pc_archive | async, long. Emits `pc-install-log`; always removes the staging at the end (also on a refused agreement or invalid profile; not when the claim fails with `PC_BUSY`) |
 | `storage_report` | none | `StorageReport` (join error) | App::storage_report | async; `{total, items:[{group, label, bytes, clean}]}` |
 | `clean_storage` | `name: String` | `u64` (`String`) | App::clean_storage | async; bytes given back |
@@ -205,19 +206,18 @@ The 9 Steam commands (`commands/steam.rs` 7, `commands/steam_play.rs` 1, `comman
 |---|---|---|---|---|
 | `data_notices` | none | `DataNotices {seq, start, unsaved}` (`String`) | shell: `DataHealth::notices` (`crates/library/src/adapters/data_health.rs`), not through `App` | async; reads only. Which of `library.json` and `settings.json` was damaged or could not be opened, and which is not saved; always the whole state. Values are camelCase. Every field: [design 14.4](../03-design/SEC-AUDIT-1.3/tech-design.md); an example that both sides test: `ui/src/lib/dataNotices.contract.json` |
 
-Totals: library 23, pc 22, config 20, launch 19, covers 10, cores 7, steam 7, backup 4, update 2, steam_play 1, steam_library 1, data 1 = 117 (the Steam commands are in section 2.8).
+Totals: library 23, pc 23, config 20, launch 19, covers 10, cores 7, steam 7, backup 4, update 2, steam_play 1, steam_library 1, data 1 = 118 (the Steam commands are in section 2.8).
 
-### 2.3 Commands designed, in test, not merged (WIZ-ARCHIVE step 3b)
+### 2.3 Designed and not built (WIZ-ARCHIVE)
 
-Not on `main`; the contract is from `docs/03-design/WIZ-ARCHIVE/tech-design.md` section 6 and may change before merge.
+`resolve_pc_archive` was here until it was merged (2026-12-30, section 2.2). The other two of `docs/03-design/WIZ-ARCHIVE/tech-design.md` section 6 are **not** built and not planned:
 
-| Command | Arguments | Returns | Purpose |
-|---|---|---|---|
-| `resolve_pc_archive` | `job: String`, `choice: String` (a `rel` of the `ask` outcome's choices) | `ArchiveOutcome` (never `ask`), error `ArchiveIssue` | answers the one question; short; `choice` is checked against the stored choices, never used as a path |
-| `pc_archive_status` | none | `Option<ArchiveStatus>` | lets a reloaded page re-attach to a running job (Should) |
-| event `pc-archive-close-asked` | none | n/a | the close guard asks the page to confirm quitting during an unpack |
+| Name | Why not |
+|---|---|
+| command `pc_archive_status` | the close guard asks `App::archive_job_running()` in the same process; the page does not need it |
+| event `pc-archive-close-asked` | the question at quitting is the system's dialog (tech design 11g, option A; for the final review), so the page is not asked |
 
-Also in that step: a lock file and a start-up sweep of leftover staging folders (a process-level behaviour, no IPC), see DD section 13.2. On `main` the type `ArchiveOutcome::Ask` exists but no code produces it, and `archive_job_running()` exists in `App` but nothing calls it yet.
+The lock file and the sweep of leftover staging folders at the start have no command: DD section 13.2.
 
 ### 2.4 Events (22 as built)
 
@@ -248,7 +248,6 @@ All are emitted with `AppHandle::emit` (broadcast to every window; there is one)
 | `steam-games-changed` | `null` | the Steam supervisor thread, when Steam's manifests changed | on change only | yes (`App.svelte:56`) |
 | `data-notice` | `DataNotices`, the same as the reply of `data_notices` (section 2.2) | `commands/data.rs`, `watch`: the thread whose load or save changed the state | on change only; one can come after a newer one, so the page keeps the highest `seq`. The page subscribes first, then asks | yes (`lib/dataNotices.svelte.js`) |
 
-Designed, in test, not merged: `pc-archive-close-asked` (section 2.3).
 
 ### 2.5 The launch event flow
 
@@ -474,7 +473,7 @@ Not repeated here; see [DATA-DICTIONARY](DATA-DICTIONARY.md). The files that two
 | `native/pc/<id>/`, `.pcgame`, `profile.json`, `ready` | `NativeInstaller` | `NativeInstaller`, `App` | 12 |
 | `native/steam/state.json` (v1; ADR-008, as built); Steam's `steamapps/libraryfolders.vdf` and `appmanifest_*.acf` (written by Steam, read only) | `SteamAdapter` (state); the Steam client (manifests) | `SteamAdapter` | 12.6 |
 | `native/pc/<id>/ready` failure marks `winetricks-failed:...` and `native/pc/<id>/winetricks.out` (ADR-005, as built) | `NativeInstaller` (`wine_installer.rs`) | `NativeInstaller`; the page through `pc_base_status` | 12.2, 12.3 |
-| `native/pc/.arc-<job>/marker.json` (staging) | `library::archive::staging` | the same; the sweep is designed, not merged | 13 |
+| `native/pc/.arc-<job>/marker.json` (staging) | `library::archive::staging` | the same, and the sweep at the start (`library::archive::sweep`) | 13 |
 | backup zip | `ZipBackup` | `ZipBackup` | 14 |
 | `systems.json`, `pc_games.json`, `game_fixes.json`, `game_windows.json`, `game_desktops.json` | shipped in the app | `App`, adapters | 15 to 17 |
 | runner stdout (not a file) | runner | `ProcessLauncher` | section 3.2 of this document |
@@ -571,8 +570,8 @@ Twenty kinds; the page handles all of them (`not_readable` and `corrupt` share t
 | O-2 | The event `icons-done` has no subscriber in `ui/src` (`api.onIconsDone` is defined, never called); `get_pc_icons`, `generate_pc_icons` and `icons-updated` are used since UI-PCART step 6 | the page needs no end signal: it reloads each icon on `icons-updated`; harmless | none |
 | O-3 | `reset_mame_inputs` does file I/O in the command file (one of several commands with logic in the command file, see the `shell` rows); `native_covers`, `get_covers` and `get_pc_icons` read and base64-encode images in plain `fn` commands | breaks "no rules in `commands/`" (`commands/mod.rs` header) and may run on the main thread | Engineer, backlog candidate |
 | O-4 | 80 commands are plain `fn`; Tauri runs them on the main thread, and some do disk work (`set_*` writes, `remove_roms`, `get_covers`) | a slow disk can stall the UI thread; not measured | TA to measure if a freeze is reported |
-| O-5 | `ArchiveOutcome::Ask` and `archive_job_running()` exist but nothing on `main` produces `Ask` or calls `archive_job_running()` outside tests (`PcOptions::archive_formats` is live since 5a: filled by the adapter, read by the wizard) | they belong to steps 4b and 3b; no harm, but a reader of the types would think they are live | none |
-| O-6 | No per-command permission: all 117 commands are callable by any script in the webview (`"csp": null`) | consistent with SECURITY-PRIVACY Q3 and Q5; the page loads only bundled files | TA, with SECURITY-PRIVACY Q3 |
+| O-5 | Closed 2026-12-30: `ArchiveOutcome::Ask` is returned by the unpack and `archive_job_running()` is asked by the close guard | none | none |
+| O-6 | No per-command permission: all 118 commands are callable by any script in the webview (`"csp": null`) | consistent with SECURITY-PRIVACY Q3 and Q5; the page loads only bundled files | TA, with SECURITY-PRIVACY Q3 |
 | O-7 | The menu event is an untyped string id with no list shared between `menu.rs` and the page | a renamed id is silently ignored by the page | Engineer (low) |
 
 ## 10. Not verified
@@ -582,7 +581,6 @@ Twenty kinds; the page handles all of them (`not_readable` and `corrupt` share t
 - Payload fields of `Overview`, `GameView`, `SystemView`, `PcInstalled`, `StorageReport` were taken from a sample of the type definitions; the authoritative list is the `serde` types themselves.
 - That Tauri runs a plain `fn` command on the main thread is from the Tauri documentation as I know it, not read in the Tauri source in this repository.
 - The meaning of libretro environment command numbers and the existence of commands not listed (VFS, core options v2) are from my knowledge of the libretro header; the table lists only what `environment_cb` names.
-- The designed, not merged commands (`resolve_pc_archive`, `pc_archive_status`, `pc-archive-close-asked`) are taken from the tech-design, not from the 3b branch in `.claude/worktrees/`; their final shape may differ.
 - `handleMenu` is in `ui/src/lib/store.svelte.js` (App.svelte only registers it with `api.onMenu`); it acts on every id the shell sends as the `menu` event (section 2.7).
 - The count of port methods (114 at `82836a3`; 99 at `61526d7`) was made by counting `fn` declarations at the trait's indentation; it includes default-bodied methods.
 - The 2026-12-23 update (DOCREF-IFDD-1) re-read only the BASE-RETRY, Steam and STEAM-KEYFOCUS-1 parts and the counts; the other rows are as of `61526d7` and were not re-read line by line. Figure 1 was regenerated with the new counts. Figure 2 (the launch flow) was redrawn by DOCREF-IFDD-2 against the code at `f115e30` (launch and Steam play paths, the yield, the `pc-prepared` payload, the quick exit); it was checked by eye on a rendered image, not against a running app.
@@ -590,5 +588,6 @@ Twenty kinds; the page handles all of them (`not_readable` and `corrupt` share t
 - On 2026-12-28 (STEAM-STARTING-1, at `b87774e`) the counts, section 2.8 and the close line of section 3.2 were read against the code: 116 commands, 36 of them `async`. Figure 1 was regenerated.
 - On 2026-12-29 (SEC-AUDIT-1.3 step 2, at `3d42bfeb`) only `data_notices`, `data-notice` and the number of registered commands were read against the code (117); the other counts are the earlier ones plus this step. Figure 1 was regenerated.
 - On 2026-12-30 (BACKUP-SYSTEM-1, at `55496c0c`) only the backup rows, `get_core_options` and point 5 of section 7 were read against the code; no command or event was added.
+- On 2026-12-30 (WIZ-ARCHIVE 3b, 4b, 5b, at `3c44373c`) the archive rows, section 2.3 and the counts of commands (118, 39 of them `async`) were read against the code. Figure 1 was regenerated.
 - The yield of section 2.9 and the Steam commands were not run for this document; what was seen on a real Mac is in the STEAM-1 and STEAM-KEYFOCUS-1 test reports, not re-checked here.
 - Windows and Linux behaviour of the interfaces (the menu, `reveal`, the shortcut, the runner window) was not examined beyond the `cfg` branches visible in `platform.rs`.
