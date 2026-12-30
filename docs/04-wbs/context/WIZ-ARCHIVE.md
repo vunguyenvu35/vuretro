@@ -63,6 +63,9 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 - Guides (PC-INSTALL, USAGE, TROUBLESHOOTING), changelog, `real/library-archive-ask.png`, the unit test of `askProblems`. Handoff: `2026-12-30-handoff-WIZ-ARCHIVE-5b-r1.md`.
 - For the TA: ARCHITECTURE 5.3 (line 145) still says that the sweep and `resolve_pc_archive` are not in `main`.
 
+## 5b-fix, built 2026-12-30 (Engineer), branch `design/WIZ-ARCHIVE-5B-FIX`
+- Only the unmount of the wizard discards: Svelte's state reads old values during an unmount, so a release before it was repeated. `flow.cancel` holds what an unpack brings until "Stop unpacking?" is answered. Handoff of 5b, section 7.
+
 ## Open, for the PM
 - The question at quitting: keep the system's dialog (recommended) or the app's own box (11g).
 - Dock > Quit and logging out neither ask nor close Steam (11f): a row.
