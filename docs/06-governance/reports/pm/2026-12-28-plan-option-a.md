@@ -55,7 +55,7 @@ The same day the user answered P-34, P-35 and P-36 (**"Đồng ý cả ba câu, 
 | 1 | SEC-AUDIT-1.3 step 2, with 1.2 | merged (f2540865) | the user's try, with the next build | 0 |
 | 2 | BACKUP-SAVES-SKIPPED-1 | merged (a47bdff6) | the user's try, with the next build | 0 |
 | 3 | BACKUP-SYSTEM-1 with BACKUP-WORDS-1 | merged (233f4b30); ADR-018 still Proposed | the user's try, with the next build | 0 |
-| 4 | WIZ-ARCHIVE 4b, 2, 5b 4b merged (6e5df447); `design/WIZ-ARCHIVE-2` and `design/WIZ-ARCHIVE-5B` in progress (tech-design, 11g and 11h) | **Step 2 and 5b** (5b-1a, 5b-1b with D-1 and D-2 of the test of 4b, 5b-2), then their tests | 2 45 + 30; 5b 35 + 40 + 30 + test 40 |
+| 4 | WIZ-ARCHIVE 4b, 2, 5b | 4b merged (6e5df447); `design/WIZ-ARCHIVE-2` and `design/WIZ-ARCHIVE-5B` in progress (tech-design, 11g and 11h) | **Step 2 and 5b** (5b-1a, 5b-1b with D-1 and D-2 of the test of 4b, 5b-2), then their tests | 2 45 + 30; 5b 35 + 40 + 30 + test 40 |
 | 5 | WIZ-ARCHIVE-CRASH | design on `main`; words on `main` too (f2540865) | Engineer, after step 2 (3b is merged) | 45 + 25, Tester 35 |
 | 6 | SEC-AUDIT-1.1 | `design/SEC-AUDIT-1.1`, f87f9977 | Engineer; 4b and the backup item (same files) are merged. What it must keep: tech-design of BACKUP-SYSTEM-1, section 12 | 45 + 45 + 45, Tester 45, TA 20 |
 | 7 | Tester round on the tries (section 4), then a new app build | none | Tester, then PM | not estimated |
