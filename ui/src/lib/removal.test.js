@@ -64,7 +64,7 @@ test('cleaning a left behind folder names it, its size, and says its saves go to
 
 // ---- WIZ-ARCHIVE-CRASH: an install that did not finish (docs/03-design/WIZ-ARCHIVE-CRASH/screen-spec.md) ----
 
-const row = (group, clean = 'leftover:road-rash') => ({ group, label: 'road-rash', bytes: 1_100_000_000, clean });
+const row = (group, clean = `${group}:road-rash`) => ({ group, label: 'road-rash', bytes: 1_100_000_000, clean });
 
 test('C11: the question for an install that did not finish has the words of the screen spec', () => {
   assert.deepEqual(cleanCopy(row('unfinished'), formatBytes), {
@@ -77,7 +77,7 @@ test('C11: the question for an install that did not finish has the words of the 
   });
 });
 
-test('the question is chosen by the group: both kinds of folder have the same clean name', () => {
+test('the question is chosen by the group of the row', () => {
   assert.deepEqual(cleanCopy(row('leftover'), formatBytes), leftoverCopy(row('leftover'), formatBytes));
   const again = cleanCopy(row('cleanable', 'logs'), formatBytes);
   assert.match(again.message, /Nothing of yours is lost/);
@@ -97,7 +97,7 @@ async function run(item, answer) {
 
 test('E2: only a yes to the question cleans; Cancel, or any other answer, calls nothing', async () => {
   for (const group of ['unfinished', 'leftover', 'cleanable']) {
-    assert.deepEqual(await run(row(group), true), { asked: ['Clean “road-rash”?'], cleaned: ['leftover:road-rash'], freed: 42 });
+    assert.deepEqual(await run(row(group), true), { asked: ['Clean “road-rash”?'], cleaned: [`${group}:road-rash`], freed: 42 });
     for (const no of [false, undefined, null, 0, 'yes', {}]) {
       assert.deepEqual(await run(row(group), no), { asked: ['Clean “road-rash”?'], cleaned: [], freed: null }, String(no));
     }
@@ -113,7 +113,7 @@ test('the call waits for the answer, and a refusal reaches the page', async () =
   assert.deepEqual(cleaned, []);
   answer(true);
   await done;
-  assert.deepEqual(cleaned, ['leftover:road-rash']);
+  assert.deepEqual(cleaned, ['unfinished:road-rash']);
   await assert.rejects(askThenClean(row('unfinished'), formatBytes, async () => true, async () => Promise.reject('no')), (e) => e === 'no');
 });
 

@@ -3047,6 +3047,9 @@ struct BaseOutcome {
     changed: bool,
 }
 
+/// The output of the `winetricks` that runs now, in the folder of its game.
+pub(super) const WINETRICKS_RUN: &str = "winetricks.run";
+
 /// How long one verb of `winetricks` may take, the download included.
 const WINETRICKS_LIMIT: std::time::Duration = std::time::Duration::from_secs(900);
 /// The file of the log of a game's `winetricks` runs, and its limits.
@@ -3244,7 +3247,7 @@ fn run_winetricks(
         env!("CARGO_PKG_VERSION")
     );
     let file = winetricks_log(env);
-    let tmp = env.prefix.with_file_name("winetricks.run");
+    let tmp = env.prefix.with_file_name(WINETRICKS_RUN);
     let _ = std::fs::create_dir_all(winetricks_cache(paths));
     let spawned = std::fs::File::create(&tmp)
         .map_err(|e| e.to_string())
@@ -5970,7 +5973,9 @@ exit 0
             let row = report.items.iter().find(|i| i.label == "road-rash");
             assert_eq!(row.unwrap().group, "games");
             assert_eq!(row.unwrap().clean, None);
-            assert!(super::super::storage::clean(&paths, "leftover:road-rash", Some(&[])).is_err());
+            assert!(
+                super::super::storage::clean(&paths, "unfinished:road-rash", Some(&[])).is_err()
+            );
             assert_eq!(crate::archive::fixtures::listing(&root), before);
         };
         never_offered();
@@ -5982,6 +5987,54 @@ exit 0
         // the price: also after a crash
         drop(held);
         never_offered();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// DEF-037, and the first gap of test round 1: what a failed install could not take back is offered
+    /// in Disk space as an install that did not finish.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_install_that_cannot_be_taken_back_stays_unfinished() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, paths, setup, profile) = mark_world("not-taken-back");
+        // never the real script: it would be fetched
+        noisy_winetricks(&dir, &[]);
+        let wine = paths.native_dir().join("engines/fake/bin/wine");
+        std::fs::write(
+            &wine,
+            "#!/bin/sh\ncase \"$*\" in\n\
+             *wineboot*) mkdir -p \"$WINEPREFIX/drive_c/windows\"; echo x > \"$WINEPREFIX/system.reg\";;\n\
+             *setup.exe*) mkdir \"$WINEPREFIX/stuck\"; echo x > \"$WINEPREFIX/stuck/file\"; \
+             chmod 555 \"$WINEPREFIX/stuck\"; exit 1;;\nesac\n",
+        )
+        .unwrap();
+        let profile = PcProfile {
+            name: "Own Tale".into(),
+            ..profile
+        };
+        let entries = dir.join("roms/pc");
+        let e = install_game(&paths, &setup, &profile, &entries, &|_| {}).unwrap_err();
+        let root = paths.native_dir().join("pc/own-tale");
+        let stuck = root.join("prefix/stuck");
+        let there = stuck.join("file").is_file();
+        let state = install_mark::state(&root);
+        if there {
+            std::fs::set_permissions(&stuck, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(there, "it could not be deleted: {e}");
+        assert!(
+            matches!(state, install_mark::State::Unfinished(_)),
+            "{state:?}"
+        );
+        // the error of the install, not of the deletion
+        let log = std::fs::read_dir(paths.logs_dir())
+            .unwrap()
+            .flatten()
+            .map(|f| std::fs::read_to_string(f.path()).unwrap())
+            .find(|text| text.contains("Install of \"Own Tale\" failed"))
+            .unwrap();
+        assert!(log.contains(&format!("Error: {e}\n")), "{e}: {log}");
+        drop(state);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -11830,6 +11883,54 @@ exit 0
                 .mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// DEF-038: all that `winetricks` starts has its output file, and so the lock of it, until the
+    /// last of them ends.
+    #[cfg(unix)]
+    #[test]
+    fn winetricks_that_outlives_the_app_holds_its_output_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp("base-outlives");
+        let (paths, env, root) = game_env(&dir);
+        let tool = dir.join("starting-winetricks");
+        // each wait ends by itself after half a minute
+        std::fs::write(
+            &tool,
+            "#!/bin/sh\nd=$(dirname \"$0\")\n\
+             wait_for() { i=0; while [ ! -e \"$d/$1\" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; }\n\
+             wait_for stop &\necho started\nwait_for go\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let run = root.join(WINETRICKS_RUN);
+        // left by an earlier crash
+        std::fs::write(&run, "old").unwrap();
+        let seen = std::cell::RefCell::new(None);
+        let log = |line: &str| {
+            if line == "started" {
+                let held = install_mark::may_be_held(&run);
+                *seen.borrow_mut() = Some((held, std::fs::File::open(&run).unwrap()));
+                std::fs::write(dir.join("go"), "").unwrap();
+            }
+        };
+        let limit = std::time::Duration::from_secs(60);
+        let end = run_winetricks(&paths, &env, &tool, &["corefonts"], limit, "k", &log);
+        assert!(matches!(end, RunEnd::Ok));
+        let (held, file) = seen.borrow_mut().take().expect("it said that it started");
+        // the script ended, and the app has closed the file: what it started still holds it
+        let outlived = file.try_lock().is_err();
+        std::fs::write(dir.join("stop"), "").unwrap();
+        assert!(held, "held while the script runs");
+        assert!(outlived, "held by what outlives the script");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while file.try_lock().is_err() {
+            assert!(std::time::Instant::now() < until, "free after the last one");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(!run.exists(), "the app took the file away");
+        assert!(!install_mark::may_be_held(&run));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

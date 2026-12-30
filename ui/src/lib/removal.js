@@ -94,7 +94,7 @@ function madeAgainCopy(item, formatBytes) {
 
 const CLEAN_COPY = { leftover: leftoverCopy, unfinished: unfinishedCopy, cleanable: madeAgainCopy };
 
-/** The box for a row of the disk report, by its group (the clean names of two groups are alike); null: no such box. */
+/** The box for a row of the disk report, by its group; null: no such box. */
 export const cleanCopy = (item, formatBytes) => CLEAN_COPY[item.group]?.(item, formatBytes) ?? null;
 
 /**

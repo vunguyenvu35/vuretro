@@ -124,7 +124,7 @@ export async function runUnfinished(page, sc, waitFor, openSettings) {
   await centre(dialogButton(1)).then(mouse);
   await waitFor(page, `!!document.querySelector('.toast.error')`, 'the refusal');
   await sleep(350);
-  await see(cleaned, ['leftover:sample-odyssey'], 'one yes, one call');
+  await see(cleaned, ['unfinished:sample-odyssey'], 'one yes, one call');
   await see(`(() => { const t = document.querySelector('.toast.error'), r = t.getBoundingClientRect(); return [t.textContent.includes(${JSON.stringify(REFUSAL)}), t.scrollWidth <= t.clientWidth && t.scrollHeight <= t.clientHeight, r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth]; })()`, [true, true, true], 'the refusal is whole (VWC-5)');
   await waitFor(page, `!!(${ROW}) && !${ROW}.querySelector('button').disabled`, 'the row after the refusal (VWC-5)');
   // a yes with the pad: right, then A
@@ -134,7 +134,7 @@ export async function runUnfinished(page, sc, waitFor, openSettings) {
   await see(`document.activeElement.textContent.trim()`, 'Clean', 'the pad reaches the yes');
   await pad('a');
   await waitFor(page, `!(${ROW})`, 'the row to go');
-  await see(cleaned, ['leftover:sample-odyssey', 'leftover:sample-odyssey'], 'the second yes, the second call');
+  await see(cleaned, ['unfinished:sample-odyssey', 'unfinished:sample-odyssey'], 'the second yes, the second call');
   await see(GROUP_NOW, null, 'no install, no group (VWC-1)');
   await see(`document.querySelector('.toast')?.textContent.includes('Gave back 2.4 GB.')`, true, 'the room given back');
 

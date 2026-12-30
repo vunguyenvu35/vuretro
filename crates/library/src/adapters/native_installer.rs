@@ -277,6 +277,11 @@ impl RoadRashInstaller {
             .then_some(library)
     }
 
+    fn look(&self, library_pc: Option<&[PathBuf]>) -> (Vec<PathBuf>, bool) {
+        let library = self.if_complete(library_pc);
+        (library.unwrap_or_default().to_vec(), library.is_some())
+    }
+
     /// One line in `logs/data.log` when the reason is another one than the last time.
     fn tell_unread(&self, reason: Option<String>) {
         let mut told = self.unread.lock().unwrap_or_else(|e| e.into_inner());
@@ -641,7 +646,7 @@ impl NativeInstaller for RoadRashInstaller {
         &self,
         library_pc: Option<&[std::path::PathBuf]>,
     ) -> vuretro_core::storage::StorageReport {
-        super::storage::report(&self.paths, self.if_complete(library_pc))
+        super::storage::report_with(&self.paths, &|| self.look(library_pc))
     }
 
     fn clean_storage(
@@ -649,7 +654,7 @@ impl NativeInstaller for RoadRashInstaller {
         name: &str,
         library_pc: Option<&[std::path::PathBuf]>,
     ) -> Result<u64, String> {
-        let freed = super::storage::clean(&self.paths, name, self.if_complete(library_pc))?;
+        let freed = super::storage::clean_with(&self.paths, name, &|| self.look(library_pc))?;
         if name == "logs" {
             // the reason went with the log: the next look tells it again
             *self.unread.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -1355,5 +1360,34 @@ mod tests {
             &|_| {},
         );
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    /// DEF-036: the app's list of games is older than the game that was just installed.
+    #[test]
+    fn clean_reads_the_library_after_it_took_the_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().join("data").to_str().unwrap());
+        let entries = paths.roms_dir().join("pc");
+        std::fs::create_dir_all(&entries).unwrap();
+        std::fs::write(paths.settings_file(), "{}").unwrap();
+        std::fs::write(entries.join("Own Tale.pcgame"), "x").unwrap();
+        let folder = paths.native_dir().join("pc/own-tale");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("save"), "mine").unwrap();
+        let r = RoadRashInstaller::new(paths);
+        let refused = |name: &str| {
+            assert_eq!(
+                r.clean_storage(name, Some(&[])).unwrap_err(),
+                "A game of the library uses this folder"
+            );
+            assert_eq!(
+                std::fs::read_to_string(folder.join("save")).unwrap(),
+                "mine"
+            );
+        };
+        refused("leftover:own-tale");
+        drop(super::super::install_mark::hold(&folder, Path::new("/x/wine")).unwrap());
+        refused("unfinished:own-tale");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
     }
 }

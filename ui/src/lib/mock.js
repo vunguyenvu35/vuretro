@@ -509,13 +509,13 @@ const mock = {
       { group: 'cleanable', label: 'Engine copies (made again when a game needs them)', bytes: 1_000_000_000, clean: 'engine-copies' },
       { group: 'leftover', label: 'sample-rally', bytes: 312_000_000, clean: 'leftover:sample-rally' },
       // an install that vuretro did not finish (WIZ-ARCHIVE-CRASH)
-      ...(unfinishedMock && !unfinishedMock.gone ? [{ group: 'unfinished', label: 'sample-odyssey', bytes: 2_400_000_000, clean: 'leftover:sample-odyssey' }] : []),
+      ...(unfinishedMock && !unfinishedMock.gone ? [{ group: 'unfinished', label: 'sample-odyssey', bytes: 2_400_000_000, clean: 'unfinished:sample-odyssey' }] : []),
     ],
   }),
   clean_storage: async ({ name }) => {
     unfinishedMock?.cleaned.push(name);
     if (unfinishedMock?.refusal) throw unfinishedMock.refusal;
-    if (name !== 'leftover:sample-odyssey') return 1_000_000_000;
+    if (name !== 'unfinished:sample-odyssey') return 1_000_000_000;
     if (unfinishedMock) unfinishedMock.gone = true;
     return 2_400_000_000;
   },

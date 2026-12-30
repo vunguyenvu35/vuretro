@@ -38,6 +38,32 @@ impl Held {
         }
         drop(self.file);
     }
+
+    /// Delete the folder of the game.
+    pub(super) fn remove_folder_with(
+        self,
+        delete: &dyn Fn(&Path) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let root = self.path.parent().ok_or(io::ErrorKind::NotFound)?;
+        for entry in std::fs::read_dir(root)? {
+            delete(&entry?.path())?;
+        }
+        std::fs::remove_dir(root)
+    }
+}
+
+/// Delete one entry of a folder: a link itself, never what it points to.
+pub(super) fn delete_entry(path: &Path) -> io::Result<()> {
+    if std::fs::symlink_metadata(path)?.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    }
+}
+
+/// Whether a program may hold the lock of `file`.
+pub(super) fn may_be_held(_file: &Path) -> bool {
+    false
 }
 
 /// What the mark in the folder of a game tells.
@@ -264,6 +290,119 @@ mod tests {
         };
         assert!(hold_with(&root, Path::new("/x/wine"), &replaced).is_err());
         assert_eq!(wine_of(&root).as_deref(), Some(Path::new("/y/wine")));
+    }
+
+    /// DEF-036: the install ended, or another took its place, while its lock was waited for.
+    #[cfg(unix)]
+    #[test]
+    fn a_mark_that_goes_while_its_lock_is_waited_for_is_not_unfinished() {
+        let dir = tempfile::tempdir().unwrap();
+        let mark = dir.path().join(NAME);
+        drop(hold(dir.path(), Path::new("/x/wine")).unwrap());
+        let ended = |_: &File| {
+            std::fs::remove_file(&mark).unwrap();
+            Ok(())
+        };
+        assert!(matches!(state_with(dir.path(), &ended), State::None));
+
+        drop(hold(dir.path(), Path::new("/x/wine")).unwrap());
+        let replaced = |_: &File| {
+            std::fs::rename(&mark, dir.path().join("old")).unwrap();
+            std::fs::write(&mark, "/y/wine\nlocked\n").unwrap();
+            Ok(())
+        };
+        assert!(matches!(state_with(dir.path(), &replaced), State::AtWork));
+    }
+
+    /// DEF-037: what is left is still an install that did not finish.
+    #[test]
+    fn a_deletion_that_stops_halfway_keeps_the_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        let held = hold(dir.path(), Path::new("/x/wine")).unwrap();
+        for name in ["a", "b", "c"] {
+            std::fs::write(dir.path().join(name), "x").unwrap();
+        }
+        let calls = std::cell::Cell::new(0);
+        let second_fails = |entry: &Path| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 2 {
+                return Err(io::Error::other("the second one"));
+            }
+            delete_entry(entry)
+        };
+        let e = held.remove_folder_with(&second_fails).unwrap_err();
+        assert_eq!(e.to_string(), "the second one");
+        assert_eq!(calls.get(), 2, "the first error stops it");
+        assert!(dir.path().join(NAME).is_file());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+        assert!(matches!(state(dir.path()), State::Unfinished(_)));
+    }
+
+    /// The second gap of test round 1; also what comes into the folder meanwhile goes.
+    #[test]
+    fn the_mark_is_held_until_all_else_is_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("game");
+        std::fs::create_dir_all(root.join("prefix/deep")).unwrap();
+        std::fs::write(root.join("prefix/deep/file"), "x").unwrap();
+        std::fs::write(root.join("wine-command.log"), "x").unwrap();
+        let held = hold(&root, Path::new("/x/wine")).unwrap();
+        let calls = std::cell::Cell::new(0);
+        let look = |entry: &Path| {
+            assert!(root.join(NAME).is_file());
+            assert!(matches!(state(&root), State::AtWork));
+            if calls.replace(calls.get() + 1) == 0 {
+                std::fs::write(root.join(".DS_Store"), "x").unwrap();
+            }
+            delete_entry(entry)
+        };
+        held.remove_folder_with(&look).unwrap();
+        assert_eq!(calls.get(), 3);
+        assert!(!root.exists());
+
+        // something that comes back each time: given up, with the mark
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("again"), "x").unwrap();
+        let held = hold(&root, Path::new("/x/wine")).unwrap();
+        assert!(held.remove_folder_with(&|_| Ok(())).is_err());
+        assert!(matches!(state(&root), State::Unfinished(_)));
+    }
+
+    /// DEF-039: such a mark was never locked, also while its install runs.
+    #[test]
+    fn a_mark_of_an_older_vuretro_is_unfinished_only_after_a_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let mark = dir.path().join(NAME);
+        std::fs::write(&mark, "/x/wine").unwrap();
+        let now = std::time::SystemTime::now();
+        let hour = Duration::from_secs(3600);
+        let at = |time| {
+            let file = OpenOptions::new().write(true).open(&mark).unwrap();
+            file.set_modified(time).unwrap();
+            drop(file);
+            state(dir.path())
+        };
+        assert!(matches!(at(now), State::AtWork));
+        assert!(matches!(at(now - 23 * hour), State::AtWork));
+        assert!(matches!(at(now + hour), State::AtWork), "in the future");
+        assert!(matches!(at(now + 48 * hour), State::AtWork));
+        assert!(matches!(at(now - 25 * hour), State::Unfinished(_)));
+        assert_eq!(wine_of(dir.path()).as_deref(), Some(Path::new("/x/wine")));
+    }
+
+    /// DEF-039: only a mark that says that it was locked is unfinished once its lock is free.
+    #[test]
+    fn a_mark_says_whether_it_was_locked() {
+        let dir = tempfile::tempdir().unwrap();
+        let mark = dir.path().join(NAME);
+        drop(hold(dir.path(), Path::new("/x/wine")).unwrap());
+        assert_eq!(std::fs::read_to_string(&mark).unwrap(), "/x/wine\nlocked\n");
+        assert!(matches!(state(dir.path()), State::Unfinished(_)));
+        for other in ["no lock", "lock", "locked by", ""] {
+            std::fs::write(&mark, format!("/x/wine\n{other}\n")).unwrap();
+            assert!(matches!(state(dir.path()), State::AtWork), "{other:?}");
+            assert_eq!(wine_of(dir.path()).as_deref(), Some(Path::new("/x/wine")));
+        }
     }
 
     const HOLD_IN: &str = "VURETRO_TEST_HOLD_MARK";
