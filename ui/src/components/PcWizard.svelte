@@ -14,7 +14,7 @@
   } from '../lib/pcwizard.js';
   import {
     newArchive, archiveReducer, isBusy, cancelAction, workingView, resultView, tightView, nextLabel, issueText,
-    archiveInstall, summaryLine, routeFor,
+    archiveInstall, summaryLine, routeFor, infoNote,
   } from '../lib/pcarchive.js';
 
   const cfg = app.pcWizard;
@@ -38,6 +38,7 @@
   const found = $derived(resultView(arc));
   const tight = $derived(tightView(arc));
   const failure = $derived(arc.phase === 'failed' ? issueText(arc.issue, { format: arc.format }) : null);
+  const note = $derived(infoNote(arc));
   let cardEl = $state();
   let cancelBtn = $state();
   let nextBtn = $state();
@@ -70,7 +71,7 @@
       if (phase === 'listing' || phase === 'unpacking') cancelBtn?.focus();
       else if (phase === 'stopping') cardEl?.focus(); // the footer is off while the stop runs (R9)
       else if (phase === 'placed') nextBtn?.focus();
-      else if (phase === 'failed' || phase === 'cancelled') fileBtn?.focus();
+      else if (phase === 'failed' || phase === 'cancelled' || phase === 'declined') fileBtn?.focus();
     });
   });
 
@@ -468,8 +469,8 @@
               {#if failure.body}<span>{failure.body}</span>{/if}
               {#if failure.hint}<span>{failure.hint}</span>{/if}
             </div>
-          {:else if arc.phase === 'cancelled'}
-            <div class="notice info" role="status">Unpacking was cancelled. The partial files were deleted.</div>
+          {:else if note}
+            <div class="notice info" role="status">{note}</div>
           {/if}
           {#if card}
             <div class="card working-card" role="status" aria-live="polite" tabindex="-1" bind:this={cardEl}>
