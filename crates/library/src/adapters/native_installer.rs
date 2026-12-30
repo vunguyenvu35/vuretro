@@ -1141,6 +1141,52 @@ mod tests {
         assert_eq!(crate::archive::fixtures::listing(&game), before);
     }
 
+    /// REQ-LO-16: the message for a taken name sends the person to Disk space only when the folder
+    /// is listed there.
+    #[cfg(unix)]
+    #[test]
+    fn a_taken_name_names_disk_space_only_when_the_folder_is_listed_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let game = data.join("native/pc/cut-off");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join("installing"), "/x/wine").unwrap();
+        std::fs::write(game.join("half.bin"), vec![1u8; 50_000]).unwrap();
+        let setup = dir.path().join("setup.exe");
+        std::fs::write(&setup, "MZ").unwrap();
+        let profile = vuretro_core::pcprofile::PcProfile {
+            name: "Cut Off".into(),
+            ..Default::default()
+        };
+        let r = RoadRashInstaller::new(Paths::new(data.to_str().unwrap()));
+        let look = |case: &str, library: &[PathBuf], listed: bool| {
+            let report = r.storage_report(Some(library));
+            let row = report.items.iter().find(|i| i.label == "cut-off").unwrap();
+            assert_eq!(row.group == "unfinished", listed, "{case}: the row");
+            let entries = dir.path().join("elsewhere");
+            let e = r
+                .install_pc_game(&setup, &profile, &entries, &|_| {})
+                .unwrap_err();
+            assert_eq!(e.contains("Disk space"), listed, "{case}: {e}");
+            assert_eq!(e.contains("may hold its saves"), !listed, "{case}: {e}");
+        };
+        look("no settings file", &[], false);
+        std::fs::write(data.join("settings.json"), "{}").unwrap();
+        look("an empty library", &[], false);
+        std::fs::create_dir_all(data.join("roms/nes")).unwrap();
+        std::fs::write(data.join("roms/nes/a.nes"), "x").unwrap();
+        look("a library with a game", &[], true);
+        // a game of the library whose folder it is, by another name
+        let owner = data.join("roms/pc/Cut-Off!.pcgame");
+        std::fs::create_dir_all(owner.parent().unwrap()).unwrap();
+        std::fs::write(&owner, "").unwrap();
+        look("the folder of a game", std::slice::from_ref(&owner), false);
+        std::fs::remove_file(&owner).unwrap();
+        look("that game is gone", &[], true);
+        std::fs::write(game.join("kept"), "").unwrap();
+        look("kept", &[], false);
+    }
+
     #[test]
     fn a_second_app_instance_does_not_sweep_and_does_not_stage() {
         let dir = tempfile::tempdir().unwrap();
