@@ -60,9 +60,12 @@ Layout, place, colours and keys are those of the message card (`QuickExitCard`, 
 | | `why` | Text |
 |---|---|---|
 | T5 | `size` [7] | `The file is not a complete memory card. Everything else was saved. Put a good copy in its place, then back up again.` |
-| | `link`, `notFile`, `unreadable` with a file name | `Vuretro could not read it as a memory card. Everything else was saved. Check this file, then back up again.` |
+| | `link`, with a file name | `It is a link, or behind one, and a backup does not follow links. Everything else was saved. Put the real file or folder there, then back up again.` |
+| | `link`, no file name | `Their folder is a link, or behind one, and a backup does not follow links. Everything else was saved. Put the real folder there, then back up again.` |
+| | several, all `link` | `They are links, or behind one, and a backup does not follow links. Everything else was saved. Put the real files or folder there, then back up again.` |
+| | `notFile`, `unreadable` with a file name | `Vuretro could not read it as a memory card. Everything else was saved. Check this file, then back up again.` |
 | | `unreadable`, no file name [9] | `Vuretro could not open the folder they are in. Everything else was saved. Check that your account can open it, then back up again.` |
-| | several, any reasons [8] | `Vuretro could not read them as memory cards. Everything else was saved. Check these files, then back up again.` |
+| | several, any other reasons [8] | `Vuretro could not read them as memory cards. Everything else was saved. Check these files, then back up again.` |
 | T6 | damaged in the backup: `damaged`, `size` [10] | `It is damaged in the backup. A card you already had is unchanged. Everything else was restored.` |
 | | not damaged: `link`, `notFile`, `unreadable`, `notKept` [15] | `The card in the backup is good, but Vuretro could not put it in its place. What is there now is unchanged. Everything else was restored. Check that place, then restore again.` |
 | | several, all damaged | `They are damaged in the backup. Cards you already had are unchanged. Everything else was restored.` |
@@ -71,9 +74,33 @@ Layout, place, colours and keys are those of the message card (`QuickExitCard`, 
 | | several | `Their size or their name is not that of a memory card, so the copy made before the restore could not hold them. They are now in the “backups” folder.` |
 
 - "Show in folder" opens `show` of the first entry that has one. In T6 it is not there when all are damaged: nothing on the disk is wrong then.
-- T5 comes with the backup, beside the usual `Backup saved` toast. A new backup takes an open T5 away.
+- T5 is for a backup that lacks **only** cards; with anything else missing too it is T13 (below), because "Everything else was saved" must stay true. Never both.
+- T5 comes with the backup, **in place of** the usual `Backup saved` toast: a green mark beside it would sound like success.
 - T6 and T9 come after the reload (0.9 s, as today), not before it. They are kept until the person closes them, also over a further reload. Quitting the app without closing them ends them (the TA's ruling, tech-design, section 4).
 - If the page cannot keep the codes over the reload, the same titles, texts and names stand in the app's small dialog with its one button `Close` (`Modal`), all in one, in the order of section 4. The reload comes when it is closed.
+
+### T13: something other than a card is not in the backup (B5, in place of toast (a) of 3c)
+The same card. One card for files and memory cards together.
+
+| Part | Text |
+|---|---|
+| Title | `Backup saved, but not everything is in it` |
+| Text, n = 1 | `One place is missing from it. Everything else was saved.` + the last line of 3c (a) for one, by `why` |
+| Text, n = 2 or more | `{n} places are missing from it. Everything else was saved.` + the last line of 3c (a) for several |
+| Label, button | `Left out`, `Show in folder` (opens the first `show`; none has one: no button) |
+| Names | every `place` of the list, one on a line; with `left_out_more` a last line `and {left_out_more} more` |
+
+- n is the list + `left_out_more`. The names are last in the card, so a long list, which scrolls inside the card, hides nothing but further names.
+- **`older_kept`**, in T13 and in T5: two more sentences at the end of the text: `This backup is saved as “{file}”. Your older backup is unchanged.` `{file}` as in 3c. Without `older_kept` neither is there.
+- **How long T5 and T13 stay:** no timer. They go with X, Esc or pad B, when a later backup is made (which shows its own card, or none), or when the app quits. They stay when a later backup is cancelled or fails, when the page changes, when a game starts, and over every reload, also the one after a restore (10a, 03e).
+
+### The other answers of B4 and B5
+| # | When | Where | Text |
+|---|---|---|---|
+| T14 | Back up… or Restore… is refused with `working`, for example after a reload of the page | toast, info | `A backup or a restore is still running. Wait until it is done, then try again.` |
+| T15 | a restore stopped, and `cards_kept` is not empty | the error toast (20 s), as line 1 above the text of the error; T9 beside it | `The restore stopped before it was done` |
+
+All else that B3 and B4 tell has its words: `damaged` and `notKept` in T6, a kept card and its new name in T9 (also after a restore that stopped), a game open in T7, a backup or restore running in T8 and section 5.
 
 ## 3b. A backup or a restore that failed
 The error toast of today, but for 20 s (it waits under the pointer), one line of the toast for each line here.
@@ -92,7 +119,7 @@ The error toast of today, but for 20 s (it waits under the pointer), one line of
 The backend sends these texts whole (`BackupError.text`), with a line break between the lines.
 
 ## 3c. Something could not be read (run B1b, BACKUP-SAVES-SKIPPED-1)
-Two plain lines and the refusals, in the toast and the question the app has. No new layout, so no picture. No text speaks of memory cards. In all of them line 1 alone tells the outcome, because on Home a toast is cut to one line.
+Two plain lines and the refusals, in the toast and the question the app has. No new layout, so no picture. No text of B1b speaks of memory cards. In all of them line 1 alone tells the outcome, because on Home a toast is cut to one line.
 
 **`{place}`** is a name, then the path the backend gives, in brackets: `Game saves (saves/snes/Zelda.srm)`; for a folder `Game saves (folder saves/snes)`.
 
@@ -101,6 +128,8 @@ Two plain lines and the refusals, in the toast and the question the app has. No 
 | `settings.json` / `library.json` | `Settings` / `Library` |
 | `config` / `dats` | `Controls` / `Game names` |
 | `saves` / `covers` | `Game saves` / `Cover pictures` |
+
+A memory card, confirmed (B2 on): with its file name `Dreamcast memory card (vmu_save_A1.bin)`, `PS2 memory card (Mcd001.ps2)`; its folder, without a file name, `Dreamcast memory cards (folder dc)`, `PS2 memory cards (folder memcards)`. Used in line (b) and in T13; T5, T6 and T9 name the console and the file as in section 3.
 
 - The path is the covered place itself (`saves`, `settings.json`): the name alone. With `why` = `away`: `Game saves, all or in part`, because the drive can go away halfway. Only for the four folders: `settings.json` and `library.json` are one file, in the backup or not, so they stay plain `Settings` and `Library`.
 - A path of more than 60 characters: its first 20, `…`, its last 39. The end has the file name.
@@ -161,9 +190,9 @@ Last line for one: `unreadable`: `Check that it can be opened, or move it to ano
 - What the safety copy lacks and the restore does not touch: no text on the screen, only the line in `logs/data.log`.
 
 ### What B5 replaces
-Toast (a) goes; the message card of section 3 takes its place, for files and cards together, with all names, "Show in folder", and no timer. Its words are written before B5. Line (b) stays in the question, after line 2 of T4. The refusals (c) stay.
+Toast (a) goes; the message card T13 of section 3 (T5 when only cards are missing) takes its place, with all names, "Show in folder", and no timer. Line (b) stays in the question, after line 2 of T4. The refusals (c) stay, and an error of Back up and Restore keeps its 20 s.
 
-**Until B5 the message goes after 20 s** (it waits under the pointer). The same time holds for toast (a) and for every error of Back up and Restore, also those of 3b; an error of Export keeps 8 s. So 10a's "until the person closes it" is met only with B5. What is missing also stands in the backup, and line (b) tells it again.
+**Until B5 the message goes after 20 s** (it waits under the pointer). The same time holds for toast (a) and for every error of Back up and Restore, also those of 3b; the errors keep it after B5; an error of Export keeps 8 s. So 10a's "until the person closes it" is met only with B5. What is missing also stands in the backup, and line (b) tells it again.
 
 ### Fit
 `.msg` of `ConfirmDialog` needs `overflow-wrap: anywhere` (toasts have it), or a long path runs out of the dialog.
@@ -180,7 +209,9 @@ The Engineer checks the longest texts in the page with the mock at 1000 x 640: t
 ## 4. Order
 One card at a time; closing one shows the next within 300 ms.
 
-1. After a restore: **T6, then T9, then the line about an old ScreenScraper password** (SEC-AUDIT-1.1). First what the person did not get back, then what was put aside, last what lost nothing.
+**The rule in one line: first what is being lost now (F, G, O, A), then what the restore did (T6, T9, password), then what the backup lacks (T5 or T13), then a game that closed, last what is past (LS, L, S).** It agrees with UI.md, "What can still be lost goes before every other message", and with SEC-AUDIT-1.3 section 6. A card of a higher place that arrives later takes the place; the other comes back after it.
+
+1. After a restore: **T6, then T9, then the line about an old ScreenScraper password** (SEC-AUDIT-1.1). First what the person did not get back, then what was put aside, last what lost nothing. A card about a backup (T5, T13) that was still open comes after these three.
 2. Among the other cards of this place (SEC-AUDIT-1.3 section 6): after "changes are not saved" (F, G, O, A), before the quick-exit card and before L, S and LS.
 3. A toast on Home covers the place for its few seconds; the card is hidden meanwhile, as today.
 4. On Home without games the place is that of SEC-AUDIT-1.3 section 5, when that item is built.
@@ -214,6 +245,15 @@ Page with the mock, 1280 x 800 unless stated; +/- 1 px, times +/- 100 ms.
 | VBK-14 | No text of the page says "all saves" or "all console saves", or that a Dreamcast or PS2 game can be played. No text holds a full path or a size in bytes; the existing toast `Backup saved` with its path is the exception |
 | VBK-15 | Each row of section 3b, with and without an older backup: lines exact; `Your older backup is unchanged.` is last, and only when there was one; not cut at 1000 x 640; no `Backup saved` toast |
 | VBK-16 | The storage of the page refuses: one dialog with all texts, no reload before `Close`, the reload after it |
+| VBK-23 | T13 with n = 1 (each `why`), 2, 4 and 250 (200 listed): title, text, label exact; 1, 2, 4 and 200 names on lines of their own, at 250 then `and 50 more`; "Show in folder" opens the first `show`. No toast `Backup saved`, no error toast. n = 0: the usual toast, no card |
+| VBK-24 | Only cards missing: T5, not T13. A card and a save missing: T13 alone, the card named as in 3c. T5 for `link`: with a file name, without one, and several: exact; the word "drive" is in none of them |
+| VBK-25 | `older_kept`, in T5 and T13: the two sentences are the last of the text, with the name of the file that is really there; 61 characters are shortened to 60. Without it neither is there |
+| VBK-26 | T5 and T13 are there after 60 s, after a change of page, a reload, a restore with its reload, a started game, and a later backup that was cancelled or failed. A later backup with nothing missing: gone. X, Esc and pad B close them, and they do not come back after a reload |
+| VBK-27 | Order, all at once with made-up data: F, T6, T9, password, T13, quick exit, L; each next one at most 300 ms after X, never two. F arrives while T13 is there: F takes the place, T13 comes back after it |
+| VBK-28 | `working`: T14, once per press, kind info, no raw error. A restore that stopped with a kept card: T15 is line 1 of the error toast, the error below it; T9 at once; no T6, no reload. Without a kept card: no T15 |
+| VBK-29 | T13 with 200 names of 60 characters without a space, and `older_kept`: at 1000 x 640 and 1280 x 800, in Settings and on Home, the card lies whole in the window (VBK-12), `scrollWidth` = `clientWidth`, title, text and X in view when it opens; the wheel reaches the last line |
+
+With B5, VBK-23 and 25 take the place of VBK-17, and VBK-17c holds only for the errors; the last lines of VBK-18 are read in T13.
 
 Run B1b (section 3c), in Settings, data made up:
 
