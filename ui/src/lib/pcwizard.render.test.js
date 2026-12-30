@@ -75,3 +75,14 @@ test('round 2: no "Archive chosen" line, an install failure of the archive path 
   assert.match(wizard, /\.btn\.ring:focus-visible/);
   assert.doesNotMatch(wizard, /reason/, 'R3: no system reason line anywhere in the page');
 });
+
+// WIZ-ARCHIVE 5b: the note of T18 and T43 comes from lib/pcarchive.js, and the focus goes to the file button
+// after "None of these" as after a cancel (R9). Read from the source, like the test above.
+test('5b: one info note for a cancel and for "None of these", and the file button has the focus after both', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const wizard = await readFile(new URL('../components/PcWizard.svelte', import.meta.url), 'utf8');
+  assert.match(wizard, /infoNote\(arc\)/);
+  assert.match(wizard, /class="notice info" role="status">\{note\}</);
+  const focus = wizard.match(/\n[^\n]*fileBtn\?\.focus\(\)/)[0];
+  for (const phase of ['failed', 'cancelled', 'declined']) assert.ok(focus.includes(`'${phase}'`), phase);
+});
