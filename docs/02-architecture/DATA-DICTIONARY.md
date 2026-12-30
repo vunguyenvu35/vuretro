@@ -67,6 +67,8 @@ Layout (builders in `Paths` unless noted):
   runner/Vuretro.app       macOS bundle the runner starts from (generated, section 9)
   logs/runner.log logs/native.log
   logs/steam.log logs/steam.log.1 logs/steam-setup.log   Steam client output (and the run before) and setup lines, capped (12.6; as built)
+  backups/before-restore-<unix seconds>.zip   safety copy before a restore (section 14); nothing deletes old ones
+  backups/before-restore-<unix seconds>[-<n>]-<card file>   a memory card that such a copy could not hold
   demo.test                demo ROM made on demand
 ```
 
@@ -463,7 +465,11 @@ Both are specified in `docs/03-design/WIZ-ARCHIVE/tech-design.md` and ARCHITECTU
 
 ## 14. Backup file
 
-`vuretro_core::backup` (`crates/core/src/backup.rs`). A zip whose first entry is a manifest; entries are under `data/`. `BackupManifest`: `format` (u32, current `FORMAT` = 1; a newer one is refused by an older app), `app_version` (string), `created` (unix seconds), `includes` (string[]). Allowed top-level entries (`ALLOWED`): `settings.json library.json config dats saves covers`. ROMs, BIOS and cores are never included. `restore_target` rejects `..`, absolute, drive, `\`, `:` and `\0`. `BackupOptions`: `saves` (default true), `covers` (default false). The manifest's file name inside the zip is not derived (Q-15). Not included: `native/` (Windows games, profiles, prefixes): see Q-16.
+`vuretro_core::backup` (`crates/core/src/backup.rs`). A zip whose first entry is a manifest; entries are under `data/`. `BackupManifest`: `format` (u32: 2 when a memory card is in the file, else 1; ADR-018, Proposed; an app that does not know the number refuses the file), `app_version` (string), `created` (unix seconds), `includes` (string[]). Allowed top-level entries (`ALLOWED`): `settings.json library.json config dats saves covers`. ROMs, BIOS and cores are never included. `restore_target` rejects `..`, absolute, drive, `\`, `:` and `\0`. `BackupOptions`: `saves` (default true), `covers` (default false). The manifest is `manifest.json` (Q-15). Not included: `native/` (Windows games, profiles, prefixes, Steam): see Q-15.
+
+**Memory cards** (BACKUP-SYSTEM-1, with `saves`). Of `system/` exactly 16 files, by a table (`CARDS`): `data/system/dc/vmu_save_{A..D}{1,2}.bin` (131,072 bytes) and in `data/system/pcsx2/memcards/`: `Mcd001.ps2`, `Mcd002.ps2`, `Mcd-Multitap{1,2}-Slot{02..04}.ps2` (131,072 bytes, or whole multiples of 1,081,344 from 8 to 64). Another name or size never goes in or out. A restore replaces whole cards, before all other files.
+
+**`missing.json`** (last entry, only when something could not be read; BACKUP-SAVES-SKIPPED-1): `{"left_out": [{area, file, folder, why}], "more": n}`. `area`: `settings library config dats saves covers card`; `file`: the path in the data folder; `why`: `unreadable link away notFile size`. At most 256 KiB. Older apps ignore it. Not understood: the app says only that something is missing.
 
 ## 15. `systems.json` (known systems)
 

@@ -63,6 +63,7 @@ Context note of BACKUP-SYSTEM-1 with BACKUP-WORDS-1 (process.md, PRO-37). At mos
   - after a reload of the page during a backup `dataWork` is lost: a Steam game is then refused as `busy` with the words for an update, until the interface carries more
   - pictures: `settings:data:backup-made`, `-cards`, `-reload` (over 60 s), `-unkept`, `-busy`, `-question`, `home:backup-card`, `home:backup-line`. All scenarios share one tab, so `runBackup` clears the page's storage at its end
 - B6 (engineer, 2026-12-30): guide and CHANGELOG; page key 0f973fa05e69100a; handoff `2026-12-30-handoff-BACKUP-SYSTEM-1.md`
+- C (ta, 2026-12-30), branch `design/BACKUP-SYSTEM-1-C`: tech-design 12 has the rulings; one change to make (12a: an open T9 outlives the next restore, `restored()` in `backupNotices.js`), one backlog row (12b: the page is reloaded during the work), and what SEC-AUDIT-1.1 must keep
 ## Do not read again
 - CD-046 other sections: only section 12 concerns this item
 ## Left to do
