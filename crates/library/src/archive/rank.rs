@@ -9,10 +9,10 @@ pub enum Group {
     /// Its name is like the game's.
     NameLike,
     Other,
-    /// Its name only looks like a helper's (`Dispatch`, `Patchwork`).
-    Doubtful,
     /// A launcher, updater, config tool...: above the helpers, not excluded.
     Demoted,
+    /// Its name only looks like a helper's (`Dispatch`, `Patchwork`).
+    Doubtful,
     Helper,
 }
 
@@ -194,23 +194,23 @@ pub fn surely_no_game(rel: &str) -> bool {
 pub enum Helper {
     /// Never the game.
     Surely,
-    /// The word stands by itself in the name (`GameConfig`), or it is a known tool: the game only
-    /// when there is nothing else.
+    /// The word stands by itself in the name (`GameConfig`), beside nothing but the game's name or
+    /// a common word (`autopatch`), or it is a known tool: no game in an archive.
     Likely,
     /// The word is a part of a longer one (`Patchwork`): it may be the game.
     LooksLike,
     No,
 }
 
-/// How sure it is that the program `rel` is a helper of the game `game` (empty: not known). A
-/// program that has the name of the game is none.
+/// How sure it is that the program `rel` is a helper of the game `game` (empty: not known). One
+/// whose name only looks like a helper's is none when the game has that name.
 pub fn how_helper(rel: &str, game: &str) -> Helper {
     // words that real names have in them: disPATCH, PATCHwork, lUNARCommander, CONFIGurator
     const IN_NAMES: [&str; 3] = ["patch", "config", "unarc"];
     if surely_no_game(rel) {
         return Helper::Surely;
     }
-    if !is_helper(rel) || has_name_of(rel, game) {
+    if !is_helper(rel) {
         return Helper::No;
     }
     let stem = stem_of(rel);
@@ -222,8 +222,21 @@ pub fn how_helper(rel: &str, game: &str) -> Helper {
     let by_itself = words_of(rel)
         .iter()
         .any(|w| w == "patcher" || IN_NAMES.contains(&w.as_str()));
-    if known || by_itself {
+    // what is beside the word, in names that are one word of small letters
+    const COMMON: [&str; 14] = [
+        "v", "x", "w", "game", "auto", "hot", "win", "d3d", "dx", "video", "sound", "input", "key",
+        "my",
+    ];
+    let (name, game_flat) = (flat(&stem), flat(game));
+    let of_the_game = IN_NAMES.iter().any(|w| {
+        let beside = name.replacen(w, "", 1);
+        let beside = beside.trim_end_matches(|c: char| c.is_ascii_digit());
+        beside != name && (COMMON.contains(&beside) || (beside.len() >= 3 && beside == game_flat))
+    });
+    if known || by_itself || of_the_game {
         Helper::Likely
+    } else if has_name_of(rel, game) {
+        Helper::No
     } else {
         Helper::LooksLike
     }
@@ -346,8 +359,8 @@ pub fn shallowest(programs: &[Program]) -> usize {
     programs.iter().map(|p| depth(&p.rel)).min().unwrap_or(0)
 }
 
-/// Every program, the likeliest game first: group (name like the game's, other, doubtful,
-/// demoted, helper), then near the top before deep ones (depth counted from the shallowest program), then
+/// Every program, the likeliest game first: group (name like the game's, other, demoted,
+/// doubtful, helper), then near the top before deep ones (depth counted from the shallowest program), then
 /// the biggest, then the name (the last one first, as the installer path always did).
 pub fn rank_programs(programs: &[Program], game: &str) -> Vec<Ranked> {
     let game_flat = flat(game);
@@ -359,10 +372,10 @@ pub fn rank_programs(programs: &[Program], game: &str) -> Vec<Ranked> {
             let how = how_helper(&p.rel, game);
             let group = if matches!(how, Helper::Surely | Helper::Likely) {
                 Group::Helper
-            } else if demoted_for(&stem, &game_flat) {
-                Group::Demoted
             } else if how == Helper::LooksLike {
                 Group::Doubtful
+            } else if demoted_for(&stem, &game_flat) {
+                Group::Demoted
             } else {
                 let n = flat(&stem);
                 // a stem of one or two letters is in too many names to say anything

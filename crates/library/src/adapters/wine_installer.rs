@@ -304,15 +304,77 @@ fn real_path(folder: &Path) -> PathBuf {
     }
 }
 
+/// A folder as the system knows it: two paths can be one folder without a link (macOS shows the
+/// folders of the data volume at `/` and at `/System/Volumes/Data`).
+struct RealFolder {
+    path: PathBuf,
+    /// Its volume and its number there, where the system tells (Unix) and it is there.
+    id: Option<(u64, u64)>,
+}
+
+impl RealFolder {
+    fn of(folder: &Path) -> RealFolder {
+        RealFolder::at(real_path(folder))
+    }
+
+    /// `path`: without links.
+    fn at(path: PathBuf) -> RealFolder {
+        let id = folder_id(&path);
+        RealFolder { path, id }
+    }
+
+    fn same(&self, other: &RealFolder) -> bool {
+        self.path == other.path || (self.id.is_some() && self.id == other.id)
+    }
+}
+
+#[cfg(unix)]
+fn folder_id(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(path).ok()?;
+    // some file systems have no numbers
+    (m.ino() != 0).then(|| (m.dev(), m.ino()))
+}
+
+#[cfg(not(unix))]
+fn folder_id(_: &Path) -> Option<(u64, u64)> {
+    None
+}
+
+/// A folder and all that hold it, up to `/`.
+fn around(folder: &Path) -> Vec<RealFolder> {
+    /// Where macOS shows its data volume as a whole.
+    const DATA_VOLUME: &str = "/System/Volumes/Data";
+    let real = real_path(folder);
+    let mut all: Vec<RealFolder> = real
+        .ancestors()
+        .map(|a| RealFolder::at(a.to_path_buf()))
+        .collect();
+    // on that volume, the folders above it at its other place hold this one too
+    let there = |f: &RealFolder| {
+        f.path
+            .strip_prefix("/")
+            .is_ok_and(|rel| f.id.is_some() && folder_id(&Path::new(DATA_VOLUME).join(rel)) == f.id)
+    };
+    if cfg!(target_os = "macos") && !real.starts_with(DATA_VOLUME) && all.iter().any(there) {
+        all.extend(
+            Path::new(DATA_VOLUME)
+                .ancestors()
+                .map(|a| RealFolder::at(a.to_path_buf())),
+        );
+    }
+    all
+}
+
 /// The real folders that a copy of `from` to `to` never enters: `to`, and all that hold `to` or
 /// `from`, up to `/`. A link to one of them would bring in the person's own files, or the copy
 /// itself. `from` is not among them.
-fn keep_out(from: &Path, to: &Path) -> Vec<PathBuf> {
-    let (from, to) = (real_path(from), real_path(to));
-    let mut out: Vec<PathBuf> = Vec::new();
-    for folder in to.ancestors().chain(from.ancestors()) {
-        if folder != from && !out.iter().any(|o| o == folder) {
-            out.push(folder.to_path_buf());
+fn keep_out(from: &Path, to: &Path) -> Vec<RealFolder> {
+    let own = RealFolder::of(from);
+    let mut out: Vec<RealFolder> = Vec::new();
+    for folder in around(to).into_iter().chain(around(from)) {
+        if !folder.same(&own) && !out.iter().any(|o| o.same(&folder)) {
+            out.push(folder);
         }
     }
     out
@@ -320,7 +382,8 @@ fn keep_out(from: &Path, to: &Path) -> Vec<PathBuf> {
 
 /// Whether `folder` is `inside` or a folder above it.
 fn holds(folder: &Path, inside: &Path) -> bool {
-    real_path(inside).starts_with(real_path(folder))
+    let folder = RealFolder::of(folder);
+    around(inside).iter().any(|f| f.same(&folder))
 }
 
 /// `above`: the real folders of `keep_out`, then those that are being copied, from the first one
@@ -328,7 +391,7 @@ fn holds(folder: &Path, inside: &Path) -> bool {
 fn copy_below(
     from: &Path,
     to: &Path,
-    above: &mut Vec<PathBuf>,
+    above: &mut Vec<RealFolder>,
     count: &mut usize,
     log: &dyn Fn(&str),
 ) -> Result<(), String> {
@@ -338,8 +401,8 @@ fn copy_below(
             path.display()
         ))
     };
-    let real = real_path(from);
-    if above.contains(&real) {
+    let real = RealFolder::of(from);
+    if above.iter().any(|f| f.same(&real)) {
         left_out(from);
         return Ok(());
     }
@@ -3682,7 +3745,7 @@ fn surely_no_game(rel: &Path) -> bool {
 fn has_game_program(folder: &Path, to: &Path) -> Result<bool, String> {
     struct Look<'a> {
         top: &'a Path,
-        above: Vec<PathBuf>,
+        above: Vec<RealFolder>,
         failed: Option<String>,
     }
     impl Look<'_> {
@@ -3692,8 +3755,8 @@ fn has_game_program(folder: &Path, to: &Path) -> Result<bool, String> {
             false
         }
         fn at(&mut self, dir: &Path) -> bool {
-            let real = real_path(dir);
-            if self.above.contains(&real) {
+            let real = RealFolder::of(dir);
+            if self.above.iter().any(|f| f.same(&real)) {
                 return false;
             }
             let entries = match std::fs::read_dir(dir) {
@@ -10681,6 +10744,10 @@ exit 0
     #[cfg(unix)]
     #[test]
     fn what_a_copy_never_enters_is_all_that_is_around_it_up_to_the_root() {
+        let has = |out: &[RealFolder], path: &Path| {
+            let path: PathBuf = path.components().collect();
+            out.iter().any(|f| f.path == path)
+        };
         let dir = temp("keep-out");
         let game = dir.join("a/game");
         write_files(&game, &["Game.exe"]);
@@ -10690,18 +10757,60 @@ exit 0
         // the place of the copy is behind a link and not there yet
         let out = keep_out(&game, &dir.join("link/data/out"));
         for around in ["home/data/out", "home/data", "home", "a", ""] {
-            assert!(
-                out.contains(&real.join(around).components().collect()),
-                "{around}"
-            );
+            assert!(has(&out, &real.join(around)), "{around}");
         }
-        assert!(out.contains(&PathBuf::from("/")));
-        assert!(!out.contains(&real.join("a/game")));
-        assert!(!out.contains(&real.join("link")));
+        assert!(has(&out, Path::new("/")));
+        assert!(!has(&out, &real.join("a/game")));
+        assert!(!has(&out, &real.join("link")));
         // the copy goes below the folder itself: still not kept out, what is between is
         let out = keep_out(&dir.join("home"), &dir.join("home/data/out"));
-        assert!(!out.contains(&real.join("home")));
-        assert!(out.contains(&real.join("home/data")));
+        assert!(!has(&out, &real.join("home")));
+        assert!(has(&out, &real.join("home/data")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_is_the_same_by_its_path_or_by_its_number() {
+        let folder = |path: &str, id| RealFolder {
+            path: path.into(),
+            id,
+        };
+        let one = folder("/a", Some((1, 7)));
+        assert!(one.same(&folder("/other/a", Some((1, 7)))));
+        assert!(one.same(&folder("/a", None)));
+        assert!(!one.same(&folder("/b", Some((2, 7)))), "another volume");
+        assert!(!one.same(&folder("/b", Some((1, 8)))));
+        // two that are not there, or have no number, are not one
+        assert!(!folder("/x", None).same(&folder("/y", None)));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_copy_never_enters_the_folders_around_it_by_their_other_path() {
+        let dir = temp("keep-out-spelling");
+        let (game, dest) = (dir.join("in/game"), dir.join("home/data/out"));
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        let real = dir.canonicalize().unwrap();
+        let other = Path::new("/System/Volumes/Data").join(real.strip_prefix("/").unwrap());
+        if other.is_dir() {
+            let out = keep_out(&game, &dest);
+            let has = |p: PathBuf| {
+                let f = RealFolder::of(&p);
+                out.iter().any(|o| o.same(&f))
+            };
+            for around in ["in", "home", "home/data", "home/data/out"] {
+                assert!(has(other.join(around)), "{around}");
+            }
+            assert!(has("/System/Volumes/Data".into()));
+            assert!(!has(other.join("in/game")));
+            // the chosen folder itself by its other path, with the copy below it
+            let out = keep_out(&other.join("home"), &dest);
+            let home = RealFolder::of(&dir.join("home"));
+            assert!(!out.iter().any(|o| o.same(&home)));
+            let data = RealFolder::of(&other.join("home/data"));
+            assert!(out.iter().any(|o| o.same(&data)));
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

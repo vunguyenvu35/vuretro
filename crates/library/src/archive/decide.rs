@@ -436,15 +436,7 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
         Vec::new()
     };
     let mut valid: Vec<rank::Program> = Vec::new();
-    // a likely helper is the game only when there is nothing else; what is surely none, or a
-    // redistributable (REQ-WIZA-55), never is
-    let last_resort: Vec<&File> = outside
-        .iter()
-        .copied()
-        .filter(|f| maybe.is_empty() && installers.is_empty() && how(f) == rank::Helper::Likely)
-        .filter(|f| !rank::is_redistributable(&rank::stem_of(&f.rel)))
-        .collect();
-    for f in maybe.iter().chain(&last_resort).filter(|f| is_exe(f)) {
+    for f in maybe.iter().filter(|f| is_exe(f)) {
         let Some(inside) = below(&f.rel, &root) else {
             continue;
         };
@@ -478,10 +470,14 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
             format!("{root}/{}", r.rel)
         }
     };
-    // candidates: near the top, and not demoted unless nothing else is
+    // candidates: near the top (a doubtful name does not say where that is, unless it is alone),
+    // and not demoted unless nothing else is
+    let sure = |r: &rank::Ranked| r.group < rank::Group::Doubtful;
+    let any_sure = ranked.iter().any(sure);
     let top = rank::shallowest(
         &ranked
             .iter()
+            .filter(|r| sure(r) || !any_sure)
             .map(|r| rank::Program {
                 rel: r.rel.clone(),
                 size: r.size,
@@ -497,12 +493,22 @@ pub fn decide(files: &[File], game_name: &str, probe: &dyn Fn(&str) -> bool) -> 
     } else {
         near
     };
-    let plain: Vec<&rank::Ranked> = pool
+    // a doubtful name is one of them beside a program that is not demoted (when it is not itself
+    // the name of a launcher or a tool, REQ-WIZA-14) or beside an installer; with a launcher only,
+    // the launcher is the game
+    let has = |test: fn(rank::Group) -> bool| pool.iter().any(|r| test(r.group));
+    let plain = has(|g| g <= rank::Group::Other);
+    let demoted = has(|g| g == rank::Group::Demoted);
+    let candidates: Vec<&rank::Ranked> = pool
         .iter()
         .copied()
-        .filter(|r| r.group <= rank::Group::Doubtful)
+        .filter(|r| match r.group {
+            rank::Group::Demoted => !plain,
+            rank::Group::Doubtful if plain => !rank::is_demoted(&rank::stem_of(&r.rel)),
+            rank::Group::Doubtful => !demoted || !installers.is_empty(),
+            _ => true,
+        })
         .collect();
-    let candidates = if plain.is_empty() { pool } else { plain };
     let name_like = candidates
         .iter()
         .filter(|r| r.group == rank::Group::NameLike)
