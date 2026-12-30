@@ -10057,7 +10057,7 @@ exit 0
     #[cfg(unix)]
     #[test]
     fn a_folder_with_a_game_program_at_any_depth_is_copied_and_the_original_stays() {
-        let cases: [(&str, &str, &[&str], &str, &str); 5] = [
+        let cases: [(&str, &str, &[&str], &str, &str); 4] = [
             (
                 "beside",
                 "dl",
@@ -10066,14 +10066,6 @@ exit 0
                 "Game.exe",
             ),
             ("alone", "dl", &["Game.exe"], "Game.exe", "Game.exe"),
-            // "patch" is in the name, and it is a game all the same
-            (
-                "dispatch",
-                "dl",
-                &["Dispatch.exe"],
-                "Dispatch.exe",
-                "Dispatch.exe",
-            ),
             // the folder `Windows` of a game is not Windows' own
             (
                 "deep",
@@ -10116,6 +10108,138 @@ exit 0
             assert_eq!(listing(&src), before, "{case}");
             std::fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    #[test]
+    fn only_a_name_that_is_surely_a_helper_is_refused() {
+        for n in [
+            "unins000",
+            "Setup",
+            "setup_x64",
+            "Game-Setup",
+            "vcredist_x86",
+            "UnityCrashHandler64",
+            "patch_1.02",
+            "Update",
+            "Win64-Updater-v2",
+            "Common Files/x/Game",
+            "a/Installer/Game",
+            "InstallShield Installation/Game",
+        ] {
+            assert!(surely_no_game(Path::new(&format!("{n}.exe"))), "{n}");
+        }
+        for n in [
+            "Dispatch",
+            "Dispatch-Win64-Shipping",
+            "Patchwork",
+            "LunarCommander",
+            "Configurator",
+            "Potion Patch",
+            "Game",
+            "x64",
+            "Setup/Game",
+        ] {
+            assert!(!surely_no_game(Path::new(&format!("{n}.exe"))), "{n}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_game_whose_name_holds_a_helper_word_is_copied_and_added() {
+        for game in ["Dispatch", "Patchwork", "LunarCommander", "Configurator"] {
+            let dir = temp(&format!("copy-named-{game}"));
+            let paths = Paths::new(dir.join("data").to_str().unwrap());
+            installing_wine(&paths, 0);
+            fake_winetricks(&dir, None);
+            let src = dir.join("dl");
+            let program = format!("{game}.exe");
+            write_files(&src, &[&program, "a.dll"]);
+            let entries = dir.join("roms/pc");
+            let done = install_game(
+                &paths,
+                &src.join(&program),
+                &installed_already("My Game"),
+                &entries,
+                &|_| {},
+            )
+            .unwrap_or_else(|e| panic!("{game}: {e}"));
+            assert_eq!(
+                done.program,
+                format!(r"C:\Program Files (x86)\My Game\{program}")
+            );
+            assert!(entries.join("My Game.pcgame").is_file(), "{game}");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    // a program that ranking never takes gives the words of the copy, not those of an installer
+    #[cfg(unix)]
+    #[test]
+    fn a_copied_program_that_ranking_leaves_out_does_not_blame_an_installer() {
+        let dir = temp("copy-unranked");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        installing_wine(&paths, 0);
+        let src = dir.join("dl");
+        write_files(&src, &["InstallShieldView.exe"]);
+        let err = install_game(
+            &paths,
+            &src.join("InstallShieldView.exe"),
+            &installed_already("G"),
+            &dir.join("roms/pc"),
+            &|_| {},
+        )
+        .map(|d| d.program)
+        .unwrap_err();
+        assert_eq!(err, SAYS_COPIED_WITHOUT_PROGRAM);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_read_gives_the_error_of_the_system() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp("copy-unreadable");
+        let paths = Paths::new(dir.join("data").to_str().unwrap());
+        installing_wine(&paths, 0);
+        let src = dir.join("dl");
+        write_files(&src, &["readme.txt", "locked/Game.exe"]);
+        let locked = src.join("locked");
+        let mode = |m| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(m));
+        // may not be listed; may be listed, but what is in it may not be looked at
+        for bits in [0o000, 0o400] {
+            mode(bits).unwrap();
+            if std::fs::metadata(locked.join("Game.exe")).is_ok() {
+                // root reads everything: there is nothing to see here
+                mode(0o755).unwrap();
+                break;
+            }
+            let install = |chosen: &str| {
+                let said = std::cell::RefCell::new(Vec::<String>::new());
+                let err = install_game(
+                    &paths,
+                    &src.join(chosen),
+                    &installed_already("G"),
+                    &dir.join("roms/pc"),
+                    &|m| said.borrow_mut().push(m.to_string()),
+                )
+                .map(|d| d.program)
+                .unwrap_err();
+                (err, said.into_inner())
+            };
+            let (err, said) = install("readme.txt");
+            assert!(err.contains("Permission denied"), "{bits:o}: {err}");
+            assert!(said.is_empty(), "{bits:o}: {said:?}");
+            // with a game program beside it the check goes on: it is the copy that stops
+            write_files(&src, &["Beside.exe"]);
+            let (_, said) = install("Beside.exe");
+            assert!(
+                said.iter().any(|m| m.contains("copying its folder")),
+                "{bits:o}: {said:?}"
+            );
+            std::fs::remove_file(src.join("Beside.exe")).unwrap();
+            mode(0o755).unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     // the check sees what the copy takes: links to folders are followed
