@@ -1,7 +1,9 @@
 //! Use cases of the app. `App` owns the in-memory state and talks to the outside world
 //! only through the ports in `ports`, so everything here runs in tests with fakes.
 
-use crate::backup::{self, BackupContents, BackupOptions, BackupSummary};
+use crate::backup::{
+    self, BackupContents, BackupError, BackupErrorCode, BackupOptions, BackupSummary,
+};
 use crate::detect;
 use crate::model::{
     assess, CoreChoice, CoreOptionView, MachineInfo, NativeGame, NativeGameView, ScopedControls,
@@ -81,6 +83,72 @@ pub const PC_BUSY: &str = "this game is already being set up: wait for it to fin
 /// components again and the installer of a disc do not make it.
 const PLAY_CLAIM: &str = "play:";
 
+/// What the claim of a backup or a restore starts with; which of the two follows.
+const DATA_CLAIM: &str = "data:";
+
+/// Work on the person's data that no game may run beside (REQ-BACKUP-07).
+#[derive(Clone, Copy)]
+enum DataWork {
+    Backup,
+    Restore,
+}
+
+impl DataWork {
+    /// The one that works now, if one does.
+    fn of(claims: &HashSet<String>) -> Option<DataWork> {
+        let name = claims.iter().find_map(|k| k.strip_prefix(DATA_CLAIM))?;
+        [DataWork::Backup, DataWork::Restore]
+            .into_iter()
+            .find(|w| w.name() == name)
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            DataWork::Backup => "backup",
+            DataWork::Restore => "restore",
+        }
+    }
+
+    /// Why Play does nothing now (screen spec of BACKUP-SYSTEM-1, T8).
+    fn no_play(self) -> String {
+        format!("Wait until the {} is done, then play.", self.name())
+    }
+
+    /// The same for the page of core options.
+    fn no_options(self) -> String {
+        let name = self.name();
+        format!("Wait until the {name} is done, then open this page again.")
+    }
+
+    /// Why this work does not begin during a game (T7).
+    fn after_game(self, game: Option<String>) -> BackupError {
+        let then = match self {
+            DataWork::Backup => "back up",
+            DataWork::Restore => "restore",
+        };
+        let title = game.as_deref().unwrap_or("the game");
+        BackupError {
+            code: BackupErrorCode::GameOpen,
+            text: format!("Close {title} first, then {then}."),
+            game,
+            cards_kept: Vec::new(),
+            left_out: Vec::new(),
+        }
+    }
+
+    /// Why no other backup or restore begins during one (T14).
+    fn working() -> BackupError {
+        BackupError {
+            code: BackupErrorCode::Working,
+            game: None,
+            text: "A backup or a restore is still running. Wait until it is done, then try again."
+                .into(),
+            cards_kept: Vec::new(),
+            left_out: Vec::new(),
+        }
+    }
+}
+
 /// A claim on something that only one thing at a time may do (setting a game up, getting a
 /// core): given back when it is dropped, however the work ended.
 struct Busy<'a> {
@@ -90,10 +158,19 @@ struct Busy<'a> {
 
 impl<'a> Busy<'a> {
     fn claim(set: &'a Mutex<HashSet<String>>, key: &str) -> Option<Busy<'a>> {
-        set.lock().unwrap().insert(key.to_string()).then(|| Busy {
-            set,
-            key: key.to_string(),
-        })
+        Busy::claim_in(set, &mut set.lock().unwrap(), key)
+    }
+
+    /// The same for a caller that holds the lock of `set`, because it looked at other claims
+    /// first. The claim must not be dropped while that lock is held.
+    fn claim_in(
+        set: &'a Mutex<HashSet<String>>,
+        held: &mut HashSet<String>,
+        key: &str,
+    ) -> Option<Busy<'a>> {
+        let key = key.to_string();
+        // made only when it is new: a claim that is made and dropped takes away the other one
+        held.insert(key.clone()).then(|| Busy { set, key })
     }
 }
 
@@ -105,6 +182,17 @@ impl Drop for Busy<'_> {
             .unwrap_or_else(|e| e.into_inner())
             .remove(&self.key);
     }
+}
+
+/// The path of the game that Play is setting up, if one is.
+fn set_up_path(claims: &HashSet<String>) -> Option<&str> {
+    claims.iter().find_map(|k| k.strip_prefix(PLAY_CLAIM))
+}
+
+/// The title of a game that is known by its file.
+fn title_of(path: &str) -> Option<String> {
+    let name = Path::new(path).file_stem()?;
+    Some(name.to_string_lossy().into_owned())
 }
 
 /// The cancel flag of the archive job that runs, given back when the job ends, also when it
@@ -452,20 +540,43 @@ impl App {
             .ok_or_else(|| "this build cannot write backups".to_string())
     }
 
+    /// Claim the person's data for a backup or a restore, given back when it is dropped. Refused
+    /// while a game is open, starting or being set up for Play, or while other such work goes on.
+    /// Both locks are held for the look and the claim, `playing` first as in `begin`: whoever comes
+    /// second sees the other.
+    fn begin_data_work(&self, work: DataWork) -> Result<Busy<'_>, BackupError> {
+        let playing = self.playing.lock().unwrap();
+        let mut claims = self.installing.lock().unwrap();
+        if DataWork::of(&claims).is_some() {
+            return Err(DataWork::working());
+        }
+        if let Some(game) = playing.as_ref() {
+            return Err(work.after_game(Some(game.title.clone())));
+        }
+        if let Some(path) = set_up_path(&claims) {
+            return Err(work.after_game(title_of(path)));
+        }
+        let key = format!("{DATA_CLAIM}{}", work.name());
+        Busy::claim_in(&self.installing, &mut claims, &key).ok_or_else(DataWork::working)
+    }
+
     /// Back up settings, favorites, controls, cheats and the rest of what the user set up
-    /// (and, if chosen, saves and cover pictures). ROMs, BIOS files and cores are never
+    /// (and, if chosen, saves with the memory cards, and cover pictures). ROMs, BIOS files and cores are never
     /// included: they are big, and they are the user's own files.
     pub fn create_backup(
         &self,
         dest: &str,
         options: BackupOptions,
-    ) -> Result<BackupSummary, String> {
-        self.archive()?.create_backup(
+    ) -> Result<BackupSummary, BackupError> {
+        let _working = self.begin_data_work(DataWork::Backup)?;
+        let made = self.archive()?.create_backup(
             Path::new(dest),
             &options.includes(),
+            options.saves,
             env!("CARGO_PKG_VERSION"),
             now(),
-        )
+        );
+        Ok(made?)
     }
 
     /// What a backup file holds, before restoring it.
@@ -478,7 +589,8 @@ impl App {
     /// Restore a backup. A safety copy of the current state is made first, next to the data
     /// (`backups/before-restore-<time>.zip`), and what the app holds in memory is reloaded.
     /// A refused restore removes that copy again, so it must never have the name of another one.
-    pub fn restore_backup(&self, src: &str) -> Result<BackupSummary, String> {
+    pub fn restore_backup(&self, src: &str) -> Result<BackupSummary, BackupError> {
+        let _working = self.begin_data_work(DataWork::Restore)?;
         let archive = self.archive()?;
         let contents = self.inspect_backup(src)?;
         let copies = self.paths.data_dir().join("backups");
@@ -486,7 +598,7 @@ impl App {
             .map(|time| copies.join(format!("before-restore-{time}.zip")))
             // a link that leads nowhere has its name too
             .find(|path| std::fs::symlink_metadata(path).is_err())
-            .ok_or("no free name for the copy")?;
+            .ok_or_else(|| "no free name for the copy".to_string())?;
         let safety = archive
             .create_backup(
                 &safety,
@@ -496,6 +608,7 @@ impl App {
                     covers: contents.manifest.includes.iter().any(|i| i == "covers"),
                 }
                 .includes(),
+                true,
                 env!("CARGO_PKG_VERSION"),
                 now(),
             )
@@ -866,10 +979,9 @@ impl App {
     /// has the playing slot: for the page it is starting (PLAY-LOCK-01).
     fn set_up_for_play(&self) -> Option<PlayingView> {
         let claims = self.installing.lock().unwrap();
-        let path = claims.iter().find_map(|k| k.strip_prefix(PLAY_CLAIM))?;
-        let title = Path::new(path).file_stem()?.to_string_lossy().into_owned();
+        let path = set_up_path(&claims)?;
         Some(PlayingView {
-            title,
+            title: title_of(path)?,
             key: Some(path.to_string()),
             open: false,
         })
@@ -885,19 +997,25 @@ impl App {
     /// The options a core offers, with the saved choices. Slow (starts the runner): use a thread.
     pub fn core_options(&self, stem: &str) -> Result<Vec<CoreOptionView>, String> {
         self.check_core_name(stem)?;
+        // it starts a core in the folders of the saves and the memory cards
+        if let Some(work) = DataWork::of(&self.installing.lock().unwrap()) {
+            return Err(work.no_options());
+        }
         let runner = self.locator.runner().ok_or("runner not found")?;
         let core = self
             .locator
             .core(stem)
             .ok_or_else(|| format!("core {stem} not installed"))?;
         // a game of a system that uses this core, so cores that announce their options only
-        // after loading one (FBNeo) can tell them
+        // after loading one (FBNeo) can tell them; never one that would play on a shared card
         let settings = self.settings.lock().unwrap().clone();
         let sample = self
             .scan_all(&settings)
             .into_iter()
             .find(|g| {
-                crate::registry::by_id(&g.system).is_some_and(|s| s.all_cores().any(|c| c == stem))
+                crate::registry::by_id(&g.system).is_some_and(|s| {
+                    !backup::has_shared_card(s.id) && s.all_cores().any(|c| c == stem)
+                })
             })
             .map(|g| g.path);
         let defs = self
@@ -1684,6 +1802,10 @@ impl App {
         };
         let mut jobs = Vec::new();
         for (path, system) in games {
+            // a preview must not play on the person's only card, also not when the system is unlocked
+            if backup::has_shared_card(&system) {
+                continue;
+            }
             let rom = PathBuf::from(&path);
             let failed = self.cover_failed.lock().unwrap().contains(&path);
             let core = systems()
@@ -1834,10 +1956,18 @@ impl App {
         if !installer.pc_ready() {
             return Ok(false);
         }
-        let Some(_busy) = Busy::claim(&self.installing, &format!("pc:{path}")) else {
-            return Err(PC_BUSY.into());
+        // looked at and claimed under one lock: a backup sees the set-up, or the set-up sees it
+        let (_busy, _starting) = {
+            let mut claims = self.installing.lock().unwrap();
+            if let Some(work) = DataWork::of(&claims) {
+                return Err(work.no_play());
+            }
+            let mut claim = |key: &str| Busy::claim_in(&self.installing, &mut claims, key);
+            let Some(busy) = claim(&format!("pc:{path}")) else {
+                return Err(PC_BUSY.into());
+            };
+            (busy, claim(&format!("{PLAY_CLAIM}{path}")))
         };
-        let _starting = Busy::claim(&self.installing, &format!("{PLAY_CLAIM}{path}"));
         installer.set_pc_raw_gamepads(self.settings.lock().unwrap().pc_raw_gamepads);
         installer
             .prepare_pc_game(Path::new(path), &log)
@@ -2487,6 +2617,9 @@ impl App {
                     open.title
                 ));
             }
+            if let Some(work) = DataWork::of(&self.installing.lock().unwrap()) {
+                return Err(work.no_play());
+            }
             *playing = Some(InSlot {
                 title: name,
                 key: track.clone(),
@@ -2670,8 +2803,16 @@ impl App {
     /// The game is over: free the place and add the play time. The time is what the runner
     /// counted (the game running, not paused); a runner that reported none is timed from here.
     fn finish(&self, running: Running) {
-        *self.playing.lock().unwrap() = None;
-        self.steam_watch.forget_open();
+        // The place is free only after the play time is saved: a restore that began in between
+        // would have its library replaced by the one in memory. Freed after a panic too.
+        struct Over<'a>(&'a App);
+        impl Drop for Over<'_> {
+            fn drop(&mut self) {
+                *self.0.playing.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                self.0.steam_watch.forget_open();
+            }
+        }
+        let _over = Over(self);
         if let Some(key) = running.track {
             let secs = running
                 .played_secs

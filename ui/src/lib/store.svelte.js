@@ -12,10 +12,11 @@ import { viewFromHash, escapeTarget, overlayOpen, inField, START_VIEW } from './
 import { home, homeInput, homeStatus } from './homeState.svelte.js';
 import { messagePlace } from './dataNotices.js';
 import { dataCards, dismissDataCard, folderLinkAnswered, folderUnlinked, linkingFolder } from './dataNotices.svelte.js';
+import { backupCards, closeBackupCard } from './backupNotices.svelte.js';
 import { launchStarts, escapeClosesCard } from './quickExit.js';
 import { isSteamKey, createSteamPlays, pressSteamPlay, steamOpened } from './steamPlay.js';
 import { steamKeys, addedToast } from './steamGames.js';
-import { DEMO, RACE_LINE, alreadyOpen, applyPlaying, endPress, refusal, startPress } from './playLock.js';
+import { DEMO, RACE_LINE, alreadyOpen, applyPlaying, endPress, isWaitLine, refusal, startPress } from './playLock.js';
 
 function readLayout() {
   try {
@@ -77,7 +78,7 @@ export const app = $state({
   selecting: false, // choosing several games to remove at once
   picked: [], // paths of the chosen games
   capturing: false, // a key or button is being recorded on the Controls screen
-  dialog: null, // 'about' | 'support': a small dialog over the page
+  dialog: null, // 'about' | 'support' | 'restored': a small dialog over the page
   pcWizard: null, // the wizard that installs a Windows game, or changes the choices of one: { mode: 'install' | 'settings', game? }
   settingsTab: readSettingsTab(), // the tab of the Settings page (see settingsTabs.js); remembered
   scope: '', // system id the Settings and Controls screens edit; empty = all games
@@ -94,6 +95,7 @@ export const app = $state({
   quickExit: null, // the `quickExit` of the last game-exited while its card is shown (PC-QUICKEXIT-1, see quickExit.js)
   steamWait: null, // { id, path, title, since } while a Play press waits for Steam and the game it starts (STEAM-1, the wait card)
   launching: null, // { id, path, title } from a press of Play until its answer; { path, title, restored } when a reload found a game starting (playLock.js)
+  dataWork: null, // 'backup' | 'restore' while the backend works on it, and after a restore until the page reloads
   playEpoch: 0, // counts presses, their answers and questions to the backend: an old overview says nothing about the open game
   playing: null, // the title of the game that is open, so it can be stopped from the app
   playingPath: null, // the key of the game that is open (STEAM-1: an open game is told by its key, not its title)
@@ -166,13 +168,15 @@ export function escapeBack(e) {
 }
 
 /**
- * What has the place of the message card, see `messagePlace`: a data notice (SEC-AUDIT-1.3), 'message' for `app.quickExit`, or null.
+ * What has the place of the message card, see `messagePlace`: a data notice (SEC-AUDIT-1.3), a card about a
+ * backup or a restore (it has a `code`), 'message' for `app.quickExit`, or null.
  * `behind`: also when a Steam card of Home stands before it.
  */
 export function messageNow({ behind = false } = {}) {
   return messagePlace({
     cards: dataCards({ loaded: app.loaded, linked: !!app.overview?.rom_dir, dataDir: app.overview?.data_dir ?? '' }),
     message: !!app.quickExit,
+    own: backupCards()[0] ?? null,
     hidden: !behind && steamView.now.hideMessage,
     demoOnEmptyHome: app.view === 'home' && homeStatus.state === 'empty' && !!app.playing,
   });
@@ -182,6 +186,7 @@ export function messageNow({ behind = false } = {}) {
 export function closeMessage() {
   const at = messageNow();
   if (at === 'message') app.quickExit = null;
+  else if (at?.code) closeBackupCard(at);
   else if (at) dismissDataCard(at);
 }
 
@@ -585,7 +590,7 @@ function mayPlay(key) {
 }
 const sayOnce = (line) => toasts.some((t) => t.text === line) || toast(line);
 /** A launch the backend refused or could not do. */
-const launchFailed = (e) => (alreadyOpen(e) ? sayOnce(RACE_LINE) : toast(String(e), 'error'));
+const launchFailed = (e) => (alreadyOpen(e) ? sayOnce(RACE_LINE) : isWaitLine(e) ? sayOnce(e) : toast(String(e), 'error'));
 
 export async function play(game, slot = null) {
   if (!mayPlay(game.path)) return;

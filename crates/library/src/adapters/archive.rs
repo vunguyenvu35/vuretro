@@ -1,14 +1,14 @@
 use crate::safe_file;
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
 use std::path::Path;
 use vuretro_core::backup::{
-    missing_list, no_safety_copy, not_copied, read_missing_list, restore_target, BackupContents,
-    BackupManifest, BackupSummary, LeftOut, Why, FORMAT, LISTED, LONGEST_LIST, MISSING,
-    NOTHING_READ, NO_ROOM,
+    card, format_for, missing_list, no_safety_copy, not_copied, read_missing_list, restore_target,
+    BackupContents, BackupManifest, BackupSummary, Card, CardKept, Console, LeftOut, RestoreFailed,
+    Why, CARDS, CARD_FOLDERS, LARGEST_CARD, LISTED, LONGEST_LIST, MISSING, NOTHING_READ, NO_ROOM,
 };
 use vuretro_core::paths::Paths;
 use vuretro_core::ports::Archive;
@@ -43,6 +43,8 @@ enum Step<'a> {
     Reading(u64),
     /// The same; an error is one of the new backup.
     Writing(u64),
+    /// An old card is being put aside.
+    Keeping,
     /// Another file is in the zip.
     Added,
     /// The zip is finished.
@@ -70,6 +72,7 @@ impl ZipBackup {
         &self,
         dest: &Path,
         includes: &[&str],
+        cards: bool,
         app_version: &str,
         created: u64,
         at: &dyn Fn(Step) -> io::Result<()>,
@@ -79,18 +82,22 @@ impl ZipBackup {
             return Err("cannot create the backup file: a folder has this name".into());
         }
         safe_file::sweep_tmp(dest);
-        let manifest = BackupManifest {
-            format: FORMAT,
-            app_version: app_version.to_string(),
-            created,
-            includes: includes.iter().map(|s| s.to_string()).collect(),
-        };
         let doing = Cell::new(Doing::Opening);
         let mut made = Made::default();
         let write = |file: &mut File| {
             doing.set(Doing::Writing);
-            let manifest = serde_json::to_string_pretty(&manifest)?;
-            made = self.write_zip(file, dest, &manifest, includes, at)?;
+            let mut cards = match cards {
+                true => self.cards(at)?,
+                false => Cards::default(),
+            };
+            // one card is in memory by now, so the format says what the file will really hold
+            let manifest = serde_json::to_string_pretty(&BackupManifest {
+                format: format_for(cards.first.is_some()),
+                app_version: app_version.to_string(),
+                created,
+                includes: includes.iter().map(|s| s.to_string()).collect(),
+            })?;
+            made = self.write_zip(file, dest, &manifest, &mut cards, includes, at)?;
             if made.written.is_empty() && !made.left_out.is_empty() {
                 doing.set(Doing::NothingRead);
                 return Err(io::Error::other("nothing could be read"));
@@ -118,6 +125,7 @@ impl ZipBackup {
             older_kept: !asked,
             left_out: made.left_out,
             left_out_more: made.left_out_more,
+            cards_kept: Vec::new(),
         })
     }
 
@@ -128,6 +136,7 @@ impl ZipBackup {
         out: &mut File,
         dest: &Path,
         manifest: &str,
+        cards: &mut Cards,
         includes: &[&str],
         at: &dyn Fn(Step) -> io::Result<()>,
     ) -> io::Result<Made> {
@@ -144,6 +153,18 @@ impl ZipBackup {
         zip.start_file(MANIFEST, opts)?;
         zip.write_all(manifest.as_bytes())?;
         let mut made = Made::default();
+        let mut next = cards.first.take();
+        while let Some((card, content)) = next {
+            let name = format!("data/{}", card.rel);
+            zip.start_file(&name, opts)?;
+            at(Step::Writing(0))?;
+            zip.write_all(&content)?;
+            made.written.push((name, content.len() as u64));
+            at(Step::Added)?;
+            drop(content); // never two of them in memory
+            next = self.next_card(cards, at)?;
+        }
+        made.left_out.append(&mut cards.left_out);
         for (place, was_there) in includes
             .iter()
             .map(|place| (place, self.is_there(place)))
@@ -198,14 +219,16 @@ impl ZipBackup {
     }
 
     /// An error when one of `targets`, which a restore replaces, is there and is not in the safety
-    /// copy. What else the copy lacks is only logged: the restore does not touch it.
-    fn check_copied(&self, targets: &[&Path], safety: &Path) -> Result<(), String> {
-        let (held, lacks, more) = self.held_by(safety).map_err(|e| {
-            log::warn!("the copy before a restore cannot be read: {e}");
-            no_safety_copy("")
-        })?;
+    /// copy (`held`). What else the copy lacks is only logged: the restore does not touch it. The
+    /// `cards` of the restore have their own rule.
+    fn check_copied(
+        &self,
+        targets: &[&Path],
+        cards: &[&str],
+        (held, lacks, more): &(HashSet<String>, Vec<LeftOut>, usize),
+        lost: &mut Vec<LeftOut>,
+    ) -> Result<(), String> {
         let mut same = None; // looked up only when a name is not enough
-        let mut lost: Vec<LeftOut> = Vec::new();
         for target in targets {
             let Some(rel) = self.rel(target) else {
                 continue;
@@ -227,32 +250,328 @@ impl ZipBackup {
             }
             // the copy knows best why, and names a folder once
             let above = |l: &&LeftOut| {
-                rel.strip_prefix(&l.file)
+                rel.strip_prefix(&l.path)
                     .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
             };
             let told = lacks.iter().find(above).cloned();
             let Some(told) = told.or_else(|| LeftOut::new(&rel, folder, why)) else {
                 continue;
             };
-            if !lost.iter().any(|l| l.file == told.file) {
-                lost.push(told);
+            if !lost.iter().any(|l| l.path == told.path) {
+                // with the full path, to show it in its folder
+                lost.extend(self.left_out(&told.path, told.folder, told.why));
             }
         }
         if !lost.is_empty() {
-            return Err(not_copied(&lost));
+            return Err(not_copied(lost));
         }
-        if !lacks.is_empty() || more > 0 {
-            let places: Vec<&str> = lacks.iter().map(|l| l.place.as_str()).take(5).collect();
-            let line = format!(
-                "{} backups: the copy before a restore lacks {} place(s) that the restore does not change: {}\n",
-                httpdate::fmt_http_date(std::time::SystemTime::now()),
-                lacks.len() + more,
-                places.join(", ")
-            );
-            // a log that cannot be written stops no restore
-            let _ = super::store::append_log(&self.paths, &line);
+        let untouched = lacks.iter().filter(|l| !cards.contains(&l.path.as_str()));
+        let places: Vec<&str> = untouched.map(|l| l.place.as_str()).collect();
+        if !places.is_empty() || *more > 0 {
+            self.log(&format!(
+                "the copy before a restore lacks {} place(s) that the restore does not change: {}",
+                places.len() + more,
+                places[..places.len().min(5)].join(", ")
+            ));
         }
         Ok(())
+    }
+
+    /// Whatever stops the restore, the answer has the old cards that were put aside by then.
+    fn restore(
+        &self,
+        src: &Path,
+        safety: &Path,
+        at: &dyn Fn(Step) -> io::Result<()>,
+    ) -> Result<BackupSummary, RestoreFailed> {
+        let mut done = BackupSummary {
+            path: src.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let mut left_out = Vec::new();
+        match self.restore_into(&mut done, &mut left_out, src, safety, at) {
+            Ok(()) => Ok(done),
+            Err(text) => {
+                let cards_kept = done.cards_kept;
+                Err(RestoreFailed {
+                    text,
+                    cards_kept,
+                    left_out,
+                })
+            }
+        }
+    }
+
+    fn restore_into(
+        &self,
+        done: &mut BackupSummary,
+        lost: &mut Vec<LeftOut>,
+        src: &Path,
+        safety: &Path,
+        at: &dyn Fn(Step) -> io::Result<()>,
+    ) -> Result<(), String> {
+        let file = File::open(src).map_err(|e| err("cannot open the file", e))?;
+        let mut zip = zip::ZipArchive::new(file).map_err(|e| err("cannot read the backup", e))?;
+        if zip.len() > MAX_ENTRIES {
+            return Err("this backup has too many files".into());
+        }
+        // anything that is not a safe, allowed path inside the data folder is skipped
+        let mut entries = Vec::new();
+        let mut cards = Vec::new();
+        for i in 0..zip.len() {
+            let entry = zip.by_index(i).map_err(|e| e.to_string())?;
+            if !entry.is_file() {
+                continue;
+            }
+            // a name that cannot be read is no safe path either: skipped like any other
+            let name = entry.name().map(|n| n.into_owned()).ok();
+            let Some(rel) = name.as_deref().and_then(restore_target) else {
+                continue;
+            };
+            // a card is judged by itself, and does not stop the rest
+            if let Some(card) = name.as_deref().and_then(|n| card(n.strip_prefix("data/")?)) {
+                cards.push((i, card));
+                continue;
+            }
+            if entry.size() > MAX_ENTRY {
+                let name = name.unwrap_or_default();
+                return Err(format!("{name} is too large for a backup"));
+            }
+            entries.push((i, self.paths.data_dir().join(rel)));
+        }
+        // before anything is written, also a mark in a folder
+        let targets: Vec<&Path> = entries.iter().map(|(_, target)| target.as_path()).collect();
+        let held = self.held_by(safety).map_err(|e| {
+            log::warn!("the copy before a restore cannot be read: {e}");
+            no_safety_copy("")
+        });
+        let checked = held.and_then(|held| {
+            let cards: Vec<&str> = cards.iter().map(|(_, card)| card.rel).collect();
+            self.check_copied(&targets, &cards, &held, lost)
+                .map(|()| held.0)
+        });
+        let held = checked.inspect_err(|_| {
+            // nothing was changed, so this copy holds only what is there; its name was a free one
+            if let Err(e) = std::fs::remove_file(safety) {
+                log::warn!("the copy before a refused restore stays: {e}");
+            }
+        })?;
+        // the settings name the linked folder: they are read first and written last, so a restore
+        // that stops halfway leaves the old ones, and the games of a folder that the new ones do
+        // not name are protected before anything changes (SEC-AUDIT-1.3, R14)
+        let (library, settings) = (self.paths.library_file(), self.paths.settings_file());
+        let mut new_settings = Vec::new();
+        for (i, _) in entries.iter().filter(|(_, target)| *target == settings) {
+            new_settings.clear(); // of two entries the last one counts
+            let entry = zip.by_index(*i).map_err(|e| e.to_string())?;
+            entry
+                .take(MAX_ENTRY)
+                .read_to_end(&mut new_settings)
+                .map_err(|e| {
+                    err(
+                        "the settings in the backup cannot be read, nothing was restored",
+                        e,
+                    )
+                })?;
+        }
+        if entries.iter().any(|(_, target)| *target == settings) {
+            super::store::protect_before_new_settings(&self.paths, &new_settings).map_err(|e| {
+                err("the folders of the Windows games of the linked folder could not be protected, nothing was restored", e)
+            })?;
+        }
+        // before all other files: when one cannot be written, everything else is as it was
+        for (i, card) in cards {
+            let not_restored = match card_in(&mut zip, i, card) {
+                None => Some((false, Why::Damaged)),
+                Some(content) => {
+                    let size = content.len() as u64;
+                    let put =
+                        self.put_card(card, &content, &held, safety, &mut done.cards_kept, at);
+                    let not_put = put.map_err(|e| err(&format!("cannot write {}", card.rel), e))?;
+                    if not_put.is_none() {
+                        done.files += 1;
+                        done.bytes += size;
+                    }
+                    not_put
+                }
+            };
+            if let Some((folder, why)) = not_restored {
+                self.log(&format!(
+                    "the memory card {} was not restored: {why:?}",
+                    card.rel
+                ));
+                done.left_out.extend(match why {
+                    // nothing on this computer is wrong
+                    Why::Damaged => LeftOut::new(card.rel, folder, why),
+                    _ => self.left_out(card.rel, folder, why),
+                });
+            }
+        }
+        let last = |target: &Path| match target {
+            t if t == settings => 2,
+            t if t == library => 1,
+            _ => 0,
+        };
+        entries.sort_by_key(|(_, target)| last(target)); // keeps the order of the others
+
+        for (i, target) in entries {
+            let mut entry = zip.by_index(i).map_err(|e| e.to_string())?.take(MAX_ENTRY);
+            let cannot_write = |e| err(&format!("cannot write {}", target.display()), e);
+            if target == settings {
+                safe_file::replace(&settings, |f| f.write_all(&new_settings))
+                    .map_err(cannot_write)?;
+                done.bytes += new_settings.len() as u64;
+            } else if target == library {
+                safe_file::replace(&library, |f| {
+                    done.bytes += std::io::copy(&mut entry, f)?;
+                    Ok(())
+                })
+                .map_err(cannot_write)?;
+            } else {
+                if let Some(dir) = target.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| err("cannot create a folder", e))?;
+                }
+                let mut out = File::create(&target).map_err(cannot_write)?;
+                done.bytes += std::io::copy(&mut entry, &mut out)
+                    .map_err(|e| err("cannot restore a file", e))?;
+            }
+            done.files += 1;
+        }
+        Ok(())
+    }
+
+    /// Puts a whole card in its place, or says what is in the way; an error is one of writing it.
+    /// The card that is there is not lost: the safety copy holds it, or it is put aside first.
+    fn put_card(
+        &self,
+        card: Card,
+        content: &[u8],
+        held: &HashSet<String>,
+        safety: &Path,
+        cards_kept: &mut Vec<CardKept>,
+        at: &dyn Fn(Step) -> io::Result<()>,
+    ) -> io::Result<Option<(bool, Why)>> {
+        let target = self.paths.data_dir().join(card.rel);
+        if let Some(in_the_way) = self.in_the_way_of(card) {
+            return Ok(Some(in_the_way));
+        }
+        // a good card of exactly this name is in the copy; of any other file this is the last one
+        if !held.contains(card.rel) && self.is_there(card.rel) {
+            match self.put_aside(card, &target, safety, at) {
+                Ok(kept) => {
+                    self.log(&format!(
+                        "the memory card {} that was there is now backups/{}",
+                        card.rel, kept.kept
+                    ));
+                    cards_kept.push(kept);
+                }
+                Err(e) => {
+                    log::warn!("the old {} cannot be put aside: {e}", card.rel);
+                    return Ok(Some((false, Why::NotKept)));
+                }
+            }
+        }
+        safe_file::replace(&target, |file| {
+            let mut written = 0;
+            for part in content.chunks(64 * 1024) {
+                at(Step::Writing(written))?;
+                file.write_all(part)?;
+                written += part.len() as u64;
+            }
+            Ok(())
+        })?;
+        Ok(None)
+    }
+
+    /// What makes it impossible to put a card in its place: a link there or on the way, which could
+    /// lead out of the data folder, or something that is no file.
+    fn in_the_way_of(&self, card: Card) -> Option<(bool, Why)> {
+        let mut path = self.paths.data_dir().to_path_buf();
+        let mut parts = card.rel.split('/').peekable();
+        while let Some(part) = parts.next() {
+            path.push(part);
+            let is_card = parts.peek().is_none();
+            match std::fs::symlink_metadata(&path) {
+                Ok(m) if m.is_symlink() => return Some((false, Why::Link)),
+                Ok(m) if m.is_dir() && is_card => return Some((true, Why::NotFile)),
+                Ok(m) if m.is_dir() || (is_card && m.is_file()) => {}
+                Ok(_) => return Some((false, Why::NotFile)),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
+                Err(_) => return Some((false, Why::Unreadable)),
+            }
+        }
+        None
+    }
+
+    /// Copies the file in the place of a card into `backups`, under the time of the safety copy.
+    /// A name in other case, which a Mac takes for the same, is made right: a file that replaces
+    /// another one gets the old spelling, and then the next backup would not know the card.
+    fn put_aside(
+        &self,
+        card: Card,
+        target: &Path,
+        safety: &Path,
+        at: &dyn Fn(Step) -> io::Result<()>,
+    ) -> io::Result<CardKept> {
+        let folder = target.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let mut name = None;
+        for entry in std::fs::read_dir(folder)? {
+            let found = entry?.file_name();
+            if found == card.file() {
+                name = Some(found);
+                break;
+            }
+            if found.eq_ignore_ascii_case(card.file()) {
+                name = Some(found);
+            }
+        }
+        let name = name.ok_or(io::ErrorKind::NotFound)?;
+        let old = folder.join(&name);
+
+        let stem = safety.file_stem().unwrap_or_default().to_string_lossy();
+        let time = stem.strip_prefix("before-restore-").unwrap_or(&stem);
+        let backups = self.paths.data_dir().join("backups");
+        std::fs::create_dir_all(&backups)?;
+        let mut from = File::open(&old)?;
+        let mut n = 1;
+        let (kept, path, mut to) = loop {
+            let number = match n {
+                1 => String::new(),
+                n => format!("-{n}"),
+            };
+            let kept = format!("before-restore-{time}{number}-{}", name.to_string_lossy());
+            let path = backups.join(&kept);
+            match File::options().write(true).create_new(true).open(&path) {
+                Ok(file) => break (kept, path, file),
+                Err(e) if std::fs::symlink_metadata(&path).is_err() => return Err(e),
+                Err(_) => n += 1, // the name is taken
+            }
+        };
+        let done = at(Step::Keeping)
+            .and_then(|()| io::copy(&mut from, &mut to))
+            .and_then(|_| safe_file::sync(&to))
+            .and_then(|()| match name == card.file() {
+                true => Ok(()),
+                false => std::fs::rename(&old, target),
+            });
+        drop(to);
+        if let Err(e) = done {
+            // the old card is still in its place
+            let _ = std::fs::remove_file(&path);
+            return Err(e);
+        }
+        Ok(CardKept {
+            console: card.console,
+            file: card.file().to_string(),
+            kept,
+            show: path.to_string_lossy().into_owned(),
+        })
+    }
+
+    /// A line in `logs/data.log`. A log that cannot be written stops nothing.
+    fn log(&self, what: &str) {
+        let now = httpdate::fmt_http_date(std::time::SystemTime::now());
+        let _ = super::store::append_log(&self.paths, &format!("{now} backups: {what}\n"));
     }
 
     /// The files a backup holds, by their path in the data folder, and what it says it lacks.
@@ -290,6 +609,95 @@ impl ZipBackup {
             path.to_string_lossy().into_owned()
         });
         LeftOut::new(rel, folder, why).map(|l| LeftOut { show, ..l })
+    }
+
+    /// The memory cards that are there, with the first good one read. Their folders are listed and
+    /// the names compared: a Mac also answers to a name in other case, and then it is no card.
+    fn cards(&self, at: &dyn Fn(Step) -> io::Result<()>) -> io::Result<Cards> {
+        let mut cards = Cards::default();
+        let mut good = Vec::new();
+        for (console, folder) in CARD_FOLDERS {
+            let path = self.paths.data_dir().join(folder);
+            let on_the_way = path
+                .ancestors()
+                .take_while(|dir| *dir != self.paths.data_dir());
+            let links: Vec<&Path> = on_the_way.filter(|dir| dir.is_symlink()).collect();
+            let linked = !links.is_empty();
+            let mut found = HashMap::new();
+            let listed = std::fs::read_dir(&path).and_then(|all| {
+                for entry in all {
+                    let entry = entry?;
+                    found.insert(entry.file_name(), entry);
+                }
+                Ok(())
+            });
+            let not_listed = match listed.map_err(|e| e.kind()) {
+                Ok(()) => None,
+                // behind a link that leads somewhere there may just be no cards
+                Err(io::ErrorKind::NotFound) if links.iter().all(|link| link.exists()) => None,
+                // not "away": to connect a drive would not help, a link to cards is not followed
+                Err(_) if linked => Some(Why::Link),
+                Err(io::ErrorKind::NotADirectory) => None,
+                Err(_) => Some(Why::Unreadable),
+            };
+            if let Some(why) = not_listed {
+                cards.left_out.extend(self.left_out(folder, true, why));
+            }
+            for card in CARDS.into_iter().filter(|card| card.console == console) {
+                let Some(entry) = found.get(OsStr::new(card.file())) else {
+                    continue;
+                };
+                let (folder, why) = match entry.metadata() {
+                    _ if linked => (false, Why::Link),
+                    Ok(m) if m.is_symlink() => (false, Why::Link),
+                    Ok(m) if !m.is_file() => (m.is_dir(), Why::NotFile),
+                    Ok(m) if !card.good_size(m.len()) => (false, Why::Size),
+                    Ok(_) => {
+                        good.push(card);
+                        continue;
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue, // removed meanwhile
+                    Err(_) => (false, Why::Unreadable),
+                };
+                cards.left_out.extend(self.left_out(card.rel, folder, why));
+            }
+        }
+        cards.others = good.into_iter();
+        cards.first = self.next_card(&mut cards, at)?;
+        Ok(cards)
+    }
+
+    /// The next card that can be read and is whole; the ones before it are told.
+    fn next_card(
+        &self,
+        cards: &mut Cards,
+        at: &dyn Fn(Step) -> io::Result<()>,
+    ) -> io::Result<Option<(Card, Vec<u8>)>> {
+        for card in cards.others.by_ref() {
+            let path = self.paths.data_dir().join(card.rel);
+            at(Step::Opening(&path))?;
+            let mut content = Vec::new();
+            let read = File::open(&path).and_then(|file| {
+                at(Step::Reading(0))?;
+                file.take(LARGEST_CARD + 1).read_to_end(&mut content)
+            });
+            let why = match read {
+                Ok(size) if card.good_size(size as u64) => return Ok(Some((card, content))),
+                Ok(_) => Why::Size,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    if path.parent().is_some_and(Path::exists) {
+                        continue; // removed since it was listed: nobody misses it
+                    }
+                    Why::Unreadable // its folder went meanwhile
+                }
+                Err(e) => {
+                    log::warn!("not in the backup: {}: {e}", card.rel);
+                    Why::Unreadable
+                }
+            };
+            cards.left_out.extend(self.left_out(card.rel, false, why));
+        }
+        Ok(None)
     }
 
     /// What is in a covered place, in the order of the names. The place itself may be a link, as
@@ -399,6 +807,20 @@ fn identity(path: &Path) -> Option<std::path::PathBuf> {
     std::fs::canonicalize(path).ok()
 }
 
+/// The whole card in the `i`th entry of a backup; none when it is damaged in any way.
+fn card_in(zip: &mut zip::ZipArchive<File>, i: usize, card: Card) -> Option<Vec<u8>> {
+    let entry = zip.by_index(i).ok()?;
+    let size = entry.size();
+    if !card.good_size(size) {
+        return None;
+    }
+    let mut content = Vec::new();
+    // at its end the check sum is compared; one byte more than it says is enough to know
+    let read = entry.take(size + 1).read_to_end(&mut content);
+    let whole = read.is_ok_and(|read| read as u64 == size);
+    whole.then_some(content)
+}
+
 /// What a backup says it lacks, and how many more: see [`read_missing_list`].
 fn missing_in(zip: &mut zip::ZipArchive<File>) -> (Vec<LeftOut>, usize) {
     let entry = match zip.by_name(MISSING) {
@@ -410,6 +832,16 @@ fn missing_in(zip: &mut zip::ZipArchive<File>) -> (Vec<LeftOut>, usize) {
         Ok(_) => read_missing_list(&text),
         Err(_) => read_missing_list(b""),
     }
+}
+
+/// The memory cards for a new zip.
+#[derive(Default)]
+struct Cards {
+    /// Read before the zip is begun: with it, the backup surely holds a card.
+    first: Option<(Card, Vec<u8>)>,
+    /// They look good, and are read one after the other when they are written.
+    others: std::vec::IntoIter<Card>,
+    left_out: Vec<LeftOut>,
 }
 
 /// What a covered place has, by its path in the data folder with `/`.
@@ -591,10 +1023,11 @@ impl Archive for ZipBackup {
         &self,
         dest: &Path,
         includes: &[&str],
+        cards: bool,
         app_version: &str,
         created: u64,
     ) -> Result<BackupSummary, String> {
-        self.create(dest, includes, app_version, created, &|_| Ok(()))
+        self.create(dest, includes, cards, app_version, created, &|_| Ok(()))
     }
 
     fn inspect_backup(&self, src: &Path) -> Result<BackupContents, String> {
@@ -614,107 +1047,25 @@ impl Archive for ZipBackup {
             .map_err(|_| "the backup manifest is damaged".to_string())?;
         drop(entry);
         let (missing, missing_more) = missing_in(&mut zip);
+        let mut cards: Vec<Console> = Vec::new();
+        for card in CARDS {
+            let good = zip
+                .by_name(&format!("data/{}", card.rel))
+                .is_ok_and(|entry| entry.is_file() && card.good_size(entry.size()));
+            if good && !cards.contains(&card.console) {
+                cards.push(card.console);
+            }
+        }
         Ok(BackupContents {
             manifest,
+            cards,
             missing,
             missing_more,
         })
     }
 
-    fn restore_backup(&self, src: &Path, safety: &Path) -> Result<BackupSummary, String> {
-        let file = File::open(src).map_err(|e| err("cannot open the file", e))?;
-        let mut zip = zip::ZipArchive::new(file).map_err(|e| err("cannot read the backup", e))?;
-        if zip.len() > MAX_ENTRIES {
-            return Err("this backup has too many files".into());
-        }
-        // anything that is not a safe, allowed path inside the data folder is skipped
-        let mut entries = Vec::new();
-        for i in 0..zip.len() {
-            let entry = zip.by_index(i).map_err(|e| e.to_string())?;
-            if !entry.is_file() {
-                continue;
-            }
-            // a name that cannot be read is no safe path either: skipped like any other
-            let name = entry.name().map(|n| n.into_owned()).ok();
-            let Some(rel) = name.as_deref().and_then(restore_target) else {
-                continue;
-            };
-            if entry.size() > MAX_ENTRY {
-                return Err(format!(
-                    "{} is too large for a backup",
-                    name.unwrap_or_default()
-                ));
-            }
-            entries.push((i, self.paths.data_dir().join(rel)));
-        }
-        // before anything is written, also a mark in a folder
-        let targets: Vec<&Path> = entries.iter().map(|(_, target)| target.as_path()).collect();
-        self.check_copied(&targets, safety).inspect_err(|_| {
-            // nothing was changed, so this copy holds only what is there; its name was a free one
-            if let Err(e) = std::fs::remove_file(safety) {
-                log::warn!("the copy before a refused restore stays: {e}");
-            }
-        })?;
-        // the settings name the linked folder: they are read first and written last, so a restore
-        // that stops halfway leaves the old ones, and the games of a folder that the new ones do
-        // not name are protected before anything changes (SEC-AUDIT-1.3, R14)
-        let (library, settings) = (self.paths.library_file(), self.paths.settings_file());
-        let mut new_settings = Vec::new();
-        for (i, _) in entries.iter().filter(|(_, target)| *target == settings) {
-            new_settings.clear(); // of two entries the last one counts
-            let entry = zip.by_index(*i).map_err(|e| e.to_string())?;
-            entry
-                .take(MAX_ENTRY)
-                .read_to_end(&mut new_settings)
-                .map_err(|e| {
-                    err(
-                        "the settings in the backup cannot be read, nothing was restored",
-                        e,
-                    )
-                })?;
-        }
-        if entries.iter().any(|(_, target)| *target == settings) {
-            super::store::protect_before_new_settings(&self.paths, &new_settings).map_err(|e| {
-                err("the folders of the Windows games of the linked folder could not be protected, nothing was restored", e)
-            })?;
-        }
-        let last = |target: &Path| match target {
-            t if t == settings => 2,
-            t if t == library => 1,
-            _ => 0,
-        };
-        entries.sort_by_key(|(_, target)| last(target)); // keeps the order of the others
-
-        let (mut files, mut bytes) = (0usize, 0u64);
-        for (i, target) in entries {
-            let mut entry = zip.by_index(i).map_err(|e| e.to_string())?.take(MAX_ENTRY);
-            let cannot_write = |e| err(&format!("cannot write {}", target.display()), e);
-            if target == settings {
-                safe_file::replace(&settings, |f| f.write_all(&new_settings))
-                    .map_err(cannot_write)?;
-                bytes += new_settings.len() as u64;
-            } else if target == library {
-                safe_file::replace(&library, |f| {
-                    bytes += std::io::copy(&mut entry, f)?;
-                    Ok(())
-                })
-                .map_err(cannot_write)?;
-            } else {
-                if let Some(dir) = target.parent() {
-                    std::fs::create_dir_all(dir).map_err(|e| err("cannot create a folder", e))?;
-                }
-                let mut out = File::create(&target).map_err(cannot_write)?;
-                bytes += std::io::copy(&mut entry, &mut out)
-                    .map_err(|e| err("cannot restore a file", e))?;
-            }
-            files += 1;
-        }
-        Ok(BackupSummary {
-            path: src.to_string_lossy().into_owned(),
-            files,
-            bytes,
-            ..Default::default()
-        })
+    fn restore_backup(&self, src: &Path, safety: &Path) -> Result<BackupSummary, RestoreFailed> {
+        self.restore(src, safety, &|_| Ok(()))
     }
 
     fn write_text(&self, dest: &Path, text: &str) -> Result<(), String> {
@@ -726,7 +1077,11 @@ impl Archive for ZipBackup {
 }
 
 #[cfg(test)]
+mod cards;
+#[cfg(test)]
 mod incomplete;
+#[cfg(test)]
+mod restore_cards;
 
 #[cfg(test)]
 impl ZipBackup {
@@ -734,8 +1089,8 @@ impl ZipBackup {
     fn restore_after_copy(&self, src: &Path) -> Result<BackupSummary, String> {
         let dir = tempfile::tempdir().unwrap();
         let copy = dir.path().join("copy.zip");
-        self.create_backup(&copy, vuretro_core::backup::ALLOWED, "1", 1)?;
-        self.restore_backup(src, &copy)
+        self.create_backup(&copy, vuretro_core::backup::ALLOWED, true, "1", 1)?;
+        self.restore_backup(src, &copy).map_err(|e| e.text)
     }
 }
 
@@ -781,6 +1136,7 @@ mod tests {
             .create_backup(
                 &dest,
                 &["settings.json", "library.json", "config", "saves"],
+                true,
                 "9.9",
                 123,
             )
@@ -800,7 +1156,7 @@ mod tests {
         let m = b.inspect_backup(&dest).unwrap().manifest;
         assert_eq!(
             (m.format, m.app_version.as_str(), m.created),
-            (FORMAT, "9.9", 123)
+            (1, "9.9", 123)
         );
     }
 
@@ -815,7 +1171,7 @@ mod tests {
         }
         let dest = dir.path().join("b.zip");
         ZipBackup::new(Paths::new(&src))
-            .create_backup(&dest, &["covers"], "1", 1)
+            .create_backup(&dest, &["covers"], true, "1", 1)
             .unwrap();
         assert_eq!(names(&dest), ["data/covers/zelda.png", "manifest.json"]);
     }
@@ -840,7 +1196,7 @@ mod tests {
         }
         let dest = dir.path().join("b.zip");
         ZipBackup::new(Paths::new(&src))
-            .create_backup(&dest, &["saves"], "1", 1)
+            .create_backup(&dest, &["saves"], true, "1", 1)
             .unwrap();
         let fresh = dir.path().join("fresh");
         let s = ZipBackup::new(Paths::new(&fresh))
@@ -862,6 +1218,7 @@ mod tests {
             .create_backup(
                 &dest,
                 &["settings.json", "config", "saves", "covers"],
+                true,
                 "1",
                 1,
             )
@@ -955,7 +1312,9 @@ mod tests {
         // a directory where the file should go makes the create fail up front
         let dest = dir.path().join("blocked");
         std::fs::create_dir_all(&dest).unwrap();
-        assert!(b.create_backup(&dest, &["settings.json"], "1", 1).is_err());
+        assert!(b
+            .create_backup(&dest, &["settings.json"], true, "1", 1)
+            .is_err());
         assert!(dest.is_dir());
     }
 
@@ -994,7 +1353,7 @@ mod tests {
                 self.at("out/b.zip")
             }
             fn make(&self) -> Result<BackupSummary, String> {
-                self.backup.create_backup(&self.dest(), &ALL, "1", 1)
+                self.backup.create_backup(&self.dest(), &ALL, true, "1", 1)
             }
             /// The only file in the folder is the older one, as it was.
             #[track_caller]
@@ -1056,7 +1415,7 @@ mod tests {
                     Step::Written(_) => Err(io::Error::other("made up")),
                     _ => Ok(()),
                 };
-                let made = b.backup.create(&b.dest(), &ALL, "1", 1, &fails);
+                let made = b.backup.create(&b.dest(), &ALL, true, "1", 1, &fails);
                 let e = made.unwrap_err();
                 assert!(e.starts_with("made up"), "{e}");
                 assert_eq!(e.ends_with(&format!("\n{UNCHANGED}")), older, "{e}");
@@ -1079,7 +1438,10 @@ mod tests {
                         Step::Added if at_the_end => Ok(()),
                         _ => Err(io::ErrorKind::StorageFull.into()),
                     };
-                    let e = b.backup.create(&b.dest(), &ALL, "1", 1, &full).unwrap_err();
+                    let e = b
+                        .backup
+                        .create(&b.dest(), &ALL, true, "1", 1, &full)
+                        .unwrap_err();
                     assert_eq!(e, FULL[usize::from(!older)]);
                     if older {
                         b.older_is_whole();
@@ -1144,7 +1506,7 @@ mod tests {
                         }
                         Ok(())
                     };
-                    let made = b.backup.create(&b.dest(), &ALL, "1", 1, &spoilt);
+                    let made = b.backup.create(&b.dest(), &ALL, true, "1", 1, &spoilt);
                     let e = made.expect_err(&format!("spoil {n}"));
                     assert_eq!(e, NOT_READ[usize::from(!older)], "spoil {n}");
                     if older {
@@ -1184,7 +1546,7 @@ mod tests {
                     Step::Written(file) => rewrite(file, zip),
                     _ => Ok(()),
                 };
-                let made = b.backup.create(&b.dest(), &ALL, "1", 1, &swap);
+                let made = b.backup.create(&b.dest(), &ALL, true, "1", 1, &swap);
                 assert_eq!(made.unwrap_err(), NOT_READ[0], "zip {n}");
                 b.older_is_whole();
             }
@@ -1212,7 +1574,10 @@ mod tests {
                 assert_eq!(std::fs::read(b.dest())?, OLD);
                 Ok(())
             };
-            let s = b.backup.create(&b.dest(), &ALL, "1", 1, &look).unwrap();
+            let s = b
+                .backup
+                .create(&b.dest(), &ALL, true, "1", 1, &look)
+                .unwrap();
             assert_eq!(files_in(&b.at("out")), ["b.zip"]);
             let mut zip = zip::ZipArchive::new(File::open(b.dest()).unwrap()).unwrap();
             assert_eq!(zip.len(), s.files + 1);
@@ -1278,7 +1643,7 @@ mod tests {
             }
             for dest in places {
                 std::fs::write(b.at("data/saves/b.zip"), OLD).unwrap();
-                let s = b.backup.create_backup(&dest, &ALL, "1", 1).unwrap();
+                let s = b.backup.create_backup(&dest, &ALL, true, "1", 1).unwrap();
                 assert_eq!(s.files, 5, "{:?}", names(&dest));
                 assert!(!names(&dest).iter().any(|n| n.contains("b.zip")));
             }

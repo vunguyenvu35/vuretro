@@ -113,7 +113,7 @@ pub fn cut(text: &str, room: usize) -> &str {
 
 /// Forces the file to the disk. Some drives, mostly in a network, do not know the full sync: the
 /// plain one must do there, and a drive that knows none is written to as before.
-fn sync(file: &File) -> io::Result<()> {
+pub fn sync(file: &File) -> io::Result<()> {
     sync_with(|| file.sync_all(), || plain_sync(file))
 }
 

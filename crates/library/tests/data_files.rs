@@ -556,7 +556,7 @@ fn a_backup_does_not_hold_the_copies() {
         covers: true,
     };
     ZipBackup::new(b.1.clone())
-        .create_backup(&zip, &all.includes(), "0", 0)
+        .create_backup(&zip, &all.includes(), true, "0", 0)
         .unwrap();
     let mut zip = zip::ZipArchive::new(fs::File::open(zip).unwrap()).unwrap();
     let names: Vec<String> = (0..zip.len())

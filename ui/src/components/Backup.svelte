@@ -1,16 +1,17 @@
 <script>
   import { api } from '../lib/api.js';
+  import { backupMade, restoreDone, restoreStopped } from '../lib/backupNotices.svelte.js';
   import { restoringData } from '../lib/dataNotices.svelte.js';
   import { app } from '../lib/store.svelte.js';
   import { toast, confirmDialog } from '../lib/ui.svelte.js';
   import { backupFileName, formatBytes } from '../lib/layout.js';
-  import { notAllText, missingLine } from '../lib/backupText.js';
+  import { beforeGame, question, refused } from '../lib/backupText.js';
 
   let saves = $state(true);
   let covers = $state(false);
   let busy = $state(false);
 
-  /** These texts have several lines to act on (screen spec of BACKUP-SYSTEM-1, 3c, until B5). */
+  /** These errors have several lines to act on (screen spec of BACKUP-SYSTEM-1, 3b and 3c). */
   const LONG_ERROR = 20000;
 
   async function run(job, errorMs) {
@@ -18,49 +19,63 @@
     try {
       await job();
     } catch (e) {
-      toast(String(e), 'error', errorMs);
+      const { text, kind } = refused(e);
+      toast(text, kind, kind === 'error' ? errorMs : undefined);
     }
     busy = false;
   }
 
+  /** Back up or Restore (`work`): not during a game, which is said before a file window opens. */
+  function start(work, job) {
+    const no = beforeGame(app, work);
+    if (no) toast(no);
+    else run(job, LONG_ERROR);
+  }
+
+  /** While `call` works no game can be played (REQ-BACKUP-07c). */
+  async function working(work, call) {
+    app.dataWork = work;
+    try {
+      return await call();
+    } catch (e) {
+      app.dataWork = null;
+      throw e;
+    }
+  }
+
   const backUp = () =>
-    run(async () => {
+    start('backup', async () => {
       const dest = await api.pickSavePath('Save a backup', backupFileName(), 'zip', 'Vuretro backup');
       if (!dest) return;
-      const s = await api.createBackup(dest, saves, covers);
-      const lacks = notAllText(s);
-      if (lacks) toast(lacks, 'error', LONG_ERROR);
-      else toast(`Backup saved: ${s.files} files, ${formatBytes(s.bytes)}\n${s.path}`);
-    }, LONG_ERROR);
+      const s = await working('backup', () => api.createBackup(dest, saves, covers));
+      app.dataWork = null;
+      if (!backupMade(s)) toast(`Backup saved: ${s.files} files, ${formatBytes(s.bytes)}\n${s.path}`);
+    });
 
   const restore = () =>
-    run(async () => {
+    start('restore', async () => {
       const src = await api.pickBackupFile();
       if (!src) return;
       const m = await api.inspectBackup(src);
-      const when = new Date(m.created * 1000).toLocaleString();
       const ok = await confirmDialog({
         title: 'Restore this backup?',
-        message: [
-          `• Made on ${when} by Vuretro ${m.app_version}.`,
-          `• Replaces your current settings, favorites, collections, controls, cheats and${m.includes.includes('saves') ? ' saves' : ' (no saves in this backup)'} with the ones in the backup.`,
-          missingLine(m),
-          '• Your games, BIOS files and cores are not touched.',
-          '• A copy of what you have now is saved first, in the "backups" folder of the Vuretro data folder.',
-        ].filter(Boolean).join('\n'),
+        ...question(m, new Date(m.created * 1000).toLocaleString()),
         confirmLabel: 'Restore',
         danger: true,
       });
       if (!ok) return;
       // what waits to be saved is dropped by the restore: the page must not call that saved
       restoringData(true);
-      const s = await api.restoreBackup(src).catch((e) => {
+      const s = await working('restore', () => api.restoreBackup(src)).catch((e) => {
         restoringData(false);
+        restoreStopped(e?.cards_kept);
         throw e;
       });
+      // `dataWork` stays until the reload: a game must not start in between
+      if (!restoreDone(s)) return void (app.dialog = 'restored');
       toast(`Restored ${s.files} files. Reloading…`);
       setTimeout(() => location.reload(), 900);
-    }, LONG_ERROR);
+    });
 
   const exportCsv = () =>
     run(async () => {
@@ -77,11 +92,11 @@
     <div class="txt">
       <div class="t">Back up</div>
       <div class="d">
-        Saves your settings, favorites, collections, controls, cheats and game names into one file. Your games and BIOS files are not
-        included: they are large and already yours.
+        Saves your settings, favorites, collections, controls, cheats and game names in one file. Not in it: games, BIOS files, and the
+        saves of Windows, Steam and native games.
       </div>
       <div class="opts">
-        <label><input type="checkbox" bind:checked={saves} /> Game saves and save states</label>
+        <label><input type="checkbox" bind:checked={saves} /> <span>Saves and save states of console games <span class="quiet">(and Dreamcast and PS2 memory cards, if you have any)</span></span></label>
         <label><input type="checkbox" bind:checked={covers} /> Cover pictures <span class="muted">(large; previews can be made again)</span></label>
       </div>
     </div>
@@ -114,4 +129,5 @@
   .opts { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; font-size: 13px; }
   .opts label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   .muted { color: var(--faint); }
+  .quiet { color: var(--muted); }
 </style>

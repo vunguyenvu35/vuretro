@@ -184,12 +184,14 @@ export function createDataNotices() {
 
 /**
  * What has the place of the message card: a card of `cards`, 'message' (quick exit, a failed Play or opening), or null. `hidden`: a
- * Steam card of Home has the place. `demoOnEmptyHome`: Home without games has no place for a data notice while the demo is open.
+ * Steam card of Home has the place. `own`: the card about a backup or a restore that is due (BACKUP-SYSTEM-1). `demoOnEmptyHome`: Home without games has no place for a data notice while the demo is open.
  */
-export function messagePlace({ cards, message, hidden, demoOnEmptyHome = false }) {
+export function messagePlace({ cards, message, hidden, demoOnEmptyHome = false, own = null }) {
   if (hidden) return null;
   const card = demoOnEmptyHome ? null : (cards[0] ?? null);
-  return message && !card?.urgent ? 'message' : card;
+  if (card?.urgent) return card;
+  if (own && !demoOnEmptyHome) return own;
+  return message ? 'message' : card;
 }
 
 /** Subscribe, then ask: nothing can fall between. An answer that is older than an event is dropped by its `seq`. */

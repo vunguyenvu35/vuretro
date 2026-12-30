@@ -181,7 +181,7 @@ Source: documentation (design, section 4).
 
 ## Limits the person should know
 - **Cores that write their own files.** Eleven default cores do, among them those of Saturn, Neo Geo and arcade, DS, Dreamcast, GameCube, PS2, PSP and 3DS; some others do in part (list: Domain expert's report, section 2). vuretro does not see those writes. Stop lets them finish (REQ-SAVE-10) and carrying on does not bring back an older card (07h, 07i). Nothing else holds for them: a crash or a full disk can cut a file, and there is no earlier copy (but see 03d), no notice, and no message when a file cannot be read. After a crash, the five cores named under "Problem" lose every save of the session.
-- **Shared memory cards.** Dreamcast and PS2 keep one card for all games. By the documentation of the cores it lies in the `system/` folder, which vuretro's backup does not hold.
+- **Shared memory cards.** Dreamcast and PS2 keep one card for all games. By the documentation of the cores it lies in the `system/` folder. A backup with game saves holds it ([backup.md](backup.md)); a restore replaces the whole card, with the saves of all games on it.
 - **A game that hangs** cannot be ended faster by pressing Stop again: it takes 3 s, or 10 s when only its core hangs at the end.
 - **A save that fails at Stop** is only in the log: the title bar is gone.
 - **The Dock's Quit on the game, and logging out of the Mac,** were not checked. They probably end the game without its last save.

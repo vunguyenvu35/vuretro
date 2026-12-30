@@ -133,7 +133,7 @@ fn without_a_whole_safety_copy_nothing_is_restored() {
     fs::create_dir_all(b.at("backups")).unwrap();
     chmod(&b.at("backups"), 0o555);
     let before = files(&b.paths);
-    assert_eq!(b.app.restore_backup(&b.zip()).unwrap_err(), NO_COPY);
+    assert_eq!(b.app.restore_backup(&b.zip()).unwrap_err().text, NO_COPY);
     assert_eq!(files(&b.paths), before);
     chmod(&b.at("backups"), 0o755);
 
@@ -231,7 +231,15 @@ fn a_restore_that_would_replace_what_was_not_copied_changes_nothing() {
             .restore_backup(&b.zip())
             .expect_err(&format!("case {n}"));
         let first = "Nothing was restored, and nothing was changed";
-        assert_eq!(e, format!("{first}\n{told}"), "case {n}");
+        assert_eq!(e.text, format!("{first}\n{told}"), "case {n}");
+        // the same places as data, to show the first one in its folder; the text names two or
+        // three and counts the rest
+        assert!(!e.left_out.is_empty(), "case {n}");
+        for lost in e.left_out.iter().take(2) {
+            assert!(e.text.contains(&lost.place), "case {n}: {lost:?}");
+            assert_eq!(lost.show, Some(b.at(&lost.path).display().to_string()));
+        }
+        assert!(e.cards_kept.is_empty());
         assert_eq!(files(&b.paths), before, "case {n}");
         assert_eq!(outside(&b), outside_before, "case {n}");
     }
@@ -292,6 +300,25 @@ fn the_safety_copy_holds_the_covers_that_are_replaced() {
     assert_eq!(b.read("saves/a.srm"), "newer");
 }
 
+/// C9, C12 through the app: a bad card on this computer does not stop the restore of a good one, and
+/// is not lost.
+#[test]
+fn a_bad_card_does_not_stop_a_restore_and_is_not_lost() {
+    let b = Bed::new();
+    let card = b.at("system/dc/vmu_save_A1.bin");
+    fs::create_dir_all(card.parent().unwrap()).unwrap();
+    fs::write(&card, vec![1; 131_072]).unwrap();
+    b.app.create_backup(&b.zip(), Default::default()).unwrap();
+    fs::write(&card, "half a card").unwrap();
+    let s = b.app.restore_backup(&b.zip()).unwrap();
+    assert_eq!(fs::read(&card).unwrap(), vec![1; 131_072]);
+    assert_eq!(s.cards_kept.len(), 1);
+    assert_eq!(fs::read(&s.cards_kept[0].show).unwrap(), b"half a card");
+    let copies = b.copies();
+    assert_eq!(copies.len(), 2, "the safety copy and the old card");
+    assert_eq!(copies[&s.cards_kept[0].kept], b"half a card");
+}
+
 fn seconds() -> u64 {
     let now = std::time::SystemTime::now();
     let since = now.duration_since(std::time::UNIX_EPOCH).unwrap();
@@ -320,7 +347,7 @@ fn a_refused_restore_leaves_no_copy_behind() {
     chmod(&b.at("saves/a.srm"), 0o000);
     let (before, copies) = (files(&b.paths), b.copies());
     for _ in 0..2 {
-        let e = b.app.restore_backup(&b.zip()).unwrap_err();
+        let e = b.app.restore_backup(&b.zip()).unwrap_err().text;
         assert!(e.starts_with("Nothing was restored, and nothing"), "{e}");
         assert!(b.copies() == copies, "{:?}", b.copies().keys());
         assert_eq!(files(&b.paths), before);
@@ -328,7 +355,7 @@ fn a_refused_restore_leaves_no_copy_behind() {
 
     // it stops while it writes: the copy is needed
     chmod(&b.at("saves/a.srm"), 0o444);
-    let e = b.app.restore_backup(&b.zip()).unwrap_err();
+    let e = b.app.restore_backup(&b.zip()).unwrap_err().text;
     assert!(e.starts_with("cannot write "), "{e}");
     assert_eq!(b.copies().len(), copies.len() + 1);
     // and after one that works
@@ -390,7 +417,11 @@ fn covers_that_the_backup_does_not_name_are_not_replaced_uncopied() {
     }
     zip.finish().unwrap();
     let before = files(&b.paths);
-    let e = b.app.restore_backup(odd.to_str().unwrap()).unwrap_err();
+    let e = b
+        .app
+        .restore_backup(odd.to_str().unwrap())
+        .unwrap_err()
+        .text;
     assert!(e.contains("Cover pictures (covers/a.png)"), "{e}");
     assert_eq!(files(&b.paths), before);
 

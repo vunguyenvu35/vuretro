@@ -1,6 +1,6 @@
 // PLAY-LOCK-01: one game at a time. What is open or starting, why a press cannot play, and how the page takes in what the
 // backend says (`overview.playing`). `state` is the store's `app`: `playing`, `playingPath`, `launching`, `steamWait`,
-// `playEpoch`. Every control asks `busy`; none reads those fields on its own.
+// `playEpoch`, and `dataWork` (a backup or a restore works). Every control asks `busy`; none reads those fields on its own.
 import { isSteamKey, isSteamLine } from './steamPlay.js';
 
 /** The demo has no key and no library entry (S19). */
@@ -15,8 +15,13 @@ export function busy(state) {
   return null;
 }
 
+/** T8 of BACKUP-SYSTEM-1: no game starts during a backup or a restore. The backend refuses with the same words. */
+export const waitLine = (work) => `Wait until the ${work} is done, then play.`;
+export const isWaitLine = (error) => ['backup', 'restore'].some((work) => String(error) === waitLine(work));
+
 /** Why a press of Play on the game of `key` does nothing: `{ line }` (null for the busy game itself), or null: it may play. */
 export function refusal(state, key) {
+  if (state.dataWork) return { line: waitLine(state.dataWork) };
   const b = busy(state);
   if (!b) return null;
   if (b.key === key) return { line: null };

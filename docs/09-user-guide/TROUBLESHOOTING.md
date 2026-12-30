@@ -212,7 +212,7 @@ Sources: `crates/library/src/saves.rs`, `crates/play/src/session.rs` (`carry_on`
 Your saves, games and BIOS live in `<data>`. **Do not delete the data folder**: it holds `saves/` and, for Windows games, each game's Windows with its saves (removing a Windows game deletes its saves; the box that asks says so and cannot be undone).
 
 1. Quit vuretro.
-2. Back up first: copy `<data>/saves/` somewhere else. It holds the saves of console games only; those of Windows and Steam games are in `native/pc/` and `native/steam/`, and **Back up…** leaves them out too ([USAGE](USAGE.md#backup-restore-and-export)).
+2. Back up first: copy `<data>/saves/` somewhere else, and, if you put memory cards of Dreamcast or PS2 there, `<data>/system/dc/` and `<data>/system/pcsx2/memcards/` too. They hold the saves of console games only; those of Windows and Steam games are in `native/pc/` and `native/steam/`, and **Back up…** leaves them out too ([USAGE](USAGE.md#backup-restore-and-export)).
 3. To reset one thing, **move it aside** (rename it, for example `settings.json` to `settings.json.old`) instead of deleting it:
    - `settings.json`: an unreadable or missing file gives the defaults, and the next save writes a new one (DATA-DICTIONARY section 2).
    - `config/controls.json`: general key bindings (section 6 of the data dictionary).

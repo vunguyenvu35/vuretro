@@ -4,6 +4,7 @@
   import { api } from './lib/api.js';
   import { toast, toasts, dlg } from './lib/ui.svelte.js';
   import { startDataNotices, dataCardDrawn } from './lib/dataNotices.svelte.js';
+  import { startBackupNotices, unkept } from './lib/backupNotices.svelte.js';
   import { showQuickExit, titleFor } from './lib/quickExit.js';
   import { checkAtStart } from './lib/update.svelte.js';
   import { startUpdateNotice } from './lib/updateNotice.svelte.js';
@@ -29,6 +30,7 @@
   import { steamView, openingContext, syncOpeningMessage, hideOpening, dismissFixNotice } from './lib/steamOpening.svelte.js';
   import AboutDialog from './components/AboutDialog.svelte';
   import SupportDialog from './components/SupportDialog.svelte';
+  import RestoredDialog from './components/RestoredDialog.svelte';
   import PcWizard from './components/PcWizard.svelte';
   import { startGamepadNav } from './lib/gamepadNav.js';
   import { homeInput, homeStatus } from './lib/homeState.svelte.js';
@@ -59,13 +61,13 @@
     if (steamView.now.failure || app.quickExit) syncOpeningMessage(app);
   });
 
-  // SEC-AUDIT-1.3: a data notice stands in the place of the message card, one at a time
+  // SEC-AUDIT-1.3, BACKUP-SYSTEM-1: a data notice or a card about a backup stands in the place of the message card, one at a time
   const message = $derived(messageNow());
   const dataNotice = $derived(message && message !== 'message' ? message : null);
   let dataWas = false; // read by the card's own effects, which run before this one
   $effect(() => {
     dataWas = !!dataNotice;
-    if (dataNotice) dataCardDrawn(dataNotice);
+    if (dataNotice && !dataNotice.code) dataCardDrawn(dataNotice);
   });
 
   /** The opening card went with the focus on its X: to the button Steam was opened from, never to nothing. */
@@ -107,6 +109,7 @@
     api.onCoversDone(() => scheduleCovers()).then((f) => off.push(f));
     // the lines of the build while Road Rash is being set up
     api.onNativeInstallLog(installLine).then((f) => off.push(f));
+    startBackupNotices();
     // a pad on the Controls screen is being recorded, not used to move around; Home takes the directions in its own zones
     const stopNav = startGamepadNav(() => app.capturing, { onCommand: (cmd) => homeInput.handle?.(cmd) ?? false });
     return () => {
@@ -154,6 +157,8 @@
     <AboutDialog onclose={() => (app.dialog = null)} />
   {:else if app.dialog === 'support'}
     <SupportDialog onclose={() => (app.dialog = null)} />
+  {:else if app.dialog === 'restored'}
+    <RestoredDialog cards={unkept.cards} onclose={() => location.reload()} />
   {/if}
   {#if app.pcWizard}
     {#key app.pcWizard}

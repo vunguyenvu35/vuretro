@@ -749,16 +749,17 @@ mock.set_controls_for = async ({ system, config }) => ((mockSystemControls[syste
 mock.reset_controls_for = async ({ system }) => (delete mockSystemControls[system], controlsView(system));
 
 // "#backupmock" (ui-shots settings:data:backup-*, BACKUP-SAVES-SKIPPED-1): the page's `mockBackup` has the files a person would choose and what the
-// backend says; a text is an error.
+// backend says; a text is an error, and so is an object with a `code` (`BackupError`). `hold`: how long it works, in ms.
 const backupMock = typeof location !== "undefined" && location.hash.includes("backupmock") ? (globalThis.mockBackup = { dest: null, src: null }) : null;
 const backupSays = (what, answer) => {
   const says = backupMock?.[what];
-  if (typeof says === 'string') throw says;
+  if (typeof says === 'string' || says?.code) throw says;
   return { ...answer, ...says };
 };
-mock.create_backup = async ({ dest }) => backupSays('made', { path: dest, files: 12, bytes: 480000, older_kept: false, left_out: [], left_out_more: 0 });
-mock.inspect_backup = async () => backupSays('holds', { format: 1, app_version: '0.1.3', created: Math.floor(Date.now() / 1000) - 86400, includes: ['settings.json', 'library.json', 'config', 'dats', 'saves'], missing: [], missing_more: 0 });
-mock.restore_backup = async ({ src }) => backupSays('restored', { path: src, files: 12, bytes: 480000, older_kept: false, left_out: [], left_out_more: 0 });
+const backupWorks = () => new Promise((r) => setTimeout(r, backupMock?.hold ?? 0));
+mock.create_backup = async ({ dest }) => (await backupWorks(), backupSays('made', { path: dest, files: 12, bytes: 480000, older_kept: false, left_out: [], left_out_more: 0, cards_kept: [] }));
+mock.inspect_backup = async () => backupSays('holds', { format: 1, app_version: '0.1.3', created: Math.floor(Date.now() / 1000) - 86400, includes: ['settings.json', 'library.json', 'config', 'dats', 'saves'], cards: [], missing: [], missing_more: 0 });
+mock.restore_backup = async ({ src }) => (await backupWorks(), backupSays('restored', { path: src, files: 12, bytes: 480000, older_kept: false, left_out: [], left_out_more: 0, cards_kept: [] }));
 mock.export_library = async () => (backupSays('exported', {}), 5);
 
 // "#gonegames" (ui-shots library:gone-*, DEF-021): the page's `mockGone` takes a game out of the list and puts it back while a page is open.

@@ -374,7 +374,7 @@ fn without_the_marks_a_backup_that_drops_the_link_is_not_restored() {
         )
     };
     for settings in ["{}", r#"{"rom_dir": 5}"#, r#"{"rom_dir": "/another"}"#] {
-        let e = app.restore_backup(&entries(settings)).unwrap_err();
+        let e = app.restore_backup(&entries(settings)).unwrap_err().text;
         assert!(e.contains("nothing was restored"), "{e}");
         assert_eq!(b.settings_text(), b.text(HEALTHY));
         assert_eq!(

@@ -9,7 +9,7 @@
   // STEAM-1 2.8 / 2.9: a Steam game's card has an Open Steam row under the body, and a failed Play through Steam has the log
   // row only when there is a log
   let { qx, title = null, home = false, covered = false, ondismiss, onreveal, onopensteam = () => {}, onfocuslost = () => {}, onshow = () => {}, data = null, floor = null, above = null, size = $bindable(null) } = $props();
-  // SEC-AUDIT-1.3: `data`, a card of dataNotices.js, stands here with its own words instead of `qx`; `floor`: on Home without games,
+  // SEC-AUDIT-1.3: `data`, a card of dataNotices.js or backupNotices.js, stands here with its own words instead of `qx`; `floor`: on Home without games,
   // the bottom of the lowest button in px: the card is under it; `onshow(path)`: its Show in folder; `onfocuslost()`: the button that had the focus went with the card
   const uid = $props.id();
   const t = $derived(data ? { ...data, button: QX_BUTTON } : qx ? cardText(qx, title) : null);
@@ -66,9 +66,11 @@
     {#if t.path || t.show}
       <div class="logrow">
         <span class={['loglabel', t.mono && 'mono']}>{t.label}</span>
-        <button class="reveal" onclick={() => (data ? onshow(t.show) : onreveal())}>{t.button}</button>
+        {#if !data || t.show}
+          <button class="reveal" onclick={() => (data ? onshow(t.show) : onreveal())}>{t.button}</button>
+        {/if}
       </div>
-      {#if t.path}<span class="path">{t.path}</span>{/if}
+      {#if t.path}<span class={['path', data && 'lines']}>{t.path}</span>{/if}
     {/if}
     <!-- screen spec 5: last in the DOM so Tab reaches "Show in folder" first; drawn in row 1, column 3 by its own grid place -->
     <button class="x" onclick={ondismiss} aria-label={QX_DISMISS}>✕</button>
@@ -109,6 +111,8 @@
   .reveal:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
   .reveal:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .path { margin-top: 4px; font-family: var(--font-mono); font-size: 12px; line-height: 17px; color: var(--text); user-select: text; -webkit-user-select: text; }
+
+  .path.lines { white-space: pre-wrap; } /* BACKUP-SYSTEM-1: one name, or one console, on a line */
 
   /* 3.2: on Home, the banner / toast slot, scaled by Home's --u; its top stays 16u below the shelf's selection frame
      (frame bottom = 5vh + (100 + 184 + 11.04)u + gap + ring), so the tallest it may be is (Play top - 24u) - that line */
