@@ -12,6 +12,8 @@ const list = (change = () => {}) => {
     rows: [...['a', 'b', 'c', 'd', 'e'].map((t, i) => row(i, t)), row(5, 'None of these')],
     checked: [0], focus: 0, nextOn: true, border: ACCENT, accent: ACCENT, outline: `2px ${ACCENT} 2px`,
     list: { left: 305, right: 901 }, column: { left: 305, right: 901 }, over: { x: 0, y: 0 },
+    under: 12, explained: false,
+    paths: ['x64', 'x86'].map((last) => ({ last, inView: true, start: true, lines: 1 })),
   };
   change(m);
   return m;
@@ -33,6 +35,12 @@ test('each criterion is seen on its own', () => {
     [(m) => (m.outline = `3px ${ACCENT} 0px`), /VW25/],
     [(m) => (m.list.right = 880), /VW26/],
     [(m) => (m.over.y = 12), /12 px down/],
+    [(m) => (m.under = -40), /VW28b/],
+    [(m) => (m.explained = true), /VW28b/],
+    [(m) => (m.paths[1].inView = false), /"x86".*VW28c/],
+    [(m) => (m.paths[0].start = false), /"x64".*VW28c/],
+    [(m) => (m.paths[0].lines = 2), /"x64".*VW28c/],
+    [(m) => (m.paths = []), /VW28c/],
   ]) {
     const got = askProblems(list(change));
     assert.ok(got.some((p) => says.test(p)), `${says}: ${got}`);

@@ -36,15 +36,15 @@ export const OUT_ASK = {
   ],
 };
 
-// five rows, the most there are, with long names
+// five rows, the most there are, with long names; two differ only in the last folder
 const DEEP = 'Sample Arena Tournament Complete Edition/Program Files/Sample Arena Tournament';
 export const OUT_ASK_MANY = {
   ...OUT_ASK,
   choices: [
     { rel: 'Sample Arena Tournament Complete Edition/Setup Sample Arena Tournament.exe', size: 1.2 * GB, what: 'installer', preselected: true },
-    { rel: `${DEEP}/Binaries/Win64/SampleArenaTournament-Win64-Shipping.exe`, size: 48 * MB, what: 'program', preselected: false },
+    { rel: `${DEEP}/Binaries/x64/SampleArena.exe`, size: 48 * MB, what: 'program', preselected: false },
+    { rel: `${DEEP}/Binaries/x86/SampleArena.exe`, size: 41 * MB, what: 'program', preselected: false },
     { rel: `${DEEP}/Launcher.exe`, size: 340_000, what: 'program', preselected: false },
-    { rel: `${DEEP}/Tools/Level Editor/SampleArenaLevelEditor.exe`, size: 12 * MB, what: 'program', preselected: false },
     { rel: 'Sample Arena Tournament Complete Edition/Bonus Disc.iso', size: 4.7 * GB, what: 'disc', preselected: false },
   ],
 };

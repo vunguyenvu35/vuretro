@@ -1,4 +1,4 @@
-// WIZ-ARCHIVE S8, the question "Which one is the game?" (docs/03-design/WIZ-ARCHIVE/screen-spec.md, VW20 to VW28):
+// WIZ-ARCHIVE S8, the question "Which one is the game?" (docs/03-design/WIZ-ARCHIVE/screen-spec.md, VW20 to VW28d):
 //   library:archive-ask   the wizard with an archive of five rows with long names (mock `#archive=ask,busy`)
 // The list is measured, then driven with real keys and a fake pad; a problem throws. The picture is the open question.
 
@@ -20,15 +20,37 @@ export function askProblems(m) {
   if (m.outline !== `2px ${m.accent} 2px`) bad.push(`the focus ring is "${m.outline}" (VW25)`);
   if (Math.abs(m.list.left - m.column.left) > 1 || Math.abs(m.list.right - m.column.right) > 1) bad.push('the list is not as wide as the column (VW26)');
   if (m.over.x > 0 || m.over.y > 0) bad.push(`the content scrolls: ${m.over.x} px sideways, ${m.over.y} px down`);
+  if (Math.abs(m.under - 12) > 1) bad.push(`"Choose another file…" is ${m.under} px under the list (VW28b)`);
+  if (m.explained) bad.push('the explanation shows with the question (VW28b)');
+  if (m.paths.length !== 2) bad.push(`${m.paths.length} rows with a long path that differ in the last folder (VW28c wants 2)`);
+  for (const p of m.paths) {
+    if (!p.inView) bad.push(`the folder "${p.last}" and the file name are not in view (VW28c)`);
+    if (!p.start) bad.push(`the path of "${p.last}" is not cut at its start (VW28c)`);
+    if (p.lines !== 1) bad.push(`the path of "${p.last}" takes ${p.lines} lines (VW28c)`);
+  }
   return bad;
 }
 
-const MEASURE = `(() => {
+/** Where the end of a path is drawn: `chars(el, from, to)` is the box of some letters. In view and in reading order: the
+ *  last folder, its "/", then the whole file name, all inside the row. */
+const PATHS = `
+  const chars = (el, from, to) => { const t = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode(); const r = document.createRange(); r.setStart(t, from); r.setEnd(t, to); return r.getBoundingClientRect(); };
+  const pathOf = (row) => {
+    const dir = row.querySelector('.dir'); const base = row.querySelector('.base'); const d = dir.textContent; const n = base.textContent.length; const slash = d.length - 1; const last = d.slice(d.lastIndexOf('/', slash - 1) + 1, slash);
+    const folder = chars(dir, slash - last.length, slash); const sl = chars(dir, slash, slash + 1); const name = chars(base, 0, n); const box = dir.getBoundingClientRect(); const room = row.querySelector('.ctext').getBoundingClientRect();
+    const near = (a, b) => Math.abs(a - b) <= 1.5;
+    return { last, inView: folder.width > 0 && folder.left >= box.left + 5 && near(folder.right, sl.left) && near(sl.right, box.right) && near(name.left, box.right) && name.right <= room.right + 1 && base.scrollWidth <= base.clientWidth + 1,
+      start: chars(dir, 0, 1).left < box.left && dir.scrollWidth > dir.clientWidth, lines: Math.round(row.querySelector('.file').getBoundingClientRect().height / parseFloat(getComputedStyle(row.querySelector('.file')).lineHeight)) };
+  };
+  const pair = () => [...document.querySelectorAll('.ask .choice')].filter((r) => /\\/x(64|86)\\//.test(r.querySelector('.file')?.textContent ?? ''));`;
+
+const MEASURE = `(() => {${PATHS}
+  const other = [...document.querySelectorAll('.wizard .content button')].find((b) => b.textContent.trim() === 'Choose another file…');
   const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height }; };
   const rows = [...document.querySelectorAll('.ask .choice')]; const inputs = rows.map((r) => r.querySelector('input'));
   const c = document.querySelector('.wizard .content'); const cs = getComputedStyle(c); const cb = c.getBoundingClientRect();
   const o = getComputedStyle(inputs[0]); const probe = document.createElement('i'); probe.style.color = 'var(--accent)'; c.append(probe); const accent = getComputedStyle(probe).color; probe.remove();
-  return { rows: rows.map((r) => ({ text: r.textContent.trim(), ...box(r) })), checked: inputs.flatMap((e, i) => (e.checked ? [i] : [])), focus: inputs.indexOf(document.activeElement),
+  return { under: other.getBoundingClientRect().top - document.querySelector('.ask').getBoundingClientRect().bottom, explained: !!document.querySelector('.wizard .content > p'), paths: pair().map(pathOf), rows: rows.map((r) => ({ text: r.textContent.trim(), ...box(r) })), checked: inputs.flatMap((e, i) => (e.checked ? [i] : [])), focus: inputs.indexOf(document.activeElement),
     nextOn: ![...document.querySelectorAll('footer button')].at(-1).disabled, border: getComputedStyle(rows[0]).borderTopColor, accent, outline: o.outlineWidth + ' ' + o.outlineColor + ' ' + o.outlineOffset,
     list: box(document.querySelector('.ask')), column: { left: cb.left, right: cb.right - parseFloat(cs.paddingRight) }, over: { x: c.scrollWidth - c.clientWidth, y: c.scrollHeight - c.clientHeight } };
 })()`;
@@ -101,6 +123,7 @@ export async function runArchiveAsk(page, size, waitFor, url) {
     // the first answer meets another install: the question is there again with its choice, and Enter answers again at once
     await waitFor(page, `!!document.querySelector('.notice.error')`, 'the notice of another install');
     await see(`document.querySelector('.notice.error').textContent.trim()`, '⚠ Another install is still running', 'the notice');
+    await see(`[document.querySelectorAll('.notice').length, ${button('Next')}.disabled]`, [1, false], 'one notice, and Next is on (VW28d)');
     await see(`[${checked}, ${focused}]`, [1, 1], 'the choice and the focus after busy');
     await see(`(() => { const c = document.querySelector('.wizard .content'); return c.scrollHeight - c.clientHeight; })()`, 0, 'the content scrolls with the notice, px');
     await key('Enter');
@@ -115,6 +138,15 @@ export async function runArchiveAsk(page, size, waitFor, url) {
     await open();
     await key('ArrowDown');
     await key('ArrowUp');
+    // letters written from right to left, and a name wider than the row: tried on the page's own row, then put back
+    const names = await page.evaluate(`(() => {${PATHS}
+      const row = pair()[0]; const texts = [...row.querySelectorAll('.dir, .base')].map((e) => document.createTreeWalker(e, NodeFilter.SHOW_TEXT).nextNode()); const old = texts.map((t) => t.data);
+      const set = (d, b) => { texts[0].data = d; texts[1].data = b; };
+      set('Complete Edition/'.repeat(8) + '\u05de\u05e9\u05d7\u05e7/x64/', 'Game.exe'); const mixed = pathOf(row).inView;
+      set('Complete Edition/'.repeat(8) + '(\u05de\u05e9\u05d7\u05e7)/', '\u05de\u05e9\u05d7\u05e7.exe'); const rtl = pathOf(row).inView;
+      set('A/B/', 'Long'.repeat(60) + '.exe'); const b = row.querySelector('.base'); const room = row.querySelector('.ctext').getBoundingClientRect(); const long = b.scrollWidth > b.clientWidth && b.getBoundingClientRect().right <= room.right + 1 && b.getBoundingClientRect().left <= room.left + 1;
+      set(...old); return { mixed, rtl, long }; })()`);
+    if (JSON.stringify(names) !== '{"mixed":true,"rtl":true,"long":true}') bad.push(`names from right to left, or too long: ${JSON.stringify(names)} (VW28c)`);
   } catch (e) {
     const at = await page.evaluate(`document.querySelector('.wizard .panel')?.innerText ?? 'no wizard'`).catch(() => 'no page');
     throw new Error([e.message, ...bad, `the page: ${at.replace(/\\s+/g, ' ')}`].join('; '));

@@ -94,6 +94,7 @@ test('5b: the question is a radio list that Next and Enter answer; it is shut wh
   const wizard = await readFile(new URL('../components/PcWizard.svelte', import.meta.url), 'utf8');
   const list = wizard.match(/<fieldset class="ask"[\s\S]*?<\/fieldset>/)[0];
   assert.match(list, /<legend>\{ask\.legend\}/);
+  assert.match(wizard, /<\/fieldset>\s*<div class="row"><button[^\n]*>Choose another file/, 'the other button stands under the list (VW28b)');
   assert.match(list, /type="radio"/);
   assert.match(list, /disabled=\{ask\.locked\}/);
   assert.match(wizard, /if \(e\.key !== 'Escape'\) e\.stopPropagation\(\)/, 'the library behind takes Down out of every field (found by library:archive-ask)');
