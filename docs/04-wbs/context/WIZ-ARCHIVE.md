@@ -29,12 +29,22 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 - About names the action that failed: "Could not check" or "Could not install" (`update.failed`, 3b-D).
 - DEF-WIZA3B-04 was not looked at: slice 3b-B.
 
-## Facts for 4b, 2 and 5b
-- `Decision::Ask` in `archive/decide.rs` is built and tested, without the game's folder and without sizes; `job.rs` turns it into "not available in this build yet".
+## Facts for 2 and 5b
 - The page turns `ask` into a failure and discards the job (`ui/src/lib/pcarchive.js`, `archiveReducer`).
 - `install_game_logged` (`wine_installer.rs`) fetches the engine and makes `<id>/` before `install_into` runs.
 - `rank_installed` fails only when no program at all is new; helpers alone pass.
 - `releaseArchive` (`PcWizard.svelte`) knows a job only after the hand-over (`w.archive`).
+
+## 4b-1, built 2026-12-30 (Engineer), branch `design/WIZ-ARCHIVE-4B`
+- `Decision::Ask { choices, root, prune }`, rows with `size`; `job::unpack` returns `Waiting::Job` or `Waiting::Question`; `job::resolve` answers; both ways end in `settle`.
+- `RoadRashInstaller.asking` holds the questions. `resolve_pc_archive` keeps its lock until the job is in `jobs` (order: `asking`, then `jobs`), so a discard meanwhile waits and then finds it.
+- Already in `core`, because the adapter's tests need them: `ArchiveChoice.size` and `NativeInstaller::resolve_pc_archive` (`ports.rs`, with a default).
+- The test of A2 with an install is in `wine_installer.rs` (tests only): the fake Wine and winetricks are private there.
+- `decide` never offers a disc in the question; the answer handles one all the same.
+
+## 4b-2, built 2026-12-30 (Engineer), same branch
+- `App::resolve_pc_archive` claims `pc-install` before it calls the adapter: a `Busy` answer leaves the question open. Command `resolve_pc_archive` (`job`, `choice`), off the main thread. No page file changed: `api.js` has no wrapper yet (5b).
+- `discard_pc_archive` is a synchronous command: it waits for a resolve that is reading, and it deletes the files on the main thread. Times and a proposal: handoff `2026-12-30-handoff-WIZ-ARCHIVE-4b-r1.md`.
 
 ## Open, for the PM
 - The question at quitting: keep the system's dialog (recommended) or the app's own box (11g).

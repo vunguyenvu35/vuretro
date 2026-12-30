@@ -283,6 +283,7 @@ fn main() {
             cancel_pc_install,
             inspect_pc_archive,
             unpack_pc_archive,
+            resolve_pc_archive,
             cancel_pc_archive,
             discard_pc_archive,
             install_pc_archive,
