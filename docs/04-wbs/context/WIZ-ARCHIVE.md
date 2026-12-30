@@ -39,9 +39,12 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 - `Decision::Ask { choices, root, prune }`, rows with `size`; `job::unpack` returns `Waiting::Job` or `Waiting::Question`; `job::resolve` answers; both ways end in `settle`.
 - `RoadRashInstaller.asking` holds the questions. `resolve_pc_archive` keeps its lock until the job is in `jobs` (order: `asking`, then `jobs`), so a discard meanwhile waits and then finds it.
 - Already in `core`, because the adapter's tests need them: `ArchiveChoice.size` and `NativeInstaller::resolve_pc_archive` (`ports.rs`, with a default).
-- **4b-2 still has:** `App::resolve_pc_archive` in `service.rs` (claim `pc-install` before the adapter is called, else `Busy`: the adapter removes the question as soon as it is called), the command in `commands/pc.rs` (async, `blocking`), the list in `main.rs`, A6, A7, the handoff report, INTERFACE-SPEC and CHANGELOG as the PM says.
 - The test of A2 with an install is in `wine_installer.rs` (tests only): the fake Wine and winetricks are private there.
 - `decide` never offers a disc in the question; the answer handles one all the same.
+
+## 4b-2, built 2026-12-30 (Engineer), same branch
+- `App::resolve_pc_archive` claims `pc-install` before it calls the adapter: a `Busy` answer leaves the question open. Command `resolve_pc_archive` (`job`, `choice`), off the main thread. No page file changed: `api.js` has no wrapper yet (5b).
+- `discard_pc_archive` is a synchronous command: it waits for a resolve that is reading, and it deletes the files on the main thread. Times and a proposal: handoff `2026-12-30-handoff-WIZ-ARCHIVE-4b-r1.md`.
 
 ## Open, for the PM
 - The question at quitting: keep the system's dialog (recommended) or the app's own box (11g).
