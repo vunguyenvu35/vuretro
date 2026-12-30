@@ -4,10 +4,10 @@
 import { Diagram } from './diagram-kit.mjs';
 import { writeFileSync } from 'node:fs';
 const d = new Diagram(0, 0, 'Interfaces between the UI, the core and the runner',
-  'The Svelte UI invokes 117 Tauri commands and listens to 21 of the 22 events. The command layer calls core::App, which uses 12 ports implemented by the vuretro-library adapters. The adapters read and write local files, call external servers over HTTPS and spawn vuretro-runner with the events flag. The runner answers with JSON lines on its standard output, takes one close line on its standard input, and calls the libretro core. A gamepad thread and the menu send events to the UI directly.');
+  'The Svelte UI invokes 118 Tauri commands and listens to 21 of the 22 events. The command layer calls core::App, which uses 12 ports implemented by the vuretro-library adapters. The adapters read and write local files, call external servers over HTTPS and spawn vuretro-runner with the events flag. The runner answers with JSON lines on its standard output, takes one close line on its standard input, and calls the libretro core. A gamepad thread and the menu send events to the UI directly.');
 d.heading('Interfaces: commands and events, ports, runner protocol');
 const UI = d.node('app', 40, 110, 210, 120, 'Svelte UI', ['ui/src/lib/api.js:', 'call() and on()']);
-const CM = d.node('app', 330, 110, 290, 120, 'Tauri commands (117)', ['library 23, pc 22, config 20,', 'launch 19, covers 10, cores 7,', 'Steam 9, backup 4, update 2, data 1']);
+const CM = d.node('app', 330, 110, 290, 120, 'Tauri commands (118)', ['library 23, pc 23, config 20,', 'launch 19, covers 10, cores 7,', 'Steam 9, backup 4, update 2, data 1']);
 const AP = d.node('app', 700, 110, 240, 120, 'vuretro-core: App', ['use cases, 12 ports']);
 const AD = d.node('app', 1020, 110, 280, 120, 'vuretro-library', ['adapters: JsonStore,', 'ProcessLauncher, ...']);
 const RU = d.node('app', 1410, 110, 240, 120, 'vuretro-runner', ['one process per game,', '--events, stdin: close']);
