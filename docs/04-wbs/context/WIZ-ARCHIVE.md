@@ -57,8 +57,11 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 - **The library behind the wizard listens on the window** and takes Down out of every field: the list keeps its keys (`onaskkey`). The same listener gets Delete and Backspace while a button of the wizard has the focus: not touched, for the PM.
 - Sizes under 1 MB are in KB (`formatBytes` of `layout.js`).
 - Brought forward from 5b-2: the mock (`#archive=ask`, extra word `busy`) and the scenario `library:archive-ask` (`scripts/ui-shots.archive.mjs`): it measures VW20 to VW26 and drives keys, pad, "None of these", `busy`, an answer and B.
-- **Left for 5b-2:** merge `main` first (4b is going in); the test of `io` that names "not available in this build yet"; a unit test of `askProblems`; the picture in `docs/03-design/WIZ-ARCHIVE/real/`; the guides; the changelog; the clean extract, `build` and the handoff (it names D-1 and D-2).
-- For the Designer: `busy` shows its title only; "Choose another file…" stands over the list and the explanation is hidden (the mockup A4 has no button, section 5 has one); a long path loses the end of its folders, not the name of the file.
+
+## 5b-2, built 2026-12-30 (Engineer), same branch, `main` c63eb9e7 merged in
+- The Designer's rulings on the picture (screen-spec 8b, VW28b to d) are built: the other button under the list; a long path is cut at its start (`direction: rtl` with a `<bdi dir="ltr">` inside).
+- Guides (PC-INSTALL, USAGE, TROUBLESHOOTING), changelog, `real/library-archive-ask.png`, the unit test of `askProblems`. Handoff: `2026-12-30-handoff-WIZ-ARCHIVE-5b-r1.md`.
+- For the TA: ARCHITECTURE 5.3 (line 145) still says that the sweep and `resolve_pc_archive` are not in `main`.
 
 ## Open, for the PM
 - The question at quitting: keep the system's dialog (recommended) or the app's own box (11g).
