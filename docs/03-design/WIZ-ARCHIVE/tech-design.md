@@ -10,7 +10,7 @@ Role: ta
 
 # Tech design: archives in the PC install wizard (WIZ-ARCHIVE, with ZIP-SPACE and ZIP-PROGRESS)
 
-**What is left is in 11f (step 3b, quitting) and 11g (steps 4b, 2, 5b), of 2026-12-29. Where they differ from older sections, they count.**
+**What is left is in 11f (step 3b, quitting) and 11g (steps 4b, 2, 5b), of 2026-12-29, with 11h (after 4b, for 5b), of 2026-12-30. Where they differ from older sections, they count.**
 
 **Decisions made (2026-12-14, the stakeholder: "theo khuyến nghị, chấp nhận hết")**: (1) ADR-004 is Accepted as recommended (A1, B1, C1, D1, E); (2) the rar cancel limit is accepted: rar stops after the current entry, the message says so, no custom FFI (section 3.1 option A); (3) REQ-WIZA-58 runtimes apply to both the archive case (b) and the existing picked-folder branch, one shared `PlaceSource::Folder` path (section 5.3, the "not recommended" alternative is rejected). Nothing in sections 3.1, 3.2 to 3.4 and 5.3 is open any more.
 
@@ -764,6 +764,50 @@ With A: VW42 is checked by the words only, 11e point 1 ("no system dialog left")
 - Step 2 and 4b share no file, so step 2 may go first if WIN-41 is merged first. 5b needs 4b, not 2.
 - No new ADR: ADR-004 names the command and the outcome; `size` is a new field of a row that no build has sent. INTERFACE-SPEC 2.3 follows after the merge of 4b (TA).
 - **Real runs that no test replaces:** an archive with an installer and a game in it; a picked folder without a program; a kill during an unpack and the next start.
+
+## 11h. After 4b was built: rulings, and what changes for 5b (TA, 2026-12-30)
+
+By reading: design/WIZ-ARCHIVE-4B at 6a3d4ebe (code ce433e1c), the page as in main cf272dbf. Nothing was run. Only what differs from 11g is here.
+
+**4b conforms to 11g. No code change is needed before its merge.** All six points of the handoff are accepted. The test in `wine_installer.rs` (point 2) is right: 11g kept that file closed only because of WIN-41, now merged. The unused answer for a disc (point 5) stays.
+
+### Discard becomes async, in 5b-1
+`discard_pc_archive` runs in `blocking` and returns `Result<(), String>`. Until then nothing gets worse: today's page never calls `resolve_pc_archive`, so no discard can wait for one.
+
+| Order | Risk | Rule |
+|---|---|---|
+| Discard, then a new unpack at once | Not to the files: each job has its own folder, and both take a job out of the map under its lock. **But the free space is measured while the old files are still going**, so "Not enough free space" may be said wrongly | the page keeps the promise of the last discard **outside the component** (it outlives a closed wizard) and waits for it before `inspectPcArchive`. The card "Looking inside" already shows then; after the wait it is checked that this pick still counts. The discard of `arc.orphan`, not awaited today, goes the same way |
+| Answer, then discard | none: whichever comes first, the files go; the late answer is dropped | none |
+| Quit during a discard | the rest goes with the sweep at the next start | none |
+
+Closing the wizard and opening the file chooser do **not** wait for the discard: with nothing on the screen to say so, the wizard would seem stuck.
+
+### The question at quitting: option A stands
+Nothing in 4b speaks against it. While the question is open no unpack runs (`archive_job_running` is false), so quitting asks nothing and the unpacked files go at the next start. Accepted: the archive is untouched, only the wait is lost.
+
+### Corrections for 5b-1
+| 11g says | Today's code | Do |
+|---|---|---|
+| phase `asking`, `isBusy` false in it | the reducer drops `failed` when not busy, and `outcome` when not `unpacking` | both are taken in `asking` too. `busy` keeps the question and its choice, and shows only the title of `busy` ("Another install is still running") above the list, because its second line, "choose the file again", is untrue here (the Designer confirms); every other error ends in `failed` |
+| Next calls `resolvePcArchive` | a second press would get "not there any more" while the first one succeeds | a mark `resolving` in the state: Next, Back, the rows and the file button are off, **Cancel stays on** |
+| the existing hand-over | it stands inside `takeArchive` | make it a function of its own, used by both. The answer shows the usual result card, and stays on Requirements: the block for little space (T22) must be seen |
+| (nothing) | `canGoNext` wants `w.installer`, so Next would be off with "Choose the installer of the game" | in `asking` the gate is open |
+| T43 after "None of these" | phase `cancelled` always says "Unpacking was cancelled" | a phase of its own, `declined`; the focus goes to the file button as after a cancel |
+| arrow keys, Enter, the pad | the pad now stays inside the open dialog; the wizard is one, so nothing is to be added. It measures the `input` itself | the radio covers its whole row (44 px), not a dot of 14 px; Enter in the list presses Next by a key handler |
+
+The data notices and the backup cards do not touch the wizard. More tests, beside C1 to C5:
+
+| ID | Test |
+|---|---|
+| C7 | `busy` keeps the question and its choice; another error ends it; a second Next while `resolving` sends nothing |
+| C8 | A new pick calls `inspectPcArchive` only after the last discard ended, also in a new wizard and after an orphan; a pick cancelled during that wait calls nothing; closing does not wait |
+| C9 | `commands/pc.rs`: the source has `discard_pc_archive` as `async` with `blocking` |
+
+### Corrections for 5b-2
+- `OUT_ASK` in `pcarchive.fixtures.js` has one row and no `size`: give it an installer and two programs with sizes. The fixtures of an assumed size get their own `space.needed`, else C5 proves nothing. The two tests that hold the "not available in this build yet" text go with it.
+- `mock.js`: `resolve_pc_archive` answers by the kind of the row; add `busy` once, as an extra word of the scenario like `hold`.
+
+Slices: 5b-1 becomes **two runs**. 5b-1a, 35 min: reducer, gate, words, C1, C5 and the reducer part of C7. 5b-1b, 40 min: list, answer, leaving, async discard, C2 to C4, C7 to C9. 5b-2 stays at 30 min. `commands/pc.rs` changes, so the checks of `src-tauri` belong to 5b-1b.
 
 ## 12. Risks, deviations to raise, and items for the PM
 

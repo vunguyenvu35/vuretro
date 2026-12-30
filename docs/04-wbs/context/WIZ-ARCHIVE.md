@@ -3,7 +3,7 @@ id: CONTEXT-WIZ-ARCHIVE
 status: draft
 date: 2026-12-29
 author-role: ta
-sources: docs/03-design/WIZ-ARCHIVE/tech-design.md (sections 11a to 11g); branch wiz-archive-step3b (48137f1e)
+sources: docs/03-design/WIZ-ARCHIVE/tech-design.md (sections 11a to 11h); branch wiz-archive-step3b (48137f1e)
 links: docs/04-wbs/backlog.md (WIZ-ARCHIVE, WIZ-ARCHIVE-5B3B)
 ---
 Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with their place, no conclusions about PASS.
@@ -50,3 +50,4 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 - The question at quitting: keep the system's dialog (recommended) or the app's own box (11g).
 - Dock > Quit and logging out neither ask nor close Steam (11f): a row.
 - Ruling after 3b-A (11f, 2): a restart by an update leaves Steam running and the next start takes it over. Built in 3b-D.
+- 4b conforms (TA, 2026-12-30). For 5b read 11h with 11g: discard becomes async, a new unpack waits for the last discard, 5b-1 is two runs. Option A at quitting is confirmed.
