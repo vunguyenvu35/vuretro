@@ -5877,6 +5877,47 @@ exit 0
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// REQ-LO-10 c, REQ-LO-19: the disk had no lock for a moment, so nobody holds the mark. While the
+    /// app copies the files no program of Wine runs either: only the mark can tell.
+    #[cfg(unix)]
+    #[test]
+    fn an_install_that_got_no_lock_is_never_offered_even_when_locks_work_again() {
+        let (dir, paths, _, _) = mark_world("no-lock");
+        let root = paths.native_dir().join("pc/road-rash");
+        std::fs::create_dir_all(root.join("game")).unwrap();
+        std::fs::write(root.join("game/half.bin"), vec![1u8; 50_000]).unwrap();
+        let bin = paths.native_dir().join("engines/fake/bin");
+        let once = std::cell::Cell::new(true);
+        let ask = |file: &std::fs::File| {
+            if once.replace(false) {
+                let none = std::io::ErrorKind::Unsupported.into();
+                return Err(std::fs::TryLockError::Error(none));
+            }
+            file.try_lock()
+        };
+        let held = install_mark::hold_with(&root, &bin.join("wine"), &ask).unwrap();
+        assert!(!once.get(), "it was refused");
+        let before = crate::archive::fixtures::listing(&root);
+        let never_offered = || {
+            let report = super::super::storage::report(&paths, Some(&[]));
+            let row = report.items.iter().find(|i| i.label == "road-rash");
+            assert_eq!(row.unwrap().group, "games");
+            assert_eq!(row.unwrap().clean, None);
+            assert!(super::super::storage::clean(&paths, "leftover:road-rash", Some(&[])).is_err());
+            assert_eq!(crate::archive::fixtures::listing(&root), before);
+        };
+        never_offered();
+        cancel_install(&paths, "Road Rash");
+        assert_eq!(
+            std::fs::read_to_string(bin.join("wineserver.calls")).unwrap(),
+            format!("wineserver -k in {}\n", root.join("prefix").display())
+        );
+        // the price: also after a crash
+        drop(held);
+        never_offered();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// The folder came after the first look, while an engine was fetched: it is another's.
     #[test]
     fn a_folder_that_was_made_meanwhile_is_not_taken_over() {

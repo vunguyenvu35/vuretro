@@ -51,7 +51,7 @@ pub(super) fn hold(root: &Path, wine: &Path) -> io::Result<Held> {
     hold_with(root, wine, &File::try_lock)
 }
 
-fn hold_with(root: &Path, wine: &Path, ask: Ask) -> io::Result<Held> {
+pub(super) fn hold_with(root: &Path, wine: &Path, ask: Ask) -> io::Result<Held> {
     let path = root.join(NAME);
     let file = OpenOptions::new()
         .read(true)
