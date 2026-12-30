@@ -79,3 +79,28 @@ For the TA: ARCHITECTURE 5.3 (line 145) still says that the sweep and `resolve_p
 - 1280 x 800 and 720 x 600: not looked at.
 - The time of the async discard: not measured again.
 - Linux and Windows.
+
+## 7. After the test: the four minor findings (branch `design/WIZ-ARCHIVE-5B-FIX`, from 39096fcc)
+Code head: bd7d2e62 (tests 95d3277f, code bd7d2e62); after it only documents. Page key: `2ec24c3c29d15de7`. `main` was not merged again.
+
+| Finding | Cause and change |
+|---|---|
+| D-1 | While Svelte takes a component down, its state reads as it was before the event, so the unmount discarded a second time. Now only the unmount discards; `cancel()` closes |
+| D-2 | The test of C9 searches only before `#[cfg(test)]` |
+| D-3 | USAGE names "Install a Windows game…" and the button "+ Windows game" |
+| D-4 | `archiveFlow.js`, `cancel`: an unpack that ends behind the box waits for the answer. The wizard is `inert` under any box; when the box has gone, the focus returns to the wizard. An unpack that **failed** behind the box shows its failure after either answer |
+
+Found by the red run and fixed with D-4: B in the box closed it and opened it again at once.
+
+| Check | Result (not a PASS confirmation) |
+|---|---|
+| Red first, page tests | 10 of 27 failed; 8 of them because `flow.cancel` did not exist |
+| Red first, `library:archive-ask` on the old code | failed on D-4 and on B. It stopped there, so **its count of discards (D-1) was not seen red** |
+| Breaks: no release at the unmount; result does not wait; failure does not wait; second box | all caught; the first by a test that reads the source |
+| C9 with the synchronous command | seen to fail |
+| Page tests, 15 files, clean extract of bd7d2e62 | 309 passed, 0 failed |
+| `library:archive-ask`, 1000 x 640 | ok: 9 ways of leaving (Cancel, Esc, B at the question, the answer, the result) with one discard each; the box with a question and with a result, both answers |
+| src-tauri, clean extract: fmt, clippy, tests | ok; 99 passed, 0 failed |
+| Whole `npm test`; the other crates | skipped: not changed |
+
+The scenario now takes about two minutes. Not verified: the real app, WebKit, a real archive or pad; the wizard closed by something other than its own buttons and keys was not driven on a page (it takes the same unmount).

@@ -34,7 +34,8 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 - `surely_no_game` alone refuses (TA's ruling); `is_helper` ranks, `has_game` serves `wait_for_wine`. Since `design/WIZ-ARCHIVE-NAMES` the rule is in `archive/rank.rs`; `how_helper` serves `decide`, ranking and `is_preinstalled`.
 - `programs_under` skips a top folder `Windows` and follows no links (right for a `C:` drive); `has_game_program` does neither.
 - `copy_below` never enters the folders of `keep_out` (around the game and around the copy) nor one being copied; discs that are folders use it too. Never break it against the real `/` or home.
-- Handoff: `docs/08-implementation/reports/engineer/2026-12-30-handoff-WIZ-ARCHIVE-2-r1.md`, then `...-WIZ-ARCHIVE-NAMES-r1.md`.
+- Handoff: `docs/08-implementation/reports/engineer/2026-12-30-handoff-WIZ-ARCHIVE-2-r1.md`, then `...-WIZ-ARCHIVE-NAMES-r1.md` and `-r2.md`.
+- `Doubtful` ranks below `Demoted`. macOS shows one folder at two paths (`/Users`, `/System/Volumes/Data/Users`: same volume and number, no link): compare with `RealFolder::same`.
 
 ## Facts for 2 and 5b
 - The page turns `ask` into a failure and discards the job (`ui/src/lib/pcarchive.js`, `archiveReducer`).
@@ -69,6 +70,9 @@ Context note of WIZ-ARCHIVE (process.md, PRO-37). At most 80 lines. Facts with t
 - The Designer's rulings on the picture (screen-spec 8b, VW28b to d) are built: the other button under the list; a long path is cut at its start (`direction: rtl` with a `<bdi dir="ltr">` inside).
 - Guides (PC-INSTALL, USAGE, TROUBLESHOOTING), changelog, `real/library-archive-ask.png`, the unit test of `askProblems`. Handoff: `2026-12-30-handoff-WIZ-ARCHIVE-5b-r1.md`.
 - For the TA: ARCHITECTURE 5.3 (line 145) still says that the sweep and `resolve_pc_archive` are not in `main`.
+
+## 5b-fix, built 2026-12-30 (Engineer), branch `design/WIZ-ARCHIVE-5B-FIX`
+- Only the unmount of the wizard discards: Svelte's state reads old values during an unmount, so a release before it was repeated. `flow.cancel` holds what an unpack brings until "Stop unpacking?" is answered. Handoff of 5b, section 7.
 
 ## Open, for the PM
 - The question at quitting: keep the system's dialog (recommended) or the app's own box (11g).

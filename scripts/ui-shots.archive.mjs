@@ -4,7 +4,7 @@
 
 export const isArchiveScenario = (sc) => sc.kind === 'library' && sc.tab === 'archive-ask';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const KEYS = { ArrowDown: 40, ArrowUp: 38, Enter: 13 };
+const KEYS = { ArrowDown: 40, ArrowUp: 38, Enter: 13, Escape: 27 };
 
 /** Problems of the measured list; [] when it is as the screen spec has it. */
 export function askProblems(m) {
@@ -75,7 +75,7 @@ export async function runArchiveAsk(page, size, waitFor, url) {
   const focused = `[...document.querySelectorAll('.ask input')].indexOf(document.activeElement)`;
   const focusText = `document.activeElement.textContent.trim()`;
   const question = () => waitFor(page, `${focused} === 0`, 'the question with its first row focused', 15000);
-  const open = async () => {
+  const open = async (seen = question) => {
     await press('+ Windows game');
     await press('Next');
     await waitFor(page, `!!document.querySelector('.wizard .check input')`, 'the agreement');
@@ -84,14 +84,74 @@ export async function runArchiveAsk(page, size, waitFor, url) {
     await waitFor(page, `document.querySelector('.wizard h3').textContent === 'Advanced settings'`, 'the Advanced step');
     await press('Next');
     await press('Choose a file…');
-    await question();
+    await seen();
+  };
+  const load = async (to) => {
+    await page.send('Page.navigate', { url: 'about:blank' });
+    await waitFor(page, `location.href === 'about:blank'`, 'a blank page');
+    await page.send('Page.navigate', { url: to });
+  };
+  const closed = () => waitFor(page, `!document.querySelector('.wizard')`, 'the wizard to close');
+  const discards = (n, what) => see(`(window.__archiveDiscards ?? []).splice(0).length`, n, `discards after ${what}`);
+  /** Every way of leaving, from the question, during an answer and from a result: one discard each. */
+  const leaving = async () => {
+    for (const [name, leave] of [['Cancel', () => press('Cancel')], ['Esc', () => key('Escape')], ['B', () => hold(page, 'b', 60)]]) {
+      for (const at of ['question', 'answer', 'result']) {
+        await open();
+        if (at !== 'question') await press('Next');
+        if (at === 'answer') await see(`document.querySelector('.ask input').disabled`, true, 'an answer on its way');
+        if (at === 'result') await waitFor(page, `!!document.querySelector('.result')`, 'the result card');
+        await leave();
+        await closed();
+        await sleep(600); // a late answer
+        await discards(1, `${name} at the ${at}`);
+      }
+    }
+  };
+  /** "Stop unpacking?" is open and the unpack ends behind it (6 s in the preview). */
+  const stopBox = async () => {
+    const inBox = `!!document.activeElement.closest('[role="alertdialog"]')`;
+    const boxed = () => waitFor(page, `document.querySelector('[role="alertdialog"] h2')?.textContent === 'Stop unpacking?' && ${inBox}`, 'the box "Stop unpacking?"');
+    const unpacking = () => waitFor(page, `!!document.querySelector('.working-card .bar')`, 'the unpack');
+    const ended = async (what) => {
+      await sleep(7000);
+      await see(`[${inBox}, !!document.querySelector('.ask, .result'), !!document.querySelector('.wizard').closest('[inert]')]`, [true, false, true], `behind the box, after the unpack ended with ${what}`);
+    };
+    for (const [scenario, what, shown] of [['askbig', 'a question', '.ask'], ['arena', 'a result', '.result']]) {
+      await load(url.replace('ask,busy', scenario));
+      await open(unpacking);
+      if (scenario === 'askbig') {
+        // B answers the box only; the focus is back in the wizard, not on the page
+        await press('Cancel unpacking');
+        await boxed();
+        await hold(page, 'b', 60);
+        await see(`[!!document.querySelector('[role="alertdialog"]'), ${focusText}]`, [false, 'Cancel unpacking'], 'after B in the box');
+      }
+      await press('Cancel unpacking');
+      await boxed();
+      await ended(what);
+      await press('Stop and delete');
+      await waitFor(page, `document.querySelector('.notice.info')?.textContent === 'Unpacking was cancelled. The partial files were deleted.'`, `the note of a cancel, after ${what}`);
+      await see(`[!!document.querySelector('${shown}'), ${focusText}]`, [false, 'Choose a file…'], `after "Stop and delete", ${what}`);
+      await discards(1, `"Stop and delete", ${what}`);
+      await press('Choose a file…');
+      await unpacking();
+      await press('Cancel unpacking');
+      await boxed();
+      await ended(what);
+      await key('Enter'); // "Keep unpacking" has the focus
+      await waitFor(page, `!!document.querySelector('${shown}')`, `${what} after "Keep unpacking"`);
+      await see(scenario === 'askbig' ? focused : focusText, scenario === 'askbig' ? 0 : 'Next', `the focus on ${what}`);
+      await key('Escape');
+      await closed();
+      await discards(1, `Esc, ${what}`);
+    }
   };
 
   const boot = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE_PAD });
   try {
-    await page.send('Page.navigate', { url: 'about:blank' });
-    await waitFor(page, `location.href === 'about:blank'`, 'a blank page');
-    await page.send('Page.navigate', { url });
+    await stopBox();
+    await load(url);
     await open();
     await key('ArrowDown'); // a real key first, so that the ring is the keyboard's
     await see(checked, 1, 'Down');
@@ -134,7 +194,9 @@ export async function runArchiveAsk(page, size, waitFor, url) {
     await press('Choose another file…');
     await question();
     await hold(page, 'b', 60);
-    await waitFor(page, `!document.querySelector('.wizard')`, 'B to close the wizard');
+    await closed();
+    await page.evaluate(`(window.__archiveDiscards = [], true)`);
+    await leaving();
     await open();
     await key('ArrowDown');
     await key('ArrowUp');
@@ -154,5 +216,5 @@ export async function runArchiveAsk(page, size, waitFor, url) {
     await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: boot.identifier });
   }
   if (bad.length) throw new Error(bad.join('; '));
-  return ` (${size.w}x${size.h}: five rows and "None of these" measured; keys, pad, "None of these", another install during an answer, an answer, B)`;
+  return ` (${size.w}x${size.h}: five rows and "None of these" measured; keys, pad, "None of these", another install during an answer, an answer, B; every way of leaving discards once; an unpack that ends behind "Stop unpacking?")`;
 }

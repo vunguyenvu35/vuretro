@@ -4,7 +4,7 @@
   // library. The rules of the steps are in lib/pcwizard.js.
   import { onMount, tick } from 'svelte';
   import { app, refresh, play, closePcWizard } from '../lib/store.svelte.js';
-  import { toast, confirmDialog } from '../lib/ui.svelte.js';
+  import { toast, confirmDialog, dlg } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';
   import { lockNote } from '../lib/playLock.js';
   import Select from './Select.svelte';
@@ -13,7 +13,7 @@
     profileFrom, applyProfile, mergeProfile, installerText, installWaitText, sizeValid, SIZE_MIN, SIZE_MAX, normalizeOptions,
   } from '../lib/pcwizard.js';
   import {
-    newArchive, archiveReducer, isBusy, cancelAction, workingView, resultView, tightView, nextLabel, issueText,
+    newArchive, archiveReducer, isBusy, workingView, resultView, tightView, nextLabel, issueText,
     summaryLine, routeFor, infoNote, askView,
   } from '../lib/pcarchive.js';
   import { archiveFlow } from '../lib/archiveFlow.js';
@@ -72,7 +72,7 @@
   // where the focus goes when the archive stage changes (screen-spec 5)
   $effect(() => {
     const phase = stage;
-    if (w.step !== 'requirements') return;
+    if (dlg.open || w.step !== 'requirements') return; // when the box has gone, this runs again
     tick().then(() => {
       if (phase === 'listing' || phase === 'unpacking') cancelBtn?.focus();
       else if (phase === 'stopping') cardEl?.focus(); // the footer is off while the stop runs (R9)
@@ -101,7 +101,7 @@
     return () => {
       unlisten?.();
       unlistenArchive?.();
-      releaseArchive(); // whatever closed the wizard
+      releaseArchive(); // whatever closed the wizard; the only place, see cancel()
     };
   });
 
@@ -177,6 +177,12 @@
       w.longWait = a.longWait;
       if (!w.name.trim()) w.name = a.name;
     },
+    confirmStop: () => confirmDialog({
+      title: 'Stop unpacking?',
+      message: 'The files unpacked so far are deleted. Your library does not change and the archive stays where it is.',
+      cancelLabel: 'Keep unpacking',
+      confirmLabel: 'Stop and delete',
+    }),
   });
 
   /** An archive that will not be installed: its unpacked files go, once. Not while an install works on them or
@@ -186,23 +192,6 @@
     if (w.archive) w.installer = null;
     w.archive = null;
     flow.release();
-  }
-
-  async function cancelUnpack() {
-    const action = cancelAction(arc);
-    if (action === 'none') return;
-    if (action === 'confirm') {
-      const stop = await confirmDialog({
-        title: 'Stop unpacking?',
-        message: 'The files unpacked so far are deleted. Your library does not change and the archive stays where it is.',
-        cancelLabel: 'Keep unpacking',
-        confirmLabel: 'Stop and delete',
-      });
-      if (!stop || arc.phase !== 'unpacking') return;
-    }
-    const wasUnpacking = arc.phase === 'unpacking';
-    dispatch({ type: 'cancel' });
-    if (wasUnpacking) api.cancelPcArchive().catch(() => {});
   }
 
   async function addEngine() {
@@ -305,9 +294,10 @@
   }
 
   async function cancel() {
-    if (busy) return cancelUnpack();
+    if (busy) return flow.cancel();
     if (w.running) await api.cancelPcInstall(w.name);
-    else releaseArchive();
+    // The unmount gives the archive up. Not here too: while Svelte takes a component down, its state reads as it
+    // was before this event, so the unmount would discard the same job again.
     closePcWizard();
   }
 
@@ -354,7 +344,7 @@
   function onkeydown(e) {
     if (e.key === 'Escape' && !e.defaultPrevented && !w.running) {
       e.preventDefault();
-      cancel(); // while an archive is worked on this asks first from 2 GB (cancelUnpack)
+      cancel(); // while an archive is worked on this asks first from 2 GB (flow.cancel)
     }
   }
 
@@ -365,7 +355,8 @@
 
 <svelte:window {onkeydown} />
 
-<div class="scrim" role="presentation">
+<!-- inert: with a box over the wizard, nothing in it takes the focus or a key -->
+<div class="scrim" role="presentation" inert={dlg.open}>
   <div class="wizard" role="dialog" aria-modal="true" aria-label={cfg.mode === 'settings' ? 'Settings of the game' : 'Add a Windows game'}>
     <nav aria-label="Steps">
       <h2>{cfg.mode === 'settings' ? 'Game settings' : 'Add a Windows game'}</h2>

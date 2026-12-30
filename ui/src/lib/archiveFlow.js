@@ -1,7 +1,7 @@
 // The calls behind the archive path of the Windows-game wizard (WIZ-ARCHIVE, tech-design 11g and 11h): look
 // inside a file, unpack it, answer the question, leave. The states and the words are in pcarchive.js; the page
 // is PcWizard.svelte. No UI in here, so the order of the calls can be tested.
-import { archiveInstall, heldJob } from './pcarchive.js';
+import { archiveInstall, cancelAction, heldJob } from './pcarchive.js';
 
 // The discards that still run. They outlive a closed wizard: the free space of a new unpack is measured only
 // when the old files are gone, else "Not enough free space" could be said wrongly.
@@ -12,8 +12,12 @@ function discard(api, job) {
 }
 
 /** `state` reads the state of the archive now, `dispatch` changes it; `placed(install, plan)` takes a result
- *  over into the wizard. */
-export function archiveFlow({ api, state, dispatch, placed }) {
+ *  over into the wizard; `confirmStop()` asks "Stop unpacking?" and resolves to the answer. */
+export function archiveFlow({ api, state, dispatch, placed, confirmStop }) {
+  // "Stop unpacking?" while it is open. An unpack that ends behind it waits for the answer, so nothing changes
+  // there, and "Stop and delete" still finds an unpack to stop: what came is then discarded as after any cancel.
+  let box = null;
+
   /** The reply to `seq` is in: when it is a result, the wizard takes it over. */
   function handOver(seq) {
     const install = state().seq === seq ? archiveInstall(state()) : null;
@@ -33,12 +37,33 @@ export function archiveFlow({ api, state, dispatch, placed }) {
       dispatch({ type: 'planned', plan, seq });
       if (!at('unpacking')) return;
       const outcome = await api.unpackPcArchive(file, plan.name);
+      await box;
       dispatch({ type: 'outcome', outcome, seq });
       if (heldJob(state()) !== outcome.job) discard(api, outcome.job); // stopped or left meanwhile
       handOver(seq);
     } catch (e) {
+      await box;
       dispatch({ type: 'failed', issue: e, seq });
     }
+  }
+
+  /** Stop the work on the archive; a big unpack asks first. */
+  async function cancel() {
+    const action = cancelAction(state());
+    if (box || action === 'none') return; // B in the box reaches the wizard too
+    if (action !== 'confirm') return stop();
+    const { seq } = state();
+    box = confirmStop().then((yes) => {
+      box = null;
+      if (yes && state().seq === seq && state().phase === 'unpacking') stop();
+    });
+    await box;
+  }
+
+  function stop() {
+    const unpacking = state().phase === 'unpacking';
+    dispatch({ type: 'cancel' });
+    if (unpacking) api.cancelPcArchive().catch(() => {});
   }
 
   /** Answer the open question with the chosen row; "None of these" removes the unpacked files. */
@@ -63,5 +88,5 @@ export function archiveFlow({ api, state, dispatch, placed }) {
     if (job) discard(api, job);
   }
 
-  return { take, answer, release };
+  return { take, cancel, answer, release };
 }

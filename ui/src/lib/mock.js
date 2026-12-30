@@ -369,7 +369,7 @@ let mockNative = playingRoute ? [{ id: 'sample-native', name: 'Sample Native Gam
 // "#archive=<name>" in the address gives the wizard an archive to take (WIZ-ARCHIVE step 5a); "#archive" alone is
 // "arena". Names: arena (a 17.6 GB installed game), small (100 MB, 7z), rar (17.6 GB rar), installer,
 // disc, tight (an installer with little room left), assumed (size unknown), moved (staging beside the library),
-// nobytes (no byte counts), ask (the question, with five rows), fail-<kind> (an issue of the table of screen-spec 6, e.g. fail-disk_full), and the
+// nobytes (no byte counts), ask (the question, with five rows), askbig (the same from a 17.6 GB archive: Cancel asks first), fail-<kind> (an issue of the table of screen-spec 6, e.g. fail-disk_full), and the
 // extra word "hold" (stays at a third until Cancel), "busy" (the first answer to the question meets another install) or "rtfail" (the runtimes could not be added).
 const MOCK_INSPECT_KINDS = ['not_readable', 'protected', 'split', 'nested', 'no_windows_program', 'name_in_use', 'not_enough_space', 'too_many_entries', 'unsupported_format', 'unsupported_disc', 'busy'];
 function pickArchiveScenario(hash) {
@@ -389,6 +389,7 @@ function pickArchiveScenario(hash) {
     moved: { plan: F.PLAN_MOVED, outcome: F.OUT_GAME },
     nobytes: { plan: F.PLAN_BIG, outcome: F.OUT_GAME, noBytes: true },
     ask: { plan: F.PLAN_SMALL, outcome: F.OUT_ASK_MANY },
+    askbig: { plan: F.PLAN_BIG, outcome: F.OUT_ASK_MANY },
   }[name];
   if (sc) return { ...base, ...sc, file: sc.plan.file };
   const kind = name.startsWith('fail-') ? name.slice(5) : null;
@@ -574,7 +575,9 @@ const mock = {
     return { ...F.OUT_GAME, job, program_rel: choice };
   },
   cancel_pc_archive: async () => { mockArchiveCancel = true; },
-  discard_pc_archive: async () => {},
+  discard_pc_archive: async ({ job }) => {
+    if (typeof window !== 'undefined') (window.__archiveDiscards ??= []).push(job); // counted by library:archive-ask
+  },
   install_pc_archive: async ({ pick, profile }) => {
     await new Promise((r) => setTimeout(r, 1200));
     const program = 'C:\\Program Files\\' + (profile.name || 'Game') + '\\' + pick.split('/').pop();
