@@ -114,3 +114,22 @@ test('5b: the page can answer, and the preview answers too', async () => {
   const { mock } = await import('./mock.js');
   assert.equal((await mock.resolve_pc_archive({ job: 'j', choice: 'a/Setup.exe' })).kind, 'installer');
 });
+
+// D-1: while Svelte takes a component down, its state reads as it was before the last change. A discard in `cancel`
+// and one at the unmount are then two for one job, so only the unmount does it (counted by library:archive-ask).
+test('5b: the unmount of the wizard gives the archive up, and leaving does nothing but close', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const wizard = await readFile(new URL('../components/PcWizard.svelte', import.meta.url), 'utf8');
+  const teardown = wizard.match(/onMount\(\(\) => \{[\s\S]*?\n    return \(\) => \{([\s\S]*?)\n    \};/)[1];
+  assert.match(teardown, /^\s*releaseArchive\(\);/m);
+  const cancel = wizard.match(/async function cancel\(\) \{([\s\S]*?)\n  \}/)[1];
+  assert.match(cancel, /closePcWizard\(\)/);
+  assert.doesNotMatch(cancel, /release/i);
+});
+
+test('5b: with a box over the wizard nothing in it can be reached, and the focus moves only when the box has gone', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const wizard = await readFile(new URL('../components/PcWizard.svelte', import.meta.url), 'utf8');
+  assert.match(wizard, /<div class="scrim" role="presentation" inert=\{dlg\.open\}>/);
+  assert.match(wizard, /const phase = stage;\s*if \(dlg\.open \|\|/);
+});

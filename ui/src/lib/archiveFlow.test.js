@@ -21,14 +21,16 @@ function wizard(answers = {}) {
     const a = answers[name];
     return Promise.resolve(typeof a === 'function' ? a(...args) : a ?? dflt);
   };
-  const w = { arc: newArchive(), placed: [], calls };
+  const w = { arc: newArchive(), placed: [], calls, boxes: [] };
   w.dispatch = (ev) => (w.arc = archiveReducer(w.arc, ev));
   w.flow = archiveFlow({
     api: {
       inspectPcArchive: call('inspect', PLAN_BIG), unpackPcArchive: call('unpack', OUT_ASK),
       resolvePcArchive: call('resolve', { ...OUT_GAME, program_rel: EDITOR }), discardPcArchive: call('discard'),
+      cancelPcArchive: call('cancel'),
     },
     state: () => w.arc, dispatch: w.dispatch, placed: (a, plan) => w.placed.push({ ...a, plan }),
+    confirmStop: () => { const box = later(); w.boxes.push(box); return box.promise; },
   });
   w.named = (name) => calls.filter(([n]) => n === name);
   return w;
@@ -195,4 +197,105 @@ test('C8: a pick that is cancelled or left during the wait calls nothing', async
     assert.deepEqual(w.calls, []);
     assert.equal(w.arc.phase, 'idle');
   }
+});
+
+// ---- "Stop unpacking?" (from 2 GB) and an unpack that ends behind it ------------------------------------------
+
+/** A big archive that is being unpacked, with the box open; `unpacked` ends the unpack. */
+async function boxOpen() {
+  const unpacked = later();
+  const w = wizard({ unpack: () => unpacked.promise });
+  const taking = w.flow.take('/a/one.zip');
+  await settle();
+  const cancelling = w.flow.cancel();
+  await settle();
+  assert.equal(w.boxes.length, 1);
+  return { w, unpacked, box: w.boxes[0], done: () => Promise.all([taking, cancelling]) };
+}
+
+for (const [what, outcome] of [['a question', OUT_ASK], ['a result', OUT_GAME]]) {
+  test(`the unpack ends with ${what} behind the box: nothing changes there until the box is answered`, async () => {
+    const { w, unpacked, box, done } = await boxOpen();
+    unpacked.ok(outcome);
+    await settle();
+    assert.equal(w.arc.phase, 'unpacking');
+    assert.equal(w.placed.length, 0);
+    box.ok(false);
+    await done();
+    assert.equal(w.arc.phase, outcome === OUT_ASK ? 'asking' : 'placed', '"Keep unpacking" shows what came');
+    assert.equal(w.placed.length, outcome === OUT_ASK ? 0 : 1);
+    assert.equal(w.named('discard').length, 0);
+    assert.equal(w.named('cancel').length, 0);
+  });
+
+  test(`"Stop and delete" after the unpack has ended with ${what}: the job is discarded once, as after a cancel`, async () => {
+    const { w, unpacked, box, done } = await boxOpen();
+    unpacked.ok(outcome);
+    await settle();
+    box.ok(true);
+    await done();
+    assert.equal(w.arc.phase, 'cancelled');
+    assert.equal(w.placed.length, 0);
+    w.flow.release(); // and then the wizard is closed
+    assert.deepEqual(w.named('discard'), [['discard', outcome.job]]);
+  });
+}
+
+test('"Stop and delete" while it still unpacks stops the job; a failure behind the box is shown after either answer', async () => {
+  const run = await boxOpen();
+  run.box.ok(true);
+  await settle();
+  assert.equal(run.w.arc.phase, 'stopping');
+  assert.equal(run.w.named('cancel').length, 1);
+  run.unpacked.no({ kind: 'cancelled' });
+  await run.done();
+  assert.equal(run.w.arc.phase, 'cancelled');
+  assert.equal(run.w.named('discard').length, 0, 'the backend removed the files itself');
+
+  for (const stop of [true, false]) {
+    const f = await boxOpen();
+    f.unpacked.no({ kind: 'disk_full' });
+    await settle();
+    assert.equal(f.w.arc.phase, 'unpacking');
+    f.box.ok(stop);
+    await f.done();
+    assert.equal(f.w.arc.phase, 'failed');
+  }
+});
+
+test('one box at a time: Escape or B that reaches the wizard with the box open asks nothing more', async () => {
+  const { w, unpacked, box, done } = await boxOpen();
+  await w.flow.cancel();
+  assert.equal(w.boxes.length, 1);
+  box.ok(false);
+  unpacked.ok(OUT_GAME);
+  await done();
+  assert.equal(w.arc.phase, 'placed');
+});
+
+test('the wizard goes away with the box open: the files that came are discarded once, whatever the answer', async () => {
+  for (const stop of [true, false]) {
+    const { w, unpacked, box, done } = await boxOpen();
+    w.flow.release();
+    unpacked.ok(OUT_ASK);
+    box.ok(stop);
+    await done();
+    assert.equal(w.named('discard').length, 1);
+    assert.equal(w.arc.phase, 'idle');
+  }
+});
+
+test('a small archive is stopped without a question, and the look inside is only dropped', async () => {
+  const w = wizard({ inspect: PLAN_SMALL, unpack: () => new Promise(() => {}) });
+  w.flow.take('/a/one.zip');
+  await settle();
+  await w.flow.cancel();
+  assert.equal(w.arc.phase, 'stopping');
+  assert.equal(w.named('cancel').length, 1);
+  const l = wizard({ inspect: () => new Promise(() => {}) });
+  l.flow.take('/a/one.zip');
+  await settle();
+  await l.flow.cancel();
+  assert.equal(l.arc.phase, 'idle');
+  assert.equal(l.named('cancel').length + w.boxes.length + l.boxes.length, 0);
 });
